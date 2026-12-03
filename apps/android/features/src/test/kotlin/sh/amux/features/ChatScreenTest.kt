@@ -52,6 +52,7 @@ import sh.amux.values.Offline
 import sh.amux.values.Overview
 import sh.amux.values.PhaseView
 import sh.amux.values.Placement
+import sh.amux.values.RowState
 import sh.amux.values.TurnEnding
 import sh.amux.values.TurnLine
 import sh.amux.values.Reach
@@ -158,6 +159,7 @@ class ChatScreenTest {
         provider = "claude",
         providerName = "Claude",
         attention = attention,
+        state = if (attention == Attention.NeedsYou) RowState.NeedsYou else RowState.Working,
         cwd = "/Users/ada/source/amux",
         phaseSinceMs = 1_000L,
         host = "desk",
@@ -430,8 +432,8 @@ class ChatScreenTest {
             count = 1L,
             body = AskBody.Command("cargo test", "", "Verify changes", ""),
             choices = listOf(
-                Choice(ChoiceOutcome.AllowOnce, primary = true, takesNote = false),
-                Choice(ChoiceOutcome.Deny, primary = false, takesNote = false),
+                Choice(ChoiceOutcome.AllowOnce, primary = true, takesNote = false, refuses = false),
+                Choice(ChoiceOutcome.Deny, primary = false, takesNote = false, refuses = true),
             ),
             replyInstead = false,
             stopsTurn = true,
@@ -479,8 +481,8 @@ class ChatScreenTest {
             hosts = emptyList(),
         ),
         choices = listOf(
-            Choice(ChoiceOutcome.GrantForTurn, primary = true, takesNote = false),
-            Choice(ChoiceOutcome.Deny, primary = false, takesNote = false),
+            Choice(ChoiceOutcome.GrantForTurn, primary = true, takesNote = false, refuses = false),
+            Choice(ChoiceOutcome.Deny, primary = false, takesNote = false, refuses = true),
         ),
         replyInstead = false,
         stopsTurn = true,
@@ -761,7 +763,6 @@ class ChatScreenTest {
                 TurnLine(
                     turn = 7L,
                     outcome = TurnEnding.Completed,
-                    detail = "",
                     open = false,
                     loading = false,
                     unreachable = false,

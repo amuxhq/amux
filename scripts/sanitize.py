@@ -47,6 +47,11 @@ WHOLE = ["app-bridge", "app-ffi", "app-jni", "app-runtime", "app-embedded", "sto
 # budget; the daemon and provider processes are already exercised under the
 # sanitizer by WHOLE's integration suites via TESTNET_BINARIES.
 LIBRARY = ["node", "tui"]
+# The features a crate's own tests are built with under Buck2 (its BUCK file's
+# testing features), which a run of the crate alone would otherwise leave off:
+# the terminal client's tests draw the named screens behind `fixtures`, which
+# only other crates turn on in a whole-workspace build.
+FEATURES = {"tui": ["fixtures"]}
 
 
 def host(cargo: list[str]) -> str:
@@ -98,7 +103,10 @@ def main() -> int:
         runs.append(["test", *build, "--no-fail-fast", *packages(whole), "--lib", "--tests"])
     library = [crate for crate in chosen if crate in LIBRARY]
     if library:
-        runs.append(["test", *build, "--no-fail-fast", *packages(library), "--lib"])
+        features = [f"{crate}/{feature}" for crate in library for feature in FEATURES.get(crate, [])]
+        if features:
+            features = ["--features", ",".join(features)]
+        runs.append(["test", *build, "--no-fail-fast", *packages(library), "--lib", *features])
 
     for run in runs:
         print(f"sanitize {args.kind}: cargo {shlex.join(run)}", flush=True)

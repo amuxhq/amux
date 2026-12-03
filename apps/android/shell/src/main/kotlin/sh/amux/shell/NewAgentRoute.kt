@@ -63,12 +63,7 @@ internal fun NewAgentRoute(
         router.push(Route.Conversation(createdKey))
     }
 
-    val screenState = remember(state, hosts.connecting) {
-        NewAgentMappers.toNewAgentScreenState(
-            state = state,
-            connecting = hosts.connecting,
-        )
-    }
+    val screenState = remember(state) { NewAgentMappers.toNewAgentScreenState(state = state) }
 
     NewAgentScreen(
         state = screenState,

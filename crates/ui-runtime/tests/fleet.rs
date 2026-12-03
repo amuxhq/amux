@@ -196,6 +196,7 @@ async fn the_fleet_dump_part_writes_no_names_paths_or_status_text() {
         exit: Some(wire::IncarnationEnd {
             cause: wire::ExitCause::ProviderExited as i32,
             detail: Some(EXIT.into()),
+            ..Default::default()
         }),
         ..named(b"a")
     };
@@ -488,7 +489,7 @@ fn command(order: u64, revision: u64, command: &str, state: wire::ToolState) -> 
 /// Waits for a wake of home after which home draws `step` for the agent.
 async fn home_woken_with(fleet: &Fleet, held: &ui_runtime::Session, step: &str) {
     until(fleet.changed(), || {
-        let drawn = ui_view::session_line(&held.state(), 0)
+        let drawn = ui_view::session_line(&held.state())
             .step
             .and_then(|line| line.step);
         (drawn.as_deref() == Some(step) && fleet.take_changed() == [key(b"a")]).then_some(())

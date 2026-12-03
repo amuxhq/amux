@@ -53,24 +53,8 @@ struct XaiUpdate {
 /// The input of Grok's `use_tool` call, which runs a tool server's tool
 /// by its name (`grok-elicitation`).
 #[derive(Deserialize)]
-pub(super) struct UseTool {
-    pub(super) tool_name: String,
-}
-
-/// Grok's turn tokens, in its prompt answer's `_meta` (`grok-prompt`).
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct MetaTokens {
-    #[serde(default)]
-    input_tokens: Option<u64>,
-    #[serde(default)]
-    output_tokens: Option<u64>,
-    #[serde(default)]
-    cached_read_tokens: Option<u64>,
-    #[serde(default)]
-    reasoning_tokens: Option<u64>,
-    #[serde(default)]
-    total_tokens: Option<u64>,
+struct UseTool {
+    tool_name: String,
 }
 
 fn tool_state(status: Option<&ToolCallStatus>) -> wire::ToolState {
@@ -463,6 +447,9 @@ fn update_steps_plan(raw: &Value) -> Option<Vec<(String, i32)>> {
 
 impl State {
     pub(super) fn fact(&mut self, emit: &mut Emit, fact: Fact) {
+        if let Some(launch) = crate::Launch::of(&fact) {
+            return self.launched(launch);
+        }
         if fact.channel == Channel::Agent
             && let Ok(super::Stderr { stderr }) = serde_json::from_slice(&fact.payload)
         {
@@ -712,11 +699,6 @@ impl State {
             }
             SessionUpdate::UsageUpdate(update) => {
                 self.context = Some((update.used, update.size));
-                if let Some(Some(cost)) = update.cost {
-                    let usage = self.usage.get_or_insert_with(unknown::acp_usage);
-                    usage.cost = cost.amount.as_f64();
-                    usage.currency = cost.currency;
-                }
             }
             SessionUpdate::Unknown(_) if self.opened => self.unrecognized(
                 emit,
@@ -919,6 +901,11 @@ impl State {
             ask_item_key: String::new(),
             exit_code,
             output_truncated,
+            // Read from the input on emitting, as an update may change it.
+            command: String::new(),
+            command_description: String::new(),
+            amux_tool: String::new(),
+            amux_arguments_json: Vec::new(),
         };
         if let Some(raw) = &call.raw_output {
             number_diffs(&mut tool.diffs, raw);
@@ -1383,7 +1370,12 @@ impl State {
         }
     }
 
+    /// The agent answered `initialize`: unless it refused, or speaks another
+    /// version of ACP, or cannot reopen the conversation, its session is
+    /// opened. Every way out ends the incarnation, since no session would
+    /// ever open and the agent would wait for good.
     fn initialized(&mut self, emit: &mut Emit, result: Result<Value, RpcError>) {
+        self.start = super::opening::Start::Done;
         let init = match result {
             Ok(result) => serde_json::from_value::<InitializeResponse>(result),
             Err(error) => {
@@ -1392,8 +1384,6 @@ impl State {
                 });
             }
         };
-        // The agent process opens no session on an answer it cannot read
-        // either, so the agent would wait for good.
         let Ok(init) = init else {
             return emit.effect(Effect::Exit {
                 cause: format!(
@@ -1402,18 +1392,8 @@ impl State {
                 ),
             });
         };
-        // An agent may answer with an older version than amux's, whose
-        // messages amux cannot be sure to read; the agent process opens no
-        // session for it either.
-        if init.protocol_version != acp_protocol::client::PROTOCOL_VERSION {
-            return emit.effect(Effect::Exit {
-                cause: format!(
-                    "{} speaks version {} of the Agent Client Protocol; amux speaks version {}",
-                    self.agent,
-                    init.protocol_version,
-                    acp_protocol::client::PROTOCOL_VERSION
-                ),
-            });
+        if let Err(cause) = super::speaks(&self.agent, &init) {
+            return emit.effect(Effect::Exit { cause });
         }
         if self.quirks().context_in_update_meta {
             self.learn_windows(grok::windows_at_start(init.meta.as_ref()));
@@ -1421,9 +1401,7 @@ impl State {
         self.reopens = Some(super::Reopens::of(&init));
         self.takes = Some(super::Takes::of(&init));
         self.say_capabilities();
-        // A conversation this process cannot reopen ends here; the agent
-        // process sends no session request for it.
-        if super::opening(&init, self.session_id.as_deref()) == super::Opening::Unresumable {
+        if self.opening(&init) == super::Opening::Unresumable {
             return emit.effect(Effect::Exit {
                 cause: super::UNRESUMABLE.to_owned(),
             });
@@ -1441,6 +1419,7 @@ impl State {
                 self.sign_in = Some(signed(wire::SignInState::SignedOut));
             }
         }
+        self.open_session(emit, &init);
     }
 
     /// The agent opened the session, or refused to. A refusal ends the
@@ -1450,6 +1429,7 @@ impl State {
     /// The session id never changes under an agent, so nothing keyed by the
     /// agent's ids (its calls, its requests) needs the session in its key.
     fn session_opened(&mut self, emit: &mut Emit, id: &str, result: Result<Value, RpcError>) {
+        self.start = super::opening::Start::Done;
         let reopened = id != NEW_SESSION_REQUEST;
         // A new session where a conversation was had: the agent process
         // lost the conversation's id, and a fresh conversation is never
@@ -1667,7 +1647,6 @@ impl State {
                 return;
             }
         }
-        self.read_usage(&result);
         if steer && result.is_ok() {
             self.steer_reflected(emit, &input_id);
         }
@@ -1716,40 +1695,6 @@ impl State {
             }
         };
         self.shared.steered(&key);
-    }
-
-    fn read_usage(&mut self, result: &Result<Value, RpcError>) {
-        let Ok(result) = result else {
-            return;
-        };
-        let Ok(answer) = serde_json::from_value::<PromptResponse>(result.clone()) else {
-            return;
-        };
-        let from_meta = quirk_meta(self.quirks().usage_in_answer_meta, answer.meta.clone());
-        let usage = self.usage.get_or_insert_with(unknown::acp_usage);
-        if let Some(Some(tokens)) = answer.usage {
-            usage.input_tokens = Some(tokens.input_tokens);
-            usage.output_tokens = Some(tokens.output_tokens);
-            usage.total_tokens = Some(tokens.total_tokens);
-            usage.thought_tokens = tokens.thought_tokens.flatten();
-            usage.cached_read_tokens = tokens.cached_read_tokens.flatten();
-            usage.cached_write_tokens = tokens.cached_write_tokens.flatten();
-        } else if let Some(tokens) = from_meta {
-            usage.input_tokens = tokens.input_tokens;
-            usage.output_tokens = tokens.output_tokens;
-            usage.total_tokens = tokens.total_tokens;
-            usage.thought_tokens = tokens.reasoning_tokens;
-            usage.cached_read_tokens = tokens.cached_read_tokens;
-            usage.cached_write_tokens = None;
-        } else {
-            // The turn's tokens are unknown; the session's cost stands.
-            usage.input_tokens = None;
-            usage.output_tokens = None;
-            usage.total_tokens = None;
-            usage.thought_tokens = None;
-            usage.cached_read_tokens = None;
-            usage.cached_write_tokens = None;
-        }
     }
 
     /// The turn is over: the answer to its last prompt came.
@@ -1838,13 +1783,4 @@ impl State {
         self.shared.steers_lost();
         self.shared.turn_ended(emit, outcome, detail);
     }
-}
-
-/// The turn's tokens in a prompt answer's `_meta`, for an agent that puts
-/// them there.
-fn quirk_meta(reads: bool, meta: Option<Value>) -> Option<MetaTokens> {
-    if !reads {
-        return None;
-    }
-    serde_json::from_value::<MetaTokens>(meta?).ok()
 }

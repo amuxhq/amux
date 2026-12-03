@@ -12,7 +12,6 @@ amux_android_library(
         "//third-party/android:androidx-lifecycle-process",
         "//third-party/android:kotlinx-serialization-json",
         "//third-party/android:kotlinx-coroutines-android",
-        "//third-party/android:okhttp",
     ],
     test_deps = [
         "//third-party/android:kotlinx-coroutines-test",

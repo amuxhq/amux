@@ -143,6 +143,7 @@ dependencies = [
  "portable-pty",
  "prost",
  "provider-fakes",
+ "qrcode",
  "rcgen",
  "release",
  "ring",
@@ -244,10 +245,14 @@ version = "0.2.0"
 dependencies = [
  "app-embedded",
  "app-runtime",
+ "base64 0.22.1",
  "client",
  "futures-util",
  "installer",
+ "jiff",
  "node",
+ "reqwest",
+ "ring",
  "serde",
  "serde_json",
  "tokio",
@@ -2618,6 +2623,7 @@ dependencies = [
  "hpke",
  "http-body",
  "hyper-util",
+ "installer",
  "interpret",
  "jiff",
  "journal",
@@ -2973,9 +2979,9 @@ dependencies = [
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.17"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "pkg-config"
@@ -3246,7 +3252,6 @@ dependencies = [
  "claude-protocol",
  "codex-protocol",
  "jiff",
- "libc",
  "os",
  "provider-script",
  "serde",
@@ -5159,7 +5164,6 @@ dependencies = [
  "ui-view",
  "unicode-segmentation",
  "unicode-width 0.2.2",
- "windows-sys 0.61.2",
  "wire",
 ]
 

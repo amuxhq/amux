@@ -17,9 +17,7 @@ use support::synthetic::*;
 use support::*;
 use wire::experimental::AgentWorkspace;
 use wire::get_changes_request::Base;
-use wire::{
-    ChangedFile, ErrorCode, FileStatus, GetChangesResponse, Lifecycle, PreviewDeleteResponse,
-};
+use wire::{ChangedFile, ErrorCode, FileStatus, GetChangesResponse, Lifecycle};
 
 use crate::support;
 
@@ -288,7 +286,10 @@ async fn members(runtime: &node::ProfileRuntime, agents: &[&wire::Agent]) {
     }
 }
 
-async fn preview(runtime: &node::ProfileRuntime, agent: &wire::Agent) -> PreviewDeleteResponse {
+async fn preview(
+    runtime: &node::ProfileRuntime,
+    agent: &wire::Agent,
+) -> wire::experimental::WorkspacesPreviewDeleteResponse {
     runtime.preview_delete(id_of(agent)).await.unwrap()
 }
 
@@ -321,7 +322,7 @@ async fn the_preview_says_what_a_delete_would_take() {
     let tree = PathBuf::from(&lead.cwd);
     assert_eq!(
         preview(&runtime, &lead).await,
-        PreviewDeleteResponse {
+        wire::experimental::WorkspacesPreviewDeleteResponse {
             removes_workspace: true,
             branch: Some("checkout-fix".into()),
             own_commits: Some(0),
@@ -339,7 +340,7 @@ async fn the_preview_says_what_a_delete_would_take() {
     println!("with work: {dirty:?}");
     assert_eq!(
         dirty,
-        PreviewDeleteResponse {
+        wire::experimental::WorkspacesPreviewDeleteResponse {
             removes_workspace: true,
             branch: Some("checkout-fix".into()),
             own_commits: Some(1),

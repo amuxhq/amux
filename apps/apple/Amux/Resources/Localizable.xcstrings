@@ -1345,6 +1345,18 @@
         }
       }
     },
+    "Google Play" : {
+      "comment" : "English app copy. Used in ios/Packages/AmuxCore/Sources/AmuxCore/Store.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google Play"
+          }
+        }
+      }
+    },
     "PERMISSIONS" : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
       "extractionState" : "manual",
@@ -1857,6 +1869,66 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Connected · Relayed"
+          }
+        }
+      }
+    },
+    "connected" : {
+      "comment" : "English app copy. A paired device linked by a route it did not name. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/HostsTab.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "connected"
+          }
+        }
+      }
+    },
+    "connected, over SSH" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/HostsTab.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "connected, over SSH"
+          }
+        }
+      }
+    },
+    "Connected" : {
+      "comment" : "English app copy. A paired device linked by a route it did not name. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/HostPage.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connected"
+          }
+        }
+      }
+    },
+    "Connected · over SSH" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/HostPage.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connected · over SSH"
+          }
+        }
+      }
+    },
+    "Online" : {
+      "comment" : "English app copy. A paired device linked by a route it did not name, or this device itself. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/HostsTab.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Online"
           }
         }
       }
@@ -2397,18 +2469,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Always allow access"
-          }
-        }
-      }
-    },
-    "amux did not install" : {
-      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxCore/Runtime.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "amux did not install"
           }
         }
       }
@@ -4353,6 +4413,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "MODEL"
+          }
+        }
+      }
+    },
+    "Manage your subscription in Google Play." : {
+      "comment" : "English app copy. Used in ios/Packages/AmuxFeatures/Sources/AmuxFeatures/Paywall.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manage your subscription in Google Play."
           }
         }
       }
@@ -6445,6 +6517,18 @@
         }
       }
     },
+    "Subscribed in Google Play" : {
+      "comment" : "English app copy. Used in ios/Packages/AmuxFeatures/Sources/AmuxFeatures/Paywall.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Subscribed in Google Play"
+          }
+        }
+      }
+    },
     "Subscribed in the App Store" : {
       "comment" : "English app copy. Used in ios/Packages/AmuxFeatures/Sources/AmuxFeatures/Paywall.swift.",
       "extractionState" : "manual",
@@ -6669,30 +6753,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The screen could not be photographed."
-          }
-        }
-      }
-    },
-    "the update check answered something unreadable" : {
-      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxCore/Runtime.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "the update check answered something unreadable"
-          }
-        }
-      }
-    },
-    "the update check failed" : {
-      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxCore/Runtime.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "the update check failed"
           }
         }
       }
@@ -9325,14 +9385,14 @@
         }
       }
     },
-    "the installer answered something unreadable" : {
+    "the library answered nothing" : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxCore/Runtime.swift.",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "the installer answered something unreadable"
+            "value" : "the library answered nothing"
           }
         }
       }

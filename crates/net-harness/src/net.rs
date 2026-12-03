@@ -1335,7 +1335,7 @@ impl Net {
             .join("scripts")
             .join(format!("{name}.json"));
         let submission = text.map(|text| wire::PromptSubmission {
-            continued: false,
+            experimental: Default::default(),
             input_id: Uuid::new_v4().as_bytes().to_vec(),
             prompt: Some(PromptInput {
                 text: text.to_owned(),
@@ -1518,7 +1518,6 @@ impl Net {
             .agent(&recipient)
             .send_message(
                 message_id(label),
-                None,
                 wire::MessageBody {
                     text: text.to_owned(),
                     attachments: Vec::new(),
@@ -3771,7 +3770,9 @@ impl Net {
     /// Waits until `host` holds `agent`'s row at `order`: its newest row
     /// is that one or a later one. After it, what the host holds through
     /// `order` is what its store reports, on the origin and on a replica
-    /// alike.
+    /// alike: the rows, not yet their final text, since a streamed row
+    /// lands empty and its text in later writes. A test that asserts what
+    /// a replica's rows say waits on [`Net::current`] first.
     pub async fn fence(&self, host: &str, agent: &str, order: u64) -> Result<(), NetError> {
         let at = self.agent(agent)?.clone();
         let key = at.key();
@@ -4066,13 +4067,9 @@ impl Drop for Net {
         // A panicking test's net: its agents killed, without waiting, so
         // none outlives it.
         kill_holders(&agent_dirs(&self.agents_folders()), &mut Vec::new());
-        // Then whatever else names the net's root, where there is a
-        // `pkill`. Windows has none and needs none: each agent's job ends
-        // what the agent started with it.
-        let _ = std::process::Command::new("pkill")
-            .args(["-KILL", "-f"])
-            .arg(self.root.path())
-            .status();
+        // Then whatever else names the net's root, which no pid of the
+        // net's leads to any more.
+        provider_fakes::processes::kill_mentioning(&self.root.path().to_string_lossy());
     }
 }
 
@@ -4097,7 +4094,7 @@ pub async fn local_channel(
 /// A first prompt for a create or a resume.
 pub fn submission(id: &[u8], text: &str) -> wire::PromptSubmission {
     wire::PromptSubmission {
-        continued: false,
+        experimental: Default::default(),
         input_id: id.to_vec(),
         prompt: Some(PromptInput {
             text: text.to_owned(),

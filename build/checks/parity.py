@@ -12,9 +12,11 @@ turns that into each library's `deps` and holds what a test or binary
 names to it.
 
     parity.py --write    write build/crates.bzl (`just buckify`)
-    parity.py            fail when it is not what the manifests say, or when
+    parity.py            fail when it is not what the manifests say, when
                          a Cargo target (the library, a [[bin]], [[example]]
-                         or [[test]]) has no Buck2 target
+                         or [[test]]) has no Buck2 target, or when
+                         third-party/rust/BUCK fetches a crate or a revision
+                         Cargo.lock does not pin (scripts/third_party_lock.py)
 
     parity.py [--metadata cargo-metadata.json] [--buck buck-targets.json]
 
@@ -37,6 +39,7 @@ BUCK2 = (["sh"] if os.name == "nt" else []) + [str(ROOT / "scripts/buck2")]
 
 sys.path.insert(0, str(ROOT / "scripts"))
 import cargo_metadata as cargo  # noqa: E402
+import third_party_lock  # noqa: E402
 
 
 def cargo_metadata(path: str | None) -> dict:
@@ -155,7 +158,12 @@ def main() -> int:
         crate = package.removeprefix("crates/")
         rules.setdefault(crate, {})[name] = attributes
 
-    failures: list[str] = []
+    failures: list[str] = [
+        f"third-party/rust/BUCK: {failure}; run `just buckify`"
+        for failure in third_party_lock.disagreements(
+            third_party_lock.LOCK.read_text(), third_party_lock.BUCK.read_text()
+        )
+    ]
     for name, package in sorted(packages.items()):
         crate_rules = rules.get(name)
         if crate_rules is None:
@@ -188,7 +196,7 @@ def main() -> int:
         for failure in failures:
             print(f"  - {failure}")
         return 1
-    print(f"BUCK and Cargo agree on {len(packages)} crates")
+    print(f"BUCK and Cargo agree on {len(packages)} crates and on what Cargo.lock pins")
     return 0
 
 

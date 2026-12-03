@@ -66,15 +66,20 @@ ALLOWED_LOCAL = {
     # no interpreter or provider-protocol crates in its graph. redaction walks
     # wire descriptors and redacts free text without touching interpret.
     # highlight for the language of each file an agent changed, named by the
-    # same rule the clients colour it by.
-    "node": {"agent-dir", "analytics", "attachments", "core-ring", "daemon-core", "git-facts", "highlight", "journal", "link-layer", "log-file", "os", "redaction", "release", "settings", "store", "supervisor-core", "wire"},
+    # same rule the clients colour it by. installer for fetching a release:
+    # the supervisor's update downloads and checks a build as a client's
+    # first install does, through the one implementation.
+    "node": {"agent-dir", "analytics", "attachments", "core-ring", "daemon-core", "git-facts", "highlight", "installer", "journal", "link-layer", "log-file", "os", "redaction", "release", "settings", "store", "supervisor-core", "wire"},
     # How a host reaches its peers: links, what carries them, routing,
     # discovery and the device identity. It drives the forwarding and path
     # cores and tells the profile's core through a trait the daemon
-    # implements, so it has no store, settings, journal or agent in its
-    # graph, and a change to the daemon above it does not rebuild it.
-    # agent-dir for the clock and the local socket; analytics to count a
-    # check that broke.
+    # implements, so it has no settings or agent in its graph, and a change
+    # to node above it does not rebuild it. It speaks to that core in the
+    # core's own types (its inputs, ids, payloads and the trust a pairing
+    # changes), which live in daemon-core, so daemon-core is a dependency
+    # and through it the store and journal crates are in its graph: a change
+    # to any of the three rebuilds it. agent-dir for the clock and the local
+    # socket; analytics to count a check that broke.
     "link-layer": {"agent-dir", "analytics", "core-ring", "daemon-core", "os", "path-core", "relay-core", "socket-core", "wire"},
     # exe-resource in the build script, for amux.exe's manifest and version.
     "amux": {"agent", "agent-dir", "analytics", "client", "exe-resource", "log-file", "node", "os", "settings", "tui", "wire"},
@@ -232,7 +237,8 @@ SUPPORT_ALLOWED_LOCAL = {
     },
     # The testnet command: the control verbs and the client journeys, which
     # drive a served net from outside, the terminal client in tmux and its
-    # screens drawn through shot.
+    # screens drawn through shot (those two on Unix only: the terminal
+    # client is not built for Windows).
     "testnet": {
         "agent-dir", "net-harness", "node", "os", "provider-fakes", "shot", "source-tree", "test-chats",
         "tui",
@@ -255,7 +261,8 @@ SUPPORT_ALLOWED_LOCAL = {
     "fake-amux": {"agent-dir", "node", "os"},
     # Renders the terminal client's named states to PNG for review, and
     # its storybook, whose chats are recorded sessions replayed through the
-    # interpreters; os for the storybook's restart, an exec where there is one.
+    # interpreters; os for the storybook's restart, an exec. Built for Unix
+    # alone, as the terminal client is.
     "shot": {"interpret", "os", "settings", "source-tree", "tui", "ui-code", "ui-state", "ui-view", "wire"},
     # Replays a report's records with the models' properties judged at every
     # step: the daemon core from its checkpoint over its store, and each
@@ -270,9 +277,6 @@ SUPPORT_ALLOWED_LOCAL = {
         "core-ring", "daemon-core", "interpret", "journal", "models", "provider-fakes",
         "relay-core", "source-tree", "store", "supervisor-core", "ui-state", "wire",
     },
-    # The protocol's properties, explored over the real code: the store, the
-    # journal and the message types, each state-machine core, and the
-    # clients' session state.
     # The seeded chats the benchmarks play into every client, as the script
     # a fake provider plays them from, and the report each benchmark writes.
     "test-chats": {"provider-script"},
@@ -284,6 +288,9 @@ SUPPORT_ALLOWED_LOCAL = {
         "agent-dir", "client", "net-harness", "qualification", "test-chats", "tui",
         "ui-runtime", "wire",
     },
+    # The protocol's properties, explored over the real code: the store, the
+    # journal and the message types, each state-machine core, and the
+    # clients' session state.
     "models": {"agent-core", "daemon-core", "interpret", "journal", "path-core", "provider-script", "relay-core", "release", "socket-core", "store", "supervisor-core", "ui-state", "wire", "workspace-core"},
 }
 

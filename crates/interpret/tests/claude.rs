@@ -617,7 +617,13 @@ fn the_job_list_empties_when_claude_exits() {
         .expect("the fixture lists a job");
     let checkpoint = interpret::encode_checkpoint(&state);
 
-    let exited = Claude::step(&mut state, Event::ProviderExit { code: Some(0) });
+    let exited = Claude::step(
+        &mut state,
+        Event::ProviderExit {
+            code: Some(0),
+            signal: None,
+        },
+    );
     let listed: <Claude as Interpreter>::State = interpret::decode_checkpoint(&checkpoint).unwrap();
     let next = wire::AgentSpec {
         incarnation: spec.incarnation + 1,
@@ -956,7 +962,8 @@ fn failed_report(id: &[u8]) -> Event {
             end: Some(wire::child_report::End::Exited(wire::Exited {
                 ended: Some(wire::IncarnationEnd {
                     cause: wire::ExitCause::ProviderExited as i32,
-                    detail: Some("exit code 1".into()),
+                    exit_code: Some(1),
+                    ..Default::default()
                 }),
             })),
             ..Default::default()
@@ -1642,16 +1649,16 @@ fn a_subagents_frames_leave_the_main_thread_alone() {
     ];
     for frame in frames {
         let stepped = Claude::step(&mut state, frame);
-        if let Some((phase, snapshot)) = claude_snapshot(&stepped) {
+        if let Some((phase, _)) = claude_snapshot(&stepped) {
             let envelope = stepped.step.snapshot.as_ref().unwrap();
             assert_ne!(phase, wire::Phase::Working, "no turn starts");
             assert_eq!(envelope.settings().model.as_deref(), Some("claude-root"));
             assert_ne!(
-                snapshot.context.as_ref().map(|meter| meter.used_tokens),
+                envelope.context.as_ref().map(|meter| meter.used_tokens),
                 Some(1432)
             );
             assert_ne!(
-                snapshot.context.as_ref().map(|meter| meter.used_tokens),
+                envelope.context.as_ref().map(|meter| meter.used_tokens),
                 Some(999)
             );
             assert_ne!(
@@ -1692,6 +1699,80 @@ fn a_subagents_interruption_does_not_mark_the_turn() {
         })),
     );
     assert_eq!(turn_outcomes(&ended), [wire::TurnOutcome::Completed]);
+}
+
+/// A call the person interrupted ends cancelled, not failed, on the main
+/// thread as in a subagent: its failed result is the interruption, not the
+/// tool going wrong.
+#[test]
+fn an_interrupted_call_ends_cancelled_on_the_main_thread_as_in_a_subagent() {
+    use prost::Message as _;
+    let interrupted = "[Request interrupted by user for tool use]";
+    let mut state = idle_on_root();
+    let prompt = wire::claude_input::Of::Prompt(wire::PromptInput {
+        text: "go".into(),
+        ..Default::default()
+    });
+    Claude::step(&mut state, claude_input(b"p1", prompt));
+    Claude::step(
+        &mut state,
+        stream(json!({
+            "type": "assistant", "uuid": "ra1", "session_id": "s", "parent_tool_use_id": null,
+            "message": {
+                "id": "msg-ra1", "type": "message", "role": "assistant", "model": "claude-root",
+                "content": [
+                    {"type": "tool_use", "id": "toolu_main", "name": "Bash", "input": {"command": "sleep 60"}},
+                    {"type": "tool_use", "id": "toolu_agent", "name": "Agent",
+                        "input": {"description": "wait", "prompt": "Wait.", "subagent_type": "general-purpose"}},
+                ],
+                "usage": {"input_tokens": 10, "output_tokens": 5},
+            },
+        })),
+    );
+    Claude::step(
+        &mut state,
+        stream(json!({
+            "type": "system", "subtype": "task_started", "uuid": "t1", "session_id": "s",
+            "task_id": "a1", "task_type": "local_agent", "tool_use_id": "toolu_agent",
+            "description": "wait",
+        })),
+    );
+    Claude::step(
+        &mut state,
+        subagent_assistant(
+            "sa1",
+            json!([{"type": "tool_use", "id": "toolu_child", "name": "Bash", "input": {"command": "sleep 60"}}]),
+        ),
+    );
+    let result = |id: &str| {
+        json!({
+            "type": "user", "uuid": format!("u-{id}"), "session_id": "s",
+            "message": {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": id, "content": interrupted, "is_error": true},
+            ]},
+        })
+    };
+    let ended = Claude::step(&mut state, subagent(result("toolu_child")));
+    assert_eq!(
+        part_tool_states(&ended),
+        [("toolu_child".to_owned(), wire::ToolState::Cancelled)]
+    );
+    let mut main = result("toolu_main");
+    main["parent_tool_use_id"] = Value::Null;
+    let ended = Claude::step(&mut state, stream(main));
+    let main_states: Vec<_> = ended
+        .step
+        .items
+        .iter()
+        .filter(|item| item.key == "toolu_main")
+        .filter_map(
+            |item| match wire::ClaudeItem::decode(&item.body[..]).ok()?.kind? {
+                wire::claude_item::Kind::Tool(tool) => Some(tool.state()),
+                _ => None,
+            },
+        )
+        .collect();
+    assert_eq!(main_states, [wire::ToolState::Cancelled]);
 }
 
 /// Claude names the subagent that asks: the ask and the call it is for
@@ -1831,6 +1912,32 @@ fn a_subagents_ask_is_answered_and_it_is_stopped_from_its_chat() {
     assert!(
         jobs.iter().any(|job| job.key == "a1" && job.stopping),
         "{jobs:?}"
+    );
+    // Claude runs the subagent's turns itself: a prompt is refused, and
+    // nothing reaches Claude.
+    let prompted = Claude::step(
+        &mut state,
+        to_child(
+            b"in-3",
+            wire::claude_input::Of::Prompt(wire::PromptInput {
+                text: "hello".into(),
+                attachments: Vec::new(),
+            }),
+        ),
+    );
+    assert!(written(&prompted).is_empty(), "{:?}", prompted.effects);
+    assert!(
+        prompted.effects.iter().any(|effect| matches!(
+            effect,
+            Effect::Reply { input_id, verdict } if input_id.as_slice() == b"in-3"
+                && matches!(
+                    &verdict.of,
+                    Some(wire::send_input_response::Of::Rejected(rejected))
+                        if rejected.refusal() == wire::Refusal::Unsupported
+                )
+        )),
+        "the prompt is not refused: {:?}",
+        prompted.effects
     );
     let notified = Claude::step(
         &mut state,
@@ -2300,7 +2407,10 @@ fn a_subagent_that_ended_with_its_process_is_not_ended_again_by_the_resumed_noti
             "description": "wait", "is_backgrounded": true,
         })),
         agent_call_returns("Async agent launched successfully."),
-        Event::ProviderExit { code: Some(1) },
+        Event::ProviderExit {
+            code: Some(1),
+            signal: None,
+        },
     ] {
         let stepped = Claude::step(&mut state, event);
         launched = own_tool(&stepped, "toolu_agent").or(launched);
@@ -2763,11 +2873,10 @@ fn a_stopped_job_reads_stopping_until_claude_says_it_ended() {
 /// policy is gone reads amux's tool server as Claude reports it.
 #[test]
 fn a_withheld_tool_server_is_not_carried_into_the_next_incarnation() {
-    use prost::Message as _;
     let failed = |step: &wire::Step| {
         let snapshot = step.snapshot.as_ref().expect("a snapshot");
-        let body = wire::ClaudeSnapshot::decode(&snapshot.body[..]).unwrap();
-        body.servers
+        snapshot
+            .tool_servers
             .iter()
             .any(|server| server.status == wire::ToolServerStatus::Failed as i32)
     };
@@ -2804,7 +2913,7 @@ fn first_prompt_spec() -> wire::AgentSpec {
                     text: "Review the parser.".into(),
                     ..Default::default()
                 }),
-                continued: false,
+                experimental: Default::default(),
             })),
         }),
         ..Default::default()
@@ -2872,6 +2981,7 @@ fn a_prompt_that_wakes_claude_is_drawn_at_once_and_written_once() {
         Event::Exiting(wire::IncarnationEnd {
             cause: wire::ExitCause::Suspended as i32,
             detail: None,
+            ..Default::default()
         }),
     );
     let wake = wire::AgentSpec {
@@ -3123,7 +3233,13 @@ fn a_permission_granted_for_the_session_is_held_until_the_process_ends() {
     let mut granted = state.clone_via_checkpoint();
     Claude::step(&mut granted, allow(1));
     assert!(Claude::holds(&granted).session_grant);
-    Claude::step(&mut granted, Event::ProviderExit { code: Some(0) });
+    Claude::step(
+        &mut granted,
+        Event::ProviderExit {
+            code: Some(0),
+            signal: None,
+        },
+    );
     assert!(Claude::holds(&granted).nothing());
 }
 
@@ -3465,6 +3581,7 @@ fn a_suspensions_last_snapshot_says_idle() {
         Event::Exiting(wire::IncarnationEnd {
             cause: wire::ExitCause::Suspended as i32,
             detail: None,
+            ..Default::default()
         }),
     );
     let phase = stepped.step.snapshot.map(|snapshot| snapshot.phase());
@@ -3478,7 +3595,13 @@ fn a_suspensions_last_snapshot_says_idle() {
 #[test]
 fn a_providers_own_end_says_idle_unless_it_cut_a_turn_off() {
     let mut idle = started();
-    let stepped = Claude::step(&mut idle, Event::ProviderExit { code: None });
+    let stepped = Claude::step(
+        &mut idle,
+        Event::ProviderExit {
+            code: None,
+            signal: None,
+        },
+    );
     let phase = stepped.step.snapshot.map(|snapshot| snapshot.phase());
     assert!(
         phase.is_none_or(|phase| phase == wire::Phase::Idle),
@@ -3500,7 +3623,13 @@ fn a_providers_own_end_says_idle_unless_it_cut_a_turn_off() {
         stepped.step.snapshot.map(|snapshot| snapshot.phase()),
         Some(wire::Phase::Working)
     );
-    let stepped = Claude::step(&mut working, Event::ProviderExit { code: None });
+    let stepped = Claude::step(
+        &mut working,
+        Event::ProviderExit {
+            code: None,
+            signal: None,
+        },
+    );
     let phase = stepped.step.snapshot.map(|snapshot| snapshot.phase());
     assert_eq!(phase, Some(wire::Phase::Starting), "a turn was cut off");
 }
@@ -3522,7 +3651,13 @@ fn a_providers_own_end_while_a_subagent_runs_says_work_was_cut_off() {
         })),
     );
     assert!(!state.shared().is_busy(), "the agent's own turn is over");
-    let stepped = Claude::step(&mut state, Event::ProviderExit { code: None });
+    let stepped = Claude::step(
+        &mut state,
+        Event::ProviderExit {
+            code: None,
+            signal: None,
+        },
+    );
     let phase = stepped.step.snapshot.map(|snapshot| snapshot.phase());
     assert_eq!(
         phase,

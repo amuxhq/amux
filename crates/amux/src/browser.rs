@@ -61,6 +61,7 @@ use anyhow::{Context as _, Result};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use bytes::{Buf as _, BufMut as _};
+use client::{Installation, RpcError, Surface};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
@@ -81,16 +82,8 @@ const MOST_IN: u32 = 96 * 1024 * 1024;
 /// The revision of the framing this bridge speaks, sent in its greeting.
 const FRAMING: u32 = 2;
 
-/// What the surface header names this client as.
-const SURFACE: &str = "browser";
-
 /// The front door's target name; any other target is a profile's id in hex.
 const INSTALLATION: &str = "installation";
-
-/// The authority the bridge's own call to the front door is made with: the
-/// node behind the socket answers it, as the client crate's own calls to
-/// the node.
-const NODE: &str = "amux.local";
 
 /// Why a call from an extension written for framing 1 is refused.
 const OUTDATED: &str =
@@ -225,7 +218,7 @@ async fn forward(
     let mut request = tonic::Request::new(body);
     request.metadata_mut().insert(
         wire::SURFACE_HEADER,
-        tonic::metadata::AsciiMetadataValue::from_static(SURFACE),
+        tonic::metadata::AsciiMetadataValue::from_static(Surface::Browser.word()),
     );
     let mut stream = grpc
         .server_streaming(request, path, Raw)
@@ -274,10 +267,13 @@ fn end(id: u64, status: &tonic::Status) -> Value {
 type Route = (String, String);
 
 /// The channels to the front door and each profile's socket, one per
-/// target and authority, opened on first use and kept.
+/// target and authority, opened on first use and kept. The bridge's own
+/// question, which socket a profile has, is asked through the client
+/// library on a front door of its own, also opened on first use.
 struct Routes {
     sockets: Sockets,
     open: Mutex<HashMap<Route, Channel>>,
+    door: Mutex<Option<Installation>>,
 }
 
 impl Routes {
@@ -285,6 +281,7 @@ impl Routes {
         Routes {
             sockets,
             open: Mutex::new(HashMap::new()),
+            door: Mutex::new(None),
         }
     }
 
@@ -298,16 +295,15 @@ impl Routes {
             INSTALLATION => self.sockets.front_door.clone(),
             profile => self.profile_socket(profile).await?,
         };
-        self.dial(route, &path, origin).await
+        self.dial(route, path, origin).await
     }
 
     async fn dial(
         &self,
         route: Route,
-        path: &std::path::Path,
+        path: PathBuf,
         origin: Endpoint,
     ) -> Result<Channel, tonic::Status> {
-        let path = path.to_owned();
         let channel = origin
             .connect_with_connector(tower::service_fn(move |_| {
                 let path = path.clone();
@@ -325,26 +321,29 @@ impl Routes {
 
     /// A profile's client socket, as the front door names it.
     async fn profile_socket(&self, profile: &str) -> Result<PathBuf, tonic::Status> {
-        use wire::installation_service_client::InstallationServiceClient;
-        let door_route = (INSTALLATION.to_owned(), NODE.to_owned());
-        let open = self.open.lock().await.get(&door_route).cloned();
-        let door = match open {
-            Some(door) => door,
-            None => {
-                let front_door = self.sockets.front_door.clone();
-                self.dial(door_route, &front_door, origin(NODE)?).await?
-            }
-        };
-        let profiles = InstallationServiceClient::new(door)
-            .list_profiles(wire::ListProfilesRequest {})
+        let profiles = self
+            .door()
             .await?
-            .into_inner()
-            .profiles;
+            .list_profiles()
+            .await
+            .map_err(RpcError::into_status)?;
         profiles
             .into_iter()
             .find(|candidate| hex(&candidate.id) == profile)
             .map(|found| PathBuf::from(found.socket_path))
             .ok_or_else(|| tonic::Status::not_found(format!("no profile {profile}")))
+    }
+
+    async fn door(&self) -> Result<Installation, tonic::Status> {
+        let mut door = self.door.lock().await;
+        if let Some(open) = door.as_ref() {
+            return Ok(open.clone());
+        }
+        let open = Installation::connect(&self.sockets.front_door, Surface::Browser)
+            .await
+            .map_err(RpcError::into_status)?;
+        *door = Some(open.clone());
+        Ok(open)
     }
 }
 

@@ -948,7 +948,7 @@ pub async fn dispatch(net: &mut Net, control: Control) -> Result<Value, NetError
                         "incarnation": agent.incarnation,
                         "exit_cause": (agent.lifecycle() == wire::Lifecycle::Exited)
                             .then(|| agent.exit_cause().as_str_name().trim_start_matches("EXIT_CAUSE_").to_owned()),
-                        "exit_detail": agent.exit_detail(),
+                        "exit_detail": agent.exit_words(),
                         "title": agent.title(),
                         // A provider subagent's own id at its provider,
                         // which a stop of it names.

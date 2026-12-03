@@ -311,20 +311,21 @@ _amux_test = rule(
     } | re_test_common.test_args(),
 )
 
-def _test(name, env, run_env, labels, timeouts, whole_worker = False, harness = True, linux_only = False, runs = {}, **binary):
+def _test(name, env, run_env, labels, timeouts, whole_worker = False, harness = True, linux_only = False, runs = {}, target_compatible_with = [], **binary):
     """A test binary `name` built from `binary` (rust_binary's attributes),
     run by the test runner with `run_env` and the compile-time `env`, as
     the prelude's rust_test runs with both. Each of `runs` is another test
     target running the same binary: its name to a dict of the `env` it adds
-    and the `filters` that select its tests."""
+    and the `filters` that select its tests. `target_compatible_with` says
+    which platforms build it at all."""
     rustc_flags = (["--test"] if harness else []) + binary.pop("rustc_flags", [])
     platform = host_platform(purpose = "testing")
-    compatible = []
+    compatible = target_compatible_with
     if linux_only:
         # Built and run for Linux from any machine, so a Mac sends it to
         # the build host's worker; skipped when no Linux worker is in reach.
         platform = "root//build/platforms:linux-testing-dev"
-        compatible = ["root//build/constraints:linux-workers"]
+        compatible = ["root//build/constraints:linux-workers"] + compatible
         labels = labels + ["linux-only"]
     native.rust_binary(
         name = name + "-binary",
@@ -484,6 +485,7 @@ def amux_rust_library(
         unit_tests = True,
         tool = False,
         visibility = ["PUBLIC"],
+        target_compatible_with = [],
         **kwargs):
     """A crate's library, and its unit tests unless `unit_tests = False`.
 
@@ -498,6 +500,8 @@ def amux_rust_library(
     with and `test_run_env` what they run with.
     `tool = True` for a test harness's or build tool's library, which
     builds with test features on, as its binaries do.
+    `target_compatible_with` says which platforms build the library and its
+    unit tests at all.
     """
     amux_cargo_package()
     crate = _crate_name()
@@ -523,6 +527,7 @@ def amux_rust_library(
         env = _env(crate, version, env),
         default_target_platform = host_platform(purpose = "testing" if tool else "shipping"),
         visibility = visibility,
+        target_compatible_with = target_compatible_with,
         **(common | kwargs)
     )
     if unit_tests and not proc_macro:
@@ -541,6 +546,7 @@ def amux_rust_library(
             edition = common["edition"],
             features = common["features"],
             rustc_flags = rustc_flags,
+            target_compatible_with = target_compatible_with,
         )
 
 def amux_rust_test(

@@ -45,27 +45,17 @@ interface CloudService {
     suspend fun removeDevice(id: AccountId, host: HostId)
 }
 
-/** Platform push device registration payload. */
+/**
+ * Where this phone's notifications go: its FCM registration token, and which
+ * of the service's environments issued it.
+ */
 data class PushDevice(
     val token: String,
     val environment: Environment,
-    val transport: String = "fcm",
 ) {
-    enum class Environment(val wireValue: String) {
-        Sandbox("sandbox"),
-        Production("production"),
-    }
-
-    companion object {
-        fun fromBytes(
-            token: ByteArray,
-            environment: Environment,
-            transport: String = "fcm",
-        ): PushDevice = PushDevice(
-            token = hexEncode(token),
-            environment = environment,
-            transport = transport,
-        )
+    enum class Environment {
+        Sandbox,
+        Production,
     }
 }
 

@@ -62,7 +62,8 @@ below) and `answers`
 the act moved).
 
 `amux_runtime_start` takes a `StartConfig` and blocks until every profile's
-store is open. A desktop app hosts nothing: `amux_install` takes
+store is open. A desktop app hosts nothing: its first request is
+`StatelessRequest::Install` through `amux_request`, which takes
 `InstallOptions` (the app's own copy of `amux`, whether a fresh install
 starts at login) and blocks, off the main thread, until amux answers,
 answering an `Installed`; then `amux_runtime_attach` takes an `AttachConfig`
@@ -70,7 +71,7 @@ and attaches to that daemon. An attached runtime answers the same calls over
 the daemon's sockets; those only a hosted installation can answer (pairing
 from this device, its roster, a bearer, which profiles trust a host) answer
 `{"Err": ..}` saying the app is attached, and lifecycle inputs do nothing. On
-the Mac, `amux_check_for_update` takes an `UpdateCheck` and blocks, off the
+the Mac, `StatelessRequest::CheckForUpdate` takes an `UpdateCheck` and blocks, off the
 main thread, until a newer app from the Mac feed is staged, answering an
 `AppUpdate`, or `null` when the app is current (docs/MAC.md). Every call that blocks until the cores have done something
 steps them on the calling thread while it waits, so it may be made from the
@@ -84,39 +85,63 @@ anything up. Every delta, the opening too, carries the rows of the keys it
 hands over. Close every chat
 before its profile, and every profile before stopping the runtime.
 
-## The profile registry
+## Requests
 
-The installation's registry, by profile id, each an act answering under its
-ticket: `amux_runtime_create_profile`, `amux_runtime_delete_profile` (the
-installation keeps at least one), `amux_runtime_bind` (a sign-in's opaque
-session token; a named profile is adopted even when it paired machines before,
-null lets the registry pick the account's own profile, else one that holds
-nothing, else a new one), `amux_runtime_sign_in` / `amux_runtime_cancel_sign_in`
-(device-flow sign-in through the daemon's `InstallationService.SignIn`,
-delivering `sign_in_code` in `amux_runtime_step`), `amux_runtime_sign_out`
-(the profile stays tied to its account), `amux_runtime_access_token` (the
-profile's stored opaque session token as a bearer for the account service),
-`amux_runtime_refresh_entitlement` (asks what the account buys now, so a
-purchase lifts the relay's tier at once), `amux_runtime_host_id` (the id a
-notification for the profile is addressed to),
-`amux_runtime_want_notifications` (the public key notifications are sealed to,
-or null to take the wish back; memory-only, so the app says it at every start)
-and `amux_runtime_trusting_profiles`
-(every profile whose trust store holds a host, oldest first); a driving build's
-`amux_runtime_offer_pairing` opens pairing mode on a profile and answers its
-pairing link, so tests can pair two profiles. `amux_runtime_discovered` hands
+A handle's operations are cases of two enums in `app-runtime::values`, not
+functions of their own. `amux_runtime_request(rt, request_json)` takes a
+`RuntimeRequest` and returns its answer at once; `amux_runtime_act(rt,
+act_json)` takes a `RuntimeAct` and returns a ticket, whose answer a later
+`amux_runtime_step` hands over in `answers`, after the deltas of what it
+moved. An open profile is asked the same way: `amux_profile_request(profile,
+request_json)` takes a `ProfileRequest` and `amux_profile_act(profile,
+act_json)` a `ProfileAct`, whose answer comes after what it moved in the
+fleet; and so is an open chat, with the review page open on it:
+`amux_session_request(chat, request_json)` takes a `ChatRequest` and
+`amux_session_act(chat, act_json)` a `ChatAct`, whose answer comes after what
+it moved in the chat. `amux_request(request_json)` takes a `StatelessRequest`,
+for what needs no handle. Every answer is `{"Ok": answer}` or
+`{"Err": reason}`; each case's documentation says what its answer holds. A
+request that does not read as its enum answers `Err` saying why, under its
+ticket for an act. A request on a runtime that has stopped, or a profile or
+chat closed, answers `{"Err":"the runtime has stopped"}`, and an act on one
+answers ticket 0. A null pointer returned means the call itself failed.
+
+What carries bytes keeps a call of its own, so the bytes cross as bytes
+rather than as a JSON array of numbers: `amux_session_put_blob` stores an
+attachment's bytes (a ticket answering `{"Ok": BlobRef}`),
+`amux_session_blob` hands them back as `AmuxBytes` once fetched, and
+`amux_profile_submit_report` sends a report with its frozen frame.
+
+The installation's registry, by profile id, is made of acts:
+`CreateProfile`, `DeleteProfile` (the installation keeps at least one),
+`Bind` (a sign-in's opaque session token; a named profile is adopted even
+when it paired machines before, none lets the registry pick the account's own
+profile, else one that holds nothing, else a new one), `SignIn` (device-flow
+sign-in through the daemon's `InstallationService.SignIn`, delivering
+`sign_in_code` in `amux_runtime_step` under the act's ticket; the request
+`CancelSignIn` gives it up), `SignOut` (the profile stays tied to its
+account), `AccessToken` (the profile's stored opaque session token as a
+bearer for the account service), `RefreshEntitlement` (asks what the account
+buys now, so a purchase lifts the relay's tier at once), `HostId` (the id a
+notification for the profile is addressed to), `WantNotifications` (the
+public key notifications are sealed to, or none to take the wish back;
+memory-only, so the app says it at every start) and `TrustingProfiles`
+(every profile whose trust store holds a host, oldest first); a driving
+build's `OfferPairing` opens pairing mode on a profile and answers its
+pairing link, so tests can pair two profiles. The request `Discovered` hands
 the whole set the phone's own browser found on the local network, which only
 the system may browse, to every profile.
 
-`amux_runtime_list_sources(rt, profile)` keeps a source open for every listed
-agent of the profile on screen, and only for the chats that open for every
-other profile; null, for the app in the background, lists none.
+The request `ListSources` keeps a source open for every listed agent of the
+profile on screen, and only for the chats that open for every other profile;
+none, for the app in the background, lists none. `SourcePolicyListed` says
+whether a profile lists every agent now.
 
 Product analytics ([what is sent](../../docs/guide/understand/what-amux-sends.md)) is the
 runtime's; the app tells it what only the app knows.
-`amux_runtime_set_telemetry(rt, on)` follows the app's Share Usage setting
+The request `SetTelemetry` follows the app's Share Usage setting
 (the start's `StartConfig.telemetry` is its first value), and off holds back
-what is waiting too. `amux_runtime_set_auto_reports(rt, on)` follows the
+what is waiting too. `SetAutoReports` follows the
 app's Send Automatic Reports setting (first value `StartConfig.auto_reports`):
 whether a report a check takes is sent to the account on its own.
 `amux_runtime_feed(rt, input_json, &error)` feeds the
@@ -127,9 +152,9 @@ checkpoints every profile's core at a passive WAL checkpoint of its store and
 returns once each checkpoint is on the drive; `"NetworkChanged"` binds every
 profile's link socket afresh, so its links move to the new network with
 their QUIC connections, tells every path machine to probe its paths again,
-and writes a `rebind` line to the link log saying so. `amux_runtime_record(rt, profile, event_json)` records a
-`UsageEvent` (the paywall opening, a purchase starting) on that profile, or on
-every profile when `profile` is null. Only a published build sends; every
+and writes a `rebind` line to the link log saying so. The request `Record` records a
+`UsageEvent` (the paywall opening, a purchase starting) on a profile, or on
+every profile when it names none. Only a published build sends; every
 other build records nothing unless `AMUX_ANALYTICS_URL` names a server.
 
 ## Setting up a computer
@@ -139,37 +164,37 @@ to, in the steps and order the daemon keeps, the same ones the terminal
 shows. An attached runtime names itself `mac` to the daemon on every call,
 so the client opening and each step counted say which app it was.
 
-The installation's settings are the runtime's: `amux_runtime_settings`
+The installation's settings are the runtime's: the act `Settings`
 answers `MachineSettings` (the machine's name, start at login where the
 install has a supervisor, keep awake, repositories, usage counts and automatic
-reports) and `amux_runtime_update_settings` applies a `SettingsChange` at
+reports) and `UpdateSettings` applies a `SettingsChange` at
 once, answering the settings it left. The repositories are the folders the
-config pins, changed only by pinning one (`amux_profile_pin_folder`); where
+config pins, changed only by pinning one (`ProfileAct::PinFolder`); where
 Claude Code and Codex ran lately is the History folders of the machine's own
-host entry. `amux_runtime_web_sign_in_link(rt, profile, path)` answers a
+host entry. `WebSignInLink` answers a
 one-time link that signs the browser in to the profile's account and opens
 `path` (`/offer` after a sign-in on this computer).
 
-The steps are a profile's: `amux_profile_watch_onboarding` follows them,
+The steps are a profile's: the request `WatchOnboarding` follows them,
 handing over an `OnboardingState` (each step's state, whether finishing
 was dismissed, and the
 shared `OnboardingView` with where it opens and how many steps are left)
-whenever they move; `amux_profile_answer_onboarding` tells the daemon an
+whenever they move; the act `AnswerOnboarding` tells the daemon an
 `OnboardingAnswer` (a step shown, done or skipped, finishing dismissed, a
 sign-in offer shown) and answers the state after it.
-`amux_onboarding_next` applies the shared rule for the step after another.
+`StatelessRequest::OnboardingNext` applies the shared rule for the step after another.
 Pairing a phone opens a window that takes the PIN or the
-QR code's secret: `amux_profile_open_pairing(profile, ttl_seconds)` closes
+QR code's secret: the act `OpenPairing { ttl_seconds }` closes
 any window open, opens one and answers its `PairingWindowView` (PIN, QR
 link, lifetime), and hands over a `PairingStatusView` (open, a phone
 joining, locked out after wrong PINs, the device paired) as it moves, until
-`amux_profile_close_pairing`.
+the act `ClosePairing`.
 
 ## Views and deltas
 
 A fleet and a chat each open with the whole of what they show, and then
-hear what moved. `amux_fleet_opening(profile)` answers a `FleetDelta` with
-home's sections and every host; `amux_session_opening(chat)` a `ChatDelta`
+hear what moved. The profile request `FleetOpening` answers a `FleetDelta`
+with home's sections and every host; the chat request `Opening` a `ChatDelta`
 with every key, the frame, the head ask, the overview, the settings and the
 agents its rows open. No
 step hands over a delta for either before its opening. After it, a step
@@ -192,8 +217,8 @@ by `Splices`: each, top first, takes the rows `removed` out after the row
 sides hold never trade places. `Reload` hands over every id. A delta's
 `rows` are every row inserted and every held row whose content moved, so the
 host reads none as it draws.
-`amux_session_toggle_turn_id(chat, turn)` opens or closes a finished turn by
-the `turn` its line names: the line reads open at once, and a turn whose
+The chat request `ToggleTurn(turn)` opens or closes a finished turn by the
+`turn` its line names: the line reads open at once, and a turn whose
 work this device does not hold is read in behind, its rows spliced in under
 the line as they land; with the agent's host out of reach the line reads
 `unreachable` and the turn stays folded until it is closed and opened again.
@@ -202,8 +227,9 @@ between what opened it and its newest items, as one `EarlierWork` row (id
 `earlier-work:<turn>`, worded "Earlier work"); the same call with the `turn`
 it names opens and closes it as it does a turn's line, the work spliced in
 under the row as it is read.
-`amux_session_toggle_run` and `amux_session_toggle_group` open runs and
-groups of subagent calls, by any of their rows.
+`ToggleRun` and `ToggleGroup` open runs and groups of subagent calls, by any
+of their rows; `RowsFor` reads rows by key, for a row drawn for the first
+time or after a reload.
 
 A row that opens an agent (a subagent's or a child's call) carries its id
 in `opens`; the delta's `agents` says how each such agent stands, from the
@@ -213,34 +239,55 @@ though no row changes. Tapping the row opens that agent's chat with
 
 What a view folds is held in Rust, so a read needs nothing passed in: a chat
 draws the calls of one turn that opened several agents as one row until
-`amux_session_toggle_group` opens it, and draws each run folded to its
-newest step until `amux_session_toggle_run` opens it, and keeps an open run open as it grows, pages in older steps or
-trims its oldest; it folds each finished turn until
-`amux_session_toggle_turn_id` opens it; a fleet lists a family's members under its root once
-`amux_fleet_toggle_family` opens it, narrowed by the last `amux_fleet_filter`.
+`ToggleGroup` opens it, and draws each run folded to its newest step until
+`ToggleRun` opens it, and keeps an open run open as it grows, pages in older
+steps or trims its oldest; it folds each finished turn until `ToggleTurn`
+opens it, except one that ends while the reader is in history, which stays
+open; a fleet lists a family's members under its root once
+the request `ToggleFamily` opens it, narrowed by the last `Filter`.
 Each change is handed over by the next step.
 
-The host says where its reader is with `amux_session_follow(chat, following)`:
+The host says where its reader is with the chat request `Follow(following)`:
 false when the reader leaves the newest row, true on the return. In history
 the window stays put, arrivals are held apart and the frame's `arrivals_held`
 says so; the return releases them, or reloads the newest rows when more
 arrived than the window holds.
 
-Other reads return at once: `amux_fleet_card`, `amux_fleet_family`,
-`amux_fleet_settle_warning` (what settling an agent costs, and so whether to
-ask first),
-`amux_runtime_source_policy_listed`. Some reads need
+Other chat requests answer at once: `KeptDraft` (the draft this device kept
+for the agent), `KeepDraft` (keeps the composer's draft past the chat and the
+app; an empty one is forgotten), `DraftOf` (a queued or sent prompt as the
+draft it came from, for a withdraw or an edit), `Discard` (forgets a
+not-confirmed input), `AttachmentRefusal` (why an attachment would be refused
+before anything of it is stored), `BlobFailed` and `FetchBlob` (whether an
+attachment's fetch failed, and fetching it again). Other profile requests
+answer at once: `Card`, `Family`, `SettleWarning`
+(what settling an agent costs, and so whether to ask first) and
+`SetForeground`, which closes every agent's stream as the app leaves the
+foreground and reopens them on its return. Some requests need
 no handle, because they are the shared rules applied to values the phone
-already holds: `amux_agent_name_problem` (why a name cannot name an agent),
-`amux_new_agent_settings` and `amux_new_agent_pick` (a new agent's pickers
-from a host's catalogue), and `amux_form_problems` (each field's
-`FieldProblem` for a form's `FormField`s and the `FormValue`s entered).
+already holds, and go through `amux_request` as a `StatelessRequest`:
+`AgentNameProblem` (why a name cannot name an agent), `NewAgentSettings` and
+`NewAgentPick` (a new agent's pickers from a host's catalogue),
+`FormProblems` (each field's `FieldProblem` for a form's `FormField`s and the
+`FormValue`s entered), `CommandMatches` (the agent's commands matching the
+word a draft ends in), `PastesAsAttachment` and `AttachmentLimit`.
+
+The phone apps' calls on the account service go the same way, as
+`StatelessRequest::Account` with an `AccountRequest`: the page a browser
+sign-in opens and redeeming what it comes back with, the entitlement, a
+store's signed purchase, a device's notifications, and deleting the account.
+Each takes the service's base URL and, but for the sign-in, the account's
+session token, which the app keeps; it blocks until the service answers, so
+it is made off the main thread, and answers an `AccountReply`: what the call
+came to, or the `AccountFailure` the app words. docs/CLOUD.md has the calls.
+`SubscriptionsPage` answers, without a call, the store's own page that stops
+a subscription bought through it.
 
 Code is coloured the same way, by the shared view's highlighting
 (`ui-code`, beside `ui-view`):
-`amux_highlight_block(code, info, streaming)` for a fenced block of an
+`HighlightBlock` for a fenced block of an
 agent's markdown, which the app parses itself, and
-`amux_highlight_patch(path, hunks)` for one file's `[PatchHunk]` in an edit
+`HighlightPatch` for one file's `[PatchHunk]` in an edit
 ask, each hunk coloured apart from the others. Each
 answers a `HighlightedCode`, lines of `CodeRun`s tagged with a `TokenKind`
 that the app maps to its own palette. Either can be called from any thread.
@@ -254,59 +301,54 @@ block is finished, and finished code is kept by content in Rust.
 
 Acts that wait on the agent return a ticket at once (0 when the handle is
 gone), and their JSON result comes back in a later step's answers under it:
-`amux_session_act` (a `ChatAct`: sending a draft, running one that may be
-one of the client's own commands, answering an ask by choice index, by one
-`QuestionResponse` per question or by one `FormValue` per field, replying
-instead, a pick from the settings view, withdrawing, steering or resending a
-prompt, interrupting, stopping a job, switching back, resuming with the
-exited composer's draft and paging older rows; `ChatAct` says what each
-answers), `amux_session_put_blob`, `amux_session_open_overview` (the changed files for
-a `Comparison`, as the agent's host lists them when the overview opens),
-`amux_profile_host_catalogue` (what a provider offers on a
-host with no agent running, for the new-agent screen),
-`amux_profile_begin_pair` (a PIN or a pairing
-link: reaches and authenticates the machine, answering its name and
-fingerprint), `amux_profile_confirm_pair` and `amux_profile_abandon_pair`
-(the person's decision), `amux_profile_offer_sign_in` (offers a paired
-machine, by host id, this profile's account) and
-`amux_profile_answer_sign_in_offer` (a `SignInAnswer`, answering a
-`SignInOfferOutcome`: `SignedIn` with the profile's `ProfileView` once it is
-signed in to the offered account, `Declined` once the offer ended, or
-`Unreachable` when the machine that offered could not be reached, whose offer
-stands while it keeps it), `amux_profile_unpair`, `amux_profile_roster` (this
-device's identity in the profile and the machines it trusts),
-`amux_profile_create_agent`, `amux_profile_directories`,
-`amux_profile_agent_act` (rename, stop, delete),
-`amux_profile_delete_warning` (what a delete does to the agent's workspace,
-as its host previews it), `amux_profile_dump` (the one dump, saved or sent) and
-`amux_profile_submit_report` (writes the report around that dump and sends
-it, answering a `ReportSent`).
-`amux_session_discard` forgets a not-confirmed input at once, and
-`amux_profile_set_foreground(profile, foreground)` closes every agent's
-stream as the app leaves the foreground and reopens them on its return.
+`amux_session_act`, whose `ChatAct` cases are sending a draft, running one
+that may be one of the client's own commands, answering an ask by choice
+index, by one `QuestionResponse` per question or by one `FormValue` per
+field, replying instead, a pick from the settings view, withdrawing, steering
+or resending a prompt, interrupting, stopping a job, resuming with the exited
+composer's draft, paging older rows, `OpenOverview` (the changed files for a
+`Comparison`, as the agent's host lists them when the overview opens) and the
+review page's acts below; `amux_session_put_blob`; and `amux_profile_act`,
+whose `ProfileAct` cases are: `HostCatalogue` (what
+a provider offers on a host with no agent running, for the new-agent
+screen), `BeginPair` (a PIN or a pairing link: reaches and authenticates the
+machine, answering its name and fingerprint), `ConfirmPair` and
+`AbandonPair` (the person's decision), `OfferSignIn` (offers a paired
+machine, by host id, this profile's account), `AnswerSignInOffer` (a
+`SignInAnswer`, answering a `SignInOfferOutcome`: `SignedIn` with the
+profile's `ProfileView` once it is signed in to the offered account,
+`Declined` once the offer ended, or `Unreachable` when the machine that
+offered could not be reached, whose offer stands while it keeps it),
+`Unpair`, `Roster` (this device's identity in the profile and the machines it
+trusts), `CreateAgent`, `Directories`, `PinFolder`, `AgentAct` (rename,
+settle, pin, delete), `DeleteWarning` (what a delete does to the agent's
+workspace, as its host previews it), `Dump` (the one dump, saved or sent),
+`AnswerOnboarding`, `OpenPairing` and `ClosePairing`.
+`amux_profile_submit_report` writes the report around that dump and sends
+it, answering a `ReportSent`; it is a call of its own because the frozen
+frame crosses as bytes, as an attachment's do.
 
 ## The review page
 
-`amux_review_*` act on the review page open on an `AmuxChat`, which needs
-the reviews experiment on the agent's host. `amux_review_open(chat,
-base_branch, refresh)` opens it, or opens it again (`base_branch` picks the
-base anew, `refresh` takes a snapshot even with drafts); from then the
-chat's deltas carry the page whole (`review`) whenever it moved, until
-`amux_review_close`. The app draws it as handed: `amux_review_files(chat,
-paths)` fetches the bodies the page lists in `to_fetch` (null for all of
-them), `amux_review_context(chat, ask)` loads a gap's `ReviewContextAsk`,
-and `amux_review_edit(chat, changes)` makes a JSON array of
+The review page open on an `AmuxChat`, which needs the reviews experiment on
+the agent's host, is asked through the chat's own calls. The act
+`OpenReview { base_branch, refresh }` opens it, or opens it again
+(`base_branch` picks the base anew, `refresh` takes a snapshot even with
+drafts); from then the chat's deltas carry the page whole (`review`)
+whenever it moved, until the request `CloseReview`. The app draws it as
+handed: the act `ReviewFiles(paths)` fetches the bodies the page lists in
+`to_fetch` (all of them when `paths` is empty), `ReviewContext(ask)` loads a
+gap's `ReviewContextAsk`, and `EditReview(changes)` makes a list of
 `ReviewChange`s all or none, with no page open too, as the chip's ✕ does.
-Those return tickets answered with a `ReviewOutcome`; `amux_review_round(
-chat, sent)` returns one answered with the `ReviewPage` of the round a sent
-review closed, or null once the host no longer holds it. Three return at
-once: `amux_review_choose(chat, choice)` takes a `ReviewChoice` (a view, a
-file folded or opened, an outdated comment opened or folded),
-`amux_review_page(chat)` answers the open page, and
-`amux_review_anchor(chat, from, to)` the `ReviewAnchor` a selection of the
-last page's rows comments on, or null for one with no line or across
-files. The composer's chip comes with the chat's frame (`review_chip`), and
-a send with it is the `SendWithReview` act.
+Those answer a `ReviewOutcome`; `ReviewRound(sent)` answers the `ReviewPage`
+of the round a sent review closed, by the `SentReviewRef` its attachment
+draws with, or null once the host no longer holds it. Three are requests
+that answer at once: `ChooseInReview(choice)` takes a `ReviewChoice` (a
+view, a file folded or opened, an outdated comment opened or folded),
+`ReviewPage` answers the open page, and `ReviewAnchor { from, to }` the
+`ReviewAnchor` a selection of the last page's rows comments on, or null for
+one with no line or across files. The composer's chip comes with the chat's
+frame (`review_chip`), and a send with it is the `SendWithReview` act.
 
 ## Ownership
 

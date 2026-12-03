@@ -519,22 +519,15 @@ impl Book {
     }
 }
 
-/// Becomes the rebuilt binary, on the same story.
+/// Becomes the rebuilt binary, on the same story: an exec, since the
+/// storybook, like the terminal client it draws, is built for Unix alone.
 fn restart(exe: &Path, book: &Book) -> anyhow_free::Result {
     let mut command = Command::new(exe);
     command.args(["--watch", "--story", book.story().id]);
-    // Where there is an exec, this process becomes the rebuilt binary.
-    // Windows has none (its stand-in starts a detached successor, with no
-    // console to draw in), so the rebuilt binary runs in the foreground and
-    // this process leaves with its status.
-    if os::process::EXEC_KEEPS_PID {
-        return match os::process::exec_or_spawn(command, &[]) {
-            Err(error) => Err(error.into()),
-            Ok(_) => unreachable!("an exec returns only on failure"),
-        };
+    match os::process::exec_or_spawn(command, &[]) {
+        Err(error) => Err(error.into()),
+        Ok(_) => unreachable!("an exec returns only on failure"),
     }
-    let status = command.status()?;
-    std::process::exit(status.code().unwrap_or(1));
 }
 
 fn root() -> PathBuf {

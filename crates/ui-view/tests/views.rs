@@ -45,7 +45,7 @@ fn body(kind: Kind, tool: Option<(&str, bool)>, text: bool) -> Vec<u8> {
         }
         .encode_to_vec(),
         (Kind::Codex, None) => wire::CodexItem {
-            kind: Some(codex::Kind::Prompt(wire::Prompt { continued: false })),
+            kind: Some(codex::Kind::Prompt(wire::Prompt::default())),
         }
         .encode_to_vec(),
         (_, Some((name, explore))) => {
@@ -71,7 +71,7 @@ fn body(kind: Kind, tool: Option<(&str, bool)>, text: bool) -> Vec<u8> {
         }
         .encode_to_vec(),
         (_, None) => wire::ClaudeItem {
-            kind: Some(claude::Kind::Prompt(wire::Prompt { continued: false })),
+            kind: Some(claude::Kind::Prompt(wire::Prompt::default())),
         }
         .encode_to_vec(),
     }
@@ -306,15 +306,15 @@ proptest! {
             // open_below only for the oldest run, and only while older
             // history exists.
             let transcript = state.transcript();
-            let first = rows
+            let oldest = rows
                 .iter()
                 .find_map(|row| row.run.as_ref())
-                .map(|run| &run.first);
+                .map(|run| &run.last);
             for row in &rows {
                 if let Some(run) = &row.run
                     && run.open_below
                 {
-                    prop_assert_eq!(Some(&run.first), first);
+                    prop_assert_eq!(Some(&run.last), oldest);
                     prop_assert!(transcript.has_older());
                 }
             }
@@ -347,9 +347,12 @@ fn a_folded_run_draws_at_its_newest_step_and_opens_by_any_step() {
         let last = rows.iter().find(|row| row.order == 8).unwrap();
         let run = last.run.as_ref().unwrap();
         assert!(run.is_last());
-        assert_eq!((run.first.as_str(), run.steps), ("k4", 5));
+        assert_eq!((run.last.as_str(), run.steps), ("k8", 5));
         // Every step reads the same file, which counts once.
-        assert_eq!(run.counts.as_ref().unwrap().reads, 1);
+        let ui_view::Placement::Folded { counts, .. } = &last.placement else {
+            panic!("{:?}", last.placement);
+        };
+        assert_eq!(counts.reads, 1);
         // Opened by one of its steps.
         let open: HashSet<Key> = ["k6".to_owned()].into();
         let orders: Vec<u64> = rows_in(&state, 4..=8, &open)
@@ -788,9 +791,7 @@ fn full_snapshot(
             wire::ClaudeSnapshot {
                 asks,
                 tasks: Some(tasks),
-                context: Some(context),
                 usage: Some(claude_usage),
-                servers,
                 ..Default::default()
             }
             .encode_to_vec(),
@@ -800,10 +801,8 @@ fn full_snapshot(
             wire::CodexSnapshot {
                 asks: codex_asks,
                 plan: Some(tasks),
-                context: Some(context),
                 approval_policy: Some("on-request".into()),
                 usage: Some(codex_usage),
-                servers,
             }
             .encode_to_vec(),
             picked(Some("gpt"), Some("high"), None, None),
@@ -812,6 +811,8 @@ fn full_snapshot(
     wire::Snapshot {
         sign_in: Some(sign_in),
         jobs: Some(background),
+        context: Some(context),
+        tool_servers: servers,
         ..with_settings(body, settings)
     }
 }
@@ -882,7 +883,7 @@ fn authored(kind: Kind) -> String {
     let body = full_snapshot(kind, vec![unknown], vec![codex_question]);
     let mut show = |label: &str, state: &SessionState| {
         let _ = writeln!(out, "## {label}");
-        let _ = writeln!(out, "  composer {:?}", composer(state, 10_000));
+        let _ = writeln!(out, "  composer {:?}", composer(state));
         let _ = writeln!(out, "  queue {:?}", queue_rows(state));
         let _ = writeln!(out, "  underway {:?}", prompts_underway(state));
         let _ = writeln!(out, "  refused {:?}", refused_prompts(state));
@@ -980,6 +981,7 @@ fn authored(kind: Kind) -> String {
         exit: Some(wire::IncarnationEnd {
             cause: wire::ExitCause::Killed as i32,
             detail: None,
+            ..Default::default()
         }),
         ..agent(kind, Phase::Working)
     }));
@@ -1112,11 +1114,7 @@ fn a_sign_in_problem_leaves_the_composer_sending() {
         ));
         state.update(caught_up());
         assert!(sign_in(&state).is_some(), "{kind:?}: no sign-in problem");
-        assert_eq!(
-            composer(&state, 0).mode,
-            ui_state::Composer::Send,
-            "{kind:?}"
-        );
+        assert_eq!(composer(&state).mode, ui_state::Composer::Send, "{kind:?}");
         assert!(state.can_send(), "{kind:?}");
     }
 }
@@ -1325,11 +1323,14 @@ fn offered_controls(kind: Kind) -> (Vec<wire::OfferedPermission>, Vec<wire::Offe
                     value: "default".into(),
                     display_name: "Default".into(),
                     normal: true,
+                    ..Default::default()
                 },
                 wire::OfferedMode {
                     value: "plan".into(),
                     display_name: "Plan".into(),
-                    normal: false,
+                    plans: true,
+                    not_planning: "default".into(),
+                    ..Default::default()
                 },
             ],
         ),
@@ -1347,11 +1348,16 @@ fn offered_controls(kind: Kind) -> (Vec<wire::OfferedPermission>, Vec<wire::Offe
                     value: "default".into(),
                     display_name: "Normal".into(),
                     normal: true,
+                    ..Default::default()
                 },
                 wire::OfferedMode {
                     value: "plan".into(),
                     display_name: "Plan".into(),
-                    normal: false,
+                    plans: true,
+                    holds_permission: true,
+                    after_permission: "acceptEdits".into(),
+                    not_planning: "default".into(),
+                    ..Default::default()
                 },
             ],
         ),
@@ -2378,7 +2384,7 @@ fn a_reply_opening_with_an_attachment_still_says_something_on_its_row() {
         wire::ClaudeSnapshot::default(),
         vec![reply],
     );
-    let said = session_line(&state, 5_000)
+    let said = session_line(&state)
         .last_said
         .expect("an idle agent that replied has a last line");
     assert!(
@@ -2458,6 +2464,7 @@ fn each_row_says_what_its_state_calls_for() {
         exit: Some(wire::IncarnationEnd {
             cause: cause as i32,
             detail: detail.map(str::to_owned),
+            ..Default::default()
         }),
         ..entry(id, Phase::Idle)
     };
@@ -2533,7 +2540,7 @@ fn each_row_says_what_its_state_calls_for() {
     let mut lines = HashMap::new();
     for (entry, notice, items) in rows {
         let state = session_saying(&entry, notice, items);
-        lines.insert(ui_state::agent_key(&entry), session_line(&state, 5_000));
+        lines.insert(ui_state::agent_key(&entry), session_line(&state));
         fleet.update(listed(entry));
     }
     // Exited agents need no session to say why they ended.
@@ -2553,6 +2560,7 @@ fn each_row_says_what_its_state_calls_for() {
         exit: Some(wire::IncarnationEnd {
             cause: 99,
             detail: None,
+            ..Default::default()
         }),
         ..ended("newer-value", wire::ExitCause::Unspecified, None)
     }));
@@ -2588,6 +2596,7 @@ fn each_row_says_what_its_state_calls_for() {
         exit: Some(wire::IncarnationEnd {
             cause: wire::ExitCause::Unspecified as i32,
             detail: None,
+            ..Default::default()
         }),
         ..fleet_entry("b", "far-done", Phase::Idle, None, 1)
     }));
@@ -2688,11 +2697,11 @@ fn rows_hold_their_order_while_an_agent_streams() {
     }
     let key = ui_state::agent_key(&streamer);
     let mut state = session_on(&streamer, wire::ClaudeSnapshot::default(), vec![]);
-    let view = |fleet: &FleetState, state: &SessionState, now: i64| {
-        let lines = HashMap::from([(key.clone(), session_line(state, now))]);
+    let view = |fleet: &FleetState, state: &SessionState| {
+        let lines = HashMap::from([(key.clone(), session_line(state))]);
         fleet_view(fleet, b"a", &lines, &HashSet::new(), &|_| true)
     };
-    let before = home(&view(&fleet, &state, 0));
+    let before = home(&view(&fleet, &state));
     let mut steps = HashSet::new();
     let mut text = String::new();
     for n in 1..=24u64 {
@@ -2707,7 +2716,7 @@ fn rows_hold_their_order_while_an_agent_streams() {
         };
         state.update(event(session_event::Of::Item(item)));
         fleet.update(listed(streamer.clone()));
-        let now = view(&fleet, &state, n as i64 * 1_000);
+        let now = view(&fleet, &state);
         assert_eq!(home(&now), before, "rows moved at step {n}");
         steps.insert(format!("{:?}", second_lines(&now)["streamer"]));
     }
@@ -2725,7 +2734,7 @@ fn rows_hold_their_order_while_an_agent_streams() {
         })),
         ..streamer.clone()
     }));
-    let after = home(&view(&fleet, &state, 30_000));
+    let after = home(&view(&fleet, &state));
     assert_eq!(after[1].1, "streamer");
 }
 
@@ -3139,6 +3148,7 @@ fn a_forms_answer_carries_the_checked_values() {
                 outcome: ui_view::ChoiceOutcome::Submit,
                 primary: true,
                 takes_note: false,
+                refuses: false,
                 answer: match kind {
                     wire::Kind::Codex => ui_view::Answer::Codex(wire::CodexAnswer {
                         of: Some(wire::codex_answer::Of::Form(accept)),
@@ -3550,7 +3560,7 @@ fn a_rows_last_said_line_reads_markdown_as_plain_words() {
             true,
         )],
     );
-    let said = session_line(&state, 5_000)
+    let said = session_line(&state)
         .last_said
         .expect("an idle agent that replied has a last line");
     assert_eq!(
@@ -3592,6 +3602,39 @@ fn header_counts_leave_out_agents_whose_host_is_out_of_reach() {
         "the header counts {} needing you and Needs you lists {needs_you}",
         view.need_you
     );
+}
+
+/// A folded family whose head's host is out of reach still speaks for a
+/// reachable member that needs the person: the head's last word, an ask
+/// of its own, is only as it last said, and must not hide the child's.
+#[test]
+fn a_reachable_childs_ask_shows_on_a_head_whose_host_is_out_of_reach() {
+    let mut fleet = FleetState::new();
+    fleet.update(host_entry("desk", None));
+    fleet.update(host_entry("laptop", None));
+    set_host(&mut fleet, "laptop", |entry| {
+        reads(entry, wire::trusted::Reach::Away(wire::Away {}));
+    });
+    fleet.update(fleet_row("laptop", "head", Phase::NeedsYou, None, 1));
+    let mut child = fleet_entry("desk", "child", Phase::NeedsYou, None, 2);
+    child.parent = Some(wire::AgentRef {
+        host_id: b"laptop".to_vec(),
+        agent_id: b"head".to_vec(),
+    });
+    fleet.update(listed(child));
+    let view = fleet_view(&fleet, b"desk", &no_sessions(), &HashSet::new(), &|_| true);
+    let head = view
+        .sections
+        .iter()
+        .flat_map(|section| &section.rows)
+        .find(|row| row.card.name == "head")
+        .expect("the head's row");
+    assert_eq!(
+        head.loud.as_ref().map(|loud| loud.name.as_str()),
+        Some("child"),
+        "the folded head speaks for its reachable child's ask"
+    );
+    assert_eq!(view.need_you, 1, "the child is counted, the head is not");
 }
 
 /// A settled agent is put away, so the header does not count it, also in
@@ -3667,6 +3710,7 @@ fn an_exited_agents_unfinished_step_is_not_drawn_running() {
             exit: Some(wire::IncarnationEnd {
                 cause: wire::ExitCause::Stopped as i32,
                 detail: None,
+                ..Default::default()
             }),
             ..agent(Kind::Claude, Phase::Working)
         },
@@ -3876,7 +3920,7 @@ fn direction_controls_in_names_are_not_drawn_as_direction_changes() {
         wire::ClaudeSnapshot::default(),
         vec![reply],
     );
-    let said = session_line(&state, 5_000).last_said.unwrap_or_default();
+    let said = session_line(&state).last_said.unwrap_or_default();
 
     let mut fleet = FleetState::new();
     fleet.update(host_entry("a", None));
@@ -3922,7 +3966,7 @@ fn a_working_codex_row_names_its_command_past_a_reasoning_item() {
         }),
     );
     let state = codex_session(Phase::Working, vec![command, reasoning]);
-    let step = session_line(&state, 5_000).step;
+    let step = session_line(&state).step;
     assert!(
         step.as_ref()
             .and_then(|line| line.step.as_deref())
@@ -3956,6 +4000,228 @@ fn agents_on_a_host_that_no_longer_trusts_this_machine_do_not_read_away() {
         SecondLine::HostRevoked,
         "the agent of a host that revoked this machine says so"
     );
+}
+
+fn known_host(entry: wire::HostEntry) -> FleetMsg {
+    FleetMsg::Event(Box::new(wire::InventoryEvent {
+        of: Some(wire::inventory_event::Of::Host(entry)),
+    }))
+}
+
+/// Every device list groups a host by how it is reached, in the words the
+/// docs give routes, and lists this machine first, then the trusted hosts
+/// nearest first, then those nobody paired, by name within each.
+#[test]
+fn devices_are_grouped_by_route_and_listed_nearest_first() {
+    use wire::trusted::Reach as Trusted;
+    let online = |route: wire::RouteKind, same_network: bool| {
+        Trusted::Online(wire::Online {
+            route: route as i32,
+            same_network,
+        })
+    };
+    let mut fleet = FleetState::new();
+    for entry in [
+        wire::HostEntry::trusted_host("phone", "Phone", Trusted::Here(wire::Here {})),
+        wire::HostEntry::trusted_host("zed", "zed", Trusted::Offline(wire::Offline::default())),
+        wire::HostEntry::trusted_host("cabin", "cabin", Trusted::Away(wire::Away {})),
+        wire::HostEntry::trusted_host("studio", "Studio", online(wire::RouteKind::Relay, false)),
+        wire::HostEntry::trusted_host("box", "box", online(wire::RouteKind::Ssh, false)),
+        wire::HostEntry::trusted_host("vps", "vps", online(wire::RouteKind::Direct, false)),
+        wire::HostEntry::trusted_host("desk", "desk", online(wire::RouteKind::Direct, true)),
+        wire::HostEntry::trusted_host("attic", "Attic", online(wire::RouteKind::Direct, true)),
+        wire::HostEntry::trusted_host("new", "new", online(wire::RouteKind::Unspecified, false)),
+        wire::HostEntry::candidate_host("far", "far", vec![]),
+        wire::HostEntry::candidate_host("den", "den", vec!["192.168.1.9:4000".into()]),
+    ] {
+        fleet.update(known_host(entry));
+    }
+    let none = HashSet::new();
+    let group = |host: &str| host_group(&fleet, b"phone", &none, host.as_bytes());
+    assert_eq!(group("phone"), HostGroup::ThisDevice);
+    assert_eq!(group("desk"), HostGroup::Local);
+    assert_eq!(group("vps"), HostGroup::Direct);
+    assert_eq!(group("box"), HostGroup::Ssh);
+    assert_eq!(group("studio"), HostGroup::Relayed);
+    assert_eq!(group("new"), HostGroup::Online);
+    assert_eq!(group("cabin"), HostGroup::Away);
+    assert_eq!(group("zed"), HostGroup::Offline);
+    // Found on this network, a host nobody paired reads Local; one only
+    // the relay or a paired host announces, Relayed.
+    assert_eq!(group("den"), HostGroup::Local);
+    assert_eq!(group("far"), HostGroup::Relayed);
+
+    let order: Vec<&str> = devices(&fleet, b"phone", &none)
+        .into_iter()
+        .map(|entry| entry.name())
+        .collect();
+    assert_eq!(
+        order,
+        [
+            "Phone", "Attic", "desk", "vps", "box", "Studio", "new", "cabin", "zed", "den", "far"
+        ]
+    );
+}
+
+/// A host the phone is still dialling after coming back to the foreground
+/// reads Connecting and lists after the reachable hosts, ahead of away and
+/// offline ones, so it does not jump up the list when it answers. Only a
+/// host out of reach for no known reason is still being dialled: one that
+/// answered reads its route, and one whose dial failed, that unpaired this
+/// phone, or that the relay will not carry to, reads as before.
+#[test]
+fn a_device_still_being_dialled_lists_with_the_reachable_ones() {
+    use wire::trusted::Reach as Trusted;
+    let mut fleet = FleetState::new();
+    for entry in [
+        wire::HostEntry::trusted_host("phone", "Phone", Trusted::Here(wire::Here {})),
+        wire::HostEntry::trusted_host("attic", "attic", Trusted::Offline(wire::Offline::default())),
+        wire::HostEntry::trusted_host("zed", "zed", Trusted::Offline(wire::Offline::default())),
+        wire::HostEntry::trusted_host(
+            "barn",
+            "barn",
+            Trusted::Offline(wire::Offline {
+                last_dial_error: Some("connection refused".into()),
+                ..wire::Offline::default()
+            }),
+        ),
+        wire::HostEntry::trusted_host(
+            "gone",
+            "gone",
+            Trusted::Offline(wire::Offline {
+                revoked: true,
+                ..wire::Offline::default()
+            }),
+        ),
+        wire::HostEntry::trusted_host("cabin", "cabin", Trusted::Away(wire::Away {})),
+        wire::HostEntry::trusted_host(
+            "studio",
+            "studio",
+            Trusted::Online(wire::Online {
+                route: wire::RouteKind::Relay as i32,
+                same_network: false,
+            }),
+        ),
+    ] {
+        fleet.update(known_host(entry));
+    }
+    let dialling: HashSet<Vec<u8>> = ["attic", "barn", "gone", "cabin", "studio"]
+        .into_iter()
+        .map(|host| host.as_bytes().to_vec())
+        .collect();
+    let group = |host: &str| host_group(&fleet, b"phone", &dialling, host.as_bytes());
+    assert_eq!(group("attic"), HostGroup::Connecting);
+    assert_eq!(group("zed"), HostGroup::Offline, "not being dialled");
+    assert_eq!(group("barn"), HostGroup::Offline, "its dial failed");
+    assert_eq!(group("gone"), HostGroup::Offline, "it unpaired this phone");
+    assert_eq!(group("cabin"), HostGroup::Away);
+    assert_eq!(group("studio"), HostGroup::Relayed, "it answered");
+
+    let order: Vec<&str> = devices(&fleet, b"phone", &dialling)
+        .into_iter()
+        .map(|entry| entry.name())
+        .collect();
+    assert_eq!(
+        order,
+        ["Phone", "attic", "studio", "cabin", "barn", "gone", "zed"]
+    );
+}
+
+/// A row's state is read in one order: a kind this build cannot read, then
+/// how an agent ended (a failure whatever its filing, else settled when the
+/// person settled it), then its host out of reach, above needing the person,
+/// then what the agent is doing.
+#[test]
+fn a_rows_state_is_read_in_one_order() {
+    let mut fleet = FleetState::new();
+    fleet.update(host_entry("desk", None));
+    fleet.update(host_entry("laptop", None));
+    fleet.update(host_entry("cabin", None));
+    set_host(&mut fleet, "laptop", |entry| {
+        reads(entry, wire::trusted::Reach::Away(wire::Away {}));
+    });
+    set_host(&mut fleet, "cabin", |entry| {
+        reads(
+            entry,
+            wire::trusted::Reach::Offline(wire::Offline {
+                revoked: true,
+                ..Default::default()
+            }),
+        );
+    });
+    let ended = |host: &str, id: &str, cause: wire::ExitCause, filing: wire::Filing| wire::Agent {
+        lifecycle: wire::Lifecycle::Exited as i32,
+        filing: filing as i32,
+        exit: Some(wire::IncarnationEnd {
+            cause: cause as i32,
+            ..Default::default()
+        }),
+        ..fleet_entry(host, id, Phase::Idle, None, 1)
+    };
+    let mut unknown = fleet_entry("desk", "unknown", Phase::NeedsYou, None, 1);
+    unknown.kind = Kind::Unspecified as i32;
+    for agent in [
+        unknown,
+        fleet_entry("desk", "asking", Phase::NeedsYou, None, 1),
+        fleet_entry("desk", "busy", Phase::Working, None, 1),
+        fleet_entry("desk", "booting", Phase::Starting, None, 1),
+        fleet_entry("desk", "resting", Phase::Idle, None, 1),
+        fleet_entry("laptop", "far-asking", Phase::NeedsYou, None, 1),
+        fleet_entry("cabin", "unpaired", Phase::Working, None, 1),
+        ended(
+            "desk",
+            "finished",
+            wire::ExitCause::Finished,
+            wire::Filing::Open,
+        ),
+        ended(
+            "desk",
+            "settled",
+            wire::ExitCause::Finished,
+            wire::Filing::Closed,
+        ),
+        ended(
+            "cabin",
+            "stopped",
+            wire::ExitCause::Stopped,
+            wire::Filing::Open,
+        ),
+        ended(
+            "desk",
+            "crashed",
+            wire::ExitCause::ProviderExited,
+            wire::Filing::Closed,
+        ),
+    ] {
+        fleet.update(listed(agent));
+    }
+    let state = |host: &str, id: &str| {
+        let card = fleet_card(&fleet, b"desk", id.as_bytes()).unwrap();
+        assert_eq!(card.agent.host, host.as_bytes());
+        card.state
+    };
+    assert_eq!(state("desk", "unknown"), RowState::Unsupported);
+    assert_eq!(state("desk", "asking"), RowState::NeedsYou);
+    assert_eq!(state("desk", "busy"), RowState::Working);
+    assert_eq!(state("desk", "booting"), RowState::Starting);
+    assert_eq!(state("desk", "resting"), RowState::Idle);
+    assert_eq!(state("laptop", "far-asking"), RowState::HostAway);
+    assert_eq!(state("cabin", "unpaired"), RowState::HostOffline);
+    assert_eq!(
+        state("desk", "finished"),
+        RowState::Exited(ExitCause::Finished)
+    );
+    assert_eq!(state("desk", "settled"), RowState::Settled);
+    // An agent that ended is history, whatever its host does now.
+    assert_eq!(
+        state("cabin", "stopped"),
+        RowState::Exited(ExitCause::Ended)
+    );
+    // A failure says so, settled or not.
+    assert!(matches!(
+        state("desk", "crashed"),
+        RowState::Exited(ExitCause::Failed(_))
+    ));
 }
 
 /// Codex's "don't ask again" on a patch approval covers the files in the
@@ -4214,11 +4480,11 @@ fn a_chat_whose_host_is_away_counts_no_working_time() {
     })));
     state.update(caught_up());
     assert!(
-        composer(&state, 60_000).activity.is_some(),
+        composer(&state).activity.is_some(),
         "a working agent on a reachable host shows its clock"
     );
     state.update(event(session_event::Of::Detached(wire::Detached {})));
-    assert_eq!(composer(&state, 60_000).activity, None);
+    assert_eq!(composer(&state).activity, None);
 }
 
 fn session_offering(kind: Kind, catalogue: wire::Catalogue) -> SessionState {
@@ -4443,39 +4709,4 @@ fn a_job_offers_its_own_stop_by_its_key() {
     ];
     assert_eq!(stops(Kind::Claude), offered);
     assert_eq!(stops(Kind::Codex), offered);
-}
-
-/// An image a Claude tool read is no longer attached to its step, but a
-/// step recorded before that, which carries it, still draws it.
-#[test]
-fn an_older_steps_image_still_draws() {
-    let mut state = SessionState::new(agent(Kind::Claude, Phase::Idle), CAP);
-    let mut read = tool_item(
-        1,
-        "Read",
-        serde_json::json!({"file_path": "shot.png"}),
-        serde_json::json!({}),
-        ToolState::Succeeded,
-    );
-    let mut body = wire::ClaudeItem::decode(read.body.as_slice()).unwrap();
-    let image = wire::BlobRef {
-        hash: vec![7; 32],
-        name: String::new(),
-        mime: "image/png".into(),
-        size: 99,
-    };
-    if let Some(wire::claude_item::Kind::Tool(tool)) = &mut body.kind {
-        tool.attachments = vec![wire::Attachment {
-            of: Some(wire::attachment::Of::Image(image.clone())),
-            ..Default::default()
-        }];
-    }
-    read.body = body.encode_to_vec();
-    page(&mut state, vec![read], true);
-    let rows = all_rows(&state);
-    assert!(
-        matches!(&rows[0].kind, RowKind::Image { image: Some(drawn), .. } if *drawn == image),
-        "{:?}",
-        rows[0].kind
-    );
 }

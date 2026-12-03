@@ -8,6 +8,21 @@
 //! [`Family::contain_self`], so its provider and everything the provider
 //! starts are its family; and the daemon holds each agent as a
 //! [`ProcessRef`].
+//!
+//! A process tree is ended four ways, each for a caller the others can't
+//! serve:
+//!
+//! - [`Tree`]: a short command started for the purpose, contained from its
+//!   start. Windows can only put a child in a job before it runs, so this
+//!   containment can't be added to a process already running.
+//! - [`Family::kill_others`]: the calling process's own family, from
+//!   inside it, sparing itself, and reaching the members it counted before
+//!   they were reparented away.
+//! - [`Tether`]: a process group ended when the process that started it
+//!   dies, by a shell in the group, since the dead process can do nothing.
+//! - [`ProcessRef::kill_tree`]: any other process and what it started,
+//!   from outside, with nothing set up at its start: its process group and
+//!   a census of what runs below it now.
 
 use std::fs::File;
 use std::io;
@@ -244,10 +259,23 @@ pub fn own_group<C: Spawnable>(cmd: &mut C) {
     imp::own_group(cmd.std_command());
 }
 
+/// Readies `cmd` to lead a session of its own (Unix: `setsid`), so
+/// neither a kill of its starter's process group nor the hangup of its
+/// starter's terminal reaches it: what [`Detach::Session`] does for a
+/// background process, and what a provider's tool shell does for a
+/// command it leaves running. Windows: nothing; what a process starts
+/// stays in its starter's job, and only [`spawn_background`] takes it
+/// out.
+pub fn own_session<C: Spawnable>(cmd: &mut C) {
+    imp::own_session(cmd.std_command());
+}
+
 /// A child at the head of a process tree that ends whole: what the child
 /// starts, and what that starts, however it has been parented since. For a
 /// short command that must leave nothing running once it is given up on,
 /// such as a version check through a wrapper that starts the real program.
+/// One of the four ways a tree is ended (see the module's documentation):
+/// the one whose containment is set up as the child starts.
 ///
 /// Unix: the child leads a process group of its own ([`own_group`]), and
 /// [`Tree::kill`] is [`ProcessRef::kill_group`]; a process that leaves the
@@ -326,6 +354,12 @@ pub fn harden_start() {
 /// no signal mask: nothing to clear.
 pub fn unblock_signals() {
     imp::unblock_signals();
+}
+
+/// The signal that ended a child, where the platform ends processes by
+/// signals (Unix); None for one that exited with a code, and on Windows.
+pub fn exit_signal(status: &ExitStatus) -> Option<i32> {
+    imp::exit_signal(status)
 }
 
 /// Starts reaping, as each exits, the children this process already has
@@ -422,7 +456,9 @@ pub unsafe fn file_from_inherited(raw: u64) -> io::Result<File> {
     unsafe { imp::file_from_inherited(raw) }
 }
 
-/// The calling process and everything it starts, contained.
+/// The calling process and everything it starts, contained: one of the
+/// four ways a tree is ended (see the module's documentation), the one a
+/// process uses on its own family.
 ///
 /// Windows: [`Family::contain_self`] assigns this process to a new Job
 /// Object (`KILL_ON_JOB_CLOSE`, its handle held non-inheritably and never
@@ -516,7 +552,9 @@ impl Member {
     }
 }
 
-/// Ties a process group to the process that started it (Unix).
+/// Ties a process group to the process that started it (Unix): one of the
+/// four ways a tree is ended (see the module's documentation), the one
+/// that works after its starter has died.
 ///
 /// A provider leads a process group of its own, so nothing the agent's
 /// death does reaches it: Claude finishes its turn after its
@@ -578,16 +616,10 @@ impl Tether {
 /// One process found below another by [`descendants`]: its pid and its
 /// start time, which together are its identity.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Descendant {
+pub(crate) struct Descendant {
     pid: Pid,
     /// When it started, in the kernel's own unit.
     started: u64,
-}
-
-impl Descendant {
-    pub fn pid(&self) -> Pid {
-        self.pid
-    }
 }
 
 /// Every process descended from `root`, not `root` itself, read from the
@@ -598,15 +630,15 @@ impl Descendant {
 ///
 /// Empty where the table can't be read, which includes Windows, where a
 /// [`Family`]'s job takes the census instead: this is the Unix census of
-/// a process that isn't this one (the test net's hosts).
-pub fn descendants(root: Pid) -> Vec<Descendant> {
+/// a process that isn't this one, which [`ProcessRef::kill_tree`] takes.
+pub(crate) fn descendants(root: Pid) -> Vec<Descendant> {
     imp::descendants(root)
 }
 
 /// SIGKILLs each of `census` that is still the process it was: a pid
 /// reused since the census is never signalled. Does nothing on Windows,
 /// where [`descendants`] finds nothing.
-pub fn kill_descendants(census: &[Descendant]) {
+pub(crate) fn kill_descendants(census: &[Descendant]) {
     imp::kill_descendants(census);
 }
 
@@ -688,14 +720,24 @@ impl ProcessRef {
         self.inner.kill_group()
     }
 
-    /// Asks the process to finish, as a polite stop does: SIGTERM, on which
-    /// a program cleans up what it runs. `Ok` when it has already exited.
-    /// Windows has no such ask of a process without a window (a console
-    /// control event reaches every process on the console, and a `.cmd`
-    /// shim answers it with a question): `Unsupported`, and the caller
-    /// closes the process's input instead.
-    pub fn ask_to_finish(&self) -> io::Result<()> {
-        self.inner.ask_to_finish()
+    /// Ends the process and everything below it at once: the process group
+    /// it leads ([`ProcessRef::kill_group`]), which reaches what it started
+    /// that has since been reparented away, and each process found below it
+    /// now in the kernel's process table, which reaches what it started in
+    /// groups of its own. A process that left both (a daemon a tool started in a
+    /// session of its own, reparented away) escapes. One of the four ways a
+    /// tree is ended (see the module's documentation): the one for a
+    /// process that had nothing set up at its start. Windows has neither
+    /// groups nor a census: the process alone, and what it started ends
+    /// with the job it was born in ([`Family`], [`Tree`]). `Ok` when the
+    /// process and its group have gone.
+    pub fn kill_tree(&self) -> io::Result<()> {
+        // Taken first: once the process is killed, what it started is no
+        // longer below it.
+        let below = descendants(self.pid());
+        let killed = self.kill_group();
+        kill_descendants(&below);
+        killed
     }
 
     /// Resolves once the process has exited. Unix, which has no handle to
@@ -717,9 +759,12 @@ impl ProcessRef {
         self.inner.resume()
     }
 
-    /// Asks the process to stop: SIGTERM. `Ok` when it has already exited.
-    /// Windows has no such request (amux sends no console control events,
-    /// §2.2 of the Windows design): `Unsupported`, and the caller stops the
+    /// Asks the process to stop, as a polite stop does: SIGTERM, on which
+    /// a program cleans up what it runs. `Ok` when it has already exited.
+    /// Windows has no such ask of a process without a window (a console
+    /// control event reaches every process on the console, most programs
+    /// take it as "exit now", and a `.cmd` shim answers it with a
+    /// question): `Unsupported` while it runs, and the caller stops the
     /// process its own way, closing an input it exits on.
     pub fn ask_to_stop(&self) -> io::Result<()> {
         self.inner.ask_to_stop()

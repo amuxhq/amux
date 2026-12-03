@@ -75,7 +75,7 @@ public final class ChatFeedView: NSScrollView {
     /// The chat's row revision when the feed last looked.
     private var revision: Int?
     /// The rail join each row was measured with.
-    private var joins: [String: RowJoin] = [:]
+    private var joins: [String: RailJoin] = [:]
     /// What the items around the rows drew when they were measured.
     private var older: String?
     private var landing: [SentPrompt] = []
@@ -248,7 +248,7 @@ public final class ChatFeedView: NSScrollView {
     private func forgetMovedJoins(_ items: [FeedItem]) -> [String] {
         guard let chat else { return [] }
         var moved: [String] = []
-        var kept: [String: RowJoin] = [:]
+        var kept: [String: RailJoin] = [:]
         for case .row(let id) in items {
             guard let was = joins[id], stack.measured(.row(id)) else { continue }
             if join(of: id, in: chat) != was {
@@ -262,9 +262,9 @@ public final class ChatFeedView: NSScrollView {
         return moved
     }
 
-    private func join(of id: String, in chat: any ChatSurface) -> RowJoin? {
+    private func join(of id: String, in chat: any ChatSurface) -> RailJoin? {
         chat.row(id).map {
-            RowJoin(rail: RailJoin.of($0, next: chat.row(below: id)), closing: chat.closing(under: id))
+            RailJoin.of($0, next: chat.row(below: id))
         }
     }
 

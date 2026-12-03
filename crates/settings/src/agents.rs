@@ -23,10 +23,6 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-/// The ids amux keeps for the agents it runs through their own
-/// integrations; an entry cannot take one.
-pub const RESERVED: [&str; 2] = [wire::agents::CLAUDE, wire::agents::CODEX];
-
 /// The fields an entry reads.
 const FIELDS: [&str; 4] = ["name", "command", "args", "env"];
 
@@ -108,16 +104,13 @@ impl AgentTables {
     }
 }
 
-/// Why `id` cannot name an agent, if it cannot.
+/// Why `id` cannot name an agent, if it cannot: Claude's and Codex's ids
+/// are kept for the agents amux runs through their own integrations.
 pub fn id_problem(id: &str) -> Option<String> {
-    if RESERVED.contains(&id) {
+    if let Some(own) = wire::agents::own_provider(id) {
         return Some(format!(
             "{id} is amux's own name for {}, which no entry replaces",
-            if id == "claude" {
-                "Claude Code"
-            } else {
-                "Codex"
-            }
+            own.name
         ));
     }
     wire::agents::shape_problem(id)
@@ -299,7 +292,7 @@ mod tests {
         assert_eq!(
             agents.warnings,
             [
-                "agents.claude is skipped: claude is amux's own name for Claude Code, which no entry replaces",
+                "agents.claude is skipped: claude is amux's own name for Claude, which no entry replaces",
                 "agents.codex is skipped: codex is amux's own name for Codex, which no entry replaces",
             ]
         );

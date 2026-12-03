@@ -894,7 +894,6 @@ impl World for SimNet {
         // host services build the envelope.
         let envelope = wire::Envelope {
             id: net_harness::message_id(label),
-            context: None,
             from: Some(wire::Sender {
                 value: Some(wire::sender::Value::Agent(wire::AgentSender {
                     agent: Some(sender.parent()),

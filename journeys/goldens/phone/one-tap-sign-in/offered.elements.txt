@@ -1,7 +1,7 @@
 shell |  | hosts | 0,62,402,778
 home |  | signed-out | 0,174,402,617
 hosts |  | 1 reachable | 0,174,402,617
-hosts.row.<desk> | desk, macOS, connected, local | on-this-network | 16,180,370,65
+hosts.row.<desk> | desk, macOS, connected, local | local | 16,180,370,65
 hosts.subtitle |  | 1 reachable | 16,144,370,22
 sign-in-offer |  | offered | 8,482,402,366
 sign-in-offer.title |  | Sign in as ada@example.com? | 23,498,354,32

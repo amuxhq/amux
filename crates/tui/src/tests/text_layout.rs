@@ -229,12 +229,7 @@ fn a_codex_rule_for_a_long_command_reads_whole() {
             ..Default::default()
         })
     };
-    let choice = |outcome, decision| Choice {
-        outcome,
-        primary: false,
-        takes_note: false,
-        answer: answer(decision),
-    };
+    let choice = |outcome, decision| Choice::new(outcome, answer(decision));
     let card = AskCard {
         kind: Kind::Codex,
         key: "ask".into(),

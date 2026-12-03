@@ -92,6 +92,9 @@ pub struct AgentRow {
     pub exit_cause: i32,
     /// The exit cause's own words, when it has any.
     pub exit_detail: Option<String>,
+    /// A provider's own end: its exit code, or the signal that ended it.
+    pub exit_code: Option<i32>,
+    pub exit_signal: Option<i32>,
     /// Copied from the snapshot envelope at commit, and for a replica from
     /// its inventory row: phase, git facts, settings and the rest, all but
     /// the title, which is kept apart because a rename clears it.
@@ -160,6 +163,30 @@ pub struct AgentRow {
 }
 
 impl AgentRow {
+    /// How its newest incarnation ended, as the row keeps it; a cause of
+    /// zero while it runs.
+    pub fn exit(&self) -> wire::IncarnationEnd {
+        wire::IncarnationEnd {
+            cause: self.exit_cause,
+            detail: self.exit_detail.clone(),
+            exit_code: self.exit_code,
+            signal: self.exit_signal,
+        }
+    }
+
+    /// Keeps `end` as how its newest incarnation ended.
+    pub fn set_exit(&mut self, end: &wire::IncarnationEnd) {
+        self.exit_cause = end.cause;
+        self.exit_detail = end.detail.clone();
+        self.exit_code = end.exit_code;
+        self.exit_signal = end.signal;
+    }
+
+    /// Forgets how an earlier incarnation ended, as a new one starts.
+    pub fn clear_exit(&mut self) {
+        self.set_exit(&wire::IncarnationEnd::default());
+    }
+
     /// Whether the person closed the agent: done with, and the only kind
     /// retention removes.
     pub fn is_closed(&self) -> bool {
@@ -185,6 +212,8 @@ impl AgentRow {
             lifecycle: wire::Lifecycle::Live as i32,
             exit_cause: 0,
             exit_detail: None,
+            exit_code: None,
+            exit_signal: None,
             status: wire::AgentStatus {
                 phase: wire::Phase::Starting as i32,
                 ..wire::AgentStatus::default()

@@ -349,21 +349,21 @@ final class MeasuredRows {
     struct Height {
         let height: CGFloat
         let revision: Int
-        let join: RowJoin?
+        let join: RailJoin?
     }
 
     private var width: CGFloat = 0
     private var environment: CellEnvironment?
     private var heights: [String: Height] = [:]
 
-    func height(of id: String, width: CGFloat, environment: CellEnvironment, revision: Int, join: RowJoin?) -> CGFloat? {
+    func height(of id: String, width: CGFloat, environment: CellEnvironment, revision: Int, join: RailJoin?) -> CGFloat? {
         guard width == self.width, environment == self.environment, let kept = heights[id],
             kept.revision == revision, kept.join == join
         else { return nil }
         return kept.height
     }
 
-    func keep(_ height: CGFloat, of id: String, width: CGFloat, environment: CellEnvironment, revision: Int, join: RowJoin?) {
+    func keep(_ height: CGFloat, of id: String, width: CGFloat, environment: CellEnvironment, revision: Int, join: RailJoin?) {
         if width != self.width || environment != self.environment {
             self.width = width
             self.environment = environment
@@ -405,12 +405,12 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
     private var jumps = FeedFollowing()
     private var revision: Int?
     /// The rail join each row was measured with.
-    private var joins: [String: RowJoin] = [:]
+    private var joins: [String: RailJoin] = [:]
     /// The rail join each row's cell was last drawn with. A cell can be
     /// drawn before its row is measured, and the two may read different
-    /// moments: a turn's line landing in between leaves the cell without
-    /// the closing words its measured height has room for.
-    private var drawnJoins: [String: RowJoin] = [:]
+    /// moments: a row landing under it in between leaves the cell drawing
+    /// another gap below than its measured height has room for.
+    private var drawnJoins: [String: RailJoin] = [:]
     private var insets: EdgeInsets?
     private let layout = FeedLayout()
     /// Measures a row's content at the list's width, under the list's
@@ -497,7 +497,7 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         // measurement is a fresh view: the same row given again would be
         // judged unchanged and keep the body it drew before, while what it
         // reads from the row below it may have moved since.
-        var row: (id: String, revision: Int, join: RowJoin?)?
+        var row: (id: String, revision: Int, join: RailJoin?)?
         if case .row(let id) = item {
             let join = join(of: id)
             joins[id] = join
@@ -633,7 +633,7 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
     /// that did not itself change.
     private func forgetMovedJoins(_ items: [ListItem]) -> [String] {
         var moved: [String] = []
-        var kept: [String: RowJoin] = [:]
+        var kept: [String: RailJoin] = [:]
         for case .row(let id) in items {
             guard let was = joins[id], layout.measured(.row(id)) else { continue }
             if join(of: id) != was {
@@ -646,7 +646,7 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         joins = kept
         // A cell drawn with another join than its row has now draws again,
         // whether or not its height moved.
-        var drawn: [String: RowJoin] = [:]
+        var drawn: [String: RailJoin] = [:]
         for case .row(let id) in items {
             guard let was = drawnJoins[id] else { continue }
             if !moved.contains(id), join(of: id) != was { moved.append(id) }
@@ -656,9 +656,9 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         return moved
     }
 
-    private func join(of id: String) -> RowJoin? {
+    private func join(of id: String) -> RailJoin? {
         model.cell(for: id).row.map {
-            RowJoin(rail: RailJoin.of($0, next: model.row(below: id)), closing: model.closing(under: id))
+            RailJoin.of($0, next: model.row(below: id))
         }
     }
 

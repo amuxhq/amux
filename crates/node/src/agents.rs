@@ -1,5 +1,5 @@
 //! The agent programs this host can run as ACP agents: the built-in ones
-//! (`wire::agents::BUILT_INS`) merged with a person's `[agents.<id>]`
+//! (`wire::agents::built_ins`) merged with a person's `[agents.<id>]`
 //! entries, and which of them the host offers, which is the ones whose
 //! command is found.
 //!
@@ -11,7 +11,6 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 use settings::agents::AgentEntry;
-use wire::agents::BUILT_INS;
 
 /// An agent program the host knows how to start.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -38,8 +37,7 @@ pub struct AgentProgram {
 /// entry skipped.
 pub fn programs(entries: &[AgentEntry]) -> (Vec<AgentProgram>, Vec<String>) {
     let mut warnings = Vec::new();
-    let mut programs: Vec<AgentProgram> = BUILT_INS
-        .iter()
+    let mut programs: Vec<AgentProgram> = wire::agents::built_ins()
         .map(|built_in| {
             let mut program = AgentProgram {
                 id: built_in.id.to_owned(),
@@ -280,7 +278,7 @@ mod tests {
         assert_eq!(
             warnings,
             [
-                "agents.claude is skipped: claude is amux's own name for Claude Code, which no entry replaces",
+                "agents.claude is skipped: claude is amux's own name for Claude, which no entry replaces",
                 "agents.lonely is skipped: it names no command, and no built-in agent has that id",
             ]
         );

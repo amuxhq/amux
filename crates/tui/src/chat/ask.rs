@@ -364,29 +364,46 @@ pub fn boxed(card: &AskCard) -> bool {
     !matches!(card.state, CardState::Dismissed)
 }
 
-/// Whether a choice is the box's one way to refuse: a denial, or sending a
-/// plan back.
-fn refuses(outcome: &ChoiceOutcome) -> bool {
-    matches!(outcome, ChoiceOutcome::Deny | ChoiceOutcome::SendBack)
-}
-
 /// The box's choices, as indices into the card's: the ways to allow in the
-/// agent's order, then the one way to refuse, last. Stopping is Ctrl+X's,
-/// so "deny and stop" is not offered where denying lets the agent carry on.
+/// agent's order, then any other refusal the agent offered (an ACP agent's
+/// "reject always"), then one refusal, last, where Esc points. That one is
+/// a one-time refusal when the agent offers one, whatever its place in the
+/// agent's list, so Esc never turns down future requests as well. Stopping
+/// is Ctrl+X's, so "deny and stop" is not offered where denying lets the
+/// agent carry on.
 fn box_choices(card: &AskCard) -> Vec<usize> {
     let mut list = Vec::new();
-    let mut deny = None;
+    let mut refusals = Vec::new();
     for (i, choice) in card.choices.iter().enumerate() {
-        match choice.outcome {
-            ChoiceOutcome::Deny | ChoiceOutcome::SendBack => {
-                deny.get_or_insert(i);
-            }
-            ChoiceOutcome::DenyAndStop => {}
-            _ => list.push(i),
+        if choice.outcome == ChoiceOutcome::DenyAndStop {
+            continue;
+        }
+        if choice.refuses {
+            refusals.push(i);
+        } else {
+            list.push(i);
         }
     }
-    list.extend(deny);
+    let esc = refusals
+        .iter()
+        .position(|i| !matches!(card.choices[*i].outcome, ChoiceOutcome::Offered { .. }))
+        .unwrap_or(0);
+    if esc < refusals.len() {
+        let last = refusals.remove(esc);
+        list.extend(refusals);
+        list.push(last);
+    }
     list
+}
+
+/// Whether the box's choice at `at` of `list` is the refusal last in the
+/// box, where Esc points.
+fn the_refusal(card: &AskCard, list: &[usize], at: usize) -> bool {
+    at + 1 == list.len()
+        && list
+            .get(at)
+            .and_then(|i| card.choices.get(*i))
+            .is_some_and(|choice| choice.refuses)
 }
 
 /// A choice in the box, worded as what happens: "Yes", "Yes, and always
@@ -511,11 +528,11 @@ impl AskUi {
     /// Whether the highlight is on a refusal that can carry a note.
     pub fn on_noted_deny(&self, card: &AskCard) -> bool {
         let list = box_choices(card);
-        list.len().checked_sub(1) == Some(self.selected)
-            && list
-                .last()
-                .and_then(|i| card.choices.get(*i))
-                .is_some_and(|choice| refuses(&choice.outcome) && choice.takes_note)
+        the_refusal(card, &list, self.selected)
+            && card
+                .choices
+                .get(list[self.selected])
+                .is_some_and(|choice| choice.takes_note)
     }
 
     /// Whether the deny note is open, with the keys.
@@ -1028,7 +1045,7 @@ impl AskUi {
                 width,
             );
             push(&mut row, format!("{}. ", at + 1), ink, width);
-            let deny = refuses(&choice.outcome);
+            let deny = the_refusal(card, &list, at);
             let said = box_label(choice);
             let typed = self.note.text();
             if deny && choice.takes_note && (self.noting || !typed.is_empty()) {
@@ -1094,12 +1111,12 @@ fn label_lines(label: &str, lead: usize, width: usize) -> Vec<String> {
 /// How many lines the box's choices take at `width` with their labels
 /// wrapped: one each, and more for a label that wraps.
 fn wrapped_choice_rows(card: &AskCard, width: usize) -> usize {
-    box_choices(card)
-        .iter()
+    let list = box_choices(card);
+    list.iter()
         .enumerate()
         .map(|(at, index)| {
             let choice = &card.choices[*index];
-            if refuses(&choice.outcome) {
+            if the_refusal(card, &list, at) {
                 return 1;
             }
             let lead = 2 + format!("{}. ", at + 1).len();
@@ -3086,6 +3103,7 @@ mod tests {
                 outcome: ChoiceOutcome::Submit,
                 primary: true,
                 takes_note: false,
+                refuses: false,
                 answer: ui_view::Answer::Claude(wire::ClaudeAnswer {
                     of: Some(wire::claude_answer::Of::Form(wire::FormAnswer {
                         action: wire::FormAction::Accept as i32,
@@ -3103,6 +3121,56 @@ mod tests {
 
     fn press(ui: &mut AskUi, card: &AskCard, code: KeyCode) -> AskAction {
         ui.box_key(card, KeyEvent::new(code, KeyModifiers::NONE))
+    }
+
+    /// An ACP agent's "reject always" is a refusal, not a way to allow:
+    /// the box lists it after the ways to allow, and the plain refusal,
+    /// where Esc points, stays last.
+    #[test]
+    fn an_offered_refusal_sits_with_the_refusals() {
+        let offered = |name: &str, refuses| ChoiceOutcome::Offered {
+            name: name.into(),
+            refuses,
+        };
+        let answer = || ui_view::Answer::Acp(wire::AcpAnswer::default());
+        let card = AskCard {
+            choices: vec![
+                Choice::new(ChoiceOutcome::AllowOnce, answer()),
+                Choice::new(offered("Always allow", false), answer()),
+                Choice::new(ChoiceOutcome::Deny, answer()),
+                Choice::new(offered("Never", true), answer()),
+            ],
+            body: AskBody::Unknown,
+            ..form_card(b"{}")
+        };
+        assert_eq!(box_choices(&card), [0, 1, 3, 2]);
+        let list = box_choices(&card);
+        assert!(the_refusal(&card, &list, 3));
+        assert!(!the_refusal(&card, &list, 2), "only the last is Esc's");
+    }
+
+    /// An agent that lists "reject always" before "reject once" still gets
+    /// the one-time refusal from Esc: turning down this request must not
+    /// turn down the ones after it.
+    #[test]
+    fn esc_refuses_once_whatever_the_agents_order() {
+        let answer = || ui_view::Answer::Acp(wire::AcpAnswer::default());
+        let never = ChoiceOutcome::Offered {
+            name: "Never".into(),
+            refuses: true,
+        };
+        let card = AskCard {
+            choices: vec![
+                Choice::new(ChoiceOutcome::AllowOnce, answer()),
+                Choice::new(never, answer()),
+                Choice::new(ChoiceOutcome::Deny, answer()),
+            ],
+            body: AskBody::Unknown,
+            ..form_card(b"{}")
+        };
+        let list = box_choices(&card);
+        assert_eq!(list, [0, 1, 2], "the one-time refusal is last, Esc's");
+        assert!(the_refusal(&card, &list, 2));
     }
 
     fn typed(ui: &mut AskUi, card: &AskCard, text: &str) {

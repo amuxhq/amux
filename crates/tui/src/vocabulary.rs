@@ -820,15 +820,12 @@ fn feed_lines(row: &Row, state: RowState, width: usize, theme: Theme) -> Vec<Lin
         return Vec::new();
     };
     let mut lines = drawn.lines;
-    // A turn's words sit under its final message; here, with none, under
-    // its line.
-    if let RowKind::TurnLine(turn) = &row.kind {
-        let words = feed::turn_detail(turn, width, theme);
-        if !words.is_empty() {
-            lines.pop();
-            lines.extend(words);
-            lines.push(Line::default());
-        }
+    // A turn's closing words sit under the row that carries them; here,
+    // a line of a turn that left no final message.
+    if let Some(closing) = &row.closing {
+        lines.pop();
+        lines.extend(feed::turn_closing(closing, width, theme));
+        lines.push(Line::default());
     }
     if state.focused {
         for line in &mut lines {
@@ -1010,8 +1007,7 @@ pub fn authored_home() -> HomeScene {
             activity: Activity {
                 kind: ActivityKind::Running { key: "call".into() },
                 since_ms: NOW,
-                elapsed_ms: 0,
-                turn_elapsed_ms: 0,
+                turn_since_ms: NOW,
             },
             step: Some(step.to_owned()),
             subagents: None,
@@ -1190,9 +1186,9 @@ pub fn authored_home() -> HomeScene {
     ];
     for (name, host, kind, phase, branch, minutes, parent, said) in agents {
         let exit_cause = match name {
-            "doc-sweep" => Some((wire::ExitCause::Finished, None)),
-            "crasher" => Some((wire::ExitCause::ProviderExited, Some("exit code 1"))),
-            "clean-up" => Some((wire::ExitCause::Stopped, None)),
+            "doc-sweep" => Some(wire::IncarnationEnd::new(wire::ExitCause::Finished, None)),
+            "crasher" => Some(wire::IncarnationEnd::provider_exited(Some(1), None)),
+            "clean-up" => Some(wire::IncarnationEnd::new(wire::ExitCause::Stopped, None)),
             _ => None,
         };
         let agent = wire::Agent {
@@ -1211,8 +1207,7 @@ pub fn authored_home() -> HomeScene {
             } else {
                 Lifecycle::Live
             } as i32,
-            exit: exit_cause
-                .map(|(cause, detail)| wire::IncarnationEnd::new(cause, detail.map(str::to_owned))),
+            exit: exit_cause,
             status: Some(Box::new(wire::AgentStatus {
                 phase: phase as i32,
                 phase_since_ms: NOW - minutes * MINUTE,
@@ -1262,13 +1257,11 @@ pub fn authored_home() -> HomeScene {
 // --- rows ------------------------------------------------------------------
 
 /// A finished turn's line, as the feed carries it.
-fn line_of(outcome: TurnEnding, duration_ms: Option<i64>, detail: &str) -> ui_view::TurnLine {
+fn line_of(outcome: TurnEnding, duration_ms: Option<i64>) -> ui_view::TurnLine {
     ui_view::TurnLine {
         turn: 1,
         duration_ms,
         outcome,
-        detail: detail.into(),
-        answer: None,
         open: false,
         loading: false,
         unreachable: false,
@@ -1276,8 +1269,16 @@ fn line_of(outcome: TurnEnding, duration_ms: Option<i64>, detail: &str) -> ui_vi
     }
 }
 
-fn turn_line(outcome: TurnEnding, duration_ms: Option<i64>, detail: &str) -> Row {
-    row(RowKind::TurnLine(line_of(outcome, duration_ms, detail)))
+/// A finished turn's line, carrying the words the turn closed with, as
+/// the feed hands it over for a turn that left no final message.
+fn turn_line(outcome: TurnEnding, duration_ms: Option<i64>, closing: &str) -> Row {
+    Row {
+        closing: (!closing.is_empty()).then(|| ui_view::TurnClosing {
+            words: closing.into(),
+            failed: outcome == TurnEnding::Failed,
+        }),
+        ..row(RowKind::TurnLine(line_of(outcome, duration_ms)))
+    }
 }
 
 fn row(kind: RowKind) -> Row {
@@ -1292,6 +1293,7 @@ fn row(kind: RowKind) -> Row {
         attention: false,
         opens: None,
         group: None,
+        closing: None,
     }
 }
 
@@ -2161,7 +2163,7 @@ fn row_sets() -> Vec<RowSet> {
                     Row {
                         kind: RowKind::TurnLine(ui_view::TurnLine {
                             open: true,
-                            ..line_of(TurnEnding::Completed, Some(91_000), "")
+                            ..line_of(TurnEnding::Completed, Some(91_000))
                         }),
                         ..row(RowKind::Hidden)
                     },
@@ -2172,7 +2174,7 @@ fn row_sets() -> Vec<RowSet> {
                         kind: RowKind::TurnLine(ui_view::TurnLine {
                             open: true,
                             loading: true,
-                            ..line_of(TurnEnding::Completed, Some(91_000), "")
+                            ..line_of(TurnEnding::Completed, Some(91_000))
                         }),
                         ..row(RowKind::Hidden)
                     },
@@ -2182,7 +2184,7 @@ fn row_sets() -> Vec<RowSet> {
                     Row {
                         kind: RowKind::TurnLine(ui_view::TurnLine {
                             unreachable: true,
-                            ..line_of(TurnEnding::Completed, Some(91_000), "")
+                            ..line_of(TurnEnding::Completed, Some(91_000))
                         }),
                         ..row(RowKind::Hidden)
                     },
@@ -2192,7 +2194,7 @@ fn row_sets() -> Vec<RowSet> {
                     Row {
                         kind: RowKind::TurnLine(ui_view::TurnLine {
                             failed: true,
-                            ..line_of(TurnEnding::Completed, Some(91_000), "")
+                            ..line_of(TurnEnding::Completed, Some(91_000))
                         }),
                         ..row(RowKind::Hidden)
                     },
@@ -2442,12 +2444,10 @@ fn row_sets() -> Vec<RowSet> {
 // --- the activity line -----------------------------------------------------
 
 fn choice(outcome: ChoiceOutcome) -> Choice {
-    Choice {
+    Choice::new(
         outcome,
-        primary: false,
-        takes_note: false,
-        answer: ui_view::Answer::Claude(wire::ClaudeAnswer::default()),
-    }
+        ui_view::Answer::Claude(wire::ClaudeAnswer::default()),
+    )
 }
 
 /// One numbered line of an authored edit ask's patch.
@@ -3193,7 +3193,7 @@ fn around_a_chat() -> (Vec<(&'static str, &'static str, ChatScene)>, ChatScene) 
                 use wire::codex_item::Kind as K;
                 wire::CodexItem {
                     kind: Some(if prompt {
-                        K::Prompt(wire::Prompt { continued: false })
+                        K::Prompt(wire::Prompt::default())
                     } else {
                         K::Message(wire::Text { complete: true })
                     }),
@@ -3204,7 +3204,7 @@ fn around_a_chat() -> (Vec<(&'static str, &'static str, ChatScene)>, ChatScene) 
                 use wire::claude_item::Kind as K;
                 wire::ClaudeItem {
                     kind: Some(if prompt {
-                        K::Prompt(wire::Prompt { continued: false })
+                        K::Prompt(wire::Prompt::default())
                     } else {
                         K::Message(wire::Text { complete: true })
                     }),
@@ -3596,11 +3596,16 @@ fn control_chats() -> Vec<(
             value: "default".into(),
             display_name: "Normal".into(),
             normal: true,
+            ..Default::default()
         },
         OfferedMode {
             value: "plan".into(),
             display_name: "Plan".into(),
             normal: false,
+            plans: true,
+            holds_permission: true,
+            after_permission: "acceptEdits".into(),
+            not_planning: "default".into(),
         },
     ];
     let codex = vec![
@@ -3624,7 +3629,7 @@ fn control_chats() -> Vec<(
                 use wire::codex_item::Kind as K;
                 wire::CodexItem {
                     kind: Some(if prompt {
-                        K::Prompt(wire::Prompt { continued: false })
+                        K::Prompt(wire::Prompt::default())
                     } else {
                         K::Message(wire::Text { complete: true })
                     }),
@@ -3635,7 +3640,7 @@ fn control_chats() -> Vec<(
                 use wire::claude_item::Kind as K;
                 wire::ClaudeItem {
                     kind: Some(if prompt {
-                        K::Prompt(wire::Prompt { continued: false })
+                        K::Prompt(wire::Prompt::default())
                     } else {
                         K::Message(wire::Text { complete: true })
                     }),

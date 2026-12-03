@@ -219,7 +219,8 @@ async fn a_host_without_the_experiment_keeps_a_replicas_workspace_for_its_client
         })
         .preview_delete()
         .await
-        .expect("the desk previews the delete for the laptop's client");
+        .expect("the desk previews the delete for the laptop's client")
+        .expect("the laptop runs the workspaces experiment");
     assert!(
         preview.removes_workspace,
         "the laptop's client is told the worktree goes: {preview:?}"

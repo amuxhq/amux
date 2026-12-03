@@ -10,10 +10,10 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 bc33b008-46dd-4552-87f7-69962790a749 Prompt { text: [Text("Reply with the single word pong and nothing else.")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(1516), outcome: Completed, detail: "", answer: Some("msg_011CgZjixwkrEzUw4wCXFmE4:0"), open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(1516), outcome: Completed, open: true, loading: false, unreachable: false, failed: false })
      4 msg_011CgZjixwkrEzUw4wCXFmE4:0 Prose { text: [Text("pong")], streaming: false, working_note: false }
      5 7e2eddb9-f81f-4336-a649-56df771bb86a Prompt { text: [Text("Reply with the single word pong and nothing else.")], steered: false }
-     5 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(1419), outcome: Completed, detail: "", answer: Some("msg_011CgZjj5qjni56eUeUGDzu8:0"), open: true, loading: false, unreachable: false, failed: false })
+     5 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(1419), outcome: Completed, open: true, loading: false, unreachable: false, failed: false })
      7 msg_011CgZjj5qjni56eUeUGDzu8:0 Prose { text: [Text("pong")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 19555, window_tokens: Some(1000000), percent: Some(1), near_full: false }) sign-in None

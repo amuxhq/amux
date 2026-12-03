@@ -7,8 +7,9 @@
 //! Codex's desktop app folds one, to what opened it, any steers it took (as
 //! plain bubbles), its line ("Worked for 1m 31s ›") and its final message;
 //! nothing else of it draws, however the turn went: its line says how it
-//! ended and names the row of its final message, under which a failure's
-//! words sit (under the line itself when the turn left no message). The reader
+//! ended, and the row of its final message carries the words it closed
+//! with, a failure's or a provider's exit, to draw under it (the line
+//! carries them when the turn left no message). The reader
 //! opens a turn by its id, and then its work draws between the line and the
 //! answer, each run folded to its line as a live turn's are, steers at
 //! their place with their mark. The running turn's items draw as they
@@ -31,19 +32,25 @@ use serde::Serialize;
 use ui_state::{Entry, Held, HeldTurn, Key, SessionState, Unread, Work};
 use wire::TurnOutcome;
 
-use crate::rows::{Placement, Row, RowKind, TurnEnding, TurnLine, row};
+use crate::rows::{Placement, Row, RowKind, TurnClosing, TurnEnding, TurnLine, row};
 use crate::subagents::Groups;
 
 /// What the reader opened, one value every client holds for a chat: the
 /// turns opened by id, the runs and groups of subagent calls by any of
 /// their members (see [`crate::toggle_run`], [`crate::toggle_group`]), and
-/// the rows opened to their detail by key.
+/// the rows opened to their detail by key. [`settle_fold`] keeps it current
+/// with the session before each read of the feed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FoldState {
+    /// Kept while a turn is out of the window, so one paged back in reads
+    /// open again.
     pub turns: BTreeSet<u64>,
     pub runs: HashSet<Key>,
     pub groups: HashSet<Key>,
     pub expanded: HashSet<Key>,
+    /// The turn running when [`settle_fold`] last read the session, so the
+    /// next read sees it end.
+    pub running: Option<u64>,
 }
 
 /// What toggling a turn did, for whoever holds the chat's session to act on.
@@ -76,6 +83,50 @@ pub fn toggle_turn(state: &SessionState, turn: u64, open: &mut BTreeSet<u64>) ->
     }
     open.remove(&turn);
     TurnToggle::Closed
+}
+
+/// Brings the reader's fold up to the session for the feed to be read
+/// with it. Every client calls it before reading the feed whenever the
+/// session or the fold moved, and starts a read (`open_turn`) of each turn
+/// it answers.
+///
+/// - Open runs and groups are held again by their newest member, so a
+///   window trimming their oldest steps never folds them.
+/// - The running turn ending while the reader is in history stays open:
+///   they may be reading it, and what they read does not fold away under
+///   them. Following the newest row, they see it fold to its line.
+/// - A turn the reader opened stays open when it leaves the window, and
+///   reads open again when a page brings it back.
+///
+/// It answers every opened turn the window holds without all its work and
+/// whose read has not failed: one just opened, one paged back in, one that
+/// ended in history after the chat opened on it mid-way, and one whose
+/// work a Reset or a reconnect let go. The session reads a turn once
+/// however often it is asked, so a client asks for each without keeping
+/// track of what it asked; a failed read waits for the reader to open the
+/// turn again ([`toggle_turn`]).
+pub fn settle_fold(state: &SessionState, fold: &mut FoldState) -> Vec<u64> {
+    crate::run::keep_open_runs(state, &mut fold.runs);
+    crate::run::keep_open_runs(state, &mut fold.groups);
+    let transcript = state.transcript();
+    let running = transcript.running_turn().map(HeldTurn::id);
+    if let Some(ended) = fold.running.filter(|turn| Some(*turn) != running)
+        && !state.following()
+        && transcript.turn(ended).is_some_and(HeldTurn::finished)
+    {
+        fold.turns.insert(ended);
+    }
+    fold.running = running;
+    fold.turns
+        .iter()
+        .copied()
+        .filter(|&turn| {
+            matches!(transcript.work(turn), Some(Work::Folded { .. }))
+                && transcript
+                    .turn(turn)
+                    .is_some_and(|held| held.unread.is_none())
+        })
+        .collect()
 }
 
 /// The rows a chat draws, in order: only rows that draw.
@@ -283,12 +334,17 @@ impl Out<'_> {
         for key in &record.answer {
             self.key(key, None);
         }
-        // The line names the row its closing words go under: a client
-        // never guesses it from what follows the line, which for a turn
-        // that left no message is its last step.
-        let answer = self.rows[answered..].last().map(|row| row.id.clone());
-        if let RowKind::TurnLine(line) = &mut self.rows[line].kind {
-            line.answer = answer;
+        // The turn's closing words go under its final message, or under
+        // its line when it left none: never under whatever else follows
+        // the line, which for an opened turn that left no message is its
+        // last step.
+        if let Some(closing) = closing(self.state, turn) {
+            let under = if self.rows.len() > answered {
+                self.rows.len() - 1
+            } else {
+                line
+            };
+            self.rows[under].closing = Some(closing);
         }
     }
 
@@ -350,6 +406,7 @@ impl Out<'_> {
             attention: false,
             opens: None,
             group: None,
+            closing: None,
         });
     }
 
@@ -373,8 +430,6 @@ impl Out<'_> {
                 turn: turn.id(),
                 duration_ms: turn.duration_ms(),
                 outcome,
-                detail: detail(self.state, turn, outcome),
-                answer: None,
                 open,
                 loading,
                 unreachable: turn.unread == Some(Unread::Unreachable),
@@ -386,20 +441,27 @@ impl Out<'_> {
             attention: outcome == TurnEnding::Failed,
             opens: None,
             group: None,
+            closing: None,
         });
     }
 }
 
-/// What the line says under the turn's final message: a failure's words,
-/// or for a provider that exited under the turn its name and the exit's
-/// own words when it gave any ("Claude exited: exit code 1").
-fn detail(state: &SessionState, turn: &HeldTurn, outcome: TurnEnding) -> String {
-    let words = turn.detail();
-    match outcome {
-        TurnEnding::Exited if words.is_empty() => format!("{} exited", state.provider_name()),
-        TurnEnding::Exited => format!("{} exited: {words}", state.provider_name()),
-        _ => words,
-    }
+/// The words a finished turn closes with: a failure's, or for a provider
+/// that exited under the turn its name and the exit's own words when it
+/// gave any ("Claude exited: exit code 1"). None when it has none to say.
+fn closing(state: &SessionState, turn: &HeldTurn) -> Option<TurnClosing> {
+    let outcome = TurnOutcome::try_from(turn.record.outcome).unwrap_or_default();
+    let words = match outcome {
+        TurnOutcome::Exited => match turn.exit_words() {
+            Some(words) => format!("{} exited: {words}", state.provider_name()),
+            None => format!("{} exited", state.provider_name()),
+        },
+        _ => turn.detail(),
+    };
+    (!words.trim().is_empty()).then(|| TurnClosing {
+        words,
+        failed: outcome == TurnOutcome::Failed,
+    })
 }
 
 /// One change to a feed's sequence: after the row `after` (None: at the

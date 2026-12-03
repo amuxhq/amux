@@ -166,6 +166,9 @@ public enum Grant: Sendable, Equatable, Codable {
 
 public enum EntitlementSource: String, Sendable, Equatable, Codable {
     case appStore
+    /// Bought on an Android phone. Seen here because a subscription bought
+    /// anywhere counts everywhere, and the place to stop it is still Google's.
+    case playStore
     case web
 }
 

@@ -49,6 +49,18 @@ pub fn native_image(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
+/// Whether a file labelled `mime` would go as an image: only the types
+/// [`native_image`] names do. Any other image type (SVG, HEIC, TIFF) goes as
+/// a file the model opens, so an agent that takes files but no images
+/// still takes it. For deciding before the bytes are read; once they are,
+/// [`native_image`] decides.
+pub fn native_image_type(mime: &str) -> bool {
+    let essence = mime.split(';').next().unwrap_or_default().trim();
+    ["image/png", "image/jpeg", "image/gif", "image/webp"]
+        .iter()
+        .any(|native| essence.eq_ignore_ascii_case(native))
+}
+
 /// [`native_image`] of the file at `path`, from its first bytes; None when
 /// it cannot be read.
 pub fn native_image_at(path: &Path) -> Option<&'static str> {

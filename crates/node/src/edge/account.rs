@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
-use link_layer::auth::{AccessToken, AuthError, CredentialProvider, oauth};
+use link_layer::auth::session;
 use link_layer::identity::atomic_replace_private;
 use serde::{Deserialize, Serialize};
 
@@ -20,8 +20,8 @@ use crate::registry::{ProfileRefusal, SignIn};
 
 pub const ACCOUNT_FILE: &str = "account";
 
-// Unknown keys are ignored: a later build may add one, and a pre-cutover
-// OAuth account file (carrying `refresh_token` / `client_id` with no
+// Unknown keys are ignored: a later build may add one, and an account file
+// from before opaque sessions (carrying `refresh_token` / `client_id` with no
 // `session_token`) still opens cleanly as `Binding::SignedOut`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct AccountRecord {
@@ -172,7 +172,8 @@ impl Account {
         let _change = self.changes.lock().await;
         if let Some(record) = self.record()
             && let Some(session_token) = &record.session_token
-            && let Err(error) = oauth::revoke_session(record.service.as_str(), session_token).await
+            && let Err(error) =
+                session::revoke_session(record.service.as_str(), session_token).await
         {
             tracing::warn!(
                 %error,
@@ -191,22 +192,22 @@ impl Account {
         Ok(())
     }
 
-    /// Reads who the account is with `token` (`GET /api/me`), and keeps what
-    /// changed: the name, email and picture onto the record (only the binding
-    /// the token belongs to). What the account has bought is not read here:
-    /// the relay credential says what the relay carries, and a client that
-    /// shows a subscription asks the account service itself.
-    pub(crate) async fn read_account(&self, token: &AccessToken) -> Result<(), String> {
+    /// Reads who the account is with `session_token` (`GET /api/me`), and
+    /// keeps what changed: the name, email and picture onto the record (only
+    /// the binding the token belongs to). What the account has bought is not
+    /// read here: the relay credential says what the relay carries, and a
+    /// client that shows a subscription asks the account service itself.
+    pub(crate) async fn read_account(&self, session_token: &str) -> Result<(), String> {
         let service = self.service().ok_or("the profile is not bound")?;
         let http = reqwest::Client::new();
-        let info = super::binding::fetch_userinfo(&http, service.as_str(), token)
+        let info = super::binding::fetch_userinfo(&http, service.as_str(), session_token)
             .await
             .map_err(|error| error.to_string())?;
         let _change = self.changes.lock().await;
         if let Some(record) = self.record().filter(|record| {
             record.service == service
                 && record.subject == info.sub
-                && record.session_token.as_deref() == Some(token.bearer.as_str())
+                && record.session_token.as_deref() == Some(session_token)
         }) && (&record.name, &record.email, &record.picture)
             != (&info.name, &info.email, &info.picture)
         {
@@ -230,33 +231,12 @@ impl Account {
         }
     }
 
-    /// The stored opaque session token as a bearer token, without any network
-    /// call or refresh exchange.
-    fn session_bearer(&self) -> Result<AccessToken, AuthError> {
-        let record = self.record().ok_or(AuthError::Unauthenticated)?;
-        let session_token = record.session_token.ok_or(AuthError::Unauthenticated)?;
-        Ok(AccessToken {
-            bearer: session_token,
-            expires_at: None,
-            tier: None,
-        })
-    }
-}
-
-/// The credential the cloud link and lent-bearer callers present: the
-/// profile's stored opaque session token (`amux_...`).
-#[derive(Clone)]
-pub(crate) struct AccountCredentials(pub(crate) Arc<Account>);
-
-#[async_trait::async_trait]
-impl CredentialProvider for AccountCredentials {
-    async fn access_token(&self) -> Result<AccessToken, AuthError> {
-        self.0.session_bearer()
-    }
-
-    fn invalidate(&self, _token: &AccessToken) {
-        // Opaque session tokens have no client-side refresh loop; a 401 from
-        // the account service transitions the profile to `SignInAgain`.
+    /// The stored opaque session token, which every call to the account
+    /// service presents as its bearer; none once signed out. It is never
+    /// refreshed: a 401 from the service leaves signing in again the only
+    /// mend.
+    pub(crate) fn session_token(&self) -> Option<String> {
+        self.record()?.session_token
     }
 }
 
@@ -268,27 +248,16 @@ pub(crate) async fn bind(
     installation: &Arc<crate::daemon::Installation>,
     sign_in: SignIn,
 ) -> Result<crate::ProfileId, ProfileRefusal> {
-    // A login refused only because its profile holds data is kept a while,
-    // so binding again with the same token and `adopt` takes it up without a
-    // second `/api/me` round-trip.
-    let staged = installation.take_staged_login(&sign_in.session_token);
-    let login = match staged {
-        Some(login) => login,
-        None => authenticate(&sign_in).await?,
-    };
-    match place(installation, &sign_in, &login).await {
-        Err(ProfileRefusal::HoldsData) => {
-            installation.stage_login(sign_in.session_token, login);
-            Err(ProfileRefusal::HoldsData)
-        }
-        placed => placed,
-    }
+    // A sign-in refused because its profile holds data comes back with
+    // `adopt` and the same session token, which proves who it is again just
+    // as well, so nothing is kept between the two.
+    let login = authenticate(&sign_in).await?;
+    place(installation, &sign_in, login).await
 }
 
 /// A login proven with the account service: its opaque session token and who
 /// it is.
-#[derive(Clone)]
-pub(crate) struct Login {
+struct Login {
     service: CloudServiceId,
     session_token: String,
     info: super::binding::UserInfo,
@@ -300,17 +269,16 @@ async fn authenticate(sign_in: &SignIn) -> Result<Login, ProfileRefusal> {
     if sign_in.session_token.trim().is_empty() {
         return Err(ProfileRefusal::NoSessionToken);
     }
-    let token = AccessToken {
-        bearer: sign_in.session_token.clone(),
-        expires_at: None,
-        tier: None,
-    };
-    let info = super::binding::fetch_userinfo(&reqwest::Client::new(), service.as_str(), &token)
-        .await
-        .map_err(|error| match error {
-            UserinfoError::Unauthorized => ProfileRefusal::Rejected(error.to_string()),
-            other => ProfileRefusal::Unreachable(other.to_string()),
-        })?;
+    let info = super::binding::fetch_userinfo(
+        &reqwest::Client::new(),
+        service.as_str(),
+        &sign_in.session_token,
+    )
+    .await
+    .map_err(|error| match error {
+        UserinfoError::Unauthorized => ProfileRefusal::Rejected(error.to_string()),
+        other => ProfileRefusal::Unreachable(other.to_string()),
+    })?;
     Ok(Login {
         service,
         session_token: sign_in.session_token.clone(),
@@ -321,13 +289,13 @@ async fn authenticate(sign_in: &SignIn) -> Result<Login, ProfileRefusal> {
 async fn place(
     installation: &Arc<crate::daemon::Installation>,
     sign_in: &SignIn,
-    login: &Login,
+    login: Login,
 ) -> Result<crate::ProfileId, ProfileRefusal> {
     let Login {
         service,
         session_token,
         info,
-    } = login.clone();
+    } = login;
     let same_account =
         |record: &AccountRecord| record.service == service && record.subject == info.sub;
 
@@ -546,10 +514,10 @@ mod tests {
         assert_eq!(opened.binding(), Binding::SignedIn);
     }
 
-    /// A legacy OAuth account file carrying `refresh_token` and `client_id`
-    /// without `session_token` opens cleanly as `SignedOut`.
+    /// An account file from before opaque sessions, carrying `refresh_token`
+    /// and `client_id` without `session_token`, opens cleanly as `SignedOut`.
     #[test]
-    fn a_legacy_oauth_account_file_opens_as_signed_out() {
+    fn an_account_file_from_before_sessions_opens_as_signed_out() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(ACCOUNT_FILE);
         let legacy = serde_json::json!({
@@ -599,16 +567,5 @@ mod tests {
         );
         let reopened = Account::open(dir.path()).unwrap().record().unwrap();
         assert_eq!(reopened.session_token, None, "still signed out");
-    }
-
-    #[tokio::test]
-    async fn access_token_returns_the_stored_session_token_without_network() {
-        let dir = tempfile::tempdir().unwrap();
-        // Unreachable URL: proving access_token() never makes a network call.
-        let account = signed_in(dir.path(), "http://127.0.0.1:1").await;
-        let credentials = AccountCredentials(account.clone());
-        let token = credentials.access_token().await.unwrap();
-        assert_eq!(token.bearer, "amux_session_1");
-        assert_eq!(token.expires_at, None);
     }
 }

@@ -141,7 +141,7 @@ scope-audit *ARGS:
 # run and shipped-scope audit.
 # Run everything a change to the app is held to, in order.
 verify:
-    {{bounded}} 12600 cargo run --locked -q -p ios-tools -- verify
+    tool=$({{bounded}} 900 scripts/built //crates/ios-tools:ios-tools-bin) && {{bounded}} 12600 "$tool" verify
 
 # The half of verification that building the app can settle: lints, graphs,
 # the app and every suite built, and the unit suites run. Nothing
@@ -149,25 +149,25 @@ verify:
 # quick enough to gate a push.
 # Run the half of verification a build can settle.
 gate:
-    {{bounded}} 12600 cargo run --locked -q -p ios-tools -- verify --gate
+    tool=$({{bounded}} 900 scripts/built //crates/ios-tools:ios-tools-bin) && {{bounded}} 12600 "$tool" verify --gate
 
 # The half that drives a running app and judges what it drew: the store suite
 # on the simulator, journeys and the accessibility audit. Slow.
 # Run the half that drives a running app.
 captures:
-    {{bounded}} 12600 cargo run --locked -q -p ios-tools -- verify --captures
+    tool=$({{bounded}} 900 scripts/built //crates/ios-tools:ios-tools-bin) && {{bounded}} 12600 "$tool" verify --captures
 
 # What the shipping bundle is held to. `release` depends on both of these, so
 # cutting a release runs them whether or not anybody ran this.
 # Build the shipping bundle and audit what it contains.
 shipping:
-    {{bounded}} 12600 cargo run --locked -q -p ios-tools -- verify --shipping
+    tool=$({{bounded}} 900 scripts/built //crates/ios-tools:ios-tools-bin) && {{bounded}} 12600 "$tool" verify --shipping
 
 # `just ios perf` under the verifier, so the whole run and this stage report
 # the same way.
 # The phone measured on this Mac.
 measured:
-    {{bounded}} 12600 cargo run --locked -q -p ios-tools -- verify --measured
+    tool=$({{bounded}} 900 scripts/built //crates/ios-tools:ios-tools-bin) && {{bounded}} 12600 "$tool" verify --measured
 
 # The unit tests of the phone's recipe scripts, as Buck2 checks, one per
 # test file (apps/apple/Tools/BUCK). Nothing is built or booted.

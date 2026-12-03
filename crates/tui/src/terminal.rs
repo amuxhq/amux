@@ -227,7 +227,7 @@ const RESTORE_BYTES: &[u8] = b"\x1b[<1u\x1b[?1006l\x1b[?1015l\x1b[?1003l\x1b[?10
 fn restore_now() {
     // Pop the keyboard-enhancement flags first, while still on the
     // alternate screen (kitty keeps per-screen flag stacks). Guarded by
-    // the pushed flag so legacy-Windows consoles never see the CSI.
+    // the pushed flag, so a terminal that took no flags is sent no pop.
     if KITTY_PUSHED.swap(false, Ordering::SeqCst) {
         let _ = crossterm::execute!(io::stdout(), PopKeyboardEnhancementFlags);
     }
@@ -435,15 +435,11 @@ const REPLY_CAP: Duration = Duration::from_secs(2);
 /// is out are consumed with the answers — it is a fraction of a second at
 /// startup, before anything is on screen to type at.
 ///
-/// `None` when this platform's terminal is not asked (Windows: see
-/// [`crate::platform::asks_the_terminal`]), when stdin or stdout is not a
-/// terminal, when raw mode cannot be entered, or when the ground or the
-/// text colour went unanswered.
+/// `None` when stdin or stdout is not a terminal, when raw mode cannot be
+/// entered, or when the ground or the text colour went unanswered.
 pub fn query_terminal_colors(timeout: Duration) -> Option<TerminalColors> {
     use std::io::IsTerminal;
-    if !crate::platform::asks_the_terminal()
-        || !(io::stdin().is_terminal() && io::stdout().is_terminal())
-    {
+    if !(io::stdin().is_terminal() && io::stdout().is_terminal()) {
         return None;
     }
     // The signal handlers that put the terminal back on SIGINT, SIGTERM and
@@ -600,13 +596,7 @@ mod tests {
     /// The signal handler's hardcoded bytes must stay in lockstep with
     /// what the orderly restore path (crossterm) actually emits: the
     /// keyboard-enhancement pop, then `write_restore`.
-    ///
-    /// Unix only. On Windows crossterm makes these modes console calls,
-    /// not bytes (the pop is refused there: the console has no keyboard
-    /// enhancement), and the bytes are written only by the Unix signal
-    /// handler, which Windows has not.
     #[test]
-    #[cfg(not(windows))] // out of scope on Windows: tui
     fn signal_restore_bytes_match_mouse_aware_write_restore() {
         let mut out: Vec<u8> = Vec::new();
         crossterm::execute!(out, PopKeyboardEnhancementFlags).expect("write to vec");
@@ -665,13 +655,7 @@ mod tests {
         );
     }
 
-    /// Unix only. On Windows crossterm captures the mouse with a console
-    /// call (`ENABLE_MOUSE_INPUT`), which its console-event reader needs;
-    /// writing the sequences instead would leave that reader without mouse
-    /// events, and the client is not supported there (docs/TERMINAL.md,
-    /// "On Windows").
     #[test]
-    #[cfg(not(windows))] // out of scope on Windows: tui
     fn enter_chrome_enables_mouse_capture() {
         let mut out = Vec::new();
         write_enter_chrome(&mut out).expect("write to vec");

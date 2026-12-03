@@ -37,7 +37,6 @@ pub struct Chat {
     fleet: Weak<Fleet>,
     changes: Arc<Coalescer<Key>>,
     watcher: JoinHandle<()>,
-    clock: Arc<dyn client::Clock>,
     /// The changed files the overview last fetched.
     changed_files: Mutex<Option<GetChangesResponse>>,
     /// The reader's fold: the turns, runs and groups opened.
@@ -56,14 +55,12 @@ pub struct Chat {
 }
 
 impl Chat {
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn start(
         id: u64,
         agent: AgentKey,
         session: Arc<Session>,
         fleet: Weak<Fleet>,
         wake: WakeFn,
-        clock: Arc<dyn client::Clock>,
     ) -> Arc<Chat> {
         // Subscribed here, the receiver has seen the opening: its rows are
         // the host's first read, not news. Anything after is, even a change
@@ -131,7 +128,6 @@ impl Chat {
             fleet,
             changes,
             watcher,
-            clock,
             changed_files: Mutex::new(None),
             fold: Mutex::new(FoldState::default()),
             feed_cache: Mutex::new(ui_view::FeedCache::default()),
@@ -357,11 +353,7 @@ impl Chat {
     pub fn frame(&self) -> ChatFrame {
         let ended = self.session.ended().map(|error| error.to_string());
         let state = self.session.state();
-        self.frame_of(&state, ended)
-    }
-
-    fn frame_of(&self, state: &SessionState, ended: Option<String>) -> ChatFrame {
-        frame(state, self.clock.now_ms(), ended)
+        frame(&state, ended)
     }
 
     /// The chat whole, for the host's model opening on it: every key, the
@@ -370,8 +362,8 @@ impl Chat {
     pub fn opening(&self) -> ChatDelta {
         let mut sent = self.sent.lock().unwrap();
         let sent = sent.insert(Sent::default());
-        let batch = self.changes.take();
-        let mut opening = self.moved(sent, true, &batch.keys);
+        self.changes.take();
+        let mut opening = self.moved(sent, true);
         opening.review = self.review_page().and_then(|review| review.hand_over(true));
         opening
     }
@@ -383,7 +375,7 @@ impl Chat {
         let mut sent = self.sent.lock().unwrap();
         let sent = sent.as_mut()?;
         let batch = self.changes.take();
-        let mut delta = self.moved(sent, batch.reloaded, &batch.keys);
+        let mut delta = self.moved(sent, batch.reloaded);
         delta.review = self
             .review_page()
             .and_then(|review| review.hand_over(false));
@@ -400,19 +392,16 @@ impl Chat {
     }
 
     /// Everything that moved against `sent`, from one read of the session.
-    fn moved(&self, sent: &mut Sent, reloaded: bool, changed: &[Key]) -> ChatDelta {
+    fn moved(&self, sent: &mut Sent, reloaded: bool) -> ChatDelta {
         let ended = self.session.ended().map(|error| error.to_string());
         let files = self.changed_files.lock().unwrap().clone();
         let state = self.session.state();
         let mut fold = self.fold.lock().unwrap();
-        // Open runs and groups are re-held on their newest member, so each
-        // stays open as it grows, older entries page in, or the window
-        // trims it.
-        if reloaded || !changed.is_empty() {
-            ui_view::keep_open_runs(&state, &mut fold.runs);
-            ui_view::keep_open_runs(&state, &mut fold.groups);
+        // Every opened turn whose work the window lacks is read; a read
+        // already under way goes on alone.
+        for turn in ui_view::settle_fold(&state, &mut fold) {
+            self.read_turn(turn);
         }
-        self.read_open_turns(&state, &fold);
         let feed = ui_view::feed_with(&state, &fold, &mut self.feed_cache.lock().unwrap());
         let (keys, rows) = sent.feed_moved(feed, reloaded);
         drop(fold);
@@ -430,7 +419,7 @@ impl Chat {
         keys: Option<crate::values::KeysMoved>,
         rows: Vec<Row>,
     ) -> ChatDelta {
-        let frame = self.frame_of(state, ended);
+        let frame = frame(state, ended);
         ChatDelta {
             chat: self.id,
             keys,
@@ -447,23 +436,6 @@ impl Chat {
             }),
             review: None,
             kept_draft: self.kept_draft_once(),
-        }
-    }
-
-    /// Starts reading every turn the reader opened whose work the window
-    /// does not hold: one opened before a reconnect swapped the window, or
-    /// one paged back in. A read already under way goes on alone, and a
-    /// turn whose read failed waits for the reader to open it again.
-    fn read_open_turns(&self, state: &SessionState, fold: &FoldState) {
-        let transcript = state.transcript();
-        for &turn in &fold.turns {
-            let folded = matches!(transcript.work(turn), Some(ui_state::Work::Folded { .. }));
-            let unread = transcript
-                .turn(turn)
-                .is_some_and(|held| held.unread.is_some());
-            if folded && !unread {
-                self.read_turn(turn);
-            }
         }
     }
 
@@ -857,7 +829,7 @@ fn opens_agents(session: &Session) -> bool {
         .any(|held| ui_state::opens(&held.body).is_some())
 }
 
-pub(crate) fn frame(state: &SessionState, now_ms: i64, ended: Option<String>) -> ChatFrame {
+pub(crate) fn frame(state: &SessionState, ended: Option<String>) -> ChatFrame {
     let agent = state.agent();
     ChatFrame {
         agent: ui_state::agent_key(agent),
@@ -865,7 +837,7 @@ pub(crate) fn frame(state: &SessionState, now_ms: i64, ended: Option<String>) ->
         provider: provider_label(state),
         capabilities: state.capabilities().into(),
         phase: state.phase(),
-        composer: ui_view::composer(state, now_ms),
+        composer: ui_view::composer(state),
         controls: ui_view::controls(state),
         git: agent.git().cloned(),
         context: ui_view::context(state),
@@ -918,7 +890,6 @@ fn worded(state: &SessionState, input_id: &[u8], refusal: Refusal) -> Refusal {
 fn cannot_take(state: &SessionState, what: ui_view::Untaken) -> String {
     let what = match what {
         ui_view::Untaken::Images => "images",
-        ui_view::Untaken::Files => "files",
     };
     format!("{} can’t take {what}", state.provider_name())
 }
@@ -1061,7 +1032,7 @@ mod tests {
             review_id: b"review".to_vec(),
         };
         REVIEW_ROW.put(&mut agent.experimental, &entry(3));
-        let chip = frame(&SessionState::new(agent.clone(), 3), 0, None).review_chip;
+        let chip = frame(&SessionState::new(agent.clone(), 3), None).review_chip;
         assert_eq!(
             chip,
             Some(ui_view::ReviewChip {
@@ -1070,9 +1041,6 @@ mod tests {
             })
         );
         REVIEW_ROW.put(&mut agent.experimental, &entry(0));
-        assert_eq!(
-            frame(&SessionState::new(agent, 3), 0, None).review_chip,
-            None
-        );
+        assert_eq!(frame(&SessionState::new(agent, 3), None).review_chip, None);
     }
 }

@@ -13,7 +13,7 @@ crates for both:
   which is how a match or a comparison on the kind is written;
 - a provider id written out (`"claude"`, `"codex"`, a built-in ACP agent's
   id such as `"opencode"`, `agents::CLAUDE`, `agents::CODEX`). The built-in
-  ids are read from `wire::agents::BUILT_INS`, so a new built-in is searched
+  ids are read from `wire::agents::PROVIDERS`, so a new built-in is searched
   for as it is added.
 
 Some places have to know the kind: decoding a snapshot or item body, which
@@ -59,20 +59,21 @@ SWIFT_SKIPPED_DIRS = {
     "Storybook", "Debug", ".build",
 }
 
-# Where the built-in ACP agents are listed, each by `id: "<id>"`.
+# Where the providers are listed: Claude's and Codex's by their constants,
+# each built-in ACP agent by `id: "<id>"`.
 BUILT_INS = "crates/wire/src/agents.rs"
 
 
 def built_in_ids(root: Path) -> list[str]:
-    """The built-in ACP agents' ids, as `wire::agents::BUILT_INS` lists them."""
+    """The built-in ACP agents' ids, as `wire::agents::PROVIDERS` lists them."""
     text = (root / BUILT_INS).read_text()
-    start = text.find("pub const BUILT_INS")
+    start = text.find("pub static PROVIDERS")
     end = text.find("];", start)
     if start < 0 or end < 0:
-        raise SystemExit(f"client-kind-check: no BUILT_INS list in {BUILT_INS}")
+        raise SystemExit(f"client-kind-check: no PROVIDERS list in {BUILT_INS}")
     ids = re.findall(r'\bid:\s*"([^"]+)"', text[start:end])
     if not ids:
-        raise SystemExit(f"client-kind-check: BUILT_INS in {BUILT_INS} names no id")
+        raise SystemExit(f"client-kind-check: PROVIDERS in {BUILT_INS} names no built-in id")
     return ids
 
 
@@ -129,9 +130,6 @@ ALLOWED: list[Allowed] = [
     Allowed("crates/ui-view/src/ask.rs", "question_answer", KIND, DECODE),
     Allowed("crates/ui-view/src/ask.rs", "reply_answer", KIND, DECODE),
     Allowed("crates/ui-view/src/settings.rs", "setting_input", KIND, DECODE),
-    # A recorded report keeps amux's own ids and hides a person's.
-    Allowed("crates/ui-state/src/session/record.rs", "kept_provider", ID,
-            "a recorded report keeps amux's own provider ids and hides an id a person chose"),
     # The host the tests' and the storybook's agents run on.
     *(
         Allowed("crates/tui/src/sessions.rs", function, f"{KIND}|{ID}",

@@ -177,6 +177,7 @@ fn child_end(turn: &codex_protocol::Turn) -> RunEnd {
         end: IncarnationEnd {
             cause: cause as i32,
             detail,
+            ..Default::default()
         },
         outcome,
     }
@@ -746,6 +747,7 @@ impl State {
             &IncarnationEnd {
                 cause: ExitCause::Stopped as i32,
                 detail: Some("the agent's conversation was cleared".to_owned()),
+                ..Default::default()
             },
         );
     }
@@ -769,6 +771,7 @@ impl State {
                 RunEnd::with_host(IncarnationEnd {
                     cause: ExitCause::EndedUnexpectedly as i32,
                     detail: None,
+                    ..Default::default()
                 }),
             );
         }
@@ -877,7 +880,11 @@ impl State {
                 Some(KindInput::Codex(wire::CodexInput {
                     of: Some(codex_input::Of::StopJob(stop)),
                 })) => stop,
-                _ => return self.shared.reject(emit, &id, Refusal::Unsupported),
+                _ => {
+                    return self
+                        .shared
+                        .refuse(emit, &id, crate::subagent::takes_no_input());
+                }
             },
         };
         if stop.key == thread {

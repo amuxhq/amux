@@ -695,10 +695,11 @@ async fn had_a_conversation(agent: &Agent) {
 }
 
 /// A later process whose saved session id is there but unreadable starts
-/// no agent, and one whose id is gone has its new session refused by the
-/// interpreter: either way no fresh conversation stands for the old one.
+/// no agent, so no fresh conversation stands for the old one; one whose
+/// saved id is gone altogether reopens the conversation the interpreter
+/// remembers.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_lost_session_id_ends_the_agent_rather_than_start_afresh() {
+async fn a_lost_session_id_never_starts_afresh() {
     let session = |agent: &Agent| agent.dir.join(agent::PRIVATE).join("provider-session");
 
     let agent = Agent::start(acp("opencode", said("hello"))).await;
@@ -716,17 +717,26 @@ async fn a_lost_session_id_ends_the_agent_rather_than_start_afresh() {
     had_a_conversation(&agent).await;
     std::fs::remove_file(session(&agent)).unwrap();
     agent.resume();
-    let cause = interpreter_cause(agent.exit().await);
-    assert!(cause.contains("conversation was lost"), "{cause}");
-    assert!(sent(&agent, "session/resume").is_empty());
-    assert!(sent(&agent, "session/load").is_empty());
+    until("the conversation to be reopened", || async {
+        if sent(&agent, "session/resume").is_empty() {
+            Err("not yet")
+        } else {
+            Ok(())
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(sent(&agent, "session/new").len(), 1);
+    let mut daemon = agent.dial().await;
+    daemon.stop().await;
+    assert_eq!(agent.exit().await, ExitCause::Stopped);
 }
 
 /// A command that runs but never answers a request of the handshake ends
 /// the agent once the request's wait is over, naming the request.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_handshake_that_is_never_answered_ends_the_agent() {
-    let wait = i64::try_from(agent::ACP_HANDSHAKE_WAIT.as_millis()).unwrap();
+    let wait = interpret::acp::ANSWER_WAIT_MS;
     for method in ["initialize", "session/new"] {
         let agent = Agent::start(Setup {
             acp: AcpAgent {

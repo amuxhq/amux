@@ -96,7 +96,10 @@ window keeps at most 200 while the reader follows the newest row
 (`CHAT_CAP`). It holds what the reader opened in one `FoldState`: turns by id
 (`toggle_turn_id`, which reads a turn's work in behind when this device does
 not hold it, and opens the running turn's `EarlierWork` row the same way),
-runs and groups (`toggle_run`, `toggle_group`). A turn opening or folding,
+runs and groups (`toggle_run`, `toggle_group`), and before each delta brings
+that fold up to the session with `ui_view::settle_fold`, as every client
+does: a turn that ends while the reader is in history stays open, and an
+opened turn paged back in is read again. A turn opening or folding,
 the running turn ending, and a page landing change the middle of the list, so
 the ids move by splices (`KeysMoved::Splices`), each naming the row it
 follows, the rows it removes and the rows it inserts, and a delta's rows are
@@ -146,10 +149,9 @@ descriptor empty.
 as a desktop daemon is. Its registry calls create, delete, bind and sign
 out profiles by id, and every per-profile call names the profile it is for.
 
-- **Bind** takes a refresh token a sign-in produced, with the account
-  service's address and the OAuth client it was issued to. From then on the
-  profile holds and spends that token, fetches relay credentials and keeps
-  its relay link up. The client never talks to the account service on the
+- **Bind** takes the opaque session token a sign-in produced, with the
+  account service's address. From then on the profile holds that token,
+  fetches relay credentials and keeps its relay link up. The client never talks to the account service on the
   profile's behalf; it borrows a bearer (`access_token`) for its own calls.
 - **Source policy** (`set_source_policy`) says whether a profile keeps a
   source open for every agent it lists or only for the chats that ask.
@@ -255,14 +257,37 @@ return at once. An act that waits returns a ticket at once, and its JSON
 result comes back from a later `amux_runtime_step` under that ticket; nothing
 in the library calls into the client.
 
+What a handle is asked is a typed value, not a function of its own. A handle
+kind has a request call, `amux_<handle>_request(handle, request_json)`, which
+takes a case of its `<Handle>Request` enum and answers at once, and an act
+call, `amux_<handle>_act(handle, act_json)`, which takes a case of its
+`<Handle>Act` enum and returns the ticket. What needs no handle goes through
+`amux_request(request_json)` as a `StatelessRequest`. Every answer, at once
+or under a ticket, is `{"Ok": answer}` or `{"Err": reason}`, and each case's
+documentation says what its answer holds. A request the library cannot read
+answers `Err` with why (under its ticket, for an act); a request on a handle
+that is gone answers `{"Err":"the runtime has stopped"}`, and an act on one
+answers ticket 0. The enums live in `app-runtime::values` and are mirrored into
+Swift and Kotlin like every other value, so an app builds a case, sends it
+through its one call and decodes the answer as the type the case names:
+`request(_:as:)` and `act(_:as:)` in Swift, `request<T>` and `act<T>` in
+Kotlin. A new operation is a new case and its arm in `app-bridge`; the C
+exports, the JNI functions and the apps' bridge code stay as they are. Every
+handle is asked this way: the runtime (`RuntimeRequest`, `RuntimeAct`), an
+open profile and its fleet (`ProfileRequest`, `ProfileAct`), an open chat and
+the review page open on it (`ChatRequest`, `ChatAct`), and what needs no
+handle. What is not a question and its answer keeps a call of its own:
+starting, attaching and stopping, the wake descriptor and the step, opening
+and closing a handle and the ids deltas name it by, bytes in and out (an
+attachment's, and a report's frozen frame), the version and the byte count,
+and freeing what the library handed out.
+
 | Family | Handle | What it covers |
 | --- | --- | --- |
-| `amux_install` | none | A desktop app's first call: finds amux, installs the app's copy or a checked download when it is missing, and starts it ([the installer](../crates/installer/src/lib.rs)); blocks |
-| `amux_runtime_*` | `AmuxRuntime` | The installation: start (hosted) or attach (a daemon on this machine) and stop, the wake descriptor and the step, lifecycle inputs (foreground, background, suspending, network changed), the profile list, the registry (create, delete, bind, sign out), source policy, discovered machines, bearers, entitlement refresh, which profiles trust a host, product analytics (the setting and the app's own events) |
-| `amux_profile_*` | `AmuxProfile` | One profile open on screen: pairing, the roster, account state, creating agents, where a host offers to start one and pinning its folders, a host's catalogue, renaming, stopping and deleting agents and the host's delete warning, the dump |
-| `amux_fleet_*` | `AmuxProfile` | That profile's fleet: rows, cards, family headers, hosts, and taking its changes |
-| `amux_session_*` | `AmuxChat` | One open chat: keys and rows by key, the ask card, overview, settings and frame, taking changes; sending, answering, withdrawing, interrupting, resuming, paging and blobs; the composer's review chip comes with the frame, and a send with it is an act |
-| `amux_review_*` | `AmuxChat` | The review page open on a chat: open (or open again, picking the base or refreshing), fetching file bodies, more context, edits made all or none, choosing a view or folding, the page as it is now, the anchor a selection of rows comments on, closing it, and opening a sent review's round; the page itself moves in the chat's deltas |
+| `amux_request` | none | `StatelessRequest`: the shared rules applied to values the app holds (an agent's name, a new agent's pickers, a form's problems, matching commands, what a paste becomes, the attachment limit, coloured code, the next setup step), and a desktop app's first request, which finds amux, installs the app's copy or a checked download when it is missing, and starts it ([the installer](../crates/installer/src/lib.rs)), the Mac app's update check, and the phone apps' calls on the account service (`Account`: sign-in, the entitlement, purchases, devices for notifications, deleting the account; [the cloud page](CLOUD.md)); those three block |
+| `amux_runtime_*` | `AmuxRuntime` | The installation: start (hosted) or attach (a daemon on this machine) and stop, the wake descriptor and the step, lifecycle inputs (foreground, background, suspending, network changed), the profile list; `amux_runtime_request` takes a `RuntimeRequest` (source policy, discovered machines, product analytics: the setting and the app's own events, cancelling a sign-in) and `amux_runtime_act` a `RuntimeAct` (the registry: create, delete, bind, sign in and out; bearers, the host id, notifications, entitlement refresh, which profiles trust a host, the installation's settings, a web sign-in link) |
+| `amux_profile_*` | `AmuxProfile` | One profile open on screen and its fleet: open, close and the number its deltas name it by; `amux_profile_request` takes a `ProfileRequest` (the fleet whole, cards, family headers and what settling costs, the filter and folded families, the foreground, following setting up) and `amux_profile_act` a `ProfileAct` (pairing and the pairing window, the roster, sign-in offers, setting up, creating agents, where a host offers to start one and pinning its folders, a host's catalogue, renaming, settling and deleting agents and the host's delete warning, the dump); `amux_profile_submit_report` sends a report with its frozen frame as bytes |
+| `amux_session_*` | `AmuxChat` | One open chat: open, close and the number its deltas name it by; `amux_session_request` takes a `ChatRequest` (the chat whole, rows by key, folding runs, groups and turns, where the reader is, the kept draft and a prompt's draft, forgetting an input, an attachment's refusal, a failed fetch and fetching again, and on the review page open on the chat: a choice, the page as it is now, the anchor a selection of rows comments on, closing it) and `amux_session_act` a `ChatAct` (sending, commands, answering asks, settings, withdrawing, steering and resending, interrupting, stopping a job, resuming, paging, the overview's files, and the review page: opening it, fetching file bodies, more context, edits made all or none, a sent review's round); `amux_session_put_blob` and `amux_session_blob` carry an attachment's bytes. The page itself moves in the chat's deltas, and the composer's review chip comes with the frame |
 
 The lifecycle nests: start the runtime, open a profile, open chats on it;
 close every chat before its profile and every profile before stopping the
@@ -270,7 +295,7 @@ runtime.
 
 ```c
 AmuxRuntime *rt = amux_runtime_start(config_json, &error);
-/* or, on a desktop: amux_install(options_json, &error), then
+/* or, on a desktop: amux_request("{\"Install\":{...}}"), then
    rt = amux_runtime_attach(attach_json, &error) */
 /* watch amux_runtime_wake_fd(rt); call amux_runtime_step(rt) when readable */
 AmuxProfile *p = amux_profile_open(rt, profile_id, &error);

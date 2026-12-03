@@ -738,7 +738,7 @@ pub enum Job {
         hash: Vec<u8>,
         bytes: Vec<u8>,
     },
-    /// Exchange the account's refresh token for a fresh relay credential
+    /// Fetch a fresh relay credential with the account's session token
     /// and present it on `link`, which reports it as [`Input::Credential`];
     /// a refresh that fails ends the link.
     RefreshToken { link: LinkId },

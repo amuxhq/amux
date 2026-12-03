@@ -280,7 +280,7 @@ fn held_arrivals_keep_the_activity_line_and_inputs_current() {
             &mut state,
             ev_item(item(kind, 4, 104, "", Body::Thinking { complete: false })),
         );
-        let activity = state.activity(10_000).unwrap();
+        let activity = state.activity().unwrap();
         assert_eq!(activity.kind, ui_state::ActivityKind::Thinking);
 
         apply_block(&mut state, Msg::Send(prompt_input(kind, b"p1", "hi")));

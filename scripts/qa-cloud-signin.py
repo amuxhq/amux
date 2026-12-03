@@ -3,8 +3,8 @@
 what that account may do.
 
 This is evidence a person runs on this Mac, not a test. Nothing here is
-mocked: it performs the same authorization-code sign-in with PKCE the app
-performs, against the same client, and then asks the three questions the app
+mocked: it performs the same browser sign-in with PKCE the app performs,
+against the same client, and then asks the three questions the app
 asks about an account — who it is, what it is entitled to, and whether the
 relay will issue it a credential.
 
@@ -45,21 +45,16 @@ def main() -> None:
     print(f"signing {masked(who)} in at {BASE} as client {CLIENT_ID}")
 
     # The cookie jar the sign-in fills is dropped here. Every question below
-    # carries the access token and nothing else, which is the position the
+    # carries the session token and nothing else, which is the position the
     # phone is in: it has never loaded a page on amux.sh.
-    issued = qa_cloud.signed_in(who, secret)
+    token = qa_cloud.signed_in(who, secret)
     del secret
-    token = issued["access_token"]
-    print("signed in: amux.sh issued an access token"
-          + (" and a refresh token" if issued.get("refresh_token") else
-             " and no refresh token"))
+    print("signed in: amux.sh issued a session token")
 
-    print("asking: every question below carries the access token and no "
+    print("asking: every question below carries the session token and no "
           "cookie, the way the phone asks")
 
-    print(f"tier: the access token claims {qa_cloud.tier(token)}")
-
-    status, body = qa_cloud.ask(f"{BASE}/connect/userinfo", token)
+    status, body = qa_cloud.ask(f"{BASE}/api/me", token)
     if status != 200:
         fail(f"amux.sh would not say who this account is: {status}")
     who_it_is = json.loads(body)

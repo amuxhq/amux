@@ -28,7 +28,10 @@ pub fn running_mentioning(text: &str) -> bool {
 }
 
 /// Ends, at once, every process other than this one whose command line
-/// contains `text` and which this user may end: what a failed test leaves.
+/// contains `text` and which this user may end: what a failed test leaves,
+/// which no pid the test holds leads to any more. A test that holds a
+/// process ends it and what it started through the process's own tree
+/// ([`crate::process::ProcessRef::kill_tree`]) instead.
 pub fn kill_mentioning(text: &str) {
     imp::kill_mentioning(text);
 }

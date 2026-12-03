@@ -14,11 +14,13 @@ import sh.amux.values.Filing
 import sh.amux.values.FleetCard
 import sh.amux.values.FleetRow
 import sh.amux.values.FleetSection
+import sh.amux.values.HostGroup
 import sh.amux.values.HostView
 import sh.amux.values.Kind
 import sh.amux.values.Platform
 import sh.amux.values.Reach
 import sh.amux.values.RouteKind
+import sh.amux.values.RowState
 import sh.amux.values.SecondLine
 import sh.amux.values.SectionKind
 
@@ -72,7 +74,8 @@ internal object StoryFleet {
                 second = SecondLine.Said(Said.Ask(key = "", wants = Wants.Question("Which changes should the release notes keep?"), why = "", more = 0)),
             ),
             row(
-                2, "auth-refactor", studioHost, Attention.NeedsYou, minutes = 6, reach = studioReach, branch = "refactor-auth",
+                2, "auth-refactor", studioHost, Attention.NeedsYou, minutes = 6, reach = studioReach,
+                state = if (away) RowState.HostAway else RowState.NeedsYou, branch = "refactor-auth",
                 second = SecondLine.Said(Said.Ask(key = "", wants = Wants.Run("cargo test -p amux-auth"), why = "", more = 0)),
             ),
         )
@@ -104,6 +107,7 @@ internal object StoryFleet {
         ) + family + listOf(
             row(
                 5, "docs-pass", studioHost, Attention.Working, minutes = 4, kind = Kind.Codex, reach = studioReach,
+                state = if (away) RowState.HostAway else RowState.Working,
                 second = SecondLine.Step(ActivityLine(activity(ActivityKind.Thinking), step = null)),
             ),
             row(6, "licensing", desk, Attention.Idle, minutes = 18, second = SecondLine.LastSaid("Drafted the licensing page; it's ready for you to read.")),
@@ -189,12 +193,12 @@ internal object StoryFleet {
     ): HostView = HostView(
         hostId = List(16) { index },
         link = 0L,
-        sameNetwork = false,
         name = name,
         local = false,
         trusted = trusted,
         candidate = candidate,
         reach = Reach.Online(RouteKind.Direct),
+        group = if (!candidate) HostGroup.Direct else if (relayOnly) HostGroup.Relayed else HostGroup.Local,
         addrs = if (candidate && !relayOnly) listOf("192.168.1.$index:4433") else emptyList(),
         relayOnly = relayOnly,
         pairingOpen = pairingOpen,
@@ -207,7 +211,7 @@ internal object StoryFleet {
     )
 
     private fun activity(kind: ActivityKind): Activity =
-        Activity(kind = kind, sinceMs = NOW_MS - MINUTE_MS, elapsedMs = MINUTE_MS, turnElapsedMs = MINUTE_MS)
+        Activity(kind = kind, sinceMs = NOW_MS - MINUTE_MS, turnSinceMs = NOW_MS - MINUTE_MS)
 
     fun row(
         index: Int,
@@ -217,6 +221,7 @@ internal object StoryFleet {
         minutes: Long,
         kind: Kind = Kind.Claude,
         reach: Reach = Reach.Online(RouteKind.Direct),
+        state: RowState? = null,
         children: Int = 0,
         branch: String? = null,
         exit: ExitCause? = null,
@@ -234,6 +239,7 @@ internal object StoryFleet {
             provider = FixtureProviders.of(kind).first.provider,
             providerName = FixtureProviders.of(kind).first.name,
             attention = attention,
+            state = state ?: liveState(attention, exit, filing),
             cwd = if (native) "" else "/Users/ada/src/$name",
             phaseSinceMs = NOW_MS - minutes * MINUTE_MS,
             host = host.name,
@@ -256,3 +262,17 @@ internal object StoryFleet {
         secondLine = second,
     )
 }
+
+/** The state the runtime gives an agent on a reachable host. */
+private fun liveState(attention: Attention, exit: ExitCause? = null, filing: Filing = Filing.Open): RowState =
+    when (attention) {
+        Attention.NeedsYou -> RowState.NeedsYou
+        Attention.Working -> RowState.Working
+        Attention.Starting -> RowState.Starting
+        Attention.Idle -> RowState.Idle
+        Attention.Exited -> when {
+            exit is ExitCause.Failed -> RowState.Exited(exit)
+            filing == Filing.Closed -> RowState.Settled
+            else -> RowState.Exited(exit ?: ExitCause.Ended)
+        }
+    }

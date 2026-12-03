@@ -26,14 +26,9 @@ impl Edge {
                 "the path is a page of the account service, such as /offer",
             ));
         }
-        let service = self
-            .account_service()
-            .filter(|_| self.account.wants_cloud())
-            .ok_or_else(|| Status::failed_precondition("the profile is not signed in"))?;
-        let token = self
-            .access_token()
-            .await
-            .map_err(|error| Status::unavailable(error.to_string()))?;
+        let (Some(service), Some(token)) = (self.account_service(), self.session_token()) else {
+            return Err(Status::failed_precondition("the profile is not signed in"));
+        };
         let answer = reqwest::Client::builder()
             .timeout(LINK_TIMEOUT)
             .redirect(reqwest::redirect::Policy::none())
@@ -43,7 +38,7 @@ impl Edge {
                 "{}/api/auth/web-links",
                 service.trim_end_matches('/')
             ))
-            .bearer_auth(&token.bearer)
+            .bearer_auth(&token)
             .json(&serde_json::json!({ "path": path }))
             .send()
             .await

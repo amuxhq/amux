@@ -6,6 +6,8 @@
     <string name="host_page_reach_local">Connected · Local</string>
     <string name="host_page_reach_direct">Connected · Direct</string>
     <string name="host_page_reach_relay">Connected · Relayed</string>
+    <string name="host_page_reach_ssh">Connected · over SSH</string>
+    <string name="host_page_reach_online">Connected</string>
     <string name="host_page_reach_away">Away on the free plan</string>
     <string name="host_page_reach_revoked">Offline · it unpaired this phone</string>
     <string name="host_page_reach_signed_out">Offline while this phone is signed out</string>

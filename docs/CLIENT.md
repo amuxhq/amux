@@ -64,7 +64,8 @@ call reads the same either way. What it offers is sorted by who answers:
 
 - **Local services**, answered from the node's own copy of the fleet: `inventory()` (the fleet, names resolved),
   `sessions()` (the conversations this node holds), `drafts()` (what this machine's person has typed and not
-  sent) and `admin()` (the profile's administration).
+  sent) and `admin()` (the profile's administration: its identity, pairing and its paired hosts, sign-in
+  offers, sign-out, dumps and reports).
 - **Host services**, answered by the host that owns what they act on: `host(id)` (what it offers, pinning a
   folder, making an agent there) and `agent(row)` (every act on one agent, addressed to its host with its id
   taken from the same row). There is no other way to build a host service's stub, so no call is made without
@@ -76,11 +77,20 @@ daemon restart; an open stream ends and its reader subscribes again. Streams com
 boxed stream of `Result<T, RpcError>`.
 
 The installation has its own, [`client::Installation`](../crates/client/src/installation.rs): the
-`InstallationService` calls (listing, streaming, creating, binding, renaming and deleting profiles, the
-daemon-run sign-in and its answer, the everyday settings, the onboarding steps and their answers, and a
+`InstallationService` calls (what is running, stopping the daemon, listing, streaming, creating, binding,
+renaming and deleting profiles, the daemon-run sign-in and its answer, the everyday settings, the onboarding steps and their answers, and a
 one-time web sign-in link), over the front door (`<root>/amux.sock`) or called in memory where
 the installation runs in the client's own process, and `open_profile`, which hands back a `Client` of that
 profile's node. A client manages profiles the same way whichever runtime it has.
+
+The command line is a client like the others: every command that reaches the daemon opens the front door as an
+`Installation` and the selected profile as a `Client`, both naming the terminal, and says a failed call in the
+words `RpcError` gives it. Three paths stay outside the library because none is a client's call.
+`amux internal browser` forwards the browser extension's calls unread, as raw gRPC to the socket and authority
+each names ([BROWSER.md](BROWSER.md)); only its own question, which socket a profile has, goes through
+`Installation`. `amux server stop` and `amux update` ask the supervisor on its own socket, which is not the
+daemon's. And `amux internal mcp` is the agent's tool server, which calls on that agent's own `tools.sock` from
+the `agent` crate, the socket being the caller's identity.
 
 `RpcError` has two cases, and the difference matters for inputs:
 
@@ -105,10 +115,10 @@ parts:
 - **The entry and host.** The agent's inventory row (lifecycle, phase, incarnation, exit cause and its detail)
   and its host's entry, both fed from the fleet.
 - **`AgentState`**, the newest snapshot decoded. What every kind says the same way (phase, working-on, the
-  settings, the model's display name, sign-in, background jobs, the catalogue's hash, capabilities) is read from
-  the snapshot's envelope. [`body.rs`](../crates/ui-state/src/body.rs) is the thin per-kind layer:
-  `decode_snapshot` reads a `ClaudeSnapshot`, a `CodexSnapshot` or an `AcpSnapshot` into one
-  shape for the rest (open asks, tasks, context, usage, tool servers, Codex's approval policy).
+  settings, the model's display name, sign-in, background jobs, the catalogue's hash, capabilities, the context
+  meter, tool servers) is read from the snapshot's envelope. [`body.rs`](../crates/ui-state/src/body.rs) is the
+  thin per-kind layer: `decode_snapshot` reads a `ClaudeSnapshot`, a `CodexSnapshot` or an `AcpSnapshot` into one
+  shape for the rest (open asks, tasks, usage, Codex's approval policy).
   The offered
   models and commands come from the catalogue the snapshot names. The driver reads it as a blob, `GetBlob` with the
   agent and the hash the snapshot names, only while a chat shows the session, never for a session held for a
@@ -203,7 +213,7 @@ order in `[oldest_held, head]`. Each item is decoded once per revision into a `H
   steered it; a turn the reader expanded is not trimmed. The trim gives up that work before the last 24 entries
   below the running turn and keeps the turn's newest 24 items before any of those, the shape a chat opens with,
   so a long turn streaming in never trims away the turns above it for steps a run under way does not draw (a
-  client paging for rows above the screen would fetch them again for the next item to trim). When the turn ends it folds as any turn. No run spans
+  client paging for rows above the screen would fetch them again for the next item to trim). When the turn ends it folds as any turn, unless the reader is in history (below, under Finished turns fold). No run spans
   a gap. A re-tail lets go of the running turn's work below its newest items, which may have been revised while
   the stream was down.
 
@@ -233,7 +243,7 @@ The state answers the questions every client asks, so no client re-derives them:
 | `native()`, `native_stop()` | Whether the agent is a subagent its parent's provider runs (`Agent.native`), and its Stop: a `JobStop` from its own job in its snapshot's background jobs, the one of kind `SUBAGENT` keyed by the provider's id for it. Offered while listed and not stopping, `Stopping` once a stop went, `Refused` with the provider's words, and `Unavailable` once it ended or when it is not listed. |
 | `phase()` | `PhaseView`: lifecycle from the entry, everything else from the snapshot. |
 | `open_asks()` | The asks to draw, head first. Before CaughtUp an ask is drawn only if the entry says needs-you, so an ask answered on another device does not flash from a cached snapshot and vanish. |
-| `activity(now_ms)` | The activity line, derived from the newest items and the phase (see [the chat vocabulary](CHAT_VOCABULARY.md)). |
+| `activity()` | The activity line, derived from the newest items and the phase, with when what it names began and when the turn began; each client counts the elapsed time from those with its own clock (see [the chat vocabulary](CHAT_VOCABULARY.md)). |
 | `queue()` | The agent's shared queue, each entry marked `mine` and `steered`. An entry this client holds as uncertain is drawn once, as not confirmed, instead. |
 | `sending()`, `not_confirmed()` | This client's prompts in flight, and those whose connection dropped before a verdict. |
 | `answering(ask_key)` | This client's newest answer to an ask, while its card shows it. |
@@ -398,20 +408,21 @@ directly (a name, a path, a count the state holds), but never works out a judgem
 | `answer_input(card, answer, note)`, `question_answer(card, responses)`, `reply_answer(card, words, responses)` | The input that answers the card in its kind's arm; a question's response carries its picks and its typed "Something else" words together; the person's own words instead of an answer, on a question that takes them or on any ask whose card says `reply_instead`. |
 | `act_input(kind, act)`, `create_request(provider, chosen)` | The input for a prompt, withdraw, send-now, interrupt or job stop in the kind's arm (None for an act the kind has no input for), and a new agent's create request: the picked provider and the chosen settings. The runtimes and the browser bridge build their inputs here, so no client holds a kind arm of its own. |
 | `form_problems(fields, values)`, `form_answer(card, values)` | A tool server's form, checked and encoded once for every client: given one `FormValue` per field (typed text, a toggle, a choice or picks by position), each field's `FieldProblem` (required and empty, not a number or not a whole one, out of the schema's range, too short or long, too few or many picked), or the Submit carrying the JSON object the schema describes. |
-| `composer(state, now_ms)`, `waiting(state)` | The composer mode and the activity line inside it; the waiting reason. |
+| `composer(state)`, `waiting(state)` | The composer mode and the activity line inside it; the waiting reason. |
 | `composer_tokens(draft, attachments)`, `segments(text, attachments)` | Text runs and attachment chips at their placeholder positions. |
 | `queue_rows(state)`, `sends_to_feed(state)`, `prompts_underway(state, in_feed)`, `refused_prompts(state)` | Queued prompts (withdraw, and send now only where the agent's capabilities say `sends_now`); whether a new prompt lands at the feed's end or in the queue; this client's prompts on their way, each where it was first drawn, sending or may not have arrived; the prompts the agent refused, with why. |
 | `overview(state, changed)`, `changes(changed)`, `Comparison::base()`, `lists_changes(state)` | The `Overview`: tasks, background jobs (each with its `JobStop`: unavailable where the agent's capabilities say it stops no one job, or for a job with no key, offered with its key, stopping, or refused with the provider's words), failed tool servers, usage near a limit, and the changed files by folder (root files first, renames with their old path) as the agent's host answered `GetChanges`, with the base it used; what a comparison asks for: HEAD, or nothing for the host's own rule on the branch. |
 | `context(state)`, `sign_in(state)` | Context use (near full from 80%) and a sign-in problem, with the provider's name and its host's words for signing in (the descriptor's `sign_in_hint`, which may mark commands in backticks). |
-| `untaken(state, attachments)`, `untaken_file(state, mime)` | The first attachment the agent's capabilities say it does not take (`Untaken::Images` or `Files`), so a client refuses it before storing the file; pasted text and page comments always go. |
+| `untaken(state, attachments)`, `untaken_file(state, mime)` | The first attachment the agent's capabilities say it does not take (`Untaken::Images`), so a client refuses it before storing the file; by type, only PNG, JPEG, GIF and WebP go as images (`attachments::native_image_type`), so an SVG goes as a file; files, pasted text and page comments always go. |
 | `settings(state)`, `setting_input(kind, change)` | What the agent offers to change (models, efforts, permissions, modes, commands), each choice named and its current one marked; whether each setting is offered, which the catalogue alone decides; and the input a pick sends. |
 | `controls(state)` | The `ControlsSummary` beside the composer: the running model by its one name, the effort in force, and the permission and mode only while they are not the agent's normal ones. |
 | `new_agent_settings(catalogue, chosen)`, `new_agent_pick(catalogue, chosen, pick)` | A new agent's settings from its host's catalogue, in the settings view's own choices (what can be set at start, the chosen ones marked, the normal mode in force when none is chosen, a chosen value the host does not list kept); and what is chosen after a pick: another model starts at its default effort and gives up a permission it does not take for the normal one, and picking the normal mode leaves the mode unchosen. |
-| `fleet_view(fleet, local_host, lines, expand, keep)`, `session_line(state, now_ms)` | Home's sections (needs you, live, exited) with each family in its loudest member's section, newest since-when first, whether each starts folded, and every row's second line; the fleet-wide counts of agents that need you and that are working; what one session knows for that line. |
-| `fleet_card(fleet, local_host, agent_id)`, `family_header(fleet, local_host, agent_id)` | One agent's card (name, branch, host and its reach, how it ended, family counts, whether it is a provider subagent, its provider id and the name its host's descriptor gives it, else the name `wire::agents::display_name` knows the id by (Claude, Codex, a built-in ACP agent), else the id), and a chat's family header with how many of the family need you. |
+| `fleet_view(fleet, local_host, lines, expand, keep)`, `session_line(state)` | Home's sections (needs you, live, exited) with each family in its loudest member's section, newest since-when first, whether each starts folded, and every row's second line; the fleet-wide counts of agents that need you and that are working; what one session knows for that line. |
+| `fleet_card(fleet, local_host, agent_id)`, `family_header(fleet, local_host, agent_id)` | One agent's card (name, branch, host and its reach, its row state, how it ended, family counts, whether it is a provider subagent, its provider id and the name its host's descriptor gives it, else the name `wire::agents::display_name` knows the id by (Claude, Codex, a built-in ACP agent), else the id), and a chat's family header with how many of the family need you. |
 | `opened_agent(fleet, agent_id)`, `group_state(fleet, agents)`, `chat_agents(state, fleet)` | The agent a call row opens as its fleet row has it (its key to open, its title else its name, its kind, its `PhaseView`), or None when the fleet does not hold it; what a group's agents come to (`GroupState`: running, needing you, idle, finished, ended, failed, unknown); and every agent a chat's held rows open with each group's state, which the phone is handed when the fleet moves. |
 | `toggle_group(state, member, open)`, `toggle_run(state, member, open)` | Opens or closes the group a call belongs to, or the run a step belongs to, in the set the client's `FoldState` holds for it. |
 | `reach(fleet, local_host, host)` | How this machine reaches a host: online over a route; away, meaning only that the relay refused it for the account's free plan and upgrading reaches it; or offline, for a reason this machine can name (this machine is signed out, or the host no longer trusts it) or for none. |
+| `host_group(fleet, local_host, dialling, host)`, `devices(fleet, local_host, dialling)` | The `HostGroup` a device is listed and worded by: this device; a paired one by its route (`Local` when direct on the network both are on, `Direct`, `Ssh`, `Relayed`, `Online` for a route it did not name), `Connecting` when it is out of reach for no known reason while the client is still dialling it, else `Away` or `Offline`; one not yet paired `Local` when discovery found it here, else `Relayed`. `dialling` is the client's own: a phone drops its links while it is put away and dials every paired device again when it comes back, so for up to 12 seconds, until each answers or its dial fails, it passes the ones it is still waiting on (`ProfileRequest::Dialling`); the Mac and the terminal, whose daemon keeps its links, pass none. And every device in the one order each client lists them in: this device, then the paired ones by group (nearest route first, then away, then offline), then the ones not yet paired, by name regardless of case within each. A device still being dialled lists by name among the relayed ones, as the phones listed it before the order was shared, so the list does not reorder when it answers through the relay. The phone and the Mac get both on each `HostView` (`group`, and the list's order). |
 | `review_page(summary, files, context, state)`, `anchor(page, from, to)`, `review_chip(agent)` | The review page as rows (file heads, hunk heads, lines with their changed words, gaps that load more context, comments where they are placed), banners and the files still to fetch, from the summary and bodies the agent's host answered and the person's choices; the commit and lines a selection of rows comments on; and the composer's chip from the review's entry on the agent's row while it holds drafts. |
 | `patch_head(state, key, max)` | The first lines of an edit's patch. |
 
@@ -439,8 +450,8 @@ terminal keeps them there, and the native apps in their own models). A [`Row`](.
 item, its id the item's key, or one of the two rows the feed makes itself: a finished turn's line
 (`turn-line:<turn>`) and the running turn's earlier work (`earlier-work:<turn>`). A `Row` carries its `kind` (a
 `RowKind`), its `run` (a `Run`, when it is in one) and its `placement` in it, the permission `decision` drawn on a
-tool call's own row, `attention` (an open ask points at it, or it failed), and `opens` and `group` for a call that
-opens an agent (below). The row kinds and what each draws are in [CHAT_VOCABULARY.md](CHAT_VOCABULARY.md).
+tool call's own row, `attention` (an open ask points at it, or it failed), `closing` (a finished turn's closing
+words, below) and `opens` and `group` for a call that opens an agent (below). The row kinds and what each draws are in [CHAT_VOCABULARY.md](CHAT_VOCABULARY.md).
 
 **Calls open their agents.** A call that started or continues an agent names it in `opens`, by its id: Claude's
 Agent call and a SendMessage continuing it (`ClaudeToolCall.child_agent_id`), a Codex spawn or follow-up of a child
@@ -455,11 +466,13 @@ Codex's calls on children that start none (waiting on, closing, interrupting, li
 them) draw nothing.
 
 **Groups are attributes.** The calls of one turn that opened more than one agent fold into one row, "4 subagents ·
-2 running · 1 waiting on you": each carries `group` (`SubagentGroup`: its `first` held call, each agent it opened
+2 running · 1 waiting on you". The turn is the one each item names (`Item.turn`), so a turn with no prompt (one the
+provider began on its own, or an agent's message or a background task's notice opened) groups only its own calls,
+and a call between turns is in no group. Each call carries `group` (`SubagentGroup`: its `first` held call, each agent it opened
 once, in order, and whether it is `open`). Folded, the first call draws the group's row, from `group_state` over
 its agents, and the feed leaves the rest out; open, each call draws its own row under it. A client holds a group
 open by any of its calls (`FoldState.groups`): `toggle_group` holds its newest call, which no trim at the low edge
-takes first. A call joining a group, a turn bound splitting one, and a cut taking a group's first call change rows
+takes first. A call joining a group and a cut taking a group's first call change rows
 the change does not touch; `feed_changes` finds them by comparing the rows.
 
 **Runs are attributes.** There is one fold for tool steps: a run is every tool step between two pieces of what
@@ -467,15 +480,16 @@ the agent or the person put in the transcript. Thinking, retry notices, a subage
 items that draw nothing pass through a run; an ask, the agent's text, a prompt, a turn's end or a call that opens
 an agent ends it. The session's run index
 keeps membership current on every message (and marks every member changed when its run moves), and `Run` on each
-member row says it: the run's `first` held step (where an opened run draws its header), its `last` step,
-`steps`, `live` (nothing has ended it yet), `open_below`, `recent` (for one of its two newest steps, how many
-follow), `live_shown` (live, and this step is its newest or still running), `hidden` (on the oldest step a live
-run shows, what the steps it does not show did, for the line above it), `unresolved_failure` (this step failed,
-its turn has ended and nothing later in the turn with the same subject succeeded) and, on the newest step's row
-only, `counts` of what its steps did, each file read or changed counted once. A run folds to its newest step,
-where a client draws its one line, keeping an unresolved failure; while live it shows its newest step and any step
-still running, so calls made side by side all show; a run the reader opened (any step of it in `FoldState.runs`)
-shows every step. When a page merges older steps into a run, the
+member row carries what a client words from it: the run's `last` step (which `toggle_run` holds), `steps`, `live`
+(nothing has ended it yet), `open_below`, `gap_below` and `recent` (for one of its two newest steps, how many
+follow). Where each step draws is its `placement`, which the feed decides. Folded, a finished run draws one
+row, its newest step as the run's line (`Folded`, counting what its steps did, each file read or changed counted
+once); any step that failed, whose turn has ended and that nothing later in the turn with the same subject fixed, is
+kept in view, on its own row (`Kept`) or under the line when it is the newest (`Folded { kept }`). While live a run
+shows its newest step and any step still running, so calls made side by side all show, the oldest of them under a
+line of what the steps it no longer shows did (`Under`). A run the reader opened (any step of it in
+`FoldState.runs`) shows every step, its oldest under the line that folds it again (`Under { open }`). A client
+draws each step where it is placed and works out none of it. shows every step. When a page merges older steps into a run, the
 newest step the reader is looking at keeps its id and the run grows its count; when a live step extends a run, the
 newest step moves to it, where nothing is anchored.
 
@@ -483,18 +497,36 @@ A run's ends move with the window, so neither names it: a page merges older step
 the newest row trims its oldest steps. A client therefore holds an open run by one of its steps, and a run is open
 when the client's set holds any member (`run_is_open`, a lookup per held key, never a walk of the run).
 `toggle_run` opens a run by holding its newest step, which no page moves, and closes it by forgetting every member the
-set holds; `keep_open_runs` moves each hold to its run's current newest step, so a client that calls it as rows
-arrive keeps a growing run open while the window trims it. What the client holds survives both merges and trims, and
-a hold whose step left the window opens the run again when it pages back in.
+set holds; `settle_fold` (below), which every client calls before it reads the feed, moves each hold on a run or a
+group to its current newest member, so a growing run stays open while the window trims it. What the client holds survives both merges and trims, and a hold whose step left the window opens
+the run again when it pages back in.
 
 **Finished turns fold.** A finished turn draws, as Codex's desktop app draws one, what opened it, any steers it
 took (as plain bubbles), its line (`TurnLine`: how long it took and how it ended, `Completed`, `Stopped`, `Failed`
-or ended with its provider, with the provider's words for a failure, which a client draws under the final message)
-and its final message. Nothing else of it draws, however the turn went. The reader opens a turn by its id
+or ended with its provider) and its final message. Nothing else of it draws, however the turn went. A turn that
+failed or whose provider exited closes with words, which the feed hands over ready to draw as `closing` (the
+words, and whether the turn failed) on the row they draw under: the final message, or the line when the turn left
+none, opened or not. Which words, and where, is the feed's; a client draws `closing` under the row that carries it
+and words the line itself from its outcome and duration. The reader opens a turn by its id
 (`FoldState.turns`, `toggle_turn_id` on the phone's chat), and its work draws between the line and the answer,
 each run folded as in the running turn, steers at their place with their mark. The running turn's items draw as
 they arrive; a chat that opened on a turn already under way draws its earlier work as one row (below, under
 Opening a turn).
+
+Which turns are open is decided once for every client, by
+[`settle_fold(state, fold)`](../crates/ui-view/src/feed.rs), which each client calls before it reads the feed
+whenever the session or the fold moved. The fold stays the client's own value, passed in; the function reads only
+the session and that value. Three rules hold:
+
+- The running turn ending while the reader is in history (`SessionState::following` is false) joins the open set,
+  wherever in the chat they are reading, so nothing they read folds away under them; following the newest row,
+  they see it fold to its line. The fold remembers which turn was running (`FoldState.running`) to see it end.
+- A turn the reader opened stays in the set while it is out of the window, and reads open again when a page
+  brings it back.
+- It answers every opened turn the window holds without all its work and whose read has not failed, and the
+  client starts `open_turn` for each: one just opened, one paged back in, one that ended in history after the chat
+  opened on it mid-way, one whose work a Reset or a re-tail let go. The session reads a turn once however often it
+  is asked, so a client keeps no record of what it asked; a failed read waits for the reader to toggle the turn.
 
 Two guarantees follow, and any list technique, including the inverted list chat apps use, can rely on them: a
 row's id never changes, and the rows two feeds both hold stand in the same order. Opening or closing a turn, the
@@ -624,6 +656,15 @@ its own ("the provider exited: exit code 1"), as on the chat's phase. What an ag
 other and is not shown.
 A client reads each session with `session_line` on its own, then the fleet, so it never holds both at once.
 
+What a row says about its agent is one `RowState` on its card, read in one order so no client recombines the
+facts behind it: a kind this build cannot read (`Unsupported`) first, since nothing on it can be acted on from
+here; then how it ended (`Exited` with its cause, or `Settled` when the person settled it and it did not fail);
+then its host out of reach (`HostAway` for the relay's refusal on the free plan, `HostOffline` for any other
+reason), above needing the person, since an ask on a host nobody can reach cannot be answered; then what it is
+doing (`NeedsYou`, `Working`, `Starting`, `Idle`). Each client words and marks it; the terminal's marks, the
+apps' marks and words, and the Mac's status all draw from it, and a folded head speaks for its member that
+needs the person only through `loud`.
+
 The fleet keeps one live session per live agent, and it is the only session that agent has: home reads it for the
 row's second line, and a chat on the agent reads the same one, so one agent never has two subscriptions.
 
@@ -748,7 +789,7 @@ over: the splices that move the feed's row ids (`KeysMoved::Splices`) or, after 
 every id a splice inserts and of the ids it held that changed, built and decoded on the core queue; the draft this device kept for the agent, once, after it was read
 in the background; and the frame, the head ask, the overview, the settings and the agents the rows open (`chat_agents`) only when they moved, the frame not for the clock
 alone. A chat also watches the fleet while its rows open agents, since the fleet moving changes how they stand
-and no row; a group is opened and closed with `Chat::toggle_group` (`amux_session_toggle_group`). Opening a chat
+and no row; a group is opened and closed with `Chat::toggle_group` (the bridge's `ChatRequest::ToggleGroup`). Opening a chat
 does not wait on the agent's host: the session widens and the open returns, the tail filling as an ordinary page and
 the kept draft following in a later delta. The Swift `ChatModel` makes a cell for every row a delta hands over, so drawing and scrolling read
 nothing by key; a read by key is left as the fallback for a source that hands keys alone. `StoreBundle` draws a

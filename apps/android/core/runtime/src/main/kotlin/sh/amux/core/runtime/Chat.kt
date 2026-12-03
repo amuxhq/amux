@@ -8,6 +8,7 @@ import sh.amux.values.ActOutcome
 import sh.amux.values.BlobRef
 import sh.amux.values.ChatAct
 import sh.amux.values.ChatDelta
+import sh.amux.values.ChatRequest
 import sh.amux.values.CommandOutcome
 import sh.amux.values.Comparison
 import sh.amux.values.Draft
@@ -64,6 +65,13 @@ interface ChatSource {
     suspend fun openOverview(comparison: Comparison): Result<Overview>
     suspend fun command(draft: Draft): CommandOutcome? = CommandOutcome.Send
     fun keptDraft(): Draft? = null
+
+    /**
+     * Why the shared layer refuses an attachment of [size] bytes before
+     * anything of it is read or stored (too large, or a kind the agent takes
+     * none of), in words naming the file; null when it may go.
+     */
+    fun attachmentRefusal(name: String, mime: String, size: Long): String? = null
     fun keep(draft: Draft) {}
 
     // The agent's review, read and changed at the agent's host. The page
@@ -148,6 +156,34 @@ class Chat internal constructor(
         if (open) body(handle) else closed
     }
 
+    // --- Requests ----------------------------------------------------------
+
+    /**
+     * Asks the chat something it answers at once: the case's answer
+     * (`ChatRequest` says each, `Unit` for many), or why there is none, as
+     * once the chat has closed.
+     */
+    inline fun <reified T> request(request: ChatRequest): Result<T> =
+        Bridge.reply(AmuxJson.json.encodeToString(request), ::requestRaw)
+
+    /**
+     * Starts an act on the core thread and suspends until a later step hands
+     * over its answer, after what it moved in the chat: the case's answer
+     * (`ChatAct` says each), or why there is none, as once the chat or the
+     * runtime has closed.
+     */
+    suspend inline fun <reified T> act(act: ChatAct): Result<T> =
+        actRaw(AmuxJson.json.encodeToString(act)).fold({ Bridge.decodeAnswer(it) }, { Result.failure(it) })
+
+    @PublishedApi
+    internal fun requestRaw(json: String): String? =
+        withOpen(CoreLoop.STOPPED_ANSWER) { live -> NativeBridge.sessionRequest(live, json) }
+
+    @PublishedApi
+    internal suspend fun actRaw(json: String): Result<String> = ticketed { live -> NativeBridge.sessionAct(live, json) }
+
+    // --- The chat as a source ------------------------------------------------
+
     override fun opening(): ChatDelta {
         val empty = ChatDelta(
             chat = id,
@@ -159,212 +195,145 @@ class Chat internal constructor(
             overview = null,
             settings = null,
         )
-        return withOpen(empty) { live ->
-            NativeBridge.sessionOpening(live)?.let { Bridge.decodeNullable<ChatDelta>(it) } ?: empty
-        }
+        return request<ChatDelta>(ChatRequest.Opening).getOrNull() ?: empty
     }
 
     override fun follow(following: Boolean) {
-        withOpen(Unit) { live -> NativeBridge.sessionFollow(live, following) }
+        request<Unit>(ChatRequest.Follow(following))
     }
 
-    override fun keptDraft(): Draft? = withOpen(null) { live ->
-        NativeBridge.sessionKeptDraft(live)?.let { Bridge.decodeNullable<Draft>(it) }
-    }
+    override fun keptDraft(): Draft? = request<Draft?>(ChatRequest.KeptDraft).getOrNull()
+
+    override fun attachmentRefusal(name: String, mime: String, size: Long): String? =
+        request<String?>(ChatRequest.AttachmentRefusal(name = name, mime = mime, size = size)).getOrNull()
 
     override fun keep(draft: Draft) {
-        val draftJson = AmuxJson.json.encodeToString(draft)
-        withOpen(Unit) { live -> NativeBridge.sessionKeepDraft(live, draftJson) }
+        request<Unit>(ChatRequest.KeepDraft(draft))
     }
 
-    override fun rowsFor(keys: List<String>): List<Row> {
-        val keysJson = AmuxJson.json.encodeToString(keys)
-        return withOpen(emptyList()) { live ->
-            NativeBridge.sessionRowsFor(live, keysJson)?.let { Bridge.decodeNullable<List<Row>>(it) }
-                ?: emptyList()
-        }
-    }
+    override fun rowsFor(keys: List<String>): List<Row> =
+        request<List<Row>>(ChatRequest.RowsFor(keys)).getOrNull() ?: emptyList()
 
     override fun toggleRun(member: String) {
-        withOpen(Unit) { live -> NativeBridge.sessionToggleRun(live, member) }
+        request<Unit>(ChatRequest.ToggleRun(member))
     }
 
     override fun toggleGroup(member: String) {
-        withOpen(Unit) { live -> NativeBridge.sessionToggleGroup(live, member) }
+        request<Unit>(ChatRequest.ToggleGroup(member))
     }
 
     override fun toggleTurn(turn: Long) {
-        withOpen(Unit) { live -> NativeBridge.sessionToggleTurn(live, turn) }
+        request<Unit>(ChatRequest.ToggleTurn(turn))
     }
 
-    override suspend fun send(draft: Draft): Result<SendOutcome> {
-        val actJson = AmuxJson.json.encodeToString<ChatAct>(ChatAct.Send(draft))
-        return act { live -> NativeBridge.sessionAct(live, actJson) }
-    }
+    override suspend fun send(draft: Draft): Result<SendOutcome> = act(ChatAct.Send(draft))
 
     override suspend fun answer(ask: String, choice: Int, note: String?): ActOutcome? =
-        valueAct(ChatAct.Answer(ask = ask, choice = choice, note = note.orEmpty()))
+        act<ActOutcome>(ChatAct.Answer(ask = ask, choice = choice, note = note.orEmpty())).getOrNull()
 
     override suspend fun answerQuestions(
         ask: String,
         responses: List<QuestionResponse>,
-    ): ActOutcome? = valueAct(ChatAct.AnswerQuestions(ask = ask, responses = responses))
+    ): ActOutcome? = act<ActOutcome>(ChatAct.AnswerQuestions(ask = ask, responses = responses)).getOrNull()
 
     override suspend fun replyInstead(
         ask: String,
         text: String,
         soFar: List<QuestionResponse>,
-    ): ActOutcome? = valueAct(ChatAct.ReplyInstead(ask = ask, reply = text, soFar = soFar))
+    ): ActOutcome? = act<ActOutcome>(ChatAct.ReplyInstead(ask = ask, reply = text, soFar = soFar)).getOrNull()
 
     override suspend fun answerForm(ask: String, values: List<FormValue>): ActOutcome? =
-        valueAct(ChatAct.AnswerForm(ask = ask, values = values))
+        act<ActOutcome>(ChatAct.AnswerForm(ask = ask, values = values)).getOrNull()
 
     override suspend fun withdraw(inputId: List<Int>): ActOutcome? =
-        valueAct(ChatAct.Withdraw(inputId))
+        act<ActOutcome>(ChatAct.Withdraw(inputId)).getOrNull()
 
     override suspend fun sendNow(inputId: List<Int>): ActOutcome? =
-        valueAct(ChatAct.SendNow(inputId))
+        act<ActOutcome>(ChatAct.SendNow(inputId)).getOrNull()
 
     override suspend fun resend(inputId: List<Int>): SendOutcome? =
-        valueAct(ChatAct.Resend(inputId))
+        act<SendOutcome?>(ChatAct.Resend(inputId)).getOrNull()
 
-    override fun draftOf(inputId: List<Int>): Draft? {
-        val inputJson = AmuxJson.json.encodeToString(inputId)
-        return withOpen(null) { live ->
-            NativeBridge.sessionDraftOf(live, inputJson)?.let { Bridge.decodeNullable<Draft>(it) }
-        }
-    }
+    override fun draftOf(inputId: List<Int>): Draft? = request<Draft?>(ChatRequest.DraftOf(inputId)).getOrNull()
 
     override fun discard(inputId: List<Int>) {
-        val inputJson = AmuxJson.json.encodeToString(inputId)
-        withOpen(Unit) { live -> NativeBridge.sessionDiscard(live, inputJson) }
+        request<Unit>(ChatRequest.Discard(inputId))
     }
 
-    override suspend fun interrupt(): ActOutcome? = valueAct(ChatAct.Interrupt)
+    override suspend fun interrupt(): ActOutcome? = act<ActOutcome>(ChatAct.Interrupt).getOrNull()
 
-    override suspend fun stopJob(key: String): ActOutcome? = valueAct(ChatAct.StopJob(key))
+    override suspend fun stopJob(key: String): ActOutcome? = act<ActOutcome>(ChatAct.StopJob(key)).getOrNull()
 
     override suspend fun command(draft: Draft): CommandOutcome? =
-        valueAct(ChatAct.Command(draft))
+        act<CommandOutcome>(ChatAct.Command(draft)).getOrNull()
 
     override suspend fun changeSetting(setting: SettingChange): ActOutcome? =
-        valueAct(ChatAct.ChangeSetting(setting))
+        act<ActOutcome>(ChatAct.ChangeSetting(setting)).getOrNull()
 
-    override suspend fun resume(draft: Draft): ActOutcome? = valueAct(ChatAct.Resume(draft))
+    override suspend fun resume(draft: Draft): ActOutcome? = act<ActOutcome>(ChatAct.Resume(draft)).getOrNull()
 
-    override suspend fun pageOlder(): PageOutcome? = valueAct(ChatAct.PageOlder)
+    override suspend fun pageOlder(): PageOutcome? = act<PageOutcome>(ChatAct.PageOlder).getOrNull()
 
-    override suspend fun openOverview(comparison: Comparison): Result<Overview> {
-        val compJson = AmuxJson.json.encodeToString(comparison)
-        return act { live -> NativeBridge.sessionOpenOverview(live, compJson) }
+    override suspend fun openOverview(comparison: Comparison): Result<Overview> =
+        act(ChatAct.OpenOverview(comparison))
+
+    override fun blobFailed(hash: List<Int>): Boolean =
+        request<Boolean>(ChatRequest.BlobFailed(hash)).getOrNull() ?: false
+
+    override fun fetchBlob(hash: List<Int>) {
+        request<Unit>(ChatRequest.FetchBlob(hash))
     }
 
-    override suspend fun putBlob(data: ByteArray, name: String, mime: String): Result<BlobRef> =
-        act { live -> NativeBridge.sessionPutBlob(live, data, name, mime) }
+    override suspend fun sendWithReview(draft: Draft): Result<SendOutcome> = act(ChatAct.SendWithReview(draft))
 
+    override suspend fun openReview(baseBranch: String?, refresh: Boolean): ReviewOutcome? =
+        act<ReviewOutcome>(ChatAct.OpenReview(baseBranch = baseBranch, refresh = refresh)).getOrNull()
+
+    override suspend fun reviewFiles(paths: List<String>): ReviewOutcome? =
+        act<ReviewOutcome>(ChatAct.ReviewFiles(paths)).getOrNull()
+
+    override suspend fun reviewContext(ask: ReviewContextAsk): ReviewOutcome? =
+        act<ReviewOutcome>(ChatAct.ReviewContext(ask)).getOrNull()
+
+    override suspend fun editReview(changes: List<ReviewChange>): ReviewOutcome? =
+        act<ReviewOutcome>(ChatAct.EditReview(changes)).getOrNull()
+
+    override fun chooseInReview(choice: ReviewChoice) {
+        request<Unit>(ChatRequest.ChooseInReview(choice))
+    }
+
+    override fun reviewPage(): ReviewPage? = request<ReviewPage?>(ChatRequest.ReviewPage).getOrNull()
+
+    override fun reviewAnchor(from: Int, to: Int): ReviewAnchor? {
+        if (from < 0 || to < 0) return null
+        return request<ReviewAnchor?>(ChatRequest.ReviewAnchor(from = from, to = to)).getOrNull()
+    }
+
+    override fun closeReview() {
+        request<Unit>(ChatRequest.CloseReview)
+    }
+
+    override suspend fun reviewRound(sent: SentReviewRef): ReviewPage? =
+        act<ReviewPage?>(ChatAct.ReviewRound(sent)).getOrNull()
+
+    // --- Attachment bytes ----------------------------------------------------
+
+    /** Stores an attachment's bytes; a call of its own, not a `ChatAct`, because the bytes cross as bytes. */
+    override suspend fun putBlob(data: ByteArray, name: String, mime: String): Result<BlobRef> =
+        ticketed { live -> NativeBridge.sessionPutBlob(live, data, name, mime) }
+            .fold({ Bridge.decodeAnswer(it) }, { Result.failure(it) })
+
+    /** An attachment's bytes once fetched; a call of its own, not a `ChatRequest`, because the bytes cross as bytes. */
     override fun blob(hash: List<Int>): ByteArray? {
         val hashJson = AmuxJson.json.encodeToString(hash)
         return withOpen(null) { live -> NativeBridge.sessionBlob(live, hashJson) }
     }
 
-    override fun blobFailed(hash: List<Int>): Boolean {
-        val hashJson = AmuxJson.json.encodeToString(hash)
-        return withOpen(false) { live -> NativeBridge.sessionBlobFailed(live, hashJson) }
-    }
-
-    override fun fetchBlob(hash: List<Int>) {
-        val hashJson = AmuxJson.json.encodeToString(hash)
-        withOpen(Unit) { live -> NativeBridge.sessionFetchBlob(live, hashJson) }
-    }
-
-    override suspend fun sendWithReview(draft: Draft): Result<SendOutcome> {
-        val actJson = AmuxJson.json.encodeToString<ChatAct>(ChatAct.SendWithReview(draft))
-        return act { live -> NativeBridge.sessionAct(live, actJson) }
-    }
-
-    override suspend fun openReview(baseBranch: String?, refresh: Boolean): ReviewOutcome? =
-        reviewAct { live -> NativeBridge.reviewOpen(live, baseBranch, refresh) }
-
-    override suspend fun reviewFiles(paths: List<String>): ReviewOutcome? {
-        val pathsJson = AmuxJson.json.encodeToString(paths)
-        return reviewAct { live -> NativeBridge.reviewFiles(live, pathsJson) }
-    }
-
-    override suspend fun reviewContext(ask: ReviewContextAsk): ReviewOutcome? {
-        val askJson = AmuxJson.json.encodeToString(ask)
-        return reviewAct { live -> NativeBridge.reviewContext(live, askJson) }
-    }
-
-    override suspend fun editReview(changes: List<ReviewChange>): ReviewOutcome? {
-        val changesJson = AmuxJson.json.encodeToString(changes)
-        return reviewAct { live -> NativeBridge.reviewEdit(live, changesJson) }
-    }
-
-    override fun chooseInReview(choice: ReviewChoice) {
-        val choiceJson = AmuxJson.json.encodeToString(choice)
-        withOpen(Unit) { live -> NativeBridge.reviewChoose(live, choiceJson) }
-    }
-
-    override fun reviewPage(): ReviewPage? = withOpen(null) { live ->
-        NativeBridge.reviewPage(live)?.let { Bridge.decodeNullable<ReviewPage>(it) }
-    }
-
-    override fun reviewAnchor(from: Int, to: Int): ReviewAnchor? {
-        if (from < 0 || to < 0) return null
-        return withOpen(null) { live ->
-            NativeBridge.reviewAnchor(live, from, to)?.let { Bridge.decodeNullable<ReviewAnchor>(it) }
-        }
-    }
-
-    override fun closeReview() {
-        withOpen(Unit) { live -> NativeBridge.reviewClose(live) }
-    }
-
-    override suspend fun reviewRound(sent: SentReviewRef): ReviewPage? {
-        val sentJson = AmuxJson.json.encodeToString(sent)
-        return reviewValue { live -> NativeBridge.reviewRound(live, sentJson) }
-    }
-
-    /** A review act's `ReviewOutcome`; null once the chat or the runtime has closed. */
-    private suspend fun reviewAct(start: (Long) -> Long): ReviewOutcome? = reviewValue(start)
-
-    private suspend inline fun <reified T> reviewValue(noinline start: (Long) -> Long): T? {
-        val raw = try {
-            loop.awaitAct { withOpen(0L, start) }
-        } catch (c: CancellationException) {
-            throw c
-        } catch (_: Throwable) {
-            return null
-        }
-        if (Bridge.isErrAnswer(raw)) return null
-        return Bridge.decodeNullable<T>(raw)
-    }
-
-    private suspend inline fun <reified T> act(
-        noinline start: (Long) -> Long,
-    ): Result<T> {
-        val raw = try {
-            loop.awaitAct { withOpen(0L, start) }
-        } catch (c: CancellationException) {
-            throw c
-        } catch (t: Throwable) {
-            return Result.failure(RuntimeFailure(t.failureDescription))
-        }
-        return Bridge.decodeAnswer(raw)
-    }
-
-    private suspend inline fun <reified T> valueAct(act: ChatAct): T? {
-        val actJson = AmuxJson.json.encodeToString<ChatAct>(act)
-        val raw = try {
-            loop.awaitAct { withOpen(0L) { live -> NativeBridge.sessionAct(live, actJson) } }
-        } catch (c: CancellationException) {
-            throw c
-        } catch (_: Throwable) {
-            return null
-        }
-        // A closed chat or stopped runtime answers an error, which callers
-        // hear as null: the chat is closed.
-        if (Bridge.isErrAnswer(raw)) return null
-        return Bridge.decodeNullable<T>(raw)
+    private suspend fun ticketed(start: (Long) -> Long): Result<String> = try {
+        Result.success(loop.awaitAct { withOpen(0L, start) })
+    } catch (c: CancellationException) {
+        throw c
+    } catch (t: Throwable) {
+        Result.failure(RuntimeFailure(t.failureDescription))
     }
 }

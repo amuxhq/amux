@@ -14,7 +14,6 @@ use std::time::{Duration, SystemTime};
 use daemon_core::{AttemptId, Input, RelayCarriers, RelayOutcome};
 use futures_util::FutureExt;
 use link_layer::ProfileCore as _;
-use link_layer::auth::CredentialProvider;
 use link_layer::auth::cloud::{
     CloudError, CloudRoutingConnectionDetails, fetch_routing_connection_details,
 };
@@ -125,8 +124,8 @@ impl Refresher {
 
 struct CloudConnectionContext {
     cloud_url: String,
+    /// Whose session token asks the account service for relay tokens.
     account: Arc<super::account::Account>,
-    credentials: Arc<dyn CredentialProvider>,
     /// Where the relay token is kept between launches.
     profile: PathBuf,
     clock: Arc<dyn Clock>,
@@ -196,7 +195,6 @@ impl CloudLink {
 pub(crate) fn establish_cloud_link(
     cloud_url: String,
     account: Arc<super::account::Account>,
-    credentials: Arc<dyn CredentialProvider>,
     profile: PathBuf,
     clock: Arc<dyn Clock>,
     connector_ctx: LinkCtx,
@@ -210,7 +208,6 @@ pub(crate) fn establish_cloud_link(
     let ctx = Arc::new(CloudConnectionContext {
         cloud_url,
         account,
-        credentials,
         profile,
         clock,
         connector: connector_ctx,
@@ -351,7 +348,7 @@ async fn prepare_cloud_connection(
     }
     let token = fetch_and_keep(
         ctx.cloud_url.as_str(),
-        ctx.credentials.as_ref(),
+        &ctx.account,
         &ctx.profile,
         ctx.clock.as_ref(),
     )
@@ -362,7 +359,7 @@ async fn prepare_cloud_connection(
         }
         relay_outcome_from_fetch(error, &ctx.status)
     })?;
-    sync_account_in_background(&ctx.account, ctx.credentials.as_ref()).await;
+    sync_account_in_background(&ctx.account);
     Ok(Prepared {
         token: token.connector_token(),
         host: token.host,
@@ -375,12 +372,15 @@ async fn prepare_cloud_connection(
 /// launch. A token that cannot be kept is still used.
 async fn fetch_and_keep(
     cloud_url: &str,
-    credentials: &dyn CredentialProvider,
+    account: &super::account::Account,
     profile: &std::path::Path,
     clock: &dyn Clock,
 ) -> std::result::Result<StoredToken, CloudError> {
+    let session_token = account
+        .session_token()
+        .ok_or(CloudError::NotAuthenticated)?;
     let details: CloudRoutingConnectionDetails =
-        fetch_routing_connection_details(cloud_url, credentials).await?;
+        fetch_routing_connection_details(cloud_url, &session_token).await?;
     let token = StoredToken {
         token: details.token,
         expires_at: SystemTime::from(details.expires_at),
@@ -397,14 +397,11 @@ async fn fetch_and_keep(
 
 /// Syncs display name, email, and avatar in the background whenever the daemon
 /// fetches fresh relay credentials without blocking the relay link.
-async fn sync_account_in_background(
-    account: &Arc<super::account::Account>,
-    credentials: &dyn CredentialProvider,
-) {
-    if let Ok(bearer) = credentials.access_token().await {
+fn sync_account_in_background(account: &Arc<super::account::Account>) {
+    if let Some(session_token) = account.session_token() {
         let account = account.clone();
         tokio::spawn(async move {
-            if let Err(error) = account.read_account(&bearer).await {
+            if let Err(error) = account.read_account(&session_token).await {
                 tracing::debug!(%error, "reading the account after fetching relay credentials");
             }
         });
@@ -674,7 +671,6 @@ async fn run_cloud_connection_with_details(
         Arc::new(CloudLinkTokenRefresher {
             cloud_url: ctx.cloud_url.clone(),
             account: ctx.account.clone(),
-            credentials: ctx.credentials.clone(),
             profile: ctx.profile.clone(),
             clock: ctx.clock.clone(),
             current_host: details.host,
@@ -834,7 +830,6 @@ impl Drop for AbortTaskOnDrop {
 struct CloudLinkTokenRefresher {
     cloud_url: String,
     account: Arc<super::account::Account>,
-    credentials: Arc<dyn CredentialProvider>,
     profile: PathBuf,
     clock: Arc<dyn Clock>,
     current_host: String,
@@ -864,14 +859,14 @@ impl LinkConnectorTokenRefresher for CloudLinkTokenRefresher {
         // one the next connection dials.
         let token = fetch_and_keep(
             &self.cloud_url,
-            self.credentials.as_ref(),
+            &self.account,
             &self.profile,
             self.clock.as_ref(),
         )
         .await
         .map_err(cloud_token_refresh_status)?;
 
-        sync_account_in_background(&self.account, self.credentials.as_ref()).await;
+        sync_account_in_background(&self.account);
 
         if token.host != self.current_host || token.port != self.current_port {
             return Err(tonic::Status::unavailable(

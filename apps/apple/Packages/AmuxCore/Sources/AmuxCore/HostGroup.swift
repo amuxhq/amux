@@ -1,25 +1,21 @@
 import AmuxValues
 import Foundation
 
-/// Where the hosts screen lists a host: by the route it is reached over,
-/// else whether the relay sees it.
-public enum HostGroup: Sendable, Equatable {
-    case onThisNetwork
-    case throughTheRelay
-    /// Seen by the relay, and not reachable from here.
-    case away
-    case offline
-
+extension HostGroup {
+    /// What a driver reads a host's group as.
     public var name: String {
         switch self {
-        case .onThisNetwork: "on-this-network"
-        case .throughTheRelay: "through-the-relay"
+        case .thisDevice: "this-device"
+        case .local: "local"
+        case .direct: "direct"
+        case .ssh: "ssh"
+        case .relayed: "relayed"
+        case .online: "online"
+        case .connecting: "connecting"
         case .away: "away"
         case .offline: "offline"
         }
     }
-
-    public static let all: [HostGroup] = [.onThisNetwork, .throughTheRelay, .away, .offline]
 }
 
 extension Reach {
@@ -49,26 +45,4 @@ extension HostView: Identifiable {
     public var id: HostId? { HostId(bytes: hostId) }
 
     public var online: Bool { reach.online }
-
-    /// Where the hosts screen lists this host, from how the runtime says
-    /// this phone reaches it.
-    ///
-    /// A candidate is on this network when discovery found it there, and
-    /// through the relay otherwise: a paired machine or the relay announced
-    /// it, and pairing goes through that. A trusted host
-    /// online is grouped by the route its link runs over. Away is kept for
-    /// a host the relay refused to connect for the account's free plan; one
-    /// that no longer trusts this phone, or that only a signed-out phone
-    /// cannot reach, is offline here.
-    public var group: HostGroup {
-        if candidate { return addrs.isEmpty ? .throughTheRelay : .onThisNetwork }
-        switch reach {
-        case .online(let via):
-            return via == .direct ? .onThisNetwork : .throughTheRelay
-        case .away:
-            return .away
-        case .offline:
-            return .offline
-        }
-    }
 }

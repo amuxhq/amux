@@ -61,6 +61,10 @@ pub(super) fn detach(cmd: &mut std::process::Command, _how: Detach) {
 /// starts.
 pub(super) fn own_group(_cmd: &mut std::process::Command) {}
 
+/// Windows has no sessions to lead: a process stays in its starter's job
+/// unless [`super::spawn_background`] breaks it away.
+pub(super) fn own_session(_cmd: &mut std::process::Command) {}
+
 /// A process this one started, by its own handle.
 #[derive(Debug)]
 pub struct Process {
@@ -661,6 +665,10 @@ pub(super) fn async_pipe(
 
 pub(super) fn unblock_signals() {}
 
+pub(super) fn exit_signal(_status: &std::process::ExitStatus) -> Option<i32> {
+    None
+}
+
 pub(super) fn reap_inherited() -> io::Result<usize> {
     Ok(0)
 }
@@ -1081,13 +1089,13 @@ impl ProcessRef {
         Ok(())
     }
 
-    pub(super) fn ask_to_finish(&self) -> io::Result<()> {
+    pub(super) fn ask_to_stop(&self) -> io::Result<()> {
         if !self.alive() {
             return Ok(());
         }
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
-            "Windows has no way to ask a process without a window to finish",
+            "Windows has no way to ask a process without a window to stop",
         ))
     }
 
@@ -1155,13 +1163,6 @@ impl ProcessRef {
     pub(super) fn resume(&self) -> io::Result<()> {
         // SAFETY: resuming the process whose handle we own.
         self.nt(unsafe { NtResumeProcess(self.raw()) })
-    }
-
-    pub(super) fn ask_to_stop(&self) -> io::Result<()> {
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "Windows has no signal to ask a process to stop with",
-        ))
     }
 
     pub(super) fn reap(&self) -> io::Result<i32> {

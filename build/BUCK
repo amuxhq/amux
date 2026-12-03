@@ -106,12 +106,11 @@ amux_files(
     srcs = ["test-runner.py"],
 )
 
-# The platform check's script and its allowlist (`//:platform-check`, and
-# its tests among the root BUCK's script tests). A glob, so deleting the
-# allowlist, which turns the check strict, needs no change here.
+# The platform check's script (`//:platform-check`, and its tests among the
+# root BUCK's script tests).
 amux_files(
     name = "platform-check",
-    srcs = ["checks/platform_check.py"] + glob(["checks/platform-allowlist.txt"]),
+    srcs = ["checks/platform_check.py"],
 )
 
 # buf for the protocol check on a Mac's own worker, when no Linux worker is

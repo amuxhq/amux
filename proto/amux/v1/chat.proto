@@ -15,8 +15,10 @@ import "amux/v1/records.proto";
 // A person's prompt as the provider reflected it. Text and attachments are
 // in the envelope.
 message Prompt {
-  // The prompt's submission was a continuation (PromptSubmission.continued).
-  bool continued = 1;
+  // What experiments say about the prompt, as its submission's
+  // `experimental` said it. The map is promised; its entries are not.
+  // Empty outside experiments.
+  map<string, bytes> experimental = 1000;
 }
 
 // A prompt delivered into the running turn; the text is the envelope's.
@@ -60,17 +62,13 @@ message ClaudeToolCall {
   string name = 1;
   ToolState state = 2;
   string outcome_text = 3;
-  repeated Attachment attachments = 4;
   ToolClass class = 5;
   // A permission decision is meta on the tool call's own row.
   ToolDecision decision = 6;
   // Started in the background: a shell or task that outlives the call.
   bool background = 7;
-  // Live progress of a subagent call.
-  SubagentProgress subagent = 9;
   // The tool server, for a tool-server call.
   string server = 10;
-  optional int32 exit_code = 11;
   // When the call finished, the provider's timestamp where it has one.
   optional int64 ended_at_ms = 12;
   // A file write that finished: whether it made the file (else it
@@ -251,12 +249,6 @@ enum DecisionOutcome {
   DECISION_OUTCOME_UNKNOWN = 4;
 }
 
-message SubagentProgress {
-  uint32 tool_count = 1;
-  string last_tool = 2;
-  bool finished = 3;
-}
-
 message Boundary {
   BoundaryKind kind = 1;
   // For EXITED: why, and the cause's own words.
@@ -279,7 +271,6 @@ enum BoundaryKind {
 message AgentMessage {
   EnvelopeKind kind = 1;
   Sender from = 2;
-  bytes context = 3;
   // Set on a message this agent sent with amux's send tool: the recipient as
   // the model named it. Empty on a message this agent received.
   string to = 4;
@@ -313,10 +304,8 @@ enum SendState {
 
 // What only clients read of a turn record (Turn.body), encoded on its own.
 message TurnBody {
-  // Why it failed, in the provider's or the daemon's words; for a turn the
-  // provider exited under, the exit's own words (its exit code or signal)
-  // when it gave any, as clients name the provider that exited themselves.
-  // Empty otherwise.
+  // Why it failed, in the provider's words. Empty otherwise: how a turn the
+  // provider exited under ended is the record's exit.
   string detail = 1;
   // How long the turn worked, as the provider measured it, where it says;
   // clients draw the turn's line from it, else from the record's times.
@@ -410,16 +399,29 @@ message OfferedPermission {
   bool never_asks = 4;
   // Empty: every model. Otherwise only these.
   repeated string models = 6;
-  // Once where the value sat on a permission scale shared by every
-  // provider.
-  reserved 7;
-  reserved "level";
 }
 
 message OfferedMode {
   string value = 1;
   string display_name = 2;
   bool normal = 3;
+  // The mode plans first: the agent proposes what it will do and waits for
+  // a person to approve the plan before acting. Set where the interpreter
+  // knows the provider plans; a client offers no planning toggle without
+  // it.
+  bool plans = 4;
+  // On the mode that plans: the provider holds it and its permission in one
+  // setting (Claude's permission mode, Antigravity's ACP mode), so planning
+  // puts the permission aside, leaving plan goes back to it, and choosing a
+  // permission leaves plan.
+  bool holds_permission = 5;
+  // On such a mode: the permission it follows in the provider's own cycle
+  // through its permissions (Claude's Shift+Tab). Empty where the provider
+  // puts it last.
+  string after_permission = 6;
+  // On the mode that plans: the provider's mode that does not, which a
+  // start names to be sure the agent does not plan.
+  string not_planning = 7;
 }
 
 // A model the provider offers this session, as the provider lists it.
@@ -629,12 +631,6 @@ enum TaskListStatus {
   TASK_LIST_STATUS_COMPLETED = 3;
 }
 
-message ContextMeter {
-  bool known = 1;
-  uint64 used_tokens = 2;
-  optional uint64 window_tokens = 3;
-}
-
 enum UsageState {
   USAGE_STATE_UNSPECIFIED = 0;
   USAGE_STATE_OK = 1;
@@ -662,20 +658,6 @@ enum Limit {
   LIMIT_WEEKLY = 2;
 }
 
-// Session strip: one tool server's health, shown only when one fails.
-message ToolServer {
-  string name = 1;
-  ToolServerStatus status = 2;
-  string error = 3;
-}
-
-enum ToolServerStatus {
-  TOOL_SERVER_STATUS_UNSPECIFIED = 0;
-  TOOL_SERVER_STATUS_STARTING = 1;
-  TOOL_SERVER_STATUS_READY = 2;
-  TOOL_SERVER_STATUS_FAILED = 3;
-  TOOL_SERVER_STATUS_NEEDS_AUTH = 4;
-}
 
 
 

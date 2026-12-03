@@ -131,13 +131,13 @@ fn an_exited_agent_is_resumed_only_where_its_program_reopens_conversations() {
             Vec::new(),
         );
         assert_eq!(state.composer(), composer, "resumable: {resumable}");
-        assert_eq!(ui_view::composer(&state, 0).mode, composer);
+        assert_eq!(ui_view::composer(&state).mode, composer);
     }
 }
 
 /// What a prompt may carry follows what the agent takes: an image to an
-/// agent that takes none is refused before it is stored or sent, as is a
-/// file to one that takes no files; pasted words always go.
+/// agent that takes none is refused before it is stored or sent; files and
+/// pasted words always go.
 #[test]
 fn attachments_follow_what_the_agent_takes() {
     let blob = |mime: &str| wire::BlobRef {
@@ -160,10 +160,7 @@ fn attachments_follow_what_the_agent_takes() {
         })),
         ..Default::default()
     };
-    let takes_none = wire::AgentCapabilities {
-        files: false,
-        ..wire::AgentCapabilities::acp(true, false, false)
-    };
+    let takes_none = wire::AgentCapabilities::acp(true, false, false);
     let state = session(
         wire::Lifecycle::Live,
         takes_none,
@@ -171,15 +168,14 @@ fn attachments_follow_what_the_agent_takes() {
         Vec::new(),
     );
     assert_eq!(untaken_file(&state, "image/png"), Some(Untaken::Images));
-    assert_eq!(untaken_file(&state, "text/plain"), Some(Untaken::Files));
+    assert_eq!(untaken_file(&state, "text/plain"), None);
+    // An image type no provider reads natively goes as a file.
+    assert_eq!(untaken_file(&state, "image/svg+xml"), None);
     assert_eq!(
         untaken(&state, &[text.clone(), image.clone()]),
         Some(Untaken::Images)
     );
-    assert_eq!(
-        untaken(&state, std::slice::from_ref(&file)),
-        Some(Untaken::Files)
-    );
+    assert_eq!(untaken(&state, std::slice::from_ref(&file)), None);
     assert_eq!(untaken(&state, std::slice::from_ref(&text)), None);
     let takes_all = session(
         wire::Lifecycle::Live,
@@ -288,6 +284,15 @@ fn a_permission_offers_exactly_the_agents_options_and_a_reply_instead() {
     );
     assert!(card.choices[0].primary);
     assert!(card.choices[2].takes_note);
+    // Every client sets the refusals apart by this flag alone: the agent's
+    // own "never" refuses as its "reject" does.
+    assert_eq!(
+        card.choices
+            .iter()
+            .map(|choice| choice.refuses)
+            .collect::<Vec<_>>(),
+        [false, false, true, true]
+    );
     let sent = |answer: &Answer, note: &str| {
         let input = answer_input(&card, answer, note).expect("an input");
         match input.decode_body() {
@@ -592,11 +597,12 @@ fn an_acp_agents_failed_servers_are_in_the_overview() {
         status: status as i32,
         error: error.into(),
     };
-    let state = session(
+    let state = session_with(
         wire::Lifecycle::Live,
         wire::AgentCapabilities::default(),
-        wire::AcpSnapshot {
-            servers: vec![
+        wire::Snapshot {
+            body: wire::AcpSnapshot::default().encode_to_vec(),
+            tool_servers: vec![
                 server("spec", wire::ToolServerStatus::Ready, ""),
                 server(
                     "posthog",
@@ -607,7 +613,7 @@ fn an_acp_agents_failed_servers_are_in_the_overview() {
             ],
             ..Default::default()
         },
-        Vec::new(),
+        None,
     );
     let failed: Vec<(String, bool)> = overview(&state, None)
         .failed_servers

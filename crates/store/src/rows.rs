@@ -23,13 +23,14 @@ const AGENT_COLUMNS: &str = "origin_host, agent_id, kind, provider, name, cwd, p
     parent_id, lifecycle, exit_cause, exit_detail, status, title, snapshot, ingest_cursor, \
     next_revision, source_cursor, source_generation, complete_from_order, exhausted, owes_report, \
     created_at_ms, incarnation, descendants, filing, filed_at_ms, name_given, native, experimental, \
-    parent_incarnation";
+    parent_incarnation, exit_code, exit_signal";
 
 const ITEM_COLUMNS: &str =
     "key, position, revision, at_ms, input_id, text, kind, attachments, body, turn";
 
 const TURN_COLUMNS: &str = "turn, revision, first_position, last_position, started_at_ms, \
-    ended_at_ms, outcome, opened_by, steers, answer, body";
+    ended_at_ms, outcome, opened_by, steers, answer, body, exit_cause, exit_detail, exit_code, \
+    exit_signal";
 
 /// Whether a row of `turns` is held with every item: as many items stamped
 /// with it as its orders span, or it has none. Items of a turn are
@@ -168,6 +169,8 @@ const REGISTRY: &[&str] = &[
     "lifecycle",
     "exit_cause",
     "exit_detail",
+    "exit_code",
+    "exit_signal",
     "created_at_ms",
     "incarnation",
     "filing",
@@ -196,6 +199,8 @@ pub(crate) const EXPERIMENTAL: &[&str] = &["experimental"];
 pub(crate) const COMMITTED: &[&str] = &[
     "exit_cause",
     "exit_detail",
+    "exit_code",
+    "exit_signal",
     "status",
     "title",
     "snapshot",
@@ -210,6 +215,8 @@ pub(crate) const COMMITTED: &[&str] = &[
 pub(crate) const SUBAGENT_COMMITTED: &[&str] = &[
     "exit_cause",
     "exit_detail",
+    "exit_code",
+    "exit_signal",
     "status",
     "title",
     "snapshot",
@@ -286,7 +293,7 @@ pub(crate) fn registry_update(own: bool) -> String {
 
 /// The parameter `registry_update` binds an own row's started status to:
 /// the one after every column of [`AGENT_COLUMNS`].
-pub(crate) const STARTED: usize = 31;
+pub(crate) const STARTED: usize = 33;
 
 /// An agents row with its status, snapshot, native and experimental
 /// columns still encoded.
@@ -347,6 +354,8 @@ fn agent_row(row: &Row<'_>) -> rusqlite::Result<RawAgent> {
             lifecycle: row.get(8)?,
             exit_cause: row.get(9)?,
             exit_detail: row.get(10)?,
+            exit_code: row.get(30)?,
+            exit_signal: row.get(31)?,
             status: wire::AgentStatus::default(),
             title: row.get(12)?,
             snapshot: None,
@@ -430,6 +439,15 @@ fn turn_row(row: &Row<'_>) -> rusqlite::Result<RawTurn> {
             steers: Vec::new(),
             answer: Vec::new(),
             body: row.get::<_, Option<Vec<u8>>>(10)?.unwrap_or_default(),
+            exit: match row.get::<_, Option<i32>>(11)? {
+                Some(cause) => Some(wire::IncarnationEnd {
+                    cause,
+                    detail: row.get(12)?,
+                    exit_code: row.get(13)?,
+                    signal: row.get(14)?,
+                }),
+                None => None,
+            },
         },
         [row.get(7)?, row.get(8)?, row.get(9)?],
     ))
@@ -455,6 +473,8 @@ fn delivery_row(row: &Row<'_>) -> rusqlite::Result<Delivery> {
             ended: Some(wire::IncarnationEnd {
                 cause: row.get::<_, Option<i32>>(8)?.unwrap_or_default(),
                 detail: row.get(9)?,
+                exit_code: row.get(12)?,
+                signal: row.get(13)?,
             }),
         })
     } else {
@@ -578,7 +598,7 @@ impl Rows<'_> {
             .prepare_cached(&format!(
                 "INSERT INTO agents ({AGENT_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, \
                  ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, \
-                 ?25, ?26, ?27, ?28, ?29, ?30) ON CONFLICT (origin_host, agent_id) DO UPDATE SET {update}"
+                 ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32) ON CONFLICT (origin_host, agent_id) DO UPDATE SET {update}"
             ))?
             .execute(rusqlite::params_from_iter(
                 params![
@@ -614,6 +634,8 @@ impl Rows<'_> {
                     row.native.as_ref().map(|native| native.encode_to_vec()),
                     encode_experimental(&row.experimental),
                     row.parent_incarnation,
+                    row.exit_code,
+                    row.exit_signal,
                 ]
                 .iter()
                 .copied()
@@ -913,16 +935,20 @@ impl Rows<'_> {
     /// them; zero orders are none.
     pub(crate) fn put_turn(&self, agent: &AgentKey, turn: &Turn) -> Result<(), StoreError> {
         let order = |order: u64| (order != 0).then(|| signed(order));
+        let exit = turn.exit.as_ref();
         self.conn
             .prepare_cached(&format!(
                 "INSERT INTO turns (origin_host, agent_id, {TURN_COLUMNS}) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, \
+                 ?17) \
                  ON CONFLICT (origin_host, agent_id, turn) DO UPDATE SET \
                  revision = excluded.revision, first_position = excluded.first_position, \
                  last_position = excluded.last_position, started_at_ms = excluded.started_at_ms, \
                  ended_at_ms = excluded.ended_at_ms, outcome = excluded.outcome, \
                  opened_by = excluded.opened_by, steers = excluded.steers, \
-                 answer = excluded.answer, body = excluded.body"
+                 answer = excluded.answer, body = excluded.body, \
+                 exit_cause = excluded.exit_cause, exit_detail = excluded.exit_detail, \
+                 exit_code = excluded.exit_code, exit_signal = excluded.exit_signal"
             ))?
             .execute(params![
                 agent.host,
@@ -938,6 +964,10 @@ impl Rows<'_> {
                 encode_keys(&turn.steers),
                 encode_keys(&turn.answer),
                 (!turn.body.is_empty()).then_some(&turn.body),
+                exit.map(|exit| exit.cause),
+                exit.and_then(|exit| exit.detail.as_deref()),
+                exit.and_then(|exit| exit.exit_code),
+                exit.and_then(|exit| exit.signal),
             ])?;
         Ok(())
     }
@@ -946,17 +976,21 @@ impl Rows<'_> {
     /// held. Returns whether it was written.
     pub(crate) fn absorb_turn(&self, agent: &AgentKey, turn: &Turn) -> Result<bool, StoreError> {
         let order = |order: u64| (order != 0).then(|| signed(order));
+        let exit = turn.exit.as_ref();
         let changed = self
             .conn
             .prepare_cached(&format!(
                 "INSERT INTO turns (origin_host, agent_id, {TURN_COLUMNS}) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, \
+                 ?17) \
                  ON CONFLICT (origin_host, agent_id, turn) DO UPDATE SET \
                  revision = excluded.revision, first_position = excluded.first_position, \
                  last_position = excluded.last_position, started_at_ms = excluded.started_at_ms, \
                  ended_at_ms = excluded.ended_at_ms, outcome = excluded.outcome, \
                  opened_by = excluded.opened_by, steers = excluded.steers, \
-                 answer = excluded.answer, body = excluded.body \
+                 answer = excluded.answer, body = excluded.body, \
+                 exit_cause = excluded.exit_cause, exit_detail = excluded.exit_detail, \
+                 exit_code = excluded.exit_code, exit_signal = excluded.exit_signal \
                  WHERE excluded.revision > turns.revision"
             ))?
             .execute(params![
@@ -973,6 +1007,10 @@ impl Rows<'_> {
                 encode_keys(&turn.steers),
                 encode_keys(&turn.answer),
                 (!turn.body.is_empty()).then_some(&turn.body),
+                exit.map(|exit| exit.cause),
+                exit.and_then(|exit| exit.detail.as_deref()),
+                exit.and_then(|exit| exit.exit_code),
+                exit.and_then(|exit| exit.signal),
             ])?;
         Ok(changed > 0)
     }
@@ -1214,12 +1252,13 @@ impl Rows<'_> {
         self.conn
             .prepare_cached(
                 "INSERT INTO deliveries (child_id, incarnation, turn_id, parent_incarnation, \
-                 exited, text, exit_cause, exit_detail, outcome, last) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) \
+                 exited, text, exit_cause, exit_detail, outcome, last, exit_code, exit_signal) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12) \
                  ON CONFLICT (child_id, incarnation, exited, turn_id) DO UPDATE SET \
                  parent_incarnation = excluded.parent_incarnation, text = excluded.text, \
                  exit_cause = excluded.exit_cause, exit_detail = excluded.exit_detail, \
-                 outcome = excluded.outcome, last = excluded.last",
+                 outcome = excluded.outcome, last = excluded.last, \
+                 exit_code = excluded.exit_code, exit_signal = excluded.exit_signal",
             )?
             .execute(params![
                 delivery.child_id,
@@ -1229,9 +1268,11 @@ impl Rows<'_> {
                 i64::from(delivery.is_exit()),
                 text,
                 ended.as_ref().map(|end| end.cause),
-                ended.and_then(|end| end.detail),
+                ended.as_ref().and_then(|end| end.detail.clone()),
                 outcome,
                 i64::from(last),
+                ended.as_ref().and_then(|end| end.exit_code),
+                ended.as_ref().and_then(|end| end.signal),
             ])?;
         Ok(())
     }
@@ -1240,7 +1281,7 @@ impl Rows<'_> {
         let mut statement = self.conn.prepare_cached(
             "SELECT d.child_id, d.incarnation, d.turn_id, IFNULL(a.parent_host, x''), \
              a.parent_id, d.parent_incarnation, d.exited, d.text, d.exit_cause, d.exit_detail, \
-             d.outcome, d.last FROM deliveries d JOIN agents a \
+             d.outcome, d.last, d.exit_code, d.exit_signal FROM deliveries d JOIN agents a \
              ON a.origin_host = ?1 AND a.agent_id = d.child_id AND a.parent_id IS NOT NULL \
              ORDER BY d.child_id, d.incarnation, d.exited, d.turn_id",
         )?;

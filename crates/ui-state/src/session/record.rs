@@ -226,11 +226,15 @@ fn turn_entry(kind: Kind, entry: wire::TurnEntry, hashes: &mut Hashes) -> wire::
     }
 }
 
-/// A turn record keeps its envelope, whose keys and times the model reads;
-/// its body holds the failure's or the exit's words.
+/// A turn record keeps its envelope, whose keys and times the model reads,
+/// but not the failure's words its body holds nor its exit's.
 fn turn(turn: wire::Turn) -> wire::Turn {
     wire::Turn {
         body: Vec::new(),
+        exit: turn.exit.map(|exit| wire::IncarnationEnd {
+            detail: None,
+            ..exit
+        }),
         ..turn
     }
 }
@@ -306,6 +310,9 @@ fn snapshot(kind: Kind, snapshot: Snapshot) -> Snapshot {
         sign_in: None,
         conversation: None,
         jobs: snapshot.jobs.map(jobs),
+        // What a client draws, not what the model reads.
+        context: None,
+        tool_servers: Vec::new(),
         experimental: Default::default(),
     }
 }
@@ -353,7 +360,7 @@ fn queued(queued: QueuedInput) -> QueuedInput {
         attachments: Vec::new(),
         steer: queued.steer,
         sender: None,
-        continued: queued.continued,
+        experimental: queued.experimental,
     }
 }
 
@@ -463,6 +470,7 @@ fn agent(agent: Agent) -> Agent {
         exit: agent.exit.map(|exit| wire::IncarnationEnd {
             cause: exit.cause,
             detail: None,
+            ..Default::default()
         }),
         incarnation: agent.incarnation,
         descendants: agent.descendants,
@@ -479,8 +487,7 @@ fn agent(agent: Agent) -> Agent {
 /// A provider id as a record keeps it: Claude's, Codex's or a built-in
 /// agent's as it is, and any other as "custom".
 fn kept_provider(provider: &str) -> String {
-    let own = [wire::agents::CLAUDE, wire::agents::CODEX].contains(&provider)
-        || wire::agents::built_in(provider).is_some();
+    let own = wire::agents::provider(provider).is_some();
     if own { provider } else { "custom" }.to_owned()
 }
 

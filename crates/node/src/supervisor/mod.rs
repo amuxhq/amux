@@ -60,13 +60,11 @@ pub use files::{FileId, Files, SUPERVISOR_LOCK};
 pub use keep_awake::{KeepAwake, REASON as KEEP_AWAKE_REASON};
 use os::lock::FileLock;
 use semver::Version;
-use sha2::{Digest as _, Sha256};
 use supervisor_core::{
     self as core, AskId, DaemonId, INHERITED_DAEMON, JobId, JobResult, Listed, Output, PrevFound,
     Start, Supervisor, TimerId,
 };
 pub use supervisor_core::{RESTARTING, StepBudget};
-use tokio::io::AsyncWriteExt as _;
 use tokio::sync::{mpsc, oneshot};
 
 use crate::install::{private_dir, sync_dir};
@@ -813,106 +811,21 @@ fn millis_now(clock: &dyn Clock) -> u64 {
     u64::try_from(clock.now_ms()).unwrap_or(0)
 }
 
-/// The most a channel manifest may be: a few entries of a few hundred
-/// bytes each, with room to spare. A server that answers with more is not
-/// serving a manifest, whatever it says, and is not buffered.
-const MANIFEST_LIMIT: u64 = 1 << 20;
-/// The most an artifact may be: the binary is tens of megabytes. The
-/// manifest's signed size bounds what is downloaded; this bounds what a
-/// manifest may ask for, against a mistake of our own.
-const ARTIFACT_LIMIT: u64 = 256 << 20;
-
-/// Reads a body of at most `limit` bytes; one declared or streamed longer
-/// is refused before it is held whole.
-async fn read_bounded(
-    mut response: reqwest::Response,
-    limit: u64,
-    what: &'static str,
-    url: &str,
-) -> Result<Vec<u8>, CheckError> {
-    let too_large = || CheckError::TooLarge {
-        what,
-        url: url.to_owned(),
-        limit,
-    };
-    if response
-        .content_length()
-        .is_some_and(|length| length > limit)
-    {
-        return Err(too_large());
-    }
-    let mut body = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|error| CheckError::Fetch {
-        url: url.to_owned(),
-        error,
-    })? {
-        if body.len() as u64 + chunk.len() as u64 > limit {
-            return Err(too_large());
-        }
-        body.extend_from_slice(&chunk);
-    }
-    Ok(body)
-}
-
 #[derive(Debug, thiserror::Error)]
 enum CheckError {
-    #[error("fetching {url}: {error}")]
-    Fetch { url: String, error: reqwest::Error },
-    #[error("reading {url}: {error}")]
-    Manifest {
-        url: String,
-        error: serde_json::Error,
-    },
-    #[error("{what} at {url} is over {limit} bytes")]
-    TooLarge {
-        what: &'static str,
-        url: String,
-        limit: u64,
-    },
+    #[error(transparent)]
+    Fetch(#[from] installer::fetch::Error),
     #[error("staging: {0}")]
     Stage(io::Error),
-    #[error(transparent)]
-    Verify(#[from] release::VerifyError),
 }
 
-fn client(url: &str) -> Result<reqwest::Client, CheckError> {
-    reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(30))
-        .timeout(Duration::from_secs(15 * 60))
-        .build()
-        .map_err(|error| CheckError::Fetch {
-            url: url.to_owned(),
-            error,
-        })
-}
-
-fn fetch_error(url: &str) -> impl FnOnce(reqwest::Error) -> CheckError {
-    let url = url.to_owned();
-    move |error| CheckError::Fetch { url, error }
-}
-
-/// The channel's manifest, at most its size limit, verified whole.
+/// The channel's manifest, verified whole.
 async fn list(source: &UpdateSource) -> Result<Manifest, CheckError> {
-    let response = client(&source.manifest_url)?
-        .get(&source.manifest_url)
-        .send()
-        .await
-        .and_then(reqwest::Response::error_for_status)
-        .map_err(fetch_error(&source.manifest_url))?;
-    let body = read_bounded(
-        response,
-        MANIFEST_LIMIT,
-        "the manifest",
-        &source.manifest_url,
+    let client = installer::fetch::client(&source.manifest_url)?;
+    Ok(
+        installer::fetch::manifest(&client, &source.manifest_url, &source.channel, &source.keys)
+            .await?,
     )
-    .await?;
-    let manifest: Manifest =
-        serde_json::from_slice(&body).map_err(|error| CheckError::Manifest {
-            url: source.manifest_url.clone(),
-            error,
-        })?;
-    release::verify_manifest(&manifest, &source.channel, &source.keys)?;
-    Ok(manifest)
 }
 
 /// Stages the release at `staged`, verified against its manifest entry and
@@ -921,55 +834,15 @@ async fn list(source: &UpdateSource) -> Result<Manifest, CheckError> {
 /// ([`Files::clear_leftovers`]), is never a download cut short.
 async fn fetch(release: &Release, staged: &Path) -> Result<(), CheckError> {
     let part = Files::part(staged);
-    let downloaded = download(release, &part).await;
-    let staged_now = downloaded
-        .and_then(|()| os::fs::rename_patiently(&part, staged).map_err(CheckError::Stage));
+    let client = installer::fetch::client(&release.url)?;
+    installer::fetch::artifact(&client, release, &part, |_| {}).await?;
+    let staged_now = os::fs::make_executable(&part)
+        .and_then(|()| os::fs::rename_patiently(&part, staged))
+        .map_err(CheckError::Stage);
     if staged_now.is_err() {
         let _ = std::fs::remove_file(&part);
     }
     staged_now
-}
-
-/// Downloads the release to `part`, verified against its manifest entry and
-/// executable.
-async fn download(release: &Release, part: &Path) -> Result<(), CheckError> {
-    if release.size > ARTIFACT_LIMIT {
-        return Err(CheckError::TooLarge {
-            what: "the artifact",
-            url: release.url.clone(),
-            limit: ARTIFACT_LIMIT,
-        });
-    }
-    let mut response = client(&release.url)?
-        .get(&release.url)
-        .send()
-        .await
-        .and_then(reqwest::Response::error_for_status)
-        .map_err(fetch_error(&release.url))?;
-    let mut file = tokio::fs::File::create(part)
-        .await
-        .map_err(CheckError::Stage)?;
-    let mut hash = Sha256::new();
-    let mut written: u64 = 0;
-    while let Some(chunk) = response.chunk().await.map_err(fetch_error(&release.url))? {
-        written += chunk.len() as u64;
-        // The signed size is the most that is written: a server serving
-        // more than the manifest promised is not serving the artifact.
-        if written > release.size {
-            return Err(release::VerifyError::Size {
-                expected: release.size,
-                actual: written,
-            }
-            .into());
-        }
-        hash.update(&chunk);
-        file.write_all(&chunk).await.map_err(CheckError::Stage)?;
-    }
-    file.sync_all().await.map_err(CheckError::Stage)?;
-    drop(file);
-    release::verify_artifact(release, &release::sha256_hex(&hash.finalize()), written)?;
-    os::fs::make_executable(part).map_err(CheckError::Stage)?;
-    Ok(())
 }
 
 /// The host id that places this installation in a rollout: its first
@@ -1185,64 +1058,5 @@ mod tests {
         assert_eq!(now, core, "the state now as written");
         // Held back within the interval: no second file.
         assert!(dumps.dump(&broke, 1_011, &core, data_dir.path()).is_none());
-    }
-
-    /// Serves one response to one connection.
-    async fn serve(head: &'static str, body: Vec<u8>) -> String {
-        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
-            .await
-            .unwrap();
-        let url = format!("http://{}/", listener.local_addr().unwrap());
-        tokio::spawn(async move {
-            let (mut socket, _) = listener.accept().await.unwrap();
-            let mut request = [0u8; 1024];
-            let _ = tokio::io::AsyncReadExt::read(&mut socket, &mut request).await;
-            socket.write_all(head.as_bytes()).await.unwrap();
-            socket.write_all(&body).await.unwrap();
-            let _ = socket.shutdown().await;
-        });
-        url
-    }
-
-    async fn get(url: &str) -> reqwest::Response {
-        reqwest::Client::new().get(url).send().await.unwrap()
-    }
-
-    #[tokio::test]
-    async fn a_body_declared_over_the_limit_is_refused_unread() {
-        let url = serve(
-            "HTTP/1.1 200 OK\r\nContent-Length: 2048\r\n\r\n",
-            vec![b'x'; 2048],
-        )
-        .await;
-        let error = read_bounded(get(&url).await, 1024, "the manifest", &url)
-            .await
-            .unwrap_err();
-        assert!(
-            matches!(error, CheckError::TooLarge { limit: 1024, .. }),
-            "{error}"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_body_streamed_past_the_limit_is_refused() {
-        let chunk = |bytes: &[u8]| {
-            let mut out = format!("{:x}\r\n", bytes.len()).into_bytes();
-            out.extend_from_slice(bytes);
-            out.extend_from_slice(b"\r\n");
-            out
-        };
-        let mut body = chunk(&[b'x'; 700]);
-        body.extend(chunk(&[b'x'; 700]));
-        body.extend(b"0\r\n\r\n");
-        let url = serve(
-            "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n",
-            body,
-        )
-        .await;
-        let error = read_bounded(get(&url).await, 1024, "the manifest", &url)
-            .await
-            .unwrap_err();
-        assert!(matches!(error, CheckError::TooLarge { .. }), "{error}");
     }
 }

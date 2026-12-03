@@ -373,7 +373,10 @@ pub(super) fn read(format: &str, bytes: &[u8]) -> Result<Vec<Event>, String> {
     if now.is_none_or(|now| last_ms > now) {
         events.push(Event::Tick { at_ms: last_ms });
     }
-    events.push(Event::ProviderExit { code: Some(0) });
+    events.push(Event::ProviderExit {
+        code: Some(0),
+        signal: None,
+    });
     Ok(events)
 }
 

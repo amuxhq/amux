@@ -131,7 +131,8 @@ enum StoryFleet {
         let needs = [
             row(1, "release-notes", on: desk, .needsYou, minutes: 2,
                 .said(.ask(key: "", wants: .question(text: "Which changes should the release notes keep?"), why: "", more: 0))),
-            row(2, "auth-refactor", on: studio, .needsYou, minutes: 6, reach: studioReach, branch: "refactor-auth",
+            row(2, "auth-refactor", on: studio, .needsYou, minutes: 6, reach: studioReach,
+                state: away ? .hostAway : .needsYou, branch: "refactor-auth",
                 .said(.ask(key: "", wants: .run(command: "cargo test -p amux-auth"), why: "", more: 0))),
         ]
         let live: [FleetRow] = [
@@ -149,6 +150,7 @@ enum StoryFleet {
                 .said(.ask(key: "", wants: .run(command: "sqlite3 fleet.db .schema"), why: "", more: 0))),
         ] : []) + [
             row(5, "docs-pass", on: studio, .working, minutes: 4, kind: .codex, reach: studioReach,
+                state: away ? .hostAway : .working,
                 .step(ActivityLine(activity: activity(.thinking), step: nil, subagents: nil))),
             row(6, "licensing", on: desk, .idle, minutes: 18,
                 .lastSaid("Drafted the licensing page; it's ready for you to read.")),
@@ -158,11 +160,13 @@ enum StoryFleet {
         // A settled agent says what it last said, as it did on the list; one
         // that failed says why.
         let stopped = [
-            row(8, "spike-quic", on: studio, .exited, minutes: 180, reach: studioReach, exit: .finished,
+            row(8, "spike-quic", on: studio, .exited, minutes: 180, reach: studioReach, state: .settled, exit: .finished,
                 filing: .closed, .lastSaid("QUIC holds up behind both NATs. The notes are in spike/quic.md.")),
-            row(11, "readme-pass", on: desk, .exited, minutes: 240, exit: .ended, filing: .closed,
+            row(11, "readme-pass", on: desk, .exited, minutes: 240, state: .settled, exit: .ended, filing: .closed,
                 .lastSaid("Added a Getting started section to the README.")),
-            row(9, "bisect-hang", on: desk, .exited, minutes: 300, exit: .failed("the provider exited: exit code 1"), filing: .closed,
+            row(9, "bisect-hang", on: desk, .exited, minutes: 300,
+                state: .exited(.failed("the provider exited: exit code 1")),
+                exit: .failed("the provider exited: exit code 1"), filing: .closed,
                 .exited(.failed("the provider exited: exit code 1"))),
         ]
         let sections = [
@@ -233,7 +237,8 @@ enum StoryFleet {
     ) -> HostView {
         HostView(
             hostId: Array(repeating: index, count: 16), name: name, local: false, trusted: trusted,
-            candidate: candidate, reach: .online(.direct), sameNetwork: false, link: 0,
+            candidate: candidate, reach: .online(.direct),
+            group: candidate ? (relayOnly ? .relayed : .local) : .direct, link: 0,
             addrs: candidate && !relayOnly ? ["192.168.1.\(index):4433"] : [], relayOnly: relayOnly, pairingOpen: pairingOpen, current: true,
             providers: CatalogFixtures.agents(claudeSignedIn: true),
             lastDialError: nil, platform: platform, signedIn: nil, through: nil, version: nil)
@@ -243,8 +248,19 @@ enum StoryFleet {
         AgentKey(host: host.hostId, agent: Array(repeating: index, count: 16))
     }
 
+    /// The state the runtime gives an agent on a reachable host.
+    private static func live(_ attention: Attention) -> RowState {
+        switch attention {
+        case .needsYou: .needsYou
+        case .working: .working
+        case .starting: .starting
+        case .idle: .idle
+        case .exited: .exited(.ended)
+        }
+    }
+
     private static func activity(_ kind: ActivityKind) -> Activity {
-        Activity(kind: kind, sinceMs: ms(minutesAgo: 1), elapsedMs: 60_000, turnElapsedMs: 60_000)
+        Activity(kind: kind, sinceMs: ms(minutesAgo: 1), turnSinceMs: ms(minutesAgo: 1))
     }
 
     private static func ms(minutesAgo: Double) -> Int64 {
@@ -253,14 +269,14 @@ enum StoryFleet {
 
     private static func row(
         _ index: UInt8, _ name: String, on host: HostView, _ attention: Attention, minutes: Double,
-        kind: Kind = .claude, reach: Reach = .online(.direct), children: UInt32 = 0,
+        kind: Kind = .claude, reach: Reach = .online(.direct), state: RowState? = nil, children: UInt32 = 0,
         branch: String? = nil, exit: ExitCause? = nil, filing: Filing = .open, expanded: Bool = false,
         handle: String? = nil, native: Bool = false, _ second: SecondLine
     ) -> FleetRow {
         FleetRow(
             card: FleetCard(
                 agent: key(index, on: host), name: name, handle: handle ?? name, kind: kind, provider: kind == .codex ? "codex" : "claude", providerName: kind == .codex ? "Codex" : "Claude",
-                attention: attention,
+                attention: attention, state: state ?? live(attention),
                 cwd: native ? "" : "/Users/ada/src/\(name)", phaseSinceMs: ms(minutesAgo: minutes),
                 host: host.name, hostReach: reach, children: children, familyAttention: attention,
                 members: children + 1, descendants: children, backgroundJobs: 0, closeHeld: false, filing: filing,

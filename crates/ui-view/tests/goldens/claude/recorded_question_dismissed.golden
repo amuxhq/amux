@@ -14,7 +14,7 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 ca2704ca-814f-41fc-80bc-7190e0aff054 Prompt { text: [Text("Use AskUserQuestion to ask one single-select question with header Color, question 'Which color do you prefer?', and options Red and Blue.")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(1540), outcome: Stopped, detail: "", answer: None, open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(1540), outcome: Stopped, open: true, loading: false, unreachable: false, failed: false })
      4 toolu_01KMFniM4Rn45nwzvvkMu3fE [Dismissed:  skipped=0] Ask(Questions { questions: [QuestionView { header: "Color", question: "Which color do you prefer?", header_runs: ["Color"], question_runs: ["Which color do you prefer?"], multi_select: false, options: [OptionView { label: "Red", description: "Choose red.", preview: "", recommended: false, label_runs: ["Red"], description_runs: ["Choose re…
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 20396, window_tokens: Some(1000000), percent: Some(2), near_full: false }) sign-in None

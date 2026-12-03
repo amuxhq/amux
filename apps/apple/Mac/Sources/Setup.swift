@@ -9,7 +9,7 @@ import os
 /// screen a step, each with Later.
 ///
 /// The daemon keeps which steps are done or skipped, and the shared rules
-/// (`Onboarding.next`, `OnboardingState.view`) say where a run opens, what
+/// (`StatelessRequest.onboardingNext`, `OnboardingState.view`) say where a run opens, what
 /// follows a step and how many are left; this model holds what a screen
 /// has chosen so far and carries out what the person does. A step the
 /// daemon sees happen elsewhere (a phone paired from the terminal, a
@@ -153,7 +153,7 @@ final class Setup {
 
     /// "Finish Setting Up": the first step left, skipped ones included.
     func finishSettingUp() {
-        guard let state, let next = Onboarding.next(in: state, after: nil, finishing: true) else {
+        guard let state, let next = Self.next(in: state, after: nil, finishing: true) else {
             return
         }
         begin(next, finishing: true)
@@ -216,7 +216,7 @@ final class Setup {
             if step == .pair_phone && paired != nil {
                 .keep_reachable
             } else {
-                state.flatMap { Onboarding.next(in: $0, after: step, finishing: finishing) }
+                state.flatMap { Self.next(in: $0, after: step, finishing: finishing) }
             }
         if let next {
             enter(next)
@@ -261,7 +261,9 @@ final class Setup {
     private func answer(_ answer: OnboardingAnswer) {
         let profile = profile
         Task {
-            if case .failure(let error) = await profile.answerOnboarding(answer) {
+            if case .failure(let error) = await profile.act(
+                .answerOnboarding(answer), as: OnboardingState.self)
+            {
                 Self.log.error("answer: \(error.description, privacy: .public)")
             }
         }
@@ -283,7 +285,7 @@ final class Setup {
                 return
             }
             if confirming {
-                switch await profile.answerOnboarding(.done(step)) {
+                switch await profile.act(.answerOnboarding(.done(step)), as: OnboardingState.self) {
                 case .success(let now): state = now
                 case .failure(let failed):
                     busy = false
@@ -339,11 +341,12 @@ final class Setup {
         queuePairing { [weak self] in
             // Overtaken before its turn: the newer ask opens or closes it.
             guard let self, ask == self.pairingAsk else { return }
-            let opened = await profile.openPairing(ttl: Self.windowSeconds)
+            let opened = await profile.act(
+                .openPairing(ttlSeconds: Self.windowSeconds), as: PairingWindowView.self)
             guard ask == self.pairingAsk else { return }
             // Left meanwhile: the window is not wanted.
             guard self.step == .pair_phone else {
-                if case .success = opened { _ = await profile.closePairing() }
+                if case .success = opened { _ = await profile.act(.closePairing, as: Nothing.self) }
                 return
             }
             self.opened(opened)
@@ -376,7 +379,7 @@ final class Setup {
             // once it has answered.
             pairingAsk += 1
             let profile = profile
-            queuePairing { _ = await profile.closePairing() }
+            queuePairing { _ = await profile.act(.closePairing, as: Nothing.self) }
         }
     }
 
@@ -481,10 +484,12 @@ final class Setup {
     /// Signed in: the phone ticked is offered the account, and the screen
     /// moves on. The browser device sign-in lands on the offer page by itself.
     private func signedIn() {
-        if choices.alsoTicked, let also, let host = HostId(bytes: also.hostId) {
+        if choices.alsoTicked, let also {
             let profile = profile
             Task {
-                if case .failure(let failed) = await profile.offerSignIn(to: host) {
+                if case .failure(let failed) = await profile.act(
+                    .offerSignIn(hostId: also.hostId), as: Nothing.self)
+                {
                     Self.log.error("offer: \(failed.description, privacy: .public)")
                 }
             }
@@ -501,7 +506,9 @@ final class Setup {
     private func accept(_ offer: SignInOfferView) {
         accepting = true
         Task {
-            let answered = await profile.answerSignInOffer(from: offer.hostId, accept: true)
+            let answered = await profile.act(
+                .answerSignInOffer(SignInAnswer(hostId: offer.hostId, accept: true)),
+                as: SignInOfferOutcome.self)
             accepting = false
             switch answered {
             case .success(.signedIn):
@@ -523,7 +530,11 @@ final class Setup {
         guard let offer = offers.first, !accepting else { return }
         offers.removeFirst()
         let profile = profile
-        Task { _ = await profile.answerSignInOffer(from: offer.hostId, accept: false) }
+        Task {
+            _ = await profile.act(
+                .answerSignInOffer(SignInAnswer(hostId: offer.hostId, accept: false)),
+                as: SignInOfferOutcome.self)
+        }
     }
 
     // MARK: - Repositories
@@ -574,7 +585,7 @@ final class Setup {
                 }
             }
             if confirming {
-                switch await profile.answerOnboarding(.done(step)) {
+                switch await profile.act(.answerOnboarding(.done(step)), as: OnboardingState.self) {
                 case .success(let now): state = now
                 case .failure(let failed):
                     busy = false
@@ -601,5 +612,13 @@ final class Setup {
         if let new = app.localAgents.first(where: { !agentsBefore.contains($0) }) {
             home(new)
         }
+    }
+
+    /// The step a run shows after `after` (from the start when nil), by the
+    /// shared rule; nil ends the run.
+    private static func next(in state: OnboardingState, after: SetupStep?, finishing: Bool) -> SetupStep? {
+        Bridge.request(
+            .onboardingNext(onboarding: state, finishing: finishing, after: after), as: SetupStep?.self
+        ).answer ?? nil
     }
 }

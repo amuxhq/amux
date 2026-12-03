@@ -1,6 +1,6 @@
 # The phone and amux.sh
 
-*For developers changing how the iPhone app or a daemon talks to the account service.*
+*For developers changing how the phone apps or a daemon talk to the account service.*
 
 amux.sh is the account service: sign-in, what an account is entitled to,
 relay credentials, purchases, account deletion and report uploads. It is a
@@ -10,21 +10,33 @@ description of the API.
 
 Two things in this repository call amux.sh:
 
-- **The iPhone app** (`AmuxCloudService` in
-  `apps/apple/Packages/AmuxCore/Sources/AmuxCore/AmuxCloud.swift`) signs in,
-  reads the entitlement, hands over purchases, deletes accounts and uploads
-  reports.
-- **A profile's runtime** (`link_layer::auth`) spends the account's refresh token
-  and fetches relay credentials. On a desktop that runtime is the daemon; on
-  the phone it is the same code running in the app's process (see
-  [the embedded runtime](EMBEDDED.md)).
+- **The phone apps**, the iPhone's and Android's, through one client in
+  Rust: [`app-bridge`'s `account` module](../crates/app-bridge/src/account.rs),
+  which each app reaches as `StatelessRequest::Account` over the bridge. It
+  makes the browser sign-in's page and exchanges its code for a session,
+  reads the entitlement, hands over purchases, registers devices for notifications and
+  deletes accounts. Its requests and answers are typed values (`AccountRequest`,
+  `AccountReply`) generated into Swift and Kotlin like every other bridge value,
+  and a failure is an `AccountFailure` each app words. One client means the
+  two apps cannot ask or decide differently. It lives in the bridge rather than beside the daemon's own calls in
+  `link-layer` because only the apps make these calls, and the bridge already
+  links the HTTP and TLS stack the profile runtime uses. What stays in each app
+  is what only the platform can do: the system's web sign-in sheet, the
+  store's purchase flow, opening a page, and holding a sign-in's session token
+  until the runtime keeps it, which every call takes as an argument.
+- **A profile's runtime** keeps the account's session token and makes every
+  call that speaks for the profile: the device sign-in, sign-in tickets and
+  sign-out (`link_layer::auth::session`), relay credentials
+  (`link_layer::auth::cloud`), and reports, notifications and usage events. On
+  a desktop that runtime is the daemon; on the phone it is the same code
+  running in the app's process (see [the embedded runtime](EMBEDDED.md)).
 
 Two rules run through all of it:
 
 - **The phone holds no secret.** There is no client secret, no App Store
   shared secret and no payment-provider key in this repository or in the
-  shipped binary. Sign-in is an authorization code with PKCE, and the only
-  things the app ever holds are tokens issued to it.
+  shipped binary. The phone's sign-in is an authorization code with PKCE, and
+  the only thing the app ever holds is the session token issued to it.
 - **amux.sh decides what an account may do.** The App Store can say an Apple
   Account paid; only amux.sh can say an amux account is entitled. Every
   screen reads the entitlement back from amux.sh rather than inferring it
@@ -32,41 +44,40 @@ Two rules run through all of it:
 
 ## Endpoints
 
-The base is `https://amux.sh`. The phone is the registered client `mobile`,
-with the one redirect `amux://callback` and no secret. The scopes asked for
-are `openid profile email offline_access api`; `offline_access` is what makes
-sign-in happen once rather than hourly. The Mac app signs in the same way as
-the registered client `desktop`, with the one redirect
-`sh.amux.desktop://callback`, so the account page and analytics tell a Mac
-from a phone; its authentication session catches the redirect itself, so no
-app registers the scheme. Both apps hand the refresh token to the daemon with
-`BindProfile`, naming the client it was issued to. On a desktop the daemon runs the
-device flow as the client `cli` with the same scopes, for `amux login` and for
-any client that calls `InstallationService.SignIn`.
+The base is `https://amux.sh`. A client says what kind it is and the service
+derives the rest from that, its redirect included: the phone is `mobile` and
+comes back on `amux://callback`, and a computer's daemon is `cli`. Nothing
+sends a client secret or asks for scopes.
 
 | Path | Method | Called by | For |
 | --- | --- | --- | --- |
-| `/connect/authorize` | browser | app | Sign-in in the system browser, with a PKCE challenge and a state. Every sign-in sends `prompt=select_account`; signing back into a listed account adds `login_hint=<its address>`. |
-| `/connect/deviceauthorization` | POST | daemon | The device-code sign-in a client asks the daemon for (`SignIn`; `amux login` is one such client). Sends `device_name`, the machine's host name, which the approval page shows. |
-| `/connect/token` | POST | app, profile runtime | The app redeems its code here. A profile refreshes here as the client the token was issued to. Refresh tokens rotate: the one that comes back replaces the one spent. A profile accepting a paired device's offer of its account redeems the ticket here (`grant_type=urn:amux:sign-in-ticket`, `ticket`, `host_id`, its own `client_id`, `cli` on a computer and `mobile` on the phone, and the sign-in scopes) for tokens of its own; a used, expired or other host's ticket is `invalid_grant`. |
-| `/connect/revocation` | POST | profile runtime | A sign-out revokes the profile's refresh token here first (`token`, `token_type_hint=refresh_token`, the client it was issued to), so a copy taken earlier stops working. A failure is logged and the sign-out goes ahead. |
-| `/connect/userinfo` | GET | app, profile runtime | Who signed in: `sub`, `email`, `name`, `picture`. `sub` is the account identifier everything else is keyed by. The runtime reads it at sign-in and again at every token refresh, so a renamed account or a new picture reaches clients within the hour. |
+| `/sign-in/app` | browser | app | The phone's sign-in in the system browser: `client=mobile`, `challenge` (the PKCE challenge, the verifier's SHA-256 in base64url), `state` and `prompt=select_account`, plus `login_hint=<its address>` when signing back into a listed account. It comes back to `amux://callback` with `code` and `state`, or with `error` and `error_description`. |
+| `/api/auth/exchange` | POST | app | `{"code", "code_verifier"}` for a session: `token`, `expires_at`, `session_id` and `user` (`id`, `email`, `name`, `picture`). `user.id` is the account's subject. |
+| `/api/auth/device` | POST | daemon | Starts the device sign-in a client asks the daemon for (`SignIn`; `amux login` is one such client). Sends `device_name`, the machine's host name, which the approval page shows, and `host_id`, the profile's id, when the sign-in names a profile. Answers `device_code`, `user_code`, `verification_uri`, `verification_uri_complete`, `expires_in` and `interval`, in RFC 8628's shape. |
+| `/api/auth/device/poll` | POST | daemon | `{"device_code"}`, every `interval` seconds (five when none is named) until the code expires. `authorization_pending` waits, `slow_down` waits five seconds longer each time, and any other error ends the sign-in. Approval answers the same session as `/api/auth/exchange`. |
+| `/api/auth/tickets` | POST | profile runtime | A one-time sign-in ticket for a paired device whose person accepted this profile's offer of its account: `{"host_id": "<that device's host id, lowercase hex>"}` answers `{"ticket": "..."}`, bound to the account and that host id, good once. The ticket goes to the device over the paired link and nowhere else ([signing in a paired device](guide/understand/security-and-privacy.md#signing-in-a-paired-device)). |
+| `/api/auth/tickets/redeem` | POST | profile runtime | The device the ticket was minted for redeems it: `ticket`, `host_id`, `client` (`cli` on a computer, `mobile` on the phone) and `device_name`, for a session of its own. A used, expired or other host's ticket is `invalid_grant`. |
+| `/api/auth/web-links` | POST | profile runtime | A one-time link that signs a browser in to the account and opens one of amux.sh's own pages: `{"path": "/offer"}` (relative, same site) answers `{"url": "https://amux.sh/..."}`, good once for five minutes. A computer signed in from its phone opens the after-sign-in offer page through it (`InstallationService.WebSignInLink`), so the browser needs no sign-in of its own. |
+| `/api/auth/logout` | POST | app, profile runtime | Revokes the session the bearer names, at once and for every endpoint. A profile's sign-out calls it first, waiting at most ten seconds; a failure is logged and the sign-out goes ahead. The app calls it for a session no profile kept. |
+| `/api/me` | GET | app, profile runtime | Who the session belongs to: `sub`, `email`, `name`, `picture`. `sub` is the account identifier everything else is keyed by. The runtime reads it when a profile is bound, where a `401` refuses the sign-in, and again after every relay credential it fetches, so a renamed account or a new picture reaches clients within the hour. The app reads it before deleting an account. |
 | `/api/graphql` | POST | app | The access read, below: what the account has bought, for the screens that show it. A daemon does not make it. |
 | `/api/connect` | GET | profile runtime | A relay credential, below. |
 | `/api/purchases` | POST | app | A purchase the App Store signed, below. |
 | `/api/account` | DELETE | app | Deletes the account. `409` while a subscription is still set to renew. |
 | `/api/billing/stripe/portal` | POST | app | A one-time link to stop a web subscription, asked for only when a deletion is blocked, because the link expires. |
 | `/api/reports` | POST | profile runtime | A report bundle, below. |
-| `/api/sign-in-tickets` | POST | profile runtime | A one-time sign-in ticket for a paired device whose person accepted this profile's offer of its account: `{"host_id": "<that device's host id, lowercase hex>"}` answers `{"ticket": "...", "expires_in": 60}`, bound to the account and that host id, good once. The ticket goes to the device over the paired link and nowhere else ([signing in a paired device](guide/understand/security-and-privacy.md#signing-in-a-paired-device)). |
-| `/api/web-sign-in-links` | POST | profile runtime | A one-time link that signs a browser in to the account and opens one of amux.sh's own pages: `{"path": "/offer"}` (relative, same site) answers `{"url": "https://amux.sh/..."}`, good once for five minutes. A computer signed in from its phone opens the after-sign-in offer page through it (`InstallationService.WebSignInLink`), so the browser needs no sign-in of its own. |
+| `/api/push` | POST | profile runtime | A push to the account's phones, below. |
 | `/api/events` | POST | profile runtime | Usage events, batched per host, with the account's bearer when the profile is signed in to this service and none otherwise. `202` on success; the runtime retries `408`, `429` and `5xx` twice and drops anything else. The body and every event are in [what amux sends](guide/understand/what-amux-sends.md); the events are the `Event` type in [`crates/analytics`](../crates/analytics/src/lib.rs), whose test fails when that page misses one. A development build sends nowhere unless `AMUX_ANALYTICS_URL` names a base URL, for trying the uploader against a server of your own; `DO_NOT_TRACK` and the setting still turn it off. |
 | `/.well-known/openid-configuration/jwks` | GET | relay | The keys relay credentials are signed with. |
 
-Every call except the sign-in endpoints carries `Authorization: Bearer <access
-token>`. That token is the whole credential: the app has no browser session
-with amux.sh and sends no cookie, and `/api/graphql` and `/api/connect` accept
-the same token, scheme and `api` scope, so the read and the relay gate answer
-for the same principal.
+A session token is opaque (`amux_...`), and every call after sign-in carries
+it as `Authorization: Bearer <token>`. That token is the whole credential: the
+app has no browser session with amux.sh and sends no cookie, and
+`/api/graphql` and `/api/connect` accept the same token, so the read and the
+relay gate answer for the same principal. A session is never refreshed and
+nothing here knows when it ends: a `401` is the service saying it has, and
+only signing in again mends it (a profile's relay link reports
+`sign_in_again`).
 
 Every other URL the app offers (support, the account page) is derived from
 the same base, so a build pointed at another service cannot offer the
@@ -74,20 +85,28 @@ production one's pages.
 
 ## Sign-in and who holds the token
 
-The app runs the authorization-code flow itself (`WebSignIn`, a
-non-ephemeral `ASWebAuthenticationSession`), redeems the code and asks
-`/connect/userinfo` who signed in. That session is held in memory only. When
-the person keeps the account, the app hands the refresh token, the base URL
-and the client identifier to the account's profile (`amux_runtime_bind`) and
-forgets it. From then on the profile alone holds and spends the refresh
-token. The app uses the sign-in's own access token until a minute before it
-expires, and after that borrows a bearer for its own calls from the profile
-(`amux_runtime_access_token`).
+The phone runs the browser sign-in itself (`WebSignIn`, a non-ephemeral
+`ASWebAuthenticationSession`, or Custom Tabs on Android) and exchanges the
+code at `/api/auth/exchange`, whose answer says who signed in. That session
+is held in memory only. When the person keeps the account, the app hands the
+session token and the base URL to the account's profile (the runtime's `Bind`
+act), which reads `/api/me` with it and binds; from then on the profile holds
+the token. The app borrows it back as a bearer for its own calls (the
+runtime's `AccessToken` act). A session the person turned down is revoked at
+`/api/auth/logout` and forgotten.
 
-A desktop client never holds a token. The daemon reads who the account is
-and publishes it on the profile (`Profile.account_name`, `email` and
-`picture_url`), which `InstallationService.SubscribeProfiles` streams to
-every client as it changes.
+The Mac app and every other desktop client never hold a token. They ask the
+daemon to sign in (`InstallationService.SignIn`), which runs the device
+sign-in, streams the code and the page to open, and binds the profile once
+the person approves; the Mac app opens that page in the default browser. The
+daemon reads who the account is and publishes it on the profile
+(`Profile.account_name`, `email` and `picture_url`), which
+`InstallationService.SubscribeProfiles` streams to every client as it
+changes.
+
+A profile keeps its session in its `account` file. A file written before
+sessions, holding a `refresh_token` and `client_id` instead, opens as signed
+out of its account, and signing in again replaces it.
 
 The daemon says one thing about the plan: the `tier` of its relay credential,
 published as the relay link's `RelayConnected.tier` while the link is up. That
@@ -119,8 +138,10 @@ employee, a referral, an administrator's grant), so the explanation is a
 choice between two shapes rather than a subscription that might be missing.
 
 Only the purchase's own fields are asked for. `provider` is the one thing a
-screen shows about the source (`REVENUE_CAT` is the App Store, anything else
-is the web), `entitledUntil` is when the paid period runs out, and
+screen shows about the source (`APP_STORE` is the App Store, `GOOGLE_PLAY`
+is Google Play, anything else, `STRIPE` among them, is the web; the older
+`REVENUE_CAT` means the store of the platform the app runs on, the only one
+it ever billed through), `entitledUntil` is when the paid period runs out, and
 `willRenew` is whether it will be charged again. The one date the app derives
 is the renewal date it warns about before deleting an account: a subscription
 with `willRenew` false renews on no date, because the person has paid for the
@@ -173,7 +194,7 @@ signature against the keys at `/.well-known/openid-configuration/jwks`,
 fetched with a ten-second timeout and kept for an hour. It requires the
 audience `amux_token`, the account service's URL as the issuer, and an expiry,
 and checks that the `host` and `port` claims name the relay it arrived at. Its other claims are `sub` (the account), `client_id`
-(the OAuth client that asked for it) and `tier`.
+(the kind of client whose session asked for it) and `tier`.
 
 The tier decides what the relay carries:
 
@@ -203,7 +224,7 @@ one older than that) and hourly while connected, sending each renewal to the
 relay as `Reauth`. A lapse therefore reaches the relay within the hour, and so
 does a purchase no link has presented yet, on whatever plan. After a purchase
 the app does not wait for that: it asks the profile to refresh at once
-(`amux_runtime_refresh_entitlement`). Nor do the account's
+(the runtime's `RefreshEntitlement` act). Nor do the account's
 other machines: when a link presents a paid credential, the relay sends
 `RefreshCredential` to each of the account's links still on the free plan,
 and those profiles refresh at once, so a purchase made on the phone reaches
@@ -215,10 +236,16 @@ renewal is kept for the next launch.
 
 ## A purchase reaching amux.sh
 
-`POST /api/purchases`, `application/json`, one field:
+`POST /api/purchases`, `application/json`. From the iPhone, one field:
 
 ```json
 {"signed_transaction": "<the App Store's JWS>"}
+```
+
+From Android, Google Play's purchase token and the product it bought:
+
+```json
+{"purchase_token": "<Google Play's token>", "product_id": "amux_pro_monthly"}
 ```
 
 The signed transaction is carried whole and unread. The app does not parse
@@ -263,13 +290,17 @@ shown as it is.
 
 ## Deleting an account
 
-The person types the account's address, and the app checks it against what
-`/connect/userinfo` says before sending `DELETE /api/account`, which is
-authenticated by the token alone. A `409` means money is still moving and
-names the provider billing it. For `revenuecat` the app sends the person to
-the App Store's subscriptions page; for anything else it asks
-`/api/billing/stripe/portal` for a one-time link, falling back to the account
-page on amux.sh when no link comes back.
+The person types the account's address, and the client checks it, ignoring
+letter case and the spaces around it, against the `email` that `GET /api/me`
+answers before sending `DELETE /api/account`, which is authenticated by the
+token alone. Nothing typed is refused before anything is sent, even for an
+account the service knows no address for. A `409` means money is still moving
+and names the provider billing it, and both apps send the person to where it
+was bought, whichever phone they are deleting from: `app_store` to the App
+Store's subscriptions page, `google_play` to Google Play's, and anything else,
+`stripe` among them, to a one-time link from `/api/billing/stripe/portal`,
+falling back to the account page on amux.sh when no link comes back. The older
+`revenuecat` means the store of the platform the app runs on.
 
 ## Uploading a report
 
@@ -308,7 +339,7 @@ carries it without being able to read it.
 The phone registers its device token under its account with `PUT
 /api/devices/{hostId}`, one row per profile, and removes it with `DELETE` when
 notifications go off. A daemon with something to say posts `POST /api/push`
-with the profile's access token:
+with the profile's session token:
 
 ```json
 { "id": "<32 hex chars>", "recipients": [ { "host_id": "<uuid>", "sealed": "<base64>" } ] }
@@ -364,10 +395,11 @@ of it is visible in any copy of the app anyway:
 
 - The App Store product identifiers, `amux_pro_monthly` and
   `amux_pro_yearly`, in `apps/apple/Packages/AmuxCore/Sources/AmuxCore/Store.swift`.
-- The base URL, the client identifiers `mobile` and `desktop`, their
-  redirects `amux://callback` and `sh.amux.desktop://callback` and the
-  scopes, in `CloudEndpoint.production` and `CloudEndpoint.desktop` in
-  `AmuxCloud.swift`.
+- The base URL, in `CloudEndpoint.production` (`AmuxCloud.swift`) and
+  `CloudEndpoint.Production` (`AmuxCloudService.kt`). The phone's client kind
+  `mobile`, the scheme `amux` its sign-in comes back on, and the subscription
+  pages of the two stores, in
+  [`crates/app-bridge/src/account.rs`](../crates/app-bridge/src/account.rs).
 - No entitlement identifier. What an account may do is `pro`, and nothing in
   the app is matched against a constant to decide it.
 
@@ -391,10 +423,10 @@ failure. `crates/ios-tools/src/ios_verify.rs` leaves them out of every
 verification list on purpose.
 
 - **`just ios qa-cloud-signin`** signs a QA account into `https://amux.sh`
-  with no app, using the same PKCE sign-in, client, redirect and scopes as
-  the phone, then asks what the app asks: who the account is, what it is
-  entitled to, and whether the relay will issue it a credential. It proves the
-  contract on this page is the one the live service keeps.
+  with no app, then asks what the app asks: who the account is, what it is
+  entitled to, and whether the relay will issue it a credential. It signs in
+  the way the phone does, through `/sign-in/app` and `/api/auth/exchange`,
+  filling in the password form the browser would show.
 
 - **`just ios qa-sandbox-purchase`** carries a real App Store sandbox purchase
   from a physical iPhone to the account service and reads back what the

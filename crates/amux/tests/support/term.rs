@@ -194,6 +194,9 @@ impl Term {
 /// holds output nobody reads.
 impl Drop for Term {
     fn drop(&mut self) {
+        // Not `ProcessRef::kill_group`, which reaches a group only while its
+        // leader can be pinned: a thread here reaps the leader as it exits,
+        // and the group's id is then the one way left to what it started.
         // SAFETY: kill takes no pointers. A negative pid names the group
         // the terminal's session leader leads; one already gone is no error
         // worth reporting here.

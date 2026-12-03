@@ -44,70 +44,82 @@ public final class Chat: ChatSource, @unchecked Sendable {
         lock.withLock { open ? body(handle) : closed }
     }
 
+    // MARK: - Requests
+
+    /// Asks the chat something it answers at once, as `ChatRequest` says of
+    /// each case, and answers whether it did.
+    @discardableResult
+    public func request(_ request: ChatRequest) -> Result<Nothing, RuntimeFailure> {
+        self.request(request, as: Nothing.self)
+    }
+
+    /// Asks the chat something it answers at once: the case's answer
+    /// (`ChatRequest` says each), or why there is none, as once the chat has
+    /// closed.
+    public func request<T: Decodable & Sendable>(
+        _ request: ChatRequest, as type: T.Type
+    ) -> Result<T, RuntimeFailure> {
+        let request = Bridge.json(request)
+        return call(.failure(RuntimeFailure(Bridge.stoppedReason))) { live in
+            Bridge.reply(T.self, request.withCString { amux_session_request(live, $0) })
+        }
+    }
+
+    /// Starts an act on the chat, on the core queue, and waits for the step
+    /// that answers it, after what it moved in the chat: the case's answer
+    /// (`ChatAct` says each), or why there is none, as once the chat or the
+    /// runtime has closed.
+    @discardableResult
+    public func act<T: Decodable & Sendable>(
+        _ act: ChatAct, as type: T.Type
+    ) async -> Result<T, RuntimeFailure> {
+        let act = Bridge.json(act)
+        return await ticketed(T.self) { live in act.withCString { amux_session_act(live, $0) } }
+    }
+
+    // MARK: - The chat as a source
+
     public func opening() -> ChatDelta {
         let closed = ChatDelta(
             chat: id, rows: [], agents: nil, ask: nil, frame: nil, keptDraft: nil, keys: .reload([]),
             overview: nil, review: nil, settings: nil)
         return Intervals.measure(.chatOpening) {
-            call(closed) { live in
-                Bridge.read(ChatDelta.self, amux_session_opening(live)) ?? closed
-            }
+            request(.opening, as: ChatDelta.self).answer ?? closed
         }
     }
 
-    public func follow(_ following: Bool) {
-        call(()) { live in amux_session_follow(live, following) }
-    }
+    public func follow(_ following: Bool) { request(.follow(following)) }
 
-    public func keptDraft() -> Draft? {
-        call(nil) { live in Bridge.read(Draft?.self, amux_session_kept_draft(live)) ?? nil }
-    }
+    public func keptDraft() -> Draft? { request(.keptDraft, as: Draft?.self).answer ?? nil }
 
     /// Keeps the draft with this phone's daemon for the profile; saves go in
     /// order and an empty draft is forgotten.
-    public func keep(_ draft: Draft) {
-        call(()) { live in Bridge.json(draft).withCString { amux_session_keep_draft(live, $0) } }
-    }
+    public func keep(_ draft: Draft) { request(.keepDraft(draft)) }
 
     public func rows(for keys: [String]) -> [Row] {
-        Intervals.measure(.rowsRead) {
-            call([]) { live in
-                Bridge.json(keys).withCString {
-                    Bridge.read([Row].self, amux_session_rows_for(live, $0))
-                } ?? []
-            }
-        }
+        Intervals.measure(.rowsRead) { request(.rowsFor(keys), as: [Row].self).answer ?? [] }
     }
 
-    public func toggleRun(_ member: String) {
-        call(()) { live in member.withCString { amux_session_toggle_run(live, $0) } }
-    }
+    public func toggleRun(_ member: String) { request(.toggleRun(member)) }
 
-    public func toggleGroup(_ member: String) {
-        call(()) { live in member.withCString { amux_session_toggle_group(live, $0) } }
-    }
+    public func toggleGroup(_ member: String) { request(.toggleGroup(member)) }
 
-    public func toggleTurn(_ turn: UInt64) {
-        call(()) { live in amux_session_toggle_turn_id(live, turn) }
-    }
-
-    // MARK: - Acts
+    public func toggleTurn(_ turn: UInt64) { request(.toggleTurn(turn)) }
 
     public func send(_ draft: Draft) async -> Result<SendOutcome, RuntimeFailure> {
-        let act = Bridge.json(ChatAct.send(draft))
-        return await self.act(SendOutcome.self) { live in act.withCString { amux_session_act(live, $0) } }
+        await act(.send(draft), as: SendOutcome.self)
     }
 
     /// Answers the head ask by the position of a choice on its card.
     public func answer(
         _ ask: String, choice: Int, note: String? = nil
     ) async -> ActOutcome? {
-        await value(ActOutcome.self, .answer(ask: ask, choice: UInt32(choice), note: note ?? ""))
+        await act(.answer(ask: ask, choice: UInt32(choice), note: note ?? ""), as: ActOutcome.self).answer
     }
 
     /// Answers a question card with one response per question, in order.
     public func answer(_ ask: String, responses: [QuestionResponse]) async -> ActOutcome? {
-        await value(ActOutcome.self, .answerQuestions(ask: ask, responses: responses))
+        await act(.answerQuestions(ask: ask, responses: responses), as: ActOutcome.self).answer
     }
 
     /// Replies to a question card in the person's own words instead of
@@ -115,160 +127,131 @@ public final class Chat: ChatSource, @unchecked Sendable {
     public func replyInstead(
         _ ask: String, text: String, soFar: [QuestionResponse]
     ) async -> ActOutcome? {
-        await value(ActOutcome.self, .replyInstead(ask: ask, reply: text, soFar: soFar))
+        await act(.replyInstead(ask: ask, reply: text, soFar: soFar), as: ActOutcome.self).answer
     }
 
     /// Submits a form ask with the person's values, one per field in the
     /// form's order; the shared view checks and encodes them.
     public func answerForm(_ ask: String, values: [FormValue]) async -> ActOutcome? {
-        await value(ActOutcome.self, .answerForm(ask: ask, values: values))
+        await act(.answerForm(ask: ask, values: values), as: ActOutcome.self).answer
     }
 
     public func withdraw(_ input: [UInt8]) async -> ActOutcome? {
-        await value(ActOutcome.self, .withdraw(input))
+        await act(.withdraw(input), as: ActOutcome.self).answer
     }
 
     public func sendNow(_ input: [UInt8]) async -> ActOutcome? {
-        await value(ActOutcome.self, .sendNow(input))
+        await act(.sendNow(input), as: ActOutcome.self).answer
     }
 
     public func resend(_ input: [UInt8]) async -> SendOutcome? {
-        await value(SendOutcome?.self, .resend(input)) ?? nil
+        await act(.resend(input), as: SendOutcome?.self).answer ?? nil
     }
 
     public func draft(of input: [UInt8]) -> Draft? {
-        call(nil) { live in
-            Bridge.json(input).withCString {
-                Bridge.read(Draft?.self, amux_session_draft_of(live, $0)) ?? nil
-            }
-        }
+        request(.draftOf(input), as: Draft?.self).answer ?? nil
     }
 
-    public func discard(_ input: [UInt8]) {
-        call(()) { live in Bridge.json(input).withCString { amux_session_discard(live, $0) } }
-    }
+    public func discard(_ input: [UInt8]) { request(.discard(input)) }
 
     public func interrupt() async -> ActOutcome? {
-        await value(ActOutcome.self, .interrupt)
+        await act(.interrupt, as: ActOutcome.self).answer
     }
 
     public func stopJob(_ key: String) async -> ActOutcome? {
-        await value(ActOutcome.self, .stopJob(key))
+        await act(.stopJob(key), as: ActOutcome.self).answer
     }
 
     /// Sends a pick from the settings view in the agent's kind.
     public func command(_ draft: Draft) async -> CommandOutcome? {
-        await value(CommandOutcome.self, .command(draft))
+        await act(.command(draft), as: CommandOutcome.self).answer
     }
 
     public func change(_ setting: SettingChange) async -> ActOutcome? {
-        await value(ActOutcome.self, .changeSetting(setting))
+        await act(.changeSetting(setting), as: ActOutcome.self).answer
     }
 
     /// Starts an exited agent again with the composer's draft.
     public func resume(with draft: Draft) async -> ActOutcome? {
-        await value(ActOutcome.self, .resume(draft))
+        await act(.resume(draft), as: ActOutcome.self).answer
     }
 
     /// The runtime picks a feed's page size itself, so the count is not
     /// read.
     public func pageOlder() async -> PageOutcome? {
-        await value(PageOutcome.self, .pageOlder)
+        await act(.pageOlder, as: PageOutcome.self).answer
     }
-
-    // MARK: - The review page
 
     /// Sends the draft with the review's drafts after its words, naming
     /// exactly those, so the agent's host marks them sent when it accepts
     /// the message. Nothing is sent when the review cannot be read or holds
     /// no drafts.
     public func sendWithReview(_ draft: Draft) async -> Result<SendOutcome, RuntimeFailure> {
-        let act = Bridge.json(ChatAct.sendWithReview(draft))
-        return await self.act(SendOutcome.self) { live in act.withCString { amux_session_act(live, $0) } }
+        await act(.sendWithReview(draft), as: SendOutcome.self)
     }
 
     /// Opens the agent's review page on the chat, or opens the open one
     /// again; from then the chat's deltas carry the page whenever it moves.
     public func openReview(baseBranch: String?, refresh: Bool) async -> ReviewOutcome? {
-        await reviewAct { live in Bridge.optional(baseBranch) { amux_review_open(live, $0, refresh) } }
+        await act(.openReview(refresh: refresh, baseBranch: baseBranch), as: ReviewOutcome.self).answer
     }
 
     /// Fetches the bodies of `paths` for the view the page shows; the page
     /// moves as each batch lands.
     public func reviewFiles(_ paths: [String]) async -> ReviewOutcome? {
-        let paths = Bridge.json(paths)
-        return await reviewAct { live in paths.withCString { amux_review_files(live, $0) } }
+        await act(.reviewFiles(paths), as: ReviewOutcome.self).answer
     }
 
     public func reviewContext(_ ask: ReviewContextAsk) async -> ReviewOutcome? {
-        let ask = Bridge.json(ask)
-        return await reviewAct { live in ask.withCString { amux_review_context(live, $0) } }
+        await act(.reviewContext(ask), as: ReviewOutcome.self).answer
     }
 
     public func editReview(_ changes: [ReviewChange]) async -> ReviewOutcome? {
-        let changes = Bridge.json(changes)
-        return await reviewAct { live in changes.withCString { amux_review_edit(live, $0) } }
+        await act(.editReview(changes), as: ReviewOutcome.self).answer
     }
 
-    public func chooseInReview(_ choice: ReviewChoice) {
-        call(()) { live in Bridge.json(choice).withCString { amux_review_choose(live, $0) } }
-    }
+    public func chooseInReview(_ choice: ReviewChoice) { request(.chooseInReview(choice)) }
 
     public func reviewPage() -> ReviewPage? {
-        call(nil) { live in Bridge.read(ReviewPage?.self, amux_review_page(live)) ?? nil }
+        request(.reviewPage, as: ReviewPage?.self).answer ?? nil
     }
 
     public func reviewAnchor(from: Int, to: Int) -> ReviewAnchor? {
         guard let from = UInt32(exactly: from), let to = UInt32(exactly: to) else { return nil }
-        return call(nil) { live in
-            Bridge.read(ReviewAnchor?.self, amux_review_anchor(live, from, to)) ?? nil
-        }
+        return request(.reviewAnchor(from: from, to: to), as: ReviewAnchor?.self).answer ?? nil
     }
 
-    public func closeReview() {
-        call(()) { live in amux_review_close(live) }
-    }
+    public func closeReview() { request(.closeReview) }
 
     public func reviewRound(_ sent: SentReviewRef) async -> ReviewPage? {
-        let sent = Bridge.json(sent)
-        let answer = await loop.answer { [self] _ in
-            call(nil) { live in sent.withCString { amux_review_round(live, $0) } }
-        }
-        return Bridge.value(ReviewPage?.self, answer) ?? nil
-    }
-
-    /// Starts an act on the review page on the core queue and waits for its
-    /// `ReviewOutcome`; nil once the chat or the runtime has closed.
-    private func reviewAct(
-        _ start: @escaping @Sendable (OpaquePointer) -> UInt64
-    ) async -> ReviewOutcome? {
-        Bridge.value(ReviewOutcome.self, await loop.answer { [self] _ in call(nil) { start($0) } })
+        await act(.reviewRound(sent), as: ReviewPage?.self).answer ?? nil
     }
 
     /// Fetches the files changed for `comparison`, without a patch; the
     /// overview lists them from then on.
     public func openOverview(_ comparison: Comparison) async -> Result<Overview, RuntimeFailure> {
-        let comparison = Bridge.json(comparison)
-        return await act(Overview.self) { live in
-            comparison.withCString { amux_session_open_overview(live, $0) }
-        }
+        await act(.openOverview(comparison), as: Overview.self)
     }
 
     public func attachmentRefusal(name: String, mime: String, size: Int) -> String? {
-        call(nil) { live in
-            name.withCString { name in
-                mime.withCString { mime in
-                    Bridge.read(String?.self, amux_session_attachment_refusal(live, name, mime, UInt64(size))) ?? nil
-                }
-            }
-        }
+        request(.attachmentRefusal(name: name, mime: mime, size: UInt64(size)), as: String?.self)
+            .answer ?? nil
     }
 
+    public func blobFailed(_ hash: [UInt8]) -> Bool {
+        request(.blobFailed(hash), as: Bool.self).answer ?? false
+    }
+
+    public func fetchBlob(_ hash: [UInt8]) { request(.fetchBlob(hash)) }
+
+    // MARK: - Attachment bytes
+
     /// Stores an attachment's bytes, answering the reference a draft carries.
+    /// A call of its own, not a `ChatAct`: the bytes cross as bytes.
     public func putBlob(
         _ data: Data, name: String, mime: String
     ) async -> Result<BlobRef, RuntimeFailure> {
-        await act(BlobRef.self) { live in
+        await ticketed(BlobRef.self) { live in
             data.withUnsafeBytes { bytes in
                 name.withCString { name in
                     mime.withCString { mime in
@@ -281,7 +264,8 @@ public final class Chat: ChatSource, @unchecked Sendable {
         }
     }
 
-    /// An attachment's bytes, where this phone holds them.
+    /// An attachment's bytes, where this phone holds them. A call of its
+    /// own, not a `ChatRequest`: the bytes cross as bytes.
     public func blob(_ hash: [UInt8]) -> Data? {
         let bytes = call(AmuxBytes(data: nil, len: 0)) { live in
             Bridge.json(hash).withCString { amux_session_blob(live, $0) }
@@ -291,28 +275,11 @@ public final class Chat: ChatSource, @unchecked Sendable {
         return Data(bytes: data, count: bytes.len)
     }
 
-    public func blobFailed(_ hash: [UInt8]) -> Bool {
-        call(false) { live in Bridge.json(hash).withCString { amux_session_blob_failed(live, $0) } }
-    }
-
-    public func fetchBlob(_ hash: [UInt8]) {
-        call(()) { live in Bridge.json(hash).withCString { amux_session_fetch_blob(live, $0) } }
-    }
-
     /// Starts an act on the core queue and waits for its `{"Ok": T}` or
     /// `{"Err": reason}`.
-    private func act<T: Decodable & Sendable>(
+    private func ticketed<T: Decodable & Sendable>(
         _ type: T.Type, _ start: @escaping @Sendable (OpaquePointer) -> UInt64
     ) async -> Result<T, RuntimeFailure> {
         Bridge.answer(T.self, await loop.answer { [self] _ in call(nil) { start($0) } })
-    }
-
-    /// Starts a chat act on the core queue and waits for its JSON that is
-    /// the value itself.
-    private func value<T: Decodable & Sendable>(_ type: T.Type, _ act: ChatAct) async -> T? {
-        let act = Bridge.json(act)
-        return Bridge.value(T.self, await loop.answer { [self] _ in
-            call(nil) { live in act.withCString { amux_session_act(live, $0) } }
-        })
     }
 }

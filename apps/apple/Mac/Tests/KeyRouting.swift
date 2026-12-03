@@ -180,7 +180,6 @@ final class KeyRouting: XCTestCase {
         let watch = PasteWatch()
         watch.pasteboard = board
         watch.window = stage.window
-        watch.attaches = true
         var attached: [[URL]] = []
         var read: [Data] = []
         watch.attach = { urls in
@@ -196,9 +195,6 @@ final class KeyRouting: XCTestCase {
         XCTAssertEqual(attached.map { $0.map(\.lastPathComponent) }, [["Pasted image.png"]])
         XCTAssertEqual(read.count, 1, "the image was there to read as it was attached")
         XCTAssertFalse(FileManager.default.fileExists(atPath: attached[0][0].path), "and is gone after")
-        watch.attaches = false
-        NSApp.sendEvent(Self.paste.event(stage.window))
-        XCTAssertEqual(attached.count, 1, "not for an agent that takes no attachments")
     }
 
     // MARK: - Views
@@ -291,11 +287,23 @@ final class KeyRouting: XCTestCase {
     private static func row(_ number: UInt8, _ attention: Attention, filing: Filing = .open) -> FleetRow {
         let card = FleetCard(
             agent: key(number), name: "Agent \(number)", handle: "agent-\(number)", kind: .claude,
-            provider: "claude", providerName: "Claude", attention: attention, cwd: "/src/amux",
+            provider: "claude", providerName: "Claude", attention: attention,
+            state: Self.state(attention, filing: filing), cwd: "/src/amux",
             phaseSinceMs: 0, host: "here", hostReach: .online(.direct), children: 0, familyAttention: attention,
             members: 1, descendants: 0, backgroundJobs: 0, closeHeld: false, filing: filing, topLevel: true,
             native: false, branch: "main", exitCause: attention == .exited ? .finished : nil, repository: nil)
         return FleetRow(card: card, depth: 0, expanded: false, secondLine: .blank, loud: nil)
+    }
+
+    /// The state the runtime gives a row on a reachable host.
+    private static func state(_ attention: Attention, filing: Filing) -> RowState {
+        switch attention {
+        case .needsYou: .needsYou
+        case .working: .working
+        case .starting: .starting
+        case .idle: .idle
+        case .exited: filing == .closed ? .settled : .exited(.finished)
+        }
     }
 
     private static func section(_ rows: [FleetRow]) -> FleetSection {
@@ -307,9 +315,9 @@ final class KeyRouting: XCTestCase {
         kind: .claude, key: "a", itemKey: "r1", position: 1, count: 1,
         body: .command(command: "cargo test", cwd: "/src/amux", reason: "", description: "Run the tests"),
         choices: [
-            Choice(outcome: .allowOnce, primary: true, takesNote: false),
-            Choice(outcome: .deny, primary: false, takesNote: false),
-            Choice(outcome: .denyAndStop, primary: false, takesNote: true),
+            Choice(outcome: .allowOnce, primary: true, takesNote: false, refuses: false),
+            Choice(outcome: .deny, primary: false, takesNote: false, refuses: true),
+            Choice(outcome: .denyAndStop, primary: false, takesNote: true, refuses: true),
         ],
         replyInstead: false, stopsTurn: true,
         defaultToNo: false, state: .open)

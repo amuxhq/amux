@@ -1,144 +1,83 @@
 package sh.amux.words
 
-import sh.amux.values.Attention
 import sh.amux.values.ExitCause
-import sh.amux.values.FleetRow
-import sh.amux.values.Reach
+import sh.amux.values.RowState
+
+/*
+ * How the app words a fleet row's state. The state itself comes on the card
+ * (`FleetCard.state`), decided once in the shared view layer from the agent's
+ * attention, how it ended, how it was filed, whether this build reads its
+ * kind and whether its host can be reached, so every client draws the same
+ * one.
+ *
+ * A row draws one mark that asks for the person, the accent dot, for the one
+ * state that waits on them; everything else is said in words on the third
+ * line.
+ */
+
+/** The word the third line opens with, [machine] being the agent's host as a place name. */
+fun RowState.word(machine: String): String = when (this) {
+    RowState.NeedsYou -> "Needs you"
+    RowState.Working -> "Working"
+    RowState.Starting -> "Starting"
+    RowState.HostOffline -> "$machine offline"
+    RowState.HostAway -> "$machine away"
+    RowState.Unsupported -> "Unknown agent"
+    // Nobody stopped one that failed: it ended, and the second line says why.
+    is RowState.Exited -> when (value) {
+        ExitCause.Finished -> "Finished"
+        ExitCause.Ended -> "Stopped"
+        is ExitCause.Failed -> "Ended"
+    }
+    RowState.Settled -> "Settled"
+    RowState.Idle -> "Idle"
+}
 
 /**
- * Everything a fleet row can say about itself, in one closed set.
- *
- * A row draws one mark, the accent dot beside its age, for the one state that
- * is waiting on a person; everything else is said in words on the third line.
+ * What follows the word, where it says more than the place. Why an agent
+ * exited is the row's second line, not this.
  */
-sealed interface RowState {
-    /** Stopped and cannot continue without you. The only case with a mark. */
-    data object NeedsYou : RowState
-    data object Working : RowState
-    data object Starting : RowState
-
-    /** The host that owns this agent is not answering. */
-    data class HostOffline(val machine: String) : RowState
-
-    /**
-     * Seen by the relay, and not reachable from here: the row is what this
-     * phone last held, and it stays on the list.
-     */
-    data class HostAway(val machine: String) : RowState
-
-    /** A kind this build has no chat for. */
-    data object Unsupported : RowState
-
-    /** The agent's process ended, and how. */
-    data class Exited(val cause: ExitCause) : RowState
-
-    /**
-     * The person settled it, and it did not fail: done with, and resumed by
-     * a message.
-     */
-    data object Settled : RowState
-    data object Idle : RowState
-
-    /** The word the third line opens with. */
-    val word: String
-        get() = when (this) {
-            NeedsYou -> "Needs you"
-            Working -> "Working"
-            Starting -> "Starting"
-            is HostOffline -> "$machine offline"
-            is HostAway -> "$machine away"
-            Unsupported -> "Unknown agent"
-            // Nobody stopped one that failed: it ended, and the second line
-            // says why.
-            is Exited -> when (cause) {
-                ExitCause.Finished -> "Finished"
-                ExitCause.Ended -> "Stopped"
-                is ExitCause.Failed -> "Ended"
-            }
-            Settled -> "Settled"
-            Idle -> "Idle"
-        }
-
-    /**
-     * What follows the word, where it says more than the place. Why an agent
-     * exited is the row's second line, not this.
-     */
-    val elaboration: String?
-        get() = when (this) {
-            Unsupported -> "update amux to open it"
-            is HostAway -> "not live"
-            else -> null
-        }
-
-    /** Whether the word already names the host. */
-    val namesTheHost: Boolean
-        get() = this is HostOffline || this is HostAway
-
-    val needsYou: Boolean
-        get() = this == NeedsYou
-
-    /** The same, as TalkBack says it. */
-    val spoken: String?
-        get() = when (this) {
-            NeedsYou -> "Needs you"
-            Working -> "Working"
-            Starting -> "Starting"
-            is HostOffline -> "$machine is offline"
-            is HostAway -> "$machine is away, not live"
-            Unsupported -> "Unknown agent, update amux to open it"
-            is Exited -> when (cause) {
-                ExitCause.Finished -> "Finished"
-                is ExitCause.Failed -> null // The second line says it, with why.
-                ExitCause.Ended -> "Stopped"
-            }
-            Settled -> "Settled"
-            Idle -> "Idle"
-        }
-
-    /** What a test driver reads the row's state as. */
-    val name: String
-        get() = when (this) {
-            NeedsYou -> "needs-you"
-            Working -> "working"
-            Starting -> "starting"
-            is HostOffline -> "host-offline"
-            is HostAway -> "host-away"
-            Unsupported -> "unsupported"
-            is Exited -> "exited"
-            Settled -> "settled"
-            Idle -> "idle"
-        }
-
-    companion object {
-        /**
-         * Read once, in one order: unreadable outranks everything, then how an
-         * exited agent ended, then an unreachable host (outranking `needsYou`,
-         * since a request on an unreachable host cannot be answered), then the
-         * agent's live attention.
-         */
-        fun of(row: FleetRow): RowState {
-            if (!row.readable) return Unsupported
-            if (row.attention == Attention.Exited) {
-                val cause = row.card.exitCause ?: ExitCause.Ended
-                return when {
-                    cause is ExitCause.Failed -> Exited(cause)
-                    row.closed -> Settled
-                    else -> Exited(cause)
-                }
-            }
-            val machine = PlaceNames.host(row.hostName)
-            when (row.hostReach) {
-                is Reach.Online -> Unit
-                Reach.Away -> return HostAway(machine)
-                is Reach.Offline -> return HostOffline(machine)
-            }
-            return when (row.attention) {
-                Attention.NeedsYou -> NeedsYou
-                Attention.Working -> Working
-                Attention.Starting -> Starting
-                Attention.Exited -> Exited(row.card.exitCause ?: ExitCause.Ended)
-                Attention.Idle -> Idle
-            }
-        }
+val RowState.elaboration: String?
+    get() = when (this) {
+        RowState.Unsupported -> "update amux to open it"
+        RowState.HostAway -> "not live"
+        else -> null
     }
+
+/** Whether the word already names the host. */
+val RowState.namesTheHost: Boolean
+    get() = this == RowState.HostOffline || this == RowState.HostAway
+
+val RowState.needsYou: Boolean
+    get() = this == RowState.NeedsYou
+
+/** The same, as TalkBack says it. */
+fun RowState.spoken(machine: String): String? = when (this) {
+    RowState.NeedsYou -> "Needs you"
+    RowState.Working -> "Working"
+    RowState.Starting -> "Starting"
+    RowState.HostOffline -> "$machine is offline"
+    RowState.HostAway -> "$machine is away, not live"
+    RowState.Unsupported -> "Unknown agent, update amux to open it"
+    is RowState.Exited -> when (value) {
+        ExitCause.Finished -> "Finished"
+        is ExitCause.Failed -> null // The second line says it, with why.
+        ExitCause.Ended -> "Stopped"
+    }
+    RowState.Settled -> "Settled"
+    RowState.Idle -> "Idle"
 }
+
+/** What a test driver reads the row's state as. */
+val RowState.name: String
+    get() = when (this) {
+        RowState.NeedsYou -> "needs-you"
+        RowState.Working -> "working"
+        RowState.Starting -> "starting"
+        RowState.HostOffline -> "host-offline"
+        RowState.HostAway -> "host-away"
+        RowState.Unsupported -> "unsupported"
+        is RowState.Exited -> "exited"
+        RowState.Settled -> "settled"
+        RowState.Idle -> "idle"
+    }

@@ -369,20 +369,15 @@ pub fn kill_agents_under(root: &Path) {
     }
 }
 
-/// Kills the agent `pid` at once, pinned so a reused pid is never reached,
-/// then whatever is left in the process group it leads (`pkill -KILL -g`,
-/// where there is a `pkill`). What the agent started goes with it, as its
-/// family: its job ends with it on Windows, and each provider's tether ends
-/// that provider's group on Unix. Says whether the agent was killed.
+/// Kills the agent `pid` and the process group it leads at once, pinned so
+/// a reused pid is never reached ([`os::process::ProcessRef::kill_group`]).
+/// What the agent started goes with it, as its family: its job ends with it
+/// on Windows, and each provider's tether ends that provider's group on
+/// Unix. Says whether the agent was killed.
 pub fn kill_group(pid: u32) -> bool {
-    let killed = os::process::ProcessRef::open(pid).and_then(|agent| agent.kill());
-    let _ = std::process::Command::new("pkill")
-        .args(["-KILL", "-g", &pid.to_string()])
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status();
-    killed.is_ok()
+    os::process::ProcessRef::open(pid)
+        .and_then(|agent| agent.kill_group())
+        .is_ok()
 }
 
-pub use provider_fakes::processes::running_mentioning;
+pub use provider_fakes::processes::{kill_mentioning, running_mentioning};

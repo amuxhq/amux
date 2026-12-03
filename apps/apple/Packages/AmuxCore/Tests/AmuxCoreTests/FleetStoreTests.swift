@@ -8,6 +8,17 @@ enum Cards {
     static let desk = HostId(UUID(uuidString: "00000000-0000-0000-0000-00000000de5c")!)
     static let now = Date(timeIntervalSince1970: 1_800_000_000)
 
+    /// The state the runtime gives an agent on a reachable host.
+    static func live(_ attention: Attention) -> RowState {
+        switch attention {
+        case .needsYou: .needsYou
+        case .working: .working
+        case .starting: .starting
+        case .idle: .idle
+        case .exited: .exited(.ended)
+        }
+    }
+
     static func key(_ index: Int, on host: HostId = desk) -> AgentKey {
         AgentKey(host: host, agent: UUID(uuidString: String(
             format: "00000000-0000-0000-0000-%012d", index))!)
@@ -18,13 +29,13 @@ enum Cards {
         depth: UInt32 = 0, children: UInt32 = 0, family: Attention? = nil,
         members: UInt32 = 1, expanded: Bool = false, loud: LoudMember? = nil,
         kind: Kind = .claude, provider: String? = nil, reach: Reach = .online(.direct), host: HostId = desk,
-        filing: Filing = .open
+        filing: Filing = .open, state: RowState? = nil
     ) -> FleetRow {
         FleetRow(
             card: FleetCard(
                 agent: key(index, on: host), name: name, handle: name, kind: kind, provider: provider ?? (kind == .codex ? "codex" : "claude"),
                 providerName: provider ?? (kind == .codex ? "Codex" : "Claude"),
-                attention: attention,
+                attention: attention, state: state ?? live(attention),
                 cwd: "/Users/pat/source/\(name)",
                 phaseSinceMs: Int64(now.addingTimeInterval(-60 * minutesAgo)
                     .timeIntervalSince1970 * 1000),
@@ -71,11 +82,12 @@ enum Cards {
         _ id: HostId = desk, name: String = "desk", reach: Reach = .online(.direct), link: UInt64 = 0,
         trusted: Bool = true, candidate: Bool = false, local: Bool = false, addrs: [String] = [],
         relayOnly: Bool = false, through: String? = nil, pairingOpen: Bool = false,
-        signedIn: Bool? = nil
+        signedIn: Bool? = nil, group: HostGroup? = nil
     ) -> HostView {
         HostView(
             hostId: id.bytes, name: name, local: local, trusted: trusted, candidate: candidate,
-            reach: reach, sameNetwork: false, link: link, addrs: addrs, relayOnly: relayOnly, pairingOpen: pairingOpen, current: true,
+            reach: reach, group: group ?? standInGroup(reach, candidate: candidate, nearby: !addrs.isEmpty),
+            link: link, addrs: addrs, relayOnly: relayOnly, pairingOpen: pairingOpen, current: true,
             providers: [], lastDialError: nil, platform: nil,
             signedIn: signedIn, through: through, version: nil)
     }
@@ -217,5 +229,19 @@ final class FleetStoreTests: XCTestCase {
         let fleet = FleetStore(now: Cards.now)
         fleet.show(Cards.view([Cards.row(1, "a", kind: .unspecified)]), hosts: [])
         XCTAssertFalse(fleet.rows[0].readable)
+    }
+}
+
+/// The group the runtime gives a host reached as `reach`, for fixtures: a
+/// host nobody paired reads Local when found nearby, else Relayed.
+func standInGroup(_ reach: Reach, candidate: Bool = false, nearby: Bool = false) -> HostGroup {
+    if candidate { return nearby ? .local : .relayed }
+    switch reach {
+    case .online(.direct): return .direct
+    case .online(.relay): return .relayed
+    case .online(.ssh): return .ssh
+    case .online(.unspecified): return .online
+    case .away: return .away
+    case .offline: return .offline
     }
 }

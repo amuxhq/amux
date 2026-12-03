@@ -267,7 +267,6 @@ impl<I: Interpreter> Driver<I> {
             &self.spec,
             &self.dir,
             channels.provider_tx.clone(),
-            self.clock.clone(),
             self.family.clone(),
         )
         .await
@@ -301,9 +300,9 @@ impl<I: Interpreter> Driver<I> {
                 event = channels.provider.recv() => {
                     // The driver holds a sender, so the channel never closes.
                     match event {
-                        Some(ProviderEvent::Exited(code)) => {
+                        Some(ProviderEvent::Exited { code, signal }) => {
                             self.last_words(&mut channels.provider).await;
-                            self.feed(Input::ProviderExited { code }).await;
+                            self.feed(Input::ProviderExited { code, signal }).await;
                         }
                         Some(event) => self.on_provider(event).await,
                         None => {}
@@ -401,12 +400,8 @@ impl<I: Interpreter> Driver<I> {
                 self.feed(write_failed(format!("{}: {error}", path.display())))
                     .await;
             }
-            ProviderEvent::Exited(code) => self.feed(Input::ProviderExited { code }).await,
-            ProviderEvent::Unstarted(why) => {
-                if let Some(provider) = &mut self.provider {
-                    provider.kill();
-                }
-                self.feed(Input::ProviderUnstarted { why }).await;
+            ProviderEvent::Exited { code, signal } => {
+                self.feed(Input::ProviderExited { code, signal }).await
             }
         }
     }
@@ -415,7 +410,7 @@ impl<I: Interpreter> Driver<I> {
     /// what is already queued.
     async fn last_words(&mut self, events: &mut mpsc::Receiver<ProviderEvent>) {
         while let Ok(event) = events.try_recv() {
-            if !matches!(event, ProviderEvent::Exited(_)) {
+            if !matches!(event, ProviderEvent::Exited { .. }) {
                 self.on_provider(event).await;
             }
         }

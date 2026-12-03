@@ -133,9 +133,16 @@ Kotlin owns the loop (`CoreLoop` in `:core:runtime`):
 
 `StoreBundle` manages the open `FleetStore`, `HostsStore`, `PairingStore`,
 `NewAgentStore`, `SignInOffers` and open `ChatModel` instances for one account.
+`HostsStore` keeps which paired computers the phone is still dialling since
+the app came forward (12 seconds at most) and tells the runtime each time they
+change; the runtime lists them as connecting, by name among the relayed
+computers, so the Computers tab, the host page and the New
+Agent picker draw the group and order they are handed.
 `ChatModel` maintains the windowed row keys, `following` and `arrivalsHeld`
 state, top-edge paging, reset reloads, per-key row invalidation, persisted
-drafts, 64 MB attachment checks, slash-command autocomplete (`command_matches`),
+drafts, attachment checks (the shared layer's `Chat::attachment_refusal`: one
+too large, or of a kind the agent takes none of, is refused in its words before
+anything is read or stored), slash-command autocomplete (`command_matches`),
 paste-as-attachment, held stops, subagent status stamping from
 `ChatAgents`. Active chats are retained
 through refcounted viewer leases plus a five-minute cache so moving between a
@@ -213,7 +220,7 @@ installation.
 
 `AndroidManifest.xml` sets `android:allowBackup="false"`, and both
 `data_extraction_rules.xml` and `backup_rules.xml` exclude `amux/installation`
-so device keys and refresh tokens never leave the phone through cloud backup or
+so device keys and session tokens never leave the phone through cloud backup or
 device-to-device transfer.
 
 `AppLifecycleObserver` wires `ProcessLifecycleOwner` into runtime lifecycle
@@ -226,6 +233,14 @@ bursts and signal-strength noise.
 `EntitlementWatch` refreshes the account's plan from `amux.sh` on foreground
 and when Settings opens (at most once per 30 seconds), asking the relay link to
 re-read its credential whenever entitlement changes.
+
+`AmuxCloudService` calls `amux.sh` through the shared client in Rust
+(`StatelessRequest::Account`), the one the iPhone app calls too, so the
+requests, the answers and the choices between them (where a blocked deletion
+sends the person, which store bought a subscription) are made once. What it
+keeps is the phone's own: the Custom Tabs sign-in, a sign-in's session token
+until the runtime keeps it, and the app's words for each `AccountFailure`.
+[The cloud page](CLOUD.md) has the calls.
 
 ## Platform integrations
 
@@ -270,7 +285,8 @@ re-read its credential whenever entitlement changes.
   the chat or backgrounding the activity).
 - **Attachments and diagnostics sharing (`ShellPlatform`):** Chat attachments
   use Android's `PickVisualMedia` and `OpenDocument` contracts with a pre-read
-  64 MB size check (`wire::ATTACHMENT_SIZE_LIMIT`), image format allowlisting
+  check by the shared layer (its size and its kind, the read itself bounded by
+  `wire::ATTACHMENT_SIZE_LIMIT`), image format allowlisting
   with byte sniffing, and cached downloads under `cacheDir/amux-attachments`.
   Non-image attachments and **Export Diagnostics** zip archives share through
   `FileProvider` (`${applicationId}.fileprovider`, scoped to `exports/` for

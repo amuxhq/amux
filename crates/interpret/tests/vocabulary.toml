@@ -61,8 +61,8 @@ id = "C6"
 item = "Command"
 claude = { mark = "partial", carriers = ["item:tool"], golden = [" tool final ", "\" Bash TOOL_STATE_SUCCEEDED"] }
 codex = { mark = "full", carriers = ["item:work.command"], golden = [" work final ", " command ", " exit="] }
-# The command is in the call's title and input, as each agent writes them.
-acp = { mark = "partial", carriers = ["item:tool"], golden = [" tool final ", " EXECUTE SUCCEEDED "] }
+# The interpreter reads the command from the field each agent writes it in.
+acp = { mark = "full", carriers = ["item:tool.command"], golden = [" tool final ", " EXECUTE SUCCEEDED ", " command="] }
 
 [[row]]
 id = "C7"
@@ -227,9 +227,9 @@ acp = { mark = "full", carriers = ["snapshot:plan"], golden = ["snapshot ", " pl
 [[row]]
 id = "C27"
 item = "Context used"
-claude = { mark = "full", carriers = ["snapshot:context"], golden = ["snapshot ", " context=", "!context=?"] }
-codex = { mark = "full", carriers = ["snapshot:context"], golden = ["snapshot ", " context=", "!context=?"] }
-acp = { mark = "full", carriers = ["snapshot:context"], golden = ["snapshot ", " context=", "!context=?"] }
+claude = { mark = "full", carriers = ["envelope:context"], golden = ["snapshot ", " context=", "!context=?"] }
+codex = { mark = "full", carriers = ["envelope:context"], golden = ["snapshot ", " context=", "!context=?"] }
+acp = { mark = "full", carriers = ["envelope:context"], golden = ["snapshot ", " context=", "!context=?"] }
 
 [[row]]
 id = "C28"
@@ -249,8 +249,8 @@ acp = { mark = "none" }
 [[row]]
 id = "C30"
 item = "Tool server health"
-claude = { mark = "full", carriers = ["snapshot:servers"], golden = ["snapshot ", " servers=", "!servers=?"] }
-codex = { mark = "full", carriers = ["snapshot:servers"], golden = ["snapshot ", " servers=", "!servers=?"] }
+claude = { mark = "full", carriers = ["envelope:tool_servers"], golden = ["snapshot ", " servers=", "!servers=?"] }
+codex = { mark = "full", carriers = ["envelope:tool_servers"], golden = ["snapshot ", " servers=", "!servers=?"] }
 acp = { mark = "none" }
 
 [[row]]

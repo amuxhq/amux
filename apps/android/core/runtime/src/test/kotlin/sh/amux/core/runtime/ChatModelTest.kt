@@ -161,6 +161,8 @@ class ChatModelTest {
         val held = mutableListOf<Row>()
         var pageOutcomeOverride: PageOutcome? = null
         var blobFailure: RuntimeFailure? = null
+        /** What the shared layer would say refusing an attachment, by its name. */
+        val refusals = mutableMapOf<String, String>()
         val stored = mutableListOf<String>()
         val landed = mutableMapOf<List<Int>, ByteArray>()
         val failedFetches = mutableSetOf<List<Int>>()
@@ -183,7 +185,7 @@ class ChatModelTest {
         override fun opening(): ChatDelta {
             pending = ChatChanges()
             sentKeys = ordered.map { it.id }
-            sentFrame = drawn(current)
+            sentFrame = current
             hasSentCard = true
             sentCard = card
             hasSentFacts = true
@@ -219,8 +221,8 @@ class ChatModelTest {
             }
             sentKeys = now
             val rows = ordered.filter { it.id in wanted }
-            val nextFrame = if (drawn(current) == sentFrame) null else current
-            sentFrame = drawn(current)
+            val nextFrame = if (current == sentFrame) null else current
+            sentFrame = current
             val nextAsk = if (hasSentCard && sentCard == card) null else AskMoved(card = card)
             hasSentCard = true
             sentCard = card
@@ -327,14 +329,6 @@ class ChatModelTest {
 
         override fun toggleRun(member: String) {
             toggled.add(member)
-            val last = ordered.firstOrNull { it.id == member }?.run?.last ?: return
-            for (i in ordered.indices) {
-                val run = ordered[i].run
-                if (run != null && run.last == last) {
-                    ordered[i] = ordered[i].copy(run = run.copy(open = !run.open))
-                    pending.keys.add(ordered[i].id)
-                }
-            }
         }
 
         override fun toggleGroup(member: String) {
@@ -434,6 +428,8 @@ class ChatModelTest {
             return Result.success(updated)
         }
 
+        override fun attachmentRefusal(name: String, mime: String, size: Long): String? = refusals[name]
+
         override fun keptDraft(): Draft? = initialKeptDraft
         override fun keep(draft: Draft) {
             draftEvents.add("keep:${draft.words}")
@@ -477,15 +473,6 @@ class ChatModelTest {
             reviewOpen = null
         }
 
-        private fun drawn(frame: ChatFrame): ChatFrame {
-            val activity = frame.composer.activity
-            return if (activity != null && activity.sinceMs > 0L) {
-                frame.copy(composer = frame.composer.copy(activity = activity.copy(elapsedMs = 0L)))
-            } else {
-                frame
-            }
-        }
-
         /** How a feed moved from [before] to [now], as the runtime splices it. */
         private fun splices(before: List<String>, now: List<String>): List<Splice> {
             val inNow = now.toSet()
@@ -512,21 +499,13 @@ class ChatModelTest {
         }
     }
 
-    private fun lineRow(
-        turn: Long,
-        atMs: Long,
-        detail: String = "",
-        outcome: TurnEnding = TurnEnding.Completed,
-        answer: String? = null,
-    ): Row =
+    private fun lineRow(turn: Long, atMs: Long): Row =
         proseRow("turn-line:$turn", 0).copy(
             atMs = atMs,
             kind = RowKind.TurnLine(
                 TurnLine(
                     turn = turn,
-                    outcome = outcome,
-                    detail = detail,
-                    answer = answer,
+                    outcome = TurnEnding.Completed,
                     open = false,
                     loading = false,
                     unreachable = false,
@@ -560,31 +539,6 @@ class ChatModelTest {
         source.deliver(model)
         assertEquals(listOf("p", "turn-line:1", "a"), model.keys)
         assertEquals("a", model.rowBelow("turn-line:1")?.id)
-    }
-
-    @Test
-    fun aFinishedTurnsClosingWordsGoUnderTheFinalMessageItsLineNames() {
-        val failed = lineRow(1, atMs = 50, detail = "Invalid API key", outcome = TurnEnding.Failed, answer = "a1")
-        val answered = listOf(
-            proseRow("p1", 1).copy(atMs = 10),
-            failed,
-            proseRow("a1", 5).copy(atMs = 50),
-            proseRow("p2", 6).copy(atMs = 60),
-        )
-        assertEquals(setOf("a1"), turnNotes(answered).keys)
-        assertEquals("Invalid API key", turnNotes(answered)["a1"]?.detail)
-
-        // Opened, the work comes first and the words still close the turn.
-        val opened = listOf(answered[0], failed, proseRow("w", 3).copy(atMs = 30)) + answered.drop(2)
-        assertEquals(setOf("a1"), turnNotes(opened).keys)
-
-        // With no final message they sit under the line, even opened with
-        // its steps after it; a turn that ended well says nothing more.
-        val bare = lineRow(1, atMs = 50, detail = "Invalid API key", outcome = TurnEnding.Failed)
-        val steps = listOf(answered[0], bare, proseRow("w", 3).copy(atMs = 30), answered[3])
-        assertEquals(setOf("turn-line:1"), turnNotes(steps).keys)
-        val quiet = listOf(answered[0], bare, answered[3], lineRow(2, atMs = 70), proseRow("a2", 8).copy(atMs = 70))
-        assertEquals(setOf("turn-line:1"), turnNotes(quiet).keys)
     }
 
     private fun proseRow(id: String, order: Long, text: String = "", run: Run? = null): Row = Row(
@@ -659,7 +613,6 @@ class ChatModelTest {
             resumable = true,
             sendsNow = true,
             images = true,
-            files = true,
             passesUnknownCommands = kind != Kind.Codex,
         ),
         phase = phase,
@@ -867,15 +820,16 @@ class ChatModelTest {
     }
 
     @Test
-    fun attachmentValidationRefusesOver64MbBeforeReadingOrUploading() = runTest {
+    fun anAttachmentTheSharedLayerRefusesIsRefusedBeforeReadingOrUploading() = runTest {
         val source = FakeChat(emptyList(), chatFrame())
         val model = ChatModel(source = source, scope = this, loadingHintAfterMs = -1L)
+        val refusal = "huge.bin is not attached because it is over the 64 MB limit for attachments."
+        source.refusals["huge.bin"] = refusal
 
         var readCalled = false
-        val overLimit = 64L * 1024L * 1024L + 1L
         val rejectedJob = model.attachCheckingSize(
             name = "huge.bin",
-            size = overLimit,
+            size = 64L * 1024L * 1024L + 1L,
             mime = "application/octet-stream",
             image = false,
         ) {
@@ -887,9 +841,7 @@ class ChatModelTest {
         assertFalse("oversized file must be refused before reading bytes", readCalled)
         assertTrue("oversized file must not be uploaded", source.stored.isEmpty())
         assertTrue(model.attachments.isEmpty())
-        val notice = model.snapshot.notice.orEmpty()
-        assertTrue("notice names file: $notice", "huge.bin" in notice)
-        assertTrue("notice names 64 MB limit: $notice", "64 MB" in notice)
+        assertEquals("the shared layer's words are the notice", refusal, model.snapshot.notice)
 
         // Upload failure names file and reason.
         source.blobFailure = RuntimeFailure("desk stopped answering")
@@ -1084,7 +1036,7 @@ class ChatModelTest {
         model.replyInstead("Hold off", encoded)!!.join()
         assertEquals(listOf("Hold off"), source.replied)
 
-        // Form draft + live validation via Bridge.formProblems.
+        // Form draft + live validation through the bridge's form check.
         val emptyValues = listOf(FormValue.Text(""))
         val problems = model.formProblems(fields, emptyValues)
         assertEquals(1, problems.size)

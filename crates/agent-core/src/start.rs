@@ -40,6 +40,7 @@ pub(crate) fn starting<I: Interpreter>(
             Event::Exiting(wire::IncarnationEnd {
                 cause: wire::ExitCause::EndedUnexpectedly as i32,
                 detail: None,
+                ..Default::default()
             }),
         );
         // The incarnation this boundary closes was marked exited, with the

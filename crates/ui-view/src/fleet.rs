@@ -33,6 +33,8 @@ pub struct FleetCard {
     /// id ("Claude", "OpenCode", the name a person gave their own agent).
     pub provider_name: String,
     pub attention: Attention,
+    /// What its row says about it, the one state every client draws.
+    pub state: RowState,
     /// How it ended, once it has.
     pub exit_cause: Option<ExitCause>,
     /// The branch of the folder the agent started in, as of its last turn
@@ -68,6 +70,65 @@ pub struct FleetCard {
     /// never offered a resume, a delete, a pin or a terminal of its own.
     /// It is listed under its parent as any child is, by its title.
     pub native: bool,
+}
+
+/// Everything a fleet row can say about its agent, in one closed set, so
+/// no client recombines the agent's attention, how it ended, how it was
+/// filed, whether this build reads its kind and whether its host can be
+/// reached. Each client words and marks it; only `NeedsYou` asks for the
+/// person.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub enum RowState {
+    /// Stopped, and cannot go on without the person.
+    NeedsYou,
+    Working,
+    Starting,
+    Idle,
+    /// Its host is seen only by the relay, which the account's free plan
+    /// does not carry to: the row is what this machine last held.
+    HostAway,
+    /// Its host cannot be reached from here, for any reason: the row is
+    /// what this machine last held.
+    HostOffline,
+    /// A kind this build has no chat for.
+    Unsupported,
+    /// Its process ended, and how.
+    Exited(ExitCause),
+    /// The person settled it and it did not fail: done with, and resumed
+    /// by a message. That its process is not running follows from it.
+    Settled,
+}
+
+/// An agent's row state, read in one order. Being unreadable comes first:
+/// it is a fact about this build, and outranks anything the agent does,
+/// none of which can be acted on from here. How an agent ended comes next,
+/// as its second line has it: an exited agent is history, whatever its
+/// host is doing now. A host out of reach comes next, above needing the
+/// person: what an agent last asked on a host nobody can reach cannot be
+/// answered. Then what the agent is doing.
+fn row_state(fleet: &FleetState, local_host: &[u8], agent: &Agent) -> RowState {
+    if agent.kind() == Kind::Unspecified {
+        return RowState::Unsupported;
+    }
+    let live = match ui_state::attention(agent) {
+        Attention::Exited => {
+            return match ui_state::exit_cause(fleet.host(&agent.host_id), agent) {
+                cause @ ExitCause::Failed(_) => RowState::Exited(cause),
+                _ if agent.filing() == Filing::Closed => RowState::Settled,
+                cause => RowState::Exited(cause),
+            };
+        }
+        Attention::NeedsYou => RowState::NeedsYou,
+        Attention::Working => RowState::Working,
+        Attention::Starting => RowState::Starting,
+        Attention::Idle => RowState::Idle,
+    };
+    match reach(fleet, local_host, &agent.host_id) {
+        Reach::Online(_) => live,
+        Reach::Away => RowState::HostAway,
+        Reach::Offline(_) => RowState::HostOffline,
+    }
 }
 
 /// Home's sections, computed once for every client. Empty sections are
@@ -186,8 +247,8 @@ pub struct SessionLine {
     pub opens: Vec<Vec<u8>>,
 }
 
-pub fn session_line(state: &SessionState, now_ms: i64) -> SessionLine {
-    let step = activity(state, now_ms).map(|activity| ActivityLine {
+pub fn session_line(state: &SessionState) -> SessionLine {
+    let step = activity(state).map(|activity| ActivityLine {
         step: step_subject(state, &activity),
         activity,
         subagents: None,
@@ -224,8 +285,8 @@ fn said(state: &SessionState) -> Option<Said> {
 /// nothing more specific is under way, a step still running in this turn
 /// is what the agent is doing: Codex writes reasoning and notes while a
 /// command runs, and the newest item alone would say only "Working".
-pub(crate) fn activity(state: &SessionState, now_ms: i64) -> Option<Activity> {
-    let activity = state.activity(now_ms)?;
+pub(crate) fn activity(state: &SessionState) -> Option<Activity> {
+    let activity = state.activity()?;
     if !matches!(
         activity.kind,
         ActivityKind::Working | ActivityKind::Background { .. }
@@ -255,8 +316,7 @@ pub(crate) fn activity(state: &SessionState, now_ms: i64) -> Option<Activity> {
                 key: held.item.key.clone(),
             },
             since_ms: held.item.at_ms,
-            elapsed_ms: (now_ms - held.item.at_ms).max(0),
-            turn_elapsed_ms: activity.turn_elapsed_ms,
+            turn_since_ms: activity.turn_since_ms,
         },
         None => activity,
     })
@@ -405,6 +465,7 @@ fn card(fleet: &FleetState, local_host: &[u8], agent: &Agent) -> FleetCard {
         provider: agent.provider.clone(),
         provider_name: ui_state::provider_name(fleet.host(&agent.host_id), agent),
         attention,
+        state: row_state(fleet, local_host, agent),
         exit_cause: (attention == Attention::Exited)
             .then(|| ui_state::exit_cause(fleet.host(&agent.host_id), agent)),
         branch: agent.git().and_then(|git| git.branch.clone()),
@@ -486,8 +547,7 @@ pub fn matches(fleet: &FleetState, agent: &Agent, needle: &str) -> bool {
     let cause = (agent.lifecycle() == Lifecycle::Exited).then(|| {
         ui_state::exit_words(
             &ui_state::provider_name(fleet.host(&agent.host_id), agent),
-            agent.exit_cause() as i32,
-            agent.exit_detail(),
+            &agent.exit.clone().unwrap_or_default(),
         )
     });
     [
@@ -623,7 +683,11 @@ fn push(
             .then_with(|| ui_state::agent_key(a).cmp(&ui_state::agent_key(b)))
     });
     let expanded = !children.is_empty() && expand.contains(&card_.agent.agent);
-    let loud = (!children.is_empty() && !expanded && card_.attention != Attention::NeedsYou)
+    // Whether the head needs the person is judged as its row shows it: a
+    // head whose host is out of reach is only as it last said, so its old
+    // ask must not keep the row from speaking for a member that asks now.
+    let head_asks = placed(fleet, local_host, agent) == Attention::NeedsYou;
+    let loud = (!children.is_empty() && !expanded && !head_asks)
         .then(|| {
             fleet
                 .listed_family(&card_.agent)
@@ -730,6 +794,118 @@ pub fn reach(fleet: &FleetState, local_host: &[u8], host: &[u8]) -> Reach {
         _ if signed_out(fleet, local_host) => Reach::Offline(Offline::SignedOut),
         _ => Reach::Offline(Offline::Plain),
     }
+}
+
+/// How a device list says this machine reaches a host, in the words every
+/// client uses for a route (Local, Direct, ssh, Relayed), and where it lists
+/// the host: nearest first, in the order declared here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub enum HostGroup {
+    /// This machine itself.
+    ThisDevice,
+    /// Nothing in between, on a network both are on. A host nobody paired
+    /// that discovery found on this network reads the same.
+    Local,
+    /// Nothing in between, across networks.
+    Direct,
+    /// Through `ssh`, as the host was paired.
+    Ssh,
+    /// Through amux's relay. A host nobody paired that only the relay or a
+    /// paired host announces is listed here too: pairing it goes through
+    /// them.
+    Relayed,
+    /// Online over a route this build cannot name.
+    Online,
+    /// Out of reach only because this device is still dialling it: a phone
+    /// drops every link while it is put away and dials them all again when
+    /// it comes back. Listed among the relayed hosts, by name, since the
+    /// relay reaches it wherever it is, so the list does not reorder the
+    /// moment it answers that way.
+    Connecting,
+    /// Seen only by the relay, which the account's free plan does not carry
+    /// to.
+    Away,
+    /// Out of reach, for whatever reason (`reach` says which).
+    Offline,
+}
+
+/// Where a device list places `host`, from how this machine reaches it.
+///
+/// `dialling` is the hosts this device is still dialling and has not yet
+/// heard fail: only the client knows that, since it depends on when the app
+/// last came to the foreground. A trusted host in it that is otherwise out
+/// of reach for no known reason, with no failed dial on record, reads
+/// [`HostGroup::Connecting`]. A client that keeps its links whatever it
+/// shows passes an empty set.
+pub fn host_group(
+    fleet: &FleetState,
+    local_host: &[u8],
+    dialling: &HashSet<Vec<u8>>,
+    host: &[u8],
+) -> HostGroup {
+    if host == local_host {
+        return HostGroup::ThisDevice;
+    }
+    let entry = fleet.host(host);
+    if let Some(candidate) = entry.and_then(HostEntry::candidate) {
+        return if candidate.nearby() {
+            HostGroup::Local
+        } else {
+            HostGroup::Relayed
+        };
+    }
+    match reach(fleet, local_host, host) {
+        Reach::Online(RouteKind::Direct) if entry.is_some_and(HostEntry::same_network) => {
+            HostGroup::Local
+        }
+        Reach::Online(RouteKind::Direct) => HostGroup::Direct,
+        Reach::Online(RouteKind::Ssh) => HostGroup::Ssh,
+        Reach::Online(RouteKind::Relay) => HostGroup::Relayed,
+        Reach::Online(RouteKind::Unspecified) => HostGroup::Online,
+        Reach::Away => HostGroup::Away,
+        Reach::Offline(Offline::Plain)
+            if dialling.contains(host)
+                && entry
+                    .and_then(HostEntry::offline)
+                    .is_none_or(|offline| offline.last_dial_error.is_none()) =>
+        {
+            HostGroup::Connecting
+        }
+        Reach::Offline(_) => HostGroup::Offline,
+    }
+}
+
+/// Every host this machine knows, in the order every device list draws
+/// them: this machine, then the hosts it trusts, then those nobody paired;
+/// within each, nearest route first (reachable, a host still being dialled
+/// among the relayed ones, then away, then offline), then by name without
+/// regard to case. `dialling` is as [`host_group`] reads it.
+pub fn devices<'a>(
+    fleet: &'a FleetState,
+    local_host: &[u8],
+    dialling: &HashSet<Vec<u8>>,
+) -> Vec<&'a HostEntry> {
+    let mut hosts: Vec<(bool, HostGroup, String, &HostEntry)> = fleet
+        .hosts()
+        .map(|entry| {
+            (
+                entry.trusted().is_none(),
+                match host_group(fleet, local_host, dialling, entry.host_id()) {
+                    HostGroup::Connecting => HostGroup::Relayed,
+                    group => group,
+                },
+                entry.name().to_lowercase(),
+                entry,
+            )
+        })
+        .collect();
+    hosts.sort_by(|a, b| {
+        (a.0, a.1, &a.2)
+            .cmp(&(b.0, b.1, &b.2))
+            .then_with(|| a.3.host_id().cmp(b.3.host_id()))
+    });
+    hosts.into_iter().map(|(_, _, _, entry)| entry).collect()
 }
 
 /// What settling an agent costs, for the confirm a client shows first:

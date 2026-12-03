@@ -34,7 +34,7 @@ import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
 import sh.amux.design.thumbTarget
 import sh.amux.values.HostView
-import sh.amux.words.RowState
+import sh.amux.values.RowState
 
 /**
  * Shared presentation of an unpaired computer discovered on this network,

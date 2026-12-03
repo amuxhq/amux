@@ -41,6 +41,8 @@ pub enum Entry {
     },
     ProviderExit {
         code: Option<i32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        signal: Option<i32>,
     },
     DaemonLost,
     Stop,
@@ -49,6 +51,10 @@ pub enum Entry {
         cause: i32,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         detail: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        exit_code: Option<i32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        signal: Option<i32>,
     },
     /// The encoded `wire::Git`, absent outside a repository.
     Git {
@@ -94,12 +100,17 @@ impl Entry {
             },
             Event::Rename { name } => Entry::Rename { name: name.clone() },
             Event::Tick { at_ms } => Entry::Tick { at_ms: *at_ms },
-            Event::ProviderExit { code } => Entry::ProviderExit { code: *code },
+            Event::ProviderExit { code, signal } => Entry::ProviderExit {
+                code: *code,
+                signal: *signal,
+            },
             Event::DaemonLost => Entry::DaemonLost,
             Event::StopRequested => Entry::Stop,
             Event::Exiting(exiting) => Entry::Exiting {
                 cause: exiting.cause,
                 detail: exiting.detail.clone(),
+                exit_code: exiting.exit_code,
+                signal: exiting.signal,
             },
             Event::Git(git) => Entry::Git {
                 hex: git.as_ref().map(|git| crate::to_hex(&git.encode_to_vec())),
@@ -135,12 +146,20 @@ impl Entry {
             ),
             Entry::Rename { name } => Event::Rename { name },
             Entry::Tick { at_ms } => Event::Tick { at_ms },
-            Entry::ProviderExit { code } => Event::ProviderExit { code },
+            Entry::ProviderExit { code, signal } => Event::ProviderExit { code, signal },
             Entry::DaemonLost => Event::DaemonLost,
             Entry::Stop => Event::StopRequested,
-            Entry::Exiting { cause, detail } => {
-                Event::Exiting(wire::IncarnationEnd { cause, detail })
-            }
+            Entry::Exiting {
+                cause,
+                detail,
+                exit_code,
+                signal,
+            } => Event::Exiting(wire::IncarnationEnd {
+                cause,
+                detail,
+                exit_code,
+                signal,
+            }),
             Entry::Git { hex: None } => Event::Git(None),
             Entry::Git { hex: Some(hex) } => Event::Git(Some(
                 wire::Git::decode(crate::from_hex(&hex).ok()?.as_slice()).ok()?,
@@ -218,21 +237,27 @@ mod tests {
                 of: wire::child_input::Of::StopJob(wire::StopJob { key: "job".into() }),
             },
             Event::Tick { at_ms: 5 },
-            Event::ProviderExit { code: Some(3) },
+            Event::ProviderExit {
+                code: Some(3),
+                signal: None,
+            },
             Event::DaemonLost,
             Event::StopRequested,
             Event::Exiting(wire::IncarnationEnd {
                 cause: wire::ExitCause::Stopped as i32,
                 detail: None,
+                ..Default::default()
             }),
             Event::Exiting(wire::IncarnationEnd {
                 cause: wire::ExitCause::ProviderExited as i32,
-                detail: Some("exit code 3".into()),
+                exit_code: Some(3),
+                ..Default::default()
             }),
             // A cause a newer build wrote is kept as its value.
             Event::Exiting(wire::IncarnationEnd {
                 cause: 99,
                 detail: None,
+                ..Default::default()
             }),
         ];
         for event in events {

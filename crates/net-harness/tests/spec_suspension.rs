@@ -87,9 +87,9 @@ fn continued(item: &wire::Item) -> bool {
     use prost::Message as _;
     match item.kind() {
         wire::Kind::Codex => wire::CodexItem::decode(item.body.as_slice())
-            .is_ok_and(|body| matches!(body.kind, Some(wire::codex_item::Kind::Prompt(prompt)) if prompt.continued)),
+            .is_ok_and(|body| matches!(body.kind, Some(wire::codex_item::Kind::Prompt(prompt)) if wire::experimental::continued(&prompt.experimental))),
         _ => wire::ClaudeItem::decode(item.body.as_slice())
-            .is_ok_and(|body| matches!(body.kind, Some(wire::claude_item::Kind::Prompt(prompt)) if prompt.continued)),
+            .is_ok_and(|body| matches!(body.kind, Some(wire::claude_item::Kind::Prompt(prompt)) if wire::experimental::continued(&prompt.experimental))),
     }
 }
 

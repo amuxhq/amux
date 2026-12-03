@@ -497,10 +497,7 @@ fn exited_with_a_draft() -> Scene {
     let mut scene = recorded(Kind::Claude, "recorded_failing_command", Pick::Last);
     let mut exited = scene.state.agent().clone();
     exited.lifecycle = wire::Lifecycle::Exited as i32;
-    exited.exit = Some(wire::IncarnationEnd::new(
-        wire::ExitCause::ProviderExited,
-        Some("exit code 1".into()),
-    ));
+    exited.exit = Some(wire::IncarnationEnd::provider_exited(Some(1), None));
     scene.state.update(Msg::Entry(exited));
     let theme = Theme::dark(tui::ColorMode::TrueColor);
     for c in "Carry on from the failing command.".chars() {

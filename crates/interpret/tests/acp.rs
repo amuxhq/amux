@@ -417,11 +417,45 @@ fn said_sign_in(stepped: &interpret::Stepped) -> Option<wire::SignInState> {
     Some(stepped.step.snapshot.as_ref()?.sign_in.as_ref()?.state())
 }
 
+/// The requests in `effects` that open a session.
+fn session_asks(effects: &[Effect]) -> Vec<serde_json::Value> {
+    writes(effects)
+        .into_iter()
+        .filter(|write| {
+            write["method"]
+                .as_str()
+                .is_some_and(|method| method != "session/prompt" && method.starts_with("session/"))
+        })
+        .collect()
+}
+
 fn reopens(effects: &[Effect]) -> usize {
-    effects
+    session_asks(effects).len()
+}
+
+fn prompts(effects: &[Effect]) -> usize {
+    writes(effects)
         .iter()
-        .filter(|effect| matches!(effect, Effect::AcpReopen))
+        .filter(|write| write["method"] == "session/prompt")
         .count()
+}
+
+/// `provider`'s agent with `initialize` answered with `capabilities`, and
+/// what the answer's step did.
+fn initialized(
+    provider: &str,
+    capabilities: serde_json::Value,
+) -> (interpret::acp::State, interpret::Stepped) {
+    let (mut state, _) = Acp::initial(&spec(provider));
+    let stepped = Acp::step(&mut state, initialize_answer(capabilities));
+    (state, stepped)
+}
+
+fn initialize_answer(capabilities: serde_json::Value) -> Event {
+    rpc(
+        serde_json::json!({"jsonrpc": "2.0", "id": interpret::acp::INITIALIZE_REQUEST,
+        "result": {"protocolVersion": 1, "agentCapabilities": capabilities}}),
+    )
 }
 
 fn auth_required(id: &str) -> Event {
@@ -436,7 +470,7 @@ fn auth_required(id: &str) -> Event {
 /// opens it is signed in and the held prompts go, in order.
 #[test]
 fn a_signed_out_agent_waits_and_a_prompt_asks_again() {
-    let (mut state, _) = Acp::initial(&spec("opencode"));
+    let (mut state, _) = initialized("opencode", serde_json::json!({}));
     let refused = Acp::step(
         &mut state,
         auth_required(interpret::acp::NEW_SESSION_REQUEST),
@@ -460,7 +494,7 @@ fn a_signed_out_agent_waits_and_a_prompt_asks_again() {
 
     let first = Acp::step(&mut state, prompt("a", "first"));
     assert_eq!(reopens(&first.effects), 1, "the prompt asks again");
-    assert!(writes(&first.effects).is_empty(), "the prompt waits");
+    assert_eq!(prompts(&first.effects), 0, "the prompt waits");
     let second = Acp::step(&mut state, prompt("b", "second"));
     assert_eq!(reopens(&second.effects), 0, "one ask in flight at a time");
 
@@ -499,7 +533,8 @@ fn a_signed_out_agent_waits_and_a_prompt_asks_again() {
 /// off as the old one resumed.
 #[test]
 fn a_signed_out_reopening_is_asked_again_as_itself() {
-    let (mut state, _) = Acp::initial(&spec("antigravity"));
+    let resumes = serde_json::json!({"sessionCapabilities": {"resume": {}}});
+    let (mut state, _) = initialized("antigravity", resumes.clone());
     Acp::step(
         &mut state,
         rpc(
@@ -507,7 +542,13 @@ fn a_signed_out_reopening_is_asked_again_as_itself() {
             "result": {"sessionId": "s1"}}),
         ),
     );
-    Acp::step(&mut state, Event::ProviderExit { code: Some(0) });
+    Acp::step(
+        &mut state,
+        Event::ProviderExit {
+            code: Some(0),
+            signal: None,
+        },
+    );
     let (mut state, _) = Acp::reincarnate(
         state,
         &wire::AgentSpec {
@@ -515,18 +556,20 @@ fn a_signed_out_reopening_is_asked_again_as_itself() {
             ..spec("antigravity")
         },
     );
+    let resumed = Acp::step(&mut state, initialize_answer(resumes));
+    let first = session_asks(&resumed.effects);
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0]["method"], "session/resume");
+    assert_eq!(first[0]["params"]["sessionId"], "s1");
     let refused = Acp::step(&mut state, auth_required(interpret::acp::RESUME_REQUEST));
     assert_eq!(exit_cause(&refused.effects), None);
     let asked = Acp::step(&mut state, prompt("a", "again"));
     assert_eq!(
-        reopens(&asked.effects),
-        1,
-        "the agent process sends its resume again"
+        session_asks(&asked.effects),
+        first,
+        "the very resume, sent again"
     );
-    assert!(
-        writes(&asked.effects).is_empty(),
-        "the interpreter writes no session of its own"
-    );
+    assert_eq!(prompts(&asked.effects), 0);
     // A new session answered in its place is refused as ever.
     let fresh = Acp::step(
         &mut state,
@@ -578,7 +621,13 @@ fn a_stale_answer_never_meets_an_ask_that_reused_its_request_id() {
     let mut state = opened("opencode", serde_json::json!({"loadSession": true}));
     Acp::step(&mut state, prompt("a", "go"));
     Acp::step(&mut state, permission(0));
-    Acp::step(&mut state, Event::ProviderExit { code: Some(0) });
+    Acp::step(
+        &mut state,
+        Event::ProviderExit {
+            code: Some(0),
+            signal: None,
+        },
+    );
     let mut next = spec("opencode");
     next.incarnation = 2;
     let (mut state, _) = Acp::reincarnate(state, &next);
@@ -1345,7 +1394,13 @@ fn an_image_is_refused_at_once_by_an_agent_that_takes_none() {
 #[test]
 fn a_saved_conversation_no_process_can_reopen_ends_at_initialize() {
     let mut state = opened("my-own-agent", serde_json::json!({}));
-    Acp::step(&mut state, Event::ProviderExit { code: Some(0) });
+    Acp::step(
+        &mut state,
+        Event::ProviderExit {
+            code: Some(0),
+            signal: None,
+        },
+    );
     let mut next = spec("my-own-agent");
     next.incarnation = 2;
     let (mut state, _) = Acp::reincarnate(state, &next);
@@ -1361,6 +1416,156 @@ fn a_saved_conversation_no_process_can_reopen_ends_at_initialize() {
         Some(interpret::acp::UNRESUMABLE)
     );
     assert!(writes(&stepped.effects).is_empty());
+}
+
+/// What the agent process launched, told before anything the agent says.
+fn launch(conversation: Option<&str>) -> Event {
+    Event::Fact(
+        interpret::Launch {
+            conversation: conversation.map(str::to_owned),
+            folders: vec!["/agents/a/blobs".into()],
+            tool_server: Some((
+                "/opt/amux".into(),
+                vec!["internal".into(), "mcp".into(), "/agents/a".into()],
+            )),
+        }
+        .fact(),
+    )
+}
+
+/// The session is opened with amux's tool server as a stdio entry and
+/// the blob folder only where the agent takes more folders: new in a
+/// first process, a fork of the parent's for a forked agent, and the
+/// saved session resumed, else loaded, in a later one.
+#[test]
+fn the_session_opens_as_the_agent_and_its_spec_allow() {
+    let open = |spec: wire::AgentSpec, saved: Option<&str>, capabilities| {
+        let (mut state, _) = Acp::initial(&spec);
+        Acp::step(&mut state, launch(saved));
+        let asks = session_asks(&Acp::step(&mut state, initialize_answer(capabilities)).effects);
+        assert_eq!(asks.len(), 1, "{asks:?}");
+        asks[0].clone()
+    };
+    let new = open(spec("opencode"), None, serde_json::json!({}));
+    assert_eq!(new["method"], "session/new");
+    assert_eq!(new["id"], interpret::acp::NEW_SESSION_REQUEST);
+    assert_eq!(
+        new["params"]["mcpServers"],
+        serde_json::json!([{
+            "name": "amux",
+            "command": "/opt/amux",
+            "args": ["internal", "mcp", "/agents/a"],
+            "env": [],
+        }])
+    );
+    assert!(new["params"].get("additionalDirectories").is_none());
+
+    let forked = wire::AgentSpec {
+        fork: Some(wire::ForkFrom {
+            session: "parent".into(),
+            ..Default::default()
+        }),
+        ..spec("opencode")
+    };
+    let fork = open(
+        forked,
+        None,
+        serde_json::json!({"sessionCapabilities": {"fork": {}}}),
+    );
+    assert_eq!(fork["method"], "session/fork");
+    assert_eq!(fork["id"], interpret::acp::NEW_SESSION_REQUEST);
+    assert_eq!(fork["params"]["sessionId"], "parent");
+
+    let later = wire::AgentSpec {
+        incarnation: 2,
+        ..spec("opencode")
+    };
+    let resume = open(
+        later.clone(),
+        Some("s1"),
+        serde_json::json!({"sessionCapabilities": {"resume": {}, "additionalDirectories": {}}}),
+    );
+    assert_eq!(resume["method"], "session/resume");
+    assert_eq!(resume["id"], interpret::acp::RESUME_REQUEST);
+    assert_eq!(resume["params"]["sessionId"], "s1");
+    assert_eq!(
+        resume["params"]["additionalDirectories"],
+        serde_json::json!(["/agents/a/blobs"])
+    );
+    let load = open(later, Some("s1"), serde_json::json!({"loadSession": true}));
+    assert_eq!(load["method"], "session/load");
+    assert_eq!(load["id"], interpret::acp::LOAD_REQUEST);
+    assert_eq!(load["params"]["mcpServers"][0]["name"], "amux");
+}
+
+/// An agent answering in another version of ACP than amux's ends saying
+/// so, and no session is opened.
+#[test]
+fn an_agent_in_another_protocol_version_ends_before_its_session() {
+    let (mut state, _) = Acp::initial(&spec("grok"));
+    let stepped = Acp::step(
+        &mut state,
+        rpc(
+            serde_json::json!({"jsonrpc": "2.0", "id": interpret::acp::INITIALIZE_REQUEST,
+            "result": {"protocolVersion": 2}}),
+        ),
+    );
+    assert_eq!(
+        exit_cause(&stepped.effects).as_deref(),
+        Some("grok speaks version 2 of the Agent Client Protocol; amux speaks version 1")
+    );
+    assert!(session_asks(&stepped.effects).is_empty());
+}
+
+/// Each request that opens the session has its wait, from the first tick
+/// heard for `initialize` and from its sending for the session's own; an
+/// agent that lets one pass is unstarted, in words naming the request.
+#[test]
+fn an_opening_request_left_unanswered_ends_the_agent_unstarted() {
+    let wait = interpret::acp::ANSWER_WAIT_MS;
+    let unstarted = |effects: &[Effect]| {
+        effects.iter().find_map(|effect| match effect {
+            Effect::Unstarted { why } => Some(why.clone()),
+            _ => None,
+        })
+    };
+    let (mut state, _) = Acp::initial(&spec("opencode"));
+    Acp::step(&mut state, Event::Tick { at_ms: 1_000 });
+    assert_eq!(Acp::wake_at(&state), Some(1_000 + wait));
+    let late = Acp::step(
+        &mut state,
+        Event::Tick {
+            at_ms: 1_000 + wait,
+        },
+    );
+    assert_eq!(
+        unstarted(&late.effects).as_deref(),
+        Some("opencode did not answer initialize within 60 seconds")
+    );
+    assert_eq!(Acp::wake_at(&state), None);
+
+    let (mut state, _) = Acp::initial(&spec("opencode"));
+    Acp::step(&mut state, Event::Tick { at_ms: 1_000 });
+    Acp::step(&mut state, Event::Tick { at_ms: 2_000 });
+    Acp::step(&mut state, initialize_answer(serde_json::json!({})));
+    assert_eq!(Acp::wake_at(&state), Some(2_000 + wait));
+    let early = Acp::step(
+        &mut state,
+        Event::Tick {
+            at_ms: 1_000 + wait,
+        },
+    );
+    assert_eq!(unstarted(&early.effects), None);
+    let late = Acp::step(
+        &mut state,
+        Event::Tick {
+            at_ms: 2_000 + wait,
+        },
+    );
+    assert_eq!(
+        unstarted(&late.effects).as_deref(),
+        Some("opencode did not answer session/new within 60 seconds")
+    );
 }
 
 /// An `initialize` answer amux cannot read ends the agent rather than
@@ -1578,7 +1783,6 @@ fn each_built_in_lists_its_models_its_own_way() {
 fn the_hosts_copy_comes_from_initialize_alone() {
     let grok = interpret::acp::host_offer("grok", &recorded_initialize("grok-catalogue"));
     assert_eq!(grok.version, "1.0.89");
-    assert_eq!(grok.acp.reopen, wire::AcpReopen::Resume as i32);
     assert_eq!(grok.acp.sign_in, wire::SignInState::SignedIn as i32);
     assert!(grok.signed_in());
     let models: Vec<&str> = grok
@@ -1615,15 +1819,12 @@ fn the_hosts_copy_comes_from_initialize_alone() {
     assert_eq!(signed_out.acp.sign_in, wire::SignInState::SignedOut as i32);
     assert!(!signed_out.signed_in());
 
-    for (agent, recording, name) in [
-        ("antigravity", "agy-catalogue", "Antigravity ACP Server"),
-        ("opencode", "opencode-catalogue", "OpenCode"),
+    for (agent, recording) in [
+        ("antigravity", "agy-catalogue"),
+        ("opencode", "opencode-catalogue"),
     ] {
         let offer = interpret::acp::host_offer(agent, &recorded_initialize(recording));
-        assert_eq!(offer.acp.name, name);
         assert!(!offer.version.is_empty());
-        assert_eq!(offer.acp.reopen, wire::AcpReopen::Resume as i32);
-        assert!(offer.acp.images && offer.acp.embedded_context);
         assert_eq!(
             offer.capabilities,
             wire::AgentCapabilities {
@@ -2287,6 +2488,91 @@ fn a_change_keeps_its_own_lines_and_the_place_its_agent_says() {
     assert_eq!((diff.old_line, diff.new_line), (Some(10), Some(10)));
 }
 
+/// One call, as the agent starts it with `title`, `kind` and `input`.
+fn call_of(provider: &str, title: &str, kind: &str, input: serde_json::Value) -> wire::AcpTool {
+    let mut state = opened(provider, serde_json::json!({}));
+    Acp::step(&mut state, prompt("a", "go"));
+    let called = Acp::step(
+        &mut state,
+        update(
+            serde_json::json!({"sessionUpdate": "tool_call", "toolCallId": "c1",
+            "title": title, "kind": kind, "status": "in_progress", "rawInput": input}),
+        ),
+    );
+    emitted_call(&called, "c1").unwrap().0
+}
+
+/// The command an execute call runs is read from the field the agent writes
+/// it in, whichever of the usual names that is, with what the agent says
+/// it is for; a call whose input names none says no command, and a client
+/// titles it by the agent's title.
+#[test]
+fn a_command_is_read_from_the_agents_own_field() {
+    for input in [
+        serde_json::json!({"command": "ls -la", "description": "list"}),
+        serde_json::json!({"CommandLine": "ls -la", "description": "list"}),
+        serde_json::json!({"command": ["ls", "-la"], "description": "list"}),
+    ] {
+        let tool = call_of("opencode", "Run it", "execute", input.clone());
+        assert_eq!(
+            (tool.command.as_str(), tool.command_description.as_str()),
+            ("ls -la", "list"),
+            "{input}"
+        );
+    }
+    let bare = call_of("opencode", "Run it", "execute", serde_json::json!({}));
+    assert_eq!(
+        (bare.command.as_str(), bare.command_description.as_str()),
+        ("", "")
+    );
+    // Only an execute call runs a command.
+    let read = call_of(
+        "opencode",
+        "read",
+        "read",
+        serde_json::json!({"command": "x"}),
+    );
+    assert_eq!(read.command, "");
+}
+
+/// A call to amux's own server is told by each agent's own way of naming a
+/// tool server's tool, and carries the arguments that tool was given: the
+/// call's input, or for Grok's `use_tool` the part it passes on. A name in
+/// another agent's way is not taken for one.
+#[test]
+fn amuxs_own_tools_are_found_by_each_agents_naming() {
+    let arguments = serde_json::json!({"name": "a"});
+    for (provider, title) in [
+        ("antigravity", "Run mcp_amux_start_subagent"),
+        ("antigravity", "mcp_amux_start_subagent"),
+        ("opencode", "amux_start_subagent"),
+        ("grok", "amux__start_subagent"),
+        ("someone-else", "amux__start_subagent"),
+    ] {
+        let tool = call_of(provider, title, "other", arguments.clone());
+        assert_eq!(tool.amux_tool, wire::START_TOOL, "{provider}: {title}");
+        let given: serde_json::Value = serde_json::from_slice(&tool.amux_arguments_json).unwrap();
+        assert_eq!(given, arguments, "{provider}: {title}");
+    }
+    let runs = call_of(
+        "grok",
+        "use_tool",
+        "other",
+        serde_json::json!({"tool_name": "amux__stop_subagent", "tool_input": {"name": "b"}}),
+    );
+    assert_eq!(runs.amux_tool, wire::STOP_TOOL);
+    let given: serde_json::Value = serde_json::from_slice(&runs.amux_arguments_json).unwrap();
+    assert_eq!(given, serde_json::json!({"name": "b"}));
+    for (provider, title) in [
+        ("opencode", "amux__start_subagent"),
+        ("grok", "spec__ask_the_operator"),
+    ] {
+        let tool = call_of(provider, title, "other", arguments.clone());
+        assert_eq!(tool.amux_tool, "", "{provider}: {title}");
+        assert!(tool.amux_arguments_json.is_empty());
+    }
+}
+
 /// A change's texts and a call's input are cut as output is, so a file an
 /// agent writes whole does not go to every device whole. A change keeps the
 /// same number of lines on both sides, as many as fit the cap on each, so
@@ -2655,15 +2941,22 @@ fn a_provider_exit_mid_turn_ends_the_turn_exited_with_its_items_settled() {
         update(serde_json::json!({"sessionUpdate": "agent_message_chunk",
             "content": {"type": "text", "text": "Working"}})),
     );
-    let exited = Acp::step(&mut state, Event::ProviderExit { code: Some(1) });
+    let exited = Acp::step(
+        &mut state,
+        Event::ProviderExit {
+            code: Some(1),
+            signal: None,
+        },
+    );
     assert_eq!(exited.broken, None);
     let turns = ended_turns(&exited);
     assert_eq!(turns.len(), 1);
     assert_eq!(turns[0].outcome, wire::TurnOutcome::Exited as i32);
-    let words = <wire::TurnBody as prost::Message>::decode(turns[0].body.as_slice())
-        .unwrap()
-        .detail;
-    assert!(words.contains("exit code 1"), "{words}");
+    assert!(turns[0].body.is_empty(), "an exit is no failure's words");
+    assert_eq!(
+        turns[0].exit,
+        Some(wire::IncarnationEnd::provider_exited(Some(1), None))
+    );
     for key in ["message:1", "tool:c1"] {
         let item = exited
             .step

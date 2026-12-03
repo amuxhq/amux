@@ -14,9 +14,19 @@ TEST_DEPS = [
 
 FEATURES = ["default"] + select({"DEFAULT": [], TESTING: ["fixtures"]})
 
+# The terminal client is not offered on Windows (docs/TERMINAL.md), so
+# nothing of it is built or tested there; what links it (amux, testnet)
+# takes it on Unix only, and the tools built on it alone (shot,
+# chat-bench) are left out with it.
+NOT_WINDOWS = select({
+    "DEFAULT": [],
+    "prelude//os:windows": ["prelude//:none"],
+})
+
 amux_rust_library(
     deps = DEPS,
     features = FEATURES,
+    target_compatible_with = NOT_WINDOWS,
     test_deps = TEST_DEPS,
     test_resources = ["//crates/interpret:fixtures"],
     binaries = True,
@@ -26,6 +36,7 @@ amux_rust_test(
     name = "integration",
     deps = DEPS + TEST_DEPS,
     features = FEATURES,
+    target_compatible_with = NOT_WINDOWS,
     resources = ["//crates/interpret:fixtures"],
     binaries = True,
 )

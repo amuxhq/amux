@@ -1,6 +1,5 @@
 //! The cloud an account lives in, and who the account is.
 
-use link_layer::auth::AccessToken;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -85,12 +84,12 @@ pub enum UserinfoError {
 pub(crate) async fn fetch_userinfo(
     http: &reqwest::Client,
     cloud_url: &str,
-    token: &AccessToken,
+    session_token: &str,
 ) -> Result<UserInfo, UserinfoError> {
     let response = http
         .get(format!("{}/api/me", cloud_url.trim_end_matches('/')))
         .timeout(std::time::Duration::from_secs(15))
-        .bearer_auth(&token.bearer)
+        .bearer_auth(session_token)
         .send()
         .await?;
     if response.status() == reqwest::StatusCode::UNAUTHORIZED {

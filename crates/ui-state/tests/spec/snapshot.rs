@@ -94,9 +94,7 @@ fn every_kind_decodes_its_snapshot_including_the_four_strip_facts() {
             Kind::Claude,
             wire::ClaudeSnapshot {
                 tasks: Some(tasks.clone()),
-                context: Some(context),
                 usage: Some(claude_usage.clone()),
-                servers: servers.clone(),
                 ..Default::default()
             }
             .encode_to_vec(),
@@ -105,10 +103,8 @@ fn every_kind_decodes_its_snapshot_including_the_four_strip_facts() {
             Kind::Codex,
             wire::CodexSnapshot {
                 plan: Some(tasks.clone()),
-                context: Some(context),
                 approval_policy: Some("on-request".into()),
                 usage: Some(codex_usage.clone()),
-                servers: servers.clone(),
                 ..Default::default()
             }
             .encode_to_vec(),
@@ -121,6 +117,8 @@ fn every_kind_decodes_its_snapshot_including_the_four_strip_facts() {
             body,
             sign_in: Some(sign_in.clone()),
             jobs: Some(background.clone()),
+            context: Some(context),
+            tool_servers: servers.clone(),
             status: Some(Box::new(wire::AgentStatus {
                 settings: Some(wire::AgentSettings {
                     model: Some("opus".into()),

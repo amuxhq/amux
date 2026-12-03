@@ -2,7 +2,7 @@
 """Measure line coverage per workspace crate and write it to target/coverage/coverage.md.
 
 Runs every workspace test target under cargo-llvm-cov with the desktop
-features, as `just cargo-test` does, then sums the per-file line counts of each
+features, the whole workspace at once, then sums the per-file line counts of each
 crate's own sources. The report names the commit it measured, so a reader
 can tell how stale it is. Coverage is a reading aid for judging which tests
 earn their keep, not a gate: nothing fails on a low number.
@@ -22,6 +22,8 @@ import shlex
 import subprocess
 import sys
 import time
+
+import workspace_crates
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -69,7 +71,7 @@ def run_tests(env: dict[str, str]) -> tuple[list[str], float]:
     subprocess.run(["cargo", "llvm-cov", "clean", "--workspace"], cwd=ROOT, env=env, check=True)
     command = [
         "cargo", "nextest", "run", "--locked", "--workspace", "--all-targets",
-        "--no-fail-fast",
+        "--no-fail-fast", *workspace_crates.excluded_here(),
     ]
     started = time.monotonic()
     process = subprocess.Popen(

@@ -10,10 +10,11 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ui_state::{AgentKey, Connection, InputState, Key, PhaseView, Refusal};
 use ui_view::{
-    AskCard, ChatAgents, ComposerView, ContextView, ControlsSummary, FleetView, FormValue,
-    OnboardingView, Overview, PLACEHOLDER, QuestionResponse, QueuedRow, Reach, RefusedPrompt,
-    Repository, ReviewAnchor, ReviewChip, ReviewPage, ReviewView, Row, SentPrompt, SettingChange,
-    SettingsView, SetupStep, SignInView, Splice,
+    AskCard, ChatAgents, Comparison, ComposerView, ContextView, ControlsSummary, FleetView,
+    FormValue, HostGroup, OnboardingView, Overview, PLACEHOLDER, QuestionResponse, QueuedRow,
+    Reach, RefusedPrompt, Repository, ReviewAnchor, ReviewChip, ReviewContextAsk, ReviewPage,
+    ReviewView, Row, SentPrompt, SentReviewRef, SettingChange, SettingsView, SetupStep, SignInView,
+    Splice,
 };
 use wire::{BlobRef, Platform, RouteKind};
 
@@ -447,9 +448,8 @@ pub struct HostView {
     pub candidate: bool,
     /// How this device reaches it now, and over which route.
     pub reach: Reach,
-    /// Online over a direct path on a network both are on, which reads
-    /// Local; `reach` says direct for it too.
-    pub same_network: bool,
+    /// How a device list words its route and where it lists it.
+    pub group: HostGroup,
     /// How many links to it this device has read come up: one more each
     /// time it reads the host linked after reading it otherwise. Two
     /// listings that read it linked with the same count read the same
@@ -544,8 +544,6 @@ pub struct Capabilities {
     pub sends_now: bool,
     /// A prompt may carry images.
     pub images: bool,
-    /// A prompt may carry files.
-    pub files: bool,
     /// A slash command it does not list goes to it as typed.
     pub passes_unknown_commands: bool,
 }
@@ -557,7 +555,6 @@ impl From<wire::AgentCapabilities> for Capabilities {
             resumable: can.resumable,
             sends_now: can.sends_now,
             images: can.images,
-            files: can.files,
             passes_unknown_commands: can.passes_unknown_commands,
         }
     }
@@ -642,11 +639,88 @@ pub struct Directories {
     pub history: Vec<Directory>,
 }
 
-/// An act on an open chat. Its answer is a `SendOutcome` for `Send` and
-/// `SendWithReview` (as `{"Ok": SendOutcome}`), a `CommandOutcome` for
-/// `Command`, a `SendOutcome`
-/// or null for `Resend`, a `PageOutcome` for `PageOlder`, and an
-/// `ActOutcome` for every other.
+/// A request on an open chat that answers at once (`amux_session_request`),
+/// as `{"Ok": answer}` or `{"Err": reason}`; each case says its answer.
+/// Inputs are named by their id's bytes and attachments by their hash's.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub enum ChatRequest {
+    /// The chat whole, for a model opening on it: every key, the frame and
+    /// the views around it. No step hands over a delta of the chat before
+    /// this; every one after says what moved since. A `ChatDelta`.
+    Opening,
+    /// Whether the reader is at the newest row (true) or has scrolled into
+    /// history (false); a chat opens following. Null.
+    Follow(bool),
+    /// The draft this device kept for the agent when the chat opened: a
+    /// `Draft`, or null.
+    KeptDraft,
+    /// Keeps a draft with this device's daemon as it now stands, so it
+    /// outlives the chat and the app; an empty one is forgotten. Null.
+    KeepDraft(Draft),
+    /// The rows for these keys, in order, skipping keys not held, each run
+    /// folded to its newest step unless `ToggleRun` opened it: for a row
+    /// drawn for the first time, or after a reload. `[Row]`.
+    RowsFor(Vec<Key>),
+    /// Opens or closes the run the row named belongs to; the next step hands
+    /// over its rows drawn so. An open run stays open as it grows, as older
+    /// steps page in and as the window trims it. Null.
+    ToggleRun(Key),
+    /// Opens or closes the group of calls that opened agents the row named
+    /// belongs to ("3 subagents"); the next step hands over its rows drawn
+    /// so. Opening a row's agent is a gesture apart: a chat opened on the
+    /// agent the delta's `agents` names for the row's `opens`. Null.
+    ToggleGroup(Key),
+    /// Opens or closes a finished turn by its id, as its `TurnLine` row
+    /// names it: the line reads open at once, and a turn whose work is not
+    /// held is read in behind, its rows spliced in under the line in later
+    /// steps. Null.
+    ToggleTurn(u64),
+    /// A queued or sent prompt, by its input id, as the `Draft` it came
+    /// from, its words and every attachment whole, or null: what a withdraw
+    /// or an edit puts back in the composer.
+    DraftOf(Vec<u8>),
+    /// Forgets a not-confirmed input, by its id. Null.
+    Discard(Vec<u8>),
+    /// Why an attachment of `size` bytes would be refused before anything
+    /// of it is read or stored (too large, or a kind the agent takes none
+    /// of), in words naming the file, or null when it may go.
+    AttachmentRefusal {
+        name: String,
+        mime: String,
+        size: u64,
+    },
+    /// Whether fetching an attachment's bytes failed, by its hash: a bool.
+    BlobFailed(Vec<u8>),
+    /// Fetches an attachment's bytes again, by its hash, after a failure;
+    /// the rows that show it change when it lands. Null.
+    FetchBlob(Vec<u8>),
+    /// A choice on the review page: a view switched to, a file folded or
+    /// opened, an outdated comment opened or folded. The next step hands
+    /// over the page drawn so; with no page open nothing happens. Null.
+    ChooseInReview(ReviewChoice),
+    /// The review page open on the chat, for a model opening on a page
+    /// already open: a `ReviewPage`, or null with none open. It is the page
+    /// handed over from then, which `ReviewAnchor` counts rows of.
+    ReviewPage,
+    /// Where a comment on a selection of the page's rows goes: the rows from
+    /// index `from` to `to`, in either order, of the page handed over last,
+    /// as a `ReviewAnchor` for a `Comment` change, or null for a selection
+    /// with no line, across files, or with no page open.
+    ReviewAnchor { from: u32, to: u32 },
+    /// Closes the review page open on the chat: it stops following the
+    /// agent's row, and no delta carries it again. Its acts in flight are
+    /// answered all the same. Null.
+    CloseReview,
+}
+
+/// A request on an open chat whose answer comes back from a later step
+/// (`amux_session_act`): the call returns a ticket at once, and the step
+/// hands over `{"Ok": answer}` or `{"Err": reason}` under it, after what the
+/// act moved in the chat. A `SendOutcome` for `Send` and `SendWithReview`,
+/// a `CommandOutcome` for `Command`, a `SendOutcome` or null for `Resend`, a
+/// `PageOutcome` for `PageOlder` and an `ActOutcome` for the rest of the
+/// chat's own acts; the overview's and the review's say theirs.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub enum ChatAct {
@@ -707,6 +781,348 @@ pub enum ChatAct {
     /// A page of older outline entries, below the oldest held, of the
     /// session's page size.
     PageOlder,
+    /// The files changed for a comparison, as the agent's host lists them
+    /// when the overview opens: an `Overview`.
+    OpenOverview(Comparison),
+    /// Opens the agent's review page on the chat, or opens the open page's
+    /// review again: `base_branch` (none keeps the review's) picks its base
+    /// anew, and `refresh` takes a snapshot even with drafts, moving them
+    /// onto it. From then the chat's deltas carry the page whole whenever
+    /// it moved, until `CloseReview`, and the page says too what the open
+    /// learned. A `ReviewOutcome`.
+    OpenReview {
+        base_branch: Option<String>,
+        refresh: bool,
+    },
+    /// Fetches file bodies for the view the page shows, those on screen
+    /// first, or with none named every file the page lists in `to_fetch`.
+    /// The page moves as each batch lands; a `ReviewOutcome` once all have.
+    ReviewFiles(Vec<String>),
+    /// Loads more context, one of a gap's asks; the gap draws as loading
+    /// until the lines arrive. A `ReviewOutcome`.
+    ReviewContext(ReviewContextAsk),
+    /// Changes the review at the agent's host, all the changes or none;
+    /// with no page open too, as the chip's discard does. A
+    /// `ReviewOutcome`.
+    EditReview(Vec<ReviewChange>),
+    /// Opens the round a review sent into the chat closed, by the reference
+    /// its attachment draws with: the round's `ReviewPage`, its whole diff
+    /// and the comments it sent, read from the agent's host (or with the
+    /// host out of reach, from what was loaded, saying so: with none of it
+    /// loaded, a page with no header and only that banner), or null when the
+    /// message closed no round or the host no longer holds it, and the chip
+    /// shows its text instead. It opens no page on the chat and moves none
+    /// open there.
+    ReviewRound(SentReviewRef),
+}
+
+/// A request that needs no handle (`amux_request`): one of the shared rules
+/// applied to values the app already holds, or a desktop app's installer.
+/// It answers at once, as `{"Ok": answer}` or `{"Err": reason}`; each case
+/// says its answer.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub enum StatelessRequest {
+    /// Why a name cannot name an agent, the rule every host holds a create
+    /// or a rename to: an `AgentNameProblem`, or null when it can.
+    AgentNameProblem(String),
+    /// A new agent's pickers from a host's catalogue and what is chosen so
+    /// far: a `SettingsView`.
+    NewAgentSettings {
+        catalogue: wire::Catalogue,
+        chosen: ui_view::NewAgentChoices,
+    },
+    /// What is chosen for a new agent after a pick, with the rules a pick
+    /// carries (another model starts at its default effort, and so on): a
+    /// `NewAgentChoices`.
+    NewAgentPick {
+        catalogue: wire::Catalogue,
+        chosen: ui_view::NewAgentChoices,
+        pick: ui_view::NewAgentPick,
+    },
+    /// The step a run of setting up shows after `after` (from the start
+    /// when none): the next one still needed and, when the person came back
+    /// to finish, the next one skipped too. A `SetupStep`, or null when the
+    /// run is over.
+    OnboardingNext {
+        onboarding: OnboardingState,
+        after: Option<SetupStep>,
+        finishing: bool,
+    },
+    /// Each field's problem with the values entered, in the form's order:
+    /// `[FormProblem]`, empty when the form can be submitted.
+    FormProblems {
+        fields: Vec<ui_view::FormField>,
+        values: Vec<FormValue>,
+    },
+    /// The agent's commands matching the word a draft ends in, each with
+    /// the draft it leaves once picked: `[CommandMatch]`.
+    CommandMatches {
+        commands: Vec<ui_view::CommandView>,
+        draft: String,
+    },
+    /// A fenced block of an agent's markdown coloured by kind of token: the
+    /// code, the fence's info string (its first word names the language),
+    /// and whether it is the block still being written, the last of a
+    /// message still streaming. A `HighlightedCode`; one not `settled` is
+    /// drawn as it is and asked for again within a tenth of a second.
+    /// Finished code is kept by content, so asking again costs a lookup.
+    HighlightBlock {
+        code: String,
+        info: String,
+        streaming: bool,
+    },
+    /// One file's hunks, as an edit ask's card carries them, each coloured
+    /// as a fragment of its own as the file at `path` is: a
+    /// `HighlightedCode` with one line for each of the hunks' lines.
+    HighlightPatch {
+        path: String,
+        hunks: Vec<ui_view::PatchHunk>,
+    },
+    /// Whether text arriving in a draft in one paste joins it as one text
+    /// attachment rather than as words: a bool.
+    PastesAsAttachment(String),
+    /// The most an attachment may hold, in bytes: a number.
+    AttachmentLimit,
+    /// A desktop app's first request: makes sure amux is installed and
+    /// answering, installing the app's own copy or a checked download when
+    /// it is missing, and starting it. An `Installed`. It blocks for as
+    /// long as that takes, so it is made off the main thread.
+    Install(InstallOptions),
+    /// Looks for a newer version of the Mac app in the feed beside amux's
+    /// own: an `AppUpdate` once that version is downloaded, checked and
+    /// unpacked, or null when the running app is current. It blocks for as
+    /// long as the download takes, so it is made off the main thread.
+    CheckForUpdate(UpdateCheck),
+    /// A call on the account service: an `AccountReply`. It blocks until
+    /// the service answers, so it is made off the main thread.
+    Account(AccountRequest),
+    /// Where a subscription bought through a store is stopped: that store's
+    /// own page, or null for one bought on the web, which only a one-time
+    /// link into the billing provider's portal stops.
+    SubscriptionsPage(PurchaseSource),
+}
+
+/// A request on the runtime that answers at once (`amux_runtime_request`),
+/// as `{"Ok": answer}` or `{"Err": reason}`; each case says its answer.
+/// Profiles are named by their id.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub enum RuntimeRequest {
+    /// Keeps a source open for every listed agent of the profile in front
+    /// of somebody, and only for the chats that open on every other
+    /// profile; none, for the app in the background, lists none. Null.
+    ListSources { profile: Option<String> },
+    /// Whether every listed agent of a profile keeps a source open: a bool.
+    SourcePolicyListed { profile: String },
+    /// The whole set of machines the platform found on the local network,
+    /// handed to every profile. Null.
+    Discovered(Vec<Found>),
+    /// The app's Share Usage setting moved; off holds back what is waiting
+    /// too. Null.
+    SetTelemetry(bool),
+    /// The app's Send Automatic Reports setting moved: whether a report one
+    /// of amux's checks takes is sent to the account on its own. Null.
+    SetAutoReports(bool),
+    /// Records what only the app sees (the paywall opening, a purchase
+    /// starting) on the profile it concerns, or on every profile with none.
+    /// Null.
+    Record {
+        profile: Option<String>,
+        event: UsageEvent,
+    },
+    /// Cancels the device sign-in in flight, closing the daemon's stream so
+    /// its polling stops; the sign-in's act answers that it was cancelled.
+    /// Null.
+    CancelSignIn,
+}
+
+/// A request on the runtime whose answer comes back from a later step
+/// (`amux_runtime_act`): the call returns a ticket at once, and the step
+/// hands over `{"Ok": answer}` or `{"Err": reason}` under it, after what the
+/// act moved. Each case says its answer. Profiles are named by their id.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub enum RuntimeAct {
+    /// A profile nobody has signed in on: its `ProfileView`.
+    CreateProfile,
+    /// Deletes a profile: its key, the machines it trusts and its store.
+    /// The installation keeps at least one; close it first. Null.
+    DeleteProfile { profile: String },
+    /// Binds a profile to an account with the opaque session token a
+    /// sign-in obtained from the account service at `cloud_url`; the relay
+    /// link comes up from there. A named profile is adopted even when it
+    /// paired machines before; none lets the registry pick the account's
+    /// own profile, else one that holds nothing, else a new one. Its
+    /// `ProfileView`.
+    Bind {
+        profile: Option<String>,
+        cloud_url: String,
+        session_token: String,
+    },
+    /// Signs in through the daemon's device flow. The browser approval code
+    /// comes in a step's `sign_in_code`, under this act's ticket; the
+    /// answer is the signed-in `ProfileView`. A new sign-in cancels the one
+    /// in flight.
+    SignIn {
+        profile: Option<String>,
+        cloud_url: Option<String>,
+    },
+    /// Signs a profile out of its account; it stays tied to the account.
+    /// Its `ProfileView`.
+    SignOut { profile: String },
+    /// Every profile whose trust store holds a host, by the host's id,
+    /// oldest first: `[String]`, profile ids.
+    TrustingProfiles { host_id: Vec<u8> },
+    /// Opens pairing mode on a profile: the link its QR code would carry.
+    /// Only a driving build offers one, so tests can pair two profiles.
+    OfferPairing { profile: String },
+    /// A bearer for a profile's account service, from its stored session
+    /// token, without a network call: a `Bearer`.
+    AccessToken { profile: String },
+    /// A profile's host id, which a notification for it is addressed to:
+    /// the id's bytes.
+    HostId { profile: String },
+    /// Says whether a profile wants notifications: the public key they are
+    /// sealed to, or none to take the wish back. Nothing keeps it, so the
+    /// app says it at every start. Null.
+    WantNotifications {
+        profile: String,
+        key: Option<Vec<u8>>,
+    },
+    /// Asks the account service what a profile's account buys now, over its
+    /// relay link, so a purchase lifts the relay's tier at once. Null.
+    RefreshEntitlement { profile: String },
+    /// The installation's everyday settings: a `MachineSettings`.
+    Settings,
+    /// Changes the installation's settings, each in force at once: the
+    /// `MachineSettings` the change left.
+    UpdateSettings(SettingsChange),
+    /// A one-time link that signs the browser in to a profile's account and
+    /// opens `path` on its account service (`/offer` after a sign-in on
+    /// this computer): the link, or an error for a profile signed out.
+    WebSignInLink { profile: String, path: String },
+}
+
+/// A request on an open profile or its fleet that answers at once
+/// (`amux_profile_request`), as `{"Ok": answer}` or `{"Err": reason}`; each
+/// case says its answer.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub enum ProfileRequest {
+    /// The fleet whole: home's sections, each family placed by its loudest
+    /// member, with the members of the families `ToggleFamily` opened listed
+    /// under their heads, narrowed by the last `Filter`; and every host,
+    /// this device first. Every step after it hands over what moved since.
+    /// A `FleetDelta`.
+    FleetOpening,
+    /// Lists a family's members under its head, or folds them away again;
+    /// the next step hands over the list as it then stands. Null.
+    ToggleFamily(AgentKey),
+    /// Narrows home's list to what a filter keeps (the default keeps every
+    /// agent); the next step hands over the list as it then stands. Null.
+    Filter(ui_view::FleetFilter),
+    /// One agent's card, whether or not home lists it as a row (a folded
+    /// family's members have cards too): a `FleetCard`, or null for an
+    /// agent the fleet does not hold.
+    Card(AgentKey),
+    /// The family around an agent's chat, its parent and its children: a
+    /// `FamilyHeader`, or null.
+    Family(AgentKey),
+    /// What settling an agent costs, by the shared rule: whether to ask
+    /// first and what to say. A `SettleWarning`, or null for an agent the
+    /// fleet does not hold.
+    SettleWarning(AgentKey),
+    /// The app leaving (false) or returning to (true) the foreground: every
+    /// agent's stream closes, or reopens, and open chats catch up when it
+    /// does. Null.
+    SetForeground(bool),
+    /// The hosts, by their id's bytes, the app is still dialling since it
+    /// last came to the foreground and has not heard fail, replacing what it
+    /// said before: each lists as `HostGroup::Connecting` while it is out of
+    /// reach for no known reason. Sent whenever the set changes; the next
+    /// step hands over the hosts as they then stand. Null.
+    Dialling(Vec<Vec<u8>>),
+    /// Follows the profile's setting up: the next step hands over the steps
+    /// as the daemon keeps them, and every step after one that moved them
+    /// does, until the profile closes. Following twice changes nothing.
+    /// Null.
+    WatchOnboarding,
+}
+
+/// A request on an open profile whose answer comes back from a later step
+/// (`amux_profile_act`): the call returns a ticket at once, and the step
+/// hands over `{"Ok": answer}` or `{"Err": reason}` under it, after what the
+/// act moved in the fleet. Each case says its answer. Hosts are named by
+/// their id's bytes.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub enum ProfileAct {
+    /// Writes a dump of the profile with the fleet's part and the record of
+    /// every chat on screen, saying why it was taken: the one bundle,
+    /// whether it is then saved or sent with a person's report. The
+    /// bundle's directory.
+    Dump { reason: String },
+    /// Reaches and authenticates a machine; nothing is trusted until
+    /// `ConfirmPair`. A `PendingPair`.
+    BeginPair(PairRequest),
+    /// Trusts the machine a pending pairing reached, by its token. Null.
+    ConfirmPair { token: Vec<u8> },
+    /// Turns away the machine a pending pairing reached, by its token.
+    /// Null.
+    AbandonPair { token: Vec<u8> },
+    /// Offers a paired machine this profile's account: the person here
+    /// consents for that machine, and the offer stands until it answers.
+    /// Null.
+    OfferSignIn { host_id: Vec<u8> },
+    /// Answers a paired machine's offer of its account. A
+    /// `SignInOfferOutcome`: accepting signs this profile in to that account
+    /// and answers it signed in, with the profile list moving too;
+    /// declining ends the offer; accepting while the offering machine cannot
+    /// be reached says so, and the offer stays in the profile's list while
+    /// it still stands.
+    AnswerSignInOffer(SignInAnswer),
+    /// Tells the daemon what the person did with setting up this profile,
+    /// counted for this app: the `OnboardingState` after it.
+    AnswerOnboarding(OnboardingAnswer),
+    /// Opens a pairing window that takes the PIN or the QR code's secret,
+    /// for `ttl_seconds` (0 for the daemon's own), closing any window open
+    /// first, and follows its status: every step after it moved hands over
+    /// a `PairingStatusView` until `ClosePairing`. A `PairingWindowView`.
+    OpenPairing { ttl_seconds: u64 },
+    /// Closes the profile's pairing window and stops following it. Null.
+    ClosePairing,
+    /// Stops trusting a paired machine, telling it so where it can be
+    /// reached. Null.
+    Unpair { host_id: Vec<u8> },
+    /// This device's identity in the profile and the machines it trusts: a
+    /// `Roster`. Only an installation hosted here has one.
+    Roster,
+    /// Starts an agent: its `AgentKey`.
+    CreateAgent(NewAgent),
+    /// Where a host offers to start an agent, matching `query` (everything
+    /// when it is empty), at most `limit` of each kind: a `Directories`.
+    Directories {
+        host_id: Vec<u8>,
+        query: String,
+        limit: u32,
+    },
+    /// Pins a folder among a host's repositories, or unpins it; the host's
+    /// entry says the change once it has made it. Null.
+    PinFolder {
+        host_id: Vec<u8>,
+        path: String,
+        pinned: bool,
+    },
+    /// Renames, settles, pins or deletes an agent. Null.
+    AgentAct { agent: AgentKey, act: AgentAct },
+    /// What deleting an agent does to its workspace, as its host previews
+    /// it: a `DeleteWarning` (`Unknown` when the host could not be asked),
+    /// or null when the workspace stays.
+    DeleteWarning(AgentKey),
+    /// What an agent program, by the id the host lists it by, offers on a
+    /// host with no agent running there: a `Catalogue`.
+    HostCatalogue { host_id: Vec<u8>, provider: String },
 }
 
 /// A change to the review open on a chat, made at the agent's host, all of
@@ -714,8 +1130,8 @@ pub enum ChatAct {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub enum ReviewChange {
-    /// A new draft on the lines `anchor` names, as `amux_review_anchor`
-    /// gives them for a selection of the page's rows.
+    /// A new draft on the lines `anchor` names, as the chat's
+    /// `ReviewAnchor` request gives them for a selection of the page's rows.
     Comment { anchor: ReviewAnchor, text: String },
     /// New words for a comment, draft or sent, by its id; it stays where
     /// it was written.
@@ -1346,6 +1762,245 @@ pub enum RelayLink {
     VersionMismatch,
 }
 
+/// A call an app makes on the account service (`StatelessRequest::Account`)
+/// for an account it holds a session token of: a sign-in in the browser,
+/// what the account may do, a purchase, where its notifications go, and
+/// deleting it. `cloud` is the service's base URL and `token` the account's
+/// opaque session token, which the app keeps and hands in with each call.
+/// Each answers an `AccountReply`: the case it names, or `Failed`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub enum AccountRequest {
+    /// The page a browser sign-in opens, with the secrets finishing it
+    /// takes back: a `SignInPage`. Nothing leaves the device.
+    /// `login_hint` is the address of an account somebody is signing back
+    /// into, so the service's form has it filled in.
+    StartSignIn {
+        cloud: String,
+        login_hint: Option<String>,
+    },
+    /// Reads the URL the browser came back to and redeems the code it
+    /// carries: `SignedIn`. A callback that names an error, answers another
+    /// page's state or carries no code is refused before anything is sent.
+    FinishSignIn {
+        cloud: String,
+        page: SignInPage,
+        callback: String,
+    },
+    /// Revokes a session token nothing keeps: `Done`, whatever the service
+    /// answers.
+    SignOut { cloud: String, token: String },
+    /// What the account may do, and why: `Access`. `store` is the store
+    /// this app sells through.
+    Access {
+        cloud: String,
+        token: String,
+        store: PurchaseSource,
+    },
+    /// Hands a purchase a store signed to the service: `Done` once the
+    /// service has taken it.
+    RecordPurchase {
+        cloud: String,
+        token: String,
+        purchase: StorePurchase,
+    },
+    /// Says where a profile's notifications go, under the host id a daemon
+    /// addresses them to; a repeat replaces what was there: `Done`.
+    RegisterDevice {
+        cloud: String,
+        token: String,
+        host: String,
+        device: PushRegistration,
+    },
+    /// Says a profile's notifications go nowhere any more: `Done`.
+    RemoveDevice {
+        cloud: String,
+        token: String,
+        host: String,
+    },
+    /// Deletes the account, once the address somebody typed is the one the
+    /// service holds for it: `Deletion`. `store` is the store this app
+    /// sells through.
+    DeleteAccount {
+        cloud: String,
+        token: String,
+        typed_address: String,
+        store: PurchaseSource,
+    },
+}
+
+/// What an `AccountRequest` came to.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub enum AccountReply {
+    /// It went through, with nothing to read back.
+    Done,
+    SignInPage(SignInPage),
+    SignedIn(IssuedSession),
+    Access(AccountAccess),
+    Deletion(DeletionAnswer),
+    /// It did not go through, and why.
+    Failed(AccountFailure),
+}
+
+/// Why an account call did not go through. The app words each one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub enum AccountFailure {
+    /// The service did not take the session token.
+    Unauthenticated,
+    /// The service did not answer in time.
+    Timeout,
+    /// The call never reached the service, in the network's own words.
+    Network { message: String },
+    /// `payment_required`: the account has nothing bought. It is the gate
+    /// the app already draws, so it is worded as that gate is.
+    NoSubscription,
+    /// The address typed to confirm a deletion is not the account's, or
+    /// nothing was typed.
+    NotThisAccount,
+    /// The browser came back from a sign-in this device did not start.
+    OtherSignIn,
+    /// The browser came back with no sign-in.
+    NoSignIn,
+    /// The service answered in a shape this build does not read.
+    Unreadable,
+    /// The service refused, in its own words when it gave any.
+    Refused { reason: Option<String> },
+}
+
+/// Where a browser sign-in starts, and what finishing it needs back.
+///
+/// The challenge in `url` is the SHA-256 of `verifier`, a secret made for
+/// this one sign-in; `state` is a second secret, only ever compared with
+/// what comes back. Together they stop another app on the device claiming
+/// the callback and redeeming somebody else's code, so both stay in the
+/// app's memory and nowhere else until `FinishSignIn` hands them back.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct SignInPage {
+    /// The page the system's web sign-in sheet opens.
+    pub url: String,
+    /// The scheme the service sends the browser back on, which ends the
+    /// sheet.
+    pub callback_scheme: String,
+    pub verifier: String,
+    pub state: String,
+}
+
+/// Who signed in, and the opaque session token the service issued them.
+/// Whoever signed in is not always the account that was asked for.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct IssuedSession {
+    pub token: String,
+    /// The account's id, which everything else is keyed by.
+    pub account: String,
+    /// Empty when the service holds no address for the account.
+    pub email: String,
+    pub name: Option<String>,
+    /// The account's picture, where it has one.
+    pub picture: Option<String>,
+}
+
+/// What an account may do, as the service answers it.
+///
+/// It is never inferred from whether a billing record exists: an account can
+/// be entitled without anybody having paid, and reading the absence of a
+/// purchase as the absence of access is the mistake this shape prevents.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub enum AccountAccess {
+    /// Nothing, or a lapse nobody can date.
+    NotEntitled,
+    /// It may act. `renews_at_ms` is when it is charged again, where
+    /// anything is.
+    Active {
+        grant: AccountGrant,
+        renews_at_ms: Option<i64>,
+    },
+    /// It had access, until then.
+    Lapsed {
+        grant: AccountGrant,
+        ended_at_ms: i64,
+    },
+}
+
+/// Why an account has what it has.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub enum AccountGrant {
+    /// Bought, in the place it was bought.
+    Purchased(PurchaseSource),
+    /// Given: complimentary, an employee, a beta. Nothing is billed and
+    /// there is nothing to cancel.
+    Granted,
+}
+
+/// Where a subscription is bought, and so where it is stopped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub enum PurchaseSource {
+    AppStore,
+    PlayStore,
+    Web,
+}
+
+/// A purchase a store signed, carried whole and unread: what the service
+/// reconciles it against is the service's business.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub enum StorePurchase {
+    /// The App Store's signed transaction (its JWS).
+    AppStore { signed_transaction: String },
+    /// Google Play's purchase token and the product it bought.
+    PlayStore {
+        purchase_token: String,
+        product_id: String,
+    },
+}
+
+/// Where a device's notifications go: its token from the platform's push
+/// service, as hex, and which of that service's environments issued it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct PushRegistration {
+    pub transport: PushTransport,
+    pub environment: PushEnvironment,
+    pub token: String,
+}
+
+/// The platform's push service.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub enum PushTransport {
+    Apns,
+    Fcm,
+}
+
+/// A development build's token means nothing to the production service,
+/// and the other way about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub enum PushEnvironment {
+    Sandbox,
+    Production,
+}
+
+/// What asking to delete an account came to.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub enum DeletionAnswer {
+    Deleted,
+    /// A subscription is still set to renew, so the account stays. The
+    /// page at `manage_url` is the one place that stops it: the store's own
+    /// subscriptions page, or the billing provider's.
+    Blocked {
+        source: PurchaseSource,
+        manage_url: String,
+    },
+}
+
 /// What a device sign-in asks the person to open in their browser while
 /// waiting for approval.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1360,12 +2015,12 @@ pub struct SignInCodeView {
 }
 
 /// A bearer for the account service, borrowed from the profile's stored opaque
-/// session token.
+/// session token. It carries no expiry: the service alone knows when a
+/// session ends, and a `401` says it has.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub struct Bearer {
     pub bearer: String,
-    pub expires_at_ms: Option<i64>,
 }
 
 #[cfg(test)]

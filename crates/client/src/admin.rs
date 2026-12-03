@@ -1,5 +1,6 @@
 //! The profile's administration, answered by the client's own node only:
-//! signing out, its identity, pairing, sign-in offers, dumps and reports.
+//! signing out, its identity, pairing and its paired hosts, sign-in offers,
+//! dumps and reports.
 
 use tonic::transport::Channel;
 use wire::profile_admin_service_client::ProfileAdminServiceClient;
@@ -93,6 +94,39 @@ impl Admin {
             .await?
             .into_inner();
         Ok(held_events(stream, |response| response.status))
+    }
+
+    /// Proves a pairing secret to another host and returns what is pending
+    /// until [`Admin::confirm_pair`] trusts it.
+    pub async fn begin_pair(
+        &self,
+        request: wire::BeginPairRequest,
+    ) -> Result<wire::PendingPair, RpcError> {
+        held(self.stub().begin_pair(request).await?.into_inner().pending)
+    }
+
+    /// Trusts the host a [`Admin::begin_pair`] reached, by its token.
+    pub async fn confirm_pair(&self, token: Vec<u8>) -> Result<wire::Peer, RpcError> {
+        let request = wire::ConfirmPairRequest { token };
+        held(self.stub().confirm_pair(request).await?.into_inner().peer)
+    }
+
+    /// Trusts a host whose identity SSH carried.
+    pub async fn trust_ssh_peer(&self, request: wire::TrustSshPeerRequest) -> Result<(), RpcError> {
+        self.stub().trust_ssh_peer(request).await?;
+        Ok(())
+    }
+
+    /// The hosts this profile trusts.
+    pub async fn list_peers(&self) -> Result<Vec<wire::Peer>, RpcError> {
+        let request = wire::ListPeersRequest {};
+        Ok(self.stub().list_peers(request).await?.into_inner().peers)
+    }
+
+    /// Stops trusting the paired host `host_id`, returning it as it was.
+    pub async fn unpair(&self, host_id: Vec<u8>) -> Result<wire::Peer, RpcError> {
+        let request = wire::UnpairRequest { host_id };
+        held(self.stub().unpair(request).await?.into_inner().peer)
     }
 
     /// Offers the paired host `host_id` this profile's account.

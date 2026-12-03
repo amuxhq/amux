@@ -300,10 +300,7 @@ pub fn family_frames(kind: Kind, name: &str) -> Vec<Family> {
             }
             if let Some(end) = &part.end {
                 sub.row.lifecycle = wire::Lifecycle::Exited as i32;
-                sub.row.exit = Some(wire::IncarnationEnd {
-                    cause: end.cause,
-                    detail: end.detail.clone(),
-                });
+                sub.row.exit = Some(end.clone());
             }
             sub.state.update(Msg::Entry(sub.row.clone()));
             fleet.update(listed(&sub.row));

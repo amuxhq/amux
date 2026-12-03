@@ -1,8 +1,8 @@
 //! Hosting an agent that speaks the Agent Client Protocol: JSON-RPC over
-//! the program's stdin and stdout, on every platform. The messages are
-//! `acp_protocol` types, built here for the handshake and read back by the
-//! interpreter; the process itself is started by the provider module, the
-//! way Claude's is.
+//! the program's stdin and stdout, on every platform. The agent process
+//! sends `initialize` and fills a prompt's attachments from the agent's
+//! blob folder; the interpreter decides and writes everything else. The
+//! process itself is started by the provider module, the way Claude's is.
 //!
 //! amux offers the agent no files and no terminals, so the agent does its
 //! own I/O; it does offer elicitation forms and links, which the
@@ -11,40 +11,16 @@
 use std::io;
 use std::path::Path;
 
-use acp_protocol::client::{
-    ForkSessionRequest, InitializeRequest, LoadSessionRequest, NewSessionRequest, PROTOCOL_VERSION,
-    ResumeSessionRequest,
-};
+use acp_protocol::client::{InitializeRequest, PROTOCOL_VERSION};
 use acp_protocol::content::{
     BlobResourceContents, EmbeddedResource, EmbeddedResourceResource, ImageContent,
     TextResourceContents,
 };
-use acp_protocol::session::{
-    ClientCapabilities, ElicitationCapabilities, Implementation, McpServer, McpServerStdio,
-    PromptCapabilities,
-};
+use acp_protocol::session::{ClientCapabilities, ElicitationCapabilities, Implementation};
 use acp_protocol::{ClientMessage, ClientRequest, ContentBlock, Empty, Extra, RequestId};
 use base64::Engine as _;
-use interpret::acp::Opening;
+use interpret::acp::Takes;
 use wire::Attachment;
-
-/// What a prompt may carry beyond text, as the agent said at `initialize`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Takes {
-    pub images: bool,
-    /// Files' contents embedded in the prompt, rather than named for the
-    /// agent to read.
-    pub embedded: bool,
-}
-
-impl Takes {
-    pub fn of(prompt: Option<&PromptCapabilities>) -> Self {
-        Self {
-            images: prompt.is_some_and(|prompt| prompt.image == Some(true)),
-            embedded: prompt.is_some_and(|prompt| prompt.embedded_context == Some(true)),
-        }
-    }
-}
 
 /// The `initialize` request under `id`: ACP's version, amux by name, and
 /// forms and links as the only things amux does for the agent.
@@ -73,117 +49,6 @@ pub fn initialize(id: &str) -> Vec<u8> {
         RequestId::String(id.to_owned()),
         ClientRequest::Initialize(request),
     ))
-}
-
-/// Whether the agent speaks amux's version of ACP, as its `initialize`
-/// answer says: an agent may answer with an older one, whose messages amux
-/// cannot be sure to read. The error says so in words for a person.
-pub fn speaks(agent: &str, init: &acp_protocol::agent::InitializeResponse) -> Result<(), String> {
-    if init.protocol_version == PROTOCOL_VERSION {
-        return Ok(());
-    }
-    Err(format!(
-        "{agent} speaks version {} of the Agent Client Protocol; amux speaks version {PROTOCOL_VERSION}",
-        init.protocol_version
-    ))
-}
-
-/// What a session is opened with besides its folder.
-pub struct SessionSetup {
-    pub cwd: String,
-    /// More folders the session may work in; sent only to an agent that
-    /// says it takes them.
-    pub folders: Vec<String>,
-    /// amux's own tool server, when the agent has an install path to run it
-    /// from.
-    pub tool_server: Option<(String, Vec<String>)>,
-}
-
-impl SessionSetup {
-    fn servers(&self) -> Vec<McpServer> {
-        self.tool_server
-            .iter()
-            .map(|(command, args)| {
-                McpServer::Stdio(McpServerStdio {
-                    name: interpret::AMUX_TOOL_SERVER.to_owned(),
-                    command: command.clone(),
-                    args: args.clone(),
-                    env: Vec::new(),
-                    meta: None,
-                    extra: Extra::new(),
-                })
-            })
-            .collect()
-    }
-
-    fn folders(&self, takes_folders: bool) -> Option<Vec<String>> {
-        (takes_folders && !self.folders.is_empty()).then(|| self.folders.clone())
-    }
-}
-
-/// The request that opens the session `opening` names, under the
-/// interpreter's id for it; None for a conversation no new process can
-/// reopen, which the interpreter ends.
-pub fn open_session(
-    opening: &Opening,
-    setup: &SessionSetup,
-    takes_folders: bool,
-) -> Option<Vec<u8>> {
-    use interpret::acp::{LOAD_REQUEST, NEW_SESSION_REQUEST, RESUME_REQUEST};
-    let (id, request) = match opening {
-        Opening::New => (
-            NEW_SESSION_REQUEST,
-            ClientRequest::SessionNew(NewSessionRequest {
-                cwd: setup.cwd.clone(),
-                additional_directories: setup.folders(takes_folders),
-                mcp_servers: setup.servers(),
-                system_prompt: None,
-                meta: None,
-                extra: Extra::new(),
-            }),
-        ),
-        Opening::Resume(session) => (
-            RESUME_REQUEST,
-            ClientRequest::SessionResume(ResumeSessionRequest {
-                session_id: session.clone(),
-                cwd: setup.cwd.clone(),
-                additional_directories: setup.folders(takes_folders),
-                mcp_servers: Some(setup.servers()),
-                system_prompt: None,
-                meta: None,
-                extra: Extra::new(),
-            }),
-        ),
-        Opening::Load(session) => (
-            LOAD_REQUEST,
-            ClientRequest::SessionLoad(LoadSessionRequest {
-                mcp_servers: setup.servers(),
-                cwd: setup.cwd.clone(),
-                additional_directories: setup.folders(takes_folders),
-                session_id: session.clone(),
-                system_prompt: None,
-                meta: None,
-                extra: Extra::new(),
-            }),
-        ),
-        Opening::Fork(session) => (
-            NEW_SESSION_REQUEST,
-            ClientRequest::SessionFork(ForkSessionRequest {
-                session_id: session.clone(),
-                cwd: setup.cwd.clone(),
-                additional_directories: setup.folders(takes_folders),
-                mcp_servers: Some(setup.servers()),
-                system_prompt: None,
-                meta: None,
-                extra: Extra::new(),
-            }),
-        ),
-        Opening::Unresumable => return None,
-    };
-    Some(acp_protocol::encode(&ClientMessage::request(
-        RequestId::String(id.to_owned()),
-        request,
-    )))
 }
 
 /// A `session/prompt` request with its attachments put into its prompt.
@@ -340,7 +205,7 @@ fn file_uri(path: &Path) -> Option<String> {
 mod tests {
     use std::path::Path;
 
-    use super::Takes;
+    use interpret::acp::Takes;
 
     fn blob(hash: u8, name: &str, mime: &str) -> wire::BlobRef {
         wire::BlobRef {
@@ -496,20 +361,6 @@ mod tests {
         assert_eq!(super::file_uri(Path::new(path)).as_deref(), Some(url));
     }
 
-    /// An agent answering in another version of ACP than amux's is told
-    /// apart, as the catalogue helper reports it.
-    #[test]
-    fn another_protocol_version_is_refused() {
-        let init = |version: u16| -> acp_protocol::agent::InitializeResponse {
-            serde_json::from_value(serde_json::json!({"protocolVersion": version})).unwrap()
-        };
-        assert_eq!(super::speaks("grok", &init(1)), Ok(()));
-        assert_eq!(
-            super::speaks("grok", &init(2)),
-            Err("grok speaks version 2 of the Agent Client Protocol; amux speaks version 1".into())
-        );
-    }
-
     /// An SVG is no image a model reads: it goes as a file, embedded.
     #[test]
     fn an_image_no_model_reads_goes_as_a_file() {
@@ -538,47 +389,5 @@ mod tests {
             .map(|block| block["type"].as_str().unwrap().to_owned())
             .collect();
         assert_eq!(kinds, ["text", "resource"]);
-    }
-
-    /// The session's requests carry amux's tool server as a stdio entry,
-    /// and the extra folders only where the agent takes them.
-    #[test]
-    fn a_session_is_opened_with_amuxs_tool_server() {
-        let setup = super::SessionSetup {
-            cwd: "/work".into(),
-            folders: vec!["/agents/a/blobs".into()],
-            tool_server: Some((
-                "/opt/amux".into(),
-                vec!["internal".into(), "mcp".into(), "/agents/a".into()],
-            )),
-        };
-        let line = |opening, folders| -> serde_json::Value {
-            serde_json::from_slice(&super::open_session(&opening, &setup, folders).unwrap())
-                .unwrap()
-        };
-        let new = line(interpret::acp::Opening::New, false);
-        assert_eq!(new["method"], "session/new");
-        assert_eq!(new["id"], interpret::acp::NEW_SESSION_REQUEST);
-        assert_eq!(
-            new["params"]["mcpServers"],
-            serde_json::json!([{
-                "name": "amux",
-                "command": "/opt/amux",
-                "args": ["internal", "mcp", "/agents/a"],
-                "env": [],
-            }])
-        );
-        assert!(new["params"].get("additionalDirectories").is_none());
-        let resume = line(interpret::acp::Opening::Resume("s1".into()), true);
-        assert_eq!(resume["method"], "session/resume");
-        assert_eq!(resume["params"]["sessionId"], "s1");
-        assert_eq!(
-            resume["params"]["additionalDirectories"],
-            serde_json::json!(["/agents/a/blobs"])
-        );
-        let load = line(interpret::acp::Opening::Load("s1".into()), false);
-        assert_eq!(load["method"], "session/load");
-        assert_eq!(load["params"]["mcpServers"][0]["name"], "amux");
-        assert!(super::open_session(&interpret::acp::Opening::Unresumable, &setup, true).is_none());
     }
 }

@@ -22,6 +22,7 @@ that it depends on none of the debug or test-support libraries.
     shipping.py
 """
 
+import importlib.util
 import json
 import os
 import subprocess
@@ -32,11 +33,18 @@ ROOT = Path(__file__).resolve().parents[2]
 # scripts/buck2 is a shell script, which Windows can't start itself.
 BUCK2 = (["sh"] if os.name == "nt" else []) + [str(ROOT / "scripts/buck2")]
 
-# The crates only tests and tools use.
-TEST_CRATES = {
-    "models", "net-harness", "patience", "provider-fakes", "provider-script", "fake-amux", "qualification",
-    "replay-support", "shot", "simnet", "testnet", "source-tree",
-}
+
+def _policy():
+    spec = importlib.util.spec_from_file_location("dependency_policy", ROOT / "scripts/check-dependency-policy.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# The crates only tests and tools use: the dependency policy's test support,
+# which no production crate may depend on, and source-tree, how tests and
+# the repository's own tools find the checkout, which nothing shipped needs.
+TEST_CRATES = _policy().TEST_SUPPORT | {"source-tree"}
 
 # Each workspace crate's features that exist for tests and tools.
 TEST_FEATURES = {"debug-tools", "explore", "fixtures", "schema", "synthetic", "test-key", "testing", "testkind"}

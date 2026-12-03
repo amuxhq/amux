@@ -16,7 +16,7 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 b6abf140-06d3-4c66-98d9-5f197546f4a5 Prompt { text: [Text("Delegate to the `counter` subagent, then reply with exactly what it said.")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(2673), outcome: Completed, detail: "", answer: Some("msg_011CgZkUceLXT9mEkW4mUDRn:0"), open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(2673), outcome: Completed, open: true, loading: false, unreachable: false, failed: false })
      4 toolu_012VXWzW2WdrKc71g3eWUc4e [opens=sub-df8e53a5] Subagent { description: "Run counter subagent", continued: false, background: true, state: Succeeded, answer: "", duration_ms: Some(417) }
      6 notification:6df25af8-5553-4d7a-8549-7e8ea48dda52 Task { description: "Run counter subagent", state: Succeeded, result: "ONE TWO THREE", exit_code: None }
      7 msg_011CgZkUceLXT9mEkW4mUDRn:0 Prose { text: [Text("The `counter` subagent is running in the background. I'll reply with its exact output once its completion notification arrives.")], streaming: false, working_note: false }
@@ -100,7 +100,7 @@
   composer Native { stop: Unavailable } phase=Exited { cause: Finished }
 == chat
      1 prompt:toolu_012VXWzW2WdrKc71g3eWUc4e Prompt { text: [Text("Count to three and report the result.")], steered: false }
-     1 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(1195), outcome: Completed, detail: "", answer: Some("msg_011CgZkUcTgnvFgTmE99hYH6:0"), open: true, loading: false, unreachable: false, failed: false })
+     1 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(1195), outcome: Completed, open: true, loading: false, unreachable: false, failed: false })
      2 msg_011CgZkUcTgnvFgTmE99hYH6:0 Prose { text: [Text("ONE TWO THREE")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
   changes: none commands=0

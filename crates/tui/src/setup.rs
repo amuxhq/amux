@@ -140,7 +140,7 @@ impl Setup {
 
     /// Why the first message's attachments cannot go to the picked agent,
     /// by what its host says that agent can do: an image to one that takes
-    /// none, a file to one that takes no files. None when they can, or when
+    /// none. None when they can, or when
     /// the host has not said what the agent can do.
     pub fn untaken(&self, fleet: &FleetState, attachments: &[wire::Attachment]) -> Option<String> {
         let can = fleet
@@ -149,7 +149,6 @@ impl Setup {
             .and_then(|offer| offer.capabilities)?;
         let what = match ui_view::untaken_by(&can, attachments)? {
             ui_view::Untaken::Images => "images",
-            ui_view::Untaken::Files => "files",
         };
         Some(format!(
             "{} can't take {what}",
@@ -390,11 +389,13 @@ impl Setup {
 
     /// Where the provider holds plan and its permission in one setting, so
     /// Shift+Tab steps both in one cycle: the permission plan follows in
-    /// the provider's own cycle.
-    fn plan_after(&self) -> Option<&'static str> {
-        wire::permissions::planning(&self.agent)
-            .filter(|planning| planning.shares_permission)
-            .map(|planning| planning.after)
+    /// the provider's own cycle, as the host's catalogue says.
+    fn plan_after(&self) -> Option<String> {
+        self.offered()
+            .modes
+            .into_iter()
+            .find(|mode| mode.plans && mode.holds_permission)
+            .map(|plan| plan.after_permission)
     }
 
     /// What Shift+Tab steps to, as in a chat: one cycle through the
@@ -402,7 +403,7 @@ impl Setup {
     /// in one setting; else the next mode when the agent offers modes,
     /// otherwise the next permission that still asks before acting.
     fn next_step(&self) -> Option<SettingChange> {
-        ui_view::cycle_step(&self.view(), self.plan_after())
+        ui_view::cycle_step(&self.view(), self.plan_after().as_deref())
     }
 
     /// Shift+Tab, as in a chat. Stepping off plan onto a permission starts

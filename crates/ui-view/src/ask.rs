@@ -169,8 +169,24 @@ pub struct Choice {
     pub primary: bool,
     /// The person may add a note that goes back to the agent.
     pub takes_note: bool,
+    /// The choice turns the agent down ([`ChoiceOutcome::refuses`]), so a
+    /// client sets it apart from the choices that let it go on.
+    pub refuses: bool,
     #[serde(skip)]
     pub answer: Answer,
+}
+
+impl Choice {
+    /// A choice that is not the likely one and takes no note.
+    pub fn new(outcome: ChoiceOutcome, answer: Answer) -> Self {
+        Self {
+            refuses: outcome.refuses(),
+            outcome,
+            primary: false,
+            takes_note: false,
+            answer,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -219,6 +235,29 @@ pub enum ChoiceOutcome {
     OpenLink,
     GrantForTurn,
     GrantForSession,
+}
+
+impl ChoiceOutcome {
+    /// Whether the choice turns the agent down: a denial, with or without
+    /// stopping, a declined form or link, a plan sent back, or an option the
+    /// agent offered that it marks as refusing. Every client reads this
+    /// through [`Choice::refuses`] rather than deciding it again.
+    pub fn refuses(&self) -> bool {
+        match self {
+            Self::Offered { refuses, .. } => *refuses,
+            Self::Deny | Self::DenyAndStop | Self::Decline | Self::SendBack => true,
+            Self::AllowOnce
+            | Self::AllowAlways { .. }
+            | Self::AllowForSession
+            | Self::AllowSimilar { .. }
+            | Self::AllowNetwork { .. }
+            | Self::ApprovePlan { .. }
+            | Self::Submit
+            | Self::OpenLink
+            | Self::GrantForTurn
+            | Self::GrantForSession => false,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -351,10 +390,8 @@ fn choice(outcome: ChoiceOutcome, answer: Answer) -> Choice {
         _ => false,
     };
     Choice {
-        outcome,
-        primary: false,
         takes_note,
-        answer,
+        ..Choice::new(outcome, answer)
     }
 }
 
@@ -1021,21 +1058,12 @@ fn acp(state: &SessionState, ask: &wire::AcpAsk) -> (AskBody, Vec<Choice>) {
     // The likely choice is the first that lets the call run, else the first.
     let primary = choices
         .iter()
-        .position(|choice| allows(&choice.outcome))
+        .position(|choice| !choice.refuses)
         .or((!choices.is_empty()).then_some(0));
     if let Some(primary) = primary {
         choices[primary].primary = true;
     }
     (body, choices)
-}
-
-/// Whether a choice lets the call run.
-fn allows(outcome: &ChoiceOutcome) -> bool {
-    match outcome {
-        ChoiceOutcome::Offered { refuses, .. } => !refuses,
-        ChoiceOutcome::Deny | ChoiceOutcome::DenyAndStop | ChoiceOutcome::Decline => false,
-        _ => true,
-    }
 }
 
 /// What an ACP agent's permission would let run, from the call's own row:
@@ -1046,7 +1074,7 @@ fn acp_permission_body(
     item_key: &str,
     permission: &wire::AcpPermission,
 ) -> AskBody {
-    use crate::rows::acp::{command_of, diff_patch};
+    use crate::rows::acp::{command, diff_patch};
     let tool = match state.transcript().get(item_key).map(|held| &held.body) {
         Some(ui_state::ItemBody::Acp(wire::acp_item::Kind::Tool(tool))) => tool.clone(),
         _ => wire::AcpTool {
@@ -1063,7 +1091,7 @@ fn acp_permission_body(
     let input: Value = serde_json::from_slice(&tool.input_json).unwrap_or(Value::Null);
     match wire::AcpToolKind::try_from(permission.kind).unwrap_or_default() {
         wire::AcpToolKind::Execute => {
-            let (command, description) = command_of(&tool, &input);
+            let (command, description) = command(&tool);
             AskBody::Command {
                 command,
                 cwd: String::new(),
@@ -1441,6 +1469,41 @@ mod tests {
             "example.com/?next=http://localhost:8765",
         ] {
             assert!(!loopback(url), "{url} opens anywhere");
+        }
+    }
+
+    /// Every way of turning the agent down refuses, on every kind of card,
+    /// and nothing that lets it go on does.
+    #[test]
+    fn the_refusals_are_the_denials_the_declines_and_a_plan_sent_back() {
+        for outcome in [
+            ChoiceOutcome::Deny,
+            ChoiceOutcome::DenyAndStop,
+            ChoiceOutcome::Decline,
+            ChoiceOutcome::SendBack,
+            ChoiceOutcome::Offered {
+                name: "Reject always".into(),
+                refuses: true,
+            },
+        ] {
+            assert!(outcome.refuses(), "{outcome:?} lets the agent go on");
+        }
+        for outcome in [
+            ChoiceOutcome::AllowOnce,
+            ChoiceOutcome::AllowForSession,
+            ChoiceOutcome::ApprovePlan {
+                mode: String::new(),
+                mode_name: String::new(),
+            },
+            ChoiceOutcome::Submit,
+            ChoiceOutcome::OpenLink,
+            ChoiceOutcome::GrantForTurn,
+            ChoiceOutcome::Offered {
+                name: "Allow always".into(),
+                refuses: false,
+            },
+        ] {
+            assert!(!outcome.refuses(), "{outcome:?} refuses");
         }
     }
 }

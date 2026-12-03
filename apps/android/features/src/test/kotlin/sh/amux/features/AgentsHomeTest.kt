@@ -30,17 +30,20 @@ import sh.amux.values.ActivityKind
 import sh.amux.values.ActivityLine
 import sh.amux.values.AgentKey
 import sh.amux.values.Attention
+import sh.amux.values.ExitCause
 import sh.amux.values.Filing
 import sh.amux.values.FleetCard
 import sh.amux.values.FleetFilter
 import sh.amux.values.FleetOnly
 import sh.amux.values.FleetRow
 import sh.amux.values.FleetSection
+import sh.amux.values.HostGroup
 import sh.amux.values.HostView
 import sh.amux.values.Kind
 import sh.amux.values.Platform
 import sh.amux.values.Reach
 import sh.amux.values.RouteKind
+import sh.amux.values.RowState
 import sh.amux.values.SecondLine
 import sh.amux.values.SectionKind
 
@@ -57,12 +60,12 @@ class AgentsHomeTest {
         HostView(
             hostId = List(16) { index },
             link = 0L,
-            sameNetwork = false,
             name = name,
             local = false,
             trusted = trusted,
             candidate = candidate,
             reach = Reach.Online(RouteKind.Direct),
+            group = if (candidate) HostGroup.Local else HostGroup.Direct,
             addrs = if (candidate) listOf("192.168.1.$index:4433") else emptyList(),
             relayOnly = false,
             pairingOpen = pairingOpen,
@@ -88,6 +91,13 @@ class AgentsHomeTest {
             provider = "claude",
             providerName = "Claude",
             attention = attention,
+            state = when (attention) {
+                Attention.NeedsYou -> RowState.NeedsYou
+                Attention.Working -> RowState.Working
+                Attention.Starting -> RowState.Starting
+                Attention.Idle -> RowState.Idle
+                Attention.Exited -> if (filing == Filing.Closed) RowState.Settled else RowState.Exited(ExitCause.Ended)
+            },
             cwd = "/Users/ada/source/amux",
             phaseSinceMs = nowMs - 120_000L,
             host = host.name,
@@ -135,8 +145,7 @@ class AgentsHomeTest {
                     activity = Activity(
                         kind = ActivityKind.Running("t1"),
                         sinceMs = nowMs - 10_000L,
-                        elapsedMs = 10_000L,
-                        turnElapsedMs = 10_000L,
+                        turnSinceMs = nowMs - 10_000L,
                     ),
                     step = "cargo test -p store",
                 ),

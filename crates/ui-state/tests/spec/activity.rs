@@ -1,5 +1,5 @@
-//! The activity line: derived from the newest items and the phase, timed
-//! against item timestamps with the caller's clock.
+//! The activity line: derived from the newest items and the phase, with
+//! when what it names began for a client's clock to count from.
 
 use ui_state::{ActivityKind, SessionState};
 use wire::{Kind, Phase, ToolState};
@@ -20,21 +20,16 @@ fn working(kind: Kind) -> SessionState {
     state
 }
 
-fn kind_at(state: &SessionState, now_ms: i64) -> (ActivityKind, i64) {
-    let activity = state.activity(now_ms).expect("an activity while working");
-    (activity.kind, activity.elapsed_ms)
+fn kind_since(state: &SessionState) -> (ActivityKind, i64) {
+    let activity = state.activity().expect("an activity while working");
+    (activity.kind, activity.since_ms)
 }
 
 #[test]
 fn working_is_the_default_timed_from_the_turns_start() {
     for kind in KINDS {
         let state = working(kind);
-        assert_eq!(kind_at(&state, 25_000), (ActivityKind::Working, 24_000));
-        assert_eq!(
-            state.activity(0).unwrap().elapsed_ms,
-            0,
-            "a clock behind the item never goes negative"
-        );
+        assert_eq!(kind_since(&state), (ActivityKind::Working, 1_000));
     }
 }
 
@@ -44,16 +39,16 @@ fn an_in_flight_tool_is_running_named_by_its_call() {
         let mut state = working(kind);
         apply_checked(&mut state, ev_item(command(kind, 2, 2, ToolState::Running)));
         assert_eq!(
-            kind_at(&state, 14_000),
-            (ActivityKind::Running { key: "k2".into() }, 12_000)
+            kind_since(&state),
+            (ActivityKind::Running { key: "k2".into() }, 2_000)
         );
         // The turn's own clock runs on under the call, from the prompt.
-        assert_eq!(state.activity(14_000).unwrap().turn_elapsed_ms, 13_000);
+        assert_eq!(state.activity().unwrap().turn_since_ms, 1_000);
         apply_checked(
             &mut state,
             ev_item(command(kind, 2, 3, ToolState::Succeeded)),
         );
-        assert_eq!(kind_at(&state, 14_000).0, ActivityKind::Working);
+        assert_eq!(kind_since(&state).0, ActivityKind::Working);
     }
 }
 
@@ -65,13 +60,13 @@ fn an_open_thinking_block_is_thinking() {
             &mut state,
             ev_item(item(kind, 2, 2, "", Body::Thinking { complete: false })),
         );
-        assert_eq!(kind_at(&state, 3_000).0, ActivityKind::Thinking);
+        assert_eq!(kind_since(&state).0, ActivityKind::Thinking);
         // A thinking row that lands complete stays on Working.
         apply_checked(
             &mut state,
             ev_item(item(kind, 2, 3, "", Body::Thinking { complete: true })),
         );
-        assert_eq!(kind_at(&state, 3_000).0, ActivityKind::Working);
+        assert_eq!(kind_since(&state).0, ActivityKind::Working);
     }
 }
 
@@ -88,10 +83,7 @@ fn a_parent_waiting_on_subagents_counts_them() {
             };
             apply_checked(&mut state, ev_item(item(kind, order, order, "", call)));
         }
-        assert_eq!(
-            kind_at(&state, 9_000).0,
-            ActivityKind::Subagents { count: 3 }
-        );
+        assert_eq!(kind_since(&state).0, ActivityKind::Subagents { count: 3 });
     }
 }
 
@@ -113,7 +105,7 @@ fn a_provider_retry_shows_its_attempt() {
             )),
         );
         assert_eq!(
-            kind_at(&state, 2_500).0,
+            kind_since(&state).0,
             ActivityKind::Retrying {
                 attempt: 2,
                 max_attempts: 10,
@@ -128,7 +120,7 @@ fn compacting_shows_until_the_compaction_lands() {
     let kind = Kind::Claude;
     let mut state = working(kind);
     apply_checked(&mut state, ev_item(item(kind, 2, 2, "", Body::Compacting)));
-    assert_eq!(kind_at(&state, 2_000).0, ActivityKind::Compacting);
+    assert_eq!(kind_since(&state).0, ActivityKind::Compacting);
 }
 
 #[test]
@@ -137,13 +129,13 @@ fn nothing_shows_unless_the_agent_works() {
         for phase in [Phase::Idle, Phase::NeedsYou, Phase::Starting] {
             let mut state = SessionState::new(agent(kind), CAP);
             apply_checked(&mut state, ev_snapshot(snapshot(kind, 1, phase, &[], &[])));
-            assert_eq!(state.activity(5_000), None);
+            assert_eq!(state.activity(), None);
         }
         let mut state = working(kind);
         apply_checked(
             &mut state,
             ui_state::Msg::Entry(exited(agent(kind), wire::ExitCause::Killed)),
         );
-        assert_eq!(state.activity(5_000), None);
+        assert_eq!(state.activity(), None);
     }
 }

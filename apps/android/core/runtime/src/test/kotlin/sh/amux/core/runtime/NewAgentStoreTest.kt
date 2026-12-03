@@ -37,6 +37,7 @@ import sh.amux.values.Offline
 import sh.amux.values.Platform
 import sh.amux.values.Reach
 import sh.amux.values.RouteKind
+import sh.amux.values.RowState
 import sh.amux.values.SecondLine
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -83,8 +84,24 @@ class NewAgentStoreTest {
             ),
         ),
         modes = listOf(
-            OfferedMode(value = "default", displayName = "Default", normal = true),
-            OfferedMode(value = "plan", displayName = "Plan", normal = false),
+            OfferedMode(
+                value = "default",
+                displayName = "Default",
+                normal = true,
+                plans = false,
+                holdsPermission = false,
+                afterPermission = "",
+                notPlanning = "",
+            ),
+            OfferedMode(
+                value = "plan",
+                displayName = "Plan",
+                normal = false,
+                plans = true,
+                holdsPermission = false,
+                afterPermission = "",
+                notPlanning = "default",
+            ),
         ),
         skills = emptyList(),
         newAgent = null,
@@ -139,12 +156,12 @@ class NewAgentStoreTest {
     ): HostView = HostView(
         hostId = id.bytes,
         link = 0L,
-        sameNetwork = false,
         name = name,
         local = false,
         trusted = true,
         candidate = false,
         reach = reach,
+        group = standInGroup(reach),
         addrs = emptyList(),
         relayOnly = false,
         pairingOpen = false,
@@ -164,7 +181,6 @@ class NewAgentStoreTest {
             resumable = true,
             sendsNow = true,
             images = true,
-            files = true,
             passesUnknownCommands = true,
         ),
         signedIn = signedIn,
@@ -185,6 +201,7 @@ class NewAgentStoreTest {
             provider = if (kind == Kind.Codex) "codex" else "claude",
             providerName = if (kind == Kind.Codex) "Codex" else "Claude",
             attention = Attention.Idle,
+            state = RowState.Idle,
             cwd = cwd,
             phaseSinceMs = phaseSinceMs,
             host = "desk",

@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import sh.amux.core.runtime.AccountId
 import sh.amux.core.runtime.AccountRegistry
+import sh.amux.core.runtime.Bridge
 import sh.amux.core.runtime.CloudEndpoint
 import sh.amux.core.runtime.PaywallState
 import sh.amux.core.runtime.PaywallStore
@@ -24,9 +25,8 @@ import sh.amux.features.PaywallScreen
 import sh.amux.features.SettingsAction
 import sh.amux.features.SettingsNotificationStatus
 import sh.amux.features.SettingsScreen
-
-private const val GOOGLE_PLAY_SUBSCRIPTIONS_URL: String =
-    "https://play.google.com/store/account/subscriptions?package=sh.amux.android"
+import sh.amux.values.PurchaseSource
+import sh.amux.values.StatelessRequest
 
 /** What Settings shows that the app, not a store, decides. */
 internal data class SettingsChoices(
@@ -172,7 +172,9 @@ internal fun PaywallRoute(
                 PaywallAction.Retry -> onAction(ShellAction.RetryPaywall)
                 is PaywallAction.ManageOnWeb -> ShellPlatform.openExternalUrl(context, action.url)
                 PaywallAction.ManageInStore -> {
-                    ShellPlatform.openExternalUrl(context, GOOGLE_PLAY_SUBSCRIPTIONS_URL)
+                    Bridge.request<String?>(StatelessRequest.SubscriptionsPage(PurchaseSource.PlayStore))
+                        .getOrNull()
+                        ?.let { ShellPlatform.openExternalUrl(context, it) }
                 }
                 is PaywallAction.OpenLegalUrl -> ShellPlatform.openExternalUrl(context, action.url)
             }

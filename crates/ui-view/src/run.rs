@@ -33,15 +33,14 @@ use crate::rows::{CallPhase, ExploreVerb, Placement, RowKind, kind_of, subject_o
 /// newest is the composer's to ask about.
 const RECENT_STEPS: u32 = 2;
 
-/// A row's place in its run.
+/// What a row's run says that a client draws: the line a folded run
+/// draws and the words of its counts. Where the row stands in the run is
+/// its [`Placement`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub struct Run {
-    /// The run's oldest held step, where an opened run draws its header.
-    /// It moves as the window's low edge does, so it names no run: hold
-    /// an open run by a member (see [`run_is_open`]).
-    pub first: Key,
-    /// Its newest step, where a folded run draws its one line.
+    /// Its newest step, where a folded run draws its one line, and the
+    /// step a client opens or folds it by.
     pub last: Key,
     pub steps: u32,
     /// Nothing but steps follows it yet: the agent is still at it.
@@ -57,20 +56,6 @@ pub struct Run {
     /// For one of the run's two newest steps, how many steps follow it
     /// (none for the newest); absent for the rest.
     pub recent: Option<u32>,
-    /// While the run is under way this step shows: it is the newest, or it
-    /// is still running. False once the run is over.
-    pub live_shown: bool,
-    /// On the oldest step a live run shows, what the steps it does not
-    /// show did, for the line above it; absent elsewhere, and when it shows
-    /// every step.
-    pub hidden: Option<RunCounts>,
-    /// This step failed and nothing later in its turn redid it, and the
-    /// turn has ended: it stays in view when the run folds.
-    pub unresolved_failure: bool,
-    /// What the run's steps did, on its newest step's row only.
-    pub counts: Option<RunCounts>,
-    /// The reader opened it: the open set holds one of its steps.
-    pub open: bool,
 }
 
 impl Run {
@@ -111,48 +96,86 @@ impl RunCounts {
     }
 }
 
-/// The run the item `held` sits in, stated for its row; `kind` and
-/// `failed` are the row's own.
-pub(crate) fn run_of(
+/// Where an item's row stands among the runs.
+pub(crate) enum InRun {
+    /// It is in no run.
+    Outside,
+    /// Its run folds it away: no row draws it.
+    FoldedAway,
+    /// It draws, as its run and its place in it say.
+    Placed(Run, Placement),
+}
+
+/// Where the item `held` stands in its run, the one rule every client
+/// draws runs by; `kind` and `failed` are its row's own, and `open` the
+/// runs the reader opened by a step. Opened, a run lists every step on its
+/// own line, under the line that folds it again on its oldest step. Under
+/// way, it shows its newest step and any still running, under what the
+/// steps it no longer shows did. Over, it draws its one line on its newest
+/// step, and keeps in view each failed step its turn never fixed: under
+/// that line when the newest step is one, else on its own row.
+pub(crate) fn place(
     state: &SessionState,
     held: &Held,
     kind: &RowKind,
     failed: bool,
-) -> Option<Run> {
+    open: &HashSet<Key>,
+) -> InRun {
     let transcript = state.transcript();
-    let run = transcript.run_at(held.item.order)?;
     let order = held.item.order;
+    let Some(run) = transcript.run_at(order) else {
+        return InRun::Outside;
+    };
     let step = held.class.fold() == Fold::Step;
     // Nothing but steps follows it, and its turn has not ended: a turn's
     // last run is over when its record says the turn is.
     let live = !run.closed && !transcript.turn_ended(order);
     let recent = step.then(|| steps_after(state, &run, order)).flatten();
-    let newest = run.newest == order;
-    let live_shown = live && step && shows_live(held, &run);
-    // One walk of the run serves both the newest step's counts and the
-    // line above the oldest step a live run shows, which are often the
-    // same step.
-    let tally = (newest || live_shown).then(|| tally(state, &run, live));
-    let hidden = tally
-        .as_ref()
-        .filter(|tally| live_shown && tally.first_shown == Some(order))
-        .map(|tally| tally.hidden.clone())
-        .filter(|hidden| !hidden.is_empty());
-    let counts = tally.filter(|_| newest).map(|tally| tally.all);
-    Some(Run {
-        first: run.oldest_key.clone(),
-        last: run.newest_key.clone(),
-        steps: run.steps,
-        live,
-        open_below: run.open_below,
-        gap_below: gap_below(state, &run),
-        recent,
-        live_shown,
-        hidden,
-        unresolved_failure: step && (failed || failed_kind(kind)) && unresolved(state, held),
-        counts,
-        open: false,
-    })
+    // Only once its turn has ended, so never in a live run.
+    let kept = step && (failed || failed_kind(kind)) && unresolved(state, held);
+    let placement = if run_is_open(state, order, open) {
+        if held.item.key == run.oldest_key {
+            Placement::Under {
+                counts: tally(state, &run, false).all,
+                open: true,
+            }
+        } else {
+            Placement::Own
+        }
+    } else if live {
+        if !(step && shows_live(held, &run)) {
+            return InRun::FoldedAway;
+        }
+        let tally = tally(state, &run, true);
+        if tally.first_shown == Some(order) && !tally.hidden.is_empty() {
+            Placement::Under {
+                counts: tally.hidden,
+                open: false,
+            }
+        } else {
+            Placement::Own
+        }
+    } else if recent == Some(0) {
+        Placement::Folded {
+            counts: tally(state, &run, false).all,
+            kept,
+        }
+    } else if kept {
+        Placement::Kept
+    } else {
+        return InRun::FoldedAway;
+    };
+    InRun::Placed(
+        Run {
+            last: run.newest_key.clone(),
+            steps: run.steps,
+            live,
+            open_below: run.open_below,
+            gap_below: gap_below(state, &run),
+            recent,
+        },
+        placement,
+    )
 }
 
 /// Whether the item is in a run of a turn still under way and that run
@@ -179,42 +202,6 @@ pub(crate) fn folded_unbuilt(state: &SessionState, held: &Held, open: &HashSet<K
         step && shows_live(held, &run)
     };
     !shown && !run_is_open(state, order, open)
-}
-
-/// Where the row for the item `item` stands in its run, `run` being the
-/// row's own: the one rule every client draws runs by.
-pub(crate) fn placement(state: &SessionState, item: &wire::Item, run: Option<&Run>) -> Placement {
-    let Some(run) = run else {
-        return Placement::Own;
-    };
-    if run.open {
-        // Opened, a run lists every step on its own line, under the line
-        // that folds it again.
-        return match state.transcript().run_at(item.order) {
-            Some(whole) if item.key == run.first => Placement::Under {
-                counts: tally(state, &whole, false).all,
-                open: true,
-            },
-            _ => Placement::Own,
-        };
-    }
-    if run.live {
-        // Under way: the newest step and any still running, under what the
-        // steps it no longer shows did.
-        return match &run.hidden {
-            Some(counts) => Placement::Under {
-                counts: counts.clone(),
-                open: false,
-            },
-            None => Placement::Own,
-        };
-    }
-    match &run.counts {
-        Some(counts) if run.is_last() => Placement::Folded {
-            counts: counts.clone(),
-        },
-        _ => Placement::Kept,
-    }
 }
 
 /// Whether the run starts at the running turn's earlier work: below its
@@ -294,7 +281,7 @@ pub fn toggle_run(state: &SessionState, member: &Key, open: &mut HashSet<Key>) {
 /// The set holds open groups of subagent calls too, which no run holds
 /// (a call that opens an agent ends a run): each moves to its group's
 /// newest call the same way.
-pub fn keep_open_runs(state: &SessionState, open: &mut HashSet<Key>) {
+pub(crate) fn keep_open_runs(state: &SessionState, open: &mut HashSet<Key>) {
     crate::subagents::keep_open_groups(state, open);
     let transcript = state.transcript();
     let moved: Vec<(Key, Key)> = open

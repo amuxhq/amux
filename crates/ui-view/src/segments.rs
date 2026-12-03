@@ -3,7 +3,7 @@
 use attachments::{PLACEHOLDER, sent_review};
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use wire::{Attachment, BlobRef};
 
 use crate::markdown::Markdown;
@@ -133,7 +133,7 @@ impl AttachmentView {
 }
 
 /// The review a sent review's attachment names, for opening its round.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub struct SentReviewRef {
     pub review_id: Vec<u8>,

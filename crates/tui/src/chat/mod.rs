@@ -292,22 +292,13 @@ pub struct ChatView {
     pub fold: ui_view::FoldState,
     /// The feed as last read from the session, which the layout walks.
     rows: layout::Rows,
-    /// The session's revision and the fold `rows` were read at: a frame
-    /// drawn for anything else (a scroll, a key typed, the clock) reads
-    /// the feed again only when one of them moved, since building it walks
-    /// the whole window.
+    /// The session's revision and the fold `rows` were read at.
     rows_read: Option<(u64, ui_view::FoldState)>,
     /// The folded turns' rows the last read built, which the next reuses.
     feed_cache: ui_view::FeedCache,
-    /// Opened turns whose work is to be read again: a Reset, or a
-    /// reconnect that re-tailed the running turn, dropped what was held of
-    /// it. The app takes them after each frame.
+    /// Opened turns whose work the session is to read, as reading the feed
+    /// found them. The app takes them after each frame.
     owed_reads: Vec<u64>,
-    /// The opened turns the last frame held whole, so losing their work
-    /// without a Reset is seen.
-    whole: std::collections::BTreeSet<u64>,
-    /// The turn running when the last frame was drawn, so its end is seen.
-    running_turn: Option<u64>,
     /// The agent's device by name, as the last frame read it.
     host: Option<String>,
     pub focus: Option<Key>,
@@ -492,8 +483,6 @@ impl ChatView {
             rows_read: None,
             feed_cache: ui_view::FeedCache::default(),
             owed_reads: Vec::new(),
-            whole: std::collections::BTreeSet::new(),
-            running_turn: None,
             host: None,
             focus: None,
             editor: Editor::default(),
@@ -1036,7 +1025,6 @@ impl ChatView {
             Clip::File { mime, .. } if let Some(untaken) = ui_view::untaken_file(state, &mime) => {
                 let what = match untaken {
                     ui_view::Untaken::Images => "images",
-                    ui_view::Untaken::Files => "files",
                 };
                 Err(format!("{} can't take {what}", state.provider_name()))
             }
@@ -1162,7 +1150,7 @@ mod tests {
 
     use super::*;
 
-    fn retrying_line(since_ms: i64, elapsed_ms: i64, retry_at_ms: Option<i64>) -> String {
+    fn retrying_line(since_ms: i64, now_ms: i64, retry_at_ms: Option<i64>) -> String {
         let activity = ui_state::Activity {
             kind: ActivityKind::Retrying {
                 attempt: 6,
@@ -1170,12 +1158,12 @@ mod tests {
                 retry_at_ms,
             },
             since_ms,
-            elapsed_ms,
-            turn_elapsed_ms: elapsed_ms,
+            turn_since_ms: since_ms,
         };
         quiet_activity(
             &activity,
             &ui_view::GroupState::default(),
+            now_ms,
             80,
             Theme::default(),
         )
@@ -1192,15 +1180,15 @@ mod tests {
     #[test]
     fn a_retry_says_when_the_next_attempt_is() {
         assert_eq!(
-            retrying_line(1_000, 2_000, Some(22_000)),
+            retrying_line(1_000, 3_000, Some(22_000)),
             "Retrying · attempt 6 of 10 · in 19s"
         );
         assert_eq!(
-            retrying_line(1_000, 21_000, Some(22_000)),
+            retrying_line(1_000, 22_000, Some(22_000)),
             "Retrying · attempt 6 of 10"
         );
         assert_eq!(
-            retrying_line(1_000, 2_000, None),
+            retrying_line(1_000, 3_000, None),
             "Retrying · attempt 6 of 10"
         );
     }

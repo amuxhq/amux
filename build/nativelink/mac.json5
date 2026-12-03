@@ -1,9 +1,7 @@
 // NativeLink on a Mac: the cache and the worker every Buck2 action runs on
 // (docs/BUILD.md, "The build cache"). scripts/nativelink.py fills in the
 // {{...}} values and runs it under launchd, or on a Windows development
-// machine as a scheduled task. `nativelink.py serve` renders the same, with
-// no remote, for a Linux machine that has no build host to send its actions
-// to (a CI runner without the tailnet).
+// machine as a scheduled task.
 //
 // Every action goes through this worker rather than Buck2's own local
 // executor: Buck2 records only remotely executed results in the action
@@ -32,7 +30,7 @@
       },
     },
     {
-      // This machine's blobs only, for checking this machine's results.
+      // This machine's blobs only, which it serves to the remote's worker.
       name: "LOCAL_ONLY_CAS",
       fast_slow: {
         fast: { ref_store: { name: "LOCAL_CAS" } },
@@ -41,12 +39,16 @@
     },
     {
       // The worker's: it hard-links inputs from the filesystem layer, and
-      // its outputs stay there. An input it lacks it reads from the remote,
-      // if there is one: Buck2 asks the remote what to upload, so an input
-      // the remote already has (a directory, a source file) isn't uploaded
-      // again and may never have reached this machine. This is also why
-      // the rendering without a remote exists: the worker asks this store
-      // about every output, and with the remote gone each question waits.
+      // its outputs stay there, except one this store already says it
+      // holds, which the worker doesn't upload: an output the remote has
+      // (one whose bytes a Linux build made too, such as a clippy run's
+      // build status) stays on the remote alone. An input it lacks it reads
+      // from the remote, if there is one: Buck2 asks the remote what to
+      // upload, so an input the remote already has (a directory, a source
+      // file) isn't uploaded again and may never have reached this machine.
+      // This is also why the rendering without a remote exists: the worker
+      // asks this store about every output, and with the remote gone each
+      // question waits.
       name: "WORKER_CAS",
       fast_slow: {
         fast: { ref_store: { name: "LOCAL_CAS" } },
@@ -60,6 +62,14 @@
       // the outputs it names; Buck2 then fails the build ("not found in
       // either fast or slow store") rather than running the action again.
       // A result whose outputs are not all in the CAS is reported missing.
+      //
+      // "In the CAS" is where the worker put them, which is WORKER_CAS:
+      // this machine's layer, then the remote's. Checked against this
+      // machine's layer alone, a result with an output only the remote
+      // holds is reported missing and its action runs again each time a
+      // Buck2 daemon starts, though Buck2 reads that output from the remote
+      // through SHARED_CAS: every clippy run in `just lint` did, about
+      // 110 s of a fresh daemon's lint.
       completeness_checking: {
         backend: {
           filesystem: {
@@ -68,7 +78,7 @@
             eviction_policy: { max_bytes: {{ac_bytes}} },
           },
         },
-        cas_store: { ref_store: { name: "LOCAL_ONLY_CAS" } },
+        cas_store: { ref_store: { name: "WORKER_CAS" } },
       },
     },
 {{remote_stores}}

@@ -900,10 +900,15 @@ pub(crate) fn shot(folder: &Folder, pane: &str) -> Result<(PathBuf, PathBuf), St
     let json = serde_json::to_string(&frame).map_err(|error| error.to_string())?;
     std::fs::write(&frame_path, &json).map_err(|error| error.to_string())?;
     std::fs::write(&text, plain).map_err(|error| error.to_string())?;
-    let buffer = shot::report_frame(&json).map_err(|error| error.to_string())?;
-    let raster =
-        shot::rasterize(&buffer, ::tui::Theme::default()).map_err(|error| error.to_string())?;
-    shot::write_png(&raster, &png).map_err(|error| error.to_string())?;
+    // out of scope on Windows: tui, whose renderer draws the PNG; the
+    // terminal client is not built there, so no pane ever holds it.
+    #[cfg(unix)]
+    {
+        let buffer = shot::report_frame(&json).map_err(|error| error.to_string())?;
+        let raster =
+            shot::rasterize(&buffer, ::tui::Theme::default()).map_err(|error| error.to_string())?;
+        shot::write_png(&raster, &png).map_err(|error| error.to_string())?;
+    }
     Ok((png, text))
 }
 

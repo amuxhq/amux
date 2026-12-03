@@ -593,16 +593,8 @@ private struct AskBodyView: View {
         }
     }
 
-    private func isDeny(_ choice: Choice) -> Bool {
-        switch choice.outcome {
-        case .deny, .denyAndStop, .decline, .sendBack: true
-        case .offered(_, let refuses): refuses
-        default: false
-        }
-    }
-
     private var permissionPrimary: Int? { card.choices.firstIndex { $0.primary } }
-    private var permissionDenies: [Int] { card.choices.indices.filter { isDeny(card.choices[$0]) } }
+    private var permissionDenies: [Int] { card.choices.indices.filter { card.choices[$0].refuses } }
 
     /// The scopes the agent offered, as rows above Allow and Deny.
     @ViewBuilder
@@ -763,7 +755,9 @@ private struct AskBodyView: View {
     /// and what is wrong with a field, is the shared view's check.
     private func formRows(_ asked: [FormField]) -> some View {
         let current = fields ?? FormEntry.entries(asked, kept: form.kept)
-        let problems = Bridge.formProblems(asked, current.map(\.value))
+        let problems = Bridge.request(
+            .formProblems(fields: asked, values: current.map(\.value)), as: [FormProblem].self
+        ).answer
         return VStack(alignment: .leading, spacing: 12) {
             ForEach(Array(current.enumerated()), id: \.offset) { index, field in
                 FormFieldView(entry: field, problem: FormEntry.shown(problems, at: index, of: field)) { value in
@@ -781,7 +775,7 @@ private struct AskBodyView: View {
 
     private func formButtons(_ asked: [FormField]) -> some View {
         let values = (fields ?? FormEntry.entries(asked, kept: form.kept)).map(\.value)
-        let problems = Bridge.formProblems(asked, values)
+        let problems = Bridge.request(.formProblems(fields: asked, values: values), as: [FormProblem].self).answer
         return ButtonPair {
             ForEach(Array(card.choices.enumerated()), id: \.offset) { index, choice in
                 if choice.outcome == .submit {
@@ -835,7 +829,7 @@ private struct AskBodyView: View {
         }
     }
 
-    private var noteEnds: [Int] { card.choices.indices.filter { isDeny(card.choices[$0]) } }
+    private var noteEnds: [Int] { card.choices.indices.filter { card.choices[$0].refuses } }
     private var noteRequired: Bool { noteEnds.contains { card.choices[$0].outcome == .sendBack } }
 
     /// The deny step, or the note a plan's send-back needs: the note field
@@ -883,7 +877,7 @@ private struct AskBodyView: View {
                 let choice = card.choices[index]
                 let blank = note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 choiceButton(
-                    ChatWords.choice(Choice(outcome: choice.outcome, primary: choice.primary, takesNote: false)),
+                    ChatWords.choice(Choice(outcome: choice.outcome, primary: choice.primary, takesNote: false, refuses: choice.refuses)),
                     kind: stops(choice) && ends.count > 1 ? .outline : .primary,
                     id: "ask.choice.\(index)",
                     enabled: !(choice.outcome == .sendBack && blank)

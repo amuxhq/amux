@@ -13,7 +13,7 @@ use std::io::{Read as _, Write as _};
 use std::net::TcpListener;
 use std::path::PathBuf;
 
-use installer::{Error, Options, Outcome, Step};
+use installer::{Error, Options, Outcome, Step, fetch};
 use release::{Manifest, Release};
 
 struct Home {
@@ -114,7 +114,12 @@ async fn a_download_is_installed_only_once_its_signature_and_hash_check_out() {
     let home = Home::new(&format!("{base}/forged"));
     let refused = installer::ensure(&home.options(), |_| {}).await;
     assert!(
-        matches!(refused, Err(Error::Verify(release::VerifyError::Signature))),
+        matches!(
+            refused,
+            Err(Error::Fetch(fetch::Error::Verify(
+                release::VerifyError::Signature
+            )))
+        ),
         "{refused:?}"
     );
     assert!(!home.installed().exists());
@@ -126,7 +131,9 @@ async fn a_download_is_installed_only_once_its_signature_and_hash_check_out() {
     assert!(
         matches!(
             refused,
-            Err(Error::Verify(release::VerifyError::Size { .. }))
+            Err(Error::Fetch(fetch::Error::Verify(
+                release::VerifyError::Size { .. }
+            )))
         ),
         "{refused:?}"
     );
@@ -225,7 +232,9 @@ async fn a_launcher_the_manifest_names_is_installed_beside_amux_only_once_it_che
     assert!(
         matches!(
             refused,
-            Err(Error::Verify(release::VerifyError::Size { .. }))
+            Err(Error::Fetch(fetch::Error::Verify(
+                release::VerifyError::Size { .. }
+            )))
         ),
         "{refused:?}"
     );
@@ -355,7 +364,10 @@ async fn the_mac_app_stages_a_newer_version_only_once_it_checks_out() {
 
     let home = Home::new(&format!("{base}/swapped"));
     let refused = update::check(&options(&home, "0.0.1")).await;
-    assert!(matches!(refused, Err(Error::Verify(_))), "{refused:?}");
+    assert!(
+        matches!(refused, Err(Error::Fetch(fetch::Error::Verify(_)))),
+        "{refused:?}"
+    );
     let left: Vec<_> = std::fs::read_dir(home.dir.path().join("Updates"))
         .unwrap()
         .collect();

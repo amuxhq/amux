@@ -50,18 +50,15 @@ Each one is counted where it is written. Three rules hold them:
    (`#[cfg(test)] mod name;`, its file and folder), the item after a `cfg`
    that holds only in test builds (`test`, `all(test, unix)`; not
    `any(windows, test)`), and an item marked `#[test]` or
-   `#[<path>::test]`, with or without a gate (before or after it). A test held back on Windows while a phase works is written
-   `#[cfg_attr(windows, ignore = "windows: <symptom>")]`: allowed, and
-   counted, wherever it is (homes and out-of-scope modules too). An ignore
-   under a desktop predicate written any other way, nested ones
-   (`cfg_attr(test, cfg_attr(windows, ignore))`) among them, is a
-   violation everywhere.
-3. What is left is compared with the allowlist (platform-allowlist.txt
-   beside this script), a count per file. A file over its count, or holding
-   any when not listed, fails, and its conditionals are printed. A file
-   under its count passes with a note that its entry can be lowered (so
-   work running side by side never conflicts on the file); the lead lowers
-   it, with `--write-allowlist`, which writes the allowlist from the tree.
+   `#[<path>::test]`, with or without a gate (before or after it).
+3. No test is held back on Windows. An ignore written
+   `#[cfg_attr(windows, ignore = "windows: <symptom>")]` fails wherever it
+   is (homes and out-of-scope modules too), and is printed as an ignore;
+   one under a desktop predicate written any other way, nested ones
+   (`cfg_attr(test, cfg_attr(windows, ignore))`) among them, fails as a
+   conditional.
+
+Any conditional left fails, and is printed with its file and line.
 
 `cfg!` is data when it picks a value rather than deciding what runs: it is
 not in the condition of an `if` or `while` or the scrutinee of a `match`,
@@ -81,15 +78,10 @@ line above it at the same indent). A `while` and a match guard
 (`X if cfg!(..) =>`) are gates. This reads syntax, not meaning; review
 holds the rest.
 
-    platform_check.py [--strict] [--list] [--write-allowlist]
-                      [--root DIR] [--allowlist FILE] [--tracked FILE]
+    platform_check.py [--list] [--root DIR] [--tracked FILE]
 
-`--strict`, the end state, also fails on any allowlist entry and any
-`ignore = "windows: ..."`. The check is strict whatever the options
-whenever the allowlist file doesn't exist: deleting it is what turns strict
-on, in `just premerge` and its Buck2 test alike, and with none no file may
-hold any. `--list` prints every conditional counted, not only those of
-failing files, and every gate only on one OS by nature. `--tracked FILE`
+`--list` prints every conditional counted, and every gate out of scope on
+Windows or only on one OS by nature. `--tracked FILE`
 names the list of tracked files (build/checks/inputs.py writes it): as a Buck2 test the
 check sees only the files its target declares, and every tracked Rust file
 under crates/ must be among them.
@@ -126,9 +118,8 @@ HOMES = (
     "crates/app-ffi/",
     "crates/app-jni/",
     "crates/launch/",
-    # Test and harness crates' own platform code (Phase 6, WP6.2a): what only
-    # that harness needs, behind an API with no `cfg`.
-    "crates/provider-fakes/src/platform/",
+    # Test and harness crates' own platform code: what only that harness
+    # needs, behind an API with no `cfg`.
     "crates/qualification/src/platform/",
 )
 
@@ -1138,39 +1129,6 @@ def found(source: Source, gate: Gate, test: bool) -> Found:
     return Found(source.path, gate.line + 1, gate.what, source.lines[gate.line].strip(), test)
 
 
-def read_allowlist(path: Path) -> dict[str, int]:
-    allowed = {}
-    if not path.exists():
-        return allowed
-    for number, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-        line = raw.split("#", 1)[0].strip()
-        if not line:
-            continue
-        name, _, count = line.rpartition(" ")
-        if not name or not count.isdigit():
-            raise SystemExit(f"{path}:{number}: expected `<file> <count>`, found {raw!r}")
-        allowed[name.strip()] = int(count)
-    return allowed
-
-
-HEADER = """\
-# platform-check's allowlist (build/checks/platform_check.py): each file
-# that still holds desktop-platform conditionals outside the homes (or in a
-# home's tests), with how many. A file's count may only fall, and a file
-# not listed may hold none.
-# The lead writes it when landing, never a work package:
-#     python3 build/checks/platform_check.py --write-allowlist
-"""
-
-
-def write_allowlist(path: Path, result: Result) -> None:
-    if not path.exists():
-        # Deleting it turned the check strict, for good.
-        raise SystemExit(f"platform-check: there is no {path}, so the check is strict; it is not written again")
-    lines = [f"{name} {len(found)}\n" for name, found in sorted(result.violations.items())]
-    path.write_text(HEADER + "".join(lines), encoding="utf-8", newline="\n")
-
-
 def missing_inputs(root: Path, tracked: Path) -> list[str]:
     if not tracked.exists():
         raise SystemExit(f"platform-check: no {tracked}; build/checks/inputs.py writes it, and `just test` runs that first")
@@ -1186,84 +1144,56 @@ def show(found: Found, kind: str | None = None) -> str:
     return f"  {found.path}:{found.line}: {kind}: {what}"
 
 
-def check(root: Path, allowlist: Path, strict: bool = False, listing: bool = False, tracked: Path | None = None) -> int:
+def check(root: Path, listing: bool = False, tracked: Path | None = None) -> int:
     if tracked is not None:
         missing = missing_inputs(root, tracked)
         if missing:
-            print("platform-check: tracked Rust files the check was not given (add their crate to the root BUCK's _CRATES):")
+            print("platform-check: tracked Rust files the check was not given (a crate build/crates.bzl lacks: list it in Cargo.toml's members and run `just buckify`):")
             for name in missing[:20]:
                 print(f"  {name}")
             return 1
     result = scan(root)
-    # The switch to strict: with the allowlist gone, nothing is allowed.
-    strict = strict or not allowlist.exists()
-    allowed = read_allowlist(allowlist)
-    failed = False
-    over, lower, stale = [], [], []
-    for name, found in sorted(result.violations.items()):
-        limit = allowed.get(name, 0)
-        if len(found) > limit:
-            over.append((name, found, limit))
-        elif len(found) < limit:
-            lower.append((name, len(found), limit))
-    for name, limit in sorted(allowed.items()):
-        if name not in result.violations:
-            stale.append((name, 0, limit))
-    if over:
-        failed = True
-        print("platform-check: desktop-platform conditionals outside the homes (or in their tests), over the allowlist")
-        print("(move them into a home, docs/TESTING.md \"Holding a test back on Windows\"; never raise the allowlist):")
-        for name, found, limit in over:
-            print(f"{name}: {len(found)}, allowlist {'holds ' + str(limit) if limit else 'has none'}")
+    if result.violations:
+        print("platform-check: desktop-platform conditionals outside the homes (or in their tests)")
+        print("(move them into a home, docs/TESTING.md \"Holding a test back on Windows\"):")
+        for name, found in sorted(result.violations.items()):
+            print(f"{name}: {len(found)}")
             if not listing:
                 for f in found:
                     print(show(f))
+    if result.ignores:
+        print("platform-check: tests ignored on Windows; fix them, or compile them out naming what Windows leaves out:")
+        if not listing:
+            for f in result.ignores:
+                print(show(f, "ignore"))
     if listing:
         for name, found in sorted(result.violations.items()):
             for f in found:
                 print(show(f))
         for f in result.ignores:
             print(show(f, "ignore"))
+        for f in result.marked:
+            print(show(f, "out of scope on Windows"))
         for kind, f in result.by_nature:
             print(show(f, kind))
-    if lower or stale:
-        print("platform-check: allowlist entries the tree is under (the lead lowers them with --write-allowlist):")
-        for name, count, limit in lower + stale:
-            print(f"  {name}: {count}, allowlist {limit}")
     total = sum(len(f) for f in result.violations.values())
     tests = sum(1 for found in result.violations.values() for f in found if f.test)
-    listed = f"allowlist {len(allowed)} entries, {sum(allowed.values())} in all" if allowlist.exists() else "no allowlist"
     print(
         f"platform-check: {total} desktop-platform conditionals held ({tests} in tests) "
-        f"in {len(result.violations)} files; {listed}; "
+        f"in {len(result.violations)} files; "
         f"{len(result.ignores)} `ignore = \"windows: ...\"`; {len(result.marked)} gates out of scope on Windows; "
-        f"{len(result.by_nature)} gates only on one OS by nature" + ("; strict" if strict else "")
+        f"{len(result.by_nature)} gates only on one OS by nature"
     )
-    if strict:
-        if allowed or total or result.ignores:
-            print("platform-check --strict: the allowlist must be empty, and nothing may be ignored on Windows")
-            for f in result.ignores:
-                print(show(f, "ignore"))
-            failed = True
-    return 1 if failed else 0
+    return 1 if total or result.ignores else 0
 
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--strict", action="store_true", help="also fail on any allowlist entry or ignore")
     parser.add_argument("--list", action="store_true", help="print every conditional counted")
-    parser.add_argument("--write-allowlist", action="store_true", help="write the allowlist from the tree")
     parser.add_argument("--root", type=Path, default=ROOT)
-    parser.add_argument("--allowlist", type=Path)
     parser.add_argument("--tracked", type=Path)
     args = parser.parse_args(argv)
-    allowlist = args.allowlist or (args.root / "build/checks/platform-allowlist.txt")
-    if args.write_allowlist:
-        result = scan(args.root)
-        write_allowlist(allowlist, result)
-        print(f"platform-check: wrote {allowlist} ({len(result.violations)} files, {sum(len(f) for f in result.violations.values())} conditionals)")
-        return 0
-    return check(args.root, allowlist, strict=args.strict, listing=args.list, tracked=args.tracked)
+    return check(args.root, listing=args.list, tracked=args.tracked)
 
 
 if __name__ == "__main__":

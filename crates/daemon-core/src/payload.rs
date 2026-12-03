@@ -323,7 +323,6 @@ pub fn report_envelope(
 ) -> wire::Envelope {
     wire::Envelope {
         id: report.id,
-        context: None,
         from: Some(wire::Sender {
             value: Some(wire::sender::Value::Agent(wire::AgentSender {
                 agent: Some(wire::AgentRef {

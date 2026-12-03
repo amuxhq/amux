@@ -26,7 +26,7 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 70310000-0000-4000-8000-000000000000 Prompt { text: [Text("ask me three things")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(4000), outcome: Completed, detail: "", answer: None, open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(4000), outcome: Completed, open: true, loading: false, unreachable: false, failed: false })
      3 t1 [Answered: Color = Blue note="the blue of the logo"; Fruit = (skipped); Tools = Hammer, Saw note="both, for the shelf" skipped=1] Ask(Questions { questions: [QuestionView { header: "Color", question: "Which color do you prefer?", header_runs: ["Color"], question_runs: ["Which color do you prefer?"], multi_select: false, options: [OptionView { label: "Red", description: "The color red", pre…
      4 t2 [Replied: Color = Red; Fruit = (skipped); Tools = (skipped) skipped=2 reply="Pick whatever matches the old page."] Ask(Questions { questions: [QuestionView { header: "Color", question: "Which color do you prefer?", header_runs: ["Color"], question_runs: ["Which color do you prefer?"], multi_select: false, options: [OptionView { label: "Red", description: "The color red", preview: "", recom…
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }

@@ -908,7 +908,6 @@ struct RowCellView: View {
             ChatRowView(
                 row: row, expanded: model.isExpanded(row.id),
                 rail: RailJoin.of(row, next: model.row(below: row.id)),
-                closing: model.closing(under: row.id),
                 opened: model.opened(by: row),
                 groupState: row.group.flatMap(model.state(of:)),
                 toggle: { model.toggle(row.id) },
@@ -981,7 +980,9 @@ private struct RenameCard: View {
 
     private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
     /// Why the host would refuse the name, said while it is typed.
-    private var problem: AgentNameProblem? { Bridge.agentNameProblem(trimmed) }
+    private var problem: AgentNameProblem? {
+        Bridge.request(.agentNameProblem(trimmed), as: AgentNameProblem?.self).answer ?? nil
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {

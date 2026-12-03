@@ -135,7 +135,7 @@ that run in both modes are the `simnet` crate's tests: its integration binary ru
 just sim                         # every simulated story, a few seeds each
 just sim --seeds 300 <name>      # 300 seeds of each story whose test name contains <name>
 just sim --seed 17 <name>        # exactly the failing seed, as a failure prints it
-just sim --seeds 2000            # thousands of seeds per story, as the nightly walks them
+just sim --seeds 2000            # thousands of seeds per story
 ```
 
 Under `cargo nextest run` the same switch is the environment: `TESTNET_MODE=simulated`, with `TESTNET_SEEDS=N` or
@@ -144,7 +144,7 @@ Under `cargo nextest run` the same switch is the environment: `TESTNET_MODE=simu
 ## Holding a test back on Windows
 
 A test runs on every desktop platform. Windows leaves out a short list of features by choice: the wt workspace
-backend, the browser extension's native host, SSH with a Windows machine at the far end, Arm64 release artifacts, and the terminal client beyond its free fixes. A test of one of
+backend, the browser extension's native host, SSH with a Windows machine at the far end, Arm64 release artifacts, and the terminal client (`tui`, whose targets Windows doesn't build at all). A test of one of
 those may be compiled out on Windows, and its gate says which:
 
 ```rust
@@ -183,7 +183,7 @@ So that a test needs no gate, the harness does each platform-shaped thing one wa
 | A test that | Uses |
 | --- | --- |
 | checks, kills, freezes or thaws a process | `os::process::ProcessRef` (`open`, `alive`, `kill`, `suspend`, `resume`), never `kill -0`, `pkill`, `libc::kill` or `taskkill`; an agent's process is the one serving its `private/agent.sock` (`Net::agent_process`, node's `support::agent_process`) |
-| kills an agent the way the daemon does, with everything it started, or asks whether any process naming a directory still runs | amux's `support::kill_group` (`ProcessRef::kill` of the agent, then SIGKILL to what is left of its process group where there is a `pkill`; what the agent started ends with it, as its family) and `support::running_mentioning` (`pgrep -f` where there is one, else the CIM process table): the one place a test asks the OS's own tools, since what they answer is the process tree and command lines, which `ProcessRef` does not see |
+| kills an agent the way the daemon does, with everything it started, or asks whether any process naming a directory still runs | amux's `support::kill_group` (`ProcessRef::kill_group`: SIGKILL to the agent's process group and the agent, pinned; what the agent started ends with it, as its family), `ProcessRef::kill_tree` for a process with nothing set up at its start (its group and what runs below it now), and `os::testing::processes`, re-exported as `running_mentioning` and `kill_mentioning` (`pgrep -f` and `pkill -f` where there are, else the process table read directly) for what a failed test leaves where no pid leads: the one place a test asks the OS's own tools, since what they answer is command lines, which `ProcessRef` does not see |
 | hands a child the activation pipe, as a supervisor does | `os::testing::pipe::pipe`, whose ends are files for `os::process::set_inheritable` and `raw_for_child` |
 | asks whether a lock is held | `os::lock::FileLock::held` |
 | holds Windows to showing no window | `os::testing::desktop`: `visible_windows` lists the top-level windows on the test's desktop whose own style shows them (`IsWindowVisible` is false for every window on the desktop of Buck's non-interactive task), each with its owner's pid and program; `job_members` the processes of the job Buck's runner put the test in, which nothing it starts can leave; `show_a_window` a window of the test's own, to see that a watch sees one; `Unsupported` on Unix. `amux/tests/windows_install.rs` samples them throughout its run and fails on any new window of its job's, or of Windows Terminal, which hosts a new console outside any job |
@@ -206,25 +206,20 @@ The same rule holds the code: desktop-platform conditionals (`cfg(unix)`, `cfg(w
 `target_family`, `std::os::unix`, `std::os::windows`, `libc::`, `windows_sys::`) live in the homes named for
 platform code: `crates/os`, agent-dir's `local_socket`, node's `platform` and the supervisor's
 `login` and `keep_awake`, the terminal client's `platform`, the phone bridges (`app-ffi`, `app-jni`), the
-launcher, and two harnesses' own `src/platform/` (provider-fakes' tool-shell sessions, qualification's
-performance readers). A home's tests are held like any other test, since they test the API callers use without `cfg`; only a home's file for one OS (`process/unix.rs`) may gate the tests of its own code. So a home's shared `tests.rs` holds what is true on every OS, with no gate, and a test of one OS's mechanism (a Job Object, a reused pid) sits in that OS's own module beside its code, declared there with `#[cfg(test)] mod tests;` (`process/windows/tests.rs`, or `signal/windows_tests.rs` named by `#[path]` from `signal/windows.rs`), with the roles and helpers only that OS has, which the shared tests reach through `imp::tests`. Elsewhere, a module gated whole for a feature Windows leaves out carries the same comment, on a gate that leaves it out of a Windows build (`cfg(not(windows))`, never `cfg(windows)`). The mobile
+launcher, and qualification's own `src/platform/` (its performance readers). A home's tests are held like any other test, since they test the API callers use without `cfg`; only a home's file for one OS (`process/unix.rs`) may gate the tests of its own code. So a home's shared `tests.rs` holds what is true on every OS, with no gate, and a test of one OS's mechanism (a Job Object, a reused pid) sits in that OS's own module beside its code, declared there with `#[cfg(test)] mod tests;` (`process/windows/tests.rs`, or `signal/windows_tests.rs` named by `#[path]` from `signal/windows.rs`), with the roles and helpers only that OS has, which the shared tests reach through `imp::tests`. Elsewhere, a module gated whole for a feature Windows leaves out carries the same comment, on a gate that leaves it out of a Windows build (`cfg(not(windows))`, never `cfg(windows)`). The mobile
 axis (`target_os = "ios"`, `target_os = "android"`) is a product choice and may appear anywhere, and so may
 `cfg!(windows)` read as a value, such as a default editor or a path separator, rather than as the condition of a
 statement.
 
 `just platform-check` holds both rules ([`build/checks/platform_check.py`](../build/checks/platform_check.py) says
-exactly what it counts, and what it takes for test code and for `cfg!` read as data). It is strict: no file
-outside the homes holds a conditional, and no test is ignored on Windows. While the code moved into its homes, the
-check compared each file with an allowlist (`build/checks/platform-allowlist.txt`, a count per file of what the
-tree held when the check arrived, only ever lowered); Phase 6 emptied it and deleted the file, and with no
-allowlist the check is strict however it runs, so `just premerge`, through its Buck2 test `//:platform-check`,
-holds every change to it, and `--write-allowlist` refuses to write the file again. Every gate out of scope on
-Windows or only one OS has by nature is counted, and `--list` prints them.
+exactly what it counts, and what it takes for test code and for `cfg!` read as data): no file outside the homes holds
+a conditional, and no test is ignored on Windows. `just premerge` runs it through its Buck2 test
+`//:platform-check`. Every gate out of scope on Windows or only one OS has by nature is counted, and `--list` prints
+them.
 
 ```sh
 just platform-check                    # the check, through Buck2
-just platform-check --list             # every conditional it counts, and each gate only one OS has
-just platform-check --strict           # the same, as it always is with no allowlist
+just platform-check --list             # every conditional it counts, and each gate out of scope or only one OS has
 ```
 
 ## Where a suite lives
@@ -264,14 +259,14 @@ The runner sets `AMUX_TEST_RUNNER=1` for every test. On Windows, test support th
 `os::testing::require_test_runner` and refuses to run without it: run by hand on a desktop, those processes would
 open windows there, where Buck runs tests in a non-interactive task. The test net's shared start
 (`Net::start_with`) and its process hosts do not, since `testnet serve` and `testnet ctl up` start them for a person
-driving a net by hand. CI's nextest lanes set it too
-(`scripts/test-binaries.sh`, when `CI` is set). Run them with `just test-windows`.
+driving a net by hand. Run them with `just test-windows`.
 
-CI's Linux gate runs them through Buck2 on the build host. Its macOS and Windows runners have no Buck2 yet, so they
-run the same tests under [cargo-nextest](https://nexte.st), configured in
-[`.config/nextest.toml`](../.config/nextest.toml) to the same bounds, through `just cargo-test` (`brew install
-cargo-nextest`; the Nix dev shell has it). There a setup script
-([`scripts/test-binaries.sh`](../scripts/test-binaries.sh)) builds the binaries the tests start before any test runs.
+CI runs them through Buck2 too: the Linux gate on the build host, the macOS jobs on the runner, the Windows job on a
+Windows worker of its own ([CI](CI.md)). What still tests under Cargo (the models' nightly run, `just sim`, `just
+coverage`; not the pointer checks or the sanitizers, which use `cargo test`) runs under [cargo-nextest](https://nexte.st), configured in
+[`.config/nextest.toml`](../.config/nextest.toml) to the same bounds (`brew install cargo-nextest`; the Nix dev shell
+has it), whose setup script ([`scripts/test-binaries.sh`](../scripts/test-binaries.sh)) builds the binaries the tests
+start before any test runs.
 
 Nothing runs documentation tests. The Buck2 prelude runs them only with its nightly features on, which puts every Rust
 compile of the build in that mode, changing every compile's cache key, for what were five examples. So a code block in
@@ -286,7 +281,6 @@ just test-crate interpret                  # one crate
 just test //crates/store:                  # the store's reader and writer suite, retention and SQLite file
 just test //crates/ui-state:               # the client model spec
 just test-tui                              # terminal presentation and goldens
-just offline-test                          # workspace tests with isolated config and no network (Linux)
 just journey terminal reach-host           # one terminal journey
 just journey terminal all                  # every terminal story, one line each, keeps going after a failure
 just test //crates/testnet:terminal-journeys   # the same as a cached test, as `just premerge` runs them
@@ -413,9 +407,11 @@ Two checks enforce the rules ([`scripts/quarantine.py`](../scripts/quarantine.py
    with unrelated code changes or test deletions. Containment lands as a standalone commit off `origin/main`; feature
    branches then run `just merge-main`.
 
-The Nightly workflow probes every quarantined test ten times under load (`scripts/nightly.py quarantine`, non-blocking)
-to report passing (`10/10`, candidate for 50–100 round verification), flaking, and hard-broken (`0/10`) tests alongside
-the soft budget (`<= 5` tests, `<= 14` days).
+The Nightly workflow probes every quarantined test ten times under load (`scripts/nightly.py quarantine`) to report
+passing (`10/10`, candidate for 50–100 round verification), flaking, and hard-broken (`0/10`) tests alongside the soft
+budget (`<= 5` tests, `<= 14` days); a hard-broken test fails the job. The probe builds through Buck2 like any test run,
+so it needs the build host: the job joins the tailnet as CI's Linux gate does, with the same repository secrets and
+`BUILD_HOST` variable, and runs each test on the runner in the full dev shell ([CI](CI.md#nightlies)).
 Dedicated triage/fix passes inspect `just quarantine list` and resolve each entry by fixing the root cause (proven with
 50–100 passes of `just flaky --load --ignored`), moving coverage to a deterministic boundary (`DrivenClock`, simulated
 `simnet`, or `crates/models`), or deleting it with boundary-coverage justification.
@@ -459,7 +455,7 @@ targets re-records every Rust golden in the table.
 | View data goldens | `crates/ui-view/tests/goldens` | `just goldens //crates/ui-view:integration` |
 | Terminal component goldens (text plus style map) | `crates/tui/tests/golden` | `just goldens //crates/tui:unit //crates/tui:integration` |
 | Fake-provider scripts and served topologies | `journeys/scripts`, `journeys/topologies` | by hand |
-| Journey screen goldens: terminal frames and styles, phone element geometry | `journeys/goldens/terminal/<story>`, `journeys/goldens/phone/<story>`, `journeys/goldens/android/<story>` | `UPDATE_JOURNEY_GOLDENS=1` |
+| Journey screen goldens: terminal frames and styles, phone element geometry | `journeys/goldens/terminal/<story>`, `journeys/goldens/phone/<story>`, `journeys/goldens/android/<story>` | `UPDATE_JOURNEY_GOLDENS=1`; every terminal story with `just goldens //crates/testnet:terminal-journeys`, one with `UPDATE_JOURNEY_GOLDENS=1 just journey terminal <story>` |
 | Performance baselines | `perf/baselines` | `just perf --baseline` and `just ios perf --baseline`; see [Performance](PERFORMANCE.md) |
 
 The recordings and live captures are read by the protocol crates' strict decode tests (every message decodes to a

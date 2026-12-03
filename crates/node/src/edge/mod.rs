@@ -31,12 +31,11 @@ use std::sync::{Arc, Mutex, Weak};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
+pub(crate) use account::Account;
 use account::Binding;
-pub(crate) use account::{Account, AccountCredentials};
 pub use cloud::UDP_BLOCKED_MEMORY;
 use futures_util::stream;
 use link_layer::ProfileCore as _;
-use link_layer::auth::CredentialProvider;
 use link_layer::discovery::{Advertisement, Discovery, FoundHosts, local_pairing_addrs};
 use link_layer::dispatcher::TunnelDispatcher;
 use link_layer::identity::{DeviceIdentity, IdentityError};
@@ -126,8 +125,8 @@ pub struct EdgeOptions {
     pub interfaces: Option<Vec<std::net::IpAddr>>,
     /// How this host's links notice a silent peer.
     pub liveness: link_layer::identity::LinkLiveness,
-    /// The OAuth client a sign-in ticket a paired host hands this device is
-    /// redeemed under: the daemon's own, or the phone's.
+    /// The client kind a sign-in ticket a paired host hands this device is
+    /// redeemed as: the daemon's own, or the phone's.
     pub sign_in_client: String,
 }
 
@@ -192,7 +191,7 @@ impl Default for EdgeOptions {
             cloud: CloudOptions::default(),
             interfaces: None,
             liveness: Default::default(),
-            sign_in_client: link_layer::auth::oauth::CLI_CLIENT_ID.to_owned(),
+            sign_in_client: link_layer::auth::session::CLI_CLIENT_ID.to_owned(),
         }
     }
 }
@@ -308,7 +307,7 @@ pub struct Edge {
     advert: Arc<Mutex<Option<Advertisement>>>,
     /// The one-tap sign-in offers this profile made and was made.
     sign_in_offers: sign_in_offers::SignInOffers,
-    /// The OAuth client this device signs in as when it redeems a ticket a
+    /// The client kind this device signs in as when it redeems a ticket a
     /// paired host offered it.
     sign_in_client: String,
     found: Arc<FoundHosts>,
@@ -982,36 +981,26 @@ impl Edge {
         &self.analytics
     }
 
-    /// A bearer for the account service, for a client that calls it on the
-    /// account's behalf: the profile's stored opaque session token.
-    pub async fn access_token(
-        &self,
-    ) -> Result<link_layer::auth::AccessToken, link_layer::auth::AuthError> {
-        match self.credentials() {
-            Some(credentials) => credentials.access_token().await,
-            None => Err(link_layer::auth::AuthError::Unauthenticated),
-        }
+    /// The bearer for the account service, for a client that calls it on the
+    /// account's behalf: the profile's stored opaque session token, or none
+    /// while signed out.
+    pub fn session_token(&self) -> Option<String> {
+        self.account.session_token()
     }
 
-    /// Who a push goes through: none for a profile with no account.
+    /// Who a push goes through: none for a profile that is not signed in.
     pub(crate) fn push_cloud(&self) -> Option<crate::outbox::PushCloud> {
         Some(crate::outbox::PushCloud {
             url: self.account.service()?.as_str().to_owned(),
-            credentials: self.credentials()?,
-        })
-    }
-
-    fn credentials(&self) -> Option<Arc<dyn CredentialProvider>> {
-        self.account.wants_cloud().then(|| {
-            Arc::new(AccountCredentials(self.account.clone())) as Arc<dyn CredentialProvider>
+            session_token: self.account.session_token()?,
         })
     }
 
     /// Starts the cloud link if the profile is signed in and none runs.
     pub(crate) async fn start_cloud(&self) {
-        let Some(credentials) = self.credentials() else {
+        if !self.account.wants_cloud() {
             return;
-        };
+        }
         let Some(cloud_url) = self.account.service() else {
             return;
         };
@@ -1033,7 +1022,6 @@ impl Edge {
         *cloud = Some(establish_cloud_link(
             cloud_url,
             self.account.clone(),
-            credentials,
             self.dir.clone(),
             self.clock.clone(),
             connector,

@@ -19,31 +19,6 @@ enum class HomeScope {
     Closed,
 }
 
-/** Reach group matching how Computers lists paired hosts. */
-enum class HostReachGroup {
-    OnThisNetwork,
-    ThroughTheRelay,
-    Away,
-    Offline,
-}
-
-fun HostView.reachGroup(): HostReachGroup {
-    if (candidate) {
-        return if (addrs.isEmpty()) HostReachGroup.ThroughTheRelay else HostReachGroup.OnThisNetwork
-    }
-    return when (val current = reach) {
-        is Reach.Online -> {
-            if (current.value == RouteKind.Direct) {
-                HostReachGroup.OnThisNetwork
-            } else {
-                HostReachGroup.ThroughTheRelay
-            }
-        }
-        Reach.Away -> HostReachGroup.Away
-        is Reach.Offline -> HostReachGroup.Offline
-    }
-}
-
 val HostView.isOnline: Boolean
     get() = reach is Reach.Online
 
@@ -182,13 +157,10 @@ data class HostsTabState(
     val discovered: List<HostView> = emptyList(),
     val accountPro: Boolean? = null,
     val awayHostName: String? = null,
-    val connectingHostIds: Set<List<Int>> = emptySet(),
     val foundButUnreachableIds: Set<List<Int>> = emptySet(),
     val wentOfflineAtMs: Map<List<Int>, Long> = emptyMap(),
     val nowMs: Long = 0L,
-) {
-    fun isConnecting(host: HostView): Boolean = host.hostId in connectingHostIds
-}
+)
 
 /** Actions emitted by [HostsTab]. */
 sealed interface HostsAction {

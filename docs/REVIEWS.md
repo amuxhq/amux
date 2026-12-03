@@ -41,7 +41,7 @@ repository, and every git call it makes runs with one pinned configuration
 | The calls, addressed to the agent's host | `AgentReviews` in [`crates/client/src/reviews.rs`](../crates/client/src/reviews.rs), from `Agent::reviews()` |
 | Fetching, caching and following the row | `ui_runtime::review::Review` in [`crates/ui-runtime/src/review.rs`](../crates/ui-runtime/src/review.rs) ([the client](CLIENT.md#the-drivers)) |
 | The page as rows, changed words, the chip | `review_page`, `anchor` and `review_chip` in [`crates/ui-view/src/review_page.rs`](../crates/ui-view/src/review_page.rs), [`changed_words.rs`](../crates/ui-view/src/changed_words.rs) |
-| The apps' page | `app_runtime::ReviewSession` ([`crates/app-runtime/src/review.rs`](../crates/app-runtime/src/review.rs)), the bridge's `review_*` on `app_bridge::AmuxChat` ([`crates/app-bridge/src/lib.rs`](../crates/app-bridge/src/lib.rs)), wrapped as the C ABI's `amux_review_*` ([`crates/app-ffi/src/review.rs`](../crates/app-ffi/src/review.rs), [embedding](EMBEDDED.md#the-c-abi-in-outline)) and the JNI's `NativeBridge.review*` ([`crates/app-jni/src/lib.rs`](../crates/app-jni/src/lib.rs)), Swift's `ReviewSession` in `AmuxCore` |
+| The apps' page | `app_runtime::ReviewSession` ([`crates/app-runtime/src/review.rs`](../crates/app-runtime/src/review.rs)), the review cases of the chat's `ChatRequest` and `ChatAct` ([`crates/app-runtime/src/values.rs`](../crates/app-runtime/src/values.rs)), answered on `app_bridge::AmuxChat` ([`crates/app-bridge/src/lib.rs`](../crates/app-bridge/src/lib.rs)) and asked through the chat's request and act calls in the C ABI ([embedding](EMBEDDED.md#the-c-abi-in-outline)) and the JNI, Swift's `ReviewSession` in `AmuxCore` |
 | Drawing it | the terminal's [`crates/tui/src/chat/review.rs`](../crates/tui/src/chat/review.rs) ([terminal](TERMINAL.md#the-review-page)), the Mac's `ReviewPagePane` ([Mac](MAC.md#the-main-window)), the iPhone's `ReviewScreen` and `ReviewRows` ([selecting lines](IOS.md#selecting-a-range-in-a-diff-is-a-uikit-hold)), Android's `ReviewScreen` and `ReviewRows` ([selecting lines](ANDROID.md#visual-design-and-android-conventions)) |
 | Caps and their reasons | [parameters](PARAMETERS.md) |
 
@@ -537,8 +537,9 @@ Mac and the iPhone exactly as the rows are placed:
   longest common subsequence over words, since every client builds the view
   layer.
 - **The apps** hold an `app_runtime::ReviewSession` per open page, reached
-  through the bridge's `amux_review_*` calls, and Swift's `ReviewSession`
-  draws the page it is handed and asks for what it says it still needs.
+  through the review cases of the chat's requests and acts on the bridge,
+  and Swift's `ReviewSession` draws the page it is handed and asks for what
+  it says it still needs.
 - **What each client draws** is on its own page: the terminal's keys and
   layout ([terminal](TERMINAL.md#the-review-page)), the Mac's tool window
   ([Mac](MAC.md#the-main-window)), and the iPhone's line selection

@@ -116,6 +116,7 @@ import sh.amux.values.FormField
 import sh.amux.values.FormProblem
 import sh.amux.values.FormValue
 import sh.amux.values.Git
+import sh.amux.values.HostGroup
 import sh.amux.values.HostView
 import sh.amux.values.Identity
 import sh.amux.values.InputState
@@ -139,6 +140,7 @@ import sh.amux.values.Roster
 import sh.amux.values.RouteKind
 import sh.amux.values.Row
 import sh.amux.values.RowKind
+import sh.amux.values.RowState
 import sh.amux.values.SecondLine
 import sh.amux.values.SectionKind
 import sh.amux.values.Segment
@@ -214,12 +216,12 @@ class ShellTest {
         val laptop = HostView(
             hostId = laptopId.bytes,
             link = 0L,
-            sameNetwork = false,
             name = "laptop",
             local = false,
             trusted = false,
             candidate = true,
             reach = Reach.Online(RouteKind.Direct),
+            group = HostGroup.Local,
             addrs = listOf("192.168.1.4:4433"),
             relayOnly = false,
             pairingOpen = true,
@@ -278,12 +280,12 @@ class ShellTest {
         val discoveredHost = HostView(
             hostId = hostId.bytes,
             link = 0L,
-            sameNetwork = false,
             name = "ipv6-desk",
             local = false,
             trusted = false,
             candidate = true,
             reach = Reach.Online(RouteKind.Direct),
+            group = HostGroup.Local,
             addrs = listOf("[2001:db8::1]:4433"),
             relayOnly = false,
             pairingOpen = true,
@@ -321,12 +323,12 @@ class ShellTest {
         val desk = HostView(
             hostId = hostId.bytes,
             link = 0L,
-            sameNetwork = false,
             name = "desk",
             local = false,
             trusted = false,
             candidate = true,
             reach = Reach.Online(RouteKind.Direct),
+            group = HostGroup.Local,
             addrs = listOf("192.168.1.9:4433"),
             relayOnly = false,
             pairingOpen = true,
@@ -374,12 +376,12 @@ class ShellTest {
         val desk = HostView(
             hostId = hostId.bytes,
             link = 0L,
-            sameNetwork = false,
             name = "desk",
             local = false,
             trusted = true,
             candidate = false,
             reach = Reach.Online(RouteKind.Direct),
+            group = HostGroup.Direct,
             addrs = listOf("192.168.1.9:4433"),
             relayOnly = false,
             pairingOpen = false,
@@ -396,6 +398,7 @@ class ShellTest {
                 provider = "claude",
                 providerName = "Claude",
                 attention = Attention.Idle,
+                state = RowState.Idle,
                 cwd = "/Users/ada/source/amux",
                 phaseSinceMs = 1_000L,
                 host = "desk",
@@ -491,8 +494,8 @@ class ShellTest {
             count = 1L,
             body = AskBody.Command("cargo test", "", "Verify build", ""),
             choices = listOf(
-                Choice(ChoiceOutcome.AllowOnce, primary = true, takesNote = false),
-                Choice(ChoiceOutcome.Deny, primary = false, takesNote = false),
+                Choice(ChoiceOutcome.AllowOnce, primary = true, takesNote = false, refuses = false),
+                Choice(ChoiceOutcome.Deny, primary = false, takesNote = false, refuses = true),
             ),
             replyInstead = false,
             stopsTurn = true,
@@ -526,12 +529,12 @@ class ShellTest {
         val desk = HostView(
             hostId = hostId.bytes,
             link = 0L,
-            sameNetwork = false,
             name = "desk",
             local = false,
             trusted = true,
             candidate = false,
             reach = Reach.Online(RouteKind.Direct),
+            group = HostGroup.Direct,
             addrs = listOf("192.168.1.9:4433"),
             relayOnly = false,
             pairingOpen = false,
@@ -551,6 +554,7 @@ class ShellTest {
             provider = "claude",
             providerName = "Claude",
             attention = Attention.Idle,
+            state = RowState.Idle,
             cwd = "/Users/ada/source/amux",
             phaseSinceMs = 1_000L,
             host = "desk",
@@ -832,7 +836,7 @@ class ShellTest {
             position = 1L,
             count = 1L,
             body = AskBody.Command("echo first", "", "First ask", ""),
-            choices = listOf(Choice(ChoiceOutcome.AllowOnce, primary = true, takesNote = false)),
+            choices = listOf(Choice(ChoiceOutcome.AllowOnce, primary = true, takesNote = false, refuses = false)),
             replyInstead = false,
             stopsTurn = true,
             defaultToNo = false,
@@ -1389,7 +1393,6 @@ class ShellTest {
     }
 
     private class FakeShellChatBridge : ChatBridge {
-        override val attachmentLimit: Long = 64L * 1024L * 1024L
         override fun commandMatches(commands: List<CommandView>, draft: String): List<CommandMatch> = emptyList()
         override fun pastesAsAttachment(text: String): Boolean = false
         override fun formProblems(fields: List<FormField>, values: List<FormValue>): List<FormProblem> = emptyList()

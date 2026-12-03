@@ -18,8 +18,8 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 prompt:70312d33 Prompt { text: [Text("Call the ask_the_operator tool from the spec tool server with the word kiwi, then reply with exactly what it returned.")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(4724), outcome: Completed, detail: "", answer: Some("message:1"), open: true, loading: false, unreachable: false, failed: false })
-     3 tool:call_920775116176871237 ToolCall { server: "", tool: "Run mcp_spec_ask_the_operator", fact: "", state: Succeeded, result: "" } run[tool:call_920775116176871237..tool:call_920775116176871237 x1 recent=0 RunCounts { commands: 0, edits: 0, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 1, denied: 0 }] decision=Decision { outcome: Allowed, granted: None, note: None }
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(4724), outcome: Completed, open: true, loading: false, unreachable: false, failed: false })
+     3 tool:call_920775116176871237 ToolCall { server: "", tool: "Run mcp_spec_ask_the_operator", fact: "", state: Succeeded, result: "" } run[..tool:call_920775116176871237 x1 recent=0] decision=Decision { outcome: Allowed, granted: None, note: None }
      4 message:1 Prose { text: [Text("Created At: 2026-11-20T20:16:20+01:00\nCompleted At: 2026-11-20T20:16:20+01:00\nelicitation cancel")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 9582, window_tokens: Some(1048576), percent: Some(0), near_full: false }) sign-in None

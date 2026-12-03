@@ -400,7 +400,8 @@ async fn an_ingested_cause_survives_a_daemon_that_died_before_marking() {
         }),
         incarnation_end: Some(wire::IncarnationEnd {
             cause: ExitCause::ProviderExited as i32,
-            detail: Some("exit code 3".into()),
+            exit_code: Some(3),
+            ..Default::default()
         }),
         ..Default::default()
     };
@@ -427,8 +428,8 @@ async fn an_ingested_cause_survives_a_daemon_that_died_before_marking() {
         let row = store.agent(&key).unwrap().unwrap();
         assert_eq!(row.lifecycle, Lifecycle::Live as i32, "not marked exited");
         assert_eq!(
-            (row.exit_cause, row.exit_detail.as_deref()),
-            (ExitCause::ProviderExited as i32, Some("exit code 3")),
+            (row.exit_cause, row.exit_code),
+            (ExitCause::ProviderExited as i32, Some(3)),
             "the ingested step put its cause on the row"
         );
     }
@@ -446,8 +447,8 @@ async fn an_ingested_cause_survives_a_daemon_that_died_before_marking() {
     assert_eq!(row.lifecycle, Lifecycle::Exited as i32);
     assert_eq!(row.ingest_cursor, written, "nothing was left to ingest");
     assert_eq!(
-        (row.exit_cause, row.exit_detail.as_deref()),
-        (ExitCause::ProviderExited as i32, Some("exit code 3")),
+        (row.exit_cause, row.exit_code),
+        (ExitCause::ProviderExited as i32, Some(3)),
         "the sweep keeps the agent's own cause"
     );
     drop(runtime);
@@ -854,7 +855,7 @@ async fn resume_writes_the_next_spec_and_waits_for_a_dying_process() {
                     id,
                     Some(wire::Bootstrap {
                         of: Some(wire::bootstrap::Of::Prompt(wire::PromptSubmission {
-                            continued: false,
+                            experimental: Default::default(),
                             input_id: b"p1".to_vec(),
                             prompt: Some(wire::PromptInput {
                                 text: "carry on".into(),
@@ -1666,10 +1667,10 @@ async fn agent_cause_reaches_the_row() {
     let drained = runtime.agent(drains).await.unwrap();
     assert_eq!(drained.lifecycle(), Lifecycle::Exited);
     assert_eq!(drained.exit_cause(), ExitCause::DaemonLost);
-    assert_eq!(drained.exit_detail(), None);
+    assert_eq!(drained.exit_words(), None);
     let orphan = runtime.agent(orphaned).await.unwrap();
     assert_eq!(orphan.exit_cause(), ExitCause::Orphaned);
-    assert_eq!(orphan.exit_detail(), None);
+    assert_eq!(orphan.exit_words(), None);
     drop(runtime);
     daemon.shutdown().await.unwrap();
 }

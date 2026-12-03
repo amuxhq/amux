@@ -258,23 +258,26 @@ final class TranscriptListTests: XCTestCase {
         XCTAssertEqual(top("m29") ?? .nan, aboveTop, accuracy: 0.5, "closing moved the row above")
     }
 
-    func testNewClosingWordsUnderAnUnchangedAnswerMeasureItAgain() {
+    func testNewClosingWordsUnderAnAnswerMeasureItAgain() {
         // A chat read again whole can give a finished turn other closing
-        // words while its answer, which they draw under, reads as it did.
-        // The answer's height moves with the words, in the open list and
-        // in the next list made for the chat, which starts from the
-        // heights kept with the chat.
-        func line(_ detail: String) -> Row {
-            Row(
-                id: "turn-line:1", order: 1, atMs: 0,
-                kind: .turnLine(TurnLine(
-                    turn: 1, outcome: .exited, detail: detail, open: false, loading: false,
-                    unreachable: false, failed: false, answer: "a1", durationMs: 91_000)),
-                placement: .own, attention: false, decision: nil, group: nil, opens: nil, run: nil)
+        // words, which its answer carries and draws under it. The answer's
+        // height moves with the words, in the open list and in the next
+        // list made for the chat, which starts from the heights kept with
+        // the chat.
+        let line = Row(
+            id: "turn-line:1", order: 1, atMs: 0,
+            kind: .turnLine(TurnLine(
+                turn: 1, outcome: .exited, open: false, loading: false, unreachable: false, failed: false,
+                durationMs: 91_000)),
+            placement: .own, attention: false, closing: nil, decision: nil, group: nil, opens: nil, run: nil)
+        func answer(_ words: String) -> Row {
+            var answer = row("a1", 2)
+            answer.closing = TurnClosing(words: words, failed: false)
+            return answer
         }
         let long = Array(repeating: "Claude exited: exit code 1 after the process was killed", count: 4)
             .joined(separator: ", ")
-        let chat = StubChat(rows: [row("p0", 0), line("Claude exited"), row("a1", 2)], hasOlder: false)
+        let chat = StubChat(rows: [row("p0", 0), line, answer("Claude exited")], hasOlder: false)
         let model = ChatModel(source: chat)
         func answerHeight(_ list: FeedCoordinator, in model: ChatModel) -> CGFloat {
             list.view.frame = CGRect(x: 0, y: 0, width: 390, height: 600)
@@ -287,12 +290,12 @@ final class TranscriptListTests: XCTestCase {
         func list(_ model: ChatModel) -> FeedCoordinator {
             FeedCoordinator(model: model, environment: environment(), reported: ReportedElements())
         }
-        let fresh = ChatModel(source: StubChat(rows: [row("p0", 0), line(long), row("a1", 2)], hasOlder: false))
+        let fresh = ChatModel(source: StubChat(rows: [row("p0", 0), line, answer(long)], hasOlder: false))
         let measured = answerHeight(list(fresh), in: fresh)
         let open = list(model)
         XCTAssertLessThan(answerHeight(open, in: model), measured)
 
-        model.apply(chat.splice([line(long)], after: nil))
+        model.apply(chat.splice([answer(long)], after: nil))
         XCTAssertEqual(
             answerHeight(list(model), in: model), measured, "the next list took the height kept for other words")
         XCTAssertEqual(answerHeight(open, in: model), measured, "the open list kept the height for other words")
@@ -303,7 +306,7 @@ final class TranscriptListTests: XCTestCase {
         // chat drops its oldest rows as it goes.
         let kept = MeasuredRows()
         let environment = environment()
-        let join = RowJoin(rail: .none, closing: nil)
+        let join = RailJoin.none
         for id in ["m0", "m1", "m2"] {
             kept.keep(40, of: id, width: 390, environment: environment, revision: 1, join: join)
         }
@@ -373,14 +376,14 @@ private func row(_ id: String, _ order: UInt64) -> Row {
     Row(
         id: id, order: order, atMs: 0,
         kind: .prose(text: [.text(Markdown(words: id))], streaming: false, workingNote: false),
-        placement: .own, attention: false, decision: nil, group: nil, opens: nil, run: nil)
+        placement: .own, attention: false, closing: nil, decision: nil, group: nil, opens: nil, run: nil)
 }
 
 private func prose(_ id: String, _ order: UInt64, _ text: String) -> Row {
     Row(
         id: id, order: order, atMs: 0,
         kind: .prose(text: [.text(Markdown(words: text))], streaming: false, workingNote: false),
-        placement: .own, attention: false, decision: nil, group: nil, opens: nil, run: nil)
+        placement: .own, attention: false, closing: nil, decision: nil, group: nil, opens: nil, run: nil)
 }
 
 /// A finished turn's line.
@@ -388,9 +391,9 @@ private func turnLine(_ id: String, open: Bool = false, loading: Bool = false) -
     Row(
         id: id, order: 30, atMs: 0,
         kind: .turnLine(TurnLine(
-            turn: 1, outcome: .completed, detail: "", open: open, loading: loading, unreachable: false,
-            failed: false, answer: nil, durationMs: 91_000)),
-        placement: .own, attention: false, decision: nil, group: nil, opens: nil, run: nil)
+            turn: 1, outcome: .completed, open: open, loading: loading, unreachable: false,
+            failed: false, durationMs: 91_000)),
+        placement: .own, attention: false, closing: nil, decision: nil, group: nil, opens: nil, run: nil)
 }
 
 /// A running turn's earlier work, folded to its row.
@@ -398,14 +401,14 @@ private func earlierWork(_ id: String, open: Bool = false, loading: Bool = false
     Row(
         id: id, order: 30, atMs: 0,
         kind: .earlierWork(turn: 1, open: open, loading: loading, unreachable: false, failed: false),
-        placement: .own, attention: false, decision: nil, group: nil, opens: nil, run: nil)
+        placement: .own, attention: false, closing: nil, decision: nil, group: nil, opens: nil, run: nil)
 }
 
 /// A step on the rail: a finished background command.
 private func step(_ id: String, _ order: UInt64) -> Row {
     Row(
         id: id, order: order, atMs: 0, kind: .background(command: id, description: "", running: false, durationMs: nil),
-        placement: .own, attention: false, decision: nil, group: nil, opens: nil, run: nil)
+        placement: .own, attention: false, closing: nil, decision: nil, group: nil, opens: nil, run: nil)
 }
 
 /// A chat that holds its rows and answers nothing else.
@@ -460,7 +463,7 @@ private final class StubChat: ChatSource, @unchecked Sendable {
             provider: ProviderLabel(provider: "claude", name: "Claude"),
             capabilities: Capabilities(
                 stopsJob: true, resumable: true, sendsNow: true, images: true,
-                files: true, passesUnknownCommands: true), phase: .idle,
+                passesUnknownCommands: true), phase: .idle,
             composer: ComposerView(mode: .send, activity: nil), controls: ControlsSummary(effort: nil, mode: nil, model: nil, permission: nil), connection: .live, caughtUp: true,
             hasOlder: hasOlder, arrivalsHeld: false, queue: [], underway: [], refused: [], askInput: nil,
             context: nil, ended: nil, git: nil, reviewChip: nil, signIn: nil)

@@ -616,7 +616,9 @@ fn event_kind(event: &Event) -> String {
         Event::AgentMessage(_) => "an agent message".to_owned(),
         Event::Rename { .. } => "a rename".to_owned(),
         Event::Tick { at_ms } => format!("a tick at {at_ms}"),
-        Event::ProviderExit { code } => format!("the provider's exit, code {code:?}"),
+        Event::ProviderExit { code, signal } => {
+            format!("the provider's exit, code {code:?}, signal {signal:?}")
+        }
         Event::DaemonLost => "the daemon lost".to_owned(),
         Event::StopRequested => "a stop".to_owned(),
         Event::Exiting(_) => "the agent exiting".to_owned(),

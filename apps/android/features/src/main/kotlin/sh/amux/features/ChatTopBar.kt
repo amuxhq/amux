@@ -86,9 +86,9 @@ import sh.amux.values.Offline
 import sh.amux.values.PhaseView
 import sh.amux.values.Reach
 import sh.amux.values.Row
+import sh.amux.values.RowState
 import sh.amux.words.ChatWords
 import sh.amux.words.PlaceNames
-import sh.amux.words.RowState
 
 @Composable
 internal fun chatPlaceLine(
@@ -228,7 +228,7 @@ internal fun ChatTopBar(
                             ) {
                                 if (unconfirmed) {
                                     AmuxStateMark(
-                                        state = RowState.HostAway(subject.host),
+                                        state = RowState.HostAway,
                                         size = 11.dp,
                                     )
                                 }

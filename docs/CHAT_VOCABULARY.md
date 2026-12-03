@@ -29,9 +29,9 @@ future client.
 | Place | The question | What it is in the system | How clients read it |
 |---|---|---|---|
 | **Chat row** | Would you scroll back to find it? | An item in the agent's journal: a reply, an edit, a command, a decision. It stays in history. | `ui_view::feed`, one row per item that draws |
-| **Activity line** | Does it only matter while it is happening? | Derived from the newest items and the snapshot's phase by `SessionState::activity`, timed by the renderer against item timestamps. Replaced as the agent moves on; never a row. | `ui_view::composer(state, now_ms).activity` |
+| **Activity line** | Does it only matter while it is happening? | Derived from the newest items and the snapshot's phase by `SessionState::activity`, timed by the renderer against item timestamps. Replaced as the agent moves on; never a row. | `ui_view::composer(state).activity` |
 | **Ask** | Does it need your decision? | An entry in the snapshot's ask list, opened and closed only by provider facts. It takes over the composer; once settled it leaves a decision in the chat. | `ui_view::ask_card` |
-| **Session fact** | Does it describe the session rather than an event? | The snapshot's fields: what every kind says the same way in its envelope (model, effort, permission, mode, sign-in, background processes) and the rest in its per-kind body (tasks, context, usage, tool servers). Always the latest value. | `ui_view::overview`, `ui_view::context`, `ui_view::sign_in`, `ui_view::settings` |
+| **Session fact** | Does it describe the session rather than an event? | The snapshot's fields: what every kind says the same way in its envelope (model, effort, permission, mode, sign-in, background processes, context, tool servers) and the rest in its per-kind body (tasks, usage). Always the latest value. | `ui_view::overview`, `ui_view::context`, `ui_view::sign_in`, `ui_view::settings` |
 | **Hidden** | None of the above? | Plumbing, kept in the interpreter's facts ring for debug reports, or a journal record no client draws. An item that belongs to the overview or the activity line maps to `RowKind::Hidden`. A failure can promote a fact to a notice row. | never drawn |
 
 Placement is decided once, by the interpreter inside each agent process, and stored: the item kind, the
@@ -65,7 +65,7 @@ kind is the [`ui_view::RowKind`](../crates/ui-view/src/rows.rs) variant the view
 | Item | Row kind | How it is drawn | claude | codex |
 |---|---|---|---|---|
 | Exploring | `Explore { verb, subject, state, result }` | Reads, searches, listings, fetches and web searches; each is a step of its run and folds with it. `result` is why it failed or what a search, listing or fetch found, in the provider's words; a read's result is the file, which the row does not carry. A file in the agent's folder is named from it. Codex's opened page reads as a fetch of its address, a find within a page as a search for its words. | full | partial: web search is its own item; reads and searches are shell commands Codex labels |
-| Command | `Command { command, description, state, exit_code, output_trimmed, output_tail, output_lines, duration_ms }` | "Ran cmd · time" (or, when the agent said what the command is for, `description` in Claude's own words, which Codex never gives: those words · time, the command faint under them) with no output in the list, opening to how it ended: the output's last lines (`OUTPUT_TAIL_LINES` = 12) under a count of the lines before them. The output is as a terminal leaves it on screen: no colour codes, and what follows a carriage return writes over the line. The time runs from when the call started running, after any wait for approval, where the provider says (the call's `started_at_ms`: Claude's allow, Codex's duration). When a long command's output lost its start to the bound, `output_trimmed` is set and the opened step says its earlier output was trimmed. A failure shows its exit code where the provider gives one. | partial | full: exit code, duration, streamed output |
+| Command | `Command { command, description, state, exit_code, output_trimmed, output_tail, output_lines, duration_ms }` | "Ran cmd · time" (or, when the agent said what the command is for, `description` in Claude's own words, which Codex never gives: those words · time, the command faint under them) with no output in the list, opening to how it ended: the output's last lines (`OUTPUT_TAIL_LINES` = 12) under a count of the lines before them. The output is as a terminal leaves it on screen: no colour codes, and what follows a carriage return writes over the line. The time runs from when the call started running, after any wait for approval, where the provider says (the call's `started_at_ms`: Claude's allow, Codex's duration). When a long command's output lost its start to the bound, `output_trimmed` is set and the opened step says its earlier output was trimmed. A failure shows its exit code where the provider gives one (Codex does; Claude says only that it failed). | partial | full: exit code, duration, streamed output |
 | File edit | `FileChange { files, state }` | Each `FileRow` as path +N −N, opening that file's diff. A file in the agent's folder is named from it. A Codex patch that did not land made no file, so a file it would have added reads `Writing`, never `Created`. | full | partial: per-file diff |
 | File created, deleted, moved | `FileChange` with `Created { lines }`, `Deleted`, `Moved { to }` | "Created path · 38 lines", "Deleted path", "Moved a → b". | partial | full |
 | Tool call | `ToolCall { server, tool, fact, state, result }` | "Used github · create_issue" plus one fact, opening to input and result. | full | full |
@@ -109,7 +109,7 @@ subagent on request (Claude and Codex). An ask there is answered as any ask is.
 
 | Item | Row kind | How it is drawn | claude | codex |
 |---|---|---|---|---|
-| Turn finished | `TurnLine { turn, duration_ms, outcome, detail, open, loading, unreachable }`, from the turn's record (its duration the provider's measure where it gives one, else the record's start to its end) | The line of a folded turn, between what opened it and its answer: "Worked for 1m 31s ›", "Stopped after 40s ›" (the person stopped it), "Failed after 3s ›" in the failure ink with the failure's words under the answer, "Ended after 3m ›" with "Claude exited" under the answer, or with nothing more when the store closed a turn its interpreter left open. A turn interrupted so the person's reply could go instead of answering a question worked, since nobody stopped it. Opened, it reads "⌄" and its work draws under it. | full | full |
+| Turn finished | `TurnLine { turn, duration_ms, outcome, open, loading, unreachable, failed }`, from the turn's record (its duration the provider's measure where it gives one, else the record's start to its end); the turn's closing words come as `Row.closing` | The line of a folded turn, between what opened it and its answer: "Worked for 1m 31s ›", "Stopped after 40s ›" (the person stopped it), "Failed after 3s ›" in the failure ink with the failure's words under the answer, "Ended after 3m ›" with "Claude exited" under the answer, or with nothing more when the store closed a turn its interpreter left open. The feed hands the closing words over ready, on the row they draw under: the answer, or the line when the turn left none. A turn interrupted so the person's reply could go instead of answering a question worked, since nobody stopped it. Opened, it reads "⌄" and its work draws under it. | full | full |
 | Compaction | `Compaction { tokens_before, tokens_after, automatic, idle }` | A rule: "Compacted · 148k → 22k"; "Compacted while idle · 248k → 31k" for one amux ran while the agent sat idle. | full | partial: no counts, and not who started it |
 | Error | `Error { error_kind, message, attempts, gave_up }` | What failed and what to do. While the provider retries, the retry shows on the activity line instead. | full | full: typed error kind and will-retry |
 | Model switched | `ModelSwitch { from, to, reason }` | A notice: "Switched to Sonnet · reason". | full: refusal fallback | full: reroute with reason |
@@ -121,7 +121,7 @@ subagent on request (Claude and Codex). An ask there is answered as any ask is.
 ## The activity line
 
 The moving mark above the composer says the agent is doing something, and its words say what. It is not a row,
-so none of it ends up in history. `SessionState::activity(now_ms)` returns an `Activity` whose `ActivityKind` is
+so none of it ends up in history. `SessionState::activity()` returns an `Activity` whose `ActivityKind` is
 one of:
 
 | Kind | When |
@@ -135,11 +135,13 @@ one of:
 
 `ui_view::composer` and each fleet row read it through the view, which names a step still running in the turn
 when the newest item says only `Working` (Codex writes reasoning while a command runs). The line is empty unless
-the phase is working. Elapsed time is measured from the relevant item's timestamp with
-the renderer's clock, which is why the terminal ticks while an agent works and at no other time. The terminal
-draws it as the running turn's live end in the feed (`Working · 33s`), where `Worked 6m` stands once the turn
-ends; its steps say what is running, so it times the turn (`turn_elapsed_ms`) even while a call is in flight, and
-shows no time until the turn's first second.
+the phase is working. The `Activity` carries only when things began: `since_ms`, when what it names began (its
+item, or the turn), and `turn_since_ms`, when the turn began. Each client counts the elapsed time from those with
+its own clock, so the value holds still while the agent stays at one thing, and only the line's own clock ticks:
+the terminal redraws while an agent works and at no other time, and the apps redraw the line alone each second.
+The terminal draws it as the running turn's live end in the feed (`Working · 33s`), where `Worked 6m` stands once
+the turn ends; its steps say what is running, so it times the turn (from `turn_since_ms`) even while a call is in
+flight, and shows no time until the turn's first second. A retry counts down to `retry_at_ms` on the same clock.
 
 ## Asks
 
@@ -151,7 +153,9 @@ of ask has one anatomy, the [`AskCard`](../crates/ui-view/src/ask.rs):
 - **Choices say outcomes.** Each `Choice` is a `ChoiceOutcome` ("Always allow cargo test in this project", never
   rule syntax), with the answer it sends. The likely choice comes first and is marked `primary`. A choice appears
   only when this agent offers it. `takes_note` marks the choices whose note goes back to the agent (a Claude
-  denial, a plan sent back, an ACP agent's refusal or decline).
+  denial, a plan sent back, an ACP agent's refusal or decline). `refuses` marks the choices that turn the agent
+  down (a denial, with or without stopping, a decline, a plan sent back, and an option the agent offered as a
+  refusal, such as an ACP agent's "reject always"); every client sets those apart by that flag alone.
 - **Words instead.** Where the card says `reply_instead` (every ACP ask), the person may send their own words
   instead of an answer; a refusal's or a decline's note goes as those words.
 - **There is always a way out.** Stop is always in the menu. It is the interrupt: it cancels the turn, which
@@ -251,15 +255,15 @@ agent says each one is:
   a message is an attachment at its place in the `Prose`; one inside a tool call is not drawn.
 - **A tool call** goes by its kind: a read, search or fetch is `Explore` (a search names its title, a read or
   fetch the first place the call names, else its title; a title that only repeats the tool's name, as agents
-  title a call just begun, is left off); an execute is `Command`, its command read from the call's input, else its
-  title; an edit, delete or move is `FileChange` from the call's diffs, else the places it names; anything else is
+  title a call just begun, is left off); an execute is `Command`, its command the one the interpreter read from
+  the field the agent writes it in (`AcpTool.command`), else its title; an edit, delete or move is `FileChange` from the call's diffs, else the places it names; anything else is
   `ToolCall` under its title. An ACP diff's texts carry no place in the file (OpenCode sends the whole file,
   Antigravity and Grok the fragment they replace), so a new file's lines are numbered, and another edit's only where
   the agent says beside ACP where its texts start (Grok's diff `_meta`, OpenCode's patch in its raw output); any
   other edit names no line (a call's location says what it touches, not where the texts start). A `Command`'s exit
   code comes from the call's raw output where the agent puts one there, and a call Grok's own reviewer is deciding on
-  waits, with no output, until it runs or is denied. amux's own tools, which agents name in several ways, are amux's rows (`Child` and
-  the rest), as for the other kinds.
+  waits, with no output, until it runs or is denied. amux's own tools, which agents name in several ways and the interpreter
+  names once (`AcpTool.amux_tool`), are amux's rows (`Child` and the rest), as for the other kinds.
 - **A notice** is `Notice { reason, severity, title, text }`: what the agent says about its session (`Agent`), or
   why a turn stopped short (`Refusal`, `MaxTokens`, `MaxTurnRequests`), as a note, a warning or an error. An error
   notice marks the row failed. A turn stopped short carries only its typed reason, which each client words,
@@ -277,12 +281,12 @@ agent says each one is:
   `Questions` row: each question with its options, one answer or several as Grok says, and your own words allowed
   for each. Skipping every question declines them, and Grok goes on with its own judgment. Its call is `Hidden`,
   as a form's is.
-- **Session facts.** Usage has no windows or credits; settings are picks of the agent's models, efforts and modes.
+- **Session facts.** No usage limits are shown; settings are picks of the agent's models, efforts and modes.
   A new agent starts on the agent's own mode unless the person picks one: the agent marks none of its modes
   normal, so none is chosen for it.
 - **An exited ACP agent** that offered no way to reopen a session has no Resume: its composer is `Ended`.
-- **Attachments** go only where the agent takes them: an image to an agent that takes images, a file to one that
-  takes files. A client refuses one it would not take before storing it.
+- **Attachments**: an image goes only to an agent that takes images, and a client refuses one before storing it.
+  Every agent takes files.
 
 ![What an ACP agent says about its own session: a note, a warning, a turn that reached the model's token limit, and an error with what to do.](figures/vocabulary/row_notice.light.png)
 
@@ -338,8 +342,11 @@ Codex's, Claude's and Antigravity's plan beside a mode that does not plan, and a
 commands the agent offers, and for each setting whether there is anything to pick (`changeable`). A client with room shows plan as a
 toggle beside the permissions; one that steps settings with a single key takes `cycle_step` (`next_setting` for a
 running agent), which, where choosing a permission ends planning (`AgentCapabilities.permission_ends_plan`: Claude
-and Antigravity), runs one cycle through the permissions that still ask and then plan, stepping off plan onto a
-permission as Claude Code's own Shift+Tab does. Every choice carries the name a person reads: the catalogue's, else for the running model the
+and Antigravity), runs one cycle through the permissions that still ask with plan among them, where the
+catalogue's plan mode says (`OfferedMode.after_permission`), stepping off plan onto a permission as Claude Code's
+own Shift+Tab does. The catalogue marks the mode that plans (`plans`), whether it shares the permission's setting
+(`holds_permission`), and the mode that does not plan (`not_planning`); a client reads those, never a provider's
+name. Every choice carries the name a person reads: the catalogue's, else for the running model the
 interpreter's, else its value. A permission is settable only while a model it names runs. Codex settings that match
 no named permission are reported as `custom`.
 

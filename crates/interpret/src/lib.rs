@@ -18,6 +18,7 @@ pub mod claude;
 pub mod codex;
 mod describe;
 mod golden;
+mod launch;
 mod notice;
 pub mod record;
 pub mod ring;
@@ -37,6 +38,7 @@ pub use golden::{
     UPDATE_GOLDENS_ENV, acp_input, check_invariants, claude_input, codex_input, fixture_script,
     render_item, render_steps, replay, run_golden, run_until, turn_coverage,
 };
+pub use launch::Launch;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 pub use serde_pb::{from_hex, to_hex};
@@ -124,8 +126,9 @@ pub trait Interpreter {
     /// pending, by key.
     fn structure(state: &Self::State) -> shape::Structure;
 
-    /// Reads a snapshot body for goldens and invariants.
-    fn describe_snapshot(body: &[u8]) -> SnapshotView;
+    /// Reads a snapshot for goldens and invariants: its body, and what
+    /// every kind says on the envelope that the kind's line prints.
+    fn describe_snapshot(snapshot: &wire::Snapshot) -> SnapshotView;
 
     /// The wire input an authored fixture's input stands for. None for an
     /// input this kind has no arm for.
@@ -232,8 +235,11 @@ pub enum Event {
     Tick {
         at_ms: i64,
     },
+    /// The provider's process ended on its own: its exit code, or on
+    /// Unix the signal that ended it.
     ProviderExit {
         code: Option<i32>,
+        signal: Option<i32>,
     },
     /// The grace after ctl.sock closed ran out with no daemon back: the
     /// agent drains. The interpreter writes a daemon-lost boundary.
@@ -249,25 +255,6 @@ pub enum Event {
     /// What the agent's folder says about its repository, read by the agent
     /// process at start and at each turn end; None outside a repository.
     Git(Option<wire::Git>),
-}
-
-/// The cause the final boundary gives for a provider's own exit, with its
-/// exit code or signal as the detail. A clean exit is not a failure: the
-/// program finished of its own accord.
-pub fn provider_exit(code: Option<i32>) -> wire::IncarnationEnd {
-    if code == Some(0) {
-        return wire::IncarnationEnd {
-            cause: wire::ExitCause::Quit as i32,
-            detail: None,
-        };
-    }
-    wire::IncarnationEnd {
-        cause: wire::ExitCause::ProviderExited as i32,
-        detail: Some(match code {
-            Some(code) => format!("{}{code}", wire::PROVIDER_EXIT_CODE),
-            None => wire::PROVIDER_SIGNALLED.to_owned(),
-        }),
-    }
 }
 
 /// One provider fact exactly as it arrived; what the facts ring records.
@@ -321,6 +308,11 @@ pub enum Effect {
     },
     /// The agent process should exit with this cause.
     Exit { cause: String },
+    /// The provider runs but never got going, in these words: it did not
+    /// answer the requests that open its conversation in time. The agent
+    /// process kills it and ends the incarnation as one whose provider
+    /// could not be started.
+    Unstarted { why: String },
     /// A line for the agent's own log, which a debug report carries:
     /// something the provider said that is for amux's developers and no
     /// client draws.
@@ -339,9 +331,9 @@ pub enum Effect {
         text: String,
         attachments: Vec<wire::Attachment>,
     },
-    /// Claude or an ACP agent: the provider's session is now `id`,
-    /// which the next incarnation resumes (and, for Claude, later user
-    /// messages name).
+    /// The provider's conversation is now `id` (Claude's session, Codex's
+    /// thread, an ACP agent's session), which the next incarnation resumes
+    /// (and, for Claude, later user messages name).
     ProviderSession { id: String },
     /// Codex: a `turn/start`, `turn/steer` or `thread/inject_items`
     /// request whose input carries attachments. The agent process appends
@@ -354,19 +346,15 @@ pub enum Effect {
     },
     /// An ACP agent: a `session/prompt` request whose prompt carries
     /// attachments. The agent process appends each attachment to the
-    /// request's prompt as a content block (an image blob as an image block,
-    /// inline text and files as embedded resources, or as text where the
-    /// agent offers no embedded context) and writes the request.
+    /// request's prompt as a content block where the agent takes it, as
+    /// `takes` says (an image blob as an image block, a file as an embedded
+    /// resource), each after the element that names its file, and writes
+    /// the request.
     AcpPrompt {
         request: Vec<u8>,
         attachments: Vec<wire::Attachment>,
+        takes: acp::Takes,
     },
-    /// An ACP agent: send the request that opens the session again, as the
-    /// agent process first sent it (the same `session/new`,
-    /// `session/resume` or `session/load`), after the agent refused it for
-    /// want of a sign-in. The agent process holds the request, since it
-    /// built it.
-    AcpReopen,
 }
 
 /// An item body as the harness and goldens read it.

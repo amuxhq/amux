@@ -12,5 +12,5 @@
      2 msg_09e255d9f5fbbc75016afa4963fcc487d28434b72384fd4869 Prose { text: [Text("done")], streaming: false, working_note: false }
 == feed of sub-78f6028b, every turn open
      1 turn-line:1 ── Worked for 2s ⌄
-     1 exec-d903ed33-a7c6-4875-b6a7-ffb07f9597c0 Command { command: "touch child_decided.txt", description: "", state: Succeeded, exit_code: Some(0), output_trimmed: false, output_tail: [], output_lines: 0, duration_ms: Some(0) } run[exec-d903ed33-a7c6-4875-b6a7-ffb07f9597c0..exec-d903ed33-a7c6-4875-b6a7-ffb07f9597c0 x1 recent=0 RunCounts { commands: 1, edits: 0, reads: 0, searches: 0, lists: 0, fet…
+     1 exec-d903ed33-a7c6-4875-b6a7-ffb07f9597c0 Command { command: "touch child_decided.txt", description: "", state: Succeeded, exit_code: Some(0), output_trimmed: false, output_tail: [], output_lines: 0, duration_ms: Some(0) } run[..exec-d903ed33-a7c6-4875-b6a7-ffb07f9597c0 x1 recent=0] decision=Decision { outcome: Allowed, granted: None, note: None } folded[1 commands]
      2 msg_09e255d9f5fbbc75016afa4963fcc487d28434b72384fd4869 Prose { text: [Text("done")], streaming: false, working_note: false }

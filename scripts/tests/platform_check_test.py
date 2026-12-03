@@ -18,13 +18,11 @@ SPEC.loader.exec_module(platform)
 
 
 class PlatformCheckTest(unittest.TestCase):
-    """The check over a made-up tree of crates and an allowlist beside it."""
+    """The check over a made-up tree of crates."""
 
     def setUp(self):
         self.room = tempfile.TemporaryDirectory()
         self.root = Path(self.room.name)
-        self.allowlist = self.root / "allowlist.txt"
-        self.allowlist.write_text("")
 
     def tearDown(self):
         self.room.cleanup()
@@ -34,13 +32,10 @@ class PlatformCheckTest(unittest.TestCase):
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(textwrap.dedent(source))
 
-    def allow(self, entries: dict[str, int]):
-        self.allowlist.write_text("".join(f"{name} {count}\n" for name, count in entries.items()))
-
-    def check(self, strict: bool = False, tracked: Path | None = None) -> tuple[int, str]:
+    def check(self, tracked: Path | None = None) -> tuple[int, str]:
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            code = platform.check(self.root, self.allowlist, strict=strict, tracked=tracked)
+            code = platform.check(self.root, tracked=tracked)
         return code, out.getvalue()
 
     def counted(self) -> dict[str, list[int]]:
@@ -48,7 +43,7 @@ class PlatformCheckTest(unittest.TestCase):
 
     # The three behaviours the check exists for.
 
-    def test_a_new_cfg_unix_in_a_file_not_listed_fails(self):
+    def test_a_new_cfg_unix_outside_a_home_fails(self):
         self.write("crates/agent/src/lib.rs", "pub fn a() {}\n")
         self.assertEqual(self.check()[0], 0)
         self.write(
@@ -60,10 +55,10 @@ class PlatformCheckTest(unittest.TestCase):
         )
         code, out = self.check()
         self.assertEqual(code, 1)
-        self.assertIn("crates/agent/src/lib.rs: 1, allowlist has none", out)
+        self.assertIn("crates/agent/src/lib.rs: 1\n", out)
         self.assertIn("crates/agent/src/lib.rs:1: code: #[cfg(unix)]", out)
 
-    def test_a_file_over_its_count_fails_and_one_under_it_passes_with_a_note(self):
+    def test_every_conditional_in_a_file_is_counted_and_printed(self):
         self.write(
             "crates/node/src/spawn.rs",
             """\
@@ -75,17 +70,10 @@ class PlatformCheckTest(unittest.TestCase):
             """,
         )
         self.assertEqual(self.counted(), {"crates/node/src/spawn.rs": [1, 2, 4, 4]})
-        self.allow({"crates/node/src/spawn.rs": 3})
         code, out = self.check()
         self.assertEqual(code, 1)
-        self.assertIn("crates/node/src/spawn.rs: 4, allowlist holds 3", out)
-        self.allow({"crates/node/src/spawn.rs": 4})
-        self.assertEqual(self.check()[0], 0)
-        self.allow({"crates/node/src/spawn.rs": 6, "crates/node/src/gone.rs": 2})
-        code, out = self.check()
-        self.assertEqual(code, 0)
-        self.assertIn("crates/node/src/spawn.rs: 4, allowlist 6", out)
-        self.assertIn("crates/node/src/gone.rs: 0, allowlist 2", out)
+        self.assertIn("crates/node/src/spawn.rs: 4\n", out)
+        self.assertIn("crates/node/src/spawn.rs:2: code: use std::os::unix::process::CommandExt;", out)
 
     def test_the_mobile_axis_is_not_flagged(self):
         self.write(
@@ -207,7 +195,7 @@ class PlatformCheckTest(unittest.TestCase):
         self.assertIn("6 gates only on one OS by nature", out)
         listing = io.StringIO()
         with contextlib.redirect_stdout(listing):
-            platform.check(self.root, self.allowlist, listing=True)
+            platform.check(self.root, listing=True)
         self.assertIn(
             "crates/amux/tests/integration.rs:1: Windows only by nature (Windows' installer): #[cfg(windows)]",
             listing.getvalue(),
@@ -215,11 +203,11 @@ class PlatformCheckTest(unittest.TestCase):
         self.assertIn("crates/amux/tests/integration.rs:5: Unix only by nature (a terminal's hangup", listing.getvalue())
         self.assertIn("crates/amux/tests/integration.rs:21: macOS only by nature (dns-sd)", listing.getvalue())
         self.assertIn("crates/amux/tests/integration.rs:23: Linux only by nature (systemd)", listing.getvalue())
-        # Nothing to hold back, so strict passes beside them.
+        # Nothing to hold back, so the check passes beside them.
         self.write("crates/amux/tests/integration.rs", "#[cfg(windows)] // Windows only by nature: Windows' installer\nmod windows_install;\n")
         self.write("crates/node/src/lib.rs", "fn code() {}\n")
         (self.root / "crates/amux/tests/launchd.rs").unlink()
-        self.assertEqual(self.check(strict=True)[0], 0)
+        self.assertEqual(self.check()[0], 0)
 
     # Where they may be.
 
@@ -241,7 +229,7 @@ class PlatformCheckTest(unittest.TestCase):
             self.write(path, unix)
         self.assertEqual(self.counted(), {"crates/os/tests/fs.rs": [1, 2], "crates/node/src/supervisor/mod.rs": [1, 2]})
 
-    def test_tests_are_labelled_and_an_ignore_on_windows_is_counted(self):
+    def test_tests_are_labelled_and_an_ignore_on_windows_fails(self):
         self.write(
             "crates/agent/src/lib.rs",
             """\
@@ -282,41 +270,18 @@ class PlatformCheckTest(unittest.TestCase):
             },
         )
         self.assertEqual([f.line for f in result.ignores], [8, 11])
-        self.allow({"crates/agent/src/lib.rs": 2, "crates/agent/src/more.rs": 1, "crates/agent/tests/journeys.rs": 1})
         code, out = self.check()
-        self.assertEqual(code, 0)
+        self.assertEqual(code, 1)
         self.assertIn('2 `ignore = "windows: ..."`', out)
+        self.assertIn("crates/agent/src/lib.rs:8: ignore:", out)
 
-    def test_strict_wants_an_empty_allowlist_and_no_ignore(self):
-        self.write("crates/agent/src/lib.rs", "#[cfg(unix)]\nfn a() {}\n")
-        self.allow({"crates/agent/src/lib.rs": 1})
-        self.assertEqual(self.check()[0], 0)
-        self.assertEqual(self.check(strict=True)[0], 1)
+    def test_an_ignore_on_windows_alone_fails(self):
         self.write("crates/agent/src/lib.rs", '#[test]\n#[cfg_attr(windows, ignore = "windows: hangs")]\nfn a() {}\n')
-        self.allow({})
-        self.assertEqual(self.check()[0], 0)
-        self.assertEqual(self.check(strict=True)[0], 1)
-        self.write("crates/agent/src/lib.rs", "fn a() {}\n")
-        self.assertEqual(self.check(strict=True)[0], 0)
-
-    def test_with_the_allowlist_gone_the_check_is_strict(self):
-        self.write("crates/agent/src/lib.rs", '#[test]\n#[cfg_attr(windows, ignore = "windows: hangs")]\nfn a() {}\n')
-        self.assertEqual(self.check()[0], 0)
-        self.allowlist.unlink()
         code, out = self.check()
         self.assertEqual(code, 1)
-        self.assertIn("no allowlist", out)
-        self.assertIn("nothing may be ignored on Windows", out)
-        self.write("crates/agent/src/lib.rs", "#[cfg(unix)]\nfn a() {}\n")
-        code, out = self.check()
-        self.assertEqual(code, 1)
-        self.assertIn("crates/agent/src/lib.rs: 1, allowlist has none", out)
+        self.assertIn("tests ignored on Windows", out)
         self.write("crates/agent/src/lib.rs", "fn a() {}\n")
         self.assertEqual(self.check()[0], 0)
-        # Nor is it written again, which would turn strict off.
-        with self.assertRaises(SystemExit):
-            platform.main(["--root", str(self.root), "--allowlist", str(self.allowlist), "--write-allowlist"])
-        self.assertFalse(self.allowlist.exists())
 
     # What counts.
 
@@ -422,9 +387,6 @@ class PlatformCheckTest(unittest.TestCase):
         result = platform.scan(self.root)
         self.assertEqual({f.line: f.test for f in result.violations["crates/agent/src/lib.rs"]}, {4: True, 7: True})
         self.assertEqual(self.check()[0], 1)
-        self.allow({"crates/agent/src/lib.rs": 2})
-        self.assertEqual(self.check()[0], 0)
-        self.assertEqual(self.check(strict=True)[0], 1)
 
     def test_a_homes_tests_of_its_api_are_held_and_its_ignores_counted(self):
         self.write(
@@ -470,8 +432,7 @@ class PlatformCheckTest(unittest.TestCase):
         self.assertEqual({f.line: f.test for f in result.violations["crates/os/src/lib.rs"]}, {6: True, 10: True, 16: True})
         self.assertEqual(list(result.violations), ["crates/os/src/lib.rs"])
         self.assertEqual([(f.path, f.line) for f in result.ignores], [("crates/os/src/lib.rs", 13), ("crates/os/src/process/unix.rs", 7)])
-        self.allow({"crates/os/src/lib.rs": 3})
-        code, out = self.check(strict=True)
+        code, out = self.check()
         self.assertEqual(code, 1)
         self.assertIn("crates/os/src/process/unix.rs:7: ignore:", out)
 
@@ -552,7 +513,7 @@ class PlatformCheckTest(unittest.TestCase):
         )
         self.assertEqual(self.counted(), {"crates/agent/src/lib.rs": [2, 8, 16]})
 
-    # The ways around it Phase 0's codex review found, each held.
+    # Ways around the check a review found, each held.
 
     def test_a_nested_cfg_exempts_only_where_every_enclosing_cfg_attr_applies_on_windows(self):
         self.write(
@@ -609,9 +570,7 @@ class PlatformCheckTest(unittest.TestCase):
             """,
         )
         self.assertEqual(self.counted(), {"crates/os/src/process/unix.rs": [4]})
-        self.allow({"crates/os/src/process/unix.rs": 1})
-        self.assertEqual(self.check()[0], 0)
-        self.assertEqual(self.check(strict=True)[0], 1)
+        self.assertEqual(self.check()[0], 1)
 
     def test_a_marked_field_or_variant_exempts_only_itself(self):
         self.write(
@@ -725,7 +684,7 @@ class PlatformCheckTest(unittest.TestCase):
         )
         self.assertEqual(self.counted(), {"crates/agent/src/lib.rs": [5]})
 
-    # The ways around it Phase 0's second codex review found, each held.
+    # More ways around the check a second review found, each held.
 
     def test_a_marked_block_arm_without_its_comma_exempts_only_itself(self):
         self.write(
@@ -815,15 +774,7 @@ class PlatformCheckTest(unittest.TestCase):
         self.write("crates/agent/src/other.rs", "use os::process::Family;\nuse os::fs::{private_open_options};\n")
         self.assertEqual(self.counted(), {"crates/agent/src/lib.rs": [2, 3]})
 
-    # The allowlist and the inputs.
-
-    def test_write_allowlist_writes_what_the_tree_holds(self):
-        self.write("crates/agent/src/lib.rs", "#[cfg(unix)]\nfn a() {}\n#[cfg(windows)]\nfn a() {}\n")
-        self.write("crates/agent/src/clean.rs", "fn a() {}\n")
-        with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(platform.main(["--root", str(self.root), "--allowlist", str(self.allowlist), "--write-allowlist"]), 0)
-        self.assertEqual(platform.read_allowlist(self.allowlist), {"crates/agent/src/lib.rs": 2})
-        self.assertEqual(self.check()[0], 0)
+    # The inputs.
 
     def test_a_tracked_rust_file_the_check_was_not_given_fails(self):
         self.write("crates/agent/src/lib.rs", "fn a() {}\n")

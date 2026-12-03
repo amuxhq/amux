@@ -99,3 +99,23 @@ async fn pairing_to_an_address_nobody_answers_does_not_blame_this_hosts_daemon()
         "this host's daemon is still running after the failed pairing"
     );
 }
+
+/// On Windows, where the terminal client is not built, `amux` with no
+/// command and `amux attach` say so in a sentence and fail, with nothing
+/// started.
+#[cfg(windows)] // Windows only by nature: the one OS the terminal client is not built for
+#[tokio::test(flavor = "multi_thread")]
+async fn the_terminal_app_is_refused_in_plain_words_on_windows() {
+    let desk = desk(Vec::new());
+    for args in [&[][..], &["attach", "scout"]] {
+        let refused = desk.amux(args).await;
+        let said = String::from_utf8_lossy(&refused.stderr);
+        say(format!("$ amux {}\n  {said}", args.join(" ")));
+        assert!(!refused.status.success(), "amux {args:?} succeeded: {said}");
+        assert!(
+            said.contains("not available on Windows") && said.contains("`amux help`"),
+            "amux {args:?} said: {said}"
+        );
+    }
+    assert!(!desk.daemon_running(), "the refusal started amux");
+}

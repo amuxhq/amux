@@ -7,9 +7,11 @@ import Observation
 @MainActor
 @Observable
 public final class HostsStore {
-    /// Trusted machines, online first, then by name.
+    /// Trusted machines, in the runtime's order: nearest route first, then
+    /// away, then offline, by name within each.
     public private(set) var hosts: [HostView] = []
-    /// Found on this network and never paired.
+    /// Found or announced and never paired, nearest first, in the
+    /// runtime's order.
     public private(set) var discovered: [HostView] = []
     /// This phone, as the runtime lists it.
     public private(set) var local: HostView?
@@ -34,11 +36,16 @@ public final class HostsStore {
 
     /// The machines still being dialled since the app came forward, none of
     /// whose dials has failed yet: out of reach so far only because nothing
-    /// has had time to answer. A screen draws them as it last knew them,
-    /// marked unconfirmed, and words nothing about them being away: a launch
-    /// that said every machine was away and then took it back a moment
-    /// later was the app saying it had not connected yet.
+    /// has had time to answer. The runtime is told them (`dialling`) and
+    /// lists them as connecting, among the reachable machines, rather than
+    /// away or offline: a launch that said every machine was away and then
+    /// took it back a moment later was the app saying it had not connected
+    /// yet.
     public private(set) var connecting: Set<HostId> = []
+
+    /// Told `connecting` each time it changes, to hand to the runtime, which
+    /// groups and orders the machines by it.
+    @ObservationIgnored public var dialling: (@MainActor (Set<HostId>) -> Void)?
 
     /// What `connecting` is drawn from: the machines not yet linked, failed
     /// or known for some other reason to be out of reach since the app came
@@ -95,12 +102,7 @@ public final class HostsStore {
         patience?.cancel()
         unsettled = []
         linkedBefore = [:]
-        connecting = []
-    }
-
-    /// Whether `id` is out of reach only because it is still being dialled.
-    public func isConnecting(_ id: HostId?) -> Bool {
-        id.map(connecting.contains) ?? false
+        setConnecting([])
     }
 
     /// Settles every machine a listing says is linked or out of reach for a
@@ -123,7 +125,13 @@ public final class HostsStore {
         self.unsettled = unsettled
         // One still read linked is drawn linked, whatever settles it.
         let shown = unsettled.subtracting(linkedBefore.keys)
-        if connecting != shown { connecting = shown }
+        setConnecting(shown)
+    }
+
+    private func setConnecting(_ now: Set<HostId>) {
+        guard connecting != now else { return }
+        connecting = now
+        dialling?(now)
     }
 
     public var now: Date { clock() }
@@ -147,11 +155,8 @@ public final class HostsStore {
         settle(trusted)
         let listed = Set(trusted.compactMap(\.id))
         departures = departures.filter { listed.contains($0.key) }
-        hosts = trusted.sorted {
-            ($0.online ? 0 : 1, $0.name.lowercased()) < ($1.online ? 0 : 1, $1.name.lowercased())
-        }
+        hosts = trusted
         discovered = views.filter { $0.candidate && !$0.local }
-            .sorted { $0.name.lowercased() < $1.name.lowercased() }
         let unreached = Set(trusted.filter { !$0.online }.compactMap(\.id))
         heldAway = heldAway.intersection(unreached)
             .union(trusted.filter { $0.group == .away }.compactMap(\.id))
@@ -161,11 +166,10 @@ public final class HostsStore {
         declinedWindows.formIntersection(open)
     }
 
-    /// The first machine, by name, the relay would reach if this account
-    /// paid for it, as last read.
+    /// The first machine, in the list's order, the relay would reach if
+    /// this account paid for it, as last read.
     public var awayHost: HostView? {
-        hosts.filter { host in host.id.map(heldAway.contains) ?? false }
-            .min { $0.name.lowercased() < $1.name.lowercased() }
+        hosts.first { host in host.id.map(heldAway.contains) ?? false }
     }
 
     /// The machine found nearby with a pairing window open that the phone

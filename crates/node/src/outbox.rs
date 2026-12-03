@@ -8,11 +8,9 @@
 
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::Arc;
 
 pub use daemon_core::DrainReport;
 pub use daemon_core::payload::{Push, PushRecipient};
-use link_layer::auth::{AuthError, CredentialProvider};
 use uuid::Uuid;
 
 use crate::runtime::ProfileRuntime;
@@ -24,15 +22,17 @@ pub struct PushError(pub String);
 
 pub type PushFuture<'a> = Pin<Box<dyn Future<Output = Result<(), PushError>> + Send + 'a>>;
 
-/// The account service a profile is bound to, and how to speak for it.
+/// The account service a signed-in profile is bound to, and the session
+/// token that speaks for it.
 #[derive(Clone)]
 pub struct PushCloud {
     pub url: String,
-    pub credentials: Arc<dyn CredentialProvider>,
+    pub session_token: String,
 }
 
 /// Where pushes go. The daemon never talks to a push service or holds a
-/// device token. `cloud` is None for a profile with no signed-in account.
+/// device token. `cloud` is None for a profile with no signed-in account:
+/// there is nobody to push to, now or on a retry.
 pub trait PushSender: Send + Sync + 'static {
     fn send<'a>(&'a self, push: &'a Push, cloud: Option<PushCloud>) -> PushFuture<'a>;
 }
@@ -113,23 +113,18 @@ impl PushSender for HttpSender {
             let Some(cloud) = cloud else {
                 return Ok(());
             };
-            let token = match cloud.credentials.access_token().await {
-                Ok(token) => token,
-                // Signed out: nobody to push to, now or on a retry.
-                Err(AuthError::Unauthenticated | AuthError::AccountMismatch) => return Ok(()),
-                Err(error) => return Err(PushError(error.to_string())),
-            };
             let response = self
                 .client
                 .post(format!("{}/api/push", cloud.url.trim_end_matches('/')))
-                .bearer_auth(&token.bearer)
+                .bearer_auth(&cloud.session_token)
                 .json(&request_body(push)?)
                 .send()
                 .await
                 .map_err(|error| PushError(error.to_string()))?;
             let status = response.status();
+            // A refused token may be a sign-out under way: the retry asks
+            // the profile for its token again.
             if status == reqwest::StatusCode::UNAUTHORIZED {
-                cloud.credentials.invalidate(&token);
                 return Err(PushError("the endpoint refused the token".to_owned()));
             }
             if status.is_server_error() {
@@ -156,45 +151,11 @@ impl ProfileRuntime {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Mutex;
-
-    use async_trait::async_trait;
-    use link_layer::auth::AccessToken;
     use prost::Message as _;
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
     use tokio::net::TcpListener;
 
     use super::*;
-
-    struct Signed {
-        refused: Mutex<u32>,
-    }
-
-    #[async_trait]
-    impl CredentialProvider for Signed {
-        async fn access_token(&self) -> Result<AccessToken, AuthError> {
-            Ok(AccessToken {
-                bearer: "the-token".to_owned(),
-                expires_at: None,
-                tier: None,
-            })
-        }
-
-        fn invalidate(&self, _token: &AccessToken) {
-            *self.refused.lock().unwrap() += 1;
-        }
-    }
-
-    struct SignedOut;
-
-    #[async_trait]
-    impl CredentialProvider for SignedOut {
-        async fn access_token(&self) -> Result<AccessToken, AuthError> {
-            Err(AuthError::Unauthenticated)
-        }
-
-        fn invalidate(&self, _token: &AccessToken) {}
-    }
 
     /// Answers one request with `status` and hands back what it was sent.
     async fn serve_once(status: u16) -> (String, tokio::task::JoinHandle<String>) {
@@ -256,24 +217,18 @@ mod tests {
         public.to_bytes().to_vec()
     }
 
-    fn cloud(url: String, credentials: impl CredentialProvider) -> Option<PushCloud> {
+    fn cloud(url: String) -> Option<PushCloud> {
         Some(PushCloud {
             url,
-            credentials: Arc::new(credentials),
+            session_token: "the-token".to_owned(),
         })
     }
 
     #[tokio::test]
     async fn a_push_posts_one_sealed_copy_per_recipient_with_the_accounts_token() {
         let (url, serving) = serve_once(202).await;
-        let signed = Signed {
-            refused: Mutex::new(0),
-        };
         let push = push();
-        HttpSender::new()
-            .send(&push, cloud(url, signed))
-            .await
-            .unwrap();
+        HttpSender::new().send(&push, cloud(url)).await.unwrap();
         let request = serving.await.unwrap();
         assert!(request.starts_with("POST /api/push "), "{request}");
         assert!(
@@ -297,37 +252,23 @@ mod tests {
     #[tokio::test]
     async fn a_server_failure_is_retried_and_a_refusal_is_final() {
         let sender = HttpSender::new();
-        let signed = || Signed {
-            refused: Mutex::new(0),
-        };
         let (url, serving) = serve_once(503).await;
-        assert!(sender.send(&push(), cloud(url, signed())).await.is_err());
+        assert!(sender.send(&push(), cloud(url)).await.is_err());
         serving.await.unwrap();
         let (url, serving) = serve_once(403).await;
-        assert!(sender.send(&push(), cloud(url, signed())).await.is_ok());
+        assert!(sender.send(&push(), cloud(url)).await.is_ok());
         serving.await.unwrap();
     }
 
     #[tokio::test]
-    async fn a_refused_token_is_given_up_and_the_push_retried() {
-        let credentials = Arc::new(Signed {
-            refused: Mutex::new(0),
-        });
+    async fn a_refused_token_fails_the_push_to_be_retried() {
         let (url, serving) = serve_once(401).await;
-        let cloud = PushCloud {
-            url,
-            credentials: credentials.clone(),
-        };
-        assert!(HttpSender::new().send(&push(), Some(cloud)).await.is_err());
+        assert!(HttpSender::new().send(&push(), cloud(url)).await.is_err());
         serving.await.unwrap();
-        assert_eq!(*credentials.refused.lock().unwrap(), 1);
     }
 
     #[tokio::test]
     async fn signed_out_there_is_nobody_to_push_to() {
-        let sender = HttpSender::new();
-        assert!(sender.send(&push(), None).await.is_ok());
-        let cloud = cloud("http://127.0.0.1:1".to_owned(), SignedOut);
-        assert!(sender.send(&push(), cloud).await.is_ok());
+        assert!(HttpSender::new().send(&push(), None).await.is_ok());
     }
 }

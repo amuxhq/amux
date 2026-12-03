@@ -28,6 +28,20 @@ use crate::checks::{self, Watch};
 use crate::shared::{Asks, Emit, ItemDraft, Lane, OpenAsk, Output, TurnCounter, opener_first};
 use crate::{Effect, reply, serde_pb};
 
+/// Why a person's input to a provider subagent is refused, but for an
+/// answer to its ask or a stop of its job: neither Claude nor Codex lets
+/// anything but the parent's model talk to a subagent.
+pub(crate) const TAKES_NO_INPUT: &str = "Claude or Codex runs this subagent itself, and it takes no \
+messages: only its parent's model reaches it";
+
+/// [`TAKES_NO_INPUT`] as an input's refusal.
+pub(crate) fn takes_no_input() -> wire::Rejected {
+    wire::Rejected {
+        refusal: Refusal::Unsupported as i32,
+        detail: Some(TAKES_NO_INPUT.to_owned()),
+    }
+}
+
 /// The namespace every host's own namespace is derived in. Fixed for ever:
 /// a subagent's id is stored in rows, journals and clients' records, and
 /// a host that derived another one after an update would orphan them.
@@ -364,6 +378,15 @@ impl<A: OpenAsk> Subagent<'_, A> {
         });
     }
 
+    /// Refuses a person's input the subagent cannot take: anything but an
+    /// answer to its ask or a stop of its job, saying why.
+    pub fn refuse_input(&mut self, input_id: &[u8]) {
+        self.emit.effect(Effect::Reply {
+            input_id: input_id.to_vec(),
+            verdict: reply::refused(takes_no_input()),
+        });
+    }
+
     /// An effect for the agent process, such as the provider write that
     /// answers the subagent's ask, in order with the step's others.
     pub fn effect(&mut self, effect: Effect) {
@@ -390,7 +413,16 @@ impl<A: OpenAsk> Subagent<'_, A> {
             );
             self.watch.broke(checks::SUBAGENT_RUN, detail);
         }
-        let ended = self.turns.end(self.now_ms, outcome, end.detail.clone());
+        // A run its provider's exit cut short says so as a turn the agent's
+        // own provider exited under does; any other end's words are why it
+        // failed.
+        let ended = if outcome == wire::TurnOutcome::Exited {
+            self.turns
+                .end(self.now_ms, outcome, None, Some(end.clone()))
+        } else {
+            self.turns
+                .end(self.now_ms, outcome, end.detail.clone(), None)
+        };
         if let Some((turn, _)) = &ended {
             opener_first(self.watch, turn);
         }

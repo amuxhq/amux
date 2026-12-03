@@ -599,7 +599,7 @@ pub fn prompt(kind: Kind, id: &[u8], text: &str) -> Input {
 pub fn bootstrap(id: &[u8], text: &str) -> wire::Bootstrap {
     wire::Bootstrap {
         of: Some(wire::bootstrap::Of::Prompt(wire::PromptSubmission {
-            continued: false,
+            experimental: Default::default(),
             input_id: id.to_vec(),
             prompt: Some(PromptInput {
                 text: text.to_owned(),
@@ -933,17 +933,9 @@ impl Log {
 
     /// The tool servers the newest Claude snapshot reports.
     pub fn tool_servers(&self) -> Vec<wire::ToolServer> {
-        let Some(snapshot) = self.snapshot() else {
-            return Vec::new();
-        };
-        match snapshot.kind() {
-            Kind::Claude => {
-                ClaudeSnapshot::decode(snapshot.body.as_slice())
-                    .unwrap()
-                    .servers
-            }
-            other => panic!("no snapshot reader for {other:?}"),
-        }
+        self.snapshot()
+            .map(|snapshot| snapshot.tool_servers.clone())
+            .unwrap_or_default()
     }
 
     pub fn open_asks(&self) -> usize {
@@ -991,7 +983,7 @@ pub fn boundary(item: &wire::Item) -> Option<String> {
             .to_owned(),
         Err(_) => exit.cause.to_string(),
     };
-    Some(match (cause.is_empty(), &exit.detail) {
+    Some(match (cause.is_empty(), exit.words()) {
         (true, _) => kind,
         (false, Some(detail)) => format!("{kind} {cause}: {detail}"),
         (false, None) => format!("{kind} {cause}"),

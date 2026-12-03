@@ -377,14 +377,14 @@ final class PhoneDecisionsTests: XCTestCase {
     /// the card: the list the card's choices scroll in cut it flat.
     func testAnAskCardsSwitchesAreDrawnWhole() async throws {
         let plan = CatalogFixtures.card(.claude, .plan(body: CatalogFixtures.planBody, title: CatalogFixtures.planTitle), [
-            Choice(outcome: .approvePlan(mode: "acceptEdits", modeName: "Accept edits"), primary: true, takesNote: false),
-            Choice(outcome: .approvePlan(mode: "", modeName: ""), primary: false, takesNote: false),
-            Choice(outcome: .sendBack, primary: false, takesNote: true),
+            Choice(outcome: .approvePlan(mode: "acceptEdits", modeName: "Accept edits"), primary: true, takesNote: false, refuses: false),
+            Choice(outcome: .approvePlan(mode: "", modeName: ""), primary: false, takesNote: false, refuses: false),
+            Choice(outcome: .sendBack, primary: false, takesNote: true, refuses: true),
         ])
         let form = CatalogFixtures.card(.claude, .form(
             server: "github", message: "Create the issue in which repository?", fields: CatalogFixtures.formFields), [
-                Choice(outcome: .submit, primary: true, takesNote: false),
-                Choice(outcome: .decline, primary: false, takesNote: false),
+                Choice(outcome: .submit, primary: true, takesNote: false, refuses: false),
+                Choice(outcome: .decline, primary: false, takesNote: false, refuses: true),
             ])
         for (name, card) in [("plan", plan), ("form", form)] {
             for size in [DynamicTypeSize.large, .xxxLarge] {
@@ -420,8 +420,8 @@ final class PhoneDecisionsTests: XCTestCase {
     /// changing the mode unannounced.
     func testAPlanApprovedOnlyWithASwitchSaysSoWhereTheSwitchWouldBe() async throws {
         let plan = CatalogFixtures.card(.claude, .plan(body: CatalogFixtures.planBody, title: CatalogFixtures.planTitle), [
-            Choice(outcome: .approvePlan(mode: "acceptEdits", modeName: "Accept edits"), primary: true, takesNote: false),
-            Choice(outcome: .sendBack, primary: false, takesNote: true),
+            Choice(outcome: .approvePlan(mode: "acceptEdits", modeName: "Accept edits"), primary: true, takesNote: false, refuses: false),
+            Choice(outcome: .sendBack, primary: false, takesNote: true, refuses: true),
         ])
         var sent: [AskAction] = []
         try host(AskCardView(card: plan) { sent.append($0) })
@@ -444,7 +444,7 @@ final class PhoneDecisionsTests: XCTestCase {
         let hosts = HostsStore()
         hosts.show([HostView(
             hostId: desk.bytes, name: "desk", local: false, trusted: true, candidate: false,
-            reach: .offline(.revoked), sameNetwork: false, link: 0, addrs: ["127.0.0.1:55186"], relayOnly: false, pairingOpen: false, current: false, providers: [],
+            reach: .offline(.revoked), group: .offline, link: 0, addrs: ["127.0.0.1:55186"], relayOnly: false, pairingOpen: false, current: false, providers: [],
             lastDialError: "127.0.0.1:55186: code: 'The service is currently unavailable', message: \"connection lost\"",
             platform: .macos, signedIn: nil, through: nil, version: nil)])
         var asked: [HostPageAction] = []
@@ -551,7 +551,7 @@ final class PhoneDecisionsTests: XCTestCase {
     func testAHomeRowCountsItsBackgroundJobs() async throws {
         let card = FleetCard(
             agent: AgentKey(host: Array(repeating: 1, count: 16), agent: Array(repeating: 9, count: 16)),
-            name: "cx", handle: "cx", kind: .codex, provider: "codex", providerName: "Codex", attention: .idle, cwd: "~/src", phaseSinceMs: 0,
+            name: "cx", handle: "cx", kind: .codex, provider: "codex", providerName: "Codex", attention: .idle, state: .idle, cwd: "~/src", phaseSinceMs: 0,
             host: "desk", hostReach: .online(.direct), children: 0, familyAttention: .idle,
             members: 1, descendants: 0, backgroundJobs: 2, closeHeld: false, filing: .open, topLevel: true, native: false, branch: nil, exitCause: nil, repository: nil)
         let fleet = FleetStore()
@@ -590,7 +590,8 @@ final class PhoneDecisionsTests: XCTestCase {
         let desk = HostId(UUID(uuidString: "00000000-0000-0000-0000-00000000de5c")!)
         func view(_ reach: Reach) -> HostView {
             HostView(
-                hostId: desk.bytes, name: "desk", local: false, trusted: true, candidate: false, reach: reach, sameNetwork: false, link: 0,
+                hostId: desk.bytes, name: "desk", local: false, trusted: true, candidate: false, reach: reach,
+                group: reach.online ? .direct : .offline, link: 0,
                 addrs: [], relayOnly: false, pairingOpen: false, current: true, providers: [], lastDialError: nil, platform: .macos,
                 signedIn: nil, through: nil, version: nil)
         }

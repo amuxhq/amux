@@ -15,7 +15,7 @@ different versions talking. Host-to-host links, pairing and the relay are in
 | [`inventory_service.proto`](../proto/amux/v1/inventory_service.proto) | `InventoryService`: the hosts and agent rows the node holds, and names resolved against them |
 | [`session_service.proto`](../proto/amux/v1/session_service.proto) | `SessionService`: the conversations the node holds, their older pages and items, and the files they reference |
 | [`draft_service.proto`](../proto/amux/v1/draft_service.proto) | `DraftService`: the composers' unsent drafts, kept on this machine |
-| [`agent_service.proto`](../proto/amux/v1/agent_service.proto) | `AgentService`: one host's own agents: making, naming, filing, resuming and deleting them, what a delete would take, their input and messages, and files put in their directories |
+| [`agent_service.proto`](../proto/amux/v1/agent_service.proto) | `AgentService`: one host's own agents: making, naming, filing, resuming and deleting them, their input and messages, and files put in their directories |
 | [`host_service.proto`](../proto/amux/v1/host_service.proto) | `HostService`: what a host's providers offer with no agent running, and pinning its folders |
 | [`review_service.proto`](../proto/amux/v1/review_service.proto) | `ReviewService`: the files an agent changed against a base |
 | [`peer_service.proto`](../proto/amux/v1/peer_service.proto) | `PeerService`: what a paired daemon asks for itself, the feeds of its copy and a child's report |
@@ -227,8 +227,7 @@ it and answers from its copy, so the caller's call is never passed on.
 | `RenameAgent` | `Agent` | A name outside the rule (lowercase letters, digits and hyphens, starting with a letter or digit, at most 64), or one Windows reads as a device's (`con`, `nul`, `aux`, `prn`, `com0`–`com9`, `lpt0`–`lpt9`, refused by every host so a name works on every one), is refused `INVALID_ARGUMENT`, as it is for `CreateAgent`; a name another agent on the host holds, exited ones included, is refused `ALREADY_EXISTS` saying so. The agent's branch keeps the name it was made with |
 | `SetFiling` | `Agent` | Files the agent open, pinned or closed, apart from its lifecycle ([filing](PROTOCOL.md#filing)). Closing ends a live agent now: its running turn is cancelled the provider's own way and it exits, resumable, answered once it has ended. There is no "stop when done". The terminal, the phone and an agent's stop tool all close; the interrupt input is what ends only the turn. Its children follow on their own hosts by [the family rule](PROTOCOL.md#the-family-rule). Pinning is refused for an agent with a parent |
 | `ResumeAgent` | `Agent` | Start the agent's directory again, optionally with a first prompt |
-| `DeleteAgent` | nothing | Stops the agent if live and removes it for good. Its children follow on their own hosts by [the family rule](PROTOCOL.md#the-family-rule). `discard_workspace_changes` agrees to lose the uncommitted changes of a workspace the delete removes ([new workspaces](PROTOCOL.md#new-workspaces)); unset, they are kept |
-| `PreviewDelete` | what the delete would take | Whether deleting the agent now removes its workspace, the branch checked out there, how many commits only that branch holds (by the rule the removal applies: zero is when the branch goes with the workspace), and the uncommitted work's totals. Changes nothing; who may ask is who may delete. Every client's delete warning is this answer |
+| `DeleteAgent` | nothing | Stops the agent if live and removes it for good. Its children follow on their own hosts by [the family rule](PROTOCOL.md#the-family-rule). Under the workspaces experiment, its `experimental["workspaces/1"]` consent agrees to lose the uncommitted changes of a workspace the delete removes ([new workspaces](PROTOCOL.md#new-workspaces)); without it, they are kept |
 | `SendInput` | a verdict | The interpreter's verdict on one input |
 | `SendMessage` | nothing | Agent messaging: who it is from is the caller, never the request (see [Messages](#messages) and [agent tools](AGENT_TOOLS.md)) |
 | `PutBlob` | `BlobRef` | Bytes into an agent's directory, for a prompt or message to reference |
@@ -294,11 +293,10 @@ message AgentSettings {
   optional string model = 1;
   optional string effort = 2;
   optional string permission = 3;             // a permission the catalogue lists, never a mode
-  reserved 4;
   optional string mode = 5;
 }
 
-message PromptSubmission { bytes input_id = 1; PromptInput prompt = 2; bool continued = 3; }
+message PromptSubmission { bytes input_id = 1; PromptInput prompt = 2; map<string, bytes> experimental = 1000; }
 message ResumeAgentRequest { bytes agent_id = 1; optional PromptSubmission initial_prompt = 2; }
 ```
 
@@ -339,8 +337,9 @@ conversation, for a provider that can (`AgentCapabilities.forks`).
 attachments and the client's input id; with nothing ahead of it, it is the
 agent's first turn, drawn at once and written to the provider when the
 provider takes input. A resume takes the same, as the new incarnation's first
-turn: the exited chat's composer sends its draft that way, and a prompt to a
-suspended agent wakes it the same way.
+turn: the exited chat's composer sends its draft that way. Input sent to a
+suspended agent wakes it with no first turn, and goes to the new process
+once it connects, whose interpreter answers it as it answers any input.
 
 ## Subscribe
 
@@ -505,8 +504,9 @@ message Item {
 ```
 
 `Snapshot` carries the same split. What every kind says the same way is in
-the envelope, once; the per-kind `body` holds only what is that kind's own
-(its asks, context meter, usage, plan and the like):
+the envelope, once (the context meter and the tool servers among it); the
+per-kind `body` holds only what is that kind's own (its asks, usage limits,
+plan and the like):
 
 ```proto
 message Snapshot {
@@ -523,6 +523,8 @@ message Snapshot {
   SignIn sign_in = 11;
   optional string conversation = 12;     // the provider's session or thread id
   BackgroundJobs jobs = 13;
+  ContextMeter context = 14;             // how full the context window is
+  repeated ToolServer tool_servers = 15; // the provider's tool servers, where it reports them
   map<string, bytes> experimental = 1000;
 }
 
@@ -567,7 +569,6 @@ reading of each: a client that leaves a control out loses only that control.
 | `resumable` | a later process reopens its conversation, so it can suspend and be resumed after it exits | yes | yes | when its `initialize` offered `session/resume` or `session/load`; unknown is no |
 | `sends_now` | a queued prompt can go into the running turn (`SendQueuedNow`) | yes | yes | only an agent known to fold a prompt into its turn (Antigravity) |
 | `images` | a prompt may carry images | yes | yes | when its prompt capabilities take them |
-| `files` | a prompt may carry files | yes | yes | yes |
 | `passes_unknown_commands` | a slash command it does not list goes to it as typed | yes | no | yes |
 | `forks` | a create can start a child from a copy of its conversation (`CreateAgentRequest.fork`) | yes | yes | where its `initialize` offered `session/fork` |
 
@@ -857,7 +858,7 @@ The `Refusal` says why:
 | --- | --- | --- |
 | `REFUSAL_CLOSED_ASK` | interpreter | The answer names an ask that is not open, for example one already answered on another device |
 | `REFUSAL_NOT_QUEUED` | interpreter | The withdrawal or send-now names an input that is not waiting in the queue |
-| `REFUSAL_UNSUPPORTED` | interpreter | This agent version, kind or state cannot take the input, or send-now with no turn running, or the prompt holds an attachment this build cannot read; a message whose body or attachment this build cannot read is refused the same way by the recipient's daemon, and so is any input but an answer or a job stop, and any message, to a provider subagent |
+| `REFUSAL_UNSUPPORTED` | interpreter | This agent version, kind or state cannot take the input, or send-now with no turn running, or the prompt holds an attachment this build cannot read; a message whose body or attachment this build cannot read is refused the same way by the recipient's daemon, and so is any message to a provider subagent; the subagent's host's interpreter refuses any input to one but an answer or a job stop |
 | `REFUSAL_DRAINING` | the agent | The agent is finishing up because its daemon went away or it was stopped |
 | `REFUSAL_EXITING` | the agent | A one-shot child decided to exit |
 | `REFUSAL_EXITED` | the owning daemon | The agent has exited; the composer offers Resume |
@@ -968,10 +969,12 @@ top folder, so an agent working in a subfolder still sees every change. A
 person may ask about any agent, and an agent about its own direct children.
 Every client's overview of an agent's changes is this answer.
 
-`AgentService.PreviewDelete` is what a delete warning shows, from the host
-that would do the removing: whether the delete removes the agent's workspace
-(its host made it, and no agent outside this one's family still works in it,
-which only a host running the workspaces experiment ever says), the branch
+Under the workspaces experiment, `amux.experimental.Workspaces1.PreviewDelete`
+is what a delete warning shows, from the host that would do the removing; a
+host that does not run the experiment answers it `UNIMPLEMENTED`, and removes
+no workspace with its agents. It says whether the delete removes the agent's
+workspace (its host made it, and no agent outside this one's family still
+works in it), the branch
 checked out there, how many commits only that branch holds (no other branch,
 tag or remote-tracking ref, its own upstream aside, by the same function the
 removal reads, so zero is exactly when the branch goes with the workspace),
@@ -1128,8 +1131,10 @@ lists no such job; closing it after it ended files it. Resuming, deleting,
 killing and pinning it are refused: it goes with its host. Renaming it works
 as for any agent.
 
-`exit.cause` is an `ExitCause`, and `exit.detail` the cause's own words when it
-has any (a provider's exit code, why a provider could not start). Most causes
+`exit.cause` is an `ExitCause`, `exit.detail` the cause's own words when it
+has any (why a provider could not start), and for `PROVIDER_EXITED`
+`exit.exit_code` or `exit.signal` the provider's exit status, typed; a client
+words those itself ("exit code 1", "killed by signal 15"). Most causes
 are the agent's own, written in its journal as the last step's
 `incarnation_end` (see [the agent process](AGENT_PROCESS.md#lifecycle)):
 `FINISHED` (a child's one-shot exit), `STOPPED` (a stop: its turn cancelled the
@@ -1157,9 +1162,10 @@ notification says it with.
 
 An agent the machine restarted under in its turn is resumed, under the
 `suspension` experiment, with a prompt saying so, which nobody sent: its
-`PromptSubmission` is marked `continued`, and so are its item
-(`Prompt.continued`) and its queue entry (`QueuedInput.continued`). Only a
-daemon sets it, on the resume's bootstrap. A client draws that prompt's item
+`PromptSubmission` carries the experiment's continuation entry in its
+`experimental` map, and the interpreter carries it to the prompt's item
+(`Prompt.experimental`) and its queue entry (`QueuedInput.experimental`). Only
+a daemon writes it, on the resume's bootstrap. A client draws that prompt's item
 as a line saying the agent carried on after the restart, and offers no
 withdraw or send-now for it in the queue.
 
@@ -1522,12 +1528,15 @@ its messages. `Reviews1` is the model:
   that owns the agent, carried there unread by any node in between, the
   caller header written by the carrier ([the address](#the-address)). The
   carrier reads no service names, so the phone, whose node runs no
-  experiment, reaches a desk's `Reviews1`.
+  experiment, reaches a desk's `Reviews1`. `Workspaces1`, the workspaces
+  experiment's delete preview, follows the same model.
 - **Called** through the client library, only through `Client::host` or
   `Client::agent`, so no call goes unaddressed: `Agent::reviews()` gives
   `AgentReviews` ([`crates/client/src/reviews.rs`](../crates/client/src/reviews.rs)).
   A client reads `UNIMPLEMENTED` as "not offered on that host" and says so;
-  it never decides from its own node's settings.
+  it never decides from its own node's settings. For `Workspaces1` that
+  answer means the host removes no workspace, so a delete warns of nothing
+  (`Agent::preview_delete` answers `None`).
 - **Switched on** only at the answering host, by `experiments.enabled`
   there; the daemon restarts itself to apply the switch, as for any
   experiment. What the service keeps follows the experiment's rules: its

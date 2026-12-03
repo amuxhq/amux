@@ -19,10 +19,10 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use sha2::{Digest, Sha256};
-use ui_state::{ActivityKind, AgentKey, Attention, Connection, DeleteWarning, FleetState};
+use ui_state::{ActivityKind, AgentKey, Connection, DeleteWarning, FleetState};
 use ui_view::{
-    ActivityLine, ExitCause, FleetRow, FleetSection, FleetView, Offline, Reach, SecondLine,
-    SectionKind, SessionLine,
+    ActivityLine, ExitCause, FleetRow, FleetSection, FleetView, Offline, Reach, RowState,
+    SecondLine, SectionKind, SessionLine,
 };
 use wire::{Attachment, Said, Wants, attachment};
 
@@ -715,7 +715,7 @@ impl Home {
     pub fn delete_previewed(
         &mut self,
         of: &AgentKey,
-        preview: Result<&wire::PreviewDeleteResponse, &String>,
+        preview: Result<Option<&wire::experimental::WorkspacesPreviewDeleteResponse>, &String>,
     ) {
         if let Some(Overlay::Confirm { agent, warning, .. }) = &mut self.overlay
             && agent == of
@@ -2358,21 +2358,29 @@ fn tint(line: Line<'static>, chosen: bool, width: usize, theme: Theme) -> Line<'
 }
 
 /// An agent's mark: empty when nothing is happening, full while it works,
-/// and full in the attention ink when it needs you. Every other state is said in
-/// words on the second line, so there are only three marks to learn.
-fn mark(row: &FleetRow, quiet: bool, theme: Theme) -> (&'static str, Style) {
-    if quiet {
-        return ("○", theme.faint());
+/// and full in the attention ink when it or the member its folded family
+/// speaks for needs you. A live agent on a host out of reach is only as it
+/// last said, so its mark is as faint as an ended one's. Every other state
+/// is said in words on the second line, so there are only three marks to
+/// learn.
+fn mark(row: &FleetRow, theme: Theme) -> (&'static str, Style) {
+    match row.card.state {
+        RowState::HostAway | RowState::HostOffline => ("○", theme.faint()),
+        _ if row.loud.is_some() => ("●", theme.attention()),
+        RowState::NeedsYou => ("●", theme.attention()),
+        RowState::Working => ("●", theme.text()),
+        RowState::Starting | RowState::Idle => ("○", theme.muted()),
+        RowState::Exited(_) | RowState::Settled | RowState::Unsupported => ("○", theme.faint()),
     }
-    if row.loud.is_some() {
-        return ("●", theme.attention());
-    }
-    match row.card.attention {
-        Attention::NeedsYou => ("●", theme.attention()),
-        Attention::Working => ("●", theme.text()),
-        Attention::Starting | Attention::Idle => ("○", theme.muted()),
-        Attention::Exited => ("○", theme.faint()),
-    }
+}
+
+/// Whether a row's name reads quieter: its agent ended, or is only as it
+/// last said because its host is out of reach.
+fn quiet(state: &RowState) -> bool {
+    matches!(
+        state,
+        RowState::Exited(_) | RowState::Settled | RowState::HostAway | RowState::HostOffline
+    )
 }
 
 /// What an ask asks, in a line: the command, the file, the question.
@@ -2505,11 +2513,7 @@ fn second_words(
         SecondLine::Step(step) => (step_words(step, theme), theme.muted()),
         SecondLine::LastSaid(said) => (said.clone(), theme.muted()),
         // The Settled heading already says what a settled agent is.
-        SecondLine::Exited(ExitCause::Finished | ExitCause::Ended)
-            if row.card.filing == wire::Filing::Closed =>
-        {
-            return None;
-        }
+        SecondLine::Exited(_) if row.card.state == RowState::Settled => return None,
         SecondLine::Exited(ExitCause::Finished) => ("finished".to_owned(), theme.faint()),
         SecondLine::Exited(ExitCause::Ended) => ("stopped".to_owned(), theme.faint()),
         SecondLine::Exited(ExitCause::Failed(cause)) => (cause.clone(), theme.error()),
@@ -2542,9 +2546,6 @@ fn agent_lines(
 ) -> Vec<Laid> {
     let card = &row.card;
     let target = Target::Agent(card.agent.clone());
-    let quiet = card.attention == Attention::Exited;
-    // A live agent on a host out of reach is only as it last said.
-    let unreached = !card.host_reach.online();
     let indent = 2 * row.depth as usize;
     // Text sits a margin inside the card's edge, on the right as on the left.
     let end = width - 2 * MARGIN;
@@ -2552,7 +2553,7 @@ fn agent_lines(
     let mut first = lead(chosen, theme);
     let mut spots = vec![(None, Hit::Row(target.clone()))];
     pad_to(&mut first, MARK_COL + indent);
-    let (glyph, glyph_style) = mark(row, unreached, theme);
+    let (glyph, glyph_style) = mark(row, theme);
     first.spans.push(Span::styled(glyph, glyph_style));
     pad_to(&mut first, NAME_COL + indent);
     // The right edge: the age, or on the highlighted row its `[x]`.
@@ -2586,7 +2587,7 @@ fn agent_lines(
             let name = text::ellipsize(&card.name, room.saturating_sub(fold_width).max(1));
             first.spans.push(Span::styled(
                 name,
-                name_style(chosen, quiet || unreached, theme),
+                name_style(chosen, quiet(&card.state), theme),
             ));
         }
     }

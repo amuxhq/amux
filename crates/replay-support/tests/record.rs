@@ -314,10 +314,6 @@ fn marked_history() -> ClientSessionHistory {
                 outcome_text: marked(),
                 server: marked(),
                 input: Some(text(marked())),
-                subagent: Some(wire::SubagentProgress {
-                    last_tool: marked(),
-                    ..Default::default()
-                }),
                 ..Default::default()
             }),
         ),
@@ -369,7 +365,7 @@ fn marked_history() -> ClientSessionHistory {
         }],
         steer: false,
         sender: None,
-        continued: false,
+        experimental: Default::default(),
     };
     let snapshot = wire::Snapshot {
         revision: 5,
@@ -424,6 +420,7 @@ fn marked_history() -> ClientSessionHistory {
     named.exit = Some(wire::IncarnationEnd {
         cause: wire::ExitCause::Unspecified as i32,
         detail: Some(marked()),
+        ..Default::default()
     });
     let host = wire::HostEntry {
         host: Some(wire::Host {
@@ -612,10 +609,6 @@ fn every_conclusion_the_model_draws_from_a_body_survives_the_record() {
         tool(wire::ClaudeToolCall {
             name: "Task".into(),
             state: running,
-            subagent: Some(wire::SubagentProgress {
-                finished: false,
-                ..Default::default()
-            }),
             ..Default::default()
         }),
         tool(wire::ClaudeToolCall {

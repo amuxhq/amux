@@ -570,8 +570,6 @@ impl ::prost::Name for AgentRef {
 pub struct Envelope {
     #[prost(bytes = "vec", tag = "1")]
     pub id: ::prost::alloc::vec::Vec<u8>,
-    #[prost(bytes = "vec", optional, tag = "2")]
-    pub context: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
     #[prost(message, optional, tag = "3")]
     pub from: ::core::option::Option<Sender>,
     #[prost(message, optional, tag = "4")]
@@ -904,9 +902,19 @@ impl ::prost::Name for NativeStart {
 pub struct IncarnationEnd {
     #[prost(enumeration = "ExitCause", tag = "1")]
     pub cause: i32,
-    /// The cause's own words, when it has any: "exit code 1".
+    /// The cause's own words, when it has any: why the provider could not
+    /// start, which write to the directory failed. A provider's exit status is
+    /// never words: it is the two fields below.
     #[prost(string, optional, tag = "2")]
     pub detail: ::core::option::Option<::prost::alloc::string::String>,
+    /// PROVIDER_EXITED: the exit code the provider's process gave, when it
+    /// exited rather than being ended by a signal.
+    #[prost(int32, optional, tag = "3")]
+    pub exit_code: ::core::option::Option<i32>,
+    /// PROVIDER_EXITED: the signal that ended the provider's process, where
+    /// the platform says (Unix).
+    #[prost(int32, optional, tag = "4")]
+    pub signal: ::core::option::Option<i32>,
 }
 impl ::prost::Name for IncarnationEnd {
     const NAME: &'static str = "IncarnationEnd";
@@ -1044,6 +1052,13 @@ pub struct Snapshot {
     /// The jobs the provider runs in the background, which a stop would cut.
     #[prost(message, optional, tag = "13")]
     pub jobs: ::core::option::Option<BackgroundJobs>,
+    /// How full the conversation's context window is, as the provider says.
+    #[prost(message, optional, tag = "14")]
+    pub context: ::core::option::Option<ContextMeter>,
+    /// The provider's tool servers and how each stands, where it reports
+    /// them; empty where it does not.
+    #[prost(message, repeated, tag = "15")]
+    pub tool_servers: ::prost::alloc::vec::Vec<ToolServer>,
     /// What experiments say about the agent's session, each entry keyed by an
     /// experiment's version and holding an encoded amux.experimental message.
     /// A build reads only the entries of the versions it implements and
@@ -1178,9 +1193,6 @@ pub struct AgentCapabilities {
     /// A prompt may carry images that the provider sees as images.
     #[prost(bool, tag = "6")]
     pub images: bool,
-    /// A prompt may carry files.
-    #[prost(bool, tag = "7")]
-    pub files: bool,
     /// A slash command the agent does not list goes to it as typed; false: a
     /// client refuses it before sending.
     #[prost(bool, tag = "8")]
@@ -1707,6 +1719,12 @@ pub struct Turn {
     /// untouched, so a field it gains passes through an older daemon.
     #[prost(bytes = "vec", tag = "11")]
     pub body: ::prost::alloc::vec::Vec<u8>,
+    /// EXITED: how the incarnation the turn ran in ended, as its row says it,
+    /// for clients to word. The interpreter writes it for an exit it saw; the
+    /// owning daemon writes it for a turn it ends itself because the process
+    /// was killed or gone, which it does without reading or writing a body.
+    #[prost(message, optional, tag = "12")]
+    pub exit: ::core::option::Option<IncarnationEnd>,
 }
 impl ::prost::Name for Turn {
     const NAME: &'static str = "Turn";
@@ -1732,11 +1750,14 @@ pub struct QueuedInput {
     pub steer: bool,
     #[prost(message, optional, tag = "5")]
     pub sender: ::core::option::Option<Sender>,
-    /// amux's own prompt carrying the agent on after its device restarted
-    /// under its turn (PromptSubmission.continued): nobody's to withdraw or
-    /// send now.
-    #[prost(bool, tag = "6")]
-    pub continued: bool,
+    /// What experiments say about the input, as its submission's
+    /// `experimental` said it. The map is promised; its entries are not.
+    /// Empty outside experiments.
+    #[prost(btree_map = "string, bytes", tag = "1000")]
+    pub experimental: ::prost::alloc::collections::BTreeMap<
+        ::prost::alloc::string::String,
+        ::prost::alloc::vec::Vec<u8>,
+    >,
 }
 impl ::prost::Name for QueuedInput {
     const NAME: &'static str = "QueuedInput";
@@ -1746,6 +1767,50 @@ impl ::prost::Name for QueuedInput {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.QueuedInput".into()
+    }
+}
+/// How full an agent's context window is, the same for every provider.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ContextMeter {
+    /// The provider has said; until then the rest means nothing.
+    #[prost(bool, tag = "1")]
+    pub known: bool,
+    #[prost(uint64, tag = "2")]
+    pub used_tokens: u64,
+    /// Absent where the provider does not say how large the window is.
+    #[prost(uint64, optional, tag = "3")]
+    pub window_tokens: ::core::option::Option<u64>,
+}
+impl ::prost::Name for ContextMeter {
+    const NAME: &'static str = "ContextMeter";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ContextMeter".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ContextMeter".into()
+    }
+}
+/// One of the agent's tool servers and how it stands, the same for every
+/// provider; clients show one only when it fails.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ToolServer {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(enumeration = "ToolServerStatus", tag = "2")]
+    pub status: i32,
+    /// Why it failed, in the provider's words.
+    #[prost(string, tag = "3")]
+    pub error: ::prost::alloc::string::String,
+}
+impl ::prost::Name for ToolServer {
+    const NAME: &'static str = "ToolServer";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ToolServer".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ToolServer".into()
     }
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -2073,8 +2138,8 @@ pub enum ExitCause {
     /// The daemon killed the provider's process group at once: its escalation
     /// when a stop overruns its deadline, or a runtime being torn down.
     Killed = 3,
-    /// The provider process ended on its own; the detail is its exit code
-    /// or signal.
+    /// The provider process ended on its own, with the exit code or signal
+    /// the end carries.
     ProviderExited = 4,
     /// The agent drained after its daemon was gone past the grace period.
     DaemonLost = 5,
@@ -2221,13 +2286,53 @@ impl TurnOutcome {
         }
     }
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum ToolServerStatus {
+    Unspecified = 0,
+    Starting = 1,
+    Ready = 2,
+    Failed = 3,
+    NeedsAuth = 4,
+}
+impl ToolServerStatus {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "TOOL_SERVER_STATUS_UNSPECIFIED",
+            Self::Starting => "TOOL_SERVER_STATUS_STARTING",
+            Self::Ready => "TOOL_SERVER_STATUS_READY",
+            Self::Failed => "TOOL_SERVER_STATUS_FAILED",
+            Self::NeedsAuth => "TOOL_SERVER_STATUS_NEEDS_AUTH",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "TOOL_SERVER_STATUS_UNSPECIFIED" => Some(Self::Unspecified),
+            "TOOL_SERVER_STATUS_STARTING" => Some(Self::Starting),
+            "TOOL_SERVER_STATUS_READY" => Some(Self::Ready),
+            "TOOL_SERVER_STATUS_FAILED" => Some(Self::Failed),
+            "TOOL_SERVER_STATUS_NEEDS_AUTH" => Some(Self::NeedsAuth),
+            _ => None,
+        }
+    }
+}
 /// A person's prompt as the provider reflected it. Text and attachments are
 /// in the envelope.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Prompt {
-    /// The prompt's submission was a continuation (PromptSubmission.continued).
-    #[prost(bool, tag = "1")]
-    pub continued: bool,
+    /// What experiments say about the prompt, as its submission's
+    /// `experimental` said it. The map is promised; its entries are not.
+    /// Empty outside experiments.
+    #[prost(btree_map = "string, bytes", tag = "1000")]
+    pub experimental: ::prost::alloc::collections::BTreeMap<
+        ::prost::alloc::string::String,
+        ::prost::alloc::vec::Vec<u8>,
+    >,
 }
 impl ::prost::Name for Prompt {
     const NAME: &'static str = "Prompt";
@@ -2318,8 +2423,6 @@ pub struct ClaudeToolCall {
     pub state: i32,
     #[prost(string, tag = "3")]
     pub outcome_text: ::prost::alloc::string::String,
-    #[prost(message, repeated, tag = "4")]
-    pub attachments: ::prost::alloc::vec::Vec<Attachment>,
     #[prost(enumeration = "ToolClass", tag = "5")]
     pub class: i32,
     /// A permission decision is meta on the tool call's own row.
@@ -2328,14 +2431,9 @@ pub struct ClaudeToolCall {
     /// Started in the background: a shell or task that outlives the call.
     #[prost(bool, tag = "7")]
     pub background: bool,
-    /// Live progress of a subagent call.
-    #[prost(message, optional, tag = "9")]
-    pub subagent: ::core::option::Option<SubagentProgress>,
     /// The tool server, for a tool-server call.
     #[prost(string, tag = "10")]
     pub server: ::prost::alloc::string::String,
-    #[prost(int32, optional, tag = "11")]
-    pub exit_code: ::core::option::Option<i32>,
     /// When the call finished, the provider's timestamp where it has one.
     #[prost(int64, optional, tag = "12")]
     pub ended_at_ms: ::core::option::Option<i64>,
@@ -2647,25 +2745,6 @@ impl ::prost::Name for NetworkHosts {
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SubagentProgress {
-    #[prost(uint32, tag = "1")]
-    pub tool_count: u32,
-    #[prost(string, tag = "2")]
-    pub last_tool: ::prost::alloc::string::String,
-    #[prost(bool, tag = "3")]
-    pub finished: bool,
-}
-impl ::prost::Name for SubagentProgress {
-    const NAME: &'static str = "SubagentProgress";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SubagentProgress".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SubagentProgress".into()
-    }
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Boundary {
     #[prost(enumeration = "BoundaryKind", tag = "1")]
     pub kind: i32,
@@ -2690,8 +2769,6 @@ pub struct AgentMessage {
     pub kind: i32,
     #[prost(message, optional, tag = "2")]
     pub from: ::core::option::Option<Sender>,
-    #[prost(bytes = "vec", tag = "3")]
-    pub context: ::prost::alloc::vec::Vec<u8>,
     /// Set on a message this agent sent with amux's send tool: the recipient as
     /// the model named it. Empty on a message this agent received.
     #[prost(string, tag = "4")]
@@ -2716,10 +2793,8 @@ impl ::prost::Name for AgentMessage {
 /// What only clients read of a turn record (Turn.body), encoded on its own.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TurnBody {
-    /// Why it failed, in the provider's or the daemon's words; for a turn the
-    /// provider exited under, the exit's own words (its exit code or signal)
-    /// when it gave any, as clients name the provider that exited themselves.
-    /// Empty otherwise.
+    /// Why it failed, in the provider's words. Empty otherwise: how a turn the
+    /// provider exited under ended is the record's exit.
     #[prost(string, tag = "1")]
     pub detail: ::prost::alloc::string::String,
     /// How long the turn worked, as the provider measured it, where it says;
@@ -2949,6 +3024,27 @@ pub struct OfferedMode {
     pub display_name: ::prost::alloc::string::String,
     #[prost(bool, tag = "3")]
     pub normal: bool,
+    /// The mode plans first: the agent proposes what it will do and waits for
+    /// a person to approve the plan before acting. Set where the interpreter
+    /// knows the provider plans; a client offers no planning toggle without
+    /// it.
+    #[prost(bool, tag = "4")]
+    pub plans: bool,
+    /// On the mode that plans: the provider holds it and its permission in one
+    /// setting (Claude's permission mode, Antigravity's ACP mode), so planning
+    /// puts the permission aside, leaving plan goes back to it, and choosing a
+    /// permission leaves plan.
+    #[prost(bool, tag = "5")]
+    pub holds_permission: bool,
+    /// On such a mode: the permission it follows in the provider's own cycle
+    /// through its permissions (Claude's Shift+Tab). Empty where the provider
+    /// puts it last.
+    #[prost(string, tag = "6")]
+    pub after_permission: ::prost::alloc::string::String,
+    /// On the mode that plans: the provider's mode that does not, which a
+    /// start names to be sure the agent does not plan.
+    #[prost(string, tag = "7")]
+    pub not_planning: ::prost::alloc::string::String,
 }
 impl ::prost::Name for OfferedMode {
     const NAME: &'static str = "OfferedMode";
@@ -3391,25 +3487,6 @@ impl ::prost::Name for TaskListEntry {
         "type.googleapis.com/amux.v1.TaskListEntry".into()
     }
 }
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct ContextMeter {
-    #[prost(bool, tag = "1")]
-    pub known: bool,
-    #[prost(uint64, tag = "2")]
-    pub used_tokens: u64,
-    #[prost(uint64, optional, tag = "3")]
-    pub window_tokens: ::core::option::Option<u64>,
-}
-impl ::prost::Name for ContextMeter {
-    const NAME: &'static str = "ContextMeter";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.ContextMeter".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.ContextMeter".into()
-    }
-}
 /// How full one usage window is; the same for every provider.
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct UsageMeter {
@@ -3435,26 +3512,6 @@ impl ::prost::Name for UsageMeter {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.UsageMeter".into()
-    }
-}
-/// Session strip: one tool server's health, shown only when one fails.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct ToolServer {
-    #[prost(string, tag = "1")]
-    pub name: ::prost::alloc::string::String,
-    #[prost(enumeration = "ToolServerStatus", tag = "2")]
-    pub status: i32,
-    #[prost(string, tag = "3")]
-    pub error: ::prost::alloc::string::String,
-}
-impl ::prost::Name for ToolServer {
-    const NAME: &'static str = "ToolServer";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.ToolServer".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.ToolServer".into()
     }
 }
 /// U+FFFC per attachment.
@@ -4245,41 +4302,6 @@ impl Limit {
             "LIMIT_UNSPECIFIED" => Some(Self::Unspecified),
             "LIMIT_FIVE_HOUR" => Some(Self::FiveHour),
             "LIMIT_WEEKLY" => Some(Self::Weekly),
-            _ => None,
-        }
-    }
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum ToolServerStatus {
-    Unspecified = 0,
-    Starting = 1,
-    Ready = 2,
-    Failed = 3,
-    NeedsAuth = 4,
-}
-impl ToolServerStatus {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "TOOL_SERVER_STATUS_UNSPECIFIED",
-            Self::Starting => "TOOL_SERVER_STATUS_STARTING",
-            Self::Ready => "TOOL_SERVER_STATUS_READY",
-            Self::Failed => "TOOL_SERVER_STATUS_FAILED",
-            Self::NeedsAuth => "TOOL_SERVER_STATUS_NEEDS_AUTH",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "TOOL_SERVER_STATUS_UNSPECIFIED" => Some(Self::Unspecified),
-            "TOOL_SERVER_STATUS_STARTING" => Some(Self::Starting),
-            "TOOL_SERVER_STATUS_READY" => Some(Self::Ready),
-            "TOOL_SERVER_STATUS_FAILED" => Some(Self::Failed),
-            "TOOL_SERVER_STATUS_NEEDS_AUTH" => Some(Self::NeedsAuth),
             _ => None,
         }
     }
@@ -5340,12 +5362,16 @@ pub struct PromptSubmission {
     pub input_id: ::prost::alloc::vec::Vec<u8>,
     #[prost(message, optional, tag = "2")]
     pub prompt: ::core::option::Option<PromptInput>,
-    /// Nobody sent it: amux resumed the agent with it to carry on a turn its
-    /// machine's restart cut short. Its item says so (Prompt.continued), and
-    /// a client draws it as that, not as the person's words. Only a daemon
-    /// sets it, on a bootstrap.
-    #[prost(bool, tag = "3")]
-    pub continued: bool,
+    /// What experiments say about the prompt, each entry keyed by an experiment's
+    /// version and holding an encoded amux.experimental message. A build reads
+    /// only the entries of the versions it implements and ignores every other
+    /// key. The map is promised; its entries are not. Empty outside
+    /// experiments.
+    #[prost(btree_map = "string, bytes", tag = "1000")]
+    pub experimental: ::prost::alloc::collections::BTreeMap<
+        ::prost::alloc::string::String,
+        ::prost::alloc::vec::Vec<u8>,
+    >,
 }
 impl ::prost::Name for PromptSubmission {
     const NAME: &'static str = "PromptSubmission";
@@ -7530,23 +7556,20 @@ impl ::prost::Name for ResumeAgentResponse {
         "type.googleapis.com/amux.v1.ResumeAgentResponse".into()
     }
 }
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct DeleteAgentRequest {
     #[prost(bytes = "vec", tag = "1")]
     pub agent_id: ::prost::alloc::vec::Vec<u8>,
-    /// The person agreed to lose the uncommitted changes in the agent's
-    /// workspace when this delete removes it: a client sets it only after
-    /// warning them, with what PreviewDelete answered, and their confirming.
-    /// A workspace its host made is removed with its last agent; with this
-    /// unset, a workspace with changes stays on disk and stops being amux's,
-    /// so nothing is lost. The host checks for changes itself when it
-    /// removes the workspace. The consent counts when every other agent in
-    /// the workspace descends from this one, and then holds until the
-    /// workspace is removed or gains an agent, so children going with their
-    /// parent are covered. Deletes amux makes itself (retention, children
-    /// going with their parent) never set it.
-    #[prost(bool, tag = "2")]
-    pub discard_workspace_changes: bool,
+    /// What experiments say about the delete, each entry keyed by an experiment's
+    /// version and holding an encoded amux.experimental message. A build reads
+    /// only the entries of the versions it implements and ignores every other
+    /// key. The map is promised; its entries are not. Empty outside
+    /// experiments.
+    #[prost(btree_map = "string, bytes", tag = "1000")]
+    pub experimental: ::prost::alloc::collections::BTreeMap<
+        ::prost::alloc::string::String,
+        ::prost::alloc::vec::Vec<u8>,
+    >,
 }
 impl ::prost::Name for DeleteAgentRequest {
     const NAME: &'static str = "DeleteAgentRequest";
@@ -7568,50 +7591,6 @@ impl ::prost::Name for DeleteAgentResponse {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.DeleteAgentResponse".into()
-    }
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct PreviewDeleteRequest {
-    #[prost(bytes = "vec", tag = "1")]
-    pub agent_id: ::prost::alloc::vec::Vec<u8>,
-}
-impl ::prost::Name for PreviewDeleteRequest {
-    const NAME: &'static str = "PreviewDeleteRequest";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.PreviewDeleteRequest".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.PreviewDeleteRequest".into()
-    }
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct PreviewDeleteResponse {
-    /// Whether this delete removes the agent's workspace: its host made it and
-    /// no agent outside this one's family still works in it.
-    #[prost(bool, tag = "1")]
-    pub removes_workspace: bool,
-    /// The branch checked out there; absent on a detached head.
-    #[prost(string, optional, tag = "2")]
-    pub branch: ::core::option::Option<::prost::alloc::string::String>,
-    /// Commits on that branch no other branch, tag or remote-tracking ref
-    /// holds, its own upstream aside: zero is when the branch goes with the
-    /// workspace, by the same rule the removal applies. Absent when it could
-    /// not be counted.
-    #[prost(uint32, optional, tag = "3")]
-    pub own_commits: ::core::option::Option<u32>,
-    /// The working tree against HEAD, untracked files included.
-    #[prost(message, optional, tag = "4")]
-    pub uncommitted: ::core::option::Option<ChangeTotals>,
-}
-impl ::prost::Name for PreviewDeleteResponse {
-    const NAME: &'static str = "PreviewDeleteResponse";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.PreviewDeleteResponse".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.PreviewDeleteResponse".into()
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -7645,9 +7624,6 @@ pub struct SendMessageRequest {
     /// The recipient.
     #[prost(bytes = "vec", tag = "2")]
     pub agent_id: ::prost::alloc::vec::Vec<u8>,
-    /// A thread label the recipient sees with the message.
-    #[prost(bytes = "vec", optional, tag = "3")]
-    pub context: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
     /// The words and attachments; an attachment names a file on the
     /// sender's host, which the recipient's host fetches.
     #[prost(message, optional, tag = "4")]
@@ -7918,32 +7894,6 @@ pub mod agent_service_client {
                 .insert(GrpcMethod::new("amux.v1.AgentService", "DeleteAgent"));
             self.inner.unary(req, path, codec).await
         }
-        /// What deleting the agent now would take with it. Changes nothing. Who
-        /// may ask is who may delete.
-        pub async fn preview_delete(
-            &mut self,
-            request: impl tonic::IntoRequest<super::PreviewDeleteRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::PreviewDeleteResponse>,
-            tonic::Status,
-        > {
-            self.inner
-                .ready()
-                .await
-                .map_err(|e| {
-                    tonic::Status::unknown(
-                        format!("Service was not ready: {}", e.into()),
-                    )
-                })?;
-            let codec = tonic_prost::ProstCodec::default();
-            let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.AgentService/PreviewDelete",
-            );
-            let mut req = request.into_request();
-            req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.AgentService", "PreviewDelete"));
-            self.inner.unary(req, path, codec).await
-        }
         /// Input for the agent's interpreter, answered with its verdict.
         pub async fn send_input(
             &mut self,
@@ -8076,15 +8026,6 @@ pub mod agent_service_server {
             request: tonic::Request<super::DeleteAgentRequest>,
         ) -> std::result::Result<
             tonic::Response<super::DeleteAgentResponse>,
-            tonic::Status,
-        >;
-        /// What deleting the agent now would take with it. Changes nothing. Who
-        /// may ask is who may delete.
-        async fn preview_delete(
-            &self,
-            request: tonic::Request<super::PreviewDeleteRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::PreviewDeleteResponse>,
             tonic::Status,
         >;
         /// Input for the agent's interpreter, answered with its verdict.
@@ -8397,51 +8338,6 @@ pub mod agent_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = DeleteAgentSvc(inner);
-                        let codec = tonic_prost::ProstCodec::default();
-                        let mut grpc = tonic::server::Grpc::new(codec)
-                            .apply_compression_config(
-                                accept_compression_encodings,
-                                send_compression_encodings,
-                            )
-                            .apply_max_message_size_config(
-                                max_decoding_message_size,
-                                max_encoding_message_size,
-                            );
-                        let res = grpc.unary(method, req).await;
-                        Ok(res)
-                    };
-                    Box::pin(fut)
-                }
-                "/amux.v1.AgentService/PreviewDelete" => {
-                    #[allow(non_camel_case_types)]
-                    struct PreviewDeleteSvc<T: AgentService>(pub Arc<T>);
-                    impl<
-                        T: AgentService,
-                    > tonic::server::UnaryService<super::PreviewDeleteRequest>
-                    for PreviewDeleteSvc<T> {
-                        type Response = super::PreviewDeleteResponse;
-                        type Future = BoxFuture<
-                            tonic::Response<Self::Response>,
-                            tonic::Status,
-                        >;
-                        fn call(
-                            &mut self,
-                            request: tonic::Request<super::PreviewDeleteRequest>,
-                        ) -> Self::Future {
-                            let inner = Arc::clone(&self.0);
-                            let fut = async move {
-                                <T as AgentService>::preview_delete(&inner, request).await
-                            };
-                            Box::pin(fut)
-                        }
-                    }
-                    let accept_compression_encodings = self.accept_compression_encodings;
-                    let send_compression_encodings = self.send_compression_encodings;
-                    let max_decoding_message_size = self.max_decoding_message_size;
-                    let max_encoding_message_size = self.max_encoding_message_size;
-                    let inner = self.inner.clone();
-                    let fut = async move {
-                        let method = PreviewDeleteSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(
@@ -15669,6 +15565,23 @@ pub struct AcpTool {
     /// The agent cut the command's output short before sending it.
     #[prost(bool, tag = "12")]
     pub output_truncated: bool,
+    /// The command an execute call runs, read from its input by the field the
+    /// agent writes it in; empty for any other call, and for one whose input
+    /// names none, which a client titles by `title` instead.
+    #[prost(string, tag = "13")]
+    pub command: ::prost::alloc::string::String,
+    /// What the agent said the command is for; empty when it said nothing.
+    #[prost(string, tag = "14")]
+    pub command_description: ::prost::alloc::string::String,
+    /// The tool of amux's own server the call runs (`start_subagent`…), by
+    /// the agent's way of naming a tool server's tool; empty for any other
+    /// call.
+    #[prost(string, tag = "15")]
+    pub amux_tool: ::prost::alloc::string::String,
+    /// The arguments that tool was given, as JSON: the call's input, or the
+    /// part of it a tool that runs another by name passes on.
+    #[prost(bytes = "vec", tag = "16")]
+    pub amux_arguments_json: ::prost::alloc::vec::Vec<u8>,
 }
 impl ::prost::Name for AcpTool {
     const NAME: &'static str = "AcpTool";
@@ -15749,26 +15662,17 @@ impl ::prost::Name for AcpNotice {
         "type.googleapis.com/amux.v1.AcpNotice".into()
     }
 }
-/// Phase lives in the Snapshot envelope, once. What the agent offers is in
-/// the catalogue the Snapshot names.
 /// What only an ACP agent says about its session. Its phase, settings,
-/// sign-in, session id and the rest every kind says are in the Snapshot
-/// envelope; what it offers is in the catalogue the Snapshot names.
+/// sign-in, session id, context meter, tool servers and the rest every kind
+/// says are in the Snapshot envelope; what it offers is in the catalogue
+/// the Snapshot names.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct AcpSnapshot {
     #[prost(message, repeated, tag = "1")]
     pub asks: ::prost::alloc::vec::Vec<AcpAsk>,
-    #[prost(message, optional, tag = "2")]
-    pub context: ::core::option::Option<ContextMeter>,
-    #[prost(message, optional, tag = "3")]
-    pub usage: ::core::option::Option<AcpUsage>,
     /// The agent's plan, entry by entry.
     #[prost(message, optional, tag = "4")]
     pub plan: ::core::option::Option<TaskList>,
-    /// The agent's tool servers and how each stands, where the agent reports
-    /// them (Grok does, beside ACP); empty where it does not.
-    #[prost(message, repeated, tag = "5")]
-    pub servers: ::prost::alloc::vec::Vec<ToolServer>,
 }
 impl ::prost::Name for AcpSnapshot {
     const NAME: &'static str = "AcpSnapshot";
@@ -15778,39 +15682,6 @@ impl ::prost::Name for AcpSnapshot {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.AcpSnapshot".into()
-    }
-}
-/// What the agent says the session has used. Every field is absent until it
-/// says.
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct AcpUsage {
-    /// What the session has cost so far, in `currency`.
-    #[prost(double, optional, tag = "1")]
-    pub cost: ::core::option::Option<f64>,
-    #[prost(string, tag = "2")]
-    pub currency: ::prost::alloc::string::String,
-    /// The newest turn's tokens.
-    #[prost(uint64, optional, tag = "3")]
-    pub input_tokens: ::core::option::Option<u64>,
-    #[prost(uint64, optional, tag = "4")]
-    pub output_tokens: ::core::option::Option<u64>,
-    #[prost(uint64, optional, tag = "5")]
-    pub thought_tokens: ::core::option::Option<u64>,
-    #[prost(uint64, optional, tag = "6")]
-    pub cached_read_tokens: ::core::option::Option<u64>,
-    #[prost(uint64, optional, tag = "7")]
-    pub cached_write_tokens: ::core::option::Option<u64>,
-    #[prost(uint64, optional, tag = "8")]
-    pub total_tokens: ::core::option::Option<u64>,
-}
-impl ::prost::Name for AcpUsage {
-    const NAME: &'static str = "AcpUsage";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.AcpUsage".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.AcpUsage".into()
     }
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -15986,17 +15857,6 @@ impl ::prost::Name for AcpAnswer {
 /// agent's history.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct AcpOffer {
-    /// The agent's own name for itself; empty where it gives none (Grok).
-    #[prost(string, tag = "1")]
-    pub name: ::prost::alloc::string::String,
-    /// How a later process reopens one of its conversations.
-    #[prost(enumeration = "AcpReopen", tag = "2")]
-    pub reopen: i32,
-    /// Whether a prompt may carry images, and files' contents embedded in it.
-    #[prost(bool, tag = "3")]
-    pub images: bool,
-    #[prost(bool, tag = "4")]
-    pub embedded_context: bool,
     /// The ways the agent says it can be signed in to, as it lists them.
     #[prost(message, repeated, tag = "5")]
     pub sign_in_methods: ::prost::alloc::vec::Vec<AcpSignInMethod>,
@@ -16201,42 +16061,6 @@ impl AcpPermissionKind {
         }
     }
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum AcpReopen {
-    Unspecified = 0,
-    /// `session/resume`, which replays nothing.
-    Resume = 1,
-    /// `session/load`, which replays the conversation first.
-    Load = 2,
-    /// Neither: a conversation ends with the process that had it, so the
-    /// agent never suspends and is never resumed.
-    None = 3,
-}
-impl AcpReopen {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "ACP_REOPEN_UNSPECIFIED",
-            Self::Resume => "ACP_REOPEN_RESUME",
-            Self::Load => "ACP_REOPEN_LOAD",
-            Self::None => "ACP_REOPEN_NONE",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "ACP_REOPEN_UNSPECIFIED" => Some(Self::Unspecified),
-            "ACP_REOPEN_RESUME" => Some(Self::Resume),
-            "ACP_REOPEN_LOAD" => Some(Self::Load),
-            "ACP_REOPEN_NONE" => Some(Self::None),
-            _ => None,
-        }
-    }
-}
 /// One immutable file per incarnation, spec.<n> in the agent directory. The
 /// daemon writes it before each spawn and never rewrites it; a resume writes
 /// the next one from current config.
@@ -16259,7 +16083,11 @@ pub struct AgentSpec {
     /// spec on one host still addresses a parent on another.
     #[prost(message, optional, tag = "5")]
     pub parent: ::core::option::Option<AgentRef>,
-    /// Exactly what the daemon resolved: model, permission mode, sandbox.
+    /// The program's own arguments as given: the person's to Claude, the
+    /// configured program's to an ACP agent, none to Codex. The model,
+    /// permission, mode and effort are `config.settings`; the agent process
+    /// turns them into the program's own flags as it starts it. A spec an
+    /// earlier build wrote may hold those flags here too, after the person's.
     #[prost(string, repeated, tag = "6")]
     pub provider_args: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
     #[prost(map = "string, string", tag = "7")]
@@ -16928,20 +16756,16 @@ impl ::prost::Name for ClaudeStatus {
     }
 }
 /// What only Claude says about its session. Its phase, settings, sign-in,
-/// conversation and background jobs are in the Snapshot envelope; what it
-/// offers is in the catalogue the Snapshot names.
+/// conversation, background jobs, context meter and tool servers are in the
+/// Snapshot envelope; what it offers is in the catalogue the Snapshot names.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ClaudeSnapshot {
     #[prost(message, repeated, tag = "1")]
     pub asks: ::prost::alloc::vec::Vec<ClaudeAsk>,
     #[prost(message, optional, tag = "2")]
     pub tasks: ::core::option::Option<TaskList>,
-    #[prost(message, optional, tag = "3")]
-    pub context: ::core::option::Option<ContextMeter>,
     #[prost(message, optional, tag = "4")]
     pub usage: ::core::option::Option<ClaudeUsage>,
-    #[prost(message, repeated, tag = "5")]
-    pub servers: ::prost::alloc::vec::Vec<ToolServer>,
     /// The subagents and tasks Claude reports running.
     #[prost(message, repeated, tag = "8")]
     pub active_tasks: ::prost::alloc::vec::Vec<ClaudeTask>,
@@ -17487,13 +17311,9 @@ impl ::prost::Name for ImageWork {
 pub struct CollabWork {
     #[prost(string, tag = "1")]
     pub tool: ::prost::alloc::string::String,
-    #[prost(string, repeated, tag = "2")]
-    pub thread_ids: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
     #[prost(string, tag = "3")]
     pub prompt: ::prost::alloc::string::String,
-    /// The amux agent each child thread is, in the order of `thread_ids`, so
-    /// the row opens the child's chat. Empty on work from before child threads
-    /// were agents of their own.
+    /// The amux agent each child thread is, so the row opens the child's chat.
     #[prost(bytes = "vec", repeated, tag = "4")]
     pub agent_ids: ::prost::alloc::vec::Vec<::prost::alloc::vec::Vec<u8>>,
 }
@@ -17533,22 +17353,18 @@ impl ::prost::Name for ReviewerVerdict {
     }
 }
 /// What only Codex says about its thread. Its phase, settings, sign-in,
-/// thread id and background jobs are in the Snapshot envelope; what it
-/// offers is in the catalogue the Snapshot names. The envelope's permission
-/// is the one Codex's approval policy, sandbox and reviewer name, absent
-/// when they match no name.
+/// thread id, background jobs, context meter and tool servers are in the
+/// Snapshot envelope; what it offers is in the catalogue the Snapshot
+/// names. The envelope's permission is the one Codex's approval policy,
+/// sandbox and reviewer name, absent when they match no name.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct CodexSnapshot {
     #[prost(message, repeated, tag = "1")]
     pub asks: ::prost::alloc::vec::Vec<CodexAsk>,
-    #[prost(message, optional, tag = "2")]
-    pub context: ::core::option::Option<ContextMeter>,
     /// Codex's own approval policy, absent until Codex says. With no named
     /// permission, a client reads the settings as custom.
     #[prost(string, optional, tag = "3")]
     pub approval_policy: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(message, repeated, tag = "4")]
-    pub servers: ::prost::alloc::vec::Vec<ToolServer>,
     #[prost(message, optional, tag = "5")]
     pub usage: ::core::option::Option<CodexUsage>,
     /// Plan steps with status.

@@ -50,6 +50,7 @@ fn subagent(n: usize, phase: Phase, exited: Option<wire::ExitCause>) -> wire::Ag
         exit: exited.map(|cause| wire::IncarnationEnd {
             cause: cause as i32,
             detail: None,
+            ..Default::default()
         }),
         status: Some(Box::new(wire::AgentStatus {
             phase: phase as i32,
@@ -74,8 +75,8 @@ fn listed(agent: wire::Agent) -> FleetMsg {
     }))
 }
 
-/// Claude's Agent call starting subagent `n`; it names the agent it opens
-/// unless it is from before calls did.
+/// Claude's Agent call starting subagent `n`, in the first turn; it names
+/// the agent it opens unless it is from before calls did.
 fn agent_call(order: u64, n: usize, opens: bool) -> Item {
     let mut call = item(order, &It::Subagent("survey"));
     let mut body = wire::ClaudeItem::decode(call.body.as_slice()).unwrap();
@@ -87,7 +88,13 @@ fn agent_call(order: u64, n: usize, opens: bool) -> Item {
     }
     call.key = format!("agent-call-{n}");
     call.body = body.encode_to_vec();
+    call.turn = 1;
     call
+}
+
+/// `item` as the turn `turn` stamped it.
+fn in_turn(turn: u64, item: Item) -> Item {
+    Item { turn, ..item }
 }
 
 /// A subagent's own step, in its own chat: a command it ran.
@@ -280,16 +287,16 @@ fn a_group_reads_how_its_agents_stand_from_the_fleet() {
 #[test]
 fn calls_group_by_turn_and_a_folded_group_draws_its_first_call() {
     let mut state = session(parent());
-    put(&mut state, item(1, &It::Prompt("one")));
+    put(&mut state, in_turn(1, item(1, &It::Prompt("one"))));
     put(&mut state, agent_call(2, 0, true));
-    put(&mut state, item(3, &It::Prompt("two")));
-    put(&mut state, agent_call(4, 1, true));
+    put(&mut state, in_turn(2, item(3, &It::Prompt("two"))));
+    put(&mut state, in_turn(2, agent_call(4, 1, true)));
     let rows = rows_of(&state, &["agent-call-0", "agent-call-1"], &every(&state));
     assert_eq!(rows.len(), 2);
     assert!(rows.iter().all(|row| row.group.is_none()));
-    put(&mut state, agent_call(5, 2, true));
+    put(&mut state, in_turn(2, agent_call(5, 2, true)));
     // A run of steps does not swallow the calls: they end it.
-    put(&mut state, item(6, &It::Read("a.rs")));
+    put(&mut state, in_turn(2, item(6, &It::Read("a.rs"))));
     let rows = rows_of(
         &state,
         &["agent-call-1", "agent-call-2", "k6"],
@@ -301,6 +308,34 @@ fn calls_group_by_turn_and_a_folded_group_draws_its_first_call() {
             .collect::<Vec<_>>(),
         vec![("agent-call-1", false), ("k6", true)]
     );
+}
+
+/// A finished turn's group is read from the orders its record says the
+/// turn took, not from everything held after its start: a read that meets
+/// many turns walks each turn's items once. A call held past the record's
+/// last order (which no store writes) shows that the walk stops there.
+#[test]
+fn a_finished_turns_group_is_read_from_its_recorded_span() {
+    let mut state = session(parent());
+    put(&mut state, item(1, &It::Prompt("go")));
+    put(&mut state, agent_call(2, 0, true));
+    put(&mut state, agent_call(3, 1, true));
+    state.update(event(session_event::Of::Turn(wire::TurnEntry {
+        turn: Some(wire::Turn {
+            id: 1,
+            first_order: 1,
+            last_order: 3,
+            started_at_ms: 1_000,
+            ended_at_ms: Some(3_000),
+            outcome: wire::TurnOutcome::Completed as i32,
+            ..wire::Turn::default()
+        }),
+        shown: Vec::new(),
+    })));
+    put(&mut state, agent_call(4, 2, true));
+    let rows = rows_of(&state, &["agent-call-0"], &every(&state));
+    let group = rows[0].group.as_ref().expect("the turn's two calls group");
+    assert_eq!(group.agents, vec![subagent_id(0), subagent_id(1)]);
 }
 
 /// Opening a group shows each call; it is held by its newest call, in the
@@ -348,17 +383,18 @@ fn an_opened_group_stays_open_while_the_window_trims_its_oldest_calls() {
     put(&mut state, item(1, &It::Prompt("go")));
     put(&mut state, agent_call(2, 0, true));
     put(&mut state, agent_call(3, 1, true));
-    let mut open = HashSet::new();
-    toggle_group(&state, &"agent-call-0".to_owned(), &mut open);
+    let mut fold = ui_view::FoldState::default();
+    toggle_group(&state, &"agent-call-0".to_owned(), &mut fold.groups);
     for n in 2..60 {
         put(&mut state, agent_call(n as u64 + 2, n, true));
-        ui_view::keep_open_runs(&state, &mut open);
+        ui_view::settle_fold(&state, &mut fold);
+        let open = &fold.groups;
         let calls = state
             .transcript()
             .iter()
             .filter(|held| held.item.key.starts_with("agent-call-"))
             .count();
-        let rows = crate::support::rows_with(&state, &open);
+        let rows = crate::support::rows_with(&state, open);
         let drawn: Vec<&Row> = rows.iter().filter(|row| row.opens.is_some()).collect();
         assert!(
             drawn.len() == calls
@@ -370,7 +406,7 @@ fn an_opened_group_stays_open_while_the_window_trims_its_oldest_calls() {
     }
     let oldest = state.transcript().oldest_held().unwrap();
     assert!(oldest > 40, "the window trimmed the group's oldest calls");
-    assert_eq!(open, HashSet::from(["agent-call-59".to_owned()]));
+    assert_eq!(fold.groups, HashSet::from(["agent-call-59".to_owned()]));
 }
 
 #[test]
@@ -382,7 +418,6 @@ fn a_codex_spawn_is_named_by_its_child_not_its_task() {
             ended_at_ms: Some(1_005),
             of: Some(wire::work::Of::Collab(wire::CollabWork {
                 tool: "spawnAgent".into(),
-                thread_ids: vec!["child".into()],
                 prompt: "You are agent \"count files\". Run ls -la and report.".into(),
                 agent_ids: if opens { vec![subagent_id(0)] } else { vec![] },
             })),

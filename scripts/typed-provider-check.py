@@ -142,6 +142,24 @@ EXEMPTIONS = [
         "an ACP call's input is whatever the tool was given, kept as written; only its long strings are cut",
     ),
     Exemption(
+        "crates/interpret/src/acp/mod.rs",
+        "typed_facts",
+        r":\s*Value\s*=\s*serde_json::from_slice\(&tool\.input_json\)",
+        "an ACP call's input is whatever the tool was given, read for the command and amux tool it names",
+    ),
+    Exemption(
+        "crates/interpret/src/acp/mod.rs",
+        "command_of",
+        r".",
+        "each ACP agent names an execute call's command field its own way, in input the tool was given",
+    ),
+    Exemption(
+        "crates/interpret/src/acp/mod.rs",
+        "amux_call",
+        r".",
+        "a tool that runs another by name holds that tool's arguments in input it was given, under its own field names",
+    ),
+    Exemption(
         "crates/interpret/src/codex/facts.rs",
         "elicitation",
         r"json_as_written\(payload, &\[\"params\", \"requestedSchema\"\]\)",
@@ -170,6 +188,12 @@ EXEMPTIONS = [
         "claude_launch",
         r"json!",
         "Claude's settings file is launch configuration, not a message",
+    ),
+    Exemption(
+        "crates/interpret/src/codex/mod.rs",
+        "launch_args",
+        r"json!",
+        "Codex reads `--config` values as TOML; json! quotes them",
     ),
     Exemption(
         "crates/agent/src/provider.rs",

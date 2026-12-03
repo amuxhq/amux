@@ -25,11 +25,11 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 dca0d910-e2c0-4175-ad4f-c3643339ada1 Prompt { text: [Text("Use the Agent tool once, with run_in_background set to true, to start one general-purpose subagent whose task is exactly: run the Bash command `python3 -c 'import time; time.sleep(90)'; echo LATE` in the foreground and report what it printed. When the subagent has reported or ended, reply with one line saying how it ended.")], steered…
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(4733), outcome: Completed, detail: "", answer: Some("msg_011Ch5eCGJSzQe9fmvHewMja:0"), open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(4733), outcome: Completed, open: true, loading: false, unreachable: false, failed: false })
      4 toolu_01G62xuDxvuo9LRNu7oF319q [opens=sub-8486cc2a] Subagent { description: "Run foreground sleep command", continued: false, background: true, state: Succeeded, answer: "", duration_ms: Some(590) }
      6 msg_011Ch5eCGJSzQe9fmvHewMja:0 Prose { text: [Text("The subagent is running in the background. I'll reply once it reports back.")], streaming: false, working_note: false }
      7 notification:41fe9c2a-fba2-4f96-9d01-377127ef91a3 Task { description: "Run foreground sleep command", state: Cancelled, result: "Run foreground sleep command", exit_code: None }
-     7 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(2000), outcome: Completed, detail: "", answer: Some("msg_011Ch5eCcvRgsFg27KBbckhR:1"), open: true, loading: false, unreachable: false, failed: false })
+     7 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(2000), outcome: Completed, open: true, loading: false, unreachable: false, failed: false })
      9 msg_011Ch5eCcvRgsFg27KBbckhR:0 Thinking { text: "", open: false, duration_ms: Some(1329) }
     10 msg_011Ch5eCcvRgsFg27KBbckhR:1 Prose { text: [Text("The subagent was stopped by the user before it reported any output.")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
@@ -113,7 +113,7 @@
   composer Native { stop: Unavailable } phase=Exited { cause: Ended }
 == chat
      1 prompt:toolu_01G62xuDxvuo9LRNu7oF319q Prompt { text: [Text("Run the Bash command `python3 -c 'import time; time.sleep(90)'; echo LATE` in the foreground (do not run it in the background). Once it finishes, report exactly what it printed.")], steered: false }
-     1 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(4872), outcome: Stopped, detail: "", answer: None, open: true, loading: false, unreachable: false, failed: false })
-     2 toolu_01Rio1BxEfGRqAHc3nk7TrWC Command { command: "python3 -c 'import time; time.sleep(90)'; echo LATE", description: "Sleep 90 seconds then print LATE", state: Cancelled, exit_code: None, output_trimmed: false, output_tail: [], output_lines: 0, duration_ms: Some(3059) } run[toolu_01Rio1BxEfGRqAHc3nk7TrWC..toolu_01Rio1BxEfGRqAHc3nk7TrWC x1 recent=0 RunCounts { commands: 1, edits: 0, reads: 0,…
+     1 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(4872), outcome: Stopped, open: true, loading: false, unreachable: false, failed: false })
+     2 toolu_01Rio1BxEfGRqAHc3nk7TrWC Command { command: "python3 -c 'import time; time.sleep(90)'; echo LATE", description: "Sleep 90 seconds then print LATE", state: Cancelled, exit_code: None, output_trimmed: false, output_tail: [], output_lines: 0, duration_ms: Some(3059) } run[..toolu_01Rio1BxEfGRqAHc3nk7TrWC x1 recent=0]
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
   changes: none commands=0

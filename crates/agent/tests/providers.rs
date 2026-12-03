@@ -527,7 +527,13 @@ async fn claude_replays_transport_loss_mid_turn() {
     let mut daemon = agent.dial().await;
     agent.ready().await;
     assert_eq!(daemon.prompt(b"p1", CLAUDE_PROMPT).await, Verdict::Accepted);
-    assert_eq!(agent.exit().await, ExitCause::ProviderExited(Some(1)));
+    assert_eq!(
+        agent.exit().await,
+        ExitCause::ProviderExited {
+            code: Some(1),
+            signal: None
+        }
+    );
     let log = agent.log();
     assert_eq!(
         log.boundaries().last().map(String::as_str),
@@ -582,7 +588,13 @@ async fn codex_replays_transport_loss_mid_turn() {
     let mut daemon = agent.dial().await;
     agent.ready().await;
     assert_eq!(daemon.prompt(b"p1", CODEX_PROMPT).await, Verdict::Accepted);
-    assert_eq!(agent.exit().await, ExitCause::ProviderExited(Some(1)));
+    assert_eq!(
+        agent.exit().await,
+        ExitCause::ProviderExited {
+            code: Some(1),
+            signal: None
+        }
+    );
     let log = agent.log();
     assert_eq!(
         log.boundaries().last().map(String::as_str),

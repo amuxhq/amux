@@ -91,7 +91,9 @@ host_platform := if os() == "windows" { windows_platform } else { os() }
 
 # Compile and link every workspace library, binary and test for Windows,
 # on a Linux worker with the Windows toolchain (nix/windows.nix), from any
-# machine; nothing comes back but the result. CI's Windows job runs its
+# machine; nothing comes back but the result. The terminal client's targets
+# and those of the tools built on it alone are incompatible with Windows,
+# and skipped. CI's Windows job runs its
 # tests from these builds.
 check-windows:
     {{bounded}} 3600 {{buck2}} build //crates/... --target-platforms root//build/platforms:{{windows_platform}}-testing-dev --materializations none
@@ -169,13 +171,6 @@ test-crate CRATE:
 goldens *ARGS:
     {{bounded}} 1800 scripts/py build/goldens.py "$@"
 
-# CI's Windows job runs Cargo and nextest through this twin of `test`, with
-# nextest's flags, when it has no build host to build for it (a fork's pull
-# request; .github/workflows/ci.yml).
-# Run workspace tests under cargo-nextest, as CI's Windows job does without the build host.
-cargo-test *ARGS: nextest
-    if [ "${1-}" = -- ]; then shift; fi; scripts/workspace-test.sh "$@"
-
 # `just flaky [--load] [--ignored] [--probe] TARGET TEST [COUNT]` runs the
 # tests of TARGET (`//crates/node:integration`) whose names contain TEST COUNT
 # times (default 50), one round after another, and stops at the first failure
@@ -212,10 +207,6 @@ nextest:
 # simulator, after proving the store's integration binary carries SQLite itself.
 test-store-ios:
     scripts/with iphone -- {{bounded}} 2300 scripts/py -B apps/apple/Tools/ios-store-test.py
-
-# Compile every ordinary workspace test target without running it.
-test-build:
-    {{bounded}} 3600 {{buck2}} build //crates/...
 
 # Exercise TUI behavior.
 test-tui:
@@ -297,17 +288,15 @@ release-check *ARGS:
 hooks:
     scripts/hooks/install
 
+# The bridge's Rust (app-bridge and every crate it is built from: node,
+# client, ui-state, ui-runtime, app-runtime, app-embedded), type-checked
+# for an iPhone and for the simulator through Buck2: a `[check]` of a crate
+# checks each crate beneath it as it goes. Nothing is fetched back. `just
+# ios verify` runs it.
 # Check the provider-free graph for iOS.
 mobile-check:
-    {{bounded}} 1200 cargo check --locked -p node -p client -p ui-state -p ui-runtime -p app-runtime -p app-embedded -p app-bridge --target aarch64-apple-ios
-    {{bounded}} 1200 cargo check --locked -p node -p client -p ui-state -p ui-runtime -p app-runtime -p app-embedded -p app-bridge --target aarch64-apple-ios-sim
-
-# Run workspace tests with isolated user configuration and no external network,
-# on Linux, through sudo. The workspace test script bounds its own compile and
-# run phases. The protocol models are pure computation that would take most of
-# the run's bound, and run in nightly jobs of their own.
-offline-test: nextest
-    scripts/offline-check.sh scripts/workspace-test.sh --lib --tests --exclude models
+    {{bounded}} 1200 {{buck2}} build --materializations none --target-platforms root//build/platforms:ios-shipping-dev '//crates/app-bridge:app-bridge[check]'
+    {{bounded}} 1200 {{buck2}} build --materializations none --target-platforms root//build/platforms:ios-sim-shipping-dev '//crates/app-bridge:app-bridge[check]'
 
 # Build the product with the full-debug profile.
 full-debug:
@@ -410,9 +399,7 @@ cores-check:
 # gated off Windows names a feature Windows leaves out or what only one OS
 # has (docs/TESTING.md, "Holding a test back on Windows"). With no options
 # it is the Buck2 check `//:platform-check`; with any it runs the script
-# here: `--list` prints every conditional counted. With no allowlist file
-# (build/checks/platform-allowlist.txt, deleted in Phase 6) it is always
-# strict.
+# here: `--list` prints every conditional counted.
 # Fail on desktop-platform code outside its homes.
 platform-check *ARGS:
     if [ $# -eq 0 ]; then "{{just_executable()}}" test //:platform-check; else {{bounded}} 120 scripts/py -B build/checks/platform_check.py "$@"; fi
@@ -509,28 +496,6 @@ premerge_android := "//apps/android/..."
 premerge: no-update-flags
     JUST="{{just_executable()}}" scripts/py -B build/checks/premerge.py {{premerge_tests}} {{premerge_android}}
 
-# `just premerge` in two halves, which together run all of it: `workspace`
-# is everything but the Android app, `android` the Android app's tests,
-# lints and script tests. A fork's pull request gets no build host, so CI
-# builds and tests everything on four-core runners, and all of it on one
-# takes longer than a test run's bound; it runs the halves side by side.
-# Neither builds Windows: a fork's Windows job compiles it under Cargo.
-# Run one half of `just premerge`: workspace or android.
-premerge-half HALF:
-    #!/bin/sh
-    set -eu
-    case "{{HALF}}" in
-        workspace)
-            "{{just_executable()}}" no-update-flags
-            JUST="{{just_executable()}}" scripts/py -B build/checks/premerge.py --without-windows {{premerge_tests}}
-            ;;
-        android)
-            "{{just_executable()}}" no-update-flags
-            "{{just_executable()}}" test {{premerge_android}}
-            ;;
-        *) echo "premerge-half: workspace or android, not {{HALF}}" >&2; exit 2 ;;
-    esac
-
 # That build/ci-jobs.toml, which decides which of CI's macOS and Windows
 # jobs a change runs, names every file only the Apple apps' graphs read
 # (scripts/ci_jobs.py graph-check): a query of the configured graph, so
@@ -572,13 +537,14 @@ merge-main:
 # it starts. On Windows each runs as a Buck2 test instead (never cached),
 # in NativeLink's own session, which has the operator's profile and PATH:
 # run on the desktop, the daemon and agents it starts would open windows
-# there. It is told this checkout (`--checkout`), where it keeps its
-# recordings (target/live) and joins ACP's corpus: nothing it writes in
-# NativeLink's work folder, on this same machine, comes back. Its
-# report shows when it ends, or when the test is stopped at its bound
+# there. Either way it is told this checkout (`--checkout`), where it
+# keeps its recordings (target/live) and joins ACP's corpus: nothing it
+# writes in NativeLink's work folder, on this same machine, comes back,
+# and a binary run from buck-out would otherwise keep them beside itself
+# there. Its report shows when it ends, or when the test is stopped at its bound
 # (inside the recipe's, so what it printed is kept).
 live *ARGS:
-    set -e; if [ "${1-}" = -- ]; then shift; fi; if [ $# -eq 0 ]; then for kind in claude codex acp; do echo "live $kind: not_run (no scenario selected)"; done; exit 0; fi; kind=$1; shift; case "$kind" in claude|codex|acp) ;; *) echo "live: unknown kind $kind; known: claude, codex, acp" >&2; exit 2 ;; esac; if [ "{{os()}}" = windows ]; then passed=; for arg in "$@"; do passed="$passed --test-arg $arg"; done; {{bounded}} 3600 {{buck2}} test "//crates/qualification:${kind}_live" --target-platforms root//build/platforms:{{windows_platform}}-testing-dev -- --timeout 3300 "--test-arg=--checkout=$(pwd -W)" $passed; else {{bounded}} 3600 {{buck2}} run "//crates/qualification:${kind}_live" -- "$@"; fi
+    set -e; if [ "${1-}" = -- ]; then shift; fi; if [ $# -eq 0 ]; then for kind in claude codex acp; do echo "live $kind: not_run (no scenario selected)"; done; exit 0; fi; kind=$1; shift; case "$kind" in claude|codex|acp) ;; *) echo "live: unknown kind $kind; known: claude, codex, acp" >&2; exit 2 ;; esac; if [ "{{os()}}" = windows ]; then passed=; for arg in "$@"; do passed="$passed --test-arg $arg"; done; {{bounded}} 3600 {{buck2}} test "//crates/qualification:${kind}_live" --target-platforms root//build/platforms:{{windows_platform}}-testing-dev -- --timeout 3300 "--test-arg=--checkout=$(pwd -W)" $passed; else {{bounded}} 3600 {{buck2}} run "//crates/qualification:${kind}_live" -- "--checkout=$(pwd)" "$@"; fi
 
 # Waves of Sonnet testers, each on a test network of its own with real
 # Claude and Codex agents, keeping evidence of what they find (docs/QA.md).

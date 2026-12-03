@@ -14,7 +14,10 @@ fun interface ElapsedClock {
     fun nowMs(): Long
 
     companion object {
-        /** A clock that never moves: elapsed times read as the host last reported them. */
+        /**
+         * A clock that reads 0 and never moves, for a screen drawn without
+         * one: the activity line shows no time against it.
+         */
         val Still: ElapsedClock = ElapsedClock { 0L }
     }
 }

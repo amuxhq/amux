@@ -468,6 +468,7 @@ impl Values {
                 },
                 "provider_exit" => Event::ProviderExit {
                     code: recorded["code"].as_i64().map(|code| code as i32),
+                    signal: recorded["signal"].as_i64().map(|signal| signal as i32),
                 },
                 "daemon_lost" => Event::DaemonLost,
                 "stop" => Event::StopRequested,
@@ -476,6 +477,7 @@ impl Values {
                     detail: recorded["detail"]
                         .as_str()
                         .map(|detail| String::from_utf8_lossy(&self.text(detail)).into_owned()),
+                    ..Default::default()
                 }),
                 "git" => Event::Git(recorded["repository"].as_bool().unwrap_or_default().then(
                     || {
@@ -538,7 +540,7 @@ impl Values {
                 self.bind_alias(&recorded[0], append.key.as_bytes());
             }
             if let Some(snapshot) = &part.snapshot {
-                let asks = I::describe_snapshot(&snapshot.body).asks;
+                let asks = I::describe_snapshot(snapshot).asks;
                 for (alias, (ask, item)) in array(&recorded["snapshot"]["asks"]).iter().zip(&asks) {
                     self.bind_alias(&alias[0], ask.as_bytes());
                     self.bind_alias(&alias[1], item.as_bytes());
@@ -550,7 +552,7 @@ impl Values {
             for (alias, queued) in array(&recorded["queue"]).iter().zip(&snapshot.queue) {
                 self.bind_alias(alias, &queued.input_id);
             }
-            let asks = I::describe_snapshot(&snapshot.body).asks;
+            let asks = I::describe_snapshot(snapshot).asks;
             for (alias, (ask, item)) in array(&recorded["asks"]).iter().zip(&asks) {
                 self.bind_alias(&alias[0], ask.as_bytes());
                 self.bind_alias(&alias[1], item.as_bytes());

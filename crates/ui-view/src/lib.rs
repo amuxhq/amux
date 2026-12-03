@@ -47,13 +47,13 @@ pub use composer::{
 };
 pub use feed::{
     Feed, FeedCache, FeedChanges, FoldState, Splice, TurnToggle, earlier_work_id, feed,
-    feed_changes, feed_with, toggle_turn, turn_line_id,
+    feed_changes, feed_with, settle_fold, toggle_turn, turn_line_id,
 };
 pub use fleet::{
     ActivityLine, ExitCause, FamilyHeader, FleetCard, FleetFilter, FleetOnly, FleetRow,
-    FleetSection, FleetView, LoudMember, Offline, Reach, SecondLine, SectionKind, SessionLine,
-    SettleTurn, SettleWarning, family_header, fleet_card, fleet_view, matches, reach, session_line,
-    settle_warning,
+    FleetSection, FleetView, HostGroup, LoudMember, Offline, Reach, RowState, SecondLine,
+    SectionKind, SessionLine, SettleTurn, SettleWarning, devices, family_header, fleet_card,
+    fleet_view, host_group, matches, reach, session_line, settle_warning,
 };
 pub use form::{
     FieldProblem, FormField, FormFieldKind, FormProblem, FormValue, form_answer, form_fields,
@@ -75,9 +75,9 @@ pub use rows::{
     AnswerView, AskRow, CONTINUED_WORDS, CallPhase, ChildAction, Decision, DecisionView,
     ExploreVerb, FileChangeView, FilePatch, FileRow, Granted, HunkStart, NoticeReason,
     NoticeSeverity, PatchHead, PatchHunk, PatchLine, PermissionGrant, Placement, PlanVerdict,
-    Resolution, Row, RowKind, TurnEnding, TurnLine, patch_head,
+    Resolution, Row, RowKind, TurnClosing, TurnEnding, TurnLine, patch_head,
 };
-pub use run::{Run, RunCounts, keep_open_runs, run_is_open, toggle_run};
+pub use run::{Run, RunCounts, run_is_open, toggle_run};
 pub use segments::{
     AttachmentView, ProsePart, Segment, SentReviewRef, THUMBNAIL_SIZE_LIMIT, prose_parts, segments,
 };

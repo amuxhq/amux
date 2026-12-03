@@ -9,7 +9,7 @@ final class ChatWordsTests: XCTestCase {
     private func row(_ kind: RowKind, attention: Bool = false, decision: Decision? = nil) -> Row {
         Row(
             id: "k", order: 1, atMs: 0, kind: kind, placement: .own, attention: attention,
-            decision: decision, group: nil, opens: nil, run: nil)
+            closing: nil, decision: decision, group: nil, opens: nil, run: nil)
     }
 
     func testDurationsAndCountsReadTheWayTheVocabularyWritesThem() {
@@ -33,26 +33,33 @@ final class ChatWordsTests: XCTestCase {
     }
 
     func testARunSaysWhatItDidAndThatItContinuesBelow() {
-        let run = Run(
-            first: "a", last: "b", steps: 6, live: false, openBelow: false, gapBelow: false, liveShown: false,
-            unresolvedFailure: false, open: false, counts: RunCounts(commands: 0, edits: 0, reads: 4, searches: 2, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0), hidden: nil,
-            recent: nil)
-        XCTAssertEqual(ChatWords.run(run, counts: run.counts), "Read 4 files, searched 2 times")
-        let open = Run(
-            first: "a", last: "b", steps: 41, live: false, openBelow: true, gapBelow: false, liveShown: false,
-            unresolvedFailure: false, open: false, counts: RunCounts(commands: 0, edits: 0, reads: 40, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 1, denied: 0), hidden: nil,
-            recent: nil)
-        XCTAssertEqual(ChatWords.run(open, counts: open.counts), "Read 40+ files, used 1+ tools")
+        let run = Run(last: "b", steps: 6, live: false, openBelow: false, gapBelow: false, recent: nil)
+        XCTAssertEqual(
+            ChatWords.run(
+                run,
+                counts: RunCounts(
+                    commands: 0, edits: 0, reads: 4, searches: 2, lists: 0, fetches: 0, subagents: 0, other: 0,
+                    denied: 0)),
+            "Read 4 files, searched 2 times")
+        let open = Run(last: "b", steps: 41, live: false, openBelow: true, gapBelow: false, recent: nil)
+        XCTAssertEqual(
+            ChatWords.run(
+                open,
+                counts: RunCounts(
+                    commands: 0, edits: 0, reads: 40, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 1,
+                    denied: 0)),
+            "Read 40+ files, used 1+ tools")
         // Cut by the running turn's unread earlier work: what it did, but no
         // numbers, since some of its steps sit in that work.
-        let cut = Run(
-            first: "a", last: "b", steps: 3, live: true, openBelow: false, gapBelow: true, liveShown: false,
-            unresolvedFailure: false, open: false, counts: RunCounts(commands: 1, edits: 0, reads: 1, searches: 1, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0), hidden: nil,
-            recent: nil)
-        XCTAssertEqual(ChatWords.run(cut, counts: cut.counts), "Read files, ran commands, searched")
-        let bare = Run(
-            first: "a", last: "a", steps: 1, live: true, openBelow: false, gapBelow: true, liveShown: false,
-            unresolvedFailure: false, open: false, counts: nil, hidden: nil, recent: nil)
+        let cut = Run(last: "b", steps: 3, live: true, openBelow: false, gapBelow: true, recent: nil)
+        XCTAssertEqual(
+            ChatWords.run(
+                cut,
+                counts: RunCounts(
+                    commands: 1, edits: 0, reads: 1, searches: 1, lists: 0, fetches: 0, subagents: 0, other: 0,
+                    denied: 0)),
+            "Read files, ran commands, searched")
+        let bare = Run(last: "a", steps: 1, live: true, openBelow: false, gapBelow: true, recent: nil)
         XCTAssertEqual(ChatWords.run(bare, counts: nil), "Took steps")
     }
 
@@ -110,9 +117,7 @@ final class ChatWordsTests: XCTestCase {
                 other: 0, denied: denied)
         }
         let run = { (steps: UInt32) in
-            Run(
-                first: "a", last: "b", steps: steps, live: false, openBelow: false, gapBelow: false, liveShown: false,
-                unresolvedFailure: false, open: false, counts: nil, hidden: nil, recent: nil)
+            Run(last: "b", steps: steps, live: false, openBelow: false, gapBelow: false, recent: nil)
         }
         XCTAssertEqual(ChatWords.run(run(1), counts: counts(0, 1)), "Denied 1 step")
         XCTAssertEqual(ChatWords.run(run(3), counts: counts(1, 2)), "Ran 1 command, denied 2 steps")
@@ -172,43 +177,8 @@ final class ChatWordsTests: XCTestCase {
         failed: Bool = false
     ) -> TurnLine {
         TurnLine(
-            turn: 1, outcome: outcome, detail: "", open: false, loading: loading, unreachable: unreachable,
-            failed: failed, answer: nil, durationMs: durationMs)
-    }
-
-    /// A turn's closing words go under the final message its line names,
-    /// folded or opened; under the line when the turn left none, even
-    /// opened with its steps after it; nowhere when it has no words.
-    func testATurnsClosingWordsGoUnderTheFinalMessageItsLineNames() {
-        func at(_ id: String, _ kind: RowKind) -> Row {
-            Row(
-                id: id, order: 1, atMs: 0, kind: kind, placement: .own, attention: false,
-                decision: nil, group: nil, opens: nil, run: nil)
-        }
-        func prompt(_ id: String) -> Row { at(id, .prompt(text: [], steered: false)) }
-        func said(_ id: String) -> Row { at(id, .prose(text: [], streaming: false, workingNote: false)) }
-        func line(answer: String?, detail: String = "Invalid API key") -> Row {
-            var line = turnLine(.failed)
-            line.detail = detail
-            line.answer = answer
-            return at("turn-line:1", .turnLine(line))
-        }
-        func under(_ rows: [Row]) -> [Int] {
-            let targets = TurnClosing.targets(in: rows)
-            return rows.indices.filter { targets[rows[$0].id] != nil }
-        }
-        XCTAssertEqual(under([prompt("p1"), line(answer: "a1"), said("a1"), prompt("p2")]), [2], "folded: under the answer")
-        XCTAssertEqual(under([prompt("p1"), line(answer: nil), prompt("p2")]), [1], "no answer: under the line")
-        XCTAssertEqual(under([prompt("p1"), line(answer: nil)]), [1], "the newest turn, no answer: under the line")
-        XCTAssertEqual(
-            under([prompt("p1"), line(answer: "a1"), said("w1"), said("w2"), said("a1"), prompt("p2"), said("l1")]), [4],
-            "opened: under the answer, after the work")
-        XCTAssertEqual(
-            under([prompt("p1"), line(answer: nil), said("w1"), said("w2"), prompt("p2")]), [1],
-            "opened, no answer: under the line, never its last step")
-        XCTAssertEqual(under([prompt("p1"), line(answer: "a1", detail: ""), said("a1")]), [], "no words, nothing drawn")
-        XCTAssertEqual(
-            under([prompt("p1"), line(answer: "a1"), said("a1"), said("l1")]), [2], "a loose row after the turn is not the turn's")
+            turn: 1, outcome: outcome, open: false, loading: loading, unreachable: unreachable,
+            failed: failed, durationMs: durationMs)
     }
 
     /// A background job's end says how it went, as the terminal says it,
@@ -289,7 +259,7 @@ final class ChatWordsTests: XCTestCase {
             "Plan")
         let switching = Choice(
             outcome: .allowAlways(subjects: [], directories: [], mode: "acceptEdits", modeName: "Accept edits", scope: .session),
-            primary: false, takesNote: false)
+            primary: false, takesNote: false, refuses: false)
         XCTAssertEqual(ChatWords.choice(switching), "Switch to Accept edits")
         XCTAssertEqual(ChatWords.scopeRow(switching).title, "Switch to Accept edits")
     }
@@ -297,15 +267,15 @@ final class ChatWordsTests: XCTestCase {
     func testChoicesAreStatedAsOutcomes() {
         let always = Choice(
             outcome: .allowAlways(subjects: ["cargo test"], directories: [], mode: "", modeName: "", scope: .project),
-            primary: false, takesNote: false)
+            primary: false, takesNote: false, refuses: false)
         XCTAssertEqual(ChatWords.choice(always), "Always allow cargo test in this project")
         XCTAssertEqual(
-            ChatWords.choice(Choice(outcome: .allowSimilar(prefix: ["curl", "-s"]), primary: false, takesNote: false)),
+            ChatWords.choice(Choice(outcome: .allowSimilar(prefix: ["curl", "-s"]), primary: false, takesNote: false, refuses: false)),
             "Allow commands starting with curl -s")
         XCTAssertEqual(
-            ChatWords.choice(Choice(outcome: .deny, primary: false, takesNote: true)), "Deny…")
+            ChatWords.choice(Choice(outcome: .deny, primary: false, takesNote: true, refuses: true)), "Deny…")
         XCTAssertEqual(
-            ChatWords.choice(Choice(outcome: .allowNetwork(hosts: ["localhost"]), primary: false, takesNote: false)),
+            ChatWords.choice(Choice(outcome: .allowNetwork(hosts: ["localhost"]), primary: false, takesNote: false, refuses: false)),
             "Allow network access to localhost")
     }
 
@@ -336,6 +306,19 @@ final class ChatWordsTests: XCTestCase {
                 .retrying(attempt: 2, maxAttempts: 10, retryAtMs: 20_000), elapsedMs: 1_000, subject: nil,
                 sinceMs: 10_000),
             "Retrying · attempt 2 of 10 · in 9s")
+    }
+
+    /// The clock counts from the activity's start; one with no start shows
+    /// no time, and a clock behind the start never goes negative.
+    func testTheClockCountsFromTheActivitysStart() {
+        let since: Int64 = 1_700_000_000_000
+        let activity = Activity(kind: .working, sinceMs: since, turnSinceMs: since)
+        let now = Date(timeIntervalSince1970: Double(since + 10_000) / 1_000)
+        XCTAssertEqual(ChatWords.elapsedMs(activity, at: now), 10_000)
+        let unstarted = Activity(kind: .working, sinceMs: 0, turnSinceMs: 0)
+        XCTAssertEqual(ChatWords.elapsedMs(unstarted, at: now), 0)
+        let early = Date(timeIntervalSince1970: Double(since - 1_000) / 1_000)
+        XCTAssertEqual(ChatWords.elapsedMs(activity, at: early), 0)
     }
 
     /// The line draws its subject in mono and its time at the right end, so
@@ -510,16 +493,20 @@ final class ChatWordsTests: XCTestCase {
     func testTheSharedCheckGatesSubmitAndAChangedFieldSaysWhy() throws {
         let entries = FormEntry.entries(asked)
         XCTAssertEqual(entries.map(\.value), [.text(""), .text(""), .toggle(true)])
-        let untouched = try XCTUnwrap(Bridge.formProblems(asked, entries.map(\.value)))
+        let untouched = try problems(entries.map(\.value))
         XCTAssertEqual(untouched, [FormProblem(field: 0, problem: .required)])
         XCTAssertNil(FormEntry.shown(untouched, at: 0, of: entries[0]), "a required field says so on its label")
         var filled = entries
         filled[0].value = .text("ada/amux")
         filled[1].value = .text("0")
-        let low = try XCTUnwrap(Bridge.formProblems(asked, filled.map(\.value)))
+        let low = try problems(filled.map(\.value))
         XCTAssertEqual(FormEntry.shown(low, at: 1, of: filled[1]), .belowMinimum(minimum: 1))
         filled[1].value = .text("3")
-        XCTAssertEqual(Bridge.formProblems(asked, filled.map(\.value)), [])
+        XCTAssertEqual(try problems(filled.map(\.value)), [])
+    }
+
+    private func problems(_ values: [FormValue]) throws -> [FormProblem] {
+        try Bridge.request(.formProblems(fields: asked, values: values), as: [FormProblem].self).get()
     }
 
     func testAFormDrawnAgainRestoresTheValuesItKept() {

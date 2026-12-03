@@ -143,29 +143,15 @@ fn describe_row(row: &ui_view::Row) -> String {
     if let Some(run) = &row.run {
         let _ = write!(
             line,
-            " run[{}..{} x{}{}{}{}{}{}{}{}]",
-            run.first,
+            " run[..{} x{}{}{}{}{}]",
             run.last,
             run.steps,
             run.recent
                 .map(|after| format!(" recent={after}"))
                 .unwrap_or_default(),
             if run.live { " live" } else { "" },
-            if run.live_shown { " shown" } else { "" },
-            run.hidden
-                .as_ref()
-                .map(|hidden| format!(" hidden={hidden:?}"))
-                .unwrap_or_default(),
             if run.open_below { " open_below" } else { "" },
-            if run.unresolved_failure {
-                " unresolved"
-            } else {
-                ""
-            },
-            run.counts
-                .as_ref()
-                .map(|counts| format!(" {counts:?}"))
-                .unwrap_or_default(),
+            if run.gap_below { " gap_below" } else { "" },
         );
     }
     if let Some(decision) = &row.decision {
@@ -173,6 +159,14 @@ fn describe_row(row: &ui_view::Row) -> String {
     }
     if row.attention {
         line.push_str(" attention");
+    }
+    if let Some(closing) = &row.closing {
+        let _ = write!(
+            line,
+            " closing[{}{}]",
+            closing.words,
+            if closing.failed { " failed" } else { "" }
+        );
     }
     clip(line)
 }
@@ -233,7 +227,6 @@ fn commit_agent(
     order: &mut Vec<Vec<u8>>,
     fleet: &mut FleetState,
     part: &wire::AgentStep,
-    at: i64,
 ) -> Vec<String> {
     let name = sub_name(&part.agent_id);
     if let Some(start) = &part.start
@@ -303,6 +296,7 @@ fn commit_agent(
         sub.row.exit = Some(wire::IncarnationEnd {
             cause: end.cause,
             detail: end.detail.clone(),
+            ..Default::default()
         });
     }
     sub.state.update(Msg::Entry(sub.row.clone()));
@@ -315,8 +309,8 @@ fn commit_agent(
     }
     let composing = format!(
         "  [{name}] composer {:?} activity={:?} phase={:?}",
-        composer(&sub.state, at).mode,
-        sub.state.activity(at).map(|activity| activity.kind),
+        composer(&sub.state).mode,
+        sub.state.activity().map(|activity| activity.kind),
         sub.state.phase(),
     );
     if composing != sub.last_composer {
@@ -407,14 +401,6 @@ fn render(kind: Kind, provider: &str, frames: &[Replayed]) -> (String, String) {
             lines.push(describe_card(card.as_ref()));
             last_card = card;
         }
-        let at = frame
-            .step
-            .items
-            .iter()
-            .chain(frame.step.agents.iter().flat_map(|part| &part.items))
-            .map(|item| item.at_ms)
-            .max()
-            .unwrap_or(0);
         let mut agent_lines = Vec::new();
         for part in &frame.step.agents {
             agent_lines.extend(commit_agent(
@@ -424,15 +410,14 @@ fn render(kind: Kind, provider: &str, frames: &[Replayed]) -> (String, String) {
                 &mut started,
                 &mut fleet,
                 part,
-                at,
             ));
         }
         // Placed as if each prompt was first drawn in the queue: where a
         // prompt is drawn is the client's memory, not the session's.
         let composing = format!(
             "  composer {:?} activity={:?} queue={:?} underway={:?} refused={:?}",
-            composer(&state, at).mode,
-            state.activity(at).map(|activity| activity.kind),
+            composer(&state).mode,
+            state.activity().map(|activity| activity.kind),
             queue_rows(&state),
             prompts_underway(&state),
             refused_prompts(&state)
@@ -483,7 +468,7 @@ fn render(kind: Kind, provider: &str, frames: &[Replayed]) -> (String, String) {
         let _ = writeln!(
             out,
             "  composer {:?} phase={:?}",
-            composer(&sub.state, 0).mode,
+            composer(&sub.state).mode,
             sub.state.phase()
         );
         let _ = writeln!(out, "== chat");
@@ -580,8 +565,8 @@ fn describe_feed_row(row: &ui_view::Row) -> String {
             TurnEnding::Exited | TurnEnding::Ended => format!("Ended after {took}"),
         };
         said.push_str(if line.open { " ⌄" } else { " ›" });
-        if !line.detail.is_empty() {
-            let _ = write!(said, " [{}]", line.detail);
+        if let Some(closing) = &row.closing {
+            let _ = write!(said, " [{}]", closing.words);
         }
         for (flag, word) in [
             (line.loading, "loading"),
@@ -603,7 +588,11 @@ fn describe_feed_row(row: &ui_view::Row) -> String {
                 if *open { " open" } else { "" }
             )
         }
-        Placement::Folded { counts } => format!(" folded[{}]", counted(counts)),
+        Placement::Folded { counts, kept } => format!(
+            " folded[{}]{}",
+            counted(counts),
+            if *kept { " kept" } else { "" }
+        ),
         Placement::Kept => " kept".into(),
     };
     clip(format!("{}{placed}", describe_row(row)))

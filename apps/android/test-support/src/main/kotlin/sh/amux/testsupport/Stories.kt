@@ -1,6 +1,5 @@
 package sh.amux.testsupport
 
-import sh.amux.core.runtime.turnNotes
 import sh.amux.design.Backdrop
 import sh.amux.design.ProvideAmuxBackdrop
 import android.graphics.Bitmap
@@ -678,9 +677,9 @@ object Stories {
                     line = 13,
                 ),
                 listOf(
-                    Choice(ChoiceOutcome.AllowOnce, primary = true, takesNote = false),
-                    Choice(ChoiceOutcome.AllowAlways(emptyList(), emptyList(), "acceptEdits", "Accept edits", Scope.Session), primary = false, takesNote = false),
-                    Choice(ChoiceOutcome.Deny, primary = false, takesNote = true),
+                    Choice(ChoiceOutcome.AllowOnce, primary = true, takesNote = false, refuses = false),
+                    Choice(ChoiceOutcome.AllowAlways(emptyList(), emptyList(), "acceptEdits", "Accept edits", Scope.Session), primary = false, takesNote = false, refuses = false),
+                    Choice(ChoiceOutcome.Deny, primary = false, takesNote = true, refuses = true),
                 ),
             ),
         ),
@@ -792,8 +791,8 @@ object Stories {
                 Kind.Claude,
                 AskBody.Form(server = "github", message = "Create the issue in which repository?", fields = F.formFields),
                 listOf(
-                    Choice(ChoiceOutcome.Submit, primary = true, takesNote = false),
-                    Choice(ChoiceOutcome.Decline, primary = false, takesNote = false),
+                    Choice(ChoiceOutcome.Submit, primary = true, takesNote = false, refuses = false),
+                    Choice(ChoiceOutcome.Decline, primary = false, takesNote = false, refuses = true),
                 ),
             ),
         ),
@@ -804,8 +803,8 @@ object Stories {
                 Kind.Codex,
                 AskBody.Link(server = "linear", message = "Sign in to Linear to continue.", url = "https://linear.app/login", localPage = false),
                 listOf(
-                    Choice(ChoiceOutcome.OpenLink, primary = true, takesNote = false),
-                    Choice(ChoiceOutcome.Decline, primary = false, takesNote = false),
+                    Choice(ChoiceOutcome.OpenLink, primary = true, takesNote = false, refuses = false),
+                    Choice(ChoiceOutcome.Decline, primary = false, takesNote = false, refuses = true),
                 ),
             ),
         ),
@@ -822,9 +821,9 @@ object Stories {
                     hosts = emptyList(),
                 ),
                 listOf(
-                    Choice(ChoiceOutcome.GrantForTurn, primary = true, takesNote = false),
-                    Choice(ChoiceOutcome.GrantForSession, primary = false, takesNote = false),
-                    Choice(ChoiceOutcome.Decline, primary = false, takesNote = false),
+                    Choice(ChoiceOutcome.GrantForTurn, primary = true, takesNote = false, refuses = false),
+                    Choice(ChoiceOutcome.GrantForSession, primary = false, takesNote = false, refuses = false),
+                    Choice(ChoiceOutcome.Decline, primary = false, takesNote = false, refuses = true),
                 ),
             ),
         ),
@@ -1443,7 +1442,6 @@ object Stories {
             openedAgents = openedAgents,
             liveSubagents = liveSubagents,
             groupStates = groupStates,
-            turnNotes = turnNotes(folded),
             loadingHint = loadingHint,
             draft = draft,
             canResume = canResume,

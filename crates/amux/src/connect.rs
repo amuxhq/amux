@@ -5,9 +5,8 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, anyhow, bail};
+use client::Installation;
 use settings::InstallationConfig;
-use tonic::transport::{Channel, Endpoint};
-use wire::installation_service_client::InstallationServiceClient;
 
 /// How long a client waits for a daemon it did not find.
 const WAIT_FOR_DAEMON: Duration = Duration::from_secs(30);
@@ -50,34 +49,21 @@ pub fn read_config(path: Option<&Path>) -> Result<InstallationConfig> {
     InstallationConfig::from_file(&path).with_context(|| format!("reading {}", path.display()))
 }
 
-/// A gRPC channel over the local socket named by `path`.
-pub async fn channel(path: &Path) -> std::io::Result<Channel> {
-    let path = path.to_owned();
-    Endpoint::from_static("http://amux.local")
-        .connect_with_connector(tower::service_fn(move |_| {
-            let path = path.clone();
-            async move {
-                agent_dir::local_socket::connect(&path)
-                    .await
-                    .map(hyper_util::rt::TokioIo::new)
-            }
-        }))
+/// The front door, if a daemon answers on it now. Its calls name the
+/// terminal, as [`client_of`]'s do.
+pub async fn front_door_now(config: &InstallationConfig) -> Option<Installation> {
+    Installation::connect(&config.front_door(), client::Surface::Terminal)
         .await
-        .map_err(std::io::Error::other)
-}
-
-/// The front door, if a daemon answers on it now.
-pub async fn front_door_now(config: &InstallationConfig) -> Option<Channel> {
-    channel(&config.front_door()).await.ok()
+        .ok()
 }
 
 /// The front door. A client that finds no daemon starts nothing: without a
 /// supervisor the daemon belongs to whatever service manager runs it, so
 /// the client says so and waits for it to come up.
-pub async fn front_door(config: &InstallationConfig) -> Result<Channel> {
+pub async fn front_door(config: &InstallationConfig) -> Result<Installation> {
     let path = config.front_door();
-    if let Some(channel) = front_door_now(config).await {
-        return Ok(channel);
+    if let Some(door) = front_door_now(config).await {
+        return Ok(door);
     }
     let path = path.display();
     match config.supervisor {
@@ -103,8 +89,8 @@ pub async fn front_door(config: &InstallationConfig) -> Result<Channel> {
     let deadline = Instant::now() + WAIT_FOR_DAEMON;
     loop {
         tokio::time::sleep(RETRY).await;
-        if let Some(channel) = front_door_now(config).await {
-            return Ok(channel);
+        if let Some(door) = front_door_now(config).await {
+            return Ok(door);
         }
         if Instant::now() >= deadline {
             bail!(
@@ -115,22 +101,10 @@ pub async fn front_door(config: &InstallationConfig) -> Result<Channel> {
     }
 }
 
-pub fn installation(channel: Channel) -> InstallationServiceClient<Channel> {
-    InstallationServiceClient::new(channel)
-}
-
 /// The profile a reference names — its id or its label — or, with none
 /// given, the installation's first profile.
-pub async fn select(
-    profiles: &mut InstallationServiceClient<Channel>,
-    wanted: Option<&str>,
-) -> Result<wire::Profile> {
-    let listed = profiles
-        .list_profiles(wire::ListProfilesRequest {})
-        .await
-        .map_err(crate::plain)?
-        .into_inner()
-        .profiles;
+pub async fn select(door: &Installation, wanted: Option<&str>) -> Result<wire::Profile> {
+    let listed = door.list_profiles().await.map_err(crate::refused)?;
     let Some(wanted) = wanted else {
         return listed
             .into_iter()
@@ -160,16 +134,7 @@ pub fn profile_id(profile: &wire::Profile) -> String {
 
 /// The selected profile, as the front door describes it.
 pub async fn profile(config: &InstallationConfig, profile: Option<&str>) -> Result<wire::Profile> {
-    let door = front_door(config).await?;
-    select(&mut installation(door), profile).await
-}
-
-/// The socket of a profile the front door described.
-async fn profile_channel(profile: &wire::Profile) -> Result<Channel> {
-    let socket = Path::new(&profile.socket_path);
-    channel(socket)
-        .await
-        .with_context(|| format!("connecting to {}", socket.display()))
+    select(&front_door(config).await?, profile).await
 }
 
 /// A client of the node of a profile the front door described: its reads,
@@ -181,12 +146,6 @@ pub async fn client_of(profile: &wire::Profile) -> Result<client::Client> {
     client::Client::connect(socket, client::Surface::Terminal)
         .await
         .with_context(|| format!("connecting to {}", socket.display()))
-}
-
-/// The administration of a profile the front door described: its pairing,
-/// peers and sign-out.
-pub async fn admin_of(profile: &wire::Profile) -> Result<crate::pairing::Admin> {
-    Ok(crate::pairing::Admin::new(profile_channel(profile).await?))
 }
 
 /// A client of the selected profile's node.

@@ -946,8 +946,7 @@ final class DoorCloud: CloudService, @unchecked Sendable {
     /// Reads plans from the account service at `base` from now on, with the
     /// bearer the runtime holds for the account.
     func read(plansFrom base: URL) async {
-        let service = AmuxCloudService(endpoint: CloudEndpoint(
-            base: base, callback: CloudEndpoint.production.callback))
+        let service = AmuxCloudService(endpoint: CloudEndpoint(base: base))
         if let lender = lock.withLock({ self.lender }) {
             await service.lend(from: lender)
         }

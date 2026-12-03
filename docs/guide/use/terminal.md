@@ -16,11 +16,11 @@ amux --profile work      # open it on another profile
 
 Press `?` at any time to see every key.
 
-On Windows the terminal app isn't supported: use the desktop app there. It
-still opens, but Windows' console has no bracketed paste, so a pasted
-message with several lines is sent at its first line break, and Ctrl+Enter
-and Shift+Enter arrive as Enter. The commands at the end of this page work
-on Windows as they do elsewhere.
+The terminal app isn't available on Windows: there, `amux` and
+`amux attach` say so and stop. Use your phone, or the commands at the end
+of this page (`amux help` lists them all), which work on Windows as they do
+elsewhere. The terminal app on a Mac or Linux machine shows a Windows PC's
+agents like any other device's.
 
 ## Home
 
@@ -175,7 +175,10 @@ the reply, and `Ended after 3m ›` for one cut short when the agent's program
 exited. Click the line, or focus it with the leader and `k` or `j` and press
 Enter (with nothing typed in the message box), to open the turn: what the agent said along the way and the steps it
 took appear between the line and the reply, which moves down to make room
-while the line stays where it is. Click it again to fold it. A turn from
+while the line stays where it is. Click it again to fold it. A turn that
+finishes while you're scrolled up reading stays open, so nothing folds away
+under you, and a turn you opened stays open when you scroll far back and
+return. A turn from
 another device that's away can't be opened until the device is back, and its
 line says so.
 

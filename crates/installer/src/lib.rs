@@ -29,9 +29,8 @@ use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use settings::InstallationConfig;
-use sha2::{Digest as _, Sha256};
-use tokio::io::AsyncWriteExt as _;
 
+pub mod fetch;
 pub mod update;
 
 /// How long [`ensure`] waits for a started amux to answer.
@@ -39,10 +38,6 @@ pub const START_PATIENCE: Duration = Duration::from_secs(30);
 /// The longest `amux server start` may take before [`ensure`] gives up on
 /// it: it waits for the front door itself, for half this.
 pub const RUN_PATIENCE: Duration = Duration::from_secs(60);
-/// The most a manifest may be.
-const MANIFEST_LIMIT: u64 = 1 << 20;
-/// The most a build may be, whatever its manifest says.
-const ARTIFACT_LIMIT: u64 = 512 << 20;
 const POLL: Duration = Duration::from_millis(100);
 
 /// What a client asks of [`ensure`].
@@ -110,17 +105,8 @@ pub enum Error {
         path: PathBuf,
         error: std::io::Error,
     },
-    #[error("reading {url}: {error}")]
-    Fetch { url: String, error: reqwest::Error },
-    #[error("{url} is not a release manifest: {error}")]
-    Manifest {
-        url: String,
-        error: serde_json::Error,
-    },
-    #[error("{url} is larger than {limit} bytes")]
-    TooLarge { url: String, limit: u64 },
     #[error(transparent)]
-    Verify(#[from] release::VerifyError),
+    Fetch(#[from] fetch::Error),
     #[error("the {channel} channel has no build for {target}")]
     NoBuild { channel: String, target: String },
     #[error("this build trusts no release key, so it cannot check a download")]
@@ -314,7 +300,7 @@ async fn download(
     on_step: &mut impl FnMut(Step),
 ) -> Result<Downloaded, Error> {
     let url = config.manifest_url();
-    let client = http(&url)?;
+    let client = fetch::client(&url)?;
     let manifest = manifest(&client, &url, config.channel_name()).await?;
     let build = manifest
         .targets
@@ -326,12 +312,12 @@ async fn download(
     let launcher = release::launcher(&manifest, release::TARGET);
     // One download to the person, of both programs' signed sizes.
     let total = build.size + launcher.map_or(0, |launcher| launcher.size);
-    artifact(&client, build, staged, |received| {
+    fetch::artifact(&client, build, staged, |received| {
         on_step(Step::Downloading { received, total })
     })
     .await?;
     if let Some(launcher) = launcher {
-        artifact(&client, launcher, staged_launcher, |received| {
+        fetch::artifact(&client, launcher, staged_launcher, |received| {
             on_step(Step::Downloading {
                 received: build.size + received,
                 total,
@@ -345,15 +331,6 @@ async fn download(
     })
 }
 
-/// A client for one feed and the artifacts it names.
-pub(crate) fn http(url: &str) -> Result<reqwest::Client, Error> {
-    reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(30))
-        .timeout(Duration::from_secs(15 * 60))
-        .build()
-        .map_err(fetch(url))
-}
-
 /// The channel's manifest at `url`, believed only once its signature
 /// verifies against a key this build trusts for that feed.
 pub(crate) async fn manifest(
@@ -362,88 +339,7 @@ pub(crate) async fn manifest(
     channel: &str,
 ) -> Result<release::Manifest, Error> {
     let keys = release::feed_keys(url).ok_or(Error::NoKeys)?;
-    let mut response = client
-        .get(url)
-        .send()
-        .await
-        .and_then(reqwest::Response::error_for_status)
-        .map_err(fetch(url))?;
-    let mut body = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(fetch(url))? {
-        if body.len() as u64 + chunk.len() as u64 > MANIFEST_LIMIT {
-            return Err(Error::TooLarge {
-                url: url.to_owned(),
-                limit: MANIFEST_LIMIT,
-            });
-        }
-        body.extend_from_slice(&chunk);
-    }
-    let manifest: release::Manifest =
-        serde_json::from_slice(&body).map_err(|error| Error::Manifest {
-            url: url.to_owned(),
-            error,
-        })?;
-    release::verify_manifest(&manifest, channel, &keys)?;
-    Ok(manifest)
-}
-
-/// Downloads `build` to `staged`, writing no more than its signed size and
-/// keeping it only once its size and hash are the manifest's.
-pub(crate) async fn artifact(
-    client: &reqwest::Client,
-    build: &release::Release,
-    staged: &Path,
-    mut on_received: impl FnMut(u64),
-) -> Result<(), Error> {
-    if build.size > ARTIFACT_LIMIT {
-        return Err(Error::TooLarge {
-            url: build.url.clone(),
-            limit: ARTIFACT_LIMIT,
-        });
-    }
-    let fetched = async {
-        let mut response = client
-            .get(&build.url)
-            .send()
-            .await
-            .and_then(reqwest::Response::error_for_status)
-            .map_err(fetch(&build.url))?;
-        let mut file = tokio::fs::File::create(staged)
-            .await
-            .map_err(io("creating", staged))?;
-        let mut hash = Sha256::new();
-        let mut received = 0u64;
-        while let Some(chunk) = response.chunk().await.map_err(fetch(&build.url))? {
-            received += chunk.len() as u64;
-            // The signed size is the most that is written: a server sending
-            // more is not sending the build.
-            if received > build.size {
-                return Err(release::VerifyError::Size {
-                    expected: build.size,
-                    actual: received,
-                }
-                .into());
-            }
-            hash.update(&chunk);
-            file.write_all(&chunk)
-                .await
-                .map_err(io("writing", staged))?;
-            on_received(received);
-        }
-        file.sync_all().await.map_err(io("writing", staged))?;
-        release::verify_artifact(build, &release::sha256_hex(&hash.finalize()), received)?;
-        Ok(())
-    }
-    .await;
-    if fetched.is_err() {
-        let _ = std::fs::remove_file(staged);
-    }
-    fetched
-}
-
-fn fetch(url: &str) -> impl FnOnce(reqwest::Error) -> Error {
-    let url = url.to_owned();
-    move |error| Error::Fetch { url, error }
+    Ok(fetch::manifest(client, url, channel, &keys).await?)
 }
 
 /// Executable, and on macOS without a quarantine attribute, should the

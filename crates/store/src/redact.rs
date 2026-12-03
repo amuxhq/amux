@@ -194,8 +194,8 @@ fn agents(tx: &rusqlite::Transaction<'_>, redactor: &dyn Redactor) -> Result<(),
                 name,
                 cwd,
                 exit: Some(wire::IncarnationEnd {
-                    cause: 0,
                     detail: exit_detail,
+                    ..Default::default()
                 }),
                 status: Some(Box::new(status)),
                 ..Default::default()
@@ -217,7 +217,7 @@ fn agents(tx: &rusqlite::Transaction<'_>, redactor: &dyn Redactor) -> Result<(),
                 rowid,
                 agent.name,
                 agent.cwd,
-                agent.exit_detail(),
+                agent.exit.as_ref().and_then(|exit| exit.detail.as_deref()),
                 status.encode_to_vec(),
                 title,
                 snapshot,
@@ -225,9 +225,9 @@ fn agents(tx: &rusqlite::Transaction<'_>, redactor: &dyn Redactor) -> Result<(),
         )?;
     }
     // A person names their own agent programs; amux's own ids are kept.
-    let own: Vec<&str> = [wire::agents::CLAUDE, wire::agents::CODEX]
-        .into_iter()
-        .chain(wire::agents::BUILT_INS.iter().map(|agent| agent.id))
+    let own: Vec<&str> = wire::agents::PROVIDERS
+        .iter()
+        .map(|provider| provider.id)
         .collect();
     let listed = own
         .iter()
@@ -241,17 +241,25 @@ fn agents(tx: &rusqlite::Transaction<'_>, redactor: &dyn Redactor) -> Result<(),
     Ok(())
 }
 
-/// A turn's body holds the failure's or the exit's words. Its key lists name
-/// items by key, which an item's own redaction keeps, so they stay.
+/// A turn's body holds the failure's words, and its exit the words of the
+/// end it went with. Its key lists name items by key, which an item's own
+/// redaction keeps, so they stay.
 fn turns(tx: &rusqlite::Transaction<'_>, redactor: &dyn Redactor) -> Result<(), StoreError> {
-    let mut read = tx.prepare("SELECT rowid, body FROM turns WHERE body IS NOT NULL")?;
+    let mut read = tx.prepare(
+        "SELECT rowid, body, exit_detail FROM turns \
+         WHERE body IS NOT NULL OR exit_detail IS NOT NULL",
+    )?;
     let rows = read
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-        .collect::<Result<Vec<(i64, Vec<u8>)>, _>>()?;
-    for (rowid, body) in rows {
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+        .collect::<Result<Vec<(i64, Option<Vec<u8>>, Option<String>)>, _>>()?;
+    for (rowid, body, detail) in rows {
         tx.execute(
-            "UPDATE turns SET body = ?2 WHERE rowid = ?1",
-            params![rowid, redactor.message("amux.v1.TurnBody", &body)],
+            "UPDATE turns SET body = ?2, exit_detail = ?3 WHERE rowid = ?1",
+            params![
+                rowid,
+                body.map(|body| redactor.message("amux.v1.TurnBody", &body)),
+                detail.map(|detail| redactor.text("", "exit_detail", &detail)),
+            ],
         )?;
     }
     Ok(())

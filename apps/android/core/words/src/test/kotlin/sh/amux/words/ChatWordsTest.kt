@@ -59,6 +59,7 @@ import sh.amux.values.ReviewStatus
 import sh.amux.values.RouteKind
 import sh.amux.values.Row
 import sh.amux.values.RowKind
+import sh.amux.values.RowState
 import sh.amux.values.Run
 import sh.amux.values.RunCounts
 import sh.amux.values.TurnEnding
@@ -146,66 +147,34 @@ class ChatWordsTest {
     @Test
     fun aRunSaysWhatItDidAndThatItContinuesBelow() {
         val run = Run(
-            first = "a",
             last = "b",
             steps = 6,
             live = false,
             openBelow = false,
             gapBelow = false,
-            liveShown = false,
-            unresolvedFailure = false,
-            open = false,
-            counts = RunCounts(
-                commands = 0,
-                edits = 0,
-                reads = 4,
-                searches = 2,
-                lists = 0,
-                fetches = 0,
-                subagents = 0,
-                other = 0,
-                denied = 0,
-            ),
-            hidden = null,
             recent = null,
         )
-        assertEquals("Read 4 files, searched 2 times", ChatWords.run(run, counts = run.counts))
-
-        val singleSearch = run.copy(
-            counts = RunCounts(0, 0, 1, 1, 0, 0, 0, 0, 0),
+        val counts = RunCounts(
+            commands = 0,
+            edits = 0,
+            reads = 4,
+            searches = 2,
+            lists = 0,
+            fetches = 0,
+            subagents = 0,
+            other = 0,
+            denied = 0,
         )
-        assertEquals("Read 1 file, searched once", ChatWords.run(singleSearch, counts = singleSearch.counts))
+        assertEquals("Read 4 files, searched 2 times", ChatWords.run(run, counts = counts))
+        assertEquals("Read 1 file, searched once", ChatWords.run(run, counts = RunCounts(0, 0, 1, 1, 0, 0, 0, 0, 0)))
 
-        val open = Run(
-            first = "a",
-            last = "b",
-            steps = 41,
-            live = false,
-            openBelow = true,
-            gapBelow = false,
-            liveShown = false,
-            unresolvedFailure = false,
-            open = false,
-            counts = RunCounts(
-                commands = 0,
-                edits = 0,
-                reads = 40,
-                searches = 0,
-                lists = 0,
-                fetches = 0,
-                subagents = 0,
-                other = 1,
-                denied = 0,
-            ),
-            hidden = null,
-            recent = null,
-        )
-        assertEquals("Read 40+ files, used 1+ tools", ChatWords.run(open, counts = open.counts))
+        val open = run.copy(steps = 41, openBelow = true)
+        assertEquals("Read 40+ files, used 1+ tools", ChatWords.run(open, counts = RunCounts(0, 0, 40, 0, 0, 0, 0, 1, 0)))
         assertEquals("Took 41+ steps", ChatWords.run(open, counts = null))
 
         // Cut by the running turn's unread earlier work: what it did, no numbers.
-        val cut = singleSearch.copy(gapBelow = true, counts = RunCounts(3, 0, 1, 1, 0, 0, 0, 0, 0))
-        assertEquals("Read files, ran commands, searched", ChatWords.run(cut, counts = cut.counts))
+        val cut = run.copy(gapBelow = true)
+        assertEquals("Read files, ran commands, searched", ChatWords.run(cut, counts = RunCounts(3, 0, 1, 1, 0, 0, 0, 0, 0)))
         assertEquals("Took steps", ChatWords.run(cut, counts = null))
     }
 
@@ -221,7 +190,6 @@ class ChatWordsTest {
         fun line(outcome: TurnEnding, durationMs: Long? = 91_000L) = TurnLine(
             turn = 1L,
             outcome = outcome,
-            detail = "",
             open = false,
             loading = false,
             unreachable = false,
@@ -399,6 +367,7 @@ class ChatWordsTest {
             ),
             primary = false,
             takesNote = false,
+            refuses = false,
         )
         assertEquals("Switch to Accept edits", ChatWords.choice(switching))
         assertEquals("Switch to Accept edits", ChatWords.scopeRow(switching).title)
@@ -429,32 +398,33 @@ class ChatWordsTest {
             ),
             primary = false,
             takesNote = false,
+            refuses = false,
         )
         assertEquals("Always allow cargo test in this project", ChatWords.choice(always))
         assertEquals(
             "Allow commands starting with curl -s",
-            ChatWords.choice(Choice(ChoiceOutcome.AllowSimilar(listOf("curl", "-s")), primary = false, takesNote = false)),
+            ChatWords.choice(Choice(ChoiceOutcome.AllowSimilar(listOf("curl", "-s")), primary = false, takesNote = false, refuses = false)),
         )
         assertEquals(
             "Deny\u2026",
-            ChatWords.choice(Choice(ChoiceOutcome.Deny, primary = false, takesNote = true)),
+            ChatWords.choice(Choice(ChoiceOutcome.Deny, primary = false, takesNote = true, refuses = true)),
         )
         assertEquals(
             "Allow network access to localhost",
-            ChatWords.choice(Choice(ChoiceOutcome.AllowNetwork(listOf("localhost")), primary = false, takesNote = false)),
+            ChatWords.choice(Choice(ChoiceOutcome.AllowNetwork(listOf("localhost")), primary = false, takesNote = false, refuses = false)),
         )
         assertEquals(
             "Allow",
-            ChatWords.button(Choice(ChoiceOutcome.AllowOnce, primary = true, takesNote = false)),
+            ChatWords.button(Choice(ChoiceOutcome.AllowOnce, primary = true, takesNote = false, refuses = false)),
         )
         assertEquals(
             "Deny",
-            ChatWords.button(Choice(ChoiceOutcome.Deny, primary = false, takesNote = true)),
+            ChatWords.button(Choice(ChoiceOutcome.Deny, primary = false, takesNote = true, refuses = true)),
         )
-        val approveSwitch = Choice(ChoiceOutcome.ApprovePlan("auto", "Auto"), primary = true, takesNote = false)
+        val approveSwitch = Choice(ChoiceOutcome.ApprovePlan("auto", "Auto"), primary = true, takesNote = false, refuses = false)
         assertEquals("Approve and switch to Auto", ChatWords.choice(approveSwitch))
         assertEquals("Switch to Auto", ChatWords.planSwitch(approveSwitch))
-        assertEquals("I\u2019m done", ChatWords.choice(Choice(ChoiceOutcome.OpenLink, primary = true, takesNote = false)))
+        assertEquals("I\u2019m done", ChatWords.choice(Choice(ChoiceOutcome.OpenLink, primary = true, takesNote = false, refuses = false)))
     }
 
     @Test
@@ -997,6 +967,7 @@ class ChatWordsTest {
             provider = "codex",
             providerName = "Codex",
             attention = Attention.Working,
+            state = RowState.HostAway,
             cwd = "~/src",
             phaseSinceMs = 0L,
             host = "desk",

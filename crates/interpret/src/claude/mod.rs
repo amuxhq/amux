@@ -34,6 +34,7 @@ use claude_protocol::stream::{
     GenerateSessionTitleRequest, PermissionMode, PermissionResult, PermissionUpdate,
     PermissionUpdateDestination,
 };
+use conversation::{MainThread, SubagentThread, Thread as _};
 use items::{
     Jobs, Task, Verdict, agent_message_item, boundary_item, context_meter, item_body, launch_arg,
     task_list,
@@ -371,6 +372,36 @@ const TERMINAL_ONLY_COMMANDS: &[&str] = &[
     "vim",
 ];
 
+/// Claude's command-line arguments for an incarnation: the person's own
+/// (`spec.provider_args`), then the model, permission mode and effort the
+/// spec's settings choose, after the person's so that Claude, which reads a
+/// repeated flag's last value, starts on the chosen ones. Claude holds plan
+/// and its permission in one mode: an agent to start planning is launched
+/// in plan, and the permission it planned under stays in the settings for
+/// the interpreter to go back to.
+pub fn launch_args(spec: &AgentSpec) -> Vec<String> {
+    let settings = spec
+        .config
+        .as_ref()
+        .and_then(|config| config.settings.clone())
+        .unwrap_or_default();
+    let permission_mode = match settings.mode {
+        Some(mode) if mode == items::PLAN => Some(mode),
+        _ => settings.permission,
+    };
+    let mut args = spec.provider_args.clone();
+    for (flag, value) in [
+        ("--model", settings.model),
+        ("--permission-mode", permission_mode),
+        ("--effort", settings.effort),
+    ] {
+        if let Some(value) = value {
+            args.extend([flag.to_owned(), value]);
+        }
+    }
+    args
+}
+
 /// What Claude offers on a host with no agent running, from its initialize
 /// answer, and what a new agent would start with by Claude's own settings,
 /// from that and `applied`. Never-ask is listed: a new agent can be created
@@ -411,23 +442,24 @@ impl State {
     }
 
     fn new(spec: &AgentSpec) -> Self {
+        let launched = launch_args(spec);
         Self {
             shared: Shared::new(spec, Claude::KIND),
             title_asked: false,
             incarnation: spec.incarnation,
             session: None,
             model: None,
-            chosen_model: launch_arg(&spec.provider_args, "--model"),
+            chosen_model: launch_arg(&launched, "--model"),
             // The launch argument until Claude says what it applied.
-            effort: launch_arg(&spec.provider_args, "--effort"),
+            effort: launch_arg(&launched, "--effort"),
             mode: items::ClaudeMode::at_launch(
-                &spec.provider_args,
+                &launched,
                 spec.config
                     .as_ref()
                     .and_then(|config| config.settings.as_ref()),
             ),
             auto_models: None,
-            never_ask: items::allows_never_ask(&spec.provider_args),
+            never_ask: items::allows_never_ask(&launched),
             cwd: spec.cwd.clone(),
             models: Vec::new(),
             commands: Vec::new(),
@@ -557,6 +589,12 @@ impl State {
             model_name,
             sign_in: self.sign_in.clone(),
             conversation: self.session.as_deref(),
+            context: Some(context_meter(self.context_tokens, self.context_window)),
+            tool_servers: if self.tools_withheld {
+                items::amux_tools_withheld(self.servers.clone())
+            } else {
+                self.servers.clone()
+            },
         });
     }
 
@@ -564,7 +602,6 @@ impl State {
         ClaudeSnapshot {
             asks: self.shared.asks().open_asks().to_vec(),
             tasks: Some(task_list(&self.tasks)),
-            context: Some(context_meter(self.context_tokens, self.context_window)),
             // A subagent is an agent of its own, drawn by its own row.
             active_tasks: self
                 .active_tasks
@@ -577,11 +614,6 @@ impl State {
                 .map(|(id, task)| task.to_wire(id))
                 .collect(),
             usage: Some(self.usage.clone().unwrap_or_else(unknown::claude_usage)),
-            servers: if self.tools_withheld {
-                items::amux_tools_withheld(self.servers.clone())
-            } else {
-                self.servers.clone()
-            },
         }
         .encode_to_vec()
     }
@@ -1153,31 +1185,14 @@ impl State {
         let Some(id) = meta.map(|meta| meta.tool_use_id) else {
             return;
         };
-        let now = self.shared.now_ms();
-        if let Some(child) = who {
-            if let Some(sub) = self.subagents.get_mut(child) {
-                let mut view = self.shared.subagent(emit, child);
-                sub.conversation.dismissed(&mut view, &id, now);
+        match who {
+            Some(child) => {
+                if let Some(mut thread) = self.subagent_thread(emit, child) {
+                    thread.dismissed(&id);
+                }
             }
-            return;
+            None => self.main_thread(emit).dismissed(&id),
         }
-        let Some(tool) = self.tools.get_mut(&id) else {
-            return;
-        };
-        if let Some(plan) = tool.plan.as_mut().filter(|plan| plan.undecided()) {
-            *plan = Verdict::of(wire::PlanVerdict::Dismissed);
-        }
-        if tool.question && tool.asked.is_none() {
-            tool.asked = Some(ask_item::dismissed());
-        }
-        if matches!(
-            wire::ToolState::try_from(tool.state),
-            Ok(wire::ToolState::Pending | wire::ToolState::Running)
-        ) {
-            tool.state = wire::ToolState::Cancelled as i32;
-            tool.ended_at_ms.get_or_insert(now);
-        }
-        self.emit_tool(emit, &id);
     }
 
     fn decide(&mut self, emit: &mut Emit, tool_use_id: &str, decided: Decided) {
@@ -1192,25 +1207,38 @@ impl State {
         tool_use_id: &str,
         decided: Decided,
     ) {
-        let now = self.shared.now_ms();
-        if let Some(child) = who {
-            if let Some(sub) = self.subagents.get_mut(child) {
-                let mut view = self.shared.subagent(emit, child);
-                sub.conversation
-                    .decide(&mut view, tool_use_id, decided, now);
+        match who {
+            Some(child) => {
+                if let Some(mut thread) = self.subagent_thread(emit, child) {
+                    thread.decide(tool_use_id, decided);
+                }
             }
-            return;
-        }
-        if let Some(tool) = self.tools.get_mut(tool_use_id) {
-            conversation::apply_decided(tool, decided, now);
-            self.emit_tool(emit, tool_use_id);
+            None => self.main_thread(emit).decide(tool_use_id, decided),
         }
     }
 
     fn emit_tool(&mut self, emit: &mut Emit, id: &str) {
-        if let Some(tool) = self.tools.get_mut(id) {
-            tool.emit(&mut self.shared, emit, id);
-        }
+        self.main_thread(emit).emit_tool(id);
+    }
+
+    /// The agent's own thread, to read into its own part of the step.
+    fn main_thread<'a>(&'a mut self, emit: &'a mut Emit) -> MainThread<'a> {
+        MainThread { state: self, emit }
+    }
+
+    /// The thread of the subagent `child`, to read into its part of the
+    /// step; None when no record of it is kept.
+    fn subagent_thread<'a>(
+        &'a mut self,
+        emit: &'a mut Emit,
+        child: &str,
+    ) -> Option<SubagentThread<'a>> {
+        let sub = self.subagents.get_mut(child)?;
+        Some(SubagentThread {
+            conversation: &mut sub.conversation,
+            view: self.shared.subagent(emit, child),
+            tasks: &mut self.tasks,
+        })
     }
 
     /// The boundary the next init makes when it is known before that init
@@ -1268,6 +1296,9 @@ impl TaskState {
 
 impl Checkpoint for State {
     fn resume(mut self) -> (Self, Step) {
+        // What the envelope says is said again from the state as it now
+        // is: a new incarnation forgets some of it.
+        self.report();
         let body = self.body();
         let step = self.shared.resume_step(body);
         (self, step)
@@ -1298,7 +1329,7 @@ impl Interpreter for Claude {
         // The agent says again at each launch whether policy withholds
         // amux's tools.
         state.tools_withheld = false;
-        state.effort = launch_arg(&spec.provider_args, "--effort");
+        state.effort = launch_arg(&launch_args(spec), "--effort");
         state.resume()
     }
 
@@ -1318,7 +1349,10 @@ impl Interpreter for Claude {
             } => state.child_input(&mut emit, &agent_id, input_id, of),
             Event::AgentMessage(envelope) => state.agent_message(&mut emit, envelope),
             Event::Rename { .. } => state.shared.renamed(),
-            Event::ProviderExit { code } => state.exited(&mut emit, crate::provider_exit(code)),
+            Event::ProviderExit { code, signal } => state.exited(
+                &mut emit,
+                wire::IncarnationEnd::provider_exited(code, signal),
+            ),
             Event::Exiting(exiting) => state.exited(&mut emit, exiting),
             Event::DaemonLost => {
                 state.shared.leaving();
@@ -1395,8 +1429,8 @@ impl Interpreter for Claude {
         items::describe_item(body)
     }
 
-    fn describe_snapshot(body: &[u8]) -> SnapshotView {
-        items::describe_snapshot(body)
+    fn describe_snapshot(snapshot: &wire::Snapshot) -> SnapshotView {
+        items::describe_snapshot(snapshot)
     }
 
     fn fixture_input(input_id: Vec<u8>, input: &FixtureInput) -> Option<Input> {

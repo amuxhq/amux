@@ -111,14 +111,14 @@ pub struct ComposerView {
     pub activity: Option<Activity>,
 }
 
-pub fn composer(state: &SessionState, now_ms: i64) -> ComposerView {
+pub fn composer(state: &SessionState) -> ComposerView {
     let mode = state.composer();
     ComposerView {
         // With the host out of reach the phase is the last one heard, not
         // what the agent is doing: no clock counts a turn that may be over.
         activity: match mode {
             Composer::Waiting(Waiting::Detached) => None,
-            _ => crate::fleet::activity(state, now_ms),
+            _ => crate::fleet::activity(state),
         },
         mode,
     }
@@ -146,7 +146,7 @@ pub fn queue_rows(state: &SessionState) -> Vec<QueuedRow> {
         .queue()
         .into_iter()
         // A continuation after a restart is nobody's to withdraw or send.
-        .filter(|row| !row.entry.continued)
+        .filter(|row| !wire::experimental::continued(&row.entry.experimental))
         .map(|row| {
             let from_agent = match row
                 .entry
@@ -279,26 +279,23 @@ pub fn refused_prompts(state: &SessionState) -> Vec<RefusedPrompt> {
         .collect()
 }
 
-/// What an agent does not take in a prompt.
+/// What an agent does not take in a prompt. Every agent takes files, as a
+/// reference in the prompt's words where it takes nothing else.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub enum Untaken {
     Images,
-    /// Files and the comparisons a review attaches, which go as files.
-    Files,
 }
 
 /// What the agent would not take of a file with this mime type, attached to
-/// a prompt: an image where it takes no images, any other file where it
-/// takes no files. None when it takes it. A client asks before storing the
-/// file, so a person learns at once rather than when the prompt is refused.
+/// a prompt: an image where it takes no images. None when it takes it. Only
+/// a type the providers read natively goes as an image; any other, an SVG
+/// say, goes as a file, which every agent takes. A client asks before
+/// storing the file, so a person learns at once rather than when the prompt
+/// is refused.
 pub fn untaken_file(state: &SessionState, mime: &str) -> Option<Untaken> {
-    let can = state.capabilities();
-    if mime.starts_with("image/") {
-        (!can.images).then_some(Untaken::Images)
-    } else {
-        (!can.files).then_some(Untaken::Files)
-    }
+    (attachments::native_image_type(mime) && !state.capabilities().images)
+        .then_some(Untaken::Images)
 }
 
 /// The first of a prompt's attachments the agent would not take. Words
@@ -320,7 +317,6 @@ pub fn untaken_by(
         .iter()
         .find_map(|attachment| match &attachment.of {
             Some(Of::Image(_)) if !can.images => Some(Untaken::Images),
-            Some(Of::File(_)) if !can.files => Some(Untaken::Files),
             _ => None,
         })
 }

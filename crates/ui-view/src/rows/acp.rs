@@ -25,7 +25,9 @@ pub(super) fn kind_of(
     use acp_item::Kind as Acp;
     let plain = |kind| (kind, None, false);
     match kind {
-        Acp::Prompt(prompt) if prompt.continued => plain(continued()),
+        Acp::Prompt(prompt) if wire::experimental::continued(&prompt.experimental) => {
+            plain(continued())
+        }
         Acp::Prompt(_) => plain(RowKind::Prompt {
             text: chat_text(held, false),
             steered: false,
@@ -110,18 +112,18 @@ fn tool_row(
     let failed = view == CallPhase::Failed;
     let cwd = &state.agent().cwd;
     let output = &held.item.text;
-    let input = input_of(tool);
-    if let Some((name, arguments)) = amux_tool(tool, &input)
-        && let Some(kind) = amux_call(
+    if !tool.amux_tool.is_empty() {
+        let arguments = serde_json::from_slice(&tool.amux_arguments_json).unwrap_or(Value::Null);
+        if let Some(kind) = amux_call(
             state,
             wire::AMUX_TOOL_SERVER,
-            name,
+            &tool.amux_tool,
             &arguments,
             output,
             view,
-        )
-    {
-        return (kind, decision, failed);
+        ) {
+            return (kind, decision, failed);
+        }
     }
     // An agent often titles a call it has only begun with its tool's name
     // ("read"), which says nothing the verb does not: the row waits for a
@@ -158,7 +160,7 @@ fn tool_row(
         AcpToolKind::Search => explore(ExploreVerb::Search),
         AcpToolKind::Fetch => explore(ExploreVerb::Fetch),
         AcpToolKind::Execute => {
-            let (command, description) = command_of(tool, &input);
+            let (command, description) = command(tool);
             let output = command_output(&terminal_text(output));
             RowKind::Command {
                 command,
@@ -188,11 +190,6 @@ fn tool_row(
         },
     };
     (kind, decision, failed)
-}
-
-/// What the call was given, as the agent wrote it; null until it says.
-fn input_of(tool: &wire::AcpTool) -> Value {
-    serde_json::from_slice(&tool.input_json).unwrap_or(Value::Null)
 }
 
 /// The files a call changes: each change it carries, else each file it
@@ -313,70 +310,21 @@ fn diff_lines(old: Option<&str>, new: &str, starts: Option<(u32, u32)>) -> Vec<P
     }]
 }
 
-/// The command a call runs and what the agent said it is for. Agents name
-/// the command's field differently, so the usual names are read; without
-/// one, the call's title is the command.
-pub(crate) fn command_of(tool: &wire::AcpTool, input: &Value) -> (String, String) {
-    let text = |name: &str| input.get(name).and_then(Value::as_str).map(str::to_owned);
-    let command = ["command", "CommandLine", "cmd"]
-        .into_iter()
-        .find_map(text)
-        .or_else(|| {
-            input.get("command").and_then(Value::as_array).map(|words| {
-                words
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            })
-        })
-        .filter(|command| !command.is_empty());
-    match command {
-        Some(command) => (command, text("description").unwrap_or_default()),
-        None => (tool.title.clone(), String::new()),
+/// The command a call runs and what the agent said it is for; a call
+/// whose agent named no command is titled by what the agent called it.
+pub(crate) fn command(tool: &wire::AcpTool) -> (String, String) {
+    if tool.command.is_empty() {
+        (tool.title.clone(), String::new())
+    } else {
+        (tool.command.clone(), tool.command_description.clone())
     }
-}
-
-/// The tool of amux's own server a call runs, with the arguments it was
-/// given. ACP gives a call only a title, which agents write as the server's
-/// tool in a few ways (`mcp_amux_start_subagent`, `Run
-/// mcp_amux_start_subagent`, `amux_start_subagent`, `amux__start_subagent`),
-/// or as a tool that runs another by name, whose input names the tool and
-/// holds its arguments.
-fn amux_tool(tool: &wire::AcpTool, input: &Value) -> Option<(&'static str, Value)> {
-    let server = wire::AMUX_TOOL_SERVER;
-    let named = |name: &str| {
-        let name = name.strip_prefix("Run ").unwrap_or(name);
-        [
-            wire::START_TOOL,
-            wire::STOP_TOOL,
-            wire::AGENTS_TOOL,
-            wire::HOSTS_TOOL,
-        ]
-        .into_iter()
-        .find(|tool| {
-            name == format!("mcp_{server}_{tool}")
-                || name == format!("{server}__{tool}")
-                || name == format!("{server}_{tool}")
-        })
-    };
-    if let Some(found) = named(&tool.title) {
-        return Some((found, input.clone()));
-    }
-    let runs = input.get("tool_name").and_then(Value::as_str)?;
-    let arguments = ["tool_input", "arguments", "input"]
-        .into_iter()
-        .find_map(|field| input.get(field))
-        .cloned()
-        .unwrap_or(Value::Null);
-    Some((named(runs)?, arguments))
 }
 
 /// What a step acted on, for the activity line: the command it runs or the
 /// file it names, else its title.
 pub(super) fn subject(tool: &wire::AcpTool) -> String {
     match tool.kind() {
-        AcpToolKind::Execute => command_of(tool, &input_of(tool)).0,
+        AcpToolKind::Execute => command(tool).0,
         _ => tool
             .locations
             .first()
@@ -465,65 +413,5 @@ mod tests {
         assert_eq!(rows[0].line, None);
         let patch = patch(&tool).unwrap();
         assert!(kinds(&patch).iter().all(|(number, _, _)| number.is_none()));
-    }
-
-    /// The usual names agents give a command's field are read, and the
-    /// title stands in for one that gives none.
-    #[test]
-    fn a_command_is_read_from_the_agents_own_field() {
-        let tool = wire::AcpTool {
-            title: "Run it".into(),
-            ..Default::default()
-        };
-        for input in [
-            serde_json::json!({"command": "ls -la", "description": "list"}),
-            serde_json::json!({"CommandLine": "ls -la", "description": "list"}),
-            serde_json::json!({"command": ["ls", "-la"], "description": "list"}),
-        ] {
-            assert_eq!(
-                command_of(&tool, &input),
-                ("ls -la".to_owned(), "list".to_owned())
-            );
-        }
-        assert_eq!(
-            command_of(&tool, &Value::Null),
-            ("Run it".to_owned(), String::new())
-        );
-    }
-
-    /// amux's own tools are found under every way agents name them.
-    #[test]
-    fn amuxs_own_tools_are_found_however_an_agent_names_them() {
-        for title in [
-            "mcp_amux_start_subagent",
-            "Run mcp_amux_start_subagent",
-            "amux_start_subagent",
-            "amux__start_subagent",
-        ] {
-            let tool = wire::AcpTool {
-                title: title.into(),
-                ..Default::default()
-            };
-            assert_eq!(
-                amux_tool(&tool, &serde_json::json!({"name": "a"})).map(|(tool, _)| tool),
-                Some(wire::START_TOOL),
-                "{title}"
-            );
-        }
-        let runs = wire::AcpTool {
-            title: "use_tool".into(),
-            ..Default::default()
-        };
-        let input =
-            serde_json::json!({"tool_name": "amux__stop_subagent", "tool_input": {"name": "b"}});
-        assert_eq!(
-            amux_tool(&runs, &input),
-            Some((wire::STOP_TOOL, serde_json::json!({"name": "b"})))
-        );
-        let other = wire::AcpTool {
-            title: "spec__ask_the_operator".into(),
-            ..Default::default()
-        };
-        assert_eq!(amux_tool(&other, &Value::Null), None);
     }
 }

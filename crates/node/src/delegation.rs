@@ -464,7 +464,10 @@ pub(crate) fn fit(
     *asked = permission(&provider, asked.as_deref(), parent, offers, host)?;
     // No subagent starts planning, whatever its provider's own default:
     // only a person makes an agent wait for approval of its plan.
-    *mode = wire::permissions::planning(&provider).map(|planning| planning.normal.to_owned());
+    *mode = catalogue
+        .and_then(|catalogue| catalogue.modes.iter().find(|mode| mode.plans))
+        .map(|plan| plan.not_planning.clone())
+        .filter(|not_planning| !not_planning.is_empty());
     let defaults = catalogue.and_then(|catalogue| catalogue.new_agent.as_ref());
     // Left out, the effort is the new-agent one where the model takes it,
     // named for the same reason; else the provider's default for the model.
@@ -1094,8 +1097,10 @@ mod tests {
     }
 
     /// No subagent starts planning: it starts on the mode that does not
-    /// plan wherever its provider plans, its permission held to the one a
-    /// planning parent goes back to, which is the one its host states.
+    /// plan wherever its host's catalogue offers one that plans, its
+    /// permission held to the one a planning parent goes back to, which is
+    /// the one its host states. A catalogue with no planning mode leaves the
+    /// mode to the provider.
     #[test]
     fn no_subagent_starts_planning() {
         let mode = |child: &str, catalogue: &Catalogue, mine: Parent<'_>| {
@@ -1104,27 +1109,60 @@ mod tests {
             assert_eq!(fitted.settings.mode, settings.mode);
             (settings.permission, settings.mode)
         };
+        // The modes as each interpreter lists them: one that does not plan,
+        // and plan naming it.
+        let planning_beside = |mut catalogue: Catalogue, not_planning: &str| {
+            catalogue.modes = vec![
+                wire::OfferedMode {
+                    value: not_planning.into(),
+                    ..Default::default()
+                },
+                wire::OfferedMode {
+                    value: "plan".into(),
+                    plans: true,
+                    not_planning: not_planning.into(),
+                    ..Default::default()
+                },
+            ];
+            catalogue
+        };
         let some = |permission: &str, mode: &str| (Some(permission.into()), Some(mode.into()));
         let planning = parent("claude", "acceptEdits");
         assert_eq!(
-            mode("claude", &claude_catalogue(), planning),
+            mode(
+                "claude",
+                &planning_beside(claude_catalogue(), "default"),
+                planning
+            ),
             some("acceptEdits", "default")
         );
         assert_eq!(
-            mode("antigravity", &antigravity_catalogue(), planning),
+            mode(
+                "antigravity",
+                &planning_beside(antigravity_catalogue(), "default"),
+                planning
+            ),
             some("accept-edits", "default")
         );
         assert_eq!(
-            mode("codex", &codex_catalogue(), planning),
-            (Some("read-only".into()), None)
+            mode(
+                "codex",
+                &planning_beside(codex_catalogue(), "default"),
+                planning
+            ),
+            some("read-only", "default")
         );
         assert_eq!(
             mode(
                 "opencode",
-                &Catalogue::default(),
+                &planning_beside(Catalogue::default(), "build"),
                 parent("claude", "bypassPermissions")
             ),
             (None, Some("build".into()))
+        );
+        assert_eq!(
+            mode("claude", &claude_catalogue(), planning),
+            (Some("acceptEdits".into()), None)
         );
     }
 

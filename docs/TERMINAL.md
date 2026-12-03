@@ -29,26 +29,24 @@ is not running it starts it first, as every verb does: the supervisor on a deskt
 daemon, and then waits for it (see [SUPERVISOR.md](SUPERVISOR.md)). On a server whose service manager runs the
 daemon it starts nothing and waits.
 
-### On Windows
+### Not on Windows
 
-The terminal client is not supported on Windows; the desktop app is the interface there. `amux` still opens it and
-it draws, but a paste of more than one line is sent at its first line break: crossterm reads the Windows console
-through the console's own input API, which has no bracketed paste, so a pasted newline arrives as Enter. Making the
-client read the console's input as escape sequences instead, which would fix that, was estimated at two to four days
-and left out. Only fixes that cost nothing were made:
+The terminal client is not built for Windows. On Windows, `amux` with no command and `amux attach` print that the
+terminal app is not available on Windows, point at the commands `amux help` lists, and exit non-zero; every other
+command works as it does elsewhere. A Windows host is still a host like any other to the terminal client on a Mac or
+Linux machine: an agent's folder there narrows at backslashes as at slashes.
 
-- **The terminal is not asked for its colours.** `theme = "terminal"` takes the shipped dark palette on Windows
-  without sending the colour queries and the device-attributes request that closes them. The legacy console answers
-  neither and prints the questions as text, and the client does not read a terminal's answers off the console there
-  ([`crates/tui/src/platform/`](../crates/tui/src/platform/mod.rs) says which questions a platform asks).
-- **Paths read as Windows writes them.** The home folder shown as `~` is `%USERPROFILE%` (from `os::paths`), and an
-  agent's folder narrows at backslashes as at slashes, whichever host it is on.
+It is left out because crossterm reads the Windows console through the console's own input API, not as the bytes a
+Unix terminal sends: there is no bracketed paste, so a pasted newline arrives as Enter and sends the message, and no
+kitty keyboard protocol, so Ctrl+Enter and Shift+Enter arrive as Enter; and the legacy console answers none of the
+colour queries and prints them as text. Reading the console's input as escape sequences instead, which would fix the
+keys, was estimated at two to four days; a client that half works there was not worth keeping while the commands
+and the phone apps cover what a Windows machine needs.
 
-The rest stays as crossterm does it on Windows: mouse capture and the keyboard modes are console calls, not escape
-sequences, and there is no kitty keyboard protocol, so Ctrl+Enter and Shift+Enter arrive as Enter (the hints say
-so). For maintainers: the tests that pin the exact bytes of
-entering and restoring the terminal are Unix-only, gated `out of scope on Windows: tui`, because crossterm writes
-none of those bytes on Windows, and the restore bytes are written only by the Unix signal handler.
+So the `tui` crate is built for Unix alone: its Buck2 targets are incompatible with Windows, so are those of the
+tools built on it alone (`shot`, `chat-bench`), `amux` and `testnet` take it on Unix only (`testnet` its renderer,
+`shot`, too), and its OS calls, in [`src/platform.rs`](../crates/tui/src/platform.rs), are Unix's. `amux pair --qr`
+draws its QR code in `amux` itself, so it works on Windows too.
 
 The client redraws only when something changed: a key, a change from the fleet or the open chat, or a finished
 task. It ticks on a clock only while something on screen moves with time: every 250 ms while the open agent is
@@ -187,7 +185,7 @@ a chat starts from that chat's agent, folder and host instead.
 ### Hosts
 
 `h`, or the leader then `h` from a chat, opens the devices window over home: every trusted host whatever its
-presence, with `this device`, how it is reached (`local` on a network both are on, `direct`, `relayed`, `ssh`) or why not (`offline · not signed in`, `offline ·
+presence, in the order every client lists devices (this device, then nearest route first, then away, then offline, by name within each; `ui_view::devices`), with `this device`, how it is reached (`local` on a network both are on, `direct`, `relayed`, `ssh`) or why not (`offline · not signed in`, `offline ·
 this device is signed out`, `offline · unpaired this device`, `away` and the free plan's words when the relay
 refused the host for the plan). Hosts not yet trusted are listed faint, with where they were found and the command
 that pairs them: `found nearby · amux pair desk` for one local-network discovery sees, `through studio · amux pair
@@ -219,14 +217,15 @@ Enter on a row opens its chat. From top to bottom:
   - a finished turn folds to what opened it, its steers as plain messages, its line and its final message. The line
     says how it ended and for how long (`Worked for 1m 31s ›`, `Stopped after 40s ›`, `Failed after 3s ›` in the
     failure ink, `Ended after 3m ›`); a failure's words, or `Claude exited: exit code 1`, sit under the final
-    message. Clicking the line, or Enter on it focused with the message box empty (the leader then `o` too), opens the turn in place: its
+    message, or under the line when the turn left none, where the feed puts them. Clicking the line, or Enter on it focused with the message box empty (the leader then `o` too), opens the turn in place: its
     intermediate messages and its runs, each folded to its line, between the line and the answer, the steers at
     their place with their mark. The line keeps its row on screen through the opening, each page of work landing
     and the close: the feed holds its top (or a short chat's blank lead) rather than following, so the work
     pushes the answer down past the bottom and nothing already on screen moves. Work the device does not hold is
     read as the turn opens (`· loading…` on the line); with the agent's device away the turn stays folded and its
     line says so, and a read that fails otherwise says `couldn't load this turn`. A Reset keeps the open turns
-    open and reads their work again. The running turn's end folds it, unless the reader is scrolled into it;
+    open and reads their work again, and a turn opened stays open after the chat lets it go and pages it back in.
+    The running turn's end folds it, unless the reader is scrolled back anywhere in the chat;
   - a chat opened while a turn runs holds what opened it, its steers and its newest items: between them its earlier
     work is one row, `Earlier work ›`, which opens and closes as a turn's line does (click, Enter, the leader then
     `o`), with the same loading, away and failure words, the work read in under it while the row keeps its screen

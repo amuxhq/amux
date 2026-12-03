@@ -54,7 +54,6 @@ pub type HostWake = Arc<dyn Fn(Wake) + Send + Sync>;
 /// The drivers of one profile's chats and fleet.
 pub struct AppRuntime {
     client: Client,
-    clock: Arc<dyn client::Clock>,
     local_host: Vec<u8>,
     wake: HostWake,
     fleet: Arc<Fleet>,
@@ -65,6 +64,10 @@ pub struct AppRuntime {
     expanded: Mutex<HashSet<Vec<u8>>>,
     /// What home's list is narrowed to.
     filter: Mutex<ui_view::FleetFilter>,
+    /// The hosts the app is still dialling since it last came to the
+    /// foreground, by host id, as it last said; the device lists read them
+    /// as connecting.
+    dialling: Mutex<HashSet<Vec<u8>>>,
     /// The view and hosts the host was last handed; None until it opens on
     /// the fleet, and no delta is computed before.
     fleet_sent: Mutex<Option<(FleetView, Vec<HostView>)>>,
@@ -80,14 +83,13 @@ impl AppRuntime {
         local_host: Vec<u8>,
         wake: HostWake,
     ) -> Result<AppRuntime, RpcError> {
-        let fleet = Arc::new(Fleet::connect(client.clone(), clock.clone()).await?);
+        let fleet = Arc::new(Fleet::connect(client.clone(), clock).await?);
         let fleet_wake = wake.clone();
         let fleet_changes = Arc::new(Coalescer::new(Arc::new(move || fleet_wake(Wake::Fleet))));
         let fleet_watcher =
             tokio::spawn(watch_fleet(Arc::downgrade(&fleet), fleet_changes.clone()));
         Ok(AppRuntime {
             client,
-            clock,
             local_host,
             wake,
             fleet,
@@ -96,6 +98,7 @@ impl AppRuntime {
             next_chat: AtomicU64::new(1),
             expanded: Mutex::new(HashSet::new()),
             filter: Mutex::new(ui_view::FleetFilter::default()),
+            dialling: Mutex::new(HashSet::new()),
             fleet_sent: Mutex::new(None),
         })
     }
@@ -136,7 +139,6 @@ impl AppRuntime {
             session,
             Arc::downgrade(&self.fleet),
             Arc::new(move || wake(Wake::Chat(id))),
-            self.clock.clone(),
         );
         chat.read_kept_draft();
         Ok(chat)
@@ -156,13 +158,18 @@ impl AppRuntime {
         *self.filter.lock().unwrap() = filter;
     }
 
+    /// The hosts the app is still dialling since it last came to the
+    /// foreground, replacing what it said before.
+    pub fn set_dialling(&self, hosts: Vec<Vec<u8>>) {
+        *self.dialling.lock().unwrap() = hosts.into_iter().collect();
+    }
+
     /// Home's sections: families under their roots, expanded where the
     /// person listed their members, each row with its second line, listing
     /// the agents the filter keeps.
     pub fn fleet_view(&self) -> FleetView {
         let expand = self.expanded.lock().unwrap().clone();
         let filter = self.filter.lock().unwrap().clone();
-        let now_ms = self.clock.now_ms();
         // Each session is read on its own, before the fleet is.
         let lines = self
             .fleet
@@ -172,7 +179,7 @@ impl AppRuntime {
                 let state = session.state();
                 (
                     ui_state::agent_key(state.agent()),
-                    ui_view::session_line(&state, now_ms),
+                    ui_view::session_line(&state),
                 )
             })
             .collect();
@@ -194,10 +201,12 @@ impl AppRuntime {
         ui_view::settle_warning(&self.fleet.state(), agent)
     }
 
+    /// Every host, in the order every device list draws them.
     pub fn hosts(&self) -> Vec<HostView> {
         let fleet = self.fleet.state();
-        let mut hosts: Vec<HostView> = fleet
-            .hosts()
+        let dialling = self.dialling.lock().unwrap();
+        ui_view::devices(&fleet, &self.local_host, &dialling)
+            .into_iter()
             .map(|host| HostView {
                 host_id: host.host_id().to_vec(),
                 name: host.name().to_owned(),
@@ -205,6 +214,7 @@ impl AppRuntime {
                 trusted: host.trusted().is_some(),
                 candidate: host.candidate().is_some(),
                 reach: ui_view::reach(&fleet, &self.local_host, host.host_id()),
+                group: ui_view::host_group(&fleet, &self.local_host, &dialling, host.host_id()),
                 link: fleet.links(host.host_id()),
                 platform: Some(host.platform())
                     .filter(|platform| *platform != wire::Platform::Unspecified),
@@ -222,7 +232,6 @@ impl AppRuntime {
                     .and_then(|candidate| candidate.through_paired().next())
                     .map(|through| through.name.clone()),
                 relay_only: host.candidate().is_some_and(wire::Candidate::relay_only),
-                same_network: host.same_network(),
                 pairing_open: host
                     .candidate()
                     .is_some_and(|candidate| candidate.pairing_open),
@@ -230,9 +239,7 @@ impl AppRuntime {
                 current: host.current(),
                 providers: host.providers.iter().map(HostProvider::from).collect(),
             })
-            .collect();
-        hosts.sort_by(|a, b| (!a.local, &a.name).cmp(&(!b.local, &b.name)));
-        hosts
+            .collect()
     }
 
     /// Home's view and every host, for the host opening on the fleet; every
@@ -375,7 +382,7 @@ impl AppRuntime {
     /// [`ui_state::DeleteWarning::discards`] of what it drew.
     pub async fn delete_warning(&self, agent: &AgentKey) -> Option<ui_state::DeleteWarning> {
         let preview = self.client.agent(&address(agent)).preview_delete().await;
-        ui_state::DeleteWarning::previewed(preview.as_ref())
+        ui_state::DeleteWarning::previewed(preview.as_ref().map(Option::as_ref))
     }
 
     /// Renames, files or deletes an agent.

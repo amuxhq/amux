@@ -7,7 +7,7 @@ use std::process::Stdio;
 
 use crate::Pid;
 use crate::process::tests::{Driven, eventually, helper, pid};
-use crate::process::{Descendant, ProcessRef, descendants, kill_descendants};
+use crate::process::{ProcessRef, descendants, kill_descendants};
 
 /// The roles only Unix has.
 pub(crate) fn run_role(name: &str, _rest: &[&str]) {
@@ -356,7 +356,7 @@ fn the_census_finds_a_childs_children() {
     let sleeper = pid(&driven.expect("pid"));
     let found: Vec<Pid> = descendants(driven.child.id())
         .iter()
-        .map(Descendant::pid)
+        .map(|descendant| descendant.pid)
         .collect();
     if cfg!(any(target_os = "linux", target_os = "macos")) {
         assert_eq!(found, vec![sleeper]);

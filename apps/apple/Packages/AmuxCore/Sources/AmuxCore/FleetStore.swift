@@ -24,6 +24,8 @@ public final class FleetStore {
     public private(set) var working = 0
     /// Trusted hosts by id, this phone included.
     public private(set) var hosts: [HostId: HostView] = [:]
+    /// Trusted hosts other than this phone, in the runtime's order.
+    public private(set) var machines: [HostView] = []
     /// The sections opened or folded against their default.
     public private(set) var flipped: Set<SectionKind> = []
     /// What the list is narrowed to, as the search field shows it; the
@@ -60,6 +62,7 @@ public final class FleetStore {
         hosts = Dictionary(
             views.filter(\.trusted).compactMap { view in view.id.map { ($0, view) } },
             uniquingKeysWith: { _, last in last })
+        machines = views.filter { $0.trusted && !$0.local }
         sections = view.sections
         rows = sections.flatMap(\.rows)
         needYou = Int(view.needYou)
@@ -87,6 +90,7 @@ public final class FleetStore {
         still.needYou = needYou
         still.working = working
         still.hosts = hosts
+        still.machines = machines
         still.flipped = flipped
         still.filter = filter
         still.loaded = loaded
@@ -136,11 +140,6 @@ public final class FleetStore {
         rows.first { $0.id == agent }
     }
 
-    /// Hosts other than this phone.
-    public var machines: [HostView] {
-        hosts.values.filter { !$0.local }
-    }
-
     public var subtitle: String {
         guard needYou > 0 else { return "Nothing needs you · \(working) working" }
         // A folded family stands for every member under it. Closed agents
@@ -164,7 +163,7 @@ public final class FleetStore {
 
     /// A host the relay would reach if this account paid for it.
     public var awayHost: String? {
-        machines.filter { $0.group == .away }.map(\.name).sorted().first
+        machines.first { $0.group == .away }?.name
     }
 
     private func holdAway() {
@@ -180,6 +179,6 @@ public final class FleetStore {
     public var closed: FleetSection? { sections.first { $0.kind == .closed } }
 
     public var unreachableHost: String? {
-        machines.filter { !$0.online }.map(\.name).sorted().first
+        machines.first { !$0.online }?.name
     }
 }

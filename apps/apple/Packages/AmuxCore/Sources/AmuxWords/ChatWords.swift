@@ -466,6 +466,14 @@ public enum ChatWords {
 
     // MARK: - The activity line
 
+    /// How long `activity` has been at it at `date`. The activity carries
+    /// only when it began, so this device's clock does the counting; with
+    /// no start there is no time to show.
+    public static func elapsedMs(_ activity: Activity, at date: Date) -> Int64 {
+        guard activity.sinceMs > 0 else { return 0 }
+        return max(0, Int64(date.timeIntervalSince1970 * 1_000) - activity.sinceMs)
+    }
+
     /// "Running cargo test · 12s", as one sentence to hear. `subject` names
     /// the call a Running line points at, when the chat holds it.
     /// `subagents` is how the chat's live subagents stand (see

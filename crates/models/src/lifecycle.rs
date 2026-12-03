@@ -751,7 +751,7 @@ impl Machine for AgentLifecycle {
     fn init(&self) -> State {
         let bootstrap = self.one_shot.then(|| Bootstrap {
             of: Some(wire::bootstrap::Of::Prompt(wire::PromptSubmission {
-                continued: false,
+                experimental: Default::default(),
                 input_id: SPAWN.to_vec(),
                 prompt: Some(wire::PromptInput {
                     text: "spawn".to_owned(),
@@ -1072,7 +1072,10 @@ impl AgentLifecycle {
                     alive: false,
                     ..Provider::STARTED
                 };
-                VecDeque::from([Input::ProviderExited { code: Some(0) }])
+                VecDeque::from([Input::ProviderExited {
+                    code: Some(0),
+                    signal: None,
+                }])
             }
             Action::Resume => unreachable!("taken above"),
         };

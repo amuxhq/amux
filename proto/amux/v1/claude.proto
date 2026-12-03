@@ -70,14 +70,12 @@ enum ClaudeStatusKind {
 }
 
 // What only Claude says about its session. Its phase, settings, sign-in,
-// conversation and background jobs are in the Snapshot envelope; what it
-// offers is in the catalogue the Snapshot names.
+// conversation, background jobs, context meter and tool servers are in the
+// Snapshot envelope; what it offers is in the catalogue the Snapshot names.
 message ClaudeSnapshot {
   repeated ClaudeAsk asks = 1;
   TaskList tasks = 2;
-  ContextMeter context = 3;
   ClaudeUsage usage = 4;
-  repeated ToolServer servers = 5;
   // The subagents and tasks Claude reports running.
   repeated ClaudeTask active_tasks = 8;
 }

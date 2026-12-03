@@ -84,6 +84,8 @@ pub struct Launch {
     /// The canonical install path: `amux agent <dir>` runs from it, and the
     /// agent's hooks and tool server run from it too.
     pub install_path: PathBuf,
+    /// The programs Claude's and Codex's agents run as: by default the
+    /// ones `wire::agents` names, found on the PATH.
     pub claude_command: String,
     pub codex_command: String,
     /// The ACP agent programs this host knows: the built-ins and a person's
@@ -178,8 +180,8 @@ impl Default for Launch {
         Self {
             new_agent: settings::NewAgentSettings::default(),
             install_path: std::env::current_exe().unwrap_or_else(|_| PathBuf::from("amux")),
-            claude_command: "claude".to_owned(),
-            codex_command: "codex".to_owned(),
+            claude_command: wire::agents::claude().command.to_owned(),
+            codex_command: wire::agents::codex().command.to_owned(),
             agents: Vec::new(),
             provider_env: HashMap::new(),
             agent: settings::AgentSettings::default(),
@@ -205,6 +207,19 @@ impl Default for Launch {
             experiments: settings::experiments::Enabled::none(),
             suspension: Default::default(),
             wt_home: None,
+        }
+    }
+}
+
+impl Launch {
+    /// The program an agent of `kind` runs as, for Claude and Codex; empty
+    /// for an ACP agent, whose program its id names among
+    /// [`Self::agents`], and for no kind, which runs none.
+    pub fn own_command(&self, kind: Kind) -> &str {
+        match kind {
+            Kind::Claude => &self.claude_command,
+            Kind::Codex => &self.codex_command,
+            Kind::Acp | Kind::Unspecified => "",
         }
     }
 }
@@ -557,7 +572,7 @@ pub(crate) struct AgentHandle {
     /// Dumps waiting for the agent's part, by dump id; dropped when the
     /// connection ends.
     dumps: Mutex<HashMap<Vec<u8>, oneshot::Sender<DumpPart>>>,
-    hello: watch::Sender<Option<AgentHello>>,
+    pub(crate) hello: watch::Sender<Option<AgentHello>>,
     /// The process, pinned, once this daemon started it.
     spawned: Mutex<Option<ProcessRef>>,
     /// The process on the other end of the control socket, pinned at the
@@ -1465,10 +1480,11 @@ impl ProfileRuntime {
         {
             return Err(RegistryError::RunsNoAgents(edge.host_name()));
         }
+        if let Some(own) = wire::agents::own_provider(provider) {
+            return Ok(own.kind);
+        }
         match provider {
             "" => Err(RegistryError::NoProvider),
-            wire::agents::CLAUDE => Ok(Kind::Claude),
-            wire::agents::CODEX => Ok(Kind::Codex),
             agent
                 if self
                     .launch()
@@ -1502,19 +1518,16 @@ impl ProfileRuntime {
             .await
     }
 
-    /// Resumes a suspended agent as [`Self::resume`] does, its queue seeded
-    /// by `bootstrap` when one is given. The core decides it is still
-    /// suspended once any process it waits out is gone; one that is not is
-    /// refused as [`RegistryError::NotSuspended`], or [`RegistryError::Live`]
-    /// when it is running.
-    pub async fn wake(
-        &self,
-        id: AgentId,
-        bootstrap: Option<Bootstrap>,
-    ) -> Result<Agent, RegistryError> {
+    /// Resumes a suspended agent as [`Self::resume`] does, with nothing to
+    /// seed its queue: the input that woke it is handed to the new process
+    /// once it is connected. The core decides it is still suspended once
+    /// any process it waits out is gone; one that is not is refused as
+    /// [`RegistryError::NotSuspended`], or [`RegistryError::Live`] when it
+    /// is running.
+    pub async fn wake(&self, id: AgentId) -> Result<Agent, RegistryError> {
         let resume = daemon_core::Resume {
             agent: core_agent(id),
-            bootstrap,
+            bootstrap: None,
             if_suspended: true,
         };
         self.registry_row(id, ClientRequest::ResumeAgent(Box::new(resume)))

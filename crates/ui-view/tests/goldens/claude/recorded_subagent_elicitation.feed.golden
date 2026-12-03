@@ -15,6 +15,6 @@
 == feed of sub-615de637, every turn open
      1 prompt:toolu_01EKmQfxqunLiRPgSGSEXuRh Prompt { text: [Text("Call the mcp__external__ask_the_operator tool with the parameter word set to ALBATROSS. It is a deferred tool, so first load its schema with ToolSearch using query \"select:mcp__external__ask_the_operator\", then call it. When it returns, report back exactly what it returned, verbatim, and nothing else.")], steered: false }
      1 turn-line:1 ── Worked for 5s ⌄
-     4 toolu_01U3HJ9aUUrsQqqJGjQ8HuUy ToolCall { server: "external", tool: "ask_the_operator", fact: "ALBATROSS", state: Succeeded, result: "ALBATROSS" } run[toolu_01EwuquVw6HXXeTTeW62hSHR..toolu_01U3HJ9aUUrsQqqJGjQ8HuUy x2 recent=0 RunCounts { commands: 0, edits: 0, reads: 0, searches: 1, lists: 0, fetches: 0, subagents: 0, other: 1, denied: 0 }] folded[1 searches, 1 other]
+     4 toolu_01U3HJ9aUUrsQqqJGjQ8HuUy ToolCall { server: "external", tool: "ask_the_operator", fact: "ALBATROSS", state: Succeeded, result: "ALBATROSS" } run[..toolu_01U3HJ9aUUrsQqqJGjQ8HuUy x2 recent=0] folded[1 searches, 1 other]
      5 ask:789f51d0-2b0b-430b-8b5a-8e446b95b159 Ask(Form { server: "external", message: "Confirm the word ALBATROSS.", fields: [], resolution: Dismissed })
      6 msg_011Ch5eUQchVY5Gvj5mspNqw:0 Prose { text: [Text("ALBATROSS")], streaming: false, working_note: false }

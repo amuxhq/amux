@@ -135,9 +135,6 @@ pub(crate) struct Installation {
     /// Where profiles keep a person's model and effort picks.
     pick_keeper: std::sync::OnceLock<crate::spec::PickKeeper>,
     pins: std::sync::OnceLock<crate::repositories::Pins>,
-    /// Logins refused only because their profile held data, by the token
-    /// they were staged with, until bound again with adopt or forgotten.
-    staged_logins: Mutex<Vec<(String, std::time::Instant, crate::edge::account::Login)>>,
 }
 
 impl Installation {
@@ -299,9 +296,6 @@ pub struct RestartWanted {
     /// [`RESTART_SETTLE_WITHIN`] with some still under way.
     pub settled: bool,
 }
-
-/// How long a login refused for its profile's data waits to be adopted.
-const STAGED_LOGIN_LIFETIME: std::time::Duration = std::time::Duration::from_secs(15 * 60);
 
 pub(crate) struct Hosted {
     pub(crate) runtime: Arc<ProfileRuntime>,
@@ -506,19 +500,6 @@ impl Installation {
         self.host(runtime, entry).await
     }
 
-    pub(crate) fn stage_login(&self, token: String, login: crate::edge::account::Login) {
-        let mut staged = self.staged_logins.lock().unwrap();
-        staged.retain(|(_, at, _)| at.elapsed() < STAGED_LOGIN_LIFETIME);
-        staged.push((token, std::time::Instant::now(), login));
-    }
-
-    pub(crate) fn take_staged_login(&self, token: &str) -> Option<crate::edge::account::Login> {
-        let mut staged = self.staged_logins.lock().unwrap();
-        staged.retain(|(_, at, _)| at.elapsed() < STAGED_LOGIN_LIFETIME);
-        let index = staged.iter().position(|(staged, ..)| staged == token)?;
-        Some(staged.remove(index).2)
-    }
-
     /// Tells the registry's watchers the profile list moved.
     pub(crate) fn publish(&self) {
         self.moved.send_replace(());
@@ -712,7 +693,6 @@ pub async fn start(
         profile_changes: tokio::sync::Mutex::new(()),
         moved: watch::Sender::new(()),
         shutdown: watch::Sender::new(false),
-        staged_logins: Mutex::new(Vec::new()),
         pick_keeper: std::sync::OnceLock::new(),
         pins: std::sync::OnceLock::new(),
         analytics: std::sync::OnceLock::new(),

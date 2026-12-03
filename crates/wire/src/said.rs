@@ -9,7 +9,7 @@
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use crate::{ExitCause, Notice, ask_notice, blocked_notice, notice};
+use crate::{ExitCause, IncarnationEnd, Notice, ask_notice, blocked_notice, notice};
 
 impl ExitCause {
     /// Whether the agent ended in a way nobody meant. A cause this build
@@ -25,6 +25,54 @@ impl ExitCause {
                 | Self::Quit
                 | Self::Suspended
         )
+    }
+}
+
+impl IncarnationEnd {
+    /// The provider's own end: its exit code, or the signal that ended it.
+    pub fn provider_exited(code: Option<i32>, signal: Option<i32>) -> Self {
+        // A clean exit is not a failure: the program finished of its own
+        // accord.
+        let cause = if code == Some(0) {
+            ExitCause::Quit
+        } else {
+            ExitCause::ProviderExited
+        };
+        IncarnationEnd {
+            cause: cause as i32,
+            detail: None,
+            exit_code: code.filter(|_| cause == ExitCause::ProviderExited),
+            signal,
+        }
+    }
+
+    /// What the end says beyond its cause, in words a person reads: the
+    /// cause's own, else the provider's exit status ("exit code 1",
+    /// "killed by signal 15"). None when it says nothing more.
+    pub fn words(&self) -> Option<String> {
+        if let Some(detail) = self.detail.as_deref().filter(|detail| !detail.is_empty()) {
+            return Some(detail.to_owned());
+        }
+        match (self.exit_code, self.signal) {
+            (_, Some(signal)) => Some(format!("killed by signal {signal}")),
+            (Some(code), None) => Some(format!("exit code {code}")),
+            (None, None) => None,
+        }
+    }
+
+    /// Whether the provider ended by a signal a machine shutting down or a
+    /// closed terminal sends (SIGHUP, SIGINT, SIGKILL, SIGTERM): killed by
+    /// one, or exiting with the status a shell gives for one, 128 and its
+    /// number, as a provider that catches it does (Claude exits 143 on
+    /// SIGTERM). amux's own stops and kills end with causes of their own,
+    /// so such a provider was ended from outside.
+    pub fn signalled_from_outside(&self) -> bool {
+        const SIGNALS: [i32; 4] = [1, 2, 9, 15];
+        self.cause == ExitCause::ProviderExited as i32
+            && (self.signal.is_some_and(|signal| SIGNALS.contains(&signal))
+                || self
+                    .exit_code
+                    .is_some_and(|code| SIGNALS.iter().any(|signal| code == 128 + signal)))
     }
 }
 
@@ -150,7 +198,43 @@ impl Said {
 
 #[cfg(test)]
 mod tests {
-    use crate::ExitCause;
+    use crate::{ExitCause, IncarnationEnd};
+
+    /// A provider ended by a shutdown's signal, or exiting with the status
+    /// a shell gives for one, reads as ended from outside; any other exit
+    /// does not, and the words say the status itself.
+    #[test]
+    fn a_provider_ending_by_a_shutdowns_signal_reads_signalled() {
+        for signal in [1, 2, 9, 15] {
+            let end = IncarnationEnd::provider_exited(None, Some(signal));
+            assert!(end.signalled_from_outside(), "{end:?}");
+            assert_eq!(end.words(), Some(format!("killed by signal {signal}")));
+        }
+        for code in [129, 130, 137, 143] {
+            let end = IncarnationEnd::provider_exited(Some(code), None);
+            assert!(end.signalled_from_outside(), "{end:?}");
+            assert_eq!(end.words(), Some(format!("exit code {code}")));
+        }
+        for (code, signal) in [
+            (Some(1), None),
+            (Some(134), None),
+            (Some(15), None),
+            (None, Some(6)),
+        ] {
+            let end = IncarnationEnd::provider_exited(code, signal);
+            assert!(!end.signalled_from_outside(), "{end:?}");
+        }
+        let quit = IncarnationEnd::provider_exited(Some(0), None);
+        assert_eq!(quit.cause(), ExitCause::Quit);
+        assert_eq!(quit.words(), None);
+        let unstarted = IncarnationEnd {
+            cause: ExitCause::CouldNotStart as i32,
+            detail: Some("no claude".into()),
+            ..Default::default()
+        };
+        assert_eq!(unstarted.words().as_deref(), Some("no claude"));
+        assert!(!unstarted.signalled_from_outside());
+    }
 
     /// An end someone meant, a suspension and a cause this build does not
     /// know are no failure: nothing pushes "died" for them, and clients

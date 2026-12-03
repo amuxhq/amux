@@ -6,7 +6,7 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 prompt:70312d32 Prompt { text: [Text("What is the main colour of the attached image? Reply with one word."), Attachment(Image(BlobRef { hash: [13, 188, 137, 79, 133, 238, 125, 12, 106, 7, 238, 253, 141, 85, 231, 43, 84, 34, 114, 38, 133, 218, 117, 229, 18, 219, 233, 73, 35, 210, 211, 35], name: "", mime: "image/png", size: 99 }))], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(1429), outcome: Completed, detail: "", answer: Some("message:1"), open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(1429), outcome: Completed, open: true, loading: false, unreachable: false, failed: false })
      3 message:1 Prose { text: [Text("Red")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 13089, window_tokens: Some(200000), percent: Some(6), near_full: false }) sign-in None

@@ -643,7 +643,13 @@ fn the_job_list_empties_when_codex_exits() {
     .expect("the fixture lists a job");
     let checkpoint = interpret::encode_checkpoint(&state);
 
-    let exited = Codex::step(&mut state, Event::ProviderExit { code: Some(0) });
+    let exited = Codex::step(
+        &mut state,
+        Event::ProviderExit {
+            code: Some(0),
+            signal: None,
+        },
+    );
     let listed: <Codex as Interpreter>::State = interpret::decode_checkpoint(&checkpoint).unwrap();
     let next = wire::AgentSpec {
         incarnation: spec.incarnation + 1,
@@ -943,7 +949,7 @@ fn a_mode_chosen_at_creation_is_set_by_the_first_turn() {
                     text: "Plan it.".into(),
                     ..Default::default()
                 }),
-                continued: false,
+                experimental: Default::default(),
             })),
         }),
         ..Default::default()
@@ -989,7 +995,8 @@ fn failed_report(id: &[u8]) -> Event {
             end: Some(wire::child_report::End::Exited(wire::Exited {
                 ended: Some(wire::IncarnationEnd {
                     cause: wire::ExitCause::ProviderExited as i32,
-                    detail: Some("exit code 1".into()),
+                    exit_code: Some(1),
+                    ..Default::default()
                 }),
             })),
             ..Default::default()
@@ -1022,47 +1029,206 @@ fn a_failed_report_is_worded_for_the_parents_provider() {
     );
 }
 
-/// The agent process resumes a thread with `thread/resume` under its own
-/// request id. When Codex refuses it (here, as recorded, because the
-/// previous incarnation's server still held the thread), the incarnation
-/// cannot go on: the interpreter must end it with Codex's words rather
-/// than wait at "starting" for a thread that will never come, swallowing
-/// every prompt sent to it.
-#[test]
-fn a_refused_thread_resume_ends_the_incarnation_with_codexs_words() {
-    let spec = wire::AgentSpec {
-        agent_id: b"agent".to_vec(),
-        incarnation: 2,
-        ..Default::default()
-    };
-    let (mut state, _) = Codex::initial(&spec);
-    Codex::step(
-        &mut state,
-        rpc(
-            json!({"id": "agent-initialize", "result": {"userAgent": "amux/0.161.0", "codexHome": "/codex-home"}}),
-        ),
-    );
-    let refused = Codex::step(
-        &mut state,
-        rpc(json!({"id": "agent-thread", "error": {"code": -32600,
-            "message": "thread 01a12b90-5d40-72a1-8510-d20d631e1c4d already has an active writer"}})),
-    );
-    let exits: Vec<&String> = refused
-        .effects
+fn tick(at_ms: i64) -> Event {
+    Event::Tick { at_ms }
+}
+
+fn exit_causes(effects: &[Effect]) -> Vec<String> {
+    effects
         .iter()
         .filter_map(|effect| match effect {
-            Effect::Exit { cause } => Some(cause),
+            Effect::Exit { cause } => Some(cause.clone()),
             _ => None,
         })
-        .collect();
+        .collect()
+}
+
+fn initialize_answer() -> Event {
+    rpc(
+        json!({"id": interpret::codex::INITIALIZE_REQUEST, "result": {"userAgent": "amux/0.161.0", "codexHome": "/codex-home"}}),
+    )
+}
+
+/// An agent under `spec`, told by the agent process that the last
+/// incarnation saved `saved`, with the clock first heard at `at_ms`.
+fn launched(spec: &wire::AgentSpec, saved: Option<&str>, at_ms: i64) -> State {
+    let (mut state, _) = Codex::initial(spec);
+    Codex::step(&mut state, tick(at_ms));
+    let launch = interpret::Launch {
+        conversation: saved.map(str::to_owned),
+        ..Default::default()
+    };
+    Codex::step(&mut state, Event::Fact(launch.fact()));
+    state
+}
+
+fn codex_spec(incarnation: u32) -> wire::AgentSpec {
+    wire::AgentSpec {
+        agent_id: b"agent".to_vec(),
+        incarnation,
+        cwd: "/work".into(),
+        ..Default::default()
+    }
+}
+
+/// Once Codex answers `initialize`, the interpreter opens the agent's
+/// thread: a new thread on the spec's model and permission in a first
+/// incarnation, a fork of the parent's on the agent's own effort for a
+/// forked one, and the saved thread, without its turns, in a later one.
+#[test]
+fn initialize_answered_opens_a_new_forked_or_resumed_thread() {
+    let mut spec = codex_spec(1);
+    spec.config = Some(wire::EffectiveConfig {
+        settings: Some(wire::AgentSettings {
+            model: Some("gpt-5.5".into()),
+            effort: Some("high".into()),
+            permission: Some("auto".into()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    });
+    let mut state = launched(&spec, None, 1_000);
+    let sent = writes(&Codex::step(&mut state, initialize_answer()).effects);
+    assert_eq!(sent.len(), 2, "{sent:?}");
+    assert_eq!(sent[0]["method"], "initialized");
+    assert_eq!(sent[1]["method"], "thread/start");
+    assert_eq!(sent[1]["id"], interpret::codex::THREAD_REQUEST);
+    assert_eq!(sent[1]["params"]["cwd"], "/work");
+    assert_eq!(sent[1]["params"]["model"], "gpt-5.5");
+    assert!(sent[1]["params"]["sandbox"].is_string(), "{sent:?}");
+
+    let mut forked = spec.clone();
+    forked.fork = Some(wire::ForkFrom {
+        session: "parent-thread".into(),
+        ..Default::default()
+    });
+    let mut state = launched(&forked, None, 1_000);
+    let sent = writes(&Codex::step(&mut state, initialize_answer()).effects);
+    assert_eq!(sent[1]["method"], "thread/fork");
+    assert_eq!(sent[1]["id"], interpret::codex::THREAD_REQUEST);
+    assert_eq!(sent[1]["params"]["threadId"], "parent-thread");
+    assert_eq!(sent[1]["params"]["model"], "gpt-5.5");
+    assert_eq!(
+        sent[1]["params"]["config"]["model_reasoning_effort"],
+        "high"
+    );
+    assert_eq!(sent[1]["params"]["excludeTurns"], true);
+
+    let mut later = codex_spec(2);
+    later.fork = forked.fork.clone();
+    let mut state = launched(&later, Some("saved-thread"), 1_000);
+    let sent = writes(&Codex::step(&mut state, initialize_answer()).effects);
+    assert_eq!(sent[1]["method"], "thread/resume");
+    assert_eq!(sent[1]["id"], interpret::codex::RESUME_REQUEST);
+    assert_eq!(sent[1]["params"]["threadId"], "saved-thread");
+    assert_eq!(sent[1]["params"]["excludeTurns"], true);
+}
+
+/// A later incarnation resumes the thread it knows, though the agent
+/// process found none saved.
+#[test]
+fn a_later_incarnation_resumes_the_thread_it_knows() {
+    let mut state = launched(&codex_spec(1), None, 1_000);
+    Codex::step(&mut state, initialize_answer());
+    Codex::step(
+        &mut state,
+        rpc(json!({"id": interpret::codex::THREAD_REQUEST,
+            "result": {"thread": {"id": "t1"}}})),
+    );
+    Codex::step(
+        &mut state,
+        Event::ProviderExit {
+            code: Some(0),
+            signal: None,
+        },
+    );
+    let (mut state, _) = Codex::reincarnate(state, &codex_spec(2));
+    Codex::step(&mut state, tick(2_000));
+    Codex::step(&mut state, Event::Fact(interpret::Launch::default().fact()));
+    let sent = writes(&Codex::step(&mut state, initialize_answer()).effects);
+    assert_eq!(sent[1]["method"], "thread/resume");
+    assert_eq!(sent[1]["params"]["threadId"], "t1");
+}
+
+/// The previous incarnation's server can hold the thread for seconds
+/// after it is told to finish: a refusal for that is asked again after a
+/// pause, by the interpreter's own timer, until the hold has lasted too
+/// long, when the incarnation ends with Codex's words rather than wait at
+/// starting for a thread that will never come.
+#[test]
+fn a_thread_another_server_holds_is_asked_for_again_until_the_wait_is_over() {
+    let held = || {
+        rpc(
+            json!({"id": interpret::codex::RESUME_REQUEST, "error": {"code": -32600,
+            "message": "thread 01a12b90-5d40-72a1-8510-d20d631e1c4d already has an active writer"}}),
+        )
+    };
+    let mut state = launched(&codex_spec(2), Some("saved-thread"), 1_000);
+    let opened = writes(&Codex::step(&mut state, initialize_answer()).effects);
+    let resume = opened[1].clone();
+
+    let refused = Codex::step(&mut state, held());
     assert!(
-        exits
+        exit_causes(&refused.effects).is_empty(),
+        "{:?}",
+        refused.effects
+    );
+    assert!(writes(&refused.effects).is_empty());
+    assert_eq!(Codex::wake_at(&state), Some(1_250));
+    assert!(writes(&Codex::step(&mut state, tick(1_200)).effects).is_empty());
+    assert_eq!(
+        writes(&Codex::step(&mut state, tick(1_250)).effects),
+        std::slice::from_ref(&resume),
+        "the very resume, asked again"
+    );
+    assert_eq!(Codex::wake_at(&state), None);
+
+    Codex::step(&mut state, tick(31_000));
+    let refused = Codex::step(&mut state, held());
+    let causes = exit_causes(&refused.effects);
+    assert!(
+        causes
             .iter()
             .any(|cause| cause.contains("already has an active writer")),
-        "a refused thread/resume ends the incarnation with Codex's words; effects: {:?}, step: {:?}",
-        refused.effects,
-        refused.step,
+        "{causes:?}"
     );
+}
+
+/// A server that runs but never answers `initialize` ends the agent once
+/// the wait is over, counted from the first tick the interpreter heard.
+#[test]
+fn a_server_that_never_answers_initialize_is_unstarted() {
+    let mut state = launched(&codex_spec(1), None, 1_000);
+    let wait = interpret::codex::INITIALIZE_WAIT_MS;
+    assert_eq!(Codex::wake_at(&state), Some(1_000 + wait));
+    let early = Codex::step(&mut state, tick(1_000 + wait - 1));
+    assert!(early.effects.is_empty(), "{:?}", early.effects);
+    let late = Codex::step(&mut state, tick(1_000 + wait));
+    assert_eq!(
+        late.effects,
+        [Effect::Unstarted {
+            why: "Codex did not answer initialize within 60 seconds".into()
+        }]
+    );
+    assert_eq!(Codex::wake_at(&state), None);
+    // An answer after the wait opens nothing.
+    assert!(writes(&Codex::step(&mut state, initialize_answer()).effects).is_empty());
+}
+
+/// Codex refusing `initialize` ends the incarnation with its words.
+#[test]
+fn a_refused_initialize_ends_the_agent_with_codexs_words() {
+    let mut state = launched(&codex_spec(1), None, 1_000);
+    let refused = Codex::step(
+        &mut state,
+        rpc(json!({"id": interpret::codex::INITIALIZE_REQUEST,
+            "error": {"code": -32600, "message": "not today"}})),
+    );
+    assert_eq!(
+        exit_causes(&refused.effects),
+        ["Codex refused to start: not today"]
+    );
+    assert!(writes(&refused.effects).is_empty());
 }
 
 /// A child resumed by its parent's message takes it as its first prompt,
@@ -1441,11 +1607,18 @@ fn clear_starts_a_codex_thread_the_agent_then_works_in() {
         .unwrap_or_else(|| {
             panic!("/clear starts no thread: wrote {written:?}, replies {replies:?}")
         });
-    Codex::step(
+    let answered = Codex::step(
         &mut state,
         rpc(
             json!({"id": start["id"], "result": {"thread": {"id": "t2", "cliVersion": "0.162.1", "turns": []}, "model": "m"}}),
         ),
+    );
+    assert!(
+        answered
+            .effects
+            .contains(&Effect::ProviderSession { id: "t2".into() }),
+        "the next incarnation would not resume the new thread: {:?}",
+        answered.effects
     );
     let (written, _) = slash(&mut state, b"p1", "hello");
     let turn = written
@@ -2058,13 +2231,16 @@ fn a_thread_with_no_history_starts_afresh_with_a_notice() {
         .iter()
         .find(|write| write["method"] == "thread/start")
         .unwrap_or_else(|| panic!("no new thread: {sent:?}"));
-    assert!(
-        interpret::codex::starts_a_thread(start["id"].as_str().unwrap()),
-        "the agent process would not keep the new thread"
-    );
-    agent.rpc(json!({"id": start["id"], "result": {
+    let answered = agent.rpc(json!({"id": start["id"], "result": {
         "thread": {"id": "t2", "cliVersion": "0.163.0", "turns": []}, "model": "m"}}));
     assert_eq!(agent.envelope.conversation.as_deref(), Some("t2"));
+    assert!(
+        answered
+            .effects
+            .contains(&Effect::ProviderSession { id: "t2".into() }),
+        "the agent process is not told to keep the new thread: {:?}",
+        answered.effects
+    );
 }
 
 /// `/clear` moves the agent to a new thread; Codex keeps a thread loaded,
@@ -2314,7 +2490,6 @@ fn a_spawn_starts_the_subagent_from_its_call_row_once_its_nickname_is_read() {
     let Some(wire::work::Of::Collab(collab)) = work.of else {
         panic!("a collab row: {work:?}");
     };
-    assert_eq!(collab.thread_ids, ["child"]);
     assert_eq!(collab.agent_ids, std::slice::from_ref(&child_id));
     assert!(
         spawn.step.agents.is_empty(),
@@ -3121,7 +3296,10 @@ fn a_subagent_ends_with_its_hosts_process() {
         json!({"method": "item/started", "params": {"threadId": "child", "turnId": "child-turn",
         "item": {"type": "agentMessage", "id": "child-msg", "text": "half"}}}),
     );
-    let exited = agent.step(Event::ProviderExit { code: Some(1) });
+    let exited = agent.step(Event::ProviderExit {
+        code: Some(1),
+        signal: None,
+    });
     assert!(exited.broken.is_none(), "{:?}", exited.broken);
     let end = agent.sub("child").end.clone().expect("the subagent ended");
     assert_eq!(end.cause, wire::ExitCause::ProviderExited as i32);
@@ -3366,7 +3544,7 @@ fn first_prompt_spec() -> wire::AgentSpec {
                     text: "Review the parser.".into(),
                     ..Default::default()
                 }),
-                continued: false,
+                experimental: Default::default(),
             })),
         }),
         ..Default::default()
@@ -3429,6 +3607,7 @@ fn a_prompt_that_wakes_codex_is_drawn_at_once_and_sent_once() {
         Event::Exiting(wire::IncarnationEnd {
             cause: wire::ExitCause::Suspended as i32,
             detail: None,
+            ..Default::default()
         }),
     );
     let wake = wire::AgentSpec {
@@ -3579,7 +3758,13 @@ fn a_command_accepted_for_the_session_is_held() {
             stepped.effects
         );
         assert_eq!(Codex::holds(&state).session_grant, held, "{decision:?}");
-        Codex::step(&mut state, Event::ProviderExit { code: Some(0) });
+        Codex::step(
+            &mut state,
+            Event::ProviderExit {
+                code: Some(0),
+                signal: None,
+            },
+        );
         assert!(Codex::holds(&state).nothing());
     }
 }
@@ -4104,7 +4289,10 @@ fn a_held_subagent_that_its_held_words_end_ends_once() {
     agent.rpc(json!({"method": "turn/started", "params": {"threadId": "child", "turn": {"id": "child-turn"}}}));
     child_turn_ends(&mut agent, "completed");
     assert!(agent.subs.is_empty(), "the start went out before the read");
-    let exited = agent.step(Event::ProviderExit { code: Some(0) });
+    let exited = agent.step(Event::ProviderExit {
+        code: Some(0),
+        signal: None,
+    });
     assert!(exited.broken.is_none(), "{:?}", exited.broken);
     let ends = exited
         .step

@@ -297,23 +297,16 @@ async fn running_agents(
     let Some(door) = connect::front_door_now(config).await else {
         return Ok(Vec::new());
     };
-    let profiles = connect::installation(door)
-        .list_profiles(wire::ListProfilesRequest {})
-        .await
-        .map_err(crate::plain)?
-        .into_inner()
-        .profiles;
+    let profiles = door.list_profiles().await.map_err(crate::refused)?;
     let mut running = Vec::new();
     for profile in profiles {
-        let own = connect::admin_of(&profile)
-            .await?
-            .get_device_identity(wire::GetDeviceIdentityRequest {})
-            .await
-            .map_err(crate::plain)?
-            .into_inner()
-            .identity;
-        let own = crate::held(own)?.host_id;
         let client = connect::client_of(&profile).await?;
+        let own = client
+            .admin()
+            .get_device_identity()
+            .await
+            .map_err(crate::refused)?
+            .host_id;
         let (_, agents) = crate::verbs::inventory(&client).await?;
         let live: Vec<wire::Agent> = agents
             .into_iter()
@@ -415,11 +408,10 @@ pub async fn update(config: &InstallationConfig, retry: bool) -> Result<()> {
     let mut rolled_back = false;
     while Instant::now() < deadline {
         let running = match connect::front_door_now(config).await {
-            Some(door) => connect::installation(door)
-                .get_installation(wire::GetInstallationRequest {})
+            Some(door) => door
+                .get_installation()
                 .await
                 .ok()
-                .and_then(|info| info.into_inner().installation)
                 .map(|installation| installation.version),
             None => None,
         };

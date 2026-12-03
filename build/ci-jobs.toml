@@ -68,12 +68,16 @@ paths = [
 paths = [
     "*.md",
     "**/*.md",
+    # Cargo's test runner's settings, for the recipes that still test under
+    # Cargo (the models' nightly run, `just sim`).
+    ".config/**",
     "LICENSE",
     ".gitattributes",
     ".gitignore",
     ".gitleaks.toml",
     ".gitleaksignore",
     ".wt.toml",
+    ".watchmanconfig",
     "buf.yaml",
     "deny.toml",
     "rustfmt.toml",
@@ -87,7 +91,6 @@ paths = [
     "build/js.bzl",
     "build/js.py",
     "build/nativelink/mac.json5",
-    "build/smoke/**",
     "build/toolchains/android.bzl",
     "crates/**",
     "docs/**",
@@ -217,10 +220,6 @@ paths = [
     "build/nativelink/windows.json5",
     "build/toolchains/nix-realize.sh",
     "build/toolchains/nix-run.sh",
-    # What the Windows job runs a fork's pull request with instead (Cargo).
-    ".config/**",
-    "scripts/test-binaries.sh",
-    "scripts/workspace-test.sh",
     # A home's module for Windows alone (`fs/windows.rs`, `process/windows/`,
     # the tests beside one), whose `cfg` is on its parent's declaration, so
     # the file itself holds none; the programs only Windows ships or builds

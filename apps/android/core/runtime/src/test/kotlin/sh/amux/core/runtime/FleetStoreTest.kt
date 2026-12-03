@@ -19,12 +19,14 @@ import sh.amux.values.FleetOnly
 import sh.amux.values.FleetRow
 import sh.amux.values.FleetSection
 import sh.amux.values.FleetView
+import sh.amux.values.HostGroup
 import sh.amux.values.HostView
 import sh.amux.values.Kind
 import sh.amux.values.Offline
 import sh.amux.values.Reach
 import sh.amux.values.RelayLink
 import sh.amux.values.RouteKind
+import sh.amux.values.RowState
 import sh.amux.values.SecondLine
 import sh.amux.values.SectionKind
 import sh.amux.values.WorkspaceGoes
@@ -43,12 +45,12 @@ class FleetStoreTest {
     ): HostView = HostView(
         hostId = id.bytes,
         link = 0L,
-        sameNetwork = false,
         name = name,
         local = local,
         trusted = trusted,
         candidate = !trusted,
         reach = reach,
+        group = if (local) HostGroup.ThisDevice else standInGroup(reach, candidate = !trusted),
         addrs = emptyList(),
         relayOnly = false,
         pairingOpen = false,
@@ -72,6 +74,7 @@ class FleetStoreTest {
             provider = "claude",
             providerName = "Claude",
             attention = Attention.Working,
+            state = RowState.Working,
             cwd = "/repo",
             phaseSinceMs = phaseSinceMs,
             host = "desk",

@@ -532,7 +532,8 @@ fn a_turn_end_with_a_parent_inserts_a_delivery() {
         end: wire::child_report::End::Exited(wire::Exited {
             ended: Some(wire::IncarnationEnd {
                 cause: wire::ExitCause::ProviderExited as i32,
-                detail: Some("exit code 1".into()),
+                exit_code: Some(1),
+                ..Default::default()
             }),
         }),
     };

@@ -143,10 +143,9 @@ public struct HostsTab: View {
         // A machine still being dialled as the app comes forward counts as
         // reachable, as it was when the app was put away, rather than
         // dropping to offline for the moment the dial takes.
-        let connecting = model.hosts(.offline).filter { model.isConnecting($0.id) }.count
-        let reachable = model.hosts(.onThisNetwork).count + model.hosts(.throughTheRelay).count + connecting
+        let reachable = model.online.count + model.hosts(.connecting).count
         let away = model.hosts(.away).count
-        let lost = model.hosts(.offline).count - connecting
+        let lost = model.hosts(.offline).count
         var parts: [String] = []
         if reachable > 0 || (away == 0 && lost == 0) { parts.append(String(localized: "\(reachable) reachable")) }
         if away > 0 { parts.append(String(localized: "\(away) away")) }
@@ -167,7 +166,7 @@ public struct HostsTab: View {
                 }
                 if !callouts.isEmpty { CalloutStrip(callouts: callouts, act: actions) }
                 if !model.hosts.isEmpty {
-                    RowGroup(items: ordered) { host in row(host) }
+                    RowGroup(items: model.hosts) { host in row(host) }
                         .padding(.horizontal, design.metrics.gutter)
                 }
             }
@@ -175,23 +174,6 @@ public struct HostsTab: View {
             .padding(.bottom, 120)
         }
         .scrollIndicators(.hidden)
-    }
-
-    /// Reachable first, nearest route first, then away, then offline; by
-    /// name within each. A machine still being dialled sorts with the
-    /// reachable ones, so it does not move up the list once it answers.
-    private var ordered: [HostView] {
-        model.hosts.sorted {
-            (rank($0), $0.name.lowercased()) < (rank($1), $1.name.lowercased())
-        }
-    }
-
-    private func rank(_ host: HostView) -> Int {
-        model.isConnecting(host.id) ? Self.rank(.throughTheRelay) : Self.rank(host.group)
-    }
-
-    private static func rank(_ group: HostGroup) -> Int {
-        HostGroup.all.firstIndex(of: group) ?? HostGroup.all.count
     }
 
     /// The machines found and not paired, as cards with the one thing there
@@ -223,7 +205,7 @@ public struct HostsTab: View {
     }
 
     private func row(_ host: HostView) -> some View {
-        let reachable = host.online || model.isConnecting(host.id)
+        let reachable = host.online || host.group == .connecting
         return Button {
             if let id = host.id { actions(.open(id)) }
         } label: {
@@ -280,13 +262,15 @@ public struct HostsTab: View {
         var parts: [String] = []
         if let platform = host.platform?.name { parts.append(platform) }
         switch host.group {
-        case .onThisNetwork: parts.append(host.sameNetwork ? String(localized: "Local") : String(localized: "Direct"))
-        case .throughTheRelay: parts.append(String(localized: "Relayed"))
+        case .local: parts.append(String(localized: "Local"))
+        case .direct: parts.append(String(localized: "Direct"))
+        case .ssh: parts.append(String(localized: "over SSH"))
+        case .relayed: parts.append(String(localized: "Relayed"))
+        case .thisDevice, .online: parts.append(String(localized: "Online"))
+        case .connecting: parts.append(String(localized: "connecting"))
         case .away: parts.append(String(localized: "away on the free plan"))
         case .offline:
-            if model.isConnecting(host.id) {
-                parts.append(String(localized: "connecting"))
-            } else if host.reach == .offline(.revoked) {
+            if host.reach == .offline(.revoked) {
                 parts.append(String(localized: "unpaired this phone"))
             } else if let id = host.id, model.foundButUnreachable.contains(id) {
                 parts.append(String(localized: "found, not answering"))
@@ -318,13 +302,15 @@ public struct HostsTab: View {
         var parts = [host.name]
         if let platform = host.platform?.name { parts.append(platform) }
         switch host.group {
-        case .onThisNetwork:
-            parts.append(host.sameNetwork ? String(localized: "connected, local") : String(localized: "connected, direct"))
-        case .throughTheRelay: parts.append(String(localized: "connected, relayed"))
+        case .local: parts.append(String(localized: "connected, local"))
+        case .direct: parts.append(String(localized: "connected, direct"))
+        case .ssh: parts.append(String(localized: "connected, over SSH"))
+        case .relayed: parts.append(String(localized: "connected, relayed"))
+        case .thisDevice, .online: parts.append(String(localized: "connected"))
         case .away:
             parts.append(String(localized: "away"))
             parts.append(String(localized: "relayed connections need Pro"))
-        case .offline where model.isConnecting(host.id):
+        case .connecting:
             parts.append(String(localized: "connecting"))
         case .offline:
             if host.reach == .offline(.revoked) {

@@ -8,7 +8,7 @@ use prost::Message as _;
 use ui_state::{Msg, SessionState, Unread};
 use ui_view::{
     AskRow, CallPhase, Feed, FeedCache, FoldState, Placement, Resolution, Row, RowKind, Splice,
-    TurnEnding, earlier_work_id, feed, feed_changes, feed_with, turn_line_id,
+    TurnEnding, earlier_work_id, feed, feed_changes, feed_with, settle_fold, turn_line_id,
 };
 use wire::{Item, ToolState, TurnOutcome, session_event};
 
@@ -25,6 +25,8 @@ struct Chat {
     /// The newest turn's id.
     turns: u64,
     first: u64,
+    /// The end the next turn to end exited under, for an exited turn.
+    exit: Option<wire::IncarnationEnd>,
     /// The rows of folded turns each feed built, which the next reuses: every
     /// feed read here is checked against one built afresh.
     cache: std::cell::RefCell<FeedCache>,
@@ -63,6 +65,7 @@ impl Chat {
             turn: 0,
             turns: 0,
             first: 0,
+            exit: None,
             cache: std::cell::RefCell::default(),
         }
     }
@@ -151,6 +154,7 @@ impl Chat {
             } else {
                 body.encode_to_vec()
             },
+            exit: self.exit.take(),
         };
         let shown = record
             .opened_by
@@ -217,6 +221,14 @@ fn line(feed: &Feed, turn: u64) -> ui_view::TurnLine {
     }
 }
 
+/// The rows of a feed that carry a turn's closing words, with the words.
+fn closings(feed: &Feed) -> Vec<(&str, &str)> {
+    feed.rows
+        .iter()
+        .filter_map(|row| Some((row.id.as_str(), row.closing.as_ref()?.words.as_str())))
+        .collect()
+}
+
 /// Every row of a feed draws, each id once.
 fn assert_drawn(feed: &Feed) {
     let mut seen = std::collections::HashSet::new();
@@ -256,12 +268,11 @@ fn notification(description: &str, state: wire::TaskState, result: &str) -> Item
 }
 
 /// A described command with its output, failed or not.
-fn command(description: &'static str, output: &str, state: ToolState, exit: i32) -> Item {
+fn command(description: &'static str, output: &str, state: ToolState) -> Item {
     let mut call = item(0, &It::Described("cargo test -p store", description));
     let mut body = wire::ClaudeItem::decode(call.body.as_slice()).unwrap();
     if let Some(wire::claude_item::Kind::Tool(tool)) = &mut body.kind {
         tool.state = state as i32;
-        tool.exit_code = (!matches!(state, ToolState::Running)).then_some(exit);
         tool.outcome_text = output.into();
     }
     call.body = body.encode_to_vec();
@@ -352,15 +363,28 @@ fn a_failed_turns_words_sit_under_its_final_message() {
     );
     let feed = chat.feed(&FoldState::default());
     assert_eq!(ids(&feed), ["k1", "turn-line:1", "k2"]);
-    assert_eq!(line(&feed, 1).detail, "the model is overloaded");
-    assert_eq!(line(&feed, 1).answer.as_deref(), Some("k2"));
+    assert_eq!(closings(&feed), [("k2", "the model is overloaded")]);
+    assert!(row(&feed, "k2").closing.as_ref().unwrap().failed);
 }
 
-/// A failed turn that ran steps and never answered names no answer row,
-/// folded or opened: its words stay under its line, never under its last
-/// step, which is what follows the line once the turn is opened.
+/// A turn that ended without failing or exiting closes with no words.
 #[test]
-fn a_turn_with_no_answer_names_no_answer_row_even_opened() {
+fn a_turn_that_went_as_meant_closes_with_no_words() {
+    for outcome in [TurnOutcome::Completed, TurnOutcome::Stopped] {
+        let mut chat = Chat::new();
+        chat.open();
+        chat.add(It::Prompt("go"));
+        chat.add(It::Say("went"));
+        chat.end(outcome, "", &["k1"], &[], &["k2"]);
+        assert!(closings(&chat.feed(&FoldState::default())).is_empty());
+    }
+}
+
+/// A failed turn that ran steps and never answered carries its words on
+/// its line, folded or opened: never on its last step, which is what
+/// follows the line once the turn is opened.
+#[test]
+fn a_turn_with_no_answer_closes_under_its_line_even_opened() {
     let mut chat = Chat::new();
     chat.open();
     chat.add(It::Prompt("go"));
@@ -368,14 +392,13 @@ fn a_turn_with_no_answer_names_no_answer_row_even_opened() {
     chat.add(It::Run("cargo test", 101));
     chat.end(TurnOutcome::Failed, "Invalid API key", &["k1"], &[], &[]);
     let folded = chat.feed(&FoldState::default());
-    assert_eq!(line(&folded, 1).answer, None);
+    assert_eq!(closings(&folded), [("turn-line:1", "Invalid API key")]);
     let opened = chat.feed(&opening(&[1]));
     assert_eq!(ids(&opened)[..2], ["k1", "turn-line:1"]);
     assert!(ids(&opened).len() > 2, "its steps draw: {:?}", ids(&opened));
-    assert_eq!(line(&opened, 1).answer, None);
-    assert_eq!(line(&opened, 1).detail, "Invalid API key");
+    assert_eq!(closings(&opened), [("turn-line:1", "Invalid API key")]);
 
-    // With an answer, opened, the line names it below the work.
+    // With an answer, opened, the answer carries them below the work.
     let mut chat = Chat::new();
     chat.open();
     chat.add(It::Prompt("go"));
@@ -390,7 +413,7 @@ fn a_turn_with_no_answer_names_no_answer_row_even_opened() {
     );
     let opened = chat.feed(&opening(&[1]));
     assert_eq!(ids(&opened).last().map(String::as_str), Some("k3"));
-    assert_eq!(line(&opened, 1).answer.as_deref(), Some("k3"));
+    assert_eq!(closings(&opened), [("k3", "Invalid API key")]);
 }
 
 #[test]
@@ -400,14 +423,16 @@ fn a_turn_with_no_answer_shows_the_line_and_the_reason_only() {
     chat.add(It::Prompt("go"));
     chat.add(It::Read("a.rs"));
     chat.add(It::Run("cargo test", 101));
-    chat.end(TurnOutcome::Exited, "exit code 1", &["k1"], &[], &[]);
+    chat.exit = Some(wire::IncarnationEnd::provider_exited(Some(1), None));
+    chat.end(TurnOutcome::Exited, "", &["k1"], &[], &[]);
     let feed = chat.feed(&FoldState::default());
     assert_eq!(ids(&feed), ["k1", "turn-line:1"]);
-    let line = line(&feed, 1);
+    assert_eq!(line(&feed, 1).outcome, TurnEnding::Exited);
     assert_eq!(
-        (line.outcome, line.detail.as_str()),
-        (TurnEnding::Exited, "Claude exited: exit code 1")
+        closings(&feed),
+        [("turn-line:1", "Claude exited: exit code 1")]
     );
+    assert!(!row(&feed, "turn-line:1").closing.as_ref().unwrap().failed);
 }
 
 #[test]
@@ -474,7 +499,7 @@ fn rows_in_a_finished_turn_read_settled() {
     chat.end(TurnOutcome::Exited, "", &["k1"], &[], &["k5"]);
     let feed = chat.feed(&opening(&[1]));
     // The daemon's end has no words of the exit's own.
-    assert_eq!(line(&feed, 1).detail, "Claude exited");
+    assert_eq!(closings(&feed), [("k5", "Claude exited")]);
     assert!(matches!(
         row(&feed, "k2").kind,
         RowKind::Thinking { open: false, .. }
@@ -538,7 +563,7 @@ fn an_opened_turn_draws_its_work_as_runs_between_line_and_answer() {
     assert_eq!(row(&feed, "k6").placement, Placement::Kept);
     assert!(matches!(
         row(&feed, "k7").placement,
-        Placement::Folded { .. }
+        Placement::Folded { kept: false, .. }
     ));
 
     // A run opened inside it lists every step, under the line that folds
@@ -572,7 +597,7 @@ fn a_turn_opened_by_a_notification_folds_under_its_task_row() {
     let mut chat = Chat::new();
     chat.open();
     chat.add(It::Prompt("run the tests in the background"));
-    let mut launch = command("Run the tests", "", ToolState::Succeeded, 0);
+    let mut launch = command("Run the tests", "", ToolState::Succeeded);
     let mut body = wire::ClaudeItem::decode(launch.body.as_slice()).unwrap();
     if let Some(wire::claude_item::Kind::Tool(tool)) = &mut body.kind {
         tool.background = true;
@@ -704,6 +729,50 @@ fn a_background_subagent_reads_as_started() {
     ));
 }
 
+/// A call to an agent groups with the other calls of its own turn, by the
+/// turn's id, not with those since the last prompt: a turn an agent's
+/// message opened has no prompt, and its one call, alone in its turn, draws
+/// although the turn before held a call to another agent and is folded.
+#[test]
+fn a_call_in_a_turn_an_agent_message_opened_draws_apart_from_the_last_turns() {
+    let call = |child: &str| {
+        let mut call = item(0, &It::Subagent("survey"));
+        let mut body = wire::ClaudeItem::decode(call.body.as_slice()).unwrap();
+        if let Some(wire::claude_item::Kind::Tool(tool)) = &mut body.kind {
+            tool.child_agent_id = child.as_bytes().to_vec();
+        }
+        call.body = body.encode_to_vec();
+        call
+    };
+    let mut chat = Chat::new();
+    chat.open();
+    chat.add(It::Prompt("survey the first half"));
+    chat.put(call("sub-1"));
+    chat.add(It::Say("asked"));
+    chat.end(TurnOutcome::Completed, "", &["k1"], &[], &["k3"]);
+    chat.open();
+    let mut message = item(0, &It::Say("look at the second half too"));
+    message.body = wire::ClaudeItem {
+        kind: Some(wire::claude_item::Kind::AgentMessage(wire::AgentMessage {
+            kind: wire::EnvelopeKind::Message as i32,
+            ..Default::default()
+        })),
+    }
+    .encode_to_vec();
+    chat.put(message);
+    chat.put(call("sub-2"));
+    let feed = chat.feed(&FoldState::default());
+    let drawn = ids(&feed);
+    assert!(
+        drawn.contains(&"k5".to_owned()),
+        "the second turn's call: {drawn:?}"
+    );
+    assert!(
+        row(&feed, "k5").group.is_none(),
+        "one call alone is no group"
+    );
+}
+
 #[test]
 fn the_running_turn_draws_its_newest_step_and_any_running() {
     let mut chat = Chat::new();
@@ -766,7 +835,6 @@ fn a_described_command_reads_as_its_description() {
         "Run the store's tests",
         &output,
         ToolState::Succeeded,
-        101,
     ));
     let feed = chat.feed(&FoldState::default());
     let RowKind::Command {
@@ -774,7 +842,6 @@ fn a_described_command_reads_as_its_description() {
         description,
         output_lines,
         output_tail,
-        exit_code,
         ..
     } = &row(&feed, "k2").kind
     else {
@@ -782,7 +849,6 @@ fn a_described_command_reads_as_its_description() {
     };
     assert_eq!(description, "Run the store's tests");
     assert_eq!(command, "cargo test -p store");
-    assert_eq!(*exit_code, Some(101));
     // The row carries how much output there is and its tail, for the step
     // opened; none of it draws in the list.
     assert_eq!(*output_lines, 40);
@@ -794,8 +860,8 @@ fn the_fleet_row_names_a_running_command_by_its_description() {
     let mut chat = Chat::new();
     chat.open();
     chat.add(It::Prompt("test"));
-    chat.put(command("Run the store's tests", "", ToolState::Running, 0));
-    let line = ui_view::session_line(&chat.state, 10_000);
+    chat.put(command("Run the store's tests", "", ToolState::Running));
+    let line = ui_view::session_line(&chat.state);
     assert_eq!(
         line.step.and_then(|step| step.step).as_deref(),
         Some("Run the store's tests")
@@ -1089,7 +1155,7 @@ fn a_run_the_earlier_work_cuts_is_not_counted() {
 }
 
 /// A failed sign-in fails the turn it cut short with the provider's words:
-/// the turn's line keeps them, as the chat's history, and the notice says
+/// the turn's closing words keep them, as the chat's history, and the notice says
 /// only what to do. Words no turn said stay on the notice.
 #[test]
 fn a_failed_sign_in_says_its_words_once() {
@@ -1106,7 +1172,10 @@ fn a_failed_sign_in_says_its_words_once() {
     chat.open();
     let prompt = chat.add(It::Prompt("publish"));
     chat.end(TurnOutcome::Failed, words, &[&prompt], &[], &[]);
-    assert_eq!(line(&chat.feed(&FoldState::default()), 1).detail, words);
+    assert_eq!(
+        closings(&chat.feed(&FoldState::default())),
+        [("turn-line:1", words)]
+    );
     let notice = ui_view::sign_in(&chat.state).unwrap();
     assert_eq!(notice.message, "");
     assert_eq!(notice.account, "me@example.com");
@@ -1152,6 +1221,139 @@ fn the_running_turn_ending_folds_it() {
     assert_eq!(opened[3..5], ["k4", "turn-line:2"]);
     assert!(line(&chat.feed(&opening(&[2])), 2).loading);
     assert_eq!(chat.state.transcript().check(), Ok(()));
+}
+
+/// The running turn ending folds it for a reader following the newest
+/// row; one reading history keeps it open, so what they read stays, and
+/// folds it from its line as any turn they opened.
+#[test]
+fn the_running_turn_ending_in_history_stays_open() {
+    let mut chat = Chat::new();
+    let mut fold = FoldState::default();
+    for (turn, following) in [(1, true), (2, false)] {
+        chat.state.update(Msg::Following(true));
+        chat.open();
+        let prompt = chat.add(It::Prompt("go"));
+        chat.add(It::Read("a.rs"));
+        let answer = chat.add(It::Say("went"));
+        assert_eq!(settle_fold(&chat.state, &mut fold), Vec::<u64>::new());
+        assert_eq!(fold.running, Some(turn));
+        chat.state.update(Msg::Following(following));
+        chat.end(TurnOutcome::Completed, "", &[&prompt], &[], &[&answer]);
+        assert_eq!(
+            settle_fold(&chat.state, &mut fold),
+            Vec::<u64>::new(),
+            "the window holds the ended turn whole"
+        );
+        assert_eq!(fold.running, None);
+        assert_eq!(fold.turns.contains(&turn), !following, "turn {turn}");
+        let feed = chat.feed(&fold);
+        assert_eq!(line(&feed, turn).open, !following, "turn {turn}");
+    }
+    assert!(ids(&chat.feed(&fold)).contains(&"k5".to_owned()));
+    assert_eq!(
+        ui_view::toggle_turn(&chat.state, 2, &mut fold.turns),
+        ui_view::TurnToggle::Closed
+    );
+    // Settling again does not open it a second time.
+    settle_fold(&chat.state, &mut fold);
+    assert!(fold.turns.is_empty());
+}
+
+/// A turn the reader opened stays open when the window trims it away, and
+/// when a page brings it back without its work, settling the fold names it
+/// for a read; once the work lands it draws open, and a turn whose read
+/// failed is not named again.
+#[test]
+fn an_opened_turn_stays_open_out_of_the_window_and_is_read_when_it_returns() {
+    let mut chat = Chat::new();
+    let mut fold = FoldState::default();
+    for _ in 0..4 {
+        chat.open();
+        let prompt = chat.add(It::Prompt("go"));
+        chat.add(It::Read("a.rs"));
+        chat.add(It::Say("looking"));
+        let answer = chat.add(It::Say("went"));
+        chat.end(TurnOutcome::Completed, "", &[&prompt], &[], &[&answer]);
+    }
+    assert_eq!(
+        ui_view::toggle_turn(&chat.state, 1, &mut fold.turns),
+        ui_view::TurnToggle::Opened
+    );
+    assert_eq!(settle_fold(&chat.state, &mut fold), Vec::<u64>::new());
+    assert!(line(&chat.feed(&fold), 1).open);
+    let transcript = chat.state.transcript();
+    let record = transcript.turn(1).unwrap().record.clone();
+    let work: Vec<Item> = transcript
+        .iter()
+        .filter(|held| held.item.turn == 1)
+        .map(|held| held.item.clone())
+        .collect();
+
+    // The window narrows while the reader follows: the opened turn leaves.
+    chat.state.update(Msg::Window(2));
+    assert!(chat.state.transcript().turn(1).is_none());
+    assert_eq!(settle_fold(&chat.state, &mut fold), Vec::<u64>::new());
+    assert!(fold.turns.contains(&1), "out of the window, still open");
+
+    // In history, a page brings it back as an outline does: its record
+    // and what it draws folded.
+    chat.state.update(Msg::Following(false));
+    let epoch = chat.state.epoch();
+    let shown = work
+        .iter()
+        .filter(|item| record.opened_by.contains(&item.key) || record.answer.contains(&item.key))
+        .cloned()
+        .collect();
+    chat.state.update(Msg::Entries {
+        entries: vec![wire::Entry {
+            of: Some(wire::entry::Of::Turn(wire::TurnEntry {
+                turn: Some(record),
+                shown,
+            })),
+        }],
+        exhausted: true,
+        epoch,
+    });
+    assert_eq!(settle_fold(&chat.state, &mut fold), vec![1]);
+    assert!(line(&chat.feed(&fold), 1).loading);
+
+    // A read that failed waits for the reader to open the turn again.
+    chat.state.update(Msg::TurnUnread {
+        turn: 1,
+        epoch,
+        why: Unread::Failed,
+    });
+    assert_eq!(settle_fold(&chat.state, &mut fold), Vec::<u64>::new());
+    chat.state.update(Msg::TurnClosed { turn: 1 });
+    assert_eq!(settle_fold(&chat.state, &mut fold), vec![1]);
+
+    chat.state.update(Msg::TurnItems {
+        turn: 1,
+        items: work,
+        done: true,
+        epoch,
+    });
+    assert_eq!(settle_fold(&chat.state, &mut fold), Vec::<u64>::new());
+    let feed = chat.feed(&fold);
+    assert!(line(&feed, 1).open && !line(&feed, 1).loading);
+    assert_eq!(ids(&feed)[..5], ["k1", "turn-line:1", "k2", "k3", "k4"]);
+}
+
+/// Open runs and groups are held again by their newest member as the fold
+/// settles, so a run that grows stays open.
+#[test]
+fn settling_the_fold_keeps_a_growing_run_open() {
+    let mut chat = Chat::new();
+    chat.open();
+    chat.add(It::Prompt("go"));
+    chat.add(It::Read("a.rs"));
+    chat.add(It::Read("b.rs"));
+    let mut fold = FoldState::default();
+    ui_view::toggle_run(&chat.state, &"k2".to_owned(), &mut fold.runs);
+    chat.add(It::Read("c.rs"));
+    settle_fold(&chat.state, &mut fold);
+    assert_eq!(fold.runs, ["k4".to_owned()].into());
 }
 
 #[test]
@@ -1248,7 +1450,7 @@ fn waiting_on_background_work_reads_as_the_jobs() {
     chat.open();
     chat.add(It::Prompt("start them"));
     chat.add(It::Run("sleep 1", 0));
-    let line = ui_view::session_line(&chat.state, 10_000);
+    let line = ui_view::session_line(&chat.state);
     assert_eq!(
         line.step.map(|step| step.activity.kind),
         Some(ui_state::ActivityKind::Background { jobs: 2 })

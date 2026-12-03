@@ -450,9 +450,9 @@ fn preview(
     branch: Option<&str>,
     own_commits: Option<u32>,
     uncommitted: (u32, u32, u32),
-) -> wire::PreviewDeleteResponse {
+) -> wire::experimental::WorkspacesPreviewDeleteResponse {
     let (files, added, removed) = uncommitted;
-    wire::PreviewDeleteResponse {
+    wire::experimental::WorkspacesPreviewDeleteResponse {
         removes_workspace,
         branch: branch.map(Into::into),
         own_commits,
@@ -491,9 +491,9 @@ fn open_delete(fleet: &FleetState) -> (crate::home::Home, String) {
 fn a_delete_says_what_its_host_previewed_and_confirming_discards_it() {
     // The row's facts are stale and say nothing: the window does not read them.
     let fleet = archive_in_worktree(wire::Git::default());
-    let confirm = |answer: wire::PreviewDeleteResponse| {
+    let confirm = |answer: wire::experimental::WorkspacesPreviewDeleteResponse| {
         let (mut home, opening) = open_delete(&fleet);
-        home.delete_previewed(&archive(), Ok(&answer));
+        home.delete_previewed(&archive(), Ok(Some(&answer)));
         let screen = home_at(&mut home, &fleet, W, H);
         let effects = home.key(&fleet, key(KeyCode::Enter));
         (opening, screen, effects)
@@ -579,7 +579,7 @@ fn confirming_a_delete_sends_what_its_window_drew() {
 
     // By key, the answer landing after the last frame.
     let (mut home, _) = open_delete(&fleet);
-    home.delete_previewed(&archive(), Ok(&dirty));
+    home.delete_previewed(&archive(), Ok(Some(&dirty)));
     let effects = home.key(&fleet, key(KeyCode::Enter));
     assert!(
         matches!(effects.as_slice(), [FleetEffect::Delete(agent, false)] if agent == &archive()),
@@ -596,7 +596,7 @@ fn confirming_a_delete_sends_what_its_window_drew() {
             Some((row, line[..at].chars().count()))
         })
         .expect("the window's buttons");
-    home.delete_previewed(&archive(), Ok(&dirty));
+    home.delete_previewed(&archive(), Ok(Some(&dirty)));
     let click = crossterm::event::MouseEvent {
         kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
         column: column as u16 + 2,
@@ -616,12 +616,12 @@ fn confirming_a_delete_sends_what_its_window_drew() {
         host: b"a".to_vec(),
         agent: b"w2".to_vec(),
     };
-    home.delete_previewed(&other, Ok(&dirty));
+    home.delete_previewed(&other, Ok(Some(&dirty)));
     let screen = home_at(&mut home, &fleet, W, H);
     assert!(screen.contains("Checking whether"), "{screen}");
-    home.delete_previewed(&archive(), Ok(&preview(false, None, None, (0, 0, 0))));
+    home.delete_previewed(&archive(), Ok(Some(&preview(false, None, None, (0, 0, 0)))));
     home_at(&mut home, &fleet, W, H);
-    home.delete_previewed(&archive(), Ok(&dirty));
+    home.delete_previewed(&archive(), Ok(Some(&dirty)));
     let screen = home_at(&mut home, &fleet, W, H);
     assert!(!screen.contains("worktree"), "{screen}");
     let effects = home.key(&fleet, key(KeyCode::Enter));
@@ -1312,6 +1312,7 @@ fn deleting_the_last_row_moves_the_highlight_to_the_new_last_row() {
         agent.exit = Some(wire::IncarnationEnd {
             cause: wire::ExitCause::Stopped as i32,
             detail: None,
+            ..Default::default()
         });
         agent.filing = wire::Filing::Closed as i32;
     }

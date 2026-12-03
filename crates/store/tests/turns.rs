@@ -478,7 +478,7 @@ fn a_provider_subagents_turns_are_filed_under_its_own_row() {
 }
 
 #[test]
-fn an_exited_rows_open_turn_ends_exited_with_its_words_in_the_same_write() {
+fn an_exited_rows_open_turn_ends_exited_with_its_exit_in_the_same_write() {
     let mut fresh = fresh();
     fresh.commit(vec![Step {
         items: vec![item("p1", 1, 10), item("w1", 1, 70)],
@@ -494,7 +494,8 @@ fn an_exited_rows_open_turn_ends_exited_with_its_words_in_the_same_write() {
     let mut row = fresh.store.agent(&fresh.agent).unwrap().unwrap();
     row.lifecycle = wire::Lifecycle::Exited as i32;
     row.exit_cause = wire::ExitCause::EndedUnexpectedly as i32;
-    row.exit_detail = Some("signal 9".into());
+    row.exit_detail = Some("its process was gone".into());
+    let exit = row.exit();
     let ended = fresh.store.put_agents(&[row]).unwrap();
     let [(agent, turn)] = &ended[..] else {
         panic!("one turn ended: {ended:?}");
@@ -504,10 +505,9 @@ fn an_exited_rows_open_turn_ends_exited_with_its_words_in_the_same_write() {
         (turn.outcome, turn.ended_at_ms, turn.revision),
         (TurnOutcome::Exited as i32, Some(70), next)
     );
-    assert_eq!(
-        wire::TurnBody::decode(turn.body.as_slice()).unwrap().detail,
-        "signal 9"
-    );
+    // The row's end, typed: the store writes no client's body.
+    assert_eq!(turn.exit.as_ref(), Some(&exit));
+    assert!(turn.body.is_empty());
     assert_eq!(&fresh.turn(1), turn);
     let held = fresh.store.agent(&fresh.agent).unwrap().unwrap();
     assert_eq!(held.lifecycle, wire::Lifecycle::Exited as i32);

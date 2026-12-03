@@ -4,10 +4,11 @@
 //! the thread, its turns and their items, requests that ask the person
 //! something, and responses to the requests this interpreter sent.
 //!
-//! The agent process performs the handshake (`initialize`, then
-//! `thread/start` or `thread/resume`); the interpreter reads the thread from
-//! that response or from `thread/started`, and from then on writes every
-//! request and response itself with ids it chooses (`amux-<n>`), so each
+//! The agent process sends `initialize` as the server starts; the
+//! interpreter sends everything after it (see `opening`): `initialized`,
+//! then `thread/start`, `thread/fork` or `thread/resume`. It reads the
+//! thread from that response or from `thread/started`, and writes every
+//! request and response with ids it chooses (`amux-<n>`), so each
 //! acknowledgement is matched to what it acknowledges.
 //!
 //! What the agent offers comes from the server, never from a client
@@ -35,6 +36,8 @@
 
 mod children;
 mod facts;
+mod opening;
+pub use opening::INITIALIZE_WAIT_MS;
 mod recording;
 mod title;
 
@@ -140,12 +143,16 @@ pub const DROPPED_NOTIFICATIONS: &[&str] = &[
     "windowsSandbox/setupCompleted",
 ];
 
-/// The agent process's handshake request that starts the agent's first
-/// thread.
+/// The id of the `initialize` request the agent process sends as Codex's
+/// server starts.
+pub const INITIALIZE_REQUEST: &str = "agent-initialize";
+
+/// The id of the request that opens the agent's first thread: a new one,
+/// or a fork of its parent's.
 pub const THREAD_REQUEST: &str = "agent-thread";
 
-/// The agent process's handshake request that resumes the thread a later
-/// incarnation continues, without its turns.
+/// The id of the request that resumes the thread a later incarnation
+/// continues, without its turns.
 pub const RESUME_REQUEST: &str = "agent-resume";
 
 /// The interpreter's request for a new thread when the one being resumed
@@ -154,7 +161,7 @@ pub const FRESH_THREAD_REQUEST: &str = "amux-fresh-thread";
 
 /// Whether the answer to request `id` names a thread the agent keeps as its
 /// conversation, which the next incarnation resumes.
-pub fn starts_a_thread(id: &str) -> bool {
+fn starts_a_thread(id: &str) -> bool {
     id == THREAD_REQUEST || id == FRESH_THREAD_REQUEST || id.starts_with(CLEAR_REQUEST)
 }
 
@@ -506,6 +513,38 @@ fn new_agent_defaults(
     }
 }
 
+/// Codex's global arguments for an incarnation: the configuration
+/// overrides its spec's settings make, the approval policy, sandbox and
+/// reviewer the permission names and the effort. Its model goes in the
+/// thread start and its mode in the first turn, which the interpreter
+/// sends; a permission Codex's table does not name sets nothing.
+pub fn launch_args(spec: &AgentSpec) -> Vec<String> {
+    let settings = spec
+        .config
+        .as_ref()
+        .and_then(|config| config.settings.clone())
+        .unwrap_or_default();
+    let named = settings.permission.as_deref().and_then(permission);
+    let mut args = spec.provider_args.clone();
+    for (key, value) in [
+        ("approval_policy", named.map(|named| named.approval_policy)),
+        ("sandbox_mode", named.map(|named| named.sandbox)),
+        (
+            "approvals_reviewer",
+            named.map(|named| named.approvals_reviewer),
+        ),
+        ("model_reasoning_effort", settings.effort.as_deref()),
+    ] {
+        if let Some(value) = value {
+            args.extend([
+                "--config".to_owned(),
+                format!("{key}={}", serde_json::json!(value)),
+            ]);
+        }
+    }
+    args
+}
+
 /// What Codex offers on a host with no agent running, from its
 /// `model/list` pages and its `skills/list` answer, and what a new agent
 /// would start with there.
@@ -547,6 +586,14 @@ fn offered_modes() -> Vec<OfferedMode> {
             value: (*value).to_owned(),
             display_name: (*display_name).to_owned(),
             normal: *value == "default",
+            // Codex's collaboration mode is apart from its permission.
+            plans: *value == wire::permissions::PLAN,
+            not_planning: if *value == wire::permissions::PLAN {
+                "default".to_owned()
+            } else {
+                String::new()
+            },
+            ..Default::default()
         })
         .collect()
 }
@@ -557,6 +604,12 @@ pub struct State {
     shared: Shared<CodexAsk>,
     /// The spec's incarnation: a later one's first thread is a resume.
     incarnation: u32,
+    /// What this incarnation's thread is opened with.
+    #[serde(default)]
+    launch: opening::OpenWith,
+    /// How far opening the thread has got in this process.
+    #[serde(default)]
+    opening: opening::Opening,
     /// The agent's name, which the thread carries.
     name: String,
     /// How many times the thread was named, for the requests' ids.
@@ -717,6 +770,8 @@ impl State {
         Self {
             shared: Shared::new(spec, KIND),
             incarnation: spec.incarnation,
+            launch: opening::OpenWith::of(spec),
+            opening: opening::Opening::Initializing { since_ms: None },
             name: spec.name.clone(),
             names_set: 0,
             titling: Titling::Unasked,
@@ -798,22 +853,19 @@ impl State {
             ),
             sign_in: self.sign_in.clone(),
             conversation: self.thread_id.as_deref(),
+            context: self.context_tokens.map(|used_tokens| ContextMeter {
+                known: true,
+                used_tokens,
+                window_tokens: self.context_window,
+            }),
+            tool_servers: self.servers.clone(),
         });
     }
 
     fn body(&self) -> Vec<u8> {
         CodexSnapshot {
             asks: self.shared.asks().open_asks().to_vec(),
-            context: Some(match self.context_tokens {
-                None => unknown::context_meter(),
-                Some(used_tokens) => ContextMeter {
-                    known: true,
-                    used_tokens,
-                    window_tokens: self.context_window,
-                },
-            }),
             approval_policy: self.approval.clone(),
-            servers: self.servers.clone(),
             usage: Some(self.usage.clone().unwrap_or_else(unknown::codex_usage)),
             plan: Some(match &self.plan {
                 None => unknown::task_list(),
@@ -847,23 +899,13 @@ impl State {
         self.request_as(id, message, request)
     }
 
-    /// A request under an id of its own choosing, outside the numbered run
-    /// that turns and their controls take.
     /// A new thread in the agent's folder, on its model and permission.
     fn new_thread(&self) -> ThreadStartParams {
-        let named = self.permission_value().and_then(permission);
-        ThreadStartParams {
-            cwd: (!self.cwd.is_empty()).then(|| self.cwd.clone()),
-            model: self.model.clone(),
-            approval_policy: named
-                .map(|named| AskForApproval::Named(ApprovalPolicy::parse(named.approval_policy))),
-            approvals_reviewer: named
-                .map(|named| ApprovalsReviewer::parse(named.approvals_reviewer)),
-            sandbox: named.map(|named| SandboxMode::parse(named.sandbox)),
-            ..Default::default()
-        }
+        opening::thread_start(&self.cwd, self.model.clone(), self.permission_value())
     }
 
+    /// A request under an id of its own choosing, outside the numbered run
+    /// that turns and their controls take.
     fn request_as(&mut self, id: String, message: ClientRequest, request: Request) -> Vec<u8> {
         self.requests.insert(id.clone(), request);
         codex_protocol::encode(&ClientMessage::request(RequestId::String(id), message))
@@ -1338,13 +1380,22 @@ impl State {
                 self.left_plan(emit);
                 self.shared.accept(emit, &id, false);
             }
+            // A person's pick, which Codex takes without asking its
+            // program: said at once, for the host to keep for the next new
+            // agent, as a pick Claude or an ACP agent took is.
             codex_input::Of::Model(model) => {
+                if let Some(picked) = &model.model {
+                    emit.picked_model(picked.clone());
+                }
                 let model = model.model.or_else(|| self.launch_model.clone());
                 self.model = model.clone();
                 self.overrides.model = model;
                 self.shared.accept(emit, &id, false);
             }
             codex_input::Of::Effort(effort) => {
+                if let Some(picked) = &effort.effort {
+                    emit.picked_effort(picked.clone());
+                }
                 self.effort = effort.effort.clone();
                 self.overrides.effort = Some(effort.effort);
                 self.shared.accept(emit, &id, false);
@@ -2204,6 +2255,9 @@ fn elicitation_response(
 
 impl Checkpoint for State {
     fn resume(mut self) -> (Self, Step) {
+        // What the envelope says is said again from the state as it now
+        // is: a new incarnation forgets some of it.
+        self.report();
         let body = self.body();
         let step = self.shared.resume_step(body);
         (self, step)
@@ -2228,6 +2282,8 @@ impl Interpreter for Codex {
         // The turn a waiting plan held open ended with the incarnation.
         state.plan_turn_waits = false;
         state.incarnation = spec.incarnation;
+        state.launch = opening::OpenWith::of(spec);
+        state.opening = opening::Opening::Initializing { since_ms: None };
         state.name = spec.name.clone();
         // A hidden thread goes with the process that held it, and so do
         // its commands and subagents.
@@ -2242,6 +2298,7 @@ impl Interpreter for Codex {
         match event {
             Event::Tick { at_ms } => {
                 state.shared.tick(at_ms);
+                state.opening_tick(&mut emit, at_ms);
                 state.begin_overdue(&mut emit);
                 state.compact_if_idle(&mut emit);
             }
@@ -2254,7 +2311,10 @@ impl Interpreter for Codex {
             } => state.child_input(&mut emit, &agent_id, input_id, of),
             Event::AgentMessage(envelope) => state.agent_message(&mut emit, envelope),
             Event::Rename { name } => state.rename(&mut emit, name),
-            Event::ProviderExit { code } => state.exited(&mut emit, crate::provider_exit(code)),
+            Event::ProviderExit { code, signal } => state.exited(
+                &mut emit,
+                wire::IncarnationEnd::provider_exited(code, signal),
+            ),
             Event::Exiting(exiting) => state.exited(&mut emit, exiting),
             Event::DaemonLost => {
                 state.shared.leaving();
@@ -2285,13 +2345,19 @@ impl Interpreter for Codex {
         state.shared.pending_messages().iter().cloned().collect()
     }
 
-    /// An idle compaction falls due at a time its last tick may already
-    /// have passed, when the turn that left the agent idle ended long after
-    /// its last request: the next millisecond's tick starts it then.
+    /// The opening's wait for `initialize` and its pause before asking
+    /// again for a held thread, and an idle compaction, which falls due at
+    /// a time its last tick may already have passed, when the turn that
+    /// left the agent idle ended long after its last request: the next
+    /// millisecond's tick starts it then.
     fn wake_at(state: &Self::State) -> Option<i64> {
-        state
+        let compaction = state
             .idle_compact_at()
-            .map(|at| at.max(state.shared.now_ms().saturating_add(1)))
+            .map(|at| at.max(state.shared.now_ms().saturating_add(1)));
+        [compaction, state.opening_wake()]
+            .into_iter()
+            .flatten()
+            .min()
     }
 
     fn housekeeping(state: &Self::State) -> crate::Housekeeping {
@@ -2326,6 +2392,14 @@ impl Interpreter for Codex {
     }
 
     fn fact_shape(fact: &crate::Fact) -> crate::shape::FactShape {
+        // What the agent process launched names the thread: none of it is
+        // kept.
+        if crate::Launch::of(fact).is_some() {
+            return crate::shape::FactShape {
+                variant: "launch".into(),
+                ..Default::default()
+            };
+        }
         crate::shape::fact(fact)
     }
 
@@ -2345,8 +2419,8 @@ impl Interpreter for Codex {
         describe_item(body)
     }
 
-    fn describe_snapshot(body: &[u8]) -> SnapshotView {
-        describe_snapshot(body)
+    fn describe_snapshot(snapshot: &wire::Snapshot) -> SnapshotView {
+        describe_snapshot(snapshot)
     }
 
     fn fixture_input(input_id: Vec<u8>, input: &FixtureInput) -> Option<Input> {
@@ -2425,9 +2499,8 @@ fn describe_work(work: &Work) -> String {
             image.path
         ),
         Some(work::Of::Collab(collab)) => format!(
-            "collab {} threads=[{}] prompt={}{}",
+            "collab {} prompt={}{}",
             collab.tool,
-            collab.thread_ids.join(","),
             clip(&collab.prompt, 40),
             if collab.agent_ids.is_empty() {
                 String::new()
@@ -2741,11 +2814,11 @@ fn describe_codex_usage(usage: &wire::CodexUsage) -> String {
     text
 }
 
-fn describe_snapshot(body: &[u8]) -> SnapshotView {
-    let snapshot = CodexSnapshot::decode(body).unwrap_or_default();
-    let context = snapshot.context.unwrap_or_default();
+fn describe_snapshot(envelope: &wire::Snapshot) -> SnapshotView {
+    let snapshot = CodexSnapshot::decode(envelope.body.as_slice()).unwrap_or_default();
+    let context = envelope.context.unwrap_or_default();
     let usage = snapshot.usage.unwrap_or_default();
-    let servers = snapshot.servers;
+    let servers = &envelope.tool_servers;
     SnapshotView {
         asks: snapshot
             .asks
@@ -2774,7 +2847,7 @@ fn describe_snapshot(body: &[u8]) -> SnapshotView {
             },
             describe_tasks(&snapshot.plan.unwrap_or_default()),
             describe_codex_usage(&usage),
-            crate::shared::describe_servers(&servers),
+            crate::shared::describe_servers(servers),
         ),
     }
 }

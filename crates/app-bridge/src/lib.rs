@@ -8,7 +8,7 @@
 //! of every value.
 //!
 //! A profile's fleet and each open chat open with the whole of what they
-//! show (`fleet_opening`, `opening`); after that a step hands over what moved
+//! show (`ProfileRequest::FleetOpening`, `ChatRequest::Opening`); after that a step hands over what moved
 //! in each as a delta, only what moved. Rows are handed out by an id that
 //! never changes, and a chat's id sequence moves by splices between the rows
 //! the host holds until a delta reloads it; there is no slot identity to keep
@@ -29,6 +29,8 @@
 //! Language bindings (`app-ffi` for C/Swift, `app-jni` for Kotlin/JNI) wrap
 //! these handles and methods without duplicating runtime or JSON logic.
 
+mod account;
+
 use std::collections::{BTreeSet, HashMap};
 use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -37,19 +39,19 @@ use std::sync::{Arc, Mutex, Weak};
 pub use app_embedded::{EdgeOverrides, EmbeddedRuntime, ProfileId, StartConfig};
 use app_embedded::{PairRequest, Phone, ProfileView, UsageEvent};
 use app_runtime::values::{
-    AgentAct, ChatAct, ChatDelta, Draft, FleetDelta, Found, MachineSettings, NewAgent,
-    OnboardingAnswer, OnboardingState, PairingStatusView, PairingWindowView, ReviewChange,
-    ReviewChoice, ReviewOutcome, SettingsChange, SignInAnswer, SignInCodeView, SignInOfferOutcome,
-    SignInOfferView,
+    AppUpdate, ChatAct, ChatDelta, ChatRequest, FleetDelta, Found, InstallOptions, Installed,
+    MachineSettings, OnboardingAnswer, OnboardingState, PairingStatusView, PairingWindowView,
+    ProfileAct, ProfileRequest, ReviewOutcome, RuntimeAct, RuntimeRequest, SettingsChange,
+    SignInAnswer, SignInCodeView, SignInOfferOutcome, SignInOfferView, StatelessRequest,
+    UpdateCheck,
 };
-use app_runtime::{AppRuntime, Chat, ReviewSession, Wake};
+use app_runtime::{AppRuntime, Chat, Wake};
 pub use client::Surface;
 use node::SourcePolicy;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tokio::runtime::Handle;
-use ui_state::{AgentKey, Key};
-use ui_view::{Comparison, ReviewContextAsk};
+use ui_state::AgentKey;
 
 /// An in-flight device sign-in (`InstallationService.SignIn`), kept outside
 /// [`Shared`] so the task holds no strong reference to the transport owner and
@@ -477,6 +479,109 @@ fn view(profile: Result<wire::Profile, client::RpcError>) -> Answered<ProfileVie
     Answered::from(profile.map(|profile| ProfileView::from(&profile)))
 }
 
+// --- requests ----------------------------------------------------------------
+//
+// Every handle kind takes its requests as one typed value per call: a
+// `<Handle>Request` answered at once, through `request`, and a
+// `<Handle>Act` answered by a later step under the ticket `act` returns.
+// Both answer `{"Ok": answer}` or `{"Err": reason}`, so a client decodes
+// every answer the same way, and the value's Swift and Kotlin mirrors are
+// generated with the rest, so a new case needs no new export, JNI function
+// or hand-written wrapper.
+
+/// What a request answers, before it is written as JSON.
+type Reply = Answered<serde_json::Value>;
+
+/// Answers with `value`.
+fn ok(value: impl Serialize) -> Reply {
+    match serde_json::to_value(value) {
+        Ok(value) => Answered::Ok(value),
+        Err(error) => Answered::Err(error.to_string()),
+    }
+}
+
+/// Answers with a result's value, or its error in words.
+fn answered<T: Serialize, E: std::fmt::Display>(result: Result<T, E>) -> Reply {
+    match result {
+        Ok(value) => ok(value),
+        Err(error) => Answered::Err(error.to_string()),
+    }
+}
+
+/// Reads a request of type `R` from its JSON, or says why it is not one.
+fn read_request<R: DeserializeOwned>(request: Option<&str>) -> Result<R, String> {
+    let name = std::any::type_name::<R>()
+        .rsplit("::")
+        .next()
+        .unwrap_or("request");
+    let text = request.ok_or_else(|| format!("no {name} was given"))?;
+    serde_json::from_str(text).map_err(|error| format!("the request is not a {name}: {error}"))
+}
+
+/// Answers a request given as JSON, as JSON: `{"Ok": answer}`, or
+/// `{"Err": reason}` for a request that does not read or that failed.
+fn respond<R: DeserializeOwned>(request: Option<&str>, answer: impl FnOnce(R) -> Reply) -> String {
+    let answer = match read_request(request) {
+        Ok(request) => answer(request),
+        Err(reason) => Answered::Err(reason),
+    };
+    serde_json::to_string(&answer)
+        .unwrap_or_else(|_| "{\"Err\":\"the answer could not be written\"}".to_owned())
+}
+
+/// Answers a request that needs no handle, a `StatelessRequest` as JSON.
+/// Callable from any thread; an install, an update check and a call on the
+/// account service block until they are done.
+pub fn request(request: Option<&str>) -> String {
+    respond(request, |request| match request {
+        StatelessRequest::AgentNameProblem(name) => ok(ui_view::agent_name_problem(&name)),
+        StatelessRequest::NewAgentSettings { catalogue, chosen } => {
+            ok(ui_view::new_agent_settings(&catalogue, &chosen))
+        }
+        StatelessRequest::NewAgentPick {
+            catalogue,
+            chosen,
+            pick,
+        } => ok(ui_view::new_agent_pick(&catalogue, &chosen, &pick)),
+        StatelessRequest::OnboardingNext {
+            onboarding,
+            after,
+            finishing,
+        } => ok(ui_view::next_step(
+            &wire::Onboarding::from(&onboarding),
+            after,
+            finishing,
+        )),
+        StatelessRequest::FormProblems { fields, values } => {
+            ok(ui_view::form_problems(&fields, &values))
+        }
+        StatelessRequest::CommandMatches { commands, draft } => {
+            ok(ui_view::command_matches(&commands, &draft))
+        }
+        StatelessRequest::HighlightBlock {
+            code,
+            info,
+            streaming,
+        } => ok(ui_code::highlight_block(
+            ui_code::Highlighter::shared(),
+            &code,
+            &info,
+            streaming,
+        )),
+        StatelessRequest::HighlightPatch { path, hunks } => ok(ui_code::highlight_patch(
+            ui_code::Highlighter::shared(),
+            &path,
+            &hunks,
+        )),
+        StatelessRequest::PastesAsAttachment(pasted) => ok(ui_view::pastes_as_attachment(&pasted)),
+        StatelessRequest::AttachmentLimit => ok(ui_view::ATTACHMENT_SIZE_LIMIT as u64),
+        StatelessRequest::Install(options) => answered(install(options)),
+        StatelessRequest::CheckForUpdate(check) => answered(check_for_update(check)),
+        StatelessRequest::Account(request) => ok(account::answer(request)),
+        StatelessRequest::SubscriptionsPage(source) => ok(account::subscriptions_page(source)),
+    })
+}
+
 // --- startup and helpers ---------------------------------------------------
 
 /// This build's version string, carrying `+debug-tools` when the driving
@@ -495,109 +600,6 @@ pub fn version() -> String {
 /// before and after something to say what it cost on the wire.
 pub fn bytes_received() -> u64 {
     client::received_bytes() + node::socket::received_bytes()
-}
-
-/// Why `name` cannot name an agent, as a JSON `AgentNameProblem`, or JSON
-/// `null` when it can.
-pub fn agent_name_problem(name: &str) -> Option<String> {
-    json(&ui_view::agent_name_problem(name))
-}
-
-/// A new agent's `SettingsView` from a host's `Catalogue` and the
-/// `NewAgentChoices` made so far, both JSON; `None` when either does not
-/// parse.
-pub fn new_agent_settings(catalogue: Option<&str>, chosen: Option<&str>) -> Option<String> {
-    let catalogue: ui_view::Catalogue = parse(catalogue)?;
-    let chosen: ui_view::NewAgentChoices = parse(chosen)?;
-    json(&ui_view::new_agent_settings(&catalogue, &chosen))
-}
-
-/// The `NewAgentChoices` after a `NewAgentPick`, with the rules a pick
-/// carries; every argument JSON, `None` when one does not parse.
-pub fn new_agent_pick(
-    catalogue: Option<&str>,
-    chosen: Option<&str>,
-    pick: Option<&str>,
-) -> Option<String> {
-    let catalogue: ui_view::Catalogue = parse(catalogue)?;
-    let chosen: ui_view::NewAgentChoices = parse(chosen)?;
-    let pick: ui_view::NewAgentPick = parse(pick)?;
-    json(&ui_view::new_agent_pick(&catalogue, &chosen, &pick))
-}
-
-/// The step a run of setting up shows after `after`, a `SetupStep` as JSON
-/// or `None` from the start, in an `OnboardingState` as JSON.
-pub fn onboarding_next(
-    onboarding: Option<&str>,
-    after: Option<&str>,
-    finishing: bool,
-) -> Option<String> {
-    let onboarding: OnboardingState = parse(onboarding)?;
-    let after: Option<ui_view::SetupStep> = parse(after);
-    json(&ui_view::next_step(
-        &wire::Onboarding::from(&onboarding),
-        after,
-        finishing,
-    ))
-}
-
-/// The problems of a form's values, as the shared view checks them.
-pub fn form_problems(fields: Option<&str>, values: Option<&str>) -> Option<String> {
-    let fields: Vec<ui_view::FormField> = parse(fields)?;
-    let values: Vec<ui_view::FormValue> = parse(values)?;
-    json(&ui_view::form_problems(&fields, &values))
-}
-
-/// The agent's commands matching the word a draft ends in.
-pub fn command_matches(commands: Option<&str>, draft: &str) -> Option<String> {
-    let commands: Vec<ui_view::CommandView> = parse(commands)?;
-    json(&ui_view::command_matches(&commands, draft))
-}
-
-/// Whether `pasted`, arriving in a draft in one paste, joins it as one text
-/// attachment rather than as words.
-pub fn pastes_as_attachment(pasted: &str) -> bool {
-    ui_view::pastes_as_attachment(pasted)
-}
-
-/// The most an attachment may hold, in bytes.
-pub fn attachment_limit() -> u64 {
-    ui_view::ATTACHMENT_SIZE_LIMIT as u64
-}
-
-/// A fenced code block coloured by kind of token, as the shared view
-/// colours it for every client: the code, the fence's info string (its
-/// first word names the language) and whether this is the block still
-/// being written, the last of a message still streaming whose closing
-/// fence has not arrived. Answers a `HighlightedCode` as JSON, one line
-/// for each of the code's lines.
-///
-/// A result that is not `settled` is drawn as it is and asked for again
-/// soon (within a tenth of a second): a grammar is being built, or a
-/// streaming block's completed lines are being passed over, in the
-/// background. Callable from any thread; finished code is kept by content,
-/// so asking again for the same block costs a lookup.
-pub fn highlight_block(code: &str, info: &str, streaming: bool) -> Option<String> {
-    json(&ui_code::highlight_block(
-        ui_code::Highlighter::shared(),
-        code,
-        info,
-        streaming,
-    ))
-}
-
-/// A file's change coloured as the file at `path` is, from its hunks as an
-/// edit ask's card carries them (a `FilePatch`'s `[PatchHunk]` as JSON),
-/// each hunk coloured as a fragment of its own. Answers a `HighlightedCode`
-/// as JSON with one line for each of the hunks' lines, hunk after hunk;
-/// `None` when the hunks do not parse. Settles as [`highlight_block`] does.
-pub fn highlight_patch(path: &str, hunks: Option<&str>) -> Option<String> {
-    let hunks: Vec<ui_view::PatchHunk> = parse(hunks)?;
-    json(&ui_code::highlight_patch(
-        ui_code::Highlighter::shared(),
-        path,
-        &hunks,
-    ))
 }
 
 /// Starts the installation with its transport on a thread of its own and
@@ -656,12 +658,10 @@ pub fn attach_from_json(config: Option<&str>) -> Result<AmuxRuntime, String> {
     attach(&door)
 }
 
-/// Ensures amux is installed and answering, from `InstallOptions` as JSON,
-/// returning an `Installed` serialized as JSON.
+/// Ensures amux is installed and answering, as `StatelessRequest::Install`
+/// asks.
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
-pub fn install_from_json(options: Option<&str>) -> Result<String, String> {
-    let options: app_runtime::values::InstallOptions =
-        parse(options).ok_or_else(|| "the options are not InstallOptions".to_owned())?;
+fn install(options: InstallOptions) -> Result<Installed, String> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -673,24 +673,23 @@ pub fn install_from_json(options: Option<&str>) -> Result<String, String> {
     let outcome = runtime
         .block_on(installer::ensure(&options, |_| {}))
         .map_err(|error| error.to_string())?;
-    let installed = match outcome {
-        installer::Outcome::Running => app_runtime::values::Installed::Running,
-        installer::Outcome::Started => app_runtime::values::Installed::Started,
-        installer::Outcome::Installed { version } => {
-            app_runtime::values::Installed::Installed { version }
-        }
-    };
-    serde_json::to_string(&installed).map_err(|error| error.to_string())
+    Ok(match outcome {
+        installer::Outcome::Running => Installed::Running,
+        installer::Outcome::Started => Installed::Started,
+        installer::Outcome::Installed { version } => Installed::Installed { version },
+    })
 }
 
-/// Checks for a newer version of the Mac app, from an `UpdateCheck` as JSON,
-/// returning an `Option<AppUpdate>` serialized as JSON. Built wherever the
-/// installer is, though only the Mac app's bridge (`amux_check_for_update`)
-/// calls it.
+/// A phone hosts its installation; there is nothing to install.
+#[cfg(any(target_os = "ios", target_os = "android"))]
+fn install(_: InstallOptions) -> Result<Installed, String> {
+    Err("only a desktop app installs amux".to_owned())
+}
+
+/// Checks for a newer version of the app, as `StatelessRequest::CheckForUpdate`
+/// asks. Built wherever the installer is, though only the Mac app asks.
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
-pub fn check_for_update_from_json(check: Option<&str>) -> Result<String, String> {
-    let check: app_runtime::values::UpdateCheck =
-        parse(check).ok_or_else(|| "the check is not an UpdateCheck".to_owned())?;
+fn check_for_update(check: UpdateCheck) -> Result<Option<AppUpdate>, String> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -703,11 +702,16 @@ pub fn check_for_update_from_json(check: Option<&str>) -> Result<String, String>
     let staged = runtime
         .block_on(installer::update::check(&options))
         .map_err(|error| error.to_string())?;
-    let update = staged.map(|staged| app_runtime::values::AppUpdate {
+    Ok(staged.map(|staged| AppUpdate {
         version: staged.version,
         app: staged.app,
-    });
-    serde_json::to_string(&update).map_err(|error| error.to_string())
+    }))
+}
+
+/// A phone's app updates through its store.
+#[cfg(any(target_os = "ios", target_os = "android"))]
+fn check_for_update(_: UpdateCheck) -> Result<Option<AppUpdate>, String> {
+    Err("only the Mac app updates itself".to_owned())
 }
 
 /// How soon a stream from the daemon is opened again after it ends,
@@ -927,7 +931,9 @@ impl AmuxRuntime {
         self.shared.handle()
     }
 
-    fn act<T, F>(&self, act: F) -> u64
+    /// Starts `act` on the transport and answers the ticket its result
+    /// comes back under.
+    fn start<T, F>(&self, act: F) -> u64
     where
         T: Serialize,
         F: Future<Output = T> + Send + 'static,
@@ -937,36 +943,36 @@ impl AmuxRuntime {
 
     /// Runs an act on the hosted installation that names a profile, answering a
     /// profile id that does not parse without running it.
-    fn profile_act<T, F, Fut>(&self, profile: Option<&str>, act: F) -> u64
+    fn profile_act<T, F, Fut>(&self, profile: &str, act: F) -> u64
     where
         T: Serialize + Send + 'static,
         F: FnOnce(Arc<EmbeddedRuntime>, ProfileId) -> Fut,
         Fut: Future<Output = Answered<T>> + Send + 'static,
     {
-        match (profile_id(profile), self.embedded()) {
-            (Some(profile), Some(embedded)) => self.act(act(embedded.clone(), profile)),
+        match (profile_id(Some(profile)), self.embedded()) {
+            (Some(profile), Some(embedded)) => self.start(act(embedded.clone(), profile)),
             (None, _) => {
-                self.act(async { Answered::<T>::Err("the profile is not a profile id".into()) })
+                self.start(async { Answered::<T>::Err("the profile is not a profile id".into()) })
             }
-            (_, None) => self.act(async { Answered::<T>::Err(ATTACHED.into()) }),
+            (_, None) => self.start(async { Answered::<T>::Err(ATTACHED.into()) }),
         }
     }
 
     /// As [`Self::profile_act`], for an act on the installation's profiles,
     /// through whichever installation the app has: the list it left is posted
     /// before its answer.
-    fn profile_act_on_profiles<T, F, Fut>(&self, profile: Option<&str>, act: F) -> u64
+    fn profile_act_on_profiles<T, F, Fut>(&self, profile: &str, act: F) -> u64
     where
         T: Serialize + Send + 'static,
         F: FnOnce(client::Installation, ProfileId) -> Fut,
         Fut: Future<Output = Answered<T>> + Send + 'static,
     {
-        match profile_id(profile) {
+        match profile_id(Some(profile)) {
             Some(profile) => self
                 .shared
                 .act_on_profiles(act(self.shared.installation.clone(), profile)),
             None => {
-                self.act(async { Answered::<T>::Err("the profile is not a profile id".into()) })
+                self.start(async { Answered::<T>::Err("the profile is not a profile id".into()) })
             }
         }
     }
@@ -1081,11 +1087,62 @@ impl AmuxRuntime {
         }
     }
 
+    // --- requests -----------------------------------------------------------
+
+    /// Answers a `RuntimeRequest` as JSON at once, as `{"Ok": answer}` or
+    /// `{"Err": reason}`.
+    pub fn request(&self, request: Option<&str>) -> String {
+        respond(request, |request| {
+            match request {
+                RuntimeRequest::ListSources { profile } => self.list_sources(profile.as_deref()),
+                RuntimeRequest::SourcePolicyListed { profile } => {
+                    return ok(self.source_policy_listed(&profile));
+                }
+                RuntimeRequest::Discovered(found) => self.discovered(found),
+                RuntimeRequest::SetTelemetry(on) => self.set_telemetry(on),
+                RuntimeRequest::SetAutoReports(on) => self.set_auto_reports(on),
+                RuntimeRequest::Record { profile, event } => self.record(profile.as_deref(), event),
+                RuntimeRequest::CancelSignIn => self.cancel_sign_in(),
+            }
+            ok(())
+        })
+    }
+
+    /// Starts a `RuntimeAct` given as JSON and answers its ticket; a later
+    /// step hands over its `{"Ok": answer}` or `{"Err": reason}` under it,
+    /// after what it moved. An act that does not read is answered so too.
+    pub fn act(&self, act: Option<&str>) -> u64 {
+        let act = match read_request::<RuntimeAct>(act) {
+            Ok(act) => act,
+            Err(reason) => return self.start(async move { Answered::<()>::Err(reason) }),
+        };
+        match act {
+            RuntimeAct::CreateProfile => self.create_profile(),
+            RuntimeAct::DeleteProfile { profile } => self.delete_profile(&profile),
+            RuntimeAct::Bind {
+                profile,
+                cloud_url,
+                session_token,
+            } => self.bind(profile, cloud_url, session_token),
+            RuntimeAct::SignIn { profile, cloud_url } => self.sign_in(profile, cloud_url),
+            RuntimeAct::SignOut { profile } => self.sign_out(&profile),
+            RuntimeAct::TrustingProfiles { host_id } => self.trusting_profiles(host_id),
+            RuntimeAct::OfferPairing { profile } => self.offer_pairing(&profile),
+            RuntimeAct::AccessToken { profile } => self.access_token(&profile),
+            RuntimeAct::HostId { profile } => self.host_id(&profile),
+            RuntimeAct::WantNotifications { profile, key } => {
+                self.want_notifications(&profile, key)
+            }
+            RuntimeAct::RefreshEntitlement { profile } => self.refresh_entitlement(&profile),
+            RuntimeAct::Settings => self.settings(),
+            RuntimeAct::UpdateSettings(change) => self.update_settings(change),
+            RuntimeAct::WebSignInLink { profile, path } => self.web_sign_in_link(&profile, path),
+        }
+    }
+
     // --- the profile registry ----------------------------------------------
 
-    /// Creates a profile nobody has signed in on; the ticket answers
-    /// `{"Ok": ProfileView}` or `{"Err": ..}`.
-    pub fn create_profile(&self) -> u64 {
+    fn create_profile(&self) -> u64 {
         let installation = self.shared.installation.clone();
         self.shared.act_on_profiles(async move {
             view(
@@ -1096,9 +1153,7 @@ impl AmuxRuntime {
         })
     }
 
-    /// Deletes a profile by its id; the ticket answers `{"Ok": null}` or
-    /// `{"Err": ..}`.
-    pub fn delete_profile(&self, profile: Option<&str>) -> u64 {
+    fn delete_profile(&self, profile: &str) -> u64 {
         self.profile_act_on_profiles(profile, |installation, profile| async move {
             Answered::from(
                 installation
@@ -1110,12 +1165,7 @@ impl AmuxRuntime {
         })
     }
 
-    /// Binds a profile to an account with the opaque session token (`amux_...`)
-    /// obtained from the account service.
-    pub fn bind(&self, profile: Option<&str>, cloud_url: &str, session_token: &str) -> u64 {
-        let named = profile.map(str::to_owned);
-        let url = cloud_url.to_owned();
-        let token = session_token.to_owned();
+    fn bind(&self, named: Option<String>, url: String, token: String) -> u64 {
         let installation = self.shared.installation.clone();
         self.shared.act_on_profiles(async move {
             let profile = match named.map(|named| named.parse::<ProfileId>()) {
@@ -1145,13 +1195,12 @@ impl AmuxRuntime {
     /// ticket answers `{"Ok": ProfileView}` or `{"Err": ..}`.
     ///
     /// Starting a new sign-in cancels any previous in-flight sign-in.
-    pub fn sign_in(&self, profile: Option<&str>, cloud_url: Option<&str>) -> u64 {
+    fn sign_in(&self, named: Option<String>, cloud_url: Option<String>) -> u64 {
         use futures_util::{FutureExt as _, StreamExt as _};
         use wire::sign_in_event::Of;
 
         self.cancel_sign_in();
-        let named = profile.map(str::to_owned);
-        let url = cloud_url.unwrap_or_default().to_owned();
+        let url = cloud_url.unwrap_or_default();
         let installation = self.shared.installation.clone();
         let outbox = self.shared.outbox.clone();
         let ticket = outbox.tickets.fetch_add(1, Ordering::SeqCst) + 1;
@@ -1253,9 +1302,9 @@ impl AmuxRuntime {
         ticket
     }
 
-    /// Cancels any in-flight device sign-in started with [`AmuxRuntime::sign_in`],
+    /// Cancels any in-flight device sign-in started with [`RuntimeAct::SignIn`],
     /// closing the daemon stream so polling stops immediately.
-    pub fn cancel_sign_in(&self) {
+    fn cancel_sign_in(&self) {
         if let Some(active) = self
             .sign_in
             .lock()
@@ -1267,7 +1316,7 @@ impl AmuxRuntime {
     }
 
     /// Signs a profile out of its account; it stays tied to the account.
-    pub fn sign_out(&self, profile: Option<&str>) -> u64 {
+    fn sign_out(&self, profile: &str) -> u64 {
         self.profile_act_on_profiles(profile, |installation, profile| async move {
             let signed_out = async {
                 let listed = installation.list_profiles().await?;
@@ -1303,15 +1352,11 @@ impl AmuxRuntime {
 
     /// Every profile whose trust store holds a host, by its id as a JSON byte
     /// array, oldest first.
-    pub fn trusting_profiles(&self, host_id: Option<&str>) -> u64 {
-        let host_id: Option<Vec<u8>> = parse(host_id);
+    fn trusting_profiles(&self, host_id: Vec<u8>) -> u64 {
         let Some(embedded) = self.embedded().cloned() else {
-            return self.act(async { Answered::<()>::Err(ATTACHED.into()) });
+            return self.start(async { Answered::<()>::Err(ATTACHED.into()) });
         };
-        self.act(async move {
-            let Some(host_id) = host_id else {
-                return Answered::Err("the host id is not a byte array".into());
-            };
+        self.start(async move {
             Answered::from(embedded.trusting(&host_id).map(|profiles| {
                 profiles
                     .iter()
@@ -1323,7 +1368,7 @@ impl AmuxRuntime {
 
     /// Opens pairing mode on a profile and answers the link its QR code would
     /// carry; only a driving build offers one.
-    pub fn offer_pairing(&self, profile: Option<&str>) -> u64 {
+    fn offer_pairing(&self, profile: &str) -> u64 {
         self.profile_act(profile, |embedded, profile| async move {
             if !cfg!(feature = "debug-tools") {
                 return Answered::Err("only a driving build offers pairing".into());
@@ -1334,7 +1379,7 @@ impl AmuxRuntime {
 
     /// Keeps a source open for every listed agent of `profile`, and only for
     /// open chats on every other profile (or none when `profile` is `None`).
-    pub fn list_sources(&self, profile: Option<&str>) {
+    fn list_sources(&self, profile: Option<&str>) {
         let shown = profile_id(profile);
         // Switching opens and closes sources, which run on the pool.
         let _entered = self.handle().enter();
@@ -1344,8 +1389,8 @@ impl AmuxRuntime {
     }
 
     /// Whether every listed agent of a profile keeps a source open.
-    pub fn source_policy_listed(&self, profile: Option<&str>) -> bool {
-        profile_id(profile).is_some_and(|profile| {
+    fn source_policy_listed(&self, profile: &str) -> bool {
+        profile_id(Some(profile)).is_some_and(|profile| {
             self.embedded().is_some_and(|embedded| {
                 embedded.source_policy(profile).ok() == Some(SourcePolicy::Listed)
             })
@@ -1354,44 +1399,38 @@ impl AmuxRuntime {
 
     /// Hands over the whole set the phone's browser found, as `[Found]`, to
     /// every profile.
-    pub fn discovered(&self, found: Option<&str>) {
-        if let Some(found) = parse::<Vec<Found>>(found) {
-            let _entered = self.handle().enter();
-            if let Some(embedded) = self.embedded() {
-                embedded.discovered(found);
-            }
+    fn discovered(&self, found: Vec<Found>) {
+        let _entered = self.handle().enter();
+        if let Some(embedded) = self.embedded() {
+            embedded.discovered(found);
         }
     }
 
-    /// A bearer for a profile's account, which the profile refreshes.
-    pub fn access_token(&self, profile: Option<&str>) -> u64 {
+    /// A bearer for a profile's account: its stored session token.
+    fn access_token(&self, profile: &str) -> u64 {
         self.profile_act(profile, |embedded, profile| async move {
             Answered::from(embedded.access_token(profile).await)
         })
     }
 
     /// A profile's host id, which notifications for it are addressed to.
-    pub fn host_id(&self, profile: Option<&str>) -> u64 {
+    fn host_id(&self, profile: &str) -> u64 {
         self.profile_act(profile, |embedded, profile| async move {
             Answered::from(embedded.host_id(profile))
         })
     }
 
-    /// Says whether a profile wants notifications: `key` is a JSON byte array
-    /// or `"null"` to take the wish back.
-    pub fn want_notifications(&self, profile: Option<&str>, key: Option<&str>) -> u64 {
-        let key: Option<Option<Vec<u8>>> = parse(key);
+    /// Says whether a profile wants notifications: the key they are sealed
+    /// to, or none to take the wish back.
+    fn want_notifications(&self, profile: &str, key: Option<Vec<u8>>) -> u64 {
         self.profile_act(profile, |embedded, profile| async move {
-            let Some(key) = key else {
-                return Answered::Err("the key is not a byte array".into());
-            };
             Answered::from(embedded.want_notifications(profile, key))
         })
     }
 
     /// Asks the account service what a profile's account buys now, over its
     /// relay link.
-    pub fn refresh_entitlement(&self, profile: Option<&str>) -> u64 {
+    fn refresh_entitlement(&self, profile: &str) -> u64 {
         self.profile_act(profile, |embedded, profile| async move {
             Answered::from(embedded.refresh_entitlement(profile).await)
         })
@@ -1400,34 +1439,33 @@ impl AmuxRuntime {
     // --- analytics ---------------------------------------------------------
 
     /// The app's telemetry setting changed.
-    pub fn set_telemetry(&self, on: bool) {
+    fn set_telemetry(&self, on: bool) {
         if let Some(embedded) = self.embedded() {
             embedded.set_telemetry(on);
         }
     }
 
     /// The app's automatic-reports setting changed.
-    pub fn set_auto_reports(&self, on: bool) {
+    fn set_auto_reports(&self, on: bool) {
         if let Some(embedded) = self.embedded() {
             embedded.set_auto_reports(on);
         }
     }
 
-    /// Records what only the app sees, a `UsageEvent` as JSON, on `profile`,
-    /// or on every profile when `profile` is `None` or not hosted.
-    pub fn record(&self, profile: Option<&str>, event: Option<&str>) {
-        let (profile, event) = (profile_id(profile), parse::<UsageEvent>(event));
-        if let (Some(event), Some(embedded)) = (event, self.embedded()) {
-            embedded.record(profile, event);
+    /// Records what only the app sees on `profile`, or on every profile
+    /// when `profile` is `None` or not hosted.
+    fn record(&self, profile: Option<&str>, event: UsageEvent) {
+        if let Some(embedded) = self.embedded() {
+            embedded.record(profile_id(profile), event);
         }
     }
 
     // --- settings ----------------------------------------------------------
 
     /// The installation's everyday settings.
-    pub fn settings(&self) -> u64 {
+    fn settings(&self) -> u64 {
         let installation = self.shared.installation.clone();
-        self.act(async move {
+        self.start(async move {
             Answered::from(
                 installation
                     .get_settings()
@@ -1437,14 +1475,10 @@ impl AmuxRuntime {
         })
     }
 
-    /// Changes the installation's settings by a `SettingsChange` as JSON.
-    pub fn update_settings(&self, change: Option<&str>) -> u64 {
-        let change: Option<SettingsChange> = parse(change);
+    /// Changes the installation's settings.
+    fn update_settings(&self, change: SettingsChange) -> u64 {
         let installation = self.shared.installation.clone();
-        self.act(async move {
-            let Some(change) = change else {
-                return Answered::Err("the change is not a SettingsChange".into());
-            };
+        self.start(async move {
             Answered::from(
                 installation
                     .update_settings(change.into())
@@ -1456,10 +1490,10 @@ impl AmuxRuntime {
 
     /// A one-time link that signs the browser in to a profile's account and
     /// opens `path` on its account service.
-    pub fn web_sign_in_link(&self, profile: Option<&str>, path: Option<&str>) -> u64 {
-        let (profile, path) = (profile_id(profile), path.map(str::to_owned));
+    fn web_sign_in_link(&self, profile: &str, path: String) -> u64 {
+        let profile = profile_id(Some(profile));
         let installation = self.shared.installation.clone();
-        self.act(async move {
+        self.start(async move {
             let Some(profile) = profile else {
                 return Answered::Err("the profile is not a profile id".into());
             };
@@ -1467,7 +1501,7 @@ impl AmuxRuntime {
                 installation
                     .web_sign_in_link(wire::WebSignInLinkRequest {
                         profile_id: profile.as_bytes().to_vec(),
-                        path: path.unwrap_or_default(),
+                        path,
                     })
                     .await,
             )
@@ -1486,7 +1520,7 @@ impl AmuxRuntime {
 impl AmuxProfile {
     /// Starts an act on the profile; what it moved in the fleet is handed
     /// over before its answer.
-    fn act<T, F>(&self, act: F) -> u64
+    fn start<T, F>(&self, act: F) -> u64
     where
         T: Serialize + Send + 'static,
         F: Future<Output = T> + Send + 'static,
@@ -1513,59 +1547,127 @@ impl AmuxProfile {
         self.fleet
     }
 
+    // --- requests -----------------------------------------------------------
+
+    /// Answers a `ProfileRequest` as JSON at once, as `{"Ok": answer}` or
+    /// `{"Err": reason}`.
+    pub fn request(&self, request: Option<&str>) -> String {
+        respond(request, |request| {
+            match request {
+                ProfileRequest::FleetOpening => return ok(self.app.fleet_opening()),
+                ProfileRequest::Card(agent) => return ok(self.app.fleet_card(&agent)),
+                ProfileRequest::Family(agent) => return ok(self.app.family_header(&agent)),
+                ProfileRequest::SettleWarning(agent) => {
+                    return ok(self.app.settle_warning(&agent));
+                }
+                ProfileRequest::ToggleFamily(head) => self.toggle_family(&head),
+                ProfileRequest::Filter(filter) => self.filter(filter),
+                ProfileRequest::SetForeground(foreground) => self.set_foreground(foreground),
+                ProfileRequest::Dialling(hosts) => self.dialling(hosts),
+                ProfileRequest::WatchOnboarding => self.watch_onboarding(),
+            }
+            ok(())
+        })
+    }
+
+    /// Starts a `ProfileAct` given as JSON and answers its ticket; a later
+    /// step hands over its `{"Ok": answer}` or `{"Err": reason}` under it,
+    /// after what it moved in the fleet. An act that does not read is
+    /// answered so too.
+    pub fn act(&self, act: Option<&str>) -> u64 {
+        let act = match read_request::<ProfileAct>(act) {
+            Ok(act) => act,
+            Err(reason) => return self.start(async move { Answered::<()>::Err(reason) }),
+        };
+        match act {
+            ProfileAct::Dump { reason } => self.dump(reason),
+            ProfileAct::BeginPair(request) => self.begin_pair(request),
+            ProfileAct::ConfirmPair { token } => self.confirm_pair(token),
+            ProfileAct::AbandonPair { token } => self.abandon_pair(token),
+            ProfileAct::OfferSignIn { host_id } => self.offer_sign_in(host_id),
+            ProfileAct::AnswerSignInOffer(answer) => self.answer_sign_in_offer(answer),
+            ProfileAct::AnswerOnboarding(answer) => self.answer_onboarding(answer),
+            ProfileAct::OpenPairing { ttl_seconds } => self.open_pairing(ttl_seconds),
+            ProfileAct::ClosePairing => self.close_pairing(),
+            ProfileAct::Unpair { host_id } => self.unpair(host_id),
+            ProfileAct::Roster => self.roster(),
+            ProfileAct::CreateAgent(agent) => {
+                let app = self.app.clone();
+                self.start(async move { Answered::from(app.create_agent(&agent).await) })
+            }
+            ProfileAct::Directories {
+                host_id,
+                query,
+                limit,
+            } => {
+                let app = self.app.clone();
+                self.start(
+                    async move { Answered::from(app.directories(&host_id, &query, limit).await) },
+                )
+            }
+            ProfileAct::PinFolder {
+                host_id,
+                path,
+                pinned,
+            } => {
+                let app = self.app.clone();
+                self.start(
+                    async move { Answered::from(app.pin_folder(&host_id, &path, pinned).await) },
+                )
+            }
+            ProfileAct::AgentAct { agent, act } => {
+                let app = self.app.clone();
+                self.start(async move { Answered::from(app.agent_act(&agent, &act).await) })
+            }
+            ProfileAct::DeleteWarning(agent) => {
+                let app = self.app.clone();
+                self.start(async move { Answered::Ok(app.delete_warning(&agent).await) })
+            }
+            ProfileAct::HostCatalogue { host_id, provider } => {
+                let app = self.app.clone();
+                self.start(
+                    async move { Answered::from(app.host_catalogue(&host_id, &provider).await) },
+                )
+            }
+        }
+    }
+
     /// Writes a dump of the profile with the fleet's part and the record of
     /// every chat on screen.
-    pub fn dump(&self, reason: &str) -> u64 {
-        let reason = reason.to_owned();
+    fn dump(&self, reason: String) -> u64 {
         let app = self.app.clone();
-        self.act(async move { Answered::from(app.dump(&reason).await) })
+        self.start(async move { Answered::from(app.dump(&reason).await) })
     }
 
     /// Writes a person's report around the dump at `dump_path` and sends it
-    /// to the account the profile is signed in to.
+    /// to the account the profile is signed in to. Not a `ProfileAct`: the
+    /// frame is a screenshot's PNG, which crosses as bytes, as attachments
+    /// do, rather than as JSON.
     pub fn submit_report(&self, dump_path: &str, header: Vec<u8>, frame: Vec<u8>) -> u64 {
         let dump_path = dump_path.to_owned();
         let app = self.app.clone();
-        self.act(async move { Answered::from(app.submit_report(dump_path, header, frame).await) })
+        self.start(async move { Answered::from(app.submit_report(dump_path, header, frame).await) })
     }
 
-    /// Reaches and authenticates a machine by a `PairRequest` as JSON.
-    pub fn begin_pair(&self, request: Option<&str>) -> u64 {
-        let request: Option<PairRequest> = parse(request);
+    /// Reaches and authenticates a machine.
+    fn begin_pair(&self, request: PairRequest) -> u64 {
         let Some(embedded) = self.shared.embedded().cloned() else {
-            return self.act(async { Answered::<()>::Err(ATTACHED.into()) });
+            return self.start(async { Answered::<()>::Err(ATTACHED.into()) });
         };
         let id = self.profile;
-        self.act(async move {
-            let Some(request) = request else {
-                return Answered::Err("the request is not a PairRequest".into());
-            };
-            Answered::from(embedded.begin_pair(id, &request).await)
-        })
+        self.start(async move { Answered::from(embedded.begin_pair(id, &request).await) })
     }
 
-    /// Offers the paired machine whose host id `host_id` names, as a JSON byte
-    /// array, this profile's account.
-    pub fn offer_sign_in(&self, host_id: Option<&str>) -> u64 {
-        let host_id: Option<Vec<u8>> = parse(host_id);
+    /// Offers the paired machine `host_id` names this profile's account.
+    fn offer_sign_in(&self, host_id: Vec<u8>) -> u64 {
         let admin = self.app.client().admin();
-        self.act(async move {
-            let Some(host_id) = host_id else {
-                return Answered::Err("the host id is not a byte array".into());
-            };
-            Answered::from(admin.offer_sign_in(host_id).await)
-        })
+        self.start(async move { Answered::from(admin.offer_sign_in(host_id).await) })
     }
 
-    /// Answers a paired machine's offer of its account, a `SignInAnswer` as
-    /// JSON.
-    pub fn answer_sign_in_offer(&self, answer: Option<&str>) -> u64 {
-        let answer: Option<SignInAnswer> = parse(answer);
+    /// Answers a paired machine's offer of its account.
+    fn answer_sign_in_offer(&self, answer: SignInAnswer) -> u64 {
         let admin = self.app.client().admin();
-        self.act(async move {
-            let Some(answer) = answer else {
-                return Answered::Err("the answer is not a SignInAnswer".into());
-            };
+        self.start(async move {
             let answered = admin
                 .answer_sign_in_offer(wire::AnswerSignInOfferRequest {
                     host_id: answer.host_id,
@@ -1588,7 +1690,7 @@ impl AmuxProfile {
     }
 
     /// Follows the profile's setting up until the profile closes.
-    pub fn watch_onboarding(&self) {
+    fn watch_onboarding(&self) {
         let mut watch = self.onboarding.lock().unwrap_or_else(|p| p.into_inner());
         if watch.is_some() {
             return;
@@ -1611,16 +1713,11 @@ impl AmuxProfile {
         }));
     }
 
-    /// Tells the daemon what the person did with setting up this profile, an
-    /// `OnboardingAnswer` as JSON.
-    pub fn answer_onboarding(&self, answer: Option<&str>) -> u64 {
-        let answer: Option<OnboardingAnswer> = parse(answer);
+    /// Tells the daemon what the person did with setting up this profile.
+    fn answer_onboarding(&self, answer: OnboardingAnswer) -> u64 {
         let installation = self.shared.installation.clone();
         let id = self.profile;
-        self.act(async move {
-            let Some(answer) = answer else {
-                return Answered::Err("the answer is not an OnboardingAnswer".into());
-            };
+        self.start(async move {
             Answered::from(
                 installation
                     .answer_onboarding(wire::AnswerOnboardingRequest {
@@ -1634,8 +1731,8 @@ impl AmuxProfile {
     }
 
     /// Opens a pairing window on the profile and follows its status until
-    /// [`Self::close_pairing`].
-    pub fn open_pairing(&self, ttl_seconds: u64) -> u64 {
+    /// [`ProfileAct::ClosePairing`].
+    fn open_pairing(&self, ttl_seconds: u64) -> u64 {
         let admin = self.app.client().admin();
         {
             let mut watch = self.pairing.lock().unwrap_or_else(|p| p.into_inner());
@@ -1653,7 +1750,7 @@ impl AmuxProfile {
                 }));
             }
         }
-        self.act(async move {
+        self.start(async move {
             // One window is open at a time: a renewal replaces the one
             // before, which may already have ended.
             let _ = admin.cancel_pairing().await;
@@ -1670,7 +1767,7 @@ impl AmuxProfile {
     }
 
     /// Closes the profile's pairing window and stops following it.
-    pub fn close_pairing(&self) -> u64 {
+    fn close_pairing(&self) -> u64 {
         if let Some(watch) = self
             .pairing
             .lock()
@@ -1680,198 +1777,67 @@ impl AmuxProfile {
             watch.abort();
         }
         let admin = self.app.client().admin();
-        self.act(async move { Answered::from(admin.cancel_pairing().await) })
+        self.start(async move { Answered::from(admin.cancel_pairing().await) })
     }
 
-    /// Trusts the machine a pending pairing reached, named by its token as a
-    /// JSON byte array.
-    pub fn confirm_pair(&self, token: Option<&str>) -> u64 {
-        let token: Option<Vec<u8>> = parse(token);
+    /// Trusts the machine a pending pairing reached, named by its token.
+    fn confirm_pair(&self, token: Vec<u8>) -> u64 {
         let Some(embedded) = self.shared.embedded().cloned() else {
-            return self.act(async { Answered::<()>::Err(ATTACHED.into()) });
+            return self.start(async { Answered::<()>::Err(ATTACHED.into()) });
         };
         let id = self.profile;
-        self.act(async move {
-            let Some(token) = token else {
-                return Answered::Err("the token is not a byte array".into());
-            };
-            Answered::from(embedded.confirm_pair(id, &token).await.map(drop))
-        })
+        self.start(async move { Answered::from(embedded.confirm_pair(id, &token).await.map(drop)) })
     }
 
     /// Turns away the machine a pending pairing reached.
-    pub fn abandon_pair(&self, token: Option<&str>) -> u64 {
-        let token: Option<Vec<u8>> = parse(token);
+    fn abandon_pair(&self, token: Vec<u8>) -> u64 {
         let Some(embedded) = self.shared.embedded().cloned() else {
-            return self.act(async { Answered::<()>::Err(ATTACHED.into()) });
+            return self.start(async { Answered::<()>::Err(ATTACHED.into()) });
         };
         let id = self.profile;
-        self.act(async move {
-            let Some(token) = token else {
-                return Answered::Err("the token is not a byte array".into());
-            };
-            Answered::from(embedded.abandon_pair(id, &token).await)
-        })
+        self.start(async move { Answered::from(embedded.abandon_pair(id, &token).await) })
     }
 
-    /// Stops trusting a paired machine, by its host id as a JSON byte array.
-    pub fn unpair(&self, host_id: Option<&str>) -> u64 {
-        let host_id: Option<Vec<u8>> = parse(host_id);
+    /// Stops trusting a paired machine, by its host id.
+    fn unpair(&self, host_id: Vec<u8>) -> u64 {
         let Some(embedded) = self.shared.embedded().cloned() else {
-            return self.act(async { Answered::<()>::Err(ATTACHED.into()) });
+            return self.start(async { Answered::<()>::Err(ATTACHED.into()) });
         };
         let id = self.profile;
-        self.act(async move {
-            let Some(host_id) = host_id else {
-                return Answered::Err("the host id is not a byte array".into());
-            };
-            Answered::from(embedded.unpair(id, &host_id).await)
-        })
+        self.start(async move { Answered::from(embedded.unpair(id, &host_id).await) })
     }
 
     /// The profile's identity and the machines it trusts.
-    pub fn roster(&self) -> u64 {
+    fn roster(&self) -> u64 {
         let Some(embedded) = self.shared.embedded().cloned() else {
-            return self.act(async { Answered::<()>::Err(ATTACHED.into()) });
+            return self.start(async { Answered::<()>::Err(ATTACHED.into()) });
         };
         let id = self.profile;
-        self.act(async move { Answered::from(embedded.roster(id)) })
-    }
-
-    /// Starts an agent from a `NewAgent` as JSON.
-    pub fn create_agent(&self, agent: Option<&str>) -> u64 {
-        let agent: Option<NewAgent> = parse(agent);
-        let app = self.app.clone();
-        self.act(async move {
-            let Some(agent) = agent else {
-                return Answered::Err("the agent is not a NewAgent".into());
-            };
-            Answered::from(app.create_agent(&agent).await)
-        })
-    }
-
-    /// Where a host offers to start an agent, matching `query`, at most
-    /// `limit` of each.
-    pub fn directories(&self, host_id: Option<&str>, query: &str, limit: u32) -> u64 {
-        let host_id: Option<Vec<u8>> = parse(host_id);
-        let query = query.to_owned();
-        let app = self.app.clone();
-        self.act(async move {
-            let Some(host_id) = host_id else {
-                return Answered::Err("the host id is not a byte array".into());
-            };
-            Answered::from(app.directories(&host_id, &query, limit).await)
-        })
-    }
-
-    /// Pins or unpins `path` among a host's repositories.
-    pub fn pin_folder(&self, host_id: Option<&str>, path: &str, pinned: bool) -> u64 {
-        let host_id: Option<Vec<u8>> = parse(host_id);
-        let path = path.to_owned();
-        let app = self.app.clone();
-        self.act(async move {
-            let Some(host_id) = host_id else {
-                return Answered::Err("the host id is not a byte array".into());
-            };
-            Answered::from(app.pin_folder(&host_id, &path, pinned).await)
-        })
-    }
-
-    /// Renames, stops or deletes an agent, named by its `AgentKey`, with an
-    /// `AgentAct`, both as JSON.
-    pub fn agent_act(&self, agent: Option<&str>, act: Option<&str>) -> u64 {
-        let agent: Option<AgentKey> = parse(agent);
-        let act: Option<AgentAct> = parse(act);
-        let app = self.app.clone();
-        self.act(async move {
-            let (Some(agent), Some(act)) = (agent, act) else {
-                return Answered::Err("the agent or the act is not readable".into());
-            };
-            Answered::from(app.agent_act(&agent, &act).await)
-        })
-    }
-
-    /// What deleting an agent does to its workspace, as the agent's host
-    /// previews it: `Unknown` when the host could not be asked, `null` when
-    /// the workspace stays.
-    pub fn delete_warning(&self, agent: Option<&str>) -> u64 {
-        let agent: Option<AgentKey> = parse(agent);
-        let app = self.app.clone();
-        self.act(async move {
-            let Some(agent) = agent else {
-                return Answered::Err("the agent is not readable".into());
-            };
-            Answered::Ok(app.delete_warning(&agent).await)
-        })
-    }
-
-    /// What a provider, by its id as a JSON string ("claude", "codex", an
-    /// ACP agent's), offers on a host with no agent running there.
-    pub fn host_catalogue(&self, host_id: Option<&str>, provider: Option<&str>) -> u64 {
-        let host_id: Option<Vec<u8>> = parse(host_id);
-        let provider: Option<String> = parse(provider);
-        let app = self.app.clone();
-        self.act(async move {
-            let Some(host_id) = host_id else {
-                return Answered::Err("the host id is not a byte array".into());
-            };
-            let Some(provider) = provider else {
-                return Answered::Err("the provider is not a provider id".into());
-            };
-            Answered::from(app.host_catalogue(&host_id, &provider).await)
-        })
+        self.start(async move { Answered::from(embedded.roster(id)) })
     }
 
     /// The app leaving (`false`) or returning to (`true`) the foreground.
-    pub fn set_foreground(&self, foreground: bool) {
+    fn set_foreground(&self, foreground: bool) {
         let _entered = self.shared.handle().enter();
         self.app.set_foreground(foreground);
     }
 
-    // --- the fleet ---------------------------------------------------------
-
-    /// The fleet whole as a JSON `FleetDelta`.
-    pub fn fleet_opening(&self) -> Option<String> {
-        json(&self.app.fleet_opening())
-    }
-
-    /// Lists a family's members under its root, or folds them away again.
-    pub fn fleet_toggle_family(&self, root: Option<&str>) {
-        let Some(root) = parse::<Vec<u8>>(root) else {
-            return;
-        };
-        self.app.toggle_family(&root);
+    /// Lists a family's members under its head, or folds them away again.
+    fn toggle_family(&self, head: &AgentKey) {
+        self.app.toggle_family(&head.agent);
         self.shared.outbox.redraw(self.fleet, 0);
     }
 
-    /// Narrows home's list to what a `FleetFilter`, as JSON, keeps.
-    pub fn fleet_filter(&self, filter: Option<&str>) {
-        let filter: ui_view::FleetFilter = parse(filter).unwrap_or_default();
+    /// The hosts the app is still dialling since it last came forward.
+    fn dialling(&self, hosts: Vec<Vec<u8>>) {
+        self.app.set_dialling(hosts);
+        self.shared.outbox.redraw(self.fleet, 0);
+    }
+
+    /// Narrows home's list to what `filter` keeps.
+    fn filter(&self, filter: ui_view::FleetFilter) {
         self.app.set_filter(filter);
         self.shared.outbox.redraw(self.fleet, 0);
-    }
-
-    /// One agent's `FleetCard` as JSON, or `"null"` when not listed; `None`
-    /// when `agent` does not parse.
-    pub fn fleet_card(&self, agent: Option<&str>) -> Option<String> {
-        let agent: AgentKey = parse(agent)?;
-        json(&self.app.fleet_card(&agent))
-    }
-
-    /// The `FamilyHeader` over an agent's chat as JSON, or `"null"`; `None`
-    /// when `agent` does not parse.
-    pub fn fleet_family(&self, agent: Option<&str>) -> Option<String> {
-        let agent: AgentKey = parse(agent)?;
-        json(&self.app.family_header(&agent))
-    }
-
-    /// What settling an agent costs, as a JSON `SettleWarning`, or `"null"`
-    /// for an agent the fleet does not hold; `None` when `agent` does not
-    /// parse. Ask before settling when it cuts work short or ends a
-    /// conversation nothing resumes.
-    pub fn fleet_settle_warning(&self, agent: Option<&str>) -> Option<String> {
-        let agent: AgentKey = parse(agent)?;
-        json(&self.app.settle_warning(&agent))
     }
 
     /// Opens a chat on a fleet agent, named by its `AgentKey` as JSON: its
@@ -1939,94 +1905,66 @@ impl AmuxChat {
         drop(self);
     }
 
-    /// Why an attachment of `size` bytes would be refused before anything
-    /// of it is read or stored, as a JSON string naming the file; `"null"`
-    /// when it may go.
-    pub fn attachment_refusal(&self, name: &str, mime: &str, size: u64) -> Option<String> {
-        self.read(|chat| json(&chat.attachment_refusal(name, mime, size)))
+    // --- requests -----------------------------------------------------------
+
+    /// Answers a `ChatRequest` as JSON at once, as `{"Ok": answer}` or
+    /// `{"Err": reason}`. Reads run inside the runtime, so one that starts a
+    /// fetch can spawn it.
+    pub fn request(&self, request: Option<&str>) -> String {
+        respond(request, |request| {
+            self.read(|chat| {
+                match request {
+                    ChatRequest::Opening => return ok(chat.opening()),
+                    ChatRequest::KeptDraft => return ok(chat.kept_draft()),
+                    ChatRequest::RowsFor(keys) => return ok(chat.rows_for(&keys)),
+                    ChatRequest::DraftOf(input_id) => return ok(chat.draft_of(&input_id)),
+                    ChatRequest::AttachmentRefusal { name, mime, size } => {
+                        return ok(chat.attachment_refusal(&name, &mime, size));
+                    }
+                    ChatRequest::BlobFailed(hash) => return ok(chat.blob_failed(&hash)),
+                    ChatRequest::ReviewPage => {
+                        return ok(chat.review_page().map(|page| page.read()));
+                    }
+                    ChatRequest::ReviewAnchor { from, to } => {
+                        return ok(chat
+                            .review_page()
+                            .and_then(|page| page.anchor(from as usize, to as usize)));
+                    }
+                    ChatRequest::Follow(following) => chat.follow(following),
+                    ChatRequest::KeepDraft(draft) => chat.keep_draft(&draft),
+                    ChatRequest::ToggleRun(member) => chat.toggle_run(&member),
+                    ChatRequest::ToggleGroup(member) => chat.toggle_group(&member),
+                    ChatRequest::ToggleTurn(turn) => chat.toggle_turn_id(turn),
+                    ChatRequest::Discard(input_id) => chat.discard(&input_id),
+                    ChatRequest::FetchBlob(hash) => chat.fetch_blob(&hash),
+                    ChatRequest::ChooseInReview(choice) => {
+                        if let Some(page) = chat.review_page() {
+                            page.choose(choice);
+                        }
+                    }
+                    ChatRequest::CloseReview => chat.close_review(),
+                }
+                ok(())
+            })
+        })
     }
 
-    /// The chat whole as a JSON `ChatDelta`.
-    pub fn opening(&self) -> Option<String> {
-        self.read(|chat| json(&chat.opening()))
-    }
-
-    /// Tells the chat whether the reader is at the newest row.
-    pub fn follow(&self, following: bool) {
-        self.read(|chat| chat.follow(following));
-    }
-
-    /// The `Draft` this device kept for the agent when the chat opened, as
-    /// JSON (`"null"` when none).
-    pub fn kept_draft(&self) -> Option<String> {
-        self.read(|chat| json(&chat.kept_draft()))
-    }
-
-    /// Keeps a `Draft`, as JSON, with this device's daemon.
-    pub fn keep_draft(&self, draft: Option<&str>) {
-        let Some(draft) = parse::<Draft>(draft) else {
-            return;
-        };
-        self.read(|chat| chat.keep_draft(&draft));
-    }
-
-    /// `[Row]` for these keys (a JSON array of strings), in order.
-    pub fn rows_for(&self, keys: Option<&str>) -> Option<String> {
-        let keys: Vec<Key> = parse(keys).unwrap_or_default();
-        self.read(|chat| json(&chat.rows_for(&keys)))
-    }
-
-    /// Opens or closes the run the row `member` belongs to.
-    pub fn toggle_run(&self, member: &str) {
-        self.read(|chat| chat.toggle_run(member));
-    }
-
-    /// Opens or closes the group of calls that opened agents the row `member`
-    /// belongs to.
-    pub fn toggle_group(&self, member: &str) {
-        self.read(|chat| chat.toggle_group(member));
-    }
-
-    /// Opens or closes a finished turn by its id, as its
-    /// `TurnLine` row names it; a turn whose work is not held is read in
-    /// behind, its rows arriving in later deltas.
-    pub fn toggle_turn_id(&self, turn: u64) {
-        self.read(|chat| chat.toggle_turn_id(turn));
-    }
-
-    /// Starts a `ChatAct`, as JSON, on the chat.
+    /// Starts a `ChatAct` given as JSON and answers its ticket; a later step
+    /// hands over its `{"Ok": answer}` or `{"Err": reason}` under it, after
+    /// what it moved in the chat. An act that does not read is answered so
+    /// too.
     pub fn act(&self, act: Option<&str>) -> u64 {
-        let chat_act: Option<ChatAct> = parse(act);
+        let act = read_request::<ChatAct>(act);
         self.start_act(|chat| async move {
-            match chat_act {
-                Some(chat_act) => acted(&chat, chat_act).await,
-                None => answer(Answered::<()>::Err("the act is not a ChatAct".into())),
+            match act {
+                Ok(act) => acted(&chat, act).await,
+                Err(reason) => Answered::Err(reason),
             }
         })
     }
 
-    /// A queued or sent prompt as the `Draft` it came from, as JSON.
-    pub fn draft_of(&self, input_id: Option<&str>) -> Option<String> {
-        let id: Vec<u8> = parse(input_id).unwrap_or_default();
-        self.read(|chat| json(&chat.draft_of(&id)))
-    }
-
-    /// Forgets a not-confirmed input.
-    pub fn discard(&self, input_id: Option<&str>) {
-        let id: Vec<u8> = parse(input_id).unwrap_or_default();
-        self.read(|chat| chat.discard(&id));
-    }
-
-    /// Asks the agent's host which files changed for `comparison` (a JSON
-    /// `Comparison`), as the overview opens.
-    pub fn open_overview(&self, comparison: Option<&str>) -> u64 {
-        let comparison: Comparison = parse(comparison).unwrap_or_default();
-        self.start_act(
-            move |chat| async move { Answered::from(chat.open_overview(comparison).await) },
-        )
-    }
-
-    /// Stores bytes to attach to a prompt.
+    /// Stores bytes to attach to a prompt. Not a `ChatAct`: the bytes cross
+    /// as bytes rather than as a JSON array of numbers.
     pub fn put_blob(&self, bytes: Vec<u8>, name: &str, mime: &str) -> u64 {
         let name = name.to_owned();
         let mime = mime.to_owned();
@@ -2035,211 +1973,67 @@ impl AmuxChat {
         })
     }
 
-    /// An attachment's bytes, by its hash as a JSON byte array, once fetched.
+    /// An attachment's bytes, by its hash as a JSON byte array, once
+    /// fetched; asking starts the fetch. Not a `ChatRequest`, for the same
+    /// reason as [`AmuxChat::put_blob`].
     pub fn blob(&self, hash: Option<&str>) -> Option<Arc<[u8]>> {
         let hash: Vec<u8> = parse(hash).unwrap_or_default();
         self.read(|chat| chat.blob(&hash))
     }
-
-    /// Whether fetching an attachment's bytes failed, by its hash as a JSON
-    /// byte array.
-    pub fn blob_failed(&self, hash: Option<&str>) -> bool {
-        let hash: Vec<u8> = parse(hash).unwrap_or_default();
-        self.chat.blob_failed(&hash)
-    }
-
-    /// Fetches an attachment's bytes again, after a failure.
-    pub fn fetch_blob(&self, hash: Option<&str>) {
-        let hash: Vec<u8> = parse(hash).unwrap_or_default();
-        self.read(|chat| chat.fetch_blob(&hash));
-    }
-
-    // --- the review page -----------------------------------------------------
-    //
-    // The agent's review page open on the chat: from `review_open` the
-    // chat's deltas carry the page whole whenever it moved (`review`), until
-    // `review_close`. The app draws the page as handed: it asks for the
-    // bodies the page lists in `to_fetch`, for more context from a gap's
-    // asks, and turns a selection of rows into an anchor here. Acts answer
-    // by ticket with a `ReviewOutcome`, after the step that hands over what
-    // they moved. The chip comes with the chat's frame (`review_chip`), and
-    // a send with the review is the chat's `SendWithReview` act. A review
-    // sent into the chat opens its round by `review_round`, apart from the
-    // page.
-
-    /// Starts an act on the chat's open review page.
-    fn page_act<F, Fut>(&self, act: F) -> u64
-    where
-        F: FnOnce(Arc<ReviewSession>) -> Fut + Send + 'static,
-        Fut: Future<Output = ReviewOutcome> + Send + 'static,
-    {
-        self.start_act(move |chat| async move {
-            match chat.review_page() {
-                Some(page) => act(page).await,
-                None => ReviewOutcome::Failed("no review page is open on the chat".into()),
-            }
-        })
-    }
-
-    /// Opens the agent's review page on the chat, or opens the open page's
-    /// review again. `base_branch` (`None` to keep the review's) picks its
-    /// base anew; `refresh` takes a snapshot even with drafts, moving them
-    /// onto it. The ticket answers a `ReviewOutcome`; the page itself comes
-    /// with the chat's deltas, and says too what the open learned.
-    pub fn review_open(&self, base_branch: Option<&str>, refresh: bool) -> u64 {
-        let base_branch = base_branch.map(str::to_owned);
-        self.start_act(move |chat| async move { chat.open_review(base_branch, refresh).await })
-    }
-
-    /// Opens the round a review sent into the chat closed: `sent` is the
-    /// `SentReviewRef` its attachment draws with, as JSON. The ticket
-    /// answers the round's `ReviewPage`, its whole diff and the comments it
-    /// sent, read from the agent's host (or with the host out of reach, from
-    /// what was loaded, saying so: with none of it loaded, a page with no
-    /// header and only that banner), or JSON null when the message closed no
-    /// round or the host no longer holds it, and the chip shows its text
-    /// instead. It opens no page on the chat and moves none open there.
-    pub fn review_round(&self, sent: Option<&str>) -> u64 {
-        let sent: Option<SentRound> = parse(sent);
-        self.start_act(move |chat| async move {
-            let sent = sent?;
-            chat.review_round(&sent.review_id, &sent.input_id).await
-        })
-    }
-
-    /// Fetches file bodies for the view the page shows: `paths` as a JSON
-    /// array of strings, those on screen first, or `None` for every file the
-    /// page lists in `to_fetch`. The page moves as each batch lands; the
-    /// ticket answers a `ReviewOutcome` once all have.
-    pub fn review_files(&self, paths: Option<&str>) -> u64 {
-        let paths: Option<Vec<String>> = match paths {
-            None => Some(Vec::new()),
-            paths => parse(paths),
-        };
-        self.page_act(move |page| async move {
-            match paths {
-                Some(paths) => page.files(paths).await,
-                None => ReviewOutcome::Failed("the paths are not a JSON array of strings".into()),
-            }
-        })
-    }
-
-    /// Loads more context: a `ReviewContextAsk` as JSON, one of a gap's
-    /// asks. The gap draws as loading until the lines arrive; the ticket
-    /// answers a `ReviewOutcome`.
-    pub fn review_context(&self, ask: Option<&str>) -> u64 {
-        let ask: Option<ReviewContextAsk> = parse(ask);
-        self.page_act(move |page| async move {
-            match ask {
-                Some(ask) => page.context(ask).await,
-                None => ReviewOutcome::Failed("the ask is not a ReviewContextAsk".into()),
-            }
-        })
-    }
-
-    /// Changes the review at the agent's host: a JSON array of
-    /// `ReviewChange`, made all or none. Works with no page open too, as the
-    /// chip's discard does. The ticket answers a `ReviewOutcome`.
-    pub fn review_edit(&self, changes: Option<&str>) -> u64 {
-        let changes: Option<Vec<ReviewChange>> = parse(changes);
-        self.start_act(move |chat| async move {
-            match changes {
-                Some(changes) => chat.edit_review(changes).await,
-                None => ReviewOutcome::Failed("the changes are not ReviewChanges".into()),
-            }
-        })
-    }
-
-    /// Takes a `ReviewChoice`, as JSON: a view switched to, a file folded or
-    /// opened, an outdated comment opened or folded. The next step hands
-    /// over the page drawn so. Nothing happens with no page open or a
-    /// choice that does not parse.
-    pub fn review_choose(&self, choice: Option<&str>) {
-        let Some(choice) = parse::<ReviewChoice>(choice) else {
-            return;
-        };
-        self.read(|chat| {
-            if let Some(page) = chat.review_page() {
-                page.choose(choice);
-            }
-        });
-    }
-
-    /// The open review page as a `ReviewPage`, or JSON null with none open:
-    /// for a model opening on a page already open. It is the page handed
-    /// over from then, which anchors count rows of.
-    pub fn review_page(&self) -> Option<String> {
-        self.read(|chat| json(&chat.review_page().map(|page| page.read())))
-    }
-
-    /// Where a comment on a selection of the page's rows goes: the rows from
-    /// index `from` to `to`, in either order, of the page handed over last,
-    /// as a `ReviewAnchor` for a `Comment` change; JSON null for a selection
-    /// with no line, across files, or with no page open.
-    pub fn review_anchor(&self, from: u32, to: u32) -> Option<String> {
-        self.read(|chat| {
-            json(
-                &chat
-                    .review_page()
-                    .and_then(|page| page.anchor(from as usize, to as usize)),
-            )
-        })
-    }
-
-    /// Closes the review page open on the chat: it stops following the
-    /// agent's row, and no delta carries it again. Its acts in flight are
-    /// answered all the same.
-    pub fn review_close(&self) {
-        self.read(|chat| chat.close_review());
-    }
 }
 
-/// What a sent review's attachment names of its round, as the chat's rows
-/// carry it (`SentReviewRef`).
-#[derive(Deserialize)]
-struct SentRound {
-    review_id: Vec<u8>,
-    input_id: Vec<u8>,
-}
-
-/// Runs an act on the chat and answers it as JSON.
-async fn acted(chat: &Chat, act: ChatAct) -> serde_json::Value {
+/// Runs an act on the chat and answers it.
+async fn acted(chat: &Arc<Chat>, act: ChatAct) -> Reply {
     match act {
-        ChatAct::Send(draft) => answer(Answered::Ok(chat.send(&draft).await)),
-        ChatAct::SendWithReview(draft) => {
-            answer(Answered::from(chat.send_with_review(&draft).await))
-        }
-        ChatAct::Command(draft) => answer(chat.command(&draft).await),
+        ChatAct::Send(draft) => ok(chat.send(&draft).await),
+        ChatAct::SendWithReview(draft) => answered(chat.send_with_review(&draft).await),
+        ChatAct::Command(draft) => ok(chat.command(&draft).await),
         ChatAct::Answer { ask, choice, note } => {
-            answer(chat.answer_choice(&ask, choice as usize, &note).await)
+            ok(chat.answer_choice(&ask, choice as usize, &note).await)
         }
-        ChatAct::AnswerForm { ask, values } => answer(chat.answer_form(&ask, &values).await),
+        ChatAct::AnswerForm { ask, values } => ok(chat.answer_form(&ask, &values).await),
         ChatAct::AnswerQuestions { ask, responses } => {
-            answer(chat.answer_questions(&ask, &responses).await)
+            ok(chat.answer_questions(&ask, &responses).await)
         }
         ChatAct::ReplyInstead { ask, reply, so_far } => {
-            answer(chat.reply_instead(&ask, &reply, &so_far).await)
+            ok(chat.reply_instead(&ask, &reply, &so_far).await)
         }
-        ChatAct::ChangeSetting(change) => answer(chat.change_setting(&change).await),
-        ChatAct::Withdraw(id) => answer(chat.withdraw(&id).await),
-        ChatAct::SendNow(id) => answer(chat.send_now(&id).await),
-        ChatAct::Resend(id) => answer(chat.resend(&id).await),
-        ChatAct::Interrupt => answer(chat.interrupt().await),
-        ChatAct::StopJob(key) => answer(chat.stop_job(&key).await),
-        ChatAct::Resume(draft) => answer(chat.resume_with(&draft).await),
-        ChatAct::PageOlder => answer(chat.page_older().await),
+        ChatAct::ChangeSetting(change) => ok(chat.change_setting(&change).await),
+        ChatAct::Withdraw(id) => ok(chat.withdraw(&id).await),
+        ChatAct::SendNow(id) => ok(chat.send_now(&id).await),
+        ChatAct::Resend(id) => ok(chat.resend(&id).await),
+        ChatAct::Interrupt => ok(chat.interrupt().await),
+        ChatAct::StopJob(key) => ok(chat.stop_job(&key).await),
+        ChatAct::Resume(draft) => ok(chat.resume_with(&draft).await),
+        ChatAct::PageOlder => ok(chat.page_older().await),
+        ChatAct::OpenOverview(comparison) => answered(chat.open_overview(comparison).await),
+        ChatAct::OpenReview {
+            base_branch,
+            refresh,
+        } => ok(chat.open_review(base_branch, refresh).await),
+        ChatAct::ReviewFiles(paths) => ok(match chat.review_page() {
+            Some(page) => page.files(paths).await,
+            None => no_review_page(),
+        }),
+        ChatAct::ReviewContext(ask) => ok(match chat.review_page() {
+            Some(page) => page.context(ask).await,
+            None => no_review_page(),
+        }),
+        ChatAct::EditReview(changes) => ok(chat.edit_review(changes).await),
+        ChatAct::ReviewRound(sent) => ok(chat.review_round(&sent.review_id, &sent.input_id).await),
     }
 }
 
-fn answer(value: impl Serialize) -> serde_json::Value {
-    serde_json::to_value(value).unwrap_or_default()
+/// What an act on the review page answers with none open on the chat.
+fn no_review_page() -> ReviewOutcome {
+    ReviewOutcome::Failed("no review page is open on the chat".into())
 }
 
 #[cfg(test)]
 mod tests {
     use std::time::{Duration, Instant};
 
-    use super::*;
+    use super::{request as request_of, *};
 
     /// An outbox on its own, counting its rings.
     fn outbox() -> (Arc<Outbox>, Arc<AtomicU64>) {
@@ -2302,16 +2096,58 @@ mod tests {
     }
 
     #[test]
-    fn version_and_stateless_helpers_match_shared_rules() {
+    fn version_and_stateless_requests_match_shared_rules() {
         let v = version();
         assert!(v.starts_with(node::version()));
         assert_eq!(v.ends_with("+debug-tools"), cfg!(feature = "debug-tools"));
-        assert_eq!(agent_name_problem("fix-login").as_deref(), Some("null"));
-        assert_eq!(agent_name_problem("").as_deref(), Some("\"Empty\""));
-        assert_eq!(attachment_limit(), wire::ATTACHMENT_SIZE_LIMIT as u64);
-        assert!(pastes_as_attachment(&"line\n".repeat(8)));
-        assert!(!pastes_as_attachment("two\nlines"));
+        let asked =
+            |request: StatelessRequest| request_of(Some(&serde_json::to_string(&request).unwrap()));
+        assert_eq!(
+            asked(StatelessRequest::AgentNameProblem("fix-login".into())),
+            r#"{"Ok":null}"#
+        );
+        assert_eq!(
+            asked(StatelessRequest::AgentNameProblem(String::new())),
+            r#"{"Ok":"Empty"}"#
+        );
+        assert_eq!(
+            asked(StatelessRequest::AttachmentLimit),
+            format!(r#"{{"Ok":{}}}"#, wire::ATTACHMENT_SIZE_LIMIT)
+        );
+        assert_eq!(
+            asked(StatelessRequest::PastesAsAttachment("line\n".repeat(8))),
+            r#"{"Ok":true}"#
+        );
+        assert_eq!(
+            asked(StatelessRequest::PastesAsAttachment("two\nlines".into())),
+            r#"{"Ok":false}"#
+        );
+        assert_eq!(
+            asked(StatelessRequest::SubscriptionsPage(
+                app_runtime::values::PurchaseSource::PlayStore
+            )),
+            r#"{"Ok":"https://play.google.com/store/account/subscriptions?package=sh.amux.android"}"#
+        );
+        assert_eq!(
+            asked(StatelessRequest::SubscriptionsPage(
+                app_runtime::values::PurchaseSource::Web
+            )),
+            r#"{"Ok":null}"#
+        );
         assert_eq!(from_hex("0a1bff"), Some(vec![0x0a, 0x1b, 0xff]));
         assert_eq!(from_hex("zz"), None);
+    }
+
+    #[test]
+    fn a_request_that_does_not_read_answers_why() {
+        let answered: serde_json::Value =
+            serde_json::from_str(&request_of(Some(r#"{"Nonsense":1}"#))).unwrap();
+        let reason = answered["Err"].as_str().expect("an error");
+        assert!(
+            reason.starts_with("the request is not a StatelessRequest"),
+            "{reason}"
+        );
+        let answered: serde_json::Value = serde_json::from_str(&request_of(None)).unwrap();
+        assert!(answered["Err"].is_string());
     }
 }

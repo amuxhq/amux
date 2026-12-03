@@ -15,6 +15,7 @@ import sh.amux.core.runtime.BridgeException
 import sh.amux.core.runtime.NativeBridge
 import sh.amux.core.runtime.Runtime
 import sh.amux.values.ProfileView
+import sh.amux.values.RuntimeAct
 import sh.amux.values.StartConfig
 
 /**
@@ -69,7 +70,7 @@ class ReleaseLaunchTest {
             val profiles = listed.get(30, TimeUnit.SECONDS)
             assertEquals("a fresh installation holds one profile", 1, profiles.size)
 
-            val created = runBlocking { runtime.createProfile() }.getOrThrow()
+            val created = runBlocking { runtime.act<ProfileView>(RuntimeAct.CreateProfile) }.getOrThrow()
             assertNotEquals(profiles.single().id, created.id)
 
             try {

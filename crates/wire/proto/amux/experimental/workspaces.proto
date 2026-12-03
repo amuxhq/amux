@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package amux.experimental;
 
+import "amux/v1/records.proto";
+
 // The workspaces experiment, at version workspaces/1.
 //
 // amux.experimental holds the shapes of experiments: features shipped while
@@ -37,4 +39,49 @@ enum WorkspaceKind {
   WORKSPACE_KIND_GIT = 2;
   // A wt tree.
   WORKSPACE_KIND_WT = 3;
+}
+
+// The experiment's calls. A host service, answered by the agent's host for
+// its own agents while it runs the experiment; anything else is answered
+// UNIMPLEMENTED, which says nothing would go. Who may ask is who may
+// delete: a person, or an agent about its own direct children.
+service Workspaces1 {
+  // What deleting the agent now would take with it. Changes nothing.
+  rpc PreviewDelete(WorkspacesPreviewDeleteRequest) returns (WorkspacesPreviewDeleteResponse);
+}
+
+message WorkspacesPreviewDeleteRequest {
+  bytes agent_id = 1;
+}
+
+message WorkspacesPreviewDeleteResponse {
+  // Whether this delete removes the agent's workspace: its host made it and
+  // no agent outside this one's family still works in it.
+  bool removes_workspace = 1;
+  // The branch checked out there; absent on a detached head.
+  optional string branch = 2;
+  // Commits on that branch no other branch, tag or remote-tracking ref
+  // holds, its own upstream aside: zero is when the branch goes with the
+  // workspace, by the same rule the removal applies. Absent when it could
+  // not be counted.
+  optional uint32 own_commits = 3;
+  // The working tree against HEAD, untracked files included.
+  amux.v1.ChangeTotals uncommitted = 4;
+}
+
+// A delete's consent to lose the uncommitted changes in the agent's
+// workspace when the delete removes it, as
+// `DeleteAgentRequest.experimental["workspaces/1"]` carries it. A client
+// sends it only after warning the person, with what PreviewDelete
+// answered, and their confirming. A workspace its host made is removed
+// with its last agent; without this, a workspace with changes stays on
+// disk and stops being amux's, so nothing is lost. The host checks for
+// changes itself when it removes the workspace. The consent counts when
+// every other agent in the workspace descends from this one, and then
+// holds until the workspace is removed or gains an agent, so children
+// going with their parent are covered. Deletes amux makes itself
+// (retention, children going with their parent) never send it.
+message WorkspacesDeleteConsent {
+  // The person agreed to lose the workspace's uncommitted changes.
+  bool discard_changes = 1;
 }

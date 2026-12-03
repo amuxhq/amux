@@ -660,6 +660,7 @@ mod tests {
                 incarnation_end: Some(wire::IncarnationEnd {
                     cause: wire::ExitCause::Suspended as i32,
                     detail: None,
+                    ..Default::default()
                 }),
                 ..Step::default()
             })
@@ -673,7 +674,7 @@ mod tests {
             agent: AGENT,
             bootstrap: Some(wire::Bootstrap {
                 of: Some(wire::bootstrap::Of::Prompt(wire::PromptSubmission {
-                    continued: false,
+                    experimental: Default::default(),
                     input_id: b"typed".to_vec(),
                     prompt: Some(wire::PromptInput {
                         text: "carry on".into(),

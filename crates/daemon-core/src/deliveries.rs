@@ -437,7 +437,6 @@ impl Daemon {
             .agent(&AgentKey::new(self.store.own_host(), row.child_id.clone()))?;
         Ok(Judged::Send(Box::new(Envelope {
             id: delivery_envelope_id(&row),
-            context: None,
             from: Some(Sender {
                 value: Some(sender::Value::Agent(AgentSender {
                     agent: Some(AgentRef {
@@ -1835,7 +1834,6 @@ mod tests {
             crate::payload::report_envelope(&OWN, &FAR.0, expected.clone()),
             Envelope {
                 id: expected.id.clone(),
-                context: None,
                 from: Some(Sender {
                     value: Some(sender::Value::Agent(AgentSender {
                         agent: Some(AgentRef {

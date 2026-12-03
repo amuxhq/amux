@@ -11,6 +11,7 @@ import sh.amux.values.FleetOnly
 import sh.amux.values.FleetRow
 import sh.amux.values.FleetSection
 import sh.amux.values.FleetView
+import sh.amux.values.HostGroup
 import sh.amux.values.HostView
 import sh.amux.values.RelayLink
 import sh.amux.values.SectionKind
@@ -43,7 +44,7 @@ data class FleetState(
     val relay: RelayLink = RelayLink.Off,
     val heldAway: String? = null,
 ) {
-    /** Trusted hosts other than this phone. */
+    /** Trusted hosts other than this phone, in the order the runtime lists them. */
     val machines: List<HostView>
         get() = hosts.values.filter { !it.local }
 
@@ -63,13 +64,13 @@ data class FleetState(
         get() = FleetWords.relayTrouble(relay)
 
     val awayHost: String?
-        get() = machines.filter { it.group == HostGroup.Away }.map { it.name }.sorted().firstOrNull()
+        get() = machines.firstOrNull { it.group == HostGroup.Away }?.name
 
     val closed: FleetSection?
         get() = sections.firstOrNull { it.kind == SectionKind.Closed }
 
     val unreachableHost: String?
-        get() = machines.filter { !it.online }.map { it.name }.sorted().firstOrNull()
+        get() = machines.firstOrNull { !it.online }?.name
 
     fun folded(section: FleetSection): Boolean =
         section.foldedByDefault != (section.kind in flipped)
@@ -112,10 +113,7 @@ class FleetStore(
                 current.orderedAtMs
             }
             val machines = trustedHosts.values.filter { !it.local }
-            val away = machines.filter { it.group == HostGroup.Away }
-                .map { it.name }
-                .sorted()
-                .firstOrNull()
+            val away = machines.firstOrNull { it.group == HostGroup.Away }?.name
             val nextHeldAway = when {
                 away != null -> away
                 current.heldAway != null &&

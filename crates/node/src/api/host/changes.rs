@@ -1,6 +1,6 @@
-//! What changed in this host's agents' working trees: ReviewService. And
-//! what deleting one would take with it, which AgentService answers
-//! through [`preview_delete`].
+//! What changed in this host's agents' working trees: ReviewService. And,
+//! under the workspaces experiment, what deleting one would take with it:
+//! Workspaces1.
 //!
 //! Both are asked of the agent's own host and read only its own rows, so
 //! the rule about who may ask is checked against the authoritative row:
@@ -11,26 +11,42 @@ use std::sync::Weak;
 use store::AgentRow;
 use tonic::service::RoutesBuilder;
 use tonic::{Request, Response, Status};
+use wire::experimental::workspaces1_server::Workspaces1;
+use wire::experimental::{WorkspacesPreviewDeleteRequest, WorkspacesPreviewDeleteResponse};
 use wire::review_service_server::ReviewService;
-use wire::{
-    ErrorCode, GetChangesRequest, GetChangesResponse, PreviewDeleteRequest, PreviewDeleteResponse,
-};
+use wire::{ErrorCode, GetChangesRequest, GetChangesResponse};
 
 use crate::api::Entry;
 use crate::api::caller::{Caller, for_a_caller};
 use crate::grpc::{agent_id, status, upgrade, wire_error};
 use crate::runtime::ProfileRuntime;
 
-/// Mounts ReviewService for `entry`: every entry, since the rule about
-/// the caller is the same wherever the call came in.
+/// Mounts ReviewService for `entry`: every entry, since the rule about the
+/// caller is the same wherever the call came in. And Workspaces1 while this
+/// host runs the experiment: a person's entries and links, never an agent's
+/// tools socket, as for every experimental service. Whether it runs the
+/// experiment is fixed when the daemon starts, before any entry is served.
 pub(in crate::api) fn mount(
     routes: &mut RoutesBuilder,
     runtime: &Weak<ProfileRuntime>,
-    _entry: Entry,
+    entry: Entry,
 ) {
     routes.add_service(for_a_caller(wire::review_service_server(Reviews {
         runtime: runtime.clone(),
     })));
+    if let Entry::Tools(_) = entry {
+        return;
+    }
+    if runtime
+        .upgrade()
+        .is_some_and(|runtime| runtime.workspaces_on())
+    {
+        routes.add_service(for_a_caller(wire::experimental::workspaces1_server(
+            Workspaces {
+                runtime: runtime.clone(),
+            },
+        )));
+    }
 }
 
 #[derive(Clone)]
@@ -61,15 +77,32 @@ impl ReviewService for Reviews {
     }
 }
 
-/// AgentService.PreviewDelete: what deleting the agent now would take
-/// with it, for `caller`. Whoever may delete the agent may ask, by the
-/// same rule as DeleteAgent's, so a warning is shown exactly to those who
-/// could act on it.
-pub(in crate::api) async fn preview_delete(
+#[derive(Clone)]
+struct Workspaces {
+    runtime: Weak<ProfileRuntime>,
+}
+
+#[tonic::async_trait]
+impl Workspaces1 for Workspaces {
+    async fn preview_delete(
+        &self,
+        request: Request<WorkspacesPreviewDeleteRequest>,
+    ) -> Result<Response<WorkspacesPreviewDeleteResponse>, Status> {
+        let caller = Caller::of(&request)?;
+        let runtime = upgrade(&self.runtime)?;
+        preview_delete(&runtime, request.into_inner(), &caller).await
+    }
+}
+
+/// Workspaces1.PreviewDelete: what deleting the agent now would take with
+/// it, for `caller`. Whoever may delete the agent may ask, by the same rule
+/// as DeleteAgent's, so a warning is shown exactly to those who could act
+/// on it.
+async fn preview_delete(
     runtime: &ProfileRuntime,
-    request: PreviewDeleteRequest,
+    request: WorkspacesPreviewDeleteRequest,
     caller: &Caller,
-) -> Result<Response<PreviewDeleteResponse>, Status> {
+) -> Result<Response<WorkspacesPreviewDeleteResponse>, Status> {
     let row = own_agent(runtime, &request.agent_id).await?;
     person_or_parent(caller, &row, "an agent deletes only its own children")?;
     runtime
@@ -303,8 +336,8 @@ mod tests {
             &self,
             agent: AgentId,
             caller: &Caller,
-        ) -> Result<PreviewDeleteResponse, Status> {
-            let request = PreviewDeleteRequest {
+        ) -> Result<WorkspacesPreviewDeleteResponse, Status> {
+            let request = WorkspacesPreviewDeleteRequest {
                 agent_id: agent.as_bytes().to_vec(),
             };
             preview_delete(&self.runtime, request, caller)
@@ -455,7 +488,7 @@ mod tests {
                 Err(tonic::Code::NotFound)
             );
         }
-        let short = PreviewDeleteRequest {
+        let short = WorkspacesPreviewDeleteRequest {
             agent_id: vec![1; 4],
         };
         let refused = preview_delete(

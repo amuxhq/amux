@@ -55,7 +55,8 @@ use claude_protocol::stream::{
 use wire::{BackgroundJob, KindInput, NativeStart, Refusal, ToolState, child_input, claude_input};
 
 use super::conversation::{
-    Conversation, call_state, launched_in_background, returned_status, run_end,
+    Conversation, SubagentThread, Thread as _, call_state, launched_in_background, ran_subagents,
+    results, returned_status, run_end,
 };
 use super::{Request, State, Sub};
 use crate::{Emit, RunEnd};
@@ -90,10 +91,7 @@ impl State {
             Some(KindInput::Claude(wire::ClaudeInput {
                 of: Some(claude_input::Of::StopJob(stop)),
             })) => self.stop_job(emit, &id, &stop.key, Some(&child)),
-            _ => self
-                .shared
-                .subagent(emit, &child)
-                .reject(&id, Refusal::Unsupported),
+            _ => self.shared.subagent(emit, &child).refuse_input(&id),
         }
     }
 
@@ -252,14 +250,15 @@ impl State {
         if !self.ensure_running(emit, child, assistant.parent_tool_use_id.as_deref()) {
             return;
         }
-        let now = self.shared.now_ms();
         let message = &assistant.message;
         let Some(sub) = self.subagents.get_mut(child) else {
             return;
         };
         // Claude streams a run's prompt, when it does, before its first word.
         sub.prompt_drawn = None;
-        let mut view = self.shared.subagent(emit, child);
+        let Some(mut thread) = self.subagent_thread(emit, child) else {
+            return;
+        };
         // An error Claude met on the subagent's request is the subagent's,
         // not the agent's sign-in or turn.
         if let Some(error) = assistant
@@ -268,25 +267,10 @@ impl State {
             .map(|error| error.as_str().to_owned())
             && !error.is_empty()
         {
-            view.item(crate::ItemDraft {
-                key: assistant.uuid.clone(),
-                body: super::items::item_body(wire::claude_item::Kind::ApiError(wire::ApiError {
-                    error_kind: error,
-                    message: super::items::blocks_text(&message.content),
-                    ..Default::default()
-                })),
-                complete: true,
-                ..Default::default()
-            });
-            return;
+            let words = super::items::blocks_text(&message.content);
+            return thread.failed(&assistant.uuid, error, words);
         }
-        sub.conversation.assistant(
-            &mut view,
-            &message.id,
-            &message.model,
-            &message.content,
-            now,
-        );
+        thread.assistant(&message.id, &message.model, &message.content);
     }
 
     /// One of a subagent's user frames: its prompt, a message continuing
@@ -295,15 +279,13 @@ impl State {
         if !self.ensure_running(emit, child, user.parent_tool_use_id.as_deref()) {
             return;
         }
-        let now = self.shared.now_ms();
-        let said: BTreeMap<String, String> = self
-            .subagents
-            .get(child)
-            .map(|sub| sub.conversation.ran_subagents(&user.message.content))
-            .unwrap_or_default()
-            .into_iter()
-            .filter_map(|(call, agent)| Some((call, self.last_said(&agent)?)))
-            .collect();
+        let content = &user.message.content;
+        let said = self.said_by(
+            self.subagents
+                .get(child)
+                .map(|sub| ran_subagents(&sub.conversation.tools, content))
+                .unwrap_or_default(),
+        );
         let Some(sub) = self.subagents.get_mut(child) else {
             return;
         };
@@ -318,34 +300,33 @@ impl State {
             return;
         }
         let key = user.uuid.clone().unwrap_or_default();
-        let mut view = self.shared.subagent(emit, child);
-        sub.conversation.user(
-            &mut view,
-            &key,
-            &user.message.content,
-            user.tool_use_result.as_ref(),
-            &said,
-            &mut self.tasks,
-            now,
-        );
-        if let MessageContent::Blocks(blocks) = &user.message.content {
-            for block in blocks {
-                if let ContentBlock::ToolResult {
-                    tool_use_id,
-                    content,
-                    is_error,
-                    ..
-                } = block
-                {
-                    self.call_returned(
-                        emit,
-                        tool_use_id,
-                        is_error.unwrap_or(false),
-                        &super::items::tool_result_text(content.as_ref()),
-                        user.tool_use_result.as_ref(),
-                    );
-                }
-            }
+        let result = user.tool_use_result.as_ref();
+        if let Some(mut thread) = self.subagent_thread(emit, child) {
+            thread.user(&key, content, result, &said);
+        }
+        self.calls_returned(emit, content, result);
+    }
+
+    /// The last words of each subagent `ran` names by the call that ran
+    /// it, where they are known to be its last.
+    pub(super) fn said_by(&self, ran: Vec<(String, Vec<u8>)>) -> BTreeMap<String, String> {
+        ran.into_iter()
+            .filter_map(|(call, agent)| Some((call, self.last_said(&agent)?)))
+            .collect()
+    }
+
+    /// The results `content` carries returned, in the agent's own chat or a
+    /// subagent's: each may end the subagent its call ran
+    /// ([`Self::call_returned`]).
+    pub(super) fn calls_returned(
+        &mut self,
+        emit: &mut Emit,
+        content: &MessageContent,
+        result: Option<&serde_json::Value>,
+    ) {
+        for (call, body, is_error) in results(content) {
+            let output = super::items::tool_result_text(body);
+            self.call_returned(emit, call, is_error, &output, result);
         }
     }
 
@@ -452,21 +433,18 @@ impl State {
     /// own only for some runs (one in the foreground), and never for a
     /// continuation.
     fn draw_prompt(&mut self, emit: &mut Emit, child: &str, call: &str, prompt: &str) {
-        let now = self.shared.now_ms();
         let Some(sub) = self.subagents.get_mut(child).filter(|sub| sub.running) else {
             return;
         };
         sub.prompt_drawn = Some(prompt.to_owned());
-        let mut view = self.shared.subagent(emit, child);
-        sub.conversation.user(
-            &mut view,
-            &format!("prompt:{call}"),
-            &MessageContent::Text(prompt.to_owned()),
-            None,
-            &BTreeMap::new(),
-            &mut self.tasks,
-            now,
-        );
+        if let Some(mut thread) = self.subagent_thread(emit, child) {
+            thread.user(
+                &format!("prompt:{call}"),
+                &MessageContent::Text(prompt.to_owned()),
+                None,
+                &BTreeMap::new(),
+            );
+        }
     }
 
     /// Starts the subagent `child`, or starts it again, under its first
@@ -530,14 +508,7 @@ impl State {
     /// The call `call` opens the subagent `agent_id`'s chat, in whichever
     /// chat holds it.
     fn link(&mut self, emit: &mut Emit, call: &str, agent_id: &[u8]) {
-        if call.is_empty() {
-            return;
-        }
-        if let Some(tool) = self.tools.get_mut(call) {
-            if tool.child_agent_id != agent_id {
-                tool.child_agent_id = agent_id.to_vec();
-                self.emit_tool(emit, call);
-            }
+        if call.is_empty() || self.main_thread(emit).link(call, agent_id) {
             return;
         }
         let holders: Vec<String> = self
@@ -547,9 +518,8 @@ impl State {
             .map(|(child, _)| child.clone())
             .collect();
         for holder in holders {
-            if let Some(sub) = self.subagents.get_mut(&holder) {
-                let mut view = self.shared.subagent(emit, &holder);
-                sub.conversation.link(&mut view, call, agent_id);
+            if let Some(mut thread) = self.subagent_thread(emit, &holder) {
+                thread.link(call, agent_id);
             }
         }
     }
@@ -603,16 +573,9 @@ impl State {
         });
         for call in calls {
             if let Some(Some(holder)) = self.holder(&call)
-                && let Some(holding) = self.subagents.get_mut(&holder)
+                && let Some(mut thread) = self.subagent_thread(emit, &holder)
             {
-                let mut view = self.shared.subagent(emit, &holder);
-                holding.conversation.finish_launched(
-                    &mut view,
-                    &call,
-                    state,
-                    Some(&task.summary),
-                    now,
-                );
+                thread.finish_launched(&call, state, Some(&task.summary));
             }
         }
         if let Some(jobs) = self.jobs.ended(&task.task_id) {
@@ -711,19 +674,11 @@ impl State {
             return false;
         };
         self.jobs.ended(&task.task_id);
-        let now = self.shared.now_ms();
-        if let (Some(call), Some(sub)) =
-            (task.tool_use_id.as_deref(), self.subagents.get_mut(&owner))
-            && sub.running
+        if let Some(call) = task.tool_use_id.as_deref()
+            && self.subagents.get(&owner).is_some_and(|sub| sub.running)
+            && let Some(mut thread) = self.subagent_thread(emit, &owner)
         {
-            let mut view = self.shared.subagent(emit, &owner);
-            sub.conversation.finish_launched(
-                &mut view,
-                call,
-                call_state(&task.status),
-                Some(&task.summary),
-                now,
-            );
+            thread.finish_launched(call, call_state(&task.status), Some(&task.summary));
         }
         true
     }
@@ -739,16 +694,22 @@ impl State {
             return;
         }
         self.dismiss_subagent_asks(emit, child);
-        let now = self.shared.now_ms();
         let Some(sub) = self.subagents.get_mut(child) else {
             return;
         };
         sub.running = false;
         sub.stopping = false;
         sub.stop_error.clear();
-        let mut view = self.shared.subagent(emit, child);
-        sub.conversation.close(&mut view, now);
-        sub.conversation.snapshot(
+        let Some(mut thread) = self.subagent_thread(emit, child) else {
+            return;
+        };
+        thread.close();
+        let SubagentThread {
+            conversation,
+            mut view,
+            ..
+        } = thread;
+        conversation.snapshot(
             &mut view,
             Vec::new(),
             wire::AgentCapabilities::claude().stops_job,

@@ -45,8 +45,6 @@ public protocol ChatSurface: AnyObject {
     var heldRow: String? { get }
     /// The reader moved the list themselves.
     func readerMoved()
-    /// The finished turn whose closing words draw under this row.
-    func closing(under id: String) -> TurnLine?
     /// An attachment's bytes, once they have landed.
     func bytes(of blob: BlobRef) -> Data?
 

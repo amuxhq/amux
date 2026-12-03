@@ -692,7 +692,6 @@ mod stories {
                 })),
                 ..Default::default()
             })),
-            ..wire::Envelope::default()
         };
         let refused = match net.peer_message("server", "desk", stale).await {
             Err(NetError::Refused(status)) => status,

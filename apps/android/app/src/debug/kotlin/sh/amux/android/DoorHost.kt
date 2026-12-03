@@ -83,6 +83,7 @@ import sh.amux.testsupport.VisibleElement
 import sh.amux.testsupport.VisibleFrame
 import sh.amux.testsupport.VisibleState
 import sh.amux.values.Found
+import sh.amux.values.RuntimeRequest
 import sh.amux.words.name
 
 /**
@@ -958,7 +959,7 @@ internal object DoorHost {
                 ),
             )
         }
-        runtime.discovered(converted)
+        runtime.request<Unit>(RuntimeRequest.Discovered(converted))
         comp.runtime.discovered(converted)
         awaitFrame()
         return DoorReply.Ack

@@ -104,7 +104,7 @@ change.
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
-use client::{Clock, Installation, Surface, SystemClock};
+use client::{Installation, Surface, SystemClock};
 use ui_runtime::Fleet;
 use ui_view::{FleetView, SecondLine};
 
@@ -156,7 +156,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// The fleet as amux's own clients list it: sections of families, each row
 /// with the line under its name.
 fn view(fleet: &Fleet, local_host: &[u8]) -> FleetView {
-    let now_ms = SystemClock.now_ms();
     // Read each session before the fleet, never holding both at once.
     let lines: HashMap<_, _> = fleet
         .sessions()
@@ -165,7 +164,7 @@ fn view(fleet: &Fleet, local_host: &[u8]) -> FleetView {
             let state = session.state();
             (
                 ui_state::agent_key(state.agent()),
-                ui_view::session_line(&state, now_ms),
+                ui_view::session_line(&state),
             )
         })
         .collect();
@@ -408,8 +407,8 @@ in.
 ### 4. Sign in
 
 Signing in binds a profile to an amux.sh account. The daemon does it, so a
-client never sees a password or holds a token. `SignIn` runs the OAuth
-device flow and streams what happens:
+client never sees a password or holds a token. `SignIn` runs a device
+sign-in and streams what happens:
 
 1. **A `code` event.** Show the person `user_code` and open
    `verification_uri_complete` in their browser, or show `verification_uri`
@@ -446,8 +445,8 @@ machine's agents alike:
 Three more are answered by the machine a call is addressed to
 ([connecting](#connecting)):
 
-- `AgentService`: starting agents and acting on them, sending them input
-  and messages, and what deleting one would take.
+- `AgentService`: starting agents and acting on them, and sending them
+  input and messages.
 - `HostService`: what a machine's Claude and Codex offer before any agent
   runs, and pinning its folders.
 - `ReviewService`: the files an agent changed.
@@ -480,9 +479,10 @@ values, are its catalogue's. Decide what to offer from those, never from
 the kind or the provider's name.
 `SendInput` sends a chat its prompts and answers, and `SetFiling`,
 `ResumeAgent`, `RenameAgent` and `DeleteAgent` act on an agent, each
-addressed to the agent's machine. Before a delete, `PreviewDelete` says what
-it would take with it: the agent's workspace and branch, and any work not
-committed.
+addressed to the agent's machine. With the workspaces experiment on there,
+a delete can take the agent's worktree with it; the experiment's own
+`Workspaces1.PreviewDelete` says what it would take: the workspace and
+branch, and any work not committed.
 
 ### 6. Settings and onboarding
 

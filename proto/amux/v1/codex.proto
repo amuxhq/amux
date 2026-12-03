@@ -143,11 +143,8 @@ message ImageWork {
 // A child thread: spawn, message, wait, close.
 message CollabWork {
   string tool = 1;
-  repeated string thread_ids = 2;
   string prompt = 3;
-  // The amux agent each child thread is, in the order of `thread_ids`, so
-  // the row opens the child's chat. Empty on work from before child threads
-  // were agents of their own.
+  // The amux agent each child thread is, so the row opens the child's chat.
   repeated bytes agent_ids = 4;
 }
 
@@ -171,17 +168,15 @@ enum ReviewStatus {
 }
 
 // What only Codex says about its thread. Its phase, settings, sign-in,
-// thread id and background jobs are in the Snapshot envelope; what it
-// offers is in the catalogue the Snapshot names. The envelope's permission
-// is the one Codex's approval policy, sandbox and reviewer name, absent
-// when they match no name.
+// thread id, background jobs, context meter and tool servers are in the
+// Snapshot envelope; what it offers is in the catalogue the Snapshot
+// names. The envelope's permission is the one Codex's approval policy,
+// sandbox and reviewer name, absent when they match no name.
 message CodexSnapshot {
   repeated CodexAsk asks = 1;
-  ContextMeter context = 2;
   // Codex's own approval policy, absent until Codex says. With no named
   // permission, a client reads the settings as custom.
   optional string approval_policy = 3;
-  repeated ToolServer servers = 4;
   CodexUsage usage = 5;
   // Plan steps with status.
   TaskList plan = 6;

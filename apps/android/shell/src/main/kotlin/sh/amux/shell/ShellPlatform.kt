@@ -25,15 +25,20 @@ import kotlin.math.floor
 import kotlin.math.sqrt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import sh.amux.core.runtime.Bridge
 import sh.amux.core.runtime.ChatModel
 import sh.amux.core.runtime.PickedAttachment
 import sh.amux.core.runtime.RuntimeFailure
+import sh.amux.values.StatelessRequest
 import sh.amux.words.OpenableLink
 
 /**
  * Android platform helpers owned by `:shell` so `:features` stays pure Compose.
  */
 object ShellPlatform {
+    /** The most an attachment may hold, in bytes, by the library's rule. */
+    private fun attachmentLimit(): Long = Bridge.request<Long>(StatelessRequest.AttachmentLimit).getOrThrow()
+
     internal const val MAX_TRANSCODE_DIMENSION: Int = 4096
     internal const val MAX_TRANSCODE_PIXELS: Long = 16_777_216L
     internal const val EXPORT_RETENTION_MS: Long = 3_600_000L
@@ -383,7 +388,7 @@ object ShellPlatform {
 
     private fun transcodeViaImageDecoder(
         bytes: ByteArray,
-        maxOutputBytes: Long = ChatModel.ATTACHMENT_LIMIT_BYTES,
+        maxOutputBytes: Long = attachmentLimit(),
     ): Pair<ByteArray, String>? {
         val source = ImageDecoder.createSource(ByteBuffer.wrap(bytes))
         val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
@@ -469,11 +474,14 @@ object ShellPlatform {
             PickedMetadata(name = resolvedName, size = reportedSize, mime = detectedMime)
         }
 
-        if (metadata.size > 0L && !model.admits(metadata.name, metadata.size)) {
+        // A file the shared layer refuses by its size or kind is refused
+        // before it is read; its kind is checked again once the bytes say it.
+        val pickedMime = metadata.mime ?: if (isPhoto) "image/jpeg" else "application/octet-stream"
+        if (metadata.size > 0L && model.refuses(metadata.name, pickedMime, metadata.size)) {
             return@withAttachmentPreparation
         }
 
-        val limit = ChatModel.ATTACHMENT_LIMIT_BYTES
+        val limit = attachmentLimit()
         val readOutcome = withContext(Dispatchers.IO) {
             runCatching {
                 resolver.openInputStream(uri)?.use { stream ->
@@ -494,7 +502,7 @@ object ShellPlatform {
         }
 
         if (bounded.exceededLimit) {
-            model.admits(metadata.name, limit + 1L)
+            model.refuses(metadata.name, pickedMime, limit + 1L)
             return@withAttachmentPreparation
         }
 

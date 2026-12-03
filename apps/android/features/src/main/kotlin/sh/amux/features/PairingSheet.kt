@@ -54,12 +54,13 @@ import sh.amux.design.AmuxTheme
 import sh.amux.design.LocalAmuxPhotographed
 import sh.amux.design.Space
 import sh.amux.design.thumbTarget
+import sh.amux.values.HostGroup
 import sh.amux.values.HostView
 import sh.amux.values.PendingPair
 import sh.amux.values.Reach
 import sh.amux.values.RouteKind
+import sh.amux.values.RowState
 import sh.amux.words.Elapsed
-import sh.amux.words.RowState
 
 /**
  * M3 [ModalBottomSheet] presenting the two-step pairing flow (PIN code entry
@@ -256,14 +257,12 @@ internal fun pairingRoute(state: PairingSheetState): PairingRoute? {
         // it, which is also why a signed-out phone needs an account.
         return if (machine.through == null) PairingRoute.Relayed else null
     }
-    return when (val reach = machine.reach) {
-        is Reach.Online -> when (reach.value) {
-            RouteKind.Direct -> if (machine.sameNetwork) PairingRoute.Local else PairingRoute.Direct
-            RouteKind.Relay -> PairingRoute.Relayed
-            RouteKind.Ssh -> PairingRoute.Ssh
-            RouteKind.Unspecified -> null
-        }
-        Reach.Away, is Reach.Offline -> null
+    return when (machine.group) {
+        HostGroup.Local -> PairingRoute.Local
+        HostGroup.Direct -> PairingRoute.Direct
+        HostGroup.Relayed -> PairingRoute.Relayed
+        HostGroup.Ssh -> PairingRoute.Ssh
+        HostGroup.ThisDevice, HostGroup.Online, HostGroup.Connecting, HostGroup.Away, HostGroup.Offline -> null
     }
 }
 

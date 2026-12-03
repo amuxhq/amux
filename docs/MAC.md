@@ -118,7 +118,8 @@ panel, repository tiles, rows, tabs, chips, cards).
   Next Agent and Previous Agent (⌥⌘↓, ⌥⌘↑) step through the same rows from
   anywhere, the sidebar shown or not.
 - **The devices sidebar** lists this Mac, then the machines the profile
-  trusts, each as a card with its kind's tile, its name and how this Mac
+  trusts in the runtime's order (nearest route first, then away, then
+  offline, by name within each), each as a card with its kind's tile, its name and how this Mac
   reaches it. Picking one opens its page in the centre: one line of its
   reach, platform and amux version, which providers are signed in, its
   addresses (labelled, each copied from a button on hover), what being away
@@ -152,7 +153,7 @@ panel, repository tiles, rows, tabs, chips, cards).
   in a bubble. A finished turn reads answer first: the prompt, any steers,
   a "Worked for …" line, then the agent's final words, with the steps
   folded under the line; the line says how the turn ended, and a failure's
-  words sit under the final words. While a turn runs, "Working for …"
+  words sit under the final words, or under the line when there are none. While a turn runs, "Working for …"
   stands in that place and counts. The fold is the shared feed's
   (docs/CLIENT.md), which every chat draws from its opening; the app draws
   the rows it is handed. Steps read quieter than the
@@ -402,7 +403,7 @@ pointer.
 Everything in Rust, and on the Swift side the `AmuxCore` package with its
 generated values (`AmuxValues`), which build for macOS as well as iOS:
 
-- `Runtime.install(_:)` makes sure amux is installed and answering. It returns
+- The bridge's `install` request makes sure amux is installed and answering. It returns
   at once when the daemon answers, starts an installed amux that is stopped,
   and otherwise downloads the stable channel's build, checks it against the
   signed manifest, and starts it. The app carries no amux of its own: a Mac
@@ -414,15 +415,13 @@ generated values (`AmuxValues`), which build for macOS as well as iOS:
   `Runtime.start` does, over the daemon's sockets. Calls only an installation
   hosted in the app can answer (offering pairing from this device, its roster,
   a bearer) answer that they are the phone's.
-- `WebSignIn` runs amux.sh's sign-in in `ASWebAuthenticationSession`, presented
-  over the app's window. On the Mac the session opens the person's default
-  browser when it supports authentication sessions, and Safari's window
-  otherwise. `CloudEndpoint.desktop` names the account service's `desktop`
-  client and its `sh.amux.desktop://callback` redirect; the session catches the
-  redirect itself, so nothing registers the scheme. The refresh token goes to
-  the daemon with `Runtime.bind`, and the app keeps nothing.
+- Signing in is the daemon's: the runtime's `signIn` act runs
+  `InstallationService.SignIn`, and the app opens the approval page it names
+  in the person's default browser and shows the code beside a Cancel, in
+  Setup, Settings and the profile menu, until the person approves. The daemon
+  keeps the session; the app never holds a token.
 
-- `Runtime.checkForUpdate(_:)` looks for a newer version of the app itself
+- The bridge's `checkForUpdate` request looks for a newer version of the app itself
   ([Updates](#updates)).
 - The setting-up calls: the installation's settings, a
   profile's steps and their answers, a pairing window and its status, and a
@@ -449,7 +448,7 @@ package, drawn from values and reporting through actions; the app's models in
 ## Building and running
 
 ```sh
-just mac build   # the checkout's amux, and the app with the bridge for this Mac
+just mac build   # the tree's own amux (`just build`), and the app with the bridge for this Mac
 just mac run     # build, start this checkout's daemon, run the app on it
 ```
 

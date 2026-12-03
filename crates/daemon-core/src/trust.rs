@@ -351,6 +351,17 @@ impl TrustStore {
     }
 }
 
+/// A paired host's cached address list. The addresses are learned again
+/// from discovery, the relay and the host itself, while the pairing (its key)
+/// cannot be, so a list that does not read is taken as empty and the host
+/// stays paired.
+fn cached_addresses<T: serde::de::DeserializeOwned>(host: Uuid, which: &str, text: &str) -> Vec<T> {
+    serde_json::from_str(text).unwrap_or_else(|error| {
+        tracing::warn!(%host, which, %error, "a paired host's cached addresses do not read; starting them afresh");
+        Vec::new()
+    })
+}
+
 impl TrustEntry {
     fn to_row(&self, host_id: Uuid) -> TrustedHost {
         TrustedHost {
@@ -374,11 +385,11 @@ impl TrustEntry {
             pubkey: row.pubkey.clone(),
             name: row.name.clone(),
             on_account: row.on_account,
-            direct: serde_json::from_str(&row.direct).map_err(|error| error.to_string())?,
+            direct: cached_addresses(host, "direct", &row.direct),
             ssh: row.ssh.clone(),
             signed_in: row.signed_in,
             platform: wire::Platform::try_from(row.platform).unwrap_or_default(),
-            listed: serde_json::from_str(&row.listed).map_err(|error| error.to_string())?,
+            listed: cached_addresses(host, "listed", &row.listed),
             push_key: row.push_key.clone(),
         };
         Ok((host, entry))

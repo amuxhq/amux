@@ -33,9 +33,9 @@ host module, plus the registry that says which programs a host offers.
 | Layer | Where | Holds |
 |---|---|---|
 | Protocol | [`acp-protocol`](../crates/acp-protocol/src/lib.rs) | Every ACP v1 message in both directions as types, with a tolerant decoder for production, a strict one for the recording checks, and encoders. A test generates every message from ACP's JSON schema, vendored in the crate's `schema/`, and holds the types to it. |
-| Interpreter | [`interpret::acp`](../crates/interpret/src/acp/mod.rs) | What each message means and what to send: items, asks, the queue, settings, the turn, reopening a conversation, sign-in. No clock, no IO. |
-| Host | [`agent::acp`](../crates/agent/src/acp.rs), with the start and handshake in [`agent::provider`](../crates/agent/src/provider.rs) | Starting the program over stdio on every platform, the handshake's requests, prompts with their attachments as content blocks, amux's tool server given as an MCP entry. |
-| Registry | [`wire::agents`](../crates/wire/src/agents.rs) (the built-ins), [`settings::agents`](../crates/settings/src/agents.rs) (`[agents.<id>]`), [`node::agents`](../crates/node/src/agents.rs) (merging them and finding each command) | Which programs a host can run, by id, and which it offers: those whose command is found. |
+| Interpreter | [`interpret::acp`](../crates/interpret/src/acp/mod.rs) | What each message means and what to send: whether the agent speaks amux's version, opening, forking or reopening its session (with amux's tool server given as an MCP entry), items, asks, the queue, settings, the turn, sign-in. No clock, no IO. |
+| Host | [`agent::acp`](../crates/agent/src/acp.rs), with the start in [`agent::provider`](../crates/agent/src/provider.rs) | Starting the program over stdio on every platform, `initialize`, and prompts with their attachments as content blocks. |
+| Registry | [`wire::agents`](../crates/wire/src/agents.rs) (every provider amux knows: Claude, Codex and the built-ins, each with its id, kind, name, program and sign-in hint), [`settings::agents`](../crates/settings/src/agents.rs) (`[agents.<id>]`), [`node::agents`](../crates/node/src/agents.rs) (merging them and finding each command) | Which programs a host can run, by id, and which it offers: those whose command is found. |
 
 On the wire an ACP agent is one kind, `KIND_ACP`, with its own envelope (`AcpItem`, `AcpSnapshot`, `AcpInput`,
 `AcpAsk`, `AcpAnswer` in [`acp.proto`](../proto/amux/v1/acp.proto)). Which agent it is travels as a plain string, the
@@ -91,7 +91,7 @@ amux never signs a person in to an agent. What it knows of sign-in comes from th
 
 - **At `initialize`**, where a built-in shows it (Grok lists the `cached_token` auth method only while signed in).
 - **From a refused session**: a session refused `AUTH_REQUIRED` does not end the agent. It waits, idle and signed
-  out, holding every prompt in its queue, and each prompt that arrives asks again (`AcpReopen`) with the very
+  out, holding every prompt in its queue, and each prompt that arrives asks again with the very
   request that was refused, so a refused resume is asked again as a resume. Once the session opens, the queue
   drains in order.
 
@@ -115,7 +115,8 @@ Agent can offer pickers. For an ACP agent, asking must leave nothing behind in t
   (`ModelListing` in [`interpret::acp`](../crates/interpret/src/acp/mod.rs)): Grok lists its models and commands in
   `initialize`'s `_meta`; Antigravity and OpenCode list them only in a session, so the helper runs their own listing
   commands instead, `agy models` (a line per model and effort, `gemini-3.8-flash-low`, read back into the model and
-  its efforts) and `opencode models` (a model id per line), and adds the modes amux knows each has (`wire::permissions`).
+  its efforts) and `opencode models` (a model id per line), and adds the modes amux knows each has: its permissions (`wire::permissions`) and how it plans (`planning` in
+  [`interpret::acp`](../crates/interpret/src/acp/mod.rs)), marked on the catalogue's plan mode.
   The modes amux knows to be permissions are listed among the catalogue's permissions, and set with
   `SetPermission`; the rest, and every mode of an agent a person added, are modes, set with `SetMode`. Plan is
   never a permission. Antigravity holds plan in the one ACP mode that holds its permission, as Claude does: its
@@ -148,7 +149,7 @@ as a `ProviderOnHost` with:
 - a `ProviderDescriptor`: the name people see (the built-in's, or the `name` of a person's entry, else its id),
   the sign-in hint and the version;
 - its `AgentCapabilities` there (`capabilities`): whether it stops one background job, is resumable (and so
-  suspendable), takes a queued prompt into a running turn, takes images, takes files, passes slash commands it does
+  suspendable), takes a queued prompt into a running turn, takes images, passes slash commands it does
   not list, and forks.
 
 Every Claude agent can do the same, as can every Codex agent, so the interpreter and the host fill the same values
@@ -170,9 +171,10 @@ words.
    [`crates/qualification/tests/acp/mod.rs`](../crates/qualification/tests/acp/mod.rs) and record every scenario
    under the owner's sign-in: `just live acp <agent> all`. Write what it did in each scenario beside the others'
    and look for what it does that the protocol leaves open.
-2. **Name it.** Add a `BuiltIn` to `wire::agents::BUILT_INS`: its id, the name people see, the command and the
-   arguments that make it serve ACP on its stdio, taken from what the agent's makers publish for ACP clients. A
-   built-in is offered only where its command is found, and amux never installs it.
+2. **Name it.** Add a `Provider` of kind `Acp` to `wire::agents::PROVIDERS`: its id, the name people see, the
+   command and the arguments that make it serve ACP on its stdio, taken from what the agent's makers publish for ACP
+   clients, and what a person runs to sign in. A built-in is offered only where its command is found, and amux never
+   installs it.
 3. **Read it.** Run its recordings through the interpreter with goldens (`crates/interpret/fixtures/acp/`, prefixed
    by the agent), add a quirk only for what step one showed that nothing advertised tells, and keep the test that
    replays every recording with nothing unrecognized passing.

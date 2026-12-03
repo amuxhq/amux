@@ -235,9 +235,6 @@ impl NewAgentSettings {
     }
 }
 
-/// Claude's table under `new_agent`.
-const CLAUDE: &str = "claude";
-
 impl Serialize for NewAgentSettings {
     fn serialize<S: serde::Serializer>(
         &self,
@@ -273,8 +270,8 @@ impl NewAgentSettings {
             return (settings, ignored);
         };
         for (provider, table) in tables {
-            let known = [CLAUDE, "codex"].contains(&provider.as_str())
-                || agents::id_problem(provider).is_none();
+            // Claude's, Codex's, or any id an ACP agent may have.
+            let known = wire::agents::shape_problem(provider).is_none();
             let Some(table) = table.as_table().filter(|_| known) else {
                 ignored.push(format!("new_agent.{provider}"));
                 continue;
@@ -565,9 +562,7 @@ pub fn is_new_agent_key(key: &str) -> bool {
         return false;
     };
     match rest.rsplit_once('.') {
-        Some((id, "model" | "effort")) => {
-            [CLAUDE, "codex"].contains(&id) || agents::id_problem(id).is_none()
-        }
+        Some((id, "model" | "effort")) => wire::agents::shape_problem(id).is_none(),
         _ => false,
     }
 }

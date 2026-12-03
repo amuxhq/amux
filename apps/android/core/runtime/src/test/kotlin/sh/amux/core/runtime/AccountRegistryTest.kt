@@ -13,6 +13,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import sh.amux.values.AccountBinding
 import sh.amux.values.AccountView
+import sh.amux.values.HostGroup
 import sh.amux.values.HostView
 import sh.amux.values.ProfileView
 import sh.amux.values.Reach
@@ -172,12 +173,12 @@ class AccountRegistryTest {
         val host = HostView(
             hostId = deskId.bytes,
             link = 0L,
-            sameNetwork = false,
             name = "desk",
             local = false,
             trusted = true,
             candidate = false,
             reach = Reach.Online(RouteKind.Direct),
+            group = HostGroup.Direct,
             addrs = emptyList(),
             relayOnly = false,
             pairingOpen = false,

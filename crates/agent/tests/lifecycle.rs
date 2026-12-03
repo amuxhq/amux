@@ -306,7 +306,13 @@ fn the_agent_exits_on_its_child_exit_while_a_straggler_holds_its_output() {
             let _ = straggler.kill();
         }
     }
-    assert_eq!(cause, ExitCause::ProviderExited(Some(3)));
+    assert_eq!(
+        cause,
+        ExitCause::ProviderExited {
+            code: Some(3),
+            signal: None
+        }
+    );
     assert_eq!(
         agent.log().boundaries().last().map(String::as_str),
         Some("EXITED PROVIDER_EXITED: exit code 3")

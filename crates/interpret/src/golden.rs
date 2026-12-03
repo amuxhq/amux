@@ -532,8 +532,18 @@ pub fn turn_coverage<I: Interpreter>(fixture: &Path) -> Result<TurnCoverage, Str
 }
 
 /// Runs one fixture through interpreter `I` and checks its golden, its
-/// expectations, the invariants and the checkpoint property.
+/// expectations, the invariants and the checkpoint property. With
+/// [`UPDATE_GOLDENS_ENV`] set to 1 it writes the golden instead of
+/// comparing against it.
 pub fn run_golden<I: Interpreter>(fixture: &Path) -> GoldenReport {
+    let update = std::env::var(UPDATE_GOLDENS_ENV).is_ok_and(|value| value == "1");
+    golden_run::<I>(fixture, update)
+}
+
+/// [`run_golden`], told whether to write the golden rather than read the
+/// switch: a test of the comparison itself compares even while the goldens
+/// are being re-recorded.
+pub(crate) fn golden_run<I: Interpreter>(fixture: &Path, update: bool) -> GoldenReport {
     let text = match std::fs::read_to_string(fixture) {
         Ok(text) => text,
         Err(error) => return GoldenReport::fail(fixture, format!("read fixture: {error}")),
@@ -605,7 +615,7 @@ pub fn run_golden<I: Interpreter>(fixture: &Path) -> GoldenReport {
     }
 
     let golden_path = fixture.with_extension("golden");
-    if std::env::var(UPDATE_GOLDENS_ENV).is_ok_and(|value| value == "1") {
+    if update {
         match std::fs::write(&golden_path, &report.rendered) {
             Ok(()) => report.updated = true,
             Err(error) => report.failures.push(format!("write golden: {error}")),
@@ -666,7 +676,7 @@ fn spec<I: Interpreter>(spec: &FixtureSpec) -> AgentSpec {
             of: Some(wire::bootstrap::Of::Prompt(wire::PromptSubmission {
                 input_id: b"initial".to_vec(),
                 prompt: Some(prompt(text)),
-                continued: false,
+                experimental: Default::default(),
             })),
         }),
         ..Default::default()
@@ -813,6 +823,10 @@ fn scripted<I: Interpreter>(host: &[u8], value: &Value) -> Result<Scripted, Stri
                 .get("code")
                 .and_then(Value::as_i64)
                 .map(|code| code as i32),
+            signal: body
+                .get("signal")
+                .and_then(Value::as_i64)
+                .map(|signal| signal as i32),
         }),
         "daemon_lost" => Action::Event(Event::DaemonLost),
         "exiting" => {
@@ -825,6 +839,7 @@ fn scripted<I: Interpreter>(host: &[u8], value: &Value) -> Result<Scripted, Stri
             Action::Event(Event::Exiting(wire::IncarnationEnd {
                 cause: cause as i32,
                 detail: None,
+                ..Default::default()
             }))
         }
         "stop" => Action::Event(Event::StopRequested),
@@ -949,7 +964,6 @@ fn agent_message(body: &Value) -> Result<Envelope, String> {
         serde_json::from_value(body.clone()).map_err(|error| format!("agent_message: {error}"))?;
     Ok(Envelope {
         id: message.envelope.into_bytes(),
-        context: None,
         from: Some(Sender {
             value: Some(sender::Value::Agent(wire::AgentSender {
                 agent: Some(wire::AgentRef {
@@ -1639,7 +1653,7 @@ impl Ledger {
         snapshot: &Snapshot,
         violations: &mut Vec<String>,
     ) {
-        for (ask, item_key) in I::describe_snapshot(&snapshot.body).asks {
+        for (ask, item_key) in I::describe_snapshot(snapshot).asks {
             if !item_key.is_empty() && !self.arms.contains_key(&item_key) {
                 violations.push(format!(
                     "{at}: open ask {ask} points at {item_key}, which has no item"
@@ -1880,7 +1894,7 @@ fn check_expectations<I: Interpreter>(frames: &[Frame], script: &[Scripted]) -> 
                 format!("{asks:?}"),
                 format!(
                     "{:?}",
-                    I::describe_snapshot(&current.body)
+                    I::describe_snapshot(&current)
                         .asks
                         .into_iter()
                         .map(|(key, _)| key)
@@ -2058,8 +2072,8 @@ pub fn render_item<I: Interpreter>(item: &Item) -> String {
 /// A turn record as an emission golden prints it, from `turn <id>` on:
 /// when it opened and, while it runs, what opened and steered it so far;
 /// for its end how and when it ended, what opened it, its steers, its
-/// answer, the failure's or the exit's words and how long the provider
-/// measured it to work.
+/// answer, the failure's words, how long the provider measured it to work
+/// and the incarnation end it exited under.
 fn render_turn(turn: &wire::Turn) -> String {
     let keys = |keys: &[String]| format!("[{}]", keys.join(","));
     let Some(ended_at_ms) = turn.ended_at_ms else {
@@ -2080,7 +2094,7 @@ fn render_turn(turn: &wire::Turn) -> String {
     });
     let body = wire::TurnBody::decode(turn.body.as_slice()).unwrap_or_default();
     format!(
-        "turn {} ended {outcome} at={ended_at_ms} started={} opened_by={} steers={} answer={}{}{}",
+        "turn {} ended {outcome} at={ended_at_ms} started={} opened_by={} steers={} answer={}{}{}{}",
         turn.id,
         turn.started_at_ms,
         keys(&turn.opened_by),
@@ -2093,7 +2107,11 @@ fn render_turn(turn: &wire::Turn) -> String {
             String::new()
         } else {
             format!(" detail={}", Value::String(body.detail))
-        }
+        },
+        turn.exit
+            .as_ref()
+            .map(|end| format!(" exit={}", incarnation_end(end)))
+            .unwrap_or_default()
     )
 }
 
@@ -2327,7 +2345,7 @@ fn render_part<'a, I: Interpreter>(
         crate::describe::describe_model_name(snapshot.model_name.as_deref()),
         describe_sign_in(snapshot.sign_in.as_ref()),
         crate::shared::describe_jobs(snapshot.jobs.as_ref()),
-        I::describe_snapshot(&snapshot.body).text
+        I::describe_snapshot(snapshot).text
     );
     if let Some(notice) = &snapshot.notice {
         let _ = writeln!(out, "{prefix}notice {}", crate::notice::describe(notice));
@@ -2341,7 +2359,6 @@ fn describe_capabilities(capabilities: &wire::AgentCapabilities) -> String {
         ("resumable", capabilities.resumable),
         ("sends_now", capabilities.sends_now),
         ("images", capabilities.images),
-        ("files", capabilities.files),
         (
             "passes_unknown_commands",
             capabilities.passes_unknown_commands,
@@ -2381,14 +2398,15 @@ fn describe_sign_in(sign_in: Option<&wire::SignIn>) -> String {
 /// A cause by its name without the prefix, then its own words quoted.
 fn incarnation_end(end: &wire::IncarnationEnd) -> String {
     format!(
-        "{}{}",
+        "{}{}{}",
         wire::ExitCause::try_from(end.cause).map_or("?", |cause| cause
             .as_str_name()
             .trim_start_matches("EXIT_CAUSE_")),
         end.detail
             .as_ref()
             .map(|detail| format!(" {detail:?}"))
-            .unwrap_or_default()
+            .unwrap_or_default(),
+        crate::describe::describe_status(end)
     )
 }
 
@@ -2400,10 +2418,28 @@ fn named_catalogue(step: &Step) -> Option<&[u8]> {
         .and_then(|snapshot| snapshot.catalogue.as_deref())
 }
 
+/// A mode as a catalogue offers it: its value, and for the mode that plans
+/// how it sits beside the permissions.
+fn describe_mode(mode: &wire::OfferedMode) -> String {
+    if !mode.plans {
+        return mode.value.clone();
+    }
+    let mut marks = vec!["plans".to_owned()];
+    if mode.holds_permission {
+        marks.push("holds".to_owned());
+    }
+    if !mode.after_permission.is_empty() {
+        marks.push(format!("after={}", mode.after_permission));
+    }
+    if !mode.not_planning.is_empty() {
+        marks.push(format!("else={}", mode.not_planning));
+    }
+    format!("{}{{{}}}", mode.value, marks.join(" "))
+}
+
 fn render_effect(effect: &Effect, catalogue: Option<&[u8]>) -> String {
     match effect {
         Effect::ProviderWrite(bytes) => format!("write {}", display_bytes(bytes)),
-        Effect::AcpReopen => "reopen the session".to_owned(),
         Effect::Reply { input_id, verdict } => {
             format!("reply {} {}", display_id(input_id), verdict_name(verdict))
         }
@@ -2415,6 +2451,7 @@ fn render_effect(effect: &Effect, catalogue: Option<&[u8]>) -> String {
         | Effect::AcpPrompt {
             request,
             attachments,
+            ..
         } => format!(
             "write {} attachments={}",
             display_bytes(request),
@@ -2446,12 +2483,13 @@ fn render_effect(effect: &Effect, catalogue: Option<&[u8]>) -> String {
                 catalogue
                     .modes
                     .iter()
-                    .map(|mode| mode.value.as_str())
+                    .map(describe_mode)
                     .collect::<Vec<_>>()
                     .join(",")
             )
         }
         Effect::Exit { cause } => format!("exit {}", Value::String(cause.clone())),
+        Effect::Unstarted { why } => format!("unstarted {}", Value::String(why.clone())),
         Effect::Log { line } => format!("log {}", Value::String(line.clone())),
         Effect::ProviderSession { id } => format!("session {}", Value::String(id.clone())),
         Effect::UserMessage {
@@ -2507,7 +2545,10 @@ fn event_label(event: &Event) -> String {
         Event::AgentMessage(envelope) => format!("agent_message {}", display_id(&envelope.id)),
         Event::Rename { name } => format!("rename {name:?}"),
         Event::Tick { at_ms } => format!("tick {at_ms}"),
-        Event::ProviderExit { code } => format!("provider_exit {code:?}"),
+        Event::ProviderExit { code, signal } => match signal {
+            Some(signal) => format!("provider_exit {code:?} signal {signal}"),
+            None => format!("provider_exit {code:?}"),
+        },
         Event::DaemonLost => "daemon_lost".into(),
         Event::Exiting(exiting) => format!("exiting {}", incarnation_end(exiting)),
         Event::StopRequested => "stop".into(),

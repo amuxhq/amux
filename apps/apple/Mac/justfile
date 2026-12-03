@@ -16,11 +16,11 @@ default:
     @just --list mac
 
 # The app, built by Buck2 (apps/apple/BUCK, `AmuxMac`) with the bridge for
-# this Mac, and the checkout's own amux, which `run` starts for it to attach
-# to.
+# this Mac, and the tree's own amux (`just build`, .wt/build/amux), which
+# `run` starts for it to attach to.
 # Build the Mac app.
 build:
-    {{bounded}} 900 cargo build --locked -p amux --bin amux
+    "{{just_executable()}}" build
     {{bounded}} 2400 {{buck2}} build //apps/apple:AmuxMac --out {{app}}
 
 # Interactive, so only the builds and a capture are bounded, inside the script.
@@ -46,7 +46,7 @@ test *ARGS:
 # app attaches rather than installs.
 # Build and run the Mac app against this checkout's amux.
 run: build
-    {{bounded}} 60 sh -c 'target/debug/amux status >/dev/null 2>&1 || target/debug/amux server start'
+    {{bounded}} 60 sh -c '.wt/build/amux status >/dev/null 2>&1 || .wt/build/amux server start'
     {{app}}/Contents/MacOS/Amux
 
 # `just mac release 0.0.1` builds the app with the shipping bridge, signs it

@@ -181,7 +181,8 @@ orphans belong to init: the count before the ask, taken while the provider
 runs, is what finds them on Unix. Each process is remembered with its
 start time and killed only if that same process is still running. Two
 paths skip `exit`: the provider exiting by itself (the interpreter records
-it as the final boundary, with the exit code or "killed by a signal"), and
+it as the final boundary, with its exit code or, on Unix, the signal that
+ended it, as the end's `exit_code` and `signal`), and
 a kill, which kills the family at once and writes nothing.
 
 | While | What happens | Result |
@@ -366,9 +367,10 @@ suspensions:
   have stopped reading input, so a process whose row carries its exit's
   cause is one the resume waits out rather than refusing as running. The
   row is what the person read, so the wake decides from the same fact,
-  and a daemon restarted in that window finds the cause there too. A
-  prompt is the new incarnation's first input and is answered as taken;
-  any other input goes to the new process once it connects. Input typed
+  and a daemon restarted in that window finds the cause there too. The
+  input goes unchanged to the new process once it connects, and its
+  interpreter's verdict is the answer, so the daemon reads no input's
+  body to decide how to wake. Input typed
   to an agent stopped in the meantime starts nothing and is refused as
   exited. Input the agent refuses as exiting waits for the exit when the
   agent is leaving of its own accord, as it does when it suspends, and
@@ -400,10 +402,10 @@ no cause, and the machine booted since the daemon before (the boot id in
 `<data_dir>/generation`), it decides as below. A shutdown can end the
 provider before the agent process, and then the journal does give a cause,
 the provider's own end: a signal, which amux never sends a provider, since
-its own stops and kills end with causes of their own (`PROVIDER_EXITED`,
-"killed by a signal", or the exit status 128 and the signal's number a
-provider that catches it gives: 129, 130, 137 or 143 for SIGHUP, SIGINT,
-SIGKILL and SIGTERM, as Claude exits 143); or a clean exit
+its own stops and kills end with causes of their own (`PROVIDER_EXITED`
+whose `signal` is SIGHUP, SIGINT, SIGKILL or SIGTERM, or whose `exit_code`
+is the status 128 and the signal's number a provider that catches it gives:
+129, 130, 137 or 143, as Claude exits 143); or a clean exit
 (`QUIT`), as a provider that exits cleanly when signalled gives (Codex's
 app server does, even mid-turn). Each counts as no cause here. A quit is
 recorded as one when the machine did not restart. The interpreter's last
@@ -502,7 +504,7 @@ version integer, and a frame a reader does not know is ignored.
 | `hello` | agent → daemon | Sent at once on every connection: the agent id |
 | `nudge` | agent → daemon | The journal grew. Sent after every step that wrote bytes; an empty step writes nothing and sends nothing |
 | `input` | daemon → agent | A person's `Input` (a prompt, an answer, an interrupt, a setting, …), its body as the client encoded it |
-| `child_input` | daemon → agent | `ChildInput { agent_id, input_id, of }`: a person's act on one of the provider subagents this agent's provider runs, either an `Input` of the subagent's kind answering one of its asks, or a `StopJob { key }` naming a job in the subagent's own snapshot (its own job, keyed by the provider's id for it, stops it). The daemon sends the job stop as the shared `StopJob` for every kind, so it never builds a kind's input. The core hands it to the interpreter as `Event::ChildInput`, through the facts ring like any input, and the interpreter answers the provider for the subagent; the `reply` is keyed by the input id, and a draining or exiting agent refuses it as it refuses its own input. The daemon refuses every other input to a subagent itself |
+| `child_input` | daemon → agent | `ChildInput { agent_id, input_id, of }`: a person's act on one of the provider subagents this agent's provider runs, either an `Input` of the subagent's kind answering one of its asks, or a `StopJob { key }` naming a job in the subagent's own snapshot (its own job, keyed by the provider's id for it, stops it). The daemon sends the job stop as the shared `StopJob` for every kind, so it never builds a kind's input. The core hands it to the interpreter as `Event::ChildInput`, through the facts ring like any input, and the interpreter answers the provider for the subagent; the `reply` is keyed by the input id, and a draining or exiting agent refuses it as it refuses its own input. Any other input goes the same way, and the interpreter refuses it as unsupported: the provider runs the subagent's turns itself, so it takes no prompt. The daemon reads no input's body to decide |
 | `agent_message` | daemon → agent | An `Envelope` with the sender the daemon set; the recipient's interpreter writes it to the provider's input |
 | `dump_request` | daemon → agent | `AgentDumpRequest { dump_id }`: asks for the agent's record for a report, answered in any mode |
 | `rename` | daemon → agent | `Rename { name }`: a Codex agent's thread takes the agent's new name, so Codex's own app shows what amux does; other kinds have nothing to rename |
@@ -556,10 +558,19 @@ Claude session sets (`claude::launch::CHILD_SESSION_ENV_SCRUB`), plus the
 spec's additions. Its stderr goes to `private/provider.log`, and the agent's
 own to `agent.log`, which it points its standard error at as it starts.
 
+Every kind's output is read the same way, one line at a time, each line
+bytes rather than text, so a line that is not UTF-8 still reaches the
+interpreter as it was written. A line may be up to 128 MiB, since one Codex
+item can carry a turn's screenshots; a longer one ends the reading rather
+than grow the agent's memory without bound, as does the end of the output.
+Either, while the child still runs, asks it to finish (SIGTERM on Unix): it
+can tell the agent nothing more, and its exit then ends the incarnation. An
+ACP agent's stderr is read the same way, but its end ends nothing.
+
 The child's exit ends the agent, never the end of its output. A straggler the
 provider left behind can hold a pipe open forever, so after the
 exit the output already on its way is collected for 300 ms and the reader is
-abandoned, not joined. Before the exit is recorded, the agent feeds the
+then stopped, not joined. Before the exit is recorded, the agent feeds the
 interpreter every event the provider sent that is already queued.
 
 A provider's background jobs do not outlive the agent's exit: every provider
@@ -577,7 +588,10 @@ Every kind runs on every OS. An ACP agent's child and handshake are in
 
 ### Claude
 
-The agent runs the spec's command with the spec's arguments plus
+The agent runs the spec's command with the spec's arguments (the
+person's own), then the model, permission mode and effort its settings
+choose (`--model`, `--permission-mode`, plan while it is to start planning,
+`--effort`; `interpret::claude::launch_args`), plus
 `--print --input-format stream-json --output-format stream-json --verbose
 --include-partial-messages --permission-prompt-tool stdio
 --replay-user-messages`, and:
@@ -634,38 +648,46 @@ amux can: a person stops one job with `stop_task` (see
 
 ### Codex
 
-The agent runs `codex <args> app-server --listen stdio://`, with amux's tool
+The agent runs `codex <args> app-server --listen stdio://`, where `<args>`
+are the configuration overrides its settings make (the approval policy,
+sandbox and reviewer its permission names, and its effort, each a
+`--config`; `interpret::codex::launch_args`), with amux's tool
 server added as `--config mcp_servers.amux.command=…` and
 `--config mcp_servers.amux.args=…`, and speaks JSON lines on the child's
-stdin and stdout, one JSON-RPC message per line, on every OS. A line may be
-up to 128 MiB, since one item can carry a turn's screenshots. It performs
-the handshake itself, every message a `codex_protocol` value: `initialize`
-(client `amux`, experimental API on), `initialized`, then `thread/start` (id
-`agent-thread`), or for a later incarnation `thread/resume` (id
-`agent-resume`) with the thread id from `private/provider-session` and
+stdin and stdout, one JSON-RPC message per line, on every OS. The agent
+tells the interpreter the thread id saved in `private/provider-session` (a
+fact of its own, `interpret::Launch`, before anything the server says) and
+sends `initialize` (client `amux`, experimental API on), every message a
+`codex_protocol` value. The interpreter does the rest of the opening from
+`initialize`'s answer: `initialized`, then `thread/start` (id
+`agent-thread`) on the spec's model with the approval, sandbox and reviewer
+its permission names, `thread/fork` of the parent's thread for a forked
+agent's first incarnation, or for a later incarnation `thread/resume` (id
+`agent-resume`) of the thread it knows, else the saved one, with
 `excludeTurns`, as Codex's own app resumes, so a long thread's history never
-has to fit one message; both carry the spec's working directory and model. A
-server that exits before it answers ends the incarnation with its exit code;
-one that runs but has not answered `initialize` 60 seconds after it was sent
-(`CODEX_HANDSHAKE_WAIT`, on the agent's clock) is killed, and the
-incarnation ends as one that could not start, saying so. A line longer than
-128 MiB ends the reading, as does the end of the server's output; either
-while the server still runs asks it to finish (SIGTERM on Unix), and its
-exit then ends the incarnation.
+has to fit one message; each carries the spec's working directory. A server
+that exits before it answers ends the incarnation with its exit code; one
+that runs but has not answered `initialize` 60 seconds after the first tick
+the interpreter hears (`interpret::codex::INITIALIZE_WAIT_MS`, on the
+agent's clock through the interpreter's wake timer) is closed, then killed
+if it lingers, and the incarnation ends as one that could not start, saying
+so.
 A resume Codex refuses because the thread is archived is answered by the
 interpreter with `thread/unarchive` and a second resume; one refused because
 the thread's history is gone ("no rollout found") draws a notice and starts
 a new thread (`amux-fresh-thread`), which becomes the agent's conversation.
 A killed agent's server, told to finish by its tether, can take seconds to
 exit and holds the thread until it does, refusing the next incarnation's
-resume ("thread … already has an active writer"); the agent asks again every
-quarter of a second for up to 30 seconds before it hands the refusal on, and
-a refusal handed on ends the incarnation with Codex's words rather than
-leave it starting. The thread id a `thread/start` answers with is written to
-`private/provider-session`, as is the thread a `/clear` starts (the
-interpreter's `thread/start`, ids `amux-clear-<n>`) and the one that
-replaces a thread with no history: from then on that thread is the agent's
-conversation. A resume keeps the thread it resumed. Straight after, the
+resume ("thread … already has an active writer"); the interpreter asks
+again a quarter of a second later, by its wake timer, for up to 30 seconds
+after it first asked, and a refusal after that ends the incarnation with
+Codex's words rather than leave it starting. The interpreter names the agent's conversation, as it
+names Claude's session (`ProviderSession`), and the agent writes it to
+`private/provider-session`: the thread a `thread/start` answers with, the
+thread a `/clear` starts (the interpreter's `thread/start`, ids
+`amux-clear-<n>`) and the one that replaces a thread with no history. From
+then on that thread is the agent's conversation. A resume keeps the thread
+it resumed. Straight after, the
 interpreter names the thread with the agent's name (`thread/name/set`), and
 names it again when the agent is renamed: the daemon tells a running agent
 with a `rename` frame, and a resumed agent's spec carries its current name,
@@ -673,7 +695,7 @@ so Codex's own app, reading the thread from disk, shows the name amux does.
 An agent nobody named has its thread left unnamed until its title comes, and
 the thread then takes the title ([INTERPRETERS](INTERPRETERS.md)). Every
 message the server sends is a fact; the interpreter writes every request
-after the handshake with ids of its own (`amux-<n>`). A turn whose prompt
+after the opening with ids of its own (`amux-<n>`). A turn whose prompt
 carries attachments has them appended to its input, each as the element text
 the model reads (naming it and where it is), and an image then also as a
 local image at its blob's path, so the model can tell which attached image

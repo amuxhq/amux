@@ -51,7 +51,7 @@ pub fn rows_with(state: &SessionState, open: &HashSet<Key>) -> Vec<Row> {
             .collect(),
         runs: open.clone(),
         groups: open.clone(),
-        expanded: HashSet::new(),
+        ..FoldState::default()
     };
     feed(state, &fold).rows
 }

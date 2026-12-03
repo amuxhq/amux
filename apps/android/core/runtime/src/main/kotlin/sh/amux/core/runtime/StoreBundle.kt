@@ -32,6 +32,10 @@ import sh.amux.values.HostView
 import sh.amux.values.PairingWindowView
 import sh.amux.values.PairRequest
 import sh.amux.values.PendingPair
+import sh.amux.values.ProfileAct
+import sh.amux.values.ProfileRequest
+import sh.amux.values.Roster
+import sh.amux.values.SignInAnswer
 import sh.amux.values.SignInOfferOutcome
 import sh.amux.values.SignInOfferView
 
@@ -117,7 +121,7 @@ class StoreBundle(
     init {
         fleet.actions = object : FleetActions {
             override fun filterFleet(filter: FleetFilter) {
-                profile?.filter(filter)
+                profile?.request<Unit>(ProfileRequest.Filter(filter))
             }
 
             override fun toggleFamily(head: AgentKey) {
@@ -147,6 +151,10 @@ class StoreBundle(
         }
 
         hosts.actions = object : HostActions {
+            override fun dialling(hosts: Set<HostId>) {
+                profile?.request<Unit>(ProfileRequest.Dialling(hosts.map { it.bytes }))
+            }
+
             override fun unpair(host: HostId) {
                 revoke(host)
             }
@@ -158,7 +166,7 @@ class StoreBundle(
             override suspend fun offerPairing(ttlSeconds: Long): Result<PairingWindowView> {
                 val activeProfile = profile
                     ?: return Result.failure(RuntimeFailure("nothing is running"))
-                return activeProfile.openPairing(ttlSeconds)
+                return activeProfile.act<PairingWindowView>(ProfileAct.OpenPairing(ttlSeconds = ttlSeconds))
             }
         }
     }
@@ -171,10 +179,22 @@ class StoreBundle(
             hostsShown = false
             closeChats()
         } else {
-            apply(profile.fleetOpening())
+            // A profile opened afresh holds no machines as being dialled.
+            val connecting = hosts.snapshot.connecting
+            if (connecting.isNotEmpty()) {
+                profile.request<Unit>(ProfileRequest.Dialling(connecting.map { it.bytes }))
+            }
+            profile.request<FleetDelta>(ProfileRequest.FleetOpening).onSuccess { apply(it) }
         }
         _profileVersion.value += 1
     }
+
+    /**
+     * [agent]'s family as it stands now, read on the calling thread: the
+     * first frame of a chat draws its family bar from this, then follows
+     * [family].
+     */
+    fun familyNow(agent: AgentKey): FamilyHeader? = profile?.familyOf(agent)
 
     /**
      * The family header of [agent]'s chat: its parent and its subagents, as
@@ -185,18 +205,14 @@ class StoreBundle(
      * changes, so a chat that draws it does not recompose for a fleet change
      * elsewhere.
      */
-    /**
-     * [agent]'s family as it stands now, read on the calling thread: the
-     * first frame of a chat draws its family bar from this, then follows
-     * [family].
-     */
-    fun familyNow(agent: AgentKey): FamilyHeader? = profile?.family(agent)
-
     @OptIn(ExperimentalCoroutinesApi::class)
     fun family(agent: AgentKey, reading: CoroutineDispatcher = Dispatchers.Default): Flow<FamilyHeader?> =
         combine(profileVersion, fleet.state.map { it.rows }.distinctUntilChanged()) { _, _ -> profile }
-            .mapLatest { current -> current?.let { withContext(reading) { it.family(agent) } } }
+            .mapLatest { current -> current?.let { withContext(reading) { it.familyOf(agent) } } }
             .distinctUntilChanged()
+
+    private fun Profile.familyOf(agent: AgentKey): FamilyHeader? =
+        request<FamilyHeader?>(ProfileRequest.Family(agent)).getOrNull()
 
     /** Applies one event stepped out of the runtime for this profile. */
     fun moved(event: FleetEvent) {
@@ -244,7 +260,7 @@ class StoreBundle(
 
     suspend fun refreshRoster() {
         val activeProfile = profile ?: return
-        activeProfile.roster().onSuccess { hosts.showRoster(it) }
+        activeProfile.act<Roster>(ProfileAct.Roster).onSuccess { hosts.showRoster(it) }
     }
 
     fun filterFleet(filter: FleetFilter) {
@@ -252,7 +268,7 @@ class StoreBundle(
     }
 
     fun toggleFamily(head: AgentKey) {
-        profile?.toggleFamily(head)
+        profile?.request<Unit>(ProfileRequest.ToggleFamily(head))
     }
 
     // --- Chats -------------------------------------------------------------
@@ -462,7 +478,7 @@ class StoreBundle(
             val reached = if (pairAction != null) {
                 pairAction(request)
             } else {
-                activeProfile!!.beginPair(request)
+                activeProfile!!.act<PendingPair>(ProfileAct.BeginPair(request))
             }
             val accepted = pairing.reached(reached, attempt = attempt, relayOnly = unsubscribed)
             if (!accepted) {
@@ -477,7 +493,7 @@ class StoreBundle(
         val activeProfile = profile ?: return
         val attempt = pairing.checking()
         scope.launch {
-            val confirmed = activeProfile.confirmPair(pending)
+            val confirmed = activeProfile.act<Unit>(ProfileAct.ConfirmPair(token = pending.token))
             if (confirmed.isSuccess) {
                 HostId.fromBytes(pending.hostId)?.let { offers.paired(it) }
             }
@@ -514,7 +530,7 @@ class StoreBundle(
         if (abandonAction != null) {
             abandonAction(pending)
         } else {
-            activeProfile?.abandonPair(pending)
+            activeProfile?.act<Unit>(ProfileAct.AbandonPair(token = pending.token))
         }
     }
 
@@ -530,7 +546,7 @@ class StoreBundle(
             val outcome = if (answerAction != null) {
                 answerAction(offer, accept)
             } else {
-                activeProfile!!.answerSignInOffer(offer.hostId, accept)
+                activeProfile!!.act<SignInOfferOutcome>(ProfileAct.AnswerSignInOffer(SignInAnswer(hostId = offer.hostId, accept = accept)))
             }
             offers.answered(outcome, fromHostId = offer.hostId)
         }
@@ -542,14 +558,14 @@ class StoreBundle(
         if (offers.snapshot.answering != null) return
         offers.answers(host.hostId)
         scope.launch {
-            offers.offered(activeProfile.offerSignIn(hostId), to = hostId)
+            offers.offered(activeProfile.act<Unit>(ProfileAct.OfferSignIn(hostId = hostId.bytes)), to = hostId)
         }
     }
 
     fun revoke(host: HostId) {
         val activeProfile = profile ?: return
         scope.launch {
-            activeProfile.unpair(host)
+            activeProfile.act<Unit>(ProfileAct.Unpair(hostId = host.bytes))
             refreshRoster()
         }
     }
@@ -587,20 +603,20 @@ class StoreBundle(
     suspend fun deleteWarning(agent: AgentKey): Result<DeleteWarning?> {
         warning?.let { return it(agent) }
         val activeProfile = profile ?: return Result.failure(RuntimeFailure("nothing is running"))
-        return activeProfile.deleteWarning(agent)
+        return activeProfile.act<DeleteWarning?>(ProfileAct.DeleteWarning(agent))
     }
 
     private suspend fun agentAct(act: AgentAct, agent: AgentKey): Result<Unit> {
         acting?.let { return it(act, agent) }
         val activeProfile = profile ?: return Result.failure(RuntimeFailure("nothing is running"))
-        return activeProfile.act(act, agent)
+        return activeProfile.act<Unit>(ProfileAct.AgentAct(agent = agent, act = act))
     }
 
     // --- Diagnostics -------------------------------------------------------
 
     suspend fun dump(reason: String): Result<File> {
         val activeProfile = profile ?: return Result.failure(RuntimeFailure("nothing is running"))
-        return activeProfile.dump(reason).map { File(it) }
+        return activeProfile.act<String>(ProfileAct.Dump(reason = reason)).map { File(it) }
     }
 
     companion object {

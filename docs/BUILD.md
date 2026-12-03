@@ -26,6 +26,9 @@ Other tools a full checkout uses:
 - [`just`](https://github.com/casey/just) runs every task.
 - Python 3.11 or newer runs the repository scripts. `scripts/py` finds one
   even when `python3` on the PATH is the macOS system 3.9.
+- On a Mac, [Watchman](https://facebook.github.io/watchman/) tells Buck2's
+  daemon which files changed (`brew install watchman`; [How Buck2 sees
+  edits](#how-buck2-sees-edits)).
 - Buck2 builds the Apple apps with Xcode's compilers and SDKs (see [the iPhone app](IOS.md#builds)).
 - Buck2 builds the Android app on a Linux worker with its own SDK, NDK and JDK (see [the Android app](ANDROID.md), `just --list android`); a Mac needs the Android SDK's emulator and platform tools only to run what the build host built.
 - `tmux` drives the terminal journeys.
@@ -75,15 +78,27 @@ bufbuild/buf/buf`. Its Buck2 test, `//:proto-compat`, brings its own.
 
 ## Buck2 and Cargo
 
-[Buck2](https://buck2.build) builds and tests the workspace for every
-`just` recipe a person or agent types. Cargo still builds the same crates
-from the same `Cargo.toml` files for what Buck2 doesn't do: CI's Windows
-job when it has no build host, a fork's pull request (through `just
-cargo-test`), rust-analyzer, `just miri`, `just sanitize`, `just
-fuzz-smoke`, and the nightlies. The Apple apps build
+[Buck2](https://buck2.build) builds and tests the workspace for nearly
+every `just` recipe a person or agent types. Cargo still builds the same
+crates from the same `Cargo.toml` files for rust-analyzer and for the
+recipes listed below, each kept on Cargo on purpose. The Apple apps build
 with Buck2 ([the iPhone app](IOS.md#builds)), and so do the command-line
 release binaries ([Release](RELEASE.md)). CI's Linux gate and Windows job
 run through Buck2 on the build host ([CI](CI.md#the-linux-gate)).
+
+| Recipe | Why it builds with Cargo |
+| --- | --- |
+| `just miri`, `just sanitize`, `just fuzz-smoke` | Each rebuilds the standard library under its checker, sanitizer or the fuzzer's instrumentation on the pinned nightly; Buck2's Rust rules link the toolchain's prebuilt one |
+| `just models-nightly` | The models' nightly bounds run for hours on a hosted runner with no build host, under nextest's `nightly` profile; under Buck2 they would need the build host and outlast its test runner's bound |
+| `just sim` | A walk of many seeds runs each story for minutes inside one test, under nextest's `seeds` profile; Buck2's test runner ends a test after three |
+| `just coverage` | Cargo's coverage tool instruments every crate and gathers the profiles every test process writes, which needs one build tree on this machine |
+| `just upgrade-fixture` | Runs one ignored test once, at a release's tag, to write its fixture into the checkout, where no Buck2 test's sandbox reaches |
+| `just full-debug` | A debugger reads the binary's debug information from Cargo's `target/` (a dSYM on Apple targets); a Buck2 build made on a worker leaves its objects in the cache, not on this machine |
+| `just perf`, `just perf-profile`, `just relay-curve` | The desktop baselines in `perf/baselines` were measured on Cargo's release build, and Instruments reads its symbols from `target/release`; building them another way moves the numbers, so it waits for a new baseline |
+| `just ios tools`, `just test-store-ios`, `just env`, `just qa` | testnet and the binaries its nets start are built into `target/debug`, where testnet's phone driver and the scripts behind `env` and `qa` look for them; `test-store-ios` cross-compiles the store's test binaries for the simulator and runs them on the leased device, which no NativeLink worker has |
+| `just amux release`, `just amux deploy`, `just amux release-key`, `just mac release`, `just mac deploy` | They run xtask, the release tool, with `cargo run`. A Buck2 build of a tool is a testing build by default, with the test features on, and xtask links the `release` crate, whose `test-key` feature makes a binary trust a test key a release tool must never carry; Cargo builds it with none |
+
+`just fmt` runs rustfmt over the checkout in place, which builds nothing.
 
 A crate's version and dependencies are written once, in its `Cargo.toml`,
 and Buck2 reads them from there:
@@ -97,7 +112,12 @@ and Buck2 reads them from there:
   turn it on. So a new dependency is a line in the `Cargo.toml` and `just
   buckify`; `just parity`, which `just premerge` runs, fails when the
   generated file is behind a manifest or a Cargo target has no Buck2
-  target. Two things a `BUCK` file says more finely than Cargo
+  target, and when `third-party/rust/BUCK`, which `just buckify` writes
+  from the lockfile with reindeer, fetches a crate version, a checksum or
+  a git revision `Cargo.lock` does not pin
+  ([`scripts/third_party_lock.py`](../scripts/third_party_lock.py)): Cargo
+  builds from the lockfile, so without it a dependency moved there alone
+  would leave every Buck2-built binary on the old one. Two things a `BUCK` file says more finely than Cargo
   can, because a test's declared inputs decide when it is built and run
   again. Each test binary lists only the `[dev-dependencies]` it uses, so
   a crate only the integration tests take doesn't rebuild the unit tests
@@ -222,6 +242,12 @@ scripts/nativelink.py install      # once, and after its version changes
 scripts/nativelink.py status
 ```
 
+Its cache holds at most 80 GiB on a Mac. On a disk with less room to spare,
+give it less with `scripts/nativelink.py install --cas-gib 40`: once the disk
+is full NativeLink fails its writes, and builds with them, before it evicts
+anything. The size is remembered, so a later `install` keeps it until it is
+given again.
+
 Two macOS settings make it usable, both once per machine and again after an
 upgrade to NativeLink changes its binary:
 
@@ -268,6 +294,53 @@ from `buck-out/` by itself, so it grows with every build; `scripts/buck2
 clean --stale 1d` removes what no build used in the last day, through the
 running daemon, which stays warm. The landing queue trims its tree that way
 every six hours.
+
+### How Buck2 sees edits
+
+Buck2's daemon keeps what it last read of each source file in memory and
+reads a file again only when its file watcher reports a change. On a Mac
+with [Watchman](https://facebook.github.io/watchman/) installed
+(`brew install watchman`), `scripts/buck-config.py` has the daemon use
+Watchman (`[buck2] file_watcher = watchman` in `.buckconfig.local`), and
+[`.watchmanconfig`](../.watchmanconfig) has Watchman watch with kqueue. A
+Mac without Watchman keeps Buck2's own watcher, and every Buck2 command
+there says so; Linux and Windows keep Buck2's own watcher, which reads
+inotify and `ReadDirectoryChangesW`. Watchman reads `.watchmanconfig` only
+as it begins to watch a checkout, so when it already watched one with other
+settings (from before the file, or before the file changed),
+`scripts/buck-config.py` drops that watch, watches the checkout again and
+restarts the tree's daemon.
+
+Buck2's own watcher on macOS reads FSEvents, and before each command it
+takes whatever fseventsd has delivered so far, without waiting for more. On
+a Mac up for some days fseventsd has been seen delivering edits minutes late
+and dropping them, and the daemon then compiled, linted and tested files as
+they were before an edit, command after command, until it was restarted. A
+rerun didn't help: the edit was simply not in. Watchman answers Buck2 only
+after it has seen a file it wrote just before, so every earlier edit is in,
+and kqueue tells it of each change directly, not through fseventsd.
+
+So nothing Buck2 reads may live in what `.watchmanconfig` leaves out:
+`buck-out`, Cargo's `target` and wt's `.wt`. Edits there never reach the
+daemon.
+
+`scripts/buck2 debug file-status PATH...` compares what the daemon holds
+for each file with the disk. A result that contradicts the files is worth
+checking with it before anything else.
+
+Rejected, measured on this repository:
+
+- **Buck2's `fs_hash_crawler` watcher**, which reads and hashes every file
+  in the tree before each command. It can't miss an edit, but it reads
+  everything outside `buck-out`, ignored or not: 0.3 s a command in a fresh
+  worktree, 15 s with a 2 GB file in `target/`, 45–60 s with 20,000 small
+  ones, and Cargo's `target/` holds gigabytes.
+- **Watchman with its default watcher**, FSEvents: it waits for the same
+  fseventsd, so while fseventsd was behind every command timed out after
+  57 s instead of answering.
+- **`[project] ignore`** for `target`, `.git` and the like: it changes
+  which events Buck2 acts on, not when fseventsd delivers them, and every
+  edit to a source file still went unseen.
 
 ### Linux builds and the build host
 
@@ -342,9 +415,7 @@ host's worker reads it from the Mac when a Linux action needs it.
 A Linux machine sends its actions to the NativeLink on its own loopback,
 as the build host's trees do, or to the one `AMUX_NATIVELINK` names
 (`grpc://<host>:50051`): that is how CI's Linux gate reaches the build
-host over the tailnet. `scripts/nativelink.py serve DIR` runs a NativeLink
-with its own worker and no remote in the foreground, for a Linux machine
-that has neither (a fork's pull request in CI).
+host over the tailnet.
 
 ### Windows builds
 
@@ -367,7 +438,7 @@ and the test runs on a Windows worker (`exec-windows`), which CI's
 Windows job has, and so does a Windows development machine (below).
 
 ```sh
-just check-windows    # every library, binary and test, for Windows
+just check-windows    # every library, binary and test, for Windows (but the terminal client's)
 AMUX_WINDOWS_PLATFORM=windows-arm64 just check-windows    # for Windows on Arm
 ```
 
@@ -607,9 +678,11 @@ checker, so the machine running `just premerge` needs no Rust of its own
   reads it ([`scripts/cargo_metadata.py`](../scripts/cargo_metadata.py);
   with no Linux worker in reach they ask this machine's Cargo instead).
 
-A new workspace member goes into the root `BUCK` file's list beside them
-too; until then those checks fail, Cargo naming the manifest it can't
-find.
+The members these checks hand Cargo are the crates of `build/crates.bzl`,
+which the root `BUCK` file loads, as do the checks that read every crate's
+Rust files (`platform-check`, `cores-check`, `quarantine-check`): a new
+member is a line in `Cargo.toml`'s `members` and `just buckify`, with no
+list of crates to edit beside it.
 
 ## Profiles
 
@@ -669,13 +742,11 @@ The recipes a build or change usually needs:
 | `just release-check` | The shipping binary under `release`, then the release policy check (see [Release](RELEASE.md)) |
 | `just test` | Every workspace test whose inputs changed; target patterns narrow it (`just test //crates/node:`) |
 | `just test-crate <crate>` | One crate's tests |
-| `just test-build` | Compiles every test target without running it |
 | `just goldens` | Re-records the goldens in the checkout |
 | `just lint` | Clippy on every target, warnings denied |
-| `just parity` | Fails when `build/crates.bzl` is behind a crate's `Cargo.toml`, or a Cargo target has no Buck2 target |
+| `just parity` | Fails when `build/crates.bzl` is behind a crate's `Cargo.toml`, a Cargo target has no Buck2 target, or `third-party/rust/BUCK` fetches what `Cargo.lock` does not pin |
 | `just shipping-check` | Fails when a test-only crate or test feature reaches the desktop binary, the extension's WebAssembly or a phone's bridge as they ship, when a provider or agent host reaches a phone's bridge, or when the Android bundle depends on a debug or test-support library |
 | `just buckify` | Regenerates `third-party/rust/BUCK` and `build/crates.bzl` after a dependency or a crate's version changes |
-| `just cargo-test` | The workspace tests under Cargo and nextest, as CI's macOS and Windows jobs run them |
 | `just fmt`, `just fmt-check` | Format, or check formatting, with the pinned nightly |
 | `just protobuf` | Regenerates the committed protobuf output |
 | `just codegen-check` | Fails if the committed protobuf output is stale |

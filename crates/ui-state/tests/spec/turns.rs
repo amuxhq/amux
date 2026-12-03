@@ -753,8 +753,8 @@ fn the_running_turns_start_is_its_records() {
             ev_item(of_turn(prompt(kind, 1, 3, "go", b"p1"), 1)),
         );
         apply_block(&mut state, caught_up(3));
-        let activity = state.activity(10_000).unwrap();
-        assert_eq!(activity.turn_elapsed_ms, 9_500);
+        let activity = state.activity().unwrap();
+        assert_eq!(activity.turn_since_ms, 500);
     }
 }
 
@@ -796,12 +796,12 @@ fn waiting_on_background_work_reads_as_the_jobs_running() {
             ev_item(command(kind, 2, 3, ToolState::Succeeded)),
         );
         assert_eq!(
-            state.activity(5_000).unwrap().kind,
+            state.activity().unwrap().kind,
             ActivityKind::Background { jobs: 1 }
         );
         // Writing to the person is work, whatever runs beside it.
         apply_block(&mut state, ev_item(streaming(kind, 3, 4, "So far")));
-        assert_eq!(state.activity(5_000).unwrap().kind, ActivityKind::Working);
+        assert_eq!(state.activity().unwrap().kind, ActivityKind::Working);
     }
 }
 

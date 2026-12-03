@@ -65,7 +65,7 @@ impl analytics::Accounts for Profiles {
 
     async fn bearer(&self, host: HostId) -> Option<String> {
         let edge = self.runtime(host)?.edge()?;
-        edge.access_token().await.ok().map(|token| token.bearer)
+        edge.session_token()
     }
 }
 
@@ -485,7 +485,7 @@ mod tests {
             Some(InputShape::Answer(Kind::Grok, Ask::Permission))
         );
         // Every built-in has its own token.
-        for agent in wire::agents::BUILT_INS {
+        for agent in wire::agents::built_ins() {
             assert_ne!(
                 kind(wire::Kind::Acp, agent.id),
                 Some(Kind::Custom),

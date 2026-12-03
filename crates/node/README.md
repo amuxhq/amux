@@ -14,8 +14,8 @@ four, and this page says where and why.
 
 The links themselves are the `link-layer` crate (`crates/link-layer`): the
 modules below under `link/`, `routing/`, `transport/`, `discovery/`,
-`pairing/` and `auth/`, and `dispatcher.rs`, `identity.rs` and
-`resource_limits.rs`, are its files. node gives it the profile's core as a
+`pairing/` and `auth/`, and `dispatcher.rs`, `identity.rs`,
+`resource_limits.rs` and `trust.rs`, are its files. node gives it the profile's core as a
 trait it implements (`driver/links.rs`) and stays its only driver, so its
 policy, tasks and locks are listed here with node's own.
 
@@ -42,11 +42,12 @@ client is told. Each module below owns one such policy.
 | `runtime.rs` | Refusing a create for a kind this host's own announced capabilities do not list. | A check of the host's own announced word, worded for the person as the call arrives, before anything is made. |
 
 Deadlines are the driver's too, by the same rule: how long a call waits to
-reach a host before it closes the host's links, and for a carried call's answer to begin (`reach.rs`), how long a page asked of a peer may take (`driver/mod.rs`), how long a message waits for
-its verdict on the agent's connection (`runtime.rs`). So are the largest blob
-the driver will send and the replica blob files' least-recently-used eviction
-against their budget (`retention.rs`): the core decides which rows are kept,
-and the files are the driver's.
+reach a host before it closes the host's links, and for a carried call's answer to begin (`reach.rs`), how long a page asked of a peer may take (`driver/mod.rs`), how long one write
+to an agent's control connection may take (`runtime.rs`); how long a message
+waits for its verdict is the core's. So are the largest blob the driver will
+send (`driver/mod.rs`) and the replica blob files' least-recently-used
+eviction against their budget (`retention.rs`): the core decides which rows
+are kept, and the files are the driver's.
 
 ## Tasks
 
@@ -56,31 +57,44 @@ task here.
 
 | Module | Task | Why |
 | --- | --- | --- |
-| `driver/mod.rs` | The `amux-core` thread stepping the profile's core | The core is synchronous: it blocks on its input channel and steps on one thread of its own. |
-| `driver/mod.rs` | One per armed timer | A timer is an awaited sleep; cancelling the timer aborts it. |
-| `driver/mod.rs` | One per job (checkpoint, fsync, worktree, push, blob, spec, compare) and one per dump bundle; blocking writes on `spawn_blocking` | Jobs do file and network IO the core must not wait on; each result comes back as `JobDone`. |
+| `driver/stepped.rs` | The `amux-core` thread stepping a profile's core, for a daemon whose caller steps none itself (the phone steps its cores on its app's own queue) | The core is synchronous: it waits on its bell and steps on one thread of its own. |
+| `driver/mod.rs` | Two alarms: `alarm` for the core's earliest timer on the profile's clock, `link_alarm` for the earliest link timer; `rearm` replaces one when its deadline moves | A timer is an awaited sleep that wakes the core's loop; one per clock, however many timers are armed. |
+| `driver/mod.rs` | One per job (fsync, WAL checkpoint, blob, relay credential refresh, push, next spec, kill agent, await unlocked, remove dir, make worktree, review); file writes on `spawn_blocking` | Jobs do file, process and network IO the core must not wait on; each result comes back as `JobDone`. |
+| `driver/mod.rs` | Each workspace job on an `amux-workspace` thread | Workspace backends block on git, wt and their hooks. |
 | `driver/mod.rs` | One per peer call the core makes, streaming or unary | A call to a peer awaits the network; the core's `HangUp` aborts it. |
-| `driver/mod.rs` | Serving a `GetBlob` from its file | The bytes never pass through the core. |
+| `driver/mod.rs` | Sending a blob's file to a call's stream (`Output::SendFile`) | The bytes never pass through the core. |
 | `driver/mod.rs`, `driver/calls.rs` | Waiting for room on a full core input channel (`post`, a dropped call's cancel) | The caller is synchronous and the input must not be lost. |
 | `driver/pairing.rs` | Reading a pairing conversation's stream into the core | Awaits the stream's next message. |
 | `connection.rs`, `link/channels.rs` | One per closing of a host's links after a call found no channel, or of a link a stream would not open on | Closing a link awaits the link registry. |
-| `runtime.rs` | Per agent: the control writer, the watcher reading its control connection, the reaper awaiting its exit, starting its process, awaiting a message's verdict | Each awaits the agent's socket or process. |
-| `runtime.rs` | The repositories scan; the daily check-in | Blocking directory walk; a sleep until the check-in is due. |
+| `runtime.rs` | Per agent: the control writer, the watcher reading its control connection, the reaper awaiting its exit, starting its process, awaiting a message's verdict, its tools socket's server | Each awaits the agent's socket or process. |
+| `runtime.rs` | The folders refresh, when asked and every ten minutes; the daily check-in; asking a provider for its catalogue again once its sign-in is seen | A directory walk; a sleep until the check-in is due; the ask starts the provider's program. |
+| `runtime.rs`, `retention.rs`, `dump.rs`, `reports.rs`, `changes.rs`, `offers.rs`, `onboarding.rs`, `front_door.rs`, `edge/mod.rs` | Blocking work on `spawn_blocking`: resolving a folder's workspace and its environment, keeping picks and pins, finding a directory lock's holder, removing directories, writing a core dump, archiving a report's dump, reading changed files' languages, writing a provider's offer copy, counting suggested folders, rereading and writing the settings, advertising on the local network | A blocking call must not hold one of tokio's workers. |
+| `reviews/files.rs` | Highlighting a file on the blocking pool, two at a time | Each takes a core while it runs; a semaphore leaves the rest to the host's agents. |
 | `retention.rs` | The retention sweep loop | Sleeps between sweeps and removes files. |
-| `offers.rs` | Writing a provider's offer copy | Blocking file IO. |
-| `link/quic.rs`, `link/framed.rs` | Per link: the connection driver, the control stream, the close watcher | A carrier must be polled continuously. |
-| `link/run.rs` | Per link: running it; per inbound stream: delivering it here or piping it on | A link lives as long as its carrier; a stream waits on its handshake or pipe. |
-| `link/channels.rs` | The inbound stream loop and one per inbound stream | Awaits streams and their handshakes. |
+| `dump.rs` | One per dump the core asks for | A bundle reads the ring, journals and logs; a shutdown lets them finish for a moment. |
+| `reports.rs` | Uploading an automatic report | A network upload. |
+| `offers.rs` | Asking each provider and ACP agent for its offer, one ask of each at a time | Asking starts the agent's program and waits seconds for its answer. |
+| `onboarding.rs`, `front_door.rs` | Each subscriber's stream of onboarding steps or of the profile list; finishing a device sign-in | Each awaits a watch or the account service. |
+| `link/quic.rs`, `link/framed.rs` | Per link: accepting its inbound streams, its control stream, the close watcher, finishing the control stream before a close; per byte-stream path: its packet pump, and tying its connection to the stream | A carrier must be polled continuously. |
+| `link/run.rs` | Per dialled link: running it (`spawn_connector`); per inbound stream: handing it to this host's server; leaving the registry when a registered link is dropped | A link lives as long as its carrier; a stream waits on its handshake; a drop cannot await. |
+| `link/early.rs` | Per resumed dial: watching whether the far end took its early data, under a deadline | The handshake's outcome is awaited; a refusal sends every stream again. |
+| `link/paths.rs` | The path driver stepping every peer's path machine | Awaits path events, probe answers and the machines' next tick. |
+| `link/channels.rs` | The inbound stream loop and one per inbound stream; one per early call a first flight carries | Awaits streams and their handshakes; an early call's answer waits for the core to ask for it. |
 | `routing/link_registry.rs` | Waiting for room on a full link output queue | Backpressure from a synchronous caller. |
-| `dispatcher.rs`, `edge/relay_server.rs`, `link/accounts.rs` | Accept loops (QUIC, TCP) and one per accepted connection; the relay's drain of streams addressed to itself | Each awaits accepts, a TLS handshake under its deadline, or a link's life. |
-| `edge/mod.rs` | The SSH link socket's accept loop and its links; an in-process loopback link; the pairing service; following the account's plan | Each awaits a socket, a server or a watch. |
+| `dispatcher.rs`, `edge/relay_server.rs`, `link/accounts.rs` | Accept loops (QUIC, TCP, TLS) and one per accepted connection or stream; finishing a resumed handshake; per relay account, draining streams addressed to the relay itself | Each awaits accepts, a handshake under its deadline, or a link's life. |
+| `edge/mod.rs` | The SSH link socket's accept loop and its links; an in-process loopback link; the pairing service; following the account's plan; giving trusted hosts their path machines | Each awaits a socket, a server, a watch or the core. |
 | `edge/peer.rs`, `grpc.rs`, `front_door.rs` | The link's, the client sockets' and the front door's gRPC servers | Servers await connections for their lifetime. |
-| `edge/cloud.rs` | The relay attempt's task; the losing QUIC dial after TCP won | A network dial and the link it runs; the losing dial is still in flight. |
-| `edge/account.rs` | A token exchange and the save of its rotated refresh token | Detached so a caller's cancellation cannot land between the two and lose the token. |
-| `services/reachability.rs` | The discovery event loop; one per dial; redialling once a dial in flight settles; one per host dialled through forwarders | Each awaits discovery, a link's establishment or a backoff. |
-| `discovery/mdns.rs` | The browse receiver thread and the wake monitor thread | The mDNS library's channel and the sleep detector block. |
-| `daemon.rs` | Republishing a profile's description when its edge's status moves | Awaits a watch. |
-| `supervisor/*` | The child's readiness pipe, its exit wait (`waitpid` or the Windows wait), the control socket's accept loop and its connections, the update check, the Windows keep-awake thread | Blocking OS waits, a socket, a network fetch; the sleep assertion belongs to one thread. |
+| `driver/mod.rs`, `edge/cloud.rs` | The relay attempt the core asks for; the losing QUIC dial after TCP won; reading the account after fetching relay credentials | A network dial and the link it runs; the losing dial is still in flight; the account read must not hold up the link. |
+| `edge/first_flight.rs` | Letting go of a first flight's answers the core never asked for | A sleep for their patience. |
+| `edge/sign_in_offers.rs` | Minting and sending a ticket for an accepted sign-in offer | Awaits the account service. |
+| `services/reachability.rs` | The discovery event loop; one per dial attempt; keeping each link an attempt brought up until it ends | Each awaits discovery, a link's establishment or its end. |
+| `discovery/mdns.rs` | The browse receiver thread and the wake monitor thread, one of each for every profile | The mDNS library's channel and the sleep detector block. |
+| `transport/ssh.rs` | Draining the SSH process's stderr | The session must not stall on a full pipe; what it said explains a failure. |
+| `workspaces/wt.rs` | A thread waiting on a wt tree's create hook | The hook runs on in the background and is reaped there. |
+| `daemon.rs` | Following the config file for changes made beside the daemon; per profile, republishing the profile list when its relay status or account moves | A poll on an interval; awaits a watch. |
+| `awake.rs` | Holding the keep-awake assertion while it is wanted; per profile, following whether its agents work | Each awaits a watch. |
+| `relay_host.rs` | Accepting the links peers dial and handing each link's streams over | The relay measurement host awaits links and streams. |
+| `supervisor/*` | The child's readiness pipe and its exit wait (threads), the control socket's accept loop and its connections, the update check and fetch, holding the machine awake on power, the Windows keep-awake thread | Blocking OS waits, a socket, network fetches, a poll; the sleep assertion belongs to one thread. |
 
 ## Locks
 
@@ -90,25 +104,42 @@ slots shared between the tasks above.
 
 | Module | Lock | Why |
 | --- | --- | --- |
-| `trust.rs` (`SharedTrustStore`), held by `driver`, `edge`, `dispatcher.rs`, `identity.rs`, `link/channels.rs`, `services/reachability.rs` | One `RwLock` per profile over the trust store as the core last published it | The core thread writes it on `ShellWork::Trust`; handshakes and certificate verifiers on tokio's workers read it at once. |
-| `runtime.rs` | `hosts` | The host set the core last published (`ShellWork::Hosts`), read by the gRPC handlers. |
-| `driver/mod.rs` | `reports`, `outgoing`, `connections` | Links, channels, timers and peer calls queue reports the core thread drains; the core thread registers peer calls it may hang up and the shell aborts them all at shutdown; the edge attaches its connection manager once. |
+| `trust.rs` (`SharedTrustStore`), held by `driver`, `edge`, `dispatcher.rs`, `identity.rs`, `link/quic.rs`, `link/resumption.rs`, `services/reachability.rs` | One `RwLock` per profile over the trust store as the core last published it | The core thread writes it on `ShellWork::Trust`; handshakes and certificate verifiers on tokio's workers read it at once. |
+| `driver/mod.rs` | `reports`, `outgoing` | Links and channels queue reports the core thread drains, never waiting; the core thread registers peer calls it may hang up and the shell aborts them all at shutdown. |
+| `driver/stepped.rs` | The cores' slots; each slot's core and the thread stepping it; the bell's count of rings | Whoever steps (the `amux-core` thread or the phone's queue) takes a core from its slot while inputs ring the bell from any task; the count, under a `Condvar`, lets the stepper sleep without missing a ring. |
 | `driver/calls.rs` | The call table and each call's answer queue | The core thread answers and ends calls; gRPC handlers open them and their stream tasks take the answers. |
 | `driver/pairing.rs` | The pairing streams carried | gRPC pairing handlers add them; the core thread's pairing outputs write to and close them. |
-| `link/relaying.rs` | `Relaying`: the forwarding core and its forwarder's links | A relay shares one forwarding core across every account and every link task steps it; its step budget is 1 ms, so a short lock is cheaper than a thread to queue on, and a lapse reaches the pair table in the same step. |
-| `routing/link_registry.rs` | `state`, the live links | Link tasks register and remove them; channel openers, relaying and closing read them. |
-| `link/channels.rs` | Cached channels, one opener lock per channel key, each channel's cancellation, the test hooks for held bulk answers and refused peers | Concurrent calls share a channel and wait on one opener; the core's route drops cancel what ran on a route. |
-| `link/quic.rs`, `relay_host.rs` | The inbound stream receiver; the control stream halves | A carrier is shared, so its receiver is awaited and its control stream taken once through `&self`. |
+| `link/relaying.rs`, `link/forwarder.rs` | The forwarding core, one `Mutex` shared by `Relaying` and its `Forwarder`, and its recent inputs for a dump; the forwarder's pairs, refusals, allowances and hold buffer; on a relay, its links' admission and its looks for moved links | A relay shares one forwarding core across every account and every link task steps it; its step budget is 1 ms, so a short lock is cheaper than a thread to queue on, and a lapse reaches the pair table in the same step. The forwarder's state moves with the same steps. |
+| `routing/link_registry.rs` | `state`, the live links; `last_refusals` | Link tasks register and remove them; channel openers, relaying and closing read them; a forwarder's last refusal of a host waits for the next dial to ask. |
+| `routing/host.rs` | The live host's name | A person renames the host while it runs; each new link and pairing says the name it has then. |
+| `link/channels.rs` | Cached channels, one opener lock per channel key, each channel's cancellation | Concurrent calls share a channel and wait on one opener; the core's route drops cancel what ran on a route. |
+| `link/quic.rs`, `relay_host.rs` | The inbound stream receiver; the control stream halves and the request to finish them; the forwarder a link last went through; the neighbors its dial's Hello listed; the measurement host's link tasks | A carrier is shared, so its receiver is awaited and what is taken once is taken through `&self`. |
+| `link/early.rs` | Per resumed connection: the early data's outcome and the streams that wrote it, each stream's bytes and halves; one opener at a time while the outcome is unknown | A refusal opens every stream again in its first order, so no other stream may open meanwhile; the streams' writers and the handshake's watcher reach them from their own tasks. |
+| `link/socket.rs` | The substrate, swapped whole when the network changes; each peer's stand-in and route, the byte-stream paths and arrivals; the links waiting to send; the OS socket while it is bound afresh | quinn calls the socket from every connection's task while the path driver and the forwarder change routes. |
+| `link/paths.rs` | Every peer's path machine; the dumps reported this interval | Links, addresses and the plan reach the machines from their own tasks while the driver's loop steps them. |
 | `link/run.rs` | An accepted link's authenticated user; the establishment signal; the entitlement refresh receiver | The link's reauthentication writes what admission and the expiry timer read; the signal is taken once by whichever side ends first; the refresh receiver passes from one cloud link run to the next. |
-| `transport/io.rs`, `transport/single_io.rs` | Live trusted connections per peer; the one stream handed to tonic | Accepts register and drops remove connections while trust changes close them; tonic takes the stream from its own task. |
-| `runtime.rs` | `launch`, `agents`, `background`, `recent`, `join_hook`, `replicas` (source policy, open sources, when each replica was last read), `replica_blobs` | Settings and live agent handles read and written from gRPC handlers, the core thread and tasks; replica files and their recency are the driver's, handed to the core's retention as an input. |
-| `runtime.rs` (`AgentHandle`) | The control socket's write half; replies and dumps awaiting the agent; its pids; why it failed to start; its tasks | The writer, the watcher, callers and kill paths each reach the one agent from their own task. |
-| `offers.rs` | Each provider's offer and each folder's; one helper run per provider | Refreshes, spawns and the host entry read and write them; the run lock keeps one catalogue subprocess per provider. |
-| `edge/account.rs` | The account record; the access token; one change at a time | Admin handlers, the cloud link and the host entry share them; a refresh's exchange and save must not interleave with a sign-out. |
-| `edge/mod.rs`, `edge/cloud.rs` | The running cloud link and its attempt; the edge's tasks; the refresh receiver | Start, stop, refresh and the core's dial paths hold the link across its stop. |
-| `edge/relay_server.rs`, `dispatcher.rs` | Each relay account's state; QUIC retry admission | Accepting link tasks create and read accounts; the accept path admits addresses not yet validated. |
-| `auth/jwt.rs` | The signing keys and when they were fetched | Many link tasks validate tokens while one refreshes the keys over the network. |
-| `services/reachability.rs` | The attempt running for each host, the links it brought up, the shutdown signal, the discovery handle and QUIC endpoint set at edge start | Attempt tasks, calls waiting on a wanted host's attempt, and the core's `Dial` and `Abandon` outputs meet here. |
-| `discovery/*` | Hosts found, the advertised name, mDNS names resolved, the scripted bus | Browse tasks write and dialers and listings read; the scripted bus is shared by every profile in a test. |
-| `daemon.rs` | The hosted profiles; one registry change at a time; publishing a profile's description | Front-door handlers start, stop and change profiles across awaits; a watcher's snapshot and subscription see one moment. |
+| `link/resumption.rs`, `link/client_tickets.rs`, `link/validation.rs` | The session tickets this host issued; the client configurations by peer and relay, and each peer's tickets; the address-validation tokens servers gave and the ones this host has seen used | Handshakes on many tasks issue, redeem and keep them at once. |
+| `link/accounts.rs` | Each relay account's registry | Accepting link tasks create and read accounts. |
+| `resource_limits.rs` | QUIC retry admission's attempts per source | Every accept path admits addresses not yet validated against one count. |
+| `transport/single_io.rs`, `transport/ssh.rs` | The one stream handed to tonic; what SSH wrote to stderr | tonic takes the stream from its own task; the drain task writes what a failure reads. |
+| `auth/jwt.rs` | The signing keys and when they were fetched; one fetch at a time | Many link tasks validate tokens while one refreshes the keys over the network. |
+| `services/reachability.rs` | The attempt running for each host; the links the attempts brought up | Attempt tasks, calls waiting on a wanted host's attempt, and the core's `Dial` and `Abandon` outputs meet here. |
+| `discovery/*` | Hosts found, the advertised name, mDNS names resolved, the one mDNS daemon every profile shares, the wake monitor's last tick, the scripted bus | Browse threads write and dialers and listings read; the scripted bus is shared by every profile in a test. |
+| `runtime.rs` | `launch`, `push_key`, `background`, `core_dumps`, `agent_dumps`, `agents`, `replicas` (source policy, open sources, when each replica was last used), `replica_blobs` | Settings, this host's notification key, the sweep and check-in tasks, the dumps under way and those already written, and live agent handles, read and written from gRPC handlers, the core thread and tasks; replica files and their recency are the driver's, handed to the core's retention as an input. |
+| `runtime.rs` (`AgentHandle`) | The control connection; replies and dumps awaiting the agent; its pinned processes; why it failed to start; its tasks | The writer, the watcher, callers and kill paths each reach the one agent from their own task. |
+| `offers.rs` | Each provider's offer; one helper run per provider | Refreshes, asks and the host entry read and write them; the run lock keeps one catalogue subprocess per provider. |
+| `repositories.rs` | The folders this host offers, with the number of the refresh that found them | Refreshes run as tasks and finish out of order; only the latest asked is kept. |
+| `edge/account.rs` | The account record; one change at a time | Admin handlers, the cloud link and the host entry share the record; a bind, a sign-out and the save of a renamed account must not interleave. |
+| `edge/mod.rs`, `edge/cloud.rs` | The running cloud link and its attempt; the edge's tasks; the refresh receiver; what this host advertises nearby; whether the app is suspended; whether a relay dial has settled | Start, stop, refresh and the core's dial paths hold the link across its stop; a rename or the pairing window rewrites the advert while it is registered off the caller's task; a suspend and a resume take turns; an attempt finishing late must not take the forwarding link back from the one kept. |
+| `edge/first_flight.rs` | The answers each host's first flight brought, locked while the flight is out | A call the core makes meanwhile waits for the flight rather than asking again. |
+| `edge/sign_in_offers.rs` | The offers made and received, the dismissals, each peer's live links | Admin calls, link handshakes and arriving frames read and write them. |
+| `edge/relay_server.rs` | The byte streams accepted and waiting for the connection on them | The stream accept loop adds them, the QUIC accept loop takes them, and each stream's task removes its own. |
+| `carry.rs` | When a carried call's body last went to the link | The body writes it as the link takes more; the wait for the answer reads it. |
+| `dump.rs` | The redactor's aliases while a core dump is written | The store's `Redactor` takes `&self`, and one dump names each value the same way throughout. |
+| `daemon.rs` | `launch`, `edge`, `applied`, `hosted`, `profile_changes` | The settings as last applied, written by the settings follower and front-door calls and read as a profile opens; front-door handlers start and stop hosted profiles across awaits; one create, rename or delete at a time. |
+| `host_settings.rs` | The config file as last read or written | The settings poll and front-door calls read and write it. |
+| `onboarding.rs` | The onboarding answers kept | Front-door answers and the profiles' agents write them; each profile's steps read them. |
+| `front_door.rs` | Sign-ins waiting for their client to say whether to adopt a profile that holds data | The sign-in's task waits; the answer arrives on another call. |
+| `reviews/` | One call at a time on each agent's review (a tokio `Mutex` per directory, in a map of them); the `#!` lines read for languages; the highlighting cache | A snapshot and the directory's removal must not interleave; calls on many tasks share what was read and highlighted. |
+| `workspaces/wt.rs` | amux's hold on each wt tree | Workspace jobs on their own threads take and release them. |
 | `telemetry.rs` | Turn counts since the last check-in | Ingest adds, the check-in takes. |

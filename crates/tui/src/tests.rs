@@ -936,6 +936,7 @@ fn an_exited_entry_offers_resume_with_the_draft() {
     exited.exit = Some(wire::IncarnationEnd {
         cause: wire::ExitCause::Finished as i32,
         detail: None,
+        ..Default::default()
     });
     state.update(Msg::Entry(exited));
     let mut view = ChatView::new(b"agent".to_vec(), 0);
@@ -2241,6 +2242,7 @@ fn call_row(kind: ui_view::RowKind) -> ui_view::Row {
         attention: false,
         opens: None,
         group: None,
+        closing: None,
     }
 }
 
@@ -2343,6 +2345,7 @@ fn an_exited_agent_on_an_away_host_names_why_it_is_away() {
     exited.exit = Some(wire::IncarnationEnd {
         cause: wire::ExitCause::Stopped as i32,
         detail: None,
+        ..Default::default()
     });
     state.update(Msg::Entry(exited));
     state.update(Msg::Host(wire::HostEntry::trusted_host(
@@ -2385,6 +2388,7 @@ fn an_agent_that_exited_while_the_daemon_was_away_says_exited_once() {
     exited.exit = Some(wire::IncarnationEnd {
         cause: wire::ExitCause::EndedWhileAway as i32,
         detail: None,
+        ..Default::default()
     });
     state.update(Msg::Entry(exited.clone()));
     let mut view = ChatView::new(b"agent".to_vec(), 0);
@@ -2425,6 +2429,7 @@ fn a_settled_agents_chat_says_settled_unless_it_failed() {
     settled.exit = Some(wire::IncarnationEnd {
         cause: wire::ExitCause::Stopped as i32,
         detail: None,
+        ..Default::default()
     });
     settled.filing = wire::Filing::Closed as i32;
     state.update(Msg::Entry(settled.clone()));
@@ -2438,6 +2443,7 @@ fn a_settled_agents_chat_says_settled_unless_it_failed() {
         cause: wire::ExitCause::CouldNotStart as i32,
 
         detail: None,
+        ..Default::default()
     });
     state.update(Msg::Entry(settled));
     let (buffer, _) = draw(&mut view, &state, 0, W, H, theme());
@@ -2852,6 +2858,7 @@ fn home_fleet() -> FleetState {
         agent.exit = Some(wire::IncarnationEnd {
             cause: wire::ExitCause::Stopped as i32,
             detail: None,
+            ..Default::default()
         });
         agent.filing = wire::Filing::Closed as i32;
     }
@@ -2944,8 +2951,7 @@ fn home_keeps_its_order_while_agents_stream_and_moves_one_whose_turn_ended() {
             activity: ui_state::Activity {
                 kind: ui_state::ActivityKind::Running { key: "call".into() },
                 since_ms: 0,
-                elapsed_ms: 0,
-                turn_elapsed_ms: 0,
+                turn_since_ms: 0,
             },
             step: Some(subject.to_owned()),
             subagents: None,
@@ -3347,6 +3353,22 @@ fn a_new_codex_edge_shows_the_plan_mode_shift_tab_turned_on_at_80_columns() {
 
 /// What a host offers for Claude, as Claude says.
 fn claude_offer() -> wire::Catalogue {
+    // Claude holds plan in its permission mode, after acceptEdits.
+    let plan_mode = |value: &str| wire::OfferedMode {
+        plans: value == "plan",
+        holds_permission: value == "plan",
+        after_permission: if value == "plan" {
+            "acceptEdits".into()
+        } else {
+            String::new()
+        },
+        not_planning: if value == "plan" {
+            "default".into()
+        } else {
+            String::new()
+        },
+        ..Default::default()
+    };
     let permission = |value: &str, display_name: &str| wire::OfferedPermission {
         value: value.into(),
         display_name: display_name.into(),
@@ -3356,6 +3378,7 @@ fn claude_offer() -> wire::Catalogue {
         value: value.into(),
         display_name: display_name.into(),
         normal: value == "default",
+        ..plan_mode(value)
     };
     wire::Catalogue {
         new_agent: Some(wire::AgentSettings {
@@ -3388,6 +3411,16 @@ fn claude_offer() -> wire::Catalogue {
 
 /// What a host offers for Codex, as its app server says.
 fn codex_offer() -> wire::Catalogue {
+    // Codex's plan is apart from its permission.
+    let plan_mode = |value: &str| wire::OfferedMode {
+        plans: value == "plan",
+        not_planning: if value == "plan" {
+            "default".into()
+        } else {
+            String::new()
+        },
+        ..Default::default()
+    };
     let permission = |value: &str, display_name: &str| wire::OfferedPermission {
         value: value.into(),
         display_name: display_name.into(),
@@ -3397,6 +3430,7 @@ fn codex_offer() -> wire::Catalogue {
         value: value.into(),
         display_name: display_name.into(),
         normal: value == "default",
+        ..plan_mode(value)
     };
     wire::Catalogue {
         new_agent: Some(wire::AgentSettings {
@@ -3812,7 +3846,12 @@ fn a_folded_run_keeps_a_failure_its_turn_left_unresolved() {
         item.body = wire::ClaudeItem {
             kind: Some(K::Tool(wire::ClaudeToolCall {
                 name: "Bash".into(),
-                state: ToolState::Succeeded as i32,
+                // Claude ends a command that exited non-zero as failed.
+                state: if exit == 0 {
+                    ToolState::Succeeded
+                } else {
+                    ToolState::Failed
+                } as i32,
                 class: ToolClass::Consequential as i32,
                 input: Some(interpret::tool_input(
                     "Bash",
@@ -3820,7 +3859,6 @@ fn a_folded_run_keeps_a_failure_its_turn_left_unresolved() {
                     &serde_json::json!({ "command": line }),
                     "",
                 )),
-                exit_code: Some(exit),
                 ..Default::default()
             })),
         }
@@ -3855,7 +3893,7 @@ fn a_folded_run_keeps_a_failure_its_turn_left_unresolved() {
     );
     let (screen, _) = feed(&mut view, &state);
     assert!(
-        screen.contains("✗ Ran just docs-check · exit 1"),
+        screen.contains("✗ Ran just docs-check · failed"),
         "{screen}"
     );
     assert!(!screen.contains("just lint"), "{screen}");
@@ -3871,6 +3909,7 @@ struct Turned {
     items: Vec<Item>,
     outcome: wire::TurnOutcome,
     detail: &'static str,
+    exit: Option<wire::IncarnationEnd>,
     ran_ms: i64,
     opened_by: Vec<u64>,
     steers: Vec<u64>,
@@ -3889,6 +3928,7 @@ impl Turned {
             items,
             outcome,
             detail: "",
+            exit: None,
             ran_ms: 91_000,
             opened_by: vec![first],
             steers: Vec::new(),
@@ -3942,6 +3982,7 @@ fn turned_chat(turns: Vec<Turned>) -> SessionState {
                 }
                 .encode_to_vec()
             },
+            exit: turned.exit.clone(),
         };
         let shown = turned
             .items
@@ -4251,6 +4292,140 @@ fn an_open_earlier_work_dropped_by_a_reconnect_is_read_again() {
     assert_eq!(view.owed_reads(), vec![running]);
 }
 
+/// The running turn ending while the reader is scrolled back anywhere in
+/// the chat stays open, so nothing they read folds away under them; one
+/// ending while they follow the newest row folds to its line.
+#[test]
+fn the_running_turn_ending_while_scrolled_back_stays_open() {
+    for scrolled in [false, true] {
+        // Rows from before the turn to scroll back into, then the turn.
+        let mut state = chat(replies(1, 60));
+        let mut work = vec![prompt_item(61, "the prompt")];
+        work.extend(replies(62, 70));
+        let record = |ended: bool| wire::Turn {
+            id: 1,
+            revision: if ended { 2 } else { 1 },
+            first_order: if ended { 61 } else { 0 },
+            last_order: if ended { 70 } else { 0 },
+            started_at_ms: 61_000,
+            ended_at_ms: ended.then_some(150_000),
+            outcome: wire::TurnOutcome::Completed as i32,
+            opened_by: if ended {
+                vec!["k61".into()]
+            } else {
+                Vec::new()
+            },
+            answer: if ended {
+                vec!["k70".into()]
+            } else {
+                Vec::new()
+            },
+            ..wire::Turn::default()
+        };
+        state.update(event(session_event::Of::Turn(wire::TurnEntry {
+            turn: Some(record(false)),
+            shown: Vec::new(),
+        })));
+        for item in &work {
+            state.update(event(session_event::Of::Item(Item {
+                turn: 1,
+                ..item.clone()
+            })));
+        }
+        let mut view = ChatView::new(b"agent".to_vec(), 0);
+        let (screen, _) = feed(&mut view, &state);
+        if scrolled {
+            for _ in 0..4 {
+                view.key(&state, key(KeyCode::PageUp), theme());
+            }
+            assert_eq!(tell(&mut view, &mut state), Some(false));
+            let (screen, _) = feed(&mut view, &state);
+            assert!(
+                !screen.contains("the prompt"),
+                "the reader is above the turn:\n{screen}"
+            );
+        } else {
+            assert!(screen.contains("reply number 69"), "{screen}");
+        }
+        let shown = [&work[0], &work[9]]
+            .into_iter()
+            .map(|item| Item {
+                turn: 1,
+                ..item.clone()
+            })
+            .collect();
+        state.update(event(session_event::Of::Turn(wire::TurnEntry {
+            turn: Some(record(true)),
+            shown,
+        })));
+        let (screen, _) = feed(&mut view, &state);
+        assert_eq!(view.fold.turns.contains(&1), scrolled, "{screen}");
+        assert_eq!(view.owed_reads(), Vec::<u64>::new(), "its work is held");
+        if !scrolled {
+            assert!(screen.contains("Worked for 1m 29s ›"), "{screen}");
+            assert!(!screen.contains("reply number 69"), "{screen}");
+        }
+    }
+}
+
+/// A turn the reader opened stays open when the window lets it go, and
+/// when a page brings it back its work is read again and it draws open.
+#[test]
+fn an_opened_turn_stays_open_out_of_the_window() {
+    let turns = (0..4)
+        .map(|at| {
+            let from = at * 4 + 1;
+            let mut items = vec![prompt_item(from, &format!("prompt {at}"))];
+            items.extend(replies(from + 1, from + 3));
+            Turned::new(at + 1, items, wire::TurnOutcome::Completed)
+        })
+        .collect();
+    let mut state = turned_chat(turns);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
+    feed(&mut view, &state);
+    assert_eq!(view.toggle_turn(&state, 1), vec![ChatEffect::OpenTurn(1)]);
+    let line = |view: &ChatView, state: &SessionState| {
+        ui_view::feed(state, &view.fold)
+            .rows
+            .into_iter()
+            .find_map(|row| match row.kind {
+                ui_view::RowKind::TurnLine(line) if line.turn == 1 => Some(line),
+                _ => None,
+            })
+    };
+    feed(&mut view, &state);
+    assert!(line(&view, &state).unwrap().open);
+    let transcript = state.transcript();
+    let record = transcript.turn(1).unwrap().record.clone();
+    let shown: Vec<Item> = ["k1", "k4"]
+        .into_iter()
+        .map(|key| transcript.get(key).unwrap().item.clone())
+        .collect();
+
+    state.update(Msg::Window(2));
+    assert!(state.transcript().turn(1).is_none());
+    feed(&mut view, &state);
+    assert!(view.fold.turns.contains(&1));
+
+    // The reader goes back in history, and the page lands.
+    state.update(Msg::Following(false));
+    let epoch = state.epoch();
+    state.update(Msg::Entries {
+        entries: vec![wire::Entry {
+            of: Some(wire::entry::Of::Turn(wire::TurnEntry {
+                turn: Some(record),
+                shown,
+            })),
+        }],
+        exhausted: true,
+        epoch,
+    });
+    feed(&mut view, &state);
+    assert_eq!(view.owed_reads(), vec![1]);
+    let returned = line(&view, &state).unwrap();
+    assert!(returned.open && returned.loading);
+}
+
 /// A finished turn folds to its prompt, its line and its answer; Enter on
 /// its focused line opens it, its work drawn between the line and the
 /// answer with its reads folded to a run's line, and closes it again; a
@@ -4363,13 +4538,15 @@ fn the_turn_line_says_how_each_turn_ended() {
         }
         turned
     };
-    let state = turned_chat(vec![
+    let mut turns = vec![
         turn(1, 1, O::Completed, 91_000, "", true),
         turn(2, 3, O::Interrupted, 40_000, "", true),
         turn(3, 5, O::Failed, 3_000, "Invalid API key", true),
-        turn(4, 7, O::Exited, 180_000, "exit code 1", true),
+        turn(4, 7, O::Exited, 180_000, "", true),
         turn(5, 9, O::Unspecified, 2_000, "", false),
-    ]);
+    ];
+    turns[3].exit = Some(wire::IncarnationEnd::provider_exited(Some(1), None));
+    let state = turned_chat(turns);
     let mut view = ChatView::new(b"agent".to_vec(), 0);
     let screen = text(&draw(&mut view, &state, 0, W, 60, theme()).0);
     for words in [
@@ -4381,7 +4558,7 @@ fn the_turn_line_says_how_each_turn_ended() {
     ] {
         assert!(screen.contains(words), "{words}:\n{screen}");
     }
-    // A failure's and an exit's words sit under the turn's final message.
+    // A failure's words and an exit's sit under the turn's final message.
     assert!(
         row_of(&screen, "Failed after") < row_of(&screen, "reply number 6")
             && row_of(&screen, "reply number 6") < row_of(&screen, "Invalid API key"),
@@ -4422,7 +4599,7 @@ fn a_failed_turn_with_no_answer_keeps_its_words_under_its_line_when_opened() {
 #[test]
 fn a_described_command_reads_as_its_description_over_the_command() {
     use wire::claude_item::Kind as K;
-    let described = |order: u64, line: &str, said: &str, state: ToolState, exit| {
+    let described = |order: u64, line: &str, said: &str, state: ToolState| {
         let mut item = item(order, Some("unused"));
         item.body = wire::ClaudeItem {
             kind: Some(K::Tool(wire::ClaudeToolCall {
@@ -4435,7 +4612,6 @@ fn a_described_command_reads_as_its_description_over_the_command() {
                     &serde_json::json!({ "command": line, "description": said }),
                     "",
                 )),
-                exit_code: exit,
                 ..Default::default()
             })),
         }
@@ -4450,7 +4626,6 @@ fn a_described_command_reads_as_its_description_over_the_command() {
         "timeout 900 just premerge",
         "Run the quick checks",
         ToolState::Running,
-        None,
     ));
     let state = chat(items.clone());
     let mut view = ChatView::new(b"agent".to_vec(), 0);
@@ -4467,8 +4642,7 @@ fn a_described_command_reads_as_its_description_over_the_command() {
         4,
         "timeout 900 just premerge",
         "Run the quick checks",
-        ToolState::Succeeded,
-        Some(1),
+        ToolState::Failed,
     ));
     items.extend(replies(5, 5));
     let state = turned_chat(vec![Turned::new(1, items, wire::TurnOutcome::Completed)]);
@@ -4484,7 +4658,7 @@ fn a_described_command_reads_as_its_description_over_the_command() {
     let (screen, _) = feed(&mut view, &state);
     assert!(screen.contains("▸ Read 2 files, ran 1 command"), "{screen}");
     assert!(
-        screen.contains("✗ Run the quick checks · exit 1"),
+        screen.contains("✗ Run the quick checks · failed"),
         "{screen}"
     );
     assert!(screen.contains("$ timeout 900 just premerge"), "{screen}");
@@ -4939,6 +5113,7 @@ fn the_keys_under_the_composer_follow_what_is_happening() {
     exited.exit = Some(wire::IncarnationEnd {
         cause: wire::ExitCause::Finished as i32,
         detail: None,
+        ..Default::default()
     });
     state.update(Msg::Entry(exited));
     let keys = keys_of(&feed(&mut view, &state).0);
@@ -5360,8 +5535,9 @@ fn an_asked_steps_run_keeps_its_line_above_the_box() {
                     .rows
                     .into_iter()
                     .find(|row| row.id == card.item_key)
-                    .and_then(|row| row.run)
-                    .is_some_and(|run| run.live && run.hidden.is_some())
+                    .is_some_and(|row| {
+                        matches!(row.placement, ui_view::Placement::Under { open: false, .. })
+                    })
             })
         });
     let mut view = ChatView::new(b"agent".to_vec(), at);

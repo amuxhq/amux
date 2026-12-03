@@ -3,6 +3,7 @@
 //! so every call it makes names its host.
 
 use wire::agent_service_client::AgentServiceClient;
+use wire::experimental::workspaces1_client::Workspaces1Client;
 use wire::host_service_client::HostServiceClient;
 use wire::review_service_client::ReviewServiceClient;
 use wire::{
@@ -42,6 +43,13 @@ impl Host {
             provider: provider.to_owned(),
         };
         Ok(self.stub()?.get_catalogue(request).await?.into_inner())
+    }
+
+    /// [`Self::catalogue`], decoded; None where its bytes do not decode.
+    pub async fn offered(&self, provider: &str) -> Result<Option<wire::Catalogue>, RpcError> {
+        use prost::Message as _;
+        let answer = self.catalogue(provider).await?;
+        Ok(wire::Catalogue::decode(answer.bytes.as_slice()).ok())
     }
 
     /// Pins `path` at the end of this host's repositories, or unpins it.
@@ -114,16 +122,10 @@ impl Agent {
 
     /// A message to the agent from the caller, under `id` (16 bytes), so a
     /// resend of the same message is dropped.
-    pub async fn send_message(
-        &self,
-        id: Vec<u8>,
-        context: Option<Vec<u8>>,
-        message: MessageBody,
-    ) -> Result<(), RpcError> {
+    pub async fn send_message(&self, id: Vec<u8>, message: MessageBody) -> Result<(), RpcError> {
         let request = wire::SendMessageRequest {
             id,
             agent_id: self.id_owned(),
-            context,
             message: Some(message),
         };
         self.agents()?.send_message(request).await?;
@@ -172,21 +174,40 @@ impl Agent {
         )
     }
 
-    /// What deleting the agent now would take with it. Changes nothing.
-    pub async fn preview_delete(&self) -> Result<wire::PreviewDeleteResponse, RpcError> {
-        let request = wire::PreviewDeleteRequest {
+    /// What deleting the agent now would take with it, under the
+    /// workspaces experiment. Changes nothing. None from a host that does
+    /// not run the experiment, which removes no workspace with its agents.
+    pub async fn preview_delete(
+        &self,
+    ) -> Result<Option<wire::experimental::WorkspacesPreviewDeleteResponse>, RpcError> {
+        let request = wire::experimental::WorkspacesPreviewDeleteRequest {
             agent_id: self.id_owned(),
         };
-        Ok(self.agents()?.preview_delete(request).await?.into_inner())
+        let mut workspaces = stub!(Workspaces1Client<Conn>, self.to.conn()?);
+        match workspaces.preview_delete(request).await {
+            Ok(answer) => Ok(Some(answer.into_inner())),
+            Err(status) => match RpcError::from(status) {
+                refused if refused.code() == Some(wire::ErrorCode::Unimplemented) => Ok(None),
+                refused => Err(refused),
+            },
+        }
     }
 
     /// Removes the agent for good. `discard_workspace_changes` is the
     /// person's consent to lose the uncommitted changes the preview named.
     pub async fn delete(&self, discard_workspace_changes: bool) -> Result<(), RpcError> {
-        let request = wire::DeleteAgentRequest {
+        let mut request = wire::DeleteAgentRequest {
             agent_id: self.id_owned(),
-            discard_workspace_changes,
+            ..Default::default()
         };
+        if discard_workspace_changes {
+            wire::experimental::DELETE_CONSENT.put(
+                &mut request.experimental,
+                &wire::experimental::WorkspacesDeleteConsent {
+                    discard_changes: true,
+                },
+            );
+        }
         self.agents()?.delete_agent(request).await?;
         Ok(())
     }

@@ -467,6 +467,7 @@ fn a_step_with_provider_subagent_parts_reads_back_whole() {
             end: Some(IncarnationEnd {
                 cause: wire::ExitCause::Finished as i32,
                 detail: None,
+                ..Default::default()
             }),
             ..Default::default()
         }],

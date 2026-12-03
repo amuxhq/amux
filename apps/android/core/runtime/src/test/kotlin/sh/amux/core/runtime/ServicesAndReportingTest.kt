@@ -160,12 +160,12 @@ class ServicesAndReportingTest {
         val deskHost = sh.amux.values.HostView(
             hostId = hostId.bytes,
             link = 0L,
-            sameNetwork = false,
             name = "desk",
             local = false,
             trusted = true,
             candidate = false,
             reach = sh.amux.values.Reach.Online(sh.amux.values.RouteKind.Direct),
+            group = sh.amux.values.HostGroup.Direct,
             addrs = emptyList(),
             relayOnly = false,
             pairingOpen = false,

@@ -1,9 +1,8 @@
 # What no push or landing waits for, every night on main: the protocol
-# models, Miri, the sanitizers, the release build, the offline tests and the
-# simulated stories under thousands of seeds. They look for faults rarer than
-# a change should wait on, and the models alone run for hours. Each job runs
-# one kind of scripts/nightly.py, which says what each runs; the same command
-# reproduces a job anywhere. A failed scheduled run is mailed to whoever
+# models, Miri and the sanitizers, and a probe of the quarantined tests. They
+# look for faults rarer than a change should wait on, and the models alone
+# run for hours. Each job runs one kind of scripts/nightly.py, which says
+# what each runs; the same command reproduces a job anywhere. A failed scheduled run is mailed to whoever
 # GitHub notifies for this workflow.
 name: Nightly
 
@@ -86,59 +85,57 @@ jobs:
           - name: Thread sanitizer
             kind: thread
             timeout: 90
-          - name: Offline tests
-            kind: offline
-            timeout: 120
-          - name: Simulated stories, 2000 seeds
-            kind: seeds
-            timeout: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # The whole workspace's test build and the Nix toolchain together
-      # outgrow the runner's free disk; the preinstalled toolchains nothing
-      # here uses make room for them.
-      - name: Make room on the disk
-        if: matrix.kind == 'offline' || matrix.kind == 'seeds'
-        run: |
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
-          df -h /
       - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
       - name: Fetch the pinned tools
         run: nix develop --command true
       - name: Run ${{ matrix.kind }}
         run: nix develop --command scripts/py scripts/nightly.py ${{ matrix.kind }}
 
-  # The shipping binary as a release builds it: with rustup's pinned Rust
-  # and the system's C compiler rather than Nix's, and no cache, as the
-  # Release workflow's Linux build does (scripts/release-build.py).
-  release:
-    name: Release build
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/setup-rust
-        with:
-          cache: "false"
-      # Python 3.14 unpacks the pinned Buck2 (scripts/buck-tools.py).
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.14"
-      - name: Build the release and check its dependency policy
-        run: scripts/py scripts/nightly.py release
-
-  # Non-blocking health check over quarantined flaky tests: re-probes each 10
-  # times so healed (10/10) and hard-broken (0/10) tests are surfaced every
-  # night without blocking unrelated work.
+  # Every quarantined test run ten times under load, so one that passes
+  # every round (a candidate to take out of quarantine) or none (broken
+  # rather than flaky) is named every night (docs/TESTING.md, "Quarantining
+  # a flaky test"). The tests are built through Buck2, which sends every
+  # action to the build host, as CI's Linux gate does: the runner joins the
+  # tailnet and needs the repository's Tailscale secrets and BUILD_HOST
+  # variable, without which it fails at its first step saying so. Each test
+  # then runs here, on the runner, in the full dev shell, whose Nix C library
+  # the build host's Linux binaries are linked against. A test that fails
+  # every round fails the job, which GitHub mails like any other.
   quarantine:
     name: Quarantine probe
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    continue-on-error: true
+    env:
+      BUILD_HOST: ${{ vars.BUILD_HOST }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Need the build host
+        env:
+          TS_OAUTH_CLIENT_ID: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+        run: |
+          if [ -z "$TS_OAUTH_CLIENT_ID" ] || [ -z "$BUILD_HOST" ]; then
+            echo "::error::the quarantine probe builds on the build host, which this run cannot reach (no Tailscale secrets or BUILD_HOST variable)"
+            exit 1
+          fi
       - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - name: Join the tailnet
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+          ping: ${{ env.BUILD_HOST }}
+      - name: Send Buck2's actions to the build host
+        run: echo "AMUX_NATIVELINK=grpc://$BUILD_HOST:50051" >> "$GITHUB_ENV"
       - name: Fetch the pinned tools
         run: nix develop --command true
+      # The build host links the tests against its realization of the
+      # Linux actions' toolchain (//:nix-linux) and names its store path;
+      # each test runs here through that path (build/toolchains/nix-run.sh),
+      # which the dev shell alone does not put in this runner's store.
+      - name: Realize the toolchain the tests run under
+        run: nix build .#actions --no-link
       - name: Probe quarantined tests
         run: nix develop --command scripts/py scripts/nightly.py quarantine

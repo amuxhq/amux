@@ -91,7 +91,7 @@ pub use install::{
     AGENTS, CORE_RING, GENERATION, INSTALLATION_LOCK, LockError, PROFILES, REPLICAS, REPORTS,
     STORE, write_durably,
 };
-pub use link_layer::auth::oauth::CLI_CLIENT_ID;
+pub use link_layer::auth::session::CLI_CLIENT_ID;
 pub use link_layer::identity::LinkLiveness;
 pub use link_layer::link::{
     Cursor, PeerClient, TRUST_REVOKED, forwarder, framed, link_log, paths, socket,
@@ -163,7 +163,6 @@ pub mod harness {
 }
 
 pub use agent_dir::Clock;
-pub use link_layer::auth::AuthError;
 pub use link_layer::auth::claims::Tier;
 pub use link_layer::link::client_tickets::CLIENT_TICKETS_DIR;
 pub use link_layer::link::resumption::{RELAY_TICKETS, SessionTickets, TICKETS_DIR};

@@ -3,13 +3,12 @@
 //! agent, built in or added by a person; what tells them apart is
 //! [`Quirks`], chosen by the agent's id.
 //!
-//! The agent process does the handshake, as it does Codex's: `initialize`
-//! under [`INITIALIZE_REQUEST`], then the session under
-//! [`NEW_SESSION_REQUEST`], [`RESUME_REQUEST`] or [`LOAD_REQUEST`], picked
-//! by [`opening`]. Everything the agent writes reaches the interpreter as a
-//! fact, the answers to the handshake included; the interpreter writes the
-//! rest: prompts, cancels, config changes and the answers to the agent's
-//! asks.
+//! The agent process sends `initialize` under [`INITIALIZE_REQUEST`] as the
+//! agent starts, as it does for Codex. Everything the agent writes reaches
+//! the interpreter as a fact, and the interpreter writes the rest: the
+//! session under [`NEW_SESSION_REQUEST`], [`RESUME_REQUEST`] or
+//! [`LOAD_REQUEST`], picked by [`opening`], then prompts, cancels, config
+//! changes and the answers to the agent's asks.
 //!
 //! The interpreter holds the person's queue itself. ACP has one prompt
 //! running per session, and agents differ on a second sent mid-turn (one
@@ -21,6 +20,7 @@
 mod facts;
 mod grok;
 mod offer;
+mod opening;
 mod recording;
 
 use std::collections::BTreeMap;
@@ -42,14 +42,16 @@ use acp_protocol::{
     RequestId, RpcError,
 };
 pub use offer::{HostOffer, host_offer, listed_catalogue};
+pub use opening::{ANSWER_WAIT_MS, speaks};
 use prost::Message as _;
 use serde::{Deserialize, Serialize};
-pub use wire::agents::{BUILT_INS, BuiltIn, built_in};
+use serde_json::Value;
+pub use wire::agents::built_in;
 use wire::{
-    AcpAnswer, AcpAsk, AcpItem, AcpSnapshot, AcpTool, AgentCapabilities, AgentSpec, AskItem,
-    AskOutcome, Catalogue, ContextMeter, Envelope, FormAction, Input, KindInput, OfferedCommand,
-    OfferedMode, OfferedModel, QueuedInput, Refusal, Step, TaskList, TaskListEntry, acp_answer,
-    acp_ask, acp_input, acp_item, ask_item as wire_ask_item,
+    AcpAnswer, AcpAsk, AcpItem, AcpSnapshot, AcpTool, AcpToolKind, AgentCapabilities, AgentSpec,
+    AskItem, AskOutcome, Catalogue, ContextMeter, Envelope, FormAction, Input, KindInput,
+    OfferedCommand, OfferedMode, OfferedModel, QueuedInput, Refusal, Step, TaskList, TaskListEntry,
+    acp_answer, acp_ask, acp_input, acp_item, ask_item as wire_ask_item,
 };
 
 use crate::describe::{clip, describe_cause, or_dash};
@@ -64,11 +66,11 @@ use crate::{
 
 /// The id the agent process gives its `initialize` request.
 pub const INITIALIZE_REQUEST: &str = "agent-initialize";
-/// The id of the agent process's `session/new`.
+/// The id of the `session/new` (or `session/fork`) that opens a session.
 pub const NEW_SESSION_REQUEST: &str = "agent-session";
-/// The id of the agent process's `session/resume`.
+/// The id of the `session/resume` that reopens one.
 pub const RESUME_REQUEST: &str = "agent-resume";
-/// The id of the agent process's `session/load`.
+/// The id of the `session/load` that reopens one.
 pub const LOAD_REQUEST: &str = "agent-load";
 
 /// A prompt's request id: its input id, so an answer names the input it
@@ -111,11 +113,11 @@ pub enum Opening {
 /// reopen.
 pub const UNRESUMABLE: &str = "the agent cannot reopen its conversation in a new process";
 
-/// How the agent process opens the session after `initialize`: the saved
-/// one by `session/resume` where the agent offers it, which replays
-/// nothing, else by `session/load`. With neither, a saved conversation is
-/// over ([`Opening::Unresumable`]), which [`Interpreter::holds`] reports
-/// while its process runs, so the agent never suspends on its own.
+/// How a new process opens the session after `initialize`: the saved one
+/// by `session/resume` where the agent offers it, which replays nothing,
+/// else by `session/load`. With neither, a saved conversation is over
+/// ([`Opening::Unresumable`]), which [`Interpreter::holds`] reports while
+/// its process runs, so the agent never suspends on its own.
 pub fn opening(init: &InitializeResponse, saved: Option<&str>) -> Opening {
     opening_or_fork(init, saved, None)
 }
@@ -125,11 +127,7 @@ pub fn opening(init: &InitializeResponse, saved: Option<&str>) -> Opening {
 /// it forks that one where the agent offers `session/fork`. An agent that
 /// does not starts a new conversation; its host refuses such a fork before
 /// the agent exists, so this is only a host from before the agent changed.
-pub fn opening_or_fork(
-    init: &InitializeResponse,
-    saved: Option<&str>,
-    fork: Option<&str>,
-) -> Opening {
+fn opening_or_fork(init: &InitializeResponse, saved: Option<&str>, fork: Option<&str>) -> Opening {
     let Some(saved) = saved else {
         return match fork {
             Some(fork) if Reopens::of(init).fork => Opening::Fork(fork.to_owned()),
@@ -180,9 +178,6 @@ pub struct Quirks {
     /// prompts together (`opencode-mid_turn`) and Grok queues the second
     /// itself (`grok-mid_turn`), so neither steers.
     pub steers: bool,
-    /// The turn's tokens come in the `session/prompt` answer's `_meta`
-    /// rather than ACP's `usage`. Seen in `grok-prompt`.
-    pub usage_in_answer_meta: bool,
     /// The auth method `initialize` lists only while the agent holds a
     /// sign-in, so its presence says signed in and its absence signed out.
     /// Grok lists `cached_token` signed in (`grok-catalogue`) and not
@@ -297,6 +292,15 @@ impl ToolNaming {
             .find(|tool| self.runs_amux(name, tool))
     }
 
+    /// The tool of amux's own server that a call by this name runs, if it
+    /// runs one.
+    fn amux_tool_of(self, name: &str) -> Option<&'static str> {
+        AMUX_TOOLS
+            .iter()
+            .copied()
+            .find(|tool| self.runs_amux(name, tool))
+    }
+
     /// Whether a call by this name runs `tool` of amux's own server.
     fn runs_amux(self, name: &str, tool: &str) -> bool {
         let forms: &[fn(&str, &str, &str) -> bool] = match self {
@@ -321,6 +325,17 @@ fn underscore(name: &str, server: &str, tool: &str) -> bool {
 fn double_underscore(name: &str, server: &str, tool: &str) -> bool {
     name == format!("{server}__{tool}")
 }
+
+/// Every tool of amux's own server.
+const AMUX_TOOLS: [&str; 7] = [
+    wire::AGENTS_TOOL,
+    wire::ATTACH_TOOL,
+    wire::HOSTS_TOOL,
+    wire::MESSAGE_TOOL,
+    wire::START_TOOL,
+    wire::STOP_TOOL,
+    wire::WORKING_ON_TOOL,
+];
 
 /// amux's own tools that run without asking. `attach` asks, as it does in
 /// Claude: it copies any file the agent names into the agent's blob folder,
@@ -353,7 +368,6 @@ pub fn quirks(agent: &str) -> Quirks {
             ..Quirks::default()
         },
         "grok" => Quirks {
-            usage_in_answer_meta: true,
             signed_in_method: Some("cached_token"),
             lists_models: ModelListing::Initialize,
             tool_naming: ToolNaming::DoubleUnderscore,
@@ -410,18 +424,23 @@ impl Reopens {
 /// no images at 1.0.50 and takes them at 1.0.89, `grok-image`), so it is
 /// read again from every process.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-struct Takes {
-    images: bool,
+pub struct Takes {
+    pub images: bool,
+    /// Files' contents embedded in the prompt, rather than named for the
+    /// agent to read.
+    #[serde(default)]
+    pub embedded: bool,
 }
 
 impl Takes {
-    fn of(init: &InitializeResponse) -> Self {
+    pub fn of(init: &InitializeResponse) -> Self {
         let prompt = init
             .agent_capabilities
             .as_ref()
             .and_then(|caps| caps.prompt_capabilities.as_ref());
         Self {
             images: prompt.is_some_and(|prompt| prompt.image == Some(true)),
+            embedded: prompt.is_some_and(|prompt| prompt.embedded_context == Some(true)),
         }
     }
 }
@@ -623,28 +642,85 @@ fn session_catalogue(agent: &str, choices: &[Choice], normal: Option<&str>) -> C
             })
             .collect(),
         modes: shared_planning(agent)
-            .filter(|planning| modes.iter().any(|value| value.value == planning.plan))
+            .filter(|_| modes.iter().any(|value| value.value == PLAN))
             .map(|planning| OfferedMode {
                 value: planning.normal.to_owned(),
                 display_name: wire::permissions::NORMAL_NAME.to_owned(),
-                normal: normal != Some(planning.plan),
+                normal: normal != Some(PLAN),
+                ..Default::default()
             })
             .into_iter()
-            .chain(modes.into_iter().map(|value| OfferedMode {
-                value: value.value.clone(),
-                display_name: value.name.clone(),
-                normal: normal == Some(value.value.as_str()),
+            .chain(modes.into_iter().map(|value| {
+                let offered = OfferedMode {
+                    value: value.value.clone(),
+                    display_name: value.name.clone(),
+                    normal: normal == Some(value.value.as_str()),
+                    ..Default::default()
+                };
+                match planning(agent) {
+                    Some(planning) if value.value == PLAN => planning.marks(offered),
+                    _ => offered,
+                }
             }))
             .collect(),
         ..Default::default()
     }
 }
 
+/// The mode that plans, by the value of every built-in ACP agent that plans.
+const PLAN: &str = wire::permissions::PLAN;
+
+/// How a built-in ACP agent plans: it proposes what it will do and waits
+/// for a person to approve the plan before acting, in its `plan` mode
+/// beside one that does not plan. That is a way of working, never a
+/// permission.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Planning {
+    /// The mode that does not plan: the agent's ordinary one.
+    pub(crate) normal: &'static str,
+    /// The agent holds plan and its permission in one ACP mode
+    /// (Antigravity): planning puts the permission aside, leaving plan goes
+    /// back to it, and choosing a permission leaves plan.
+    pub(crate) shares_permission: bool,
+    /// The permission plan follows in the agent's own cycle through its
+    /// permissions; empty where it shares no cycle with them.
+    pub(crate) after: &'static str,
+}
+
+impl Planning {
+    /// `mode`, the agent's plan, marked as the mode that plans.
+    pub(crate) fn marks(self, mode: OfferedMode) -> OfferedMode {
+        OfferedMode {
+            plans: true,
+            holds_permission: self.shares_permission,
+            after_permission: self.after.to_owned(),
+            not_planning: self.normal.to_owned(),
+            ..mode
+        }
+    }
+}
+
+/// How `agent` plans, where amux knows it does: Antigravity's plan shares
+/// its ACP mode with its permission, and OpenCode's build and plan are
+/// agents of its own that run tools as its config allows.
+pub(crate) fn planning(agent: &str) -> Option<Planning> {
+    let (normal, shares_permission, after) = match agent {
+        "antigravity" => ("default", true, "accept-edits"),
+        "opencode" => ("build", false, ""),
+        _ => return None,
+    };
+    Some(Planning {
+        normal,
+        shares_permission,
+        after,
+    })
+}
+
 /// How `agent` plans, where it holds plan in the one ACP mode that also
 /// holds its permission (Antigravity): planning puts the permission aside,
 /// and the mode that does not plan goes back to it.
-pub(crate) fn shared_planning(agent: &str) -> Option<wire::permissions::Planning> {
-    wire::permissions::planning(agent).filter(|planning| planning.shares_permission)
+fn shared_planning(agent: &str) -> Option<Planning> {
+    planning(agent).filter(|planning| planning.shares_permission)
 }
 
 /// Whether `mode`, one of `agent`'s modes, is a permission: one amux knows
@@ -705,6 +781,16 @@ pub struct State {
     agent: String,
     incarnation: u32,
     session_id: Option<String>,
+    /// What this incarnation's session is opened with.
+    #[serde(default)]
+    open_with: opening::OpenWith,
+    /// How far opening the session has got in this process.
+    #[serde(default)]
+    start: opening::Start,
+    /// The request that opened the session, which a prompt sends again
+    /// while the agent waits for a sign-in.
+    #[serde(default)]
+    opening_request: Option<String>,
     /// What the agent last said at `initialize` about reopening sessions;
     /// None before any `initialize` answered.
     reopens: Option<Reopens>,
@@ -787,8 +873,6 @@ pub struct State {
     /// good: an update the agent sends for one after it is dropped.
     #[serde(default)]
     settled: std::collections::BTreeSet<String>,
-    #[serde(with = "serde_pb::opt_msg")]
-    usage: Option<wire::AcpUsage>,
     #[serde(with = "serde_pb::opt_msg")]
     sign_in: Option<wire::SignIn>,
     plan: Option<Vec<(String, i32)>>,
@@ -923,7 +1007,7 @@ impl State {
         // mode; a permission chosen as well wins, unless the agent is to
         // start planning, when the permission is kept to go back to.
         let (mode, back) = match shared_planning(&spec.provider) {
-            Some(planning) if settings.mode.as_deref() == Some(planning.plan) => {
+            Some(_) if settings.mode.as_deref() == Some(PLAN) => {
                 (settings.mode, settings.permission)
             }
             Some(planning) => (
@@ -949,6 +1033,9 @@ impl State {
             agent: spec.provider.clone(),
             incarnation: spec.incarnation,
             session_id: None,
+            open_with: opening::OpenWith::of(spec),
+            start: opening::Start::Initializing { since_ms: None },
+            opening_request: None,
             reopens: None,
             takes: None,
             opened: false,
@@ -979,7 +1066,6 @@ impl State {
             reviewing: Default::default(),
             step_tools: Default::default(),
             settled: Default::default(),
-            usage: None,
             sign_in: None,
             plan: None,
             commands: Vec::new(),
@@ -1044,9 +1130,7 @@ impl State {
         let mode = self.current(Category::Mode);
         let planning = shared_planning(&self.agent);
         let (permission, mode) = match (mode, planning) {
-            (Some(mode), Some(planning)) if mode == planning.plan => {
-                (self.back.clone(), Some(mode))
-            }
+            (Some(mode), Some(_)) if mode == PLAN => (self.back.clone(), Some(mode)),
             (Some(mode), planning) if is_permission(&self.agent, &mode) => {
                 // The mode a session opens in, before amux restores the
                 // one wanted, is not one the agent planned under.
@@ -1068,6 +1152,14 @@ impl State {
         );
         let sign_in = self.sign_in.clone();
         let conversation = self.session_id.clone();
+        let context =
+            self.context
+                .or_else(|| self.context_from_meta())
+                .map(|(used_tokens, window)| ContextMeter {
+                    known: true,
+                    used_tokens,
+                    window_tokens: Some(window),
+                });
         self.shared.report(crate::shared::Report {
             model: model.as_deref(),
             effort: effort.as_deref(),
@@ -1076,21 +1168,14 @@ impl State {
             model_name,
             sign_in,
             conversation: conversation.as_deref(),
+            context,
+            tool_servers: self.servers.clone(),
         });
     }
 
     fn body(&self) -> Vec<u8> {
         AcpSnapshot {
             asks: self.shared.asks().open_asks().to_vec(),
-            context: Some(match self.context.or_else(|| self.context_from_meta()) {
-                None => unknown::context_meter(),
-                Some((used_tokens, window)) => ContextMeter {
-                    known: true,
-                    used_tokens,
-                    window_tokens: Some(window),
-                },
-            }),
-            usage: Some(self.usage.clone().unwrap_or_else(unknown::acp_usage)),
             plan: Some(match &self.plan {
                 None => unknown::task_list(),
                 Some(entries) => TaskList {
@@ -1107,7 +1192,6 @@ impl State {
                         .collect(),
                 },
             }),
-            servers: self.servers.clone(),
         }
         .encode_to_vec()
     }
@@ -1397,13 +1481,14 @@ impl State {
         if self.reviewing.contains(id) && !finished(tool.state) {
             tool.state = wire::ToolState::Pending as i32;
         }
+        typed_facts(self.quirks().tool_naming, &mut tool);
         let complete = finished(tool.state);
         let output = self.outputs.get(id).cloned().unwrap_or_default();
         // amux's attach tool answers the element of what it stored, which
         // names the blob by this host's path: its step carries the
         // attachment instead, as Claude's does. No other call's output is
         // ever an attachment: what a tool saw is not presented.
-        let (text, attachments) = if self.attaches(&tool) {
+        let (text, attachments) = if tool.amux_tool == wire::ATTACH_TOOL {
             crate::shared::parse_reply(output)
         } else {
             (output, Vec::new())
@@ -1419,20 +1504,6 @@ impl State {
                 ..Default::default()
             },
         );
-    }
-
-    /// Whether a call is to amux's attach tool, by the agent's way of
-    /// naming a tool server's tool: in its title, or as the tool Grok's
-    /// `use_tool` runs.
-    fn attaches(&self, tool: &AcpTool) -> bool {
-        let naming = self.quirks().tool_naming;
-        let used = serde_json::from_slice::<facts::UseTool>(&tool.input_json)
-            .ok()
-            .map(|used| used.tool_name);
-        [Some(tool.title.as_str()), used.as_deref()]
-            .into_iter()
-            .flatten()
-            .any(|name| naming.runs_amux(name, wire::ATTACH_TOOL))
     }
 
     /// Whether the call's row was drawn finished, after which nothing more
@@ -1681,6 +1752,7 @@ impl State {
             Effect::AcpPrompt {
                 request: bytes,
                 attachments: entry.attachments.clone(),
+                takes: self.takes.unwrap_or_default(),
             }
         });
         if steer {
@@ -1754,10 +1826,10 @@ impl State {
     }
 
     /// A prompt came while the agent would not open its session for want
-    /// of a sign-in: the person may have signed in since, so the agent
-    /// process asks it again, by the very request it was refused (never a
-    /// new session in place of a refused reopening). The prompt waits in
-    /// the queue meanwhile, and goes once the session opens.
+    /// of a sign-in: the person may have signed in since, so the agent is
+    /// asked again, by the very request it refused (never a new session in
+    /// place of a refused reopening). The prompt waits in the queue
+    /// meanwhile, and goes once the session opens.
     fn reopen_after_sign_in(&mut self, emit: &mut Emit) {
         if !self.awaiting_sign_in {
             return;
@@ -1766,7 +1838,7 @@ impl State {
             self.reopen_again = true;
         } else {
             self.reopening = true;
-            emit.effect(Effect::AcpReopen);
+            self.ask_to_open_again(emit);
         }
     }
 
@@ -1862,7 +1934,7 @@ impl State {
             acp_input::Of::Mode(wire::SetMode { value }) => {
                 let value = match shared_planning(&self.agent) {
                     Some(planning) if value == planning.normal => {
-                        if self.current(Category::Mode).as_deref() != Some(planning.plan) {
+                        if self.current(Category::Mode).as_deref() != Some(PLAN) {
                             return self.shared.accept(emit, &id, false);
                         }
                         self.back.clone().unwrap_or(value)
@@ -2084,6 +2156,8 @@ impl State {
     /// What lived only in the agent's process.
     fn forget_process(&mut self) {
         self.opened = false;
+        self.start = opening::Start::Done;
+        self.opening_request = None;
         // A new process asks to open the session itself.
         self.awaiting_sign_in = false;
         self.reopening = false;
@@ -2207,6 +2281,9 @@ fn question_response(
 
 impl Checkpoint for State {
     fn resume(mut self) -> (Self, Step) {
+        // What the envelope says is said again from the state as it now
+        // is: a new incarnation forgets some of it.
+        self.report();
         let body = self.body();
         let step = self.shared.resume_step(body);
         (self, step)
@@ -2229,13 +2306,18 @@ impl Interpreter for Acp {
         state.shared.reincarnate(spec);
         state.incarnation = spec.incarnation;
         state.forget_process();
+        state.open_with = opening::OpenWith::of(spec);
+        state.start = opening::Start::Initializing { since_ms: None };
         state.resume()
     }
 
     fn step(state: &mut State, event: Event) -> crate::Stepped {
         let mut emit = Emit::default();
         match event {
-            Event::Tick { at_ms } => state.shared.tick(at_ms),
+            Event::Tick { at_ms } => {
+                state.shared.tick(at_ms);
+                state.start_tick(&mut emit, at_ms);
+            }
             Event::Fact(fact) => state.fact(&mut emit, fact),
             Event::Input(input) => state.input(&mut emit, input),
             // An ACP agent's own subagents are not amux agents: nothing
@@ -2248,7 +2330,10 @@ impl Interpreter for Acp {
             Event::AgentMessage(envelope) => state.agent_message(&mut emit, envelope),
             // ACP has no way to name a session, so the name stays amux's.
             Event::Rename { .. } => state.shared.renamed(),
-            Event::ProviderExit { code } => state.exited(&mut emit, crate::provider_exit(code)),
+            Event::ProviderExit { code, signal } => state.exited(
+                &mut emit,
+                wire::IncarnationEnd::provider_exited(code, signal),
+            ),
             Event::Exiting(exiting) => state.exited(&mut emit, exiting),
             Event::DaemonLost => {
                 state.shared.leaving();
@@ -2284,6 +2369,11 @@ impl Interpreter for Acp {
         state.shared.pending_messages().iter().cloned().collect()
     }
 
+    /// The opening's wait for an answer.
+    fn wake_at(state: &State) -> Option<i64> {
+        state.start_wake()
+    }
+
     /// The shared holds, and one of ACP's own: a session the agent cannot
     /// reopen in a new process ends with this one.
     fn holds(state: &State) -> crate::Holds {
@@ -2297,9 +2387,16 @@ impl Interpreter for Acp {
 
     fn fact_shape(fact: &crate::Fact) -> crate::shape::FactShape {
         match fact.channel {
-            // A stderr line is the agent's own words: none of it is kept.
+            // What the agent process launched names paths and the
+            // conversation, and a stderr line is the agent's own words:
+            // none of either is kept.
             crate::Channel::Agent => crate::shape::FactShape {
-                variant: "stderr".into(),
+                variant: if crate::Launch::of(fact).is_some() {
+                    "launch"
+                } else {
+                    "stderr"
+                }
+                .into(),
                 ..Default::default()
             },
             _ => crate::shape::acp_fact(fact),
@@ -2322,8 +2419,8 @@ impl Interpreter for Acp {
         describe_item(body)
     }
 
-    fn describe_snapshot(body: &[u8]) -> SnapshotView {
-        describe_snapshot(body)
+    fn describe_snapshot(snapshot: &wire::Snapshot) -> SnapshotView {
+        describe_snapshot(snapshot)
     }
 
     fn fixture_input(input_id: Vec<u8>, input: &FixtureInput) -> Option<Input> {
@@ -2333,6 +2430,60 @@ impl Interpreter for Acp {
     fn recording(format: &str, bytes: &[u8]) -> Result<Vec<Event>, String> {
         recording::read(format, bytes)
     }
+}
+
+/// Fills in what a client would otherwise read out of the call's input by
+/// each agent's own field names: the command an execute call runs, and the
+/// tool of amux's own server a call runs, with its arguments.
+fn typed_facts(naming: ToolNaming, tool: &mut AcpTool) {
+    let input: Value = serde_json::from_slice(&tool.input_json).unwrap_or(Value::Null);
+    if tool.kind() == AcpToolKind::Execute
+        && let Some((command, description)) = command_of(&input)
+    {
+        tool.command = command;
+        tool.command_description = description;
+    }
+    if let Some((name, arguments)) = amux_call(naming, &tool.title, &input) {
+        tool.amux_tool = name.to_owned();
+        tool.amux_arguments_json = serde_json::to_vec(&arguments).unwrap_or_default();
+    }
+}
+
+/// The command a call's input names and what the agent said it is for.
+/// Agents name the command's field differently (`command`, Antigravity's
+/// `CommandLine`, `cmd`), and some give it as a list of words.
+fn command_of(input: &Value) -> Option<(String, String)> {
+    let text = |name: &str| input.get(name).and_then(Value::as_str).map(str::to_owned);
+    let command = ["command", "CommandLine", "cmd"]
+        .into_iter()
+        .find_map(text)
+        .or_else(|| {
+            input.get("command").and_then(Value::as_array).map(|words| {
+                words
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+        })
+        .filter(|command| !command.is_empty())?;
+    Some((command, text("description").unwrap_or_default()))
+}
+
+/// The tool of amux's own server a call runs, with the arguments it was
+/// given: named by the call's title, or by the input of a tool that runs
+/// another by name (Grok's `use_tool`), which holds that tool's arguments.
+fn amux_call(naming: ToolNaming, title: &str, input: &Value) -> Option<(&'static str, Value)> {
+    if let Some(tool) = naming.amux_tool_of(title) {
+        return Some((tool, input.clone()));
+    }
+    let runs = input.get("tool_name").and_then(Value::as_str)?;
+    let arguments = ["tool_input", "arguments", "input"]
+        .into_iter()
+        .find_map(|field| input.get(field))
+        .cloned()
+        .unwrap_or(Value::Null);
+    Some((naming.amux_tool_of(runs)?, arguments))
 }
 
 fn describe_tool(tool: &AcpTool) -> String {
@@ -2381,6 +2532,12 @@ fn describe_tool(tool: &AcpTool) -> String {
     }
     if tool.output_truncated {
         text.push_str(" truncated");
+    }
+    if !tool.command.is_empty() {
+        text.push_str(&format!(" command={}", clip(&tool.command, 60)));
+    }
+    if !tool.amux_tool.is_empty() {
+        text.push_str(&format!(" amux={}", tool.amux_tool));
     }
     if !tool.input_json.is_empty() {
         text.push_str(&format!(
@@ -2503,10 +2660,9 @@ fn describe_ask(ask: &AcpAsk) -> String {
     }
 }
 
-fn describe_snapshot(body: &[u8]) -> SnapshotView {
-    let snapshot = AcpSnapshot::decode(body).unwrap_or_default();
-    let context = snapshot.context.unwrap_or_default();
-    let usage = snapshot.usage.clone().unwrap_or_default();
+fn describe_snapshot(envelope: &wire::Snapshot) -> SnapshotView {
+    let snapshot = AcpSnapshot::decode(envelope.body.as_slice()).unwrap_or_default();
+    let context = envelope.context.unwrap_or_default();
     let tokens = |value: Option<u64>| value.map_or("?".to_owned(), |tokens| tokens.to_string());
     SnapshotView {
         asks: snapshot
@@ -2515,7 +2671,7 @@ fn describe_snapshot(body: &[u8]) -> SnapshotView {
             .map(|ask| (ask.key.clone(), ask.item_key.clone()))
             .collect(),
         text: format!(
-            "asks=[{}] context={} plan={} usage=in:{}/out:{}/thought:{}/total:{} cost={}",
+            "asks=[{}] context={} plan={}",
             snapshot
                 .asks
                 .iter()
@@ -2531,14 +2687,7 @@ fn describe_snapshot(body: &[u8]) -> SnapshotView {
                 .plan
                 .as_ref()
                 .map_or("?".to_owned(), crate::describe::describe_tasks),
-            tokens(usage.input_tokens),
-            tokens(usage.output_tokens),
-            tokens(usage.thought_tokens),
-            tokens(usage.total_tokens),
-            usage
-                .cost
-                .map_or("?".to_owned(), |cost| format!("{cost}{}", usage.currency)),
-        ) + &describe_servers(&snapshot.servers),
+        ) + &describe_servers(&envelope.tool_servers),
     }
 }
 

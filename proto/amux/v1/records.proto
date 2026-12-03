@@ -35,7 +35,6 @@ message AgentRef {
 // the recipient's items.
 message Envelope {
   bytes id = 1;
-  optional bytes context = 2;
   Sender from = 3;
   AgentRef to = 4;
   oneof body {
@@ -205,8 +204,16 @@ message NativeStart {
 
 message IncarnationEnd {
   ExitCause cause = 1;
-  // The cause's own words, when it has any: "exit code 1".
+  // The cause's own words, when it has any: why the provider could not
+  // start, which write to the directory failed. A provider's exit status is
+  // never words: it is the two fields below.
   optional string detail = 2;
+  // PROVIDER_EXITED: the exit code the provider's process gave, when it
+  // exited rather than being ended by a signal.
+  optional int32 exit_code = 3;
+  // PROVIDER_EXITED: the signal that ended the provider's process, where
+  // the platform says (Unix).
+  optional int32 signal = 4;
 }
 
 // Full state per revision. Keys and at_ms come from the interpreter; order
@@ -285,6 +292,11 @@ message Snapshot {
   optional string conversation = 12;
   // The jobs the provider runs in the background, which a stop would cut.
   BackgroundJobs jobs = 13;
+  // How full the conversation's context window is, as the provider says.
+  ContextMeter context = 14;
+  // The provider's tool servers and how each stands, where it reports
+  // them; empty where it does not.
+  repeated ToolServer tool_servers = 15;
   // What experiments say about the agent's session, each entry keyed by an
   // experiment's version and holding an encoded amux.experimental message.
   // A build reads only the entries of the versions it implements and
@@ -331,9 +343,6 @@ message AgentStatus {
 // asks for, what a spec starts with, what a catalogue starts a new agent
 // on, what a person's pick kept, and what an agent runs with.
 message AgentSettings {
-  // Once where the permission sat on a scale shared by every provider.
-  reserved 4;
-  reserved "permission_level";
   optional string model = 1;
   optional string effort = 2;
   // A permission the catalogue lists, by the provider's own value: how
@@ -370,8 +379,6 @@ message AgentCapabilities {
   bool sends_now = 5;
   // A prompt may carry images that the provider sees as images.
   bool images = 6;
-  // A prompt may carry files.
-  bool files = 7;
   // A slash command the agent does not list goes to it as typed; false: a
   // client refuses it before sending.
   bool passes_unknown_commands = 8;
@@ -554,8 +561,8 @@ enum ExitCause {
   // The daemon killed the provider's process group at once: its escalation
   // when a stop overruns its deadline, or a runtime being torn down.
   EXIT_CAUSE_KILLED = 3;
-  // The provider process ended on its own; the detail is its exit code
-  // or signal.
+  // The provider process ended on its own, with the exit code or signal
+  // the end carries.
   EXIT_CAUSE_PROVIDER_EXITED = 4;
   // The agent drained after its daemon was gone past the grace period.
   EXIT_CAUSE_DAEMON_LOST = 5;
@@ -689,6 +696,11 @@ message Turn {
   // An encoded TurnBody: what only clients read. Daemons forward it
   // untouched, so a field it gains passes through an older daemon.
   bytes body = 11;
+  // EXITED: how the incarnation the turn ran in ended, as its row says it,
+  // for clients to word. The interpreter writes it for an exit it saw; the
+  // owning daemon writes it for a turn it ends itself because the process
+  // was killed or gone, which it does without reading or writing a body.
+  IncarnationEnd exit = 12;
 }
 
 // A person's queued prompt, or an agent's message where its provider has no
@@ -699,10 +711,36 @@ message QueuedInput {
   repeated Attachment attachments = 3;
   bool steer = 4;
   Sender sender = 5;
-  // amux's own prompt carrying the agent on after its device restarted
-  // under its turn (PromptSubmission.continued): nobody's to withdraw or
-  // send now.
-  bool continued = 6;
+  // What experiments say about the input, as its submission's
+  // `experimental` said it. The map is promised; its entries are not.
+  // Empty outside experiments.
+  map<string, bytes> experimental = 1000;
+}
+
+// How full an agent's context window is, the same for every provider.
+message ContextMeter {
+  // The provider has said; until then the rest means nothing.
+  bool known = 1;
+  uint64 used_tokens = 2;
+  // Absent where the provider does not say how large the window is.
+  optional uint64 window_tokens = 3;
+}
+
+// One of the agent's tool servers and how it stands, the same for every
+// provider; clients show one only when it fails.
+message ToolServer {
+  string name = 1;
+  ToolServerStatus status = 2;
+  // Why it failed, in the provider's words.
+  string error = 3;
+}
+
+enum ToolServerStatus {
+  TOOL_SERVER_STATUS_UNSPECIFIED = 0;
+  TOOL_SERVER_STATUS_STARTING = 1;
+  TOOL_SERVER_STATUS_READY = 2;
+  TOOL_SERVER_STATUS_FAILED = 3;
+  TOOL_SERVER_STATUS_NEEDS_AUTH = 4;
 }
 
 // ---------------------------------------------------------------------------

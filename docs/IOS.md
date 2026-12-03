@@ -21,9 +21,9 @@ every command goes through `just ios <recipe>` (`just --list ios`).
 
 | Component | Owns |
 | --- | --- |
-| `AmuxCore` | The Swift side of the bridge (`Runtime`, `Profile`, `Chat`), the observable stores screens read (`RuntimeCoordinator`, `StoreBundle`, `ChatModel`, `FleetStore`, `HostsStore`, `AccountRegistry`), the account service and App Store adapters, web sign-in, local-network discovery, report assembly and signposts; builds for macOS too, for the [Mac app](MAC.md) |
+| `AmuxCore` | The Swift side of the bridge (`Runtime`, `Profile`, `Chat`), the observable stores screens read (`RuntimeCoordinator`, `StoreBundle`, `ChatModel`, `FleetStore`, `HostsStore`, `AccountRegistry`), the account service adapter (over the shared client in Rust) and the App Store's, web sign-in, local-network discovery, report assembly and signposts; builds for macOS too, for the [Mac app](MAC.md) |
 | `AmuxCore/AmuxValues` | Swift mirrors of every value the bridge carries, generated from the Rust definitions; never edited by hand |
-| `AmuxCore/AmuxWords` | How the Apple clients word and place those values: a fleet row's state and second line, the chat's typed facts, how a run of tool steps folds and joins the rail, the agent's markdown blocks drawn as attributed text, places and ages. Shared with the [Mac app](MAC.md) so both say the same words, and free of the bridge so the Mac's storybook can link it |
+| `AmuxCore/AmuxWords` | How the Apple clients word and place those values: a fleet row's state (decided on the card) and second line, the chat's typed facts, how a run of tool steps folds and joins the rail, the agent's markdown blocks drawn as attributed text, places and ages. Shared with the [Mac app](MAC.md) so both say the same words, and free of the bridge so the Mac's storybook can link it |
 | `AmuxCore/LaunchClock` | The one piece of C in the app: an image initialiser that marks the end of dynamic loading for the cold-start split |
 | `AmuxDesign` | Light and dark tokens, bundled faces, type scaling, glass, motion and thumb-target geometry |
 | `AmuxFeatures` | The screens, as functions of the state and actions they are handed, plus the registered UIKit leaves |
@@ -245,13 +245,13 @@ in, then any account, then the unbound profile.
 `AccountRegistry` remembers only which account is on screen and, per account,
 what it last listed and what the account service last said. Which accounts
 exist, their addresses and whether they are signed in are the registry's to
-say. A profile alone holds and spends its account's refresh token; the app
-borrows a bearer from it for its own calls to amux.sh.
+say. A profile alone holds its account's session token; the app borrows it
+as a bearer for its own calls to amux.sh.
 
 The account disc at the top left of the Agents list opens a menu of the
 accounts, Add Account and Settings, a sheet with its own navigation stack.
 The disc shows the account's profile picture: amux.sh names it in the
-`picture` claim of its userinfo answer, the daemon keeps it with the account
+`picture` of its `/api/me` answer, the daemon keeps it with the account
 when it binds the profile, and the embedded runtime's account view carries
 it to the app. Initials stand in until it loads, and where there is none.
 
@@ -284,12 +284,16 @@ nothing; a refusal is an alert in amux.sh's own words with Try Again.
 When signing back in returns a different account from the one asked for, a
 dialog names both and adds nothing until the person continues as the returned
 account or cancels. A sign-in's session stays in memory until the account is
-kept: only then is its refresh token handed to the account's profile
-(`amux_runtime_bind`), so an account that was turned down writes nothing
-down, and cancelling lets its session go.
+kept: only then is its session token handed to the account's profile
+(the runtime's `Bind` act), so an account that was turned down writes nothing
+down, and cancelling revokes its session and lets it go.
 
-What the app asks of amux.sh, and how purchases reach it, is on
-[the cloud page](CLOUD.md).
+The calls on amux.sh, their answers and the choices between them (where a
+blocked deletion sends the person, which store bought a subscription) are the
+shared client's in Rust, which Android calls too; `AmuxCloudService` holds
+what is the phone's own: the browser sheet, a sign-in's session token until it
+is kept, and the app's words for each `AccountFailure`. What the app asks of
+amux.sh, and how purchases reach it, is on [the cloud page](CLOUD.md).
 
 ## The local network
 
@@ -324,8 +328,15 @@ remembered for that window: the phone does not raise it again until the
 window closes and another opens. A machine found with no window open says
 "Open amux on laptop to pair" and has no button.
 
-The Devices tab is one list of paired machines, reachable first, each saying
-how the phone reaches it (a row reads "macOS · Local", "macOS · Direct" or "macOS · Relayed"; Local is the daemon's `Online.same_network` on a direct route); machines found and not yet paired are offered as
+The Devices tab is one list of paired machines in the runtime's order (nearest
+route first, then those still being dialled, then away, then offline, by name
+within each), each saying how the phone reaches it from the group the runtime
+gave it (a row reads "macOS · Local", "macOS · Direct", "macOS · over SSH",
+"macOS · Relayed" or "macOS · connecting"). Coming forward, the phone dials
+every machine again, and for up to 12 seconds tells the runtime which ones it
+is still waiting on and has not heard fail; the runtime lists those as
+connecting, by name among the relayed ones, so a machine that answers through
+the relay does not move. Machines found and not yet paired are offered as
 cards above it. Tapping a host opens its page: how the phone reaches it and,
 when it is away or offline, what that means for its agents; its platform,
 version, providers and addresses; that its last dial failed while it is
@@ -361,12 +372,12 @@ that computer from anywhere. A paired machine can offer its account: the
 runtime lists standing offers in each step (`sign_in_offers`), and the shell
 raises a sheet over the tab, "Sign in as ada@example.com?", saying which
 machine offers it. **Sign In** answers yes
-(`amux_profile_answer_sign_in_offer`), which signs the phone in with a token
+(`ProfileAct::AnswerSignInOffer`), which signs the phone in with a token
 of its own; **Not Now** turns it down and the offer ends. When the offering
 machine is away, the sheet says to open amux there and try again, and the
 offer stands. It works the other way too: a signed-in phone that just paired a
 machine that says it is signed out asks "Sign in laptop as ada@example.com
-too?" and offers its account on yes (`amux_profile_offer_sign_in`). Pairing
+too?" and offers its account on yes (`ProfileAct::OfferSignIn`). Pairing
 stays the only trust decision; the offer only adds the relay as a route, with
 the account's address in front of the person deciding.
 
@@ -925,8 +936,8 @@ feed), measures a row with one hidden hosting view
 when it first comes within a screen of view (as if photographed, so a row
 that loads anything on a background task is measured at its final
 shape), and forgets a height only when the model says that row was read
-again, its rail's join to the row below or the closing words under it
-change, the width changes or the environment does. Rows are measured one
+again (its closing words are part of the row), its rail's join to the
+row below changes, the width changes or the environment does. Rows are measured one
 at a time, nearest the reader first, the rows below each moved by what
 it measured: at the estimate far more rows stand within a screen than fit
 once measured, and a finished turn's answer is a tall row. The heights

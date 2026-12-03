@@ -305,7 +305,7 @@ pub fn copy_files(from: &Path, to: &Path) {
 /// A first prompt for a create or a resume.
 pub fn submission(id: &[u8], text: &str) -> PromptSubmission {
     PromptSubmission {
-        continued: false,
+        experimental: Default::default(),
         input_id: id.to_vec(),
         prompt: Some(PromptInput {
             text: text.to_owned(),
@@ -537,7 +537,6 @@ impl Acts for Arc<ProfileRuntime> {
             let request = wire::SendMessageRequest {
                 id: envelope.id,
                 agent_id: envelope.to.map(|to| to.agent_id).unwrap_or_default(),
-                context: envelope.context,
                 message,
             };
             let mut agents = wire::agent_service_client(served_to(&runtime, caller).await);

@@ -7,7 +7,7 @@
 use acp_protocol::agent::InitializeResponse;
 use acp_protocol::update::AvailableCommand;
 use serde::Deserialize;
-use wire::{AcpOffer, AcpReopen, AcpSignInMethod, AgentSettings, Catalogue, OfferedModel};
+use wire::{AcpOffer, AcpSignInMethod, AgentSettings, Catalogue, OfferedModel};
 
 use super::{ModelListing, Printed, Reopens, quirks};
 
@@ -86,16 +86,7 @@ struct MetaEffort {
 /// What agent `agent` offers by its `initialize` answer.
 pub fn host_offer(agent: &str, init: &InitializeResponse) -> HostOffer {
     let quirks = quirks(agent);
-    let caps = init.agent_capabilities.clone().unwrap_or_default();
-    let prompt = caps.prompt_capabilities.clone().unwrap_or_default();
     let reopens = Reopens::of(init);
-    let reopen = if reopens.resume {
-        AcpReopen::Resume
-    } else if reopens.load {
-        AcpReopen::Load
-    } else {
-        AcpReopen::None
-    };
     let methods: Vec<_> = init.auth_methods.iter().flatten().collect();
     let sign_in = match quirks.signed_in_method {
         Some(method) if methods.iter().any(|offered| offered.id() == Some(method)) => {
@@ -127,10 +118,6 @@ pub fn host_offer(agent: &str, init: &InitializeResponse) -> HostOffer {
         // an agent of it settled or exited has to lose.
         capabilities: super::capabilities(agent, true, Some(reopens), Some(super::Takes::of(init))),
         acp: AcpOffer {
-            name: agent_info.map(|info| info.name).unwrap_or_default(),
-            reopen: reopen as i32,
-            images: prompt.image == Some(true),
-            embedded_context: prompt.embedded_context == Some(true),
             sign_in_methods: methods
                 .iter()
                 .filter_map(|method| {
@@ -222,7 +209,7 @@ fn session_less(meta: Meta) -> Catalogue {
 /// What agent `agent` offers by what its listing command printed
 /// ([`ModelListing::Command`]): its models, read as the agent prints them
 /// ([`Printed`]), and the modes amux knows the agent has: its permissions,
-/// and whether it plans first ([`wire::permissions::planning`]), with none
+/// and whether it plans first ([`super::planning`]), with none
 /// called normal, since which one a session starts in is the person's own
 /// setting. A line that is not a model (a warning the program printed) is
 /// passed over.
@@ -246,18 +233,20 @@ pub fn listed_catalogue(agent: &str, printed: &str) -> Catalogue {
         .iter()
         .map(|known| super::offered_permission(known.value, known.value, false))
         .collect();
-    let modes = wire::permissions::planning(agent)
+    let modes = super::planning(agent)
         .map(|planning| {
-            [
-                (planning.normal, wire::permissions::NORMAL_NAME),
-                (planning.plan, wire::permissions::PLAN_NAME),
+            vec![
+                wire::OfferedMode {
+                    value: planning.normal.to_owned(),
+                    display_name: wire::permissions::NORMAL_NAME.to_owned(),
+                    ..Default::default()
+                },
+                planning.marks(wire::OfferedMode {
+                    value: wire::permissions::PLAN.to_owned(),
+                    display_name: wire::permissions::PLAN_NAME.to_owned(),
+                    ..Default::default()
+                }),
             ]
-            .map(|(value, display_name)| wire::OfferedMode {
-                value: value.to_owned(),
-                display_name: display_name.to_owned(),
-                normal: false,
-            })
-            .to_vec()
         })
         .unwrap_or_default();
     Catalogue {

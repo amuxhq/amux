@@ -539,6 +539,25 @@ fn a_page_review_names_every_screenshot_as_a_blob() {
     assert_eq!(validate(&bad), Err(ShapeError::BadHash { index: 0 }));
 }
 
+/// Before the bytes are read, only a native type's label says the file
+/// would go as an image.
+#[test]
+fn only_a_native_type_goes_as_an_image() {
+    use attachments::native_image_type;
+    for native in ["image/png", "image/jpeg", "IMAGE/GIF", "image/webp; q=1"] {
+        assert!(native_image_type(native), "{native}");
+    }
+    for other in [
+        "image/svg+xml",
+        "image/heic",
+        "image/tiff",
+        "text/plain",
+        "",
+    ] {
+        assert!(!native_image_type(other), "{other}");
+    }
+}
+
 /// An image is native by its bytes alone, whatever its name or label.
 #[test]
 fn an_image_is_native_by_its_bytes() {

@@ -12,7 +12,7 @@ pub fn spawn_detached(command: &str) {
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
-    crate::platform::own_session(&mut shell);
+    os::process::own_session(&mut shell);
     if let Err(error) = shell.spawn() {
         eprintln!("spawn {command}: {error}");
     }

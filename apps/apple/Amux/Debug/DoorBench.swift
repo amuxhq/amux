@@ -122,9 +122,8 @@ extension DoorHost {
                 return nil
             }.first { !$0.open && !opened.contains("turn-line:\($0.turn)") }
             let run = rows.first { row in
-                guard let run = row.run else { return false }
-                return !run.open && !run.live && row.id == run.last && run.steps > 1
-                    && !opened.contains(run.last)
+                guard let run = row.run, case .folded = row.placement else { return false }
+                return run.steps > 1 && !opened.contains(run.last)
             }?.run
             guard turn != nil || run != nil else { break }
             await meter.quiet()
@@ -142,7 +141,12 @@ extension DoorHost {
                 toggle = { model.toggleTurn(turn.turn, at: id) }
             } else if let run {
                 opened.insert(run.last)
-                drawn = FirstFrame { model.cell(for: run.last).row?.run?.open == true }
+                // Opened, its newest step no longer draws the folded line.
+                drawn = FirstFrame {
+                    guard let row = model.cell(for: run.last).row else { return false }
+                    if case .folded = row.placement { return false }
+                    return true
+                }
                 toggle = { model.toggleRun(run) }
             } else { break }
             meter.start()

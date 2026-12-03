@@ -108,7 +108,6 @@ CRATES = {
             "//crates/node:node",
             "//crates/os:os",
             "//crates/settings:settings",
-            "//crates/tui:tui",
             "//crates/wire:wire",
             "//third-party/rust:anyhow",
             "//third-party/rust:base64",
@@ -116,6 +115,7 @@ CRATES = {
             "//third-party/rust:clap",
             "//third-party/rust:futures-util",
             "//third-party/rust:hyper-util",
+            "//third-party/rust:qrcode",
             "//third-party/rust:semver",
             "//third-party/rust:serde",
             "//third-party/rust:serde_ignored",
@@ -129,7 +129,11 @@ CRATES = {
             "//third-party/rust:tracing-subscriber",
             "//third-party/rust:uuid"
         ],
-        "when": {},
+        "when": {
+            "cfg(unix)": [
+                "//crates/tui:tui"
+            ]
+        },
         "optional": {},
         "dev": [
             "//crates/agent:agent",
@@ -184,7 +188,11 @@ CRATES = {
             "//crates/ui-state:ui-state",
             "//crates/ui-view:ui-view",
             "//crates/wire:wire",
+            "//third-party/rust:base64",
             "//third-party/rust:futures-util",
+            "//third-party/rust:jiff",
+            "//third-party/rust:reqwest",
+            "//third-party/rust:ring",
             "//third-party/rust:serde",
             "//third-party/rust:serde_json",
             "//third-party/rust:tokio"
@@ -741,6 +749,7 @@ CRATES = {
             "//crates/daemon-core:daemon-core",
             "//crates/git-facts:git-facts",
             "//crates/highlight:highlight",
+            "//crates/installer:installer",
             "//crates/journal:journal",
             "//crates/link-layer:link-layer",
             "//crates/log-file:log-file",
@@ -871,7 +880,6 @@ CRATES = {
             "//crates/os:os",
             "//crates/provider-script:provider-script",
             "//third-party/rust:jiff",
-            "//third-party/rust:libc",
             "//third-party/rust:serde",
             "//third-party/rust:serde_json",
             "//third-party/rust:tempfile",
@@ -1151,10 +1159,8 @@ CRATES = {
             "//crates/node:node",
             "//crates/os:os",
             "//crates/provider-fakes:provider-fakes",
-            "//crates/shot:shot",
             "//crates/source-tree:source-tree",
             "//crates/test-chats:test-chats",
-            "//crates/tui:tui",
             "//third-party/rust:anyhow",
             "//third-party/rust:base64",
             "//third-party/rust:clap",
@@ -1168,7 +1174,12 @@ CRATES = {
             "//third-party/rust:unicode-width",
             "//third-party/rust:uuid"
         ],
-        "when": {},
+        "when": {
+            "cfg(unix)": [
+                "//crates/shot:shot",
+                "//crates/tui:tui"
+            ]
+        },
         "optional": {},
         "dev": []
     },
@@ -1209,9 +1220,6 @@ CRATES = {
             "cfg(unix)": [
                 "//third-party/rust:libc",
                 "//third-party/rust:signal-hook"
-            ],
-            "cfg(windows)": [
-                "//third-party/rust:windows-sys"
             ]
         },
         "optional": {},

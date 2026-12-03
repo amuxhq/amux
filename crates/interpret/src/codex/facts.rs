@@ -4,8 +4,8 @@ use std::collections::BTreeSet;
 
 use codex_protocol::client::{
     BackgroundTerminalsListParams, BackgroundTerminalsTerminateParams, CommandApprovalResponse,
-    ElicitationAction, ModelListParams, SkillsListParams, ThreadIdParams, ThreadResumeParams,
-    ThreadSetNameParams, TurnInterruptParams,
+    ElicitationAction, ModelListParams, SkillsListParams, ThreadIdParams, ThreadSetNameParams,
+    TurnInterruptParams,
 };
 use codex_protocol::items::{
     CommandAction, FileUpdateChange, McpToolCallItem, MessagePhase, PatchChangeKind,
@@ -35,9 +35,10 @@ use wire::{
 
 use super::children::STOP_NOTE_PREFIX;
 use super::{
-    AskMeta, DROPPED_NOTIFICATIONS, FRESH_THREAD_REQUEST, IdleCompaction, ListedSkill, Proposed,
-    RESUME_REQUEST, Request, State, Streamed, WorkState, ask_key, background_ended_key,
-    backgrounded, client_message_id, elicitation_response, item_body, work_ask, work_complete,
+    AskMeta, DROPPED_NOTIFICATIONS, FRESH_THREAD_REQUEST, INITIALIZE_REQUEST, IdleCompaction,
+    ListedSkill, Proposed, RESUME_REQUEST, Request, State, Streamed, THREAD_REQUEST, WorkState,
+    ask_key, background_ended_key, backgrounded, client_message_id, elicitation_response,
+    item_body, work_ask, work_complete,
 };
 use crate::describe::compact_json;
 use crate::shared::{Output, json_as_written, patch_first_change};
@@ -294,6 +295,9 @@ fn about_thread(notification: &ServerNotification) -> Option<&str> {
 
 impl State {
     pub(super) fn fact(&mut self, emit: &mut Emit, fact: Fact) {
+        if let Some(launch) = crate::Launch::of(&fact) {
+            return self.launched(launch);
+        }
         if fact.channel != Channel::Rpc {
             return self.unrecognized(
                 emit,
@@ -528,15 +532,9 @@ impl State {
         false
     }
 
-    /// Resumes the agent's thread, without its turns.
+    /// Resumes the agent's thread again, once it is unarchived.
     fn resume(&mut self, emit: &mut Emit) {
-        let params = ThreadResumeParams {
-            thread_id: self.thread(),
-            cwd: (!self.cwd.is_empty()).then(|| self.cwd.clone()),
-            model: self.model.clone(),
-            exclude_turns: Some(true),
-            ..Default::default()
-        };
+        let params = self.resume_params(self.thread());
         let bytes = self.request_as(
             "amux-resume".into(),
             ClientRequest::ThreadResume(params),
@@ -548,7 +546,7 @@ impl State {
     /// Codex refused to give the agent a thread. Waiting would leave the
     /// agent starting for good and swallow every prompt, so the incarnation
     /// ends with Codex's own words.
-    fn refused_to_start(&mut self, emit: &mut Emit, error: &RpcError) {
+    pub(super) fn refused_to_start(&mut self, emit: &mut Emit, error: &RpcError) {
         emit.effect(Effect::Exit {
             cause: format!("Codex refused to start: {}", error.message),
         });
@@ -570,7 +568,19 @@ impl State {
             if matches!(id, RequestId::String(id) if id.starts_with("amux-")) {
                 return;
             }
-            // The agent process's own handshake.
+            if matches!(id, RequestId::String(id) if id == INITIALIZE_REQUEST) {
+                return self.initialized(emit, result.as_ref().map(|_| ()));
+            }
+            // The answer that opens the thread. Another server's hold on it
+            // is asked again shortly, not handed on.
+            if let (RequestId::String(asked), Err(error)) = (id, &result)
+                && self.thread_held(asked, error)
+            {
+                return;
+            }
+            if matches!(id, RequestId::String(id) if id == THREAD_REQUEST || id == RESUME_REQUEST) {
+                self.opened();
+            }
             let resumed = matches!(id, RequestId::String(id) if id == RESUME_REQUEST);
             let result = match result {
                 Ok(result) => result,
@@ -866,7 +876,7 @@ impl State {
             );
             emit.effect(Effect::ProviderWrite(bytes));
         }
-        self.thread_id = Some(id);
+        self.keep_thread(emit, id);
         if let Some(model) = some(&response.model) {
             self.model = Some(model);
         }
@@ -1170,6 +1180,13 @@ impl State {
         emit.effect(Effect::ProviderWrite(bytes));
     }
 
+    /// `id` is the agent's conversation from now on: the thread the next
+    /// incarnation resumes, which the agent process keeps for it.
+    fn keep_thread(&mut self, emit: &mut Emit, id: String) {
+        emit.effect(Effect::ProviderSession { id: id.clone() });
+        self.thread_id = Some(id);
+    }
+
     /// The thread, from the handshake's response or `thread/started`.
     fn thread_started(
         &mut self,
@@ -1203,16 +1220,19 @@ impl State {
             }
         }
         if let Some(known) = &self.thread_id {
-            // The agent process resumed the thread it had, after a restart
-            // or on its own; a thread started anywhere else is a child's.
+            // This process resumed the thread the agent had, after a
+            // restart or on its own; a thread started anywhere else is a
+            // child's.
             if response.is_some() && *known == id {
+                self.opened();
                 self.shared.provider_started();
                 self.start_boundary(emit, wire::BoundaryKind::Resumed);
                 self.release_held(emit);
             }
             return;
         }
-        self.thread_id = Some(id);
+        self.keep_thread(emit, id);
+        self.opened();
         self.shared.provider_started();
         let kind = if some_of(thread.forked_from_id.as_deref()).is_some() {
             wire::BoundaryKind::Forked
@@ -2552,7 +2572,6 @@ impl State {
             ThreadItem::CollabAgentToolCall(call) => (
                 work::Of::Collab(wire::CollabWork {
                     tool: call.tool.as_str().to_owned(),
-                    thread_ids: call.receiver_thread_ids.clone(),
                     prompt: call.prompt.clone().unwrap_or_default(),
                     agent_ids: call
                         .receiver_thread_ids
@@ -2571,7 +2590,6 @@ impl State {
                         _ => "spawnAgent",
                     }
                     .to_owned(),
-                    thread_ids: vec![activity.agent_thread_id.clone()],
                     prompt: String::new(),
                     agent_ids: vec![self.shared.subagent_id(&activity.agent_thread_id)],
                 }),

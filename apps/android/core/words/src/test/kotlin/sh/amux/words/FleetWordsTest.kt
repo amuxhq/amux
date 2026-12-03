@@ -61,7 +61,7 @@ class FleetWordsTest {
 
         assertEquals("1 background job · Started the server.", withJobs(SecondLine.LastSaid("Started the server."), 1))
         assertEquals("3 background jobs running", withJobs(SecondLine.Blank, 3))
-        val thinking = Activity(ActivityKind.Thinking, sinceMs = 0L, elapsedMs = 0L, turnElapsedMs = 0L)
+        val thinking = Activity(ActivityKind.Thinking, sinceMs = 0L, turnSinceMs = 0L)
         val step = SecondLine.Step(ActivityLine(thinking, step = null, subagents = null))
         assertEquals("2 background jobs · Thinking", withJobs(step, 2))
         assertEquals("Has a plan for you to decide", withJobs(asks(Wants.Plan("")), 2))
@@ -70,15 +70,15 @@ class FleetWordsTest {
 
     @Test
     fun aWorkingAgentNamesItsStep() {
-        val running = Activity(ActivityKind.Running("s1"), sinceMs = 0L, elapsedMs = 0L, turnElapsedMs = 0L)
+        val running = Activity(ActivityKind.Running("s1"), sinceMs = 0L, turnSinceMs = 0L)
         assertEquals("npm test", said(SecondLine.Step(ActivityLine(running, step = "npm test\nmore", subagents = null))))
-        val thinking = Activity(ActivityKind.Thinking, sinceMs = 0L, elapsedMs = 0L, turnElapsedMs = 0L)
+        val thinking = Activity(ActivityKind.Thinking, sinceMs = 0L, turnSinceMs = 0L)
         assertEquals("Thinking", said(SecondLine.Step(ActivityLine(thinking, step = null, subagents = null))))
     }
 
     @Test
     fun aParentSaysASubagentWaitsOnYouAsItsChatDoes() {
-        val waits = Activity(ActivityKind.Subagents(3), sinceMs = 0L, elapsedMs = 0L, turnElapsedMs = 0L)
+        val waits = Activity(ActivityKind.Subagents(3), sinceMs = 0L, turnSinceMs = 0L)
         fun live(running: Int, needsYou: Int) = GroupState(
             agents = running + needsYou,
             running = running,

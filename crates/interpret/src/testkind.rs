@@ -320,6 +320,7 @@ impl<const FORGET: bool> TestKind<FORGET> {
                         end: wire::IncarnationEnd {
                             cause: cause as i32,
                             detail: None,
+                            ..Default::default()
                         },
                         outcome,
                     });
@@ -398,6 +399,7 @@ impl<const FORGET: bool> TestKind<FORGET> {
                     end: wire::IncarnationEnd {
                         cause: wire::ExitCause::Finished as i32,
                         detail: None,
+                        ..Default::default()
                     },
                     outcome: TurnOutcome::Completed,
                 });
@@ -611,10 +613,10 @@ impl<const FORGET: bool> Interpreter for TestKind<FORGET> {
             } => Self::child_input(state, &mut emit, &agent_id, input_id, of),
             Event::AgentMessage(envelope) => Self::agent_message(state, &mut emit, envelope),
             Event::Rename { .. } => state.shared.renamed(),
-            Event::ProviderExit { code } => {
+            Event::ProviderExit { code, signal } => {
                 // A session end closes every open ask, outcome unknown.
                 state.shared.close_all_asks();
-                let end = crate::provider_exit(code);
+                let end = wire::IncarnationEnd::provider_exited(code, signal);
                 state.shared.provider_exited_as(&end);
                 state.jobs.clear();
                 emit.end_incarnation(end);
@@ -716,8 +718,8 @@ impl<const FORGET: bool> Interpreter for TestKind<FORGET> {
         }
     }
 
-    fn describe_snapshot(body: &[u8]) -> SnapshotView {
-        let snapshot = ClaudeSnapshot::decode(body).unwrap_or_default();
+    fn describe_snapshot(snapshot: &wire::Snapshot) -> SnapshotView {
+        let snapshot = ClaudeSnapshot::decode(snapshot.body.as_slice()).unwrap_or_default();
         SnapshotView {
             asks: snapshot
                 .asks
@@ -851,7 +853,7 @@ mod tests {
         let fixture = dir.join("tiny.json");
         std::fs::write(&fixture, r#"{"events": [{"tick": 5}]}"#).unwrap();
         std::fs::write(dir.join("tiny.golden"), "## 0 initial\nsomething else\n").unwrap();
-        let report = run_golden::<TestKind>(&fixture);
+        let report = crate::golden::golden_run::<TestKind>(&fixture, false);
         std::fs::remove_dir_all(&dir).unwrap();
         assert!(report.violations.is_empty(), "{:?}", report.violations);
         assert_eq!(report.failures.len(), 1, "{:?}", report.failures);
@@ -1008,6 +1010,7 @@ mod tests {
             let end = IncarnationEnd {
                 cause: wire::ExitCause::Stopped as i32,
                 detail: None,
+                ..Default::default()
             };
             emit.end_incarnation(end.clone());
             let step = shared.finish(emit, Vec::new(), None).step;

@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import sh.amux.words.RowState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
@@ -54,6 +53,7 @@ import kotlinx.coroutines.flow.flowOf
 import sh.amux.design.AmuxGround
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
+import sh.amux.values.RowState
 import sh.amux.values.SentReviewRef
 import sh.amux.values.ReviewPage
 import sh.amux.values.ReviewChip
@@ -81,7 +81,6 @@ import sh.amux.values.Reach
 import sh.amux.values.RouteKind
 import sh.amux.values.SentPrompt
 import sh.amux.values.SettingChange
-import sh.amux.values.TurnLine
 import sh.amux.values.SettingsView
 import sh.amux.values.Waiting
 import sh.amux.words.ChatWords
@@ -208,8 +207,6 @@ data class ChatScreenState(
     val liveSubagents: GroupState = EMPTY_GROUP_STATE,
     val groupStates: Map<String, GroupState> = emptyMap(),
     val expanded: Set<String> = emptySet(),
-    /** Each finished turn's closing words, by the row they draw under. */
-    val turnNotes: Map<String, TurnLine> = emptyMap(),
     val paging: ChatPagingUi = ChatPagingUi.Idle,
     val loadingHint: Boolean = false,
     val following: Boolean = true,

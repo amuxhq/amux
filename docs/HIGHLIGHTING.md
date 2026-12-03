@@ -193,7 +193,7 @@ surface it is drawn on, diff tints included
 ([terminal](TERMINAL.md)).
 
 **The Mac and iPhone apps** draw the parsed blocks in Swift, and each code
-block asks the bridge, `amux_highlight_block` and `amux_highlight_patch`,
+block asks the bridge, the `HighlightBlock` and `HighlightPatch` requests,
 through `CodeHighlighting`, which the app puts in the environment, off the
 main thread, and keeps settled answers by content. Each app draws the kinds
 in its design's `syntax` colours, held to 4.5:1 on the code background and

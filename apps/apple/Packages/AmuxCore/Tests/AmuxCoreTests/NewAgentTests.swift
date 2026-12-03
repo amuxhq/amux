@@ -11,19 +11,19 @@ final class NewAgentTests: XCTestCase {
             provider: "claude", name: "Claude", signInHint: "Run claude and sign in with /login.", version: "",
             capabilities: Capabilities(
                 stopsJob: true, resumable: true, sendsNow: true,
-                images: true, files: true, passesUnknownCommands: true),
+                images: true, passesUnknownCommands: true),
             signedIn: true),
         HostProvider(
             provider: "codex", name: "Codex", signInHint: "Run codex login.", version: "",
             capabilities: Capabilities(
                 stopsJob: true, resumable: true, sendsNow: true,
-                images: true, files: true, passesUnknownCommands: false),
+                images: true, passesUnknownCommands: false),
             signedIn: true),
         HostProvider(
             provider: "grok", name: "Grok", signInHint: "Sign in with Grok", version: "1.0.50",
             capabilities: Capabilities(
                 stopsJob: false, resumable: true, sendsNow: false,
-                images: false, files: true, passesUnknownCommands: true),
+                images: false, passesUnknownCommands: true),
             signedIn: false),
     ]
 
@@ -233,8 +233,8 @@ final class NewAgentTests: XCTestCase {
             OfferedPermission(value: "auto", displayName: "Auto", normal: false, neverAsks: false, models: ["gpt-6-astra"]),
         ],
         modes: [
-            OfferedMode(value: "default", displayName: "Default", normal: true),
-            OfferedMode(value: "plan", displayName: "Plan", normal: false),
+            OfferedMode(value: "default", displayName: "Default", normal: true, plans: false, holdsPermission: false, afterPermission: "", notPlanning: ""),
+            OfferedMode(value: "plan", displayName: "Plan", normal: false, plans: true, holdsPermission: false, afterPermission: "", notPlanning: "default"),
         ],
         skills: [], newAgent: nil)
 
@@ -303,8 +303,8 @@ final class NewAgentTests: XCTestCase {
         let modes = Catalogue(
             models: [], commands: [], permissions: [],
             modes: [
-                OfferedMode(value: "default", displayName: "Default", normal: false),
-                OfferedMode(value: "plan", displayName: "Plan", normal: false),
+                OfferedMode(value: "default", displayName: "Default", normal: false, plans: false, holdsPermission: false, afterPermission: "", notPlanning: ""),
+                OfferedMode(value: "plan", displayName: "Plan", normal: false, plans: true, holdsPermission: false, afterPermission: "", notPlanning: "default"),
             ],
             skills: [], newAgent: nil)
         store.offered(.success(modes), for: "grok", asked: store.askingOffer(for: "grok"))

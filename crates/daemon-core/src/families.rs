@@ -958,6 +958,7 @@ impl Daemon {
         let fallback = wire::IncarnationEnd {
             cause: ExitCause::CouldNotStart as i32,
             detail: Some(detail.to_owned()),
+            ..Default::default()
         };
         self.mark_exited(agent, fallback, false, out)?;
         self.lane_exited(agent, out);
@@ -1245,8 +1246,7 @@ impl Daemon {
         spec.title = row.title.clone();
         spec.created_at_ms = self.timers.now_ms as i64;
         row.lifecycle = Lifecycle::Live as i32;
-        row.exit_cause = ExitCause::Unspecified as i32;
-        row.exit_detail = None;
+        row.clear_exit();
         row.incarnation = spec.incarnation;
         self.store.remove_notifications(&row.agent.agent)?;
         // Resumed by the person or its parent: no longer done with.
@@ -1616,10 +1616,7 @@ impl Daemon {
         let own_cause = row.exit_cause != ExitCause::Unspecified as i32
             && row.exit_cause != ExitCause::Suspended as i32;
         let host_end = if own_cause {
-            wire::IncarnationEnd {
-                cause: row.exit_cause,
-                detail: row.exit_detail.clone(),
-            }
+            row.exit()
         } else {
             let cause = match ended {
                 Ended::Away => ExitCause::EndedWhileAway,
@@ -1628,6 +1625,7 @@ impl Daemon {
             wire::IncarnationEnd {
                 cause: cause as i32,
                 detail: None,
+                ..Default::default()
             }
         };
         let subagents = self.subagents_ending_with(&key, &host_end)?;
@@ -1641,8 +1639,7 @@ impl Daemon {
                 .set_phase(&key, wire::Phase::Idle, self.timers.now_ms as i64)?;
         }
         if row.exit_cause != ExitCause::Suspended as i32 {
-            row.exit_cause = ExitCause::Suspended as i32;
-            row.exit_detail = None;
+            row.set_exit(&ended_as(ExitCause::Suspended));
             self.put_own_row(&row, out)?;
         } else {
             self.publish_row(&key, out)?;
@@ -1661,12 +1658,8 @@ impl Daemon {
         let Some(mut row) = self.store.agent(&key)? else {
             return Ok(());
         };
-        row.exit_cause = ExitCause::Stopped as i32;
-        row.exit_detail = None;
-        let stopped = wire::IncarnationEnd {
-            cause: ExitCause::Stopped as i32,
-            detail: None,
-        };
+        let stopped = ended_as(ExitCause::Stopped);
+        row.set_exit(&stopped);
         self.record_exit(row, stopped, out)?;
         self.journal_readers.remove(&agent);
         if self.store.markers().get(&key) == Some(&Marker::CaughtUp) {
@@ -1693,12 +1686,8 @@ impl Daemon {
         if !self.suspended(agent, &row) {
             return Ok(());
         }
-        row.exit_cause = ExitCause::Stopped as i32;
-        row.exit_detail = None;
-        let stopped = wire::IncarnationEnd {
-            cause: ExitCause::Stopped as i32,
-            detail: None,
-        };
+        let stopped = ended_as(ExitCause::Stopped);
+        row.set_exit(&stopped);
         self.record_exit(row, stopped, out)
     }
 
@@ -1819,6 +1808,7 @@ impl Daemon {
             fallback: wire::IncarnationEnd {
                 cause: cause as i32,
                 detail,
+                ..Default::default()
             },
             if_live,
         }
@@ -2297,10 +2287,7 @@ impl Daemon {
             row.filing = wire::Filing::Closed as i32;
             row.filed_at_ms = self.timers.now_ms as i64;
         }
-        let cause = wire::IncarnationEnd {
-            cause: row.exit_cause,
-            detail: row.exit_detail.clone(),
-        };
+        let cause = row.exit();
         // The provider subagents its process ran end with it, in the same
         // write: none outlives the process that ran it, even for a moment
         // a subscriber could see.
@@ -2443,15 +2430,21 @@ impl Daemon {
 /// a prompt saying so, marked a continuation for the interpreter to draw as
 /// one rather than as a person's message.
 fn continue_after_restart(row: &AgentRow) -> wire::Bootstrap {
+    let mut submission = wire::PromptSubmission {
+        input_id: continued_input_id(&row.agent.agent, row.incarnation + 1),
+        prompt: Some(wire::PromptInput {
+            text: CONTINUE_AFTER_RESTART.to_owned(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    // Only the suspension experiment continues an agent after a restart.
+    wire::experimental::CONTINUATION.put(
+        &mut submission.experimental,
+        &wire::experimental::SuspensionContinuation {},
+    );
     wire::Bootstrap {
-        of: Some(wire::bootstrap::Of::Prompt(wire::PromptSubmission {
-            input_id: continued_input_id(&row.agent.agent, row.incarnation + 1),
-            prompt: Some(wire::PromptInput {
-                text: CONTINUE_AFTER_RESTART.to_owned(),
-                ..Default::default()
-            }),
-            continued: true,
-        })),
+        of: Some(wire::bootstrap::Of::Prompt(submission)),
     }
 }
 
@@ -2518,17 +2511,29 @@ pub fn reopens(row: &AgentRow) -> bool {
 /// Whether the end a row's journal gave is one a machine shutting down can
 /// give before the daemon sees the process go: none at all, or the
 /// provider's own end by a signal, killed by it or exiting with its status
-/// (see [`wire::provider_signalled`]). amux's stops and kills end with
-/// causes of their own, so a signalled provider was ended from outside. A
+/// (see [`wire::IncarnationEnd::signalled_from_outside`]). amux's stops and
+/// kills end with causes of their own, so a signalled provider was ended
+/// from outside. A
 /// clean exit counts too, whatever the phase: no person quits a provider
 /// amux runs headless, and a provider can exit cleanly when the machine
 /// signals it, as Codex does on SIGTERM mid-turn. The grace only defers any of these,
 /// and the next start takes them for a shutdown only if the machine
 /// restarted, recording them as they are otherwise.
+/// An end that is only its cause. A row whose cause the daemon replaces
+/// takes the whole of it, so no exit code or signal of the provider's end
+/// it replaces is left to be read as this one's: those belong to
+/// `PROVIDER_EXITED` alone.
+fn ended_as(cause: ExitCause) -> wire::IncarnationEnd {
+    wire::IncarnationEnd {
+        cause: cause as i32,
+        ..Default::default()
+    }
+}
+
 fn shutdown_like(row: &AgentRow) -> bool {
     match ExitCause::try_from(row.exit_cause) {
         Ok(ExitCause::Unspecified | ExitCause::Quit) => true,
-        Ok(ExitCause::ProviderExited) => wire::provider_signalled(row.exit_detail.as_deref()),
+        Ok(ExitCause::ProviderExited) => row.exit().signalled_from_outside(),
         _ => false,
     }
 }
@@ -3230,7 +3235,7 @@ mod tests {
             agent,
             bootstrap: Some(wire::Bootstrap {
                 of: Some(wire::bootstrap::Of::Prompt(wire::PromptSubmission {
-                    continued: false,
+                    experimental: Default::default(),
                     input_id: text.as_bytes().to_vec(),
                     prompt: Some(wire::PromptInput {
                         text: text.into(),
@@ -3471,7 +3476,7 @@ mod tests {
             let Some(wire::bootstrap::Of::Prompt(prompt)) = bootstrap.of else {
                 panic!("a prompt: {bootstrap:?}");
             };
-            assert!(prompt.continued);
+            assert!(wire::experimental::continued(&prompt.experimental));
             assert_eq!(prompt.prompt.unwrap().text, CONTINUE_AFTER_RESTART);
             let row = rig.row(agent).unwrap();
             assert_eq!(
@@ -3484,6 +3489,37 @@ mod tests {
                 "the continue keeps the run"
             );
         }
+    }
+
+    /// A provider that journals the shutdown's SIGTERM leaves its row
+    /// suspended after the reboot, and a stop then marks it stopped: neither
+    /// end keeps the signal, so the stop never reads "killed by signal 15"
+    /// for a process that did not run.
+    #[test]
+    fn a_suspended_then_stopped_agent_keeps_no_signal_of_the_shutdown() {
+        let mut rig = suspension_rig(true);
+        rig.left(PARENT, wire::Phase::Idle, ExitCause::ProviderExited);
+        let mut row = rig.row(PARENT).unwrap();
+        row.exit_signal = Some(15);
+        rig.daemon.store.put_agent(&row).unwrap();
+        rig.step(Input::ControlClosed {
+            agent: PARENT,
+            ended: Ended::Away,
+        });
+        rig.step(Input::Swept);
+        let row = rig.row(PARENT).unwrap();
+        assert_eq!(
+            (row.lifecycle, row.exit()),
+            (Lifecycle::Live as i32, ended_as(ExitCause::Suspended)),
+            "suspended, with nothing of the shutdown's end"
+        );
+        let (call, out) = rig.call(ClientRequest::KillAgent { agent: PARENT });
+        let stopped = answer_of(&out, call).expect("the stop's answer");
+        assert_eq!(stopped.exit, Some(ended_as(ExitCause::Stopped)));
+        assert_eq!(
+            rig.row(PARENT).unwrap().exit(),
+            ended_as(ExitCause::Stopped)
+        );
     }
 
     /// An ACP agent ends for good with the machine unless its newest
@@ -3700,12 +3736,10 @@ mod tests {
         rig: &mut Rig,
         agent: AgentId,
         phase: wire::Phase,
-        cause: ExitCause,
-        detail: Option<&str>,
+        end: &wire::IncarnationEnd,
     ) {
         let mut row = rig.row(agent).unwrap();
-        row.exit_cause = cause as i32;
-        row.exit_detail = detail.map(str::to_owned);
+        row.set_exit(end);
         rig.daemon.store.put_agent(&row).unwrap();
         rig.daemon.store.set_phase(&row.agent, phase, 0).unwrap();
     }
@@ -3722,18 +3756,18 @@ mod tests {
         let idle = wire::Phase::Idle;
         let starting = wire::Phase::Starting;
         let codex = wire::Kind::Codex;
-        let signalled = Some(wire::PROVIDER_SIGNALLED);
-        let exited = ExitCause::ProviderExited;
-        for (kind, phase, cause, detail, grace) in [
-            (codex, idle, exited, signalled, true),
-            (codex, idle, exited, Some("exit code 143"), true),
-            (codex, idle, exited, Some("exit code 129"), true),
-            (codex, idle, exited, Some("exit code 130"), true),
-            (codex, starting, exited, Some("exit code 137"), true),
-            (codex, idle, ExitCause::Quit, None, true),
-            (codex, starting, ExitCause::Quit, None, true),
-            (codex, idle, exited, Some("exit code 1"), false),
-            (codex, idle, exited, Some("exit code 134"), false),
+        let ended = |code, signal| wire::IncarnationEnd::provider_exited(code, signal);
+        for (kind, phase, end, grace) in [
+            (codex, idle, ended(None, Some(15)), true),
+            (codex, idle, ended(Some(143), None), true),
+            (codex, idle, ended(Some(129), None), true),
+            (codex, idle, ended(Some(130), None), true),
+            (codex, starting, ended(Some(137), None), true),
+            (codex, idle, ended(Some(0), None), true),
+            (codex, starting, ended(Some(0), None), true),
+            (codex, idle, ended(Some(1), None), false),
+            (codex, idle, ended(Some(134), None), false),
+            (codex, idle, ended(None, Some(6)), false),
         ] {
             let mut rig = suspension_rig(false);
             rig.step(Input::Swept);
@@ -3742,7 +3776,7 @@ mod tests {
             let mut row = rig.row(PARENT).unwrap();
             row.kind = kind as i32;
             rig.daemon.store.put_agent(&row).unwrap();
-            provider_ended(&mut rig, PARENT, phase, cause, detail);
+            provider_ended(&mut rig, PARENT, phase, &end);
             let out = rig.step(Input::ControlClosed {
                 agent: PARENT,
                 ended: Ended::Exited,
@@ -3756,10 +3790,7 @@ mod tests {
                     }
                 )
             });
-            assert_eq!(
-                armed, grace,
-                "{kind:?} {phase:?} {cause:?} {detail:?}: {out:?}"
-            );
+            assert_eq!(armed, grace, "{kind:?} {phase:?} {end:?}: {out:?}");
             if grace {
                 assert_eq!(rig.row(PARENT).unwrap().lifecycle, Lifecycle::Live as i32);
                 assert!(stops(&out, CHILD).is_empty(), "{out:?}");
@@ -3769,8 +3800,8 @@ mod tests {
             }
             let row = rig.row(PARENT).unwrap();
             assert_eq!(
-                (row.lifecycle, row.exit_cause, row.exit_detail.as_deref()),
-                (Lifecycle::Exited as i32, cause as i32, detail),
+                (row.lifecycle, row.exit()),
+                (Lifecycle::Exited as i32, end),
                 "recorded as it is once the grace is up"
             );
         }
@@ -3790,7 +3821,7 @@ mod tests {
         const CUT_OFF: AgentId = AgentId(*b"cut-off-00000000");
         const TERMED: AgentId = AgentId(*b"termed-000000000");
         const FAILED: AgentId = AgentId(*b"failed-000000000");
-        let signalled = Some(wire::PROVIDER_SIGNALLED.to_owned());
+        let signalled = (None, Some(15));
         for rebooted in [true, false] {
             let mut rig = suspension_rig(rebooted);
             rig.left(PARENT, wire::Phase::Idle, ExitCause::ProviderExited);
@@ -3800,14 +3831,15 @@ mod tests {
             rig.left(CUT_OFF, wire::Phase::Starting, ExitCause::Quit);
             rig.left(TERMED, wire::Phase::Idle, ExitCause::ProviderExited);
             rig.left(FAILED, wire::Phase::Idle, ExitCause::ProviderExited);
-            for (agent, detail) in [
-                (PARENT, signalled.clone()),
-                (BUSY, signalled.clone()),
-                (TERMED, Some("exit code 143".to_owned())),
-                (FAILED, Some("exit code 1".to_owned())),
+            for (agent, (code, signal)) in [
+                (PARENT, signalled),
+                (BUSY, signalled),
+                (TERMED, (Some(143), None)),
+                (FAILED, (Some(1), None)),
             ] {
                 let mut row = rig.row(agent).unwrap();
-                row.exit_detail = detail;
+                row.exit_code = code;
+                row.exit_signal = signal;
                 rig.daemon.store.put_agent(&row).unwrap();
             }
             let mut resumed = Vec::new();

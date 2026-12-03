@@ -96,8 +96,8 @@ fn exit_words(agent: &Agent) -> Option<String> {
         ExitCause::EndedUnexpectedly => "ended unexpectedly",
         ExitCause::Suspended => "suspended",
     };
-    match agent.exit_detail().filter(|detail| !detail.is_empty()) {
-        Some(detail) if words.is_empty() => Some(detail.to_owned()),
+    match agent.exit_words() {
+        Some(detail) if words.is_empty() => Some(detail),
         Some(detail) => Some(format!("{words}: {detail}")),
         None => (!words.is_empty()).then(|| words.to_owned()),
     }
@@ -252,8 +252,8 @@ impl std::str::FromStr for CliAgent {
 
     fn from_str(word: &str) -> Result<Self, String> {
         match word {
-            "claude" => Ok(Self::Claude),
-            "codex" => Ok(Self::Codex),
+            wire::agents::CLAUDE => Ok(Self::Claude),
+            wire::agents::CODEX => Ok(Self::Codex),
             id => match settings::agents::id_problem(id) {
                 None => Ok(Self::Other(id.to_owned())),
                 Some(problem) => Err(problem),
@@ -266,7 +266,7 @@ impl std::str::FromStr for CliAgent {
 /// A first prompt for a create or a resume.
 fn submission(text: &str) -> PromptSubmission {
     PromptSubmission {
-        continued: false,
+        experimental: Default::default(),
         input_id: Uuid::new_v4().as_bytes().to_vec(),
         prompt: Some(PromptInput {
             text: text.to_owned(),
@@ -323,29 +323,35 @@ impl CliAgent {
 /// permission as the permission and the mode as the mode, for every
 /// provider. Whether an agent plans first is a mode, never a permission,
 /// so a planning mode named as the permission is refused with the flag
-/// that sets it; nothing else is checked here, since the host's
-/// catalogue says what the provider offers.
+/// that sets it, as is any other of the host's catalogue's modes that is no
+/// permission there (OpenCode's build). The host decides the rest.
 fn new_settings(
     agent: &CliAgent,
+    catalogue: Option<&wire::Catalogue>,
     model: Option<String>,
     effort: Option<String>,
     permission: Option<String>,
     mode: Option<String>,
 ) -> Result<wire::AgentSettings> {
     if let Some(permission) = permission.as_deref() {
-        let planning = wire::permissions::planning(agent.provider());
-        // OpenCode's not-planning mode is no permission either, where
-        // Claude's and Antigravity's share their value with one.
-        let not_planning = planning
-            .filter(|planning| !planning.shares_permission)
-            .map(|planning| planning.normal);
         let name = wire::agents::name_or_id(agent.provider());
-        if permission == wire::permissions::PLAN {
+        let modes = catalogue.map_or(&[][..], |catalogue| &catalogue.modes[..]);
+        let mode_of = modes.iter().find(|mode| mode.value == permission);
+        if permission == wire::permissions::PLAN || mode_of.is_some_and(|mode| mode.plans) {
             bail!(
-                "plan is a mode, not a permission: whether {name} plans is chosen with --mode plan"
+                "{permission} is a mode, not a permission: whether {name} plans is chosen with \
+                 --mode {permission}"
             );
         }
-        if Some(permission) == not_planning {
+        // Claude's and Antigravity's mode that does not plan shares its
+        // value with a permission; OpenCode's is no permission.
+        let a_permission = catalogue.is_some_and(|catalogue| {
+            catalogue
+                .permissions
+                .iter()
+                .any(|offered| offered.value == permission)
+        });
+        if mode_of.is_some() && !a_permission {
             bail!(
                 "{permission} is one of {name}'s modes, not a permission: choose it with --mode \
                  {permission}"
@@ -368,8 +374,20 @@ pub async fn create(client: &Client, host: &[u8], create: Create) -> Result<()> 
         Some(cwd) => std::path::absolute(cwd)?,
         None => std::env::current_dir()?,
     };
+    // The host's catalogue says which of the provider's values are modes,
+    // asked for only to check a permission; without it the host decides.
+    let catalogue = match create.permission {
+        Some(_) => client
+            .host(host)
+            .offered(create.agent.provider())
+            .await
+            .ok()
+            .flatten(),
+        None => None,
+    };
     let settings = new_settings(
         &create.agent,
+        catalogue.as_ref(),
         create.model.clone(),
         create.effort.clone(),
         create.permission.clone(),
@@ -499,11 +517,7 @@ pub async fn rename(client: &Client, reference: &str, name: &str) -> Result<()> 
     Ok(())
 }
 
-pub async fn dump(
-    admin: &mut crate::pairing::Admin,
-    reason: Option<String>,
-    send: bool,
-) -> Result<()> {
+pub async fn dump(admin: &client::Admin, reason: Option<String>, send: bool) -> Result<()> {
     let reason = reason.unwrap_or_default();
     let response = admin
         .dump(DumpRequest {
@@ -512,8 +526,7 @@ pub async fn dump(
             ..DumpRequest::default()
         })
         .await
-        .map_err(crate::plain)?
-        .into_inner();
+        .map_err(crate::refused)?;
     if !send {
         println!("{}", response.report_path);
         return Ok(());
@@ -535,8 +548,7 @@ pub async fn dump(
             }],
         })
         .await
-        .map_err(crate::plain)?
-        .into_inner();
+        .map_err(crate::refused)?;
     println!("{}", sent.report_path);
     if sent.not_sent.is_empty() {
         eprintln!("Sent as report {}.", sent.id);
@@ -551,14 +563,44 @@ mod tests {
     use super::*;
 
     /// `--permission` is the permission and `--mode` the mode, for every
-    /// provider; plan, and OpenCode's build, named as the permission are
+    /// provider; plan, and a mode the host's catalogue offers that is no
+    /// permission there (OpenCode's build), named as the permission are
     /// refused, saying to use `--mode`.
     #[test]
     fn new_sends_the_permission_as_the_permission_and_plan_as_the_mode() {
         let agent = |id: &str| id.parse::<CliAgent>().unwrap();
+        let mode = |value: &str, plans: bool| wire::OfferedMode {
+            value: value.into(),
+            plans,
+            ..Default::default()
+        };
+        let permission = |value: &str| wire::OfferedPermission {
+            value: value.into(),
+            ..Default::default()
+        };
+        // As the hosts' catalogues list them: Claude's and Antigravity's
+        // mode that does not plan is also a permission; OpenCode's is not.
+        let catalogue = |id: &str| match id {
+            "claude" => Some(wire::Catalogue {
+                modes: vec![mode("default", false), mode("plan", true)],
+                permissions: vec![permission("default"), permission("acceptEdits")],
+                ..Default::default()
+            }),
+            "antigravity" => Some(wire::Catalogue {
+                modes: vec![mode("default", false), mode("plan", true)],
+                permissions: vec![permission("default"), permission("accept-edits")],
+                ..Default::default()
+            }),
+            "opencode" => Some(wire::Catalogue {
+                modes: vec![mode("build", false), mode("plan", true)],
+                ..Default::default()
+            }),
+            _ => None,
+        };
         let asked = |id: &str, permission: Option<&str>, mode: Option<&str>| {
             new_settings(
                 &agent(id),
+                catalogue(id).as_ref(),
                 None,
                 None,
                 permission.map(str::to_owned),

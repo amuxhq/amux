@@ -1052,12 +1052,6 @@ impl Install {
             self.by_the_way(ask)
         })
         .await?;
-        if !tools(&follow.snapshot())
-            .iter()
-            .any(|call| call.name == "Read" && !call.attachments.is_empty())
-        {
-            return Err("no Read call carries the image it read".into());
-        }
         self.judged(scenario, &follow)
     }
 

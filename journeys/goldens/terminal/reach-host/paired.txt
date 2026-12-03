@@ -8,8 +8,8 @@
 
     ○ desk-work  Claude · /tmp/jo╭─ Devices ────────────────────────────────╮                          now
                                  │                                          │
-                                 │ desk     local                           │
                                  │ laptop   this device                     │
+                                 │ desk     local                           │
                                  │                                          │
                                  │ Pair another device with amux pair       │
                                  │ esc close                                │

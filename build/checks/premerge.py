@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run `just premerge`: the Buck2 tests and, beside them, the checks that stay scripts.
 
-    premerge.py [--without-windows] PATTERN...
+    premerge.py PATTERN...
 
 `just test PATTERN...` runs every test and repository check in the graph,
 each from the cache unless its inputs changed, and its output goes straight
@@ -93,9 +93,7 @@ def main(patterns: list[str]) -> int:
             reach.append(asked.returncode == 0)
         return reach[0]
 
-    if patterns[:1] == ["--without-windows"]:
-        patterns = patterns[1:]
-    elif linux():
+    if linux():
         scripts.append((WINDOWS, [WINDOWS]))
     else:
         print(f"premerge: {WINDOWS} skipped: no Linux worker is in reach to build Windows on", flush=True)

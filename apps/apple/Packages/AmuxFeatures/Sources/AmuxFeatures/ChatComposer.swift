@@ -639,6 +639,7 @@ struct ActivityLine: View {
 
     @Environment(\.design) private var design
     @Environment(\.photographed) private var photographed
+    @Environment(\.photographedAt) private var photographedAt
     @Environment(\.reducesMotion) private var reducesMotion
     let activity: Activity
     let subject: ChatWords.Subject?
@@ -656,10 +657,10 @@ struct ActivityLine: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             if photographed {
-                words(elapsed: activity.elapsedMs)
+                words(elapsed: ChatWords.elapsedMs(activity, at: photographedAt ?? .now))
             } else {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
-                    words(elapsed: elapsed(at: context.date))
+                    words(elapsed: ChatWords.elapsedMs(activity, at: context.date))
                 }
             }
             rule
@@ -671,11 +672,6 @@ struct ActivityLine: View {
     /// The line as one sentence, without its clock.
     private var spoken: String {
         ChatWords.activity(activity.kind, elapsedMs: 0, subject: subject?.text, subagents: subagents)
-    }
-
-    private func elapsed(at date: Date) -> Int64 {
-        let now = Int64(date.timeIntervalSince1970 * 1_000)
-        return activity.sinceMs > 0 ? max(0, now - activity.sinceMs) : activity.elapsedMs
     }
 
     private func words(elapsed: Int64) -> some View {
@@ -1086,17 +1082,12 @@ struct PlusCard: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            let photos = capabilities?.images ?? true
-            let files = capabilities?.files ?? true
-            if photos || files {
-                HStack(spacing: 10) {
-                    if photos {
-                        tile(String(localized: "Photo"), glyph: "photo", id: "chat.attach.photo") { attach(.photo) }
-                    }
-                    if files {
-                        tile(String(localized: "File"), glyph: "doc", id: "chat.attach.file") { attach(.file) }
-                    }
+            // Every agent's prompts carry files; images only where it says.
+            HStack(spacing: 10) {
+                if capabilities?.images ?? true {
+                    tile(String(localized: "Photo"), glyph: "photo", id: "chat.attach.photo") { attach(.photo) }
                 }
+                tile(String(localized: "File"), glyph: "doc", id: "chat.attach.file") { attach(.file) }
             }
             if let settings, !settings.permissions.isEmpty {
                 permissions(settings)

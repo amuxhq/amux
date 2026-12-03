@@ -22,8 +22,6 @@ public struct ChatRowView: View {
     let row: Row
     let expanded: Bool
     let rail: RailJoin
-    /// The finished turn whose closing words draw under this row.
-    let closing: TurnLine?
     /// The agent this row's call opens, as the fleet has it: nil when the
     /// row opens none or the fleet does not hold it yet.
     let opened: OpenedAgent?
@@ -36,7 +34,7 @@ public struct ChatRowView: View {
     let openAgent: (AgentKey) -> Void
 
     public init(
-        row: Row, expanded: Bool, rail: RailJoin = .none, closing: TurnLine? = nil,
+        row: Row, expanded: Bool, rail: RailJoin = .none,
         opened: OpenedAgent? = nil, groupState: GroupState? = nil,
         toggle: @escaping () -> Void = {},
         toggleRun: @escaping () -> Void = {},
@@ -47,7 +45,6 @@ public struct ChatRowView: View {
         self.row = row
         self.expanded = expanded
         self.rail = rail
-        self.closing = closing
         self.opened = opened
         self.groupState = groupState
         self.toggle = toggle
@@ -60,7 +57,7 @@ public struct ChatRowView: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             content
-            if let closing { TurnClosingWords(line: closing) }
+            if let closing = row.closing { TurnClosingWords(closing: closing) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -95,14 +92,12 @@ public struct ChatRowView: View {
                 runLine(runWords(counts), open: open, rail: RailJoin(continues: true))
                 kindView
             }
-        case .folded(let counts):
+        case .folded(let counts, let kept):
             VStack(alignment: .leading, spacing: 0) {
-                runLine(
-                    runWords(counts), open: false,
-                    rail: row.run?.unresolvedFailure == true ? RailJoin(continues: true) : rail)
+                runLine(runWords(counts), open: false, rail: kept ? RailJoin(continues: true) : rail)
                 // The run's newest step failed and nothing fixed it: it
                 // stays in view under the line, where it ran.
-                if row.run?.unresolvedFailure == true {
+                if kept {
                     kindView.environment(\.unresolvedFailure, true)
                 }
             }
@@ -1496,19 +1491,19 @@ struct FoldLineRow: View {
 }
 
 /// A finished turn's closing words, a failure's or a provider's exit,
-/// under its final message, or under its line when it left none.
+/// under the row the feed hands them over on.
 struct TurnClosingWords: View {
     @Environment(\.design) private var design
-    let line: TurnLine
+    let closing: TurnClosing
 
     var body: some View {
-        Text(line.detail)
+        Text(closing.words)
             .designFont(.detail, design)
-            .foregroundStyle(line.outcome == .failed ? design.removed.color : design.inkMuted.color)
+            .foregroundStyle(closing.failed ? design.removed.color : design.inkMuted.color)
             .fixedSize(horizontal: false, vertical: true)
             .textSelection(.enabled)
             .padding(.bottom, 6)
-            .identified("chat.row.turn-detail", label: line.detail)
+            .identified("chat.row.turn-detail", label: closing.words)
     }
 }
 

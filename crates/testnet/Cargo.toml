@@ -24,15 +24,19 @@ provider-fakes = { workspace = true }
 regex = "1"
 serde = { workspace = true }
 serde_json = { workspace = true }
-shot = { path = "../shot" }
 source-tree = { workspace = true }
 tempfile = { workspace = true }
 test-chats = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 tracing-subscriber = { workspace = true, features = ["env-filter"] }
-tui = { workspace = true }
 unicode-width = "0.2"
 uuid = { workspace = true, features = ["v4"] }
+
+# The terminal client and its renderer, which draw a pane's shot: not
+# built for Windows, where the terminal client is not offered.
+[target.'cfg(unix)'.dependencies]
+shot = { path = "../shot" }
+tui = { workspace = true }
 
 [[test]]
 name = "integration"

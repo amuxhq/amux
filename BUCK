@@ -101,72 +101,14 @@ nix_toolchain(
 
 # The workspace as Cargo reads it (build/cargo.bzl), for the checks that
 # run Cargo: Cargo.toml's members, each crate's manifest and Rust files.
-# A member missing here fails those checks, Cargo naming its manifest.
+# The members are build/crates.bzl's crates, which `just buckify` writes
+# from Cargo.toml and `just parity` holds to it, so a new member needs no
+# edit here; every check below that reads all the crates takes them from
+# the same list.
 load("//build:cargo.bzl", "cargo_output", "cargo_workspace")
+load("//build:crates.bzl", "CRATES")
 
-_CARGO_PACKAGES = ["//crates/{}:cargo-package".format(name) for name in [
-    "acp-protocol",
-    "agent",
-    "agent-core",
-    "agent-dir",
-    "amux",
-    "analytics",
-    "app-bridge",
-    "app-embedded",
-    "app-ffi",
-    "app-jni",
-    "app-runtime",
-    "attachments",
-    "browser-core",
-    "chat-bench",
-    "claude-protocol",
-    "client",
-    "codex-protocol",
-    "core-ring",
-    "daemon-core",
-    "exe-resource",
-    "fake-amux",
-    "git-facts",
-    "highlight",
-    "installer",
-    "interpret",
-    "ios-tools",
-    "journal",
-    "launch",
-    "link-layer",
-    "log-file",
-    "models",
-    "net-harness",
-    "node",
-    "os",
-    "path-core",
-    "patience",
-    "preview",
-    "provider-fakes",
-    "provider-script",
-    "qualification",
-    "redaction",
-    "relay-core",
-    "release",
-    "replay-support",
-    "settings",
-    "shot",
-    "simnet",
-    "socket-core",
-    "source-tree",
-    "store",
-    "supervisor-core",
-    "test-chats",
-    "testnet",
-    "tui",
-    "ui-code",
-    "ui-runtime",
-    "ui-state",
-    "ui-view",
-    "wire",
-    "workspace-core",
-    "xtask",
-]] + ["//third-party/rust/dev-only:cargo-package"]
+_CARGO_PACKAGES = ["//crates/{}:cargo-package".format(name) for name in sorted(CRATES)] + ["//third-party/rust/dev-only:cargo-package"]
 
 # Every member's manifest, and its Rust files' paths only: enough for
 # Cargo's graph, which changes when a manifest or the lockfile does or a
@@ -217,8 +159,6 @@ cargo_output(
 # (`just docs-check`) still runs its script in the checkout, as CI does.
 load("//build:checks.bzl", "amux_check", "amux_script_tests")
 
-_CORES = ["agent-core", "core-ring", "daemon-core", "path-core", "relay-core", "socket-core", "supervisor-core", "workspace-core"]
-
 amux_check(
     name = "docs-check",
     command = ["python3", "scripts/docs-check.py", "--tracked", "build/checks/inputs/tracked"],
@@ -262,35 +202,23 @@ amux_check(
     linux_only = True,
 )
 
-# The cores' sources: no lock, spawn or await.
+# The cores' sources: no lock, spawn or await. Which crates are cores is
+# the dependency policy's (scripts/check-dependency-policy.py), so the
+# check is given every crate's Rust files and picks the cores' out.
 amux_check(
     name = "cores-check",
     command = ["python3", "scripts/cores-check.py"],
-    srcs = ["scripts/cores-check.py"],
-    deps = ["//crates/{}:files".format(core) for core in _CORES],
+    srcs = ["scripts/cores-check.py", "scripts/check-dependency-policy.py"],
+    deps = ["//crates/{}:rust-files".format(crate) for crate in sorted(CRATES)],
 )
 
-# Every crate, for the platform check, which reads each one's Rust files
-# (its tests' too). A crate not listed fails the check, which compares what
-# it was given with the list of tracked files.
-_CRATES = [
-    "acp-protocol", "agent", "agent-core", "agent-dir", "amux", "analytics", "app-bridge",
-    "app-embedded", "app-ffi", "app-jni", "app-runtime", "attachments", "browser-core", "chat-bench",
-    "claude-protocol", "client", "codex-protocol", "core-ring", "daemon-core", "exe-resource", "fake-amux",
-    "git-facts", "highlight", "installer", "interpret", "ios-tools", "journal", "launch", "link-layer",
-    "log-file", "models", "net-harness", "node", "os", "path-core", "patience", "preview", "provider-fakes",
-    "provider-script",
-    "qualification", "redaction", "relay-core", "release", "replay-support", "settings",
-    "shot", "simnet", "socket-core", "source-tree", "store", "supervisor-core", "testnet", "tui",
-    "test-chats", "ui-code", "ui-runtime", "ui-state", "ui-view", "wire", "workspace-core", "xtask",
-]
-
-# Desktop-platform code only in its homes, the rest held to the allowlist
-# (build/checks/platform_check.py says what counts).
+# Desktop-platform code only in its homes, and no test ignored on Windows,
+# over every crate's Rust files (its tests' too). A tracked Rust file the
+# check wasn't given fails it.
 amux_check(
     name = "platform-check",
     command = ["python3", "build/checks/platform_check.py", "--tracked", "build/checks/inputs/tracked"],
-    deps = ["//build:platform-check", "//build:tracked"] + ["//crates/{}:rust-files".format(crate) for crate in _CRATES],
+    deps = ["//build:platform-check", "//build:tracked"] + ["//crates/{}:rust-files".format(crate) for crate in sorted(CRATES)],
 )
 
 _ANDROID_MODULES = [
@@ -317,7 +245,7 @@ amux_check(
     srcs = ["scripts/quarantine.py", "journeys/manifest.json"],
     deps = (
         ["//build:tracked", "//js:sources"]
-        + ["//crates/{}:rust-files".format(crate) for crate in _CRATES]
+        + ["//crates/{}:rust-files".format(crate) for crate in sorted(CRATES)]
         + _APPLE_SWIFT
         + ["//apps/android/{}:sources".format(module) for module in _ANDROID_MODULES]
     ),

@@ -318,11 +318,11 @@ impl ProfileRuntime {
         let mut wait = BACKOFF;
         let mut tries = 0;
         loop {
-            // Asked each time: a token can lapse during the backoff.
-            let token = edge.access_token().await.map_err(|_| NotSent::SignedOut)?;
+            // Asked each time: a sign-out during the backoff takes it away.
+            let token = edge.session_token().ok_or(NotSent::SignedOut)?;
             let answer = client
                 .post(&url)
-                .bearer_auth(&token.bearer)
+                .bearer_auth(&token)
                 .header(reqwest::header::CONTENT_TYPE, &content_type)
                 .body(body.clone())
                 .send()

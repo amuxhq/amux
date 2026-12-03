@@ -348,13 +348,6 @@ impl AgentService for FakeRuntime {
         unimplemented!("delete_agent")
     }
 
-    async fn preview_delete(
-        &self,
-        _: Request<wire::PreviewDeleteRequest>,
-    ) -> Result<Response<wire::PreviewDeleteResponse>, Status> {
-        unimplemented!("preview_delete")
-    }
-
     async fn send_input(
         &self,
         request: Request<wire::SendInputRequest>,
@@ -689,6 +682,7 @@ pub fn exited(mut agent: Agent) -> Agent {
     agent.exit = Some(wire::IncarnationEnd {
         cause: wire::ExitCause::Finished as i32,
         detail: None,
+        ..Default::default()
     });
     agent
 }
@@ -772,7 +766,7 @@ pub fn prompted(order: u64, turn: u64) -> Item {
         ..claude(
             order,
             turn,
-            wire::claude_item::Kind::Prompt(wire::Prompt { continued: false }),
+            wire::claude_item::Kind::Prompt(wire::Prompt::default()),
         )
     }
 }

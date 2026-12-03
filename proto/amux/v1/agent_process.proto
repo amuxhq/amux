@@ -30,7 +30,11 @@ message AgentSpec {
   // The inventory row's parent, host and id, so a child resumed from its
   // spec on one host still addresses a parent on another.
   optional AgentRef parent = 5;
-  // Exactly what the daemon resolved: model, permission mode, sandbox.
+  // The program's own arguments as given: the person's to Claude, the
+  // configured program's to an ACP agent, none to Codex. The model,
+  // permission, mode and effort are `config.settings`; the agent process
+  // turns them into the program's own flags as it starts it. A spec an
+  // earlier build wrote may hold those flags here too, after the person's.
   repeated string provider_args = 6;
   map<string, string> provider_env = 7;
   // As configured, re-resolved on every spawn and resume.

@@ -56,6 +56,7 @@ import sh.amux.values.SendOutcome
 import sh.amux.values.SentPrompt
 import sh.amux.values.ServerView
 import sh.amux.values.SettingChange
+import sh.amux.values.TurnClosing
 import sh.amux.values.TurnLine
 import sh.amux.values.TurnEnding
 import sh.amux.values.Splice
@@ -904,7 +905,15 @@ class ScriptedChat(
             }
         }
 
-        /** Stamps [Run] metadata onto tool-step rows matching the shared view fold. */
+        /**
+         * Rows of one run of tool steps, each with its run and its place as
+         * the shared fold gives them while the run is folded: every row
+         * carries the run, only its two newest steps say how many follow, a
+         * finished run draws its line on its newest step, counting what the
+         * steps did, and a live run its newest step under what the rest did.
+         * [failed] names steps the turn left unfixed, which a finished run
+         * keeps in view.
+         */
         fun run(
             rows: List<Row>,
             live: Boolean = false,
@@ -912,29 +921,28 @@ class ScriptedChat(
             failed: Set<String> = emptySet(),
         ): List<Row> {
             val steps = rows.filter { !it.kind.passesThroughRuns }
-            val first = steps.firstOrNull() ?: return rows
             val last = steps.lastOrNull() ?: return rows
             val total = steps.size
             val hidden = if (steps.size > 1) counted(steps.dropLast(1)) else null
             return rows.map { row ->
                 val index = steps.indexOfFirst { it.id == row.id }.takeIf { it >= 0 }
                 val after = index?.let { total - 1 - it }
-                val newest = row.id == last.id
+                val kept = !live && row.id in failed
+                val placement: Placement = when {
+                    row.id != last.id -> if (kept) Placement.Kept else Placement.Own
+                    live -> hidden?.let { Placement.Under(it, open = false) } ?: Placement.Own
+                    else -> Placement.Folded(counted(steps), kept)
+                }
                 row.copy(
                     run = Run(
-                        first = first.id,
                         last = last.id,
                         steps = total,
                         live = live,
                         openBelow = openBelow,
                         gapBelow = false,
-                        liveShown = live && newest,
-                        unresolvedFailure = row.id in failed,
-                        open = false,
-                        counts = if (newest) counted(steps) else null,
-                        hidden = if (live && newest) hidden else null,
                         recent = after?.takeIf { it < 2 },
                     ),
+                    placement = placement,
                 )
             }
         }
@@ -947,8 +955,10 @@ class ScriptedChat(
 
         /**
          * A finished turn's line, between what opened the turn and its final
-         * message, the row [answer] names; [endedOrder] is the order of the
-         * turn's last item, whose time the line carries as the turn's end.
+         * message; [endedOrder] is the order of the turn's last item, whose
+         * time the line carries as the turn's end. [closing] is the words a
+         * turn that left no final message closes with, which its line
+         * carries.
          */
         fun turnLine(
             turn: Long,
@@ -956,8 +966,7 @@ class ScriptedChat(
             endedOrder: Long = order,
             outcome: TurnEnding = TurnEnding.Completed,
             durationMs: Long? = 91_000L,
-            detail: String = "",
-            answer: String? = null,
+            closing: String? = null,
         ): Row = row(
             id = turnLineId(turn),
             order = order,
@@ -965,8 +974,6 @@ class ScriptedChat(
                 TurnLine(
                     turn = turn,
                     outcome = outcome,
-                    detail = detail,
-                    answer = answer,
                     open = false,
                     loading = false,
                     unreachable = false,
@@ -975,7 +982,10 @@ class ScriptedChat(
                 ),
             ),
             attention = outcome == TurnEnding.Failed,
-        ).copy(atMs = atMsOf(endedOrder))
+        ).copy(
+            atMs = atMsOf(endedOrder),
+            closing = closing?.let { TurnClosing(words = it, failed = outcome == TurnEnding.Failed) },
+        )
 
         /** The rows each finished turn's work holds, by id and order. */
         private val finishedWork = java.util.concurrent.ConcurrentHashMap<Pair<String, Long>, Long>()
@@ -1000,22 +1010,24 @@ class ScriptedChat(
             groups: Set<String> = emptySet(),
             turns: Set<Long> = emptySet(),
         ): List<Row> {
-            val counts = rows.mapNotNull { row -> row.run?.counts?.let { row.id to it } }.toMap()
-            return rows.mapNotNull { placed(it, runs, groups, turns, counts) }
+            return rows.mapNotNull { placed(it, rows, runs, groups, turns) }
         }
 
+        /**
+         * [row] as the shared fold leaves it, or null when the fold holds it.
+         * A step's row comes placed as its folded run places it (see [run]):
+         * folded, the run draws only the steps placed apart and its newest;
+         * opened, every step, its oldest under the line that folds it again.
+         */
         private fun placed(
             row: Row,
+            rows: List<Row>,
             runs: Set<String>,
             groups: Set<String>,
             turns: Set<Long>,
-            counts: Map<String, RunCounts>,
         ): Row? {
-            when (row.kind) {
-                RowKind.Hidden -> return null
-                else -> Unit
-            }
             val kind = row.kind
+            if (kind is RowKind.Hidden) return null
             if (kind is RowKind.TurnLine) {
                 return row.copy(kind = RowKind.TurnLine(kind.value.copy(open = kind.value.turn in turns)))
             }
@@ -1026,21 +1038,16 @@ class ScriptedChat(
                 if (!open && row.id != grp.first) return null
                 return row.copy(group = grp.copy(open = open))
             }
-            val run = row.run ?: return row.copy(placement = Placement.Own)
-            if (row.kind.passesThroughRuns) return null
-            val open = run.last in runs
-            val all = counts[run.last]
-            val placement: Placement = when {
-                open -> if (row.id == run.first && all != null) Placement.Under(all, open = true) else Placement.Own
-                run.live -> {
-                    if (!run.liveShown) return null
-                    run.hidden?.let { Placement.Under(it, open = false) } ?: Placement.Own
-                }
-                run.recent == 0 && all != null -> Placement.Folded(all)
-                run.unresolvedFailure -> Placement.Kept
-                else -> return null
+            val run = row.run ?: return row
+            if (run.last in runs) {
+                if (kind.passesThroughRuns) return null
+                val steps = rows.filter { it.run?.last == run.last && !it.kind.passesThroughRuns }
+                if (row.id != steps.firstOrNull()?.id) return row.copy(placement = Placement.Own)
+                val all = (steps.last().placement as? Placement.Folded)?.counts ?: counted(emptyList())
+                return row.copy(placement = Placement.Under(all, open = true))
             }
-            return row.copy(run = run.copy(open = open), placement = placement)
+            if (row.placement == Placement.Own && run.recent != 0) return null
+            return row
         }
 
         private fun deniedStep(kind: RowKind): Boolean = when (kind) {

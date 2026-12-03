@@ -904,8 +904,11 @@ A machine running [`amux supervise`](SUPERVISOR.md) finds new builds in a
 channel manifest and installs them itself. The format and the checks live in
 [`crates/node/src/release.rs`](../crates/node/src/release.rs); which build
 to install, when, and when to roll back in
-[`crates/supervisor-core`](../crates/supervisor-core/src/lib.rs); the fetch,
-staging and file moves in
+[`crates/supervisor-core`](../crates/supervisor-core/src/lib.rs); the
+download and its checks in
+[`crates/installer/src/fetch.rs`](../crates/installer/src/fetch.rs), the one
+fetch a client's first install and the Mac app's update use too; staging and
+file moves in
 [`crates/node/src/supervisor/mod.rs`](../crates/node/src/supervisor/mod.rs).
 
 ### Channels
@@ -1000,8 +1003,9 @@ downloads to `amux.staged` beside the installed binary, writing no more
 than the entry's size and computing the SHA-256 as it goes, and installs
 only if the length and the hash are the entry's. `release::sign` is the
 publishing half of that check. A manifest is at most 1 MiB and an
-artifact's signed size at most 256 MiB
-([Parameters](PARAMETERS.md)); more is refused unread.
+artifact's signed size at most 512 MiB, room for the Mac app's zip, which
+the same fetch downloads ([Parameters](PARAMETERS.md)); more is refused
+unread.
 
 The public keys are compiled into the binary from `AMUX_RELEASE_PUBLIC_KEYS`,
 comma-separated keys of 64 hex digits each, set in the environment at build

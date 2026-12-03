@@ -649,7 +649,7 @@ impl SessionState {
     }
 
     /// The activity line, derived from the newest items and the phase.
-    pub fn activity(&self, now_ms: i64) -> Option<Activity> {
+    pub fn activity(&self) -> Option<Activity> {
         if self.exited() || self.phase() != PhaseView::Working {
             return None;
         }
@@ -705,8 +705,7 @@ impl SessionState {
         let at = |since_ms: i64, kind| Activity {
             kind,
             since_ms,
-            elapsed_ms: (now_ms - since_ms).max(0),
-            turn_elapsed_ms: (now_ms - turn_start).max(0),
+            turn_since_ms: turn_start,
         };
         let Some(newest) = newest_first().find(|held| held.class != ItemClass::Ask) else {
             return Some(at(turn_start, idle_kind()));

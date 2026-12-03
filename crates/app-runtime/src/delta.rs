@@ -13,7 +13,6 @@ use crate::values::{ChatFrame, KeysMoved};
 pub(crate) struct Sent {
     /// The feed the host holds.
     feed: Option<Feed>,
-    /// With the clock taken out: see [`drawn`].
     frame: Option<ChatFrame>,
     ask: Option<Option<AskCard>>,
     overview: Option<Overview>,
@@ -58,9 +57,8 @@ impl Sent {
         (moved, rows)
     }
 
-    /// The frame when it moved other than with the clock.
     pub(crate) fn frame(&mut self, frame: ChatFrame) -> Option<ChatFrame> {
-        moved(&mut self.frame, drawn(&frame)).then_some(frame)
+        moved(&mut self.frame, frame.clone()).then_some(frame)
     }
 
     pub(crate) fn ask(&mut self, card: Option<AskCard>) -> Option<Option<AskCard>> {
@@ -87,63 +85,4 @@ fn moved<T: PartialEq>(held: &mut Option<T>, now: T) -> bool {
     }
     *held = Some(now);
     true
-}
-
-/// The frame as the screen draws it. A running activity's elapsed times
-/// are read off the clock with every frame, so every frame differs; the
-/// activity line counts from when the activity began, and the phone draws
-/// no turn time, so a frame that moved only with the clock is not handed
-/// over.
-fn drawn(frame: &ChatFrame) -> ChatFrame {
-    let mut frame = frame.clone();
-    if let Some(activity) = frame.composer.activity.as_mut()
-        && activity.since_ms > 0
-    {
-        activity.elapsed_ms = 0;
-        activity.turn_elapsed_ms = 0;
-    }
-    frame
-}
-
-#[cfg(test)]
-mod tests {
-    use ui_state::SessionState;
-    use wire::Kind;
-
-    use super::*;
-
-    /// A running activity's elapsed time moves with every frame; a frame
-    /// that moved only with it is not handed over, unless the activity has
-    /// no start to count from.
-    #[test]
-    fn a_frame_moved_only_by_the_clock_is_not_handed_over() {
-        let agent = wire::Agent {
-            agent_id: b"agent".to_vec(),
-            kind: Kind::Codex as i32,
-            ..wire::Agent::default()
-        };
-        let state = SessionState::new(agent, 3);
-        let mut frame = crate::chat::frame(&state, 0, None);
-        let activity = |since_ms, elapsed_ms| ui_state::Activity {
-            kind: ui_state::ActivityKind::Working,
-            since_ms,
-            elapsed_ms,
-            turn_elapsed_ms: elapsed_ms,
-        };
-        let mut sent = Sent::default();
-        frame.composer.activity = Some(activity(1_000, 500));
-        assert!(
-            sent.frame(frame.clone()).is_some(),
-            "the first frame is handed over"
-        );
-        frame.composer.activity = Some(activity(1_000, 900));
-        assert!(sent.frame(frame.clone()).is_none(), "only the clock moved");
-        frame.composer.activity = Some(activity(0, 1_200));
-        assert!(sent.frame(frame.clone()).is_some());
-        frame.composer.activity = Some(activity(0, 1_400));
-        assert!(
-            sent.frame(frame).is_some(),
-            "without a start, the elapsed time is all there is"
-        );
-    }
 }

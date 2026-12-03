@@ -41,6 +41,33 @@ async fn until_connected(agent: &SyntheticAgent) {
     .unwrap();
 }
 
+/// The woken process journals the input as its own: a prompt item carrying
+/// the input's id, which only the interpreter that took it writes.
+async fn until_taken(
+    runtime: &node::ProfileRuntime,
+    install: &Install,
+    agent: &SyntheticAgent,
+    id: &[u8],
+) {
+    let key = agent.key(install);
+    until("the woken process to journal the input", || {
+        let key = key.clone();
+        async move {
+            let items = runtime
+                .read_store(move |store| store.last_n(&key, 1_000).unwrap())
+                .await
+                .unwrap();
+            items
+                .iter()
+                .any(|item| item.input_id == id)
+                .then_some(())
+                .ok_or_else(|| format!("{} items, none for the input", items.len()))
+        }
+    })
+    .await
+    .unwrap();
+}
+
 /// An agent process that dies without its journal saying why is marked
 /// exited only once the grace is up: a daemon about to be signalled itself
 /// at a shutdown never gets there first. Its child is stopped only then.
@@ -207,8 +234,8 @@ fn typed(agent: &SyntheticAgent, id: &[u8], text: &str) -> wire::SendInputReques
     }
 }
 
-/// A person's input to a suspended agent wakes it with that input as its
-/// next incarnation's first, and is answered as taken; the same input to
+/// A person's input to a suspended agent wakes it and goes to the woken
+/// process, which answers it as taken; the same input to
 /// an agent the person stopped is refused as exited and starts nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_persons_input_wakes_a_suspended_agent_and_not_a_stopped_one() {
@@ -252,17 +279,7 @@ async fn a_persons_input_wakes_a_suspended_agent_and_not_a_stopped_one() {
         (Lifecycle::Live, 2),
         "{woken:?}"
     );
-    let spec = std::fs::read(napper.dir.join("spec.2")).unwrap();
-    let spec = <wire::AgentSpec as prost::Message>::decode(spec.as_slice()).unwrap();
-    assert!(
-        matches!(
-            spec.bootstrap.and_then(|bootstrap| bootstrap.of),
-            Some(wire::bootstrap::Of::Prompt(prompt))
-                if prompt.input_id == b"typed-1"
-                    && prompt.prompt.as_ref().is_some_and(|prompt| prompt.text == "time to go on")
-        ),
-        "the input is the first"
-    );
+    until_taken(&runtime, &install, &napper, b"typed-1").await;
 
     let verdict = runtime
         .send_input(&typed(&stopped, b"typed-2", "and you"))
@@ -284,8 +301,8 @@ async fn a_persons_input_wakes_a_suspended_agent_and_not_a_stopped_one() {
 }
 
 /// A person's input that reaches the agent as it suspends, refused as
-/// exiting, waits for the exit and then wakes it with that input as its
-/// next incarnation's first: answered as taken, not "not sent".
+/// exiting, waits for the exit, then wakes it and goes to the woken
+/// process: answered as taken, not "not sent".
 #[tokio::test(flavor = "multi_thread")]
 async fn a_persons_input_met_by_a_suspension_wakes_the_agent_with_it() {
     let install = Install::new();
@@ -324,15 +341,7 @@ async fn a_persons_input_met_by_a_suspension_wakes_the_agent_with_it() {
         "the suspending agent took it: {verdict:?}"
     );
     assert_eq!(runtime.agent(napper.id).await.unwrap().incarnation, 2);
-    let spec = std::fs::read(napper.dir.join("spec.2")).unwrap();
-    let spec = <wire::AgentSpec as prost::Message>::decode(spec.as_slice()).unwrap();
-    assert!(
-        matches!(
-            spec.bootstrap.and_then(|bootstrap| bootstrap.of),
-            Some(wire::bootstrap::Of::Prompt(prompt)) if prompt.input_id == b"typed-1"
-        ),
-        "the input is the first"
-    );
+    until_taken(&runtime, &install, &napper, b"typed-1").await;
     kill_all(&runtime).await;
     drop(runtime);
     daemon.shutdown().await.unwrap();
@@ -367,6 +376,7 @@ async fn a_persons_input_to_a_row_just_suspended_waits_for_the_process_to_go() {
         incarnation_end: Some(wire::IncarnationEnd {
             cause: ExitCause::Suspended as i32,
             detail: None,
+            ..Default::default()
         }),
         ..wire::Step::default()
     });
@@ -403,15 +413,7 @@ async fn a_persons_input_to_a_row_just_suspended_waits_for_the_process_to_go() {
         "the next incarnation took it: {verdict:?}"
     );
     assert_eq!(runtime.agent(napper.id).await.unwrap().incarnation, 2);
-    let spec = std::fs::read(napper.dir.join("spec.2")).unwrap();
-    let spec = <wire::AgentSpec as prost::Message>::decode(spec.as_slice()).unwrap();
-    assert!(
-        matches!(
-            spec.bootstrap.and_then(|bootstrap| bootstrap.of),
-            Some(wire::bootstrap::Of::Prompt(prompt)) if prompt.input_id == b"typed-1"
-        ),
-        "the input is the first"
-    );
+    until_taken(&runtime, &install, &napper, b"typed-1").await;
     kill_all(&runtime).await;
     drop(runtime);
     daemon.shutdown().await.unwrap();

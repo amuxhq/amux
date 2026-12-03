@@ -10,8 +10,10 @@ final class PaywallWordingTests: XCTestCase {
     func testAPurchaseNamesWhereItWasBoughtAndWhereItIsManaged() {
         XCTAssertEqual(Paywall.subscribed(.purchased(.appStore)), "Subscribed in the App Store")
         XCTAssertEqual(Paywall.subscribed(.purchased(.web)), "Subscribed on amux.sh")
+        XCTAssertEqual(Paywall.subscribed(.purchased(.playStore)), "Subscribed in Google Play")
         XCTAssertEqual(Paywall.honoured(.purchased(.appStore)), "Manage your subscription in the App Store.")
         XCTAssertEqual(Paywall.honoured(.purchased(.web)), "Manage your subscription on amux.sh.")
+        XCTAssertEqual(Paywall.honoured(.purchased(.playStore)), "Manage your subscription in Google Play.")
     }
 
     /// Access that was given was bought nowhere. Calling it a subscription, or

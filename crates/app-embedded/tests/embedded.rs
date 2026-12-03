@@ -1083,9 +1083,11 @@ async fn a_phone_relaunched_after_a_suspend_shows_the_fleet_and_chat_it_left() {
     })
     .await;
     let (card, rows) = shown(&app, &agent).await;
+    // Only how the desk is reached, and so the row's state, may differ.
     assert_eq!(
         FleetCard {
             host_reach: before.0.host_reach,
+            state: before.0.state.clone(),
             ..card
         },
         before.0

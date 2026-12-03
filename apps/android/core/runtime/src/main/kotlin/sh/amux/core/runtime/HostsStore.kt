@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import sh.amux.values.AccountView
+import sh.amux.values.HostGroup
 import sh.amux.values.HostView
 import sh.amux.values.Offline
 import sh.amux.values.PairedPeer
@@ -18,6 +19,11 @@ import sh.amux.values.Roster
 
 /** Delegate wired by [StoreBundle] for host management actions. */
 interface HostActions {
+    /**
+     * The machines still being dialled since the app came forward, each time
+     * they change: the runtime groups and orders the machines by them.
+     */
+    fun dialling(hosts: Set<HostId>)
     fun unpair(host: HostId)
     fun offerSignIn(host: HostView)
     suspend fun offerPairing(ttlSeconds: Long = 0L): Result<PairingWindowView>
@@ -33,6 +39,11 @@ data class HostsState(
     val account: AccountView? = null,
     val declinedWindows: Set<HostId> = emptySet(),
     val heldAway: Set<HostId> = emptySet(),
+    /**
+     * The machines still being dialled since the app came forward, none of
+     * whose dials has failed yet. The runtime is told them and lists them as
+     * connecting, among the reachable machines, rather than away or offline.
+     */
     val connecting: Set<HostId> = emptySet(),
 ) {
     val online: List<HostView>
@@ -42,9 +53,7 @@ data class HostsState(
         get() = hosts.filter { !it.online }
 
     val awayHost: HostView?
-        get() = hosts
-            .filter { host -> host.id?.let { it in heldAway } == true }
-            .minByOrNull { it.name.lowercase() }
+        get() = hosts.firstOrNull { host -> host.id?.let { it in heldAway } == true }
 
     /** Nearby host with an open pairing window not yet dismissed by the user. */
     val windowToOffer: HostView?
@@ -73,8 +82,6 @@ data class HostsState(
             val known = currentRoster.peers.map { it.hostId }.toSet()
             return hosts.any { it.trusted && it.hostId !in known }
         }
-
-    fun isConnecting(id: HostId?): Boolean = id != null && id in connecting
 
     fun hosts(group: HostGroup): List<HostView> = hosts.filter { it.group == group }
 
@@ -145,7 +152,7 @@ class HostsStore(
             .toMap(mutableMapOf())
         if (hosts.isNotEmpty()) {
             val connecting = settle(hosts)
-            _state.update { it.copy(connecting = connecting) }
+            showConnecting { it.copy(connecting = connecting) }
         }
         patienceJob?.cancel()
         patienceJob = scope?.launch {
@@ -160,7 +167,15 @@ class HostsStore(
         patienceJob = null
         unsettled = mutableSetOf()
         linkedBefore = mutableMapOf()
-        _state.update { it.copy(connecting = emptySet()) }
+        showConnecting { it.copy(connecting = emptySet()) }
+    }
+
+    /** Applies [change] and tells the runtime when it moved [HostsState.connecting]. */
+    private fun showConnecting(change: (HostsState) -> HostsState) {
+        val before = _state.value.connecting
+        _state.update(change)
+        val after = _state.value.connecting
+        if (after != before) actions?.dialling(after)
     }
 
     /** Applies the latest host list from a fleet opening or delta. */
@@ -185,22 +200,18 @@ class HostsStore(
         departures.keys.retainAll(listedIds)
 
         val nextConnecting = settle(trusted)
-        val sortedTrusted = trusted.sortedWith(
-            compareBy<HostView>({ if (it.online) 0 else 1 }, { it.name.lowercase() }),
-        )
-        val sortedDiscovered = views
-            .filter { it.candidate && !it.local }
-            .sortedBy { it.name.lowercase() }
+        // The runtime lists devices in the order every client draws them.
+        val discovered = views.filter { it.candidate && !it.local }
 
         val unreached = trusted.filter { !it.online }.mapNotNull { it.id }.toSet()
         val awayNow = trusted.filter { it.group == HostGroup.Away }.mapNotNull { it.id }.toSet()
-        val openWindows = sortedDiscovered.filter { it.windowOpen }.mapNotNull { it.id }.toSet()
+        val openWindows = discovered.filter { it.windowOpen }.mapNotNull { it.id }.toSet()
 
-        _state.update { current ->
+        showConnecting { current ->
             current.copy(
                 local = localHost,
-                hosts = sortedTrusted,
-                discovered = sortedDiscovered,
+                hosts = trusted,
+                discovered = discovered,
                 heldAway = (current.heldAway intersect unreached) union awayNow,
                 declinedWindows = current.declinedWindows intersect openWindows,
                 connecting = nextConnecting,

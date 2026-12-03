@@ -182,7 +182,6 @@ private struct RowCell: View {
             ChatRow(
                 row: row, expanded: chat.isExpanded(row.id),
                 rail: RailJoin.of(row, next: chat.row(below: row.id)),
-                closing: chat.closing(under: row.id),
                 bytes: chat.bytes(of:),
                 opened: chat.opened(by: row),
                 groupState: row.group.flatMap(chat.state(of:)),
@@ -234,9 +233,7 @@ struct LiveTime: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
-            let elapsed = activity.sinceMs > 0
-                ? activity.elapsedMs + Int64(max(0, context.date.timeIntervalSince1970 * 1000 - Double(activity.sinceMs)))
-                : activity.elapsedMs
+            let elapsed = ChatWords.elapsedMs(activity, at: context.date)
             Text(ChatWords.duration(elapsed / 1_000 * 1_000)).monospacedDigit()
         }
     }
@@ -250,11 +247,7 @@ private struct ActivityLine: View {
         // A step at work says so itself, with its time.
         if let activity = chat.frame?.composer.activity, !activity.kind.isRunningStep {
             TimelineView(.periodic(from: .now, by: 1)) { context in
-                // With no start time the elapsed time stands as given.
-                let elapsed = activity.sinceMs > 0
-                    ? activity.elapsedMs
-                        + Int64(max(0, context.date.timeIntervalSince1970 * 1000 - Double(activity.sinceMs)))
-                    : activity.elapsedMs
+                let elapsed = ChatWords.elapsedMs(activity, at: context.date)
                 let parts = ChatWords.activityParts(
                     activity.kind, elapsedMs: elapsed, subject: nil,
                     sinceMs: activity.sinceMs, subagents: chat.liveSubagents)

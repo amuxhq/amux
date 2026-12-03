@@ -2,6 +2,7 @@ package sh.amux.testsupport
 
 import sh.amux.features.ChatSubject
 import sh.amux.values.Activity
+import sh.amux.values.RowState
 import sh.amux.values.TaskMark
 import sh.amux.values.TaskLine
 import sh.amux.values.TasksView
@@ -43,6 +44,7 @@ import sh.amux.values.FormFieldKind
 import sh.amux.values.FormValue
 import sh.amux.values.Git
 import sh.amux.values.GroupState
+import sh.amux.values.HostGroup
 import sh.amux.values.HostProvider
 import sh.amux.values.HostView
 import sh.amux.values.JobRow
@@ -70,6 +72,7 @@ import sh.amux.values.RouteKind
 import sh.amux.values.Row
 import sh.amux.values.ProsePart
 import sh.amux.values.RowKind
+import sh.amux.values.TurnClosing
 import sh.amux.values.TurnEnding
 import sh.amux.values.Scope
 import sh.amux.values.Segment
@@ -341,7 +344,7 @@ internal object CatalogFixtures {
             endedOrder = 40,
             outcome = TurnEnding.Failed,
             durationMs = 2_000L,
-            detail = "Invalid API key \u00b7 Please run /login",
+            closing = "Invalid API key \u00b7 Please run /login",
         ),
         r("x01", 50, said("Tidy the stale fixtures.")),
         ScriptedChat.turnLine(
@@ -350,11 +353,10 @@ internal object CatalogFixtures {
             endedOrder = 52,
             outcome = TurnEnding.Exited,
             durationMs = 180_000L,
-            detail = "Claude exited: exit code 1",
-            answer = "x03",
         ),
     ) + ScriptedChat.finished(4L, listOf(r("x02", 51, explore(ExploreVerb.Read, "fixtures/stale.json")))) + listOf(
-        r("x03", 52, says("Two fixtures are stale; removing them next.")),
+        r("x03", 52, says("Two fixtures are stale; removing them next."))
+            .copy(closing = TurnClosing(words = "Claude exited: exit code 1", failed = false)),
     )
 
     /** The finished turn, then a second one the agent is still at: five steps in, its newest running. */
@@ -382,7 +384,7 @@ internal object CatalogFixtures {
     val askedCommand: Row = r("x6", 60, command("cargo test -p amux-ui", CallPhase.Asking, exit = null), attention = true)
 
     /** The working turn's activity: the whole suite running for 33 seconds. */
-    val workingActivity = Activity(kind = ActivityKind.Running("w06"), sinceMs = 0L, elapsedMs = 33_000L, turnElapsedMs = 33_000L)
+    val workingActivity = Activity(kind = ActivityKind.Running("w06"), sinceMs = NOW_MS - 33_000L, turnSinceMs = NOW_MS - 33_000L)
 
     const val PLAN_TITLE = "Collapse the pairing failures onto one message"
     const val PLAN_SOURCE = "The client maps gRPC statuses onto distinct strings in three places. The protocol refuses " +
@@ -459,7 +461,7 @@ internal object CatalogFixtures {
         },
     )
 
-    val delegatingActivity = Activity(kind = ActivityKind.Subagents(3), sinceMs = 0L, elapsedMs = 41_000L, turnElapsedMs = 41_000L)
+    val delegatingActivity = Activity(kind = ActivityKind.Subagents(3), sinceMs = NOW_MS - 41_000L, turnSinceMs = NOW_MS - 41_000L)
 
     /** Subagent 21's own chat: the task its parent gave it, its thinking, the tools it ran and its answer so far. */
     val subagentWork: List<Row> = listOf(
@@ -481,7 +483,7 @@ internal object CatalogFixtures {
         kind = Kind.Claude,
         phase = PhaseView.Working,
         mode = Composer.Native(stop),
-        activity = Activity(kind = ActivityKind.Running("s07"), sinceMs = 0L, elapsedMs = 19_000L, turnElapsedMs = 19_000L),
+        activity = Activity(kind = ActivityKind.Running("s07"), sinceMs = NOW_MS - 19_000L, turnSinceMs = NOW_MS - 19_000L),
     )
 
     val nativeSubject = ChatSubject(
@@ -506,6 +508,7 @@ internal object CatalogFixtures {
             provider = "claude",
             providerName = "Claude",
             attention = Attention.Working,
+            state = RowState.Working,
             cwd = "/Users/ada/src/amux",
             phaseSinceMs = 0L,
             host = "Studio",
@@ -554,6 +557,7 @@ internal object CatalogFixtures {
         provider = FixtureProviders.of(kind).first.provider,
         providerName = FixtureProviders.of(kind).first.name,
         attention = attention,
+        state = liveState(attention, exitCause),
         cwd = "",
         phaseSinceMs = 0L,
         host = host,
@@ -641,31 +645,35 @@ internal object CatalogFixtures {
         state = state,
     )
 
-    private fun choice(outcome: ChoiceOutcome, primary: Boolean = false, takesNote: Boolean = false) =
-        Choice(outcome, primary = primary, takesNote = takesNote)
+    private fun choice(
+        outcome: ChoiceOutcome,
+        primary: Boolean = false,
+        takesNote: Boolean = false,
+        refuses: Boolean = false,
+    ) = Choice(outcome, primary = primary, takesNote = takesNote, refuses = refuses)
 
     val claudePermissionChoices = listOf(
         choice(ChoiceOutcome.AllowOnce, primary = true),
         choice(ChoiceOutcome.AllowAlways(listOf("cargo test"), emptyList(), "", "", Scope.Project)),
         choice(ChoiceOutcome.AllowForSession),
-        choice(ChoiceOutcome.Deny, takesNote = true),
-        choice(ChoiceOutcome.DenyAndStop, takesNote = true),
+        choice(ChoiceOutcome.Deny, takesNote = true, refuses = true),
+        choice(ChoiceOutcome.DenyAndStop, takesNote = true, refuses = true),
     )
 
     val codexPlanChoices = listOf(
         choice(ChoiceOutcome.ApprovePlan(mode = "", modeName = ""), primary = true),
-        choice(ChoiceOutcome.SendBack, takesNote = true),
+        choice(ChoiceOutcome.SendBack, takesNote = true, refuses = true),
     )
 
     val claudePlanChoices = listOf(
         choice(ChoiceOutcome.ApprovePlan(mode = "auto", modeName = "Auto"), primary = true),
         choice(ChoiceOutcome.ApprovePlan(mode = "", modeName = "")),
-        choice(ChoiceOutcome.SendBack, takesNote = true),
+        choice(ChoiceOutcome.SendBack, takesNote = true, refuses = true),
     )
 
     val allowOrDeny = listOf(
         choice(ChoiceOutcome.AllowOnce, primary = true),
-        choice(ChoiceOutcome.Deny, takesNote = true),
+        choice(ChoiceOutcome.Deny, takesNote = true, refuses = true),
     )
 
     val codexCommandChoices = listOf(
@@ -673,15 +681,15 @@ internal object CatalogFixtures {
         choice(ChoiceOutcome.AllowForSession),
         choice(ChoiceOutcome.AllowSimilar(prefix = listOf("curl", "-s"))),
         choice(ChoiceOutcome.AllowNetwork(hosts = listOf("localhost"))),
-        choice(ChoiceOutcome.Deny),
-        choice(ChoiceOutcome.DenyAndStop),
+        choice(ChoiceOutcome.Deny, refuses = true),
+        choice(ChoiceOutcome.DenyAndStop, refuses = true),
     )
 
     val codexCommandLargeTextChoices = listOf(
         choice(ChoiceOutcome.AllowOnce, primary = true),
         choice(ChoiceOutcome.AllowForSession),
         choice(ChoiceOutcome.AllowSimilar(prefix = listOf("curl", "-s"))),
-        choice(ChoiceOutcome.Deny),
+        choice(ChoiceOutcome.Deny, refuses = true),
     )
 
     /** The command the chat and the command asks run: the spec suite. */
@@ -883,12 +891,12 @@ internal object CatalogFixtures {
     ): HostView = HostView(
         hostId = List(16) { index },
         link = 0L,
-        sameNetwork = false,
         name = name,
         local = false,
         trusted = trusted,
         candidate = candidate,
         reach = reach,
+        group = standInGroup(reach, candidate, nearby = addrs.isNotEmpty()),
         addrs = addrs,
         relayOnly = relayOnly,
         pairingOpen = pairingOpen,
@@ -955,12 +963,12 @@ internal object CatalogFixtures {
         HostView(
             hostId = List(16) { 7 },
             link = 0L,
-            sameNetwork = false,
             name = "desk",
             local = false,
             trusted = true,
             candidate = false,
             reach = Reach.Online(RouteKind.Direct),
+            group = HostGroup.Direct,
             addrs = emptyList(),
             relayOnly = false,
             pairingOpen = false,
@@ -974,12 +982,12 @@ internal object CatalogFixtures {
         HostView(
             hostId = List(16) { 8 },
             link = 0L,
-            sameNetwork = false,
             name = "laptop",
             local = false,
             trusted = true,
             candidate = false,
             reach = Reach.Away,
+            group = HostGroup.Away,
             addrs = emptyList(),
             relayOnly = false,
             pairingOpen = false,
@@ -1352,5 +1360,42 @@ object ReviewStory {
         }
         flush()
         return out
+    }
+}
+
+/** The state the runtime gives an agent on a reachable host. */
+private fun liveState(attention: Attention, exit: ExitCause? = null, filing: Filing = Filing.Open): RowState =
+    when (attention) {
+        Attention.NeedsYou -> RowState.NeedsYou
+        Attention.Working -> RowState.Working
+        Attention.Starting -> RowState.Starting
+        Attention.Idle -> RowState.Idle
+        Attention.Exited -> when {
+            exit is ExitCause.Failed -> RowState.Exited(exit)
+            filing == Filing.Closed -> RowState.Settled
+            else -> RowState.Exited(exit ?: ExitCause.Ended)
+        }
+    }
+
+/**
+ * The group the runtime gives a host read this way, for fixtures that need
+ * one: the runtime decides it, and its own tests pin how.
+ */
+fun standInGroup(
+    reach: Reach,
+    candidate: Boolean = false,
+    nearby: Boolean = false,
+    sameNetwork: Boolean = false,
+): HostGroup = when {
+    candidate -> if (nearby) HostGroup.Local else HostGroup.Relayed
+    else -> when (reach) {
+        is Reach.Online -> when (reach.value) {
+            RouteKind.Direct -> if (sameNetwork) HostGroup.Local else HostGroup.Direct
+            RouteKind.Relay -> HostGroup.Relayed
+            RouteKind.Ssh -> HostGroup.Ssh
+            RouteKind.Unspecified -> HostGroup.Online
+        }
+        Reach.Away -> HostGroup.Away
+        is Reach.Offline -> HostGroup.Offline
     }
 }

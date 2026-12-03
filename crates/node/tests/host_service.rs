@@ -640,7 +640,9 @@ async fn a_persons_pick_is_what_later_agents_start_with() {
         remember_model,
         ..wire::CreateAgentRequest::default()
     };
-    let args_of = |agent: &wire::Agent| {
+    // The model the spec starts the agent on, which the agent process
+    // gives Claude as `--model`.
+    let model_of = |agent: &wire::Agent| {
         let bytes = std::fs::read(
             host.install
                 .agent_dir(uuid::Uuid::from_slice(&agent.agent_id).unwrap())
@@ -649,7 +651,8 @@ async fn a_persons_pick_is_what_later_agents_start_with() {
         .unwrap();
         wire::AgentSpec::decode(bytes.as_slice())
             .unwrap()
-            .provider_args
+            .config
+            .and_then(|config| config.settings?.model)
     };
     let before = ask(&socket, "claude").await;
 
@@ -657,8 +660,9 @@ async fn a_persons_pick_is_what_later_agents_start_with() {
         .spawn(create("first", None, false), None)
         .await
         .unwrap();
-    assert!(
-        !args_of(&unpicked).contains(&"--model".to_owned()),
+    assert_eq!(
+        model_of(&unpicked),
+        None,
         "with nothing kept, Claude decides"
     );
 
@@ -677,11 +681,7 @@ async fn a_persons_pick_is_what_later_agents_start_with() {
         .spawn(create("third", None, false), None)
         .await
         .unwrap();
-    let args = args_of(&later);
-    assert!(
-        args.windows(2).any(|pair| pair == ["--model", "haiku"]),
-        "{args:?}"
-    );
+    assert_eq!(model_of(&later).as_deref(), Some("haiku"));
 
     // A daemon that shuts down leaves its agents running.
     kill_all(&runtime).await;
@@ -854,8 +854,7 @@ async fn an_acp_agents_copy_is_its_initialize_answer_and_what_its_conversations_
 
     let copy = runtime.agent_catalogue("mine").await.unwrap();
     assert_eq!(copy.provider_version, "3.1.4");
-    let acp = copy.acp.clone().expect("what initialize said");
-    assert_eq!(acp.reopen(), wire::AcpReopen::Load);
+    assert!(copy.acp.is_some(), "what initialize said");
     assert!(copy.catalogue.models.is_empty(), "no session, no models");
     assert!(copy.signed_in, "never signed out on a guess");
     let sent = std::fs::read_to_string(&host.log).unwrap_or_default();

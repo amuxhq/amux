@@ -48,12 +48,12 @@ tokio = { workspace = true }
 unicode-segmentation = "1"
 unicode-width = "0.2"
 
+# The client is built for Unix alone: Windows is not offered it, and the
+# crates that link it take it on Unix only (`src/platform.rs` holds its OS
+# calls).
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }
 signal-hook = { workspace = true }
-
-[target.'cfg(windows)'.dependencies]
-windows-sys = { workspace = true }
 
 [dev-dependencies]
 source-tree = { workspace = true }

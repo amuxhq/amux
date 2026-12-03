@@ -26,7 +26,6 @@ mod host;
 mod notebook;
 mod program;
 mod provider;
-pub use provider::{ACP_HANDSHAKE_WAIT, CODEX_HANDSHAKE_WAIT};
 pub mod spawns;
 mod tools;
 

@@ -343,7 +343,10 @@ impl Run {
                 "shape": alias.skeleton().text(name),
             }),
             Event::Tick { at_ms } => json!({ "event": "tick", "at_ms": at_ms }),
-            Event::ProviderExit { code } => json!({ "event": "provider_exit", "code": code }),
+            Event::ProviderExit { code, signal } => match signal {
+                Some(signal) => json!({ "event": "provider_exit", "code": code, "signal": signal }),
+                None => json!({ "event": "provider_exit", "code": code }),
+            },
             Event::DaemonLost => json!({ "event": "daemon_lost" }),
             Event::StopRequested => json!({ "event": "stop" }),
             Event::Exiting(end) => json!({
@@ -409,7 +412,7 @@ impl Run {
                 .iter()
                 .map(|queued| alias.id(&queued.input_id))
                 .collect();
-            let asks: Vec<(String, String)> = I::describe_snapshot(&snapshot.body)
+            let asks: Vec<(String, String)> = I::describe_snapshot(snapshot)
                 .asks
                 .iter()
                 .map(|(ask, item)| (alias.key(ask), alias.key(item)))
@@ -468,7 +471,7 @@ impl Run {
                         .collect::<Vec<_>>(),
                     "snapshot": part.snapshot.as_ref().map(|snapshot| json!({
                         "phase": snapshot.status().phase,
-                        "asks": I::describe_snapshot(&snapshot.body)
+                        "asks": I::describe_snapshot(snapshot)
                             .asks
                             .iter()
                             .map(|(ask, item)| (alias.key(ask), alias.key(item)))
@@ -740,6 +743,7 @@ fn effect_record(alias: &Alias, kind: wire::Kind, effect: &Effect) -> Value {
             "attachments": attachments.len(),
         }),
         Effect::Exit { .. } => json!({ "effect": "exit" }),
+        Effect::Unstarted { .. } => json!({ "effect": "unstarted" }),
         Effect::Log { line } => json!({ "effect": "log", "bytes": line.len() }),
         Effect::WriteBlob { bytes, .. } => json!({ "effect": "write_blob", "bytes": bytes.len() }),
         Effect::UserMessage {
@@ -767,12 +771,12 @@ fn effect_record(alias: &Alias, kind: wire::Kind, effect: &Effect) -> Value {
         Effect::AcpPrompt {
             request,
             attachments,
+            ..
         } => json!({
             "effect": "acp_prompt",
             "bytes": request.len(),
             "shape": json_shape(alias, kind, request),
             "attachments": attachments.len(),
         }),
-        Effect::AcpReopen => json!({ "effect": "acp_reopen" }),
     }
 }

@@ -3,10 +3,10 @@
 //!
 //! One [`Relay`] is a production [`CloudLinkServer`] serving its QUIC
 //! carrier and its TCP fallback on loopback, beside a stand-in for the
-//! cloud: the OAuth token and userinfo endpoints a sign-in calls, the
-//! connect call that mints a relay credential for the account's current
-//! tier, and the plan read a phone makes (`/api/graphql`). Credentials
-//! expire on the net's policy clock. Each host dials the relay's QUIC
+//! cloud: the session endpoints a sign-in and sign-out call (device code,
+//! ticket, logout, `/api/me`), the connect call that mints a relay
+//! credential for the account's current tier, and the plan read a phone
+//! makes (`/api/graphql`). Credentials expire on the net's policy clock. Each host dials the relay's QUIC
 //! carrier through its own [`UdpGate`], so a test can take UDP away from
 //! one host and give it back.
 
@@ -47,7 +47,8 @@ struct Account {
     /// When it last went from Pro to Free, on the policy clock: the moment
     /// its access ended, as the plan read says.
     lapsed_ms: Option<i64>,
-    /// Signing in and refreshing fail as for a revoked login.
+    /// Every call its session token makes is refused, as for a revoked
+    /// session.
     revoked: bool,
 }
 
@@ -85,7 +86,7 @@ struct CloudState {
     devices: Vec<(String, Option<String>)>,
     /// Sign-in tickets minted, in order.
     tickets: Vec<Ticket>,
-    /// The OAuth client each ticket redemption named, and whether it was
+    /// The client kind each ticket redemption named, and whether it was
     /// honoured, in order.
     redeemed: Vec<(String, bool)>,
     /// One-time web sign-in links handed out, in order: the account and
@@ -368,9 +369,8 @@ impl Relay {
             .map(|known| known.tier)
     }
 
-    /// Revokes `account`'s login: the token endpoint refuses its refresh
-    /// token and the connect call its access token, as for a person who
-    /// signed out everywhere.
+    /// Revokes `account`'s session: every call carrying its session token
+    /// is refused, as for a person who signed out everywhere.
     pub fn revoke(&self, account: &str) {
         if let Some(known) = self.cloud.state.lock().unwrap().accounts.get_mut(account) {
             known.revoked = true;
@@ -406,7 +406,7 @@ impl Relay {
         self.cloud.state.lock().unwrap().tickets.clone()
     }
 
-    /// The OAuth client each ticket redemption named, and whether the
+    /// The client kind each ticket redemption named, and whether the
     /// ticket was honoured, in order.
     pub fn redeemed(&self) -> Vec<(String, bool)> {
         self.cloud.state.lock().unwrap().redeemed.clone()

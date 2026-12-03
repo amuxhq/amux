@@ -16,6 +16,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
+import sh.amux.values.HostGroup
 import sh.amux.values.HostView
 import sh.amux.values.PendingPair
 import sh.amux.values.Platform
@@ -31,12 +32,12 @@ class PairingSheetTest {
     private val laptop = HostView(
         hostId = List(16) { 4 },
         link = 0L,
-        sameNetwork = false,
         name = "laptop",
         local = false,
         trusted = false,
         candidate = true,
         reach = Reach.Online(RouteKind.Direct),
+        group = HostGroup.Local,
         addrs = listOf("192.168.1.4:4433"),
         relayOnly = false,
         pairingOpen = true,
@@ -139,7 +140,7 @@ class PairingSheetTest {
      * Local only for a candidate discovery found here: an address, not one
      * only the relay reaches. A candidate with no address here reads Relayed,
      * one a paired device announced reads no route, and a paired device reads
-     * Local only when reached directly on the network both are on.
+     * the route of the group the runtime gave it.
      */
     @Test
     fun headerRouteSaysLocalOnlyForADeviceFoundHere() {
@@ -154,11 +155,13 @@ class PairingSheetTest {
         assertEquals(PairingRoute.Relayed, route(laptop.copy(reach = Reach.Online(RouteKind.Relay))))
         assertEquals(PairingRoute.Relayed, route(laptop, PairingPhaseUi.NeedsSubscription))
 
-        val paired = laptop.copy(candidate = false, trusted = true, addrs = emptyList())
+        // A paired device's route is the group the runtime gave it.
+        val paired = laptop.copy(candidate = false, trusted = true, addrs = emptyList(), group = HostGroup.Direct)
         assertEquals(PairingRoute.Direct, route(paired))
-        assertEquals(PairingRoute.Local, route(paired.copy(sameNetwork = true)))
-        assertEquals(PairingRoute.Relayed, route(paired.copy(reach = Reach.Online(RouteKind.Relay))))
-        assertNull(route(paired.copy(reach = Reach.Away)))
+        assertEquals(PairingRoute.Local, route(paired.copy(group = HostGroup.Local)))
+        assertEquals(PairingRoute.Ssh, route(paired.copy(group = HostGroup.Ssh)))
+        assertEquals(PairingRoute.Relayed, route(paired.copy(group = HostGroup.Relayed)))
+        assertNull(route(paired.copy(reach = Reach.Away, group = HostGroup.Away)))
 
         val pending = PendingPair(
             token = List(16) { 7 },

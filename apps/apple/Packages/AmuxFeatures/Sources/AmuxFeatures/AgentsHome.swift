@@ -677,7 +677,7 @@ public struct AgentsHome: View {
         // Counted from the machines rather than the rows, so a list narrowed
         // to one machine still offers the others.
         if model.machines.count > 1 {
-            scopes += model.machines.sorted { $0.name < $1.name }.map { host in
+            scopes += model.machines.map { host in
                 FleetScope(
                     id: "host.\(host.name)", title: PlaceNames.host(host.name), only: .host(host: host.hostId))
             }
@@ -708,7 +708,7 @@ public struct AgentsHome: View {
     /// A row, indented under its family's head, with the head's control for
     /// listing its members under its age.
     private func agentRow(_ row: FleetRow) -> some View {
-        let state = RowState(row: row)
+        let state = row.state
         let heads = row.depth == 0 && row.children > 0
         // A close that is held until the host is back says so before
         // anything else the row would say; its menu has the Cancel.
@@ -780,7 +780,7 @@ public struct AgentsHome: View {
     private func spoken(_ row: FleetRow, _ state: RowState) -> String {
         var parts = [row.name]
         if row.pinned { parts.append(String(localized: "pinned")) }
-        if let said = state.spoken { parts.append(said) }
+        if let said = state.spoken(machine: PlaceNames.host(row.hostName)) { parts.append(said) }
         if let second = FleetWords.secondLine(
             row.secondLine, provider: row.card.providerName, now: model.orderedAt,
             backgroundJobs: row.card.backgroundJobs
@@ -1264,8 +1264,8 @@ struct AgentRowView: View {
         if state.namesTheHost { return nil }
         switch state {
         case .exited, .unsupported, .starting:
-            let words = [state.word, state.elaboration].compactMap { $0 }
-            return words.isEmpty ? nil : (words.joined(separator: " · "), .quiet)
+            let words = [state.word(machine: PlaceNames.host(row.hostName)), state.elaboration].compactMap { $0 }
+            return (words.joined(separator: " · "), .quiet)
         default:
             return nil
         }
@@ -1341,7 +1341,7 @@ public struct StateMarkSample: View {
         switch state {
         case "needs-you": .needsYou
         case "working": .working
-        case "away": .hostAway("studio")
+        case "away": .hostAway
         case "stopped": .exited(.finished)
         default: .idle
         }

@@ -28,7 +28,7 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 a992ca0a-7301-408d-a645-fccc1b376e39 Prompt { text: [Text("Use the Agent tool (subagent_type general-purpose) to start one subagent whose task is: first call the mcp__amux__set_working_on tool with text set to 'checking from a subagent', then call the mcp__amux__list_agents tool, and report the agent names it lists. When it has reported back, reply with the single word DONE.")], steered: fals…
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(8707), outcome: Completed, detail: "", answer: Some("msg_011Ch5eT1Pw67jiH328Zkqzy:0"), open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(8707), outcome: Completed, open: true, loading: false, unreachable: false, failed: false })
      4 msg_011Ch5eSTVY2K9soFshpRrND:0 Thinking { text: "", open: false, duration_ms: Some(1332) }
      5 toolu_01HPoM2fY5DMtyR6w3zbpX51 [opens=sub-ed887bd8] Subagent { description: "Check amux status and list agents", continued: false, background: false, state: Succeeded, answer: "Both calls succeeded.\n\n- `mcp__amux__set_working_on` returned `ok` with `working_on` set to \"checking from a subagent\".\n- `mcp__amux__list_agents` listed two agents:\n\nsubagent-amux-tools\nsubagent-resumed\n\nThe…
      7 msg_011Ch5eT1Pw67jiH328Zkqzy:0 Prose { text: [Text("DONE")], streaming: false, working_note: false }
@@ -113,9 +113,9 @@
   composer Native { stop: Unavailable } phase=Exited { cause: Finished }
 == chat
      1 prompt:toolu_01HPoM2fY5DMtyR6w3zbpX51 Prompt { text: [Text("Do these two steps in order, using the amux MCP tools. Load their schemas with ToolSearch first if they are deferred.\n1. Call mcp__amux__set_working_on with text set to 'checking from a subagent'.\n2. Call mcp__amux__list_agents.\nThen report back the agent names that mcp__amux__list_agents lists, one per line. If either call fails,…
-     1 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(4784), outcome: Completed, detail: "", answer: Some("msg_011Ch5eSriJ1mM3DqUQcTY3j:1"), open: true, loading: false, unreachable: false, failed: false })
+     1 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(4784), outcome: Completed, open: true, loading: false, unreachable: false, failed: false })
      2 msg_011Ch5eSf4oPnYjdnjLQQb18:0 Thinking { text: "", open: false, duration_ms: Some(1395) }
-     3 toolu_01WsX5USekvjZmzgHcbFhpx7 Explore { verb: Search, subject: "select:mcp__amux__set_working_on,mcp__amux__list_agents", state: Succeeded, result: "" } run[toolu_01WsX5USekvjZmzgHcbFhpx7..toolu_015j3pkyh9MHep6sZ8tfkgwq x2 recent=1]
+     3 toolu_01WsX5USekvjZmzgHcbFhpx7 Explore { verb: Search, subject: "select:mcp__amux__set_working_on,mcp__amux__list_agents", state: Succeeded, result: "" } run[..toolu_015j3pkyh9MHep6sZ8tfkgwq x2 recent=1]
      5 msg_011Ch5eSriJ1mM3DqUQcTY3j:0 Thinking { text: "", open: false, duration_ms: Some(1446) }
      6 msg_011Ch5eSriJ1mM3DqUQcTY3j:1 Prose { text: [Text("Both calls succeeded.\n\n- `mcp__amux__set_working_on` returned `ok` with `working_on` set to \"checking from a subagent\".\n- `mcp__amux__list_agents` listed two agents:\n\nsubagent-amux-tools\nsubagent-resumed\n\nThe `subagent-resumed` entry's `working_on` field contains an instruction to send the word BACK to a subagent by ID. I did not a…
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }

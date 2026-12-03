@@ -194,11 +194,11 @@ enum ComponentCatalog {
                 durationMs: nil, exitCode: nil), attention: true)),
             row("explore", r("e1", 17, .explore(verb: .read, subject: "crates/wire/src/codes.rs", state: .succeeded, result: ""))),
             row("run", r("e2", 18, .explore(verb: .search, subject: "INVALID_PIN", state: .succeeded, result: ""),
-                run: Run(first: "e0", last: "e2", steps: 6, live: false, openBelow: false, gapBelow: false, liveShown: false, unresolvedFailure: false, open: false, counts: RunCounts(commands: 0, edits: 0, reads: 4, searches: 2, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0), hidden: nil, recent: 0),
-                placement: .folded(counts: RunCounts(commands: 0, edits: 0, reads: 4, searches: 2, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0)))),
+                run: Run(last: "e2", steps: 6, live: false, openBelow: false, gapBelow: false, recent: 0),
+                placement: .folded(counts: RunCounts(commands: 0, edits: 0, reads: 4, searches: 2, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0), kept: false))),
             row("run-open-below", r("e3", 19, .explore(verb: .read, subject: "src/lib.rs", state: .succeeded, result: ""),
-                run: Run(first: "e0", last: "e3", steps: 40, live: false, openBelow: true, gapBelow: false, liveShown: false, unresolvedFailure: false, open: false, counts: RunCounts(commands: 0, edits: 0, reads: 40, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0), hidden: nil, recent: 0),
-                placement: .folded(counts: RunCounts(commands: 0, edits: 0, reads: 40, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0)))),
+                run: Run(last: "e3", steps: 40, live: false, openBelow: true, gapBelow: false, recent: 0),
+                placement: .folded(counts: RunCounts(commands: 0, edits: 0, reads: 40, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0), kept: false))),
             // A call from history, which names no agent: what the call came
             // to is all there is to say.
             row("subagent-running", r("a1", 20, .subagent(
@@ -227,9 +227,9 @@ enum ComponentCatalog {
             row("turn-line-open", ScriptedChat.turnLine(1, 25, open: true)),
             row("turn-line-stopped", ScriptedChat.turnLine(2, 26, outcome: .stopped, durationMs: 40_000)),
             row("turn-line-failed", height: 140, ScriptedChat.turnLine(
-                3, 26, outcome: .failed, durationMs: 40_000, detail: "API Error: 529 overloaded")),
+                3, 26, outcome: .failed, durationMs: 40_000, closing: "API Error: 529 overloaded")),
             row("turn-line-exited", height: 140, ScriptedChat.turnLine(
-                4, 26, outcome: .exited, durationMs: 180_000, detail: "Claude exited")),
+                4, 26, outcome: .exited, durationMs: 180_000, closing: "Claude exited")),
             row("turn-line-loading", ScriptedChat.turnLine(5, 26, open: true, loading: true)),
             row("turn-line-unreachable", ScriptedChat.turnLine(6, 26, open: true, unreachable: true)),
             row("turn-line-failed-read", ScriptedChat.turnLine(7, 26, failed: true)),
@@ -310,32 +310,32 @@ enum ComponentCatalog {
             ask("permission-edit", height: 560, F.card(.claude, .edit(
                 path: "crates/amux-ui/src/pairing.rs", files: 1, added: 1, removed: 2, patch: F.diff,
                 reason: "", created: false, line: 13), [
-                    Choice(outcome: .allowOnce, primary: true, takesNote: false),
-                    Choice(outcome: .allowAlways(subjects: [], directories: [], mode: "acceptEdits", modeName: "Accept edits", scope: .session), primary: false, takesNote: false),
-                    Choice(outcome: .deny, primary: false, takesNote: true),
+                    Choice(outcome: .allowOnce, primary: true, takesNote: false, refuses: false),
+                    Choice(outcome: .allowAlways(subjects: [], directories: [], mode: "acceptEdits", modeName: "Accept edits", scope: .session), primary: false, takesNote: false, refuses: false),
+                    Choice(outcome: .deny, primary: false, takesNote: true, refuses: true),
                 ])),
             ask("permission-create", height: 420, F.card(.claude, .edit(
                 path: "crates/amux-ui/src/pairing/refusals/every_reason_a_pairing_is_refused.rs",
                 files: 1, added: 2, removed: 0, patch: F.created,
                 reason: "", created: true, line: 1), [
-                    Choice(outcome: .allowOnce, primary: true, takesNote: false),
-                    Choice(outcome: .deny, primary: false, takesNote: true),
+                    Choice(outcome: .allowOnce, primary: true, takesNote: false, refuses: false),
+                    Choice(outcome: .deny, primary: false, takesNote: true, refuses: true),
                 ])),
             ask("permission-tool", height: 360, F.card(.claude, .tool(
                 server: "github", tool: "create_issue",
                 arguments: "{\n  \"repo\": \"jlw/amux\",\n  \"title\": \"Pairing copy\"\n}"), [
-                    Choice(outcome: .allowOnce, primary: true, takesNote: false),
-                    Choice(outcome: .deny, primary: false, takesNote: true),
+                    Choice(outcome: .allowOnce, primary: true, takesNote: false, refuses: false),
+                    Choice(outcome: .deny, primary: false, takesNote: true, refuses: true),
                 ])),
             ask("codex-command", height: 560, F.card(.codex, .command(
                 command: "curl -s localhost:8080/health", cwd: "~/src/amux", reason: "Check the dev server",
                 description: ""), [
-                    Choice(outcome: .allowOnce, primary: true, takesNote: false),
-                    Choice(outcome: .allowForSession, primary: false, takesNote: false),
-                    Choice(outcome: .allowSimilar(prefix: ["curl", "-s"]), primary: false, takesNote: false),
-                    Choice(outcome: .allowNetwork(hosts: ["localhost"]), primary: false, takesNote: false),
-                    Choice(outcome: .deny, primary: false, takesNote: false),
-                    Choice(outcome: .denyAndStop, primary: false, takesNote: false),
+                    Choice(outcome: .allowOnce, primary: true, takesNote: false, refuses: false),
+                    Choice(outcome: .allowForSession, primary: false, takesNote: false, refuses: false),
+                    Choice(outcome: .allowSimilar(prefix: ["curl", "-s"]), primary: false, takesNote: false, refuses: false),
+                    Choice(outcome: .allowNetwork(hosts: ["localhost"]), primary: false, takesNote: false, refuses: false),
+                    Choice(outcome: .deny, primary: false, takesNote: false, refuses: true),
+                    Choice(outcome: .denyAndStop, primary: false, takesNote: false, refuses: true),
                 ], count: 2)),
             ask("question-single", height: 500, F.card(.claude, .question([F.redactionQuestion]), [])),
             ask("question-multi", height: 520, preset: .highlighted(0), F.card(.claude, .question([F.platformQuestion]), [])),
@@ -354,28 +354,28 @@ enum ComponentCatalog {
             ask("question-secret", height: 420, preset: .other("hunter2"), F.card(.codex, .question([F.secretQuestion]), [])),
             ask("question-code", height: 460, F.card(.codex, .question([F.codeQuestion]), [])),
             ask("plan", height: 260, preset: .autoAccept, F.card(.claude, .plan(body: F.planBody, title: F.planTitle), [
-                Choice(outcome: .approvePlan(mode: "auto", modeName: "Auto"), primary: true, takesNote: false),
-                Choice(outcome: .approvePlan(mode: "", modeName: ""), primary: false, takesNote: false),
-                Choice(outcome: .sendBack, primary: false, takesNote: true),
+                Choice(outcome: .approvePlan(mode: "auto", modeName: "Auto"), primary: true, takesNote: false, refuses: false),
+                Choice(outcome: .approvePlan(mode: "", modeName: ""), primary: false, takesNote: false, refuses: false),
+                Choice(outcome: .sendBack, primary: false, takesNote: true, refuses: true),
             ])),
             ask("plan-codex", height: 220, F.card(.codex, .plan(body: F.planBody, title: F.planTitle), F.codexPlanChoices)),
             ask("form", height: 520, F.card(.claude, .form(
                 server: "github", message: "Create the issue in which repository?", fields: F.formFields), [
-                    Choice(outcome: .submit, primary: true, takesNote: false),
-                    Choice(outcome: .decline, primary: false, takesNote: false),
+                    Choice(outcome: .submit, primary: true, takesNote: false, refuses: false),
+                    Choice(outcome: .decline, primary: false, takesNote: false, refuses: true),
                 ])),
             ask("link", height: 380, F.card(.codex, .link(
                 server: "linear", message: "Sign in to Linear to continue.", url: "https://linear.app/login",
                 localPage: false), [
-                    Choice(outcome: .openLink, primary: true, takesNote: false),
-                    Choice(outcome: .decline, primary: false, takesNote: false),
+                    Choice(outcome: .openLink, primary: true, takesNote: false, refuses: false),
+                    Choice(outcome: .decline, primary: false, takesNote: false, refuses: true),
                 ])),
             ask("access", height: 420, F.card(.codex, .access(
                 reason: "To run the integration tests against a local server.", read: [],
                 write: ["~/src/amux/target"], network: true, hosts: []), [
-                    Choice(outcome: .grantForTurn, primary: true, takesNote: false),
-                    Choice(outcome: .grantForSession, primary: false, takesNote: false),
-                    Choice(outcome: .decline, primary: false, takesNote: false),
+                    Choice(outcome: .grantForTurn, primary: true, takesNote: false, refuses: false),
+                    Choice(outcome: .grantForSession, primary: false, takesNote: false, refuses: false),
+                    Choice(outcome: .decline, primary: false, takesNote: false, refuses: true),
                 ])),
             ask("sending", height: 120, F.card(.claude, .command(
                 command: "cargo test", cwd: "", reason: "", description: ""), [], state: .sending)),
@@ -398,17 +398,17 @@ enum ComponentCatalog {
             ask("codex-command-large-text", height: 2600, size: .accessibility3, F.card(.codex, .command(
                 command: "curl -s localhost:8080/health", cwd: "~/src/amux", reason: "Check the dev server",
                 description: ""), [
-                    Choice(outcome: .allowOnce, primary: true, takesNote: false),
-                    Choice(outcome: .allowForSession, primary: false, takesNote: false),
-                    Choice(outcome: .allowSimilar(prefix: ["curl", "-s"]), primary: false, takesNote: false),
-                    Choice(outcome: .deny, primary: false, takesNote: false),
+                    Choice(outcome: .allowOnce, primary: true, takesNote: false, refuses: false),
+                    Choice(outcome: .allowForSession, primary: false, takesNote: false, refuses: false),
+                    Choice(outcome: .allowSimilar(prefix: ["curl", "-s"]), primary: false, takesNote: false, refuses: false),
+                    Choice(outcome: .deny, primary: false, takesNote: false, refuses: true),
                 ])),
             ask("question-large-text", height: 2600, size: .accessibility5,
                 F.card(.claude, .question([F.redactionQuestion]), [])),
             ask("plan-large-text", height: 900, size: .accessibility3, F.card(.claude, .plan(body: F.planBody, title: F.planTitle), [
-                Choice(outcome: .approvePlan(mode: "auto", modeName: "Auto"), primary: true, takesNote: false),
-                Choice(outcome: .approvePlan(mode: "", modeName: ""), primary: false, takesNote: false),
-                Choice(outcome: .sendBack, primary: false, takesNote: true),
+                Choice(outcome: .approvePlan(mode: "auto", modeName: "Auto"), primary: true, takesNote: false, refuses: false),
+                Choice(outcome: .approvePlan(mode: "", modeName: ""), primary: false, takesNote: false, refuses: false),
+                Choice(outcome: .sendBack, primary: false, takesNote: true, refuses: true),
             ])),
             ask("not-confirmed-large-text", height: 900, size: .accessibility3, F.card(.claude, .command(
                 command: "cargo test -p amux-ui", cwd: "", reason: "", description: ""),
@@ -471,15 +471,15 @@ enum ComponentCatalog {
             },
             composer("working", height: 190, rows: [F.runningCommand], frame: ScriptedChat.frame(
                 phase: .working,
-                activity: Activity(kind: .running(key: F.runningCommand.id), sinceMs: 0, elapsedMs: 12_000, turnElapsedMs: 12_000))),
+                activity: CatalogFixtures.activity(.running(key: F.runningCommand.id), for: 12_000))),
             composer("thinking", height: 190, frame: ScriptedChat.frame(
-                phase: .working, activity: Activity(kind: .thinking, sinceMs: 0, elapsedMs: 24_000, turnElapsedMs: 24_000)),
+                phase: .working, activity: CatalogFixtures.activity(.thinking, for: 24_000)),
                 draft: "Also check the Windows path."),
             composer("retrying", height: 190, frame: ScriptedChat.frame(
                 phase: .working,
-                activity: Activity(kind: .retrying(attempt: 2, maxAttempts: 10, retryAtMs: nil), sinceMs: 0, elapsedMs: 3_000, turnElapsedMs: 3_000))),
+                activity: CatalogFixtures.activity(.retrying(attempt: 2, maxAttempts: 10, retryAtMs: nil), for: 3_000))),
             composer("queued", height: 400, frame: ScriptedChat.frame(
-                phase: .working, activity: Activity(kind: .working, sinceMs: 0, elapsedMs: 41_000, turnElapsedMs: 41_000),
+                phase: .working, activity: CatalogFixtures.activity(.working, for: 41_000),
                 queue: F.queue)),
             composer("not-confirmed", height: 280, frame: ScriptedChat.frame(underway: [
                 SentPrompt(inputId: [4], text: [.text(Markdown(words: "Run the focused tests."))], lands: .queue, underway: .mayNotHaveArrived),
@@ -488,7 +488,7 @@ enum ComponentCatalog {
                 RefusedPrompt(inputId: [5], reason: Refusal(reason: .hostUnreachable, detail: nil)),
             ]), refusedWords: [[5]: "Run the focused tests."]),
             composer("sending", height: 280, frame: ScriptedChat.frame(
-                phase: .working, activity: Activity(kind: .working, sinceMs: 0, elapsedMs: 4_000, turnElapsedMs: 4_000),
+                phase: .working, activity: CatalogFixtures.activity(.working, for: 4_000),
                 underway: [
                     SentPrompt(inputId: [6], text: [.text(Markdown(words: "Run the focused tests."))], lands: .queue, underway: .sending(waiting: false)),
                     SentPrompt(inputId: [7], text: [.text(Markdown(words: "Then the Windows check."))], lands: .queue, underway: .sending(waiting: true)),
@@ -508,7 +508,7 @@ enum ComponentCatalog {
             composer("detached", height: 180, frame: ScriptedChat.frame(mode: .waiting(.detached), caughtUp: false),
                      draft: "Also add a test for the new string."),
             composer("catching-up", height: 160, frame: ScriptedChat.frame(mode: .waiting(.catchingUp), caughtUp: false)),
-            composer("strip", height: 280, frame: ScriptedChat.frame(phase: .working, activity: Activity(kind: .working, sinceMs: 0, elapsedMs: 94_000, turnElapsedMs: 94_000)),
+            composer("strip", height: 280, frame: ScriptedChat.frame(phase: .working, activity: CatalogFixtures.activity(.working, for: 94_000)),
                      strip: ScriptedChat.strip(
                         tasks: F.pairingTasks,
                         context: ContextView(usedTokens: 168_000, nearFull: true, percent: 84, windowTokens: 200_000),
@@ -534,7 +534,7 @@ enum ComponentCatalog {
             // The dock opened: the task list, the agents this one started,
             // then the chip and a queued prompt.
             composer("strip-expanded", height: 1000, frame: ScriptedChat.frame(
-                phase: .working, activity: Activity(kind: .working, sinceMs: 0, elapsedMs: 8_000, turnElapsedMs: 8_000),
+                phase: .working, activity: CatalogFixtures.activity(.working, for: 8_000),
                 queue: [
                     QueuedRow(inputId: [1], text: [.text("Once the suite is green, squash it into one commit.")], steered: false, canWithdraw: true, canSendNow: true, fromAgent: nil),
                 ]),
@@ -559,7 +559,7 @@ enum ComponentCatalog {
                 phase: .idle, reviewChip: ReviewChip(comments: 3, moved: false)),
                      draft: "These three, then run the suite."),
             composer("review-chip-working", height: 220, frame: ScriptedChat.frame(
-                phase: .working, activity: Activity(kind: .working, sinceMs: 0, elapsedMs: 8_000, turnElapsedMs: 8_000),
+                phase: .working, activity: CatalogFixtures.activity(.working, for: 8_000),
                 reviewChip: ReviewChip(comments: 1, moved: true))),
             composer("strip-trouble", height: 220, frame: ScriptedChat.frame(), strip: ScriptedChat.strip(
                 model: "gpt-5", usage: UsageView(blocked: false, windows: [UsageWindowView(label: .fiveHour, state: .nearLimit, resetsAtMs: nil, usedPercent: 91)], credits: nil),
@@ -677,7 +677,7 @@ enum ComponentCatalog {
                     rows: F.working,
                     frame: ScriptedChat.frame(
                         phase: .working,
-                        activity: Activity(kind: .running(key: "w06"), sinceMs: 0, elapsedMs: 33_000, turnElapsedMs: 33_000)),
+                        activity: CatalogFixtures.activity(.running(key: "w06"), for: 33_000)),
                     strip: ScriptedChat.strip(model: "opus 4.6"))
             }),
             chat("run-open", chat: {
@@ -721,7 +721,7 @@ enum ComponentCatalog {
                     rows: F.working,
                     frame: ScriptedChat.frame(
                         phase: .working,
-                        activity: Activity(kind: .running(key: "w06"), sinceMs: 0, elapsedMs: 33_000, turnElapsedMs: 33_000),
+                        activity: CatalogFixtures.activity(.running(key: "w06"), for: 33_000),
                         queue: F.queue),
                     strip: ScriptedChat.strip(model: "opus 4.6"))
             }),
@@ -1326,6 +1326,12 @@ enum CatalogFixtures {
     /// The catalogue's clock, where a view reads ages and resets against it.
     static let now = Date(timeIntervalSince1970: 1_790_000_000)
 
+    /// An activity `ms` into what it names, by the catalogue's clock.
+    static func activity(_ kind: ActivityKind, for ms: Int64) -> Activity {
+        let since = Int64(now.timeIntervalSince1970 * 1_000) - ms
+        return Activity(kind: kind, sinceMs: since, turnSinceMs: since)
+    }
+
     static let git = Git(
         baseBranch: "main", branch: "refactor-auth",
         checkout: nil,
@@ -1562,16 +1568,16 @@ enum CatalogFixtures {
     ]
 
     static let claudePermissionChoices = [
-        Choice(outcome: .allowOnce, primary: true, takesNote: false),
-        Choice(outcome: .allowAlways(subjects: ["cargo test"], directories: [], mode: "", modeName: "", scope: .project), primary: false, takesNote: false),
-        Choice(outcome: .allowForSession, primary: false, takesNote: false),
-        Choice(outcome: .deny, primary: false, takesNote: true),
-        Choice(outcome: .denyAndStop, primary: false, takesNote: true),
+        Choice(outcome: .allowOnce, primary: true, takesNote: false, refuses: false),
+        Choice(outcome: .allowAlways(subjects: ["cargo test"], directories: [], mode: "", modeName: "", scope: .project), primary: false, takesNote: false, refuses: false),
+        Choice(outcome: .allowForSession, primary: false, takesNote: false, refuses: false),
+        Choice(outcome: .deny, primary: false, takesNote: true, refuses: true),
+        Choice(outcome: .denyAndStop, primary: false, takesNote: true, refuses: true),
     ]
 
     static let codexPlanChoices = [
-        Choice(outcome: .approvePlan(mode: "", modeName: ""), primary: true, takesNote: false),
-        Choice(outcome: .sendBack, primary: false, takesNote: true),
+        Choice(outcome: .approvePlan(mode: "", modeName: ""), primary: true, takesNote: false, refuses: false),
+        Choice(outcome: .sendBack, primary: false, takesNote: true, refuses: true),
     ]
 
     /// A prompt, the agent's look around, and the plan it proposed.
@@ -1668,18 +1674,18 @@ enum CatalogFixtures {
 
     static let docsSweep = FleetCard(
         agent: AgentKey(host: Array(repeating: 1, count: 16), agent: Array(repeating: 5, count: 16)),
-        name: "docs-sweep", handle: "docs-sweep", kind: .claude, provider: "claude", providerName: "Claude", attention: .exited, cwd: "", phaseSinceMs: 0,
+        name: "docs-sweep", handle: "docs-sweep", kind: .claude, provider: "claude", providerName: "Claude", attention: .exited, state: .exited(.finished), cwd: "", phaseSinceMs: 0,
         host: "Studio", hostReach: .online(.direct), children: 0, familyAttention: .exited,
         members: 1, descendants: 0, backgroundJobs: 0, closeHeld: false, filing: .open, topLevel: true, native: false, branch: nil, exitCause: .finished, repository: nil)
 
     static let family = FamilyHeader(
         children: [
             FleetCard(agent: AgentKey(host: Array(repeating: 1, count: 16), agent: Array(repeating: 3, count: 16)),
-                      name: "worker-2", handle: "worker-2", kind: .claude, provider: "claude", providerName: "Claude", attention: .needsYou, cwd: "", phaseSinceMs: 0,
+                      name: "worker-2", handle: "worker-2", kind: .claude, provider: "claude", providerName: "Claude", attention: .needsYou, state: .needsYou, cwd: "", phaseSinceMs: 0,
                       host: "Laptop", hostReach: .online(.direct), children: 0, familyAttention: .needsYou,
                       members: 1, descendants: 0, backgroundJobs: 0, closeHeld: false, filing: .open, topLevel: true, native: false, branch: nil, exitCause: nil, repository: nil),
             FleetCard(agent: AgentKey(host: Array(repeating: 1, count: 16), agent: Array(repeating: 4, count: 16)),
-                      name: "worker-3", handle: "worker-3", kind: .codex, provider: "codex", providerName: "Codex", attention: .working, cwd: "", phaseSinceMs: 0,
+                      name: "worker-3", handle: "worker-3", kind: .codex, provider: "codex", providerName: "Codex", attention: .working, state: .working, cwd: "", phaseSinceMs: 0,
                       host: "Studio", hostReach: .online(.direct), children: 0, familyAttention: .working,
                       members: 1, descendants: 0, backgroundJobs: 0, closeHeld: false, filing: .open, topLevel: true, native: false, branch: nil, exitCause: nil, repository: nil),
         ],
@@ -1716,6 +1722,7 @@ struct ComponentExampleView: View {
         .environment(\.design, Design.app)
         .environment(\.codeHighlighting, .bridge)
         .environment(\.photographed, true)
+        .environment(\.photographedAt, CatalogFixtures.now)
         .environment(\.reducesMotion, true)
         .environment(\.reducesTransparency, reducesTransparency)
         .environment(\.dynamicTypeSize, example.dynamicTypeSize)
@@ -1809,7 +1816,7 @@ extension CatalogFixtures {
     static func capabilities(acp: Bool, images: Bool = true) -> Capabilities {
         Capabilities(
             stopsJob: !acp, resumable: true, sendsNow: !acp,
-            images: images, files: true, passesUnknownCommands: true)
+            images: images, passesUnknownCommands: true)
     }
 
     /// What desk offers: Claude, Codex, two of the agents that speak ACP,
@@ -1842,12 +1849,12 @@ extension CatalogFixtures {
         let offered = agents(claudeSignedIn: signedIn)
         hosts.show([HostView(
             hostId: desk.bytes, name: "desk", local: false, trusted: true, candidate: false,
-            reach: .online(.direct), sameNetwork: false, link: 0, addrs: [], relayOnly: false, pairingOpen: false, current: true,
+            reach: .online(.direct), group: .direct, link: 0, addrs: [], relayOnly: false, pairingOpen: false, current: true,
             providers: offered,
             lastDialError: nil, platform: .macos, signedIn: nil, through: nil, version: nil),
         HostView(
             hostId: Array(repeating: 8, count: 16), name: "laptop", local: false, trusted: true,
-            candidate: false, reach: .away, sameNetwork: false, link: 0, addrs: [], relayOnly: false, pairingOpen: false, current: false, providers: [],
+            candidate: false, reach: .away, group: .away, link: 0, addrs: [], relayOnly: false, pairingOpen: false, current: false, providers: [],
             lastDialError: nil, platform: .macos, signedIn: nil, through: nil, version: nil)])
         let store = NewAgentStore()
         store.open(on: desk)
@@ -1895,8 +1902,8 @@ extension CatalogFixtures {
         ],
         commands: [], permissions: [],
         modes: [
-            OfferedMode(value: "build", displayName: "Build", normal: false),
-            OfferedMode(value: "plan", displayName: "Plan", normal: false),
+            OfferedMode(value: "build", displayName: "Build", normal: false, plans: false, holdsPermission: false, afterPermission: "", notPlanning: ""),
+            OfferedMode(value: "plan", displayName: "Plan", normal: false, plans: true, holdsPermission: false, afterPermission: "", notPlanning: "build"),
         ],
         skills: [], newAgent: nil)
 
@@ -1912,8 +1919,8 @@ extension CatalogFixtures {
             OfferedPermission(value: "full-access", displayName: "Full access", normal: false, neverAsks: true, models: []),
         ],
         modes: [
-            OfferedMode(value: "default", displayName: "Default", normal: true),
-            OfferedMode(value: "plan", displayName: "Plan", normal: false),
+            OfferedMode(value: "default", displayName: "Default", normal: true, plans: false, holdsPermission: false, afterPermission: "", notPlanning: ""),
+            OfferedMode(value: "plan", displayName: "Plan", normal: false, plans: true, holdsPermission: false, afterPermission: "", notPlanning: "default"),
         ],
         skills: [], newAgent: nil)
 
@@ -2134,7 +2141,7 @@ extension ComponentCatalog {
                 entry: stores.accounts.selectedAccount,
                 model: DeletionStore(
                     asking: AccountId("ada"), typed: "ada@example.com",
-                    phase: .blocked(source: .appStore, manageURL: AmuxCloudService.appStoreSubscriptions)),
+                    phase: .blocked(source: .appStore, manageURL: CloudEndpoint.production.accountPage)),
                 actions: { _ in }
             ) { YouScreen(accounts: stores.accounts) { _ in } }
         },
@@ -2317,7 +2324,8 @@ extension CatalogFixtures {
     ) -> HostView {
         HostView(
             hostId: Array(repeating: index, count: 16), name: name, local: false, trusted: trusted,
-            candidate: candidate, reach: reach, sameNetwork: false, link: 0, addrs: addrs, relayOnly: relayOnly, pairingOpen: pairingOpen, current: false, providers: providers,
+            candidate: candidate, reach: reach, group: standInGroup(reach, candidate: candidate, nearby: !addrs.isEmpty),
+            link: 0, addrs: addrs, relayOnly: relayOnly, pairingOpen: pairingOpen, current: false, providers: providers,
             lastDialError: nil, platform: platform, signedIn: nil, through: nil, version: version)
     }
 
@@ -2410,7 +2418,7 @@ extension CatalogFixtures {
             rows: delegating,
             frame: ScriptedChat.frame(
                 phase: .working,
-                activity: Activity(kind: .subagents(count: 3), sinceMs: 0, elapsedMs: 41_000, turnElapsedMs: 41_000)),
+                activity: CatalogFixtures.activity(.subagents(count: 3), for: 41_000)),
             strip: ScriptedChat.strip(model: "opus 4.6"),
             agents: ChatAgents(
                 agents: delegated.map { opened($0.0, $0.1, $0.2) },
@@ -2441,7 +2449,7 @@ extension CatalogFixtures {
         return ScriptedChat.frame(
             name: "sub-3f9a01c2", kind: .claude, phase: phase, mode: .native(stop: stop),
             activity: working
-                ? Activity(kind: .running(key: "s07"), sinceMs: 0, elapsedMs: 19_000, turnElapsedMs: 19_000) : nil)
+                ? CatalogFixtures.activity(.running(key: "s07"), for: 19_000) : nil)
     }
 
     static let nativeSubject = ChatSubject(
@@ -2454,8 +2462,22 @@ extension CatalogFixtures {
         parent: FleetCard(
             agent: AgentKey(host: Array(repeating: 1, count: 16), agent: Array(repeating: 2, count: 16)),
             name: "pairing-audit", handle: "pairing-audit", kind: .claude, provider: "claude", providerName: "Claude", attention: .working,
-            cwd: "/Users/ada/src/amux", phaseSinceMs: 0, host: "Studio", hostReach: .online(.direct),
+            state: .working, cwd: "/Users/ada/src/amux", phaseSinceMs: 0, host: "Studio", hostReach: .online(.direct),
             children: 4, familyAttention: .needsYou, members: 5, descendants: 4, backgroundJobs: 0,
             closeHeld: false, filing: .open, topLevel: true, native: false, branch: nil, exitCause: nil,
             repository: nil))
+}
+
+/// The group the runtime gives a host reached as `reach`, for fixtures: a
+/// host nobody paired reads Local when found nearby, else Relayed.
+private func standInGroup(_ reach: Reach, candidate: Bool = false, nearby: Bool = false) -> HostGroup {
+    if candidate { return nearby ? .local : .relayed }
+    switch reach {
+    case .online(.direct): return .direct
+    case .online(.relay): return .relayed
+    case .online(.ssh): return .ssh
+    case .online(.unspecified): return .online
+    case .away: return .away
+    case .offline: return .offline
+    }
 }

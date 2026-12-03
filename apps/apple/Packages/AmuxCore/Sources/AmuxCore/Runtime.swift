@@ -87,8 +87,8 @@ public final class Runtime: @unchecked Sendable {
     #if os(macOS)
     /// Attaches to amux on this Mac: the same runtime `start` answers, with
     /// the daemon's profiles and their agents, reached over its sockets.
-    /// Install amux first (`install`). Blocks, on the core queue, until the
-    /// daemon's profile list is read.
+    /// Install amux first (`StatelessRequest.install`). Blocks, on the core
+    /// queue, until the daemon's profile list is read.
     public static func attach(
         _ config: AttachConfig, profilesMoved: @escaping @MainActor @Sendable ([ProfileView]) -> Void
     ) throws(RuntimeFailure) -> Runtime {
@@ -103,43 +103,6 @@ public final class Runtime: @unchecked Sendable {
             return .success(Live(attached))
         }
         return Runtime(handle: try attached.get().pointer, loop: loop)
-    }
-
-    /// Makes sure amux is installed and answering, installing the app's own
-    /// copy when it is missing. Blocks for as long as that takes, a download
-    /// included, so it runs off the caller's thread.
-    public static func install(_ options: InstallOptions) async throws(RuntimeFailure) -> Installed {
-        let options = Bridge.json(options)
-        let answer: Result<Installed, RuntimeFailure> = await Task.detached {
-            var error: UnsafeMutablePointer<CChar>?
-            guard let installed = options.withCString({ amux_install($0, &error) }) else {
-                return .failure(Bridge.failure(error, otherwise: "amux did not install"))
-            }
-            guard let value = Bridge.read(Installed.self, installed) else {
-                return .failure(RuntimeFailure("the installer answered something unreadable"))
-            }
-            return .success(value)
-        }.value
-        return try answer.get()
-    }
-
-    /// Looks for a newer version of the Mac app and answers it once it is
-    /// downloaded, checked and unpacked, or nil when the running app is
-    /// current. Blocks for as long as the download takes, so it runs off the
-    /// caller's thread.
-    public static func checkForUpdate(_ check: UpdateCheck) async throws(RuntimeFailure) -> AppUpdate? {
-        let check = Bridge.json(check)
-        let answer: Result<AppUpdate?, RuntimeFailure> = await Task.detached {
-            var error: UnsafeMutablePointer<CChar>?
-            guard let answered = check.withCString({ amux_check_for_update($0, &error) }) else {
-                return .failure(Bridge.failure(error, otherwise: "the update check failed"))
-            }
-            guard let value = Bridge.read(AppUpdate?.self, answered) else {
-                return .failure(RuntimeFailure("the update check answered something unreadable"))
-            }
-            return .success(value)
-        }.value
-        return try answer.get()
     }
     #endif
 
@@ -164,176 +127,39 @@ public final class Runtime: @unchecked Sendable {
 
     deinit { stop() }
 
-    // MARK: - The profile registry
+    // MARK: - Requests
 
-    /// A new profile nobody has signed in on.
-    public func createProfile() async -> Result<ProfileView, RuntimeFailure> {
-        await act(ProfileView.self) { amux_runtime_create_profile($0) }
+    /// Asks the runtime something it answers at once, as `RuntimeRequest`
+    /// says of each case, and answers whether it did.
+    @discardableResult
+    public func request(_ request: RuntimeRequest) -> Result<Nothing, RuntimeFailure> {
+        self.request(request, as: Nothing.self)
     }
 
-    /// Deletes a profile: its key, the machines it trusts and its store.
-    /// The installation keeps at least one. Close it first.
-    public func deleteProfile(_ profile: String) async -> Result<Nothing, RuntimeFailure> {
-        await act(Nothing.self) { live in
-            profile.withCString { amux_runtime_delete_profile(live, $0) }
+    /// Asks the runtime something it answers at once: the case's answer
+    /// (`RuntimeRequest` says each), or why there is none.
+    public func request<T: Decodable & Sendable>(
+        _ request: RuntimeRequest, as type: T.Type
+    ) -> Result<T, RuntimeFailure> {
+        let request = Bridge.json(request)
+        return call(.failure(RuntimeFailure(Bridge.stoppedReason))) { live in
+            Bridge.reply(T.self, request.withCString { amux_runtime_request(live, $0) })
         }
     }
 
-    /// Binds a profile to an account with the opaque session token (`amux_...`)
-    /// a sign-in obtained from the account service; the relay link comes up
-    /// from there. A named profile is adopted even when it paired machines
-    /// before; nil lets the registry pick the account's own profile, else one
-    /// that holds nothing, else a new one.
-    public func bind(
-        _ profile: String?, cloud: URL, sessionToken: String
-    ) async -> Result<ProfileView, RuntimeFailure> {
-        let cloud = cloud.absoluteString
-        return await act(ProfileView.self) { live in
-            Bridge.optional(profile) { profile in
-                cloud.withCString { cloud in
-                    sessionToken.withCString { token in
-                        amux_runtime_bind(live, profile, cloud, token)
-                    }
-                }
-            }
-        }
-    }
-
-    /// Starts a device-flow sign-in through the daemon's `InstallationService.SignIn`
-    /// RPC. `onCode` is called on the main actor with the browser approval code
-    /// (`verificationUriComplete` to open in the user's default browser).
-    /// Starting a new sign-in cancels any previous in-flight sign-in.
-    public func signIn(
-        _ profile: String?, cloud: URL? = nil,
-        onCode: @escaping @MainActor @Sendable (SignInCodeView) -> Void
-    ) async -> Result<ProfileView, RuntimeFailure> {
-        let cloud = cloud?.absoluteString
+    /// Starts an act on the runtime, on the core queue, and waits for the
+    /// step that answers it: the case's answer (`RuntimeAct` says each), or
+    /// why there is none. A sign-in's browser approval code goes to
+    /// `onSignInCode`, on the main actor, while it waits.
+    @discardableResult
+    public func act<T: Decodable & Sendable>(
+        _ act: RuntimeAct, as type: T.Type,
+        onSignInCode: (@MainActor @Sendable (SignInCodeView) -> Void)? = nil
+    ) async -> Result<T, RuntimeFailure> {
+        let act = Bridge.json(act)
         let text = await loop.answer(
-            { live in
-                Bridge.optional(profile) { profile in
-                    Bridge.optional(cloud) { cloud in
-                        amux_runtime_sign_in(live, profile, cloud)
-                    }
-                }
-            },
-            onSignInCode: onCode)
-        return Bridge.answer(ProfileView.self, text)
-    }
-
-    /// Cancels any in-flight device-flow sign-in started by `signIn`, closing
-    /// the daemon stream so polling stops immediately.
-    public func cancelSignIn() {
-        call(()) { amux_runtime_cancel_sign_in($0) }
-    }
-
-    /// Signs a profile out; it stays tied to its account.
-    public func signOut(_ profile: String) async -> Result<ProfileView, RuntimeFailure> {
-        await act(ProfileView.self) { live in
-            profile.withCString { amux_runtime_sign_out(live, $0) }
-        }
-    }
-
-    /// Every profile whose trust store holds a machine, oldest first.
-    public func trusting(_ host: HostId) async -> Result<[String], RuntimeFailure> {
-        let host = Bridge.json(host.bytes)
-        return await act([String].self) { live in
-            host.withCString { amux_runtime_trusting_profiles(live, $0) }
-        }
-    }
-
-    /// Opens pairing mode on a profile and answers the link its QR code
-    /// would carry. Only a driving build offers one.
-    public func offerPairing(_ profile: String) async -> Result<String, RuntimeFailure> {
-        await act(String.self) { live in
-            profile.withCString { amux_runtime_offer_pairing(live, $0) }
-        }
-    }
-
-    /// Every listed agent of the profile in front of somebody keeps a source
-    /// open; every other profile, and every profile when nil (the app in the
-    /// background), keeps one only for the chats that open.
-    public func listSources(of profile: String?) {
-        call(()) { live in Bridge.optional(profile) { amux_runtime_list_sources(live, $0) } }
-    }
-
-    /// Whether every listed agent of a profile keeps a source open now.
-    public func listsSources(_ profile: String) -> Bool {
-        call(false) { live in
-            profile.withCString { amux_runtime_source_policy_listed(live, $0) }
-        }
-    }
-
-    /// Hands over the whole set this phone's browser found on the network,
-    /// to every profile.
-    public func discovered(_ found: [Found]) {
-        call(()) { live in Bridge.json(found).withCString { amux_runtime_discovered(live, $0) } }
-    }
-
-    /// A bearer for a profile's account service, borrowed from the profile's
-    /// stored opaque session token.
-    public func accessToken(_ profile: String) async -> Result<Bearer, RuntimeFailure> {
-        await act(Bearer.self) { live in
-            profile.withCString { amux_runtime_access_token(live, $0) }
-        }
-    }
-
-    /// A profile's host id, which a notification for it is addressed to, as
-    /// the bridge carries it.
-    public func hostId(_ profile: String) async -> Result<[UInt8], RuntimeFailure> {
-        await act([UInt8].self) { live in
-            profile.withCString { amux_runtime_host_id(live, $0) }
-        }
-    }
-
-    /// Says whether a profile wants notifications, with the public key they
-    /// are sealed to, or nil to take the wish back. The runtime keeps it in
-    /// memory only, so it is said again at every start.
-    public func wantNotifications(
-        _ profile: String, key: [UInt8]?
-    ) async -> Result<Nothing, RuntimeFailure> {
-        await act(Nothing.self) { live in
-            profile.withCString { profile in
-                Bridge.json(key).withCString { amux_runtime_want_notifications(live, profile, $0) }
-            }
-        }
-    }
-
-    /// Asks the account service what a profile's account buys now, over its
-    /// relay link, so the relay's tier follows a purchase at once.
-    public func refreshEntitlement(_ profile: String) async -> Result<Nothing, RuntimeFailure> {
-        await act(Nothing.self) { live in
-            profile.withCString { amux_runtime_refresh_entitlement(live, $0) }
-        }
-    }
-
-    // MARK: - Settings
-
-    /// The installation's everyday settings, as its daemon keeps them.
-    public func settings() async -> Result<MachineSettings, RuntimeFailure> {
-        await act(MachineSettings.self) { amux_runtime_settings($0) }
-    }
-
-    /// Changes the installation's settings, each in force at once; answers
-    /// them as the change left them.
-    public func updateSettings(
-        _ change: SettingsChange
-    ) async -> Result<MachineSettings, RuntimeFailure> {
-        let change = Bridge.json(change)
-        return await act(MachineSettings.self) { live in
-            change.withCString { amux_runtime_update_settings(live, $0) }
-        }
-    }
-
-    /// A one-time link that signs the browser in to a profile's account and
-    /// opens `path` on its account service.
-    public func webSignInLink(
-        _ profile: String, path: String
-    ) async -> Result<String, RuntimeFailure> {
-        await act(String.self) { live in
-            profile.withCString { profile in
-                path.withCString { amux_runtime_web_sign_in_link(live, profile, $0) }
-            }
-        }
+            { live in act.withCString { amux_runtime_act(live, $0) } }, onSignInCode: onSignInCode)
+        return Bridge.answer(T.self, text)
     }
 
     // MARK: - The app's life
@@ -350,30 +176,6 @@ public final class Runtime: @unchecked Sendable {
             guard fed else { return .failure(Bridge.failure(error, otherwise: Bridge.stoppedReason)) }
             return .success(Nothing())
         } ?? .failure(RuntimeFailure(Bridge.stoppedReason))
-    }
-
-    // MARK: - Product analytics
-
-    /// Whether the published app may send product analytics, as the person
-    /// set it; off holds back what is waiting as well as what comes next.
-    public func setTelemetry(_ on: Bool) {
-        call(()) { amux_runtime_set_telemetry($0, on) }
-    }
-
-    /// Whether a dump one of amux's checks takes is sent to the profile's
-    /// account on its own, as the person set it.
-    public func setAutoReports(_ on: Bool) {
-        call(()) { amux_runtime_set_auto_reports($0, on) }
-    }
-
-    /// Records what only the app sees, on the profile it concerns, or on
-    /// every profile when nil.
-    public func record(_ event: UsageEvent, profile: String?) {
-        call(()) { live in
-            Bridge.optional(profile) { profile in
-                Bridge.json(event).withCString { amux_runtime_record(live, profile, $0) }
-            }
-        }
     }
 
     // MARK: - Profiles
@@ -401,16 +203,6 @@ public final class Runtime: @unchecked Sendable {
         }
         return try opened.get()
     }
-
-    // MARK: - Acts
-
-    /// Runs an act the library answers once with `{"Ok": T}` or
-    /// `{"Err": reason}`.
-    private func act<T: Decodable & Sendable>(
-        _ type: T.Type, _ start: @escaping @Sendable (OpaquePointer) -> UInt64
-    ) async -> Result<T, RuntimeFailure> {
-        Bridge.answer(T.self, await loop.answer { start($0) })
-    }
 }
 
 /// What moved in an open profile, as a step hands it over.
@@ -421,27 +213,11 @@ public enum Moved: Sendable {
     /// an offer gone is missing from the list.
     case signInOffers([SignInOfferView])
     /// The profile's setting up, once it is followed
-    /// (`Profile.watchOnboarding`).
+    /// (`ProfileRequest.watchOnboarding`).
     case onboarding(OnboardingState)
     /// The profile's pairing window, while one is held open
-    /// (`Profile.openPairing`).
+    /// (`ProfileAct.openPairing`).
     case pairing(PairingStatusView)
-}
-
-/// The shared rules of setting up, applied to steps the app holds.
-public enum Onboarding {
-    /// The step a run of setting up shows after `after` (from the start
-    /// when nil): the next still needed and, when the person came back to
-    /// finish, the next skipped too. Nil ends the run.
-    public static func next(
-        in state: OnboardingState, after: SetupStep?, finishing: Bool
-    ) -> SetupStep? {
-        Bridge.json(state).withCString { state in
-            Bridge.optional(after.map { Bridge.json($0) }) { after in
-                Bridge.read(SetupStep?.self, amux_onboarding_next(state, after, finishing)) ?? nil
-            }
-        }
-    }
 }
 
 /// One profile's fleet and chats, open while it is on screen.
@@ -487,187 +263,46 @@ public final class Profile: @unchecked Sendable {
         lock.withLock { open ? body(handle) : closed }
     }
 
-    // MARK: - The fleet
+    // MARK: - Requests
 
-    /// The fleet whole: home's sections, each family placed by its loudest
-    /// member, with the members of the families `toggleFamily` listed under
-    /// their heads, narrowed by the last `filter`; and every host, this
-    /// phone first. Every delta after it says what moved since.
-    public func fleetOpening() -> FleetDelta {
-        call(FleetDelta(hosts: nil, view: nil)) { live in
-            Bridge.read(FleetDelta.self, amux_fleet_opening(live)) ?? FleetDelta(hosts: nil, view: nil)
-        }
-    }
-
-    /// Lists a family's members under its head, or folds them away again;
-    /// the next delta lists them so.
-    public func toggleFamily(_ head: AgentKey) {
-        call(()) { live in
-            Bridge.json(head.agent).withCString { amux_fleet_toggle_family(live, $0) }
-        }
-    }
-
-    /// Narrows home's list to what `filter` keeps, as the next delta lists
-    /// it.
-    public func filter(_ filter: FleetFilter) {
-        call(()) { live in Bridge.json(filter).withCString { amux_fleet_filter(live, $0) } }
-    }
-
-    /// The app leaving (false) or returning to (true) the foreground: every
-    /// agent's stream closes, or reopens and catches up.
-    public func setForeground(_ foreground: Bool) {
-        call(()) { live in amux_profile_set_foreground(live, foreground) }
-    }
-
-    /// One agent's card, whether or not home lists it as a row: a folded
-    /// family's members have cards too.
-    public func card(_ agent: AgentKey) -> FleetCard? {
-        call(nil) { live in
-            Bridge.json(agent).withCString {
-                Bridge.read(FleetCard?.self, amux_fleet_card(live, $0))
-            } ?? nil
-        }
-    }
-
-    /// The family around an agent's chat: its parent and its children.
-    public func family(_ agent: AgentKey) -> FamilyHeader? {
-        call(nil) { live in
-            Bridge.json(agent).withCString {
-                Bridge.read(FamilyHeader?.self, amux_fleet_family(live, $0))
-            } ?? nil
-        }
-    }
-
-    /// What settling an agent costs, by the shared rule: whether to ask
-    /// first, and what to say.
-    public func settleWarning(_ agent: AgentKey) -> SettleWarning? {
-        call(nil) { live in
-            Bridge.json(agent).withCString {
-                Bridge.read(SettleWarning?.self, amux_fleet_settle_warning(live, $0))
-            } ?? nil
-        }
-    }
-
-    // MARK: - The profile
-
-    /// Whether every listed agent keeps a source open now.
-    public var listsSources: Bool { runtime.listsSources(id) }
-
-    /// Reaches and authenticates a machine; nothing is trusted until the
-    /// attempt is confirmed.
-    public func beginPair(_ request: PairRequest) async -> Result<PendingPair, RuntimeFailure> {
-        let request = Bridge.json(request)
-        return await act(PendingPair.self) { live in
-            request.withCString { amux_profile_begin_pair(live, $0) }
-        }
-    }
-
-    public func confirmPair(_ pending: PendingPair) async -> Result<Nothing, RuntimeFailure> {
-        let token = Bridge.json(pending.token)
-        return await act(Nothing.self) { live in
-            token.withCString { amux_profile_confirm_pair(live, $0) }
-        }
-    }
-
-    public func abandonPair(_ pending: PendingPair) async -> Result<Nothing, RuntimeFailure> {
-        let token = Bridge.json(pending.token)
-        return await act(Nothing.self) { live in
-            token.withCString { amux_profile_abandon_pair(live, $0) }
-        }
-    }
-
-    /// Offers a paired machine this profile's account: the person on this
-    /// phone consents for that machine. The offer stands until the machine
-    /// answers it.
-    public func offerSignIn(to host: HostId) async -> Result<Nothing, RuntimeFailure> {
-        let host = Bridge.json(host.bytes)
-        return await act(Nothing.self) { live in
-            host.withCString { amux_profile_offer_sign_in(live, $0) }
-        }
-    }
-
-    /// Answers a paired machine's offer of its account: accepting signs this
-    /// profile in to it, declining ends the offer.
-    public func answerSignInOffer(
-        from host: [UInt8], accept: Bool
-    ) async -> Result<SignInOfferOutcome, RuntimeFailure> {
-        let answer = Bridge.json(SignInAnswer(hostId: host, accept: accept))
-        return await act(SignInOfferOutcome.self) { live in
-            answer.withCString { amux_profile_answer_sign_in_offer(live, $0) }
-        }
-    }
-
-    // MARK: - Setting up
-
-    /// Follows the profile's setting up: `moved` hears the steps now and on
-    /// every change, until the profile closes.
-    public func watchOnboarding() {
-        call(()) { amux_profile_watch_onboarding($0) }
-    }
-
-    /// Tells the daemon what the person did with setting up, counted for
-    /// this app; answers the steps after it.
-    public func answerOnboarding(
-        _ answer: OnboardingAnswer
-    ) async -> Result<OnboardingState, RuntimeFailure> {
-        let answer = Bridge.json(answer)
-        return await act(OnboardingState.self) { live in
-            answer.withCString { amux_profile_answer_onboarding(live, $0) }
-        }
-    }
-
-    /// Opens a pairing window that takes the PIN or the QR code's secret,
-    /// replacing any open one, for `ttl` seconds (0 for the daemon's own);
-    /// `moved` hears its status until `closePairing`.
-    public func openPairing(ttl: UInt64) async -> Result<PairingWindowView, RuntimeFailure> {
-        await act(PairingWindowView.self) { amux_profile_open_pairing($0, ttl) }
-    }
-
-    /// Closes the pairing window and stops following it.
+    /// Asks the profile something it answers at once, as `ProfileRequest`
+    /// says of each case, and answers whether it did.
     @discardableResult
-    public func closePairing() async -> Result<Nothing, RuntimeFailure> {
-        await act(Nothing.self) { amux_profile_close_pairing($0) }
+    public func request(_ request: ProfileRequest) -> Result<Nothing, RuntimeFailure> {
+        self.request(request, as: Nothing.self)
     }
 
-    /// Stops trusting a machine, telling it so where it can be reached.
-    public func unpair(_ host: HostId) async -> Result<Nothing, RuntimeFailure> {
-        let host = Bridge.json(host.bytes)
-        return await act(Nothing.self) { live in
-            host.withCString { amux_profile_unpair(live, $0) }
+    /// Asks the profile or its fleet something it answers at once: the
+    /// case's answer (`ProfileRequest` says each), or why there is none, as
+    /// once the profile has closed.
+    public func request<T: Decodable & Sendable>(
+        _ request: ProfileRequest, as type: T.Type
+    ) -> Result<T, RuntimeFailure> {
+        let request = Bridge.json(request)
+        return call(.failure(RuntimeFailure(Bridge.stoppedReason))) { live in
+            Bridge.reply(T.self, request.withCString { amux_profile_request(live, $0) })
         }
     }
 
-    /// This phone's identity in the profile and the machines it trusts.
-    public func roster() async -> Result<Roster, RuntimeFailure> {
-        await act(Roster.self) { amux_profile_roster($0) }
-    }
-
-    /// A bearer for the profile's account service.
-    public func accessToken() async -> Result<Bearer, RuntimeFailure> {
-        await runtime.accessToken(id)
-    }
-
-    /// Asks the account service what the account buys now.
-    public func refreshEntitlement() async -> Result<Nothing, RuntimeFailure> {
-        await runtime.refreshEntitlement(id)
-    }
-
-    /// Writes a dump of this profile with the fleet's part and the record
-    /// of every chat on screen, and answers the bundle's directory: the
-    /// same bundle whether it is shared or sent with a report.
-    public func dump(reason: String) async -> Result<String, RuntimeFailure> {
-        await act(String.self) { live in
-            reason.withCString { amux_profile_dump(live, $0) }
-        }
+    /// Starts an act on the profile, on the core queue, and waits for the
+    /// step that answers it, after what it moved in the fleet: the case's
+    /// answer (`ProfileAct` says each), or why there is none.
+    @discardableResult
+    public func act<T: Decodable & Sendable>(
+        _ act: ProfileAct, as type: T.Type
+    ) async -> Result<T, RuntimeFailure> {
+        let act = Bridge.json(act)
+        return await ticketed(T.self) { live in act.withCString { amux_profile_act(live, $0) } }
     }
 
     /// Writes a person's report around the dump `upload` names and sends it
     /// to the profile's account; answers where it is kept, and the receipt
-    /// or why it was not sent.
+    /// or why it was not sent. A call of its own, not a `ProfileAct`: the
+    /// frame crosses as bytes, as an attachment's do.
     public func submitReport(_ upload: ReportUpload) async -> Result<ReportSent, RuntimeFailure> {
         let header = String(decoding: upload.header, as: UTF8.self)
         let (path, frame) = (upload.path, upload.frame)
-        return await act(ReportSent.self) { live in
+        return await ticketed(ReportSent.self) { live in
             path.withCString { path in
                 header.withCString { header in
                     frame.withUnsafeBytes { bytes in
@@ -677,73 +312,6 @@ public final class Profile: @unchecked Sendable {
                     }
                 }
             }
-        }
-    }
-
-    // MARK: - Agents
-
-    public func createAgent(_ agent: NewAgent) async -> Result<AgentKey, RuntimeFailure> {
-        let agent = Bridge.json(agent)
-        return await act(AgentKey.self) { live in
-            agent.withCString { amux_profile_create_agent(live, $0) }
-        }
-    }
-
-    /// What a provider offers on a host with no agent running there: what a
-    /// new agent picks its model, effort, permission and mode from.
-    public func hostCatalogue(
-        on host: HostId, provider: String
-    ) async -> Result<Catalogue, RuntimeFailure> {
-        let (host, provider) = (Bridge.json(host.bytes), Bridge.json(provider))
-        return await act(Catalogue.self) { live in
-            host.withCString { host in
-                provider.withCString { amux_profile_host_catalogue(live, host, $0) }
-            }
-        }
-    }
-
-    /// Where a host offers to start an agent, matching `query`.
-    public func directories(
-        on host: HostId, matching query: String, limit: UInt32
-    ) async -> Result<Directories, RuntimeFailure> {
-        let host = Bridge.json(host.bytes)
-        return await act(Directories.self) { live in
-            host.withCString { host in
-                query.withCString { amux_profile_directories(live, host, $0, limit) }
-            }
-        }
-    }
-
-    /// Pins a folder among a host's repositories, or unpins it.
-    public func pinFolder(
-        _ path: String, on host: HostId, pinned: Bool
-    ) async -> Result<Nothing, RuntimeFailure> {
-        let host = Bridge.json(host.bytes)
-        return await act(Nothing.self) { live in
-            host.withCString { host in
-                path.withCString { amux_profile_pin_folder(live, host, $0, pinned) }
-            }
-        }
-    }
-
-    public func act(_ act: AgentAct, on agent: AgentKey) async -> Result<Nothing, RuntimeFailure> {
-        let (agent, act) = (Bridge.json(agent), Bridge.json(act))
-        return await self.act(Nothing.self) { live in
-            agent.withCString { agent in
-                act.withCString { amux_profile_agent_act(live, agent, $0) }
-            }
-        }
-    }
-
-    /// What deleting an agent does to its workspace, from facts that are
-    /// current, or nil when the workspace stays. The uncommitted changes of
-    /// an agent with no process are only known to its host, which is asked
-    /// first, so this can take a moment; a host that cannot say answers
-    /// `.unknown`.
-    public func deleteWarning(_ agent: AgentKey) async -> Result<DeleteWarning?, RuntimeFailure> {
-        let agent = Bridge.json(agent)
-        return await act(DeleteWarning?.self) { live in
-            agent.withCString { amux_profile_delete_warning(live, $0) }
         }
     }
 
@@ -771,7 +339,7 @@ public final class Profile: @unchecked Sendable {
 
     // MARK: - Acts
 
-    private func act<T: Decodable & Sendable>(
+    private func ticketed<T: Decodable & Sendable>(
         _ type: T.Type, _ start: @escaping @Sendable (OpaquePointer) -> UInt64
     ) async -> Result<T, RuntimeFailure> {
         Bridge.answer(T.self, await loop.answer { [self] _ in call(nil) { start($0) } })
@@ -1028,12 +596,6 @@ public enum Bridge {
         return RuntimeFailure(reason)
     }
 
-    /// Passes a string the library may take as null.
-    static func optional<T>(_ text: String?, _ body: (UnsafePointer<CChar>?) -> T) -> T {
-        guard let text else { return body(nil) }
-        return text.withCString { body($0) }
-    }
-
     static func json<T: Encodable>(_ value: T) -> String {
         guard let data = try? JSONEncoder().encode(value) else { return "null" }
         return String(decoding: data, as: UTF8.self)
@@ -1045,6 +607,16 @@ public enum Bridge {
         defer { amux_string_free(text) }
         let data = Data(bytesNoCopy: text, count: strlen(text), deallocator: .none)
         return try? JSONDecoder().decode(T.self, from: data)
+    }
+
+    /// A request's `{"Ok": T}` or `{"Err": reason}`, as the library returned
+    /// it, freed.
+    static func reply<T: Decodable & Sendable>(
+        _ type: T.Type, _ text: UnsafeMutablePointer<CChar>?
+    ) -> Result<T, RuntimeFailure> {
+        guard let text else { return .failure(RuntimeFailure("the library answered nothing")) }
+        defer { amux_string_free(text) }
+        return answer(T.self, String(cString: text))
     }
 
     /// What an act answers once the runtime has stopped, in the library's
@@ -1063,11 +635,6 @@ public enum Bridge {
         case .ok(let value): return .success(value)
         case .err(let reason): return .failure(RuntimeFailure(reason))
         }
-    }
-
-    /// An act's JSON that is the value itself, not an answer.
-    static func value<T: Decodable & Sendable>(_ type: T.Type, _ text: String) -> T? {
-        try? JSONDecoder().decode(T.self, from: Data(text.utf8))
     }
 
     private enum Answer<T: Decodable>: Decodable {

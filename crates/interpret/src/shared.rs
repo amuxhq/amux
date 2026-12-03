@@ -302,79 +302,57 @@ impl OpenTurn {
     }
 }
 
-/// How an item stands toward its turn's answer, read from its body.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Reading {
-    /// The agent's words to the person: part of the answer once the kind
-    /// notes it complete.
-    Reply,
-    /// Thinking, or what no client draws: it neither is the answer nor
-    /// ends it.
-    Quiet,
-    /// Anything else: the reply before it is not the turn's last stretch
-    /// if more follows.
-    Other,
+/// Whether an item of the kind numbered `kind`, read from its body, ends
+/// the stretch of reply written before it: anything but the agent's words
+/// to the person, its thinking, and what no client draws. The reply before
+/// it is then not the turn's last stretch if more follows. The test kind
+/// writes Claude's bodies under no kind.
+pub(crate) fn breaks_reply(kind: i32, body: &[u8]) -> bool {
+    match wire::Kind::try_from(kind) {
+        Ok(wire::Kind::Codex) => codex_breaks_reply(body),
+        Ok(wire::Kind::Acp) => acp_breaks_reply(body),
+        _ => claude_breaks_reply(body),
+    }
 }
 
-impl Reading {
-    /// The reading of an item of the kind numbered `kind`. The test kind
-    /// writes Claude's bodies under no kind.
-    pub(crate) fn of(kind: i32, body: &[u8]) -> Self {
-        match wire::Kind::try_from(kind) {
-            Ok(wire::Kind::Codex) => Self::codex(body),
-            Ok(wire::Kind::Acp) => Self::acp(body),
-            _ => Self::claude(body),
-        }
+fn claude_breaks_reply(body: &[u8]) -> bool {
+    use wire::claude_item::Kind;
+    use wire::claude_tool_input::Of;
+    let Ok(item) = wire::ClaudeItem::decode(body) else {
+        return true;
+    };
+    match item.kind {
+        Some(Kind::Message(_) | Kind::Thinking(_)) => false,
+        Some(Kind::Status(status)) => status.status() == wire::ClaudeStatusKind::Compacting,
+        Some(Kind::Tool(tool)) => !matches!(
+            tool.input.as_ref().and_then(|input| input.of.as_ref()),
+            Some(Of::TaskList(_))
+        ),
+        _ => true,
     }
+}
 
-    fn claude(body: &[u8]) -> Self {
-        use wire::claude_item::Kind;
-        use wire::claude_tool_input::Of;
-        let Ok(item) = wire::ClaudeItem::decode(body) else {
-            return Self::Other;
-        };
-        match item.kind {
-            Some(Kind::Message(_)) => Self::Reply,
-            Some(Kind::Thinking(_)) => Self::Quiet,
-            Some(Kind::Status(status)) if status.status() != wire::ClaudeStatusKind::Compacting => {
-                Self::Quiet
-            }
-            Some(Kind::Tool(tool))
-                if matches!(
-                    tool.input.as_ref().and_then(|input| input.of.as_ref()),
-                    Some(Of::TaskList(_))
-                ) =>
-            {
-                Self::Quiet
-            }
-            _ => Self::Other,
-        }
-    }
+fn codex_breaks_reply(body: &[u8]) -> bool {
+    use wire::codex_item::Kind;
+    let Ok(item) = wire::CodexItem::decode(body) else {
+        return true;
+    };
+    !matches!(
+        item.kind,
+        Some(Kind::Message(_) | Kind::Reasoning(_) | Kind::SafetyCheck(_))
+    )
+}
 
-    fn codex(body: &[u8]) -> Self {
-        use wire::codex_item::Kind;
-        let Ok(item) = wire::CodexItem::decode(body) else {
-            return Self::Other;
-        };
-        match item.kind {
-            Some(Kind::Message(_)) => Self::Reply,
-            Some(Kind::Reasoning(_) | Kind::SafetyCheck(_)) => Self::Quiet,
-            _ => Self::Other,
-        }
-    }
-
-    fn acp(body: &[u8]) -> Self {
-        use wire::acp_item::Kind;
-        let Ok(item) = wire::AcpItem::decode(body) else {
-            return Self::Other;
-        };
-        match item.kind {
-            Some(Kind::Message(_)) => Self::Reply,
-            Some(Kind::Thought(_)) => Self::Quiet,
-            // A question tool's call is drawn by its ask's row.
-            Some(Kind::Tool(tool)) if !tool.ask_item_key.is_empty() => Self::Quiet,
-            _ => Self::Other,
-        }
+fn acp_breaks_reply(body: &[u8]) -> bool {
+    use wire::acp_item::Kind;
+    let Ok(item) = wire::AcpItem::decode(body) else {
+        return true;
+    };
+    match item.kind {
+        Some(Kind::Message(_) | Kind::Thought(_)) => false,
+        // A question tool's call is drawn by its ask's row.
+        Some(Kind::Tool(tool)) => tool.ask_item_key.is_empty(),
+        _ => true,
     }
 }
 
@@ -476,7 +454,7 @@ impl TurnCounter {
     /// The stamp of an item under `key` written now that the step does not
     /// already hold: the running turn's id, which takes the key, or 0
     /// between turns and for a key first written between them.
-    pub(crate) fn stamp(&mut self, key: &str, reading: impl FnOnce() -> Reading) -> u64 {
+    pub(crate) fn stamp(&mut self, key: &str, breaks_reply: impl FnOnce() -> bool) -> u64 {
         let Some(turn) = &mut self.current else {
             self.loose.insert(key.to_owned());
             return 0;
@@ -486,7 +464,7 @@ impl TurnCounter {
         }
         if turn.keys.insert(key.to_owned()) {
             turn.first.get_or_insert_with(|| key.to_owned());
-            if reading() == Reading::Other && !turn.answer.is_empty() {
+            if !turn.answer.is_empty() && breaks_reply() {
                 turn.answer_closed = true;
             }
         }
@@ -500,13 +478,15 @@ impl TurnCounter {
     }
 
     /// Ends the running turn at `now_ms` as `outcome`, with the failure's
-    /// or the exit's words: its end record goes in the step, whole. The
-    /// turn as it ran and its record are returned; None when none ran.
+    /// words or the incarnation end it exited under: its end record goes in
+    /// the step, whole. The turn as it ran and its record are returned;
+    /// None when none ran.
     pub(crate) fn end(
         &mut self,
         now_ms: i64,
         outcome: wire::TurnOutcome,
         detail: Option<String>,
+        exit: Option<wire::IncarnationEnd>,
     ) -> Option<(OpenTurn, wire::Turn)> {
         let mut turn = self.current.take()?;
         let outcome = match turn.replied.take() {
@@ -537,6 +517,7 @@ impl TurnCounter {
             } else {
                 body.encode_to_vec()
             },
+            exit,
             ..Default::default()
         };
         self.records.push(record.clone());
@@ -776,7 +757,7 @@ impl Lane<'_> {
             (Some(turn), _) | (None, Some(turn)) => turn,
             (None, None) => self
                 .turns
-                .stamp(&draft.key, || Reading::of(kind, &draft.body)),
+                .stamp(&draft.key, || breaks_reply(kind, &draft.body)),
         };
         let item = Item {
             key: draft.key,
@@ -1018,6 +999,10 @@ pub struct Report<'a> {
     pub sign_in: Option<wire::SignIn>,
     /// The provider's id for the conversation.
     pub conversation: Option<&'a str>,
+    /// How full the context window is; unknown until the provider says.
+    pub context: Option<wire::ContextMeter>,
+    /// The provider's tool servers and how each stands.
+    pub tool_servers: Vec<wire::ToolServer>,
 }
 
 /// The last [`Report`], as the snapshot's envelope says it.
@@ -1031,6 +1016,10 @@ struct Reported {
     sign_in: Option<wire::SignIn>,
     #[serde(default)]
     conversation: Option<String>,
+    #[serde(default, with = "serde_pb::opt_msg")]
+    context: Option<wire::ContextMeter>,
+    #[serde(default, with = "serde_pb::msgs")]
+    tool_servers: Vec<wire::ToolServer>,
 }
 
 /// What a provider process holds that a kill and resume would lose or cut
@@ -1117,7 +1106,7 @@ impl<A: OpenAsk> Shared<A> {
             housekept: false,
             subagents: BTreeMap::new(),
             subagent_turns: BTreeMap::new(),
-            capabilities: fixed_capabilities(kind),
+            capabilities: wire::AgentCapabilities::fixed(kind),
             reported: Reported::default(),
             continued: None,
             watch: Watch::default(),
@@ -1134,12 +1123,15 @@ impl<A: OpenAsk> Shared<A> {
         // process was gone before the interpreter saw it exit, and a new
         // provider process cannot carry on the old one's work. So did the
         // run of each subagent it never ended.
-        if self.close_turn(wire::TurnOutcome::Exited, None).is_some() {
+        if self
+            .close_turn(wire::TurnOutcome::Exited, None, None)
+            .is_some()
+        {
             self.busy = false;
         }
         let now_ms = self.now_ms;
         for turns in self.subagent_turns.values_mut() {
-            turns.end(now_ms, wire::TurnOutcome::Exited, None);
+            turns.end(now_ms, wire::TurnOutcome::Exited, None, None);
         }
         self.stopping = false;
         self.leaving = false;
@@ -1160,7 +1152,7 @@ impl<A: OpenAsk> Shared<A> {
         // new process's handshake.
         if let Some(fixed) = wire::Kind::try_from(self.kind)
             .ok()
-            .and_then(fixed_capabilities)
+            .and_then(wire::AgentCapabilities::fixed)
         {
             self.capabilities = Some(fixed);
         }
@@ -1181,7 +1173,7 @@ impl<A: OpenAsk> Shared<A> {
             .bootstrap
             .as_ref()
             .and_then(|bootstrap| bootstrap.of.as_ref())
-            && submission.continued
+            && wire::experimental::continued(&submission.experimental)
         {
             self.continued = Some(submission.input_id.clone());
         }
@@ -1212,9 +1204,14 @@ impl<A: OpenAsk> Shared<A> {
     /// The item body of the prompt `input_id` names: a continuation when it
     /// is the one this incarnation was resumed with, which nobody sent.
     pub fn prompt(&self, input_id: &[u8]) -> wire::Prompt {
-        wire::Prompt {
-            continued: self.continued.as_deref() == Some(input_id),
+        let mut prompt = wire::Prompt::default();
+        if self.continued.as_deref() == Some(input_id) {
+            wire::experimental::CONTINUATION.put(
+                &mut prompt.experimental,
+                &wire::experimental::SuspensionContinuation {},
+            );
         }
+        prompt
     }
 
     /// The first journal frame: a Snapshot, phase starting, the body at the
@@ -1426,6 +1423,12 @@ impl<A: OpenAsk> Shared<A> {
             ),
             conversation: self.reported.conversation.clone(),
             jobs: Some(self.jobs()),
+            context: Some(
+                self.reported
+                    .context
+                    .unwrap_or_else(crate::unknown::context_meter),
+            ),
+            tool_servers: self.reported.tool_servers.clone(),
             experimental: Default::default(),
         };
         let changed = self.last_snapshot.as_ref().is_none_or(|last| {
@@ -1442,8 +1445,9 @@ impl<A: OpenAsk> Shared<A> {
 
     /// Says on the snapshot's envelope what every kind says of its session
     /// the same way: its model, effort, permission and mode by its
-    /// catalogue's values, the model's name as a person reads it, its sign-in and the
-    /// provider's id for its conversation.
+    /// catalogue's values, the model's name as a person reads it, its sign-in, the
+    /// provider's id for its conversation, its context meter and its tool
+    /// servers.
     pub fn report(&mut self, said: Report<'_>) {
         let known =
             |value: Option<&str>| value.filter(|value| !value.is_empty()).map(str::to_owned);
@@ -1458,6 +1462,8 @@ impl<A: OpenAsk> Shared<A> {
             model_name: said.model_name,
             sign_in: said.sign_in,
             conversation: known(said.conversation),
+            context: said.context,
+            tool_servers: said.tool_servers,
         };
     }
 
@@ -1838,7 +1844,7 @@ impl<A: OpenAsk> Shared<A> {
             attachments: prompt.attachments,
             steer: false,
             sender: Some(sender),
-            continued: false,
+            experimental: Default::default(),
         };
         if self.ready() && self.queue.is_empty() {
             self.mark_submitted(&entry.input_id);
@@ -1946,11 +1952,9 @@ impl<A: OpenAsk> Shared<A> {
     /// the queue.
     pub fn withdraw(&mut self, emit: &mut Emit, input_id: &[u8], target: &[u8]) {
         // amux's own continuation is nobody's to take back.
-        let continued = self
-            .queue
-            .entries()
-            .iter()
-            .any(|entry| entry.continued && entry.input_id == target);
+        let continued = self.queue.entries().iter().any(|entry| {
+            wire::experimental::continued(&entry.experimental) && entry.input_id == target
+        });
         if continued {
             self.reject(emit, input_id, Refusal::Unsupported);
         } else if self.queue.withdraw(target) {
@@ -1989,7 +1993,7 @@ impl<A: OpenAsk> Shared<A> {
                 .and_then(|sender| sender.value.as_ref()),
             Some(sender::Value::Person(_))
         );
-        if !running || !from_person || waiting.continued {
+        if !running || !from_person || wire::experimental::continued(&waiting.experimental) {
             self.reject(emit, input_id, Refusal::Unsupported);
             return None;
         }
@@ -2265,7 +2269,7 @@ impl<A: OpenAsk> Shared<A> {
             _ if stopping => wire::TurnOutcome::Stopped,
             _ => outcome,
         };
-        let turn = self.close_turn(outcome, detail)?;
+        let turn = self.close_turn(outcome, detail, None)?;
         emit.step.report = Some(TurnReport {
             turn_id: turn.id,
             // Marked by the agent process, which alone knows whether the
@@ -2281,8 +2285,9 @@ impl<A: OpenAsk> Shared<A> {
         &mut self,
         outcome: wire::TurnOutcome,
         detail: Option<String>,
+        exit: Option<wire::IncarnationEnd>,
     ) -> Option<wire::Turn> {
-        let (turn, record) = self.turn.end(self.now_ms, outcome, detail)?;
+        let (turn, record) = self.turn.end(self.now_ms, outcome, detail, exit)?;
         opener_first(&mut self.watch, &turn);
         Some(record)
     }
@@ -2309,16 +2314,15 @@ impl<A: OpenAsk> Shared<A> {
     /// written: no model turn happened, and no parent hears of it.
     pub fn turn_abandoned(&mut self) {
         self.busy = false;
-        self.close_turn(wire::TurnOutcome::Completed, None);
+        self.close_turn(wire::TurnOutcome::Completed, None, None);
     }
 
     /// The provider is gone as the incarnation ends for `end`: no turn runs
     /// and nothing is submitted. A turn an agent's stop cut short ends
     /// stopped, as the person's stop it is, and a turn cut short otherwise
     /// ends as exited with no report (the daemon reports the incarnation
-    /// failed) and carries only the exit's own words ("exit code 1"): every
-    /// client names the provider that exited itself, as it does for a turn
-    /// the store ends with the row's exit words. A suspension, or the provider's own end
+    /// failed) and carries the end, which clients word as they word a turn
+    /// the store ends for a killed process. A suspension, or the provider's own end
     /// once it had started with no turn under way and no provider subagent
     /// running, leaves the agent idle rather than starting, so its row says
     /// whether work was cut off. A subagent still running is the agent's
@@ -2332,8 +2336,7 @@ impl<A: OpenAsk> Shared<A> {
         let open = if end.cause == ExitCause::Stopped as i32 {
             self.exited(wire::TurnOutcome::Stopped, None)
         } else {
-            let words = end.detail.clone().filter(|detail| !detail.is_empty());
-            self.exited(wire::TurnOutcome::Exited, words)
+            self.exited(wire::TurnOutcome::Exited, Some(end.clone()))
         };
         self.ended_idle = end.cause == ExitCause::Suspended as i32 || own && idle && open.is_none();
         open
@@ -2380,8 +2383,12 @@ impl<A: OpenAsk> Shared<A> {
     }
 
     /// The provider is gone: no turn runs and nothing is submitted. The
-    /// turn it cut short ends with `outcome` and the exit's words.
-    fn exited(&mut self, outcome: wire::TurnOutcome, words: Option<String>) -> Option<wire::Turn> {
+    /// turn it cut short ends with `outcome` and the incarnation's `end`.
+    fn exited(
+        &mut self,
+        outcome: wire::TurnOutcome,
+        end: Option<wire::IncarnationEnd>,
+    ) -> Option<wire::Turn> {
         self.watch.exited = true;
         self.started = false;
         // A clean exit stops its jobs; a provider killed alone may orphan
@@ -2394,7 +2401,7 @@ impl<A: OpenAsk> Shared<A> {
         self.idle_since_ms = None;
         self.submitted.clear();
         self.queue.drop_steered();
-        self.close_turn(outcome, words)
+        self.close_turn(outcome, None, end)
     }
 
     /// A one-shot agent may exit: no turn running, nothing queued, no
@@ -2610,7 +2617,6 @@ pub fn sent_message(arguments_json: &[u8], outcome: SendOutcome<'_>) -> (String,
     let mut body = AgentMessage {
         kind: wire::EnvelopeKind::Message as i32,
         to: field("to"),
-        context: field("context").into_bytes(),
         send_state: wire::SendState::Sending as i32,
         ..Default::default()
     };
@@ -2862,10 +2868,7 @@ fn ended_words(end: Option<&wire::IncarnationEnd>) -> String {
         Ok(ExitCause::Suspended) => "suspended",
         Ok(ExitCause::Unspecified) | Err(_) => "ended",
     };
-    match end
-        .and_then(|end| end.detail.as_deref())
-        .filter(|detail| !detail.is_empty())
-    {
+    match end.and_then(wire::IncarnationEnd::words) {
         Some(detail) => format!("{words}: {detail}"),
         None => words.to_owned(),
     }
@@ -2885,7 +2888,6 @@ pub fn agent_message_body(envelope: &Envelope) -> AgentMessage {
     AgentMessage {
         kind: kind as i32,
         from: envelope.from.clone(),
-        context: envelope.context.clone().unwrap_or_default(),
         ..Default::default()
     }
 }
@@ -2899,7 +2901,7 @@ fn queued_from_bootstrap(bootstrap: &Bootstrap) -> Option<QueuedInput> {
             attachments: attachments(envelope).to_vec(),
             steer: false,
             sender: envelope.from.clone(),
-            continued: false,
+            experimental: Default::default(),
         },
         bootstrap::Of::Prompt(submission) => {
             let prompt = submission.prompt.as_ref()?;
@@ -2909,7 +2911,7 @@ fn queued_from_bootstrap(bootstrap: &Bootstrap) -> Option<QueuedInput> {
                 attachments: prompt.attachments.clone(),
                 steer: false,
                 sender: Some(person()),
-                continued: submission.continued,
+                experimental: submission.experimental.clone(),
             }
         }
     })
@@ -3048,18 +3050,6 @@ pub(crate) fn subagent_capabilities(stops_job: bool) -> wire::AgentCapabilities 
     wire::AgentCapabilities {
         stops_job,
         ..wire::AgentCapabilities::default()
-    }
-}
-
-/// What every agent of `kind` can do, for the kinds whose agents are all
-/// alike: Claude and Codex. None for an ACP agent, whose interpreter
-/// says it from its program's handshake. The interpreter runs on the
-/// agent's own host, so it says what the agent can do there.
-fn fixed_capabilities(kind: wire::Kind) -> Option<wire::AgentCapabilities> {
-    match kind {
-        wire::Kind::Claude => Some(wire::AgentCapabilities::claude()),
-        wire::Kind::Codex => Some(wire::AgentCapabilities::codex()),
-        wire::Kind::Acp | wire::Kind::Unspecified => None,
     }
 }
 
@@ -3235,7 +3225,7 @@ mod tests {
                         text: "Review the parser".into(),
                         ..Default::default()
                     }),
-                    continued: false,
+                    experimental: Default::default(),
                 })),
             }),
             ..Default::default()
@@ -3395,15 +3385,14 @@ mod tests {
         let mut emit = Emit::default();
         let end = wire::IncarnationEnd {
             cause: wire::ExitCause::ProviderExited as i32,
-            detail: Some("exit code 1".into()),
+            exit_code: Some(1),
+            ..Default::default()
         };
         let turn = shared.provider_exited_as(&end).unwrap();
         assert_eq!(turn.outcome, wire::TurnOutcome::Exited as i32);
-        // The exit's own words: a client names the provider that exited.
-        assert_eq!(
-            wire::TurnBody::decode(turn.body.as_slice()).unwrap().detail,
-            "exit code 1"
-        );
+        // The end itself, which clients word: no words in the body.
+        assert_eq!(turn.exit.as_ref(), Some(&end));
+        assert!(turn.body.is_empty());
         assert!(
             shared
                 .turn_ended(&mut emit, wire::TurnOutcome::Completed, None)
@@ -3424,6 +3413,7 @@ mod tests {
         let end = wire::IncarnationEnd {
             cause: wire::ExitCause::Stopped as i32,
             detail: None,
+            ..Default::default()
         };
         let turn = shared.provider_exited_as(&end).unwrap();
         assert_eq!(turn.outcome, wire::TurnOutcome::Stopped as i32);
@@ -3513,6 +3503,7 @@ mod tests {
             end: wire::IncarnationEnd {
                 cause: wire::ExitCause::Finished as i32,
                 detail: None,
+                ..Default::default()
             },
             outcome: wire::TurnOutcome::Completed,
         });
@@ -3542,6 +3533,7 @@ mod tests {
         let stopped = wire::IncarnationEnd {
             cause: wire::ExitCause::Stopped as i32,
             detail: None,
+            ..Default::default()
         };
         for expected in [1, 2] {
             let mut emit = Emit::default();
@@ -3745,7 +3737,7 @@ mod tests {
                         text: "Run the first thing".into(),
                         ..Default::default()
                     }),
-                    continued: false,
+                    experimental: Default::default(),
                 })),
             }),
             ..Default::default()

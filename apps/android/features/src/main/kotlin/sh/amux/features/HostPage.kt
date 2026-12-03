@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import sh.amux.design.AmuxGround
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
+import sh.amux.values.HostGroup
 import sh.amux.values.HostView
 import sh.amux.values.Offline
 import sh.amux.values.Reach
@@ -82,7 +83,6 @@ object HostPageTags {
 data class HostPageState(
     val host: HostView? = null,
     val fingerprint: String? = null,
-    val isConnecting: Boolean = false,
     val foundButUnreachable: Boolean = false,
     val wentOfflineAtMs: Long? = null,
     val nowMs: Long = 0L,
@@ -192,7 +192,7 @@ fun HostPage(
                         )
                     }
 
-                    if (host.reachGroup() == HostReachGroup.Away && state.accountPro != true) {
+                    if (host.group == HostGroup.Away && state.accountPro != true) {
                         val subscribeSpoken = stringResource(R.string.host_page_subscribe_spoken, host.name)
                         AmuxActionButton(
                             label = stringResource(R.string.host_page_subscribe),
@@ -535,16 +535,15 @@ private fun CopyableMonoRow(
 }
 
 @Composable
-private fun hostReachLine(host: HostView, state: HostPageState, clock: ElapsedClock): String = when (host.reachGroup()) {
-    // A direct path on the network both are on reads Local; a direct one
-    // across networks, as over Tailscale, reads Direct.
-    HostReachGroup.OnThisNetwork -> stringResource(
-        if (host.sameNetwork) R.string.host_page_reach_local else R.string.host_page_reach_direct,
-    )
-    HostReachGroup.ThroughTheRelay -> stringResource(R.string.host_page_reach_relay)
-    HostReachGroup.Away -> stringResource(R.string.host_page_reach_away)
-    HostReachGroup.Offline -> when {
-        state.isConnecting -> stringResource(R.string.host_page_reach_connecting)
+private fun hostReachLine(host: HostView, state: HostPageState, clock: ElapsedClock): String = when (host.group) {
+    HostGroup.Local -> stringResource(R.string.host_page_reach_local)
+    HostGroup.Direct -> stringResource(R.string.host_page_reach_direct)
+    HostGroup.Ssh -> stringResource(R.string.host_page_reach_ssh)
+    HostGroup.Relayed -> stringResource(R.string.host_page_reach_relay)
+    HostGroup.ThisDevice, HostGroup.Online -> stringResource(R.string.host_page_reach_online)
+    HostGroup.Connecting -> stringResource(R.string.host_page_reach_connecting)
+    HostGroup.Away -> stringResource(R.string.host_page_reach_away)
+    HostGroup.Offline -> when {
         host.reach == Reach.Offline(Offline.Revoked) -> stringResource(R.string.host_page_reach_revoked)
         host.reach == Reach.Offline(Offline.SignedOut) -> stringResource(R.string.host_page_reach_signed_out)
         else -> {
@@ -561,10 +560,14 @@ private fun hostReachLine(host: HostView, state: HostPageState, clock: ElapsedCl
 }
 
 @Composable
-private fun hostReachMeaning(host: HostView, state: HostPageState): String? = when (host.reachGroup()) {
-    HostReachGroup.OnThisNetwork, HostReachGroup.ThroughTheRelay -> null
-    HostReachGroup.Away -> stringResource(R.string.host_page_meaning_away)
-    HostReachGroup.Offline -> when {
+private fun hostReachMeaning(host: HostView, state: HostPageState): String? = when (host.group) {
+    // Still being dialled, it most likely answers in a moment: nothing about
+    // its agents is worth saying yet.
+    HostGroup.ThisDevice, HostGroup.Local, HostGroup.Direct, HostGroup.Ssh, HostGroup.Relayed, HostGroup.Online,
+    HostGroup.Connecting,
+    -> null
+    HostGroup.Away -> stringResource(R.string.host_page_meaning_away)
+    HostGroup.Offline -> when {
         host.reach == Reach.Offline(Offline.Revoked) -> null
         state.foundButUnreachable -> stringResource(R.string.host_page_meaning_unreachable)
         else -> stringResource(R.string.host_page_meaning_offline)

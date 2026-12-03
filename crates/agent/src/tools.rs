@@ -466,7 +466,6 @@ impl Server {
     async fn send(&self, arguments: &Value) -> Answer {
         let to = required(arguments, "to")?;
         let text = required(arguments, "text")?;
-        let context = arguments["context"].as_str().map(|context| context.into());
         let recipient = self.resolve(&to).await?;
         let host = host_of(&recipient.host_id)?;
         // A file the model attached (the attach tool's element) travels as
@@ -482,7 +481,6 @@ impl Server {
         let request = SendMessageRequest {
             id: Uuid::new_v4().as_bytes().to_vec(),
             agent_id: recipient.agent_id,
-            context,
             message: Some(wire::MessageBody {
                 text: positioned.text,
                 attachments: positioned.attachments,
@@ -553,7 +551,7 @@ impl Server {
             initial_prompt: Some(PromptSubmission {
                 input_id: uuid::Uuid::new_v4().as_bytes().to_vec(),
                 prompt: Some(prompt),
-                continued: false,
+                experimental: Default::default(),
             }),
             new_workspace,
             fork,
@@ -1081,25 +1079,21 @@ fn exit_words(agent: &Agent) -> Option<String> {
         ExitCause::Unspecified => None,
         known => Some(word(known.as_str_name(), "EXIT_CAUSE_")),
     };
-    let detail = agent
-        .exit_detail()
-        .filter(|detail| !detail.is_empty())
-        .map(str::to_owned);
+    let detail = agent.exit_words();
     match (cause, detail) {
         (Some(cause), Some(detail)) => Some(format!("{cause}: {detail}")),
         (cause, detail) => cause.or(detail),
     }
 }
 
-/// Refuses a provider id no agent can have. Claude, Codex, and any other
-/// id is an ACP agent's, which only the host it runs on knows whether it
-/// offers, so that host refuses one it does not. The host checks the model
-/// and effort against what it offers.
+/// Refuses a provider id no agent can have. Claude's and Codex's ids are
+/// shaped as any other, which is an ACP agent's: only the host it runs on
+/// knows whether it offers one, so that host refuses one it does not. The
+/// host checks the model and effort against what it offers.
 fn agent_named(id: &str) -> Result<(), Refusal> {
-    match id {
-        wire::agents::CLAUDE | wire::agents::CODEX => Ok(()),
-        _ if wire::agents::shape_problem(id).is_none() => Ok(()),
-        _ => Err(format!(
+    match wire::agents::shape_problem(id) {
+        None => Ok(()),
+        Some(_) => Err(format!(
             "no agent {id:?}; use claude, codex or another agent a host offers, by the id list_hosts lists"
         )
         .into()),
@@ -1284,7 +1278,6 @@ fn definitions() -> Value {
         { "name": wire::MESSAGE_TOOL, "description": SEND, "inputSchema": object(json!({
             "to": { "type": "string", "description": "The recipient agent's name." },
             "text": { "type": "string" },
-            "context": { "type": "string", "description": "An optional thread label the recipient sees with the message." },
           }), &["to", "text"]) },
         { "name": wire::AGENTS_TOOL, "description": AGENTS, "inputSchema": object(json!({}), &[]),
           "annotations": read_only },

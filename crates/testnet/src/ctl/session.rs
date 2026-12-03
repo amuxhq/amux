@@ -436,9 +436,7 @@ pub(crate) fn down(folder: &Folder) -> Result<Outcome, String> {
             std::thread::sleep(Duration::from_millis(100));
         }
         if serve.alive() {
-            let census = os::process::descendants(serve.pid());
-            let _ = serve.kill();
-            os::process::kill_descendants(&census);
+            let _ = serve.kill_tree();
             said.push("testnet serve did not exit, so it was killed".to_owned());
         }
     }
@@ -465,16 +463,14 @@ fn serving(pid: u32, net_dir: &Path) -> bool {
 /// Kills every agent process still holding the lock of an agent directory
 /// of the net whose root is `root`, where its teardown looks for them
 /// ([`net_harness::agent_dirs_of_net`]), and what each started that it can
-/// find ([`os::process::descendants`]).
+/// find ([`os::process::ProcessRef::kill_tree`]).
 fn kill_agents_of(root: &Path) {
     for dir in net_harness::agent_dirs_of_net(root) {
         if !os::lock::FileLock::held(&dir.join(agent_dir::LOCK)).unwrap_or(false) {
             continue;
         }
         if let Ok(agent) = net_harness::Net::agent_process_in(&dir) {
-            let census = os::process::descendants(agent.pid());
-            let _ = agent.kill();
-            os::process::kill_descendants(&census);
+            let _ = agent.kill_tree();
         }
     }
 }

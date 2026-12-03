@@ -16,6 +16,7 @@
     <string name="new_agent_host_local">Local</string>
     <string name="new_agent_host_direct">Direct</string>
     <string name="new_agent_host_relayed">Relayed</string>
+    <string name="new_agent_host_ssh">Over SSH</string>
     <string name="new_agent_directory_label">Directory</string>
     <string name="new_agent_directory_choose">Choose</string>
     <string name="new_agent_directory_unavailable">%1$s could not list its repositories. Choose where its agents work, or type a path.</string>

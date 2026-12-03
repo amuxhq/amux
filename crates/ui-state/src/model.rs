@@ -149,17 +149,19 @@ pub enum ExitCause {
     Failed(String),
 }
 
-/// The line above the composer while the agent works. Not a row; timed
-/// against item timestamps with the caller's clock.
+/// The line above the composer while the agent works. Not a row. It says
+/// when what it times began, and each client counts from there with its own
+/// clock: the value holds still while the agent stays at one thing, so a
+/// clock's tick never makes it differ.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub struct Activity {
     pub kind: ActivityKind,
+    /// When what the line names began: its item, or the turn.
     pub since_ms: i64,
-    pub elapsed_ms: i64,
-    /// How long the turn has run, whatever the kind times: a client that
-    /// words a call in flight as the turn's work times the turn.
-    pub turn_elapsed_ms: i64,
+    /// When the turn began, whatever the kind times: a client that words a
+    /// call in flight as the turn's work times the turn.
+    pub turn_since_ms: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -334,8 +336,7 @@ mod tests {
                 retry_at_ms: None,
             },
             since_ms: 10,
-            elapsed_ms: 3,
-            turn_elapsed_ms: 8,
+            turn_since_ms: 8,
         };
         let text = serde_json::to_string(&activity).unwrap();
         assert_eq!(serde_json::from_str::<Activity>(&text).unwrap(), activity);

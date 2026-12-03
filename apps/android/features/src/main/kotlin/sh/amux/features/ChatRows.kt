@@ -97,7 +97,6 @@ import sh.amux.values.RowKind
 import sh.amux.values.Markdown
 import sh.amux.values.ProsePart
 import sh.amux.values.SendState
-import sh.amux.values.TurnLine
 import sh.amux.words.AgentStanding
 import sh.amux.words.ChatWords
 import sh.amux.words.OpenableLink
@@ -166,8 +165,8 @@ internal object RowGridMetrics {
 
 /**
  * Renders one row of the chat's feed according to the shared chat
- * vocabulary, placed in its run as [Row.placement] says. [note] is a finished
- * turn's closing words when they draw under this row.
+ * vocabulary, placed in its run as [Row.placement] says, with the words a
+ * finished turn closes with under it when [Row.closing] carries them.
  */
 @Composable
 fun ChatRowView(
@@ -175,7 +174,6 @@ fun ChatRowView(
     modifier: Modifier = Modifier,
     expanded: Boolean = false,
     rail: RailJoin = RailJoin.NONE,
-    note: TurnLine? = null,
     host: String = "",
     openedAgents: Map<List<Int>, OpenedAgent> = emptyMap(),
     opened: OpenedAgent? = row.opens?.let { openedAgents[it] },
@@ -201,9 +199,7 @@ fun ChatRowView(
                 callbacks = callbacks,
             )
         }
-        if (note != null) {
-            TurnNote(note)
-        }
+        row.closing?.let { TurnNote(it) }
     }
 }
 
@@ -288,15 +284,16 @@ private fun PlacedRow(
                 }
             }
             is Placement.Folded -> {
-                val unresolved = row.run?.unresolvedFailure == true
                 Column(modifier = Modifier.fillMaxWidth()) {
                     RunHeaderLine(
                         words = ChatWords.run(row.run, counts = placement.counts),
                         open = false,
-                        rail = if (unresolved) RailJoin(continues = true) else rail,
+                        rail = if (placement.kept) RailJoin(continues = true) else rail,
                         onToggleRun = { callbacks.onToggleRun(row.id) },
                     )
-                    if (unresolved) {
+                    // The run's newest step failed and nothing fixed it: it
+                    // stays in view under the line, where it ran.
+                    if (placement.kept) {
                         UnderTheLineAbove {
                             ChatRowKindView(
                                 row = row,

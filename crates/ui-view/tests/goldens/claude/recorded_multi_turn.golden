@@ -10,10 +10,10 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 ae1326f8-4a06-40d5-b7ee-a1b1051b94cc Prompt { text: [Text("Remember the word ALBATROSS. Reply with exactly REMEMBERED.")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(1097), outcome: Completed, detail: "", answer: Some("msg_011CgZjmtwyXKTe3vuhhfGkb:0"), open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(1097), outcome: Completed, open: true, loading: false, unreachable: false, failed: false })
      4 msg_011CgZjmtwyXKTe3vuhhfGkb:0 Prose { text: [Text("REMEMBERED")], streaming: false, working_note: false }
      5 97894390-abd4-4c99-aa94-35d3d48b5eb4 Prompt { text: [Text("What word did I ask you to remember? Reply with just that word.")], steered: false }
-     5 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(1050), outcome: Completed, detail: "", answer: Some("msg_011CgZjmyquamX6y33Nh1GsU:0"), open: true, loading: false, unreachable: false, failed: false })
+     5 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(1050), outcome: Completed, open: true, loading: false, unreachable: false, failed: false })
      7 msg_011CgZjmyquamX6y33Nh1GsU:0 Prose { text: [Text("ALBATROSS")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 20431, window_tokens: Some(1000000), percent: Some(2), near_full: false }) sign-in None

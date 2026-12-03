@@ -439,8 +439,8 @@ terminal keeps them there, and the native apps in their own models). A [`Row`](.
 item, its id the item's key, or one of the two rows the feed makes itself: a finished turn's line
 (`turn-line:<turn>`) and the running turn's earlier work (`earlier-work:<turn>`). A `Row` carries its `kind` (a
 `RowKind`), its `run` (a `Run`, when it is in one) and its `placement` in it, the permission `decision` drawn on a
-tool call's own row, `attention` (an open ask points at it, or it failed), and `opens` and `group` for a call that
-opens an agent (below). The row kinds and what each draws are in [CHAT_VOCABULARY.md](CHAT_VOCABULARY.md).
+tool call's own row, `attention` (an open ask points at it, or it failed), `closing` (a finished turn's closing
+words, below) and `opens` and `group` for a call that opens an agent (below). The row kinds and what each draws are in [CHAT_VOCABULARY.md](CHAT_VOCABULARY.md).
 
 **Calls open their agents.** A call that started or continues an agent names it in `opens`, by its id: Claude's
 Agent call and a SendMessage continuing it (`ClaudeToolCall.child_agent_id`), a Codex spawn or follow-up of a child
@@ -469,15 +469,16 @@ the agent or the person put in the transcript. Thinking, retry notices, a subage
 items that draw nothing pass through a run; an ask, the agent's text, a prompt, a turn's end or a call that opens
 an agent ends it. The session's run index
 keeps membership current on every message (and marks every member changed when its run moves), and `Run` on each
-member row says it: the run's `first` held step (where an opened run draws its header), its `last` step,
-`steps`, `live` (nothing has ended it yet), `open_below`, `recent` (for one of its two newest steps, how many
-follow), `live_shown` (live, and this step is its newest or still running), `hidden` (on the oldest step a live
-run shows, what the steps it does not show did, for the line above it), `unresolved_failure` (this step failed,
-its turn has ended and nothing later in the turn with the same subject succeeded) and, on the newest step's row
-only, `counts` of what its steps did, each file read or changed counted once. A run folds to its newest step,
-where a client draws its one line, keeping an unresolved failure; while live it shows its newest step and any step
-still running, so calls made side by side all show; a run the reader opened (any step of it in `FoldState.runs`)
-shows every step. When a page merges older steps into a run, the
+member row carries what a client words from it: the run's `last` step (which `toggle_run` holds), `steps`, `live`
+(nothing has ended it yet), `open_below`, `gap_below` and `recent` (for one of its two newest steps, how many
+follow). Where each step draws is its `placement`, which the feed decides. Folded, a finished run draws one
+row, its newest step as the run's line (`Folded`, counting what its steps did, each file read or changed counted
+once); any step that failed, whose turn has ended and that nothing later in the turn with the same subject fixed, is
+kept in view, on its own row (`Kept`) or under the line when it is the newest (`Folded { kept }`). While live a run
+shows its newest step and any step still running, so calls made side by side all show, the oldest of them under a
+line of what the steps it no longer shows did (`Under`). A run the reader opened (any step of it in
+`FoldState.runs`) shows every step, its oldest under the line that folds it again (`Under { open }`). A client
+draws each step where it is placed and works out none of it. shows every step. When a page merges older steps into a run, the
 newest step the reader is looking at keeps its id and the run grows its count; when a live step extends a run, the
 newest step moves to it, where nothing is anchored.
 
@@ -492,8 +493,11 @@ the run again when it pages back in.
 
 **Finished turns fold.** A finished turn draws, as Codex's desktop app draws one, what opened it, any steers it
 took (as plain bubbles), its line (`TurnLine`: how long it took and how it ended, `Completed`, `Stopped`, `Failed`
-or ended with its provider, with the provider's words for a failure, which a client draws under the final message)
-and its final message. Nothing else of it draws, however the turn went. The reader opens a turn by its id
+or ended with its provider) and its final message. Nothing else of it draws, however the turn went. A turn that
+failed or whose provider exited closes with words, which the feed hands over ready to draw as `closing` (the
+words, and whether the turn failed) on the row they draw under: the final message, or the line when the turn left
+none, opened or not. Which words, and where, is the feed's; a client draws `closing` under the row that carries it
+and words the line itself from its outcome and duration. The reader opens a turn by its id
 (`FoldState.turns`, `toggle_turn_id` on the phone's chat), and its work draws between the line and the answer,
 each run folded as in the running turn, steers at their place with their mark. The running turn's items draw as
 they arrive; a chat that opened on a turn already under way draws its earlier work as one row (below, under

@@ -251,10 +251,6 @@ public final class ChatModel {
     public private(set) var empty = true
     /// Each held key's index in `ids`.
     @ObservationIgnored private var places: [String: Int] = [:]
-    /// The rows closing words draw under, by id (see `TurnClosing`): built
-    /// from the turn lines when first asked after the feed moved, since a
-    /// list asks of every row it measures.
-    @ObservationIgnored private var closings: [String: TurnLine]?
     /// How many rows the chat holds. Only a cell with nothing drawn below it
     /// reads this, so a row arriving under the newest drawn row redraws
     /// just that cell's rail.
@@ -488,19 +484,6 @@ public final class ChatModel {
         return nil
     }
 
-    /// The finished turn whose closing words (a failure's, a provider's
-    /// exit) draw under this row: its final message, or its line when it
-    /// left none. See `TurnClosing`.
-    public func closing(under id: String) -> TurnLine? {
-        if let closings { return closings[id] }
-        let lines = ids.enumerated().lazy
-            .filter { $0.element.hasPrefix(TurnClosing.linePrefix) }
-            .compactMap { at, id in self.cell(for: id).row.map { (place: at, row: $0) } }
-        let built = TurnClosing.targets(lines: lines) { self.places[$0] }
-        closings = built
-        return built[id]
-    }
-
     /// Opens or closes a row's own detail. Every drawn row is measured
     /// again, since what draws moved without the rows themselves changing.
     public func toggle(_ id: String) {
@@ -649,7 +632,6 @@ public final class ChatModel {
     }
 
     private func hold(keys: [String]) {
-        closings = nil
         ids = keys
         places = Dictionary(uniqueKeysWithValues: keys.enumerated().map { ($1, $0) })
         sequenceChanged()
@@ -688,7 +670,6 @@ public final class ChatModel {
             moved = true
         }
         if moved {
-            closings = nil
             revision = next
         }
     }
@@ -722,7 +703,6 @@ public final class ChatModel {
             moved = true
         }
         if moved {
-            closings = nil
             revision = next
         }
     }

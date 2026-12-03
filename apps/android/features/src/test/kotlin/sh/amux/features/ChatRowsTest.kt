@@ -26,6 +26,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import sh.amux.values.TurnLine
+import sh.amux.values.TurnClosing
 import sh.amux.values.TurnEnding
 import androidx.compose.ui.test.assert
 import org.junit.Assert.assertEquals
@@ -187,16 +188,11 @@ class ChatRowsTest {
             denied = 0,
         )
         val foldedRun = Run(
-            first = "e1",
             last = "e4",
             steps = 4,
             live = false,
             openBelow = false,
             gapBelow = false,
-            liveShown = false,
-            unresolvedFailure = true,
-            open = false,
-            counts = counts,
             recent = 0,
         )
         val exploreFailure = makeRow(
@@ -208,7 +204,7 @@ class ChatRowsTest {
                 result = "permission denied",
             ),
             run = foldedRun,
-        ).copy(placement = Placement.Folded(counts))
+        ).copy(placement = Placement.Folded(counts, kept = true))
 
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
@@ -519,7 +515,6 @@ class ChatRowsTest {
                     TurnLine(
                         turn = 3L,
                         outcome = TurnEnding.Completed,
-                        detail = "",
                         open = false,
                         loading = false,
                         unreachable = false,
@@ -619,7 +614,6 @@ class ChatRowsTest {
                 TurnLine(
                     turn = 4L,
                     outcome = TurnEnding.Failed,
-                    detail = "API error: overloaded",
                     open = open,
                     loading = false,
                     unreachable = unreachable,
@@ -735,17 +729,14 @@ class ChatRowsTest {
             commands = 0, edits = 0, reads = 5, searches = 0, lists = 0, fetches = 0, subagents = 0,
             other = 0, denied = 0,
         )
-        val run = Run(
-            first = "r1", last = "r5", steps = 5, live = false, openBelow = false, gapBelow = false,
-            liveShown = false, unresolvedFailure = false, open = false, counts = counts, recent = 0,
-        )
+        val run = Run(last = "r5", steps = 5, live = false, openBelow = false, gapBelow = false, recent = 0)
         val row = makeRow(
             id = "r5",
             kind = RowKind.Explore(
                 verb = ExploreVerb.Read, subject = "crates/store/README.md", state = CallPhase.Succeeded, result = "",
             ),
             run = run,
-        ).copy(placement = Placement.Folded(counts))
+        ).copy(placement = Placement.Folded(counts, kept = false))
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
                 ChatRowView(row = row)
@@ -812,20 +803,10 @@ class ChatRowsTest {
         val answer = makeRow(
             id = "answer",
             kind = RowKind.Prose(listOf(ProsePart.Text(plainMarkdown("Partly done."))), false, false),
-        )
-        val note = TurnLine(
-            turn = 4L,
-            outcome = TurnEnding.Exited,
-            detail = "Claude exited: exit code 1",
-            open = false,
-            loading = false,
-            unreachable = false,
-            failed = false,
-            durationMs = 180_000L,
-        )
+        ).copy(closing = TurnClosing(words = "Claude exited: exit code 1", failed = false))
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
-                ChatRowView(row = answer, note = note)
+                ChatRowView(row = answer)
             }
         }
         composeRule.onNodeWithText("Partly done.", substring = true).assertIsDisplayed()

@@ -3,11 +3,11 @@
      2 turn-line:1 ── Stopped after 1s ›
      4 70320000-0000-4000-8000-000000000000 Prompt { text: [Text("never mind, just fix the typo")], steered: false }
      5 t2 Ask(Plan { title: None, body: "\n- Edit README.md", verdict: ApprovedSwitching, mode: "acceptEdits", mode_name: "", note: None, writing: false })
-     6 e1 FileChange { files: [FileRow { path: "/w/README.md", change: Edited, added: 1, removed: 1, line: None }], state: Succeeded } run[e1..e1 x1 recent=0 live shown RunCounts { commands: 0, edits: 1, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }]
+     6 e1 FileChange { files: [FileRow { path: "/w/README.md", change: Edited, added: 1, removed: 1, line: None }], state: Succeeded } run[..e1 x1 recent=0 live]
 == feed, every turn open
      2 70310000-0000-4000-8000-000000000000 Prompt { text: [Text("plan the README change")], steered: false }
      2 turn-line:1 ── Stopped after 1s ⌄
      3 t1 Ask(Plan { title: None, body: "\n- Edit README.md", verdict: Dismissed, mode: "", mode_name: "", note: None, writing: false })
      4 70320000-0000-4000-8000-000000000000 Prompt { text: [Text("never mind, just fix the typo")], steered: false }
      5 t2 Ask(Plan { title: None, body: "\n- Edit README.md", verdict: ApprovedSwitching, mode: "acceptEdits", mode_name: "", note: None, writing: false })
-     6 e1 FileChange { files: [FileRow { path: "/w/README.md", change: Edited, added: 1, removed: 1, line: None }], state: Succeeded } run[e1..e1 x1 recent=0 live shown RunCounts { commands: 0, edits: 1, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }]
+     6 e1 FileChange { files: [FileRow { path: "/w/README.md", change: Edited, added: 1, removed: 1, line: None }], state: Succeeded } run[..e1 x1 recent=0 live]

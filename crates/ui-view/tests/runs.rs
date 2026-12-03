@@ -1,13 +1,13 @@
 //! Runs: tool steps between two pieces of the agent's text, stated on every
 //! row of the run, counted by what they did, live while the agent is still
 //! at them, keeping in view the failures a finished turn left unresolved,
-//! and folded, hidden or shown whole as the client chooses.
+//! and folded or shown whole as the reader chooses, each row placed.
 
 use std::collections::HashSet;
 
 use prost::Message;
 use ui_state::{Key, Msg, SessionState};
-use ui_view::{Row, Run, RunCounts, keep_open_runs, run_is_open, toggle_run};
+use ui_view::{Placement, Row, Run, RunCounts, keep_open_runs, run_is_open, toggle_run};
 use wire::{Item, Kind, Phase, SessionEvent, ToolClass, ToolState, session_event};
 
 pub(crate) fn event(of: session_event::Of) -> Msg {
@@ -194,6 +194,23 @@ fn at(state: &SessionState, order: u64) -> Run {
     run_at(state, order).unwrap_or_else(|| panic!("no run at {order}"))
 }
 
+/// Where the item at `order` draws with no run opened; None when its run
+/// folds it away.
+fn placed(state: &SessionState, order: u64) -> Option<Placement> {
+    rows(state, &HashSet::new())
+        .into_iter()
+        .find(|row| row.order == order)
+        .map(|row| row.placement)
+}
+
+/// The step at `order` stays in view as a failure its turn left unfixed.
+fn kept(state: &SessionState, order: u64) -> bool {
+    matches!(
+        placed(state, order),
+        Some(Placement::Kept | Placement::Folded { kept: true, .. })
+    )
+}
+
 /// The orders of the items that draw with the runs `open` holds a step of
 /// opened: a turn's line is no item's.
 fn shown(state: &SessionState, open: &HashSet<Key>) -> Vec<u64> {
@@ -220,26 +237,30 @@ fn text_splits_a_turn_into_runs_stated_on_every_row() {
     // Thinking passes through the first run without ending it.
     for order in 2..=4 {
         let run = at(&state, order);
-        assert_eq!(
-            (run.first.as_str(), run.last.as_str(), run.steps),
-            ("k2", "k4", 2)
-        );
+        assert_eq!((run.last.as_str(), run.steps), ("k4", 2));
         assert!(!run.live);
     }
-    assert_eq!(at(&state, 2).counts, None, "counts sit on the newest step");
+    assert_eq!(placed(&state, 2), None, "the run folds to its newest step");
     assert_eq!(
-        at(&state, 4).counts,
-        Some(RunCounts {
-            reads: 2,
-            ..RunCounts::default()
+        placed(&state, 4),
+        Some(Placement::Folded {
+            counts: RunCounts {
+                reads: 2,
+                ..RunCounts::default()
+            },
+            kept: false,
         })
     );
     assert!(at(&state, 4).is_last());
     assert_eq!(at(&state, 2).recent, Some(1));
 
-    let second = at(&state, 7);
-    assert_eq!((second.first.as_str(), second.steps), ("k6", 2));
-    let counts = second.counts.unwrap();
+    assert_eq!(
+        (at(&state, 6).last.as_str(), at(&state, 6).steps),
+        ("k7", 2)
+    );
+    let Some(Placement::Folded { counts, .. }) = placed(&state, 7) else {
+        panic!("{:?}", placed(&state, 7));
+    };
     assert_eq!((counts.edits, counts.commands), (1, 1));
 
     // Text and prompts are in no run.
@@ -259,9 +280,7 @@ fn a_run_at_the_head_is_live_and_shows_its_newest_step_under_what_the_rest_did()
         It::Read("a.rs"),
         It::Run("just lint", 0),
     ]);
-    let run = at(&state, 7);
-    assert!(run.live);
-    assert!(!run.unresolved_failure, "the turn has not ended");
+    assert!(at(&state, 7).live);
     assert_eq!(
         (
             at(&state, 3).recent,
@@ -276,16 +295,17 @@ fn a_run_at_the_head_is_live_and_shows_its_newest_step_under_what_the_rest_did()
         vec![1, 2, 7],
         "only the newest step shows while it runs"
     );
-    assert!(run.live_shown && !at(&state, 6).live_shown);
     assert_eq!(
-        run.hidden,
-        Some(RunCounts {
-            reads: 2,
-            ..RunCounts::default()
+        placed(&state, 7),
+        Some(Placement::Under {
+            counts: RunCounts {
+                reads: 2,
+                ..RunCounts::default()
+            },
+            open: false,
         }),
         "the line above it says what the rest did, a file read twice once"
     );
-    assert_eq!(at(&state, 3).hidden, None, "only on the step it heads");
 }
 
 #[test]
@@ -304,22 +324,23 @@ fn a_live_run_shows_every_step_still_running() {
         "calls running side by side all show, and the newest"
     );
     assert_eq!(
-        at(&state, 2).hidden,
-        Some(RunCounts {
-            reads: 1,
-            ..RunCounts::default()
+        placed(&state, 2),
+        Some(Placement::Under {
+            counts: RunCounts {
+                reads: 1,
+                ..RunCounts::default()
+            },
+            open: false,
         }),
         "the oldest step shown carries what the hidden ones did"
     );
-    assert_eq!(at(&state, 4).hidden, None);
+    assert_eq!(placed(&state, 4), Some(Placement::Own));
 }
 
 #[test]
 fn a_live_run_showing_every_step_has_no_line_above_it() {
     let state = session(&[It::Prompt("go"), It::Run("just lint", 0)]);
-    let run = at(&state, 2);
-    assert!(run.live_shown);
-    assert_eq!(run.hidden, None);
+    assert_eq!(placed(&state, 2), Some(Placement::Own));
 }
 
 #[test]
@@ -330,8 +351,11 @@ fn a_finished_run_shows_nothing_live() {
         It::Running("just lint"),
         It::Say("waiting on lint"),
     ]);
-    assert!(!at(&state, 3).live_shown, "text ended the run");
-    assert_eq!(at(&state, 3).hidden, None);
+    assert!(!at(&state, 3).live, "text ended the run");
+    assert!(matches!(
+        placed(&state, 3),
+        Some(Placement::Folded { kept: false, .. })
+    ));
 }
 
 #[test]
@@ -345,11 +369,14 @@ fn a_run_counts_each_file_once() {
         It::Say("done"),
     ]);
     assert_eq!(
-        at(&state, 5).counts,
-        Some(RunCounts {
-            edits: 2,
-            reads: 1,
-            ..RunCounts::default()
+        placed(&state, 5),
+        Some(Placement::Folded {
+            counts: RunCounts {
+                edits: 2,
+                reads: 1,
+                ..RunCounts::default()
+            },
+            kept: false,
         })
     );
 }
@@ -364,8 +391,8 @@ fn a_folded_run_keeps_its_newest_step_and_a_failure_left_unresolved() {
         It::Say("one broken link"),
         It::Turn,
     ]);
-    assert!(at(&state, 3).unresolved_failure);
-    assert!(!at(&state, 2).unresolved_failure);
+    assert_eq!(placed(&state, 3), Some(Placement::Kept));
+    assert_eq!(placed(&state, 2), None);
     let none = HashSet::new();
     assert_eq!(shown(&state, &none), vec![1, 3, 4, 5]);
     // Opened by any step of it, every step shows.
@@ -384,7 +411,7 @@ fn a_failure_redone_in_the_turn_is_resolved_and_one_left_is_not() {
         It::Say("clean"),
         It::Turn,
     ]);
-    assert!(!at(&fixed, 2).unresolved_failure);
+    assert!(!kept(&fixed, 2));
 
     // The check fails and the agent says so and stops; until the turn
     // ends, the agent may still fix it.
@@ -394,8 +421,12 @@ fn a_failure_redone_in_the_turn_is_resolved_and_one_left_is_not() {
         It::Say("one broken link"),
         It::Turn,
     ];
-    assert!(!at(&session(&left[..3]), 2).unresolved_failure);
-    assert!(at(&session(&left), 2).unresolved_failure);
+    assert!(!kept(&session(&left[..3]), 2));
+    // The newest step of its run, it stays under the run's line.
+    assert!(matches!(
+        placed(&session(&left), 2),
+        Some(Placement::Folded { kept: true, .. })
+    ));
 
     // A rerun in a later run of the same turn still resolves it.
     let later = session(&[
@@ -407,7 +438,7 @@ fn a_failure_redone_in_the_turn_is_resolved_and_one_left_is_not() {
         It::Say("fixed"),
         It::Turn,
     ]);
-    assert!(!at(&later, 2).unresolved_failure);
+    assert!(!kept(&later, 2));
 }
 
 /// The held orders that draw with the runs `open` holds opened.
@@ -443,8 +474,7 @@ fn an_opened_run_stays_open_as_older_steps_page_in_below_it() {
         exhausted: false,
         epoch,
     });
-    let run = at(&state, 59);
-    assert_eq!((run.first.as_str(), run.steps), ("k40", 20));
+    assert_eq!(at(&state, 59).steps, 20);
     assert!(run_is_open(&state, 45, &open));
     assert_eq!(shown_open(&state, &open), (40..=60).collect::<Vec<_>>());
 
@@ -454,10 +484,10 @@ fn an_opened_run_stays_open_as_older_steps_page_in_below_it() {
     assert_eq!(shown_open(&state, &open), vec![59, 60]);
 }
 
-/// Every row of a run says whether the reader opened it, so a client
-/// draws the run's header open or folded from the row alone.
+/// A run's placement says whether the reader opened it, so a client draws
+/// the run's line open or folded from the row alone.
 #[test]
-fn each_row_of_a_run_says_whether_it_is_open() {
+fn a_runs_placement_says_whether_it_is_open() {
     let state = session(&[
         It::Prompt("fix it"),
         It::Read("a.rs"),
@@ -466,16 +496,40 @@ fn each_row_of_a_run_says_whether_it_is_open() {
         It::Read("c.rs"),
         It::Turn,
     ]);
-    let opened = |open: &HashSet<Key>| -> Vec<(u64, bool)> {
+    let placements = |open: &HashSet<Key>| -> Vec<(u64, Placement)> {
         rows(&state, open)
             .into_iter()
-            .filter_map(|row| Some((row.order, row.run?.open)))
+            .filter(|row| row.run.is_some())
+            .map(|row| (row.order, row.placement))
             .collect()
     };
+    let folded = |reads: u32| Placement::Folded {
+        counts: RunCounts {
+            reads,
+            ..RunCounts::default()
+        },
+        kept: false,
+    };
     let mut open = HashSet::new();
-    assert!(opened(&open).iter().all(|(_, open)| !open));
+    assert_eq!(placements(&open), vec![(3, folded(2)), (5, folded(1))]);
     toggle_run(&state, &"k2".to_owned(), &mut open);
-    assert_eq!(opened(&open), vec![(2, true), (3, true), (5, false)]);
+    assert_eq!(
+        placements(&open),
+        vec![
+            (
+                2,
+                Placement::Under {
+                    counts: RunCounts {
+                        reads: 2,
+                        ..RunCounts::default()
+                    },
+                    open: true,
+                }
+            ),
+            (3, Placement::Own),
+            (5, folded(1)),
+        ]
+    );
 }
 
 #[test]

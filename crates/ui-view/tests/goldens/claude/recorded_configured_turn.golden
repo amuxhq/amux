@@ -10,7 +10,7 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 d41cadcb-777a-4c59-bdb1-01be73043638 Prompt { text: [Text("Think it through briefly, then answer: what is the capital of France?")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(1417), outcome: Completed, detail: "", answer: Some("msg_011CgZmNJpyUdndWHoftW9Hr:1"), open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(1417), outcome: Completed, open: true, loading: false, unreachable: false, failed: false })
      4 msg_011CgZmNJpyUdndWHoftW9Hr:0 Thinking { text: "The user is asking a straightforward factual question: what is the capital of France? This is a simple geography question that doesn't require any tools or research. The answer is Paris.\n\nThis is a direct question that doesn't require any tool calls or complex reasoning. I should just answer directly and concisely.", open: false, duration_ms:…
      5 msg_011CgZmNJpyUdndWHoftW9Hr:1 Prose { text: [Text("The capital of France is Paris.")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }

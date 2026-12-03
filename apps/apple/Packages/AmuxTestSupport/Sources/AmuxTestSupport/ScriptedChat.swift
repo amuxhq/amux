@@ -175,23 +175,26 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
     ) -> Row {
         Row(
             id: id, order: order, atMs: 1_790_000_000_000 + Int64(order) * 1_000, kind: kind,
-            placement: .own, attention: attention, decision: decision,
+            placement: .own, attention: attention, closing: nil, decision: decision,
             group: group, opens: opens, run: run)
     }
 
     /// A finished turn's line, as the feed draws it between what opened the
-    /// turn and its answer, the row `answer` names.
+    /// turn and its answer. `closing` is the words a turn that left no final
+    /// message closes with, which its line carries.
     public static func turnLine(
         _ turn: UInt64, _ order: UInt64, outcome: TurnEnding = .completed, durationMs: Int64? = 91_000,
-        detail: String = "", answer: String? = nil, open: Bool = false, loading: Bool = false,
+        closing: String? = nil, open: Bool = false, loading: Bool = false,
         unreachable: Bool = false, failed: Bool = false
     ) -> Row {
-        row(
+        var line = row(
             "turn-line:\(turn)", order,
             .turnLine(TurnLine(
-                turn: turn, outcome: outcome, detail: detail, open: open, loading: loading,
-                unreachable: unreachable, failed: failed, answer: answer, durationMs: durationMs)),
+                turn: turn, outcome: outcome, open: open, loading: loading,
+                unreachable: unreachable, failed: failed, durationMs: durationMs)),
             attention: outcome == .failed)
+        line.closing = closing.map { TurnClosing(words: $0, failed: outcome == .failed) }
+        return line
     }
 
     /// Calls of one turn that each opened an agent, folded into one group
@@ -361,11 +364,11 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
         }
     }
 
-    /// A row as the shared fold leaves it, or nil when the fold holds it: a
-    /// finished run shows its newest step and the failures its turn left
-    /// unfixed, a live run its newest step and any still running, and an
-    /// open run every step, each placed as the feed places it. A folded
-    /// group of calls draws at its first call alone.
+    /// A row as the shared fold leaves it, or nil when the fold holds it. A
+    /// step's row comes placed as its run folded places it (see `run`):
+    /// folded, the run draws only the steps placed apart and its newest;
+    /// opened, every step, its oldest under the line that folds it again. A
+    /// folded group of calls draws at its first call alone.
     private func folding(_ row: Row) -> Row? {
         var row = row
         if var group = row.group {
@@ -373,34 +376,20 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
             row.group = group
             return !group.open && row.id != group.first ? nil : row
         }
-        guard var run = row.run else { return row }
-        let shown = run.live
-            ? run.liveShown
-            : run.recent == 0 || run.unresolvedFailure
-        run.open = openRuns.contains(run.last)
-        row.run = run
-        if !shown && !run.open { return nil }
-        row.placement = placement(of: row, in: run)
+        guard let run = row.run else { return row }
+        if openRuns.contains(run.last) {
+            let steps = ordered.filter { $0.run?.last == run.last }
+            guard row.id == steps.first?.id else {
+                row.placement = .own
+                return row
+            }
+            var counts = Self.none
+            if case .folded(let all, _) = steps.last?.placement { counts = all }
+            row.placement = .under(counts: counts, open: true)
+            return row
+        }
+        if case .own = row.placement, run.recent != 0 { return nil }
         return row
-    }
-
-    /// Where a step stands in its run, by the feed's one rule: an opened
-    /// run's oldest step under the line that folds it again, a live run's
-    /// oldest shown step under what the rest did, a finished run's newest
-    /// step as the run's one line, and a failure its turn never fixed kept
-    /// in view.
-    private func placement(of row: Row, in run: Run) -> Placement {
-        if run.open {
-            guard row.id == run.first else { return .own }
-            let counts = ordered.first { $0.id == run.last }?.run?.counts ?? Self.none
-            return .under(counts: counts, open: true)
-        }
-        if run.live {
-            guard let hidden = run.hidden else { return .own }
-            return .under(counts: hidden, open: false)
-        }
-        if run.recent == 0 { return .folded(counts: run.counts ?? Self.none) }
-        return run.unresolvedFailure ? .kept : .own
     }
 
     private static let none = RunCounts(
@@ -444,28 +433,32 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
         return splices
     }
 
-    /// Rows of one run of tool steps, with the run's fields filled in as
-    /// the shared fold fills them: every row carries the run, only its two
-    /// newest steps say how many follow, only the newest carries what the
-    /// steps did, and a live run shows its newest step under what the rest
-    /// did. `failed` names steps the turn left unfixed.
+    /// Rows of one run of tool steps, each with its run and its place as
+    /// the shared fold gives them while the run is folded: every row carries
+    /// the run, only its two newest steps say how many follow, a finished
+    /// run draws its line on its newest step, counting what the steps did,
+    /// and a live run its newest step under what the rest did. `failed`
+    /// names steps the turn left unfixed, which a finished run keeps in
+    /// view.
     public static func run(
         _ rows: [Row], live: Bool = false, openBelow: Bool = false, failed: Set<String> = []
     ) -> [Row] {
         let steps = rows.filter { !passesThrough($0.kind) }
-        guard let first = steps.first, let last = steps.last else { return rows }
+        guard let last = steps.last else { return rows }
         let total = UInt32(steps.count)
         let hidden = steps.count > 1 ? counted(steps.dropLast()) : nil
         return rows.map { row in
             var row = row
             let index = steps.firstIndex { $0.id == row.id }
             let after = index.map { total - 1 - UInt32($0) }
-            let newest = row.id == last.id
+            let kept = !live && failed.contains(row.id)
             row.run = Run(
-                first: first.id, last: last.id, steps: total, live: live, openBelow: openBelow, gapBelow: false,
-                liveShown: live && newest, unresolvedFailure: failed.contains(row.id), open: false,
-                counts: newest ? counted(steps[...]) : nil, hidden: live && newest ? hidden : nil,
+                last: last.id, steps: total, live: live, openBelow: openBelow, gapBelow: false,
                 recent: after.flatMap { $0 < 2 ? $0 : nil })
+            row.placement =
+                row.id != last.id ? (kept ? .kept : .own)
+                : live ? hidden.map { .under(counts: $0, open: false) } ?? .own
+                : .folded(counts: counted(steps[...]), kept: kept)
             return row
         }
     }

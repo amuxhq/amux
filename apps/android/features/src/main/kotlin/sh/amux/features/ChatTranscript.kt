@@ -53,7 +53,6 @@ import sh.amux.values.OpenedAgent
 import sh.amux.values.Reach
 import sh.amux.values.Row
 import sh.amux.values.RowKind
-import sh.amux.values.TurnLine
 import sh.amux.words.ChatWords
 import sh.amux.words.RailJoin
 
@@ -208,7 +207,6 @@ internal fun ChatTranscriptList(
                 previousKey = state.keys.getOrNull(index - 1),
                 nextKey = state.keys.getOrNull(index + 1),
                 expanded = rowId in state.expanded,
-                note = state.turnNotes[rowId],
                 host = state.subject.host,
                 openedAgents = state.openedAgents,
                 groupStates = state.groupStates,
@@ -259,7 +257,6 @@ private fun ChatTranscriptRowItem(
     previousKey: String?,
     nextKey: String?,
     expanded: Boolean,
-    note: TurnLine?,
     host: String,
     openedAgents: Map<List<Int>, OpenedAgent>,
     groupStates: Map<String, GroupState>,
@@ -287,7 +284,6 @@ private fun ChatTranscriptRowItem(
         row = row,
         expanded = expanded,
         rail = rail,
-        note = note,
         host = host,
         openedAgents = openedAgents,
         opened = opened,

@@ -81,7 +81,6 @@ import sh.amux.values.Reach
 import sh.amux.values.RouteKind
 import sh.amux.values.SentPrompt
 import sh.amux.values.SettingChange
-import sh.amux.values.TurnLine
 import sh.amux.values.SettingsView
 import sh.amux.values.Waiting
 import sh.amux.words.ChatWords
@@ -208,8 +207,6 @@ data class ChatScreenState(
     val liveSubagents: GroupState = EMPTY_GROUP_STATE,
     val groupStates: Map<String, GroupState> = emptyMap(),
     val expanded: Set<String> = emptySet(),
-    /** Each finished turn's closing words, by the row they draw under. */
-    val turnNotes: Map<String, TurnLine> = emptyMap(),
     val paging: ChatPagingUi = ChatPagingUi.Idle,
     val loadingHint: Boolean = false,
     val following: Boolean = true,

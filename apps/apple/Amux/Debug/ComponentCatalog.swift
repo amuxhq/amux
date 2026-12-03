@@ -194,11 +194,11 @@ enum ComponentCatalog {
                 durationMs: nil, exitCode: nil), attention: true)),
             row("explore", r("e1", 17, .explore(verb: .read, subject: "crates/wire/src/codes.rs", state: .succeeded, result: ""))),
             row("run", r("e2", 18, .explore(verb: .search, subject: "INVALID_PIN", state: .succeeded, result: ""),
-                run: Run(first: "e0", last: "e2", steps: 6, live: false, openBelow: false, gapBelow: false, liveShown: false, unresolvedFailure: false, open: false, counts: RunCounts(commands: 0, edits: 0, reads: 4, searches: 2, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0), hidden: nil, recent: 0),
-                placement: .folded(counts: RunCounts(commands: 0, edits: 0, reads: 4, searches: 2, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0)))),
+                run: Run(last: "e2", steps: 6, live: false, openBelow: false, gapBelow: false, recent: 0),
+                placement: .folded(counts: RunCounts(commands: 0, edits: 0, reads: 4, searches: 2, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0), kept: false))),
             row("run-open-below", r("e3", 19, .explore(verb: .read, subject: "src/lib.rs", state: .succeeded, result: ""),
-                run: Run(first: "e0", last: "e3", steps: 40, live: false, openBelow: true, gapBelow: false, liveShown: false, unresolvedFailure: false, open: false, counts: RunCounts(commands: 0, edits: 0, reads: 40, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0), hidden: nil, recent: 0),
-                placement: .folded(counts: RunCounts(commands: 0, edits: 0, reads: 40, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0)))),
+                run: Run(last: "e3", steps: 40, live: false, openBelow: true, gapBelow: false, recent: 0),
+                placement: .folded(counts: RunCounts(commands: 0, edits: 0, reads: 40, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0), kept: false))),
             // A call from history, which names no agent: what the call came
             // to is all there is to say.
             row("subagent-running", r("a1", 20, .subagent(
@@ -227,9 +227,9 @@ enum ComponentCatalog {
             row("turn-line-open", ScriptedChat.turnLine(1, 25, open: true)),
             row("turn-line-stopped", ScriptedChat.turnLine(2, 26, outcome: .stopped, durationMs: 40_000)),
             row("turn-line-failed", height: 140, ScriptedChat.turnLine(
-                3, 26, outcome: .failed, durationMs: 40_000, detail: "API Error: 529 overloaded")),
+                3, 26, outcome: .failed, durationMs: 40_000, closing: "API Error: 529 overloaded")),
             row("turn-line-exited", height: 140, ScriptedChat.turnLine(
-                4, 26, outcome: .exited, durationMs: 180_000, detail: "Claude exited")),
+                4, 26, outcome: .exited, durationMs: 180_000, closing: "Claude exited")),
             row("turn-line-loading", ScriptedChat.turnLine(5, 26, open: true, loading: true)),
             row("turn-line-unreachable", ScriptedChat.turnLine(6, 26, open: true, unreachable: true)),
             row("turn-line-failed-read", ScriptedChat.turnLine(7, 26, failed: true)),

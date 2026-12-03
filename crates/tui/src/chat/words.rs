@@ -126,14 +126,14 @@ pub(super) fn settled(state: &SessionState) -> bool {
 }
 
 /// Whether the feed already says `words`, how the agent ended: the newest
-/// turn's line carries them under its answer, as a turn the provider
-/// exited under does ("Claude exited: exit code 1").
+/// turn closes with them, as a turn the provider exited under does
+/// ("Claude exited: exit code 1").
 pub(super) fn ends_with_exit(rows: &[ui_view::Row], words: &str) -> bool {
     rows.iter()
         .rev()
-        .find_map(|row| match &row.kind {
-            RowKind::TurnLine(line) => Some(line.detail == words),
-            RowKind::Prompt { .. } => Some(false),
+        .find_map(|row| match (&row.closing, &row.kind) {
+            (Some(closing), _) => Some(closing.words == words),
+            (None, RowKind::TurnLine(_) | RowKind::Prompt { .. }) => Some(false),
             _ => None,
         })
         .unwrap_or(false)

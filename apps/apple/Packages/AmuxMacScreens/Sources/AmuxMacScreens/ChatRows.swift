@@ -12,8 +12,6 @@ struct ChatRow: View {
     let row: Row
     let expanded: Bool
     let rail: RailJoin
-    /// The finished turn whose closing words draw under this row.
-    var closing: TurnLine?
     let bytes: (BlobRef) -> Data?
     /// The agent this row's call opens, as the fleet has it: nil when the
     /// row opens none or the fleet does not hold it yet.
@@ -46,7 +44,7 @@ struct ChatRow: View {
             } else {
                 placed
             }
-            if let closing { TurnClosingWords(line: closing) }
+            if let closing = row.closing { TurnClosingWords(closing: closing) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -62,11 +60,10 @@ struct ChatRow: View {
                     runLine(runWords(counts), open: open, rail: RailJoin(continues: true))
                     kind
                 }
-            case .folded(let counts):
+            case .folded(let counts, let kept):
                 VStack(alignment: .leading, spacing: 0) {
-                    let failed = row.run?.unresolvedFailure == true
-                    runLine(runWords(counts), open: false, rail: failed ? RailJoin(continues: true) : rail)
-                    if failed { kind }
+                    runLine(runWords(counts), open: false, rail: kept ? RailJoin(continues: true) : rail)
+                    if kept { kind }
                 }
             }
         }
@@ -910,15 +907,15 @@ struct FoldLineRow: View {
 }
 
 /// A finished turn's closing words, a failure's or a provider's exit,
-/// under its final message, or under its line when it left none.
+/// under the row the feed hands them over on.
 struct TurnClosingWords: View {
-    let line: TurnLine
+    let closing: TurnClosing
 
     var body: some View {
-        Text(line.detail)
+        Text(closing.words)
             .font(.ui(.body))
             .foregroundStyle(
-                line.outcome == .failed ? AnyShapeStyle(Palette.failure) : AnyShapeStyle(Palette.textSecondary))
+                closing.failed ? AnyShapeStyle(Palette.failure) : AnyShapeStyle(Palette.textSecondary))
             .textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.bottom, 14)

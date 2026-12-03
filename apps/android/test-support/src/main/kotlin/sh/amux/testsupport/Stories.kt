@@ -1,6 +1,5 @@
 package sh.amux.testsupport
 
-import sh.amux.core.runtime.turnNotes
 import sh.amux.design.Backdrop
 import sh.amux.design.ProvideAmuxBackdrop
 import android.graphics.Bitmap
@@ -1443,7 +1442,6 @@ object Stories {
             openedAgents = openedAgents,
             liveSubagents = liveSubagents,
             groupStates = groupStates,
-            turnNotes = turnNotes(folded),
             loadingHint = loadingHint,
             draft = draft,
             canResume = canResume,

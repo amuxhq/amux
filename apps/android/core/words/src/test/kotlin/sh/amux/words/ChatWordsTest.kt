@@ -146,66 +146,34 @@ class ChatWordsTest {
     @Test
     fun aRunSaysWhatItDidAndThatItContinuesBelow() {
         val run = Run(
-            first = "a",
             last = "b",
             steps = 6,
             live = false,
             openBelow = false,
             gapBelow = false,
-            liveShown = false,
-            unresolvedFailure = false,
-            open = false,
-            counts = RunCounts(
-                commands = 0,
-                edits = 0,
-                reads = 4,
-                searches = 2,
-                lists = 0,
-                fetches = 0,
-                subagents = 0,
-                other = 0,
-                denied = 0,
-            ),
-            hidden = null,
             recent = null,
         )
-        assertEquals("Read 4 files, searched 2 times", ChatWords.run(run, counts = run.counts))
-
-        val singleSearch = run.copy(
-            counts = RunCounts(0, 0, 1, 1, 0, 0, 0, 0, 0),
+        val counts = RunCounts(
+            commands = 0,
+            edits = 0,
+            reads = 4,
+            searches = 2,
+            lists = 0,
+            fetches = 0,
+            subagents = 0,
+            other = 0,
+            denied = 0,
         )
-        assertEquals("Read 1 file, searched once", ChatWords.run(singleSearch, counts = singleSearch.counts))
+        assertEquals("Read 4 files, searched 2 times", ChatWords.run(run, counts = counts))
+        assertEquals("Read 1 file, searched once", ChatWords.run(run, counts = RunCounts(0, 0, 1, 1, 0, 0, 0, 0, 0)))
 
-        val open = Run(
-            first = "a",
-            last = "b",
-            steps = 41,
-            live = false,
-            openBelow = true,
-            gapBelow = false,
-            liveShown = false,
-            unresolvedFailure = false,
-            open = false,
-            counts = RunCounts(
-                commands = 0,
-                edits = 0,
-                reads = 40,
-                searches = 0,
-                lists = 0,
-                fetches = 0,
-                subagents = 0,
-                other = 1,
-                denied = 0,
-            ),
-            hidden = null,
-            recent = null,
-        )
-        assertEquals("Read 40+ files, used 1+ tools", ChatWords.run(open, counts = open.counts))
+        val open = run.copy(steps = 41, openBelow = true)
+        assertEquals("Read 40+ files, used 1+ tools", ChatWords.run(open, counts = RunCounts(0, 0, 40, 0, 0, 0, 0, 1, 0)))
         assertEquals("Took 41+ steps", ChatWords.run(open, counts = null))
 
         // Cut by the running turn's unread earlier work: what it did, no numbers.
-        val cut = singleSearch.copy(gapBelow = true, counts = RunCounts(3, 0, 1, 1, 0, 0, 0, 0, 0))
-        assertEquals("Read files, ran commands, searched", ChatWords.run(cut, counts = cut.counts))
+        val cut = run.copy(gapBelow = true)
+        assertEquals("Read files, ran commands, searched", ChatWords.run(cut, counts = RunCounts(3, 0, 1, 1, 0, 0, 0, 0, 0)))
         assertEquals("Took steps", ChatWords.run(cut, counts = null))
     }
 
@@ -221,7 +189,6 @@ class ChatWordsTest {
         fun line(outcome: TurnEnding, durationMs: Long? = 91_000L) = TurnLine(
             turn = 1L,
             outcome = outcome,
-            detail = "",
             open = false,
             loading = false,
             unreachable = false,

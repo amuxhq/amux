@@ -7,14 +7,14 @@
 //! what opened it, its line and its answer unless the reader opened it;
 //! a run to its one line unless opened; a live run to its newest step and
 //! any still running, under a line of what the rest did. Layout picks the
-//! terminal's drawing for each placement and draws a turn's words under
-//! its final message.
+//! terminal's drawing for each placement and draws a turn's closing words
+//! under the row that carries them.
 
 use std::collections::{HashMap, HashSet};
 
 use ratatui::text::Line;
 use ui_state::{Fold, ItemClass, Key, SessionState};
-use ui_view::{Feed, Row, RowKind, TurnLine};
+use ui_view::{Feed, Row, RowKind};
 
 use super::feed::{self, Header, LineHits, Placement};
 use super::rows::{GroupLine, RowFacts, RowState, row_lines};
@@ -42,15 +42,11 @@ pub use ui_runtime::CHAT_CAP as CAP;
 /// Fewer drawn rows than this above the screen asks for an older page.
 pub const LOOKAHEAD: usize = 40;
 
-/// The feed as the layout reads it: its rows, where each id sits, and the
-/// words a turn's line carries for the row that ends the turn.
+/// The feed as the layout reads it: its rows, and where each id sits.
 #[derive(Clone, Debug, Default)]
 pub struct Rows {
     pub rows: Vec<Row>,
     at: HashMap<Key, usize>,
-    /// For the row a finished turn's words go under (a failure's, a
-    /// provider's exit), that turn's line: its final message, or the line.
-    under: HashMap<usize, TurnLine>,
 }
 
 impl Rows {
@@ -61,20 +57,7 @@ impl Rows {
             .enumerate()
             .map(|(at, row)| (row.id.clone(), at))
             .collect();
-        // A turn's words sit under the final message its line names, or
-        // under the line itself when the turn left none.
-        let under = rows
-            .iter()
-            .enumerate()
-            .filter_map(|(place, row)| match &row.kind {
-                RowKind::TurnLine(line) if !line.detail.trim().is_empty() => {
-                    let below = line.answer.as_ref().and_then(|id| at.get(id));
-                    Some((below.copied().unwrap_or(place), line.clone()))
-                }
-                _ => None,
-            })
-            .collect();
-        Rows { rows, at, under }
+        Rows { rows, at }
     }
 
     /// An opened turn's work, or the running turn's earlier work, is
@@ -293,8 +276,12 @@ impl Frame<'_> {
                     );
                 let step = Toggle::Step(row.id.clone());
                 match &row.placement {
-                    ui_view::Placement::Folded { .. } => (
-                        Placement::Folded { run: run.clone() },
+                    ui_view::Placement::Folded { counts, kept } => (
+                        Placement::Folded {
+                            run: run.clone(),
+                            counts: counts.clone(),
+                            kept: *kept,
+                        },
                         Toggle::Run(run.last.clone()),
                     ),
                     ui_view::Placement::Kept => (Placement::Failed, step),
@@ -416,13 +403,13 @@ impl Frame<'_> {
         )
     }
 
-    /// The block with, when it ends a finished turn, the words the turn's
-    /// line carries under it: before the blank that sets the block apart.
+    /// The block with the words a finished turn closes with under it, when
+    /// its row carries them: before the blank that sets the block apart.
     fn under(&self, at: usize, mut block: Block) -> Option<Block> {
-        let Some(line) = self.rows.under.get(&at) else {
+        let Some(closing) = &self.rows.rows[at].closing else {
             return Some(block);
         };
-        let words = feed::turn_detail(line, self.width, self.theme);
+        let words = feed::turn_closing(closing, self.width, self.theme);
         let blank = block
             .lines
             .last()

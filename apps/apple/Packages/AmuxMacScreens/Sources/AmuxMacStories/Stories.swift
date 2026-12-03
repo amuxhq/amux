@@ -388,29 +388,37 @@ public enum Stories {
 
     private static var nowMs: Int64 { Int64(Date.now.timeIntervalSince1970 * 1000) }
 
-    /// A row, placed as the feed places it by the chat that holds it, and
+    /// A row, in its run as `run` places it with the run folded, and
     /// stamped a second apart by the number in its id, within the last two
     /// minutes: a turn's rows are stamped by its end and what follows after.
     private static func r(
-        _ id: String, _ kind: RowKind, run: Run? = nil, attention: Bool = false, at: Int64? = nil
+        _ id: String, _ kind: RowKind, run: Stepped? = nil, attention: Bool = false, at: Int64? = nil,
+        closing: TurnClosing? = nil
     ) -> Row {
         let order = UInt64(id.drop { !$0.isNumber }) ?? 0
         return Row(
-            id: id, order: order, atMs: at ?? stamp(Int64(order) * 1_000), kind: kind, placement: .own,
-            attention: attention, decision: nil, group: nil, opens: nil, run: run)
+            id: id, order: order, atMs: at ?? stamp(Int64(order) * 1_000), kind: kind,
+            placement: run?.placement ?? .own, attention: attention, closing: closing, decision: nil, group: nil,
+            opens: nil, run: run?.run)
     }
+
+    /// A step's run, and where the feed places the step while the run is
+    /// folded.
+    typealias Stepped = (run: Run, placement: Placement)
 
     private static func stamp(_ ms: Int64) -> Int64 { nowMs - 120_000 + ms }
 
     /// A finished turn's line, stamped at its end: after the rows numbered
     /// for it (a turn's ids run from ten times its id to the nine after).
+    /// `closing` is the words a turn that left no final message closes
+    /// with, which its line carries.
     private static func line(
-        _ turn: UInt64, _ outcome: TurnEnding = .completed, ms: Int64 = 194_000, detail: String = "",
-        answer: String? = nil
+        _ turn: UInt64, _ outcome: TurnEnding = .completed, ms: Int64 = 194_000, closing: String? = nil
     ) -> Row {
         r("turn-line:\(turn)", .turnLine(TurnLine(
-            turn: turn, outcome: outcome, detail: detail, open: false, loading: false, unreachable: false, failed: false,
-            answer: answer, durationMs: ms)), attention: outcome == .failed, at: stamp(Int64(turn * 10 + 9) * 1_000 + 500))
+            turn: turn, outcome: outcome, open: false, loading: false, unreachable: false, failed: false,
+            durationMs: ms)), attention: outcome == .failed, at: stamp(Int64(turn * 10 + 9) * 1_000 + 500),
+          closing: closing.map { TurnClosing(words: $0, failed: outcome == .failed) })
     }
 
     private static func command(
@@ -476,49 +484,39 @@ public enum Stories {
         """), streaming: false, workingNote: false))
 
     /// What the relay turn did, drawn under its line once it is opened.
-    private static let conversationWork: [Row] = [
-        r("r2", .prose(text: text("I'll start with the test and the last few CI logs."), streaming: false, workingNote: true)),
-        r("r3", command("cargo nextest run -p relay reconnect", .succeeded),
-          run: Run(first: "r3", last: "r5", steps: 3, live: false, openBelow: false, gapBelow: false, liveShown: false, unresolvedFailure: false,
-                   open: false, counts: nil, hidden: nil, recent: 2)),
-        r("r4", .explore(verb: .read, subject: "crates/relay/tests/reconnect.rs", state: .succeeded, result: ""),
-          run: Run(first: "r3", last: "r5", steps: 3, live: false, openBelow: false, gapBelow: false, liveShown: false, unresolvedFailure: false,
-                   open: false, counts: nil, hidden: nil, recent: 1)),
-        r("r5", .explore(verb: .search, subject: "sleep(", state: .succeeded, result: ""),
-          run: Run(first: "r3", last: "r5", steps: 3, live: false, openBelow: false, gapBelow: false, liveShown: false, unresolvedFailure: false,
-                   open: false, counts: RunCounts(commands: 1, edits: 0, reads: 1, searches: 1, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0), hidden: nil,
-                   recent: 0)),
-        r("r7", .fileChange(files: [reconnectEdit], state: .succeeded)),
-        r("r8", command("cargo nextest run -p relay reconnect --retries 0", .succeeded,
-                        output: ["        PASS [   0.412s] relay::reconnect", "     Summary [   1.204s] 4 tests run: 4 passed"],
-                        lines: 9)),
-    ]
+    private static let conversationWork: [Row] = {
+        let looked = run(["r3", "r4", "r5"], counts: counts(commands: 1, reads: 1, searches: 1))
+        return [
+            r("r2", .prose(text: text("I'll start with the test and the last few CI logs."), streaming: false, workingNote: true)),
+            r("r3", command("cargo nextest run -p relay reconnect", .succeeded), run: looked("r3")),
+            r("r4", .explore(verb: .read, subject: "crates/relay/tests/reconnect.rs", state: .succeeded, result: ""),
+              run: looked("r4")),
+            r("r5", .explore(verb: .search, subject: "sleep(", state: .succeeded, result: ""), run: looked("r5")),
+            r("r7", .fileChange(files: [reconnectEdit], state: .succeeded)),
+            r("r8", command("cargo nextest run -p relay reconnect --retries 0", .succeeded,
+                            output: ["        PASS [   0.412s] relay::reconnect", "     Summary [   1.204s] 4 tests run: 4 passed"],
+                            lines: 9)),
+        ]
+    }()
 
     private static let reconnectEdit = FileRow(
         path: "crates/relay/tests/reconnect.rs", change: .edited, added: 3, removed: 2, line: 40)
 
-    private static let workingRows: [Row] = [
-        r("r1", .prompt(text: text("Draft the release notes for 0.9.0 from the changelog."), steered: false)),
-        r("r2", .explore(verb: .read, subject: "CHANGELOG.md", state: .succeeded, result: ""),
-          run: liveRun(recent: 3)),
-        r("r3", .explore(verb: .read, subject: "docs/guide/README.md", state: .succeeded, result: ""),
-          run: liveRun(recent: 2)),
-        r("r4", .explore(verb: .search, subject: "BREAKING", state: .succeeded, result: ""),
-          run: liveRun(recent: 1)),
-        r("r5", command("git log --oneline v0.8.7..HEAD", .running),
-          run: liveRun(
-              recent: 0, shown: true,
-              hidden: RunCounts(
-                  commands: 0, edits: 0, reads: 2, searches: 1, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0))),
-    ]
-
-    /// A step of the run under way in `workingRows`: its newest step shows,
-    /// under what the steps before it did.
-    private static func liveRun(recent: UInt32, shown: Bool = false, hidden: RunCounts? = nil) -> Run {
-        Run(
-            first: "r2", last: "r5", steps: 4, live: true, openBelow: false, gapBelow: false, liveShown: shown,
-            unresolvedFailure: false, open: false, counts: nil, hidden: hidden, recent: recent)
-    }
+    /// The run under way: its newest step shows, under what the steps
+    /// before it did.
+    private static let workingRows: [Row] = {
+        let reading = run(
+            ["r2", "r3", "r4", "r5"], counts: counts(commands: 1, reads: 2, searches: 1), live: true,
+            hidden: counts(reads: 2, searches: 1))
+        return [
+            r("r1", .prompt(text: text("Draft the release notes for 0.9.0 from the changelog."), steered: false)),
+            r("r2", .explore(verb: .read, subject: "CHANGELOG.md", state: .succeeded, result: ""), run: reading("r2")),
+            r("r3", .explore(verb: .read, subject: "docs/guide/README.md", state: .succeeded, result: ""),
+              run: reading("r3")),
+            r("r4", .explore(verb: .search, subject: "BREAKING", state: .succeeded, result: ""), run: reading("r4")),
+            r("r5", command("git log --oneline v0.8.7..HEAD", .running), run: reading("r5")),
+        ]
+    }()
 
     private static var flaky: FleetRow { needsYou.rows[0] }
     private static var notes: FleetRow { live.rows[0] }
@@ -584,7 +582,7 @@ public enum Stories {
         Row(
             id: id, order: UInt64(id.dropFirst()) ?? 0, atMs: nowMs,
             kind: .subagent(description: title, continued: false, background: false, state: .running, answer: "", durationMs: nil),
-            placement: .own, attention: false, decision: nil, group: group,
+            placement: .own, attention: false, closing: nil, decision: nil, group: group,
             opens: Array(repeating: agent, count: 16), run: nil)
     }
 
@@ -811,17 +809,25 @@ public enum Stories {
         r(id, .prompt(text: text(words), steered: false))
     }
 
+    /// The steps `ids` as one run, each with where the feed places it while
+    /// the run is folded: over, its one line on its newest step; under way,
+    /// its newest step under what the rest did (`hidden`).
     private static func run(
         _ ids: [String], counts: RunCounts, live: Bool = false, hidden: RunCounts? = nil, gap: Bool = false
-    ) -> (String) -> Run {
+    ) -> (String) -> Stepped {
         { id in
             let at = ids.firstIndex(of: id) ?? 0
             let after = UInt32(ids.count - 1 - at)
-            let newest = after == 0
-            return Run(
-                first: ids[0], last: ids[ids.count - 1], steps: UInt32(ids.count), live: live, openBelow: false, gapBelow: gap,
-                liveShown: live && newest, unresolvedFailure: false, open: false,
-                counts: newest ? counts : nil, hidden: live && newest ? hidden : nil, recent: after < 2 ? after : nil)
+            let placement: Placement =
+                after != 0 ? .own
+                : live ? hidden.map { .under(counts: $0, open: false) } ?? .own
+                : .folded(counts: counts, kept: false)
+            return (
+                Run(
+                    last: ids[ids.count - 1], steps: UInt32(ids.count), live: live, openBelow: false, gapBelow: gap,
+                    recent: after < 2 ? after : nil),
+                placement
+            )
         }
     }
 
@@ -843,7 +849,7 @@ public enum Stories {
          prompt("t32", "Mention the store reset too."), line(3, ms: 36_000),
          prose("t34", "Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph.")],
         [prompt("t40", "Soak the relay for an hour."), line(4, .stopped, ms: 12_000)],
-        [prompt("t50", "Publish the notes."), line(5, .failed, ms: 1_000, detail: "Invalid API key · Please run /login")],
+        [prompt("t50", "Publish the notes."), line(5, .failed, ms: 1_000, closing: "Invalid API key · Please run /login")],
         [prompt("t60", "Start the nightly build in the background."), line(6, ms: 3_000),
          prose("t62", "The nightly build is running in the background; I'll say when it finishes.")],
         // The row opens to what Claude's notification said, its summary, as
@@ -853,8 +859,9 @@ public enum Stories {
             result: "Background command \"Run the nightly build\" completed (exit code 0)", exitCode: 0)),
          line(7, ms: 2_000), prose("t71", "The nightly build finished: all 214 tests passed.")],
         [prompt("t80", "Tidy the stale fixtures."),
-         line(8, .exited, ms: 4_000, detail: "Claude exited: exit code 1", answer: "t81"),
-         prose("t81", "Looking for fixtures nothing reads.")],
+         line(8, .exited, ms: 4_000),
+         r("t81", .prose(text: text("Looking for fixtures nothing reads."), streaming: false, workingNote: false),
+           closing: TurnClosing(words: "Claude exited: exit code 1", failed: false))],
     ]
 
     /// Each turn's work, drawn under its line when it is opened.

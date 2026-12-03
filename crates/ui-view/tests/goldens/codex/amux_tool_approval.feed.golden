@@ -4,4 +4,4 @@
 == feed, every turn open
      2 prompt:7031 Prompt { text: [Text("Get the parser reviewed.")], steered: false }
      2 turn-line:1 ── Worked for 0ms ⌄
-     4 exec-2 ToolCall { server: "spec", tool: "ask_the_operator", fact: "BLUE", state: Succeeded, result: "{\"_meta\":null,\"content\":[{\"text\":\"BLUE\",\"type\":\"text\"}],\"structuredContent\":null}" } run[exec-1..exec-2 x2 recent=0 RunCounts { commands: 0, edits: 0, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 1, other: 1, denied: 0 }] decision=Decision { outcome: Allowed, granted: …
+     4 exec-2 ToolCall { server: "spec", tool: "ask_the_operator", fact: "BLUE", state: Succeeded, result: "{\"_meta\":null,\"content\":[{\"text\":\"BLUE\",\"type\":\"text\"}],\"structuredContent\":null}" } run[..exec-2 x2 recent=0] decision=Decision { outcome: Allowed, granted: None, note: None } folded[1 subagents, 1 other]

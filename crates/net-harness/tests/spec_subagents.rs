@@ -20,7 +20,7 @@ use net_harness::{AgentDecl, FakeKind, HostDecl, Net, PATIENCE, Topology};
 use provider_fakes::script::{Ask, Step, Subagent, Tool, ToolClass};
 use tokio::sync::mpsc;
 use ui_state::{AgentKey, Attention, Composer, JobStop};
-use ui_view::{ChoiceOutcome, Row, RowKind, SectionKind};
+use ui_view::{ChoiceOutcome, Placement, Row, RowKind, SectionKind};
 use wire::{ExitCause, Lifecycle};
 
 /// How many steps each subagent plays before and after what the story
@@ -187,7 +187,12 @@ impl Client {
             let rows = rows(chat);
             let folded_runs: Vec<&Row> = rows
                 .iter()
-                .filter(|row| row.run.as_ref().is_some_and(|run| !run.open))
+                .filter(|row| {
+                    matches!(
+                        row.placement,
+                        Placement::Folded { .. } | Placement::Under { open: false, .. }
+                    )
+                })
                 .collect();
             for row in &folded_runs {
                 chat.toggle_run(&row.id);

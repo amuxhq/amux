@@ -75,7 +75,7 @@ pub use rows::{
     AnswerView, AskRow, CONTINUED_WORDS, CallPhase, ChildAction, Decision, DecisionView,
     ExploreVerb, FileChangeView, FilePatch, FileRow, Granted, HunkStart, NoticeReason,
     NoticeSeverity, PatchHead, PatchHunk, PatchLine, PermissionGrant, Placement, PlanVerdict,
-    Resolution, Row, RowKind, TurnEnding, TurnLine, patch_head,
+    Resolution, Row, RowKind, TurnClosing, TurnEnding, TurnLine, patch_head,
 };
 pub use run::{Run, RunCounts, keep_open_runs, run_is_open, toggle_run};
 pub use segments::{

@@ -221,6 +221,14 @@ fn line(feed: &Feed, turn: u64) -> ui_view::TurnLine {
     }
 }
 
+/// The rows of a feed that carry a turn's closing words, with the words.
+fn closings(feed: &Feed) -> Vec<(&str, &str)> {
+    feed.rows
+        .iter()
+        .filter_map(|row| Some((row.id.as_str(), row.closing.as_ref()?.words.as_str())))
+        .collect()
+}
+
 /// Every row of a feed draws, each id once.
 fn assert_drawn(feed: &Feed) {
     let mut seen = std::collections::HashSet::new();
@@ -355,15 +363,28 @@ fn a_failed_turns_words_sit_under_its_final_message() {
     );
     let feed = chat.feed(&FoldState::default());
     assert_eq!(ids(&feed), ["k1", "turn-line:1", "k2"]);
-    assert_eq!(line(&feed, 1).detail, "the model is overloaded");
-    assert_eq!(line(&feed, 1).answer.as_deref(), Some("k2"));
+    assert_eq!(closings(&feed), [("k2", "the model is overloaded")]);
+    assert!(row(&feed, "k2").closing.as_ref().unwrap().failed);
 }
 
-/// A failed turn that ran steps and never answered names no answer row,
-/// folded or opened: its words stay under its line, never under its last
-/// step, which is what follows the line once the turn is opened.
+/// A turn that ended without failing or exiting closes with no words.
 #[test]
-fn a_turn_with_no_answer_names_no_answer_row_even_opened() {
+fn a_turn_that_went_as_meant_closes_with_no_words() {
+    for outcome in [TurnOutcome::Completed, TurnOutcome::Stopped] {
+        let mut chat = Chat::new();
+        chat.open();
+        chat.add(It::Prompt("go"));
+        chat.add(It::Say("went"));
+        chat.end(outcome, "", &["k1"], &[], &["k2"]);
+        assert!(closings(&chat.feed(&FoldState::default())).is_empty());
+    }
+}
+
+/// A failed turn that ran steps and never answered carries its words on
+/// its line, folded or opened: never on its last step, which is what
+/// follows the line once the turn is opened.
+#[test]
+fn a_turn_with_no_answer_closes_under_its_line_even_opened() {
     let mut chat = Chat::new();
     chat.open();
     chat.add(It::Prompt("go"));
@@ -371,14 +392,13 @@ fn a_turn_with_no_answer_names_no_answer_row_even_opened() {
     chat.add(It::Run("cargo test", 101));
     chat.end(TurnOutcome::Failed, "Invalid API key", &["k1"], &[], &[]);
     let folded = chat.feed(&FoldState::default());
-    assert_eq!(line(&folded, 1).answer, None);
+    assert_eq!(closings(&folded), [("turn-line:1", "Invalid API key")]);
     let opened = chat.feed(&opening(&[1]));
     assert_eq!(ids(&opened)[..2], ["k1", "turn-line:1"]);
     assert!(ids(&opened).len() > 2, "its steps draw: {:?}", ids(&opened));
-    assert_eq!(line(&opened, 1).answer, None);
-    assert_eq!(line(&opened, 1).detail, "Invalid API key");
+    assert_eq!(closings(&opened), [("turn-line:1", "Invalid API key")]);
 
-    // With an answer, opened, the line names it below the work.
+    // With an answer, opened, the answer carries them below the work.
     let mut chat = Chat::new();
     chat.open();
     chat.add(It::Prompt("go"));
@@ -393,7 +413,7 @@ fn a_turn_with_no_answer_names_no_answer_row_even_opened() {
     );
     let opened = chat.feed(&opening(&[1]));
     assert_eq!(ids(&opened).last().map(String::as_str), Some("k3"));
-    assert_eq!(line(&opened, 1).answer.as_deref(), Some("k3"));
+    assert_eq!(closings(&opened), [("k3", "Invalid API key")]);
 }
 
 #[test]
@@ -407,11 +427,12 @@ fn a_turn_with_no_answer_shows_the_line_and_the_reason_only() {
     chat.end(TurnOutcome::Exited, "", &["k1"], &[], &[]);
     let feed = chat.feed(&FoldState::default());
     assert_eq!(ids(&feed), ["k1", "turn-line:1"]);
-    let line = line(&feed, 1);
+    assert_eq!(line(&feed, 1).outcome, TurnEnding::Exited);
     assert_eq!(
-        (line.outcome, line.detail.as_str()),
-        (TurnEnding::Exited, "Claude exited: exit code 1")
+        closings(&feed),
+        [("turn-line:1", "Claude exited: exit code 1")]
     );
+    assert!(!row(&feed, "turn-line:1").closing.as_ref().unwrap().failed);
 }
 
 #[test]
@@ -478,7 +499,7 @@ fn rows_in_a_finished_turn_read_settled() {
     chat.end(TurnOutcome::Exited, "", &["k1"], &[], &["k5"]);
     let feed = chat.feed(&opening(&[1]));
     // The daemon's end has no words of the exit's own.
-    assert_eq!(line(&feed, 1).detail, "Claude exited");
+    assert_eq!(closings(&feed), [("k5", "Claude exited")]);
     assert!(matches!(
         row(&feed, "k2").kind,
         RowKind::Thinking { open: false, .. }
@@ -542,7 +563,7 @@ fn an_opened_turn_draws_its_work_as_runs_between_line_and_answer() {
     assert_eq!(row(&feed, "k6").placement, Placement::Kept);
     assert!(matches!(
         row(&feed, "k7").placement,
-        Placement::Folded { .. }
+        Placement::Folded { kept: false, .. }
     ));
 
     // A run opened inside it lists every step, under the line that folds
@@ -1134,7 +1155,7 @@ fn a_run_the_earlier_work_cuts_is_not_counted() {
 }
 
 /// A failed sign-in fails the turn it cut short with the provider's words:
-/// the turn's line keeps them, as the chat's history, and the notice says
+/// the turn's closing words keep them, as the chat's history, and the notice says
 /// only what to do. Words no turn said stay on the notice.
 #[test]
 fn a_failed_sign_in_says_its_words_once() {
@@ -1151,7 +1172,10 @@ fn a_failed_sign_in_says_its_words_once() {
     chat.open();
     let prompt = chat.add(It::Prompt("publish"));
     chat.end(TurnOutcome::Failed, words, &[&prompt], &[], &[]);
-    assert_eq!(line(&chat.feed(&FoldState::default()), 1).detail, words);
+    assert_eq!(
+        closings(&chat.feed(&FoldState::default())),
+        [("turn-line:1", words)]
+    );
     let notice = ui_view::sign_in(&chat.state).unwrap();
     assert_eq!(notice.message, "");
     assert_eq!(notice.account, "me@example.com");

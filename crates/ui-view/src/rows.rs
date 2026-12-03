@@ -18,7 +18,7 @@ pub(crate) mod acp;
 use crate::ask::{QuestionView, Scope, lift_rule, lifted, question, scope_of};
 use crate::code::LineKind;
 use crate::markdown::{InlineRun, Markdown};
-use crate::run::{Run, RunCounts};
+use crate::run::{InRun, Run, RunCounts};
 use crate::segments::{ProsePart, prose_parts, segments};
 use crate::subagents::{Groups, SubagentGroup};
 use crate::text::{terminal_text, within, without_direction_controls};
@@ -51,6 +51,22 @@ pub struct Row {
     /// The calls that opened agents in this row's turn, when they opened
     /// more than one: they fold into one row (see [`SubagentGroup`]).
     pub group: Option<SubagentGroup>,
+    /// A finished turn's closing words, drawn under this row: on the row
+    /// of the turn's final message, or on its line when the turn left
+    /// none.
+    pub closing: Option<TurnClosing>,
+}
+
+/// The words a finished turn closes with, ready to draw under the row that
+/// carries them: why it failed, in the provider's or the daemon's words, or
+/// that the provider exited ("Claude exited: exit code 1"). A turn that
+/// ended otherwise closes with none.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct TurnClosing {
+    pub words: String,
+    /// The turn failed: the words are drawn in the failure ink.
+    pub failed: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -281,14 +297,6 @@ pub struct TurnLine {
     /// How long it ran: its end less its start.
     pub duration_ms: Option<i64>,
     pub outcome: TurnEnding,
-    /// Why it failed, in the provider's or the daemon's words, or that the
-    /// provider exited ("Claude exited: exit code 1"); empty otherwise.
-    /// Drawn under the row `answer` names, or under the line itself when
-    /// the turn left no final message.
-    pub detail: String,
-    /// The id of the row that draws the turn's final message, as its record
-    /// names it; None when the turn left none, or none of it draws.
-    pub answer: Option<Key>,
     /// The reader opened it: its work draws between the line and the
     /// answer.
     pub open: bool,
@@ -313,10 +321,10 @@ pub enum TurnEnding {
     Completed,
     /// "Stopped after": the person interrupted or stopped it.
     Stopped,
-    /// "Failed after", in the failure colour, its words under the final
-    /// message.
+    /// "Failed after", in the failure colour; its words close the turn
+    /// ([`Row::closing`]).
     Failed,
-    /// "Ended after", with the provider's exit under the final message.
+    /// "Ended after"; the provider's exit closes the turn.
     Exited,
     /// "Ended after", with nothing more to say: the store ended a turn its
     /// interpreter left open.
@@ -336,8 +344,11 @@ pub enum Placement {
     /// longer shows did.
     Under { counts: RunCounts, open: bool },
     /// A finished run's newest step, which draws as the run's one line.
-    Folded { counts: RunCounts },
-    /// A step a folded run keeps in view: a failure its turn never fixed.
+    /// `kept`: the step is also a failure its turn never fixed, drawn
+    /// under that line.
+    Folded { counts: RunCounts, kept: bool },
+    /// A step a folded run keeps in view on its own row: a failure its
+    /// turn never fixed.
     Kept,
 }
 
@@ -640,22 +651,14 @@ pub(crate) fn row(
         return None;
     }
     let (kind, decision, failed) = kind_of(state, held);
-    let mut run = crate::run::run_of(state, held, &kind, failed);
-    if let Some(run) = run.as_mut() {
-        run.open = crate::run::run_is_open(state, item.order, open);
+    if matches!(kind, RowKind::Hidden) {
+        return None;
     }
-    let kept = run.as_ref().is_some_and(|run| run.unresolved_failure);
-    let run_folded = || {
-        run.as_ref().is_some_and(|run| {
-            let shown = if run.live {
-                run.live_shown
-            } else {
-                run.is_last() || kept
-            };
-            !shown && !run.open
-        })
+    let (run, placement) = match crate::run::place(state, held, &kind, failed, open) {
+        InRun::Outside => (None, Placement::Own),
+        InRun::FoldedAway => return None,
+        InRun::Placed(run, placement) => (Some(run), placement),
     };
-    let folded = matches!(kind, RowKind::Hidden) || run_folded();
     // An ask left open in a settled row's turn no longer asks anything.
     let asked = asked(state, held) && !settled(state, held);
     let opens = ui_state::opens(&held.body).map(<[u8]>::to_vec);
@@ -664,10 +667,9 @@ pub(crate) fn row(
     let grouped_away = group
         .as_ref()
         .is_some_and(|group| !group.open && group.first != item.key);
-    if folded || grouped_away {
+    if grouped_away {
         return None;
     }
-    let placement = crate::run::placement(state, item, run.as_ref());
     Some(Row {
         id: item.key.clone(),
         order: item.order,
@@ -679,6 +681,7 @@ pub(crate) fn row(
         attention: asked || failed,
         opens,
         group,
+        closing: None,
     })
 }
 

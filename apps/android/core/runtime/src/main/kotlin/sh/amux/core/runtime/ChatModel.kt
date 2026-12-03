@@ -62,7 +62,6 @@ import sh.amux.values.SettingChange
 import sh.amux.values.SettingsView
 import sh.amux.values.Splice
 import sh.amux.values.SubagentGroup
-import sh.amux.values.TurnLine
 import sh.amux.words.ChatWords
 import sh.amux.words.ChatNotices
 import sh.amux.words.EMPTY_GROUP_STATE
@@ -210,11 +209,6 @@ data class ChatUiState(
     val liveSubagents: GroupState = EMPTY_GROUP_STATE,
     val groupStates: Map<String, GroupState> = emptyMap(),
     val expanded: Set<String> = emptySet(),
-    /**
-     * Each finished turn's closing words (a failure's reason, the provider's
-     * exit), by the id of the row they draw under: see [ChatModel.turnNotes].
-     */
-    val turnNotes: Map<String, TurnLine> = emptyMap(),
     val paging: ChatPaging = ChatPaging.Idle,
     val loadingHint: Boolean = false,
     val following: Boolean = true,
@@ -1810,7 +1804,6 @@ class ChatModel(
             liveSubagents = liveSubagents,
             groupStates = groupStates,
             expanded = expanded.toSet(),
-            turnNotes = turnNotes(),
             paging = paging,
             loadingHint = loadingHint,
             following = following,
@@ -1831,17 +1824,6 @@ class ChatModel(
             reviewChip = currentReviewChip(),
             roundOpened = roundOpened,
         )
-    }
-
-    private var notesAt: Pair<Int, Int>? = null
-    private var notes: Map<String, TurnLine> = emptyMap()
-
-    private fun turnNotes(): Map<String, TurnLine> {
-        val at = sequence to revision
-        if (notesAt == at) return notes
-        notesAt = at
-        notes = turnNotes(mutableKeys.map { cells[it]?.row })
-        return notes
     }
 
     private class BlobLruCache(private val maxBytes: Long) {
@@ -1888,20 +1870,4 @@ class ChatModel(
             return count
         }
     }
-}
-
-/**
- * Where each finished turn's closing words (a failure's reason, the
- * provider's exit) go in a feed of [rows], by the id of the row they draw
- * under: the turn's final message, which its line names, or the line itself
- * when the turn left none. A line not yet held says nothing yet.
- */
-fun turnNotes(rows: List<Row?>): Map<String, TurnLine> {
-    val found = mutableMapOf<String, TurnLine>()
-    for (line in rows) {
-        val kind = line?.kind as? RowKind.TurnLine ?: continue
-        if (kind.value.detail.isEmpty()) continue
-        found[kind.value.answer ?: line.id] = kind.value
-    }
-    return found
 }

@@ -176,7 +176,7 @@ final class FeedJump: XCTestCase {
         return Row(
             id: "m\(n)", order: UInt64(n), atMs: 0,
             kind: .prose(text: [.text(Markdown(words: text))], streaming: false, workingNote: false),
-            placement: .own, attention: false, decision: nil, group: nil, opens: nil, run: nil)
+            placement: .own, attention: false, closing: nil, decision: nil, group: nil, opens: nil, run: nil)
     }
 
     /// A finished turn's line.
@@ -184,9 +184,9 @@ final class FeedJump: XCTestCase {
         Row(
             id: id, order: 41, atMs: 0,
             kind: .turnLine(TurnLine(
-                turn: 1, outcome: .completed, detail: "", open: open, loading: loading, unreachable: false,
-                failed: false, answer: nil, durationMs: 91_000)),
-            placement: .own, attention: false, decision: nil, group: nil, opens: nil,
+                turn: 1, outcome: .completed, open: open, loading: loading, unreachable: false,
+                failed: false, durationMs: 91_000)),
+            placement: .own, attention: false, closing: nil, decision: nil, group: nil, opens: nil,
             run: nil)
     }
 
@@ -195,7 +195,7 @@ final class FeedJump: XCTestCase {
         Row(
             id: id, order: 41, atMs: 0,
             kind: .earlierWork(turn: 1, open: open, loading: loading, unreachable: false, failed: false),
-            placement: .own, attention: false, decision: nil, group: nil, opens: nil,
+            placement: .own, attention: false, closing: nil, decision: nil, group: nil, opens: nil,
             run: nil)
     }
 

@@ -152,7 +152,7 @@ panel, repository tiles, rows, tabs, chips, cards).
   in a bubble. A finished turn reads answer first: the prompt, any steers,
   a "Worked for …" line, then the agent's final words, with the steps
   folded under the line; the line says how the turn ended, and a failure's
-  words sit under the final words. While a turn runs, "Working for …"
+  words sit under the final words, or under the line when there are none. While a turn runs, "Working for …"
   stands in that place and counts. The fold is the shared feed's
   (docs/CLIENT.md), which every chat draws from its opening; the app draws
   the rows it is handed. Steps read quieter than the

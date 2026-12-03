@@ -53,6 +53,7 @@ import sh.amux.values.OpenedAgent
 import sh.amux.values.Row
 import sh.amux.values.RowKind
 import sh.amux.values.SubagentGroup
+import sh.amux.values.TurnClosing
 import sh.amux.values.TurnEnding
 import sh.amux.values.TurnLine
 import sh.amux.words.AgentStanding
@@ -574,16 +575,16 @@ private fun TurnDisclosure(
 }
 
 /**
- * The words a finished turn ended with, under its final message: why it
- * failed, or that the provider exited under it.
+ * The words a finished turn closes with, under the row that carries them:
+ * why it failed, or that the provider exited under it.
  */
 @Composable
-internal fun TurnNote(line: TurnLine) {
+internal fun TurnNote(closing: TurnClosing) {
     val colors = AmuxTheme.colors
     Text(
-        text = line.detail,
+        text = closing.words,
         style = AmuxTheme.typography.detail,
-        color = if (line.outcome == TurnEnding.Failed) colors.removed else colors.inkMuted,
+        color = if (closing.failed) colors.removed else colors.inkMuted,
         modifier = Modifier
             .padding(bottom = RowGridMetrics.ProseBottom)
             .testTag(ChatRowTags.TURN_NOTE),

@@ -20,7 +20,7 @@ use ui_state::{AgentKey, Key, PhaseView};
 use ui_view::{
     AnswerView, AskRow, AttachmentView, CallPhase, ChildAction, DecisionView, ExitCause,
     FileChangeView, GroupState, Markdown, OpenedAgent, PlanVerdict, ProsePart, QuestionView,
-    Resolution, Row, RowKind, Run, RunCounts, Segment, TurnEnding, TurnLine,
+    Resolution, Row, RowKind, Run, RunCounts, Segment, TurnClosing, TurnEnding, TurnLine,
 };
 use wire::BlobRef;
 
@@ -79,8 +79,12 @@ pub enum Placement {
     /// Not in a run.
     Plain,
     /// The one line a folded run draws, on its newest step; that step
-    /// follows on its own line when its turn left it failed.
-    Folded { run: Run },
+    /// follows on its own line when the run keeps it as a failure.
+    Folded {
+        run: Run,
+        counts: RunCounts,
+        kept: bool,
+    },
     /// A failed step its turn left unresolved, in view in a folded or
     /// hidden run.
     Failed,
@@ -268,9 +272,9 @@ pub fn row_lines(
 ) -> Option<Drawn> {
     let mut drawn = Drawn::default();
     match placement {
-        Placement::Folded { run } => {
-            folded(&mut drawn, run, width, theme);
-            if run.unresolved_failure {
+        Placement::Folded { run, counts, kept } => {
+            folded(&mut drawn, run, counts, width, theme);
+            if *kept {
                 failure(&mut drawn, row, width, theme);
             }
             drawn.blank();
@@ -561,19 +565,19 @@ pub(crate) fn turn_words(turn: &TurnLine) -> String {
     }
 }
 
-/// The words a turn's line carries under the turn's final message: why it
-/// failed, in the failure ink, or that its provider exited. None when it
-/// has none.
-pub(crate) fn turn_detail(turn: &TurnLine, width: usize, theme: Theme) -> Vec<Line<'static>> {
-    if turn.detail.trim().is_empty() {
-        return Vec::new();
-    }
-    let ink = if turn.outcome == TurnEnding::Failed {
+/// The words a finished turn closes with, under the row that carries
+/// them: why it failed, in the failure ink, or that its provider exited.
+pub(crate) fn turn_closing(
+    closing: &TurnClosing,
+    width: usize,
+    theme: Theme,
+) -> Vec<Line<'static>> {
+    let ink = if closing.failed {
         theme.error()
     } else {
         theme.muted()
     };
-    detail(&turn.detail, width, ink, DETAIL_LINES, theme)
+    detail(&closing.words, width, ink, DETAIL_LINES, theme)
 }
 
 /// Whether a row draws as a step.
@@ -1309,13 +1313,12 @@ fn answer_words(answer: &AnswerView) -> String {
 }
 
 /// A folded run: what its steps did.
-fn folded(drawn: &mut Drawn, run: &Run, width: usize, theme: Theme) {
+fn folded(drawn: &mut Drawn, run: &Run, counts: &RunCounts, width: usize, theme: Theme) {
     let mut line = Line::default();
     pad_to(&mut line, EDGE);
     push(&mut line, "▸", theme.faint(), width);
     pad_to(&mut line, WORDS);
-    let counts = run.counts.clone().unwrap_or_default();
-    push(&mut line, counts_words(&counts, run), theme.faint(), width);
+    push(&mut line, counts_words(counts, run), theme.faint(), width);
     drawn.hit_line(line, FeedHit::Run(run.last.clone()));
 }
 

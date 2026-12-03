@@ -908,7 +908,6 @@ struct RowCellView: View {
             ChatRowView(
                 row: row, expanded: model.isExpanded(row.id),
                 rail: RailJoin.of(row, next: model.row(below: row.id)),
-                closing: model.closing(under: row.id),
                 opened: model.opened(by: row),
                 groupState: row.group.flatMap(model.state(of:)),
                 toggle: { model.toggle(row.id) },

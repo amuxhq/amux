@@ -22,9 +22,9 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 prompt:70312d33 Prompt { text: [Text("In greeting.txt in the current folder, replace the word hello with goodbye. Change nothing else.")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(7797), outcome: Completed, detail: "", answer: Some("message:1"), open: true, loading: false, unreachable: false, failed: false })
-     3 tool:call_16428643608471161998 Explore { verb: Read, subject: "<MACHINE_PATH>", state: Succeeded, result: "" } run[tool:call_16428643608471161998..tool:call_267669133306129084 x2 recent=1]
-     4 tool:call_267669133306129084 FileChange { files: [FileRow { path: "<MACHINE_PATH>", change: Edited, added: 1, removed: 1, line: None }], state: Succeeded } run[tool:call_16428643608471161998..tool:call_267669133306129084 x2 recent=0 RunCounts { commands: 0, edits: 1, reads: 1, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }] decision=Decision { outcome: Allowed, granted…
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(7797), outcome: Completed, open: true, loading: false, unreachable: false, failed: false })
+     3 tool:call_16428643608471161998 Explore { verb: Read, subject: "<MACHINE_PATH>", state: Succeeded, result: "" } run[..tool:call_267669133306129084 x2 recent=1]
+     4 tool:call_267669133306129084 FileChange { files: [FileRow { path: "<MACHINE_PATH>", change: Edited, added: 1, removed: 1, line: None }], state: Succeeded } run[..tool:call_267669133306129084 x2 recent=0] decision=Decision { outcome: Allowed, granted: None, note: None }
      5 message:1 Prose { text: [Text("I have updated [greeting.txt](file://<MACHINE_PATH>dwxmhx0jlclw1xh3hr7zsw0000gn/T/acp-live-agy-edit-Pj94Ck/project/greeting.txt#L1), replacing the word \"hello\" with \"goodbye\".")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 9538, window_tokens: Some(1048576), percent: Some(0), near_full: false }) sign-in None

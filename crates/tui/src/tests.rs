@@ -2242,6 +2242,7 @@ fn call_row(kind: ui_view::RowKind) -> ui_view::Row {
         attention: false,
         opens: None,
         group: None,
+        closing: None,
     }
 }
 
@@ -5534,8 +5535,9 @@ fn an_asked_steps_run_keeps_its_line_above_the_box() {
                     .rows
                     .into_iter()
                     .find(|row| row.id == card.item_key)
-                    .and_then(|row| row.run)
-                    .is_some_and(|run| run.live && run.hidden.is_some())
+                    .is_some_and(|row| {
+                        matches!(row.placement, ui_view::Placement::Under { open: false, .. })
+                    })
             })
         });
     let mut view = ChatView::new(b"agent".to_vec(), at);

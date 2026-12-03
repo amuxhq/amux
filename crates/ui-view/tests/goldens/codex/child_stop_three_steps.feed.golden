@@ -13,5 +13,5 @@
      1 turn-line:1 ── Stopped after 0ms ›
 == feed of sub-4453d686, every turn open
      1 turn-line:1 ── Stopped after 0ms ⌄
-     1 exec-1 Background { command: "sleep 97; echo LATE", description: "", running: false, duration_ms: None } run[exec-1..exec-1 x1 recent=0 RunCounts { commands: 1, edits: 0, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }] folded[1 commands]
+     1 exec-1 Background { command: "sleep 97; echo LATE", description: "", running: false, duration_ms: None } run[..exec-1 x1 recent=0] folded[1 commands]
      2 ended:exec-1 Task { description: "sleep 97; echo LATE", state: Failed, result: "", exit_code: Some(-1) } attention

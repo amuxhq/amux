@@ -7,8 +7,9 @@
 //! Codex's desktop app folds one, to what opened it, any steers it took (as
 //! plain bubbles), its line ("Worked for 1m 31s ›") and its final message;
 //! nothing else of it draws, however the turn went: its line says how it
-//! ended and names the row of its final message, under which a failure's
-//! words sit (under the line itself when the turn left no message). The reader
+//! ended, and the row of its final message carries the words it closed
+//! with, a failure's or a provider's exit, to draw under it (the line
+//! carries them when the turn left no message). The reader
 //! opens a turn by its id, and then its work draws between the line and the
 //! answer, each run folded to its line as a live turn's are, steers at
 //! their place with their mark. The running turn's items draw as they
@@ -31,7 +32,7 @@ use serde::Serialize;
 use ui_state::{Entry, Held, HeldTurn, Key, SessionState, Unread, Work};
 use wire::TurnOutcome;
 
-use crate::rows::{Placement, Row, RowKind, TurnEnding, TurnLine, row};
+use crate::rows::{Placement, Row, RowKind, TurnClosing, TurnEnding, TurnLine, row};
 use crate::subagents::Groups;
 
 /// What the reader opened, one value every client holds for a chat: the
@@ -334,12 +335,17 @@ impl Out<'_> {
         for key in &record.answer {
             self.key(key, None);
         }
-        // The line names the row its closing words go under: a client
-        // never guesses it from what follows the line, which for a turn
-        // that left no message is its last step.
-        let answer = self.rows[answered..].last().map(|row| row.id.clone());
-        if let RowKind::TurnLine(line) = &mut self.rows[line].kind {
-            line.answer = answer;
+        // The turn's closing words go under its final message, or under
+        // its line when it left none: never under whatever else follows
+        // the line, which for an opened turn that left no message is its
+        // last step.
+        if let Some(closing) = closing(self.state, turn) {
+            let under = if self.rows.len() > answered {
+                self.rows.len() - 1
+            } else {
+                line
+            };
+            self.rows[under].closing = Some(closing);
         }
     }
 
@@ -401,6 +407,7 @@ impl Out<'_> {
             attention: false,
             opens: None,
             group: None,
+            closing: None,
         });
     }
 
@@ -424,8 +431,6 @@ impl Out<'_> {
                 turn: turn.id(),
                 duration_ms: turn.duration_ms(),
                 outcome,
-                detail: detail(self.state, turn, outcome),
-                answer: None,
                 open,
                 loading,
                 unreachable: turn.unread == Some(Unread::Unreachable),
@@ -437,21 +442,27 @@ impl Out<'_> {
             attention: outcome == TurnEnding::Failed,
             opens: None,
             group: None,
+            closing: None,
         });
     }
 }
 
-/// What the line says under the turn's final message: a failure's words,
-/// or for a provider that exited under the turn its name and the exit's
-/// own words when it gave any ("Claude exited: exit code 1").
-fn detail(state: &SessionState, turn: &HeldTurn, outcome: TurnEnding) -> String {
-    match outcome {
-        TurnEnding::Exited => match turn.exit_words() {
+/// The words a finished turn closes with: a failure's, or for a provider
+/// that exited under the turn its name and the exit's own words when it
+/// gave any ("Claude exited: exit code 1"). None when it has none to say.
+fn closing(state: &SessionState, turn: &HeldTurn) -> Option<TurnClosing> {
+    let outcome = TurnOutcome::try_from(turn.record.outcome).unwrap_or_default();
+    let words = match outcome {
+        TurnOutcome::Exited => match turn.exit_words() {
             Some(words) => format!("{} exited: {words}", state.provider_name()),
             None => format!("{} exited", state.provider_name()),
         },
         _ => turn.detail(),
-    }
+    };
+    (!words.trim().is_empty()).then(|| TurnClosing {
+        words,
+        failed: outcome == TurnOutcome::Failed,
+    })
 }
 
 /// One change to a feed's sequence: after the row `after` (None: at the

@@ -820,15 +820,12 @@ fn feed_lines(row: &Row, state: RowState, width: usize, theme: Theme) -> Vec<Lin
         return Vec::new();
     };
     let mut lines = drawn.lines;
-    // A turn's words sit under its final message; here, with none, under
-    // its line.
-    if let RowKind::TurnLine(turn) = &row.kind {
-        let words = feed::turn_detail(turn, width, theme);
-        if !words.is_empty() {
-            lines.pop();
-            lines.extend(words);
-            lines.push(Line::default());
-        }
+    // A turn's closing words sit under the row that carries them; here,
+    // a line of a turn that left no final message.
+    if let Some(closing) = &row.closing {
+        lines.pop();
+        lines.extend(feed::turn_closing(closing, width, theme));
+        lines.push(Line::default());
     }
     if state.focused {
         for line in &mut lines {
@@ -1260,13 +1257,11 @@ pub fn authored_home() -> HomeScene {
 // --- rows ------------------------------------------------------------------
 
 /// A finished turn's line, as the feed carries it.
-fn line_of(outcome: TurnEnding, duration_ms: Option<i64>, detail: &str) -> ui_view::TurnLine {
+fn line_of(outcome: TurnEnding, duration_ms: Option<i64>) -> ui_view::TurnLine {
     ui_view::TurnLine {
         turn: 1,
         duration_ms,
         outcome,
-        detail: detail.into(),
-        answer: None,
         open: false,
         loading: false,
         unreachable: false,
@@ -1274,8 +1269,16 @@ fn line_of(outcome: TurnEnding, duration_ms: Option<i64>, detail: &str) -> ui_vi
     }
 }
 
-fn turn_line(outcome: TurnEnding, duration_ms: Option<i64>, detail: &str) -> Row {
-    row(RowKind::TurnLine(line_of(outcome, duration_ms, detail)))
+/// A finished turn's line, carrying the words the turn closed with, as
+/// the feed hands it over for a turn that left no final message.
+fn turn_line(outcome: TurnEnding, duration_ms: Option<i64>, closing: &str) -> Row {
+    Row {
+        closing: (!closing.is_empty()).then(|| ui_view::TurnClosing {
+            words: closing.into(),
+            failed: outcome == TurnEnding::Failed,
+        }),
+        ..row(RowKind::TurnLine(line_of(outcome, duration_ms)))
+    }
 }
 
 fn row(kind: RowKind) -> Row {
@@ -1290,6 +1293,7 @@ fn row(kind: RowKind) -> Row {
         attention: false,
         opens: None,
         group: None,
+        closing: None,
     }
 }
 
@@ -2159,7 +2163,7 @@ fn row_sets() -> Vec<RowSet> {
                     Row {
                         kind: RowKind::TurnLine(ui_view::TurnLine {
                             open: true,
-                            ..line_of(TurnEnding::Completed, Some(91_000), "")
+                            ..line_of(TurnEnding::Completed, Some(91_000))
                         }),
                         ..row(RowKind::Hidden)
                     },
@@ -2170,7 +2174,7 @@ fn row_sets() -> Vec<RowSet> {
                         kind: RowKind::TurnLine(ui_view::TurnLine {
                             open: true,
                             loading: true,
-                            ..line_of(TurnEnding::Completed, Some(91_000), "")
+                            ..line_of(TurnEnding::Completed, Some(91_000))
                         }),
                         ..row(RowKind::Hidden)
                     },
@@ -2180,7 +2184,7 @@ fn row_sets() -> Vec<RowSet> {
                     Row {
                         kind: RowKind::TurnLine(ui_view::TurnLine {
                             unreachable: true,
-                            ..line_of(TurnEnding::Completed, Some(91_000), "")
+                            ..line_of(TurnEnding::Completed, Some(91_000))
                         }),
                         ..row(RowKind::Hidden)
                     },
@@ -2190,7 +2194,7 @@ fn row_sets() -> Vec<RowSet> {
                     Row {
                         kind: RowKind::TurnLine(ui_view::TurnLine {
                             failed: true,
-                            ..line_of(TurnEnding::Completed, Some(91_000), "")
+                            ..line_of(TurnEnding::Completed, Some(91_000))
                         }),
                         ..row(RowKind::Hidden)
                     },

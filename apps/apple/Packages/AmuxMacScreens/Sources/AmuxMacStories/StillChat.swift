@@ -105,6 +105,8 @@ final class StillChat: ChatSurface {
 
     /// A row as the shared fold leaves it, or nil when it does not draw: a
     /// folded group draws at its first call, a run as the feed places it.
+    /// A step's row comes placed as its run folded places it; folded, the
+    /// run draws only the steps placed apart and its newest.
     private func folded(_ row: Row) -> Row? {
         var row = row
         switch row.kind {
@@ -116,36 +118,31 @@ final class StillChat: ChatSurface {
             row.group?.open = opened
             if !opened, row.id != first { return nil }
         }
-        if var run = row.run {
-            run.open = openRuns.contains(run.last)
-            row.run = run
-            let shown = run.live ? run.liveShown : run.recent == 0 || run.unresolvedFailure
-            if !shown, !run.open { return nil }
-            row.placement = placement(of: row, in: run)
+        if let run = row.run {
+            if openRuns.contains(run.last) {
+                row.placement = placementOpen(row, in: run)
+            } else if case .own = row.placement, run.recent != 0 {
+                return nil
+            }
         }
         return row
     }
 
-    /// The feed's one rule for where a step stands in its run.
-    private func placement(of row: Row, in run: Run) -> Placement {
-        let none = RunCounts(
-            commands: 0, edits: 0, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0)
-        if run.open {
-            guard row.id == run.first else { return .own }
-            let all = (rows + work.values.flatMap { $0 }).first { $0.id == run.last }?.run?.counts
-            return .under(counts: all ?? none, open: true)
-        }
-        if run.live {
-            guard let hidden = run.hidden else { return .own }
-            return .under(counts: hidden, open: false)
-        }
-        if run.recent == 0 { return .folded(counts: run.counts ?? none) }
-        return .kept
+    /// Where a step of an opened run stands: its oldest step under the line
+    /// that folds it again, counting what the folded run's line counts.
+    private func placementOpen(_ row: Row, in run: Run) -> Placement {
+        let steps = (rows + work.values.flatMap { $0 }).filter { $0.run?.last == run.last }
+        guard row.id == steps.first?.id else { return .own }
+        if case .folded(let counts, _) = steps.last?.placement { return .under(counts: counts, open: true) }
+        return .under(
+            counts: RunCounts(
+                commands: 0, edits: 0, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0,
+                denied: 0),
+            open: true)
     }
 
     func row(_ id: String) -> Row? { feed.first { $0.id == id } }
 
-    func closing(under id: String) -> TurnLine? { TurnClosing.targets(in: feed)[id] }
 
     func row(below id: String) -> Row? {
         let drawn = feed

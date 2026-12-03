@@ -329,14 +329,6 @@ class ChatModelTest {
 
         override fun toggleRun(member: String) {
             toggled.add(member)
-            val last = ordered.firstOrNull { it.id == member }?.run?.last ?: return
-            for (i in ordered.indices) {
-                val run = ordered[i].run
-                if (run != null && run.last == last) {
-                    ordered[i] = ordered[i].copy(run = run.copy(open = !run.open))
-                    pending.keys.add(ordered[i].id)
-                }
-            }
         }
 
         override fun toggleGroup(member: String) {
@@ -507,21 +499,13 @@ class ChatModelTest {
         }
     }
 
-    private fun lineRow(
-        turn: Long,
-        atMs: Long,
-        detail: String = "",
-        outcome: TurnEnding = TurnEnding.Completed,
-        answer: String? = null,
-    ): Row =
+    private fun lineRow(turn: Long, atMs: Long): Row =
         proseRow("turn-line:$turn", 0).copy(
             atMs = atMs,
             kind = RowKind.TurnLine(
                 TurnLine(
                     turn = turn,
-                    outcome = outcome,
-                    detail = detail,
-                    answer = answer,
+                    outcome = TurnEnding.Completed,
                     open = false,
                     loading = false,
                     unreachable = false,
@@ -555,31 +539,6 @@ class ChatModelTest {
         source.deliver(model)
         assertEquals(listOf("p", "turn-line:1", "a"), model.keys)
         assertEquals("a", model.rowBelow("turn-line:1")?.id)
-    }
-
-    @Test
-    fun aFinishedTurnsClosingWordsGoUnderTheFinalMessageItsLineNames() {
-        val failed = lineRow(1, atMs = 50, detail = "Invalid API key", outcome = TurnEnding.Failed, answer = "a1")
-        val answered = listOf(
-            proseRow("p1", 1).copy(atMs = 10),
-            failed,
-            proseRow("a1", 5).copy(atMs = 50),
-            proseRow("p2", 6).copy(atMs = 60),
-        )
-        assertEquals(setOf("a1"), turnNotes(answered).keys)
-        assertEquals("Invalid API key", turnNotes(answered)["a1"]?.detail)
-
-        // Opened, the work comes first and the words still close the turn.
-        val opened = listOf(answered[0], failed, proseRow("w", 3).copy(atMs = 30)) + answered.drop(2)
-        assertEquals(setOf("a1"), turnNotes(opened).keys)
-
-        // With no final message they sit under the line, even opened with
-        // its steps after it; a turn that ended well says nothing more.
-        val bare = lineRow(1, atMs = 50, detail = "Invalid API key", outcome = TurnEnding.Failed)
-        val steps = listOf(answered[0], bare, proseRow("w", 3).copy(atMs = 30), answered[3])
-        assertEquals(setOf("turn-line:1"), turnNotes(steps).keys)
-        val quiet = listOf(answered[0], bare, answered[3], lineRow(2, atMs = 70), proseRow("a2", 8).copy(atMs = 70))
-        assertEquals(setOf("turn-line:1"), turnNotes(quiet).keys)
     }
 
     private fun proseRow(id: String, order: Long, text: String = "", run: Run? = null): Row = Row(

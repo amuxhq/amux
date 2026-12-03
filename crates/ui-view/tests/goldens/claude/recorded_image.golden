@@ -18,9 +18,9 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 36c77189-3182-40a4-b1d7-558bb7f40654 Prompt { text: [Text("Name the color of the attached image in one word. Then read square.png in the working directory with the Read tool and say whether it is the same image.")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(3234), outcome: Completed, detail: "", answer: Some("msg_011CgZjjPi27jp1BPSTybCcZ:1"), open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(3234), outcome: Completed, open: true, loading: false, unreachable: false, failed: false })
      4 msg_011CgZjjGWvVRiRUsxj7agbs:0 Thinking { text: "", open: false, duration_ms: Some(1041) }
-     5 toolu_01769GXLhBn1Z2xSkGxo4MUg Explore { verb: Read, subject: "<MACHINE_PATH>", state: Succeeded, result: "" } run[toolu_01769GXLhBn1Z2xSkGxo4MUg..toolu_01769GXLhBn1Z2xSkGxo4MUg x1 recent=0 RunCounts { commands: 0, edits: 0, reads: 1, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }]
+     5 toolu_01769GXLhBn1Z2xSkGxo4MUg Explore { verb: Read, subject: "<MACHINE_PATH>", state: Succeeded, result: "" } run[..toolu_01769GXLhBn1Z2xSkGxo4MUg x1 recent=0]
      7 msg_011CgZjjPi27jp1BPSTybCcZ:0 Thinking { text: "", open: false, duration_ms: Some(659) }
      8 msg_011CgZjjPi27jp1BPSTybCcZ:1 Prose { text: [Text("I can't name the color of the attached image because no image came through with your message. If you re-attach it, I'll name its color.\n\n`square.png` is a small solid red square. Since I can't see the attachment, I can't say whether it's the same image.")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }

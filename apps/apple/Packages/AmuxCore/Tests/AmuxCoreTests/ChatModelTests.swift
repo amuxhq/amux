@@ -39,6 +39,8 @@ private final class FakeChat: ChatSource, @unchecked Sendable {
     /// The open sets asked to be re-held, in order.
     /// The runs the model opened or closed, by the member it named.
     var toggled: [String] = []
+    /// The runs the reader opened, by their newest step.
+    var openRuns: Set<String> = []
     /// The question responses sent, answered or with a reply, in order.
     var responded: [[QuestionResponse]] = []
     var replied: [String] = []
@@ -259,13 +261,21 @@ private final class FakeChat: ChatSource, @unchecked Sendable {
             pending.keys.append(ordered[index].id)
         }
     }
-    /// Opens or closes a run as the runtime does: every row of it says so
-    /// from then on, handed over by the next delta.
+    /// Opens or closes a run as the runtime does: its rows are placed
+    /// again, opened under the line on its oldest step and folded to the
+    /// line on its newest, handed over by the next delta.
     func toggleRun(_ member: String) {
         toggled.append(member)
         guard let last = ordered.first(where: { $0.id == member })?.run?.last else { return }
-        for index in ordered.indices where ordered[index].run?.last == last {
-            ordered[index].run?.open.toggle()
+        let open = openRuns.insert(last).inserted
+        if !open { openRuns.remove(last) }
+        let members = ordered.indices.filter { ordered[$0].run?.last == last }
+        let none = RunCounts(
+            commands: 0, edits: 0, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0)
+        for index in members {
+            ordered[index].placement =
+                open ? (index == members.first ? .under(counts: none, open: true) : .own)
+                : (index == members.last ? .folded(counts: none, kept: false) : .own)
             pending.keys.append(ordered[index].id)
         }
     }
@@ -378,7 +388,7 @@ private func call(_ id: String, _ order: UInt64, opens agent: UInt8, group: Suba
     Row(
         id: id, order: order, atMs: 0,
         kind: .subagent(description: "Survey \(id)", continued: false, background: false, state: .succeeded, answer: "", durationMs: nil),
-        placement: .own, attention: false, decision: nil,
+        placement: .own, attention: false, closing: nil, decision: nil,
         group: group, opens: [agent], run: nil)
 }
 
@@ -395,7 +405,7 @@ private func row(_ id: String, _ order: UInt64, _ text: String = "", run: Run? =
     Row(
         id: id, order: order, atMs: 0,
         kind: .prose(text: [.text(Markdown(words: text.isEmpty ? id : text))], streaming: false, workingNote: false),
-        placement: .own, attention: false, decision: nil, group: nil, opens: nil, run: run)
+        placement: .own, attention: false, closing: nil, decision: nil, group: nil, opens: nil, run: run)
 }
 
 /// A finished turn's line, as the feed draws it.
@@ -403,9 +413,9 @@ private func line(_ turn: UInt64, open: Bool) -> Row {
     Row(
         id: "turn-line:\(turn)", order: 1, atMs: 0,
         kind: .turnLine(TurnLine(
-            turn: turn, outcome: .completed, detail: "", open: open, loading: false, unreachable: false,
-            failed: false, answer: nil, durationMs: 91_000)),
-        placement: .own, attention: false, decision: nil, group: nil, opens: nil,
+            turn: turn, outcome: .completed, open: open, loading: false, unreachable: false,
+            failed: false, durationMs: 91_000)),
+        placement: .own, attention: false, closing: nil, decision: nil, group: nil, opens: nil,
         run: nil)
 }
 
@@ -742,32 +752,27 @@ final class ChatModelTests: XCTestCase {
         XCTAssertNil(model.row(below: "d"))
     }
 
-    /// A failed turn's words draw under the final message its line names,
-    /// and under the line once a feed update has it name none: where they
-    /// go is read again from the lines after every update.
-    func testClosingWordsFollowTheTurnLineAcrossAFeedUpdate() {
-        func failed(answer: String?) -> Row {
-            var failed = line(1, open: true)
-            guard case .turnLine(var turn) = failed.kind else { return failed }
-            turn.outcome = .failed
-            turn.detail = "Invalid API key"
-            turn.answer = answer
-            failed.kind = .turnLine(turn)
-            return failed
+    /// A failed turn's words draw under the row the feed hands them over
+    /// on, and move with it: a feed update that hands them over on another
+    /// row reads them there.
+    func testClosingWordsDrawWhereTheFeedHandsThemOver() {
+        let words = TurnClosing(words: "Invalid API key", failed: true)
+        func closing(_ row: Row) -> Row {
+            var row = row
+            row.closing = words
+            return row
         }
         let source = FakeChat(
-            rows: [row("p", 1), failed(answer: "a"), row("w1", 2), row("a", 9), row("p2", 10)], frame: frame())
+            rows: [row("p", 1), line(1, open: true), row("w1", 2), closing(row("a", 9)), row("p2", 10)], frame: frame())
         let model = ChatModel(source: source)
-        XCTAssertEqual(model.closing(under: "a")?.turn, 1, "under the final message, after the work")
-        XCTAssertNil(model.closing(under: "w1"))
-        XCTAssertNil(model.closing(under: "turn-line:1"))
-        XCTAssertNil(model.closing(under: "p2"))
+        XCTAssertEqual(model.cell(for: "a").row?.closing, words)
+        XCTAssertNil(model.cell(for: "turn-line:1").row?.closing)
 
-        source.ordered = [row("p", 1), failed(answer: nil), row("w1", 2), row("a", 9), row("p2", 10)]
-        source.pending = ChatChanges(keys: ["turn-line:1"], reloaded: false, session: false)
+        source.ordered = [row("p", 1), closing(line(1, open: true)), row("w1", 2), row("a", 9), row("p2", 10)]
+        source.pending = ChatChanges(keys: ["turn-line:1", "a"], reloaded: false, session: false)
         source.deliver(to: model)
-        XCTAssertEqual(model.closing(under: "turn-line:1")?.turn, 1, "under the line once it names no message")
-        XCTAssertNil(model.closing(under: "a"))
+        XCTAssertEqual(model.cell(for: "turn-line:1").row?.closing, words)
+        XCTAssertNil(model.cell(for: "a").row?.closing)
     }
 
     /// Opening a turn splices its work in under its line, in the middle of
@@ -1351,10 +1356,11 @@ final class ChatModelTests: XCTestCase {
     }
 
     func testOpeningARunAsksTheRuntimeAndItsRowsComeWithTheNextDelta() {
-        let run = Run(
-            first: "a", last: "b", steps: 2, live: false, openBelow: false, gapBelow: false, liveShown: false,
-            unresolvedFailure: false, open: false, counts: RunCounts(commands: 0, edits: 0, reads: 2, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0), hidden: nil,
-            recent: nil)
+        let run = Run(last: "b", steps: 2, live: false, openBelow: false, gapBelow: false, recent: nil)
+        func opened(_ row: Row?) -> Bool {
+            if case .under(_, let open)? = row?.placement { return open }
+            return false
+        }
         let source = FakeChat(rows: [row("a", 1, run: run), row("b", 2, run: run), row("c", 3)], frame: frame())
         let model = ChatModel(source: source)
         let a = model.cell(for: "a")
@@ -1362,19 +1368,16 @@ final class ChatModelTests: XCTestCase {
         model.toggleRun(run)
         XCTAssertEqual(source.toggled, ["b"], "the run is named by its newest step")
         source.deliver(to: model)
-        XCTAssertEqual(a.row?.run?.open, true, "a drawn row of the run reads open")
-        XCTAssertEqual(model.cell(for: "b").row?.run?.open, true)
+        XCTAssertTrue(opened(a.row), "a drawn row of the run reads open")
+        XCTAssertEqual(model.cell(for: "b").row?.placement, .own)
         XCTAssertTrue(model.expanded.isEmpty, "a run is not a row's own detail")
         model.toggleRun(run)
         source.deliver(to: model)
-        XCTAssertEqual(a.row?.run?.open, false)
+        XCTAssertFalse(opened(a.row))
     }
 
     func testARowInsideARunOpensItsOwnDetailNotTheRun() {
-        let run = Run(
-            first: "a", last: "b", steps: 2, live: false, openBelow: false, gapBelow: false, liveShown: false,
-            unresolvedFailure: false, open: false, counts: RunCounts(commands: 0, edits: 0, reads: 1, searches: 0, lists: 0, fetches: 0, subagents: 1, other: 0, denied: 0), hidden: nil,
-            recent: nil)
+        let run = Run(last: "b", steps: 2, live: false, openBelow: false, gapBelow: false, recent: nil)
         let source = FakeChat(rows: [row("a", 1, run: run), row("b", 2, run: run)], frame: frame())
         let model = ChatModel(source: source)
         _ = model.cell(for: "a")

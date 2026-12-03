@@ -761,7 +761,6 @@ class ChatScreenTest {
                 TurnLine(
                     turn = 7L,
                     outcome = TurnEnding.Completed,
-                    detail = "",
                     open = false,
                     loading = false,
                     unreachable = false,

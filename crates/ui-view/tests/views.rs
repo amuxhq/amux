@@ -306,15 +306,15 @@ proptest! {
             // open_below only for the oldest run, and only while older
             // history exists.
             let transcript = state.transcript();
-            let first = rows
+            let oldest = rows
                 .iter()
                 .find_map(|row| row.run.as_ref())
-                .map(|run| &run.first);
+                .map(|run| &run.last);
             for row in &rows {
                 if let Some(run) = &row.run
                     && run.open_below
                 {
-                    prop_assert_eq!(Some(&run.first), first);
+                    prop_assert_eq!(Some(&run.last), oldest);
                     prop_assert!(transcript.has_older());
                 }
             }
@@ -347,9 +347,12 @@ fn a_folded_run_draws_at_its_newest_step_and_opens_by_any_step() {
         let last = rows.iter().find(|row| row.order == 8).unwrap();
         let run = last.run.as_ref().unwrap();
         assert!(run.is_last());
-        assert_eq!((run.first.as_str(), run.steps), ("k4", 5));
+        assert_eq!((run.last.as_str(), run.steps), ("k8", 5));
         // Every step reads the same file, which counts once.
-        assert_eq!(run.counts.as_ref().unwrap().reads, 1);
+        let ui_view::Placement::Folded { counts, .. } = &last.placement else {
+            panic!("{:?}", last.placement);
+        };
+        assert_eq!(counts.reads, 1);
         // Opened by one of its steps.
         let open: HashSet<Key> = ["k6".to_owned()].into();
         let orders: Vec<u64> = rows_in(&state, 4..=8, &open)

@@ -143,29 +143,15 @@ fn describe_row(row: &ui_view::Row) -> String {
     if let Some(run) = &row.run {
         let _ = write!(
             line,
-            " run[{}..{} x{}{}{}{}{}{}{}{}]",
-            run.first,
+            " run[..{} x{}{}{}{}{}]",
             run.last,
             run.steps,
             run.recent
                 .map(|after| format!(" recent={after}"))
                 .unwrap_or_default(),
             if run.live { " live" } else { "" },
-            if run.live_shown { " shown" } else { "" },
-            run.hidden
-                .as_ref()
-                .map(|hidden| format!(" hidden={hidden:?}"))
-                .unwrap_or_default(),
             if run.open_below { " open_below" } else { "" },
-            if run.unresolved_failure {
-                " unresolved"
-            } else {
-                ""
-            },
-            run.counts
-                .as_ref()
-                .map(|counts| format!(" {counts:?}"))
-                .unwrap_or_default(),
+            if run.gap_below { " gap_below" } else { "" },
         );
     }
     if let Some(decision) = &row.decision {
@@ -173,6 +159,14 @@ fn describe_row(row: &ui_view::Row) -> String {
     }
     if row.attention {
         line.push_str(" attention");
+    }
+    if let Some(closing) = &row.closing {
+        let _ = write!(
+            line,
+            " closing[{}{}]",
+            closing.words,
+            if closing.failed { " failed" } else { "" }
+        );
     }
     clip(line)
 }
@@ -571,8 +565,8 @@ fn describe_feed_row(row: &ui_view::Row) -> String {
             TurnEnding::Exited | TurnEnding::Ended => format!("Ended after {took}"),
         };
         said.push_str(if line.open { " ⌄" } else { " ›" });
-        if !line.detail.is_empty() {
-            let _ = write!(said, " [{}]", line.detail);
+        if let Some(closing) = &row.closing {
+            let _ = write!(said, " [{}]", closing.words);
         }
         for (flag, word) in [
             (line.loading, "loading"),
@@ -594,7 +588,11 @@ fn describe_feed_row(row: &ui_view::Row) -> String {
                 if *open { " open" } else { "" }
             )
         }
-        Placement::Folded { counts } => format!(" folded[{}]", counted(counts)),
+        Placement::Folded { counts, kept } => format!(
+            " folded[{}]{}",
+            counted(counts),
+            if *kept { " kept" } else { "" }
+        ),
         Placement::Kept => " kept".into(),
     };
     clip(format!("{}{placed}", describe_row(row)))

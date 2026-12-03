@@ -219,7 +219,7 @@ Enter on a row opens its chat. From top to bottom:
   - a finished turn folds to what opened it, its steers as plain messages, its line and its final message. The line
     says how it ended and for how long (`Worked for 1m 31s ›`, `Stopped after 40s ›`, `Failed after 3s ›` in the
     failure ink, `Ended after 3m ›`); a failure's words, or `Claude exited: exit code 1`, sit under the final
-    message. Clicking the line, or Enter on it focused with the message box empty (the leader then `o` too), opens the turn in place: its
+    message, or under the line when the turn left none, where the feed puts them. Clicking the line, or Enter on it focused with the message box empty (the leader then `o` too), opens the turn in place: its
     intermediate messages and its runs, each folded to its line, between the line and the answer, the steers at
     their place with their mark. The line keeps its row on screen through the opening, each page of work landing
     and the close: the feed holds its top (or a short chat's blank lead) rather than following, so the work

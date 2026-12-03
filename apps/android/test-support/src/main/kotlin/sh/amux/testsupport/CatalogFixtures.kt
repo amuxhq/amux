@@ -70,6 +70,7 @@ import sh.amux.values.RouteKind
 import sh.amux.values.Row
 import sh.amux.values.ProsePart
 import sh.amux.values.RowKind
+import sh.amux.values.TurnClosing
 import sh.amux.values.TurnEnding
 import sh.amux.values.Scope
 import sh.amux.values.Segment
@@ -341,7 +342,7 @@ internal object CatalogFixtures {
             endedOrder = 40,
             outcome = TurnEnding.Failed,
             durationMs = 2_000L,
-            detail = "Invalid API key \u00b7 Please run /login",
+            closing = "Invalid API key \u00b7 Please run /login",
         ),
         r("x01", 50, said("Tidy the stale fixtures.")),
         ScriptedChat.turnLine(
@@ -350,11 +351,10 @@ internal object CatalogFixtures {
             endedOrder = 52,
             outcome = TurnEnding.Exited,
             durationMs = 180_000L,
-            detail = "Claude exited: exit code 1",
-            answer = "x03",
         ),
     ) + ScriptedChat.finished(4L, listOf(r("x02", 51, explore(ExploreVerb.Read, "fixtures/stale.json")))) + listOf(
-        r("x03", 52, says("Two fixtures are stale; removing them next.")),
+        r("x03", 52, says("Two fixtures are stale; removing them next."))
+            .copy(closing = TurnClosing(words = "Claude exited: exit code 1", failed = false)),
     )
 
     /** The finished turn, then a second one the agent is still at: five steps in, its newest running. */

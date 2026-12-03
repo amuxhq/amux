@@ -2920,6 +2920,7 @@ impl Net {
         }
         let runs: Vec<Weak<ProfileRuntime>> =
             daemon.profiles().iter().map(Arc::downgrade).collect();
+        let closes: Vec<_> = daemon.profiles().iter().map(|run| run.closed()).collect();
         if clean {
             let host_id = host.info.host_id;
             let stop = daemon
@@ -2951,6 +2952,17 @@ impl Net {
             }
         })
         .await?;
+        // The runtime can be gone with its store still open, closing when
+        // the core's step ends. A store closing late writes its WAL into
+        // its file, so a host taken down to have its store replaced, as a
+        // rewind does, waits for the close.
+        tokio::time::timeout(PATIENCE, futures_util::future::join_all(closes))
+            .await
+            .map_err(|_| Stuck::Deadline {
+                what: format!("{name}'s stores to close"),
+                waited: PATIENCE,
+                seen: "a store still open".to_owned(),
+            })?;
         self.run_ended(name)
     }
 

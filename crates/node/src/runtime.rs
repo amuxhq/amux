@@ -988,6 +988,14 @@ impl ProfileRuntime {
         &self.driver
     }
 
+    /// Resolves once the profile's core is gone and its store closed,
+    /// which can be after the last handle on the runtime is let go: a
+    /// handle let go on the core thread mid-step closes the store when the
+    /// step ends, and a store closing checkpoints its WAL into its file.
+    pub fn closed(&self) -> impl Future<Output = ()> + Send + 'static {
+        self.driver.closed()
+    }
+
     /// Reads the store on the core thread, between steps: one point in the
     /// order of the core's writes.
     pub async fn read_store<T: Send + 'static>(

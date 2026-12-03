@@ -113,32 +113,10 @@ impl Picked {
         (kept && (self.model.is_some() || self.effort.is_some())).then_some(self)
     }
 
-    /// The pick a mid-chat input makes as it is accepted, if it makes one:
-    /// Codex's alone, which takes a model or effort without asking its
-    /// program. Claude and an ACP agent ask theirs, which may
-    /// refuse, so their picks are kept once the program took them
-    /// ([`Picked::taken`]).
-    pub fn of_input(input: &wire::Input, provider: &str) -> Option<Self> {
-        use wire::{KindInput, codex_input as codex};
-        let (model, effort) = match input.decode_body()? {
-            KindInput::Codex(input) => match input.of? {
-                codex::Of::Model(set) => (set.model, None),
-                codex::Of::Effort(set) => (None, set.effort),
-                _ => return None,
-            },
-            KindInput::Claude(_) | KindInput::Acp(_) => return None,
-        };
-        Self {
-            kind: Kind::Codex,
-            provider: provider.to_owned(),
-            model,
-            effort,
-        }
-        .worth_keeping()
-    }
-
     /// The pick an agent's program took, as its journal says, if it is one
-    /// to keep.
+    /// to keep: Codex's as it accepts the input, which it takes without
+    /// asking its program; Claude's and an ACP agent's once their program
+    /// said it took it.
     pub fn taken(kind: Kind, provider: &str, taken: &AgentSettings) -> Option<Self> {
         Self {
             kind,

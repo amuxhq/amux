@@ -880,7 +880,11 @@ impl State {
                 Some(KindInput::Codex(wire::CodexInput {
                     of: Some(codex_input::Of::StopJob(stop)),
                 })) => stop,
-                _ => return self.shared.reject(emit, &id, Refusal::Unsupported),
+                _ => {
+                    return self
+                        .shared
+                        .refuse(emit, &id, crate::subagent::takes_no_input());
+                }
             },
         };
         if stop.key == thread {

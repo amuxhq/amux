@@ -1375,13 +1375,22 @@ impl State {
                 self.left_plan(emit);
                 self.shared.accept(emit, &id, false);
             }
+            // A person's pick, which Codex takes without asking its
+            // program: said at once, for the host to keep for the next new
+            // agent, as a pick Claude or an ACP agent took is.
             codex_input::Of::Model(model) => {
+                if let Some(picked) = &model.model {
+                    emit.picked_model(picked.clone());
+                }
                 let model = model.model.or_else(|| self.launch_model.clone());
                 self.model = model.clone();
                 self.overrides.model = model;
                 self.shared.accept(emit, &id, false);
             }
             codex_input::Of::Effort(effort) => {
+                if let Some(picked) = &effort.effort {
+                    emit.picked_effort(picked.clone());
+                }
                 self.effort = effort.effort.clone();
                 self.overrides.effort = Some(effort.effort);
                 self.shared.accept(emit, &id, false);

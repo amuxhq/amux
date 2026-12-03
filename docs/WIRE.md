@@ -337,8 +337,9 @@ conversation, for a provider that can (`AgentCapabilities.forks`).
 attachments and the client's input id; with nothing ahead of it, it is the
 agent's first turn, drawn at once and written to the provider when the
 provider takes input. A resume takes the same, as the new incarnation's first
-turn: the exited chat's composer sends its draft that way, and a prompt to a
-suspended agent wakes it the same way.
+turn: the exited chat's composer sends its draft that way. Input sent to a
+suspended agent wakes it with no first turn, and goes to the new process
+once it connects, whose interpreter answers it as it answers any input.
 
 ## Subscribe
 
@@ -857,7 +858,7 @@ The `Refusal` says why:
 | --- | --- | --- |
 | `REFUSAL_CLOSED_ASK` | interpreter | The answer names an ask that is not open, for example one already answered on another device |
 | `REFUSAL_NOT_QUEUED` | interpreter | The withdrawal or send-now names an input that is not waiting in the queue |
-| `REFUSAL_UNSUPPORTED` | interpreter | This agent version, kind or state cannot take the input, or send-now with no turn running, or the prompt holds an attachment this build cannot read; a message whose body or attachment this build cannot read is refused the same way by the recipient's daemon, and so is any input but an answer or a job stop, and any message, to a provider subagent |
+| `REFUSAL_UNSUPPORTED` | interpreter | This agent version, kind or state cannot take the input, or send-now with no turn running, or the prompt holds an attachment this build cannot read; a message whose body or attachment this build cannot read is refused the same way by the recipient's daemon, and so is any message to a provider subagent; the subagent's host's interpreter refuses any input to one but an answer or a job stop |
 | `REFUSAL_DRAINING` | the agent | The agent is finishing up because its daemon went away or it was stopped |
 | `REFUSAL_EXITING` | the agent | A one-shot child decided to exit |
 | `REFUSAL_EXITED` | the owning daemon | The agent has exited; the composer offers Resume |

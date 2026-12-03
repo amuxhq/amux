@@ -90,10 +90,7 @@ impl State {
             Some(KindInput::Claude(wire::ClaudeInput {
                 of: Some(claude_input::Of::StopJob(stop)),
             })) => self.stop_job(emit, &id, &stop.key, Some(&child)),
-            _ => self
-                .shared
-                .subagent(emit, &child)
-                .reject(&id, Refusal::Unsupported),
+            _ => self.shared.subagent(emit, &child).refuse_input(&id),
         }
     }
 

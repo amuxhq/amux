@@ -557,7 +557,7 @@ pub(crate) struct AgentHandle {
     /// Dumps waiting for the agent's part, by dump id; dropped when the
     /// connection ends.
     dumps: Mutex<HashMap<Vec<u8>, oneshot::Sender<DumpPart>>>,
-    hello: watch::Sender<Option<AgentHello>>,
+    pub(crate) hello: watch::Sender<Option<AgentHello>>,
     /// The process, pinned, once this daemon started it.
     spawned: Mutex<Option<ProcessRef>>,
     /// The process on the other end of the control socket, pinned at the
@@ -1502,19 +1502,16 @@ impl ProfileRuntime {
             .await
     }
 
-    /// Resumes a suspended agent as [`Self::resume`] does, its queue seeded
-    /// by `bootstrap` when one is given. The core decides it is still
-    /// suspended once any process it waits out is gone; one that is not is
-    /// refused as [`RegistryError::NotSuspended`], or [`RegistryError::Live`]
-    /// when it is running.
-    pub async fn wake(
-        &self,
-        id: AgentId,
-        bootstrap: Option<Bootstrap>,
-    ) -> Result<Agent, RegistryError> {
+    /// Resumes a suspended agent as [`Self::resume`] does, with nothing to
+    /// seed its queue: the input that woke it is handed to the new process
+    /// once it is connected. The core decides it is still suspended once
+    /// any process it waits out is gone; one that is not is refused as
+    /// [`RegistryError::NotSuspended`], or [`RegistryError::Live`] when it
+    /// is running.
+    pub async fn wake(&self, id: AgentId) -> Result<Agent, RegistryError> {
         let resume = daemon_core::Resume {
             agent: core_agent(id),
-            bootstrap,
+            bootstrap: None,
             if_suspended: true,
         };
         self.registry_row(id, ClientRequest::ResumeAgent(Box::new(resume)))

@@ -1913,6 +1913,32 @@ fn a_subagents_ask_is_answered_and_it_is_stopped_from_its_chat() {
         jobs.iter().any(|job| job.key == "a1" && job.stopping),
         "{jobs:?}"
     );
+    // Claude runs the subagent's turns itself: a prompt is refused, and
+    // nothing reaches Claude.
+    let prompted = Claude::step(
+        &mut state,
+        to_child(
+            b"in-3",
+            wire::claude_input::Of::Prompt(wire::PromptInput {
+                text: "hello".into(),
+                attachments: Vec::new(),
+            }),
+        ),
+    );
+    assert!(written(&prompted).is_empty(), "{:?}", prompted.effects);
+    assert!(
+        prompted.effects.iter().any(|effect| matches!(
+            effect,
+            Effect::Reply { input_id, verdict } if input_id.as_slice() == b"in-3"
+                && matches!(
+                    &verdict.of,
+                    Some(wire::send_input_response::Of::Rejected(rejected))
+                        if rejected.refusal() == wire::Refusal::Unsupported
+                )
+        )),
+        "the prompt is not refused: {:?}",
+        prompted.effects
+    );
     let notified = Claude::step(
         &mut state,
         stream(json!({

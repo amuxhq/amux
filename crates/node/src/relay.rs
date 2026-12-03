@@ -25,7 +25,6 @@ use crate::runtime::{AgentId, ProfileRuntime, Sent, ms};
 
 /// How long an input waits for the agent to be connected.
 const CONNECT_PATIENCE: Duration = Duration::from_secs(5);
-const POLL: Duration = Duration::from_millis(20);
 
 #[derive(Debug, thiserror::Error)]
 pub enum RelayError {
@@ -100,31 +99,6 @@ fn refused(refusal: Refusal) -> Rejected {
     }
 }
 
-/// The prompt a person's input carries, as a resume's first input takes
-/// it; none for any other input, or a body this build cannot read.
-fn prompt_of(input: &wire::Input) -> Option<wire::PromptSubmission> {
-    use wire::{KindInput, acp_input, claude_input, codex_input};
-    let prompt = match input.decode_body()? {
-        KindInput::Claude(input) => match input.of? {
-            claude_input::Of::Prompt(prompt) => prompt,
-            _ => return None,
-        },
-        KindInput::Codex(input) => match input.of? {
-            codex_input::Of::Prompt(prompt) => prompt,
-            _ => return None,
-        },
-        KindInput::Acp(input) => match input.of? {
-            acp_input::Of::Prompt(prompt) => prompt,
-            _ => return None,
-        },
-    };
-    Some(wire::PromptSubmission {
-        input_id: input.input_id.clone(),
-        prompt: Some(prompt),
-        experimental: Default::default(),
-    })
-}
-
 fn rejection(verdict: &SendInputResponse) -> Option<&Rejected> {
     match &verdict.of {
         Some(send_input_response::Of::Rejected(rejected)) => Some(rejected),
@@ -179,30 +153,6 @@ fn said(rejected: &Rejected) -> String {
     .to_owned()
 }
 
-/// Whether a provider subagent takes this input through its host: an
-/// answer to one of its asks, or a stop of a job, its own included. A body
-/// that does not decode is not one.
-fn passes_to_subagent(input: &wire::Input) -> bool {
-    use prost::Message as _;
-    let body = input.body.as_slice();
-    match input.kind() {
-        wire::Kind::Claude => wire::ClaudeInput::decode(body).is_ok_and(|input| {
-            matches!(
-                input.of,
-                Some(wire::claude_input::Of::Answer(_) | wire::claude_input::Of::StopJob(_))
-            )
-        }),
-        wire::Kind::Codex => wire::CodexInput::decode(body).is_ok_and(|input| {
-            matches!(
-                input.of,
-                Some(wire::codex_input::Of::Answer(_) | wire::codex_input::Of::StopJob(_))
-            )
-        }),
-        // An ACP agent's own subagents are not amux agents.
-        wire::Kind::Acp | wire::Kind::Unspecified => false,
-    }
-}
-
 impl ProfileRuntime {
     /// An own agent's id from request bytes: not found, or on another host.
     async fn own_agent(&self, agent_id: &[u8]) -> Result<AgentId, RelayError> {
@@ -242,11 +192,6 @@ impl ProfileRuntime {
         if row.native.is_some() {
             return self.send_subagent_input(&row, input).await;
         }
-        // Only a person changes a chat's model or effort, so it is the same
-        // act as picking them for a new agent, and sticks the same way: as
-        // Codex accepts it, and for the kinds that ask their program, once
-        // it took it.
-        let picked = crate::spec::Picked::of_input(&input, row.provider.as_str());
         // A row that says suspended has no process to relay to: asked
         // first, the wake does not write to a connection its process left
         // behind for a moment, which would lose the input.
@@ -271,19 +216,13 @@ impl ProfileRuntime {
             }
             _ => verdict,
         };
-        if rejection(&verdict).is_none()
-            && let Some(picked) = picked
-        {
-            self.remember_pick(picked).await;
-        }
         Ok(verdict)
     }
 
     /// Input the agent's process could not take, as it has none or is on
-    /// its way out: a suspended agent, or one suspending, is woken by it. A
-    /// prompt is the next incarnation's first input, so the answer is that
-    /// it was taken; any other input goes to the new process once it is
-    /// connected. The core decides: it waits out an exit the agent chose
+    /// its way out: a suspended agent, or one suspending, is woken by it,
+    /// and the input goes to the new process once it is connected, as it
+    /// came, for its interpreter's verdict. The core decides: it waits out an exit the agent chose
     /// (one it refused an input for, or whose row already carries the
     /// cause its journal's last step put there, so a row read as suspended
     /// is never one whose process is handed the input) and then wakes it
@@ -297,27 +236,15 @@ impl ProfileRuntime {
         refused: SendInputResponse,
     ) -> Result<SendInputResponse, RelayError> {
         use crate::runtime::RegistryError;
-        let first = prompt_of(&input)
-            .map(crate::spec::prompt_bootstrap)
-            .transpose()
-            .map_err(RelayError::Wake)?;
-        let seeded = first.is_some();
         let mut refused = refused;
         // Twice at most: a process found running is handed the input, and
         // one that refuses it as it suspends, or is gone by then, is woken
         // once more.
         for _ in 0..2 {
-            match self.wake(id, first.clone()).await {
-                Ok(_) if seeded => {
-                    return Ok(SendInputResponse {
-                        of: Some(send_input_response::Of::Accepted(wire::Accepted {
-                            queued: false,
-                        })),
-                    });
-                }
-                // Running: started by something else first, or woken for an
-                // input that is not a prompt. A process on its way out is
-                // not one: the wake waits for it to go.
+            match self.wake(id).await {
+                // Running: woken now, or started by something else first. A
+                // process on its way out is not one: the wake waits for it
+                // to go.
                 Ok(_) | Err(RegistryError::Live(_)) => {
                     let verdict = self
                         .relay(
@@ -346,25 +273,15 @@ impl ProfileRuntime {
         Ok(refused)
     }
 
-    /// A person's input to a provider subagent, which has no process: an
-    /// answer to its ask or a stop of its own job goes to the process of
-    /// the agent that runs it, whose interpreter answers the provider for
-    /// it, and that process's verdict is the answer. Anything else is
-    /// refused here, since neither provider lets anything but the parent's
-    /// model talk to a subagent.
+    /// A person's input to a provider subagent, which has no process: it
+    /// goes to the process of the agent that runs it, whose interpreter
+    /// takes an answer to the subagent's ask or a stop of its job and
+    /// refuses anything else, and that process's verdict is the answer.
     async fn send_subagent_input(
         &self,
         row: &store::AgentRow,
         input: wire::Input,
     ) -> Result<SendInputResponse, RelayError> {
-        if !passes_to_subagent(&input) {
-            return Ok(SendInputResponse {
-                of: Some(send_input_response::Of::Rejected(Rejected {
-                    refusal: Refusal::Unsupported as i32,
-                    detail: Some(daemon_core::subagents::NO_MESSAGES.to_owned()),
-                })),
-            });
-        }
         let host = row
             .parent
             .as_ref()
@@ -392,6 +309,11 @@ impl ProfileRuntime {
         let Some(handle) = self.handle(id) else {
             return Ok(rejected(Refusal::Exited));
         };
+        // Each connection the watcher adopts says its Hello, and the
+        // process's end says it exited: the write is tried again on either,
+        // watched from before the first try so neither is missed.
+        let mut connected = handle.hello.subscribe();
+        let mut exited = handle.exited.subscribe();
         let (tx, rx) = oneshot::channel();
         let write = handle.expect_reply(input_id.clone(), tx);
         let frame = wire::CtlFrame { of: Some(of) };
@@ -410,11 +332,15 @@ impl ProfileRuntime {
                 handle.forget_reply(&input_id, write);
                 return Ok(rejected(Refusal::Exited));
             }
-            if tokio::time::Instant::now() >= connect_by {
+            let waited = tokio::select! {
+                changed = connected.changed() => changed.is_ok(),
+                changed = exited.changed() => changed.is_ok(),
+                () = tokio::time::sleep_until(connect_by) => false,
+            };
+            if !waited {
                 handle.forget_reply(&input_id, write);
                 return Err(RelayError::Unavailable);
             }
-            tokio::time::sleep(POLL).await;
         }
         let _handed = Handed::new(&handle);
         // Reply patience is policy time, on the profile's clock.

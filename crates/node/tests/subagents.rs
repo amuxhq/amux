@@ -59,7 +59,7 @@ fn verdict(response: &SendInputResponse) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn an_answer_or_a_job_stop_for_a_subagent_goes_to_its_hosts_process_and_nothing_else_does() {
+async fn a_persons_input_to_a_subagent_goes_to_its_hosts_process_which_answers_it() {
     let install = Install::new();
     let mut host = SyntheticAgent::new(&install, "host", SEGMENTS);
     host.register(&install);
@@ -92,21 +92,25 @@ async fn an_answer_or_a_job_stop_for_a_subagent_goes_to_its_hosts_process_and_no
         "each went to the host for the subagent"
     );
 
-    // A prompt, or anything else, is refused before it reaches anyone.
+    // Anything else goes the same way: which inputs a subagent takes is
+    // its host's interpreter's to say, and its verdict is the one returned.
+    host.answer_with(Answer::Reject(wire::Refusal::Unsupported));
     let prompt = claude_input::Of::Prompt(PromptInput {
         text: "hello".into(),
         attachments: Vec::new(),
     });
     let refused = runtime.send_input(&send(b"i3", prompt)).await.unwrap();
-    assert_eq!(verdict(&refused), "rejected Unsupported");
-    let interrupt = claude_input::Of::Interrupt(wire::Interrupt {});
-    let refused = runtime.send_input(&send(b"i4", interrupt)).await.unwrap();
-    assert_eq!(verdict(&refused), "rejected Unsupported");
     assert_eq!(
-        host.inputs().len(),
-        2,
-        "only the answer and the stop reached the host"
+        verdict(&refused),
+        "rejected Unsupported",
+        "the host's verdict"
     );
+    assert_eq!(
+        host.child_inputs().last(),
+        Some(&(sub.as_bytes().to_vec(), b"i3".to_vec())),
+        "the prompt went to the host for the subagent"
+    );
+    host.answer_with(Answer::Accept);
 
     // Once it has ended, as any agent that has.
     host.append(&Step {

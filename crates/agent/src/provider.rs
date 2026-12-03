@@ -1333,7 +1333,7 @@ mod tests {
     /// A provider whose output holds a line past the cap is read up to it,
     /// then asked to finish (here a shell that would sleep on), and its exit
     /// is what ends it, with the signal that ended it.
-    #[cfg(unix)]
+    #[cfg(unix)] // Unix only by nature: SIGTERM; Windows has no way to ask a windowless process to finish
     #[tokio::test]
     async fn a_line_past_the_cap_ends_the_reading_and_the_provider_is_asked_to_finish() {
         let mut child = tokio::process::Command::new("sh")

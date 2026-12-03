@@ -2141,7 +2141,7 @@ extension ComponentCatalog {
                 entry: stores.accounts.selectedAccount,
                 model: DeletionStore(
                     asking: AccountId("ada"), typed: "ada@example.com",
-                    phase: .blocked(source: .appStore, manageURL: AmuxCloudService.appStoreSubscriptions)),
+                    phase: .blocked(source: .appStore, manageURL: CloudEndpoint.production.accountPage)),
                 actions: { _ in }
             ) { YouScreen(accounts: stores.accounts) { _ in } }
         },

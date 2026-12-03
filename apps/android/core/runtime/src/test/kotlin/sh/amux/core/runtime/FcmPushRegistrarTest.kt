@@ -80,7 +80,6 @@ class FcmPushRegistrarTest {
         val (regAccount, regHost, regDevice) = cloud.registered.single()
         assertEquals(account, regAccount)
         assertEquals(hostId, regHost)
-        assertEquals("fcm", regDevice.transport)
         assertEquals(PushDevice.Environment.Production, regDevice.environment)
         assertEquals("fcm-token:abc123", regDevice.token)
     }

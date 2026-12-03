@@ -214,8 +214,7 @@ final class SignInStoreTests: XCTestCase {
         XCTAssertEqual(cloud.asked.forgotten, [stranger.id])
     }
 
-    func testSigningInOpensAmuxShAndComesBackToThisApp() {
+    func testSigningInOpensAmuxSh() {
         XCTAssertEqual(CloudEndpoint.production.host, "amux.sh")
-        XCTAssertEqual(CloudEndpoint.production.callback.absoluteString, "amux://callback")
     }
 }

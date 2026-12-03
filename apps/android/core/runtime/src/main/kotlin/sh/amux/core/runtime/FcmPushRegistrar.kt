@@ -12,7 +12,7 @@ import sh.amux.push.PushPrivateKey
 /**
  * Keeps each profile's FCM push notifications as they should be: an X25519 key
  * in [keys], its public key advertised to the embedded runtime via [say], and
- * a device row at `amux.sh` via [cloud] (`transport = "fcm"`), or none of the
+ * a device row at `amux.sh` via [cloud], or none of the
  * three.
  *
  * Mirrors iOS `PushRegistrar.swift`: a key held in [keys] says a profile was
@@ -177,7 +177,6 @@ class FcmPushRegistrar(
         val device = PushDevice(
             token = currentToken,
             environment = environment,
-            transport = TRANSPORT_FCM,
         )
         try {
             cloud.registerDevice(account.account, hostId, device)
@@ -205,9 +204,5 @@ class FcmPushRegistrar(
         } catch (_: Throwable) {
             // With the key gone and unsaid, no host can seal new pushes.
         }
-    }
-
-    companion object {
-        const val TRANSPORT_FCM: String = "fcm"
     }
 }

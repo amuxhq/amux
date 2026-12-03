@@ -272,6 +272,15 @@ already holds, and go through `amux_request` as a `StatelessRequest`:
 `FormValue`s entered), `CommandMatches` (the agent's commands matching the
 word a draft ends in), `PastesAsAttachment` and `AttachmentLimit`.
 
+The phone apps' calls on the account service go the same way, as
+`StatelessRequest::Account` with an `AccountRequest`: the page a browser
+sign-in opens and redeeming what it comes back with, the entitlement, a
+store's signed purchase, a device's notifications, and deleting the account.
+Each takes the service's base URL and, but for the sign-in, the account's
+session token, which the app keeps; it blocks until the service answers, so
+it is made off the main thread, and answers an `AccountReply`: what the call
+came to, or the `AccountFailure` the app words. docs/CLOUD.md has the calls.
+
 Code is coloured the same way, by the shared view's highlighting
 (`ui-code`, beside `ui-view`):
 `HighlightBlock` for a fenced block of an

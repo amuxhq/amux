@@ -801,7 +801,7 @@ typed inputs and outputs, with no runtime, socket or lock in its graph.
 | [`launch`](../crates/launch/src/main.rs) | `amux-launch`, the program Windows' login item runs, built with no console: it starts the `amux` beside it with its own arguments and no window, and starts it again when the line dies. It shares only the lineage's pipe and two environment variables with amux, so a launcher of one release works with any release's amux ([the launcher](SUPERVISOR.md#the-launcher-windows)), and links `os` alone. |
 | [`app-runtime`](../crates/app-runtime/src/lib.rs) | The phone's chats and fleet over the local runtime, with changes gathered for the host's next turn. |
 | [`app-embedded`](../crates/app-embedded/src/lib.rs) | The daemon's profile runtime hosted in the phone's process. |
-| [`app-bridge`](../crates/app-bridge/src/lib.rs) | The language-neutral bridge over the embedded runtime, its chats and fleet, with view values as JSON. |
+| [`app-bridge`](../crates/app-bridge/src/lib.rs) | The language-neutral bridge over the embedded runtime, its chats and fleet, with view values as JSON; and the phone apps' one client for the account service ([the cloud page](CLOUD.md)). |
 | [`app-ffi`](../crates/app-ffi/README.md) | The C ABI facade over `app-bridge` that the iPhone and Mac apps call. See [embedding](EMBEDDED.md). |
 | [`app-jni`](../crates/app-jni/src/lib.rs) | The JNI facade over `app-bridge` that the Android app and JVM tests call. |
 | [`browser-core`](../crates/browser-core/src/lib.rs) | The client crates the browser extension runs, compiled to WebAssembly: the fleet model, the rows its agent picker draws, and the `amux.v1` messages it sends and reads, behind one JSON entry point. |
@@ -887,7 +887,7 @@ The allowed sets encode the layering above:
 | `tui` | `attachments`, `client`, `os`, `settings`, `ui-code`, `ui-runtime`, `ui-state`, `ui-view`, `wire` | `os` for the home folder a path is shown from; its own OS calls (opening a link, the terminal's raw input) live in `src/platform/` |
 | `app-runtime` | `client`, `ui-runtime`, `ui-state`, `ui-view`, `wire` | the phone's chats with no `node` |
 | `app-embedded` | `analytics`, `app-runtime`, `client`, `log-file`, `node`, `os`, `wire` | the daemon in the phone's process; `os` for the wake descriptor an app's run loop watches |
-| `app-bridge` | `app-embedded`, `app-runtime`, `client`, `installer` (desktop only), `node`, `ui-code`, `ui-state`, `ui-view`, `wire` | the language-neutral bridge over both |
+| `app-bridge` | `app-embedded`, `app-runtime`, `client`, `installer` (desktop only), `node`, `ui-code`, `ui-state`, `ui-view`, `wire` | the language-neutral bridge over both, and the apps' account-service client, over the HTTP stack the profile runtime already links |
 | `app-ffi` | `app-bridge` | the C ABI facade over the bridge |
 | `app-jni` | `app-bridge` | the JNI facade over the bridge |
 | `browser-core` | `attachments`, `ui-state`, `ui-view`, `wire` | the pure client crates, with no runtime, socket or driver, since the extension does its own I/O |

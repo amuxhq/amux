@@ -21,7 +21,7 @@ every command goes through `just ios <recipe>` (`just --list ios`).
 
 | Component | Owns |
 | --- | --- |
-| `AmuxCore` | The Swift side of the bridge (`Runtime`, `Profile`, `Chat`), the observable stores screens read (`RuntimeCoordinator`, `StoreBundle`, `ChatModel`, `FleetStore`, `HostsStore`, `AccountRegistry`), the account service and App Store adapters, web sign-in, local-network discovery, report assembly and signposts; builds for macOS too, for the [Mac app](MAC.md) |
+| `AmuxCore` | The Swift side of the bridge (`Runtime`, `Profile`, `Chat`), the observable stores screens read (`RuntimeCoordinator`, `StoreBundle`, `ChatModel`, `FleetStore`, `HostsStore`, `AccountRegistry`), the account service adapter (over the shared client in Rust) and the App Store's, web sign-in, local-network discovery, report assembly and signposts; builds for macOS too, for the [Mac app](MAC.md) |
 | `AmuxCore/AmuxValues` | Swift mirrors of every value the bridge carries, generated from the Rust definitions; never edited by hand |
 | `AmuxCore/AmuxWords` | How the Apple clients word and place those values: a fleet row's state (decided on the card) and second line, the chat's typed facts, how a run of tool steps folds and joins the rail, the agent's markdown blocks drawn as attributed text, places and ages. Shared with the [Mac app](MAC.md) so both say the same words, and free of the bridge so the Mac's storybook can link it |
 | `AmuxCore/LaunchClock` | The one piece of C in the app: an image initialiser that marks the end of dynamic loading for the cold-start split |
@@ -288,8 +288,12 @@ kept: only then is its refresh token handed to the account's profile
 (the runtime's `Bind` act), so an account that was turned down writes nothing
 down, and cancelling lets its session go.
 
-What the app asks of amux.sh, and how purchases reach it, is on
-[the cloud page](CLOUD.md).
+The calls on amux.sh, their answers and the choices between them (where a
+blocked deletion sends the person, which store bought a subscription) are the
+shared client's in Rust, which Android calls too; `AmuxCloudService` holds
+what is the phone's own: the browser sheet, a sign-in's session token until it
+is kept, and the app's words for each `AccountFailure`. What the app asks of
+amux.sh, and how purchases reach it, is on [the cloud page](CLOUD.md).
 
 ## The local network
 

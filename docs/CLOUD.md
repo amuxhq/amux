@@ -1,6 +1,6 @@
 # The phone and amux.sh
 
-*For developers changing how the iPhone app or a daemon talks to the account service.*
+*For developers changing how the phone apps or a daemon talk to the account service.*
 
 amux.sh is the account service: sign-in, what an account is entitled to,
 relay credentials, purchases, account deletion and report uploads. It is a
@@ -10,10 +10,20 @@ description of the API.
 
 Two things in this repository call amux.sh:
 
-- **The iPhone app** (`AmuxCloudService` in
-  `apps/apple/Packages/AmuxCore/Sources/AmuxCore/AmuxCloud.swift`) signs in,
-  reads the entitlement, hands over purchases, deletes accounts and uploads
-  reports.
+- **The phone apps**, the iPhone's and Android's, through one client in
+  Rust: [`app-bridge`'s `account` module](../crates/app-bridge/src/account.rs),
+  which each app reaches as `StatelessRequest::Account` over the bridge. It
+  makes the browser sign-in's page and redeems its code, reads the
+  entitlement, hands over purchases, registers devices for notifications and
+  deletes accounts. Its requests and answers are typed values (`AccountRequest`,
+  `AccountReply`) generated into Swift and Kotlin like every other bridge value,
+  and a failure is an `AccountFailure` each app words. One client means the
+  two apps cannot ask or decide differently. It lives in the bridge rather than beside the daemon's own calls in
+  `link-layer` because only the apps make these calls, and the bridge already
+  links the HTTP and TLS stack the profile runtime uses. What stays in each app
+  is what only the platform can do: the system's web sign-in sheet, the
+  store's purchase flow, opening a page, and holding a sign-in's session token
+  until the runtime keeps it, which every call takes as an argument.
 - **A profile's runtime** (`link_layer::auth`) spends the account's refresh token
   and fetches relay credentials. On a desktop that runtime is the daemon; on
   the phone it is the same code running in the app's process (see
@@ -217,10 +227,16 @@ renewal is kept for the next launch.
 
 ## A purchase reaching amux.sh
 
-`POST /api/purchases`, `application/json`, one field:
+`POST /api/purchases`, `application/json`. From the iPhone, one field:
 
 ```json
 {"signed_transaction": "<the App Store's JWS>"}
+```
+
+From Android, Google Play's purchase token and the product it bought:
+
+```json
+{"purchase_token": "<Google Play's token>", "product_id": "amux_pro_monthly"}
 ```
 
 The signed transaction is carried whole and unread. The app does not parse
@@ -265,9 +281,10 @@ shown as it is.
 
 ## Deleting an account
 
-The person types the account's address, and the app checks it against what
-`/connect/userinfo` says before sending `DELETE /api/account`, which is
-authenticated by the token alone. Nothing typed is refused, even for an
+The person types the account's address, and the client checks it, ignoring
+letter case and the spaces around it, against the `email` that `GET /api/me`
+answers before sending `DELETE /api/account`, which is authenticated by the
+token alone. Nothing typed is refused before anything is sent, even for an
 account the service knows no address for. A `409` means money is still moving
 and names the provider billing it, and both apps send the person to where it
 was bought, whichever phone they are deleting from: `app_store` to the App
@@ -369,10 +386,11 @@ of it is visible in any copy of the app anyway:
 
 - The App Store product identifiers, `amux_pro_monthly` and
   `amux_pro_yearly`, in `apps/apple/Packages/AmuxCore/Sources/AmuxCore/Store.swift`.
-- The base URL, the client identifiers `mobile` and `desktop`, their
-  redirects `amux://callback` and `sh.amux.desktop://callback` and the
-  scopes, in `CloudEndpoint.production` and `CloudEndpoint.desktop` in
-  `AmuxCloud.swift`.
+- The base URL, in `CloudEndpoint.production` (`AmuxCloud.swift`) and
+  `CloudEndpoint.Production` (`AmuxCloudService.kt`). The phone's client kind
+  `mobile`, the scheme `amux` its sign-in comes back on, and the subscription
+  pages of the two stores, in
+  [`crates/app-bridge/src/account.rs`](../crates/app-bridge/src/account.rs).
 - No entitlement identifier. What an account may do is `pro`, and nothing in
   the app is matched against a constant to decide it.
 

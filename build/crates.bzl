@@ -184,7 +184,11 @@ CRATES = {
             "//crates/ui-state:ui-state",
             "//crates/ui-view:ui-view",
             "//crates/wire:wire",
+            "//third-party/rust:base64",
             "//third-party/rust:futures-util",
+            "//third-party/rust:jiff",
+            "//third-party/rust:reqwest",
+            "//third-party/rust:ring",
             "//third-party/rust:serde",
             "//third-party/rust:serde_json",
             "//third-party/rust:tokio"

@@ -1,23 +1,15 @@
-import CryptoKit
 import Foundation
 
-/// Where the cloud is and where browser sign-in returns.
-///
-/// The callback scheme is derived on the account service from the `mobile`
-/// client kind rather than chosen per request.
+/// Where the account service is.
 public struct CloudEndpoint: Sendable, Equatable {
     public var base: URL
-    public var callback: URL
 
-    public init(base: URL, callback: URL = URL(string: "amux://callback")!) {
+    public init(base: URL) {
         self.base = base
-        self.callback = callback
     }
 
     /// The real account service.
-    public static let production = CloudEndpoint(
-        base: URL(string: "https://amux.sh")!,
-        callback: URL(string: "amux://callback")!)
+    public static let production = CloudEndpoint(base: URL(string: "https://amux.sh")!)
 
     /// The host this app tells somebody it is sending them to. It is read off
     /// the URL rather than written twice, so the screen cannot name one place
@@ -30,48 +22,25 @@ public struct CloudEndpoint: Sendable, Equatable {
     /// contact the production one's support.
     public var support: URL { base.appending(path: "support") }
 
-    var signInApp: URL { base.appending(path: "sign-in/app") }
-    var exchange: URL { base.appending(path: "api/auth/exchange") }
-    var logout: URL { base.appending(path: "api/auth/logout") }
-    var me: URL { base.appending(path: "api/me") }
-    var graphQL: URL { base.appending(path: "api/graphql") }
-    var purchases: URL { base.appending(path: "api/purchases") }
-    var account: URL { base.appending(path: "api/account") }
-    var stripePortal: URL { base.appending(path: "api/billing/stripe/portal") }
-    func device(_ host: HostId) -> URL { base.appending(path: "api/devices/\(host)") }
+    /// The account's own page on the service, which is always there.
+    public var accountPage: URL { base.appending(path: "account") }
 }
 
-/// How a request actually leaves the phone.
-///
-/// One seam, so the adapter's own suite can drive every branch — a refused
-/// sign-in, an expired token, a deletion the billing system blocks — without a
-/// server and without a network. The adapter above it is the same code either
-/// way; what changes is only what answers.
-public protocol CloudTransport: Sendable {
-    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse)
-}
-
-extension URLSession: CloudTransport {
-    public func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        let (data, response) = try await data(for: request)
-        guard let http = response as? HTTPURLResponse else {
-            throw URLError(.badServerResponse)
-        }
-        return (data, http)
-    }
-}
+/// How an account call reaches the shared client: through the bridge, or in
+/// a test, a script of answers.
+public typealias AccountCalls = @Sendable (AccountRequest) async -> Result<AccountReply, RuntimeFailure>
 
 /// The amux cloud as it really is.
 ///
-/// Sign-in is an authorization code with PKCE, and the code is the only thing
-/// that ever comes back to the app: the password is typed on amux.sh, in a
-/// browser this app cannot read, and the verifier that redeems the code never
-/// leaves the phone. That is why the sign-in screen has no field of its own —
-/// an app with a password box would be asking to be trusted with the one
-/// secret it is designed never to hold.
+/// The calls, their answers and the decisions between them are the shared
+/// client's (`AccountRequest`), so the iPhone and Android apps cannot drift
+/// apart. What is left here is the phone's own part: the web sign-in sheet,
+/// and holding a sign-in's session token in memory until the runtime keeps
+/// it. The password is typed on amux.sh, in a browser this app cannot read,
+/// which is why the sign-in screen has no field of its own.
 public actor AmuxCloudService: CloudService {
     private let endpoint: CloudEndpoint
-    private let transport: any CloudTransport
+    private let calls: AccountCalls
     /// Where a bearer comes from once the profile holds the account's session
     /// token (for example, across relaunches).
     private var lender: (@Sendable (AccountId) async -> String?)?
@@ -85,13 +54,20 @@ public actor AmuxCloudService: CloudService {
         var handedOver = false
     }
 
-    public init(
-        endpoint: CloudEndpoint = .production,
-        transport: any CloudTransport = URLSession.shared
-    ) {
+    public init(endpoint: CloudEndpoint = .production, calls: @escaping AccountCalls = AmuxCloudService.bridged) {
         self.endpoint = endpoint
-        self.transport = transport
+        self.calls = calls
     }
+
+    /// The shared client, through the bridge. A call blocks until the
+    /// service answers, so it is made off the caller's thread.
+    public static let bridged: AccountCalls = { request in
+        await Task.detached {
+            Bridge.request(.account(request), as: AccountReply.self)
+        }.value
+    }
+
+    private var cloud: String { endpoint.base.absoluteString }
 
     public func handOver(_ account: AccountId) -> Handover? {
         guard var session = sessions[account], !session.handedOver else { return nil }
@@ -103,11 +79,7 @@ public actor AmuxCloudService: CloudService {
     public func forgetSession(_ account: AccountId) async {
         guard let removed = sessions.removeValue(forKey: account),
               !removed.handedOver, !removed.token.isEmpty else { return }
-        var request = URLRequest(url: endpoint.logout)
-        request.httpMethod = "POST"
-        request.timeoutInterval = 10
-        request.setValue("Bearer \(removed.token)", forHTTPHeaderField: "Authorization")
-        _ = try? await send(request)
+        _ = await calls(.signOut(cloud: cloud, token: removed.token))
     }
 
     public func lend(from lender: @escaping @Sendable (AccountId) async -> String?) {
@@ -119,214 +91,81 @@ public actor AmuxCloudService: CloudService {
     public func signIn(
         _ intent: SignInIntent, presenting: any WebAuthPresenter
     ) async throws(CloudError) -> SignedInAccount {
-        let verifier = Self.randomToken()
-        let state = Self.randomToken()
-        let returned = try await presenting.present(
-            authorizeURL(verifier: verifier, state: state, intent: intent),
-            callbackScheme: endpoint.callback.scheme ?? "amux")
-        let code = try Self.code(from: returned, expecting: state)
-        let issued = try await exchange(code: code, verifier: verifier)
-        let id = AccountId(issued.user.id)
+        var hint: String?
+        if case .returning(let account) = intent { hint = account.email }
+        guard case .signInPage(let page) = try await ask(.startSignIn(cloud: cloud, loginHint: hint)),
+              let url = URL(string: page.url) else { throw Self.error(.unreadable) }
+        let returned = try await presenting.present(url, callbackScheme: page.callbackScheme)
+        let finish = AccountRequest.finishSignIn(
+            cloud: cloud, page: page, callback: returned.absoluteString)
+        guard case .signedIn(let issued) = try await ask(finish) else {
+            throw Self.error(.unreadable)
+        }
+        let id = AccountId(issued.account)
         // In memory and nowhere else. Whoever signed in is not always the
         // account that was asked for, and the token is written down only when
         // somebody keeps the account it belongs to.
         sessions[id] = Session(token: issued.token)
         return SignedInAccount(
-            id: id, email: issued.user.email ?? "", displayName: issued.user.name,
-            picture: issued.user.picture.flatMap(URL.init(string:)))
-    }
-
-    /// The URL the browser opens.
-    ///
-    /// The challenge is the SHA-256 of a secret this phone just made and keeps;
-    /// the state is a second secret that is only ever compared with what comes
-    /// back. Together they are what stops another app on this phone claiming
-    /// the callback and redeeming somebody else's code.
-    ///
-    /// The intent picks what amux.sh shows. Both ask for its account chooser,
-    /// which lists the accounts this browser has used and offers another:
-    /// without it amux.sh carries on as whoever the browser is signed in as,
-    /// whichever account was meant. Signing back into one account also names
-    /// it by its address, so the form amux.sh shows for it has the address
-    /// filled in. A server that knows neither parameter ignores both.
-    func authorizeURL(verifier: String, state: String, intent: SignInIntent) -> URL {
-        var components = URLComponents(url: endpoint.signInApp, resolvingAgainstBaseURL: false)!
-        components.queryItems = [
-            URLQueryItem(name: "client", value: "mobile"),
-            URLQueryItem(name: "challenge", value: Self.challenge(for: verifier)),
-            URLQueryItem(name: "state", value: state),
-            URLQueryItem(name: "prompt", value: "select_account"),
-        ]
-        if case .returning(let account) = intent {
-            components.queryItems?.append(URLQueryItem(name: "login_hint", value: account.email))
-        }
-        // A plus is legal in an address and left alone by URLComponents, but a
-        // server reading the query as a form turns it into a space, which
-        // would ask for somebody else's address.
-        components.percentEncodedQuery = components.percentEncodedQuery?
-            .replacingOccurrences(of: "+", with: "%2B")
-        return components.url!
-    }
-
-    /// Reads the callback. A callback that names an error, carries no code, or
-    /// answers a request this phone did not make is refused here rather than
-    /// redeemed.
-    static func code(from callback: URL, expecting state: String) throws(CloudError) -> String {
-        let items = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems ?? []
-        func value(_ name: String) -> String? {
-            items.first { $0.name == name }?.value
-        }
-        if let error = value("error") {
-            throw CloudError.refused(value("error_description") ?? error)
-        }
-        guard value("state") == state else {
-            throw CloudError.refused("that sign-in answered a different request")
-        }
-        guard let code = value("code"), !code.isEmpty else {
-            throw CloudError.refused("amux.sh sent no sign-in back")
-        }
-        return code
+            id: id, email: issued.email, displayName: issued.name,
+            picture: issued.picture.flatMap(URL.init(string:)))
     }
 
     // MARK: - What the cloud knows
 
-    /// What this account is allowed to do, and where that came from.
-    ///
-    /// One read, and `pro` is the whole gate. Not the tier claim in the access
-    /// token, which is a copy of this answer that goes stale between token
-    /// issues, and above all not the presence of a billing record: an account
-    /// can be entitled without ever having bought anything, and an app that
-    /// looked for a purchase would tell such a person to subscribe while the
-    /// relay was already letting them in. The grant beside it is only ever the
-    /// explanation of the access, never the test for it.
     public func entitlement(_ id: AccountId) async throws(CloudError) -> Entitlement {
-        let query = "{ me { access { pro until grant { __typename "
-            + "... on Purchased { provider willRenew entitledUntil } } } } }"
-        var request = URLRequest(url: endpoint.graphQL)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try? JSONEncoder().encode(["query": query])
-        let answer: GraphQLAnswer<Me> = try await ask(request, as: GraphQLAnswer<Me>.self, for: id)
-        guard let access = answer.data?.me?.access else { return .none }
-        return access.entitlement
+        let reply = try await ask(id) { .access(cloud: cloud, token: $0, store: .appStore) }
+        guard case .access(let access) = reply else { throw Self.error(.unreadable) }
+        return Self.entitlement(access)
     }
 
-    /// Hands a signed App Store transaction to the account service.
-    ///
-    /// Nothing is read back but the fact that it was taken: what this account
-    /// may now do is the entitlement read's answer, which is the same read a
-    /// subscription bought on the web arrives through. `202` is as good as
-    /// `200` — the cloud has the transaction and will reconcile it — and the
-    /// caller finds out through that read either way.
     public func recordPurchase(
         _ id: AccountId, signedTransaction: String
     ) async throws(CloudError) {
-        var request = URLRequest(url: endpoint.purchases)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try? JSONEncoder().encode(
-            Purchase(signed_transaction: signedTransaction))
-        let (data, response) = try await send(request, for: id)
-        guard (200..<300).contains(response.statusCode) else {
-            throw Self.refusal(data, response)
-        }
+        let purchase = StorePurchase.appStore(signedTransaction: signedTransaction)
+        try await done(id) { .recordPurchase(cloud: cloud, token: $0, purchase: purchase) }
     }
 
     // MARK: - Notifications
 
-    /// Says where a profile's notifications go. The profile's own host id
-    /// names the row, which is what a daemon addresses them to.
     public func registerDevice(
         _ id: AccountId, host: HostId, device: PushDevice
     ) async throws(CloudError) {
-        var request = URLRequest(url: endpoint.device(host))
-        request.httpMethod = "PUT"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try? JSONEncoder().encode(Device(
-            transport: "apns", environment: device.environment.rawValue, token: device.token))
-        let (data, response) = try await send(request, for: id)
-        guard (200..<300).contains(response.statusCode) else {
-            throw Self.refusal(data, response)
+        let registration = PushRegistration(
+            transport: .apns,
+            environment: device.environment == .sandbox ? .sandbox : .production,
+            token: device.token)
+        try await done(id) {
+            .registerDevice(cloud: cloud, token: $0, host: host.description, device: registration)
         }
     }
 
     public func removeDevice(_ id: AccountId, host: HostId) async throws(CloudError) {
-        var request = URLRequest(url: endpoint.device(host))
-        request.httpMethod = "DELETE"
-        let (data, response) = try await send(request, for: id)
-        guard (200..<300).contains(response.statusCode) else {
-            throw Self.refusal(data, response)
-        }
+        try await done(id) { .removeDevice(cloud: cloud, token: $0, host: host.description) }
     }
 
     // MARK: - Leaving
 
-    /// Deletes the account, once the person has typed its address.
-    ///
-    /// The address is checked here, against what the cloud says this account
-    /// is, because the account service takes no address: deletion is
-    /// authenticated by the token alone. Typing it is the person proving they
-    /// know which account they are about to lose, and a check made anywhere
-    /// but against the cloud's own answer would be checking against whatever
-    /// this phone happened to remember.
     public func requestDeletion(
         _ id: AccountId, confirmedEmail: String
     ) async throws(CloudError) -> DeletionOutcome {
-        let who = try await who(for: id)
-        let typed = confirmedEmail.trimmingCharacters(in: .whitespacesAndNewlines)
-        // Nothing typed confirms nothing, even for an account the cloud knows
-        // no address for: an empty field is not somebody naming the account.
-        guard !typed.isEmpty,
-              typed.compare(who.email ?? "", options: .caseInsensitive) == .orderedSame else {
-            throw CloudError.refused("that is not this account’s address")
+        let reply = try await ask(id) {
+            .deleteAccount(cloud: cloud, token: $0, typedAddress: confirmedEmail, store: .appStore)
         }
-        var request = URLRequest(url: endpoint.account)
-        request.httpMethod = "DELETE"
-        let (data, response) = try await send(request, for: id)
-        switch response.statusCode {
-        case 200..<300:
+        switch reply {
+        case .deletion(.deleted):
             sessions.removeValue(forKey: id)
             return .deleted
-        case 401: throw CloudError.unauthenticated
-        // Money is still moving. The account service names the provider that
-        // is billing, and the person is sent to the one place that can stop
-        // it — which for a subscription bought in a store is not a page this
-        // cloud owns at all.
-        case 409:
-            let blocked = try Self.decode(Blocked.self, from: data)
-            switch blocked.provider {
-            // `revenuecat` is what the service said before it named the store;
-            // it only ever billed through the platform the app was on.
-            case "app_store", "revenuecat":
-                return .blockedByRenewal(source: .appStore, manageURL: Self.appStoreSubscriptions)
-            case "google_play":
-                return .blockedByRenewal(source: .playStore, manageURL: Self.playStoreSubscriptions)
-            default:
-                return .blockedByRenewal(source: .web, manageURL: try await billingPortal(id))
-            }
-        default: throw Self.refusal(data, response)
+        case .deletion(.blocked(let source, let manageUrl)):
+            return .blockedByRenewal(
+                source: Self.source(source),
+                manageURL: URL(string: manageUrl) ?? endpoint.accountPage)
+        default:
+            throw Self.error(.unreadable)
         }
     }
 
-    /// Where a web subscription is cancelled: a one-time link into the billing
-    /// provider's own portal. Asked for only when a deletion is actually
-    /// blocked, because the link is minted per press and expires.
-    private func billingPortal(_ id: AccountId) async throws(CloudError) -> URL {
-        var request = URLRequest(url: endpoint.stripePortal)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = Data("{}".utf8)
-        let session = try? await ask(request, as: SessionURL.self, for: id)
-        guard let url = session.flatMap({ URL(string: $0.url) }) else {
-            // The portal is a convenience on top of the refusal, not the
-            // refusal itself: somebody whose deletion is blocked is sent to
-            // their account page, which is always there.
-            return endpoint.base.appending(path: "account")
-        }
-        return url
-    }
-
-    // MARK: - Tokens
+    // MARK: - Talking
 
     /// A bearer for an account: the opaque session token its sign-in obtained
     /// in this launch, or the one borrowed from the runtime's profile.
@@ -340,263 +179,77 @@ public actor AmuxCloudService: CloudService {
         return lent
     }
 
-    private func exchange(code: String, verifier: String) async throws(CloudError) -> SessionResponse {
-        var request = URLRequest(url: endpoint.exchange)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.httpBody = try? JSONEncoder().encode(
-            ExchangeRequest(code: code, code_verifier: verifier))
-        let (data, response) = try await send(request)
-        guard (200..<300).contains(response.statusCode) else {
-            throw Self.refusal(data, response)
-        }
-        return try Self.decode(SessionResponse.self, from: data)
-    }
-
-    private func who(for id: AccountId) async throws(CloudError) -> Who {
-        var request = URLRequest(url: endpoint.me)
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        return try await ask(request, as: Who.self, for: id)
-    }
-
-    // MARK: - Talking
-
-    private func ask<Answer: Decodable>(
-        _ request: URLRequest, as: Answer.Type, for id: AccountId
-    ) async throws(CloudError) -> Answer {
-        let (data, response) = try await send(request, for: id)
-        guard (200..<300).contains(response.statusCode) else {
-            throw Self.refusal(data, response)
-        }
-        return try Self.decode(Answer.self, from: data)
-    }
-
-    private func send(
-        _ request: URLRequest, for id: AccountId
-    ) async throws(CloudError) -> (Data, HTTPURLResponse) {
+    /// Asks as an account. A token the service no longer takes is let go of,
+    /// unless a newer sign-in replaced it while the call was out.
+    private func ask(
+        _ id: AccountId, _ request: (String) -> AccountRequest
+    ) async throws(CloudError) -> AccountReply {
         let token = try await bearer(for: id)
-        var authorized = request
-        authorized.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        let (data, response) = try await send(authorized)
-        if response.statusCode == 401, sessions[id]?.token == token {
-            sessions.removeValue(forKey: id)
-        }
-        return (data, response)
-    }
-
-    private func send(
-        _ request: URLRequest
-    ) async throws(CloudError) -> (Data, HTTPURLResponse) {
-        do {
-            return try await transport.send(request)
-        } catch let error as URLError where error.code == .timedOut {
-            throw CloudError.timeout
-        } catch let error as URLError where error.code == .cancelled {
-            throw CloudError.cancelled
-        } catch {
-            // Everything else a network does is one thing to the person
-            // holding the phone: it did not get there.
-            throw CloudError.network((error as? URLError)?.localizedDescription
-                ?? error.localizedDescription)
+        do throws(CloudError) {
+            return try await ask(request(token))
+        } catch .unauthenticated {
+            if sessions[id]?.token == token { sessions.removeValue(forKey: id) }
+            throw .unauthenticated
         }
     }
 
-    /// What a refusal means, in the app's own words.
-    ///
-    /// The account service says `payment_required` when nothing is bought,
-    /// which is not a failure to report but the second gate the home screen
-    /// already draws — so it is said in the words that screen uses.
-    static func refusal(_ data: Data, _ response: HTTPURLResponse) -> CloudError {
-        let said = (try? JSONDecoder().decode(Refused.self, from: data))
-        switch response.statusCode {
-        case 401: return .unauthenticated
-        case 403 where said?.error == "payment_required":
-            return .refused("this account has no subscription")
-        default: break
-        }
-        let reason = said?.error_description ?? said?.error
-            ?? String(data: data, encoding: .utf8).flatMap { $0.isEmpty ? nil : $0 }
-            ?? "amux.sh refused the request"
-        return .refused(reason)
+    private func done(
+        _ id: AccountId, _ request: (String) -> AccountRequest
+    ) async throws(CloudError) {
+        guard case .done = try await ask(id, request) else { throw Self.error(.unreadable) }
     }
 
-    static func decode<Value: Decodable>(
-        _ type: Value.Type, from data: Data
-    ) throws(CloudError) -> Value {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        do {
-            return try decoder.decode(type, from: data)
-        } catch {
-            throw CloudError.refused("amux.sh answered in a shape this app does not know")
+    private func ask(_ request: AccountRequest) async throws(CloudError) -> AccountReply {
+        switch await calls(request) {
+        case .failure(let failure): throw .refused(failure.description)
+        case .success(.failed(let failure)): throw Self.error(failure)
+        case .success(let reply): return reply
         }
     }
 
-    /// A secret this phone makes for one sign-in, in the alphabet a URL can
-    /// carry without escaping.
-    static func randomToken() -> String {
-        var bytes = [UInt8](repeating: 0, count: 32)
-        for index in bytes.indices { bytes[index] = UInt8.random(in: .min ... .max) }
-        return Data(bytes).base64URLEncoded
-    }
-
-    static func challenge(for verifier: String) -> String {
-        Data(SHA256.hash(data: Data(verifier.utf8))).base64URLEncoded
-    }
-
-    /// Where an App Store subscription is managed. It is the system's own page
-    /// and not a page this cloud can offer.
-    public static let appStoreSubscriptions = URL(string: "https://apps.apple.com/account/subscriptions")!
-
-    /// Where a subscription bought on an Android phone is managed: Google's
-    /// own page, which opens in the browser here.
-    public static let playStoreSubscriptions = URL(
-        string: "https://play.google.com/store/account/subscriptions?package=sh.amux.android")!
-}
-
-// MARK: - What the cloud answers
-
-/// Field names are the wire's, not this app's: they are what the account
-/// service writes, and renaming them here would put a translation in the one
-/// place a mismatch is hardest to see.
-private struct ExchangeRequest: Encodable {
-    let code: String
-    let code_verifier: String
-}
-
-private struct SessionResponse: Decodable {
-    let token: String
-    let expires_at: String?
-    let session_id: String?
-    let user: SessionUser
-}
-
-private struct SessionUser: Decodable {
-    let id: String
-    let email: String?
-    let name: String?
-    let picture: String?
-}
-
-private struct Who: Decodable {
-    let sub: String
-    let email: String?
-    let name: String?
-    let picture: String?
-}
-
-/// What a purchase is posted as. One field: the App Store's signed
-/// transaction, whole.
-private struct Purchase: Encodable {
-    let signed_transaction: String
-}
-
-private struct Device: Encodable {
-    let transport: String
-    let environment: String
-    let token: String
-}
-
-private struct Refused: Decodable {
-    let error: String?
-    let error_description: String?
-}
-
-private struct Blocked: Decodable {
-    let error: String?
-    let provider: String?
-}
-
-private struct SessionURL: Decodable {
-    let url: String
-}
-
-private struct GraphQLAnswer<Payload: Decodable>: Decodable {
-    let data: Payload?
-}
-
-private struct Me: Decodable {
-    let me: Account?
-
-    struct Account: Decodable {
-        let access: Access?
-    }
-
-    /// What the account service says this account may do.
-    ///
-    /// `pro` is a plain yes or no and nothing here second-guesses it. The app
-    /// used to decide for itself by comparing a subscription's end date with
-    /// the clock, which is how an account the relay would let in ended up
-    /// being shown a paywall; when access ends is the account service's
-    /// answer, not a sum this phone does.
-    struct Access: Decodable {
-        let pro: Bool
-        /// When access ends, or ended. Null when nothing ever ends.
-        let until: Date?
-        /// Why the account has it. Null when nothing was ever bought or given.
-        let grant: Given?
-
-        var entitlement: Entitlement {
-            let given = grant?.grant
-            // Access with no explanation beside it is still access. Demanding
-            // one before believing `pro` would be gating on the explanation,
-            // which is the whole mistake this read replaced.
-            if pro { return .active(grant: given ?? .granted, renews: renews) }
-            // Nothing to say about a lapse nobody can date, so it reads as
-            // having nothing rather than as having ended on no day.
-            guard let given, let until else { return .none }
-            return .lapsed(grant: given, endedAt: until)
-        }
-
-        /// When this is charged again, where anything is. A grant renews on no
-        /// date because nothing is being charged, and a subscription that has
-        /// been cancelled but not yet run out renews on none either — the
-        /// person paid for the month they are in.
-        private var renews: Date? {
-            guard let given = grant, given.willRenew == true else { return nil }
-            return given.entitledUntil ?? until
+    /// What a failure means, in the app's own words. `noSubscription` is not
+    /// a failure to report but the second gate the home screen already
+    /// draws, so it is said in the words that screen uses.
+    static func error(_ failure: AccountFailure) -> CloudError {
+        switch failure {
+        case .unauthenticated: .unauthenticated
+        case .timeout: .timeout
+        case .network(let message): .network(message)
+        case .noSubscription: .refused("this account has no subscription")
+        case .notThisAccount: .refused("that is not this account’s address")
+        case .otherSignIn: .refused("that sign-in answered a different request")
+        case .noSignIn: .refused("amux.sh sent no sign-in back")
+        case .unreadable: .refused("amux.sh answered in a shape this app does not know")
+        case .refused(let reason): .refused(reason ?? "amux.sh refused the request")
         }
     }
 
-    /// One member of the grant union.
-    ///
-    /// Only the purchase's fields are asked for: what a grant says about
-    /// itself is a reason — complimentary, employee, beta — and this app has
-    /// nothing different to show for each of them. The type name is what says
-    /// which member arrived, so a member added later reads as a grant rather
-    /// than as a purchase with everything missing.
-    struct Given: Decodable {
-        let typeName: String
-        let provider: String?
-        let willRenew: Bool?
-        let entitledUntil: Date?
-
-        enum CodingKeys: String, CodingKey {
-            case typeName = "__typename"
-            case provider, willRenew, entitledUntil
-        }
-
-        var grant: Grant {
-            guard typeName == "Purchased", let provider else { return .granted }
-            switch provider {
-            // `REVENUE_CAT` is what the service said before it named the
-            // store; it only ever billed through the platform the app was on.
-            case "APP_STORE", "REVENUE_CAT": return .purchased(.appStore)
-            case "GOOGLE_PLAY": return .purchased(.playStore)
-            default: return .purchased(.web)
-            }
+    static func entitlement(_ access: AccountAccess) -> Entitlement {
+        switch access {
+        case .notEntitled: .none
+        case .active(let grant, let renewsAtMs):
+            .active(grant: Self.grant(grant), renews: renewsAtMs.map(Self.date))
+        case .lapsed(let grant, let endedAtMs):
+            .lapsed(grant: Self.grant(grant), endedAt: Self.date(endedAtMs))
         }
     }
-}
 
-extension Data {
-    /// Base64 as a URL carries it: the two substituted characters put in and
-    /// the padding taken off.
-    var base64URLEncoded: String {
-        base64EncodedString()
-            .replacingOccurrences(of: "+", with: "-")
-            .replacingOccurrences(of: "/", with: "_")
-            .replacingOccurrences(of: "=", with: "")
+    private static func grant(_ grant: AccountGrant) -> Grant {
+        switch grant {
+        case .purchased(let source): .purchased(Self.source(source))
+        case .granted: .granted
+        }
+    }
+
+    private static func source(_ source: PurchaseSource) -> EntitlementSource {
+        switch source {
+        case .appStore: .appStore
+        case .playStore: .playStore
+        case .web: .web
+        }
+    }
+
+    private static func date(_ ms: Int64) -> Date {
+        Date(timeIntervalSince1970: TimeInterval(ms) / 1000)
     }
 }

@@ -1,415 +1,263 @@
 package sh.amux.core.runtime
 
-import java.net.URI
-import java.nio.charset.StandardCharsets
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import sh.amux.values.AccountAccess
+import sh.amux.values.AccountFailure
+import sh.amux.values.AccountGrant
+import sh.amux.values.AccountReply
+import sh.amux.values.AccountRequest
+import sh.amux.values.DeletionAnswer
+import sh.amux.values.IssuedSession
+import sh.amux.values.PurchaseSource
+import sh.amux.values.PushEnvironment
+import sh.amux.values.PushRegistration
+import sh.amux.values.PushTransport
+import sh.amux.values.SignInPage
+import sh.amux.values.StorePurchase
 
+/**
+ * The phone's own part of the account service: the sign-in hand-off, which
+ * token each call carries, what is let go of when, and how each answer reads
+ * here. The requests, the answers' shapes and the decisions between them are
+ * the shared client's, tested with it in Rust.
+ */
 class AmuxCloudTest {
-    private fun jsonResponse(code: Int, body: String): CloudHttpResponse =
-        CloudHttpResponse(code, body.toByteArray(StandardCharsets.UTF_8))
+    private val endpoint = CloudEndpoint(baseUrl = "https://amux.test")
+    private val page = SignInPage(
+        url = "https://amux.test/sign-in/app?state=s1",
+        callbackScheme = "amux",
+        verifier = "v1",
+        state = "s1",
+    )
+    private val callback = "amux://callback?code=c1&state=s1"
+    private val presenter = WebAuthPresenter { _, _ -> callback }
+    private val host = HostId.parse("6f1c2a52-6d1f-4a39-9d0e-2b1d3c4e5f60")!!
 
-    @Test
-    fun pkceChallengeAndAuthorizeUrlFollowCloudContract() {
-        // RFC 7636 Appendix B test vector.
-        val verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
-        assertEquals(
-            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
-            AmuxCloudService.challenge(verifier),
-        )
+    /** Signs `ada` in with each of [tokens] in turn, answers everything else with [rest], and keeps every call. */
+    private class Script(
+        private val page: SignInPage,
+        private val tokens: ArrayDeque<String>,
+        var rest: (AccountRequest) -> AccountReply,
+    ) : AccountCalls {
+        val asked = mutableListOf<AccountRequest>()
 
-        val cloud = AmuxCloudService(transport = { error("no network") })
-        assertEquals("https://amux.sh/privacy-policy/", CloudEndpoint.Production.privacyUrl)
-        assertEquals(
-            "https://staging.amux.sh/privacy-policy/",
-            CloudEndpoint.Production.copy(baseUrl = "https://staging.amux.sh/").privacyUrl,
-        )
-        val account = SignedInAccount(AccountId("u1"), "ada+phone@example.com")
-        val url = cloud.authorizeUrl(
-            verifier = verifier,
-            state = "state-123",
-            intent = SignInIntent.Returning(account),
-        )
-        assertTrue(url.startsWith("https://amux.sh/sign-in/app?"))
-        assertTrue(url.contains("client=mobile"))
-        assertTrue(url.contains("challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"))
-        assertTrue(url.contains("state=state-123"))
-        assertTrue(url.contains("prompt=select_account"))
-        // `+` in email MUST be encoded as `%2B`, never left unencoded.
-        assertTrue("expected %2B in login_hint, got $url", url.contains("login_hint=ada%2Bphone%40example.com"))
-        // Legacy OAuth/OIDC query parameters are no longer sent.
-        assertFalse(url.contains("client_id="))
-        assertFalse(url.contains("response_type="))
-        assertFalse(url.contains("redirect_uri="))
-        assertFalse(url.contains("scope="))
-        assertFalse(url.contains("code_challenge_method="))
-
-        // Adding intent omits login_hint.
-        val addingUrl = cloud.authorizeUrl(
-            verifier = verifier,
-            state = "state-456",
-            intent = SignInIntent.Adding,
-        )
-        assertTrue(addingUrl.startsWith("https://amux.sh/sign-in/app?"))
-        assertFalse(addingUrl.contains("login_hint="))
-
-        // Callback parsing verifies state and errors.
-        assertEquals(
-            "abc",
-            AmuxCloudService.parseCallbackCode("amux://callback?code=abc&state=state-123", "state-123"),
-        )
-        try {
-            AmuxCloudService.parseCallbackCode("amux://callback?code=abc&state=wrong", "state-123")
-            fail("expected state mismatch")
-        } catch (e: CloudException) {
-            assertTrue(e.error is CloudError.Refused)
-        }
-        try {
-            AmuxCloudService.parseCallbackCode(
-                "amux://callback?error=access_denied&error_description=Cancelled+by+user&state=state-123",
-                "state-123",
-            )
-            fail("expected error refusal")
-        } catch (e: CloudException) {
-            assertEquals(CloudError.Refused("Cancelled by user"), e.error)
-        }
-    }
-
-    @Test
-    fun signInHandOverAndGraphQlAccessParsingCoverPurchasedGrantAndUnknownTypename() = runTest {
-        val requests = mutableListOf<CloudHttpRequest>()
-        var graphQlBody = ""
-        val cloud = AmuxCloudService(
-            transport = { req ->
-                requests.add(req)
-                when {
-                    req.url.endsWith("/api/auth/exchange") -> jsonResponse(
-                        200,
-                        """
-                        {
-                          "token":"amux_sess_1",
-                          "expires_at":"2027-03-01T22:00:00Z",
-                          "session_id":"0194-sess",
-                          "user":{"id":"acct-1","email":"ada@example.com","name":"Ada","picture":"https://amux.sh/p.png"}
-                        }
-                        """.trimIndent(),
+        override suspend fun call(request: AccountRequest): Result<AccountReply> {
+            asked += request
+            return Result.success(
+                when (request) {
+                    is AccountRequest.StartSignIn -> AccountReply.SignInPage(page)
+                    is AccountRequest.FinishSignIn -> AccountReply.SignedIn(
+                        IssuedSession(
+                            token = tokens.removeFirst(),
+                            account = "ada",
+                            email = "ada@example.com",
+                            name = "Ada",
+                            picture = null,
+                        ),
                     )
-                    req.url.endsWith("/api/graphql") -> jsonResponse(200, graphQlBody)
-                    req.url.endsWith("/api/purchases") -> jsonResponse(202, "{}")
-                    else -> jsonResponse(404, "{}")
-                }
-            },
-        )
-
-        val signedIn = cloud.signIn(SignInIntent.Adding) { authUrl, scheme ->
-            assertEquals("amux", scheme)
-            assertTrue(authUrl.startsWith("https://amux.sh/sign-in/app?"))
-            val state = URI(authUrl).rawQuery.split('&')
-                .first { it.startsWith("state=") }
-                .substringAfter('=')
-            "amux://callback?code=auth-code&state=$state"
-        }
-        assertEquals(AccountId("acct-1"), signedIn.id)
-        assertEquals("ada@example.com", signedIn.email)
-        assertEquals("Ada", signedIn.displayName)
-        assertEquals("https://amux.sh/p.png", signedIn.pictureUrl)
-
-        // Sign-in performs a single JSON POST /api/auth/exchange (no separate /connect/userinfo).
-        assertEquals(1, requests.size)
-        val exchangeReq = requests.single()
-        assertEquals("POST", exchangeReq.method)
-        assertEquals("https://amux.sh/api/auth/exchange", exchangeReq.url)
-        assertEquals("application/json", exchangeReq.headers["Accept"])
-        assertTrue(exchangeReq.contentType.orEmpty().startsWith("application/json"))
-        val exchangeBody = exchangeReq.body?.toString(StandardCharsets.UTF_8).orEmpty()
-        assertTrue("expected code in $exchangeBody", exchangeBody.contains(""""code":"auth-code""""))
-        assertTrue("expected code_verifier in $exchangeBody", exchangeBody.contains(""""code_verifier":""""))
-
-        // handOver returns opaque session token exactly once.
-        val handover = cloud.handOver(signedIn.id)
-        assertEquals(Handover("https://amux.sh", "amux_sess_1"), handover)
-        assertNull(cloud.handOver(signedIn.id))
-
-        // 1. Purchased via REVENUE_CAT renewing.
-        graphQlBody = """
-            {"data":{"me":{"access":{
-              "pro":true,
-              "until":"2026-12-01T00:00:00Z",
-              "grant":{"__typename":"Purchased","provider":"REVENUE_CAT","willRenew":true,"entitledUntil":"2026-11-30T00:00:00Z"}
-            }}}}
-        """.trimIndent()
-        val rc = cloud.entitlement(signedIn.id)
-        assertEquals(
-            "Bearer amux_sess_1",
-            requests.last { it.url.endsWith("/api/graphql") }.headers["Authorization"],
-        )
-        assertEquals(
-            Entitlement.Active(
-                grant = Grant.Purchased(EntitlementSource.PlayStore),
-                renewsAtMs = AmuxCloudService.parseIsoTimestampMs("2026-11-30T00:00:00Z"),
-            ),
-            rc,
-        )
-
-        // 2. Purchased via Stripe with willRenew=false -> renewsAtMs is null.
-        graphQlBody = """
-            {"data":{"me":{"access":{
-              "pro":true,
-              "until":"2026-12-01T00:00:00Z",
-              "grant":{"__typename":"Purchased","provider":"STRIPE","willRenew":false,"entitledUntil":"2026-12-01T00:00:00Z"}
-            }}}}
-        """.trimIndent()
-        assertEquals(
-            Entitlement.Active(grant = Grant.Purchased(EntitlementSource.Web), renewsAtMs = null),
-            cloud.entitlement(signedIn.id),
-        )
-
-        // A grant naming its store reads as that store.
-        for ((provider, source) in listOf(
-            "GOOGLE_PLAY" to EntitlementSource.PlayStore,
-            "APP_STORE" to EntitlementSource.AppStore,
-        )) {
-            graphQlBody = """
-                {"data":{"me":{"access":{
-                  "pro":true,
-                  "until":null,
-                  "grant":{"__typename":"Purchased","provider":"$provider","willRenew":false}
-                }}}}
-            """.trimIndent()
-            assertEquals(
-                Entitlement.Active(grant = Grant.Purchased(source), renewsAtMs = null),
-                cloud.entitlement(signedIn.id),
+                    else -> rest(request)
+                },
             )
         }
+    }
 
-        // 3. Unknown future __typename reads cleanly as Grant.Granted.
-        graphQlBody = """
-            {"data":{"me":{"access":{
-              "pro":true,
-              "until":null,
-              "grant":{"__typename":"EmployeeGrant"}
-            }}}}
-        """.trimIndent()
-        assertEquals(
-            Entitlement.Active(grant = Grant.Granted, renewsAtMs = null),
-            cloud.entitlement(signedIn.id),
-        )
+    private fun script(
+        tokens: List<String> = listOf("tok-1"),
+        rest: (AccountRequest) -> AccountReply = { AccountReply.Done },
+    ) = Script(page, ArrayDeque(tokens), rest)
 
-        // 4. Lapsed subscription when pro=false and until present.
-        graphQlBody = """
-            {"data":{"me":{"access":{
-              "pro":false,
-              "until":"2026-01-01T00:00:00Z",
-              "grant":{"__typename":"Purchased","provider":"STRIPE","willRenew":false}
-            }}}}
-        """.trimIndent()
-        assertEquals(
-            Entitlement.Lapsed(
-                grant = Grant.Purchased(EntitlementSource.Web),
-                endedAtMs = AmuxCloudService.parseIsoTimestampMs("2026-01-01T00:00:00Z")!!,
-            ),
-            cloud.entitlement(signedIn.id),
-        )
-
-        // 5. Purchase recording posts Google Play purchase_token and product_id and accepts 202.
-        cloud.recordPurchase(
-            signedIn.id,
-            SignedPurchase(id = "GPA.1234", productId = Plan.YEARLY_ID, signed = "play.purchase.token"),
-        )
-        val purchaseReq = requests.last { it.url.endsWith("/api/purchases") && it.method == "POST" }
-        val purchaseBody = purchaseReq.body?.toString(StandardCharsets.UTF_8).orEmpty()
-        assertTrue("expected purchase_token in $purchaseBody", purchaseBody.contains(""""purchase_token":"play.purchase.token""""))
-        assertTrue("expected product_id in $purchaseBody", purchaseBody.contains(""""product_id":"amux_pro_yearly""""))
+    private suspend fun expect(expected: CloudError, act: suspend () -> Unit) {
+        try {
+            act()
+            fail("expected $expected")
+        } catch (e: CloudException) {
+            assertEquals(expected, e.error)
+        }
     }
 
     @Test
-    fun exchangeRefusalAndUnauthorizedEvictsCachedSession() = runTest {
-        var failExchange = true
-        var failGraphQlOnce = true
-        val seenAuthHeaders = mutableListOf<String?>()
-        val cloud = AmuxCloudService(
-            transport = { req ->
-                when {
-                    req.url.endsWith("/api/auth/exchange") -> if (failExchange) {
-                        jsonResponse(400, """{"error":"invalid_grant","error_description":"Code expired."}""")
-                    } else {
-                        jsonResponse(
-                            200,
-                            """{"token":"amux_old","expires_at":"2027-03-01T22:00:00Z","session_id":"s1","user":{"id":"acct-1","email":"ada@example.com"}}""",
-                        )
-                    }
-                    req.url.endsWith("/api/graphql") -> {
-                        seenAuthHeaders += req.headers["Authorization"]
-                        if (failGraphQlOnce) {
-                            failGraphQlOnce = false
-                            jsonResponse(401, """{"error":"unauthorized"}""")
-                        } else {
-                            jsonResponse(200, """{"data":{"me":{"access":{"pro":false}}}}""")
-                        }
-                    }
-                    else -> jsonResponse(404, "{}")
-                }
-            },
+    fun signInOpensThePageTheClientMadeAndHandsTheCallbackBack() = runTest {
+        val script = script()
+        var opened: Pair<String, String>? = null
+        val presenter = WebAuthPresenter { url, scheme ->
+            opened = url to scheme
+            callback
+        }
+        val returning = SignedInAccount(AccountId("ada"), "ada+phone@example.com")
+        val account = AmuxCloudService(endpoint, script).signIn(SignInIntent.Returning(returning), presenter)
+
+        assertEquals(SignedInAccount(AccountId("ada"), "ada@example.com", "Ada", null), account)
+        assertEquals(page.url to "amux", opened)
+        assertEquals(
+            listOf(
+                AccountRequest.StartSignIn(cloud = "https://amux.test", loginHint = "ada+phone@example.com"),
+                AccountRequest.FinishSignIn(cloud = "https://amux.test", page = page, callback = callback),
+            ),
+            script.asked,
         )
-        cloud.lend { "amux_lent" }
+    }
 
-        val presenter = WebAuthPresenter { authUrl, _ ->
-            val state = URI(authUrl).rawQuery.split('&').first { it.startsWith("state=") }.substringAfter('=')
-            "amux://callback?code=c1&state=$state"
+    @Test
+    fun failuresReadInTheAppsWords() = runTest {
+        val cases = listOf(
+            AccountFailure.Unauthenticated to CloudError.Unauthenticated,
+            AccountFailure.Timeout to CloudError.Timeout,
+            AccountFailure.Network(message = "offline") to CloudError.Network("offline"),
+            AccountFailure.NoSubscription to CloudError.Refused("this account has no subscription"),
+            AccountFailure.NotThisAccount to CloudError.Refused("that is not this account’s address"),
+            AccountFailure.OtherSignIn to CloudError.Refused("that sign-in answered a different request"),
+            AccountFailure.NoSignIn to CloudError.Refused("amux.sh sent no sign-in back"),
+            AccountFailure.Unreadable to CloudError.Refused("amux.sh answered in a shape this app does not know"),
+            AccountFailure.Refused(reason = "not for you") to CloudError.Refused("not for you"),
+            AccountFailure.Refused(reason = null) to CloudError.Refused("amux.sh refused the request"),
+        )
+        for ((failure, expected) in cases) {
+            val cloud = AmuxCloudService(endpoint, script { AccountReply.Failed(failure) })
+            val account = cloud.signIn(SignInIntent.Adding, presenter)
+            expect(expected) {
+                cloud.recordPurchase(account.id, SignedPurchase(id = "GPA.1", productId = "monthly", signed = "tok"))
+            }
         }
+    }
 
-        // 400 error from /api/auth/exchange surfaces error_description.
-        try {
-            cloud.signIn(SignInIntent.Adding, presenter)
-            fail("expected CloudException")
-        } catch (e: CloudException) {
-            assertEquals(CloudError.Refused("Code expired."), e.error)
-        }
-
-        // Succeed sign-in, then 401 evicts cached token so next call falls back to lender.
-        failExchange = false
+    @Test
+    fun purchasesDevicesAndTheAccessReadCarryTheAccountsToken() = runTest {
+        val script = script()
+        val cloud = AmuxCloudService(endpoint, script)
         val account = cloud.signIn(SignInIntent.Adding, presenter)
-        try {
-            cloud.entitlement(account.id)
-            fail("expected Unauthenticated on 401")
-        } catch (e: CloudException) {
-            assertEquals(CloudError.Unauthenticated, e.error)
+
+        cloud.recordPurchase(account.id, SignedPurchase(id = "GPA.1", productId = "monthly", signed = "purchase-token"))
+        cloud.registerDevice(account.id, host, PushDevice("fcm-token", PushDevice.Environment.Production))
+        cloud.removeDevice(account.id, host)
+        script.rest = {
+            AccountReply.Access(
+                AccountAccess.Active(grant = AccountGrant.Purchased(PurchaseSource.AppStore), renewsAtMs = 42),
+            )
         }
-        assertEquals(Entitlement.None, cloud.entitlement(account.id))
-        assertEquals(listOf("Bearer amux_old", "Bearer amux_lent"), seenAuthHeaders)
+        val entitlement = cloud.entitlement(account.id)
+
+        assertEquals(Entitlement.Active(Grant.Purchased(EntitlementSource.AppStore), renewsAtMs = 42), entitlement)
+        assertEquals(
+            listOf(
+                AccountRequest.RecordPurchase(
+                    cloud = "https://amux.test",
+                    token = "tok-1",
+                    purchase = StorePurchase.PlayStore(purchaseToken = "purchase-token", productId = "monthly"),
+                ),
+                AccountRequest.RegisterDevice(
+                    cloud = "https://amux.test",
+                    token = "tok-1",
+                    host = "6f1c2a52-6d1f-4a39-9d0e-2b1d3c4e5f60",
+                    device = PushRegistration(PushTransport.Fcm, PushEnvironment.Production, "fcm-token"),
+                ),
+                AccountRequest.RemoveDevice(
+                    cloud = "https://amux.test",
+                    token = "tok-1",
+                    host = "6f1c2a52-6d1f-4a39-9d0e-2b1d3c4e5f60",
+                ),
+                AccountRequest.Access(cloud = "https://amux.test", token = "tok-1", store = PurchaseSource.PlayStore),
+            ),
+            script.asked.drop(2),
+        )
     }
 
     @Test
-    fun requestDeletionHandles409RevenueCatStripePortalAndFallback() = runTest {
-        var deleteResponse = jsonResponse(409, """{"error":"active_subscription","provider":"revenuecat"}""")
-        var portalResponse = jsonResponse(200, """{"url":"https://billing.stripe.com/session/123"}""")
-        val meHeaders = mutableListOf<Map<String, String>>()
+    fun aBearerIsBorrowedFromTheRuntimeWhenNoneIsHeld() = runTest {
+        val script = script { AccountReply.Access(AccountAccess.NotEntitled) }
+        val cloud = AmuxCloudService(endpoint, script)
+        cloud.lend { if (it == AccountId("ada")) "lent-1" else "" }
 
-        val cloud = AmuxCloudService(
-            transport = { req ->
-                when {
-                    req.url.endsWith("/api/me") && req.method == "GET" -> {
-                        meHeaders += req.headers
-                        jsonResponse(
-                            200,
-                            """{"sub":"acct-1","email":"ada@example.com","name":"Ada","tier":"pro"}""",
-                        )
-                    }
-                    req.url.endsWith("/api/account") && req.method == "DELETE" -> deleteResponse
-                    req.url.endsWith("/api/billing/stripe/portal") -> portalResponse
-                    else -> jsonResponse(500, "{}")
-                }
-            },
-        )
-        cloud.lend { "lent-bearer" }
-
-        // RevenueCat 409 routes to Google Play subscriptions page on Android.
-        val rcBlocked = cloud.requestDeletion(AccountId("acct-1"), "ADA@EXAMPLE.COM")
-        assertEquals("Bearer lent-bearer", meHeaders.first()["Authorization"])
+        assertEquals(Entitlement.None, cloud.entitlement(AccountId("ada")))
         assertEquals(
-            DeletionOutcome.BlockedByRenewal(
-                EntitlementSource.PlayStore,
-                AmuxCloudService.PLAY_STORE_SUBSCRIPTIONS_URL,
-            ),
-            rcBlocked,
+            AccountRequest.Access(cloud = "https://amux.test", token = "lent-1", store = PurchaseSource.PlayStore),
+            script.asked.single(),
         )
+        // An empty bearer is no bearer, and nothing is asked without one.
+        expect(CloudError.Unauthenticated) { cloud.entitlement(AccountId("bo")) }
+        assertEquals(1, script.asked.size)
+    }
 
-        // A store names itself; each goes to that store's own page.
-        deleteResponse = jsonResponse(409, """{"error":"active_subscription","provider":"google_play"}""")
-        assertEquals(
-            DeletionOutcome.BlockedByRenewal(
-                EntitlementSource.PlayStore,
-                AmuxCloudService.PLAY_STORE_SUBSCRIPTIONS_URL,
-            ),
-            cloud.requestDeletion(AccountId("acct-1"), "ada@example.com"),
-        )
-        deleteResponse = jsonResponse(409, """{"error":"active_subscription","provider":"app_store"}""")
-        assertEquals(
-            DeletionOutcome.BlockedByRenewal(
-                EntitlementSource.AppStore,
-                AmuxCloudService.APP_STORE_SUBSCRIPTIONS_URL,
-            ),
-            cloud.requestDeletion(AccountId("acct-1"), "ada@example.com"),
-        )
-
-        // Stripe 409 asks billing portal for a one-time link.
-        deleteResponse = jsonResponse(409, """{"error":"active_subscription","provider":"stripe"}""")
-        val stripeBlocked = cloud.requestDeletion(AccountId("acct-1"), "ada@example.com")
-        assertEquals(
-            DeletionOutcome.BlockedByRenewal(
-                EntitlementSource.Web,
-                "https://billing.stripe.com/session/123",
-            ),
-            stripeBlocked,
-        )
-
-        // Portal failure falls back to amux.sh/account.
-        portalResponse = jsonResponse(500, """{"error":"unavailable"}""")
-        val fallbackBlocked = cloud.requestDeletion(AccountId("acct-1"), "ada@example.com")
-        assertEquals(
-            DeletionOutcome.BlockedByRenewal(
-                EntitlementSource.Web,
-                "https://amux.sh/account",
-            ),
-            fallbackBlocked,
-        )
-
-        // Payment required 403 maps to standard wording.
-        assertEquals(
-            CloudError.Refused("this account has no subscription"),
-            AmuxCloudService.refusal(
-                403,
-                """{"error":"payment_required"}""".toByteArray(StandardCharsets.UTF_8),
-            ),
-        )
-
-        // Wrong email refused before DELETE is sent.
-        try {
-            cloud.requestDeletion(AccountId("acct-1"), "wrong@example.com")
-            fail("expected email refusal")
-        } catch (e: CloudException) {
-            assertNotNull(e.error as? CloudError.Refused)
+    @Test
+    fun deletionSendsWhatWasTypedAndReadsWhereToStopABlockingSubscription() = runTest {
+        val script = script {
+            AccountReply.Deletion(DeletionAnswer.Blocked(source = PurchaseSource.Web, manageUrl = "https://billing.test/1"))
         }
+        val cloud = AmuxCloudService(endpoint, script)
+        val account = cloud.signIn(SignInIntent.Adding, presenter)
+
+        val blocked = cloud.requestDeletion(account.id, " ada@example.com ")
+        assertEquals(DeletionOutcome.BlockedByRenewal(EntitlementSource.Web, "https://billing.test/1"), blocked)
+        assertEquals(
+            AccountRequest.DeleteAccount(
+                cloud = "https://amux.test",
+                token = "tok-1",
+                typedAddress = " ada@example.com ",
+                store = PurchaseSource.PlayStore,
+            ),
+            script.asked.last(),
+        )
+
+        script.rest = { AccountReply.Deletion(DeletionAnswer.Deleted) }
+        assertEquals(DeletionOutcome.Deleted, cloud.requestDeletion(account.id, "ada@example.com"))
+        assertNull("a deleted account's session is gone", cloud.handOver(account.id))
     }
 
     @Test
     fun forgetSessionRevokesOnlyBeforeHandOver() = runTest {
-        val logoutHeaders = mutableListOf<String?>()
-        val cloud = AmuxCloudService(
-            transport = { req ->
-                when {
-                    req.url.endsWith("/api/auth/exchange") -> jsonResponse(
-                        200,
-                        """{"token":"amux_unkept","expires_at":"2027-03-01T22:00:00Z","session_id":"s1","user":{"id":"acct-1","email":"ada@example.com"}}""",
-                    )
-                    req.url.endsWith("/api/auth/logout") && req.method == "POST" -> {
-                        logoutHeaders += req.headers["Authorization"]
-                        jsonResponse(204, "")
-                    }
-                    else -> jsonResponse(404, "{}")
-                }
-            },
-        )
-        val presenter = WebAuthPresenter { authUrl, _ ->
-            val state = URI(authUrl).rawQuery.split('&').first { it.startsWith("state=") }.substringAfter('=')
-            "amux://callback?code=c1&state=$state"
-        }
+        val script = script(listOf("tok-1", "tok-2"))
+        val cloud = AmuxCloudService(endpoint, script)
 
-        // Discarding before handOver revokes the unkept session on /api/auth/logout.
         val unkept = cloud.signIn(SignInIntent.Adding, presenter)
         cloud.forgetSession(unkept.id)
-        assertEquals(listOf("Bearer amux_unkept"), logoutHeaders)
+        assertEquals(AccountRequest.SignOut(cloud = "https://amux.test", token = "tok-1"), script.asked.last())
 
-        // After handOver, runtime.signOut owns revocation so forgetSession does not post again.
         val kept = cloud.signIn(SignInIntent.Adding, presenter)
-        assertNotNull(cloud.handOver(kept.id))
+        assertEquals(Handover("https://amux.test", "tok-2"), cloud.handOver(kept.id))
+        assertNull("handed over once", cloud.handOver(kept.id))
+        val asked = script.asked.size
         cloud.forgetSession(kept.id)
-        assertEquals(1, logoutHeaders.size)
+        assertEquals("the runtime's own sign-out revokes it", asked, script.asked.size)
+    }
+
+    @Test
+    fun aStaleUnauthorizedDoesNotEvictANewerSession() = runTest {
+        val script = script(listOf("tok-1", "tok-2")) { AccountReply.Failed(AccountFailure.Unauthenticated) }
+        val reached = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val calls = AccountCalls { request ->
+            if (request is AccountRequest.Access && request.token == "tok-1") {
+                reached.complete(Unit)
+                release.await()
+            }
+            script.call(request)
+        }
+        val cloud = AmuxCloudService(endpoint, calls)
+        val account = cloud.signIn(SignInIntent.Adding, presenter)
+        val stale = async { runCatching { cloud.entitlement(account.id) } }
+        reached.await()
+
+        cloud.signIn(SignInIntent.Adding, presenter)
+        release.complete(Unit)
+        assertTrue(stale.await().isFailure)
+
+        assertEquals("tok-2", cloud.handOver(account.id)?.sessionToken)
+        // A refusal of the token in use lets it go.
+        expect(CloudError.Unauthenticated) { cloud.removeDevice(account.id, host) }
+    }
+
+    @Test
+    fun theBridgedClientMakesASignInPage() = runTest {
+        val reply = BridgedAccountCalls.call(AccountRequest.StartSignIn(cloud = "https://amux.test", loginHint = null))
+        val made = (reply.getOrThrow() as AccountReply.SignInPage).value
+        assertTrue(made.url, made.url.startsWith("https://amux.test/sign-in/app?"))
+        assertEquals("amux", made.callbackScheme)
+        assertTrue(made.verifier.isNotEmpty())
     }
 }

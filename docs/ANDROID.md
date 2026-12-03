@@ -229,6 +229,14 @@ bursts and signal-strength noise.
 and when Settings opens (at most once per 30 seconds), asking the relay link to
 re-read its credential whenever entitlement changes.
 
+`AmuxCloudService` calls `amux.sh` through the shared client in Rust
+(`StatelessRequest::Account`), the one the iPhone app calls too, so the
+requests, the answers and the choices between them (where a blocked deletion
+sends the person, which store bought a subscription) are made once. What it
+keeps is the phone's own: the Custom Tabs sign-in, a sign-in's session token
+until the runtime keeps it, and the app's words for each `AccountFailure`.
+[The cloud page](CLOUD.md) has the calls.
+
 ## Platform integrations
 
 - **Local-network discovery (`AndroidLocalDiscovery`):** While foregrounded,

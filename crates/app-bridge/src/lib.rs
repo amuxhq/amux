@@ -29,6 +29,8 @@
 //! Language bindings (`app-ffi` for C/Swift, `app-jni` for Kotlin/JNI) wrap
 //! these handles and methods without duplicating runtime or JSON logic.
 
+mod account;
+
 use std::collections::{BTreeSet, HashMap};
 use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -528,8 +530,8 @@ fn respond<R: DeserializeOwned>(request: Option<&str>, answer: impl FnOnce(R) ->
 }
 
 /// Answers a request that needs no handle, a `StatelessRequest` as JSON.
-/// Callable from any thread; an install or an update check blocks until it
-/// is done.
+/// Callable from any thread; an install, an update check and a call on the
+/// account service block until they are done.
 pub fn request(request: Option<&str>) -> String {
     respond(request, |request| match request {
         StatelessRequest::AgentNameProblem(name) => ok(ui_view::agent_name_problem(&name)),
@@ -575,6 +577,7 @@ pub fn request(request: Option<&str>) -> String {
         StatelessRequest::AttachmentLimit => ok(ui_view::ATTACHMENT_SIZE_LIMIT as u64),
         StatelessRequest::Install(options) => answered(install(options)),
         StatelessRequest::CheckForUpdate(check) => answered(check_for_update(check)),
+        StatelessRequest::Account(request) => ok(account::answer(request)),
     })
 }
 

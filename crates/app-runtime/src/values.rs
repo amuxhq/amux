@@ -894,6 +894,9 @@ pub enum StatelessRequest {
     /// unpacked, or null when the running app is current. It blocks for as
     /// long as the download takes, so it is made off the main thread.
     CheckForUpdate(UpdateCheck),
+    /// A call on the account service: an `AccountReply`. It blocks until
+    /// the service answers, so it is made off the main thread.
+    Account(AccountRequest),
 }
 
 /// A request on the runtime that answers at once (`amux_runtime_request`),
@@ -1747,6 +1750,245 @@ pub enum RelayLink {
     SignInAgain,
     /// The account service refuses this build as too old.
     VersionMismatch,
+}
+
+/// A call an app makes on the account service (`StatelessRequest::Account`)
+/// for an account it holds a session token of: a sign-in in the browser,
+/// what the account may do, a purchase, where its notifications go, and
+/// deleting it. `cloud` is the service's base URL and `token` the account's
+/// opaque session token, which the app keeps and hands in with each call.
+/// Each answers an `AccountReply`: the case it names, or `Failed`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub enum AccountRequest {
+    /// The page a browser sign-in opens, with the secrets finishing it
+    /// takes back: a `SignInPage`. Nothing leaves the device.
+    /// `login_hint` is the address of an account somebody is signing back
+    /// into, so the service's form has it filled in.
+    StartSignIn {
+        cloud: String,
+        login_hint: Option<String>,
+    },
+    /// Reads the URL the browser came back to and redeems the code it
+    /// carries: `SignedIn`. A callback that names an error, answers another
+    /// page's state or carries no code is refused before anything is sent.
+    FinishSignIn {
+        cloud: String,
+        page: SignInPage,
+        callback: String,
+    },
+    /// Revokes a session token nothing keeps: `Done`, whatever the service
+    /// answers.
+    SignOut { cloud: String, token: String },
+    /// What the account may do, and why: `Access`. `store` is the store
+    /// this app sells through.
+    Access {
+        cloud: String,
+        token: String,
+        store: PurchaseSource,
+    },
+    /// Hands a purchase a store signed to the service: `Done` once the
+    /// service has taken it.
+    RecordPurchase {
+        cloud: String,
+        token: String,
+        purchase: StorePurchase,
+    },
+    /// Says where a profile's notifications go, under the host id a daemon
+    /// addresses them to; a repeat replaces what was there: `Done`.
+    RegisterDevice {
+        cloud: String,
+        token: String,
+        host: String,
+        device: PushRegistration,
+    },
+    /// Says a profile's notifications go nowhere any more: `Done`.
+    RemoveDevice {
+        cloud: String,
+        token: String,
+        host: String,
+    },
+    /// Deletes the account, once the address somebody typed is the one the
+    /// service holds for it: `Deletion`. `store` is the store this app
+    /// sells through.
+    DeleteAccount {
+        cloud: String,
+        token: String,
+        typed_address: String,
+        store: PurchaseSource,
+    },
+}
+
+/// What an `AccountRequest` came to.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub enum AccountReply {
+    /// It went through, with nothing to read back.
+    Done,
+    SignInPage(SignInPage),
+    SignedIn(IssuedSession),
+    Access(AccountAccess),
+    Deletion(DeletionAnswer),
+    /// It did not go through, and why.
+    Failed(AccountFailure),
+}
+
+/// Why an account call did not go through. The app words each one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub enum AccountFailure {
+    /// The service did not take the session token.
+    Unauthenticated,
+    /// The service did not answer in time.
+    Timeout,
+    /// The call never reached the service, in the network's own words.
+    Network { message: String },
+    /// `payment_required`: the account has nothing bought. It is the gate
+    /// the app already draws, so it is worded as that gate is.
+    NoSubscription,
+    /// The address typed to confirm a deletion is not the account's, or
+    /// nothing was typed.
+    NotThisAccount,
+    /// The browser came back from a sign-in this device did not start.
+    OtherSignIn,
+    /// The browser came back with no sign-in.
+    NoSignIn,
+    /// The service answered in a shape this build does not read.
+    Unreadable,
+    /// The service refused, in its own words when it gave any.
+    Refused { reason: Option<String> },
+}
+
+/// Where a browser sign-in starts, and what finishing it needs back.
+///
+/// The challenge in `url` is the SHA-256 of `verifier`, a secret made for
+/// this one sign-in; `state` is a second secret, only ever compared with
+/// what comes back. Together they stop another app on the device claiming
+/// the callback and redeeming somebody else's code, so both stay in the
+/// app's memory and nowhere else until `FinishSignIn` hands them back.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct SignInPage {
+    /// The page the system's web sign-in sheet opens.
+    pub url: String,
+    /// The scheme the service sends the browser back on, which ends the
+    /// sheet.
+    pub callback_scheme: String,
+    pub verifier: String,
+    pub state: String,
+}
+
+/// Who signed in, and the opaque session token the service issued them.
+/// Whoever signed in is not always the account that was asked for.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct IssuedSession {
+    pub token: String,
+    /// The account's id, which everything else is keyed by.
+    pub account: String,
+    /// Empty when the service holds no address for the account.
+    pub email: String,
+    pub name: Option<String>,
+    /// The account's picture, where it has one.
+    pub picture: Option<String>,
+}
+
+/// What an account may do, as the service answers it.
+///
+/// It is never inferred from whether a billing record exists: an account can
+/// be entitled without anybody having paid, and reading the absence of a
+/// purchase as the absence of access is the mistake this shape prevents.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub enum AccountAccess {
+    /// Nothing, or a lapse nobody can date.
+    NotEntitled,
+    /// It may act. `renews_at_ms` is when it is charged again, where
+    /// anything is.
+    Active {
+        grant: AccountGrant,
+        renews_at_ms: Option<i64>,
+    },
+    /// It had access, until then.
+    Lapsed {
+        grant: AccountGrant,
+        ended_at_ms: i64,
+    },
+}
+
+/// Why an account has what it has.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub enum AccountGrant {
+    /// Bought, in the place it was bought.
+    Purchased(PurchaseSource),
+    /// Given: complimentary, an employee, a beta. Nothing is billed and
+    /// there is nothing to cancel.
+    Granted,
+}
+
+/// Where a subscription is bought, and so where it is stopped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub enum PurchaseSource {
+    AppStore,
+    PlayStore,
+    Web,
+}
+
+/// A purchase a store signed, carried whole and unread: what the service
+/// reconciles it against is the service's business.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub enum StorePurchase {
+    /// The App Store's signed transaction (its JWS).
+    AppStore { signed_transaction: String },
+    /// Google Play's purchase token and the product it bought.
+    PlayStore {
+        purchase_token: String,
+        product_id: String,
+    },
+}
+
+/// Where a device's notifications go: its token from the platform's push
+/// service, as hex, and which of that service's environments issued it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct PushRegistration {
+    pub transport: PushTransport,
+    pub environment: PushEnvironment,
+    pub token: String,
+}
+
+/// The platform's push service.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub enum PushTransport {
+    Apns,
+    Fcm,
+}
+
+/// A development build's token means nothing to the production service,
+/// and the other way about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub enum PushEnvironment {
+    Sandbox,
+    Production,
+}
+
+/// What asking to delete an account came to.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub enum DeletionAnswer {
+    Deleted,
+    /// A subscription is still set to renew, so the account stays. The
+    /// page at `manage_url` is the one place that stops it: the store's own
+    /// subscriptions page, or the billing provider's.
+    Blocked {
+        source: PurchaseSource,
+        manage_url: String,
+    },
 }
 
 /// What a device sign-in asks the person to open in their browser while

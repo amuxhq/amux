@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
@@ -85,8 +86,15 @@ def write_seeds(target: str) -> Path:
     return folder
 
 
+def default_cargo() -> list[str]:
+    if shutil.which("cargo-nightly"):
+        return ["cargo-nightly"]
+    return ["cargo", TOOLCHAIN]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--cargo", help="nightly cargo invocation (defaults to cargo-nightly or cargo +nightly-...)")
     parser.add_argument("--seconds", type=int, default=30)
     parser.add_argument("targets", nargs="*")
     args = parser.parse_args()
@@ -94,10 +102,11 @@ def main() -> int:
     if unknown:
         parser.error(f"unknown targets {unknown}; the targets are {TARGETS}")
     targets = args.targets or TARGETS
+    cargo = shlex.split(args.cargo) if args.cargo else default_cargo()
 
     print(f"building {len(targets)} fuzz targets with debug assertions", flush=True)
     for build in [[]] if targets == TARGETS else [[target] for target in targets]:
-        command = ["cargo", TOOLCHAIN, "fuzz", "build", "--debug-assertions", *build]
+        command = [*cargo, "fuzz", "build", "--debug-assertions", *build]
         if subprocess.run(command, cwd=ROOT).returncode != 0:
             print("fuzz-smoke: the targets did not build", file=sys.stderr)
             return 1
@@ -114,7 +123,7 @@ def main() -> int:
         started = time.monotonic()
         run = subprocess.run(
             [
-                "cargo", TOOLCHAIN, "fuzz", "run", "--debug-assertions", target,
+                *cargo, "fuzz", "run", "--debug-assertions", target,
                 str(corpus), str(seed_dir), "--",
                 f"-max_total_time={args.seconds}",
                 f"-artifact_prefix={artifacts}/",
@@ -143,7 +152,7 @@ def main() -> int:
             crashes = sorted(artifacts.iterdir(), key=lambda path: path.stat().st_mtime)
             if crashes:
                 print(f"  {target}: CRASHED; replay with "
-                      f"cargo {TOOLCHAIN} fuzz run --debug-assertions {target} {crashes[-1]}")
+                      f"{shlex.join([*cargo, 'fuzz', 'run', '--debug-assertions', target, str(crashes[-1])])}")
             else:
                 print(f"  {target}: FAILED (exit {run.returncode})")
     print()

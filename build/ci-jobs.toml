@@ -19,11 +19,13 @@
 # leading `!` takes the paths it matches back out of the list's earlier
 # globs. A job's territory wins over `covered`.
 #
-# Two files are read rather than matched (scripts/ci_jobs.py says how):
+# Three files are read rather than matched (scripts/ci_jobs.py says how):
 # Cargo.lock counts as `covered` when only workspace crates' entries changed,
-# and in .github/workflows/ci.yml a changed line runs the job whose block
-# holds it (`workflow_job`), every job when it is outside the jobs, and no
-# gated job when it is in another job's block.
+# build/crates.bzl routes per modified crate (failing open to `everyone` on
+# added/removed crates or structural edits), and in .github/workflows/ci.yml
+# a changed line runs the job whose block holds it (`workflow_job`), every
+# job when it is outside the jobs, and no gated job when it is in another
+# job's block.
 
 [everyone]
 paths = [

@@ -13,6 +13,7 @@ KIND is one of:
     address   the tests that reach unsafe code and C under the address
               sanitizer (`just sanitize address`)
     thread    the same under the thread sanitizer (`just sanitize thread`)
+    fuzz      bounded fuzz smoke run across every fuzz target (`just fuzz-smoke`)
     quarantine  re-probe every quarantined flaky test across 10 rounds to
                 spot healed (`10/10`) and hard-broken (`0/10`) tests
 
@@ -51,6 +52,9 @@ KINDS: dict[str, list[tuple[str, list[str]]]] = {
     ],
     "thread": [
         ("the thread sanitizer", ["just", "sanitize", "thread"]),
+    ],
+    "fuzz": [
+        ("the fuzz targets", ["just", "fuzz-smoke", "--seconds", "15"]),
     ],
     "quarantine": [
         ("re-probing quarantined tests", ["scripts/py", "scripts/quarantine.py", "probe", "--load", "--rounds", "10", "--fail-on-broken"]),

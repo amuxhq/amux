@@ -20,6 +20,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --load) load=yes; shift ;;
         --ignored) ignored=all; shift ;;
+        --ignored-only) ignored=only; shift ;;
         --probe) probe=1; shift ;;
         *) break ;;
     esac

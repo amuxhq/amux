@@ -369,7 +369,7 @@ env NAME:
 # crash and prints the command that replays it. `--seconds N` and target
 # names (`just fuzz-smoke journal_reader`) change the run. Needs cargo-fuzz.
 fuzz-smoke *ARGS:
-    {{bounded}} 1500 scripts/py scripts/fuzz-smoke.py "$@"
+    {{bounded}} 1500 scripts/py scripts/fuzz-smoke.py --cargo "{{nightly_cargo}}" "$@"
 
 # Run the phone's C ABI tests under the pinned nightly's Miri, which checks
 # every pointer handed across the boundary, read and freed again. Tests that

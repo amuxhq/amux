@@ -166,6 +166,63 @@ class LockTest(unittest.TestCase):
         self.assertEqual(runs(["Cargo.lock"], Fake({"Cargo.lock": LOCK}, {"Cargo.lock": "[[["})), {"phone", "desk"})
 
 
+CRATES_BZL = """# generated
+CRATES = {
+    "app-ffi": {
+        "version": "0.1.0",
+        "deps": ["//crates/node:node"],
+        "when": {},
+        "optional": {},
+        "dev": [],
+    },
+    "node": {
+        "version": "0.1.0",
+        "deps": ["//crates/wire:wire"],
+        "when": {"cfg(unix)": ["//third-party/rust:libc"]},
+        "optional": {},
+        "dev": [],
+    },
+}
+"""
+
+
+class CratesBzlTest(unittest.TestCase):
+    def test_non_territory_crate_dep_edit_runs_no_gated_job(self):
+        edited = CRATES_BZL.replace('"//crates/wire:wire"', '"//crates/wire:wire", "//crates/os:os"')
+        self.assertEqual(
+            runs(["build/crates.bzl"], Fake({"build/crates.bzl": CRATES_BZL}, {"build/crates.bzl": edited})),
+            set(),
+        )
+
+    def test_territory_crate_dep_edit_runs_only_that_job(self):
+        edited = CRATES_BZL.replace('"//crates/node:node"', '"//crates/node:node", "//crates/os:os"')
+        self.assertEqual(
+            runs(["build/crates.bzl"], Fake({"build/crates.bzl": CRATES_BZL}, {"build/crates.bzl": edited})),
+            {"phone"},
+        )
+
+    def test_platform_when_condition_change_fails_open_to_everyone(self):
+        edited = CRATES_BZL.replace(
+            '"when": {"cfg(unix)": ["//third-party/rust:libc"]}',
+            '"when": {"cfg(unix)": ["//third-party/rust:libc"], \'cfg(not(any(target_os = "ios", target_os = "android")))\': ["//crates/os:os"]}',
+        )
+        self.assertEqual(
+            runs(["build/crates.bzl"], Fake({"build/crates.bzl": CRATES_BZL}, {"build/crates.bzl": edited})),
+            {"phone", "desk"},
+        )
+
+    def test_added_crate_or_syntax_error_fails_open_to_everyone(self):
+        added = CRATES_BZL[:-2] + '    "new-crate": {"version": "0.1.0", "deps": [], "when": {}, "optional": {}, "dev": []},\n}\n'
+        self.assertEqual(
+            runs(["build/crates.bzl"], Fake({"build/crates.bzl": CRATES_BZL}, {"build/crates.bzl": added})),
+            {"phone", "desk"},
+        )
+        self.assertEqual(
+            runs(["build/crates.bzl"], Fake({"build/crates.bzl": CRATES_BZL}, {"build/crates.bzl": "CRATES = ["})),
+            {"phone", "desk"},
+        )
+
+
 class WorkflowTest(unittest.TestCase):
     def changed(self, new):
         path = ".github/workflows/ci.yml"

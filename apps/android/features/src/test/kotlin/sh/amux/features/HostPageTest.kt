@@ -16,6 +16,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
+import sh.amux.testsupport.standInGroup
 import sh.amux.values.HostView
 import sh.amux.values.Offline
 import sh.amux.values.Platform
@@ -42,12 +43,12 @@ class HostPageTest {
     ): HostView = HostView(
         hostId = List(16) { 7 },
         link = 0L,
-        sameNetwork = sameNetwork,
         name = "desk",
         local = false,
         trusted = true,
         candidate = false,
         reach = reach,
+        group = standInGroup(reach, sameNetwork = sameNetwork),
         addrs = addrs,
         relayOnly = false,
         pairingOpen = false,

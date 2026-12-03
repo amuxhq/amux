@@ -19,6 +19,7 @@ import sh.amux.values.FleetOnly
 import sh.amux.values.FleetRow
 import sh.amux.values.FleetSection
 import sh.amux.values.FleetView
+import sh.amux.values.HostGroup
 import sh.amux.values.HostView
 import sh.amux.values.Kind
 import sh.amux.values.Offline
@@ -44,12 +45,12 @@ class FleetStoreTest {
     ): HostView = HostView(
         hostId = id.bytes,
         link = 0L,
-        sameNetwork = false,
         name = name,
         local = local,
         trusted = trusted,
         candidate = !trusted,
         reach = reach,
+        group = if (local) HostGroup.ThisDevice else standInGroup(reach, candidate = !trusted),
         addrs = emptyList(),
         relayOnly = false,
         pairingOpen = false,

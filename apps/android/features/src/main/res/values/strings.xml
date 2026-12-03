@@ -112,6 +112,8 @@
     <string name="hosts_spoken_local">connected, local</string>
     <string name="hosts_spoken_direct">connected, direct</string>
     <string name="hosts_spoken_relay">connected, relayed</string>
+    <string name="hosts_spoken_ssh">connected, over SSH</string>
+    <string name="hosts_spoken_online">connected</string>
     <string name="hosts_spoken_away">away</string>
     <string name="hosts_spoken_away_needs_pro">relayed connections need Pro</string>
     <string name="hosts_spoken_connecting">connecting</string>
@@ -124,6 +126,8 @@
     <string name="hosts_status_local">Local</string>
     <string name="hosts_status_direct">Direct</string>
     <string name="hosts_status_relay">Relayed</string>
+    <string name="hosts_status_ssh">over SSH</string>
+    <string name="hosts_status_online">Online</string>
     <string name="hosts_status_away">away on the free plan</string>
     <string name="hosts_status_connecting">connecting</string>
     <string name="hosts_status_revoked">unpaired this phone</string>

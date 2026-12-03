@@ -124,7 +124,7 @@ final class HostsStoreTests: XCTestCase {
         XCTAssertEqual(hosts.local?.name, "phone")
         XCTAssertEqual(hosts.hosts.map(\.name), ["studio"])
         XCTAssertEqual(hosts.discovered.map(\.name), ["found"])
-        XCTAssertEqual(hosts.candidates(.onThisNetwork).map(\.name), ["found"])
+        XCTAssertEqual(hosts.candidates(.local).map(\.name), ["found"])
         XCTAssertEqual(hosts.known(found)?.addrs, ["10.0.0.9:7"])
     }
 
@@ -171,40 +171,18 @@ final class HostsStoreTests: XCTestCase {
         XCTAssertEqual(hosts.declinedWindows, [], "only an open window is put away")
     }
 
-    /// A machine nobody paired that no address reaches was announced by the
-    /// relay or a paired machine, and pairing goes through it: it is not on
-    /// this network.
-    func testACandidateNoAddressReachesIsThroughTheRelay() {
-        let announced = Cards.host(
-            found, name: "nova", trusted: false, candidate: true, relayOnly: true)
-        XCTAssertEqual(announced.group, .throughTheRelay)
-        let nearby = Cards.host(
-            found, name: "den", trusted: false, candidate: true, addrs: ["10.0.0.9:7"])
-        XCTAssertEqual(nearby.group, .onThisNetwork)
-    }
-
-    func testGroupsFollowTheRouteAndTheReach() {
-        XCTAssertEqual(Cards.host(reach: .online(.direct)).group, .onThisNetwork)
-        XCTAssertEqual(Cards.host(reach: .online(.relay)).group, .throughTheRelay)
-        XCTAssertEqual(Cards.host(reach: .online(.ssh)).group, .throughTheRelay)
-        XCTAssertEqual(Cards.host(reach: .away).group, .away)
-        XCTAssertEqual(Cards.host(reach: .offline(.plain)).group, .offline)
-        // Only a host the relay sees is away here: one that no longer trusts
-        // this phone, or that only a signed-out phone misses, has no route.
-        XCTAssertEqual(Cards.host(reach: .offline(.revoked)).group, .offline)
-        XCTAssertEqual(Cards.host(reach: .offline(.signedOut)).group, .offline)
-        XCTAssertTrue(Cards.host(reach: .online(.direct)).online)
-        XCTAssertFalse(Cards.host(reach: .away).online)
-    }
-
-    func testOnlineHostsListFirstThenByName() {
+    /// The runtime decides each host's group and the list's order; the
+    /// store keeps that order rather than sorting again.
+    func testHostsKeepTheRuntimesOrder() {
         let hosts = HostsStore()
         hosts.show([
+            Cards.host(found, name: "mid"),
             Cards.host(studio, name: "Zed", reach: .offline(.plain)),
             Cards.host(mini, name: "alpha", reach: .offline(.plain)),
-            Cards.host(found, name: "mid"),
         ])
-        XCTAssertEqual(hosts.hosts.map(\.name), ["mid", "alpha", "Zed"])
+        XCTAssertEqual(hosts.hosts.map(\.name), ["mid", "Zed", "alpha"])
+        XCTAssertTrue(Cards.host(reach: .online(.direct)).online)
+        XCTAssertFalse(Cards.host(reach: .away).online)
     }
 
     func testOnlyADepartureThisPhoneWatchedHasATime() {

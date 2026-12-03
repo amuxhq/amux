@@ -82,11 +82,12 @@ enum Cards {
         _ id: HostId = desk, name: String = "desk", reach: Reach = .online(.direct), link: UInt64 = 0,
         trusted: Bool = true, candidate: Bool = false, local: Bool = false, addrs: [String] = [],
         relayOnly: Bool = false, through: String? = nil, pairingOpen: Bool = false,
-        signedIn: Bool? = nil
+        signedIn: Bool? = nil, group: HostGroup? = nil
     ) -> HostView {
         HostView(
             hostId: id.bytes, name: name, local: local, trusted: trusted, candidate: candidate,
-            reach: reach, sameNetwork: false, link: link, addrs: addrs, relayOnly: relayOnly, pairingOpen: pairingOpen, current: true,
+            reach: reach, group: group ?? standInGroup(reach, candidate: candidate, nearby: !addrs.isEmpty),
+            link: link, addrs: addrs, relayOnly: relayOnly, pairingOpen: pairingOpen, current: true,
             providers: [], lastDialError: nil, platform: nil,
             signedIn: signedIn, through: through, version: nil)
     }
@@ -228,5 +229,19 @@ final class FleetStoreTests: XCTestCase {
         let fleet = FleetStore(now: Cards.now)
         fleet.show(Cards.view([Cards.row(1, "a", kind: .unspecified)]), hosts: [])
         XCTAssertFalse(fleet.rows[0].readable)
+    }
+}
+
+/// The group the runtime gives a host reached as `reach`, for fixtures: a
+/// host nobody paired reads Local when found nearby, else Relayed.
+func standInGroup(_ reach: Reach, candidate: Bool = false, nearby: Bool = false) -> HostGroup {
+    if candidate { return nearby ? .local : .relayed }
+    switch reach {
+    case .online(.direct): return .direct
+    case .online(.relay): return .relayed
+    case .online(.ssh): return .ssh
+    case .online(.unspecified): return .online
+    case .away: return .away
+    case .offline: return .offline
     }
 }

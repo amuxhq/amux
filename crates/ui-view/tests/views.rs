@@ -3969,6 +3969,66 @@ fn agents_on_a_host_that_no_longer_trusts_this_machine_do_not_read_away() {
     );
 }
 
+fn known_host(entry: wire::HostEntry) -> FleetMsg {
+    FleetMsg::Event(Box::new(wire::InventoryEvent {
+        of: Some(wire::inventory_event::Of::Host(entry)),
+    }))
+}
+
+/// Every device list groups a host by how it is reached, in the words the
+/// docs give routes, and lists this machine first, then the trusted hosts
+/// nearest first, then those nobody paired, by name within each.
+#[test]
+fn devices_are_grouped_by_route_and_listed_nearest_first() {
+    use wire::trusted::Reach as Trusted;
+    let online = |route: wire::RouteKind, same_network: bool| {
+        Trusted::Online(wire::Online {
+            route: route as i32,
+            same_network,
+        })
+    };
+    let mut fleet = FleetState::new();
+    for entry in [
+        wire::HostEntry::trusted_host("phone", "Phone", Trusted::Here(wire::Here {})),
+        wire::HostEntry::trusted_host("zed", "zed", Trusted::Offline(wire::Offline::default())),
+        wire::HostEntry::trusted_host("cabin", "cabin", Trusted::Away(wire::Away {})),
+        wire::HostEntry::trusted_host("studio", "Studio", online(wire::RouteKind::Relay, false)),
+        wire::HostEntry::trusted_host("box", "box", online(wire::RouteKind::Ssh, false)),
+        wire::HostEntry::trusted_host("vps", "vps", online(wire::RouteKind::Direct, false)),
+        wire::HostEntry::trusted_host("desk", "desk", online(wire::RouteKind::Direct, true)),
+        wire::HostEntry::trusted_host("attic", "Attic", online(wire::RouteKind::Direct, true)),
+        wire::HostEntry::trusted_host("new", "new", online(wire::RouteKind::Unspecified, false)),
+        wire::HostEntry::candidate_host("far", "far", vec![]),
+        wire::HostEntry::candidate_host("den", "den", vec!["192.168.1.9:4000".into()]),
+    ] {
+        fleet.update(known_host(entry));
+    }
+    let group = |host: &str| host_group(&fleet, b"phone", host.as_bytes());
+    assert_eq!(group("phone"), HostGroup::ThisDevice);
+    assert_eq!(group("desk"), HostGroup::Local);
+    assert_eq!(group("vps"), HostGroup::Direct);
+    assert_eq!(group("box"), HostGroup::Ssh);
+    assert_eq!(group("studio"), HostGroup::Relayed);
+    assert_eq!(group("new"), HostGroup::Online);
+    assert_eq!(group("cabin"), HostGroup::Away);
+    assert_eq!(group("zed"), HostGroup::Offline);
+    // Found on this network, a host nobody paired reads Local; one only
+    // the relay or a paired host announces, Relayed.
+    assert_eq!(group("den"), HostGroup::Local);
+    assert_eq!(group("far"), HostGroup::Relayed);
+
+    let order: Vec<&str> = devices(&fleet, b"phone")
+        .into_iter()
+        .map(|entry| entry.name())
+        .collect();
+    assert_eq!(
+        order,
+        [
+            "Phone", "Attic", "desk", "vps", "box", "Studio", "new", "cabin", "zed", "den", "far"
+        ]
+    );
+}
+
 /// A row's state is read in one order: a kind this build cannot read, then
 /// how an agent ended (a failure whatever its filing, else settled when the
 /// person settled it), then its host out of reach, above needing the person,

@@ -118,7 +118,8 @@ panel, repository tiles, rows, tabs, chips, cards).
   Next Agent and Previous Agent (⌥⌘↓, ⌥⌘↑) step through the same rows from
   anywhere, the sidebar shown or not.
 - **The devices sidebar** lists this Mac, then the machines the profile
-  trusts, each as a card with its kind's tile, its name and how this Mac
+  trusts in the runtime's order (nearest route first, then away, then
+  offline, by name within each), each as a card with its kind's tile, its name and how this Mac
   reaches it. Picking one opens its page in the centre: one line of its
   reach, platform and amux version, which providers are signed in, its
   addresses (labelled, each copied from a button on hover), what being away

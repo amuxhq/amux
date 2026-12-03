@@ -25,6 +25,7 @@ import sh.amux.values.AgentNameProblem
 import sh.amux.values.Changeability
 import sh.amux.values.Directory
 import sh.amux.values.EffortChoice
+import sh.amux.testsupport.standInGroup
 import sh.amux.values.HostView
 import sh.amux.values.ModeChoice
 import sh.amux.values.ModelChoice
@@ -55,12 +56,12 @@ class NewAgentScreenTest {
     ): HostView = HostView(
         hostId = List(16) { index },
         link = 0L,
-        sameNetwork = false,
         name = name,
         local = false,
         trusted = true,
         candidate = false,
         reach = reach,
+        group = standInGroup(reach),
         addrs = emptyList(),
         relayOnly = false,
         pairingOpen = false,

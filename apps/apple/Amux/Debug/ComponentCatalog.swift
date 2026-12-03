@@ -1849,12 +1849,12 @@ extension CatalogFixtures {
         let offered = agents(claudeSignedIn: signedIn)
         hosts.show([HostView(
             hostId: desk.bytes, name: "desk", local: false, trusted: true, candidate: false,
-            reach: .online(.direct), sameNetwork: false, link: 0, addrs: [], relayOnly: false, pairingOpen: false, current: true,
+            reach: .online(.direct), group: .direct, link: 0, addrs: [], relayOnly: false, pairingOpen: false, current: true,
             providers: offered,
             lastDialError: nil, platform: .macos, signedIn: nil, through: nil, version: nil),
         HostView(
             hostId: Array(repeating: 8, count: 16), name: "laptop", local: false, trusted: true,
-            candidate: false, reach: .away, sameNetwork: false, link: 0, addrs: [], relayOnly: false, pairingOpen: false, current: false, providers: [],
+            candidate: false, reach: .away, group: .away, link: 0, addrs: [], relayOnly: false, pairingOpen: false, current: false, providers: [],
             lastDialError: nil, platform: .macos, signedIn: nil, through: nil, version: nil)])
         let store = NewAgentStore()
         store.open(on: desk)
@@ -2324,7 +2324,8 @@ extension CatalogFixtures {
     ) -> HostView {
         HostView(
             hostId: Array(repeating: index, count: 16), name: name, local: false, trusted: trusted,
-            candidate: candidate, reach: reach, sameNetwork: false, link: 0, addrs: addrs, relayOnly: relayOnly, pairingOpen: pairingOpen, current: false, providers: providers,
+            candidate: candidate, reach: reach, group: standInGroup(reach, candidate: candidate, nearby: !addrs.isEmpty),
+            link: 0, addrs: addrs, relayOnly: relayOnly, pairingOpen: pairingOpen, current: false, providers: providers,
             lastDialError: nil, platform: platform, signedIn: nil, through: nil, version: version)
     }
 
@@ -2465,4 +2466,18 @@ extension CatalogFixtures {
             children: 4, familyAttention: .needsYou, members: 5, descendants: 4, backgroundJobs: 0,
             closeHeld: false, filing: .open, topLevel: true, native: false, branch: nil, exitCause: nil,
             repository: nil))
+}
+
+/// The group the runtime gives a host reached as `reach`, for fixtures: a
+/// host nobody paired reads Local when found nearby, else Relayed.
+private func standInGroup(_ reach: Reach, candidate: Bool = false, nearby: Bool = false) -> HostGroup {
+    if candidate { return nearby ? .local : .relayed }
+    switch reach {
+    case .online(.direct): return .direct
+    case .online(.relay): return .relayed
+    case .online(.ssh): return .ssh
+    case .online(.unspecified): return .online
+    case .away: return .away
+    case .offline: return .offline
+    }
 }

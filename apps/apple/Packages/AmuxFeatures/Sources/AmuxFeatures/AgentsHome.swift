@@ -677,7 +677,7 @@ public struct AgentsHome: View {
         // Counted from the machines rather than the rows, so a list narrowed
         // to one machine still offers the others.
         if model.machines.count > 1 {
-            scopes += model.machines.sorted { $0.name < $1.name }.map { host in
+            scopes += model.machines.map { host in
                 FleetScope(
                     id: "host.\(host.name)", title: PlaceNames.host(host.name), only: .host(host: host.hostId))
             }

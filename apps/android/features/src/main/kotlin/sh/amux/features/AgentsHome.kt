@@ -559,7 +559,7 @@ private fun FleetSearchBar(
                     .testTag(TestTags.homeFilter("working")),
             )
             if (machines.size > 1) {
-                for (host in machines.sortedBy { it.name.lowercase() }) {
+                for (host in machines) {
                     val selected = (filter.only as? FleetOnly.Host)?.host == host.hostId
                     FilterChip(
                         selected = selected,

@@ -24,6 +24,7 @@ import org.robolectric.annotation.Config
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
 import sh.amux.testsupport.DoorReading
+import sh.amux.values.HostGroup
 import sh.amux.values.HostView
 import sh.amux.values.PendingPair
 import sh.amux.values.Platform
@@ -286,12 +287,12 @@ class JourneyTagsTest {
         val desk = HostView(
             hostId = List(16) { 4 },
             link = 0L,
-            sameNetwork = false,
             name = "desk",
             local = false,
             trusted = false,
             candidate = true,
             reach = Reach.Online(RouteKind.Direct),
+            group = HostGroup.Local,
             addrs = listOf("192.168.1.4:4433"),
             relayOnly = false,
             pairingOpen = true,
@@ -337,12 +338,12 @@ class JourneyTagsTest {
         val desk = HostView(
             hostId = List(16) { 4 },
             link = 0L,
-            sameNetwork = false,
             name = "desk",
             local = false,
             trusted = false,
             candidate = true,
             reach = Reach.Online(RouteKind.Direct),
+            group = HostGroup.Local,
             addrs = listOf("192.168.1.4:4433"),
             relayOnly = false,
             pairingOpen = true,

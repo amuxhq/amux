@@ -64,6 +64,7 @@ import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
 import sh.amux.values.AgentNameProblem
 import sh.amux.values.Directory
+import sh.amux.values.HostGroup
 import sh.amux.values.HostProvider
 import sh.amux.values.HostView
 import sh.amux.values.NewAgentPick
@@ -1344,19 +1345,19 @@ private fun PickerSheetHeader(
 }
 
 @Composable
-private fun hostPickerSubtitle(host: HostView, connecting: Boolean): String = when (host.reachGroup()) {
-    HostReachGroup.Away -> stringResource(R.string.new_agent_host_away)
-    HostReachGroup.Offline -> stringResource(
+private fun hostPickerSubtitle(host: HostView, connecting: Boolean): String = when (host.group) {
+    HostGroup.Away -> stringResource(R.string.new_agent_host_away)
+    HostGroup.Offline -> stringResource(
         if (connecting) R.string.new_agent_host_connecting else R.string.new_agent_host_offline,
     )
-    HostReachGroup.OnThisNetwork, HostReachGroup.ThroughTheRelay -> {
-        val route = stringResource(
-            when {
-                host.reachGroup() != HostReachGroup.OnThisNetwork -> R.string.new_agent_host_relayed
-                host.sameNetwork -> R.string.new_agent_host_local
-                else -> R.string.new_agent_host_direct
-            },
-        )
+    HostGroup.ThisDevice, HostGroup.Local, HostGroup.Direct, HostGroup.Ssh, HostGroup.Relayed, HostGroup.Online -> {
+        val route = when (host.group) {
+            HostGroup.Local -> stringResource(R.string.new_agent_host_local)
+            HostGroup.Direct -> stringResource(R.string.new_agent_host_direct)
+            HostGroup.Ssh -> stringResource(R.string.new_agent_host_ssh)
+            HostGroup.Relayed -> stringResource(R.string.new_agent_host_relayed)
+            else -> null
+        }
         listOfNotNull(host.platform?.label, route).joinToString(" · ")
     }
 }

@@ -14,6 +14,7 @@ import sh.amux.values.Filing
 import sh.amux.values.FleetCard
 import sh.amux.values.FleetRow
 import sh.amux.values.FleetSection
+import sh.amux.values.HostGroup
 import sh.amux.values.HostView
 import sh.amux.values.Kind
 import sh.amux.values.Platform
@@ -192,12 +193,12 @@ internal object StoryFleet {
     ): HostView = HostView(
         hostId = List(16) { index },
         link = 0L,
-        sameNetwork = false,
         name = name,
         local = false,
         trusted = trusted,
         candidate = candidate,
         reach = Reach.Online(RouteKind.Direct),
+        group = if (!candidate) HostGroup.Direct else if (relayOnly) HostGroup.Relayed else HostGroup.Local,
         addrs = if (candidate && !relayOnly) listOf("192.168.1.$index:4433") else emptyList(),
         relayOnly = relayOnly,
         pairingOpen = pairingOpen,

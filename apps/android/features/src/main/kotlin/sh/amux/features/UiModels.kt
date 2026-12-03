@@ -19,31 +19,6 @@ enum class HomeScope {
     Closed,
 }
 
-/** Reach group matching how Computers lists paired hosts. */
-enum class HostReachGroup {
-    OnThisNetwork,
-    ThroughTheRelay,
-    Away,
-    Offline,
-}
-
-fun HostView.reachGroup(): HostReachGroup {
-    if (candidate) {
-        return if (addrs.isEmpty()) HostReachGroup.ThroughTheRelay else HostReachGroup.OnThisNetwork
-    }
-    return when (val current = reach) {
-        is Reach.Online -> {
-            if (current.value == RouteKind.Direct) {
-                HostReachGroup.OnThisNetwork
-            } else {
-                HostReachGroup.ThroughTheRelay
-            }
-        }
-        Reach.Away -> HostReachGroup.Away
-        is Reach.Offline -> HostReachGroup.Offline
-    }
-}
-
 val HostView.isOnline: Boolean
     get() = reach is Reach.Online
 

@@ -792,6 +792,84 @@ pub fn reach(fleet: &FleetState, local_host: &[u8], host: &[u8]) -> Reach {
     }
 }
 
+/// How a device list says this machine reaches a host, in the words every
+/// client uses for a route (Local, Direct, ssh, Relayed), and where it lists
+/// the host: nearest first, in the order declared here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub enum HostGroup {
+    /// This machine itself.
+    ThisDevice,
+    /// Nothing in between, on a network both are on. A host nobody paired
+    /// that discovery found on this network reads the same.
+    Local,
+    /// Nothing in between, across networks.
+    Direct,
+    /// Through `ssh`, as the host was paired.
+    Ssh,
+    /// Through amux's relay. A host nobody paired that only the relay or a
+    /// paired host announces is listed here too: pairing it goes through
+    /// them.
+    Relayed,
+    /// Online over a route this build cannot name.
+    Online,
+    /// Seen only by the relay, which the account's free plan does not carry
+    /// to.
+    Away,
+    /// Out of reach, for whatever reason (`reach` says which).
+    Offline,
+}
+
+/// Where a device list places `host`, from how this machine reaches it.
+pub fn host_group(fleet: &FleetState, local_host: &[u8], host: &[u8]) -> HostGroup {
+    if host == local_host {
+        return HostGroup::ThisDevice;
+    }
+    let entry = fleet.host(host);
+    if let Some(candidate) = entry.and_then(HostEntry::candidate) {
+        return if candidate.nearby() {
+            HostGroup::Local
+        } else {
+            HostGroup::Relayed
+        };
+    }
+    match reach(fleet, local_host, host) {
+        Reach::Online(RouteKind::Direct) if entry.is_some_and(HostEntry::same_network) => {
+            HostGroup::Local
+        }
+        Reach::Online(RouteKind::Direct) => HostGroup::Direct,
+        Reach::Online(RouteKind::Ssh) => HostGroup::Ssh,
+        Reach::Online(RouteKind::Relay) => HostGroup::Relayed,
+        Reach::Online(RouteKind::Unspecified) => HostGroup::Online,
+        Reach::Away => HostGroup::Away,
+        Reach::Offline(_) => HostGroup::Offline,
+    }
+}
+
+/// Every host this machine knows, in the order every device list draws
+/// them: this machine, then the hosts it trusts, then those nobody paired;
+/// within each, nearest route first (reachable, then away, then offline),
+/// then by name without regard to case.
+pub fn devices<'a>(fleet: &'a FleetState, local_host: &[u8]) -> Vec<&'a HostEntry> {
+    let mut hosts: Vec<(bool, HostGroup, String, &HostEntry)> = fleet
+        .hosts()
+        .map(|entry| {
+            (
+                entry.trusted().is_none(),
+                host_group(fleet, local_host, entry.host_id()),
+                entry.name().to_lowercase(),
+                entry,
+            )
+        })
+        .collect();
+    hosts.sort_by(|a, b| {
+        (a.0, a.1, &a.2)
+            .cmp(&(b.0, b.1, &b.2))
+            .then_with(|| a.3.host_id().cmp(b.3.host_id()))
+    });
+    hosts.into_iter().map(|(_, _, _, entry)| entry).collect()
+}
+
 /// What settling an agent costs, for the confirm a client shows first:
 /// the work it cuts short, and whether a message resumes the agent after.
 /// Every client words it; [`SettleWarning::asks`] is when to ask at all.

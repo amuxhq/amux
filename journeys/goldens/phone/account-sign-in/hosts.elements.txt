@@ -1,7 +1,7 @@
 shell |  | hosts | 0,62,402,778
 home |  | ready | 0,196,402,595
 hosts |  | 1 reachable | 0,196,402,595
-hosts.row.<desk> | desk, macOS, connected, relayed | through-the-relay | 16,202,370,65
+hosts.row.<desk> | desk, macOS, connected, relayed | relayed | 16,202,370,65
 hosts.subtitle |  | 1 reachable | 16,166,370,22
  | desk, macOS, connected, relayed |  | 16,202,370,65
  | Devices |  | 16,127,127,42

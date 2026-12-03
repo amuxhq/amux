@@ -7,9 +7,11 @@ import Observation
 @MainActor
 @Observable
 public final class HostsStore {
-    /// Trusted machines, online first, then by name.
+    /// Trusted machines, in the runtime's order: nearest route first, then
+    /// away, then offline, by name within each.
     public private(set) var hosts: [HostView] = []
-    /// Found on this network and never paired.
+    /// Found or announced and never paired, nearest first, in the
+    /// runtime's order.
     public private(set) var discovered: [HostView] = []
     /// This phone, as the runtime lists it.
     public private(set) var local: HostView?
@@ -147,11 +149,8 @@ public final class HostsStore {
         settle(trusted)
         let listed = Set(trusted.compactMap(\.id))
         departures = departures.filter { listed.contains($0.key) }
-        hosts = trusted.sorted {
-            ($0.online ? 0 : 1, $0.name.lowercased()) < ($1.online ? 0 : 1, $1.name.lowercased())
-        }
+        hosts = trusted
         discovered = views.filter { $0.candidate && !$0.local }
-            .sorted { $0.name.lowercased() < $1.name.lowercased() }
         let unreached = Set(trusted.filter { !$0.online }.compactMap(\.id))
         heldAway = heldAway.intersection(unreached)
             .union(trusted.filter { $0.group == .away }.compactMap(\.id))
@@ -161,11 +160,10 @@ public final class HostsStore {
         declinedWindows.formIntersection(open)
     }
 
-    /// The first machine, by name, the relay would reach if this account
-    /// paid for it, as last read.
+    /// The first machine, in the list's order, the relay would reach if
+    /// this account paid for it, as last read.
     public var awayHost: HostView? {
-        hosts.filter { host in host.id.map(heldAway.contains) ?? false }
-            .min { $0.name.lowercased() < $1.name.lowercased() }
+        hosts.first { host in host.id.map(heldAway.contains) ?? false }
     }
 
     /// The machine found nearby with a pairing window open that the phone

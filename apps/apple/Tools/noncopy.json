@@ -268,8 +268,12 @@
       {"literal": "\"agent\"", "context": "public var name: String { card.name.isEmpty ? \"agent\" : card.name }", "reason": "Placeholder name for an unnamed agent, matching the runtime's own default.", "count": 1}
     ],
     "apps/apple/Packages/AmuxCore/Sources/AmuxCore/HostGroup.swift": [
-      {"literal": "\"on-this-network\"", "context": "case .onThisNetwork: \"on-this-network\"", "reason": "Protocol field, enum tag, resource path or machine-readable format; preserve its exact spelling.", "count": 1},
-      {"literal": "\"through-the-relay\"", "context": "case .throughTheRelay: \"through-the-relay\"", "reason": "Protocol field, enum tag, resource path or machine-readable format; preserve its exact spelling.", "count": 1},
+      {"literal": "\"this-device\"", "context": "case .thisDevice: \"this-device\"", "reason": "Protocol field, enum tag, resource path or machine-readable format; preserve its exact spelling.", "count": 1},
+      {"literal": "\"local\"", "context": "case .local: \"local\"", "reason": "Protocol field, enum tag, resource path or machine-readable format; preserve its exact spelling.", "count": 1},
+      {"literal": "\"direct\"", "context": "case .direct: \"direct\"", "reason": "Protocol field, enum tag, resource path or machine-readable format; preserve its exact spelling.", "count": 1},
+      {"literal": "\"ssh\"", "context": "case .ssh: \"ssh\"", "reason": "Protocol field, enum tag, resource path or machine-readable format; preserve its exact spelling.", "count": 1},
+      {"literal": "\"relayed\"", "context": "case .relayed: \"relayed\"", "reason": "Protocol field, enum tag, resource path or machine-readable format; preserve its exact spelling.", "count": 1},
+      {"literal": "\"online\"", "context": "case .online: \"online\"", "reason": "Protocol field, enum tag, resource path or machine-readable format; preserve its exact spelling.", "count": 1},
       {"literal": "\"away\"", "context": "case .away: \"away\"", "reason": "Protocol field, enum tag, resource path or machine-readable format; preserve its exact spelling.", "count": 1},
       {"literal": "\"offline\"", "context": "case .offline: \"offline\"", "reason": "Protocol field, enum tag, resource path or machine-readable format; preserve its exact spelling.", "count": 1},
       {"literal": "\"macOS\"", "context": "case .macos: \"macOS\"", "reason": "Platform name, spelled as the platform spells it; not translated.", "count": 1},

@@ -190,10 +190,11 @@ impl AppRuntime {
         ui_view::settle_warning(&self.fleet.state(), agent)
     }
 
+    /// Every host, in the order every device list draws them.
     pub fn hosts(&self) -> Vec<HostView> {
         let fleet = self.fleet.state();
-        let mut hosts: Vec<HostView> = fleet
-            .hosts()
+        ui_view::devices(&fleet, &self.local_host)
+            .into_iter()
             .map(|host| HostView {
                 host_id: host.host_id().to_vec(),
                 name: host.name().to_owned(),
@@ -201,6 +202,7 @@ impl AppRuntime {
                 trusted: host.trusted().is_some(),
                 candidate: host.candidate().is_some(),
                 reach: ui_view::reach(&fleet, &self.local_host, host.host_id()),
+                group: ui_view::host_group(&fleet, &self.local_host, host.host_id()),
                 link: fleet.links(host.host_id()),
                 platform: Some(host.platform())
                     .filter(|platform| *platform != wire::Platform::Unspecified),
@@ -218,7 +220,6 @@ impl AppRuntime {
                     .and_then(|candidate| candidate.through_paired().next())
                     .map(|through| through.name.clone()),
                 relay_only: host.candidate().is_some_and(wire::Candidate::relay_only),
-                same_network: host.same_network(),
                 pairing_open: host
                     .candidate()
                     .is_some_and(|candidate| candidate.pairing_open),
@@ -226,9 +227,7 @@ impl AppRuntime {
                 current: host.current(),
                 providers: host.providers.iter().map(HostProvider::from).collect(),
             })
-            .collect();
-        hosts.sort_by(|a, b| (!a.local, &a.name).cmp(&(!b.local, &b.name)));
-        hosts
+            .collect()
     }
 
     /// Home's view and every host, for the host opening on the fleet; every

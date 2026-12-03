@@ -9,6 +9,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import sh.amux.values.HostGroup
 import sh.amux.values.HostView
 import sh.amux.values.Identity
 import sh.amux.values.Offline
@@ -39,12 +40,12 @@ class HostsStoreTest {
     ): HostView = HostView(
         hostId = id.bytes,
         link = link,
-        sameNetwork = false,
         name = name,
         local = local,
         trusted = trusted,
         candidate = candidate,
         reach = reach,
+        group = if (local) HostGroup.ThisDevice else standInGroup(reach, candidate, nearby = addrs.isNotEmpty()),
         addrs = addrs,
         relayOnly = false,
         pairingOpen = pairingOpen,
@@ -85,12 +86,12 @@ class HostsStoreTest {
 
         val s = store.snapshot
         assertEquals("Pixel", s.local?.name)
-        // Trusted hosts sorted online-first then alphabetically.
-        assertEquals(listOf("alpha", "zebra"), s.hosts.map { it.name })
-        assertEquals(listOf("alpha"), s.hosts(HostGroup.ThroughTheRelay).map { it.name })
+        // The runtime orders the list; the store keeps that order.
+        assertEquals(listOf("zebra", "alpha"), s.hosts.map { it.name })
+        assertEquals(listOf("alpha"), s.hosts(HostGroup.Relayed).map { it.name })
         assertEquals(listOf("zebra"), s.hosts(HostGroup.Offline).map { it.name })
-        assertEquals(listOf("nearby-mac"), s.candidates(HostGroup.OnThisNetwork).map { it.name })
-        assertEquals(listOf("relay-box"), s.candidates(HostGroup.ThroughTheRelay).map { it.name })
+        assertEquals(listOf("nearby-mac"), s.candidates(HostGroup.Local).map { it.name })
+        assertEquals(listOf("relay-box"), s.candidates(HostGroup.Relayed).map { it.name })
 
         // Host2 is offline without a dial error right after foreground -> connecting.
         assertTrue(s.isConnecting(host2))
@@ -240,5 +241,23 @@ class HostsStoreTest {
         assertEquals(emptySet<HostId>(), hosts.snapshot.connecting)
         hosts.show(listOf(hostView(host1, "studio", reach = Reach.Offline(Offline.Plain), link = 2L)))
         assertEquals("a machine that answered since and went is gone", emptySet<HostId>(), hosts.snapshot.connecting)
+    }
+}
+
+/**
+ * The group the runtime gives a host read this way, for fixtures that need
+ * one: the runtime decides it, and its own tests pin how.
+ */
+internal fun standInGroup(reach: Reach, candidate: Boolean = false, nearby: Boolean = false): HostGroup = when {
+    candidate -> if (nearby) HostGroup.Local else HostGroup.Relayed
+    else -> when (reach) {
+        is Reach.Online -> when (reach.value) {
+            RouteKind.Direct -> HostGroup.Direct
+            RouteKind.Relay -> HostGroup.Relayed
+            RouteKind.Ssh -> HostGroup.Ssh
+            RouteKind.Unspecified -> HostGroup.Online
+        }
+        Reach.Away -> HostGroup.Away
+        is Reach.Offline -> HostGroup.Offline
     }
 }

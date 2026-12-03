@@ -134,19 +134,20 @@ enum HostWords {
     }
 
     static func reach(_ host: HostView) -> String {
-        if host.local { return "This Mac" }
-        switch host.reach {
-        case .online(let via):
-            return switch via {
-            case .direct: host.sameNetwork ? "Connected · Local" : "Connected · Direct"
-            case .relay: "Connected · Relayed"
-            case .ssh: "Connected over SSH"
-            case .unspecified: "Connected"
-            }
+        switch host.group {
+        case .thisDevice: return "This Mac"
+        case .local: return "Connected · Local"
+        case .direct: return "Connected · Direct"
+        case .ssh: return "Connected over SSH"
+        case .relayed: return "Connected · Relayed"
+        case .online: return "Connected"
         case .away: return "Online · needs Pro"
-        case .offline(.revoked): return "Unpaired · pair again to reconnect"
-        case .offline(.signedOut): return "Offline · sign in to reach it"
-        case .offline: return "Offline"
+        case .offline:
+            switch host.reach {
+            case .offline(.revoked): return "Unpaired · pair again to reconnect"
+            case .offline(.signedOut): return "Offline · sign in to reach it"
+            default: return "Offline"
+            }
         }
     }
 

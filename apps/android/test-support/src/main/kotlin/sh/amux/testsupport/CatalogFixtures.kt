@@ -44,6 +44,7 @@ import sh.amux.values.FormFieldKind
 import sh.amux.values.FormValue
 import sh.amux.values.Git
 import sh.amux.values.GroupState
+import sh.amux.values.HostGroup
 import sh.amux.values.HostProvider
 import sh.amux.values.HostView
 import sh.amux.values.JobRow
@@ -890,12 +891,12 @@ internal object CatalogFixtures {
     ): HostView = HostView(
         hostId = List(16) { index },
         link = 0L,
-        sameNetwork = false,
         name = name,
         local = false,
         trusted = trusted,
         candidate = candidate,
         reach = reach,
+        group = standInGroup(reach, candidate, nearby = addrs.isNotEmpty()),
         addrs = addrs,
         relayOnly = relayOnly,
         pairingOpen = pairingOpen,
@@ -962,12 +963,12 @@ internal object CatalogFixtures {
         HostView(
             hostId = List(16) { 7 },
             link = 0L,
-            sameNetwork = false,
             name = "desk",
             local = false,
             trusted = true,
             candidate = false,
             reach = Reach.Online(RouteKind.Direct),
+            group = HostGroup.Direct,
             addrs = emptyList(),
             relayOnly = false,
             pairingOpen = false,
@@ -981,12 +982,12 @@ internal object CatalogFixtures {
         HostView(
             hostId = List(16) { 8 },
             link = 0L,
-            sameNetwork = false,
             name = "laptop",
             local = false,
             trusted = true,
             candidate = false,
             reach = Reach.Away,
+            group = HostGroup.Away,
             addrs = emptyList(),
             relayOnly = false,
             pairingOpen = false,
@@ -1375,3 +1376,26 @@ private fun liveState(attention: Attention, exit: ExitCause? = null, filing: Fil
             else -> RowState.Exited(exit ?: ExitCause.Ended)
         }
     }
+
+/**
+ * The group the runtime gives a host read this way, for fixtures that need
+ * one: the runtime decides it, and its own tests pin how.
+ */
+fun standInGroup(
+    reach: Reach,
+    candidate: Boolean = false,
+    nearby: Boolean = false,
+    sameNetwork: Boolean = false,
+): HostGroup = when {
+    candidate -> if (nearby) HostGroup.Local else HostGroup.Relayed
+    else -> when (reach) {
+        is Reach.Online -> when (reach.value) {
+            RouteKind.Direct -> if (sameNetwork) HostGroup.Local else HostGroup.Direct
+            RouteKind.Relay -> HostGroup.Relayed
+            RouteKind.Ssh -> HostGroup.Ssh
+            RouteKind.Unspecified -> HostGroup.Online
+        }
+        Reach.Away -> HostGroup.Away
+        is Reach.Offline -> HostGroup.Offline
+    }
+}

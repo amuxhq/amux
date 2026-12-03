@@ -37,6 +37,7 @@ import sh.amux.values.FleetFilter
 import sh.amux.values.FleetOnly
 import sh.amux.values.FleetRow
 import sh.amux.values.FleetSection
+import sh.amux.values.HostGroup
 import sh.amux.values.HostView
 import sh.amux.values.Kind
 import sh.amux.values.Platform
@@ -59,12 +60,12 @@ class AgentsHomeTest {
         HostView(
             hostId = List(16) { index },
             link = 0L,
-            sameNetwork = false,
             name = name,
             local = false,
             trusted = trusted,
             candidate = candidate,
             reach = Reach.Online(RouteKind.Direct),
+            group = if (candidate) HostGroup.Local else HostGroup.Direct,
             addrs = if (candidate) listOf("192.168.1.$index:4433") else emptyList(),
             relayOnly = false,
             pairingOpen = pairingOpen,

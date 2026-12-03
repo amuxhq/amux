@@ -17,6 +17,7 @@ import org.robolectric.annotation.Config
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
 import sh.amux.testsupport.DoorReading
+import sh.amux.testsupport.standInGroup
 import sh.amux.values.HostView
 import sh.amux.values.Offline
 import sh.amux.values.Platform
@@ -40,12 +41,12 @@ class HostsTabTest {
     ): HostView = HostView(
         hostId = List(16) { index },
         link = 0L,
-        sameNetwork = sameNetwork,
         name = name,
         local = false,
         trusted = trusted,
         candidate = candidate,
         reach = reach,
+        group = standInGroup(reach, candidate, nearby = candidate, sameNetwork = sameNetwork),
         addrs = if (candidate) listOf("192.168.1.$index:4433") else emptyList(),
         relayOnly = false,
         pairingOpen = pairingOpen,

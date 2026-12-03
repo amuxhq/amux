@@ -307,7 +307,8 @@ public enum Stories {
     ) -> HostView {
         HostView(
             hostId: Array(repeating: number, count: 16), name: name, local: local, trusted: true, candidate: false,
-            reach: reach, sameNetwork: false, link: 0, addrs: [], relayOnly: false, pairingOpen: false, current: true, providers: agents,
+            reach: reach, group: local ? .thisDevice : standInGroup(reach),
+            link: 0, addrs: [], relayOnly: false, pairingOpen: false, current: true, providers: agents,
             lastDialError: nil, platform: platform, signedIn: true, through: nil,
             version: "0.9.0")
     }
@@ -1492,4 +1493,18 @@ extension Capabilities {
     static let acp = Capabilities(
         stopsJob: false, resumable: true, sendsNow: false, images: true,
         passesUnknownCommands: true)
+}
+
+/// The group the runtime gives a host reached as `reach`, for fixtures: a
+/// host nobody paired reads Local when found nearby, else Relayed.
+private func standInGroup(_ reach: Reach, candidate: Bool = false, nearby: Bool = false) -> HostGroup {
+    if candidate { return nearby ? .local : .relayed }
+    switch reach {
+    case .online(.direct): return .direct
+    case .online(.relay): return .relayed
+    case .online(.ssh): return .ssh
+    case .online(.unspecified): return .online
+    case .away: return .away
+    case .offline: return .offline
+    }
 }

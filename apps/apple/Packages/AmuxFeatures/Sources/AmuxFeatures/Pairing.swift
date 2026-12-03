@@ -128,11 +128,12 @@ func pairingRoute(_ machine: HostView?) -> String? {
         // reaches it, which is also why a signed-out phone needs an account.
         return machine.through == nil ? String(localized: "Relayed") : nil
     }
-    switch machine.reach {
-    case .online(.direct): return machine.sameNetwork ? String(localized: "Local") : String(localized: "Direct")
-    case .online(.relay): return String(localized: "Relayed")
-    case .online(.ssh): return String(localized: "Over SSH")
-    case .online(.unspecified), .away, .offline: return nil
+    switch machine.group {
+    case .local: return String(localized: "Local")
+    case .direct: return String(localized: "Direct")
+    case .relayed: return String(localized: "Relayed")
+    case .ssh: return String(localized: "Over SSH")
+    case .thisDevice, .online, .away, .offline: return nil
     }
 }
 

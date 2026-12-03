@@ -11,9 +11,9 @@ use serde::{Deserialize, Serialize};
 use ui_state::{AgentKey, Connection, InputState, Key, PhaseView, Refusal};
 use ui_view::{
     AskCard, ChatAgents, ComposerView, ContextView, ControlsSummary, FleetView, FormValue,
-    OnboardingView, Overview, PLACEHOLDER, QuestionResponse, QueuedRow, Reach, RefusedPrompt,
-    Repository, ReviewAnchor, ReviewChip, ReviewPage, ReviewView, Row, SentPrompt, SettingChange,
-    SettingsView, SetupStep, SignInView, Splice,
+    HostGroup, OnboardingView, Overview, PLACEHOLDER, QuestionResponse, QueuedRow, Reach,
+    RefusedPrompt, Repository, ReviewAnchor, ReviewChip, ReviewPage, ReviewView, Row, SentPrompt,
+    SettingChange, SettingsView, SetupStep, SignInView, Splice,
 };
 use wire::{BlobRef, Platform, RouteKind};
 
@@ -447,9 +447,8 @@ pub struct HostView {
     pub candidate: bool,
     /// How this device reaches it now, and over which route.
     pub reach: Reach,
-    /// Online over a direct path on a network both are on, which reads
-    /// Local; `reach` says direct for it too.
-    pub same_network: bool,
+    /// How a device list words its route and where it lists it.
+    pub group: HostGroup,
     /// How many links to it this device has read come up: one more each
     /// time it reads the host linked after reading it otherwise. Two
     /// listings that read it linked with the same count read the same

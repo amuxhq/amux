@@ -176,9 +176,14 @@ public struct NewAgent: View {
         case .away: return String(localized: "Away")
         case .offline:
             return hosts.isConnecting(host.id) ? String(localized: "Connecting") : String(localized: "Offline")
-        case .onThisNetwork, .throughTheRelay:
-            let route = host.group != .onThisNetwork ? String(localized: "Relayed")
-                : host.sameNetwork ? String(localized: "Local") : String(localized: "Direct")
+        case .thisDevice, .local, .direct, .ssh, .relayed, .online:
+            let route: String? = switch host.group {
+            case .local: String(localized: "Local")
+            case .direct: String(localized: "Direct")
+            case .ssh: String(localized: "Over SSH")
+            case .relayed: String(localized: "Relayed")
+            default: nil
+            }
             return [host.platform?.name, route].compactMap { $0 }.joined(separator: " · ")
         }
     }

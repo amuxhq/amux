@@ -116,6 +116,7 @@ import sh.amux.values.FormField
 import sh.amux.values.FormProblem
 import sh.amux.values.FormValue
 import sh.amux.values.Git
+import sh.amux.values.HostGroup
 import sh.amux.values.HostView
 import sh.amux.values.Identity
 import sh.amux.values.InputState
@@ -215,12 +216,12 @@ class ShellTest {
         val laptop = HostView(
             hostId = laptopId.bytes,
             link = 0L,
-            sameNetwork = false,
             name = "laptop",
             local = false,
             trusted = false,
             candidate = true,
             reach = Reach.Online(RouteKind.Direct),
+            group = HostGroup.Local,
             addrs = listOf("192.168.1.4:4433"),
             relayOnly = false,
             pairingOpen = true,
@@ -279,12 +280,12 @@ class ShellTest {
         val discoveredHost = HostView(
             hostId = hostId.bytes,
             link = 0L,
-            sameNetwork = false,
             name = "ipv6-desk",
             local = false,
             trusted = false,
             candidate = true,
             reach = Reach.Online(RouteKind.Direct),
+            group = HostGroup.Local,
             addrs = listOf("[2001:db8::1]:4433"),
             relayOnly = false,
             pairingOpen = true,
@@ -322,12 +323,12 @@ class ShellTest {
         val desk = HostView(
             hostId = hostId.bytes,
             link = 0L,
-            sameNetwork = false,
             name = "desk",
             local = false,
             trusted = false,
             candidate = true,
             reach = Reach.Online(RouteKind.Direct),
+            group = HostGroup.Local,
             addrs = listOf("192.168.1.9:4433"),
             relayOnly = false,
             pairingOpen = true,
@@ -375,12 +376,12 @@ class ShellTest {
         val desk = HostView(
             hostId = hostId.bytes,
             link = 0L,
-            sameNetwork = false,
             name = "desk",
             local = false,
             trusted = true,
             candidate = false,
             reach = Reach.Online(RouteKind.Direct),
+            group = HostGroup.Direct,
             addrs = listOf("192.168.1.9:4433"),
             relayOnly = false,
             pairingOpen = false,
@@ -528,12 +529,12 @@ class ShellTest {
         val desk = HostView(
             hostId = hostId.bytes,
             link = 0L,
-            sameNetwork = false,
             name = "desk",
             local = false,
             trusted = true,
             candidate = false,
             reach = Reach.Online(RouteKind.Direct),
+            group = HostGroup.Direct,
             addrs = listOf("192.168.1.9:4433"),
             relayOnly = false,
             pairingOpen = false,

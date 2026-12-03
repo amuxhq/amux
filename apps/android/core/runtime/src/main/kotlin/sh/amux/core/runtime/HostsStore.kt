@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import sh.amux.values.AccountView
+import sh.amux.values.HostGroup
 import sh.amux.values.HostView
 import sh.amux.values.Offline
 import sh.amux.values.PairedPeer
@@ -42,9 +43,7 @@ data class HostsState(
         get() = hosts.filter { !it.online }
 
     val awayHost: HostView?
-        get() = hosts
-            .filter { host -> host.id?.let { it in heldAway } == true }
-            .minByOrNull { it.name.lowercase() }
+        get() = hosts.firstOrNull { host -> host.id?.let { it in heldAway } == true }
 
     /** Nearby host with an open pairing window not yet dismissed by the user. */
     val windowToOffer: HostView?
@@ -185,22 +184,18 @@ class HostsStore(
         departures.keys.retainAll(listedIds)
 
         val nextConnecting = settle(trusted)
-        val sortedTrusted = trusted.sortedWith(
-            compareBy<HostView>({ if (it.online) 0 else 1 }, { it.name.lowercase() }),
-        )
-        val sortedDiscovered = views
-            .filter { it.candidate && !it.local }
-            .sortedBy { it.name.lowercase() }
+        // The runtime lists devices in the order every client draws them.
+        val discovered = views.filter { it.candidate && !it.local }
 
         val unreached = trusted.filter { !it.online }.mapNotNull { it.id }.toSet()
         val awayNow = trusted.filter { it.group == HostGroup.Away }.mapNotNull { it.id }.toSet()
-        val openWindows = sortedDiscovered.filter { it.windowOpen }.mapNotNull { it.id }.toSet()
+        val openWindows = discovered.filter { it.windowOpen }.mapNotNull { it.id }.toSet()
 
         _state.update { current ->
             current.copy(
                 local = localHost,
-                hosts = sortedTrusted,
-                discovered = sortedDiscovered,
+                hosts = trusted,
+                discovered = discovered,
                 heldAway = (current.heldAway intersect unreached) union awayNow,
                 declinedWindows = current.declinedWindows intersect openWindows,
                 connecting = nextConnecting,

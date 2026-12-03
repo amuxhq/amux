@@ -156,12 +156,12 @@ class NewAgentStoreTest {
     ): HostView = HostView(
         hostId = id.bytes,
         link = 0L,
-        sameNetwork = false,
         name = name,
         local = false,
         trusted = true,
         candidate = false,
         reach = reach,
+        group = standInGroup(reach),
         addrs = emptyList(),
         relayOnly = false,
         pairingOpen = false,

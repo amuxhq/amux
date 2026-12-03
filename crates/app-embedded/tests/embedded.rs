@@ -962,7 +962,6 @@ fn app_card_idle(app: &AppRuntime, agent: &AgentKey) -> bool {
 /// What the phone shows of the desk's agent: its fleet card, less how
 /// reachable the desk is now, and every row of its chat.
 async fn shown(app: &AppRuntime, agent: &AgentKey) -> (FleetCard, Vec<String>) {
-    let card = app.fleet_card(agent).expect("the worker's fleet card");
     let chat = app.open_chat(agent).await.unwrap();
     let rows = || {
         let keys = chat.keys();
@@ -987,6 +986,10 @@ async fn shown(app: &AppRuntime, agent: &AgentKey) -> (FleetCard, Vec<String>) {
                 .any(|row| row.contains("answered from the phone"))
     })
     .await;
+    // Read once the chat has the turn's end: the card can go idle before
+    // the last of the agent's status lands, which moves when its phase
+    // began, and the relaunch shows the status as it last landed.
+    let card = app.fleet_card(agent).expect("the worker's fleet card");
     (card, rows())
 }
 

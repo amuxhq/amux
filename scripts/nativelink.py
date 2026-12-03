@@ -279,7 +279,11 @@ def render(cores: int, background: bool, remote: dict) -> None:
     (CACHE / "cores").write_text(f"{cores}\n")
     values = {
         "cpu": cpu(),
-        "cas_bytes": str(40 * GIB),
+        # A Mac's builds fill 40 GiB in about two hours, and a result whose
+        # outputs were evicted runs again though the action cache still
+        # lists it, so a Mac keeps twice that. A Windows machine's disk is
+        # the smaller one.
+        "cas_bytes": str((40 if WINDOWS else 80) * GIB),
         "ac_bytes": str(4 * GIB),
         "cores": str(cores),
         # Three quarters of the machine's memory, in KiB.

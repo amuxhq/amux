@@ -288,10 +288,15 @@ release-check *ARGS:
 hooks:
     scripts/hooks/install
 
+# The bridge's Rust (app-bridge and every crate it is built from: node,
+# client, ui-state, ui-runtime, app-runtime, app-embedded), type-checked
+# for an iPhone and for the simulator through Buck2: a `[check]` of a crate
+# checks each crate beneath it as it goes. Nothing is fetched back. `just
+# ios verify` runs it.
 # Check the provider-free graph for iOS.
 mobile-check:
-    {{bounded}} 1200 cargo check --locked -p node -p client -p ui-state -p ui-runtime -p app-runtime -p app-embedded -p app-bridge --target aarch64-apple-ios
-    {{bounded}} 1200 cargo check --locked -p node -p client -p ui-state -p ui-runtime -p app-runtime -p app-embedded -p app-bridge --target aarch64-apple-ios-sim
+    {{bounded}} 1200 {{buck2}} build --materializations none --target-platforms root//build/platforms:ios-shipping-dev '//crates/app-bridge:app-bridge[check]'
+    {{bounded}} 1200 {{buck2}} build --materializations none --target-platforms root//build/platforms:ios-sim-shipping-dev '//crates/app-bridge:app-bridge[check]'
 
 # Build the product with the full-debug profile.
 full-debug:

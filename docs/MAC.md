@@ -448,7 +448,7 @@ package, drawn from values and reporting through actions; the app's models in
 ## Building and running
 
 ```sh
-just mac build   # the checkout's amux, and the app with the bridge for this Mac
+just mac build   # the tree's own amux (`just build`), and the app with the bridge for this Mac
 just mac run     # build, start this checkout's daemon, run the app on it
 ```
 

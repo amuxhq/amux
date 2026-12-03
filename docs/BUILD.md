@@ -78,13 +78,27 @@ bufbuild/buf/buf`. Its Buck2 test, `//:proto-compat`, brings its own.
 
 ## Buck2 and Cargo
 
-[Buck2](https://buck2.build) builds and tests the workspace for every
-`just` recipe a person or agent types. Cargo still builds the same crates
-from the same `Cargo.toml` files for what Buck2 doesn't do: rust-analyzer,
-`just miri`, `just sanitize`, `just fuzz-smoke`, and the nightlies. The Apple apps build
+[Buck2](https://buck2.build) builds and tests the workspace for nearly
+every `just` recipe a person or agent types. Cargo still builds the same
+crates from the same `Cargo.toml` files for rust-analyzer and for the
+recipes listed below, each kept on Cargo on purpose. The Apple apps build
 with Buck2 ([the iPhone app](IOS.md#builds)), and so do the command-line
 release binaries ([Release](RELEASE.md)). CI's Linux gate and Windows job
 run through Buck2 on the build host ([CI](CI.md#the-linux-gate)).
+
+| Recipe | Why it builds with Cargo |
+| --- | --- |
+| `just miri`, `just sanitize`, `just fuzz-smoke` | Each rebuilds the standard library under its checker, sanitizer or the fuzzer's instrumentation on the pinned nightly; Buck2's Rust rules link the toolchain's prebuilt one |
+| `just models-nightly` | The models' nightly bounds run for hours on a hosted runner with no build host, under nextest's `nightly` profile; under Buck2 they would need the build host and outlast its test runner's bound |
+| `just sim` | A walk of many seeds runs each story for minutes inside one test, under nextest's `seeds` profile; Buck2's test runner ends a test after three |
+| `just coverage` | Cargo's coverage tool instruments every crate and gathers the profiles every test process writes, which needs one build tree on this machine |
+| `just upgrade-fixture` | Runs one ignored test once, at a release's tag, to write its fixture into the checkout, where no Buck2 test's sandbox reaches |
+| `just full-debug` | A debugger reads the binary's debug information from Cargo's `target/` (a dSYM on Apple targets); a Buck2 build made on a worker leaves its objects in the cache, not on this machine |
+| `just perf`, `just perf-profile`, `just relay-curve` | The desktop baselines in `perf/baselines` were measured on Cargo's release build, and Instruments reads its symbols from `target/release`; building them another way moves the numbers, so it waits for a new baseline |
+| `just ios tools`, `just ios test-store-ios`, `just env`, `just qa` | testnet and the binaries its nets start are built into `target/debug`, where testnet's phone driver and the scripts behind `env` and `qa` look for them; `test-store-ios` cross-compiles the store's test binaries for the simulator and runs them on the leased device, which no NativeLink worker has |
+| `just amux release`, `just amux deploy`, `just amux release-key`, `just mac release`, `just mac deploy` | They run xtask, the release tool, with `cargo run`. A Buck2 build of a tool is a testing build by default, with the test features on, and xtask links the `release` crate, whose `test-key` feature makes a binary trust a test key a release tool must never carry; Cargo builds it with none |
+
+`just fmt` runs rustfmt over the checkout in place, which builds nothing.
 
 A crate's version and dependencies are written once, in its `Cargo.toml`,
 and Buck2 reads them from there:

@@ -244,6 +244,17 @@ pub fn own_group<C: Spawnable>(cmd: &mut C) {
     imp::own_group(cmd.std_command());
 }
 
+/// Readies `cmd` to lead a session of its own (Unix: `setsid`), so
+/// neither a kill of its starter's process group nor the hangup of its
+/// starter's terminal reaches it: what [`Detach::Session`] does for a
+/// background process, and what a provider's tool shell does for a
+/// command it leaves running. Windows: nothing; what a process starts
+/// stays in its starter's job, and only [`spawn_background`] takes it
+/// out.
+pub fn own_session<C: Spawnable>(cmd: &mut C) {
+    imp::own_session(cmd.std_command());
+}
+
 /// A child at the head of a process tree that ends whole: what the child
 /// starts, and what that starts, however it has been parented since. For a
 /// short command that must leave nothing running once it is given up on,

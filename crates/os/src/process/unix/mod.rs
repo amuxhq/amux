@@ -23,22 +23,24 @@ pub(super) fn detach(cmd: &mut std::process::Command, how: Detach) {
         Detach::Group => {
             cmd.process_group(0);
         }
-        Detach::Session => {
-            // SAFETY: setsid is async-signal-safe and touches no parent state.
-            unsafe {
-                cmd.pre_exec(|| {
-                    if libc::setsid() == -1 {
-                        return Err(io::Error::last_os_error());
-                    }
-                    Ok(())
-                });
-            }
-        }
+        Detach::Session => own_session(cmd),
     }
 }
 
 pub(super) fn own_group(cmd: &mut std::process::Command) {
     cmd.process_group(0);
+}
+
+pub(super) fn own_session(cmd: &mut std::process::Command) {
+    // SAFETY: setsid is async-signal-safe and touches no parent state.
+    unsafe {
+        cmd.pre_exec(|| {
+            if libc::setsid() == -1 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
 }
 
 /// A child leading a process group of its own, pinned so the group is

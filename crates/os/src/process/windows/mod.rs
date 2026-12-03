@@ -61,6 +61,10 @@ pub(super) fn detach(cmd: &mut std::process::Command, _how: Detach) {
 /// starts.
 pub(super) fn own_group(_cmd: &mut std::process::Command) {}
 
+/// Windows has no sessions to lead: a process stays in its starter's job
+/// unless [`super::spawn_background`] breaks it away.
+pub(super) fn own_session(_cmd: &mut std::process::Command) {}
+
 /// A process this one started, by its own handle.
 #[derive(Debug)]
 pub struct Process {

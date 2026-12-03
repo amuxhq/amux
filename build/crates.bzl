@@ -880,7 +880,6 @@ CRATES = {
             "//crates/os:os",
             "//crates/provider-script:provider-script",
             "//third-party/rust:jiff",
-            "//third-party/rust:libc",
             "//third-party/rust:serde",
             "//third-party/rust:serde_json",
             "//third-party/rust:tempfile",

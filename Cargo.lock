@@ -3252,7 +3252,6 @@ dependencies = [
  "claude-protocol",
  "codex-protocol",
  "jiff",
- "libc",
  "os",
  "provider-script",
  "serde",

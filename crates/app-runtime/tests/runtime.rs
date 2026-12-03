@@ -542,13 +542,21 @@ async fn a_draft_outlives_its_chat_with_this_devices_daemon() {
     chat.keep_draft(&Draft::words("half typed"));
     drop(chat);
 
-    // Reopened at once, the chat reads its draft after the saves before it,
-    // and hands it to the host in a delta.
-    let chat = opened(&runtime, &agent).await;
+    // Reopened at once, the chat reads its draft after the saves before it
+    // and hands it to the host once: in the opening when the read was done
+    // by then, else in the delta after it.
+    let chat = runtime.open_chat(&agent).await.unwrap();
+    let opening = chat.opening();
     draft_read(&chat).await;
     assert_eq!(chat.kept_draft(), Some(Draft::words("half typed")));
-    let delta = chat.delta().expect("the draft is handed over");
-    assert_eq!(delta.kept_draft, Some(Draft::words("half typed")));
+    let handed = opening
+        .kept_draft
+        .or_else(|| chat.delta().and_then(|delta| delta.kept_draft));
+    assert_eq!(
+        handed,
+        Some(Draft::words("half typed")),
+        "the draft is handed over"
+    );
     assert_eq!(
         chat.delta().and_then(|delta| delta.kept_draft),
         None,

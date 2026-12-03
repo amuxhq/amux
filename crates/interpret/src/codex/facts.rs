@@ -866,7 +866,7 @@ impl State {
             );
             emit.effect(Effect::ProviderWrite(bytes));
         }
-        self.thread_id = Some(id);
+        self.keep_thread(emit, id);
         if let Some(model) = some(&response.model) {
             self.model = Some(model);
         }
@@ -1170,6 +1170,13 @@ impl State {
         emit.effect(Effect::ProviderWrite(bytes));
     }
 
+    /// `id` is the agent's conversation from now on: the thread the next
+    /// incarnation resumes, which the agent process keeps for it.
+    fn keep_thread(&mut self, emit: &mut Emit, id: String) {
+        emit.effect(Effect::ProviderSession { id: id.clone() });
+        self.thread_id = Some(id);
+    }
+
     /// The thread, from the handshake's response or `thread/started`.
     fn thread_started(
         &mut self,
@@ -1212,7 +1219,7 @@ impl State {
             }
             return;
         }
-        self.thread_id = Some(id);
+        self.keep_thread(emit, id);
         self.shared.provider_started();
         let kind = if some_of(thread.forked_from_id.as_deref()).is_some() {
             wire::BoundaryKind::Forked

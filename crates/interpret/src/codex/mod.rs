@@ -154,7 +154,7 @@ pub const FRESH_THREAD_REQUEST: &str = "amux-fresh-thread";
 
 /// Whether the answer to request `id` names a thread the agent keeps as its
 /// conversation, which the next incarnation resumes.
-pub fn starts_a_thread(id: &str) -> bool {
+fn starts_a_thread(id: &str) -> bool {
     id == THREAD_REQUEST || id == FRESH_THREAD_REQUEST || id.starts_with(CLEAR_REQUEST)
 }
 

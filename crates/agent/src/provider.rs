@@ -456,30 +456,15 @@ impl Provider {
                     continue;
                 }
                 let answer = match decoded {
-                    Ok(ServerMessage::Response { id, result, .. }) => Some((id, result.ok())),
-                    Ok(ServerMessage::Unknown(unknown)) => unknown.id.map(|id| (id, None)),
+                    Ok(ServerMessage::Response { id, .. }) => Some(id),
+                    Ok(ServerMessage::Unknown(unknown)) => unknown.id,
                     _ => None,
                 };
-                match answer {
-                    Some((RequestId::String(id), _)) if id == CODEX_INITIALIZE => {
-                        if let Some(initialized) = initialized.take() {
-                            let _ = initialized.send(());
-                        }
-                    }
-                    // The thread the server made or resumed, or the one a
-                    // `/clear` started, is the session the next incarnation
-                    // resumes.
-                    Some((RequestId::String(id), Some(result)))
-                        if interpret::codex::starts_a_thread(&id) =>
-                    {
-                        if let Ok(answer) = codex_protocol::result::<
-                            codex_protocol::server::ThreadResponse,
-                        >(&result)
-                        {
-                            persist(&lines, &session_path, &answer.thread.id).await;
-                        }
-                    }
-                    _ => {}
+                if let Some(RequestId::String(id)) = answer
+                    && id == CODEX_INITIALIZE
+                    && let Some(initialized) = initialized.take()
+                {
+                    let _ = initialized.send(());
                 }
                 let fact = Fact {
                     channel: Channel::Rpc,
@@ -1038,9 +1023,9 @@ impl Provider {
         }
     }
 
-    /// Claude's session is now `session`: the one the next incarnation
-    /// resumes, saved when it differs from the saved one, and the one later
-    /// user messages name.
+    /// The provider's conversation is now `session`: the one the next
+    /// incarnation resumes, saved when it differs from the saved one, and,
+    /// for Claude, the one later user messages name.
     async fn adopt_session(&mut self, session: &str) {
         let file = self.dir.join(dir::PRIVATE).join(dir::PROVIDER_SESSION);
         if std::fs::read_to_string(&file)

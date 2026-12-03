@@ -324,9 +324,9 @@ pub enum Effect {
         text: String,
         attachments: Vec<wire::Attachment>,
     },
-    /// Claude or an ACP agent: the provider's session is now `id`,
-    /// which the next incarnation resumes (and, for Claude, later user
-    /// messages name).
+    /// The provider's conversation is now `id` (Claude's session, Codex's
+    /// thread, an ACP agent's session), which the next incarnation resumes
+    /// (and, for Claude, later user messages name).
     ProviderSession { id: String },
     /// Codex: a `turn/start`, `turn/steer` or `thread/inject_items`
     /// request whose input carries attachments. The agent process appends

@@ -669,11 +669,13 @@ exit and holds the thread until it does, refusing the next incarnation's
 resume ("thread … already has an active writer"); the agent asks again every
 quarter of a second for up to 30 seconds before it hands the refusal on, and
 a refusal handed on ends the incarnation with Codex's words rather than
-leave it starting. The thread id a `thread/start` answers with is written to
-`private/provider-session`, as is the thread a `/clear` starts (the
-interpreter's `thread/start`, ids `amux-clear-<n>`) and the one that
-replaces a thread with no history: from then on that thread is the agent's
-conversation. A resume keeps the thread it resumed. Straight after, the
+leave it starting. The interpreter names the agent's conversation, as it
+names Claude's session (`ProviderSession`), and the agent writes it to
+`private/provider-session`: the thread a `thread/start` answers with, the
+thread a `/clear` starts (the interpreter's `thread/start`, ids
+`amux-clear-<n>`) and the one that replaces a thread with no history. From
+then on that thread is the agent's conversation. A resume keeps the thread
+it resumed. Straight after, the
 interpreter names the thread with the agent's name (`thread/name/set`), and
 names it again when the agent is renamed: the daemon tells a running agent
 with a `rename` frame, and a resumed agent's spec carries its current name,

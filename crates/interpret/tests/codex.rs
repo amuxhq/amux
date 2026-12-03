@@ -1448,11 +1448,18 @@ fn clear_starts_a_codex_thread_the_agent_then_works_in() {
         .unwrap_or_else(|| {
             panic!("/clear starts no thread: wrote {written:?}, replies {replies:?}")
         });
-    Codex::step(
+    let answered = Codex::step(
         &mut state,
         rpc(
             json!({"id": start["id"], "result": {"thread": {"id": "t2", "cliVersion": "0.162.1", "turns": []}, "model": "m"}}),
         ),
+    );
+    assert!(
+        answered
+            .effects
+            .contains(&Effect::ProviderSession { id: "t2".into() }),
+        "the next incarnation would not resume the new thread: {:?}",
+        answered.effects
     );
     let (written, _) = slash(&mut state, b"p1", "hello");
     let turn = written
@@ -2065,13 +2072,16 @@ fn a_thread_with_no_history_starts_afresh_with_a_notice() {
         .iter()
         .find(|write| write["method"] == "thread/start")
         .unwrap_or_else(|| panic!("no new thread: {sent:?}"));
-    assert!(
-        interpret::codex::starts_a_thread(start["id"].as_str().unwrap()),
-        "the agent process would not keep the new thread"
-    );
-    agent.rpc(json!({"id": start["id"], "result": {
+    let answered = agent.rpc(json!({"id": start["id"], "result": {
         "thread": {"id": "t2", "cliVersion": "0.163.0", "turns": []}, "model": "m"}}));
     assert_eq!(agent.envelope.conversation.as_deref(), Some("t2"));
+    assert!(
+        answered
+            .effects
+            .contains(&Effect::ProviderSession { id: "t2".into() }),
+        "the agent process is not told to keep the new thread: {:?}",
+        answered.effects
+    );
 }
 
 /// `/clear` moves the agent to a new thread; Codex keeps a thread loaded,

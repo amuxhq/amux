@@ -77,7 +77,7 @@ in order: write bytes to the provider (`ProviderWrite`), reply to an input
 (`Reply`), hand an agent message to the provider's own injection channel
 (`Inject`), send Claude a user message (`UserMessage`), send a Codex turn whose input carries attachments
 (`CodexTurnInput`), send an ACP prompt whose content carries attachments
-(`AcpPrompt`), save the provider's session id for the next incarnation
+(`AcpPrompt`), save the provider's session or thread id for the next incarnation
 (`ProviderSession`), log a line for amux's developers (`Log`), write a blob an item refers to (`WriteBlob`), or end the
 process (`Exit`).
 

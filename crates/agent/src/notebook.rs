@@ -14,11 +14,11 @@ const TOOL: &str = "NotebookEdit";
 /// A line of Claude's stream-json output, with the cell its notebook edit
 /// replaces when it is a request to use the notebook tool. Any other line
 /// is returned as it came.
-pub(crate) fn annotate_stream(line: String, cwd: &Path) -> String {
-    if !mentions_tool(line.as_bytes()) {
+pub(crate) fn annotate_stream(line: Vec<u8>, cwd: &Path) -> Vec<u8> {
+    if !mentions_tool(&line) {
         return line;
     }
-    let Ok(Value::Object(mut frame)) = serde_json::from_str::<Value>(&line) else {
+    let Ok(Value::Object(mut frame)) = serde_json::from_slice::<Value>(&line) else {
         return line;
     };
     if frame.get("type").and_then(Value::as_str) != Some("control_request") {
@@ -42,7 +42,7 @@ pub(crate) fn annotate_stream(line: String, cwd: &Path) -> String {
         interpret::NOTEBOOK_OLD_SOURCE.to_owned(),
         Value::String(old),
     );
-    serde_json::to_string(&frame).unwrap_or(line)
+    serde_json::to_vec(&frame).unwrap_or(line)
 }
 
 fn mentions_tool(bytes: &[u8]) -> bool {
@@ -117,8 +117,9 @@ mod tests {
                         "new_source": "print(10)", "edit_mode": mode}},
             })
             .to_string()
+            .into_bytes()
         };
-        let old = |line: String| old_of(annotate_stream(line, dir.path()).as_bytes(), &["request"]);
+        let old = |line: Vec<u8>| old_of(&annotate_stream(line, dir.path()), &["request"]);
         assert_eq!(
             old(request("cell-0", "replace")).as_deref(),
             Some("print(1)")
@@ -130,7 +131,8 @@ mod tests {
         assert_eq!(old(request("b2", "insert")), None);
         let other = json!({"type": "control_request", "request": {
             "subtype": "can_use_tool", "tool_name": "Bash", "input": {"command": "NotebookEdit"}}})
-        .to_string();
+        .to_string()
+        .into_bytes();
         assert_eq!(annotate_stream(other.clone(), dir.path()), other);
 
         let line = json!({
@@ -141,10 +143,11 @@ mod tests {
                 "input": {"notebook_path": dir.path().join("n.ipynb"), "cell_id": "cell-1",
                     "new_source": "print(20)"}},
         })
-        .to_string();
+        .to_string()
+        .into_bytes();
         let annotated = annotate_stream(line, Path::new("/elsewhere"));
         assert_eq!(
-            old_of(annotated.as_bytes(), &["request"]).as_deref(),
+            old_of(&annotated, &["request"]).as_deref(),
             Some("x = 2\nprint(x)")
         );
     }

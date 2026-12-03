@@ -558,10 +558,19 @@ Claude session sets (`claude::launch::CHILD_SESSION_ENV_SCRUB`), plus the
 spec's additions. Its stderr goes to `private/provider.log`, and the agent's
 own to `agent.log`, which it points its standard error at as it starts.
 
+Every kind's output is read the same way, one line at a time, each line
+bytes rather than text, so a line that is not UTF-8 still reaches the
+interpreter as it was written. A line may be up to 128 MiB, since one Codex
+item can carry a turn's screenshots; a longer one ends the reading rather
+than grow the agent's memory without bound, as does the end of the output.
+Either, while the child still runs, asks it to finish (SIGTERM on Unix): it
+can tell the agent nothing more, and its exit then ends the incarnation. An
+ACP agent's stderr is read the same way, but its end ends nothing.
+
 The child's exit ends the agent, never the end of its output. A straggler the
 provider left behind can hold a pipe open forever, so after the
 exit the output already on its way is collected for 300 ms and the reader is
-abandoned, not joined. Before the exit is recorded, the agent feeds the
+then stopped, not joined. Before the exit is recorded, the agent feeds the
 interpreter every event the provider sent that is already queued.
 
 A provider's background jobs do not outlive the agent's exit: every provider
@@ -645,8 +654,7 @@ sandbox and reviewer its permission names, and its effort, each a
 `--config`; `interpret::codex::launch_args`), with amux's tool
 server added as `--config mcp_servers.amux.command=…` and
 `--config mcp_servers.amux.args=…`, and speaks JSON lines on the child's
-stdin and stdout, one JSON-RPC message per line, on every OS. A line may be
-up to 128 MiB, since one item can carry a turn's screenshots. The agent
+stdin and stdout, one JSON-RPC message per line, on every OS. The agent
 tells the interpreter the thread id saved in `private/provider-session` (a
 fact of its own, `interpret::Launch`, before anything the server says) and
 sends `initialize` (client `amux`, experimental API on), every message a
@@ -663,9 +671,7 @@ that runs but has not answered `initialize` 60 seconds after the first tick
 the interpreter hears (`interpret::codex::INITIALIZE_WAIT_MS`, on the
 agent's clock through the interpreter's wake timer) is closed, then killed
 if it lingers, and the incarnation ends as one that could not start, saying
-so. A line longer than 128 MiB ends the reading, as does the end of the
-server's output; either while the server still runs asks it to finish
-(SIGTERM on Unix), and its exit then ends the incarnation.
+so.
 A resume Codex refuses because the thread is archived is answered by the
 interpreter with `thread/unarchive` and a second resume; one refused because
 the thread's history is gone ("no rollout found") draws a notice and starts

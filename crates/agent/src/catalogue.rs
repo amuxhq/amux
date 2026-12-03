@@ -64,7 +64,7 @@ use codex_protocol::server::{
 };
 use codex_protocol::{ClientMessage, ClientNotification, ClientRequest, RequestId, ServerMessage};
 use prost::Message as _;
-use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
+use tokio::io::{AsyncWriteExt as _, BufReader};
 use wire::{Catalogue, ProviderOffer};
 
 const INITIALIZE: &str = "amux-catalogue";
@@ -161,8 +161,8 @@ async fn ask_claude(command: &Path) -> Result<(Catalogue, bool), String> {
         .write_all(&line)
         .await
         .map_err(|error| format!("writing to Claude: {error}"))?;
-    let mut lines = BufReader::new(stdout).lines();
-    let answer = claude_answer(&mut lines, INITIALIZE).await?;
+    let mut output = BufReader::new(stdout);
+    let answer = claude_answer(&mut output, INITIALIZE).await?;
     let settings = claude_stream::ControlRequest::new(
         SETTINGS,
         claude_stream::ControlRequestBody::GetSettings(Default::default()),
@@ -175,7 +175,7 @@ async fn ask_claude(command: &Path) -> Result<(Catalogue, bool), String> {
         .map_err(|error| format!("writing to Claude: {error}"))?;
     // A Claude that cannot say leaves the new agent's values unnamed; what
     // it offers still stands.
-    let applied = claude_answer(&mut lines, SETTINGS)
+    let applied = claude_answer(&mut output, SETTINGS)
         .await
         .ok()
         .and_then(|response| response.result::<claude_stream::SettingsResult>())
@@ -201,19 +201,15 @@ async fn ask_claude(command: &Path) -> Result<(Catalogue, bool), String> {
 
 /// Claude's answer to the control request named `id`.
 async fn claude_answer(
-    lines: &mut tokio::io::Lines<BufReader<tokio::process::ChildStdout>>,
+    output: &mut BufReader<tokio::process::ChildStdout>,
     id: &str,
 ) -> Result<claude_stream::ControlResponse, String> {
     loop {
-        let Some(line) = lines
-            .next_line()
+        let line = crate::provider::read_line(output, crate::provider::MAX_LINE)
             .await
-            .map_err(|error| format!("reading Claude: {error}"))?
-        else {
-            return Err("Claude ended before it answered".to_owned());
-        };
-        if let Ok(claude_stream::Output::ControlResponse(response)) =
-            claude_stream::decode(line.as_bytes())
+            .ok_or("Claude ended before it answered")?
+            .map_err(|error| format!("reading Claude: {error}"))?;
+        if let Ok(claude_stream::Output::ControlResponse(response)) = claude_stream::decode(&line)
             && response.request_id() == id
         {
             return Ok(response);
@@ -409,8 +405,8 @@ async fn ask_acp(
         .write_all(&line)
         .await
         .map_err(|error| format!("writing to {agent}: {error}"))?;
-    let mut lines = BufReader::new(stdout).lines();
-    let answer = acp_answer(&mut lines, agent, INITIALIZE)
+    let mut output = BufReader::new(stdout);
+    let answer = acp_answer(&mut output, agent, INITIALIZE)
         .await?
         .map_err(|error| format!("{agent} refused initialize: {}", error.message));
     let init = answer.and_then(|answer| {
@@ -457,23 +453,20 @@ async fn ask_acp(
 /// The agent's answer to the request `id`: its result, or its refusal.
 /// Whatever else it writes meanwhile is passed over.
 async fn acp_answer(
-    lines: &mut tokio::io::Lines<BufReader<tokio::process::ChildStdout>>,
+    output: &mut BufReader<tokio::process::ChildStdout>,
     agent: &str,
     id: &str,
 ) -> Result<Result<serde_json::Value, acp_protocol::RpcError>, String> {
     loop {
-        let Some(line) = lines
-            .next_line()
-            .await
-            .map_err(|error| format!("reading {agent}: {error}"))?
-        else {
+        let Some(line) = crate::provider::read_line(output, crate::provider::MAX_LINE).await else {
             return Err(format!("{agent} ended before it answered {id}"));
         };
+        let line = line.map_err(|error| format!("reading {agent}: {error}"))?;
         if let Ok(acp_protocol::AgentMessage::Response {
             id: acp_protocol::RequestId::String(answered),
             result,
             ..
-        }) = acp_protocol::decode(line.as_bytes())
+        }) = acp_protocol::decode(&line)
             && answered == id
         {
             return Ok(result);

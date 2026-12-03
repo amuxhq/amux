@@ -7,10 +7,18 @@
 //! Every child is started into the agent's [`Family`], so a kill reaches
 //! whatever it started.
 //!
+//! Every kind's output is read the same way ([`read_output`]): line by line,
+//! each line bytes up to [`MAX_LINE`], so one that is not UTF-8 still reaches
+//! the interpreter, and one past the cap ends the reading rather than grow
+//! the agent's memory without bound. When the reading ends, by the end of
+//! the output or a line it cannot take, while the child still runs, the
+//! child is asked to finish (SIGTERM on Unix): it can tell the agent nothing
+//! more, and its exit then ends the incarnation.
+//!
 //! The child's exit is what ends the agent, never the end of its output: a
-//! straggler the provider left behind can hold a pipe open
-//! forever, so after the exit the output still buffered is collected for a
-//! moment and the reader is then abandoned, not joined.
+//! straggler the provider left behind can hold a pipe open forever, so after
+//! the exit the output still buffered is collected for a moment and the
+//! reader is then stopped, not joined ([`watch`]).
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -273,37 +281,15 @@ impl Provider {
         let stdin = child.stdin.take().expect("stdin is piped");
         let stdout = child.stdout.take().expect("stdout is piped");
 
-        let lines = events.clone();
         let cwd = PathBuf::from(&spec.cwd);
-        let reader = tokio::spawn(async move {
-            let mut stdout = BufReader::new(stdout).lines();
-            while let Ok(Some(line)) = stdout.next_line().await {
-                let fact = Fact {
-                    channel: Channel::Stream,
-                    payload: crate::notebook::annotate_stream(line, &cwd).into_bytes(),
-                };
-                if lines.send(ProviderEvent::Fact(fact)).await.is_err() {
-                    break;
-                }
+        let reader = read_output(stdout, "Claude", MAX_LINE, events.clone(), move |line| {
+            Fact {
+                channel: Channel::Stream,
+                payload: crate::notebook::annotate_stream(line, &cwd),
             }
         });
         let (kill, killed) = oneshot::channel();
-        let exited = events.clone();
-        tokio::spawn(async move {
-            let status = tokio::select! {
-                status = child.wait() => status,
-                _ = killed => {
-                    let _ = child.start_kill();
-                    child.wait().await
-                }
-            };
-            if let Some(member) = member {
-                member.release().await;
-            }
-            let _ = tokio::time::timeout(TRAILING_OUTPUT, reader).await;
-            let (code, signal) = exit_status(status.ok());
-            let _ = exited.send(ProviderEvent::Exited { code, signal }).await;
-        });
+        tokio::spawn(watch(child, member, killed, reader, None, events.clone()));
 
         let mut provider = Self {
             input: Input::Stdin(
@@ -350,9 +336,6 @@ impl Provider {
     /// sends `initialize`; every message the server sends is a fact, and
     /// the interpreter writes everything after `initialize`, the thread's
     /// opening included.
-    ///
-    /// When the server's output ends, or cannot be read on, while it still
-    /// runs, it is asked to finish, and its exit then ends the incarnation.
     async fn spawn_codex(
         spec: &AgentSpec,
         dir: &Path,
@@ -384,7 +367,7 @@ impl Provider {
         let stdin: Stdin = Arc::new(tokio::sync::Mutex::new(Some(
             child.stdin.take().expect("stdin is piped"),
         )));
-        let mut stdout = BufReader::new(child.stdout.take().expect("stdout is piped"));
+        let stdout = child.stdout.take().expect("stdout is piped");
 
         // Told before anything the server says, as the queue keeps order.
         let launch = interpret::Launch {
@@ -392,63 +375,12 @@ impl Provider {
             ..Default::default()
         };
         let _ = events.send(ProviderEvent::Fact(launch.fact())).await;
-        let (ended, on_ended) = oneshot::channel::<()>();
-        let lines = events.clone();
-        let reader = tokio::spawn(async move {
-            loop {
-                let line = match read_line(&mut stdout, MAX_LINE).await {
-                    Some(Ok(line)) => line,
-                    None => break,
-                    Some(Err(error)) => {
-                        eprintln!("amux agent: reading Codex's output: {error}");
-                        break;
-                    }
-                };
-                let fact = Fact {
-                    channel: Channel::Rpc,
-                    payload: line,
-                };
-                if lines.send(ProviderEvent::Fact(fact)).await.is_err() {
-                    break;
-                }
-            }
-            let _ = ended.send(());
+        let reader = read_output(stdout, "Codex", MAX_LINE, events.clone(), |line| Fact {
+            channel: Channel::Rpc,
+            payload: line,
         });
         let (kill, killed) = oneshot::channel();
-        let exited = events.clone();
-        tokio::spawn(async move {
-            let mut killed = killed;
-            let mut on_ended = Some(on_ended);
-            let status = loop {
-                tokio::select! {
-                    status = child.wait() => break status,
-                    _ = &mut killed => {
-                        let _ = child.start_kill();
-                        break child.wait().await;
-                    }
-                    // A server whose output has ended, or could not be read
-                    // on, can tell the agent nothing more: it is asked to
-                    // finish, and its exit, with its own code, ends the
-                    // incarnation.
-                    _ = async { on_ended.as_mut().expect("guarded").await },
-                        if on_ended.is_some() =>
-                    {
-                        on_ended = None;
-                        // A reaped child can't be pinned, so this never
-                        // signals a reused pid.
-                        if let Ok(process) = os::process::ProcessRef::of_child(&child) {
-                            let _ = process.ask_to_finish();
-                        }
-                    }
-                }
-            };
-            if let Some(member) = member {
-                member.release().await;
-            }
-            let _ = tokio::time::timeout(TRAILING_OUTPUT, reader).await;
-            let (code, signal) = exit_status(status.ok());
-            let _ = exited.send(ProviderEvent::Exited { code, signal }).await;
-        });
+        tokio::spawn(watch(child, member, killed, reader, None, events.clone()));
 
         let initialize = ClientMessage::request(
             RequestId::String(interpret::codex::INITIALIZE_REQUEST.into()),
@@ -558,45 +490,22 @@ impl Provider {
 
         // Told before anything the agent says, as the queue keeps order.
         let _ = events.send(ProviderEvent::Fact(launch.fact())).await;
-        let lines = events.clone();
-        let reader = tokio::spawn(async move {
-            let mut stdout = BufReader::new(stdout).lines();
-            while let Ok(Some(line)) = stdout.next_line().await {
-                let fact = Fact {
-                    channel: Channel::Rpc,
-                    payload: line.into_bytes(),
-                };
-                if lines.send(ProviderEvent::Fact(fact)).await.is_err() {
-                    break;
-                }
+        let reader = read_output(stdout, "the ACP agent", MAX_LINE, events.clone(), |line| {
+            Fact {
+                channel: Channel::Rpc,
+                payload: line,
             }
         });
-        let mut stderr_reader =
-            tokio::spawn(acp_stderr(stderr, provider_log(dir)?, events.clone()));
+        let stderr_reader = tokio::spawn(acp_stderr(stderr, provider_log(dir)?, events.clone()));
         let (kill, killed) = oneshot::channel();
-        let exited = events.clone();
-        tokio::spawn(async move {
-            let status = tokio::select! {
-                status = child.wait() => status,
-                _ = killed => {
-                    let _ = child.start_kill();
-                    child.wait().await
-                }
-            };
-            if let Some(member) = member {
-                member.release().await;
-            }
-            let _ = tokio::time::timeout(TRAILING_OUTPUT, reader).await;
-            // A straggler the agent left can hold its stderr open forever.
-            if tokio::time::timeout(TRAILING_OUTPUT, &mut stderr_reader)
-                .await
-                .is_err()
-            {
-                stderr_reader.abort();
-            }
-            let (code, signal) = exit_status(status.ok());
-            let _ = exited.send(ProviderEvent::Exited { code, signal }).await;
-        });
+        tokio::spawn(watch(
+            child,
+            member,
+            killed,
+            reader,
+            Some(stderr_reader),
+            events.clone(),
+        ));
 
         let stdin: Stdin = Arc::new(tokio::sync::Mutex::new(Some(stdin)));
         // An agent that cannot take it ends the incarnation with its exit.
@@ -907,30 +816,120 @@ fn codex_turn_input(
 const STDERR_LINE_CAP: usize = 2048;
 
 /// Copies an ACP agent's stderr into its log, line by line, and tells the
-/// interpreter of each line.
+/// interpreter of each line. A line is bounded as stdout's are; its end ends
+/// nothing, as an agent writes there freely.
 async fn acp_stderr(
     stderr: tokio::process::ChildStderr,
     log: std::fs::File,
     events: mpsc::Sender<ProviderEvent>,
 ) {
     let mut log = tokio::fs::File::from_std(log);
-    let mut lines = BufReader::new(stderr).lines();
-    while let Ok(Some(line)) = lines.next_line().await {
-        let _ = log.write_all(line.as_bytes()).await;
+    let mut stderr = BufReader::new(stderr);
+    loop {
+        let line = match read_line(&mut stderr, MAX_LINE).await {
+            Some(Ok(line)) => line,
+            None => break,
+            Some(Err(error)) => {
+                eprintln!("amux agent: reading the ACP agent's stderr: {error}");
+                break;
+            }
+        };
+        let _ = log.write_all(&line).await;
         let _ = log.write_all(b"\n").await;
-        let mut end = line.len().min(STDERR_LINE_CAP);
-        while !line.is_char_boundary(end) {
+        let text = String::from_utf8_lossy(&line);
+        let mut end = text.len().min(STDERR_LINE_CAP);
+        while !text.is_char_boundary(end) {
             end -= 1;
         }
         let fact = Fact {
             channel: Channel::Agent,
-            payload: interpret::acp::stderr_fact(&line[..end]),
+            payload: interpret::acp::stderr_fact(&text[..end]),
         };
         if events.send(ProviderEvent::Fact(fact)).await.is_err() {
             break;
         }
     }
     let _ = log.flush().await;
+}
+
+/// Reads a provider's output, `what` naming it, until it ends or a line
+/// cannot be read, lines bounded by `max` ([`MAX_LINE`]): each line becomes
+/// the fact `fact` makes of it. The task ends with the reading, which
+/// [`watch`] takes as the provider having no more to say.
+fn read_output<R>(
+    output: R,
+    what: &'static str,
+    max: usize,
+    events: mpsc::Sender<ProviderEvent>,
+    mut fact: impl FnMut(Vec<u8>) -> Fact + Send + 'static,
+) -> tokio::task::JoinHandle<()>
+where
+    R: tokio::io::AsyncRead + Unpin + Send + 'static,
+{
+    tokio::spawn(async move {
+        let mut output = BufReader::new(output);
+        loop {
+            let line = match read_line(&mut output, max).await {
+                Some(Ok(line)) => line,
+                None => break,
+                Some(Err(error)) => {
+                    eprintln!("amux agent: reading {what}'s output: {error}");
+                    break;
+                }
+            };
+            if events.send(ProviderEvent::Fact(fact(line))).await.is_err() {
+                break;
+            }
+        }
+    })
+}
+
+/// Waits on a provider child until it exits, or is killed, and then says
+/// so. When its output's reading ends while it still runs, it is asked to
+/// finish: a provider whose output has ended, or could not be read on, can
+/// tell the agent nothing more, and its exit, with its own code, ends the
+/// incarnation. After the exit, what its readers still hold is collected
+/// for a moment; then they are stopped, as a straggler it left can hold a
+/// pipe open forever.
+async fn watch(
+    mut child: tokio::process::Child,
+    member: Option<os::process::Member>,
+    mut killed: oneshot::Receiver<()>,
+    mut reader: tokio::task::JoinHandle<()>,
+    stderr: Option<tokio::task::JoinHandle<()>>,
+    events: mpsc::Sender<ProviderEvent>,
+) {
+    let mut reading = true;
+    let status = loop {
+        tokio::select! {
+            status = child.wait() => break status,
+            _ = &mut killed => {
+                let _ = child.start_kill();
+                break child.wait().await;
+            }
+            _ = &mut reader, if reading => {
+                reading = false;
+                // A reaped child can't be pinned, so this never signals a
+                // reused pid.
+                if let Ok(process) = os::process::ProcessRef::of_child(&child) {
+                    let _ = process.ask_to_finish();
+                }
+            }
+        }
+    };
+    if let Some(member) = member {
+        member.release().await;
+    }
+    for mut reader in [reading.then_some(reader), stderr].into_iter().flatten() {
+        if tokio::time::timeout(TRAILING_OUTPUT, &mut reader)
+            .await
+            .is_err()
+        {
+            reader.abort();
+        }
+    }
+    let (code, signal) = exit_status(status.ok());
+    let _ = events.send(ProviderEvent::Exited { code, signal }).await;
 }
 
 fn closed() -> io::Error {
@@ -1329,6 +1328,45 @@ mod tests {
         assert_eq!(next().await.as_deref(), Some(&[b'x', 0x80][..]));
         assert_eq!(next().await.as_deref(), Some(&b"two"[..]));
         assert_eq!(next().await, None);
+    }
+
+    /// A provider whose output holds a line past the cap is read up to it,
+    /// then asked to finish (here a shell that would sleep on), and its exit
+    /// is what ends it, with the signal that ended it.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_line_past_the_cap_ends_the_reading_and_the_provider_is_asked_to_finish() {
+        let mut child = tokio::process::Command::new("sh")
+            .args(["-c", "printf 'ab\\nabcdefgh\\n'; exec sleep 30"])
+            .stdout(std::process::Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let stdout = child.stdout.take().unwrap();
+        let (events, mut heard) = tokio::sync::mpsc::channel(8);
+        let reader = super::read_output(stdout, "the test", 4, events.clone(), |line| {
+            interpret::Fact {
+                channel: interpret::Channel::Rpc,
+                payload: line,
+            }
+        });
+        let (_kill, killed) = tokio::sync::oneshot::channel();
+        let watching = tokio::spawn(super::watch(child, None, killed, reader, None, events));
+        let mut said = Vec::new();
+        let exited = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+            loop {
+                match heard.recv().await.expect("the watcher says the exit") {
+                    super::ProviderEvent::Fact(fact) => said.push(fact.payload),
+                    super::ProviderEvent::Exited { code, signal } => break (code, signal),
+                    other => panic!("{other:?}"),
+                }
+            }
+        })
+        .await
+        .expect("the provider was asked to finish");
+        watching.await.unwrap();
+        assert_eq!(said, [b"ab".to_vec()]);
+        assert_eq!(exited, (None, Some(15)), "ended by SIGTERM");
     }
 
     /// A line longer than the cap is refused rather than read on without

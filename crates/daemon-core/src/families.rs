@@ -1639,8 +1639,7 @@ impl Daemon {
                 .set_phase(&key, wire::Phase::Idle, self.timers.now_ms as i64)?;
         }
         if row.exit_cause != ExitCause::Suspended as i32 {
-            row.exit_cause = ExitCause::Suspended as i32;
-            row.exit_detail = None;
+            row.set_exit(&ended_as(ExitCause::Suspended));
             self.put_own_row(&row, out)?;
         } else {
             self.publish_row(&key, out)?;
@@ -1659,13 +1658,8 @@ impl Daemon {
         let Some(mut row) = self.store.agent(&key)? else {
             return Ok(());
         };
-        row.exit_cause = ExitCause::Stopped as i32;
-        row.exit_detail = None;
-        let stopped = wire::IncarnationEnd {
-            cause: ExitCause::Stopped as i32,
-            detail: None,
-            ..Default::default()
-        };
+        let stopped = ended_as(ExitCause::Stopped);
+        row.set_exit(&stopped);
         self.record_exit(row, stopped, out)?;
         self.journal_readers.remove(&agent);
         if self.store.markers().get(&key) == Some(&Marker::CaughtUp) {
@@ -1692,13 +1686,8 @@ impl Daemon {
         if !self.suspended(agent, &row) {
             return Ok(());
         }
-        row.exit_cause = ExitCause::Stopped as i32;
-        row.exit_detail = None;
-        let stopped = wire::IncarnationEnd {
-            cause: ExitCause::Stopped as i32,
-            detail: None,
-            ..Default::default()
-        };
+        let stopped = ended_as(ExitCause::Stopped);
+        row.set_exit(&stopped);
         self.record_exit(row, stopped, out)
     }
 
@@ -2530,6 +2519,17 @@ pub fn reopens(row: &AgentRow) -> bool {
 /// signals it, as Codex does on SIGTERM mid-turn. The grace only defers any of these,
 /// and the next start takes them for a shutdown only if the machine
 /// restarted, recording them as they are otherwise.
+/// An end that is only its cause. A row whose cause the daemon replaces
+/// takes the whole of it, so no exit code or signal of the provider's end
+/// it replaces is left to be read as this one's: those belong to
+/// `PROVIDER_EXITED` alone.
+fn ended_as(cause: ExitCause) -> wire::IncarnationEnd {
+    wire::IncarnationEnd {
+        cause: cause as i32,
+        ..Default::default()
+    }
+}
+
 fn shutdown_like(row: &AgentRow) -> bool {
     match ExitCause::try_from(row.exit_cause) {
         Ok(ExitCause::Unspecified | ExitCause::Quit) => true,
@@ -3489,6 +3489,37 @@ mod tests {
                 "the continue keeps the run"
             );
         }
+    }
+
+    /// A provider that journals the shutdown's SIGTERM leaves its row
+    /// suspended after the reboot, and a stop then marks it stopped: neither
+    /// end keeps the signal, so the stop never reads "killed by signal 15"
+    /// for a process that did not run.
+    #[test]
+    fn a_suspended_then_stopped_agent_keeps_no_signal_of_the_shutdown() {
+        let mut rig = suspension_rig(true);
+        rig.left(PARENT, wire::Phase::Idle, ExitCause::ProviderExited);
+        let mut row = rig.row(PARENT).unwrap();
+        row.exit_signal = Some(15);
+        rig.daemon.store.put_agent(&row).unwrap();
+        rig.step(Input::ControlClosed {
+            agent: PARENT,
+            ended: Ended::Away,
+        });
+        rig.step(Input::Swept);
+        let row = rig.row(PARENT).unwrap();
+        assert_eq!(
+            (row.lifecycle, row.exit()),
+            (Lifecycle::Live as i32, ended_as(ExitCause::Suspended)),
+            "suspended, with nothing of the shutdown's end"
+        );
+        let (call, out) = rig.call(ClientRequest::KillAgent { agent: PARENT });
+        let stopped = answer_of(&out, call).expect("the stop's answer");
+        assert_eq!(stopped.exit, Some(ended_as(ExitCause::Stopped)));
+        assert_eq!(
+            rig.row(PARENT).unwrap().exit(),
+            ended_as(ExitCause::Stopped)
+        );
     }
 
     /// An ACP agent ends for good with the machine unless its newest

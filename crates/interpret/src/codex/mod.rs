@@ -38,6 +38,7 @@ mod children;
 mod facts;
 mod opening;
 pub use opening::INITIALIZE_WAIT_MS;
+#[cfg(any(test, feature = "golden"))]
 mod recording;
 mod title;
 
@@ -71,10 +72,11 @@ use wire::{
 
 use crate::describe::{clip, describe_tasks, or_dash};
 use crate::{
-    Checkpoint, Effect, Emit, Event, FixtureInput, Interpreter, ItemDraft, ItemView, Shared,
-    SnapshotView, Stepped, agent_message_body, agent_message_key, ask_item, codex_input, person,
-    serde_pb, unknown,
+    Checkpoint, Effect, Emit, Event, Interpreter, ItemDraft, ItemView, Shared, SnapshotView,
+    Stepped, agent_message_body, agent_message_key, ask_item, person, serde_pb, unknown,
 };
+#[cfg(any(test, feature = "golden"))]
+use crate::{FixtureInput, codex_input};
 
 /// The slash commands amux runs for Codex: name, description and argument
 /// hint. More of Codex's own view's commands are one entry each here and
@@ -161,6 +163,7 @@ pub const FRESH_THREAD_REQUEST: &str = "amux-fresh-thread";
 
 /// Whether the answer to request `id` names a thread the agent keeps as its
 /// conversation, which the next incarnation resumes.
+#[cfg(any(test, feature = "golden"))]
 fn starts_a_thread(id: &str) -> bool {
     id == THREAD_REQUEST || id == FRESH_THREAD_REQUEST || id.starts_with(CLEAR_REQUEST)
 }
@@ -2423,10 +2426,12 @@ impl Interpreter for Codex {
         describe_snapshot(snapshot)
     }
 
+    #[cfg(any(test, feature = "golden"))]
     fn fixture_input(input_id: Vec<u8>, input: &FixtureInput) -> Option<Input> {
         codex_input(input_id, input)
     }
 
+    #[cfg(any(test, feature = "golden"))]
     fn recording(format: &str, bytes: &[u8]) -> Result<Vec<Event>, String> {
         recording::read(format, bytes)
     }

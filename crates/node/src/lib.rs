@@ -42,6 +42,7 @@ mod profiles;
 mod reach;
 mod registry;
 mod relay;
+#[cfg(any(test, feature = "testing"))]
 mod relay_host;
 pub mod release;
 mod replicas;
@@ -124,6 +125,7 @@ pub use workspaces::WORKTREES;
 
 /// Internals the testnet harness assembles topologies from. Hidden and
 /// unstable: reachable only for test infrastructure, never for products.
+#[cfg(any(test, feature = "testing"))]
 #[doc(hidden)]
 pub mod harness {
     pub use agent_dir::SystemClock;

@@ -55,8 +55,10 @@ pub const SYSTEMD_UNIT: &str = "amux.service";
 /// `Software\amux-test-`. Elsewhere, where a test sets `HOME` to put its
 /// items in a place of its own, it says only that they are a test's: they
 /// are written, and no service manager is told of them.
+#[cfg(any(test, feature = "testing"))]
 pub const TEST_RUN_KEY: &str = "AMUX_TEST_RUN_KEY";
-/// The prefix every [`TEST_RUN_KEY`] starts with.
+/// The prefix every `TEST_RUN_KEY` starts with.
+#[cfg(any(test, feature = "testing"))]
 const TEST_KEY_PREFIX: &str = r"Software\amux-test-";
 
 /// What every login item needs to know.
@@ -234,11 +236,13 @@ impl StartAtLogin {
 /// they hold when dropped: the platform's place under `home` on Unix,
 /// whose `HOME` the test sets, and a key of their own under
 /// `HKCU\Software\amux-test-…` on Windows, which [`TEST_RUN_KEY`] names.
+#[cfg(any(test, feature = "testing"))]
 #[doc(hidden)]
 pub struct ScratchItems {
     items: PathBuf,
 }
 
+#[cfg(any(test, feature = "testing"))]
 impl ScratchItems {
     pub fn new(home: &Path) -> Self {
         static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -264,6 +268,7 @@ impl ScratchItems {
     }
 }
 
+#[cfg(any(test, feature = "testing"))]
 impl Drop for ScratchItems {
     fn drop(&mut self) {
         platform::forget_scratch(&self.items);
@@ -275,6 +280,7 @@ impl Drop for ScratchItems {
 /// supervisor's log into this root.
 #[cfg(unix)]
 mod file_item {
+    #[cfg(any(test, feature = "testing"))]
     use std::ffi::OsString;
     use std::io;
     use std::path::{Path, PathBuf};
@@ -289,6 +295,7 @@ mod file_item {
         Ok(manager::items(&home, std::env::var_os("XDG_CONFIG_HOME")))
     }
 
+    #[cfg(any(test, feature = "testing"))]
     pub(super) fn scratch_items(home: &Path, _key: &str) -> PathBuf {
         manager::items(home, None::<OsString>)
     }
@@ -296,11 +303,18 @@ mod file_item {
     /// Whether to tell the service manager: not of a test's items, which
     /// the service manager reads from the person's own home, not the
     /// test's.
+    #[cfg(any(test, feature = "testing"))]
     pub(super) fn registers() -> bool {
         std::env::var_os(super::TEST_RUN_KEY).is_none()
     }
 
+    #[cfg(not(any(test, feature = "testing")))]
+    pub(super) fn registers() -> bool {
+        true
+    }
+
     /// The test's home goes with its temporary directory.
+    #[cfg(any(test, feature = "testing"))]
     pub(super) fn forget_scratch(_items: &Path) {}
 
     fn file(login: &StartAtLogin) -> PathBuf {

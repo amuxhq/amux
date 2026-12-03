@@ -7,6 +7,11 @@ description = "The amux daemon: installation, profile runtimes, the agent regist
 publish = false
 autotests = false
 
+[features]
+# Test-only seams: in-process gRPC harness, scripted discovery, and scratch
+# login items for tests and tools.
+testing = ["link-layer/testing", "os/testing"]
+
 [dependencies]
 log-file = { workspace = true }
 os = { workspace = true, features = ["async"] }
@@ -17,9 +22,6 @@ git-facts = { workspace = true }
 # Names each changed file's language by the rule every client colours
 # code by.
 highlight = { workspace = true }
-# The supervisor fetches an update as a client fetches a first install:
-# the manifest verified, the build checked against it.
-installer = { workspace = true }
 async-trait = { workspace = true }
 base64 = { workspace = true }
 bytes = { workspace = true }
@@ -32,7 +34,6 @@ http-body = { workspace = true }
 quinn = { workspace = true }
 rcgen = { workspace = true }
 release = { workspace = true }
-supervisor-core = { workspace = true }
 ring = { workspace = true }
 rustls = { workspace = true }
 tokio-rustls = { workspace = true }
@@ -67,10 +68,17 @@ libc = { workspace = true }
 [target.'cfg(all(unix, not(any(target_os = "ios", target_os = "android"))))'.dependencies]
 wt = { workspace = true }
 
+# The supervisor, its updater and login items are desktop-only; phones run
+# the embedded runtime directly.
+[target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
+installer = { workspace = true }
+supervisor-core = { workspace = true }
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true }
 
 [dev-dependencies]
+node = { path = ".", features = ["testing"] }
 link-layer = { workspace = true, features = ["testing"] }
 source-tree = { workspace = true }
 interpret = { workspace = true }

@@ -45,6 +45,7 @@ pub(crate) struct AccountRecord {
 /// `subject` and has signed out since, as this build writes one. For test
 /// infrastructure that needs a profile tied to an account with no service
 /// to sign in at; a signed-out profile dials nothing.
+#[cfg(any(test, feature = "testing"))]
 pub(crate) fn write_signed_out(
     profile_dir: &Path,
     service: &str,

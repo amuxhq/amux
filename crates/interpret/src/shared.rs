@@ -2693,6 +2693,7 @@ pub(crate) fn describe_servers(servers: &[wire::ToolServer]) -> String {
 
 /// A background job list as goldens print it: `?` while unknown, else each
 /// job as the key of the item that started it, its command and start time.
+#[cfg(any(test, feature = "golden"))]
 pub(crate) fn describe_jobs(jobs: Option<&wire::BackgroundJobs>) -> String {
     match jobs {
         Some(jobs) if jobs.known => format!(

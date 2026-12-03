@@ -96,7 +96,7 @@ def main() -> int:
         env["TSAN_OPTIONS"] = f"suppressions={suppressions} {env.get('TSAN_OPTIONS', '')}".strip()
 
     runs = [
-        ["build", *build, "-p", "amux", "-p", "provider-fakes", "--bins"],
+        ["build", *build, "-p", "amux", "-p", "provider-fakes", "--bins", "--features", "node/testing"],
     ]
     whole = [crate for crate in chosen if crate in WHOLE]
     if whole:

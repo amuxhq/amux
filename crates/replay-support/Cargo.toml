@@ -39,6 +39,7 @@ name = "integration"
 path = "tests/integration.rs"
 
 [dev-dependencies]
+interpret = { workspace = true, features = ["golden"] }
 tokio.workspace = true
 postcard.workspace = true
 net-harness.workspace = true

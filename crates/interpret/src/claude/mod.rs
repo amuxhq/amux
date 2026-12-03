@@ -19,6 +19,7 @@ pub(crate) mod answers;
 pub(crate) mod conversation;
 mod facts;
 pub(crate) mod items;
+#[cfg(any(test, feature = "golden"))]
 mod recording;
 mod streamed;
 mod subagents;
@@ -49,9 +50,11 @@ use wire::{
 };
 
 use crate::{
-    Checkpoint, Effect, Emit, Event, FixtureInput, Interpreter, ItemDraft, ItemView, Shared,
-    SnapshotView, Stepped, ask_item, claude_input, person, serde_pb, unknown,
+    Checkpoint, Effect, Emit, Event, Interpreter, ItemDraft, ItemView, Shared, SnapshotView,
+    Stepped, ask_item, person, serde_pb, unknown,
 };
+#[cfg(any(test, feature = "golden"))]
+use crate::{FixtureInput, claude_input};
 
 /// The interpreter for kind `claude`.
 pub struct Claude;
@@ -1433,10 +1436,12 @@ impl Interpreter for Claude {
         items::describe_snapshot(snapshot)
     }
 
+    #[cfg(any(test, feature = "golden"))]
     fn fixture_input(input_id: Vec<u8>, input: &FixtureInput) -> Option<Input> {
         claude_input(input_id, input)
     }
 
+    #[cfg(any(test, feature = "golden"))]
     fn recording(format: &str, bytes: &[u8]) -> Result<Vec<Event>, String> {
         recording::read(format, bytes)
     }

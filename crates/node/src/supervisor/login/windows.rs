@@ -27,12 +27,16 @@ use std::{io, ptr};
 
 use sha2::{Digest as _, Sha256};
 use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA};
+#[cfg(any(test, feature = "testing"))]
+use windows_sys::Win32::System::Registry::RegDeleteTreeW;
 use windows_sys::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, REG_OPTION_NON_VOLATILE, REG_SZ, RRF_RT_REG_SZ,
-    RegCloseKey, RegCreateKeyExW, RegDeleteKeyValueW, RegDeleteTreeW, RegGetValueW, RegSetValueExW,
+    RegCloseKey, RegCreateKeyExW, RegDeleteKeyValueW, RegGetValueW, RegSetValueExW,
 };
 
-use super::{StartAtLogin, TEST_KEY_PREFIX, TEST_RUN_KEY};
+use super::StartAtLogin;
+#[cfg(any(test, feature = "testing"))]
+use super::{TEST_KEY_PREFIX, TEST_RUN_KEY};
 
 /// The key, under `HKCU`, whose values Windows starts at logon.
 pub(super) const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -43,6 +47,7 @@ pub(super) const LAUNCHER: &str = "amux-launch.exe";
 /// The longest command line a `Run` value may hold.
 pub(super) const MAX_COMMAND_LINE: usize = 260;
 
+#[cfg(any(test, feature = "testing"))]
 pub(super) fn items() -> io::Result<PathBuf> {
     let Some(key) = std::env::var_os(TEST_RUN_KEY) else {
         return Ok(PathBuf::from(RUN_KEY));
@@ -57,6 +62,12 @@ pub(super) fn items() -> io::Result<PathBuf> {
     Ok(PathBuf::from(key))
 }
 
+#[cfg(not(any(test, feature = "testing")))]
+pub(super) fn items() -> io::Result<PathBuf> {
+    Ok(PathBuf::from(RUN_KEY))
+}
+
+#[cfg(any(test, feature = "testing"))]
 pub(super) fn scratch_items(_home: &Path, key: &str) -> PathBuf {
     PathBuf::from(key)
 }
@@ -67,6 +78,7 @@ pub(super) fn registers() -> bool {
 }
 
 /// Deletes a test's key and all it holds; any other key is left alone.
+#[cfg(any(test, feature = "testing"))]
 pub(super) fn forget_scratch(items: &Path) {
     let key = items.to_string_lossy();
     if key.starts_with(TEST_KEY_PREFIX) {

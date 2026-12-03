@@ -57,7 +57,7 @@ path = "src/bin/acp_probe/main.rs"
 source-tree = { workspace = true }
 anyhow = { workspace = true }
 jiff = { workspace = true }
-node = { workspace = true }
+node = { workspace = true, features = ["testing"] }
 provider-fakes = { workspace = true }
 quinn = { workspace = true }
 rcgen = { workspace = true }
@@ -87,7 +87,7 @@ attachments = { workspace = true }
 client = { workspace = true }
 futures-util = { workspace = true }
 hyper-util = { workspace = true }
-interpret = { workspace = true }
+interpret = { workspace = true, features = ["golden"] }
 os = { workspace = true, features = ["async"] }
 prost = { workspace = true }
 tempfile = { workspace = true }

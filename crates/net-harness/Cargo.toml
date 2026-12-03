@@ -18,7 +18,7 @@ hyper = { workspace = true }
 hyper-util = { workspace = true }
 jiff = { workspace = true }
 journal = { workspace = true, features = ["synthetic"] }
-node = { workspace = true }
+node = { workspace = true, features = ["testing"] }
 os = { workspace = true, features = ["async"] }
 patience = { workspace = true }
 prost = { workspace = true }

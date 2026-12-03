@@ -7,7 +7,7 @@ TEST_DEPS = [
     "//third-party/rust:toml",
 ]
 
-FEATURES = select({"DEFAULT": [], TESTING: ["testkind"]})
+FEATURES = select({"DEFAULT": [], TESTING: ["golden", "testkind"]})
 
 amux_rust_library(
     deps = DEPS,

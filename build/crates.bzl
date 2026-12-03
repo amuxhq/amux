@@ -53,6 +53,7 @@ CRATES = {
         "when": {},
         "optional": {},
         "dev": [
+            "//crates/interpret:interpret",
             "//crates/patience:patience",
             "//crates/provider-fakes:provider-fakes",
             "//crates/source-tree:source-tree",
@@ -139,6 +140,8 @@ CRATES = {
             "//crates/agent:agent",
             "//crates/exe-resource:exe-resource",
             "//crates/journal:journal",
+            "//crates/node:node",
+            "//crates/os:os",
             "//crates/patience:patience",
             "//crates/provider-fakes:provider-fakes",
             "//crates/release:release",
@@ -540,6 +543,7 @@ CRATES = {
         "when": {},
         "optional": {},
         "dev": [
+            "//crates/interpret:interpret",
             "//crates/source-tree:source-tree",
             "//third-party/rust:toml"
         ]
@@ -749,7 +753,6 @@ CRATES = {
             "//crates/daemon-core:daemon-core",
             "//crates/git-facts:git-facts",
             "//crates/highlight:highlight",
-            "//crates/installer:installer",
             "//crates/journal:journal",
             "//crates/link-layer:link-layer",
             "//crates/log-file:log-file",
@@ -758,7 +761,6 @@ CRATES = {
             "//crates/release:release",
             "//crates/settings:settings",
             "//crates/store:store",
-            "//crates/supervisor-core:supervisor-core",
             "//crates/wire:wire",
             "//third-party/rust:async-trait",
             "//third-party/rust:base64",
@@ -793,6 +795,10 @@ CRATES = {
             "cfg(all(unix, not(any(target_os = \"ios\", target_os = \"android\"))))": [
                 "//third-party/rust:wt"
             ],
+            "cfg(not(any(target_os = \"ios\", target_os = \"android\")))": [
+                "//crates/installer:installer",
+                "//crates/supervisor-core:supervisor-core"
+            ],
             "cfg(unix)": [
                 "//third-party/rust:libc"
             ],
@@ -805,6 +811,7 @@ CRATES = {
             "//crates/interpret:interpret",
             "//crates/journal:journal",
             "//crates/link-layer:link-layer",
+            "//crates/node:node",
             "//crates/patience:patience",
             "//crates/provider-fakes:provider-fakes",
             "//crates/release:release",
@@ -1021,6 +1028,7 @@ CRATES = {
         "when": {},
         "optional": {},
         "dev": [
+            "//crates/interpret:interpret",
             "//crates/net-harness:net-harness",
             "//third-party/rust:postcard",
             "//third-party/rust:tokio",

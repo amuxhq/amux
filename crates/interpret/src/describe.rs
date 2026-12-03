@@ -8,9 +8,9 @@
 //! as Claude's without reaching into Claude's module.
 
 use serde_json::Value;
-use wire::{
-    OfferedCommand, OfferedModel, TaskList, TaskListStatus, ToolClass, codex_grant, tool_decision,
-};
+#[cfg(any(test, feature = "golden"))]
+use wire::{OfferedCommand, OfferedModel};
+use wire::{TaskList, TaskListStatus, ToolClass, codex_grant, tool_decision};
 
 pub(crate) fn compact_json(value: &Value) -> String {
     if value.is_null() {
@@ -138,6 +138,7 @@ pub(crate) fn describe_tasks(tasks: &TaskList) -> String {
 }
 
 /// Offered models as `value{effort/effort*}`, the default effort starred.
+#[cfg(any(test, feature = "golden"))]
 pub(crate) fn describe_models(models: &[OfferedModel]) -> String {
     models
         .iter()
@@ -165,11 +166,13 @@ pub(crate) fn describe_models(models: &[OfferedModel]) -> String {
 
 /// Offered commands by count: the lists are long, and the clients' goldens
 /// show them in full.
+#[cfg(any(test, feature = "golden"))]
 pub(crate) fn describe_commands(commands: &[OfferedCommand]) -> String {
     commands.len().to_string()
 }
 
 /// A model's display name in a golden: quoted, or `?` while unknown.
+#[cfg(any(test, feature = "golden"))]
 pub(crate) fn describe_model_name(name: Option<&str>) -> String {
     name.map_or("?".to_owned(), |name| {
         serde_json::Value::String(name.to_owned()).to_string()

@@ -58,6 +58,8 @@ exe-resource = { workspace = true }
 [dev-dependencies]
 exe-resource = { workspace = true }
 source-tree = { workspace = true }
+node = { workspace = true, features = ["testing"] }
+os = { workspace = true, features = ["testing"] }
 release = { workspace = true, features = ["test-key"] }
 patience = { workspace = true }
 http-body-util = { workspace = true }

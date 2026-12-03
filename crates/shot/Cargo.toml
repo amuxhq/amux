@@ -12,7 +12,7 @@ tui = { workspace = true, features = ["fixtures"] }
 os = { workspace = true }
 # The storybook replays recorded sessions through the interpreters, which
 # the client itself never links.
-interpret = { workspace = true }
+interpret = { workspace = true, features = ["golden"] }
 settings = { workspace = true }
 ui-code = { workspace = true }
 ui-state = { workspace = true }

@@ -155,10 +155,12 @@ fn raw_path(root: HKEY, subkey: &str) -> io::Result<Option<(OsString, REG_VALUE_
 // The user's own Path --------------------------------------------------------------
 
 /// Where every test's registry keys are, under `HKCU`.
+#[cfg(any(test, feature = "testing"))]
 const TEST_KEY_PREFIX: &str = r"Software\amux-test-";
 
 /// The key under `HKCU` the user's environment is in: `Environment`, or a
-/// test's.
+/// test's (only in test builds).
+#[cfg(any(test, feature = "testing"))]
 fn user_environment() -> io::Result<String> {
     let Some(key) = std::env::var_os(super::TEST_ENVIRONMENT_KEY) else {
         return Ok(USER_ENVIRONMENT.to_owned());
@@ -174,6 +176,11 @@ fn user_environment() -> io::Result<String> {
         ));
     }
     Ok(key)
+}
+
+#[cfg(not(any(test, feature = "testing")))]
+fn user_environment() -> io::Result<String> {
+    Ok(USER_ENVIRONMENT.to_owned())
 }
 
 pub(super) fn remove_from_user_path(dir: &Path) -> io::Result<bool> {

@@ -435,12 +435,11 @@ fn block_on<T>(future: impl std::future::Future<Output = Result<T>>) -> Result<T
 }
 
 /// What `amux` with no command and `amux attach` answer on Windows, where
-/// the terminal client is not built: the desktop app is the interface
-/// there, and every other command works as it does elsewhere.
+/// the terminal client is not built. Every other command works there as it
+/// does elsewhere, so the answer points at them.
 fn no_terminal_client() -> anyhow::Error {
     anyhow::anyhow!(
-        "the terminal app is not available on Windows; use the desktop app, or the commands \
-         `amux help` lists"
+        "the terminal app is not available on Windows; use the commands `amux help` lists"
     )
 }
 

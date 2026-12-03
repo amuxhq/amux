@@ -612,9 +612,10 @@ of what differs.
   Windows on Arm runs it emulated.
 - **The terminal client.** It is not built for Windows: `amux` with no
   command and `amux attach` say so and exit non-zero, and every other
-  command works as it does elsewhere. The desktop app is the interface
+  command works as it does elsewhere
   ([the terminal client](TERMINAL.md#not-on-windows)); the terminal client
-  on a Mac or Linux machine reaches a Windows host like any other.
+  on a Mac or Linux machine, and the phone apps, reach a Windows host like
+  any other.
 
 **Windows' own costs:**
 

@@ -113,7 +113,7 @@ async fn the_terminal_app_is_refused_in_plain_words_on_windows() {
         say(format!("$ amux {}\n  {said}", args.join(" ")));
         assert!(!refused.status.success(), "amux {args:?} succeeded: {said}");
         assert!(
-            said.contains("not available on Windows"),
+            said.contains("not available on Windows") && said.contains("`amux help`"),
             "amux {args:?} said: {said}"
         );
     }

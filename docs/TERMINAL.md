@@ -31,8 +31,8 @@ daemon it starts nothing and waits.
 
 ### Not on Windows
 
-The terminal client is not built for Windows; the desktop app is the interface there. On Windows, `amux` with no
-command and `amux attach` print that the terminal app is not available on Windows and exit non-zero; every other
+The terminal client is not built for Windows. On Windows, `amux` with no command and `amux attach` print that the
+terminal app is not available on Windows, point at the commands `amux help` lists, and exit non-zero; every other
 command works as it does elsewhere. A Windows host is still a host like any other to the terminal client on a Mac or
 Linux machine: an agent's folder there narrows at backslashes as at slashes.
 
@@ -40,8 +40,8 @@ It is left out because crossterm reads the Windows console through the console's
 Unix terminal sends: there is no bracketed paste, so a pasted newline arrives as Enter and sends the message, and no
 kitty keyboard protocol, so Ctrl+Enter and Shift+Enter arrive as Enter; and the legacy console answers none of the
 colour queries and prints them as text. Reading the console's input as escape sequences instead, which would fix the
-keys, was estimated at two to four days; with the desktop app as Windows' interface, a client that half works there
-was not worth keeping.
+keys, was estimated at two to four days; a client that half works there was not worth keeping while the commands
+and the phone apps cover what a Windows machine needs.
 
 So the `tui` crate is built for Unix alone: its Buck2 targets are incompatible with Windows, so are those of the
 tools built on it alone (`shot`, `chat-bench`), `amux` and `testnet` take it on Unix only (`testnet` its renderer,

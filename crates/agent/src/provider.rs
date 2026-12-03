@@ -1461,16 +1461,13 @@ mod tests {
             });
         let (_kill, killed) = tokio::sync::oneshot::channel();
         let watching = tokio::spawn(super::watch(child, None, killed, reader, None, events));
-        let exited = tokio::time::timeout(std::time::Duration::from_secs(20), async {
-            loop {
-                match heard.recv().await.expect("the watcher says the exit") {
-                    super::ProviderEvent::Exited { code, signal } => break (code, signal),
-                    other => panic!("{other:?}"),
-                }
-            }
-        })
-        .await
-        .expect("the provider's exit is told");
+        let told = tokio::time::timeout(std::time::Duration::from_secs(20), heard.recv())
+            .await
+            .expect("the provider's exit is told");
+        let Some(super::ProviderEvent::Exited { code, signal }) = told else {
+            panic!("the watcher says the exit, not {told:?}");
+        };
+        let exited = (code, signal);
         watching.await.unwrap();
         closing.abort();
         (exited, started.elapsed())

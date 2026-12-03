@@ -393,8 +393,8 @@ impl Registry {
         Self::one(&installation, id)
     }
 
-    /// Signs a profile out: its relay link goes down and its refresh token
-    /// is forgotten, but it stays tied to its account.
+    /// Signs a profile out: its relay link goes down and its session is
+    /// revoked and forgotten, but it stays tied to its account.
     pub async fn sign_out(&self, id: ProfileId) -> Result<ProfileState, ProfileRefusal> {
         let installation = self.installation()?;
         let edge = Self::edge_of(&installation, id)?;

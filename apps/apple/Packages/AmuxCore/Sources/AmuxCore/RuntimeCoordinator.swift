@@ -176,10 +176,10 @@ public final class RuntimeCoordinator {
 
     /// Keeps the installation out of iCloud and computer backups.
     ///
-    /// It holds every profile's device key, refresh token and relay token: a
+    /// It holds every profile's device key, session token and relay token: a
     /// backup carrying them is this phone, to every machine it paired, for
     /// whoever holds the backup, and a phone restored from one would share
-    /// the original's single-use refresh token, signing one of the two out.
+    /// the original's session, so signing either out would sign out both.
     /// The mark is on the directory, so it covers everything the runtime
     /// writes inside it later, files it replaces whole included. The rest
     /// of a profile goes with its key, since a store or a trust list

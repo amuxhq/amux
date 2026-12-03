@@ -47,7 +47,8 @@ struct Account {
     /// When it last went from Pro to Free, on the policy clock: the moment
     /// its access ended, as the plan read says.
     lapsed_ms: Option<i64>,
-    /// Signing in and refreshing fail as for a revoked login.
+    /// Every call its session token makes is refused, as for a revoked
+    /// session.
     revoked: bool,
 }
 
@@ -368,9 +369,8 @@ impl Relay {
             .map(|known| known.tier)
     }
 
-    /// Revokes `account`'s login: the token endpoint refuses its refresh
-    /// token and the connect call its access token, as for a person who
-    /// signed out everywhere.
+    /// Revokes `account`'s session: every call carrying its session token
+    /// is refused, as for a person who signed out everywhere.
     pub fn revoke(&self, account: &str) {
         if let Some(known) = self.cloud.state.lock().unwrap().accounts.get_mut(account) {
             known.revoked = true;

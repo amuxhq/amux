@@ -3604,6 +3604,39 @@ fn header_counts_leave_out_agents_whose_host_is_out_of_reach() {
     );
 }
 
+/// A folded family whose head's host is out of reach still speaks for a
+/// reachable member that needs the person: the head's last word, an ask
+/// of its own, is only as it last said, and must not hide the child's.
+#[test]
+fn a_reachable_childs_ask_shows_on_a_head_whose_host_is_out_of_reach() {
+    let mut fleet = FleetState::new();
+    fleet.update(host_entry("desk", None));
+    fleet.update(host_entry("laptop", None));
+    set_host(&mut fleet, "laptop", |entry| {
+        reads(entry, wire::trusted::Reach::Away(wire::Away {}));
+    });
+    fleet.update(fleet_row("laptop", "head", Phase::NeedsYou, None, 1));
+    let mut child = fleet_entry("desk", "child", Phase::NeedsYou, None, 2);
+    child.parent = Some(wire::AgentRef {
+        host_id: b"laptop".to_vec(),
+        agent_id: b"head".to_vec(),
+    });
+    fleet.update(listed(child));
+    let view = fleet_view(&fleet, b"desk", &no_sessions(), &HashSet::new(), &|_| true);
+    let head = view
+        .sections
+        .iter()
+        .flat_map(|section| &section.rows)
+        .find(|row| row.card.name == "head")
+        .expect("the head's row");
+    assert_eq!(
+        head.loud.as_ref().map(|loud| loud.name.as_str()),
+        Some("child"),
+        "the folded head speaks for its reachable child's ask"
+    );
+    assert_eq!(view.need_you, 1, "the child is counted, the head is not");
+}
+
 /// A settled agent is put away, so the header does not count it, also in
 /// the moment after the settle while it exits: its provider stopped, its
 /// row reads as starting until its host records it exited. The terminal

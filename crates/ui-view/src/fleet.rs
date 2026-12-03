@@ -683,7 +683,11 @@ fn push(
             .then_with(|| ui_state::agent_key(a).cmp(&ui_state::agent_key(b)))
     });
     let expanded = !children.is_empty() && expand.contains(&card_.agent.agent);
-    let loud = (!children.is_empty() && !expanded && card_.attention != Attention::NeedsYou)
+    // Whether the head needs the person is judged as its row shows it: a
+    // head whose host is out of reach is only as it last said, so its old
+    // ask must not keep the row from speaking for a member that asks now.
+    let head_asks = placed(fleet, local_host, agent) == Attention::NeedsYou;
+    let loud = (!children.is_empty() && !expanded && !head_asks)
         .then(|| {
             fleet
                 .listed_family(&card_.agent)

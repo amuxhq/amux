@@ -23,6 +23,8 @@ import subprocess
 import sys
 import time
 
+import workspace_crates
+
 
 ROOT = Path(__file__).resolve().parents[1]
 # Kept apart from target/debug: instrumented builds would invalidate it.
@@ -69,7 +71,7 @@ def run_tests(env: dict[str, str]) -> tuple[list[str], float]:
     subprocess.run(["cargo", "llvm-cov", "clean", "--workspace"], cwd=ROOT, env=env, check=True)
     command = [
         "cargo", "nextest", "run", "--locked", "--workspace", "--all-targets",
-        "--no-fail-fast",
+        "--no-fail-fast", *workspace_crates.excluded_here(),
     ]
     started = time.monotonic()
     process = subprocess.Popen(

@@ -16,6 +16,8 @@ from pathlib import Path
 import subprocess
 import sys
 
+import workspace_crates
+
 
 ROOT = Path(__file__).resolve().parents[1]
 SIMULATED = "simulated"
@@ -36,8 +38,11 @@ def walk(seed: int | None, seeds: int | None, filters: list[str]) -> int:
     # The whole workspace's scope, as every other Cargo test run here builds
     # with, so the stories reuse that build: naming the package instead
     # unifies the dependencies' features differently and rebuilds every
-    # workspace crate beneath it.
+    # workspace crate beneath it. The filter below picks which tests run,
+    # not which crates build, so on Windows the crates that do not build
+    # there are left out of the workspace.
     command = ["cargo", "nextest", "run", "--locked", "--no-fail-fast", "--workspace"]
+    command += workspace_crates.excluded_here()
     command += ["-E", f"package({STORIES})"]
     # Each story's output whole as it ends, unindented, so its walked line
     # reads as the story printed it; the stories still run side by side.

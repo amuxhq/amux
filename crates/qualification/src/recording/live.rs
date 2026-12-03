@@ -31,11 +31,12 @@ pub fn stand_in_for(command: &str, proxy_env: &str) -> io::Result<()> {
     Ok(())
 }
 
-/// What names the checkout a live lane keeps its recordings in when it runs
-/// somewhere else: `--checkout=<folder>`, which `just live` passes on
-/// Windows, where the lane runs as a Buck test in NativeLink's work folder
-/// on the same machine, and nothing it writes there comes back. Without
-/// it, the lane keeps them where `buck2 run` from the checkout does.
+/// What names the checkout a live lane keeps its recordings in:
+/// `--checkout=<folder>`, which `just live` always passes. On Windows the
+/// lane runs as a Buck test in NativeLink's work folder on the same
+/// machine, and nothing it writes there comes back; elsewhere `buck2 run`
+/// starts it from `buck-out`. Without it, the lane keeps them beside its
+/// binary.
 const CHECKOUT_FLAG: &str = "--checkout=";
 
 /// The checkout `--checkout=<folder>` among `args` names, if any.

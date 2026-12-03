@@ -3,8 +3,8 @@
 use std::sync::Weak;
 
 use daemon_core::{ChannelId, Input, payload};
-use link_layer::ProfileCore;
 use link_layer::routing::{LinkId, core_host};
+use link_layer::{LinkEvent, ProfileCore};
 
 use crate::HostId;
 use crate::runtime::ProfileRuntime;
@@ -18,6 +18,13 @@ pub(crate) struct CoreLinks(Weak<ProfileRuntime>);
 impl CoreLinks {
     pub(crate) fn new(runtime: Weak<ProfileRuntime>) -> Self {
         Self(runtime)
+    }
+
+    /// Reports a daemon-core input directly from `node`, without waiting.
+    pub(crate) fn report(&self, input: Input) {
+        if let Some(runtime) = self.0.upgrade() {
+            runtime.driver().report(input);
+        }
     }
 
     /// Steps `input`, waiting until the core has: a look after it sees
@@ -54,20 +61,51 @@ impl CoreLinks {
     }
 }
 
+fn link_event_to_input(event: LinkEvent) -> Input {
+    match event {
+        LinkEvent::LinkUp {
+            link,
+            peer,
+            kind,
+            lan,
+            resumed,
+        } => Input::LinkUp {
+            link,
+            peer,
+            kind,
+            lan,
+            resumed,
+        },
+        LinkEvent::LinkDown { link, reason } => Input::LinkDown { link, reason },
+        LinkEvent::LinkCarried { link, kind, lan } => Input::LinkCarried { link, kind, lan },
+        LinkEvent::LinkControl { link, frame } => Input::LinkControl { link, frame },
+        LinkEvent::Credential {
+            link,
+            expires_at_ms,
+            fetched_at_ms,
+        } => Input::Credential {
+            link,
+            expires_at_ms,
+            fetched_at_ms,
+        },
+        LinkEvent::PeerRevoked { host } => Input::PeerRevoked { host },
+        LinkEvent::ChannelAnswered { channel } => Input::ChannelAnswered { channel },
+        LinkEvent::ChannelClosed { channel } => Input::ChannelClosed { channel },
+    }
+}
+
 #[async_trait::async_trait]
 impl ProfileCore for CoreLinks {
-    fn report(&self, input: Input) {
-        if let Some(runtime) = self.0.upgrade() {
-            runtime.driver().report(input);
-        }
+    fn report(&self, event: LinkEvent) {
+        CoreLinks::report(self, link_event_to_input(event));
     }
 
     /// A profile gone takes nothing.
-    async fn resumed(&self, up: Input) -> bool {
+    async fn resumed(&self, up: LinkEvent) -> bool {
         let Some(runtime) = self.0.upgrade() else {
             return false;
         };
-        runtime.driver().resumed(up).await
+        runtime.driver().resumed(link_event_to_input(up)).await
     }
 
     /// A profile gone, or one with no edge, says nothing against it.

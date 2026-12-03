@@ -57,12 +57,12 @@ impl LinkId {
     }
 
     /// The link as the profile's core names it.
-    pub fn core(&self) -> daemon_core::LinkId {
-        daemon_core::LinkId(self.instance)
+    pub fn core(&self) -> core_ring::LinkId {
+        core_ring::LinkId(self.instance)
     }
 
     /// The link to `peer` the profile's core names `link`.
-    pub fn from_core(peer: HostId, link: daemon_core::LinkId) -> Self {
+    pub fn from_core(peer: HostId, link: core_ring::LinkId) -> Self {
         Self {
             peer,
             instance: link.0,
@@ -77,12 +77,12 @@ impl std::fmt::Display for LinkId {
 }
 
 /// A host as the profile's core names it.
-pub fn core_host(host: HostId) -> daemon_core::HostId {
-    daemon_core::HostId(*host.as_bytes())
+pub fn core_host(host: HostId) -> core_ring::HostId {
+    core_ring::HostId(*host.as_bytes())
 }
 
 /// The host the profile's core names `host`.
-pub fn host_from_core(host: daemon_core::HostId) -> HostId {
+pub fn host_from_core(host: core_ring::HostId) -> HostId {
     HostId::from_bytes(host.0)
 }
 
@@ -99,10 +99,10 @@ pub enum Route {
 
 impl Route {
     /// The route to `host` the profile's core names `route`.
-    pub fn from_core(host: HostId, route: daemon_core::Route) -> Self {
+    pub fn from_core(host: HostId, route: core_ring::Route) -> Self {
         match route {
-            daemon_core::Route::Direct(link) => Route::Direct(LinkId::from_core(host, link)),
-            daemon_core::Route::Via(relay) => Route::Via(host_from_core(relay)),
+            core_ring::Route::Direct(link) => Route::Direct(LinkId::from_core(host, link)),
+            core_ring::Route::Via(relay) => Route::Via(host_from_core(relay)),
         }
     }
 }

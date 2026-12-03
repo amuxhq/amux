@@ -35,7 +35,6 @@ pub(crate) use account::Account;
 use account::Binding;
 pub use cloud::UDP_BLOCKED_MEMORY;
 use futures_util::stream;
-use link_layer::ProfileCore as _;
 use link_layer::discovery::{Advertisement, Discovery, FoundHosts, local_pairing_addrs};
 use link_layer::dispatcher::TunnelDispatcher;
 use link_layer::identity::{DeviceIdentity, IdentityError};
@@ -903,9 +902,8 @@ impl Edge {
             .filter(|_| self.lan_addr.is_some());
         self.local_host.set_listed(own_listed(lan, Some(&addrs)));
         let machines_told = self.paths.network_changed();
-        if let Some(core) = self.channels.link_registry().core() {
-            core.report(daemon_core::Input::NetworkChanged);
-        }
+        crate::driver::CoreLinks::new(self.runtime.clone())
+            .report(daemon_core::Input::NetworkChanged);
         crate::link_log::Rebind {
             rebound,
             machines_told,

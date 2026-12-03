@@ -28,11 +28,11 @@ use std::io;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use daemon_core::DumpReason;
-use daemon_core::payload::ForwardRefusal;
+use core_ring::DumpReason;
 pub use relay_core::REFUSAL_REPEAT_MS;
 use relay_core::{Input, Output, Relay};
 use tokio::time::Instant;
+use wire::ForwardRefusal;
 
 use super::socket::{LinkId, encode_delivered};
 use crate::HostId;
@@ -790,11 +790,11 @@ impl Learned {
     }
 }
 
-fn core_host(host: HostId) -> daemon_core::HostId {
-    daemon_core::HostId(host.into_bytes())
+fn core_host(host: HostId) -> core_ring::HostId {
+    core_ring::HostId(host.into_bytes())
 }
 
-fn node_host(host: daemon_core::HostId) -> HostId {
+fn node_host(host: core_ring::HostId) -> HostId {
     HostId::from_bytes(host.0)
 }
 

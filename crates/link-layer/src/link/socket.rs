@@ -1135,7 +1135,7 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use daemon_core::trust::PairingUpdate;
+    use core_ring::trust::PairingUpdate;
 
     use super::*;
     use crate::identity::DeviceIdentity;

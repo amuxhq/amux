@@ -551,7 +551,7 @@ mod tests {
 
     #[tokio::test]
     async fn framed_quic_link_reports_the_stream_it_runs_over() {
-        use daemon_core::payload::CarrierKind;
+        use core_ring::CarrierKind;
         use tokio::io::AsyncReadExt as _;
 
         use crate::link::link_log::PathKind;

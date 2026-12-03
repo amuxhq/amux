@@ -418,6 +418,11 @@ def cargo_deps(features = None):
         deps = deps + _mapped(features, on)
     return deps
 
+def cargo_dev_deps():
+    """This crate's [dev-dependencies], as its Cargo.toml gives them
+    (build/crates.bzl), for crates whose tests share one dev-dependency list."""
+    return list(_cargo()["dev"])
+
 def _in_manifest(deps):
     """Fails the load when `deps`, what a BUCK file gives a target, names a
     crate the Cargo.toml beside it doesn't: Cargo builds the same target

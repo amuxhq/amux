@@ -10,6 +10,8 @@ publish = false
 journal = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+uuid = { workspace = true }
+wire = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

@@ -1,0 +1,179 @@
+#!/usr/bin/env python3
+"""Fast inner-loop verification for changed Rust crates (`just fast`).
+
+Inspects changed files (`git diff --name-only <base>...HEAD` plus unstaged and
+untracked edits), maps touched `crates/<name>/...` paths to their Buck2
+packages, and runs ONLY those crates' unit tests plus Clippy in
+`<host>-testing-dev` — skipping Windows cross-builds, Apple Swift compiles,
+and whole-workspace integration tails.
+
+    fast.py [--base REF] [--no-lint] [--dry-run] [CRATE_OR_TARGET...]
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+BUCK2 = (["sh"] if os.name == "nt" else []) + [str(ROOT / "scripts/buck2")]
+PY = [sys.executable] if os.name == "nt" else [str(ROOT / "scripts/py")]
+
+
+def parse_porcelain_z(raw: bytes) -> list[str]:
+    """Parse `git status --porcelain=v1 -z -uall`, keeping both sides of renames."""
+    entries = raw.split(b"\0")
+    paths: list[str] = []
+    i = 0
+    while i < len(entries):
+        entry = entries[i]
+        i += 1
+        if len(entry) < 4:
+            continue
+        status_xy = entry[:2].decode("utf-8", errors="replace")
+        path = entry[3:].decode("utf-8", errors="surrogateescape")
+        if path:
+            paths.append(path)
+        # In porcelain v1 -z, renames/copies (`R` or `C` in X or Y) emit the
+        # original path as the immediately following NUL-terminated entry.
+        if ("R" in status_xy or "C" in status_xy) and i < len(entries):
+            orig = entries[i].decode("utf-8", errors="surrogateescape")
+            i += 1
+            if orig:
+                paths.append(orig)
+    return paths
+
+
+def changed_files(root: Path, base: str) -> list[str]:
+    """Return workspace-relative paths changed vs `base` or dirty in the tree."""
+    paths: set[str] = set()
+    # `--no-renames` emits both old and new paths for cross-crate moves; `-z`
+    # disables C-style quoting of non-ASCII or space-containing filenames.
+    diff = subprocess.run(
+        ["git", "diff", "--name-only", "-z", "--no-renames", f"{base}...HEAD"],
+        cwd=root,
+        capture_output=True,
+    )
+    if diff.returncode != 0:
+        err = diff.stderr.decode("utf-8", errors="replace").strip()
+        raise SystemExit(f"fast: git diff against {base!r} failed: {err or f'exit {diff.returncode}'}")
+    for entry in diff.stdout.split(b"\0"):
+        if entry:
+            paths.add(entry.decode("utf-8", errors="surrogateescape"))
+
+    status = subprocess.run(
+        ["git", "status", "--porcelain=v1", "-z", "-uall"],
+        cwd=root,
+        capture_output=True,
+    )
+    if status.returncode != 0:
+        err = status.stderr.decode("utf-8", errors="replace").strip()
+        raise SystemExit(f"fast: git status failed: {err or f'exit {status.returncode}'}")
+    paths.update(parse_porcelain_z(status.stdout))
+    return sorted(paths)
+
+
+def affected_crates(paths: list[str], root: Path) -> list[str]:
+    """Map changed file paths to existing `crates/<name>` names."""
+    crates: set[str] = set()
+    for p in paths:
+        parts = Path(p).parts
+        if len(parts) >= 2 and parts[0] == "crates":
+            crate = parts[1]
+            if (root / "crates" / crate / "BUCK").exists():
+                crates.add(crate)
+    return sorted(crates)
+
+
+def normalize_packages(args: list[str], root: Path) -> list[str]:
+    """Normalize explicit crate names or Buck2 patterns into `//crates/<c>:`."""
+    pkgs: list[str] = []
+    for item in args:
+        if item.startswith("//") or item.startswith("root//"):
+            pkgs.append(item)
+        else:
+            name = item.removeprefix("crates/").strip("/")
+            if not (root / "crates" / name / "BUCK").exists():
+                raise SystemExit(f"fast: unknown crate {item!r} (no crates/{name}/BUCK)")
+            pkgs.append(f"//crates/{name}:")
+    return pkgs
+
+
+def unit_test_targets(packages: list[str], root: Path) -> list[str]:
+    """Query Buck2 for unit-test targets (`:unit` or `:*-unit`) in `packages`."""
+    if len(packages) == 1:
+        expr = f"kind('^_amux_test$', {packages[0]})"
+    else:
+        expr = f"kind('^_amux_test$', set({' '.join(packages)}))"
+    out = subprocess.check_output(
+        [*BUCK2, "uquery", expr],
+        cwd=root,
+        text=True,
+        stderr=subprocess.DEVNULL,
+    ).split()
+    return [t for t in out if t.endswith(":unit") or t.endswith("-unit")]
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Run fast Buck2 unit tests + clippy on changed crates")
+    parser.add_argument("--base", default="origin/main", help="git ref to diff HEAD against (default: origin/main)")
+    parser.add_argument("--no-lint", action="store_true", help="skip clippy")
+    parser.add_argument("--dry-run", action="store_true", help="print commands without executing them")
+    parser.add_argument("crates", nargs="*", help="optional crate names or Buck2 patterns (default: changed vs --base)")
+    args = parser.parse_args(argv)
+
+    if args.crates:
+        packages = normalize_packages(args.crates, ROOT)
+    else:
+        crates = affected_crates(changed_files(ROOT, args.base), ROOT)
+        packages = [f"//crates/{c}:" for c in crates]
+
+    if not packages:
+        print(f"fast: no changed Rust crates vs {args.base}")
+        return 0
+
+    print(f"fast: packages = {' '.join(packages)}", flush=True)
+    unit_targets = unit_test_targets(packages, ROOT)
+    if args.dry_run:
+        if unit_targets:
+            print(f"fast (dry-run): buck2 test {' '.join(unit_targets)}")
+        if not args.no_lint:
+            print(f"fast (dry-run): clippy.py --targets {' '.join(packages)}")
+        return 0
+
+    if unit_targets:
+        test_cmd = [
+            *BUCK2,
+            "test",
+            *unit_targets,
+            "--exclude",
+            "live",
+            "--exclude",
+            "nightly",
+            "--exclude",
+            "release",
+            "--skip-incompatible-targets",
+            "--",
+            "--timeout",
+            "600",
+        ]
+        rc = subprocess.run(test_cmd, cwd=ROOT).returncode
+        if rc != 0:
+            return rc
+    else:
+        print("fast: no unit test targets in changed packages", flush=True)
+
+    if not args.no_lint:
+        lint_cmd = [*PY, str(ROOT / "build/checks/clippy.py"), "--targets", *packages]
+        rc = subprocess.run(lint_cmd, cwd=ROOT).returncode
+        if rc != 0:
+            return rc
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

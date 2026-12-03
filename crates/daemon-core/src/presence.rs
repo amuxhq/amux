@@ -21,27 +21,13 @@
 
 use std::collections::BTreeMap;
 
+pub use core_ring::Route;
 use serde::{Deserialize, Serialize};
 
 use crate::Daemon;
 use crate::ids::{HostId, LinkId, TimerId};
 use crate::io::Output;
 use crate::payload::ForwardRefusal;
-
-/// How this host reaches another: over a link of its own, or through one
-/// adjacent host that claims to reach it. There are no longer routes than
-/// this: forwarding is not recursive.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-pub enum Route {
-    Direct(LinkId),
-    Via(HostId),
-}
-
-impl Route {
-    pub fn is_direct(&self) -> bool {
-        matches!(self, Route::Direct(_))
-    }
-}
 
 /// What a host reads as.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]

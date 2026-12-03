@@ -15,12 +15,16 @@ load("@toolchains//:nix.bzl", "nix_toolchain")
         "clippy.toml",
         "journeys/manifest.json",
         "justfile",
-        "qa/FINDING.md",
         "tests/stories.json",
     ]
 ]
 
 # Read at run time by tests, as their `resources`.
+amux_files(
+    name = "qa-finding",
+    srcs = ["qa/FINDING.md"],
+)
+
 amux_files(
     name = "journeys",
     srcs = glob(["journeys/**"]),

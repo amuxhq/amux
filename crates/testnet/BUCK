@@ -6,8 +6,7 @@ DEPS = cargo_deps()
 amux_rust_library(
     tool = True,
     deps = DEPS,
-    include = {"//:qa/FINDING.md": "qa/FINDING.md"},
-    test_resources = ["//crates/interpret:fixtures", "//:environments", "//:journeys", "//:performance"],
+    test_resources = ["//crates/interpret:fixtures", "//:environments", "//:journeys", "//:performance", "//:qa-finding"],
     binaries = True,
 )
 
@@ -24,8 +23,7 @@ amux_rust_test(
     run_env = {
         "CARGO_BIN_EXE_testnet": "$(location :testnet-bin)",
     },
-    include = {"//:qa/FINDING.md": "qa/FINDING.md"},
-    resources = ["//crates/interpret:fixtures", "//:environments", "//:journeys"],
+    resources = ["//crates/interpret:fixtures", "//:environments", "//:journeys", "//:qa-finding"],
     binaries = True,
 )
 

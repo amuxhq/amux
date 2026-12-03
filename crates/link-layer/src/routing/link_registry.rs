@@ -14,7 +14,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use daemon_core::payload::CarrierKind;
+use core_ring::CarrierKind;
 use tokio::sync::{Notify, RwLock, mpsc};
 
 use crate::link::QuicCarrier;
@@ -470,7 +470,7 @@ impl LinkRegistry {
     pub(crate) async fn close_forwarded(
         &self,
         host: HostId,
-        through: daemon_core::LinkId,
+        through: core_ring::LinkId,
         reason: wire::ForwardRefusal,
     ) {
         self.last_refusals
@@ -683,7 +683,7 @@ impl LinkRegistry {
 
 /// A link the core has been told of that is not among the writers yet.
 struct NewLink<'a> {
-    link: daemon_core::LinkId,
+    link: core_ring::LinkId,
     host: &'a Host,
     tx: &'a LinkOutputTx,
     close_tx: &'a mpsc::Sender<LinkCloseRequest>,
@@ -724,7 +724,7 @@ fn tell_links(state: &LinkRegistryState, out: Vec<relay_core::Output>, new: Opti
 fn send_to(
     state: &LinkRegistryState,
     new: Option<&NewLink<'_>>,
-    to: daemon_core::LinkId,
+    to: core_ring::LinkId,
     message: wire::LinkMessage,
 ) {
     match new {
@@ -749,7 +749,7 @@ fn refresh_credential_message() -> wire::LinkMessage {
 
 impl LinkRegistryState {
     /// What `host` said of itself on a link held to it.
-    fn host(&self, host: daemon_core::HostId) -> Option<&Host> {
+    fn host(&self, host: core_ring::HostId) -> Option<&Host> {
         let host = host_from_core(host);
         self.writers
             .values()

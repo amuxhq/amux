@@ -13,6 +13,7 @@
 mod limit;
 mod shared;
 mod step;
+pub mod trust;
 mod window;
 
 use std::fs::{self, File, OpenOptions};
@@ -23,7 +24,10 @@ use std::path::{Path, PathBuf};
 pub use limit::{Admitted, DumpKind, DumpLimit, with_suppressed};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-pub use shared::{HostId, LinkId, Source};
+pub use shared::{
+    CarrierKind, ChannelError, ChannelId, HostId, LinkId, PairedPeer, PeerAddress, PublicKey,
+    Route, Source, TRUST_REVOKED, WindowStatus,
+};
 pub use step::{Check, DumpReason, StepBudget, StepStart, Violation, finish_step};
 pub use window::{WINDOW_INPUTS, Window};
 

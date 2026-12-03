@@ -929,6 +929,8 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "uuid",
+ "wire",
 ]
 
 [[package]]
@@ -2324,7 +2326,6 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "core-ring",
- "daemon-core",
  "futures-util",
  "hyper-util",
  "if-addrs",

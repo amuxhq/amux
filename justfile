@@ -159,6 +159,10 @@ test *ARGS:
 checks:
     "{{just_executable()}}" test //: //js: //apps/apple/Tools: //apps/android/tools:
 
+# Fast inner-loop verification: Buck2 unit tests + Clippy only for changed crates (scripts/fast.py).
+fast *ARGS:
+    {{bounded}} 1200 scripts/py -B scripts/fast.py "$@"
+
 # Run tests for one named workspace crate.
 test-crate CRATE:
     {{bounded}} 3600 {{buck2}} test //crates/{{CRATE}}: --exclude live -- --timeout 3600

@@ -11,8 +11,42 @@ use serde_json::{Value, json};
 use super::session::{Folder, Outcome, amux_command, binary};
 use super::{phone, tui};
 
-/// The finding template a capture starts `finding.md` from.
-const FINDING: &str = include_str!("../../../../qa/FINDING.md");
+/// Reads the finding template (`qa/FINDING.md`) from the checkout at runtime
+/// so editing QA prose never triggers a recompile of `testnet`.
+///
+/// Looks relative to `source_tree::crate_dir!()` first (Cargo, Buck2 tests,
+/// checkout root, or `AMUX_SOURCE_ROOT`), then walks ancestors of the running
+/// binary and current directory so a Buck-built `testnet ctl capture` run from
+/// an arbitrary session directory still finds `qa/FINDING.md`.
+fn finding_template() -> Result<String, String> {
+    let mut candidates = Vec::new();
+    if let Some(root) = source_tree::crate_dir!().parent().and_then(Path::parent) {
+        candidates.push(root.join("qa/FINDING.md"));
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        for ancestor in exe.ancestors() {
+            candidates.push(ancestor.join("qa/FINDING.md"));
+        }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        for ancestor in cwd.ancestors() {
+            candidates.push(ancestor.join("qa/FINDING.md"));
+        }
+    }
+    for path in &candidates {
+        if path.is_file() {
+            return std::fs::read_to_string(path)
+                .map_err(|error| format!("cannot read {}: {error}", path.display()));
+        }
+    }
+    let searched = candidates
+        .first()
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|| "qa/FINDING.md".to_string());
+    Err(format!(
+        "cannot locate qa/FINDING.md (checked {searched} and ancestors; set AMUX_SOURCE_ROOT)"
+    ))
+}
 
 /// Names the run folder whose `ledger.jsonl` the testers share.
 pub const RUN_ENV: &str = "AMUX_QA_RUN";
@@ -196,7 +230,7 @@ pub(crate) fn capture(folder: &Folder, name: &str, note: Option<&str>) -> Result
     let reason = note.unwrap_or(name);
 
     let tester = std::env::var(TESTER_ENV).unwrap_or_default();
-    let template = FINDING
+    let template = finding_template()?
         .replace("{{name}}", name)
         .replace("{{tester}}", &tester)
         .replace("{{note}}", note.unwrap_or(""));

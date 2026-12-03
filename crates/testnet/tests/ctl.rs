@@ -353,7 +353,13 @@ fn a_finding_that_skips_the_template_is_refused_with_what_it_lacks() {
 
     // The template as capture wrote it, its title the folder's name and
     // nothing filled in.
-    let template = include_str!("../../../qa/FINDING.md")
+    let finding_path = source_tree::crate_dir!()
+        .parent()
+        .and_then(std::path::Path::parent)
+        .expect("checkout root")
+        .join("qa/FINDING.md");
+    let template = std::fs::read_to_string(&finding_path)
+        .unwrap_or_else(|e| panic!("read {}: {e}", finding_path.display()))
         .replace("{{name}}", "notes")
         .replace("{{tester}}", "t1")
         .replace("{{note}}", "something");

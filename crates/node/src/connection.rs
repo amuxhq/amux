@@ -8,7 +8,6 @@
 use std::sync::Arc;
 
 use daemon_core::Input;
-use link_layer::ProfileCore as _;
 use link_layer::link::{ChannelClass, ChannelError, ChannelKey, ChannelPool};
 use link_layer::routing::{LinkCloseRequest, LiveRoute, Route, core_host, host_from_core};
 use tonic::transport::Channel;
@@ -43,7 +42,7 @@ impl ConnectionManager {
 
     /// Tells the profile's core what happened, when the links are a
     /// profile's.
-    fn report(&self, input: Input) {
+    pub(crate) fn report(&self, input: Input) {
         if let Some(core) = self.core() {
             core.report(input);
         }

@@ -8,9 +8,9 @@
 //! tokens a relay checks are [`auth`].
 //!
 //! Nothing here knows a profile or an agent. The daemon that runs the links
-//! gives them its core as a [`ProfileCore`], spoken to in the core's own
-//! types from `daemon-core`; that dependency brings the store and journal
-//! crates into this crate's graph, though nothing here uses them.
+//! gives them its core as a [`ProfileCore`], spoken to through [`LinkEvent`]
+//! and the shared value types from `core-ring`, so `link-layer` compiles
+//! independently of `daemon-core` and `store`.
 
 pub mod auth;
 pub mod discovery;
@@ -29,7 +29,7 @@ pub mod transport;
 pub mod trust;
 
 pub use auth::claims::Tier;
-pub use profile_core::ProfileCore;
+pub use profile_core::{LinkEvent, ProfileCore};
 
 /// A host's id: one per profile, the identity its peers pin.
 pub type HostId = uuid::Uuid;

@@ -107,8 +107,8 @@ fn a_paired_host_round_trips_through_the_store() {
     let mut trust = TrustStore::default();
     trust.insert_for_test(PEER, a_full_entry());
     let mut store = Sqlite::open_in_memory(vec![1; 16]).unwrap();
-    trust.write_for_test(&mut store);
-    assert_eq!(TrustStore::load(&store), trust);
+    write_for_test(&trust, &mut store);
+    assert_eq!(load(&store), trust);
 }
 
 #[test]
@@ -116,17 +116,17 @@ fn a_row_with_a_bad_key_is_left_out_and_the_rest_read() {
     let mut store = Sqlite::open_in_memory(vec![1; 16]).unwrap();
     let mut trust = TrustStore::default();
     trust.insert_for_test(PEER, a_full_entry());
-    trust.write_for_test(&mut store);
-    let mut bad = a_full_entry().to_row(OTHER);
+    write_for_test(&trust, &mut store);
+    let mut bad = entry_to_row(&a_full_entry(), OTHER);
     bad.pubkey = vec![1, 2, 3];
     store.put_trusted_host(&bad, Durability::Normal).unwrap();
-    assert_eq!(TrustStore::load(&store), trust);
+    assert_eq!(load(&store), trust);
 }
 
 #[test]
 fn an_unreadable_cached_address_list_reads_as_empty_and_keeps_the_pairing() {
     let mut store = Sqlite::open_in_memory(vec![1; 16]).unwrap();
-    let mut row = a_full_entry().to_row(PEER);
+    let mut row = entry_to_row(&a_full_entry(), PEER);
     row.direct = "not a list".to_string();
     row.listed = "[{\"addr\": 7}]".to_string();
     store.put_trusted_host(&row, Durability::Normal).unwrap();
@@ -139,7 +139,7 @@ fn an_unreadable_cached_address_list_reads_as_empty_and_keeps_the_pairing() {
             ..a_full_entry()
         },
     );
-    assert_eq!(TrustStore::load(&store), kept);
+    assert_eq!(load(&store), kept);
 }
 
 #[test]
@@ -227,7 +227,7 @@ fn published(out: &[Output]) -> Option<&TrustStore> {
 
 /// What the profile store holds of the paired hosts now.
 fn held(daemon: &Daemon) -> TrustStore {
-    TrustStore::load(daemon.store())
+    load(daemon.store())
 }
 
 /// Makes every write of a paired host fail, as a full drive would.

@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::{future, io};
 
-use daemon_core::payload::CarrierKind;
+use core_ring::CarrierKind;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::sync::{mpsc, oneshot, watch};
 
@@ -1474,7 +1474,7 @@ mod tests {
     use std::sync::Arc;
     use std::time::{Duration, Instant};
 
-    use daemon_core::trust::PairingUpdate;
+    use core_ring::trust::PairingUpdate;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     use super::*;

@@ -438,7 +438,7 @@ impl Machine for SingleDaemon {
         store
             .put_agent(&AgentRow::new(agent(), wire::Kind::Codex, "/src"))
             .expect("the store takes its agent");
-        TrustStore::of_hosts([PEER]).write_for_test(&mut store);
+        daemon_core::trust::write_for_test(&TrustStore::of_hosts([PEER]), &mut store);
         let store = store.dump().expect("the store dumps");
         State {
             durable: store.clone(),

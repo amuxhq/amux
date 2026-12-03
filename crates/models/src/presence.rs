@@ -989,7 +989,7 @@ fn with_store<R>(f: impl FnOnce(Sqlite) -> R) -> R {
     STORE.with(|home| {
         let store = home.borrow_mut().take().unwrap_or_else(|| {
             let mut store = Sqlite::open_in_memory(OWN).expect("a store opens");
-            trust().write_for_test(&mut store);
+            daemon_core::trust::write_for_test(&trust(), &mut store);
             store
         });
         f(store)

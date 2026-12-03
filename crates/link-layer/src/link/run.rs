@@ -12,7 +12,7 @@ use std::time::{Duration, SystemTime};
 
 use agent_dir::{Clock, SystemClock};
 use bytes::Bytes;
-use daemon_core::payload::CarrierKind;
+use core_ring::CarrierKind;
 use tokio::sync::{mpsc, oneshot, watch};
 use uuid::Uuid;
 
@@ -167,8 +167,8 @@ impl LinkConnectorAuth {
     }
 
     /// The credential presented on `link`, as the profile's core hears it.
-    fn credential(&self, link: LinkId) -> daemon_core::Input {
-        daemon_core::Input::Credential {
+    fn credential(&self, link: LinkId) -> crate::LinkEvent {
+        crate::LinkEvent::Credential {
             link: link.core(),
             expires_at_ms: system_time_ms(self.token.expires_at).max(0) as u64,
             fetched_at_ms: system_time_ms(self.token.fetched_at).max(0) as u64,
@@ -234,7 +234,7 @@ pub struct LinkCtx {
     /// A copy of what the link tells its core, for a test: a link under
     /// test has no profile behind it.
     #[cfg(test)]
-    told_core: Option<mpsc::UnboundedSender<daemon_core::Input>>,
+    told_core: Option<mpsc::UnboundedSender<crate::LinkEvent>>,
 }
 
 /// A link resuming a session, served before its handshake has finished.
@@ -278,7 +278,7 @@ impl LinkCtx {
 
     /// Tells the profile's core, when the links are a profile's, what a
     /// link did or what its peer said it reaches.
-    fn report(&self, input: daemon_core::Input) {
+    fn report(&self, input: crate::LinkEvent) {
         #[cfg(test)]
         if let Some(told) = &self.told_core {
             told.send(input.clone()).ok();
@@ -290,7 +290,7 @@ impl LinkCtx {
 
     /// Hands a control frame from the peer to the core.
     fn report_frame(&self, link: LinkId, body: wire::link_message::Body) {
-        self.report(daemon_core::Input::LinkControl {
+        self.report(crate::LinkEvent::LinkControl {
             link: link.core(),
             frame: wire::LinkMessage { body: Some(body) },
         });
@@ -753,7 +753,7 @@ async fn run_established(
     // lists finds the link's carrier, and of the hosts its peer reaches as
     // the peer said them. Nothing picks a link to open a channel on but
     // from the routes the core lists.
-    let up = daemon_core::Input::LinkUp {
+    let up = crate::LinkEvent::LinkUp {
         link: link.core(),
         peer: core_host(peer_host.id),
         kind: carrier_tag,
@@ -764,7 +764,7 @@ async fn run_established(
         resumed: ctx
             .resumed
             .as_ref()
-            .map(|resumed| daemon_core::payload::PublicKey(resumed.key.clone())),
+            .map(|resumed| core_ring::PublicKey(resumed.key.clone())),
     };
     match held_ack {
         None => ctx.report(up),
@@ -1367,7 +1367,7 @@ fn refresh_refusal_is_worth_a_line(status: &tonic::Status) -> bool {
 /// links go first, so no call that hears of it picks one of them.
 async fn peer_revoked(ctx: &LinkCtx, link: LinkId, peer: HostId) {
     ctx.links.forsake(peer, link).await;
-    ctx.report(daemon_core::Input::PeerRevoked {
+    ctx.report(crate::LinkEvent::PeerRevoked {
         host: core_host(peer),
     });
 }
@@ -1422,7 +1422,7 @@ impl Drop for Registered {
 
 async fn leave(links: &LinkRegistry, link: LinkId, reason: wire::LinkCloseReason) {
     if let Some(core) = links.core() {
-        core.report(daemon_core::Input::LinkDown {
+        core.report(crate::LinkEvent::LinkDown {
             link: link.core(),
             reason,
         });
@@ -1923,11 +1923,11 @@ mod tests {
 
     /// The ids of the neighbors the core is told of by the handshake.
     async fn neighbors_the_core_hears(
-        heard: &mut mpsc::UnboundedReceiver<daemon_core::Input>,
+        heard: &mut mpsc::UnboundedReceiver<crate::LinkEvent>,
     ) -> Vec<Vec<u8>> {
         loop {
             let input = heard.recv().await.expect("a frame for the core");
-            let daemon_core::Input::LinkControl { frame, .. } = input else {
+            let crate::LinkEvent::LinkControl { frame, .. } = input else {
                 continue;
             };
             let neighbors = match frame.body {

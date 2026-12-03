@@ -399,8 +399,10 @@ CRATES = {
         "version": "0.1.0",
         "deps": [
             "//crates/journal:journal",
+            "//crates/wire:wire",
             "//third-party/rust:serde",
-            "//third-party/rust:serde_json"
+            "//third-party/rust:serde_json",
+            "//third-party/rust:uuid"
         ],
         "when": {},
         "optional": {},
@@ -595,7 +597,6 @@ CRATES = {
             "//crates/agent-dir:agent-dir",
             "//crates/analytics:analytics",
             "//crates/core-ring:core-ring",
-            "//crates/daemon-core:daemon-core",
             "//crates/os:os",
             "//crates/path-core:path-core",
             "//crates/relay-core:relay-core",

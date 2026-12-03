@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
-use daemon_core::payload::{CarrierKind, PeerAddress, Source};
+use core_ring::{CarrierKind, PeerAddress, Source};
 use path_core::{ForwardRefusal, Input, LinkId, Output, PROBE_TIMEOUT_MS, Path, Paths};
 use tokio::sync::{Notify, mpsc};
 use tokio::task::JoinHandle;
@@ -502,7 +502,7 @@ impl PathDriver {
         .write(self.socket.own());
         if let Some(core) = &self.core {
             for link in &machine.links {
-                core.report(daemon_core::Input::LinkCarried {
+                core.report(crate::LinkEvent::LinkCarried {
                     link: *link,
                     kind: carrier_kind(kind),
                     lan: kind == PathKind::Lan,
@@ -602,7 +602,7 @@ mod tests {
     use std::task::{Context, Poll};
     use std::time::Duration;
 
-    use daemon_core::trust::PairingUpdate;
+    use core_ring::trust::PairingUpdate;
 
     use super::*;
     use crate::identity::DeviceIdentity;

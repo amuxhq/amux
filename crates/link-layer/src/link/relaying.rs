@@ -14,10 +14,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::Instant;
 
-use core_ring::{DumpLimit, Window};
-use daemon_core::DumpReason;
-use daemon_core::payload::ForwardRefusal;
+use core_ring::{DumpLimit, DumpReason, Window};
 use relay_core::{Input, Output, Relay};
+use wire::ForwardRefusal;
 
 use super::forwarder::{ForwardLinks, Forwarded, Forwarder, HoldLimits, LinkLimits};
 use super::link_log::PathKind;
@@ -90,9 +89,7 @@ impl Dumps {
 impl Relaying {
     pub fn new(own: HostId) -> Arc<Self> {
         Arc::new(Self {
-            core: Arc::new(Mutex::new(Relay::new(daemon_core::HostId(
-                own.into_bytes(),
-            )))),
+            core: Arc::new(Mutex::new(Relay::new(core_ring::HostId(own.into_bytes())))),
             forwarding: OnceLock::new(),
             history: Mutex::default(),
             epoch: Instant::now(),
@@ -198,7 +195,7 @@ impl Relaying {
     /// own from then on, carried on a path of that kind.
     pub(crate) fn admitted(
         &self,
-        link: daemon_core::LinkId,
+        link: core_ring::LinkId,
         tx: LinkOutputTx,
         host: impl Into<HostKey>,
         carrier: Arc<dyn Seen>,
@@ -285,7 +282,7 @@ impl Relaying {
     }
 
     /// The hosts on `user`'s account holding a link here.
-    pub(crate) fn neighbors(&self, user: relay_core::UserId) -> Vec<daemon_core::HostId> {
+    pub(crate) fn neighbors(&self, user: relay_core::UserId) -> Vec<core_ring::HostId> {
         lock(&self.core).neighbors(user)
     }
 
@@ -354,10 +351,10 @@ impl Looks {
 
 #[derive(Default)]
 struct Admitted {
-    links: HashMap<daemon_core::LinkId, Entry>,
+    links: HashMap<core_ring::LinkId, Entry>,
     /// The link each stand-in's forwarded packets arrive on: a cache of
     /// where each link's connection was last seen.
-    senders: HashMap<SocketAddr, daemon_core::LinkId>,
+    senders: HashMap<SocketAddr, core_ring::LinkId>,
 }
 
 /// What the relay reads of a link it admitted: where quinn hears the far
@@ -396,7 +393,7 @@ struct Entry {
 impl RelayLinks {
     /// The socket is told under the lock, so a link admitted while the
     /// host's last one is forgotten never leaves the host let go.
-    fn admit(&self, link: daemon_core::LinkId, entry: Entry) {
+    fn admit(&self, link: core_ring::LinkId, entry: Entry) {
         let mut admitted = lock(&self.admitted);
         if entry.forwarded_for
             && let Some(socket) = self.socket.upgrade()
@@ -412,7 +409,7 @@ impl RelayLinks {
     /// and a host proving itself there later takes it. A host this relay
     /// forwards for is let go once its last link is gone and it falls
     /// silent.
-    fn forget(&self, link: daemon_core::LinkId) {
+    fn forget(&self, link: core_ring::LinkId) {
         let socket = self.socket.upgrade();
         if let Some(socket) = &socket {
             socket.remove_forwarding(link);
@@ -435,7 +432,7 @@ impl RelayLinks {
     }
 
     /// The link admitted at `stand_in` at this moment.
-    fn at(&self, stand_in: SocketAddr) -> Option<daemon_core::LinkId> {
+    fn at(&self, stand_in: SocketAddr) -> Option<core_ring::LinkId> {
         lock(&self.admitted).senders.get(&stand_in).copied()
     }
 
@@ -444,7 +441,7 @@ impl RelayLinks {
     /// its sender's NAT rebound or its network changed. True in the second
     /// place: the link was found where it moved to. Looking for a moved
     /// one is bounded by [`MOVED_LOOKS_PER_S`].
-    fn sender(&self, stand_in: SocketAddr) -> Option<(daemon_core::LinkId, bool)> {
+    fn sender(&self, stand_in: SocketAddr) -> Option<(core_ring::LinkId, bool)> {
         if let Some(link) = lock(&self.admitted).senders.get(&stand_in).copied() {
             return Some((link, false));
         }
@@ -469,7 +466,7 @@ impl RelayLinks {
 
     /// Where `link`'s packets go now: its connection's stand-in at this
     /// moment, which quinn moves when the far end's address changes.
-    fn current(&self, link: daemon_core::LinkId) -> Option<SocketAddr> {
+    fn current(&self, link: core_ring::LinkId) -> Option<SocketAddr> {
         let (carrier, at) = {
             let admitted = lock(&self.admitted);
             let entry = admitted.links.get(&link)?;
@@ -486,7 +483,7 @@ impl RelayLinks {
     /// `link`'s connection is at `stand_in` now: its host is known by the
     /// address behind it from here on, and packets from it arrive on the
     /// link.
-    fn moved(&self, link: daemon_core::LinkId, stand_in: SocketAddr) {
+    fn moved(&self, link: core_ring::LinkId, stand_in: SocketAddr) {
         let mut admitted = lock(&self.admitted);
         let Some(entry) = admitted.links.get_mut(&link) else {
             return;
@@ -509,7 +506,7 @@ impl RelayLinks {
 
     /// What was held from `stand_in` before `link` was found there goes
     /// through the table now.
-    fn release_held(&self, link: daemon_core::LinkId, stand_in: SocketAddr) {
+    fn release_held(&self, link: core_ring::LinkId, stand_in: SocketAddr) {
         if let Some(relaying) = self.relaying.upgrade()
             && let Some(forwarding) = relaying.forwarding.get()
         {
@@ -519,7 +516,7 @@ impl RelayLinks {
 }
 
 impl ForwardLinks for RelayLinks {
-    fn send(&self, link: daemon_core::LinkId, datagram: &[u8]) -> std::io::Result<()> {
+    fn send(&self, link: core_ring::LinkId, datagram: &[u8]) -> std::io::Result<()> {
         let stand_in = self.current(link).ok_or_else(|| {
             std::io::Error::new(std::io::ErrorKind::NotConnected, "the link is gone")
         })?;
@@ -531,7 +528,7 @@ impl ForwardLinks for RelayLinks {
             .send_raw(stand_in, datagram)
     }
 
-    fn refuse(&self, link: daemon_core::LinkId, dst: HostId, reason: ForwardRefusal) {
+    fn refuse(&self, link: core_ring::LinkId, dst: HostId, reason: ForwardRefusal) {
         let Some(tx) = lock(&self.admitted)
             .links
             .get(&link)
@@ -590,7 +587,7 @@ impl Arrivals {
     /// second.
     fn carry(
         &self,
-        found: Option<(daemon_core::LinkId, bool)>,
+        found: Option<(core_ring::LinkId, bool)>,
         sender: SocketAddr,
         dst: HostId,
         payload: &[u8],
@@ -624,7 +621,7 @@ mod tests {
     use std::task::{Context, Poll};
     use std::time::Duration;
 
-    use daemon_core::payload::CarrierKind;
+    use core_ring::CarrierKind;
     use quinn::AsyncUdpSocket;
     use quinn::udp::RecvMeta;
     use tokio::sync::mpsc;
@@ -723,14 +720,14 @@ mod tests {
         }
     }
 
-    fn core(host: HostId) -> daemon_core::HostId {
-        daemon_core::HostId(host.into_bytes())
+    fn core(host: HostId) -> core_ring::HostId {
+        core_ring::HostId(host.into_bytes())
     }
 
     /// Two hosts of one paid account hold links to a relay.
     fn link_up(relaying: &Relaying, link: u64, host: HostId, user: relay_core::UserId) {
         relaying.step([Input::LinkUp {
-            link: daemon_core::LinkId(link),
+            link: core_ring::LinkId(link),
             user,
             host: core(host),
             tier: Some(relay_core::Tier::Pro),
@@ -764,7 +761,7 @@ mod tests {
         let link = Dialled::at(arrive(&net, &socket, stayer_lan, QUIC).unwrap());
         link_up(&relaying, 1000, stayer, user);
         let (tx, _rx) = mpsc::channel(8);
-        relaying.admitted(daemon_core::LinkId(1000), tx, stayer, link.clone(), None);
+        relaying.admitted(core_ring::LinkId(1000), tx, stayer, link.clone(), None);
         Stayed {
             net,
             socket,
@@ -810,7 +807,7 @@ mod tests {
             let carrier = Dialled::at(arrive(&net, &socket, first, QUIC).unwrap());
             link_up(&relaying, link, host, user);
             let (tx, _rx) = mpsc::channel(8);
-            relaying.admitted(daemon_core::LinkId(link), tx, host, carrier.clone(), None);
+            relaying.admitted(core_ring::LinkId(link), tx, host, carrier.clone(), None);
             for rebind in 1..=2u8 {
                 let next = SocketAddr::new([192, 0, 2, 1 + rebind].into(), 10_000 + n as u16);
                 carrier.moved_to(arrive(&net, &socket, next, QUIC).unwrap());
@@ -818,7 +815,7 @@ mod tests {
                 assert_eq!(socket.address_of(*lock(&carrier.0)), Some(next));
             }
             relaying.step([Input::LinkDown {
-                link: daemon_core::LinkId(link),
+                link: core_ring::LinkId(link),
             }]);
         }
         net.take_sent();
@@ -861,7 +858,7 @@ mod tests {
             let (tx, _rx) = mpsc::channel(8);
             carriers.push(Dialled::at(at));
             relaying.admitted(
-                daemon_core::LinkId(link),
+                core_ring::LinkId(link),
                 tx,
                 host,
                 carriers[carriers.len() - 1].clone(),
@@ -872,23 +869,23 @@ mod tests {
         // The desk's link goes; it is back half a minute later, from the
         // same address, which still leads to its stand-in.
         relaying.step([Input::LinkDown {
-            link: daemon_core::LinkId(1),
+            link: core_ring::LinkId(1),
         }]);
         pass(&net, &socket, stayer_lan, 30).await;
         assert_eq!(arrive(&net, &socket, desk_lan, QUIC), Some(desk_at));
         link_up(&relaying, 3, desk, user);
         let (tx, _rx) = mpsc::channel(8);
         carriers.push(Dialled::at(desk_at));
-        relaying.admitted(daemon_core::LinkId(3), tx, desk, carriers[2].clone(), None);
+        relaying.admitted(core_ring::LinkId(3), tx, desk, carriers[2].clone(), None);
 
         // The phone's second link is admitted before the core is told of
         // it, and so before its first link is displaced.
         let (tx, _rx) = mpsc::channel(8);
         carriers.push(Dialled::at(phone_at));
-        relaying.admitted(daemon_core::LinkId(4), tx, phone, carriers[3].clone(), None);
+        relaying.admitted(core_ring::LinkId(4), tx, phone, carriers[3].clone(), None);
         link_up(&relaying, 4, phone, user);
         relaying.step([Input::LinkDown {
-            link: daemon_core::LinkId(2),
+            link: core_ring::LinkId(2),
         }]);
 
         pass(&net, &socket, stayer_lan, 120).await;
@@ -931,7 +928,7 @@ mod tests {
             let laptop_at = arrive(&net, &socket, laptop_lan, QUIC).unwrap();
             let launch = |link: u64| {
                 relaying.step([Input::LinkUp {
-                    link: daemon_core::LinkId(link),
+                    link: core_ring::LinkId(link),
                     user,
                     host: core(laptop),
                     tier: Some(relay_core::Tier::Pro),
@@ -941,7 +938,7 @@ mod tests {
                 }]);
                 let (tx, _rx) = mpsc::channel(8);
                 let carrier = Dialled::at(laptop_at);
-                relaying.admitted(daemon_core::LinkId(link), tx, laptop, carrier.clone(), None);
+                relaying.admitted(core_ring::LinkId(link), tx, laptop, carrier.clone(), None);
                 carrier
             };
             let _first = launch(1);
@@ -961,7 +958,7 @@ mod tests {
                 forwarder: forwarding.forwarder.clone(),
                 links: forwarding.links.clone(),
             };
-            let found = found_the_old_link.then_some((daemon_core::LinkId(1), false));
+            let found = found_the_old_link.then_some((core_ring::LinkId(1), false));
             let _second = launch(2);
             arrivals.carry(found, laptop_at, stayer, b"\x40first");
             assert_eq!(
@@ -999,7 +996,7 @@ mod tests {
         {
             link_up(&relaying, link, host, user);
             let (tx, _rx) = mpsc::channel(8);
-            relaying.admitted(daemon_core::LinkId(link), tx, host, carrier, None);
+            relaying.admitted(core_ring::LinkId(link), tx, host, carrier, None);
         }
         assert_eq!(
             socket.peer_of(desk_at),
@@ -1083,20 +1080,14 @@ mod tests {
         // The desk's link goes and a tablet turns up at its address: named
         // there once admitted, it is what is forwarded there reaches.
         relaying.step([Input::LinkDown {
-            link: daemon_core::LinkId(1),
+            link: core_ring::LinkId(1),
         }]);
         let tablet = HostId::new_v4();
         let tablet_at = arrive(&net, &socket, desk_cell, QUIC).unwrap();
         link_up(&relaying, 3, tablet, user);
         let (tx, _rx) = mpsc::channel(8);
         let tablet_link = Dialled::at(tablet_at);
-        relaying.admitted(
-            daemon_core::LinkId(3),
-            tx,
-            tablet,
-            tablet_link.clone(),
-            None,
-        );
+        relaying.admitted(core_ring::LinkId(3), tx, tablet, tablet_link.clone(), None);
         assert_eq!(socket.peer_of(tablet_at), Some(tablet));
         assert_eq!(
             arrive(
@@ -1136,7 +1127,7 @@ mod tests {
         {
             link_up(&relaying, link, host, user);
             let (tx, _rx) = mpsc::channel(8);
-            relaying.admitted(daemon_core::LinkId(link), tx, host, carrier, None);
+            relaying.admitted(core_ring::LinkId(link), tx, host, carrier, None);
         }
 
         for n in 0..2 * MOVED_LOOKS_PER_S as u32 {
@@ -1204,7 +1195,7 @@ mod tests {
             link_up(&relaying, link, host, user);
             let (tx, _rx) = mpsc::channel(8);
             relaying.admitted(
-                daemon_core::LinkId(link),
+                core_ring::LinkId(link),
                 tx,
                 key(user, host),
                 carriers[link as usize - 1].clone(),
@@ -1359,7 +1350,7 @@ mod tests {
             link_up(&relaying, link, host.host_id, user);
             let (tx, rx) = mpsc::channel(8);
             relaying.admitted(
-                daemon_core::LinkId(link),
+                core_ring::LinkId(link),
                 tx,
                 host.host_id,
                 carrier.clone(),
@@ -1407,8 +1398,8 @@ mod tests {
         let own = HostId::new_v4();
         let relaying = Relaying::new(own);
         *lock(&relaying.core) = Relay::with_budget(
-            daemon_core::HostId(own.into_bytes()),
-            daemon_core::StepBudget { micros: 0 },
+            core_ring::HostId(own.into_bytes()),
+            core_ring::StepBudget { micros: 0 },
         );
         let dir = reports.path().to_owned();
         relaying.report_to(Reports {
@@ -1465,7 +1456,7 @@ mod tests {
 
     #[test]
     fn a_violation_the_relay_core_repeats_is_reported_once_per_interval() {
-        let broke = DumpReason::Violation(daemon_core::Violation {
+        let broke = DumpReason::Violation(core_ring::Violation {
             invariant: relay_core::NOTHING_BEFORE_ADMISSION,
             detail: "link 9 is down".into(),
         });

@@ -40,3 +40,82 @@ pub enum Source {
     /// The peer listed it over a forwarded link.
     Forwarding,
 }
+
+/// A channel the driver opened over a link at the core's request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct ChannelId(pub u64);
+
+/// How this host reaches another: over a link of its own, or through one
+/// adjacent host that claims to reach it. There are no longer routes than
+/// this: forwarding is not recursive.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Route {
+    Direct(LinkId),
+    Via(HostId),
+}
+
+impl Route {
+    pub fn is_direct(&self) -> bool {
+        matches!(self, Route::Direct(_))
+    }
+}
+
+/// What a host's dial error says of one that refused this host's
+/// certificate.
+pub const TRUST_REVOKED: &str = "the host no longer trusts this machine";
+
+/// How a link reaches its peer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum CarrierKind {
+    /// The peer's own connection, over the network.
+    Direct,
+    /// The peer's own connection, carried over SSH.
+    Ssh,
+    /// A connection to a relay, which reaches the hosts it claims.
+    Relay,
+    /// The peer's own connection, its packets forwarded by the relay or by
+    /// a paired daemon.
+    Forwarded,
+}
+
+/// An address a peer can be reached at, and where it came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct PeerAddress {
+    pub addr: std::net::SocketAddr,
+    pub source: Source,
+}
+
+/// Why the core would not open a channel.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ChannelError {
+    /// The link it was asked on is not up.
+    NoLink,
+    /// No key is pinned for the peer: it is not paired.
+    Unpinned,
+}
+
+/// A peer's identity key, as a resumed link's ticket names it.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct PublicKey(pub Vec<u8>);
+
+/// A host a window's pairing trusted.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct PairedPeer {
+    pub host: HostId,
+    pub name: String,
+    pub pubkey: Vec<u8>,
+}
+
+/// The pairing window as people watching it see it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct WindowStatus {
+    pub active: bool,
+    /// Too many wrong secrets closed the last window.
+    pub locked_out: bool,
+    /// A joiner proved the secret: its person is confirming, or its key
+    /// is being written.
+    pub joining: bool,
+    /// The host the window's last pairing trusted, until another window
+    /// opens.
+    pub paired: Option<PairedPeer>,
+}

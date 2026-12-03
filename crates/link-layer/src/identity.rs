@@ -635,7 +635,7 @@ mod tests {
     use std::sync::{Arc, Barrier};
     use std::time::Duration;
 
-    use daemon_core::trust::TrustError;
+    use core_ring::trust::TrustError;
     use rustls::pki_types::{CertificateDer, UnixTime};
     use tempfile::TempDir;
 

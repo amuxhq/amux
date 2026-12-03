@@ -402,7 +402,7 @@ cores-check:
 # here: `--list` prints every conditional counted.
 # Fail on desktop-platform code outside its homes.
 platform-check *ARGS:
-    if [ $# -eq 0 ]; then "{{just_executable()}}" test //:platform-check; else {{bounded}} 120 scripts/py -B build/checks/platform_check.py "$@"; fi
+    if [ $# -eq 0 ]; then "{{just_executable()}}" test //:platform-check; else {{bounded}} 120 {{buck2}} run //crates/xtask:xtask -- platform-check "$@"; fi
 
 # Enforce production and test-infrastructure dependency boundaries.
 dependency-policy:

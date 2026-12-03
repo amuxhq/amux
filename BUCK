@@ -217,8 +217,8 @@ amux_check(
 # check wasn't given fails it.
 amux_check(
     name = "platform-check",
-    command = ["python3", "build/checks/platform_check.py", "--tracked", "build/checks/inputs/tracked"],
-    deps = ["//build:platform-check", "//build:tracked"] + ["//crates/{}:rust-files".format(crate) for crate in sorted(CRATES)],
+    command = ["$(location //crates/xtask:xtask)", "platform-check", "--tracked", "build/checks/inputs/tracked"],
+    deps = ["//build:tracked"] + ["//crates/{}:rust-files".format(crate) for crate in sorted(CRATES)],
 )
 
 _ANDROID_MODULES = [
@@ -364,7 +364,6 @@ amux_script_tests(
         "env": {"deps": [":environments"]},
         "icon": {"deps": ["//apps/apple:release-files"]},
         "nativelink": {"deps": ["//build:nativelink"]},
-        "platform_check": {"deps": ["//build:platform-check"]},
         "qa_sandbox_purchase": {"srcs": [".gitignore"], "deps": ["//apps/apple:release-files"]},
         "release": {"srcs": [".gitignore"], "deps": ["//apps/apple:release-files"]},
         "store_check": {"deps": ["//crates/store:src/schema.rs"]},

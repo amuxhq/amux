@@ -5916,11 +5916,13 @@ name = "xtask"
 version = "0.1.0"
 dependencies = [
  "os",
+ "proc-macro2",
  "protoc-bin-vendored",
  "release",
  "semver",
  "serde_json",
  "source-tree",
+ "syn 2.0.119",
  "tempfile",
  "tonic-prost-build",
 ]

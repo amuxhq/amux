@@ -106,13 +106,6 @@ amux_files(
     srcs = ["test-runner.py"],
 )
 
-# The platform check's script (`//:platform-check`, and its tests among the
-# root BUCK's script tests).
-amux_files(
-    name = "platform-check",
-    srcs = ["checks/platform_check.py"],
-)
-
 # buf for the protocol check on a Mac's own worker, when no Linux worker is
 # in reach; on Linux it is the Linux toolchain's, the same version.
 http_file(

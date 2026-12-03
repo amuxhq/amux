@@ -1361,9 +1361,11 @@ CRATES = {
             "//crates/os:os",
             "//crates/release:release",
             "//crates/source-tree:source-tree",
+            "//third-party/rust:proc-macro2",
             "//third-party/rust:protoc-bin-vendored",
             "//third-party/rust:semver",
             "//third-party/rust:serde_json",
+            "//third-party/rust:syn",
             "//third-party/rust:tonic-prost-build"
         ],
         "when": {},

@@ -10438,6 +10438,12 @@ third_party_rust_library(
     ],
 )
 
+alias(
+    name = "proc-macro2",
+    actual = ":proc-macro2-1",
+    visibility = ["PUBLIC"],
+)
+
 third_party_http_archive(
     name = "proc-macro2-1.0.107.crate",
     sha256 = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9",
@@ -10474,6 +10480,7 @@ third_party_rust_library(
     features = [
         "default",
         "proc-macro",
+        "span-locations",
     ],
     rustc_flags = ["@$(location :proc-macro2-1-build-script-run[rustc_flags])"],
     visibility = [],
@@ -10506,6 +10513,7 @@ cargo.rust_binary(
     features = [
         "default",
         "proc-macro",
+        "span-locations",
     ],
     visibility = [],
 )
@@ -10529,6 +10537,7 @@ third_party_buildscript_run(
     features = [
         "default",
         "proc-macro",
+        "span-locations",
     ],
     rustc_link_lib = True,
     rustc_link_search = True,
@@ -16523,6 +16532,12 @@ third_party_rust_library(
     },
     features = ["const-generics"],
     visibility = [],
+)
+
+alias(
+    name = "syn",
+    actual = ":syn-2",
+    visibility = ["PUBLIC"],
 )
 
 third_party_http_archive(

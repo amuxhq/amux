@@ -169,6 +169,8 @@ fn attachments_follow_what_the_agent_takes() {
     );
     assert_eq!(untaken_file(&state, "image/png"), Some(Untaken::Images));
     assert_eq!(untaken_file(&state, "text/plain"), None);
+    // An image type no provider reads natively goes as a file.
+    assert_eq!(untaken_file(&state, "image/svg+xml"), None);
     assert_eq!(
         untaken(&state, &[text.clone(), image.clone()]),
         Some(Untaken::Images)

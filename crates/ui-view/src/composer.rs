@@ -288,11 +288,14 @@ pub enum Untaken {
 }
 
 /// What the agent would not take of a file with this mime type, attached to
-/// a prompt: an image where it takes no images. None when it takes it. A
-/// client asks before storing the file, so a person learns at once rather
-/// than when the prompt is refused.
+/// a prompt: an image where it takes no images. None when it takes it. Only
+/// a type the providers read natively goes as an image; any other, an SVG
+/// say, goes as a file, which every agent takes. A client asks before
+/// storing the file, so a person learns at once rather than when the prompt
+/// is refused.
 pub fn untaken_file(state: &SessionState, mime: &str) -> Option<Untaken> {
-    (mime.starts_with("image/") && !state.capabilities().images).then_some(Untaken::Images)
+    (attachments::native_image_type(mime) && !state.capabilities().images)
+        .then_some(Untaken::Images)
 }
 
 /// The first of a prompt's attachments the agent would not take. Words

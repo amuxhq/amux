@@ -694,16 +694,6 @@ impl ProcessRef {
         self.inner.kill_group()
     }
 
-    /// Asks the process to finish, as a polite stop does: SIGTERM, on which
-    /// a program cleans up what it runs. `Ok` when it has already exited.
-    /// Windows has no such ask of a process without a window (a console
-    /// control event reaches every process on the console, and a `.cmd`
-    /// shim answers it with a question): `Unsupported`, and the caller
-    /// closes the process's input instead.
-    pub fn ask_to_finish(&self) -> io::Result<()> {
-        self.inner.ask_to_finish()
-    }
-
     /// Resolves once the process has exited. Unix, which has no handle to
     /// wait on for a process that isn't our child, looks every 50 ms.
     #[cfg(feature = "async")]
@@ -723,9 +713,12 @@ impl ProcessRef {
         self.inner.resume()
     }
 
-    /// Asks the process to stop: SIGTERM. `Ok` when it has already exited.
-    /// Windows has no such request (amux sends no console control events,
-    /// §2.2 of the Windows design): `Unsupported`, and the caller stops the
+    /// Asks the process to stop, as a polite stop does: SIGTERM, on which
+    /// a program cleans up what it runs. `Ok` when it has already exited.
+    /// Windows has no such ask of a process without a window (a console
+    /// control event reaches every process on the console, most programs
+    /// take it as "exit now", and a `.cmd` shim answers it with a
+    /// question): `Unsupported` while it runs, and the caller stops the
     /// process its own way, closing an input it exits on.
     pub fn ask_to_stop(&self) -> io::Result<()> {
         self.inner.ask_to_stop()

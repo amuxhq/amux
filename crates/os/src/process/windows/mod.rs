@@ -1085,13 +1085,13 @@ impl ProcessRef {
         Ok(())
     }
 
-    pub(super) fn ask_to_finish(&self) -> io::Result<()> {
+    pub(super) fn ask_to_stop(&self) -> io::Result<()> {
         if !self.alive() {
             return Ok(());
         }
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
-            "Windows has no way to ask a process without a window to finish",
+            "Windows has no way to ask a process without a window to stop",
         ))
     }
 
@@ -1159,13 +1159,6 @@ impl ProcessRef {
     pub(super) fn resume(&self) -> io::Result<()> {
         // SAFETY: resuming the process whose handle we own.
         self.nt(unsafe { NtResumeProcess(self.raw()) })
-    }
-
-    pub(super) fn ask_to_stop(&self) -> io::Result<()> {
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "Windows has no signal to ask a process to stop with",
-        ))
     }
 
     pub(super) fn reap(&self) -> io::Result<i32> {

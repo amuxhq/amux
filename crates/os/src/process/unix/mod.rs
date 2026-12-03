@@ -761,10 +761,6 @@ impl ProcessRef {
         self.kill()
     }
 
-    pub(super) fn ask_to_finish(&self) -> io::Result<()> {
-        self.signal(libc::SIGTERM).map(drop)
-    }
-
     #[cfg(feature = "async")]
     pub(super) async fn exited(&self) -> io::Result<()> {
         while self.alive() {

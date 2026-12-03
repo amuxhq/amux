@@ -325,7 +325,8 @@ fn a_refused_breakaway_is_tried_again_on_the_next_start() {
 }
 
 /// Windows has no signal to ask a process to stop with: the caller is told
-/// so, and the process runs on.
+/// so, and the process runs on. Once it has exited there is nothing to
+/// ask, as on Unix.
 #[test]
 fn asking_a_process_to_stop_is_unsupported() {
     let mut child = helper("sleep")
@@ -339,5 +340,8 @@ fn asking_a_process_to_stop_is_unsupported() {
     assert!(pinned.alive());
     pinned.kill().unwrap();
     assert_eq!(pinned.reap().unwrap(), 1, "TerminateProcess's exit code");
+    pinned
+        .ask_to_stop()
+        .expect("asking what has exited is no error");
     let _ = child.wait();
 }

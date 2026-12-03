@@ -712,7 +712,7 @@ impl Provider {
             Input::Stdin(stdin, finish) => {
                 tokio::spawn(async move { stdin.lock().await.take() });
                 if let (Finish::Signal, Some(process)) = (finish, &self.process) {
-                    let _ = process.ask_to_finish();
+                    let _ = process.ask_to_stop();
                 }
             }
             Input::Closed => {}
@@ -912,7 +912,7 @@ async fn watch(
                 // A reaped child can't be pinned, so this never signals a
                 // reused pid.
                 if let Ok(process) = os::process::ProcessRef::of_child(&child) {
-                    let _ = process.ask_to_finish();
+                    let _ = process.ask_to_stop();
                 }
             }
         }

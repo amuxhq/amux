@@ -2011,12 +2011,12 @@ pub struct SignInCodeView {
 }
 
 /// A bearer for the account service, borrowed from the profile's stored opaque
-/// session token.
+/// session token. It carries no expiry: the service alone knows when a
+/// session ends, and a `401` says it has.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub struct Bearer {
     pub bearer: String,
-    pub expires_at_ms: Option<i64>,
 }
 
 #[cfg(test)]

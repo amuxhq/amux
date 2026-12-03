@@ -633,11 +633,7 @@ impl EmbeddedRuntime {
             .edge(profile)?
             .session_token()
             .ok_or(EmbeddedError::SignedOut(profile))?;
-        // The service alone knows when a session ends; a 401 says it has.
-        Ok(Bearer {
-            bearer,
-            expires_at_ms: None,
-        })
+        Ok(Bearer { bearer })
     }
 
     /// Says whether a profile wants notifications, and the public key they

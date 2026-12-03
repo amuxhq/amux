@@ -265,7 +265,6 @@ final class RuntimeCoordinatorTests: XCTestCase {
             return XCTFail("ada's profile lends no bearer")
         }
         XCTAssertEqual(bearer.bearer, "amux_ada")
-        XCTAssertNil(bearer.expiresAtMs)
         let lent = await coordinator.bearer(for: AccountId("ada"))
         XCTAssertEqual(lent, "amux_ada")
     }

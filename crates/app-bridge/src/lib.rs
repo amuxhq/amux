@@ -1405,7 +1405,7 @@ impl AmuxRuntime {
         }
     }
 
-    /// A bearer for a profile's account, which the profile refreshes.
+    /// A bearer for a profile's account: its stored session token.
     fn access_token(&self, profile: &str) -> u64 {
         self.profile_act(profile, |embedded, profile| async move {
             Answered::from(embedded.access_token(profile).await)

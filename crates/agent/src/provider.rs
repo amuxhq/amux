@@ -43,6 +43,10 @@ use crate::{Family, dir};
 
 /// How long output still in flight is collected after the child exits.
 const TRAILING_OUTPUT: Duration = Duration::from_millis(300);
+/// How long a provider that closed its output cleanly has to exit by itself
+/// before it is asked to: one that closes stdout and then finishes its own
+/// shutdown should end with its own exit code, not one amux caused.
+const EXIT_GRACE: Duration = Duration::from_secs(2);
 /// The longest line a provider's output may hold, ending included. One
 /// Codex item can carry a turn's screenshots, tens of MiB; a line past this
 /// is a provider gone wrong, and reading it whole would only grow the
@@ -852,17 +856,27 @@ async fn acp_stderr(
     let _ = log.flush().await;
 }
 
+/// How a provider's output stopped being read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum OutputEnd {
+    /// The provider closed it: it may be finishing its own shutdown.
+    Closed,
+    /// It could not be read on (a line past the cap, a read error), or
+    /// nothing listens to what it says any more.
+    Broken,
+}
+
 /// Reads a provider's output, `what` naming it, until it ends or a line
 /// cannot be read, lines bounded by `max` ([`MAX_LINE`]): each line becomes
-/// the fact `fact` makes of it. The task ends with the reading, which
-/// [`watch`] takes as the provider having no more to say.
+/// the fact `fact` makes of it. The task ends with the reading, saying how,
+/// which [`watch`] takes as the provider having no more to say.
 fn read_output<R>(
     output: R,
     what: &'static str,
     max: usize,
     events: mpsc::Sender<ProviderEvent>,
     mut fact: impl FnMut(Vec<u8>) -> Fact + Send + 'static,
-) -> tokio::task::JoinHandle<()>
+) -> tokio::task::JoinHandle<OutputEnd>
 where
     R: tokio::io::AsyncRead + Unpin + Send + 'static,
 {
@@ -871,35 +885,41 @@ where
         loop {
             let line = match read_line(&mut output, max).await {
                 Some(Ok(line)) => line,
-                None => break,
+                None => return OutputEnd::Closed,
                 Some(Err(error)) => {
                     eprintln!("amux agent: reading {what}'s output: {error}");
-                    break;
+                    return OutputEnd::Broken;
                 }
             };
             if events.send(ProviderEvent::Fact(fact(line))).await.is_err() {
-                break;
+                return OutputEnd::Broken;
             }
         }
     })
 }
 
 /// Waits on a provider child until it exits, or is killed, and then says
-/// so. When its output's reading ends while it still runs, it is asked to
-/// finish: a provider whose output has ended, or could not be read on, can
-/// tell the agent nothing more, and its exit, with its own code, ends the
-/// incarnation. After the exit, what its readers still hold is collected
-/// for a moment; then they are stopped, as a straggler it left can hold a
-/// pipe open forever.
+/// so. A provider whose output has ended can tell the agent nothing more,
+/// so its exit, with its own code, must end the incarnation: when the
+/// output could not be read on, it is asked to finish at once; when it
+/// closed the output itself, it first has [`EXIT_GRACE`] to exit by
+/// itself. Where it can't be asked (Windows has no way to ask a windowless
+/// process), it is ended instead, or the incarnation would wait on it
+/// forever. After the exit, what its readers still hold is collected for a
+/// moment; then they are stopped, as a straggler it left can hold a pipe
+/// open forever.
 async fn watch(
     mut child: tokio::process::Child,
     member: Option<os::process::Member>,
     mut killed: oneshot::Receiver<()>,
-    mut reader: tokio::task::JoinHandle<()>,
+    mut reader: tokio::task::JoinHandle<OutputEnd>,
     stderr: Option<tokio::task::JoinHandle<()>>,
     events: mpsc::Sender<ProviderEvent>,
 ) {
     let mut reading = true;
+    let grace = tokio::time::sleep(Duration::MAX);
+    tokio::pin!(grace);
+    let mut in_grace = false;
     let status = loop {
         tokio::select! {
             status = child.wait() => break status,
@@ -907,29 +927,52 @@ async fn watch(
                 let _ = child.start_kill();
                 break child.wait().await;
             }
-            _ = &mut reader, if reading => {
+            end = &mut reader, if reading => {
                 reading = false;
-                // A reaped child can't be pinned, so this never signals a
-                // reused pid.
-                if let Ok(process) = os::process::ProcessRef::of_child(&child) {
-                    let _ = process.ask_to_stop();
+                if end.is_ok_and(|end| end == OutputEnd::Closed) {
+                    grace.as_mut().reset(tokio::time::Instant::now() + EXIT_GRACE);
+                    in_grace = true;
+                } else {
+                    ask_to_finish(&mut child);
                 }
+            }
+            _ = &mut grace, if in_grace => {
+                in_grace = false;
+                ask_to_finish(&mut child);
             }
         }
     };
     if let Some(member) = member {
         member.release().await;
     }
-    for mut reader in [reading.then_some(reader), stderr].into_iter().flatten() {
-        if tokio::time::timeout(TRAILING_OUTPUT, &mut reader)
+    if reading
+        && tokio::time::timeout(TRAILING_OUTPUT, &mut reader)
             .await
             .is_err()
-        {
-            reader.abort();
-        }
+    {
+        reader.abort();
+    }
+    if let Some(mut stderr) = stderr
+        && tokio::time::timeout(TRAILING_OUTPUT, &mut stderr)
+            .await
+            .is_err()
+    {
+        stderr.abort();
     }
     let (code, signal) = exit_status(status.ok());
     let _ = events.send(ProviderEvent::Exited { code, signal }).await;
+}
+
+/// Asks a running provider child to finish, or ends it where it can't be
+/// asked.
+fn ask_to_finish(child: &mut tokio::process::Child) {
+    // A reaped child can't be pinned, so this never signals a reused pid.
+    let Ok(process) = os::process::ProcessRef::of_child(child) else {
+        return;
+    };
+    if process.ask_to_stop().is_err() {
+        let _ = child.start_kill();
+    }
 }
 
 fn closed() -> io::Error {
@@ -1367,6 +1410,61 @@ mod tests {
         watching.await.unwrap();
         assert_eq!(said, [b"ab".to_vec()]);
         assert_eq!(exited, (None, Some(15)), "ended by SIGTERM");
+    }
+
+    /// Watches a shell running `script` as a provider and returns how it
+    /// exited, and how long after the start the exit was told.
+    #[cfg(unix)]
+    async fn watched_exit(script: &str) -> ((Option<i32>, Option<i32>), std::time::Duration) {
+        let started = std::time::Instant::now();
+        let mut child = tokio::process::Command::new("sh")
+            .args(["-c", script])
+            .stdout(std::process::Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let stdout = child.stdout.take().unwrap();
+        let (events, mut heard) = tokio::sync::mpsc::channel(8);
+        let reader = super::read_output(stdout, "the test", 64, events.clone(), |line| {
+            interpret::Fact {
+                channel: interpret::Channel::Rpc,
+                payload: line,
+            }
+        });
+        let (_kill, killed) = tokio::sync::oneshot::channel();
+        let watching = tokio::spawn(super::watch(child, None, killed, reader, None, events));
+        let exited = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+            loop {
+                match heard.recv().await.expect("the watcher says the exit") {
+                    super::ProviderEvent::Fact(_) => {}
+                    super::ProviderEvent::Exited { code, signal } => break (code, signal),
+                    other => panic!("{other:?}"),
+                }
+            }
+        })
+        .await
+        .expect("the provider's exit is told");
+        watching.await.unwrap();
+        (exited, started.elapsed())
+    }
+
+    /// A provider that closes its output and then finishes its own
+    /// shutdown ends with its own exit code, not a signal amux sent.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_provider_that_closes_its_output_may_exit_by_itself() {
+        let (exited, _) = watched_exit("printf 'bye\\n'; exec >&-; sleep 0.3; exit 3").await;
+        assert_eq!(exited, (Some(3), None));
+    }
+
+    /// One that closes its output and then lingers is asked to finish once
+    /// its grace is over, so the incarnation does not wait on it forever.
+    #[cfg(unix)] // Unix only by nature: SIGTERM; Windows ends it instead
+    #[tokio::test]
+    async fn a_provider_that_closes_its_output_and_lingers_is_asked_to_finish() {
+        let (exited, after) = watched_exit("exec >&-; exec sleep 30").await;
+        assert_eq!(exited, (None, Some(15)), "ended by SIGTERM");
+        assert!(after >= super::EXIT_GRACE, "asked only after its grace");
     }
 
     /// A line longer than the cap is refused rather than read on without

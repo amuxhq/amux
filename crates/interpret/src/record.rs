@@ -743,6 +743,7 @@ fn effect_record(alias: &Alias, kind: wire::Kind, effect: &Effect) -> Value {
             "attachments": attachments.len(),
         }),
         Effect::Exit { .. } => json!({ "effect": "exit" }),
+        Effect::Unstarted { .. } => json!({ "effect": "unstarted" }),
         Effect::Log { line } => json!({ "effect": "log", "bytes": line.len() }),
         Effect::WriteBlob { bytes, .. } => json!({ "effect": "write_blob", "bytes": bytes.len() }),
         Effect::UserMessage {
@@ -770,12 +771,12 @@ fn effect_record(alias: &Alias, kind: wire::Kind, effect: &Effect) -> Value {
         Effect::AcpPrompt {
             request,
             attachments,
+            ..
         } => json!({
             "effect": "acp_prompt",
             "bytes": request.len(),
             "shape": json_shape(alias, kind, request),
             "attachments": attachments.len(),
         }),
-        Effect::AcpReopen => json!({ "effect": "acp_reopen" }),
     }
 }

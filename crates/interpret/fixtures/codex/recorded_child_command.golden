@@ -1,6 +1,9 @@
 ## 0 initial
 snapshot capabilities stops_job resumable sends_now images forks
 snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] approval=? context=? plan=? usage=? servers=[]
+## 2 recorded 1: fact Rpc "{\"id\":\"agent-initialize\",\"result\":{\"codexHome\":\"<MACHINE_PATH>\",\"pla…
+effect write "{\"method\":\"initialized\"}"
+effect write "{\"id\":\"agent-thread\",\"method\":\"thread/start\",\"params\":{}}"
 ## 6 recorded 5: fact Rpc method=account/updated
 snapshot STARTING queue=[] working_on=- at=1794830997932 conversation=? model_name=? sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=? context=? plan=? usage=? servers=[]
 ## 8 recorded 7: fact Rpc "{\"id\":\"agent-thread\",\"result\":{\"activePermissionProfile\":{\"extends\":n…

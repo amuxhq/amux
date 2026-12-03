@@ -646,30 +646,36 @@ sandbox and reviewer its permission names, and its effort, each a
 server added as `--config mcp_servers.amux.command=…` and
 `--config mcp_servers.amux.args=…`, and speaks JSON lines on the child's
 stdin and stdout, one JSON-RPC message per line, on every OS. A line may be
-up to 128 MiB, since one item can carry a turn's screenshots. It performs
-the handshake itself, every message a `codex_protocol` value: `initialize`
-(client `amux`, experimental API on), `initialized`, then `thread/start` (id
-`agent-thread`), or for a later incarnation `thread/resume` (id
-`agent-resume`) with the thread id from `private/provider-session` and
+up to 128 MiB, since one item can carry a turn's screenshots. The agent
+tells the interpreter the thread id saved in `private/provider-session` (a
+fact of its own, `interpret::Launch`, before anything the server says) and
+sends `initialize` (client `amux`, experimental API on), every message a
+`codex_protocol` value. The interpreter does the rest of the opening from
+`initialize`'s answer: `initialized`, then `thread/start` (id
+`agent-thread`) on the spec's model with the approval, sandbox and reviewer
+its permission names, `thread/fork` of the parent's thread for a forked
+agent's first incarnation, or for a later incarnation `thread/resume` (id
+`agent-resume`) of the thread it knows, else the saved one, with
 `excludeTurns`, as Codex's own app resumes, so a long thread's history never
-has to fit one message; both carry the spec's working directory and model. A
-server that exits before it answers ends the incarnation with its exit code;
-one that runs but has not answered `initialize` 60 seconds after it was sent
-(`CODEX_HANDSHAKE_WAIT`, on the agent's clock) is killed, and the
-incarnation ends as one that could not start, saying so. A line longer than
-128 MiB ends the reading, as does the end of the server's output; either
-while the server still runs asks it to finish (SIGTERM on Unix), and its
-exit then ends the incarnation.
+has to fit one message; each carries the spec's working directory. A server
+that exits before it answers ends the incarnation with its exit code; one
+that runs but has not answered `initialize` 60 seconds after the first tick
+the interpreter hears (`interpret::codex::INITIALIZE_WAIT_MS`, on the
+agent's clock through the interpreter's wake timer) is closed, then killed
+if it lingers, and the incarnation ends as one that could not start, saying
+so. A line longer than 128 MiB ends the reading, as does the end of the
+server's output; either while the server still runs asks it to finish
+(SIGTERM on Unix), and its exit then ends the incarnation.
 A resume Codex refuses because the thread is archived is answered by the
 interpreter with `thread/unarchive` and a second resume; one refused because
 the thread's history is gone ("no rollout found") draws a notice and starts
 a new thread (`amux-fresh-thread`), which becomes the agent's conversation.
 A killed agent's server, told to finish by its tether, can take seconds to
 exit and holds the thread until it does, refusing the next incarnation's
-resume ("thread … already has an active writer"); the agent asks again every
-quarter of a second for up to 30 seconds before it hands the refusal on, and
-a refusal handed on ends the incarnation with Codex's words rather than
-leave it starting. The interpreter names the agent's conversation, as it
+resume ("thread … already has an active writer"); the interpreter asks
+again a quarter of a second later, by its wake timer, for up to 30 seconds
+after it first asked, and a refusal after that ends the incarnation with
+Codex's words rather than leave it starting. The interpreter names the agent's conversation, as it
 names Claude's session (`ProviderSession`), and the agent writes it to
 `private/provider-session`: the thread a `thread/start` answers with, the
 thread a `/clear` starts (the interpreter's `thread/start`, ids
@@ -683,7 +689,7 @@ so Codex's own app, reading the thread from disk, shows the name amux does.
 An agent nobody named has its thread left unnamed until its title comes, and
 the thread then takes the title ([INTERPRETERS](INTERPRETERS.md)). Every
 message the server sends is a fact; the interpreter writes every request
-after the handshake with ids of its own (`amux-<n>`). A turn whose prompt
+after the opening with ids of its own (`amux-<n>`). A turn whose prompt
 carries attachments has them appended to its input, each as the element text
 the model reads (naming it and where it is), and an image then also as a
 local image at its blob's path, so the model can tell which attached image

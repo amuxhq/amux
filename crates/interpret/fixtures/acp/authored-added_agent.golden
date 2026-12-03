@@ -2,6 +2,7 @@
 snapshot capabilities resumable passes_unknown_commands
 snapshot STARTING queue=[] working_on=- at=1800000000000 conversation=? model_name=? sign_in=? background=? asks=[] context=? plan=?
 ## 1 fact {"channel":"rpc","json":{"id":"agent-initialize","jsonrpc":"2.0","result":{"agentCapabilities":{"loadSession":true},"protocolVersion":1}}}
+effect write "{\"id\":\"agent-session\",\"jsonrpc\":\"2.0\",\"method\":\"session/new\",\"params\":{\"cwd\":\"\",\"mcpServers\":[]}}"
 ## 2 fact {"channel":"rpc","json":{"id":"agent-session","jsonrpc":"2.0","result":{"modes":{"availableModes":[{"id":"ask","name":"Ask"},{"id":"code","name":"Code"}],"currentModeId":"ask"},"sessionId":"s1"}}}
 effect session "s1"
 effect catalogue b2573d51 models=[] commands=0 permissions=[] modes=[ask,code]

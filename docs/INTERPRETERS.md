@@ -41,7 +41,7 @@ which are whatever the tool wrote, and a tool server's form content; small
 `Deserialize` structs read the fields an interpreter needs out of them.
 `just typed-provider-check`, part of `just premerge`, fails on `json!`, a field
 looked up by name or bytes parsed into a `serde_json::Value` anywhere else
-in the interpreters or the agent's provider handshake.
+in the interpreters or the agent's provider module.
 
 ## The interface
 
@@ -78,8 +78,8 @@ in order: write bytes to the provider (`ProviderWrite`), reply to an input
 (`Inject`), send Claude a user message (`UserMessage`), send a Codex turn whose input carries attachments
 (`CodexTurnInput`), send an ACP prompt whose content carries attachments
 (`AcpPrompt`), save the provider's session or thread id for the next incarnation
-(`ProviderSession`), log a line for amux's developers (`Log`), write a blob an item refers to (`WriteBlob`), or end the
-process (`Exit`).
+(`ProviderSession`), log a line for amux's developers (`Log`), write a blob an item refers to (`WriteBlob`), end the
+process (`Exit`), or end it as one whose provider never answered what opens its conversation (`Unstarted`).
 
 ## Idle compaction
 
@@ -760,10 +760,13 @@ their items, requests that ask the person something, and responses to the
 requests the interpreter sent, read as the response type of the request they
 answer.
 
-- **Requests.** The agent process performs the handshake; the interpreter
-  reads the thread from its answer or from `thread/started`, and from then on
-  writes every request with ids of its own (`amux-<n>`), so each
-  acknowledgement is matched to what it acknowledges.
+- **Requests.** The agent process sends `initialize`; the interpreter
+  opens the thread from its answer (`thread/start`, `thread/fork` or
+  `thread/resume`, see [the agent process](AGENT_PROCESS.md#codex)),
+  asking again while another server holds it, reads the thread from the
+  answer or from `thread/started`, and from then on writes every request
+  with ids of its own (`amux-<n>`), so each acknowledgement is matched to
+  what it acknowledges.
 - **Permissions and modes.** Codex has two settings of its own, when to
   ask and how tightly commands are sandboxed, plus who answers approvals
   (the person, or its `auto_review` model). The catalogue names four
@@ -774,10 +777,10 @@ answer.
   catalogue value, and the next `turn/start` carries the settings it names
   (a mode with the model and effort in force); any other value is refused.
   The snapshot reports the named permission, absent when the settings match
-  none (custom), the mode, and the raw settings, read from the handshake's
+  none (custom), the mode, and the raw settings, read from the opening's
   thread answer and from every `thread/settings/updated`. A mode chosen when
   the agent was created is set by its first turn.
-- **The thread's name.** When the handshake's thread answer arrives, in
+- **The thread's name.** When the opening's thread answer arrives, in
   every incarnation, the interpreter names the thread with the agent's name
   from the spec (`thread/name/set`, ids `amux-name-<n>`), and again on the
   `rename` frame the daemon sends when the agent is renamed, so Codex's own
@@ -1055,18 +1058,26 @@ cap keeps its first cap's worth and ends in "…". A turn's end settles every ca
 still running, and an update the agent sends afterwards for a call it
 settled is dropped rather than opening a blank running row.
 
-**Handshake and reopening.** The agent process sends `initialize` and the
-session request under fixed ids (`INITIALIZE_REQUEST`,
-`NEW_SESSION_REQUEST`, `RESUME_REQUEST`, `LOAD_REQUEST`) and reads the
-answers as facts like everything else. `opening` picks how a new process
-opens the saved session: `session/resume` where offered, else
-`session/load`; a new session only when none is saved. A fresh
+**Opening and reopening.** The agent process tells the interpreter what
+it launched (`Launch`: the session the last incarnation saved, the blob
+folder, amux's tool server) and sends `initialize` under a fixed id
+(`INITIALIZE_REQUEST`); its answer is a fact like everything else. From
+it the interpreter checks the agent speaks amux's version of ACP, and
+sends the session request under fixed ids of its own
+(`NEW_SESSION_REQUEST`, `RESUME_REQUEST`, `LOAD_REQUEST`), as `opening`
+picks how a new process opens the agent's session, the one it knows or
+else the one saved: `session/resume` where offered, else `session/load`;
+a fork of the parent's session for a forked agent's first process where
+the agent offers `session/fork`; a new session only when there is none to
+reopen. Each request of the opening has 60 seconds (`ANSWER_WAIT_MS`,
+from the first tick heard for `initialize`) to be answered, after which
+the agent is unstarted (`Unstarted`) in words naming the request. A fresh
 conversation is never passed off as a reopened one: an agent offering
 neither cannot continue a conversation in a new process, so `holds` reports
 it (`unresumable`) once it has a session and it never suspends, and should
 its process end anyway, the next one exits at its `initialize` answer
-(`Opening::Unresumable`) with `UNRESUMABLE` as the cause, and the agent
-process sends no session request. Likewise a refused resume or load ends the
+(`Opening::Unresumable`) with `UNRESUMABLE` as the cause, and sends no
+session request. Likewise a refused resume or load ends the
 incarnation and opens nothing in its place, so an agent's session never
 changes under it. A refused or unreadable `initialize`, a refused session,
 or a new session's answer naming no session, ends the incarnation with the
@@ -1074,24 +1085,24 @@ agent's words, except a session refused `AUTH_REQUIRED`: the agent does not
 end but waits, idle and signed out (the snapshot's sign-in and a blocked
 notice say so, as for Claude), holding every prompt and message in its
 queue. Each prompt that arrives while it waits asks again, one ask at a
-time, by an `AcpReopen` effect; a prompt that arrives while an ask is in
-flight has it asked once more if refused, since the person may have signed
-in after it went. The agent process sends the very request it was refused, so a refused resume or load is asked again as itself and never
-becomes a new session. Once the session opens, the agent is signed in and
+time; a prompt that arrives while an ask is in flight has it asked once
+more if refused, since the person may have signed in after it went. The
+interpreter sends the very request that was refused, so a refused resume
+or load is asked again as itself and never becomes a new session. Once the session opens, the agent is signed in and
 the queue drains in order. The agent's host takes the sign-in its agents
 meet as its word on the provider (a conversation's newer than the helper's
 last ask), and publishes its entry as soon as an ingest step brings an ACP
 snapshot whose sign-in disagrees with it.
 
 **What the agent process does.** It starts the agent's command and
-arguments over stdio, sends `initialize` (elicitation forms and links, no
-files or terminals) and the session request `opening` picks, each new,
-resumed or loaded session given amux's tool server as a stdio MCP entry
-and, where the agent takes more folders, the agent's blob folder. A
-prompt with attachments is an `AcpPrompt` effect: the agent process puts
-each attachment's element at its place in the text, then an image's bytes
-as an image block and a file's contents as an embedded resource where
-`initialize` said the prompt takes them. The interpreter refuses an image
+arguments over stdio and sends `initialize` (elicitation forms and links,
+no files or terminals). Each session the interpreter opens is given amux's
+tool server as a stdio MCP entry and, where the agent takes more folders,
+the agent's blob folder. A prompt with attachments is an `AcpPrompt`
+effect, carrying what `initialize` said the prompt takes: the agent
+process puts each attachment's element at its place in the text, then an
+image's bytes as an image block and a file's contents as an embedded
+resource where the agent takes them. The interpreter refuses an image
 at once for an agent that said it takes none (Grok before 1.0.89,
 `grok-image`); the answer is read again from each process, as it changes
 with the agent's version. A line the agent writes on stderr reaches the
@@ -1220,7 +1231,7 @@ The messages themselves are in the protocol crates, described with these in
 |---|---|---|
 | [`agent::claude`](../crates/agent/src/claude.rs) | Hosting Claude Code: launch settings and the environment scrub (`launch`), and whether a session exists to resume (`history`) | The agent process |
 | [`agent::provider`](../crates/agent/src/provider.rs) | Starting each provider child; Claude, the Codex app server and ACP agents on its stdin and stdout, each message a line carried as bytes | The agent process, and the catalogue probe |
-| [`agent::acp`](../crates/agent/src/acp.rs) | Hosting an ACP agent over its stdio: the handshake's requests, opening, resuming or loading its session, prompts with their attachments as content blocks, amux's tool server as an MCP entry | The agent process, and the catalogue helper (`amux internal catalogue`), which sends `initialize` only |
+| [`agent::acp`](../crates/agent/src/acp.rs) | Hosting an ACP agent over its stdio: `initialize`, and prompts with their attachments as content blocks | The agent process, and the catalogue helper (`amux internal catalogue`), which sends `initialize` only |
 
 ## Recordings and re-recording
 

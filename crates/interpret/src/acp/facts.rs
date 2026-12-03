@@ -447,6 +447,9 @@ fn update_steps_plan(raw: &Value) -> Option<Vec<(String, i32)>> {
 
 impl State {
     pub(super) fn fact(&mut self, emit: &mut Emit, fact: Fact) {
+        if let Some(launch) = crate::Launch::of(&fact) {
+            return self.launched(launch);
+        }
         if fact.channel == Channel::Agent
             && let Ok(super::Stderr { stderr }) = serde_json::from_slice(&fact.payload)
         {
@@ -1367,7 +1370,12 @@ impl State {
         }
     }
 
+    /// The agent answered `initialize`: unless it refused, or speaks another
+    /// version of ACP, or cannot reopen the conversation, its session is
+    /// opened. Every way out ends the incarnation, since no session would
+    /// ever open and the agent would wait for good.
     fn initialized(&mut self, emit: &mut Emit, result: Result<Value, RpcError>) {
+        self.start = super::opening::Start::Done;
         let init = match result {
             Ok(result) => serde_json::from_value::<InitializeResponse>(result),
             Err(error) => {
@@ -1376,8 +1384,6 @@ impl State {
                 });
             }
         };
-        // The agent process opens no session on an answer it cannot read
-        // either, so the agent would wait for good.
         let Ok(init) = init else {
             return emit.effect(Effect::Exit {
                 cause: format!(
@@ -1386,18 +1392,8 @@ impl State {
                 ),
             });
         };
-        // An agent may answer with an older version than amux's, whose
-        // messages amux cannot be sure to read; the agent process opens no
-        // session for it either.
-        if init.protocol_version != acp_protocol::client::PROTOCOL_VERSION {
-            return emit.effect(Effect::Exit {
-                cause: format!(
-                    "{} speaks version {} of the Agent Client Protocol; amux speaks version {}",
-                    self.agent,
-                    init.protocol_version,
-                    acp_protocol::client::PROTOCOL_VERSION
-                ),
-            });
+        if let Err(cause) = super::speaks(&self.agent, &init) {
+            return emit.effect(Effect::Exit { cause });
         }
         if self.quirks().context_in_update_meta {
             self.learn_windows(grok::windows_at_start(init.meta.as_ref()));
@@ -1405,9 +1401,7 @@ impl State {
         self.reopens = Some(super::Reopens::of(&init));
         self.takes = Some(super::Takes::of(&init));
         self.say_capabilities();
-        // A conversation this process cannot reopen ends here; the agent
-        // process sends no session request for it.
-        if super::opening(&init, self.session_id.as_deref()) == super::Opening::Unresumable {
+        if self.opening(&init) == super::Opening::Unresumable {
             return emit.effect(Effect::Exit {
                 cause: super::UNRESUMABLE.to_owned(),
             });
@@ -1425,6 +1419,7 @@ impl State {
                 self.sign_in = Some(signed(wire::SignInState::SignedOut));
             }
         }
+        self.open_session(emit, &init);
     }
 
     /// The agent opened the session, or refused to. A refusal ends the
@@ -1434,6 +1429,7 @@ impl State {
     /// The session id never changes under an agent, so nothing keyed by the
     /// agent's ids (its calls, its requests) needs the session in its key.
     fn session_opened(&mut self, emit: &mut Emit, id: &str, result: Result<Value, RpcError>) {
+        self.start = super::opening::Start::Done;
         let reopened = id != NEW_SESSION_REQUEST;
         // A new session where a conversation was had: the agent process
         // lost the conversation's id, and a fresh conversation is never

@@ -267,7 +267,6 @@ impl<I: Interpreter> Driver<I> {
             &self.spec,
             &self.dir,
             channels.provider_tx.clone(),
-            self.clock.clone(),
             self.family.clone(),
         )
         .await
@@ -403,12 +402,6 @@ impl<I: Interpreter> Driver<I> {
             }
             ProviderEvent::Exited { code, signal } => {
                 self.feed(Input::ProviderExited { code, signal }).await
-            }
-            ProviderEvent::Unstarted(why) => {
-                if let Some(provider) = &mut self.provider {
-                    provider.kill();
-                }
-                self.feed(Input::ProviderUnstarted { why }).await;
             }
         }
     }

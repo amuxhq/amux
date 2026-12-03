@@ -21,11 +21,10 @@ use std::time::Duration;
 use base64::Engine as _;
 use claude_protocol::stream as claude_stream;
 use codex_protocol::client::{
-    Capabilities, ClientInfo, InitializeParams, InjectedContent, InjectedItem, ThreadForkParams,
-    ThreadResumeParams, ThreadStartParams,
+    Capabilities, ClientInfo, InitializeParams, InjectedContent, InjectedItem,
 };
 use codex_protocol::items::{LocalImageInput, UserInput};
-use codex_protocol::{ClientMessage, ClientNotification, ClientRequest, RequestId, ServerMessage};
+use codex_protocol::{ClientMessage, ClientRequest, RequestId};
 use interpret::{Channel, Effect, Fact};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::ChildStdin;
@@ -36,30 +35,11 @@ use crate::{Family, dir};
 
 /// How long output still in flight is collected after the child exits.
 const TRAILING_OUTPUT: Duration = Duration::from_millis(300);
-/// The request ids of the agent's own Codex handshake; the interpreter's
-/// requests are numbered amux-N.
-const CODEX_INITIALIZE: &str = "agent-initialize";
-const CODEX_THREAD: &str = interpret::codex::THREAD_REQUEST;
-/// How long an ACP agent has to answer each request of its handshake:
-/// long enough for an agent that loads a lot at its start, or reaches a
-/// slow network for its sign-in.
-pub const ACP_HANDSHAKE_WAIT: Duration = Duration::from_secs(60);
-/// How long Codex's app server has to answer the agent's `initialize`, so a
-/// server that runs but never answers does not leave the agent starting
-/// for good. Codex answers in well under a second; the rest is room for a
-/// slow machine's first start.
-pub const CODEX_HANDSHAKE_WAIT: Duration = Duration::from_secs(60);
 /// The longest line a provider's output may hold, ending included. One
 /// Codex item can carry a turn's screenshots, tens of MiB; a line past this
 /// is a provider gone wrong, and reading it whole would only grow the
 /// agent's memory until something gave.
 pub(crate) const MAX_LINE: usize = 128 * 1024 * 1024;
-/// How long a resume keeps asking for a thread another Codex server still
-/// writes. A killed agent's server is told to finish by its tether, but
-/// Codex can take seconds to exit and holds the thread until it does.
-const CODEX_WRITER_WAIT: Duration = Duration::from_secs(30);
-/// The pause before asking again for a thread another server holds.
-const CODEX_WRITER_RETRY: Duration = Duration::from_millis(250);
 
 /// A child's exit code and the signal that ended it, from its status; both
 /// None when waiting on it failed.
@@ -86,10 +66,6 @@ pub enum ProviderEvent {
         path: PathBuf,
         error: io::Error,
     },
-    /// The provider runs but never got going, in these words: an ACP agent
-    /// that did not answer its handshake in time. The host kills it and
-    /// ends the incarnation as for one that could not be started.
-    Unstarted(String),
 }
 
 /// Writes the provider's state to `path` in private/, and reports the
@@ -124,7 +100,7 @@ pub enum ProviderError {
     Io(#[from] io::Error),
 }
 
-/// A plain child's stdin, shared with the handshake that writes first.
+/// A plain child's stdin, shared with the task that closes it.
 type Stdin = Arc<tokio::sync::Mutex<Option<ChildStdin>>>;
 
 /// How a plain child is asked to finish, beside the end of its input.
@@ -154,13 +130,6 @@ pub struct Provider {
     session: String,
     dir: PathBuf,
     events: mpsc::Sender<ProviderEvent>,
-    /// What an ACP agent's prompts may carry, as its `initialize` answer
-    /// said; None for the other kinds.
-    takes: Option<Arc<std::sync::Mutex<crate::acp::Takes>>>,
-    /// An ACP agent's: the request that opened its session, as the
-    /// handshake sent it, which the interpreter has sent again once a
-    /// person may have signed in ([`Effect::AcpReopen`]).
-    acp_opening: Option<Arc<std::sync::Mutex<Option<Vec<u8>>>>>,
 }
 
 /// A plain child started into the agent's family: the child, its place in
@@ -233,13 +202,12 @@ impl Provider {
         spec: &AgentSpec,
         dir: &Path,
         events: mpsc::Sender<ProviderEvent>,
-        clock: Arc<dyn crate::clock::Clock>,
         family: Family,
     ) -> Result<Self, ProviderError> {
         match wire::Kind::try_from(spec.kind) {
             Ok(wire::Kind::Claude) => Self::spawn_claude(spec, dir, events, family).await,
-            Ok(wire::Kind::Codex) => Self::spawn_codex(spec, dir, events, clock, family).await,
-            Ok(wire::Kind::Acp) => Self::spawn_acp(spec, dir, events, clock, family).await,
+            Ok(wire::Kind::Codex) => Self::spawn_codex(spec, dir, events, family).await,
+            Ok(wire::Kind::Acp) => Self::spawn_acp(spec, dir, events, family).await,
             Ok(wire::Kind::Unspecified) | Err(_) => {
                 unreachable!("run refuses any other kind")
             }
@@ -348,8 +316,6 @@ impl Provider {
             session,
             dir: dir.to_owned(),
             events,
-            takes: None,
-            acp_opening: None,
         };
         // Claude reports nothing until it is asked; its answer is what says
         // it takes input. amux's interrupt ends the turn and leaves
@@ -379,21 +345,18 @@ impl Provider {
     }
 
     /// Codex: one app server per agent, on stdio (`app-server --listen
-    /// stdio://`), with the agent as its one client. The agent does the
-    /// handshake (initialize, initialized, then thread/start or, for a later
-    /// incarnation, thread/resume); every message the server sends the agent
-    /// is a fact, and the interpreter writes everything after the handshake.
+    /// stdio://`), with the agent as its one client. The agent process
+    /// tells the interpreter the thread the last incarnation saved and
+    /// sends `initialize`; every message the server sends is a fact, and
+    /// the interpreter writes everything after `initialize`, the thread's
+    /// opening included.
     ///
-    /// The server has [`CODEX_HANDSHAKE_WAIT`] on `clock` to answer
-    /// `initialize`; one that runs but never answers is reported unstarted,
-    /// and the host kills it. When the server's output ends, or cannot be
-    /// read on, while it still runs, it is asked to finish, and its exit
-    /// then ends the incarnation.
+    /// When the server's output ends, or cannot be read on, while it still
+    /// runs, it is asked to finish, and its exit then ends the incarnation.
     async fn spawn_codex(
         spec: &AgentSpec,
         dir: &Path,
         events: mpsc::Sender<ProviderEvent>,
-        clock: Arc<dyn crate::clock::Clock>,
         family: Family,
     ) -> Result<Self, ProviderError> {
         let session_path = dir.join(dir::PRIVATE).join(dir::PROVIDER_SESSION);
@@ -423,13 +386,15 @@ impl Provider {
         )));
         let mut stdout = BufReader::new(child.stdout.take().expect("stdout is piped"));
 
-        let (initialized, on_initialized) = oneshot::channel();
+        // Told before anything the server says, as the queue keeps order.
+        let launch = interpret::Launch {
+            conversation: thread,
+            ..Default::default()
+        };
+        let _ = events.send(ProviderEvent::Fact(launch.fact())).await;
         let (ended, on_ended) = oneshot::channel::<()>();
-        let (held, mut on_held) = mpsc::unbounded_channel::<()>();
         let lines = events.clone();
-        let writer_wait = tokio::time::Instant::now() + CODEX_WRITER_WAIT;
         let reader = tokio::spawn(async move {
-            let mut initialized = Some(initialized);
             loop {
                 let line = match read_line(&mut stdout, MAX_LINE).await {
                     Some(Ok(line)) => line,
@@ -439,33 +404,6 @@ impl Provider {
                         break;
                     }
                 };
-                let decoded = codex_protocol::decode(&line);
-                // The previous incarnation's server still writes the thread:
-                // ask again until it lets go, rather than hand the refusal
-                // on, which ends the incarnation.
-                if let Ok(ServerMessage::Response {
-                    id: RequestId::String(id),
-                    result: Err(error),
-                    ..
-                }) = &decoded
-                    && (id == CODEX_THREAD || id == interpret::codex::RESUME_REQUEST)
-                    && error.message.contains("active writer")
-                    && tokio::time::Instant::now() < writer_wait
-                    && held.send(()).is_ok()
-                {
-                    continue;
-                }
-                let answer = match decoded {
-                    Ok(ServerMessage::Response { id, .. }) => Some(id),
-                    Ok(ServerMessage::Unknown(unknown)) => unknown.id,
-                    _ => None,
-                };
-                if let Some(RequestId::String(id)) = answer
-                    && id == CODEX_INITIALIZE
-                    && let Some(initialized) = initialized.take()
-                {
-                    let _ = initialized.send(());
-                }
                 let fact = Fact {
                     channel: Channel::Rpc,
                     payload: line,
@@ -512,107 +450,28 @@ impl Provider {
             let _ = exited.send(ProviderEvent::Exited { code, signal }).await;
         });
 
-        let handshake = stdin.clone();
-        let cwd = spec.cwd.clone();
-        let model = spec
-            .config
-            .as_ref()
-            .and_then(|config| config.settings.as_ref()?.model.clone());
-        let fork = codex_fork(spec);
-        let unanswered = events.clone();
-        tokio::spawn(async move {
-            let initialize = ClientMessage::request(
-                RequestId::String(CODEX_INITIALIZE.into()),
-                ClientRequest::Initialize(InitializeParams {
-                    client_info: ClientInfo {
-                        name: "amux".into(),
-                        title: None,
-                        version: crate::VERSION.into(),
-                        extra: Default::default(),
-                    },
-                    capabilities: Some(Capabilities {
-                        experimental_api: Some(true),
-                        opt_out_notification_methods: interpret::codex::DROPPED_NOTIFICATIONS
-                            .iter()
-                            .map(|method| (*method).to_owned())
-                            .collect(),
-                        extra: Default::default(),
-                    }),
+        let initialize = ClientMessage::request(
+            RequestId::String(interpret::codex::INITIALIZE_REQUEST.into()),
+            ClientRequest::Initialize(InitializeParams {
+                client_info: ClientInfo {
+                    name: "amux".into(),
+                    title: None,
+                    version: crate::VERSION.into(),
+                    extra: Default::default(),
+                },
+                capabilities: Some(Capabilities {
+                    experimental_api: Some(true),
+                    opt_out_notification_methods: interpret::codex::DROPPED_NOTIFICATIONS
+                        .iter()
+                        .map(|method| (*method).to_owned())
+                        .collect(),
                     extra: Default::default(),
                 }),
-            );
-            let deadline = clock.sleep_until(
-                clock
-                    .now_ms()
-                    .saturating_add(CODEX_HANDSHAKE_WAIT.as_millis() as i64),
-            );
-            // A server that ends first ends the incarnation with its exit.
-            let answered = async {
-                write_line(&handshake, &codex_protocol::encode(&initialize))
-                    .await
-                    .is_ok()
-                    && on_initialized.await.is_ok()
-            };
-            let answered = tokio::select! {
-                answered = answered => answered,
-                () = deadline => {
-                    let why = format!(
-                        "Codex did not answer initialize within {} seconds",
-                        CODEX_HANDSHAKE_WAIT.as_secs()
-                    );
-                    let _ = unanswered.send(ProviderEvent::Unstarted(why)).await;
-                    return;
-                }
-            };
-            if !answered {
-                return;
-            }
-            // The resume leaves the turns out, as Codex's own app does: a
-            // long thread's whole history can outgrow one message, and the
-            // interpreter needs only the thread.
-            let start = match thread {
-                Some(thread_id) => ClientMessage::request(
-                    RequestId::String(interpret::codex::RESUME_REQUEST.into()),
-                    ClientRequest::ThreadResume(ThreadResumeParams {
-                        thread_id,
-                        cwd: Some(cwd),
-                        model,
-                        exclude_turns: Some(true),
-                        ..Default::default()
-                    }),
-                ),
-                // A forked agent's first thread is a copy of its parent's,
-                // answered as a new thread is, so it is the conversation
-                // the next incarnation resumes.
-                None => match fork {
-                    Some(fork) => ClientMessage::request(
-                        RequestId::String(CODEX_THREAD.into()),
-                        ClientRequest::ThreadFork(ThreadForkParams {
-                            cwd: Some(cwd),
-                            ..fork
-                        }),
-                    ),
-                    None => ClientMessage::request(
-                        RequestId::String(CODEX_THREAD.into()),
-                        ClientRequest::ThreadStart(ThreadStartParams {
-                            cwd: Some(cwd),
-                            model,
-                            ..Default::default()
-                        }),
-                    ),
-                },
-            };
-            let initialized = ClientMessage::notification(ClientNotification::Initialized(()));
-            let _ = write_line(&handshake, &codex_protocol::encode(&initialized)).await;
-            let start = codex_protocol::encode(&start);
-            let _ = write_line(&handshake, &start).await;
-            while on_held.recv().await.is_some() {
-                tokio::time::sleep(CODEX_WRITER_RETRY).await;
-                if write_line(&handshake, &start).await.is_err() {
-                    break;
-                }
-            }
-        });
+                extra: Default::default(),
+            }),
+        );
+        // A server that cannot take it ends the incarnation with its exit.
+        let _ = write_line(&stdin, &codex_protocol::encode(&initialize)).await;
 
         Ok(Self {
             input: Input::Stdin(stdin, Finish::EndOfInput),
@@ -622,37 +481,29 @@ impl Provider {
             session: String::new(),
             dir: dir.to_owned(),
             events,
-            takes: None,
-            acp_opening: None,
         })
     }
 
     /// An ACP agent: its command and arguments in the agent's folder, over
     /// stdio pipes, in the family and with the environment scrubbed as
-    /// Claude's is. The agent does the handshake, as it does Codex's:
-    /// `initialize`, then the session the interpreter's [`opening`] picks
-    /// from that answer and the session saved by the last incarnation. Every
-    /// line the agent writes is a fact, the answers to the handshake
-    /// included; the interpreter writes everything after it. What the agent
-    /// writes on stderr is kept in its log and reaches the interpreter as a
-    /// fact of the agent process's own; it is never taken as a failure, as
-    /// Grok writes an error there for every remote tool server it cannot
-    /// reach at each start.
+    /// Claude's is. The agent process tells the interpreter what the
+    /// session is opened with (the session the last incarnation saved, the
+    /// blob folder, amux's tool server) and sends `initialize`, as it does
+    /// for Codex; every line the agent writes is a fact, and the
+    /// interpreter writes everything after `initialize`, the session's
+    /// opening included. What the agent writes on stderr is kept in its log
+    /// and reaches the interpreter as a fact of the agent process's own; it
+    /// is never taken as a failure, as Grok writes an error there for every
+    /// remote tool server it cannot reach at each start.
     ///
-    /// Each handshake request has [`ACP_HANDSHAKE_WAIT`] on `clock` to be
-    /// answered, so a command that runs but never answers does not leave
-    /// the agent starting for good. A later process whose saved session id
-    /// is there but cannot be read is not started: it would open a new
-    /// session in place of the old one. One whose id is gone altogether
-    /// opens a new session, which the interpreter refuses where it knows
-    /// of a conversation.
-    ///
-    /// [`opening`]: interpret::acp::opening
+    /// A later process whose saved session id is there but cannot be read
+    /// is not started: it would open a new session in place of the old
+    /// one. One whose id is gone altogether opens a new session, unless
+    /// the interpreter knows of a conversation, which it reopens.
     async fn spawn_acp(
         spec: &AgentSpec,
         dir: &Path,
         events: mpsc::Sender<ProviderEvent>,
-        clock: Arc<dyn crate::clock::Clock>,
         family: Family,
     ) -> Result<Self, ProviderError> {
         let saved = saved_session(dir).filter(|_| spec.incarnation > 1);
@@ -664,8 +515,8 @@ impl Provider {
         }
         let blobs = dir.join(dir::BLOBS);
         std::fs::create_dir_all(&blobs)?;
-        let setup = crate::acp::SessionSetup {
-            cwd: spec.cwd.clone(),
+        let launch = interpret::Launch {
+            conversation: saved,
             // The files amux attaches live outside the working folder, in
             // the agent's blob folder, named by path in each prompt: an
             // agent that takes more folders may read them unasked, as
@@ -704,36 +555,13 @@ impl Provider {
         let stdin = child.stdin.take().expect("stdin is piped");
         let stdout = child.stdout.take().expect("stdout is piped");
         let stderr = child.stderr.take().expect("stderr is piped");
-        let takes = Arc::new(std::sync::Mutex::new(crate::acp::Takes::default()));
 
-        let (initialized, on_initialized) = oneshot::channel();
-        let (opened, on_opened) = oneshot::channel();
+        // Told before anything the agent says, as the queue keeps order.
+        let _ = events.send(ProviderEvent::Fact(launch.fact())).await;
         let lines = events.clone();
-        let read_takes = takes.clone();
         let reader = tokio::spawn(async move {
-            let mut initialized = Some(initialized);
-            let mut opened = Some(opened);
             let mut stdout = BufReader::new(stdout).lines();
             while let Ok(Some(line)) = stdout.next_line().await {
-                if opened.is_some()
-                    && acp_session_answered(line.as_bytes())
-                    && let Some(opened) = opened.take()
-                {
-                    let _ = opened.send(());
-                }
-                if initialized.is_some()
-                    && let Some(answer) = acp_initialized(line.as_bytes())
-                {
-                    if let Some(init) = &answer {
-                        let caps = init.agent_capabilities.as_ref();
-                        *read_takes.lock().expect("never poisoned") = crate::acp::Takes::of(
-                            caps.and_then(|caps| caps.prompt_capabilities.as_ref()),
-                        );
-                    }
-                    if let Some(initialized) = initialized.take() {
-                        let _ = initialized.send(answer);
-                    }
-                }
                 let fact = Fact {
                     channel: Channel::Rpc,
                     payload: line.into_bytes(),
@@ -771,73 +599,9 @@ impl Provider {
         });
 
         let stdin: Stdin = Arc::new(tokio::sync::Mutex::new(Some(stdin)));
-        let handshake = stdin.clone();
-        let opening_sent: Arc<std::sync::Mutex<Option<Vec<u8>>>> = Arc::default();
-        let sent = opening_sent.clone();
-        let unanswered = events.clone();
-        let fork = spec.fork.as_ref().map(|fork| fork.session.clone());
-        let agent = if spec.provider.is_empty() {
-            spec.provider_command.clone()
-        } else {
-            spec.provider.clone()
-        };
-        tokio::spawn(async move {
-            let deadline = || {
-                clock.sleep_until(
-                    clock
-                        .now_ms()
-                        .saturating_add(ACP_HANDSHAKE_WAIT.as_millis() as i64),
-                )
-            };
-            let late = |method: &str| {
-                ProviderEvent::Unstarted(format!(
-                    "{agent} did not answer {method} within {} seconds",
-                    ACP_HANDSHAKE_WAIT.as_secs()
-                ))
-            };
-            let initialize = crate::acp::initialize(interpret::acp::INITIALIZE_REQUEST);
-            if write_line(&handshake, &initialize).await.is_err() {
-                return;
-            }
-            // A refused or unreadable answer, or one in a version amux does
-            // not speak, ends the incarnation in the interpreter, which
-            // reads it too; so does an agent that ends first.
-            let init = tokio::select! {
-                answer = on_initialized => answer,
-                () = deadline() => {
-                    let _ = unanswered.send(late("initialize")).await;
-                    return;
-                }
-            };
-            let Ok(Some(init)) = init else {
-                return;
-            };
-            if crate::acp::speaks("", &init).is_err() {
-                return;
-            }
-            let opening = interpret::acp::opening_or_fork(&init, saved.as_deref(), fork.as_deref());
-            let Some(request) =
-                crate::acp::open_session(&opening, &setup, acp_takes_folders(&init))
-            else {
-                return;
-            };
-            *sent.lock().expect("never poisoned") = Some(request.clone());
-            if write_line(&handshake, &request).await.is_err() {
-                return;
-            }
-            let method = match opening {
-                interpret::acp::Opening::Resume(_) => "session/resume",
-                interpret::acp::Opening::Load(_) => "session/load",
-                interpret::acp::Opening::Fork(_) => "session/fork",
-                _ => "session/new",
-            };
-            tokio::select! {
-                _ = on_opened => {}
-                () = deadline() => {
-                    let _ = unanswered.send(late(method)).await;
-                }
-            }
-        });
+        // An agent that cannot take it ends the incarnation with its exit.
+        let initialize = crate::acp::initialize(interpret::acp::INITIALIZE_REQUEST);
+        let _ = write_line(&stdin, &initialize).await;
 
         Ok(Self {
             input: Input::Stdin(stdin, Finish::Signal),
@@ -847,8 +611,6 @@ impl Provider {
             session: String::new(),
             dir: dir.to_owned(),
             events,
-            takes: Some(takes),
-            acp_opening: Some(opening_sent),
         })
     }
 
@@ -881,12 +643,8 @@ impl Provider {
             Effect::AcpPrompt {
                 request,
                 attachments,
+                takes,
             } => {
-                let takes = self
-                    .takes
-                    .as_ref()
-                    .map(|takes| *takes.lock().expect("never poisoned"))
-                    .unwrap_or_default();
                 let request = crate::acp::prompt_with_attachments(
                     &request,
                     &attachments,
@@ -898,17 +656,6 @@ impl Provider {
             Effect::ProviderSession { id } => {
                 self.adopt_session(&id).await;
                 Ok(())
-            }
-            Effect::AcpReopen => {
-                let request = self
-                    .acp_opening
-                    .as_ref()
-                    .and_then(|sent| sent.lock().expect("never poisoned").clone());
-                match request {
-                    Some(request) => self.write_line(&request).await,
-                    // The handshake has not sent it yet; it will.
-                    None => Ok(()),
-                }
             }
             other => Err(io::Error::new(
                 io::ErrorKind::Unsupported,
@@ -1153,49 +900,6 @@ fn codex_turn_input(
         }
     }
     Ok(codex_protocol::encode(&request))
-}
-
-/// An ACP agent's answer to the agent's `initialize`, when `line` is one:
-/// what it says it offers, or None for a refusal or an answer that does
-/// not read as one.
-fn acp_initialized(line: &[u8]) -> Option<Option<acp_protocol::agent::InitializeResponse>> {
-    let acp_protocol::AgentMessage::Response {
-        id: acp_protocol::RequestId::String(id),
-        result,
-        ..
-    } = acp_protocol::decode(line).ok()?
-    else {
-        return None;
-    };
-    (id == interpret::acp::INITIALIZE_REQUEST).then(|| {
-        result
-            .ok()
-            .and_then(|result| acp_protocol::result(&result).ok())
-    })
-}
-
-/// Whether `line` is an ACP agent's answer, of any kind, to the request
-/// that opens its session.
-fn acp_session_answered(line: &[u8]) -> bool {
-    use interpret::acp::{LOAD_REQUEST, NEW_SESSION_REQUEST, RESUME_REQUEST};
-    matches!(
-        acp_protocol::decode(line),
-        Ok(acp_protocol::AgentMessage::Response {
-            id: acp_protocol::RequestId::String(id),
-            ..
-        }) if [NEW_SESSION_REQUEST, RESUME_REQUEST, LOAD_REQUEST].contains(&id.as_str())
-    )
-}
-
-/// Whether an ACP agent takes more folders than its working one.
-fn acp_takes_folders(init: &acp_protocol::agent::InitializeResponse) -> bool {
-    init.agent_capabilities.as_ref().is_some_and(|caps| {
-        // Antigravity writes each capability again in snake case.
-        [&caps.session_capabilities, &caps.session_capabilities_again]
-            .into_iter()
-            .flatten()
-            .any(|session| matches!(session.additional_directories, Some(Some(_))))
-    })
 }
 
 /// The longest stderr line an ACP agent's interpreter is told of; its log
@@ -1459,44 +1163,6 @@ fn provider_session(spec: &AgentSpec, dir: &Path) -> io::Result<(String, bool)> 
         Err(error) if error.kind() == io::ErrorKind::NotFound => new_session(&path),
         Err(error) => Err(error),
     }
-}
-
-/// The fork of the parent's thread a forked Codex agent's first thread is,
-/// on the agent's own model, effort and permission: a fork takes Codex's
-/// configured default model rather than the parent's, and the parent's
-/// approval and sandbox rather than the agent's, unless each is given.
-fn codex_fork(spec: &AgentSpec) -> Option<ThreadForkParams> {
-    use codex_protocol::thread::{ApprovalPolicy, ApprovalsReviewer, AskForApproval, SandboxMode};
-    let fork = spec.fork.as_ref()?;
-    let config = spec
-        .config
-        .clone()
-        .unwrap_or_default()
-        .settings
-        .unwrap_or_default();
-    let named = config
-        .permission
-        .as_deref()
-        .and_then(wire::codex::permission);
-    let effort = config.effort.map(|effort| {
-        let mut overrides = serde_json::Map::new();
-        overrides.insert(
-            "model_reasoning_effort".to_owned(),
-            serde_json::Value::String(effort),
-        );
-        overrides
-    });
-    Some(ThreadForkParams {
-        thread_id: fork.session.clone(),
-        model: config.model,
-        approval_policy: named
-            .map(|named| AskForApproval::Named(ApprovalPolicy::parse(named.approval_policy))),
-        approvals_reviewer: named.map(|named| ApprovalsReviewer::parse(named.approvals_reviewer)),
-        sandbox: named.map(|named| SandboxMode::parse(named.sandbox)),
-        config: effort,
-        exclude_turns: Some(true),
-        ..Default::default()
-    })
 }
 
 /// How Claude opens this agent's session: a later incarnation resumes it;

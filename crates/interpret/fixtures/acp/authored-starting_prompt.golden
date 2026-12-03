@@ -7,6 +7,7 @@ item prompt:696e697469616c prompt final input=initial at=1800000000000 text="Rev
 turn 1 open at=1800000000000 opened_by=[prompt:696e697469616c]
 ## 2 tick 1800000002000
 ## 3 fact {"channel":"rpc","json":{"id":"agent-initialize","jsonrpc":"2.0","result":{"agentCapabilities":{"loadSession":true},"protocolVersion":1}}}
+effect write "{\"id\":\"agent-session\",\"jsonrpc\":\"2.0\",\"method\":\"session/new\",\"params\":{\"cwd\":\"\",\"mcpServers\":[]}}"
 ## 4 fact {"channel":"rpc","json":{"id":"agent-session","jsonrpc":"2.0","result":{"sessionId":"s1"}}}
 effect session "s1"
 effect write "{\"id\":\"amux-prompt-696e697469616c\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Review the parser.\",\"type\":\"text\"}],\"sessionId\":\"s1\"}}"

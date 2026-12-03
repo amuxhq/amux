@@ -3,13 +3,12 @@
 //! agent, built in or added by a person; what tells them apart is
 //! [`Quirks`], chosen by the agent's id.
 //!
-//! The agent process does the handshake, as it does Codex's: `initialize`
-//! under [`INITIALIZE_REQUEST`], then the session under
-//! [`NEW_SESSION_REQUEST`], [`RESUME_REQUEST`] or [`LOAD_REQUEST`], picked
-//! by [`opening`]. Everything the agent writes reaches the interpreter as a
-//! fact, the answers to the handshake included; the interpreter writes the
-//! rest: prompts, cancels, config changes and the answers to the agent's
-//! asks.
+//! The agent process sends `initialize` under [`INITIALIZE_REQUEST`] as the
+//! agent starts, as it does for Codex. Everything the agent writes reaches
+//! the interpreter as a fact, and the interpreter writes the rest: the
+//! session under [`NEW_SESSION_REQUEST`], [`RESUME_REQUEST`] or
+//! [`LOAD_REQUEST`], picked by [`opening`], then prompts, cancels, config
+//! changes and the answers to the agent's asks.
 //!
 //! The interpreter holds the person's queue itself. ACP has one prompt
 //! running per session, and agents differ on a second sent mid-turn (one
@@ -21,6 +20,7 @@
 mod facts;
 mod grok;
 mod offer;
+mod opening;
 mod recording;
 
 use std::collections::BTreeMap;
@@ -42,6 +42,7 @@ use acp_protocol::{
     RequestId, RpcError,
 };
 pub use offer::{HostOffer, host_offer, listed_catalogue};
+pub use opening::{ANSWER_WAIT_MS, speaks};
 use prost::Message as _;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -65,11 +66,11 @@ use crate::{
 
 /// The id the agent process gives its `initialize` request.
 pub const INITIALIZE_REQUEST: &str = "agent-initialize";
-/// The id of the agent process's `session/new`.
+/// The id of the `session/new` (or `session/fork`) that opens a session.
 pub const NEW_SESSION_REQUEST: &str = "agent-session";
-/// The id of the agent process's `session/resume`.
+/// The id of the `session/resume` that reopens one.
 pub const RESUME_REQUEST: &str = "agent-resume";
-/// The id of the agent process's `session/load`.
+/// The id of the `session/load` that reopens one.
 pub const LOAD_REQUEST: &str = "agent-load";
 
 /// A prompt's request id: its input id, so an answer names the input it
@@ -112,11 +113,11 @@ pub enum Opening {
 /// reopen.
 pub const UNRESUMABLE: &str = "the agent cannot reopen its conversation in a new process";
 
-/// How the agent process opens the session after `initialize`: the saved
-/// one by `session/resume` where the agent offers it, which replays
-/// nothing, else by `session/load`. With neither, a saved conversation is
-/// over ([`Opening::Unresumable`]), which [`Interpreter::holds`] reports
-/// while its process runs, so the agent never suspends on its own.
+/// How a new process opens the session after `initialize`: the saved one
+/// by `session/resume` where the agent offers it, which replays nothing,
+/// else by `session/load`. With neither, a saved conversation is over
+/// ([`Opening::Unresumable`]), which [`Interpreter::holds`] reports while
+/// its process runs, so the agent never suspends on its own.
 pub fn opening(init: &InitializeResponse, saved: Option<&str>) -> Opening {
     opening_or_fork(init, saved, None)
 }
@@ -126,11 +127,7 @@ pub fn opening(init: &InitializeResponse, saved: Option<&str>) -> Opening {
 /// it forks that one where the agent offers `session/fork`. An agent that
 /// does not starts a new conversation; its host refuses such a fork before
 /// the agent exists, so this is only a host from before the agent changed.
-pub fn opening_or_fork(
-    init: &InitializeResponse,
-    saved: Option<&str>,
-    fork: Option<&str>,
-) -> Opening {
+fn opening_or_fork(init: &InitializeResponse, saved: Option<&str>, fork: Option<&str>) -> Opening {
     let Some(saved) = saved else {
         return match fork {
             Some(fork) if Reopens::of(init).fork => Opening::Fork(fork.to_owned()),
@@ -427,18 +424,23 @@ impl Reopens {
 /// no images at 1.0.50 and takes them at 1.0.89, `grok-image`), so it is
 /// read again from every process.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-struct Takes {
-    images: bool,
+pub struct Takes {
+    pub images: bool,
+    /// Files' contents embedded in the prompt, rather than named for the
+    /// agent to read.
+    #[serde(default)]
+    pub embedded: bool,
 }
 
 impl Takes {
-    fn of(init: &InitializeResponse) -> Self {
+    pub fn of(init: &InitializeResponse) -> Self {
         let prompt = init
             .agent_capabilities
             .as_ref()
             .and_then(|caps| caps.prompt_capabilities.as_ref());
         Self {
             images: prompt.is_some_and(|prompt| prompt.image == Some(true)),
+            embedded: prompt.is_some_and(|prompt| prompt.embedded_context == Some(true)),
         }
     }
 }
@@ -779,6 +781,16 @@ pub struct State {
     agent: String,
     incarnation: u32,
     session_id: Option<String>,
+    /// What this incarnation's session is opened with.
+    #[serde(default)]
+    open_with: opening::OpenWith,
+    /// How far opening the session has got in this process.
+    #[serde(default)]
+    start: opening::Start,
+    /// The request that opened the session, which a prompt sends again
+    /// while the agent waits for a sign-in.
+    #[serde(default)]
+    opening_request: Option<String>,
     /// What the agent last said at `initialize` about reopening sessions;
     /// None before any `initialize` answered.
     reopens: Option<Reopens>,
@@ -1021,6 +1033,9 @@ impl State {
             agent: spec.provider.clone(),
             incarnation: spec.incarnation,
             session_id: None,
+            open_with: opening::OpenWith::of(spec),
+            start: opening::Start::Initializing { since_ms: None },
+            opening_request: None,
             reopens: None,
             takes: None,
             opened: false,
@@ -1737,6 +1752,7 @@ impl State {
             Effect::AcpPrompt {
                 request: bytes,
                 attachments: entry.attachments.clone(),
+                takes: self.takes.unwrap_or_default(),
             }
         });
         if steer {
@@ -1810,10 +1826,10 @@ impl State {
     }
 
     /// A prompt came while the agent would not open its session for want
-    /// of a sign-in: the person may have signed in since, so the agent
-    /// process asks it again, by the very request it was refused (never a
-    /// new session in place of a refused reopening). The prompt waits in
-    /// the queue meanwhile, and goes once the session opens.
+    /// of a sign-in: the person may have signed in since, so the agent is
+    /// asked again, by the very request it refused (never a new session in
+    /// place of a refused reopening). The prompt waits in the queue
+    /// meanwhile, and goes once the session opens.
     fn reopen_after_sign_in(&mut self, emit: &mut Emit) {
         if !self.awaiting_sign_in {
             return;
@@ -1822,7 +1838,7 @@ impl State {
             self.reopen_again = true;
         } else {
             self.reopening = true;
-            emit.effect(Effect::AcpReopen);
+            self.ask_to_open_again(emit);
         }
     }
 
@@ -2140,6 +2156,8 @@ impl State {
     /// What lived only in the agent's process.
     fn forget_process(&mut self) {
         self.opened = false;
+        self.start = opening::Start::Done;
+        self.opening_request = None;
         // A new process asks to open the session itself.
         self.awaiting_sign_in = false;
         self.reopening = false;
@@ -2288,13 +2306,18 @@ impl Interpreter for Acp {
         state.shared.reincarnate(spec);
         state.incarnation = spec.incarnation;
         state.forget_process();
+        state.open_with = opening::OpenWith::of(spec);
+        state.start = opening::Start::Initializing { since_ms: None };
         state.resume()
     }
 
     fn step(state: &mut State, event: Event) -> crate::Stepped {
         let mut emit = Emit::default();
         match event {
-            Event::Tick { at_ms } => state.shared.tick(at_ms),
+            Event::Tick { at_ms } => {
+                state.shared.tick(at_ms);
+                state.start_tick(&mut emit, at_ms);
+            }
             Event::Fact(fact) => state.fact(&mut emit, fact),
             Event::Input(input) => state.input(&mut emit, input),
             // An ACP agent's own subagents are not amux agents: nothing
@@ -2346,6 +2369,11 @@ impl Interpreter for Acp {
         state.shared.pending_messages().iter().cloned().collect()
     }
 
+    /// The opening's wait for an answer.
+    fn wake_at(state: &State) -> Option<i64> {
+        state.start_wake()
+    }
+
     /// The shared holds, and one of ACP's own: a session the agent cannot
     /// reopen in a new process ends with this one.
     fn holds(state: &State) -> crate::Holds {
@@ -2359,9 +2387,16 @@ impl Interpreter for Acp {
 
     fn fact_shape(fact: &crate::Fact) -> crate::shape::FactShape {
         match fact.channel {
-            // A stderr line is the agent's own words: none of it is kept.
+            // What the agent process launched names paths and the
+            // conversation, and a stderr line is the agent's own words:
+            // none of either is kept.
             crate::Channel::Agent => crate::shape::FactShape {
-                variant: "stderr".into(),
+                variant: if crate::Launch::of(fact).is_some() {
+                    "launch"
+                } else {
+                    "stderr"
+                }
+                .into(),
                 ..Default::default()
             },
             _ => crate::shape::acp_fact(fact),

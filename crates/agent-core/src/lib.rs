@@ -260,7 +260,8 @@ pub enum ExitCause {
     Finished,
     /// An agent without a parent was idle for its suspension delay.
     Suspended,
-    /// The provider could not be started.
+    /// The provider could not be started, or runs but never answered
+    /// what opens its conversation.
     Unstarted(String),
     /// The interpreter ended the incarnation.
     Interpreter(String),
@@ -1431,6 +1432,13 @@ impl<I: Interpreter> Agent<I> {
                     self.life
                         .asked_to_exit
                         .get_or_insert(ExitCause::Interpreter(cause));
+                }
+                // Ended as an exit the interpreter asks for is, so a provider
+                // that never answered is closed, then killed if it lingers.
+                Effect::Unstarted { why } => {
+                    self.life
+                        .asked_to_exit
+                        .get_or_insert(ExitCause::Unstarted(why));
                 }
                 Effect::Log { line } => out.push(Output::Log { line }),
                 effect => out.push(Output::WriteProvider(effect)),

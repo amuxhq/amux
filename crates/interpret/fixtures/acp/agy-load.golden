@@ -2,6 +2,7 @@
 snapshot capabilities resumable sends_now passes_unknown_commands permission_ends_plan
 snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? plan=?
 ## 2 recorded 1: fact Rpc "{\"id\":\"agent-initialize\",\"jsonrpc\":\"2.0\",\"result\":{\"agentCapabilitie…
+effect write "{\"id\":\"agent-session\",\"jsonrpc\":\"2.0\",\"method\":\"session/new\",\"params\":{\"cwd\":\"\",\"mcpServers\":[]}}"
 snapshot capabilities resumable sends_now images passes_unknown_commands permission_ends_plan
 snapshot STARTING queue=[] working_on=- at=62 conversation=? model_name=? sign_in=? background=? asks=[] context=? plan=?
 ## 4 recorded 3: fact Rpc "{\"id\":\"agent-session\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{\"antigrav…
@@ -53,6 +54,8 @@ snapshot IDLE queue=[] working_on=- at=2981 conversation=08639ea8-1af4-437c-941b
 incarnation_end QUIT
 ## 30 reincarnate
 snapshot STARTING queue=[] working_on=- at=2981 conversation=08639ea8-1af4-437c-941b-48c69e16aee2 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=[] asks=[] context=8943/1048576 plan=?
+## 32 recorded 1: fact Rpc "{\"id\":\"agent-initialize\",\"jsonrpc\":\"2.0\",\"result\":{\"agentCapabilitie…
+effect write "{\"id\":\"agent-resume\",\"jsonrpc\":\"2.0\",\"method\":\"session/resume\",\"params\":{\"cwd\":\"\",\"mcpServers\":[],\"sessionId\":\"08639ea8-1af4-437c-941b-48c69e16aee2\"}}"
 ## 40 recorded 9: fact Rpc "{\"id\":\"agent-load\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{\"antigravity…
 effect write "{\"id\":\"amux-apply-model\",\"jsonrpc\":\"2.0\",\"method\":\"session/set_config_option\",\"params\":{\"configId\":\"model\",\"sessionId\":\"08639ea8-1af4-437c-941b-48c69e16aee2\",\"value\":\"gemini-3.8-flash\"}}"
 effect catalogue 0431fe36 models=[gemini-4-neon{low/medium/high/xhigh},gemini-4-argon{low/medium/high/xhigh},gemini-4-hydrogen{low/medium/high/xhigh},gemini-pro-orchestrator-neon{low/medium/high/xhigh},gemini-pro-orchestrator-g1-pro{low/medium/high/xhigh},gemini-3.8-flash{low/medium/high/xhigh},claude-opus-5-5{low/medium/high/xhigh},claude-sonnet-5-5{low/medium/high/xhigh},gpt-oss-120b-medium{low/medium/high/xhigh}] commands=13 permissions=[default,accept-edits,auto] modes=[default,plan{plans holds after=accept-edits else=default}]

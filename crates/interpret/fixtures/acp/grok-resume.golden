@@ -2,6 +2,7 @@
 snapshot capabilities resumable passes_unknown_commands
 snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? plan=?
 ## 2 recorded 1: fact Rpc "{\"id\":\"agent-initialize\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{\"agent…
+effect write "{\"id\":\"agent-session\",\"jsonrpc\":\"2.0\",\"method\":\"session/new\",\"params\":{\"cwd\":\"\",\"mcpServers\":[]}}"
 snapshot capabilities resumable images passes_unknown_commands
 snapshot STARTING queue=[] working_on=- at=162 conversation=? model_name=? sign_in=SIGNED_IN - background=? asks=[] context=? plan=?
 ## 21 recorded 20: fact Rpc method=session/update
@@ -63,6 +64,8 @@ snapshot IDLE queue=[] working_on=- at=4039 conversation=01a1fa63-3aa8-7e91-8049
 incarnation_end QUIT
 ## 97 reincarnate
 snapshot STARTING queue=[] working_on=- at=4039 conversation=01a1fa63-3aa8-7e91-8049-b0478e86003d model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=[] asks=[] context=21032/256000 plan=?
+## 99 recorded 1: fact Rpc "{\"id\":\"agent-initialize\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{\"agent…
+effect write "{\"id\":\"agent-resume\",\"jsonrpc\":\"2.0\",\"method\":\"session/resume\",\"params\":{\"cwd\":\"\",\"mcpServers\":[],\"sessionId\":\"01a1fa63-3aa8-7e91-8049-b0478e86003d\"}}"
 ## 105 recorded 7: fact Rpc method=session/update
 snapshot STARTING queue=[] working_on=- at=4039 conversation=01a1fa63-3aa8-7e91-8049-b0478e86003d model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=[] asks=[] context=1426/256000 plan=?
 ## 111 recorded 13: fact Rpc "{\"id\":\"agent-resume\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{\"codebaseI…

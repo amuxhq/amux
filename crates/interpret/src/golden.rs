@@ -2430,7 +2430,6 @@ fn describe_mode(mode: &wire::OfferedMode) -> String {
 fn render_effect(effect: &Effect, catalogue: Option<&[u8]>) -> String {
     match effect {
         Effect::ProviderWrite(bytes) => format!("write {}", display_bytes(bytes)),
-        Effect::AcpReopen => "reopen the session".to_owned(),
         Effect::Reply { input_id, verdict } => {
             format!("reply {} {}", display_id(input_id), verdict_name(verdict))
         }
@@ -2442,6 +2441,7 @@ fn render_effect(effect: &Effect, catalogue: Option<&[u8]>) -> String {
         | Effect::AcpPrompt {
             request,
             attachments,
+            ..
         } => format!(
             "write {} attachments={}",
             display_bytes(request),
@@ -2479,6 +2479,7 @@ fn render_effect(effect: &Effect, catalogue: Option<&[u8]>) -> String {
             )
         }
         Effect::Exit { cause } => format!("exit {}", Value::String(cause.clone())),
+        Effect::Unstarted { why } => format!("unstarted {}", Value::String(why.clone())),
         Effect::Log { line } => format!("log {}", Value::String(line.clone())),
         Effect::ProviderSession { id } => format!("session {}", Value::String(id.clone())),
         Effect::UserMessage {

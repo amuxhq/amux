@@ -33,8 +33,8 @@ host module, plus the registry that says which programs a host offers.
 | Layer | Where | Holds |
 |---|---|---|
 | Protocol | [`acp-protocol`](../crates/acp-protocol/src/lib.rs) | Every ACP v1 message in both directions as types, with a tolerant decoder for production, a strict one for the recording checks, and encoders. A test generates every message from ACP's JSON schema, vendored in the crate's `schema/`, and holds the types to it. |
-| Interpreter | [`interpret::acp`](../crates/interpret/src/acp/mod.rs) | What each message means and what to send: items, asks, the queue, settings, the turn, reopening a conversation, sign-in. No clock, no IO. |
-| Host | [`agent::acp`](../crates/agent/src/acp.rs), with the start and handshake in [`agent::provider`](../crates/agent/src/provider.rs) | Starting the program over stdio on every platform, the handshake's requests, prompts with their attachments as content blocks, amux's tool server given as an MCP entry. |
+| Interpreter | [`interpret::acp`](../crates/interpret/src/acp/mod.rs) | What each message means and what to send: whether the agent speaks amux's version, opening, forking or reopening its session (with amux's tool server given as an MCP entry), items, asks, the queue, settings, the turn, sign-in. No clock, no IO. |
+| Host | [`agent::acp`](../crates/agent/src/acp.rs), with the start in [`agent::provider`](../crates/agent/src/provider.rs) | Starting the program over stdio on every platform, `initialize`, and prompts with their attachments as content blocks. |
 | Registry | [`wire::agents`](../crates/wire/src/agents.rs) (the built-ins), [`settings::agents`](../crates/settings/src/agents.rs) (`[agents.<id>]`), [`node::agents`](../crates/node/src/agents.rs) (merging them and finding each command) | Which programs a host can run, by id, and which it offers: those whose command is found. |
 
 On the wire an ACP agent is one kind, `KIND_ACP`, with its own envelope (`AcpItem`, `AcpSnapshot`, `AcpInput`,
@@ -91,7 +91,7 @@ amux never signs a person in to an agent. What it knows of sign-in comes from th
 
 - **At `initialize`**, where a built-in shows it (Grok lists the `cached_token` auth method only while signed in).
 - **From a refused session**: a session refused `AUTH_REQUIRED` does not end the agent. It waits, idle and signed
-  out, holding every prompt in its queue, and each prompt that arrives asks again (`AcpReopen`) with the very
+  out, holding every prompt in its queue, and each prompt that arrives asks again with the very
   request that was refused, so a refused resume is asked again as a resume. Once the session opens, the queue
   drains in order.
 

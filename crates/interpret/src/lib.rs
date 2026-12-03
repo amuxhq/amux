@@ -18,6 +18,7 @@ pub mod claude;
 pub mod codex;
 mod describe;
 mod golden;
+mod launch;
 mod notice;
 pub mod record;
 pub mod ring;
@@ -37,6 +38,7 @@ pub use golden::{
     UPDATE_GOLDENS_ENV, acp_input, check_invariants, claude_input, codex_input, fixture_script,
     render_item, render_steps, replay, run_golden, run_until, turn_coverage,
 };
+pub use launch::Launch;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 pub use serde_pb::{from_hex, to_hex};
@@ -306,6 +308,11 @@ pub enum Effect {
     },
     /// The agent process should exit with this cause.
     Exit { cause: String },
+    /// The provider runs but never got going, in these words: it did not
+    /// answer the requests that open its conversation in time. The agent
+    /// process kills it and ends the incarnation as one whose provider
+    /// could not be started.
+    Unstarted { why: String },
     /// A line for the agent's own log, which a debug report carries:
     /// something the provider said that is for amux's developers and no
     /// client draws.
@@ -339,19 +346,15 @@ pub enum Effect {
     },
     /// An ACP agent: a `session/prompt` request whose prompt carries
     /// attachments. The agent process appends each attachment to the
-    /// request's prompt as a content block (an image blob as an image block,
-    /// inline text and files as embedded resources, or as text where the
-    /// agent offers no embedded context) and writes the request.
+    /// request's prompt as a content block where the agent takes it, as
+    /// `takes` says (an image blob as an image block, a file as an embedded
+    /// resource), each after the element that names its file, and writes
+    /// the request.
     AcpPrompt {
         request: Vec<u8>,
         attachments: Vec<wire::Attachment>,
+        takes: acp::Takes,
     },
-    /// An ACP agent: send the request that opens the session again, as the
-    /// agent process first sent it (the same `session/new`,
-    /// `session/resume` or `session/load`), after the agent refused it for
-    /// want of a sign-in. The agent process holds the request, since it
-    /// built it.
-    AcpReopen,
 }
 
 /// An item body as the harness and goldens read it.

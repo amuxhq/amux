@@ -416,7 +416,7 @@ async fn ask_acp(
     let init = answer.and_then(|answer| {
         let init: acp_protocol::agent::InitializeResponse = acp_protocol::result(&answer)
             .map_err(|error| format!("{agent}'s initialize answer: {error}"))?;
-        crate::acp::speaks(agent, &init)?;
+        interpret::acp::speaks(agent, &init)?;
         Ok(init)
     });
     // The end of its input ends an agent; one that lingers is killed.

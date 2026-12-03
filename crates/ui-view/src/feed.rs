@@ -90,9 +90,8 @@ pub fn toggle_turn(state: &SessionState, turn: u64, open: &mut BTreeSet<u64>) ->
 /// session or the fold moved, and starts a read (`open_turn`) of each turn
 /// it answers.
 ///
-/// - Open runs and groups are held again by their newest member
-///   ([`crate::keep_open_runs`]), so a window trimming their oldest steps
-///   never folds them.
+/// - Open runs and groups are held again by their newest member, so a
+///   window trimming their oldest steps never folds them.
 /// - The running turn ending while the reader is in history stays open:
 ///   they may be reading it, and what they read does not fold away under
 ///   them. Following the newest row, they see it fold to its line.
@@ -107,8 +106,8 @@ pub fn toggle_turn(state: &SessionState, turn: u64, open: &mut BTreeSet<u64>) ->
 /// track of what it asked; a failed read waits for the reader to open the
 /// turn again ([`toggle_turn`]).
 pub fn settle_fold(state: &SessionState, fold: &mut FoldState) -> Vec<u64> {
-    crate::keep_open_runs(state, &mut fold.runs);
-    crate::keep_open_runs(state, &mut fold.groups);
+    crate::run::keep_open_runs(state, &mut fold.runs);
+    crate::run::keep_open_runs(state, &mut fold.groups);
     let transcript = state.transcript();
     let running = transcript.running_turn().map(HeldTurn::id);
     if let Some(ended) = fold.running.filter(|turn| Some(*turn) != running)

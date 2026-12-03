@@ -355,17 +355,18 @@ fn an_opened_group_stays_open_while_the_window_trims_its_oldest_calls() {
     put(&mut state, item(1, &It::Prompt("go")));
     put(&mut state, agent_call(2, 0, true));
     put(&mut state, agent_call(3, 1, true));
-    let mut open = HashSet::new();
-    toggle_group(&state, &"agent-call-0".to_owned(), &mut open);
+    let mut fold = ui_view::FoldState::default();
+    toggle_group(&state, &"agent-call-0".to_owned(), &mut fold.groups);
     for n in 2..60 {
         put(&mut state, agent_call(n as u64 + 2, n, true));
-        ui_view::keep_open_runs(&state, &mut open);
+        ui_view::settle_fold(&state, &mut fold);
+        let open = &fold.groups;
         let calls = state
             .transcript()
             .iter()
             .filter(|held| held.item.key.starts_with("agent-call-"))
             .count();
-        let rows = crate::support::rows_with(&state, &open);
+        let rows = crate::support::rows_with(&state, open);
         let drawn: Vec<&Row> = rows.iter().filter(|row| row.opens.is_some()).collect();
         assert!(
             drawn.len() == calls
@@ -377,7 +378,7 @@ fn an_opened_group_stays_open_while_the_window_trims_its_oldest_calls() {
     }
     let oldest = state.transcript().oldest_held().unwrap();
     assert!(oldest > 40, "the window trimmed the group's oldest calls");
-    assert_eq!(open, HashSet::from(["agent-call-59".to_owned()]));
+    assert_eq!(fold.groups, HashSet::from(["agent-call-59".to_owned()]));
 }
 
 #[test]

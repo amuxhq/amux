@@ -281,7 +281,7 @@ pub fn toggle_run(state: &SessionState, member: &Key, open: &mut HashSet<Key>) {
 /// The set holds open groups of subagent calls too, which no run holds
 /// (a call that opens an agent ends a run): each moves to its group's
 /// newest call the same way.
-pub fn keep_open_runs(state: &SessionState, open: &mut HashSet<Key>) {
+pub(crate) fn keep_open_runs(state: &SessionState, open: &mut HashSet<Key>) {
     crate::subagents::keep_open_groups(state, open);
     let transcript = state.transcript();
     let moved: Vec<(Key, Key)> = open

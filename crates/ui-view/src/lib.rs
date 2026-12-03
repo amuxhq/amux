@@ -77,7 +77,7 @@ pub use rows::{
     NoticeSeverity, PatchHead, PatchHunk, PatchLine, PermissionGrant, Placement, PlanVerdict,
     Resolution, Row, RowKind, TurnClosing, TurnEnding, TurnLine, patch_head,
 };
-pub use run::{Run, RunCounts, keep_open_runs, run_is_open, toggle_run};
+pub use run::{Run, RunCounts, run_is_open, toggle_run};
 pub use segments::{
     AttachmentView, ProsePart, Segment, SentReviewRef, THUMBNAIL_SIZE_LIMIT, prose_parts, segments,
 };

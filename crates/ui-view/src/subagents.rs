@@ -11,7 +11,7 @@
 //! call's own row. Like a run of tool steps, the group is an attribute on
 //! its members, decided here so every client draws the same: it draws at
 //! its first call, and a client holds it open by any of its calls, in the
-//! same set that holds open runs, which [`crate::keep_open_runs`] moves to
+//! same set that holds open runs, which [`crate::run::keep_open_runs`] moves to
 //! the group's newest call as calls join it.
 //!
 //! A turn here is the one each item names, so a turn the provider began on
@@ -336,7 +336,7 @@ pub fn toggle_group(state: &SessionState, member: &Key, open: &mut HashSet<Key>)
 
 /// Moves each hold on an open group to the group's newest call, so a
 /// window that trims the group's oldest calls while more join it never
-/// drops the hold; [`crate::keep_open_runs`] calls it for the set both
+/// drops the hold; [`crate::run::keep_open_runs`] calls it for the set both
 /// share. A key no longer held stays, as a run's does.
 pub(crate) fn keep_open_groups(state: &SessionState, open: &mut HashSet<Key>) {
     let transcript = state.transcript();

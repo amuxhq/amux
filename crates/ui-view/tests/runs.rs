@@ -7,7 +7,7 @@ use std::collections::HashSet;
 
 use prost::Message;
 use ui_state::{Key, Msg, SessionState};
-use ui_view::{Placement, Row, Run, RunCounts, keep_open_runs, run_is_open, toggle_run};
+use ui_view::{FoldState, Placement, Row, Run, RunCounts, run_is_open, settle_fold, toggle_run};
 use wire::{Item, Kind, Phase, SessionEvent, ToolClass, ToolState, session_event};
 
 pub(crate) fn event(of: session_event::Of) -> Msg {
@@ -538,25 +538,29 @@ fn an_opened_run_stays_open_while_the_window_trims_its_oldest_steps() {
     let mut items = vec![It::Prompt("go")];
     items.extend((0..10).map(|_| It::Read("a.rs")));
     let mut state = session_from(1, CAP, &items);
-    let mut open = HashSet::new();
-    toggle_run(&state, &"k2".to_owned(), &mut open);
+    let mut fold = FoldState::default();
+    toggle_run(&state, &"k2".to_owned(), &mut fold.runs);
     for order in 12..=80 {
         state.update(event(session_event::Of::Item(item(
             order,
             &It::Read("a.rs"),
         ))));
-        keep_open_runs(&state, &mut open);
-        assert!(run_is_open(&state, order, &open), "after step {order}");
+        settle_fold(&state, &mut fold);
+        assert!(run_is_open(&state, order, &fold.runs), "after step {order}");
         let oldest = state.transcript().oldest_held().unwrap();
         assert_eq!(
-            shown_open(&state, &open),
+            shown_open(&state, &fold.runs),
             (oldest..=order).collect::<Vec<_>>(),
             "every held step draws after step {order}"
         );
     }
     let oldest = state.transcript().oldest_held().unwrap();
     assert!(oldest > 60, "the window trimmed the run's oldest steps");
-    assert_eq!(open, ["k80".to_owned()].into(), "held by its newest step");
+    assert_eq!(
+        fold.runs,
+        ["k80".to_owned()].into(),
+        "held by its newest step"
+    );
 }
 
 #[test]

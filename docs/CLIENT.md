@@ -497,9 +497,8 @@ A run's ends move with the window, so neither names it: a page merges older step
 the newest row trims its oldest steps. A client therefore holds an open run by one of its steps, and a run is open
 when the client's set holds any member (`run_is_open`, a lookup per held key, never a walk of the run).
 `toggle_run` opens a run by holding its newest step, which no page moves, and closes it by forgetting every member the
-set holds; `keep_open_runs` moves each hold to its run's current newest step, and `settle_fold` (below), which every
-client calls before it reads the feed, calls it for the runs and the groups, so a growing run stays open while the
-window trims it. What the client holds survives both merges and trims, and a hold whose step left the window opens
+set holds; `settle_fold` (below), which every client calls before it reads the feed, moves each hold on a run or a
+group to its current newest member, so a growing run stays open while the window trims it. What the client holds survives both merges and trims, and a hold whose step left the window opens
 the run again when it pages back in.
 
 **Finished turns fold.** A finished turn draws, as Codex's desktop app draws one, what opened it, any steers it

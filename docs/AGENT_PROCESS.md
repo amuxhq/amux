@@ -578,7 +578,10 @@ Every kind runs on every OS. An ACP agent's child and handshake are in
 
 ### Claude
 
-The agent runs the spec's command with the spec's arguments plus
+The agent runs the spec's command with the spec's arguments (the
+person's own), then the model, permission mode and effort its settings
+choose (`--model`, `--permission-mode`, plan while it is to start planning,
+`--effort`; `interpret::claude::launch_args`), plus
 `--print --input-format stream-json --output-format stream-json --verbose
 --include-partial-messages --permission-prompt-tool stdio
 --replay-user-messages`, and:
@@ -635,7 +638,10 @@ amux can: a person stops one job with `stop_task` (see
 
 ### Codex
 
-The agent runs `codex <args> app-server --listen stdio://`, with amux's tool
+The agent runs `codex <args> app-server --listen stdio://`, where `<args>`
+are the configuration overrides its settings make (the approval policy,
+sandbox and reviewer its permission names, and its effort, each a
+`--config`; `interpret::codex::launch_args`), with amux's tool
 server added as `--config mcp_servers.amux.command=…` and
 `--config mcp_servers.amux.args=…`, and speaks JSON lines on the child's
 stdin and stdout, one JSON-RPC message per line, on every OS. A line may be

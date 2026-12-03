@@ -1270,7 +1270,7 @@ fn claude_launch(
         std::fs::write(&path, value)?;
         Ok(path.display().to_string())
     };
-    let mut args = spec.provider_args.clone();
+    let mut args = interpret::claude::launch_args(spec);
     let managed_folder = spec
         .provider_env
         .get(crate::claude::launch::MANAGED_SETTINGS_PATH_ENV)
@@ -1369,11 +1369,11 @@ fn rule_path(path: &Path) -> String {
     rule
 }
 
-/// Codex's global arguments: the spec's, then amux's tool server as
-/// configuration overrides in Codex's TOML (a JSON string or array of
-/// strings is the same TOML value).
+/// Codex's global arguments: those its settings make, then amux's tool
+/// server as configuration overrides in Codex's TOML (a JSON string or
+/// array of strings is the same TOML value).
 fn codex_args(spec: &AgentSpec, dir: &Path) -> Vec<String> {
-    let mut args = spec.provider_args.clone();
+    let mut args = interpret::codex::launch_args(spec);
     if let Some((server, server_args)) = tool_server(spec, dir) {
         let key = format!("mcp_servers.{}", interpret::AMUX_TOOL_SERVER);
         args.extend([
@@ -1980,6 +1980,98 @@ mod tests {
                 "set_working_on"
             ]
             .map(|tool| format!("mcp__amux__{tool}"))
+        );
+    }
+
+    /// A spec holding the person's own arguments and the chosen settings,
+    /// with no install path, so no tool server is added to the launch.
+    fn chosen(args: &[&str], settings: wire::AgentSettings) -> wire::AgentSpec {
+        wire::AgentSpec {
+            cwd: std::env::temp_dir().to_string_lossy().into_owned(),
+            provider_args: args.iter().map(|arg| (*arg).to_owned()).collect(),
+            config: Some(wire::EffectiveConfig {
+                settings: Some(settings),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+    }
+
+    /// Claude is launched with the person's own arguments, then the chosen
+    /// model, permission and effort, so the chosen ones win where the
+    /// person named the same flag; an agent to start planning is launched in
+    /// plan, the permission kept in its settings.
+    #[test]
+    fn claude_is_launched_with_the_persons_arguments_then_the_chosen_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(crate::dir::PRIVATE)).unwrap();
+        let launched =
+            |spec: &wire::AgentSpec| super::claude_launch(spec, dir.path(), false).unwrap().0;
+        let settings = |permission: &str, mode: Option<&str>| wire::AgentSettings {
+            model: Some("opus".into()),
+            effort: Some("high".into()),
+            permission: Some(permission.into()),
+            mode: mode.map(str::to_owned),
+        };
+        assert_eq!(
+            launched(&chosen(
+                &["--verbose", "--model", "sonnet"],
+                settings("acceptEdits", None)
+            )),
+            [
+                "--verbose",
+                "--model",
+                "sonnet",
+                "--model",
+                "opus",
+                "--permission-mode",
+                "acceptEdits",
+                "--effort",
+                "high"
+            ]
+        );
+        assert_eq!(
+            launched(&chosen(&[], settings("acceptEdits", Some("plan")))),
+            [
+                "--model",
+                "opus",
+                "--permission-mode",
+                "plan",
+                "--effort",
+                "high"
+            ]
+        );
+        assert!(launched(&chosen(&[], wire::AgentSettings::default())).is_empty());
+    }
+
+    /// Codex is launched with the configuration its chosen permission and
+    /// effort name; its model and mode go in the thread and turn the
+    /// interpreter starts, and a permission it does not name sets nothing.
+    #[test]
+    fn codex_is_launched_with_the_configuration_its_settings_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = |permission: &str| wire::AgentSettings {
+            model: Some("gpt-6-sol".into()),
+            effort: Some("high".into()),
+            permission: Some(permission.into()),
+            mode: Some("plan".into()),
+        };
+        assert_eq!(
+            super::codex_args(&chosen(&[], settings("auto")), dir.path()),
+            [
+                "--config",
+                "approval_policy=\"on-request\"",
+                "--config",
+                "sandbox_mode=\"workspace-write\"",
+                "--config",
+                "approvals_reviewer=\"auto_review\"",
+                "--config",
+                "model_reasoning_effort=\"high\"",
+            ]
+        );
+        assert_eq!(
+            super::codex_args(&chosen(&[], settings("on-request/read-only")), dir.path()),
+            ["--config", "model_reasoning_effort=\"high\""]
         );
     }
 

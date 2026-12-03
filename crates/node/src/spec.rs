@@ -36,13 +36,17 @@ pub fn prompt_bootstrap(prompt: PromptSubmission) -> Result<Bootstrap, RegistryE
     })
 }
 
-/// What a creation asked for, resolved into provider arguments and the
-/// agent's configuration. Carried from one incarnation's spec to the next.
+/// What a creation asked for: the person's own arguments and the agent's
+/// settings, each kept as given. Carried from one incarnation's spec to the
+/// next. The agent process turns the settings into the provider's own flags
+/// when it starts the program, so the spec says what was chosen, not how
+/// one provider's command line spells it.
 #[derive(Clone, Debug, Default)]
 pub struct Resolved {
     /// The agent program's provider id: `claude`, `codex`, or an ACP
     /// agent's.
     pub provider: String,
+    /// The person's own arguments to Claude; empty for any other program.
     pub provider_args: Vec<String>,
     /// The model, effort, permission and mode it starts on; never a level,
     /// which a create maps onto a permission before it resolves.
@@ -60,99 +64,32 @@ pub struct Resolved {
 pub fn carry(previous: &AgentSpec, latest: &AgentSettings) -> Resolved {
     let config = previous.config.clone().unwrap_or_default();
     let started = config.settings.unwrap_or_default();
-    let args = without_settings(&previous.provider_args, &started);
     let settings = AgentSettings {
         model: latest.model.clone().or(started.model),
         effort: latest.effort.clone().or(started.effort),
         permission: latest.permission.clone().or(started.permission),
         mode: latest.mode.clone().or(started.mode),
     };
-    resolve(previous.kind(), &previous.provider, &settings, &args)
+    resolve(
+        previous.kind(),
+        &previous.provider,
+        &settings,
+        &previous.provider_args,
+    )
 }
 
-/// Claude's arguments without the settings [`resolve`] appended for the
-/// previous incarnation, leaving exactly the ones the person gave, their
-/// own `--model` or `--effort` among them: [`resolve`] appends the
-/// settings again, after the person's, so the ones last run with win.
-fn without_settings(args: &[String], settings: &AgentSettings) -> Vec<String> {
-    let appended: Vec<String> = [
-        ("--model", settings.model.as_ref()),
-        ("--permission-mode", claude_permission_mode(settings)),
-        ("--effort", settings.effort.as_ref()),
-    ]
-    .into_iter()
-    .filter_map(|(flag, value)| value.map(|value| [flag.to_owned(), value.clone()]))
-    .flatten()
-    .collect();
-    match args.strip_suffix(appended.as_slice()) {
-        Some(persons) => persons.to_vec(),
-        None => args.to_vec(),
-    }
-}
-
-/// The permission mode Claude is launched in: plan where the agent is to
-/// start planning, else its permission. Claude holds both in one setting;
-/// the permission planned under stays in the settings, for the
-/// interpreter to go back to.
-fn claude_permission_mode(settings: &AgentSettings) -> Option<&String> {
-    match &settings.mode {
-        Some(mode) if mode == wire::permissions::PLAN => Some(mode),
-        _ => settings.permission.as_ref(),
-    }
-}
-
-/// Resolves a creation's settings for the program `kind` runs. Claude takes
-/// the person's arguments, then its model, permission and effort as
-/// arguments; Codex takes the model in its thread start, the settings a
-/// permission names as configuration overrides, and its mode in the first
-/// turn the interpreter starts; an ACP agent takes its settings in its
-/// session, from the interpreter, never as arguments.
+/// Resolves a creation for the program `kind` runs: Claude keeps the
+/// person's own arguments; every other program takes none from a creation.
+/// The settings are kept as chosen, for the agent process to give the
+/// program its own way and the interpreter to read.
 pub fn resolve(kind: Kind, provider: &str, settings: &AgentSettings, args: &[String]) -> Resolved {
-    let settings = settings.clone();
-    let provider_args = match kind {
-        Kind::Claude => {
-            let mut args = args.to_vec();
-            for (flag, value) in [
-                ("--model", settings.model.as_ref()),
-                ("--permission-mode", claude_permission_mode(&settings)),
-                ("--effort", settings.effort.as_ref()),
-            ] {
-                if let Some(value) = value {
-                    args.extend([flag.to_owned(), value.clone()]);
-                }
-            }
-            args
-        }
-        Kind::Codex => {
-            let mut args = Vec::new();
-            let named = settings
-                .permission
-                .as_deref()
-                .and_then(wire::codex::permission);
-            for (key, value) in [
-                ("approval_policy", named.map(|named| named.approval_policy)),
-                ("sandbox_mode", named.map(|named| named.sandbox)),
-                (
-                    "approvals_reviewer",
-                    named.map(|named| named.approvals_reviewer),
-                ),
-                ("model_reasoning_effort", settings.effort.as_deref()),
-            ] {
-                if let Some(value) = value {
-                    args.extend([
-                        "--config".to_owned(),
-                        format!("{key}={}", serde_json::json!(value)),
-                    ]);
-                }
-            }
-            args
-        }
-        Kind::Acp | Kind::Unspecified => Vec::new(),
-    };
     Resolved {
         provider: provider.to_owned(),
-        provider_args,
-        settings,
+        provider_args: match kind {
+            Kind::Claude => args.to_vec(),
+            Kind::Codex | Kind::Acp | Kind::Unspecified => Vec::new(),
+        },
+        settings: settings.clone(),
     }
 }
 
@@ -491,64 +428,40 @@ mod tests {
         }
     }
 
+    /// The spec keeps the person's own arguments as they gave them and the
+    /// settings as chosen; a resume carries the arguments unchanged and the
+    /// settings the agent last ran with.
     #[test]
     fn a_resume_carries_the_persons_arguments_and_the_settings_last_run_with() {
         let created = resolve(
             Kind::Claude,
             "claude",
             &settings(Some("opus"), None, Some("plan"), None),
-            &args(&["--verbose", "--add-dir", "/tmp"]),
+            &args(&["--verbose", "--model", "sonnet"]),
         );
+        assert_eq!(created.provider_args, ["--verbose", "--model", "sonnet"]);
         let previous = previous(Kind::Claude, created);
         let resumed = carry(
             &previous,
             &settings(None, Some("high"), Some("acceptEdits"), None),
         );
+        assert_eq!(resumed.provider_args, ["--verbose", "--model", "sonnet"]);
         assert_eq!(
-            resumed.provider_args,
-            [
-                "--verbose",
-                "--add-dir",
-                "/tmp",
-                "--model",
-                "opus",
-                "--permission-mode",
-                "acceptEdits",
-                "--effort",
-                "high"
-            ]
+            resumed.settings,
+            settings(Some("opus"), Some("high"), Some("acceptEdits"), None)
         );
-        assert_eq!(resumed.settings.effort.as_deref(), Some("high"));
     }
 
+    /// No program but Claude takes arguments from a creation, and no
+    /// setting becomes one in the spec.
     #[test]
-    fn a_resume_keeps_the_persons_own_setting_arguments() {
-        let created = resolve(
-            Kind::Claude,
-            "claude",
-            &settings(None, Some("high"), None, None),
-            &args(&[
-                "--model",
-                "sonnet",
-                "--permission-mode=plan",
-                "--effort",
-                "low",
-            ]),
-        );
-        let previous = previous(Kind::Claude, created);
-        let resumed = carry(&previous, &AgentSettings::NONE);
-        assert_eq!(
-            resumed.provider_args,
-            [
-                "--model",
-                "sonnet",
-                "--permission-mode=plan",
-                "--effort",
-                "low",
-                "--effort",
-                "high"
-            ]
-        );
+    fn only_claude_keeps_a_creations_arguments() {
+        let chosen = settings(Some("gpt-6-sol"), Some("high"), Some("auto"), Some("plan"));
+        for kind in [Kind::Codex, Kind::Acp] {
+            let resolved = resolve(kind, "codex", &chosen, &args(&["--verbose"]));
+            assert!(resolved.provider_args.is_empty(), "{kind:?}");
+            assert_eq!(resolved.settings, chosen);
+        }
     }
 
     /// Only an agent without a parent is told when to suspend, and only
@@ -722,70 +635,6 @@ mod tests {
             (config.model, config.effort, config.mode),
             (Some("slow".into()), Some("low".into()), Some("plan".into()))
         );
-    }
-
-    #[test]
-    fn a_claude_permission_is_its_permission_mode_argument() {
-        let resolved = resolve(
-            Kind::Claude,
-            "claude",
-            &settings(None, None, Some("acceptEdits"), None),
-            &[],
-        );
-        assert_eq!(resolved.provider_args, ["--permission-mode", "acceptEdits"]);
-        assert_eq!(resolved.settings.permission.as_deref(), Some("acceptEdits"));
-    }
-
-    /// Claude holds plan and its permission in one setting: started in
-    /// mode plan it launches planning, the permission kept in its settings
-    /// for the interpreter to go back to; a resume that left plan starts on
-    /// the permission alone, with no stale plan argument.
-    #[test]
-    fn a_claude_started_planning_launches_in_plan_and_keeps_its_permission() {
-        let resolved = resolve(
-            Kind::Claude,
-            "claude",
-            &settings(None, None, Some("acceptEdits"), Some("plan")),
-            &[],
-        );
-        assert_eq!(resolved.provider_args, ["--permission-mode", "plan"]);
-        assert_eq!(resolved.settings.permission.as_deref(), Some("acceptEdits"));
-        assert_eq!(resolved.settings.mode.as_deref(), Some("plan"));
-        let resumed = carry(
-            &previous(Kind::Claude, resolved),
-            &settings(None, None, Some("acceptEdits"), Some("default")),
-        );
-        assert_eq!(resumed.provider_args, ["--permission-mode", "acceptEdits"]);
-    }
-
-    #[test]
-    fn a_codex_permission_is_the_settings_it_names_and_its_mode_rides_along() {
-        let resolved = resolve(
-            Kind::Codex,
-            "codex",
-            &settings(None, None, Some("auto"), Some("plan")),
-            &[],
-        );
-        assert_eq!(
-            resolved.provider_args,
-            [
-                "--config",
-                "approval_policy=\"on-request\"",
-                "--config",
-                "sandbox_mode=\"workspace-write\"",
-                "--config",
-                "approvals_reviewer=\"auto_review\"",
-            ]
-        );
-        assert_eq!(resolved.settings.mode.as_deref(), Some("plan"));
-
-        let unnamed = resolve(
-            Kind::Codex,
-            "codex",
-            &settings(None, None, Some("on-request/read-only"), None),
-            &[],
-        );
-        assert!(unnamed.provider_args.is_empty(), "{unnamed:?}");
     }
 
     fn remembered() -> settings::NewAgentSettings {

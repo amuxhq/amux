@@ -16083,7 +16083,11 @@ pub struct AgentSpec {
     /// spec on one host still addresses a parent on another.
     #[prost(message, optional, tag = "5")]
     pub parent: ::core::option::Option<AgentRef>,
-    /// Exactly what the daemon resolved: model, permission mode, sandbox.
+    /// The program's own arguments as given: the person's to Claude, the
+    /// configured program's to an ACP agent, none to Codex. The model,
+    /// permission, mode and effort are `config.settings`; the agent process
+    /// turns them into the program's own flags as it starts it. A spec an
+    /// earlier build wrote may hold those flags here too, after the person's.
     #[prost(string, repeated, tag = "6")]
     pub provider_args: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
     #[prost(map = "string, string", tag = "7")]

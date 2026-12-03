@@ -371,6 +371,36 @@ const TERMINAL_ONLY_COMMANDS: &[&str] = &[
     "vim",
 ];
 
+/// Claude's command-line arguments for an incarnation: the person's own
+/// (`spec.provider_args`), then the model, permission mode and effort the
+/// spec's settings choose, after the person's so that Claude, which reads a
+/// repeated flag's last value, starts on the chosen ones. Claude holds plan
+/// and its permission in one mode: an agent to start planning is launched
+/// in plan, and the permission it planned under stays in the settings for
+/// the interpreter to go back to.
+pub fn launch_args(spec: &AgentSpec) -> Vec<String> {
+    let settings = spec
+        .config
+        .as_ref()
+        .and_then(|config| config.settings.clone())
+        .unwrap_or_default();
+    let permission_mode = match settings.mode {
+        Some(mode) if mode == items::PLAN => Some(mode),
+        _ => settings.permission,
+    };
+    let mut args = spec.provider_args.clone();
+    for (flag, value) in [
+        ("--model", settings.model),
+        ("--permission-mode", permission_mode),
+        ("--effort", settings.effort),
+    ] {
+        if let Some(value) = value {
+            args.extend([flag.to_owned(), value]);
+        }
+    }
+    args
+}
+
 /// What Claude offers on a host with no agent running, from its initialize
 /// answer, and what a new agent would start with by Claude's own settings,
 /// from that and `applied`. Never-ask is listed: a new agent can be created
@@ -411,23 +441,24 @@ impl State {
     }
 
     fn new(spec: &AgentSpec) -> Self {
+        let launched = launch_args(spec);
         Self {
             shared: Shared::new(spec, Claude::KIND),
             title_asked: false,
             incarnation: spec.incarnation,
             session: None,
             model: None,
-            chosen_model: launch_arg(&spec.provider_args, "--model"),
+            chosen_model: launch_arg(&launched, "--model"),
             // The launch argument until Claude says what it applied.
-            effort: launch_arg(&spec.provider_args, "--effort"),
+            effort: launch_arg(&launched, "--effort"),
             mode: items::ClaudeMode::at_launch(
-                &spec.provider_args,
+                &launched,
                 spec.config
                     .as_ref()
                     .and_then(|config| config.settings.as_ref()),
             ),
             auto_models: None,
-            never_ask: items::allows_never_ask(&spec.provider_args),
+            never_ask: items::allows_never_ask(&launched),
             cwd: spec.cwd.clone(),
             models: Vec::new(),
             commands: Vec::new(),
@@ -1301,7 +1332,7 @@ impl Interpreter for Claude {
         // The agent says again at each launch whether policy withholds
         // amux's tools.
         state.tools_withheld = false;
-        state.effort = launch_arg(&spec.provider_args, "--effort");
+        state.effort = launch_arg(&launch_args(spec), "--effort");
         state.resume()
     }
 

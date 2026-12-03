@@ -506,6 +506,38 @@ fn new_agent_defaults(
     }
 }
 
+/// Codex's global arguments for an incarnation: the configuration
+/// overrides its spec's settings make, the approval policy, sandbox and
+/// reviewer the permission names and the effort. Its model goes in the
+/// thread start and its mode in the first turn, which the interpreter
+/// sends; a permission Codex's table does not name sets nothing.
+pub fn launch_args(spec: &AgentSpec) -> Vec<String> {
+    let settings = spec
+        .config
+        .as_ref()
+        .and_then(|config| config.settings.clone())
+        .unwrap_or_default();
+    let named = settings.permission.as_deref().and_then(permission);
+    let mut args = spec.provider_args.clone();
+    for (key, value) in [
+        ("approval_policy", named.map(|named| named.approval_policy)),
+        ("sandbox_mode", named.map(|named| named.sandbox)),
+        (
+            "approvals_reviewer",
+            named.map(|named| named.approvals_reviewer),
+        ),
+        ("model_reasoning_effort", settings.effort.as_deref()),
+    ] {
+        if let Some(value) = value {
+            args.extend([
+                "--config".to_owned(),
+                format!("{key}={}", serde_json::json!(value)),
+            ]);
+        }
+    }
+    args
+}
+
 /// What Codex offers on a host with no agent running, from its
 /// `model/list` pages and its `skills/list` answer, and what a new agent
 /// would start with there.

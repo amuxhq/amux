@@ -310,6 +310,34 @@ fn calls_group_by_turn_and_a_folded_group_draws_its_first_call() {
     );
 }
 
+/// A finished turn's group is read from the orders its record says the
+/// turn took, not from everything held after its start: a read that meets
+/// many turns walks each turn's items once. A call held past the record's
+/// last order (which no store writes) shows that the walk stops there.
+#[test]
+fn a_finished_turns_group_is_read_from_its_recorded_span() {
+    let mut state = session(parent());
+    put(&mut state, item(1, &It::Prompt("go")));
+    put(&mut state, agent_call(2, 0, true));
+    put(&mut state, agent_call(3, 1, true));
+    state.update(event(session_event::Of::Turn(wire::TurnEntry {
+        turn: Some(wire::Turn {
+            id: 1,
+            first_order: 1,
+            last_order: 3,
+            started_at_ms: 1_000,
+            ended_at_ms: Some(3_000),
+            outcome: wire::TurnOutcome::Completed as i32,
+            ..wire::Turn::default()
+        }),
+        shown: Vec::new(),
+    })));
+    put(&mut state, agent_call(4, 2, true));
+    let rows = rows_of(&state, &["agent-call-0"], &every(&state));
+    let group = rows[0].group.as_ref().expect("the turn's two calls group");
+    assert_eq!(group.agents, vec![subagent_id(0), subagent_id(1)]);
+}
+
 /// Opening a group shows each call; it is held by its newest call, in the
 /// set that holds open runs, and closing forgets every call it holds.
 #[test]

@@ -19,7 +19,7 @@
 //! opened, groups its own calls and no other turn's. A call between turns
 //! (none names one) is in no group.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;
@@ -257,13 +257,20 @@ fn calls(transcript: &Transcript, turn: u64) -> Vec<Call> {
     if turn == 0 {
         return Vec::new();
     }
-    // A finished turn's record says where its work starts; a running
-    // turn's work is the newest held.
-    let from = transcript
-        .turn(turn)
-        .map_or(0, |held| held.record.first_order);
+    // A finished turn's record says exactly which orders its work takes;
+    // a running turn's starts where its record says and is the newest
+    // held. Bounded so, a read that meets many turns walks each turn's
+    // items once, not every later turn's with them.
+    let span = transcript.turn(turn).map_or(0..=u64::MAX, |held| {
+        let last = if held.finished() {
+            held.record.last_order
+        } else {
+            u64::MAX
+        };
+        held.record.first_order..=last
+    });
     transcript
-        .range(from..=u64::MAX)
+        .range(span)
         .filter(|held| held.item.turn == turn)
         .filter_map(|held| {
             ui_state::opens(&held.body).map(|agent| (held.item.key.clone(), agent.to_vec()))
@@ -271,11 +278,12 @@ fn calls(transcript: &Transcript, turn: u64) -> Vec<Call> {
         .collect()
 }
 
-/// The turns one read of rows has met, so a turn is walked once however
-/// many of its calls the read places.
+/// The turns one read of rows has met, each with its calls and the agents
+/// they open, so a turn is walked once however many of its calls the read
+/// places.
 #[derive(Default)]
 pub(crate) struct Groups {
-    met: Vec<(u64, Vec<Call>)>,
+    met: HashMap<u64, (Vec<Call>, Vec<Vec<u8>>)>,
 }
 
 impl Groups {
@@ -288,23 +296,18 @@ impl Groups {
         open: &HashSet<Key>,
     ) -> Option<SubagentGroup> {
         let turn = held.item.turn;
-        let index = match self.met.iter().position(|(met, _)| *met == turn) {
-            Some(index) => index,
-            None => {
-                self.met.push((turn, calls(state.transcript(), turn)));
-                self.met.len() - 1
-            }
-        };
-        let calls = &self.met[index].1;
-        let agents = distinct(calls.iter().map(|(_, agent)| agent));
+        let (calls, agents) = self.met.entry(turn).or_insert_with(|| {
+            let calls = calls(state.transcript(), turn);
+            let agents = distinct(calls.iter().map(|(_, agent)| agent));
+            (calls, agents)
+        });
         if agents.len() < 2 {
             return None;
         }
-        let open = calls.iter().any(|(key, _)| open.contains(key));
         Some(SubagentGroup {
             first: calls[0].0.clone(),
-            agents,
-            open,
+            agents: agents.clone(),
+            open: calls.iter().any(|(key, _)| open.contains(key)),
         })
     }
 }

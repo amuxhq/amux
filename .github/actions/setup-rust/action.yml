@@ -1,8 +1,7 @@
-# Sets up a pinned Rust toolchain, optional cargo cache, `just`, optional
-# `cargo-nextest`, and optional `sccache` in one place so every workflow shares
-# the same pins.
+# Sets up a pinned Rust toolchain, an optional cargo cache and `just` in one
+# place so every workflow shares the same pins.
 name: Set up Rust
-description: Install the pinned Rust toolchain, Rust cache, just, and optional test/cache tools.
+description: Install the pinned Rust toolchain, an optional Rust cache, and just.
 inputs:
   toolchain:
     description: "'stable' (pinned release) or 'nightly' (pinned nightly for rustfmt/miri/sanitizers)."
@@ -24,26 +23,10 @@ inputs:
     description: "Swatinem/rust-cache shared-key (replaces automatic job key)."
     required: false
     default: ""
-  key:
-    description: "Swatinem/rust-cache extra key suffix."
-    required: false
-    default: ""
-  save-if:
-    description: "Whether Swatinem/rust-cache saves the cache at the end of the job."
-    required: false
-    default: "true"
   just:
     description: "Whether to install the pinned just binary."
     required: false
     default: "true"
-  nextest:
-    description: "Whether to install the pinned cargo-nextest binary."
-    required: false
-    default: "false"
-  sccache:
-    description: "Whether to install sccache and route rustc through it."
-    required: false
-    default: "false"
 
 runs:
   using: composite
@@ -65,21 +48,6 @@ runs:
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
         shared-key: ${{ inputs.shared-key }}
-        key: ${{ inputs.key }}
-        save-if: ${{ inputs.save-if }}
 
     - if: inputs.just == 'true'
       uses: ./.github/actions/setup-just
-
-    - if: inputs.nextest == 'true'
-      uses: ./.github/actions/setup-nextest
-
-    - if: inputs.sccache == 'true'
-      uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
-
-    - if: inputs.sccache == 'true'
-      name: Compile through sccache
-      shell: bash
-      run: |
-        echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
-        echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"

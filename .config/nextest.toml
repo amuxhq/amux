@@ -38,9 +38,6 @@ filter = "package(models)"
 threads-required = "num-cpus"
 slow-timeout = { period = "120s", terminate-after = 8 }
 
-[profile.ci]
-fail-fast = false
-
 # `just sim --seeds N`: a story walks every seed inside its one test, so its
 # time grows with N and the default bound, sized for one walk, would end it.
 [profile.seeds]

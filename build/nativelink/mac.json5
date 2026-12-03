@@ -1,9 +1,7 @@
 // NativeLink on a Mac: the cache and the worker every Buck2 action runs on
 // (docs/BUILD.md, "The build cache"). scripts/nativelink.py fills in the
 // {{...}} values and runs it under launchd, or on a Windows development
-// machine as a scheduled task. `nativelink.py serve` renders the same, with
-// no remote, for a Linux machine that has no build host to send its actions
-// to (a CI runner without the tailnet).
+// machine as a scheduled task.
 //
 // Every action goes through this worker rather than Buck2's own local
 // executor: Buck2 records only remotely executed results in the action

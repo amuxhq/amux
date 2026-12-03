@@ -264,14 +264,14 @@ The runner sets `AMUX_TEST_RUNNER=1` for every test. On Windows, test support th
 `os::testing::require_test_runner` and refuses to run without it: run by hand on a desktop, those processes would
 open windows there, where Buck runs tests in a non-interactive task. The test net's shared start
 (`Net::start_with`) and its process hosts do not, since `testnet serve` and `testnet ctl up` start them for a person
-driving a net by hand. CI's nextest lanes set it too
-(`scripts/test-binaries.sh`, when `CI` is set). Run them with `just test-windows`.
+driving a net by hand. Run them with `just test-windows`.
 
-CI's Linux gate runs them through Buck2 on the build host. Its macOS and Windows runners have no Buck2 yet, so they
-run the same tests under [cargo-nextest](https://nexte.st), configured in
-[`.config/nextest.toml`](../.config/nextest.toml) to the same bounds, through `just cargo-test` (`brew install
-cargo-nextest`; the Nix dev shell has it). There a setup script
-([`scripts/test-binaries.sh`](../scripts/test-binaries.sh)) builds the binaries the tests start before any test runs.
+CI runs them through Buck2 too: the Linux gate on the build host, the macOS jobs on the runner, the Windows job on a
+Windows worker of its own ([CI](CI.md)). What still tests under Cargo (the models' nightly run, `just sim`, `just
+coverage`, the sanitizers) runs under [cargo-nextest](https://nexte.st), configured in
+[`.config/nextest.toml`](../.config/nextest.toml) to the same bounds (`brew install cargo-nextest`; the Nix dev shell
+has it), whose setup script ([`scripts/test-binaries.sh`](../scripts/test-binaries.sh)) builds the binaries the tests
+start before any test runs.
 
 Nothing runs documentation tests. The Buck2 prelude runs them only with its nightly features on, which puts every Rust
 compile of the build in that mode, changing every compile's cache key, for what were five examples. So a code block in

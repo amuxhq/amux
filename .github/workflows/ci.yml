@@ -7,10 +7,6 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
-      without-build-host:
-        description: "Run the Linux gate on the runner alone, as a fork's pull request does"
-        type: boolean
-        default: false
       cold:
         description: "Start the macOS jobs with none of the results earlier runs kept, to time them cold"
         type: boolean
@@ -79,24 +75,12 @@ jobs:
       group: linux-${{ github.event_name }}-${{ github.ref }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
-    # Measured: with the build host in reach, a landed commit is the time to
-    # set up Nix and premerge's cache hits. Without it (a fork's pull
-    # request), the runner builds and tests everything itself, on four cores.
+    # A landed commit is the time to set up Nix and premerge's cache hits; a
+    # pull request's commit nobody has tested yet builds and tests on the
+    # build host, which a deep change keeps busy for a while.
     timeout-minutes: 150
     permissions:
       contents: read
-    env:
-      # A fork's pull request gets no secrets, so no tailnet: it runs on the
-      # runner alone, slower but the same checks. So does a repository with
-      # no BUILD_HOST variable set.
-      REMOTE: ${{ secrets.TS_OAUTH_CLIENT_ID != '' && vars.BUILD_HOST != '' && inputs.without-build-host != true }}
-      # With the build host, the runner only drives Buck2: every check that
-      # runs Rust's tools is an action on the build host's worker
-      # (build/cargo.bzl), so the runner needs only the flake's small `ci`
-      # shell (Python, just, git and zstd; scripts/buck-tools.py fetches the
-      # pinned buck2). Without it, the runner's own NativeLink and worker
-      # need the whole toolchain.
-      DEV_SHELL: ${{ secrets.TS_OAUTH_CLIENT_ID != '' && vars.BUILD_HOST != '' && inputs.without-build-host != true && '.#ci' || '.#default' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -108,9 +92,20 @@ jobs:
           filter: blob:none
       - name: Refuse fixture update flags
         run: scripts/no-update-flags.sh
+      # Every action runs on the build host, which only this repository's
+      # secrets reach: a pull request from a fork gets none, and is tested
+      # once a maintainer pushes its branch here (docs/CI.md, "The Linux
+      # gate").
+      - name: Need the build host
+        env:
+          TS_OAUTH_CLIENT_ID: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+        run: |
+          if [ -z "$TS_OAUTH_CLIENT_ID" ] || [ -z "$BUILD_HOST" ]; then
+            echo "::error::CI runs on the build host, which this run cannot reach (a fork's pull request, or no BUILD_HOST variable); a maintainer pushes the branch to this repository to test it"
+            exit 1
+          fi
       - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
       - name: Join the tailnet
-        if: env.REMOTE == 'true'
         uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
         with:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
@@ -118,34 +113,20 @@ jobs:
           tags: tag:ci
           ping: ${{ env.BUILD_HOST }}
       - name: Send Buck2's actions to the build host
-        if: env.REMOTE == 'true'
         run: echo "AMUX_NATIVELINK=grpc://$BUILD_HOST:50051" >> "$GITHUB_ENV"
+      # The runner only drives Buck2: every check that runs Rust's tools is
+      # an action on the build host's worker (build/cargo.bzl), so the
+      # runner needs only the flake's small `ci` shell (Python, just, git
+      # and zstd; scripts/buck-tools.py fetches the pinned buck2).
       - name: Fetch the pinned tools
-        run: nix develop "$DEV_SHELL" --command scripts/py scripts/buck-tools.py path buck2
-      # Without the build host, a NativeLink of the runner's own takes its
-      # place, so every action still runs sandboxed through a worker. Its
-      # cache goes on the runner's larger second disk. Its worker offers the
-      # runner's real cores, and a test that takes the whole worker asks
-      # for that many (AMUX_LINUX_WORKER_CORES), so it runs alone as it
-      # would on the build host.
-      - name: Start a NativeLink on the runner
-        if: env.REMOTE != 'true'
-        run: |
-          sudo mkdir -p /mnt/nativelink && sudo chown "$(id -u):$(id -g)" /mnt/nativelink
-          echo "AMUX_LINUX_WORKER_CORES=$(nproc)" >> "$GITHUB_ENV"
-          nohup nix develop "$DEV_SHELL" --command scripts/py scripts/nativelink.py serve /mnt/nativelink --cores "$(nproc)" > /mnt/nativelink/log 2>&1 &
-          for _ in $(seq 60); do nc -z 127.0.0.1 50051 && exit 0; sleep 1; done
-          cat /mnt/nativelink/log; exit 1
+        run: nix develop .#ci --command scripts/py scripts/buck-tools.py path buck2
       # The gate every landing passes: through Buck2, every test, the
       # repository's and the JavaScript's checks (the npm audit and deny
       # among them) and Clippy, so a commit the landing queue or a premerge
       # already tested is cache hits; and beside them the checks that stay
       # scripts.
-      # Without it, the Android app's half runs beside this one, in the
-      # job below: all of it on one four-core runner takes longer than a
-      # test run's bound.
       - name: Run the gate (just premerge)
-        run: nix develop "$DEV_SHELL" --command just ${{ env.REMOTE == 'true' && 'premerge' || 'premerge-half workspace' }}
+        run: nix develop .#ci --command just premerge
       - name: Say what Buck2 ran and what came from the cache
         if: always()
         # Each build's log, then each test run's, each oldest first.
@@ -156,45 +137,7 @@ jobs:
             scripts/buck2 log summary "$log" | grep -E '^Showing|^- (Local|Remote|Cached|Other) actions' || true
           done
           EOF
-          nix develop "$DEV_SHELL" --command sh "$RUNNER_TEMP/summaries.sh"
-
-  # The Android app's half of the gate (`just premerge-half android`), on a
-  # runner of its own, when the Linux gate has no build host to share the
-  # work with: a fork's pull request, or a run by hand without it. With the
-  # build host, the Linux gate runs all of the gate and this does nothing.
-  android:
-    name: Linux gate, Android app
-    runs-on: ubuntu-latest
-    timeout-minutes: 150
-    permissions:
-      contents: read
-    env:
-      REMOTE: ${{ secrets.TS_OAUTH_CLIENT_ID != '' && vars.BUILD_HOST != '' && inputs.without-build-host != true }}
-    steps:
-      - if: env.REMOTE != 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - if: env.REMOTE != 'true'
-        uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
-      - name: Fetch the pinned tools
-        if: env.REMOTE != 'true'
-        run: nix develop --command true
-      # Without the build host, a NativeLink of the runner's own takes its
-      # place, so every action still runs sandboxed through a worker. Its
-      # cache goes on the runner's larger second disk. Its worker offers the
-      # runner's real cores, and a test that takes the whole worker asks
-      # for that many (AMUX_LINUX_WORKER_CORES), so it runs alone as it
-      # would on the build host.
-      - name: Start a NativeLink on the runner
-        if: env.REMOTE != 'true'
-        run: |
-          sudo mkdir -p /mnt/nativelink && sudo chown "$(id -u):$(id -g)" /mnt/nativelink
-          echo "AMUX_LINUX_WORKER_CORES=$(nproc)" >> "$GITHUB_ENV"
-          nohup nix develop --command scripts/py scripts/nativelink.py serve /mnt/nativelink --cores "$(nproc)" > /mnt/nativelink/log 2>&1 &
-          for _ in $(seq 60); do nc -z 127.0.0.1 50051 && exit 0; sleep 1; done
-          cat /mnt/nativelink/log; exit 1
-      - name: Run the Android app's half of the gate
-        if: env.REMOTE != 'true'
-        run: nix develop --command just premerge-half android
+          nix develop .#ci --command sh "$RUNNER_TEMP/summaries.sh"
 
   # The workspace's tests on Windows (docs/CI.md, "The Windows job"). The
   # build host's Linux worker compiles and links every Windows binary, which
@@ -203,8 +146,7 @@ jobs:
   # runner, in front of the build host's cache, runs the tests on a Windows
   # worker of its own, so the runner compiles nothing and a test whose
   # inputs haven't changed is a cache hit. It runs only when the change
-  # reaches what only Windows tests (the `changes` job). A fork's pull
-  # request, with no tailnet, tests under Cargo on the runner.
+  # reaches what only Windows tests (the `changes` job).
   windows:
     name: Windows
     # One running and one waiting per job on main: a newer push takes the
@@ -216,8 +158,6 @@ jobs:
     timeout-minutes: 60
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.windows_tests != 'false' }}
-    env:
-      REMOTE: ${{ secrets.TS_OAUTH_CLIENT_ID != '' && vars.BUILD_HOST != '' && inputs.without-build-host != true }}
     defaults:
       run:
         shell: bash
@@ -238,10 +178,8 @@ jobs:
           dir=$(dirname "$(command -v python)")
           [ -e "$dir/python3.exe" ] || cp "$dir/python.exe" "$dir/python3.exe"
           python3 --version
-      - if: env.REMOTE == 'true'
-        uses: ./.github/actions/setup-just
+      - uses: ./.github/actions/setup-just
       - name: Join the tailnet
-        if: env.REMOTE == 'true'
         uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
         with:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
@@ -249,13 +187,11 @@ jobs:
           tags: tag:ci
           ping: ${{ env.BUILD_HOST }}
       - name: Build every Windows binary on the build host
-        if: env.REMOTE == 'true'
         run: AMUX_NATIVELINK="grpc://$BUILD_HOST:50051" just check-windows
       # The tests' results from earlier runs: the build host's cache can't
       # be written from here, so they are kept in GitHub's (the NativeLink
       # config, build/nativelink/windows.json5, says why that is enough).
       - name: Restore the Windows tests' results
-        if: env.REMOTE == 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/test-results
@@ -266,7 +202,6 @@ jobs:
       # One step, so the NativeLink it starts in the background is still
       # running while the tests do.
       - name: Run the tests on a Windows worker
-        if: env.REMOTE == 'true'
         run: |
           rm -f "$RUNNER_TEMP/nativelink/port"
           scripts/py scripts/nativelink.py windows "$RUNNER_TEMP/nativelink" --remote "grpc://$BUILD_HOST:50051" \
@@ -284,19 +219,19 @@ jobs:
           sys.exit("nativelink did not start")' "$RUNNER_TEMP/nativelink/port") || { cat "$RUNNER_TEMP/nativelink.log"; exit 1; }
           AMUX_NATIVELINK="grpc://127.0.0.1:$port" just test-windows
       - name: Say what Buck2 ran and what came from the cache
-        if: always() && env.REMOTE == 'true'
+        if: always()
         run: |
           for log in buck-out/v2/log/*_build_*.pb.zst buck-out/v2/log/*_test_*.pb.zst; do
             [ -e "$log" ] || continue
             scripts/buck2 log summary "$log" | grep -E '^Showing|^- (Local|Remote|Cached|Other) actions' || true
           done
       - name: Show NativeLink's log
-        if: failure() && env.REMOTE == 'true'
+        if: failure()
         run: tail -n 300 "$RUNNER_TEMP/nativelink.log" || true
       # Buck2's event logs and NativeLink's, which has when the worker
       # fetched each test's inputs and when it ran it.
       - name: Keep Buck2's and NativeLink's logs
-        if: always() && env.REMOTE == 'true'
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: buck2-logs-windows
@@ -309,30 +244,14 @@ jobs:
       # NativeLink is still running and may still be writing the results;
       # the cache's archiver fails on a file that changes under it.
       - name: Stop NativeLink
-        if: always() && env.REMOTE == 'true'
+        if: always()
         run: taskkill //IM nativelink.exe //F || true
       - name: Keep the Windows tests' results
-        if: always() && env.REMOTE == 'true'
+        if: always()
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/test-results
           key: windows-test-results-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
-      # Without the build host: what the Windows tests ran under before
-      # Buck2, on the runner's own four cores. A fork's run reads the Rust
-      # cache main's runs saved; a run by hand on main without the build
-      # host is what saves it.
-      - if: env.REMOTE != 'true'
-        uses: ./.github/actions/setup-rust
-        with:
-          shared-key: test
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          nextest: "true"
-          sccache: "true"
-      # The terminal client and the tools built on it alone (shot,
-      # chat-bench) are not built for Windows.
-      - name: Run the workspace tests under Cargo
-        if: env.REMOTE != 'true'
-        run: just cargo-test -- --profile ci --exclude models --exclude tui --exclude shot --exclude chat-bench
 
   # The Apple apps and the workspace's tests on macOS, through Buck2
   # (docs/CI.md, "The macOS jobs"). Buck2 runs each build action itself

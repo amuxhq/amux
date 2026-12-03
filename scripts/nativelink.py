@@ -12,12 +12,6 @@ runs one the same way (docs/BUILD.md, "A Windows development machine").
         Say whether it answers on 127.0.0.1:50051.
     nativelink.py run [--cores N] [--background]
         Run it in the foreground, for debugging.
-    nativelink.py serve DIR [--cores N]
-        Run one in the foreground with its cache in DIR and no remote, on a
-        Linux machine that has no build host in reach (a CI runner without
-        the tailnet): what the build host's NativeLink would do, here. Its
-        worker offers N cores (default: all of them); Buck2 is told the same
-        through AMUX_LINUX_WORKER_CORES (scripts/buck-config.py).
     nativelink.py windows DIR --remote URL [--results DIR] [--cores N]
         Run one in the foreground on CI's Windows runner, with a worker
         that runs Windows tests and its cache in front of the build host's
@@ -330,37 +324,6 @@ def render(cores: int, background: bool, remote: dict) -> None:
         START.write_text(start_script(remote))
 
 
-def serve(cache: Path, cores: int) -> None:
-    """Runs a NativeLink with no remote in the foreground, its cache and
-    work directories under `cache`, on a Linux machine."""
-    if sys.platform != "linux":
-        sys.exit("nativelink: `serve` is for a Linux machine; a Mac runs `install`")
-    cache.mkdir(parents=True, exist_ok=True)
-    memory = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
-    config = cache / "config.json5"
-    config.write_text(fill(TEMPLATE.read_text(), {
-        "os": "linux",
-        # The Linux toolchain is a Nix realization the worker runs
-        # (build/toolchains/nix-realize.sh), so Nix is on PATH, wherever
-        # its installer put it.
-        "path": "/usr/bin:/bin:/nix/var/nix/profiles/default/bin",
-        "environment": "",
-        "cpu": cpu(),
-        "cache": str(cache),
-        "cas_bytes": str(40 * GIB),
-        "ac_bytes": str(4 * GIB),
-        # The machine's real cores, not the build host's: a test that
-        # takes the whole worker (build/toolchains/BUCK) then asks for these,
-        # as AMUX_LINUX_WORKER_CORES tells Buck2, and runs alone on them. A
-        # worker claiming more would run it beside others on cores it hasn't
-        # got, and the tests that measure time fail.
-        "cores": str(cores),
-        "memory_kb": str(memory * 3 // 4 // 1024),
-        "entrypoint": "",
-    } | {"remote_stores": LOCAL_ONLY_STORES, "worker_slow": "{ noop: {} }", "remote_workers": ""}))
-    os.execv(binary(), [binary(), str(config)])
-
-
 # What a Windows process needs from the system to start and work, which the
 # worker otherwise doesn't pass on (build/nativelink/windows.json5), and the
 # runner's PATH, which has its Python and git.
@@ -635,8 +598,8 @@ def macos(cache: Path, cas_gib: int, cores: int) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("command", choices=["install", "uninstall", "status", "run", "serve", "windows", "macos"])
-    parser.add_argument("directory", nargs="?", type=Path, help="serve: where its cache and work directories go")
+    parser.add_argument("command", choices=["install", "uninstall", "status", "run", "windows", "macos"])
+    parser.add_argument("directory", nargs="?", type=Path, help="windows, macos: where its cache and work directories go")
     parser.add_argument("--cores", type=int, default=None)
     parser.add_argument("--background", action="store_true")
     parser.add_argument("--remote", help="a Linux build host's NativeLink, grpc://HOST:PORT, or `none`")
@@ -653,11 +616,6 @@ def main() -> None:
         if args.directory is None:
             parser.error("macos needs the directory its cache goes in")
         macos(args.directory, args.cas_gib, args.cores or os.cpu_count() or 3)
-        return
-    if args.command == "serve":
-        if args.directory is None:
-            parser.error("serve needs the directory its cache goes in")
-        serve(args.directory, args.cores or os.cpu_count() or 4)
         return
     if WINDOWS:
         args.cores = max(args.cores or os.cpu_count() or 1, WINDOWS_WHOLE_WORKER)

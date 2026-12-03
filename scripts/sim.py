@@ -33,9 +33,10 @@ def walk(seed: int | None, seeds: int | None, filters: list[str]) -> int:
         env["TESTNET_SEED"] = str(seed)
     if seeds is not None:
         env["TESTNET_SEEDS"] = str(seeds)
-    # The workspace scope `just cargo-test` builds with, so the stories
-    # reuse its build: naming the package instead unifies the dependencies'
-    # features differently and rebuilds every workspace crate beneath it.
+    # The whole workspace's scope, as every other Cargo test run here builds
+    # with, so the stories reuse that build: naming the package instead
+    # unifies the dependencies' features differently and rebuilds every
+    # workspace crate beneath it.
     command = ["cargo", "nextest", "run", "--locked", "--no-fail-fast", "--workspace"]
     command += ["-E", f"package({STORIES})"]
     # Each story's output whole as it ends, unindented, so its walked line

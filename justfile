@@ -171,13 +171,6 @@ test-crate CRATE:
 goldens *ARGS:
     {{bounded}} 1800 scripts/py build/goldens.py "$@"
 
-# CI's Windows job runs Cargo and nextest through this twin of `test`, with
-# nextest's flags, when it has no build host to build for it (a fork's pull
-# request; .github/workflows/ci.yml).
-# Run workspace tests under cargo-nextest, as CI's Windows job does without the build host.
-cargo-test *ARGS: nextest
-    if [ "${1-}" = -- ]; then shift; fi; scripts/workspace-test.sh "$@"
-
 # `just flaky [--load] [--ignored] [--probe] TARGET TEST [COUNT]` runs the
 # tests of TARGET (`//crates/node:integration`) whose names contain TEST COUNT
 # times (default 50), one round after another, and stops at the first failure
@@ -510,28 +503,6 @@ premerge_android := "//apps/android/..."
 # Run the checks a change passes before it reaches main.
 premerge: no-update-flags
     JUST="{{just_executable()}}" scripts/py -B build/checks/premerge.py {{premerge_tests}} {{premerge_android}}
-
-# `just premerge` in two halves, which together run all of it: `workspace`
-# is everything but the Android app, `android` the Android app's tests,
-# lints and script tests. A fork's pull request gets no build host, so CI
-# builds and tests everything on four-core runners, and all of it on one
-# takes longer than a test run's bound; it runs the halves side by side.
-# Neither builds Windows: a fork's Windows job compiles it under Cargo.
-# Run one half of `just premerge`: workspace or android.
-premerge-half HALF:
-    #!/bin/sh
-    set -eu
-    case "{{HALF}}" in
-        workspace)
-            "{{just_executable()}}" no-update-flags
-            JUST="{{just_executable()}}" scripts/py -B build/checks/premerge.py --without-windows {{premerge_tests}}
-            ;;
-        android)
-            "{{just_executable()}}" no-update-flags
-            "{{just_executable()}}" test {{premerge_android}}
-            ;;
-        *) echo "premerge-half: workspace or android, not {{HALF}}" >&2; exit 2 ;;
-    esac
 
 # That build/ci-jobs.toml, which decides which of CI's macOS and Windows
 # jobs a change runs, names every file only the Apple apps' graphs read

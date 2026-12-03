@@ -80,10 +80,8 @@ bufbuild/buf/buf`. Its Buck2 test, `//:proto-compat`, brings its own.
 
 [Buck2](https://buck2.build) builds and tests the workspace for every
 `just` recipe a person or agent types. Cargo still builds the same crates
-from the same `Cargo.toml` files for what Buck2 doesn't do: CI's Windows
-job when it has no build host, a fork's pull request (through `just
-cargo-test`), rust-analyzer, `just miri`, `just sanitize`, `just
-fuzz-smoke`, and the nightlies. The Apple apps build
+from the same `Cargo.toml` files for what Buck2 doesn't do: rust-analyzer,
+`just miri`, `just sanitize`, `just fuzz-smoke`, and the nightlies. The Apple apps build
 with Buck2 ([the iPhone app](IOS.md#builds)), and so do the command-line
 release binaries ([Release](RELEASE.md)). CI's Linux gate and Windows job
 run through Buck2 on the build host ([CI](CI.md#the-linux-gate)).
@@ -393,9 +391,7 @@ host's worker reads it from the Mac when a Linux action needs it.
 A Linux machine sends its actions to the NativeLink on its own loopback,
 as the build host's trees do, or to the one `AMUX_NATIVELINK` names
 (`grpc://<host>:50051`): that is how CI's Linux gate reaches the build
-host over the tailnet. `scripts/nativelink.py serve DIR` runs a NativeLink
-with its own worker and no remote in the foreground, for a Linux machine
-that has neither (a fork's pull request in CI).
+host over the tailnet.
 
 ### Windows builds
 
@@ -726,7 +722,6 @@ The recipes a build or change usually needs:
 | `just parity` | Fails when `build/crates.bzl` is behind a crate's `Cargo.toml`, a Cargo target has no Buck2 target, or `third-party/rust/BUCK` fetches what `Cargo.lock` does not pin |
 | `just shipping-check` | Fails when a test-only crate or test feature reaches the desktop binary, the extension's WebAssembly or a phone's bridge as they ship, when a provider or agent host reaches a phone's bridge, or when the Android bundle depends on a debug or test-support library |
 | `just buckify` | Regenerates `third-party/rust/BUCK` and `build/crates.bzl` after a dependency or a crate's version changes |
-| `just cargo-test` | The workspace tests under Cargo and nextest, as CI's macOS and Windows jobs run them |
 | `just fmt`, `just fmt-check` | Format, or check formatting, with the pinned nightly |
 | `just protobuf` | Regenerates the committed protobuf output |
 | `just codegen-check` | Fails if the committed protobuf output is stale |

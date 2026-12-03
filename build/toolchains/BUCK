@@ -92,7 +92,7 @@ _WINDOWS_ARM64_TOOLS = _WINDOWS_TOOLS | {
 # same wherever the test is sent from, or the same test would have two
 # keys, and no more than the build host's worker offers any scheduler it
 # registers with; it is a minimum, so a bigger worker still takes it.
-_LINUX_WHOLE_WORKER = read_root_config("amux", "linux_worker_cores", "8")
+_LINUX_WHOLE_WORKER = "8"
 
 # The slots the Windows CI job's worker offers, six on the runner's four
 # cores: a test spends about two fifths of its time fetching its binary

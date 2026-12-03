@@ -74,8 +74,7 @@ takes seconds shares a job.
 | --- | --- | --- |
 | Which jobs this change runs | `ubuntu-latest` | `scripts/ci_jobs.py decide`: whether each of the last five jobs here runs, and why, in the run's summary ([Which jobs a change runs](#which-jobs-a-change-runs)) |
 | Linux gate | `ubuntu-latest`, its actions on the build host | `just premerge` through Buck2 on the build host's cache ([The Linux gate](#the-linux-gate)) |
-| Linux gate, Android app | `ubuntu-latest` | Only without the build host (a fork's pull request): `just premerge-half android`, the Android app's half of the gate, while the Linux gate runs `just premerge-half workspace`; with the build host it does nothing |
-| Windows | `windows-latest`, its builds on the build host | `just check-windows` on the build host, then `just test-windows` on a Windows worker of the runner's own ([The Windows job](#the-windows-job)); without the build host, `just cargo-test` |
+| Windows | `windows-latest`, its builds on the build host | `just check-windows` on the build host, then `just test-windows` on a Windows worker of the runner's own ([The Windows job](#the-windows-job)) |
 | iPhone app | `macos-26`, building in Buck2 and testing on a worker of its own | `just ios simulator golden`, then through Buck2 every target under `apps/apple` but the Mac app's built, and the package suites and the hosted app suite run on the simulator ([The macOS jobs](#the-macos-jobs)) |
 | Mac app | `macos-26`, the same | The Mac app, its storybook and screens built, and the Mac app's tests run on the runner |
 | macOS tests | `macos-26`, the same | `just test //crates/... --exclude journey` through Buck2: every workspace test that isn't Linux-only, the system suites among them |
@@ -119,20 +118,12 @@ tools are the Nix flake's small `ci` shell (`nix develop .#ci`: Python,
 toolchain, which took most of a minute to fetch on every run, stays on the
 build host.
 
-A fork's pull request gets no secrets and so no tailnet, and a repository
-with no `BUILD_HOST` set has no build host to reach. Its gate starts a
-NativeLink on the runner (`scripts/nativelink.py serve`) and builds and
-tests everything there, in the full dev shell (`nix develop`): slower, the
-same checks. All of it on one
-four-core runner takes longer than a test run's bound, so the gate runs in
-two halves on two runners (`just premerge-half workspace` here, `just
-premerge-half android` in the Linux gate, Android app job), which together
-are `just premerge`. The runner's worker offers its real cores, and a test
-that takes the whole worker asks for that many (`AMUX_LINUX_WORKER_CORES`,
-read by `scripts/buck-config.py`): a worker claiming the build host's
-eight would run such a test beside others, and the tests that measure time
-fail. Running the workflow by hand with `without-build-host` does the
-same, to check that path.
+A pull request from a fork gets none of the repository's secrets, so it
+has no tailnet and no build host, and its Linux gate fails at its first
+steps saying so. CI has no second way to build without the build host: a
+maintainer who has read the change pushes its branch to this repository,
+and CI runs on it there, through a pull request from that branch or by hand
+(`gh workflow run ci.yml --ref <branch>`).
 
 The C ABI's pointer checks (`just miri`) and the sanitizers run under
 Cargo, since they rebuild the standard library under their checks, which
@@ -267,11 +258,6 @@ the nightly runs, the terminal client and what is built on it alone (`tui`,
 offered, and the `linux-only` tests; the simulated stories run, since the
 simulated net is in process.
 
-A fork's pull request has no tailnet, so its Windows job tests under Cargo
-on the runner instead (`just cargo-test -- --profile ci --exclude models
---exclude tui --exclude shot --exclude chat-bench`), as every Windows run did
-before; so does a run by hand with `without-build-host`.
-
 ### Bounds
 
 Three kinds of bound stop a run, and none is ever raised to hide a failing
@@ -286,47 +272,10 @@ or slow test.
   47 s on the Mac with the whole suite running beside it. A hang ends the one
   test that hung, names it, and the run goes on.
 - **A recipe bound** is a hang detector for one phase, sized above that
-  phase's honest duration. `just cargo-test` runs two phases, each under its own
-  bound ([`scripts/workspace-test.sh`](../scripts/workspace-test.sh)): compiling
-  every test binary (`cargo nextest run --no-run`, 1200 s, the bound `just
-  test-build` carries), then running them (1000 s). The run's bound is the slowest
-  platform's measured clean run — one where no failing test waits out its own
-  timeout — times 1.5, rounded up to the hundred.
+  phase's honest duration: every recipe runs its commands under
+  `scripts/bounded`, and `just test`'s run of Buck2 is bounded at an hour.
 - **The job guard** (`timeout-minutes`) bounds the honest total of a job:
   setup, cache restore, every step. The Windows job's is 60 minutes.
-
-What the Cargo jobs' bounds were sized from, on a warm cache, under `cargo
-test`, before the tests ran under nextest (on the Mac the same selection
-went from 441 s to 253 s), when Linux still tested under Cargo too:
-
-| Platform | Compile | Test run | Whole job |
-| --- | --- | --- | --- |
-| `ubuntu-latest` | 145 s | 601 s | 13 min 6 s |
-| `macos-latest` | 95 s | 449 s | 13 min 13 s |
-| `windows-latest` | 239 s | 286 s | 11 min 41 s |
-
-Linux is the slowest clean test run: 601 s × 1.5 is 902 s, so the run's
-bound is 1000 s. Those are whole runs; each platform now runs the tests as
-two jobs of half of them each, so a job is the compile and about half the
-run. The compile is most of such a job, and both halves pay it: the test
-jobs compile through sccache, which keeps what rustc made of each of amux's
-crates by its inputs (cargo's own cache judges them by file times, which a
-fresh checkout renews). Run twice on one commit, the second run fetched all
-70 crates it could have compiled, and a job took 6 minutes on Linux where
-the first took 9, 8 on Windows where it took 12, and 5 to 11 on macOS where
-it took 13; a push that changes a crate compiles it and what is built from
-it. Linking the 83 test binaries is not kept. Windows
-compiles out most of the slow suites (the embedded client, the supervisor,
-the system journeys), so its clean run is under half of
-Linux's and does not move the bound. A cold cache, after a `Cargo.lock`
-change, compiles the whole dependency graph and can take longer than these
-numbers.
-
-No test builds a binary mid-run. The nextest setup script builds `amux`, the fakes and `fake-amux` once, before
-the first test, with `--workspace` feature unification so it reuses the rlibs `just test` already compiled (under two seconds). It is skipped for `models` and for simulated runs (`TESTNET_MODE=simulated`), neither of which spawns those binaries. Tests that built the binaries
-themselves each ran cargo again, with the features of their own package: every test crate's first such build
-recompiled part of the graph while other tests ran, and a test process per test would have queued every one of
-them on cargo's lock.
 
 ### Protocol models
 
@@ -336,8 +285,7 @@ rarer than a change should wait on, and take minutes at their small CI
 bounds and hours at their nightly ones, so no push, landing or premerge
 runs them: their Buck2 test, `//crates/models:integration`, carries the
 `nightly` label, which `just test` and `just test-windows` leave out
-unless a target names it, and the Windows Cargo job leaves them out too
-(`--exclude models`). The nightly workflow checks each model at both its
+unless a target names it. The nightly workflow checks each model at both its
 bounds ([Nightlies](#nightlies)); `just models-nightly` runs the same tests
 anywhere, and model names narrow it.
 
@@ -553,7 +501,7 @@ the lanes it does not belong to.
 
 | Lane | What it holds | Where it runs |
 | --- | --- | --- |
-| `fast` | Offline, credential-free tests with no wall-time settling: unit tests, spec suites, adapter replays, store and effect integration, renderer goldens | `just test` in the Linux gate and the macOS tests job, and `just cargo-test` on Windows, on every push; the Apple suites in the iPhone app and Mac app jobs |
+| `fast` | Offline, credential-free tests with no wall-time settling: unit tests, spec suites, adapter replays, store and effect integration, renderer goldens | `just test` in the Linux gate and the macOS tests job, and `just test-windows` in the Windows job, on every push; the Apple suites in the iPhone app and Mac app jobs |
 | `system` | Real processes and transports with bounded deadlines: the built `amux` binary and its supervisor, the store on iOS | The desktop suites in the Linux gate and the macOS tests job on every push; `test-store-ios` in `just ios captures` |
 | `tool` | The repository's own machinery: script contracts, source and dependency policy, the CI tooling, the shipping scope audit | The Rust side, the scripts' tests and the phone apps' lints, all Buck2 tests, in `just premerge` (`just script-tests`, `ios script-tests`, `ios lint`, `android script-tests` and `android lint` run each set alone), so in the Linux gate on every push; `ios scope-audit` on every app release's signed bundle |
 | `journey` | Complete client stories through the shared manifest, and the phone's accessibility sweep | The terminal journeys in the Linux gate and the macOS tests job, and the system journey inside `just test`, on every push; phone journeys and the accessibility sweep in iOS captures run by hand |

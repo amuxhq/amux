@@ -5,8 +5,7 @@ set -eu
 # Two phases, each under its own bound: compiling the test targets, then
 # running them under cargo-nextest (.config/nextest.toml), whose setup script
 # first builds the binaries the integration suites start. A bound is a hang
-# detector sized above the honest duration of its one phase on the slowest
-# CI runner (docs/CI.md records the measurements); it is never raised to hide
+# detector sized above the honest duration of its one phase; it is never raised to hide
 # a failing or slow test. One test that hangs is nextest's to end
 # (`slow-timeout`); these bound the phases.
 compile_bound=1200

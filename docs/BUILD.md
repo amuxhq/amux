@@ -668,9 +668,11 @@ checker, so the machine running `just premerge` needs no Rust of its own
   reads it ([`scripts/cargo_metadata.py`](../scripts/cargo_metadata.py);
   with no Linux worker in reach they ask this machine's Cargo instead).
 
-A new workspace member goes into the root `BUCK` file's list beside them
-too; until then those checks fail, Cargo naming the manifest it can't
-find.
+The members these checks hand Cargo are the crates of `build/crates.bzl`,
+which the root `BUCK` file loads, as do the checks that read every crate's
+Rust files (`platform-check`, `cores-check`, `quarantine-check`): a new
+member is a line in `Cargo.toml`'s `members` and `just buckify`, with no
+list of crates to edit beside it.
 
 ## Profiles
 

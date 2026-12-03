@@ -1149,7 +1149,7 @@ def check(root: Path, listing: bool = False, tracked: Path | None = None) -> int
     if tracked is not None:
         missing = missing_inputs(root, tracked)
         if missing:
-            print("platform-check: tracked Rust files the check was not given (add their crate to the root BUCK's _CRATES):")
+            print("platform-check: tracked Rust files the check was not given (a crate build/crates.bzl lacks: list it in Cargo.toml's members and run `just buckify`):")
             for name in missing[:20]:
                 print(f"  {name}")
             return 1

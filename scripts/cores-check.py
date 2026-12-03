@@ -12,18 +12,30 @@ runtime at all is the dependency policy's rule
 
     cores-check.py
 
-It runs as a Buck2 test over the cores' files (the root BUCK file).
+Which crates are cores is the dependency policy's: the crates it holds to
+a core's dependencies, and the ring the cores record their inputs in, which
+is held to the same rule. It runs as a Buck2 test over every crate's Rust
+files (the root BUCK file).
 """
 
 from __future__ import annotations
 
+import importlib.util
 from pathlib import Path
 import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-# The ring the cores record their inputs in is held to the same rule.
-CORES = ["daemon-core", "relay-core", "path-core", "socket-core", "agent-core", "supervisor-core", "workspace-core", "core-ring"]
+
+
+def policy():
+    spec = importlib.util.spec_from_file_location("dependency_policy", ROOT / "scripts/check-dependency-policy.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+CORES = policy().RUNTIME_FREE
 FORBIDDEN = [
     (re.compile(r"\bMutex\b"), "a Mutex"),
     (re.compile(r"\bRwLock\b"), "an RwLock"),

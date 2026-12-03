@@ -133,7 +133,7 @@ func pairingRoute(_ machine: HostView?) -> String? {
     case .direct: return String(localized: "Direct")
     case .relayed: return String(localized: "Relayed")
     case .ssh: return String(localized: "Over SSH")
-    case .thisDevice, .online, .away, .offline: return nil
+    case .thisDevice, .online, .connecting, .away, .offline: return nil
     }
 }
 

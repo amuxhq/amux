@@ -1562,6 +1562,7 @@ impl AmuxProfile {
                 ProfileRequest::ToggleFamily(head) => self.toggle_family(&head),
                 ProfileRequest::Filter(filter) => self.filter(filter),
                 ProfileRequest::SetForeground(foreground) => self.set_foreground(foreground),
+                ProfileRequest::Dialling(hosts) => self.dialling(hosts),
                 ProfileRequest::WatchOnboarding => self.watch_onboarding(),
             }
             ok(())
@@ -1823,6 +1824,12 @@ impl AmuxProfile {
     /// Lists a family's members under its head, or folds them away again.
     fn toggle_family(&self, head: &AgentKey) {
         self.app.toggle_family(&head.agent);
+        self.shared.outbox.redraw(self.fleet, 0);
+    }
+
+    /// The hosts the app is still dialling since it last came forward.
+    fn dialling(&self, hosts: Vec<Vec<u8>>) {
+        self.app.set_dialling(hosts);
         self.shared.outbox.redraw(self.fleet, 0);
     }
 

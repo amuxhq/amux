@@ -151,6 +151,10 @@ class StoreBundle(
         }
 
         hosts.actions = object : HostActions {
+            override fun dialling(hosts: Set<HostId>) {
+                profile?.request<Unit>(ProfileRequest.Dialling(hosts.map { it.bytes }))
+            }
+
             override fun unpair(host: HostId) {
                 revoke(host)
             }
@@ -175,6 +179,11 @@ class StoreBundle(
             hostsShown = false
             closeChats()
         } else {
+            // A profile opened afresh holds no machines as being dialled.
+            val connecting = hosts.snapshot.connecting
+            if (connecting.isNotEmpty()) {
+                profile.request<Unit>(ProfileRequest.Dialling(connecting.map { it.bytes }))
+            }
             profile.request<FleetDelta>(ProfileRequest.FleetOpening).onSuccess { apply(it) }
         }
         _profileVersion.value += 1

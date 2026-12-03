@@ -1,6 +1,5 @@
 package sh.amux.shell
 
-import sh.amux.core.runtime.HostId
 import sh.amux.core.runtime.ListingState
 import sh.amux.core.runtime.NewAgentState
 import sh.amux.core.runtime.OfferState
@@ -13,11 +12,9 @@ import sh.amux.words.name
 object NewAgentMappers {
     fun toNewAgentScreenState(
         state: NewAgentState,
-        connecting: Set<HostId>,
     ): NewAgentScreenState = NewAgentScreenState(
         hosts = state.hosts,
         selectedHostId = state.machine?.bytes,
-        connectingHostIds = connecting.map { it.bytes }.toSet(),
         provider = state.provider,
         availableProviders = state.availableProviders,
         offer = when (val offer = state.offer) {

@@ -64,6 +64,10 @@ pub struct AppRuntime {
     expanded: Mutex<HashSet<Vec<u8>>>,
     /// What home's list is narrowed to.
     filter: Mutex<ui_view::FleetFilter>,
+    /// The hosts the app is still dialling since it last came to the
+    /// foreground, by host id, as it last said; the device lists read them
+    /// as connecting.
+    dialling: Mutex<HashSet<Vec<u8>>>,
     /// The view and hosts the host was last handed; None until it opens on
     /// the fleet, and no delta is computed before.
     fleet_sent: Mutex<Option<(FleetView, Vec<HostView>)>>,
@@ -94,6 +98,7 @@ impl AppRuntime {
             next_chat: AtomicU64::new(1),
             expanded: Mutex::new(HashSet::new()),
             filter: Mutex::new(ui_view::FleetFilter::default()),
+            dialling: Mutex::new(HashSet::new()),
             fleet_sent: Mutex::new(None),
         })
     }
@@ -153,6 +158,12 @@ impl AppRuntime {
         *self.filter.lock().unwrap() = filter;
     }
 
+    /// The hosts the app is still dialling since it last came to the
+    /// foreground, replacing what it said before.
+    pub fn set_dialling(&self, hosts: Vec<Vec<u8>>) {
+        *self.dialling.lock().unwrap() = hosts.into_iter().collect();
+    }
+
     /// Home's sections: families under their roots, expanded where the
     /// person listed their members, each row with its second line, listing
     /// the agents the filter keeps.
@@ -193,7 +204,8 @@ impl AppRuntime {
     /// Every host, in the order every device list draws them.
     pub fn hosts(&self) -> Vec<HostView> {
         let fleet = self.fleet.state();
-        ui_view::devices(&fleet, &self.local_host)
+        let dialling = self.dialling.lock().unwrap();
+        ui_view::devices(&fleet, &self.local_host, &dialling)
             .into_iter()
             .map(|host| HostView {
                 host_id: host.host_id().to_vec(),
@@ -202,7 +214,7 @@ impl AppRuntime {
                 trusted: host.trusted().is_some(),
                 candidate: host.candidate().is_some(),
                 reach: ui_view::reach(&fleet, &self.local_host, host.host_id()),
-                group: ui_view::host_group(&fleet, &self.local_host, host.host_id()),
+                group: ui_view::host_group(&fleet, &self.local_host, &dialling, host.host_id()),
                 link: fleet.links(host.host_id()),
                 platform: Some(host.platform())
                     .filter(|platform| *platform != wire::Platform::Unspecified),

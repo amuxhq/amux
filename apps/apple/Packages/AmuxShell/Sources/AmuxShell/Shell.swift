@@ -559,7 +559,7 @@ private struct ChatPage: View {
             directory: row?.workingDirectory ?? "",
             branch: row?.branch,
             reach: host?.reach ?? row?.hostReach ?? .offline(.plain),
-            connecting: stores.hosts.isConnecting(agent.hostId),
+            connecting: host?.group == .connecting,
             descendants: Int(card?.descendants ?? 0),
             backgroundJobs: Int(card?.backgroundJobs ?? 0),
             closeHeld: card?.closeHeld ?? false,

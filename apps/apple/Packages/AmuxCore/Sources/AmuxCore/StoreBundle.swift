@@ -90,6 +90,9 @@ public final class StoreBundle {
         self.pairing = PairingStore(clock: clock)
         self.newAgent = NewAgentStore()
         self.offers = SignInOffers()
+        hosts.dialling = { [weak self] connecting in
+            self?.profile?.request(.dialling(connecting.map(\.bytes)))
+        }
         // Applied after the refresh that put the frame up, not inside it.
         fleet.presented = { [weak self] in
             guard let self, self.held != nil else { return }
@@ -105,8 +108,12 @@ public final class StoreBundle {
     /// when it is gone.
     public func attach(_ profile: Profile?) {
         self.profile = profile
-        guard let profile,
-              case .success(let opening) = profile.request(.fleetOpening, as: FleetDelta.self)
+        guard let profile else { return }
+        // A profile opened afresh holds no machines as being dialled.
+        if !hosts.connecting.isEmpty {
+            profile.request(.dialling(hosts.connecting.map(\.bytes)))
+        }
+        guard case .success(let opening) = profile.request(.fleetOpening, as: FleetDelta.self)
         else { return }
         apply(opening)
     }

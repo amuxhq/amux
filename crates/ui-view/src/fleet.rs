@@ -813,6 +813,11 @@ pub enum HostGroup {
     Relayed,
     /// Online over a route this build cannot name.
     Online,
+    /// Out of reach only because this device is still dialling it: a phone
+    /// drops every link while it is put away and dials them all again when
+    /// it comes back. Listed with the reachable hosts, where it most likely
+    /// is, so the list does not reorder the moment it answers.
+    Connecting,
     /// Seen only by the relay, which the account's free plan does not carry
     /// to.
     Away,
@@ -821,7 +826,19 @@ pub enum HostGroup {
 }
 
 /// Where a device list places `host`, from how this machine reaches it.
-pub fn host_group(fleet: &FleetState, local_host: &[u8], host: &[u8]) -> HostGroup {
+///
+/// `dialling` is the hosts this device is still dialling and has not yet
+/// heard fail: only the client knows that, since it depends on when the app
+/// last came to the foreground. A trusted host in it that is otherwise out
+/// of reach for no known reason, with no failed dial on record, reads
+/// [`HostGroup::Connecting`]. A client that keeps its links whatever it
+/// shows passes an empty set.
+pub fn host_group(
+    fleet: &FleetState,
+    local_host: &[u8],
+    dialling: &HashSet<Vec<u8>>,
+    host: &[u8],
+) -> HostGroup {
     if host == local_host {
         return HostGroup::ThisDevice;
     }
@@ -842,21 +859,34 @@ pub fn host_group(fleet: &FleetState, local_host: &[u8], host: &[u8]) -> HostGro
         Reach::Online(RouteKind::Relay) => HostGroup::Relayed,
         Reach::Online(RouteKind::Unspecified) => HostGroup::Online,
         Reach::Away => HostGroup::Away,
+        Reach::Offline(Offline::Plain)
+            if dialling.contains(host)
+                && entry
+                    .and_then(HostEntry::offline)
+                    .is_none_or(|offline| offline.last_dial_error.is_none()) =>
+        {
+            HostGroup::Connecting
+        }
         Reach::Offline(_) => HostGroup::Offline,
     }
 }
 
 /// Every host this machine knows, in the order every device list draws
 /// them: this machine, then the hosts it trusts, then those nobody paired;
-/// within each, nearest route first (reachable, then away, then offline),
-/// then by name without regard to case.
-pub fn devices<'a>(fleet: &'a FleetState, local_host: &[u8]) -> Vec<&'a HostEntry> {
+/// within each, nearest route first (reachable, then still being dialled,
+/// then away, then offline), then by name without regard to case.
+/// `dialling` is as [`host_group`] reads it.
+pub fn devices<'a>(
+    fleet: &'a FleetState,
+    local_host: &[u8],
+    dialling: &HashSet<Vec<u8>>,
+) -> Vec<&'a HostEntry> {
     let mut hosts: Vec<(bool, HostGroup, String, &HostEntry)> = fleet
         .hosts()
         .map(|entry| {
             (
                 entry.trusted().is_none(),
-                host_group(fleet, local_host, entry.host_id()),
+                host_group(fleet, local_host, dialling, entry.host_id()),
                 entry.name().to_lowercase(),
                 entry,
             )

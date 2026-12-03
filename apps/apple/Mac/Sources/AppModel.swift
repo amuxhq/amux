@@ -173,6 +173,10 @@ final class AppModel {
         place.settled = false
         guard let id, let runtime else { return }
         let stores = StoreBundle(account: AccountId(id))
+        // The daemon keeps this Mac's links whether or not a window is in
+        // front, so a machine out of reach is never one still being dialled
+        // since the app came forward, as on a phone.
+        stores.hosts.stopWaiting()
         if let account = profiles.first(where: { $0.id == id })?.account {
             stores.show(account: account)
         }

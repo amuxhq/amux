@@ -157,13 +157,10 @@ data class HostsTabState(
     val discovered: List<HostView> = emptyList(),
     val accountPro: Boolean? = null,
     val awayHostName: String? = null,
-    val connectingHostIds: Set<List<Int>> = emptySet(),
     val foundButUnreachableIds: Set<List<Int>> = emptySet(),
     val wentOfflineAtMs: Map<List<Int>, Long> = emptyMap(),
     val nowMs: Long = 0L,
-) {
-    fun isConnecting(host: HostView): Boolean = host.hostId in connectingHostIds
-}
+)
 
 /** Actions emitted by [HostsTab]. */
 sealed interface HostsAction {

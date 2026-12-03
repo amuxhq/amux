@@ -143,10 +143,9 @@ public struct HostsTab: View {
         // A machine still being dialled as the app comes forward counts as
         // reachable, as it was when the app was put away, rather than
         // dropping to offline for the moment the dial takes.
-        let connecting = model.hosts(.offline).filter { model.isConnecting($0.id) }.count
-        let reachable = model.online.count + connecting
+        let reachable = model.online.count + model.hosts(.connecting).count
         let away = model.hosts(.away).count
-        let lost = model.hosts(.offline).count - connecting
+        let lost = model.hosts(.offline).count
         var parts: [String] = []
         if reachable > 0 || (away == 0 && lost == 0) { parts.append(String(localized: "\(reachable) reachable")) }
         if away > 0 { parts.append(String(localized: "\(away) away")) }
@@ -206,7 +205,7 @@ public struct HostsTab: View {
     }
 
     private func row(_ host: HostView) -> some View {
-        let reachable = host.online || model.isConnecting(host.id)
+        let reachable = host.online || host.group == .connecting
         return Button {
             if let id = host.id { actions(.open(id)) }
         } label: {
@@ -268,11 +267,10 @@ public struct HostsTab: View {
         case .ssh: parts.append(String(localized: "over SSH"))
         case .relayed: parts.append(String(localized: "Relayed"))
         case .thisDevice, .online: parts.append(String(localized: "Online"))
+        case .connecting: parts.append(String(localized: "connecting"))
         case .away: parts.append(String(localized: "away on the free plan"))
         case .offline:
-            if model.isConnecting(host.id) {
-                parts.append(String(localized: "connecting"))
-            } else if host.reach == .offline(.revoked) {
+            if host.reach == .offline(.revoked) {
                 parts.append(String(localized: "unpaired this phone"))
             } else if let id = host.id, model.foundButUnreachable.contains(id) {
                 parts.append(String(localized: "found, not answering"))
@@ -312,7 +310,7 @@ public struct HostsTab: View {
         case .away:
             parts.append(String(localized: "away"))
             parts.append(String(localized: "relayed connections need Pro"))
-        case .offline where model.isConnecting(host.id):
+        case .connecting:
             parts.append(String(localized: "connecting"))
         case .offline:
             if host.reach == .offline(.revoked) {

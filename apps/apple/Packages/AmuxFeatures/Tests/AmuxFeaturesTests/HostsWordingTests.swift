@@ -10,24 +10,21 @@ final class HostsWordingTests: XCTestCase {
 
     private func host(
         reach: Reach = .online(.direct), sameNetwork: Bool = false, addrs: [String] = [],
-        platform: Platform? = .macos
+        platform: Platform? = .macos, group: HostGroup? = nil
     ) -> HostView {
         HostView(
             hostId: studio.bytes, name: "studio", local: false, trusted: true, candidate: false,
             reach: reach,
-            group: sameNetwork && reach == .online(.direct) ? .local : standInGroup(reach),
+            group: group ?? (sameNetwork && reach == .online(.direct) ? .local : standInGroup(reach)),
             link: 0, addrs: addrs, relayOnly: false, pairingOpen: false, current: true, providers: [], lastDialError: nil,
             platform: platform, signedIn: nil, through: nil, version: nil)
     }
 
-    /// The tab once every machine's first dial has ended, unless it is
-    /// `connecting`, as it is in the moments after the app comes forward.
+    /// The tab listing `hosts` as the runtime hands them over.
     private func tab(
-        _ hosts: [HostView], connecting: Bool = false,
-        clock: @escaping @MainActor () -> Date = { Date() }
+        _ hosts: [HostView], clock: @escaping @MainActor () -> Date = { Date() }
     ) -> (HostsTab, HostsStore) {
         let model = HostsStore(clock: clock)
-        if !connecting { model.stopWaiting() }
         model.show(hosts)
         return (HostsTab(model: model, actions: { _ in }), model)
     }
@@ -88,14 +85,14 @@ final class HostsWordingTests: XCTestCase {
         XCTAssertEqual(tab([gone]).0.status(gone), "macOS · offline")
     }
 
-    /// A machine not yet reached as the app comes forward is being dialled,
-    /// not offline; one whose dial already failed is offline at once.
+    /// A machine the runtime lists as still being dialled since the app
+    /// came forward reads connecting, not offline, wherever it is said, and
+    /// its page says nothing yet about its agents being unknown.
     func testAMachineStillBeingDialledIsConnecting() {
-        let dialling = host(reach: .offline(.plain))
-        XCTAssertEqual(tab([dialling], connecting: true).0.status(dialling), "macOS · connecting")
-        var failed = host(reach: .offline(.plain))
-        failed.lastDialError = "connection refused"
-        XCTAssertEqual(tab([failed], connecting: true).0.status(failed), "macOS · offline")
+        let dialling = host(reach: .offline(.plain), group: .connecting)
+        XCTAssertEqual(tab([dialling]).0.status(dialling), "macOS · connecting")
+        XCTAssertEqual(HostPage.reach(dialling), "Connecting")
+        XCTAssertNil(page([dialling]).meaning(dialling))
         XCTAssertEqual(
             ChatSubject(name: "a", host: "studio", directory: "~/src", reach: .offline(.plain), connecting: true).place,
             ChatSubject(name: "a", host: "studio", directory: "~/src", reach: .online(.direct)).place)

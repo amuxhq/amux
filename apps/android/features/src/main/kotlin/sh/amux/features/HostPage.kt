@@ -83,7 +83,6 @@ object HostPageTags {
 data class HostPageState(
     val host: HostView? = null,
     val fingerprint: String? = null,
-    val isConnecting: Boolean = false,
     val foundButUnreachable: Boolean = false,
     val wentOfflineAtMs: Long? = null,
     val nowMs: Long = 0L,
@@ -542,9 +541,9 @@ private fun hostReachLine(host: HostView, state: HostPageState, clock: ElapsedCl
     HostGroup.Ssh -> stringResource(R.string.host_page_reach_ssh)
     HostGroup.Relayed -> stringResource(R.string.host_page_reach_relay)
     HostGroup.ThisDevice, HostGroup.Online -> stringResource(R.string.host_page_reach_online)
+    HostGroup.Connecting -> stringResource(R.string.host_page_reach_connecting)
     HostGroup.Away -> stringResource(R.string.host_page_reach_away)
     HostGroup.Offline -> when {
-        state.isConnecting -> stringResource(R.string.host_page_reach_connecting)
         host.reach == Reach.Offline(Offline.Revoked) -> stringResource(R.string.host_page_reach_revoked)
         host.reach == Reach.Offline(Offline.SignedOut) -> stringResource(R.string.host_page_reach_signed_out)
         else -> {
@@ -562,7 +561,11 @@ private fun hostReachLine(host: HostView, state: HostPageState, clock: ElapsedCl
 
 @Composable
 private fun hostReachMeaning(host: HostView, state: HostPageState): String? = when (host.group) {
-    HostGroup.ThisDevice, HostGroup.Local, HostGroup.Direct, HostGroup.Ssh, HostGroup.Relayed, HostGroup.Online -> null
+    // Still being dialled, it most likely answers in a moment: nothing about
+    // its agents is worth saying yet.
+    HostGroup.ThisDevice, HostGroup.Local, HostGroup.Direct, HostGroup.Ssh, HostGroup.Relayed, HostGroup.Online,
+    HostGroup.Connecting,
+    -> null
     HostGroup.Away -> stringResource(R.string.host_page_meaning_away)
     HostGroup.Offline -> when {
         host.reach == Reach.Offline(Offline.Revoked) -> null

@@ -262,7 +262,7 @@ internal fun pairingRoute(state: PairingSheetState): PairingRoute? {
         HostGroup.Direct -> PairingRoute.Direct
         HostGroup.Relayed -> PairingRoute.Relayed
         HostGroup.Ssh -> PairingRoute.Ssh
-        HostGroup.ThisDevice, HostGroup.Online, HostGroup.Away, HostGroup.Offline -> null
+        HostGroup.ThisDevice, HostGroup.Online, HostGroup.Connecting, HostGroup.Away, HostGroup.Offline -> null
     }
 }
 

@@ -141,6 +141,7 @@ enum HostWords {
         case .ssh: return "Connected over SSH"
         case .relayed: return "Connected · Relayed"
         case .online: return "Connected"
+        case .connecting: return "Connecting"
         case .away: return "Online · needs Pro"
         case .offline:
             switch host.reach {

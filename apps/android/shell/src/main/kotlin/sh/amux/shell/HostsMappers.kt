@@ -34,7 +34,6 @@ object HostsMappers {
             discovered = hosts.discovered,
             accountPro = hosts.account?.pro,
             awayHostName = hosts.awayHost?.name,
-            connectingHostIds = hosts.connecting.map { it.bytes }.toSet(),
             foundButUnreachableIds = hosts.foundButUnreachable.map { it.bytes }.toSet(),
             wentOfflineAtMs = wentOffline,
             nowMs = nowMs,
@@ -57,7 +56,6 @@ object HostsMappers {
         return HostPageState(
             host = host,
             fingerprint = fingerprint,
-            isConnecting = hosts.isConnecting(hostId),
             foundButUnreachable = hostId in hosts.foundButUnreachable,
             wentOfflineAtMs = wentOfflineAtMs,
             nowMs = nowMs,

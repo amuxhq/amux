@@ -11,6 +11,7 @@ extension HostGroup {
         case .ssh: "ssh"
         case .relayed: "relayed"
         case .online: "online"
+        case .connecting: "connecting"
         case .away: "away"
         case .offline: "offline"
         }

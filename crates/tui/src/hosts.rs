@@ -3,6 +3,8 @@
 //! discovery sees or a neighbor announces, and the one banner line a
 //! reachability problem earns.
 
+use std::collections::HashSet;
+
 use ratatui::text::{Line, Span};
 use ui_state::FleetState;
 use ui_view::{HostGroup, Offline, Reach};
@@ -21,6 +23,7 @@ fn route(group: HostGroup) -> &'static str {
         HostGroup::Ssh => "ssh",
         HostGroup::Relayed => "relayed",
         HostGroup::Online => "online",
+        HostGroup::Connecting => "connecting",
         HostGroup::Away => "away",
         HostGroup::Offline => "offline",
     }
@@ -32,7 +35,9 @@ fn route(group: HostGroup) -> &'static str {
 /// than the host.
 pub fn caption(fleet: &FleetState, entry: &HostEntry, local_host: &[u8]) -> String {
     let reach = ui_view::reach(fleet, local_host, entry.host_id());
-    let group = ui_view::host_group(fleet, local_host, entry.host_id());
+    // The terminal reads the daemon's own links, which nothing drops while
+    // it is not looking, so no host is ever still being dialled here.
+    let group = ui_view::host_group(fleet, local_host, &HashSet::new(), entry.host_id());
     let mut parts = vec![format!("·{}", route(group))];
     match reach {
         Reach::Offline(Offline::Revoked) => parts.push("unpaired this device".into()),
@@ -94,7 +99,7 @@ fn candidate_words(entry: &HostEntry, name: &str) -> String {
 /// signed in"); the hosts nobody paired, faint, with where they were found
 /// and the command that pairs them; and a faint footer on pairing another.
 pub fn modal_rows(fleet: &FleetState, local_host: &[u8], theme: Theme) -> Vec<Line<'static>> {
-    let hosts = ui_view::devices(fleet, local_host);
+    let hosts = ui_view::devices(fleet, local_host, &HashSet::new());
     let names: Vec<String> = hosts
         .iter()
         .map(|entry| {

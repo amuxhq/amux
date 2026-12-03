@@ -149,7 +149,9 @@ public struct HostPage: View {
     /// the machine's own page rather than under every group of a list.
     func meaning(_ view: HostView) -> String? {
         switch view.group {
-        case .thisDevice, .local, .direct, .ssh, .relayed, .online: return nil
+        // Still being dialled, it most likely answers in a moment: nothing
+        // about its agents is worth saying yet.
+        case .thisDevice, .local, .direct, .ssh, .relayed, .online, .connecting: return nil
         // The relay can see it and this account cannot open a tunnel to it;
         // the page offers the subscription that would, under this.
         case .away:
@@ -244,6 +246,7 @@ public struct HostPage: View {
         case .ssh: return String(localized: "Connected · over SSH")
         case .relayed: return String(localized: "Connected · Relayed")
         case .thisDevice, .online: return String(localized: "Connected")
+        case .connecting: return String(localized: "Connecting")
         // The daemon lists a host away only when the relay refused to
         // connect to it because the free plan relays nothing between hosts.
         case .away: return String(localized: "Away on the free plan")

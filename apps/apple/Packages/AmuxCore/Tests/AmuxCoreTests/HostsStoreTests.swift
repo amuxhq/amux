@@ -13,8 +13,11 @@ final class HostsStoreTests: XCTestCase {
     /// Coming forward, a machine is connecting until a listing says it is
     /// linked or why it is not; one whose dial fails stays out of reach
     /// while it is retried, and only coming forward again waits on it anew.
+    /// The runtime, which lists the machines by it, is told each change.
     func testAMachineIsConnectingUntilItsFirstDialEnds() {
         let hosts = HostsStore()
+        var told: [Set<HostId>] = []
+        hosts.dialling = { told.append($0) }
         var failed = Cards.host(mini, name: "mini", reach: .offline(.plain))
         failed.lastDialError = "connection refused"
         hosts.show([
@@ -32,7 +35,7 @@ final class HostsStoreTests: XCTestCase {
         hosts.cameForward()
         hosts.show([Cards.host(studio, name: "studio", reach: .offline(.plain)), failed])
         XCTAssertEqual(hosts.connecting, [studio])
-        XCTAssertTrue(hosts.isConnecting(studio))
+        XCTAssertEqual(told, [[studio], [], [studio]], "only a change is told")
     }
 
     /// Coming forward, a machine the last listing read out of reach with no
@@ -106,10 +109,13 @@ final class HostsStoreTests: XCTestCase {
     /// A machine nothing dials at all is not connecting for ever.
     func testWaitingStopsAfterItsPatience() {
         let hosts = HostsStore()
+        var told: [Set<HostId>] = []
+        hosts.dialling = { told.append($0) }
         hosts.show([Cards.host(studio, name: "studio", reach: .offline(.plain))])
         XCTAssertEqual(hosts.connecting, [studio])
         hosts.stopWaiting()
         XCTAssertEqual(hosts.connecting, [])
+        XCTAssertEqual(told, [[studio], []], "the runtime stops listing it as connecting")
         hosts.show([Cards.host(studio, name: "studio", reach: .offline(.plain))])
         XCTAssertEqual(hosts.connecting, [], "not again until the app comes forward")
     }

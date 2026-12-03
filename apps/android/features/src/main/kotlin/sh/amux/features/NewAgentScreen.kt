@@ -143,7 +143,6 @@ enum class NewAgentOfferUi {
 data class NewAgentScreenState(
     val hosts: List<HostView> = emptyList(),
     val selectedHostId: List<Int>? = null,
-    val connectingHostIds: Set<List<Int>> = emptySet(),
     /** The chosen agent's id; null while the host lists none. */
     val provider: String? = null,
     /** The agents the chosen host offers, named as it names them. */
@@ -615,7 +614,6 @@ fun NewAgentScreen(
                     HostPickerSheetContent(
                         hosts = state.hosts,
                         selectedHostId = state.selectedHostId,
-                        connectingHostIds = state.connectingHostIds,
                         onSelect = { hostId ->
                             activePicker = null
                             onAction(NewAgentAction.SelectHost(hostId))
@@ -1241,7 +1239,6 @@ private fun DirectorySection(
 private fun HostPickerSheetContent(
     hosts: List<HostView>,
     selectedHostId: List<Int>?,
-    connectingHostIds: Set<List<Int>>,
     onSelect: (List<Int>) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -1268,7 +1265,7 @@ private fun HostPickerSheetContent(
                 hosts.forEachIndexed { index, host ->
                     if (index > 0) AmuxHairline()
                     val selected = host.hostId == selectedHostId
-                    val subtitle = hostPickerSubtitle(host, host.hostId in connectingHostIds)
+                    val subtitle = hostPickerSubtitle(host)
                     AmuxRadioRow(
                         title = host.name,
                         detail = subtitle,
@@ -1345,11 +1342,10 @@ private fun PickerSheetHeader(
 }
 
 @Composable
-private fun hostPickerSubtitle(host: HostView, connecting: Boolean): String = when (host.group) {
+private fun hostPickerSubtitle(host: HostView): String = when (host.group) {
     HostGroup.Away -> stringResource(R.string.new_agent_host_away)
-    HostGroup.Offline -> stringResource(
-        if (connecting) R.string.new_agent_host_connecting else R.string.new_agent_host_offline,
-    )
+    HostGroup.Connecting -> stringResource(R.string.new_agent_host_connecting)
+    HostGroup.Offline -> stringResource(R.string.new_agent_host_offline)
     HostGroup.ThisDevice, HostGroup.Local, HostGroup.Direct, HostGroup.Ssh, HostGroup.Relayed, HostGroup.Online -> {
         val route = when (host.group) {
             HostGroup.Local -> stringResource(R.string.new_agent_host_local)

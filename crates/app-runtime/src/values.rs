@@ -1033,6 +1033,12 @@ pub enum ProfileRequest {
     /// agent's stream closes, or reopens, and open chats catch up when it
     /// does. Null.
     SetForeground(bool),
+    /// The hosts, by their id's bytes, the app is still dialling since it
+    /// last came to the foreground and has not heard fail, replacing what it
+    /// said before: each lists as `HostGroup::Connecting` while it is out of
+    /// reach for no known reason. Sent whenever the set changes; the next
+    /// step hands over the hosts as they then stand. Null.
+    Dialling(Vec<Vec<u8>>),
     /// Follows the profile's setting up: the next step hands over the steps
     /// as the daemon keeps them, and every step after one that moved them
     /// does, until the profile closes. Following twice changes nothing.

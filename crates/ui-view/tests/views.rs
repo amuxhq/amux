@@ -4003,7 +4003,8 @@ fn devices_are_grouped_by_route_and_listed_nearest_first() {
     ] {
         fleet.update(known_host(entry));
     }
-    let group = |host: &str| host_group(&fleet, b"phone", host.as_bytes());
+    let none = HashSet::new();
+    let group = |host: &str| host_group(&fleet, b"phone", &none, host.as_bytes());
     assert_eq!(group("phone"), HostGroup::ThisDevice);
     assert_eq!(group("desk"), HostGroup::Local);
     assert_eq!(group("vps"), HostGroup::Direct);
@@ -4017,7 +4018,7 @@ fn devices_are_grouped_by_route_and_listed_nearest_first() {
     assert_eq!(group("den"), HostGroup::Local);
     assert_eq!(group("far"), HostGroup::Relayed);
 
-    let order: Vec<&str> = devices(&fleet, b"phone")
+    let order: Vec<&str> = devices(&fleet, b"phone", &none)
         .into_iter()
         .map(|entry| entry.name())
         .collect();
@@ -4026,6 +4027,70 @@ fn devices_are_grouped_by_route_and_listed_nearest_first() {
         [
             "Phone", "Attic", "desk", "vps", "box", "Studio", "new", "cabin", "zed", "den", "far"
         ]
+    );
+}
+
+/// A host the phone is still dialling after coming back to the foreground
+/// reads Connecting and lists after the reachable hosts, ahead of away and
+/// offline ones, so it does not jump up the list when it answers. Only a
+/// host out of reach for no known reason is still being dialled: one that
+/// answered reads its route, and one whose dial failed, that unpaired this
+/// phone, or that the relay will not carry to, reads as before.
+#[test]
+fn a_device_still_being_dialled_lists_with_the_reachable_ones() {
+    use wire::trusted::Reach as Trusted;
+    let mut fleet = FleetState::new();
+    for entry in [
+        wire::HostEntry::trusted_host("phone", "Phone", Trusted::Here(wire::Here {})),
+        wire::HostEntry::trusted_host("attic", "attic", Trusted::Offline(wire::Offline::default())),
+        wire::HostEntry::trusted_host("zed", "zed", Trusted::Offline(wire::Offline::default())),
+        wire::HostEntry::trusted_host(
+            "barn",
+            "barn",
+            Trusted::Offline(wire::Offline {
+                last_dial_error: Some("connection refused".into()),
+                ..wire::Offline::default()
+            }),
+        ),
+        wire::HostEntry::trusted_host(
+            "gone",
+            "gone",
+            Trusted::Offline(wire::Offline {
+                revoked: true,
+                ..wire::Offline::default()
+            }),
+        ),
+        wire::HostEntry::trusted_host("cabin", "cabin", Trusted::Away(wire::Away {})),
+        wire::HostEntry::trusted_host(
+            "studio",
+            "studio",
+            Trusted::Online(wire::Online {
+                route: wire::RouteKind::Relay as i32,
+                same_network: false,
+            }),
+        ),
+    ] {
+        fleet.update(known_host(entry));
+    }
+    let dialling: HashSet<Vec<u8>> = ["attic", "barn", "gone", "cabin", "studio"]
+        .into_iter()
+        .map(|host| host.as_bytes().to_vec())
+        .collect();
+    let group = |host: &str| host_group(&fleet, b"phone", &dialling, host.as_bytes());
+    assert_eq!(group("attic"), HostGroup::Connecting);
+    assert_eq!(group("zed"), HostGroup::Offline, "not being dialled");
+    assert_eq!(group("barn"), HostGroup::Offline, "its dial failed");
+    assert_eq!(group("gone"), HostGroup::Offline, "it unpaired this phone");
+    assert_eq!(group("cabin"), HostGroup::Away);
+    assert_eq!(group("studio"), HostGroup::Relayed, "it answered");
+
+    let order: Vec<&str> = devices(&fleet, b"phone", &dialling)
+        .into_iter()
+        .map(|entry| entry.name())
+        .collect();
+    assert_eq!(
+        order,
+        ["Phone", "studio", "attic", "cabin", "barn", "gone", "zed"]
     );
 }
 

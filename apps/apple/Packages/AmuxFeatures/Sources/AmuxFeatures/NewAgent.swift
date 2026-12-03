@@ -174,8 +174,8 @@ public struct NewAgent: View {
     private func reach(_ host: HostView) -> String {
         switch host.group {
         case .away: return String(localized: "Away")
-        case .offline:
-            return hosts.isConnecting(host.id) ? String(localized: "Connecting") : String(localized: "Offline")
+        case .connecting: return String(localized: "Connecting")
+        case .offline: return String(localized: "Offline")
         case .thisDevice, .local, .direct, .ssh, .relayed, .online:
             let route: String? = switch host.group {
             case .local: String(localized: "Local")

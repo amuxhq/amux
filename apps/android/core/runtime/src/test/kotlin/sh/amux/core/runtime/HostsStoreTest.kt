@@ -14,6 +14,7 @@ import sh.amux.values.HostView
 import sh.amux.values.Identity
 import sh.amux.values.Offline
 import sh.amux.values.PairedPeer
+import sh.amux.values.PairingWindowView
 import sh.amux.values.Reach
 import sh.amux.values.Roster
 import sh.amux.values.RouteKind
@@ -58,6 +59,8 @@ class HostsStoreTest {
     fun groupsPairedAndDiscoveredHostsAndTracksDepartures() = runTest {
         var now = 10_000L
         val store = HostsStore(scope = this, clock = { now })
+        val told = mutableListOf<Set<HostId>>()
+        store.actions = telling(told)
 
         val views = listOf(
             hostView(phone, "Pixel", local = true, trusted = true),
@@ -93,9 +96,10 @@ class HostsStoreTest {
         assertEquals(listOf("nearby-mac"), s.candidates(HostGroup.Local).map { it.name })
         assertEquals(listOf("relay-box"), s.candidates(HostGroup.Relayed).map { it.name })
 
-        // Host2 is offline without a dial error right after foreground -> connecting.
-        assertTrue(s.isConnecting(host2))
-        assertFalse(s.isConnecting(host1))
+        // Host2 is offline without a dial error right after foreground ->
+        // connecting, and the runtime is told so.
+        assertEquals(setOf(host2), s.connecting)
+        assertEquals(listOf(setOf(host2)), told)
 
         // Host1 departs -> departure time recorded.
         now = 25_000L
@@ -106,7 +110,8 @@ class HostsStoreTest {
             ),
         )
         assertEquals(25_000L, store.wentOfflineAtMs(host1))
-        assertFalse(store.snapshot.isConnecting(host1))
+        assertFalse(host1 in store.snapshot.connecting)
+        assertEquals("host2 is no longer listed", listOf(setOf(host2), emptySet()), told)
 
         // Patience elapses -> connecting clears automatically.
         advanceTimeBy(HostsStore.CONNECTING_PATIENCE_MS + 1L)
@@ -260,4 +265,18 @@ internal fun standInGroup(reach: Reach, candidate: Boolean = false, nearby: Bool
         Reach.Away -> HostGroup.Away
         is Reach.Offline -> HostGroup.Offline
     }
+}
+
+/** Host actions that record each set of machines the runtime is told are being dialled. */
+private fun telling(told: MutableList<Set<HostId>>): HostActions = object : HostActions {
+    override fun dialling(hosts: Set<HostId>) {
+        told.add(hosts)
+    }
+
+    override fun unpair(host: HostId) = Unit
+
+    override fun offerSignIn(host: HostView) = Unit
+
+    override suspend fun offerPairing(ttlSeconds: Long): Result<PairingWindowView> =
+        Result.failure(RuntimeFailure("nothing is running"))
 }

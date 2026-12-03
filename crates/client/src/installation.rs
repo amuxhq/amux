@@ -88,6 +88,13 @@ impl Installation {
         )
     }
 
+    /// Asks the daemon to stop. It answers before it stops, and has stopped
+    /// once it releases the installation's lock.
+    pub async fn shutdown(&self) -> Result<(), RpcError> {
+        self.stub().shutdown(wire::ShutdownRequest {}).await?;
+        Ok(())
+    }
+
     pub async fn list_profiles(&self) -> Result<Vec<Profile>, RpcError> {
         let request = wire::ListProfilesRequest {};
         Ok(self

@@ -517,11 +517,7 @@ pub async fn rename(client: &Client, reference: &str, name: &str) -> Result<()> 
     Ok(())
 }
 
-pub async fn dump(
-    admin: &mut crate::pairing::Admin,
-    reason: Option<String>,
-    send: bool,
-) -> Result<()> {
+pub async fn dump(admin: &client::Admin, reason: Option<String>, send: bool) -> Result<()> {
     let reason = reason.unwrap_or_default();
     let response = admin
         .dump(DumpRequest {
@@ -530,8 +526,7 @@ pub async fn dump(
             ..DumpRequest::default()
         })
         .await
-        .map_err(crate::plain)?
-        .into_inner();
+        .map_err(crate::refused)?;
     if !send {
         println!("{}", response.report_path);
         return Ok(());
@@ -553,8 +548,7 @@ pub async fn dump(
             }],
         })
         .await
-        .map_err(crate::plain)?
-        .into_inner();
+        .map_err(crate::refused)?;
     println!("{}", sent.report_path);
     if sent.not_sent.is_empty() {
         eprintln!("Sent as report {}.", sent.id);

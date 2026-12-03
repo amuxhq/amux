@@ -37,12 +37,8 @@ async fn desk(
     cloud_url: &str,
     opens: bool,
 ) -> Option<tui::DeskConfig> {
-    let installation =
-        client::Installation::connect(&config.front_door(), client::Surface::Terminal)
-            .await
-            .ok()?;
     Some(tui::DeskConfig {
-        installation,
+        installation: crate::connect::front_door_now(config).await?,
         profile: profile.clone(),
         machine: if cfg!(target_os = "macos") {
             "Mac"

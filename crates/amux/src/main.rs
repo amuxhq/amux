@@ -484,14 +484,13 @@ fn run(command: Command, config_path: Option<PathBuf>, profile: Option<String>) 
             } => server::stop(&config).await,
             Command::Profile { command } => {
                 let door = connect::front_door(&config).await?;
-                let mut door = connect::installation(door);
                 match command {
-                    ProfileCommand::Ls => profiles::list(&mut door).await,
-                    ProfileCommand::New { label } => profiles::create(&mut door, label).await,
+                    ProfileCommand::Ls => profiles::list(&door).await,
+                    ProfileCommand::New { label } => profiles::create(&door, label).await,
                     ProfileCommand::Rename { profile, name } => {
-                        profiles::rename(&mut door, &profile, &name).await
+                        profiles::rename(&door, &profile, &name).await
                     }
-                    ProfileCommand::Rm { profile } => profiles::delete(&mut door, &profile).await,
+                    ProfileCommand::Rm { profile } => profiles::delete(&door, &profile).await,
                 }
             }
             #[cfg(unix)] // out of scope on Windows: tui, the terminal client
@@ -510,13 +509,13 @@ fn run(command: Command, config_path: Option<PathBuf>, profile: Option<String>) 
                 r#for,
             } => {
                 let selected = connect::profile(&config, profile).await?;
-                let admin = connect::admin_of(&selected).await?;
+                let client = connect::client_of(&selected).await?;
+                let admin = client.admin();
                 if cancel {
                     pairing::cancel(admin).await
                 } else if let (Some(pin), Some(ttl)) = (pin, r#for) {
                     pairing::demo(admin, pin, ttl).await
                 } else if let Some(target) = target {
-                    let client = connect::client_of(&selected).await?;
                     let target = pairing::Target::parse(&target)?;
                     pairing::pair(admin, &client, target, pairing::on_free(&selected)).await
                 } else {
@@ -526,30 +525,27 @@ fn run(command: Command, config_path: Option<PathBuf>, profile: Option<String>) 
             Command::Hosts => {
                 let selected = connect::profile(&config, profile).await?;
                 let client = connect::client_of(&selected).await?;
-                pairing::hosts(
-                    connect::admin_of(&selected).await?,
-                    &client,
-                    pairing::on_free(&selected),
-                )
-                .await
+                pairing::hosts(&client, pairing::on_free(&selected)).await
             }
             Command::Unpair { host, force } => {
                 let selected = connect::profile(&config, profile).await?;
-                pairing::unpair(connect::admin_of(&selected).await?, &host, force).await
+                let admin = connect::client_of(&selected).await?.admin();
+                pairing::unpair(admin, &host, force).await
             }
             Command::Login { cloud_url } => {
-                let door = connect::installation(connect::front_door(&config).await?);
+                let door = connect::front_door(&config).await?;
                 // Without --profile the daemon chooses: the profile already
                 // bound to this account, or the unbound one.
                 let selected = match profile {
-                    Some(wanted) => Some(connect::select(&mut door.clone(), Some(wanted)).await?),
+                    Some(wanted) => Some(connect::select(&door, Some(wanted)).await?),
                     None => None,
                 };
-                pairing::login(door, selected.as_ref(), &cloud_url).await
+                pairing::login(&door, selected.as_ref(), &cloud_url).await
             }
             Command::Logout => {
                 let selected = connect::profile(&config, profile).await?;
-                pairing::logout(connect::admin_of(&selected).await?, &selected).await
+                let admin = connect::client_of(&selected).await?.admin();
+                pairing::logout(admin, &selected).await
             }
             Command::Internal {
                 command: Internal::Browser { .. },
@@ -564,7 +560,7 @@ fn run(command: Command, config_path: Option<PathBuf>, profile: Option<String>) 
                 command: Internal::SshPair,
             } => {
                 let selected = connect::profile(&config, profile).await?;
-                pairing::pair_recv(connect::admin_of(&selected).await?).await
+                pairing::pair_recv(connect::client_of(&selected).await?.admin()).await
             }
             #[cfg(not(windows))] // out of scope on Windows: SSH with a Windows far end
             Command::Internal {
@@ -628,30 +624,13 @@ fn run(command: Command, config_path: Option<PathBuf>, profile: Option<String>) 
                         discard_changes,
                     } => verbs::delete(&client, &agent, discard_changes).await,
                     Command::Dump { reason, send } => {
-                        let selected = connect::profile(&config, profile).await?;
-                        let mut admin = connect::admin_of(&selected).await?;
-                        verbs::dump(&mut admin, reason, send).await
+                        verbs::dump(&client.admin(), reason, send).await
                     }
                     _ => unreachable!("dispatched above"),
                 }
             }
         }
     })
-}
-
-/// What a response holds, which an answer without it has lost.
-pub(crate) fn held<T>(value: Option<T>) -> anyhow::Result<T> {
-    value.ok_or_else(|| anyhow::anyhow!("the daemon's answer held nothing"))
-}
-
-/// A daemon error as a person reads it: the daemon's own message, or what
-/// a transport failure means.
-pub(crate) fn plain(status: tonic::Status) -> anyhow::Error {
-    match status.code() {
-        Code::Unavailable => anyhow::anyhow!("the amux daemon went away: {}", status.message()),
-        _ if status.message().is_empty() => anyhow::anyhow!("{}", status.code().description()),
-        _ => anyhow::anyhow!("{}", status.message()),
-    }
 }
 
 /// A refusal from the node, or from the host it carried the call to, as a

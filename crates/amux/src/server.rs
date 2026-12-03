@@ -468,10 +468,7 @@ pub async fn start(config: &InstallationConfig, config_path: Option<&Path>) -> R
     let deadline = Instant::now() + PATIENCE;
     loop {
         if let Some(door) = connect::front_door_now(config).await
-            && connect::installation(door)
-                .get_installation(wire::GetInstallationRequest {})
-                .await
-                .is_ok()
+            && door.get_installation().await.is_ok()
         {
             println!("Started amux.");
             return Ok(());
@@ -608,10 +605,7 @@ pub async fn stop(config: &InstallationConfig) -> Result<()> {
         println!("The amux daemon is not running.");
         return Ok(());
     };
-    connect::installation(door)
-        .shutdown(wire::ShutdownRequest {})
-        .await
-        .map_err(crate::plain)?;
+    door.shutdown().await.map_err(crate::refused)?;
     // The front door closes first; the daemon has stopped once it has
     // flushed its stores and released the installation lock, and a daemon
     // started before then would find the lock still held.

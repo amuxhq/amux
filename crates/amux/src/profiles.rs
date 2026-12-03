@@ -1,21 +1,13 @@
 //! The profile verbs, on the front door.
 
 use anyhow::Result;
-use tonic::transport::Channel;
-use wire::installation_service_client::InstallationServiceClient;
+use client::Installation;
 use wire::{CreateProfileRequest, DeleteProfileRequest, RenameProfileRequest};
 
 use crate::connect;
 
-type Profiles = InstallationServiceClient<Channel>;
-
-pub async fn list(profiles: &mut Profiles) -> Result<()> {
-    let listed = profiles
-        .list_profiles(wire::ListProfilesRequest {})
-        .await
-        .map_err(crate::plain)?
-        .into_inner()
-        .profiles;
+pub async fn list(door: &Installation) -> Result<()> {
+    let listed = door.list_profiles().await.map_err(crate::refused)?;
     let width = listed
         .iter()
         .map(|profile| profile.label.len())
@@ -33,14 +25,11 @@ pub async fn list(profiles: &mut Profiles) -> Result<()> {
     Ok(())
 }
 
-pub async fn create(profiles: &mut Profiles, label: Option<String>) -> Result<()> {
-    let created = profiles
+pub async fn create(door: &Installation, label: Option<String>) -> Result<()> {
+    let created = door
         .create_profile(CreateProfileRequest { label })
         .await
-        .map_err(crate::plain)?
-        .into_inner()
-        .profile;
-    let created = crate::held(created)?;
+        .map_err(crate::refused)?;
     println!(
         "Created profile {} ({}).",
         created.label,
@@ -49,30 +38,26 @@ pub async fn create(profiles: &mut Profiles, label: Option<String>) -> Result<()
     Ok(())
 }
 
-pub async fn rename(profiles: &mut Profiles, reference: &str, name: &str) -> Result<()> {
-    let profile = connect::select(profiles, Some(reference)).await?;
-    let renamed = profiles
+pub async fn rename(door: &Installation, reference: &str, name: &str) -> Result<()> {
+    let profile = connect::select(door, Some(reference)).await?;
+    let renamed = door
         .rename_profile(RenameProfileRequest {
             profile_id: profile.id.clone(),
             name: name.to_owned(),
         })
         .await
-        .map_err(crate::plain)?
-        .into_inner()
-        .profile;
-    let renamed = crate::held(renamed)?;
+        .map_err(crate::refused)?;
     println!("Renamed profile {} to {}.", profile.label, renamed.label);
     Ok(())
 }
 
-pub async fn delete(profiles: &mut Profiles, reference: &str) -> Result<()> {
-    let profile = connect::select(profiles, Some(reference)).await?;
-    profiles
-        .delete_profile(DeleteProfileRequest {
-            profile_id: profile.id.clone(),
-        })
-        .await
-        .map_err(crate::plain)?;
+pub async fn delete(door: &Installation, reference: &str) -> Result<()> {
+    let profile = connect::select(door, Some(reference)).await?;
+    door.delete_profile(DeleteProfileRequest {
+        profile_id: profile.id.clone(),
+    })
+    .await
+    .map_err(crate::refused)?;
     println!("Deleted profile {}.", profile.label);
     Ok(())
 }

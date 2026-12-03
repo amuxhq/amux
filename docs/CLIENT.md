@@ -64,7 +64,8 @@ call reads the same either way. What it offers is sorted by who answers:
 
 - **Local services**, answered from the node's own copy of the fleet: `inventory()` (the fleet, names resolved),
   `sessions()` (the conversations this node holds), `drafts()` (what this machine's person has typed and not
-  sent) and `admin()` (the profile's administration).
+  sent) and `admin()` (the profile's administration: its identity, pairing and its paired hosts, sign-in
+  offers, sign-out, dumps and reports).
 - **Host services**, answered by the host that owns what they act on: `host(id)` (what it offers, pinning a
   folder, making an agent there) and `agent(row)` (every act on one agent, addressed to its host with its id
   taken from the same row). There is no other way to build a host service's stub, so no call is made without
@@ -76,11 +77,20 @@ daemon restart; an open stream ends and its reader subscribes again. Streams com
 boxed stream of `Result<T, RpcError>`.
 
 The installation has its own, [`client::Installation`](../crates/client/src/installation.rs): the
-`InstallationService` calls (listing, streaming, creating, binding, renaming and deleting profiles, the
-daemon-run sign-in and its answer, the everyday settings, the onboarding steps and their answers, and a
+`InstallationService` calls (what is running, stopping the daemon, listing, streaming, creating, binding,
+renaming and deleting profiles, the daemon-run sign-in and its answer, the everyday settings, the onboarding steps and their answers, and a
 one-time web sign-in link), over the front door (`<root>/amux.sock`) or called in memory where
 the installation runs in the client's own process, and `open_profile`, which hands back a `Client` of that
 profile's node. A client manages profiles the same way whichever runtime it has.
+
+The command line is a client like the others: every command that reaches the daemon opens the front door as an
+`Installation` and the selected profile as a `Client`, both naming the terminal, and says a failed call in the
+words `RpcError` gives it. Three paths stay outside the library because none is a client's call.
+`amux internal browser` forwards the browser extension's calls unread, as raw gRPC to the socket and authority
+each names ([BROWSER.md](BROWSER.md)); only its own question, which socket a profile has, goes through
+`Installation`. `amux server stop` and `amux update` ask the supervisor on its own socket, which is not the
+daemon's. And `amux internal mcp` is the agent's tool server, which calls on that agent's own `tools.sock` from
+the `agent` crate, the socket being the caller's identity.
 
 `RpcError` has two cases, and the difference matters for inputs:
 

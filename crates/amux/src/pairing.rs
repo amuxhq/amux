@@ -8,24 +8,14 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, anyhow, bail};
-use tonic::transport::Channel;
+use client::{Admin, Installation, RpcError};
+use futures_util::StreamExt as _;
 use uuid::Uuid;
-use wire::installation_service_client::InstallationServiceClient;
 use wire::pairing_error::Reason as PairingReason;
-use wire::profile_admin_service_client::ProfileAdminServiceClient;
 use wire::{
     BeginPairRequest, HostEntry, PairingIdentity, PairingWindow, PendingPair, RouteKind,
-    StartPairingRequest, TrustSshPeerRequest, UnpairRequest, begin_pair_request,
-    start_pairing_request,
+    StartPairingRequest, TrustSshPeerRequest, begin_pair_request, start_pairing_request,
 };
-
-type Door = InstallationServiceClient<Channel>;
-/// The selected profile's administration, on its own socket.
-pub type Admin = ProfileAdminServiceClient<Channel>;
-
-fn plain(status: tonic::Status) -> anyhow::Error {
-    crate::plain(status)
-}
 
 /// Where Pro is bought, for a host only the relay reaches.
 fn upgrade_url() -> String {
@@ -77,7 +67,7 @@ impl Target {
 /// Opens pairing mode on this host and waits until another host pairs, it
 /// expires, or the command is ended (Ctrl+C, its terminal closing, a kill),
 /// which closes it.
-pub async fn wait(mut admin: Admin, qr: bool, link: bool) -> Result<()> {
+pub async fn wait(admin: Admin, qr: bool, link: bool) -> Result<()> {
     let method = if qr {
         start_pairing_request::Method::Qr(wire::Empty {})
     } else {
@@ -94,10 +84,7 @@ pub async fn wait(mut admin: Admin, qr: bool, link: bool) -> Result<()> {
             ttl_seconds: None,
         })
         .await
-        .map_err(already_open)?
-        .into_inner()
-        .window;
-    let started = crate::held(started)?;
+        .map_err(already_open)?;
     match invitation(&started, link) {
         Ok(lines) => lines.iter().for_each(|line| println!("{line}")),
         Err(error) => {
@@ -110,12 +97,7 @@ pub async fn wait(mut admin: Admin, qr: bool, link: bool) -> Result<()> {
         duration(started.ttl_seconds)
     );
     let deadline = tokio::time::Instant::now() + Duration::from_secs(started.ttl_seconds);
-    let mut statuses = admin
-        .clone()
-        .subscribe_pairing(wire::SubscribePairingRequest {})
-        .await
-        .map_err(plain)?
-        .into_inner();
+    let mut statuses = admin.subscribe_pairing().await.map_err(crate::refused)?;
     let mut joining = false;
     loop {
         tokio::select! {
@@ -129,12 +111,9 @@ pub async fn wait(mut admin: Admin, qr: bool, link: bool) -> Result<()> {
                 println!("Pairing mode ended.");
                 return Ok(());
             }
-            status = statuses.message() => {
-                let Some(status) = status.map_err(plain)? else {
+            status = statuses.next() => {
+                let Some(status) = status.transpose().map_err(crate::refused)? else {
                     bail!("the daemon stopped while pairing mode was open");
-                };
-                let Some(status) = status.status else {
-                    continue;
                 };
                 if status.locked_out {
                     bail!(
@@ -163,17 +142,14 @@ pub async fn wait(mut admin: Admin, qr: bool, link: bool) -> Result<()> {
 /// through, until it expires, `amux pair --cancel` closes it, or the daemon
 /// restarts. For an unattended demo, such as an app reviewer pairing a
 /// phone with a machine nobody watches.
-pub async fn demo(mut admin: Admin, pin: String, ttl: Duration) -> Result<()> {
+pub async fn demo(admin: Admin, pin: String, ttl: Duration) -> Result<()> {
     let started = admin
         .start_pairing(StartPairingRequest {
             method: Some(start_pairing_request::Method::DemoPin(pin)),
             ttl_seconds: Some(ttl.as_secs()),
         })
         .await
-        .map_err(already_open)?
-        .into_inner()
-        .window;
-    let started = crate::held(started)?;
+        .map_err(already_open)?;
     // The PIN alone: the next steps are for a window someone watches.
     if let Some(pin) = invitation(&started, false)?.first() {
         println!("{pin}");
@@ -192,14 +168,14 @@ const PAIR_MODE_ALREADY_ACTIVE: &str = "PAIR_MODE_ALREADY_ACTIVE";
 /// The refusal does not say which kind of window is open. A PIN or QR
 /// window lives as long as the `amux pair` that opened it, but a demo
 /// window outlives its command, so the words cover both.
-fn already_open(status: tonic::Status) -> anyhow::Error {
-    if status.message() == PAIR_MODE_ALREADY_ACTIVE {
+fn already_open(error: RpcError) -> anyhow::Error {
+    if matches!(&error, RpcError::Refused(refusal) if refusal.message == PAIR_MODE_ALREADY_ACTIVE) {
         anyhow!(
             "Pairing is already open on this device; finish it or press Ctrl+C where it runs. \
              A demo window has no command running: `amux pair --cancel` closes it."
         )
     } else {
-        plain(status)
+        crate::refused(error)
     }
 }
 
@@ -345,11 +321,8 @@ fn terminal_qr(payload: &str) -> Result<String> {
 }
 
 /// Closes this host's pairing mode.
-pub async fn cancel(mut admin: Admin) -> Result<()> {
-    admin
-        .cancel_pairing(wire::CancelPairingRequest {})
-        .await
-        .map_err(plain)?;
+pub async fn cancel(admin: Admin) -> Result<()> {
+    admin.cancel_pairing().await.map_err(crate::refused)?;
     // The terminal may be gone (SIGHUP): saying so must not fail the close.
     let _ = writeln!(std::io::stdout(), "Pairing mode closed.");
     Ok(())
@@ -412,23 +385,12 @@ fn candidate<'a>(hosts: &'a [HostEntry], name: &str) -> Result<&'a HostEntry> {
     }
 }
 
-async fn confirm(mut admin: Admin, pairing: BeginPairRequest) -> Result<()> {
-    let pending = admin
-        .begin_pair(pairing)
-        .await
-        .map_err(refused)?
-        .into_inner()
-        .pending;
-    let pending = crate::held(pending)?;
+async fn confirm(admin: Admin, pairing: BeginPairRequest) -> Result<()> {
+    let pending = admin.begin_pair(pairing).await.map_err(refused)?;
     let peer = admin
-        .confirm_pair(wire::ConfirmPairRequest {
-            token: pending.token.clone(),
-        })
+        .confirm_pair(pending.token.clone())
         .await
-        .map_err(refused)?
-        .into_inner()
-        .peer;
-    let peer = crate::held(peer)?;
+        .map_err(refused)?;
     println!("{}", paired(&peer, &pending));
     Ok(())
 }
@@ -436,8 +398,8 @@ async fn confirm(mut admin: Admin, pairing: BeginPairRequest) -> Result<()> {
 /// A pairing's refusal in words. A wrong secret and a closed pairing
 /// window read the same on the wire, so a guesser learns nothing, and so
 /// the words name both.
-fn refused(status: tonic::Status) -> anyhow::Error {
-    match pairing_reason(&status) {
+fn refused(error: RpcError) -> anyhow::Error {
+    match pairing_reason(&error) {
         Some(PairingReason::Locked) => {
             return anyhow!(
                 "the other device closed its pairing window after too many wrong PINs; \
@@ -452,20 +414,20 @@ fn refused(status: tonic::Status) -> anyhow::Error {
         }
         _ => {}
     }
-    if client::RpcError::from(status.clone()).reason() == Some(wire::ErrorReason::PaymentRequired) {
+    if error.reason() == Some(wire::ErrorReason::PaymentRequired) {
         return anyhow!("{}", needs_pro("the other device"));
     }
-    plain(status)
+    crate::refused(error)
 }
 
 /// The typed reason a pairing refusal carries in its details, which is
 /// what tells refusals apart: never their words.
-fn pairing_reason(status: &tonic::Status) -> Option<PairingReason> {
-    match client::RpcError::from(status.clone()) {
-        client::RpcError::Refused(error) => error
+fn pairing_reason(error: &RpcError) -> Option<PairingReason> {
+    match error {
+        RpcError::Refused(error) => error
             .detail::<wire::PairingError>()
             .map(|error| error.reason()),
-        client::RpcError::Transport(_) => None,
+        RpcError::Transport(_) => None,
     }
 }
 
@@ -510,14 +472,7 @@ fn ask(prompt: &str) -> Result<String> {
 /// This profile's identity as its daemon holds it, for the far end of an
 /// SSH pairing.
 async fn own_identity(admin: &Admin) -> Result<PairingIdentity> {
-    let own = admin
-        .clone()
-        .get_device_identity(wire::GetDeviceIdentityRequest {})
-        .await
-        .map_err(plain)?
-        .into_inner()
-        .identity;
-    let own = crate::held(own)?;
+    let own = admin.get_device_identity().await.map_err(crate::refused)?;
     Ok(PairingIdentity {
         host_id: own.host_id,
         pubkey: own.pubkey,
@@ -534,13 +489,12 @@ async fn trust_ssh_peer(
     target: Option<String>,
 ) -> Result<()> {
     admin
-        .clone()
         .trust_ssh_peer(TrustSshPeerRequest {
             peer: Some(peer),
             ssh_target: target.map(|target| wire::SshTarget { target }),
         })
         .await
-        .map_err(plain)?;
+        .map_err(crate::refused)?;
     Ok(())
 }
 
@@ -595,13 +549,8 @@ pub async fn relay(profile: &wire::Profile) -> Result<()> {
 
 /// The trusted hosts and the hosts that could be paired: found nearby, or
 /// announced by the relay or a paired host.
-pub async fn hosts(mut admin: Admin, client: &client::Client, free: bool) -> Result<()> {
-    let trusted = admin
-        .list_peers(wire::ListPeersRequest {})
-        .await
-        .map_err(plain)?
-        .into_inner()
-        .peers;
+pub async fn hosts(client: &client::Client, free: bool) -> Result<()> {
+    let trusted = client.admin().list_peers().await.map_err(crate::refused)?;
     let (hosts, _) = crate::verbs::inventory(client).await?;
     print!("{}", peer_table(&trusted, &hosts, free));
     Ok(())
@@ -721,14 +670,9 @@ fn peer_table(trusted: &[wire::Peer], hosts: &[HostEntry], free: bool) -> String
 }
 
 /// Stops trusting a paired host, asking first unless forced.
-pub async fn unpair(mut admin: Admin, peer: &str, force: bool) -> Result<()> {
+pub async fn unpair(admin: Admin, peer: &str, force: bool) -> Result<()> {
     let id = Uuid::parse_str(peer).ok();
-    let peers = admin
-        .list_peers(wire::ListPeersRequest {})
-        .await
-        .map_err(plain)?
-        .into_inner()
-        .peers;
+    let peers = admin.list_peers().await.map_err(crate::refused)?;
     let mut named = peers.into_iter().filter(|entry| match id {
         Some(id) => entry.host_id == id.as_bytes(),
         None => entry.name == peer,
@@ -753,14 +697,9 @@ pub async fn unpair(mut admin: Admin, peer: &str, force: bool) -> Result<()> {
         }
     }
     let removed = admin
-        .unpair(UnpairRequest {
-            host_id: entry.host_id.clone(),
-        })
+        .unpair(entry.host_id.clone())
         .await
-        .map_err(plain)?
-        .into_inner()
-        .peer;
-    let removed = crate::held(removed)?;
+        .map_err(crate::refused)?;
     println!("Unpaired {} ({}).", removed.name, host(&removed.host_id));
     Ok(())
 }
@@ -769,7 +708,11 @@ pub async fn unpair(mut admin: Admin, peer: &str, force: bool) -> Result<()> {
 /// browser, naming this machine on its approval page, then the daemon binds
 /// the profile with the session token it gave. A profile that already has
 /// agents or paired hosts is adopted only when the person says so.
-pub async fn login(mut door: Door, profile: Option<&wire::Profile>, cloud_url: &str) -> Result<()> {
+pub async fn login(
+    door: &Installation,
+    profile: Option<&wire::Profile>,
+    cloud_url: &str,
+) -> Result<()> {
     use wire::sign_in_event::Of;
     let mut events = door
         .sign_in(wire::SignInRequest {
@@ -778,10 +721,9 @@ pub async fn login(mut door: Door, profile: Option<&wire::Profile>, cloud_url: &
             adopt_non_pristine: false,
         })
         .await
-        .map_err(plain)?
-        .into_inner();
-    while let Some(response) = events.message().await.map_err(plain)? {
-        match response.event.and_then(|event| event.of) {
+        .map_err(crate::refused)?;
+    while let Some(event) = events.next().await.transpose().map_err(crate::refused)? {
+        match event.of {
             Some(Of::Code(code)) => {
                 println!("\nTo sign in, open:");
                 println!("  {}", code.verification_uri_complete);
@@ -802,7 +744,7 @@ pub async fn login(mut door: Door, profile: Option<&wire::Profile>, cloud_url: &
                     adopt,
                 })
                 .await
-                .map_err(plain)?;
+                .map_err(crate::refused)?;
                 if !adopt {
                     println!("Not signed in.");
                     return Ok(());
@@ -824,11 +766,8 @@ pub async fn login(mut door: Door, profile: Option<&wire::Profile>, cloud_url: &
 }
 
 /// Signs a profile out; its agents and paired hosts stay.
-pub async fn logout(mut admin: Admin, profile: &wire::Profile) -> Result<()> {
-    admin
-        .sign_out(wire::SignOutRequest {})
-        .await
-        .map_err(plain)?;
+pub async fn logout(admin: Admin, profile: &wire::Profile) -> Result<()> {
+    admin.sign_out().await.map_err(crate::refused)?;
     println!(
         "Signed {} out; its agents and paired devices stay.",
         profile.label
@@ -842,7 +781,7 @@ mod tests {
 
     /// A pairing refusal as the daemon sends it: its typed reason in the
     /// details, beside words that are not read.
-    fn pairing_refusal(reason: PairingReason, words: &str) -> tonic::Status {
+    fn pairing_refusal(reason: PairingReason, words: &str) -> RpcError {
         node::status(
             wire::Error::new(wire::ErrorCode::PermissionDenied, words).with_detail(
                 &wire::PairingError {
@@ -851,6 +790,7 @@ mod tests {
                 },
             ),
         )
+        .into()
     }
 
     #[test]
@@ -873,11 +813,11 @@ mod tests {
         // Told apart by the reason alone: the old words with no reason
         // are any other refusal, which reads as it did.
         assert_eq!(
-            refused(tonic::Status::permission_denied("PAIRING_LOCKED")).to_string(),
+            refused(tonic::Status::permission_denied("PAIRING_LOCKED").into()).to_string(),
             "PAIRING_LOCKED"
         );
         assert_eq!(
-            refused(tonic::Status::permission_denied("not allowed")).to_string(),
+            refused(tonic::Status::permission_denied("not allowed").into()).to_string(),
             "not allowed"
         );
     }

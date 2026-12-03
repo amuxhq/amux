@@ -131,5 +131,11 @@ jobs:
         run: echo "AMUX_NATIVELINK=grpc://$BUILD_HOST:50051" >> "$GITHUB_ENV"
       - name: Fetch the pinned tools
         run: nix develop --command true
+      # The build host links the tests against its realization of the
+      # Linux actions' toolchain (//:nix-linux) and names its store path;
+      # each test runs here through that path (build/toolchains/nix-run.sh),
+      # which the dev shell alone does not put in this runner's store.
+      - name: Realize the toolchain the tests run under
+        run: nix build .#actions --no-link
       - name: Probe quarantined tests
         run: nix develop --command scripts/py scripts/nightly.py quarantine

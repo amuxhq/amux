@@ -334,7 +334,9 @@ The quarantine probe builds its tests through Buck2, so like the Linux gate
 it joins the tailnet and sends every action to the build host; it needs the
 same secrets and `BUILD_HOST` variable, and fails at its first step without
 them. Each test then runs on the runner itself, in the full dev shell,
-whose Nix C library the build host's Linux binaries are linked against.
+whose Nix C library the build host's Linux binaries are linked against,
+through the Linux actions' toolchain (`nix build .#actions`), which the job
+realizes on the runner first.
 
 Every job runs to its end whatever the others do, and every step of a kind
 runs whichever failed before it; the job's last line names the kind and

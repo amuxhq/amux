@@ -71,10 +71,13 @@ ALLOWED_LOCAL = {
     # How a host reaches its peers: links, what carries them, routing,
     # discovery and the device identity. It drives the forwarding and path
     # cores and tells the profile's core through a trait the daemon
-    # implements, so it has no store, settings, journal or agent in its
-    # graph, and a change to the daemon above it does not rebuild it.
-    # agent-dir for the clock and the local socket; analytics to count a
-    # check that broke.
+    # implements, so it has no settings or agent in its graph, and a change
+    # to node above it does not rebuild it. It speaks to that core in the
+    # core's own types (its inputs, ids, payloads and the trust a pairing
+    # changes), which live in daemon-core, so daemon-core is a dependency
+    # and through it the store and journal crates are in its graph: a change
+    # to any of the three rebuilds it. agent-dir for the clock and the local
+    # socket; analytics to count a check that broke.
     "link-layer": {"agent-dir", "analytics", "core-ring", "daemon-core", "os", "path-core", "relay-core", "socket-core", "wire"},
     # exe-resource in the build script, for amux.exe's manifest and version.
     "amux": {"agent", "agent-dir", "analytics", "client", "exe-resource", "log-file", "node", "os", "settings", "tui", "wire"},

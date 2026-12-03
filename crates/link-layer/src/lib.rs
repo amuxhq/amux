@@ -7,8 +7,10 @@
 //! host's links and the routes they give is [`routing`]; the connection
 //! tokens a relay checks are [`auth`].
 //!
-//! Nothing here knows a profile, a store or an agent. The daemon that runs
-//! the links gives them its core as a [`ProfileCore`].
+//! Nothing here knows a profile or an agent. The daemon that runs the links
+//! gives them its core as a [`ProfileCore`], spoken to in the core's own
+//! types from `daemon-core`; that dependency brings the store and journal
+//! crates into this crate's graph, though nothing here uses them.
 
 pub mod auth;
 pub mod discovery;

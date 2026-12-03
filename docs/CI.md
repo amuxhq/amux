@@ -22,9 +22,11 @@ the suites they run.
 | Nightly | [`nightly.yml`](../.github/workflows/nightly.yml) | Every night at 01:00 UTC; by hand | The protocol models, the C ABI's pointer checks, the sanitizers and a probe of the quarantined tests ([Nightlies](#nightlies)) |
 | iOS captures | [`ios-captures.yml`](../.github/workflows/ios-captures.yml) | By hand | The phone's store suite on the simulator, journeys and the accessibility audit |
 | Release | [`release.yml`](../.github/workflows/release.yml) | A pushed `v*` tag | The `amux` release binaries; see [Release](RELEASE.md) |
+| Re-run jobs that never got a runner | [`rerun-unacquired.yml`](../.github/workflows/rerun-unacquired.yml) | A CI run ending | Asks once more for jobs GitHub never gave a runner (below) |
+| rustls bump | [`rustls-bump.yml`](../.github/workflows/rustls-bump.yml) | Every day at 06:30 UTC; by hand | Moves the rustls patch to the newest release the fork carries it onto, on a branch with a pull request ([the rustls patch](ARCHITECTURE.md#the-rustls-patch)) |
 
-Every workflow sets `CARGO_INCREMENTAL=0`, and every job has a
-`timeout-minutes` bound.
+Every workflow that builds Rust sets `CARGO_INCREMENTAL=0`, and every job
+has a `timeout-minutes` bound.
 
 Every action from outside this repository is pinned to a full commit, with
 the version that commit carries in a comment beside it; moving to another
@@ -92,10 +94,9 @@ tests run there as everywhere. A test of something only
 Windows has, such as the scripted install run (`windows_install.rs`), runs
 only there.
 
-The terminal journeys are `reach-host`,
-`conversation-decision-claude`,
-`conversation-decision-codex`, `leave-and-recover`, `manage-agent`,
-`attachment-or-review` and `keep-authority`.
+The terminal journeys are every story
+[`journeys/manifest.json`](../journeys/manifest.json) names the terminal
+client for.
 
 ### The Linux gate
 

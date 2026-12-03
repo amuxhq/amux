@@ -263,7 +263,7 @@ driving a net by hand. Run them with `just test-windows`.
 
 CI runs them through Buck2 too: the Linux gate on the build host, the macOS jobs on the runner, the Windows job on a
 Windows worker of its own ([CI](CI.md)). What still tests under Cargo (the models' nightly run, `just sim`, `just
-coverage`, the sanitizers) runs under [cargo-nextest](https://nexte.st), configured in
+coverage`; not the pointer checks or the sanitizers, which use `cargo test`) runs under [cargo-nextest](https://nexte.st), configured in
 [`.config/nextest.toml`](../.config/nextest.toml) to the same bounds (`brew install cargo-nextest`; the Nix dev shell
 has it), whose setup script ([`scripts/test-binaries.sh`](../scripts/test-binaries.sh)) builds the binaries the tests
 start before any test runs.

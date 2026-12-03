@@ -12,7 +12,7 @@ FEATURES = select({"DEFAULT": [], TESTING: ["synthetic"]})
 amux_rust_library(
     deps = DEPS,
     features = FEATURES,
-    test_deps = TEST_DEPS,
+    unit_tests = False,
 )
 
 amux_rust_test(

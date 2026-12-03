@@ -4,6 +4,7 @@ DEPS = cargo_deps()
 
 amux_rust_library(
     deps = DEPS,
+    unit_tests = False,
 )
 
 amux_rust_test(

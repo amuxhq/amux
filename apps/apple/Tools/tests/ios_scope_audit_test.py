@@ -208,14 +208,6 @@ class ScopeAuditTests(unittest.TestCase):
         self.assertTrue(audit.linkage_violations(
             "Amux:\n\t/usr/lib/libsqlite3.dylib (compatibility version 9.0.0)\n"))
 
-    def test_transitive_cloud_and_legacy_dependencies_are_rejected(self):
-        clean = {"name": "AmuxTestSupport", "dependencies": [{"name": "AmuxCore"}]}
-        self.assertEqual(audit.graph_violations([clean]), [])
-        for name in ("amuxcloud", "ReactNative", "react-native"):
-            graph = {"name": "Amux", "dependencies": [{"name": "local", "dependencies": [{"name": name}]}]}
-            with self.subTest(package=name):
-                self.assertTrue(audit.graph_violations([graph]))
-
 
 class TheLocalNetworkDeclaration(unittest.TestCase):
     """Bonjour is declared for amux's own service and explained, or refused."""

@@ -845,29 +845,28 @@ typed inputs and outputs, with no runtime, socket or lock in its graph.
 
 `just dependency-policy` runs
 [`scripts/check-dependency-policy.py`](../scripts/check-dependency-policy.py)
-in CI over `cargo metadata`. It looks only at dependencies on other
-workspace crates, and ignores dev-dependencies. Its rules:
+in CI over `cargo metadata`. It enforces architectural boundaries (rather than
+mirroring every crate's `Cargo.toml` edge list):
 
-1. **Every workspace crate is listed, and its edges are exactly the listed
-   ones.** Each crate has an allowed set of workspace dependencies, and the
-   check fails when the actual set differs in either direction, so adding
-   an edge, or dropping one, is a deliberate edit to the policy. A crate
-   missing from the policy fails too.
-2. **Production never depends on test support.** `patience`,
+1. **Production never depends on test support.** `patience`,
    `net-harness`, `simnet`, `testnet`, `qualification`, `provider-fakes`,
    `provider-script`, `fake-amux`, `shot`, `models`, `replay-support`,
    `test-chats` and `chat-bench` may be depended on only by each other.
-3. **The UI never reaches the daemon or a provider.** `client`, `ui-state`,
+2. **The UI never reaches the daemon or a provider.** `client`, `ui-state`,
    `ui-view`, `ui-code`, `ui-runtime`, `tui` and `app-runtime` may not
    reach `node`, `store`, `interpret`, `agent`, `acp-protocol`,
    `claude-protocol` or `codex-protocol`, directly or through
    any chain of dependencies.
-4. **A core reaches no runtime.** Each state-machine core's edges stay
+3. **A core reaches no runtime.** Each state-machine core's edges stay
    within its listed set, an upper bound rather than an exact list, so a
    core takes in its machines one at a time. No core, and not the ring
    they record into, links tokio, itself or through a crate it is built
    from: the same policy follows each core's crates with the features the
-   core asks of them, and third-party crates through the lockfile. `just
+   core asks of them, and third-party crates through the lockfile.
+4. **Protocol crates stay pure.** `acp-protocol`, `claude-protocol` and
+   `codex-protocol` may depend only on `serde` and `serde_json`.
+5. **Raw OS FFI crates stay in platform homes.** Only `os` and approved
+   platform-home crates may depend directly on `libc` or `windows-sys`. `just
    cores-check` adds what a dependency graph cannot say: none of their
    sources holds a lock, spawns a task or awaits.
 5. **Every dependency comes from crates.io, but rustls and wt.** The sources

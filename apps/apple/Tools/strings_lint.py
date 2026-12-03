@@ -1,10 +1,19 @@
 #!/usr/bin/env python3
-"""Fail closed on unreviewed Swift literals, including model and debug copy.
+"""Check iOS string catalogues against copy rules and flag unreviewed SwiftUI UI copy.
 
-This is a lexical inventory, not a guess about which APIs display strings.
-Non-copy exemptions bind to an exact literal and its surrounding source line,
-so using a wire key as a new label requires review too. Interpolation bodies
-are scanned recursively: both the template and any fallback words are checked.
+Matches Android's UI-scoped approach (apps/android/tools/strings_lint.py):
+
+- Validates `Localizable.xcstrings` (and `DebugCopy.xcstrings` when present):
+  well-formed JSON with unique keys, English string units, non-empty comments,
+  and mechanical punctuation rules from docs/IOS_COPY.md.
+- Scans shipping iOS Swift sources (excluding `Amux/Debug/`, `AmuxTestSupport/`,
+  `AmuxMacScreens/`, and generated files) for user-facing SwiftUI copy calls
+  (`Text("...")`, `Label("...", ...)`, `Button("...", ...)`, `.navigationTitle("...")`,
+  `.accessibilityLabel("...")`, etc.), checking both the literal and any fallback
+  word literals inside string interpolations.
+- Ignores pure symbol/interpolation templates with no words (`"%@"`, `"+%@"`, `"⋯"`).
+- Non-copy exemptions in `apps/apple/Tools/noncopy.json` bind to `(file, literal)`
+  rather than exact surrounding source lines, so reformatting Swift never breaks CI.
 """
 
 from collections import Counter
@@ -20,25 +29,74 @@ DEBUG_CATALOGUE = Path(
     "apps/apple/Packages/AmuxTestSupport/Sources/AmuxTestSupport/Resources/DebugCopy.xcstrings")
 EXEMPTIONS = Path("apps/apple/Tools/noncopy.json")
 
+# SwiftUI constructors, view modifiers, and explicit localization calls whose
+# first argument is user-facing copy.
+UI_CALL_END = re.compile(
+    r"(?:"
+    r"(?<![A-Za-z0-9_.])(?:Text|Label|Button|Toggle|Section|Picker|TextField|SecureField|"
+    r"NavigationLink|ContentUnavailableView)\s*\("
+    r"|\.(?:navigationTitle|accessibilityLabel|accessibilityHint|accessibilityValue|"
+    r"alert|confirmationDialog)\s*\("
+    r")$"
+)
+
+
+def _in_ui_first_arg(source: str, start: int) -> bool:
+    """Return True when the string literal at `start` sits inside the first
+    argument of a SwiftUI UI copy call or `String(localized:)` (including
+    both arms of a ternary like `cond ? "A" : "B"`), without matching later
+    arguments such as `systemImage: "gear"`."""
+    window_start = max(0, start - 240)
+    prefix = source[window_start:start]
+    # Walk backwards to find the innermost unclosed `(` before `start`,
+    # tracking whether we crossed a top-level `,` (meaning arg >= 2).
+    depth = 0
+    saw_comma = False
+    open_pos = -1
+    i = len(prefix) - 1
+    while i >= 0:
+        ch = prefix[i]
+        if ch == ")":
+            depth += 1
+        elif ch == "(":
+            if depth == 0:
+                open_pos = i
+                break
+            depth -= 1
+        elif ch == "," and depth == 0:
+            saw_comma = True
+        i -= 1
+    if open_pos < 0 or saw_comma:
+        return False
+    # Check if the `(` (plus optional `localized:`) matches UI_CALL.
+    after_open = prefix[open_pos + 1 :]
+    if re.match(r"^\s*localized\s*:", after_open):
+        return bool(re.search(r"(?<![A-Za-z0-9_.])String\s*$", prefix[:open_pos]))
+    # Reject named non-copy labels on the first arg (e.g. `Label(systemImage:)` or `Text(date, format:)`).
+    label = re.match(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*:", after_open)
+    if label and label.group(1) not in ("verbatim", "title", "text"):
+        return False
+    return bool(UI_CALL_END.search(prefix[: open_pos + 1]))
+
 
 @dataclass(frozen=True)
 class Literal:
     line: int
+    start: int
     source: str
-    context: str
     key: str
+    in_ui: bool
 
 
-def literals(source):
+def literals(source: str) -> list[Literal]:
     """Read Swift comments, ordinary/raw/multiline strings and interpolation.
 
-    The catalogue uses %@ for a substituted value, independently of its Swift
-    expression or type. It inventories English copy; it does not infer a
-    translation's format arguments from Swift types.
+    Marks each literal with `in_ui=True` when it (or an enclosing interpolated
+    string) is the copy argument of a SwiftUI UI constructor or modifier.
     """
-    found = []
+    found: list[Literal] = []
 
-    def scan(i, interpolation=False):
+    def scan(i: int, interpolation: bool = False, parent_ui: bool = False) -> int:
         depth = 0
         while i < len(source):
             if source.startswith("//", i):
@@ -63,15 +121,16 @@ def literals(source):
             match = re.match(r'(#+)?("""|")', source[i:]) if source[i] in '#"' else None
             if match:
                 start = i
+                in_ui = parent_ui or _in_ui_first_arg(source, start)
                 hashes, quote = match.groups()
                 hashes = hashes or ""
                 i += len(match[0])
                 end = quote + hashes
                 escape = "\\" + hashes
-                parts = []
+                parts: list[str] = []
                 while i < len(source) and not source.startswith(end, i):
                     if source.startswith(escape + "(", i):
-                        i = scan(i + len(escape) + 1, interpolation=True)
+                        i = scan(i + len(escape) + 1, interpolation=True, parent_ui=in_ui)
                         parts.append("%@")
                     elif source.startswith(escape, i):
                         i += len(escape)
@@ -109,12 +168,7 @@ def literals(source):
                         raise ValueError("malformed multiline string")
                     key = "\n".join(line.removeprefix(indent)
                                     for line in key[1:closing_line].split("\n"))
-                line_start = source.rfind("\n", 0, start) + 1
-                line_end = source.find("\n", i)
-                if line_end < 0:
-                    line_end = len(source)
-                found.append(Literal(source.count("\n", 0, start) + 1,
-                                     source[start:i], source[line_start:line_end].strip(), key))
+                found.append(Literal(source.count("\n", 0, start) + 1, start, source[start:i], key, in_ui))
                 continue
             if interpolation:
                 if source[i] == "(":
@@ -129,39 +183,38 @@ def literals(source):
         return i
 
     scan(0)
-    return sorted(found, key=lambda item: item.line)
+    return sorted(found, key=lambda item: (item.line, item.start))
 
 
-# Swift generated from the Rust definitions of the bridge's values and
-# committed (the app's own are a build output, never in the tree): its
-# literals are wire keys and case names, which change with the Rust and are
-# never shown to anybody, and `ios-tools swift-types --check` already fails on
-# any hand edit.
-GENERATED = (
+def has_words(key: str) -> bool:
+    """Whether `key` contains any alphabetic word outside `%@` format slots."""
+    return any(ch.isalpha() for ch in key.replace("%@", ""))
+
+
+# Generated Swift mirrors (wire keys/case names) and non-shipping/Mac-only trees.
+EXCLUDED = (
     Path("apps/apple/Packages/AmuxPush/Sources/AmuxPush/Said.swift"),
+    Path("apps/apple/Packages/AmuxMacScreens"),
+    Path("apps/apple/Packages/AmuxTestSupport"),
 )
 
 
-# The Mac app's screens. Its copy is not catalogued: the catalogues here are
-# the phone's, and `apps/apple/Mac/Sources` is outside this lint too.
-MAC_ONLY = Path("apps/apple/Packages/AmuxMacScreens")
-
-
-def swift_sources(root):
-    roots = [root / "apps/apple/Amux/Sources", root / "apps/apple/Amux/Debug",
-             *sorted((root / "apps/apple/Packages").glob("*/Sources"))]
-    skipped = [root / path for path in GENERATED] + [root / MAC_ONLY]
+def swift_sources(root: Path) -> list[Path]:
+    roots = [
+        root / "apps/apple/Amux/Sources",
+        *sorted((root / "apps/apple/Packages").glob("*/Sources")),
+    ]
+    skipped = [root / path for path in EXCLUDED]
     return sorted(
-        path for directory in roots for path in directory.rglob("*.swift")
-        if not any(place == path or place in path.parents for place in skipped))
+        path
+        for directory in roots
+        if directory.is_dir()
+        for path in directory.rglob("*.swift")
+        if not any(place == path or place in path.parents for place in skipped)
+    )
 
 
-def debug_source(path):
-    return (path.startswith("apps/apple/Amux/Debug/")
-            or path.startswith("apps/apple/Packages/AmuxTestSupport/Sources/"))
-
-
-def read_json(path):
+def read_json(path: Path):
     def unique(pairs):
         result = {}
         for key, value in pairs:
@@ -169,10 +222,10 @@ def read_json(path):
                 raise ValueError(f"{path}: duplicate key {key!r}")
             result[key] = value
         return result
-    return json.loads(path.read_text(), object_pairs_hook=unique)
+    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
 
 
-def catalogue(root, path):
+def catalogue(root: Path, path: Path) -> dict:
     data = read_json(root / path)
     if data.get("sourceLanguage") != "en" or data.get("version") != "1.0":
         raise ValueError(f"{path}: expected an English string catalogue")
@@ -190,13 +243,11 @@ def catalogue(root, path):
     return entries
 
 
-def check(root=ROOT):
-    public = catalogue(root, CATALOGUE)
-    debug = catalogue(root, DEBUG_CATALOGUE)
+def load_exemptions(root: Path) -> dict[tuple[str, str], int]:
     data = read_json(root / EXEMPTIONS)
-    if data.get("version") != 1:
-        raise ValueError("unsupported non-copy inventory version")
-    exemptions = {}
+    if data.get("version") != 2:
+        raise ValueError("unsupported non-copy inventory version (expected 2)")
+    exemptions: dict[tuple[str, str], int] = {}
     for path, entries in data["files"].items():
         if not path.endswith(".swift") or not (root / path).is_file():
             raise ValueError(f"non-copy inventory names a missing source: {path}")
@@ -205,49 +256,51 @@ def check(root=ROOT):
                 raise ValueError(f"{path}: non-copy exemption has no reason")
             if type(entry.get("count")) is not int or entry["count"] < 1:
                 raise ValueError(f"{path}: non-copy count must be positive")
-            identity = (path, entry["literal"], entry["context"])
+            identity = (path, entry["literal"])
             if identity in exemptions:
-                raise ValueError(f"{path}: duplicate non-copy exemption")
+                raise ValueError(f"{path}: duplicate non-copy exemption for {entry['literal']}")
             exemptions[identity] = entry["count"]
-    used = Counter()
-    worded = {CATALOGUE: set(), DEBUG_CATALOGUE: set()}
-    complaints = []
+    return exemptions
+
+
+def check(root: Path = ROOT) -> tuple[list[str], str]:
+    public = catalogue(root, CATALOGUE)
+    debug_count = 0
+    if (root / DEBUG_CATALOGUE).is_file():
+        debug_count = len(catalogue(root, DEBUG_CATALOGUE))
+    exemptions = load_exemptions(root)
+    used: Counter[tuple[str, str]] = Counter()
+    complaints: list[str] = []
     seen = 0
     sources = swift_sources(root)
     if not sources:
-        raise ValueError("no Swift application/package sources")
+        raise ValueError("no shipping Swift sources found")
     for file in sources:
         path = file.relative_to(root).as_posix()
-        for item in literals(file.read_text()):
-            # Empty/whitespace literals have no words to review. Punctuation,
-            # format strings and identifier-like words still require review.
-            if not item.key.strip():
+        for item in literals(file.read_text(encoding="utf-8")):
+            if not item.in_ui or not has_words(item.key):
                 continue
             seen += 1
-            identity = (path, item.source, item.context)
+            identity = (path, item.source)
             if identity in exemptions:
                 used[identity] += 1
                 continue
-            if item.key in public:
-                worded[CATALOGUE].add(item.key)
-            if debug_source(path) and item.key in debug:
-                worded[DEBUG_CATALOGUE].add(item.key)
-            if item.key not in public and not (debug_source(path) and item.key in debug):
-                complaints.append(f"{path}:{item.line}: uncatalogued literal {item.source}")
-    # The other way round too: copy whose code went must not stay behind.
-    for path, entries in ((CATALOGUE, public), (DEBUG_CATALOGUE, debug)):
-        for key in entries:
-            if key not in worded[path]:
-                complaints.append(f"{path}: no literal uses the catalogued copy {key!r}")
-    for identity, count in exemptions.items():
-        if used[identity] != count:
-            path, literal, _ = identity
-            complaints.append(f"{path}: stale or reused non-copy exemption {literal}: "
-                              f"expected {count} uses, found {used[identity]}")
-    return complaints, f"{len(sources)} Swift sources, {seen} literals, {len(public)} English and {len(debug)} debug copy entries"
+            if item.key not in public:
+                complaints.append(f"{path}:{item.line}: uncatalogued UI copy literal {item.source}")
+    for (path, literal), count in exemptions.items():
+        if used[(path, literal)] != count:
+            complaints.append(
+                f"{path}: stale or reused non-copy exemption {literal}: "
+                f"expected {count} uses, found {used[(path, literal)]}"
+            )
+    return (
+        complaints,
+        f"{len(sources)} shipping Swift sources, {seen} UI copy literals, "
+        f"{len(public)} Localizable entries, {debug_count} DebugCopy entries, {len(exemptions)} exemption(s)",
+    )
 
 
-def main():
+def main() -> int:
     try:
         complaints, summary = check()
         if complaints:

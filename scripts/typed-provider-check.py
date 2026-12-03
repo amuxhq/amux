@@ -57,7 +57,7 @@ PATTERNS = [
 ]
 
 FN = re.compile(r"^\s*(pub(\([^)]*\))?\s+)?(const\s+)?(async\s+)?(unsafe\s+)?fn\s+(\w+)")
-TESTS = re.compile(r"^#\[cfg\(test\)\]")
+TESTS = re.compile(r"^\s*#\[cfg\(test\)\]")
 
 
 @dataclass(frozen=True)
@@ -217,12 +217,183 @@ def sources(root: Path) -> list[Path]:
     return found
 
 
+def _scan_char_literal(text: str, start: int) -> int | None:
+    n = len(text)
+    if start + 2 >= n or text[start] != "'":
+        return None
+    nxt = text[start + 1]
+    if nxt in ("\n", "'"):
+        return None
+    if nxt == "\\":
+        j = start + 2
+        if j >= n:
+            return None
+        esc = text[j]
+        if esc == "u" and j + 1 < n and text[j + 1] == "{":
+            close = text.find("}", j + 2)
+            return close + 2 if close != -1 and close + 1 < n and text[close + 1] == "'" else None
+        if esc == "x" and j + 3 < n and text[j + 3] == "'":
+            return j + 4
+        return j + 2 if j + 1 < n and text[j + 1] == "'" else None
+    return start + 3 if text[start + 2] == "'" else None
+
+
+def _strip_rust_noncode(text: str) -> str:
+    """Replace Rust comments and string/char literals with spaces while
+    preserving newlines, so brace/semicolon scanning ignores non-code text."""
+    out = list(text)
+    n = len(text)
+    i = 0
+    while i < n:
+        ch = text[i]
+        if ch == "/" and i + 1 < n and text[i + 1] == "/":
+            while i < n and text[i] != "\n":
+                out[i] = " "
+                i += 1
+            continue
+        if ch == "/" and i + 1 < n and text[i + 1] == "*":
+            depth = 1
+            out[i] = out[i + 1] = " "
+            i += 2
+            while i < n and depth > 0:
+                if text[i] == "/" and i + 1 < n and text[i + 1] == "*":
+                    depth += 1
+                    out[i] = out[i + 1] = " "
+                    i += 2
+                elif text[i] == "*" and i + 1 < n and text[i + 1] == "/":
+                    depth -= 1
+                    out[i] = out[i + 1] = " "
+                    i += 2
+                else:
+                    if text[i] != "\n":
+                        out[i] = " "
+                    i += 1
+            continue
+        if ch in ("r", "b", "c") and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")):
+            if ch == "b" and i + 1 < n and text[i + 1] == "'":
+                end = _scan_char_literal(text, i + 1)
+                if end is not None:
+                    for p in range(i, end):
+                        if out[p] != "\n":
+                            out[p] = " "
+                    i = end
+                    continue
+            j = i + 2 if ch in ("b", "c") and i + 1 < n and text[i + 1] == "r" else i + 1
+            if (ch == "r" or j > i + 1) and j < n and text[j] in ("#", '"'):
+                k = j
+                while k < n and text[k] == "#":
+                    k += 1
+                if k < n and text[k] == '"':
+                    end_seq = '"' + "#" * (k - j)
+                    end = text.find(end_seq, k + 1)
+                    stop = n if end == -1 else end + len(end_seq)
+                    for p in range(i, stop):
+                        if out[p] != "\n":
+                            out[p] = " "
+                    i = stop
+                    continue
+        if ch == "'":
+            end = _scan_char_literal(text, i)
+            if end is not None:
+                for p in range(i, end):
+                    if out[p] != "\n":
+                        out[p] = " "
+                i = end
+                continue
+        if ch == '"':
+            out[i] = " "
+            i += 1
+            while i < n:
+                if text[i] == "\\" and i + 1 < n:
+                    if out[i] != "\n":
+                        out[i] = " "
+                    if out[i + 1] != "\n":
+                        out[i + 1] = " "
+                    i += 2
+                    continue
+                if text[i] == '"':
+                    out[i] = " "
+                    i += 1
+                    break
+                if out[i] != "\n":
+                    out[i] = " "
+                i += 1
+            continue
+        i += 1
+    return "".join(out)
+
+
+def _cfg_test_ranges(masked: str) -> list[tuple[int, int]]:
+    """Return byte-offset `[start, end)` ranges of items gated by `#[cfg(test)]`."""
+    ranges: list[tuple[int, int]] = []
+    n = len(masked)
+    for match in re.finditer(r"#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]", masked):
+        start = match.start()
+        i = match.end()
+        paren = 0
+        bracket = 0
+        brace = 0
+        entered_brace = False
+        while i < n:
+            ch = masked[i]
+            if ch == "#" and i + 1 < n and masked[i + 1] == "[" and paren == 0 and bracket == 0 and brace == 0:
+                # Sibling attribute before the test item: advance past its balanced `[...]`.
+                b = 1
+                i += 2
+                while i < n and b > 0:
+                    if masked[i] == "[":
+                        b += 1
+                    elif masked[i] == "]":
+                        b -= 1
+                    i += 1
+                continue
+            if ch == "(":
+                paren += 1
+            elif ch == ")":
+                paren = max(0, paren - 1)
+            elif ch == "[":
+                bracket += 1
+            elif ch == "]":
+                bracket = max(0, bracket - 1)
+            elif ch == "{":
+                brace += 1
+                entered_brace = True
+            elif ch == "}":
+                if brace > 0:
+                    brace -= 1
+                    if entered_brace and brace == 0 and paren == 0 and bracket == 0:
+                        i += 1
+                        break
+            elif ch == ";" and paren == 0 and bracket == 0 and brace == 0:
+                i += 1
+                break
+            i += 1
+        ranges.append((start, i))
+    return ranges
+
+
 def hits(path: Path, relative: str):
-    """Every line that goes around the types, with its function."""
+    """Every line that goes around the types, with its function.
+
+    Skips only the exact byte ranges of items attached to `#[cfg(test)]`
+    (handling same-line `#[cfg(test)] fn ... {}`, nested `[u8; 2]` types,
+    and braces inside literals/comments) so production code after a mid-file
+    test item is still checked.
+    """
+    raw = path.read_text()
+    masked = _strip_rust_noncode(raw)
+    test_ranges = _cfg_test_ranges(masked)
+
+    def in_test(offset: int) -> bool:
+        return any(start <= offset < end for start, end in test_ranges)
+
     function = ""
-    for number, line in enumerate(path.read_text().splitlines(), start=1):
-        if TESTS.match(line):
-            return
+    offset = 0
+    for number, line in enumerate(raw.splitlines(keepends=True), start=1):
+        line_start = offset
+        offset += len(line)
+        if in_test(line_start):
+            continue
         stripped = line.strip()
         if stripped.startswith("//"):
             continue

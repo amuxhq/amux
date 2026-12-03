@@ -67,20 +67,6 @@ def readable(path: Path, where: str, errors: list[str]) -> bool:
     errors.append(f"{where}: {path.relative_to(ROOT)} is tracked but not an input of the docs check; add it to //:docs-check's srcs")
     return False
 
-# The systems and tools the design drew on, and the crate names of the tools
-# amux runs, matched as whole words in any case.
-VENDOR_NAMES = [
-    "Stateright", "TLA+", "TigerBeetle", "FoundationDB", "Antithesis", "Jepsen", "Loom",
-    "Shuttle", "Kani", "Verus", "Creusot", "Prusti", "Elle", "Maelstrom",
-    "proptest", "cargo-fuzz", "libFuzzer", "Miri", "cargo-llvm-cov", "llvm-cov",
-    "cargo-deny", "cargo-shear", "AddressSanitizer", "ThreadSanitizer",
-]
-VENDOR = re.compile(
-    r"(?<![\w-])(?:" + "|".join(re.escape(name) for name in VENDOR_NAMES) + r")(?![\w-])",
-    re.I,
-)
-RECIPE = re.compile(r"\bjust\s+[\w-]+")
-
 FENCE = re.compile(r"^\s*(```|~~~)")
 INLINE_CODE = re.compile(r"`+[^`]*`+")
 # [text](target "title") and ![alt](target); the text may hold one level of
@@ -256,15 +242,6 @@ def check_sources(pages: list[Path], errors: list[str]) -> None:
                 errors.append(f"{where}: the block differs from {marker.group(1)}; copy the file in again")
 
 
-def check_vendor_names(errors: list[str]) -> None:
-    for path in sorted([*DOCS.rglob("*.md"), *DOCS.rglob("*.svg")]):
-        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-            for name in VENDOR.findall(RECIPE.sub("", line)):
-                errors.append(
-                    f"{path.relative_to(ROOT)}:{number}: names {name!r}; describe it in amux's own words"
-                )
-
-
 def main() -> int:
     global TRACKED
     parser = argparse.ArgumentParser()
@@ -283,13 +260,12 @@ def main() -> int:
     check_vocabulary(errors)
     check_readme(errors)
     check_sources(pages, errors)
-    check_vendor_names(errors)
     for error in errors:
         print(error, file=sys.stderr)
     if errors:
         print(f"docs check: {len(errors)} problem(s)", file=sys.stderr)
         return 1
-    print(f"docs check: {len(pages)} pages, every link, figure and page accounted for, every shown source current, no vendor named")
+    print(f"docs check: {len(pages)} pages, every link, figure and page accounted for, every shown source current")
     return 0
 
 

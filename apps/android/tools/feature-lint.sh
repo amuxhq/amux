@@ -26,7 +26,7 @@ scan() {
     while IFS= read -r file; do
         [ -n "$file" ] || continue
 
-        bad_import=$(awk '
+        findings=$(awk '
             function strip_comments(line,    out, i, n, c, nextc, in_str) {
                 out = ""
                 in_str = 0
@@ -72,128 +72,28 @@ scan() {
             {
                 code = strip_comments($0)
                 if (code ~ /^[[:space:]]*import[[:space:]]+(android\.app\.Activity|android\.app\.\*|androidx\.navigation|okhttp3|android\.widget\.Toast|android\.widget\.\*)(\.|[[:space:]]|$)/) {
-                    printf "%d:%s\n", NR, $0
+                    imports = imports sprintf("    %d:%s\n", NR, $0)
+                } else if (code !~ /^[[:space:]]*import[[:space:]]/ && code ~ /(^|[^A-Za-z0-9_.])(android\.app\.Activity|android\.widget\.Toast|androidx\.navigation\.[A-Za-z0-9_]+|okhttp3\.[A-Za-z0-9_]+)([^A-Za-z0-9_]|$)/) {
+                    fqns = fqns sprintf("    %d:%s\n", NR, $0)
                 }
-            }
-        ' "$file")
-        if [ -n "$bad_import" ]; then
-            echo "$file: forbidden import in features module; keep screens pure state + callbacks"
-            echo "$bad_import" | sed 's/^/    /'
-            complaints=$((complaints + 1))
-        fi
-
-        bad_fqn=$(awk '
-            function strip_comments(line,    out, i, n, c, nextc, in_str) {
-                out = ""
-                in_str = 0
-                i = 1
-                n = length(line)
-                while (i <= n) {
-                    c = substr(line, i, 1)
-                    nextc = (i < n) ? substr(line, i + 1, 1) : ""
-                    if (in_block) {
-                        if (c == "*" && nextc == "/") {
-                            in_block = 0
-                            i += 2
-                        } else {
-                            i += 1
-                        }
-                    } else if (in_str) {
-                        out = out c
-                        if (c == "\\" && i < n) {
-                            out = out nextc
-                            i += 2
-                        } else {
-                            if (c == "\"") {
-                                in_str = 0
-                            }
-                            i += 1
-                        }
-                    } else if (c == "\"") {
-                        in_str = 1
-                        out = out c
-                        i += 1
-                    } else if (c == "/" && nextc == "*") {
-                        in_block = 1
-                        i += 2
-                    } else if (c == "/" && nextc == "/") {
-                        break
-                    } else {
-                        out = out c
-                        i += 1
-                    }
-                }
-                return out
-            }
-            {
-                code = strip_comments($0)
-                if (code ~ /^[[:space:]]*import[[:space:]]/) {
-                    next
-                }
-                if (code ~ /(^|[^A-Za-z0-9_.])(android\.app\.Activity|android\.widget\.Toast|androidx\.navigation\.[A-Za-z0-9_]+|okhttp3\.[A-Za-z0-9_]+)([^A-Za-z0-9_]|$)/) {
-                    printf "%d:%s\n", NR, $0
-                }
-            }
-        ' "$file")
-        if [ -n "$bad_fqn" ]; then
-            echo "$file: forbidden fully-qualified reference in features module; keep screens pure state + callbacks"
-            echo "$bad_fqn" | sed 's/^/    /'
-            complaints=$((complaints + 1))
-        fi
-
-        spinner=$(awk '
-            function strip_comments(line,    out, i, n, c, nextc, in_str) {
-                out = ""
-                in_str = 0
-                i = 1
-                n = length(line)
-                while (i <= n) {
-                    c = substr(line, i, 1)
-                    nextc = (i < n) ? substr(line, i + 1, 1) : ""
-                    if (in_block) {
-                        if (c == "*" && nextc == "/") {
-                            in_block = 0
-                            i += 2
-                        } else {
-                            i += 1
-                        }
-                    } else if (in_str) {
-                        out = out c
-                        if (c == "\\" && i < n) {
-                            out = out nextc
-                            i += 2
-                        } else {
-                            if (c == "\"") {
-                                in_str = 0
-                            }
-                            i += 1
-                        }
-                    } else if (c == "\"") {
-                        in_str = 1
-                        out = out c
-                        i += 1
-                    } else if (c == "/" && nextc == "*") {
-                        in_block = 1
-                        i += 2
-                    } else if (c == "/" && nextc == "/") {
-                        break
-                    } else {
-                        out = out c
-                        i += 1
-                    }
-                }
-                return out
-            }
-            {
-                code = strip_comments($0)
                 if (code ~ /(^|[^A-Za-z0-9_])(CircularProgressIndicator|LinearProgressIndicator)([^A-Za-z0-9_]|$)/) {
-                    printf "%d:%s\n", NR, $0
+                    spinners = spinners sprintf("    %d:%s\n", NR, $0)
+                }
+            }
+            END {
+                if (imports != "") {
+                    printf "%s: forbidden import in features module; keep screens pure state + callbacks\n%s", FILENAME, imports
+                }
+                if (fqns != "") {
+                    printf "%s: forbidden fully-qualified reference in features module; keep screens pure state + callbacks\n%s", FILENAME, fqns
+                }
+                if (spinners != "") {
+                    printf "%s: draws a spinner; show cached state marked unconfirmed instead\n%s", FILENAME, spinners
                 }
             }
         ' "$file")
-        if [ -n "$spinner" ]; then
-            echo "$file: draws a spinner; show cached state marked unconfirmed instead"
-            echo "$spinner" | sed 's/^/    /'
+        if [ -n "$findings" ]; then
+            printf '%s\n' "$findings"
             complaints=$((complaints + 1))
         fi
     done <<EOF

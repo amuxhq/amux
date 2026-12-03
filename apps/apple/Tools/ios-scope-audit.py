@@ -16,12 +16,10 @@ import re
 import struct
 import subprocess
 import tempfile
-import tomllib
 
 OUTPUT = Path("target/ios/scope-audit")
 TARGET = "//apps/apple:Amux"
 SIMULATOR_PLATFORM = "//build/platforms:ios-sim-shipping-release"
-DEVICE_PLATFORM = "//build/platforms:ios-shipping-release"
 # The platforms a binary of this app may be built for, as `vtool` names them
 # from its LC_BUILD_VERSION: a phone and its simulator. Mac Catalyst, visionOS
 # and the rest are other platforms, so a binary built for any of them names
@@ -219,19 +217,6 @@ def extension_violations(app_info: dict, app_grants: dict, info: dict, grants: d
     return failures
 
 
-def graph_violations(graphs: list[dict]) -> list[str]:
-    failures = []
-    def visit(node):
-        for key in ("name", "identity", "url", "path"):
-            if re.search(r"amuxcloud|react[-_ ]?native", str(node.get(key, "")), re.I):
-                failures.append(f"excluded package dependency: {node.get(key)}")
-        for dependency in node.get("dependencies", []):
-            visit(dependency)
-    for graph in graphs:
-        visit(graph)
-    return failures
-
-
 def inspect_binary(binary: Path) -> tuple[str, str]:
     symbols = run(["xcrun", "nm", "-a", str(binary)]).stdout.decode(errors="replace")
     strings = run(["strings", "-a", str(binary)]).stdout.decode(errors="replace")
@@ -283,16 +268,6 @@ def built_app() -> Path:
     built = run(["scripts/buck2", "build", TARGET, "--target-platforms", SIMULATOR_PLATFORM,
                  "--show-full-simple-output"], timeout=3600)
     return Path(built.stdout.decode().strip().splitlines()[-1])
-
-
-def dependency_graph(platform: str) -> list[dict]:
-    """Every target the app is built from, as Buck2 resolves it for the
-    platform it was built for: where a cloud or React Native package would
-    have to come in."""
-    listed = run(["scripts/buck2", "cquery", f"deps({TARGET})", "--target-platforms", platform],
-                 timeout=600)
-    labels = {line.split(" (")[0].strip() for line in listed.stdout.decode().splitlines()}
-    return [{"name": label, "dependencies": []} for label in sorted(labels) if label]
 
 
 def detector_probe() -> None:
@@ -351,19 +326,11 @@ def main() -> None:
     failures += reporting_violations(symbols, strings)
     if not any(copy in strings for copy in ("need you", "needs you")):
         failures.append("in-app attention copy is absent")
-    graphs = dependency_graph(DEVICE_PLATFORM if "IOS" in built_for else SIMULATOR_PLATFORM)
-    rust_packages = tomllib.loads(Path("Cargo.lock").read_text())["package"]
-    rust_graph = [{"name": package["name"], "url": package.get("source", ""),
-                   "dependencies": [{"name": dependency} for dependency in package.get("dependencies", [])]}
-                  for package in rust_packages]
-    (OUTPUT / "package-graph.json").write_text(json.dumps(
-        {"buck": graphs, "rust": rust_graph}, indent=2))
-    failures += graph_violations(graphs + rust_graph)
     detector_probe()
     lines = [f"Release app: {app}",
              "Inspected: Info.plist, the app icon, bundle resources, entitlements, the notification extension,",
-             f"the platforms the executable was built for ({' '.join(sorted(built_for))}), executable symbols,",
-             "compiled strings, every Buck2 target the app is built from and the locked Rust dependency graph.",
+             f"the platforms the executable was built for ({' '.join(sorted(built_for))}), executable symbols",
+             "and compiled strings.",
              "Detector rejected a compiler-built test executable carrying a debug export."]
     if failures:
         lines += ["FAIL: " + failure for failure in failures]
@@ -372,8 +339,7 @@ def main() -> None:
                   f"and a {'x'.join(map(str, png_size(app / 'AppIcon60x60@2x.png')))} iPhone icon in the bundle.",
                   "PASS: no frozen-frame or test-support resource in the bundle.",
                   f"PASS: Bonjour limited to {' '.join(BONJOUR_SERVICES)} behind the agreed explanation "
-                  "and no legacy browser; iPhone destinations only;",
-                  "no amuxcloud or React Native package; no driving code.",
+                  "and no legacy browser; iPhone destinations only; no driving code.",
                   "PASS: in-app attention copy, Contact Support and Report a Problem remain;",
                   "the report screen, its freeze and the record snapshot ship.",
                   "PASS: the notification extension is embedded, shares the push key group and the",

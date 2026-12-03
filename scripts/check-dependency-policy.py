@@ -232,7 +232,8 @@ SUPPORT_ALLOWED_LOCAL = {
     },
     # The testnet command: the control verbs and the client journeys, which
     # drive a served net from outside, the terminal client in tmux and its
-    # screens drawn through shot.
+    # screens drawn through shot (those two on Unix only: the terminal
+    # client is not built for Windows).
     "testnet": {
         "agent-dir", "net-harness", "node", "os", "provider-fakes", "shot", "source-tree", "test-chats",
         "tui",
@@ -255,7 +256,8 @@ SUPPORT_ALLOWED_LOCAL = {
     "fake-amux": {"agent-dir", "node", "os"},
     # Renders the terminal client's named states to PNG for review, and
     # its storybook, whose chats are recorded sessions replayed through the
-    # interpreters; os for the storybook's restart, an exec where there is one.
+    # interpreters; os for the storybook's restart, an exec. Built for Unix
+    # alone, as the terminal client is.
     "shot": {"interpret", "os", "settings", "source-tree", "tui", "ui-code", "ui-state", "ui-view", "wire"},
     # Replays a report's records with the models' properties judged at every
     # step: the daemon core from its checkpoint over its store, and each

@@ -418,7 +418,7 @@ and the test runs on a Windows worker (`exec-windows`), which CI's
 Windows job has, and so does a Windows development machine (below).
 
 ```sh
-just check-windows    # every library, binary and test, for Windows
+just check-windows    # every library, binary and test, for Windows (but the terminal client's)
 AMUX_WINDOWS_PLATFORM=windows-arm64 just check-windows    # for Windows on Arm
 ```
 

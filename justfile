@@ -91,7 +91,9 @@ host_platform := if os() == "windows" { windows_platform } else { os() }
 
 # Compile and link every workspace library, binary and test for Windows,
 # on a Linux worker with the Windows toolchain (nix/windows.nix), from any
-# machine; nothing comes back but the result. CI's Windows job runs its
+# machine; nothing comes back but the result. The terminal client's targets
+# and those of the tools built on it alone are incompatible with Windows,
+# and skipped. CI's Windows job runs its
 # tests from these builds.
 check-windows:
     {{bounded}} 3600 {{buck2}} build //crates/... --target-platforms root//build/platforms:{{windows_platform}}-testing-dev --materializations none

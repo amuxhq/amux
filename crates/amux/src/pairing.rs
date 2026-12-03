@@ -334,8 +334,14 @@ fn duration(seconds: u64) -> String {
     }
 }
 
+/// `payload` as a QR code of block characters, two modules to a line, in
+/// the terminal's text colour on its ground, with the standard margin.
 fn terminal_qr(payload: &str) -> Result<String> {
-    tui::qr::printed(payload).context("encoding the QR code")
+    let code = qrcode::QrCode::new(payload.as_bytes()).context("encoding the QR code")?;
+    Ok(code
+        .render::<qrcode::render::unicode::Dense1x2>()
+        .quiet_zone(true)
+        .build())
 }
 
 /// Closes this host's pairing mode.

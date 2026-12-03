@@ -1,12 +1,20 @@
-//! The terminal client's OS calls on Unix: `open` and `xdg-open`, termios
-//! and signals, and `poll` and `read` on standard input.
+//! What the terminal client asks of the operating system: handing a link
+//! or a file to the system's handler, putting the terminal back when a
+//! signal ends the process, and reading the terminal's answers straight off
+//! standard input. The client is built for Unix alone (Windows is not
+//! offered it), and this module is where it calls the OS, so the rest of
+//! the crate writes no `cfg` and no `libc`.
 
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::{Once, OnceLock};
 use std::time::Duration;
 
-pub(super) fn system_open(target: &str) -> std::io::Result<()> {
+/// Hands `target`, a link or a path, to the system's own handler: the
+/// browser for a link, the file's app for a file, the file manager for a
+/// folder. Never through a shell, whose parser would read `&` or `|` in a
+/// link as command separators.
+pub(crate) fn system_open(target: &str) -> std::io::Result<()> {
     let opener = if cfg!(target_os = "macos") {
         "open"
     } else {
@@ -15,7 +23,9 @@ pub(super) fn system_open(target: &str) -> std::io::Result<()> {
     detached(Command::new(opener).arg(target))
 }
 
-pub(super) fn reveal(path: &Path) -> std::io::Result<()> {
+/// Shows the file at `path` in its folder: selected in the Finder on
+/// macOS, the folder opened elsewhere.
+pub(crate) fn reveal(path: &Path) -> std::io::Result<()> {
     if cfg!(target_os = "macos") {
         return detached(Command::new("open").arg("-R").arg(path));
     }
@@ -33,19 +43,22 @@ fn detached(command: &mut Command) -> std::io::Result<()> {
         .map(|_| ())
 }
 
-/// Async-signal-safe terminal restore on SIGINT/SIGTERM/SIGHUP.
+/// Installs, once, what puts the terminal back as it was (cooked mode,
+/// the main screen, the cursor shown: `bytes`) when the process is told to
+/// stop, so a shell is never left in raw mode: an async-signal-safe handler
+/// for SIGINT, SIGTERM and SIGHUP.
 ///
 /// A tokio signal arm in the chrome loop would leave the process deaf to
 /// signals while suspended for an attach (tokio's handler stays installed
 /// process-wide, but nothing polls the stream mid-attach). Instead: a
-/// low-level handler that restores the saved cooked termios (`tcsetattr`
-/// is async-signal-safe), writes the leave-alt-screen/show-cursor bytes
-/// (raw `write` is async-signal-safe), then re-raises the default
-/// disposition so the process still dies exactly as expected. The restore
-/// is deliberately unconditional: on a terminal that is already sane it is
-/// a no-op, and that is what lets it cover both chrome mode and the
+/// low-level handler that restores the cooked termios saved at
+/// installation (`tcsetattr` is async-signal-safe), writes `bytes` (raw
+/// `write` is async-signal-safe), then re-raises the default disposition
+/// so the process still dies exactly as expected. The restore is
+/// deliberately unconditional: on a terminal that is already sane it is a
+/// no-op, and that is what lets it cover both chrome mode and the
 /// mid-attach passthrough phase.
-pub(super) fn restore_on_signal(bytes: &'static [u8]) {
+pub(crate) fn restore_on_signal(bytes: &'static [u8]) {
     static INSTALL: Once = Once::new();
     static SAVED_TERMIOS: OnceLock<libc::termios> = OnceLock::new();
     INSTALL.call_once(|| {
@@ -70,9 +83,8 @@ pub(super) fn restore_on_signal(bytes: &'static [u8]) {
     });
 }
 
-pub(super) const ASKS_THE_TERMINAL: bool = true;
-
-pub(super) fn stdin_readable(timeout: Duration) -> bool {
+/// Whether standard input has bytes to read within `timeout`.
+pub(crate) fn stdin_readable(timeout: Duration) -> bool {
     let mut poll = libc::pollfd {
         fd: libc::STDIN_FILENO,
         events: libc::POLLIN,
@@ -85,7 +97,9 @@ pub(super) fn stdin_readable(timeout: Duration) -> bool {
     ready > 0 && poll.revents & libc::POLLIN != 0
 }
 
-pub(super) fn read_stdin(buffer: &mut [u8]) -> usize {
+/// Reads what standard input has into `buffer`, answering how many bytes;
+/// 0 at its end or on an error.
+pub(crate) fn read_stdin(buffer: &mut [u8]) -> usize {
     // SAFETY: the buffer is valid and writable for its whole length, and
     // `read` writes at most that many bytes.
     let read = unsafe {

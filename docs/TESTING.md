@@ -144,7 +144,7 @@ Under `cargo nextest run` the same switch is the environment: `TESTNET_MODE=simu
 ## Holding a test back on Windows
 
 A test runs on every desktop platform. Windows leaves out a short list of features by choice: the wt workspace
-backend, the browser extension's native host, SSH with a Windows machine at the far end, Arm64 release artifacts, and the terminal client beyond its free fixes. A test of one of
+backend, the browser extension's native host, SSH with a Windows machine at the far end, Arm64 release artifacts, and the terminal client (`tui`, whose targets Windows doesn't build at all). A test of one of
 those may be compiled out on Windows, and its gate says which:
 
 ```rust

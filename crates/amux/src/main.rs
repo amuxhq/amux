@@ -20,6 +20,9 @@ mod server;
 mod setup;
 mod status;
 mod supervise;
+// out of scope on Windows: tui, the terminal client; `amux` and `amux
+// attach` say so there (`no_terminal_client`).
+#[cfg(unix)]
 mod ui;
 mod verbs;
 
@@ -38,7 +41,7 @@ use crate::verbs::CliAgent;
     version = node::version(),
     about = "Every coding agent on your machines, in one place",
     long_about = "Every coding agent on your machines, in one place.\n\n\
-                  With no command, the terminal app opens."
+                  With no command, the terminal app opens (not on Windows)."
 )]
 struct Cli {
     /// The installation config file.
@@ -356,8 +359,14 @@ fn main() -> ExitCode {
     // this process, and everything it starts, deaf to SIGTERM and SIGINT.
     os::process::unblock_signals();
     let cli = Cli::parse();
-    let Some(command) = cli.command else {
-        return report(open_ui(cli.config, cli.profile, cli.cloud_url));
+    let command = match cli.command {
+        Some(command) => command,
+        #[cfg(unix)] // out of scope on Windows: tui, the terminal client
+        None => return report(ui::main(cli.config, cli.profile, cli.cloud_url)),
+        // Where the terminal client is built the arm above answers, and
+        // this one is never reached.
+        #[allow(unreachable_patterns)]
+        None => return report(Err(no_terminal_client())),
     };
     match command {
         Command::Internal {
@@ -425,11 +434,14 @@ fn block_on<T>(future: impl std::future::Future<Output = Result<T>>) -> Result<T
         .block_on(future)
 }
 
-fn open_ui(config_path: Option<PathBuf>, profile: Option<String>, cloud_url: String) -> Result<()> {
-    block_on(async move {
-        let config = connect::load_config(config_path.as_deref())?;
-        ui::run(&config, profile.as_deref(), &cloud_url).await
-    })
+/// What `amux` with no command and `amux attach` answer on Windows, where
+/// the terminal client is not built: the desktop app is the interface
+/// there, and every other command works as it does elsewhere.
+fn no_terminal_client() -> anyhow::Error {
+    anyhow::anyhow!(
+        "the terminal app is not available on Windows; use the desktop app, or the commands \
+         `amux help` lists"
+    )
 }
 
 fn run(command: Command, config_path: Option<PathBuf>, profile: Option<String>) -> Result<()> {
@@ -482,7 +494,12 @@ fn run(command: Command, config_path: Option<PathBuf>, profile: Option<String>) 
                     ProfileCommand::Rm { profile } => profiles::delete(&mut door, &profile).await,
                 }
             }
+            #[cfg(unix)] // out of scope on Windows: tui, the terminal client
             Command::Attach { agent } => ui::attach(&config, profile, &agent).await,
+            // Where the terminal client is built the arm above answers, and
+            // this one is never reached.
+            #[allow(unreachable_patterns)]
+            Command::Attach { .. } => Err(no_terminal_client()),
             Command::Pair {
                 target,
                 qr,

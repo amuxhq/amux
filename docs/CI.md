@@ -262,13 +262,15 @@ takes one of the worker's six slots, on the runner's four cores, and runs
 two of its tests at a time, so six binaries run at once and their
 downloads from the build host overlap the others' running. The job keeps Buck2's and NativeLink's logs
 as its `buck2-logs-windows` artifact. Left out: the protocol models, which
-the nightly runs, the terminal journeys, and the `linux-only` tests; the
-simulated stories run, since the simulated net is in process.
+the nightly runs, the terminal client and what is built on it alone (`tui`,
+`shot`, `chat-bench` and the terminal journeys), which Windows is not
+offered, and the `linux-only` tests; the simulated stories run, since the
+simulated net is in process.
 
 A fork's pull request has no tailnet, so its Windows job tests under Cargo
-on the runner instead (`just cargo-test -- --profile ci --exclude models`),
-as every Windows run did before; so does a run by hand with
-`without-build-host`.
+on the runner instead (`just cargo-test -- --profile ci --exclude models
+--exclude tui --exclude shot --exclude chat-bench`), as every Windows run did
+before; so does a run by hand with `without-build-host`.
 
 ### Bounds
 
@@ -633,7 +635,7 @@ The checks, by the recipe that runs each alone:
 | `browser audit` | No known vulnerability in the npm packages the browser extension ships, as the npm registry says that day (`//js:audit`) |
 | `shipping-check` | No crate that exists for tests and no test feature is in the graph of the desktop binary, the browser extension or a phone's bridge as they ship; no phone's bridge links a provider, an agent host or the schema generator; and the Android bundle depends on no debug or test-support library ([`build/checks/shipping.py`](../build/checks/shipping.py)) |
 | `parity` | `build/crates.bzl`, where Buck2 reads every crate's version and dependencies, is what the `Cargo.toml` files say, and every Cargo target has a Buck2 target ([`build/checks/parity.py`](../build/checks/parity.py)) |
-| `check-windows` | Every workspace library, binary and test compiles and links for Windows, on a Linux worker with the Windows toolchain (`--materializations none`: nothing comes back); skipped, and named, with no Linux worker in reach |
+| `check-windows` | Every workspace library, binary and test compiles and links for Windows but the terminal client's and the tools built on it alone, whose targets Windows skips, on a Linux worker with the Windows toolchain (`--materializations none`: nothing comes back); skipped, and named, with no Linux worker in reach |
 | `apple-build` | Every Swift module of the iPhone app, the Mac app, their packages and their test bundles compiles, in the configurations CI's Apple jobs build, with nothing linked or run (`--materializations none`: nothing comes back); linking, bundling, assets, strings and Info.plist stay with CI's Apple jobs; on a Mac only, skipped and named elsewhere |
 | `ci-jobs-check` | What the Apple apps' build graphs read that no Linux target compiles is inside their territory in [`build/ci-jobs.toml`](../build/ci-jobs.toml) ([Which jobs a change runs](#which-jobs-a-change-runs)); on a Mac only |
 | `test` | Every workspace test, through Buck2: only the tests whose inputs changed since a passing run, in any tree on the machine, run again |

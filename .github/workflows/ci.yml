@@ -328,9 +328,11 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
           nextest: "true"
           sccache: "true"
+      # The terminal client and the tools built on it alone (shot,
+      # chat-bench) are not built for Windows.
       - name: Run the workspace tests under Cargo
         if: env.REMOTE != 'true'
-        run: just cargo-test -- --profile ci --exclude models
+        run: just cargo-test -- --profile ci --exclude models --exclude tui --exclude shot --exclude chat-bench
 
   # The Apple apps and the workspace's tests on macOS, through Buck2
   # (docs/CI.md, "The macOS jobs"). Buck2 runs each build action itself

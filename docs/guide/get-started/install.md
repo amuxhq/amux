@@ -105,6 +105,24 @@ until you do it or dismiss it.
 
 That's it. Next, [start your first agent](first-agent.md).
 
+### On Windows
+
+The terminal app isn't available on Windows, so `amux` doesn't walk you
+through setting up there. Do the same from PowerShell instead: start amux,
+have it start when you sign in, and pair your phone.
+
+```powershell
+amux server start
+amux config set start_at_login true
+amux pair --qr
+```
+
+`amux pair --qr` shows a QR code to scan with your iPhone's camera, and
+`amux pair` a six-digit code to type into the app instead. To reach the PC
+through the relay when you're away, sign in with `amux login`. To choose
+the folders new agents offer, see
+[Running amux on a server](../use/server.md#set-it-up).
+
 ## Leaving and coming back
 
 Press **q** to leave the terminal app. Your agents keep running, and so does

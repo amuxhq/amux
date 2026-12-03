@@ -1,6 +1,8 @@
 //! Bare `amux`: the terminal client on the selected profile; and `amux
-//! attach`, which opens it on one agent's chat.
+//! attach`, which opens it on one agent's chat. Built for Unix alone: the
+//! terminal client is not offered on Windows.
 
+use std::path::PathBuf;
 use std::time::Duration;
 
 use anyhow::Result;
@@ -12,14 +14,19 @@ use tui::{TerminalColors, Theme, TuiConfig, detect_color_mode, query_terminal_co
 /// ones that never will, over a slow remote connection.
 const TERMINAL_COLOR_QUERY: Duration = Duration::from_millis(250);
 
-pub async fn run(
-    config: &InstallationConfig,
-    profile: Option<&str>,
-    cloud_url: &str,
+/// Bare `amux`: the config at `config_path` read, the terminal client on
+/// the selected profile, setting up first when the profile asks.
+pub fn main(
+    config_path: Option<PathBuf>,
+    profile: Option<String>,
+    cloud_url: String,
 ) -> Result<()> {
-    let profile = crate::connect::profile(config, profile).await?;
-    let desk = desk(config, &profile, cloud_url, true).await;
-    open(config, &profile, None, desk).await
+    crate::block_on(async move {
+        let config = crate::connect::load_config(config_path.as_deref())?;
+        let profile = crate::connect::profile(&config, profile.as_deref()).await?;
+        let desk = desk(&config, &profile, &cloud_url, true).await;
+        open(&config, &profile, None, desk).await
+    })
 }
 
 /// Onboarding and the settings screen, through the front door; none when

@@ -18,7 +18,8 @@ is just where you're steering it from.
 **From the terminal.** Run `amux` and press **n** (or choose
 **+ New Agent**). Type what the agent should work on and press **Enter**: the
 agent starts and its chat opens. **Ctrl+Enter** starts it and stays on the
-home screen.
+home screen. On Windows, where the terminal app isn't available, start one
+from your phone or with `amux new claude --prompt "what to do"`.
 
 The bottom edge of the box shows what the agent will start with:
 

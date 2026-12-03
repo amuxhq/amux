@@ -73,17 +73,6 @@ impl Code {
     }
 }
 
-/// `link` as `amux pair --qr` prints it, in the terminal's text colour on
-/// its ground, with the standard margin.
-pub fn printed(link: &str) -> Option<String> {
-    let code = QrCode::new(link.as_bytes()).ok()?;
-    Some(
-        code.render::<qrcode::render::unicode::Dense1x2>()
-            .quiet_zone(true)
-            .build(),
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

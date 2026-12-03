@@ -297,13 +297,6 @@ mobile-check:
     {{bounded}} 1200 cargo check --locked -p node -p client -p ui-state -p ui-runtime -p app-runtime -p app-embedded -p app-bridge --target aarch64-apple-ios
     {{bounded}} 1200 cargo check --locked -p node -p client -p ui-state -p ui-runtime -p app-runtime -p app-embedded -p app-bridge --target aarch64-apple-ios-sim
 
-# Run workspace tests with isolated user configuration and no external network,
-# on Linux, through sudo. The workspace test script bounds its own compile and
-# run phases. The protocol models are pure computation that would take most of
-# the run's bound, and run in nightly jobs of their own.
-offline-test: nextest
-    scripts/offline-check.sh scripts/workspace-test.sh --lib --tests --exclude models
-
 # Build the product with the full-debug profile.
 full-debug:
     {{bounded}} 900 cargo build --locked -p amux --bins --profile full-debug

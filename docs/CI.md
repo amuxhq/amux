@@ -19,7 +19,7 @@ the suites they run.
 | Workflow | File | When | What |
 | --- | --- | --- | --- |
 | CI | [`ci.yml`](../.github/workflows/ci.yml) | Pushes to `main`; pull requests into `main`; by hand | The Linux gate on the build host's cache, the Apple apps and the macOS tests, and the Windows tests |
-| Nightly | [`nightly.yml`](../.github/workflows/nightly.yml) | Every night at 01:00 UTC; by hand | The protocol models, the C ABI's pointer checks, the sanitizers, the release build, the offline tests and the simulated stories under 2000 seeds ([Nightlies](#nightlies)) |
+| Nightly | [`nightly.yml`](../.github/workflows/nightly.yml) | Every night at 01:00 UTC; by hand | The protocol models, the C ABI's pointer checks, the sanitizers and a probe of the quarantined tests ([Nightlies](#nightlies)) |
 | iOS captures | [`ios-captures.yml`](../.github/workflows/ios-captures.yml) | By hand | The phone's store suite on the simulator, journeys and the accessibility audit |
 | Release | [`release.yml`](../.github/workflows/release.yml) | A pushed `v*` tag | The `amux` release binaries; see [Release](RELEASE.md) |
 
@@ -296,50 +296,59 @@ the real net in `//crates/simnet:integration`, then on the simulated net
 in `//crates/simnet:simulated`, the same test binary under
 `TESTNET_MODE=simulated`, every core
 in one process, a few seeds per story. A failing seed is printed with the
-`just sim --seed N <story>` that reruns it under Cargo. The nightly walks
-2000 seeds per story the same way (`scripts/sim.py --seeds
-2000`, under a bound of its own). A story walks its seeds inside one test,
-so a walk of many seeds runs under nextest's `seeds` profile, which ends a
-story after half an hour rather than three minutes. On the Mac the slowest
-story takes four and a half minutes at 2000 seeds, with the others running
-beside it.
+`just sim --seed N <story>` that reruns it under Cargo, and `just sim
+--seeds N` walks many seeds by hand. A story walks its seeds inside one
+test, so a walk of many seeds runs under nextest's `seeds` profile, which
+ends a story after half an hour rather than three minutes. On the Mac the
+slowest story takes four and a half minutes at 2000 seeds, with the others
+running beside it. Nothing walks thousands of seeds on a schedule
+([Nightlies](#nightlies) says why).
 
 ### Nightlies
 
 What no push or landing waits for runs every night on `main`, at 01:00 UTC,
 in the Nightly workflow on GitHub's hosted runners: the protocol models,
-the C ABI's pointer checks, the sanitizers, the release build, the offline
-tests and the simulated stories under thousands of seeds. They look for
-faults rarer than a change should wait on, and the models alone run for
-hours. Each job runs
+the C ABI's pointer checks and the sanitizers, and a probe of the
+quarantined tests. They look for faults rarer than a change should wait on,
+and the models alone run for hours. Each job runs
 [`scripts/nightly.py`](../scripts/nightly.py) with its kind, inside the
-repository's `nix develop` but for the release build, which uses rustup's
-pinned Rust and the system's C compiler as a release does:
+repository's `nix develop`:
 
 | Job | Kind | Runs |
 | --- | --- | --- |
 | Model (one per model) | `models <model>` | `just models-nightly <model>`: the model's tests at its CI bounds and at its nightly bounds, every core of a four-core runner |
 | Pointer checks over the C ABI | `pointers` | `just miri`: the phone's C ABI tests under the pinned nightly's interpreter, which fails on any undefined behaviour in a pointer handed across the boundary, read or freed; the tests that start an installation or a tokio runtime are ignored there, each saying why |
 | Address sanitizer, Thread sanitizer | `address`, `thread` | `just sanitize address` and `just sanitize thread`: the tests that reach unsafe code and C, built on the pinned nightly with the standard library under the sanitizer; `address` fails on an out-of-bounds access, a use after free or a double free, `thread` on a data race |
-| Offline tests | `offline` | `just offline-test`, the workspace tests with no network but loopback, after fetching the crates |
-| Simulated stories, 2000 seeds | `seeds` | `scripts/sim.py --seeds 2000`, every simulated story under 2000 seeds |
-| Release build | `release` | `just release-check`, the shipping binary under the release profile and the release dependency policy, on Linux |
-| Quarantine probe | `quarantine` | `scripts/quarantine.py probe --load --rounds 10 --fail-on-broken` (non-blocking): re-probes every quarantined flaky test under load to spot passing (`10/10` un-quarantine candidates), flaking, and hard-broken (`0/10`) tests |
+| Quarantine probe | `quarantine` | `scripts/quarantine.py probe --load --rounds 10 --fail-on-broken`: every quarantined test ten times under load, naming those that passed every round (candidates to take out of quarantine), those still flaking and those that failed every round, which fail the job ([Quarantining a flaky test](TESTING.md#quarantining-a-flaky-test)) |
 
 The models run one job each, the list read from the modules of their
 integration tests, because all of them one after another take longer than a
 hosted job's six hours on four cores; the checker explores depth first,
 which holds the path it is on rather than a whole frontier, so each fits the
-runner's 16 GB. Each job under Cargo keeps its dependencies' builds in
-GitHub's cache between nights (the models' jobs share one, as do the
-offline tests and the seeds), so a night compiles only amux's own crates.
+runner's 16 GB. None keeps a Rust cache: GitHub keeps 10 GB for the whole
+repository, which the per-push jobs need, and a night's compile is minutes
+of jobs that run for hours.
+
+The quarantine probe builds its tests through Buck2, so like the Linux gate
+it joins the tailnet and sends every action to the build host; it needs the
+same secrets and `BUILD_HOST` variable, and fails at its first step without
+them. Each test then runs on the runner itself, in the full dev shell,
+whose Nix C library the build host's Linux binaries are linked against.
 
 Every job runs to its end whatever the others do, and every step of a kind
 runs whichever failed before it; the job's last line names the kind and
 what failed. A scheduled run that fails is mailed by GitHub. Run one
 anywhere with `scripts/nightly.py KIND`, inside `nix develop` as the job
-does, or start the workflow by hand (`gh workflow run nightly.yml`). A
-release builds the shipping binary on all three platforms itself.
+does, or start the workflow by hand (`gh workflow run nightly.yml`).
+
+The release build is checked when a release is cut, not nightly: `just
+amux release` runs `just release-check` on the Mac before it tags, and the
+tag's Release workflow builds and checks the shipping binary on all three
+platforms before anything is published ([Release](RELEASE.md)), so a broken
+release build stops the release that would ship it. Two more nightly jobs
+were dropped, the workspace's tests run offline and every simulated story
+walked under 2000 seeds: a failing nightly reddens nothing anyone waits on,
+and what those two find, premerge and the per-push jobs find as well.
 
 ### The macOS jobs
 
@@ -552,9 +561,9 @@ jobs already run for. The Apple graphs configure only on a Mac, so on the
 landing host it is skipped and says so. The apps' tests, which need the
 simulator, stay with `just ios verify` and `just mac test`, on the same
 cache, and CI's iPhone app and Mac app jobs. It leaves out the
-protocol models, the C ABI's pointer checks, the sanitizers and the
-release build too, which run in the nightly ([Nightlies](#nightlies)), and
-Windows' tests, which run only in CI. It does build every Windows binary, on
+protocol models, the C ABI's pointer checks and the sanitizers too, which
+run in the nightly ([Nightlies](#nightlies)), the release build, which a
+release checks as it is cut, and Windows' tests, which run only in CI. It does build every Windows binary, on
 the build host's Linux worker with nothing fetched back: CI runs Windows'
 tests only for changes that reach what only Windows tests, so the landing
 gate is where a change that stops Windows compiling is caught. With no Linux

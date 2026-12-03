@@ -135,7 +135,7 @@ that run in both modes are the `simnet` crate's tests: its integration binary ru
 just sim                         # every simulated story, a few seeds each
 just sim --seeds 300 <name>      # 300 seeds of each story whose test name contains <name>
 just sim --seed 17 <name>        # exactly the failing seed, as a failure prints it
-just sim --seeds 2000            # thousands of seeds per story, as the nightly walks them
+just sim --seeds 2000            # thousands of seeds per story
 ```
 
 Under `cargo nextest run` the same switch is the environment: `TESTNET_MODE=simulated`, with `TESTNET_SEEDS=N` or
@@ -286,7 +286,6 @@ just test-crate interpret                  # one crate
 just test //crates/store:                  # the store's reader and writer suite, retention and SQLite file
 just test //crates/ui-state:               # the client model spec
 just test-tui                              # terminal presentation and goldens
-just offline-test                          # workspace tests with isolated config and no network (Linux)
 just journey terminal reach-host           # one terminal journey
 just journey terminal all                  # every terminal story, one line each, keeps going after a failure
 just test //crates/testnet:terminal-journeys   # the same as a cached test, as `just premerge` runs them
@@ -413,9 +412,11 @@ Two checks enforce the rules ([`scripts/quarantine.py`](../scripts/quarantine.py
    with unrelated code changes or test deletions. Containment lands as a standalone commit off `origin/main`; feature
    branches then run `just merge-main`.
 
-The Nightly workflow probes every quarantined test ten times under load (`scripts/nightly.py quarantine`, non-blocking)
-to report passing (`10/10`, candidate for 50–100 round verification), flaking, and hard-broken (`0/10`) tests alongside
-the soft budget (`<= 5` tests, `<= 14` days).
+The Nightly workflow probes every quarantined test ten times under load (`scripts/nightly.py quarantine`) to report
+passing (`10/10`, candidate for 50–100 round verification), flaking, and hard-broken (`0/10`) tests alongside the soft
+budget (`<= 5` tests, `<= 14` days); a hard-broken test fails the job. The probe builds through Buck2 like any test run,
+so it needs the build host: the job joins the tailnet as CI's Linux gate does, with the same repository secrets and
+`BUILD_HOST` variable, and runs each test on the runner in the full dev shell ([CI](CI.md#nightlies)).
 Dedicated triage/fix passes inspect `just quarantine list` and resolve each entry by fixing the root cause (proven with
 50–100 passes of `just flaky --load --ignored`), moving coverage to a deterministic boundary (`DrivenClock`, simulated
 `simnet`, or `crates/models`), or deleting it with boundary-coverage justification.

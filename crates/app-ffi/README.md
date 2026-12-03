@@ -280,6 +280,8 @@ Each takes the service's base URL and, but for the sign-in, the account's
 session token, which the app keeps; it blocks until the service answers, so
 it is made off the main thread, and answers an `AccountReply`: what the call
 came to, or the `AccountFailure` the app words. docs/CLOUD.md has the calls.
+`SubscriptionsPage` answers, without a call, the store's own page that stops
+a subscription bought through it.
 
 Code is coloured the same way, by the shared view's highlighting
 (`ui-code`, beside `ui-view`):

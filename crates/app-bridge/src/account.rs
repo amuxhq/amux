@@ -40,11 +40,11 @@ const SIGN_OUT_TIMEOUT: Duration = Duration::from_secs(10);
 const CALLBACK_SCHEME: &str = "amux";
 
 /// Where an App Store subscription is managed: the system's own page.
-pub(crate) const APP_STORE_SUBSCRIPTIONS: &str = "https://apps.apple.com/account/subscriptions";
+const APP_STORE_SUBSCRIPTIONS: &str = "https://apps.apple.com/account/subscriptions";
 
 /// Where a subscription bought on an Android phone is managed: Google's own
 /// page, which opens in a browser anywhere.
-pub(crate) const PLAY_STORE_SUBSCRIPTIONS: &str =
+const PLAY_STORE_SUBSCRIPTIONS: &str =
     "https://play.google.com/store/account/subscriptions?package=sh.amux.android";
 
 /// The access read. Only the purchase's own fields are asked for: what a
@@ -484,9 +484,15 @@ fn blocked_by(
         Some("revenuecat") => store,
         _ => PurchaseSource::Web,
     };
+    subscriptions_page(source).map(|page| (source, page))
+}
+
+/// The store's own page that stops a subscription bought through it, or
+/// none for one bought on the web.
+pub(crate) fn subscriptions_page(source: PurchaseSource) -> Option<&'static str> {
     match source {
-        PurchaseSource::AppStore => Some((source, APP_STORE_SUBSCRIPTIONS)),
-        PurchaseSource::PlayStore => Some((source, PLAY_STORE_SUBSCRIPTIONS)),
+        PurchaseSource::AppStore => Some(APP_STORE_SUBSCRIPTIONS),
+        PurchaseSource::PlayStore => Some(PLAY_STORE_SUBSCRIPTIONS),
         PurchaseSource::Web => None,
     }
 }

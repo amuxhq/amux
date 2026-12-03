@@ -897,6 +897,10 @@ pub enum StatelessRequest {
     /// A call on the account service: an `AccountReply`. It blocks until
     /// the service answers, so it is made off the main thread.
     Account(AccountRequest),
+    /// Where a subscription bought through a store is stopped: that store's
+    /// own page, or null for one bought on the web, which only a one-time
+    /// link into the billing provider's portal stops.
+    SubscriptionsPage(PurchaseSource),
 }
 
 /// A request on the runtime that answers at once (`amux_runtime_request`),

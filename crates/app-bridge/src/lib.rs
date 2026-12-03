@@ -578,6 +578,7 @@ pub fn request(request: Option<&str>) -> String {
         StatelessRequest::Install(options) => answered(install(options)),
         StatelessRequest::CheckForUpdate(check) => answered(check_for_update(check)),
         StatelessRequest::Account(request) => ok(account::answer(request)),
+        StatelessRequest::SubscriptionsPage(source) => ok(account::subscriptions_page(source)),
     })
 }
 
@@ -2120,6 +2121,18 @@ mod tests {
         assert_eq!(
             asked(StatelessRequest::PastesAsAttachment("two\nlines".into())),
             r#"{"Ok":false}"#
+        );
+        assert_eq!(
+            asked(StatelessRequest::SubscriptionsPage(
+                app_runtime::values::PurchaseSource::PlayStore
+            )),
+            r#"{"Ok":"https://play.google.com/store/account/subscriptions?package=sh.amux.android"}"#
+        );
+        assert_eq!(
+            asked(StatelessRequest::SubscriptionsPage(
+                app_runtime::values::PurchaseSource::Web
+            )),
+            r#"{"Ok":null}"#
         );
         assert_eq!(from_hex("0a1bff"), Some(vec![0x0a, 0x1b, 0xff]));
         assert_eq!(from_hex("zz"), None);

@@ -18,7 +18,7 @@ recorded it, except `turn_round_trip` (the `respond` scenario) and
 
 | capture | what it holds |
 |---|---|
-| `turn_round_trip` | one prompt answered |
+| `turn_round_trip` | one prompt answered (recorded on Codex CLI 0.171.0) |
 | `approval_allow` | a command in a read-only sandbox, asked about and allowed once |
 | `approval_deny` | the same, denied |
 | `approval_scopes` | a command allowed with the rule for similar commands, then file changes allowed for the session |

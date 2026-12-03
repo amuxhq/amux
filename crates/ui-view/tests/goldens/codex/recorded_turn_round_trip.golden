@@ -1,32 +1,32 @@
 ## 0 initial
   composer Send activity=None queue=[] underway=[] refused=[]
-## 25 recorded 24: input 0xe5ad0b2d1e864117901dc667cc10b364
+## 21 recorded 20: input 0xfd78ac00a1c3482c90eb15aa80559e15
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
 ## 48 recorded 47: fact Rpc method=turn/completed
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
-     2 prompt:e5ad0b2d1e864117901dc667cc10b364 Prompt { text: [Text("Reply with the single word pong and nothing else.")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(3111), outcome: Completed, open: true, loading: false, unreachable: false, failed: false })
-     3 msg_0ced3c90a0ed3bf9016ae5d6e7c8e48191afb0912798c8287a Prose { text: [Text("pong")], streaming: false, working_note: false }
+     2 prompt:fd78ac00a1c3482c90eb15aa80559e15 Prompt { text: [Text("Reply with the single word pong and nothing else.")], steered: false }
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(3329), outcome: Completed, open: true, loading: false, unreachable: false, failed: false })
+     3 msg_032e8c461e12f0ef016b113814259c87d2bb1820bcfb3c36e9 Prose { text: [Text("pong")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
-== context Some(ContextView { used_tokens: 15551, window_tokens: Some(475000), percent: Some(3), near_full: false }) sign-in None
+== context Some(ContextView { used_tokens: 17447, window_tokens: Some(475000), percent: Some(3), near_full: false }) sign-in None
 == settings
-  model* gpt-6.1-sol "GPT-6.1-Sol" efforts=[low,medium,high,xhigh,max,ultra] default=low
-  model  gpt-6-astra "GPT-6-Astra" efforts=[low,medium,high,xhigh,max,ultra] default=medium
+  model* gpt-6.2-sol "GPT-6.2-Sol" efforts=[low,medium,high,xhigh,max,ultra] default=low
+  model  gpt-6.2-astra "GPT-6.2-Astra" efforts=[low,medium,high,xhigh,max,ultra] default=low
   model  gpt-6.1-terra "GPT-6.1 Terra" efforts=[low,medium,high,xhigh,max,ultra] default=low
+  model  gpt-6.1-sol "GPT-6.1-Sol" efforts=[low,medium,high,xhigh,max,ultra] default=low
+  model  gpt-6-astra "GPT-6-Astra" efforts=[low,medium,high,xhigh,max,ultra] default=low
   model  gpt-6-sol "GPT-6-Sol" efforts=[low,medium,high,xhigh,max,ultra] default=medium
   model  gpt-6-luna "GPT-6-Luna" efforts=[low,medium,high,xhigh,max] default=medium
-  model  gpt-5.6-sol "GPT-5.6-Sol" efforts=[low,medium,high,xhigh,max,ultra] default=low
-  model  gpt-5.6-terra "GPT-5.6-Terra" efforts=[low,medium,high,xhigh,max,ultra] default=medium
   model  gpt-5.6-luna "GPT-5.6-Luna" efforts=[low,medium,high,xhigh,max] default=medium
-  effort  low (default)
-  effort* medium
+  effort* low (default)
+  effort  medium
   effort  high
   effort  xhigh
   effort  max
   effort  ultra
-  permission  "read-only" "Read only"
-  permission* "default" "Ask" normal
+  permission* "read-only" "Read only"
+  permission  "default" "Ask" normal
   permission  "auto" "Auto"
   permission  "full-access" "Full access" never_asks
   mode  "default" "Normal" normal
@@ -40,15 +40,17 @@
   command /review source="codex" hint="[instructions]" "Review the uncommitted changes, or what the instructions say"
   command /init source="codex" hint="" "Write an AGENTS.md with instructions for Codex"
   command /plan source="codex" hint="[prompt]" "Switch to plan mode"
+  command /amux-reports source="user" hint="" "Look at bug reports people and amux's own checks have sent to the account service. Use when asked to look at recent or new reports, what has been reported, or to investigate a sent report by id."
   command /autopilot source="user" hint="" "Execute confirmed software work on an unattended loop of fresh agents when it spans contexts or must continue while the operator is away. Requires an approved plan; decline work that fits one sitting unless explicitly requested."
   command /delegate source="user" hint="" "Resolve or diagnose agent staffing by mapping a requested role and effort through the operator-owned roster to a mind and dispatch specification. Use when an agent or driver will dispatch work, or when a binding cannot launch. Do not use merely because ordinary work is being discussed or performed locally."
   command /frontend-design source="user" hint="" "Create distinctive, production-grade frontend interfaces with high design quality. Use this skill when the user asks to build web components, pages, artifacts, posters, or applications (examples include websites, landing pages, dashboards, React components, HTML/CSS layouts, or when styling/beautifying any web UI). Generates creative, polished code and UI design that avoids generic AI aesthetics.…
   command /gardening source="user" hint="" "Review and improve an operator's Linear backlog with them. Use when the operator asks to garden, clean up, shape, deduplicate, or reassess tracked work. Do not invoke merely because Linear is available or ordinary work reveals a possible follow-up."
   command /handoff source="user" hint="" "Independently verify and present finished work when an ordinary diff and focused checks are not enough to judge it, including third-party branches or pull requests. Use compact proof for easily judged behavior and a decision page for consequential or difficult work. Do not invoke at project start or impose a page on ordinary small changes."
   command /intake source="user" hint="" "Align and confirm a durable acceptance contract for consequential work that must cross contexts. Use after the operator commits to work when several requirements, boundaries, or success demonstrations remain unsettled. Skip for exploration, one or two locally resolvable questions, and already-confirmed requirements."
+  command /create-statusline source="system" hint="" "Build and enable a custom MCP statusline for the Codex CLI. Use when someone wants a provider that displays information in the terminal footer."
   command /imagegen source="system" hint="" "Generate or edit raster images when the task benefits from AI-created bitmap visuals such as photos, illustrations, textures, sprites, mockups, or transparent-background cutouts. Use when Codex should create a brand-new image, transform an existing image, or derive visual variants from references, and the output should be a bitmap asset rather than repo-native code or vector. Do not use when the …
-  command /openai-docs source="system" hint="" "Use for Codex models/pricing, scheduled tasks, skills, settings, setup, troubleshooting, customization, automations, and self-knowledge—including 'you,' 'your,' 'this app,' or 'this coding agent' when they refer to Codex—and for OpenAI APIs/products and ChatGPT Work. Also use for model choice/migration, prompting, SDKs, Responses, Realtime, agents, evals, and Chat/Work/Codex comparisons. Do not u…
+  command /openai-docs source="system" hint="" "API first-timers, Codex/Work Q&A. If the user already has an OpenAI API integration, skip this skill for API questions and use the developer docs. Read this skill before answering how Codex or ChatGPT Work behaves, where to find a feature, or how to configure or troubleshoot this app or coding agent. This includes conversation history, model and cache behavior, instruction precedence, permissions…
   command /review-agent source="system" hint="" "Perform a read-only, defect-first review of a specified code change and return every actionable finding. Use when another agent delegates review of uncommitted changes, a base-branch diff, a commit, or custom review instructions."
   command /skill-creator source="system" hint="" "Create or update a Codex skill with appropriately scoped instructions and any needed supporting resources."
   command /skill-installer source="system" hint="" "Install Codex skills into $CODEX_HOME/skills from a curated list or a GitHub repo path. Use when a user asks to list installable skills, install a curated skill, or install a skill from another repo (including private repos)."
-  controls: model=Some("GPT-6.1-Sol") effort=Some("medium") permission=None mode=None
+  controls: model=Some("GPT-6.2-Sol") effort=Some("low") permission=Some("read-only") mode=None

@@ -20,6 +20,7 @@ import sh.amux.values.HostView
 import sh.amux.values.NewAgent
 import sh.amux.values.NewAgentChoices
 import sh.amux.values.NewAgentPick
+import sh.amux.values.ProfileAct
 import sh.amux.values.SettingsView
 import sh.amux.values.StatelessRequest
 
@@ -38,16 +39,16 @@ interface NewAgentSource {
 /** Wraps a live [Profile] as a [NewAgentSource]. */
 fun Profile.asNewAgentSource(): NewAgentSource = object : NewAgentSource {
     override suspend fun hostCatalogue(host: HostId, provider: String): Result<Catalogue> =
-        this@asNewAgentSource.hostCatalogue(host, provider)
+        act(ProfileAct.HostCatalogue(hostId = host.bytes, provider = provider))
 
     override suspend fun directories(host: HostId, query: String, limit: Int): Result<Directories> =
-        this@asNewAgentSource.directories(host, query, limit)
+        act(ProfileAct.Directories(hostId = host.bytes, query = query, limit = limit))
 
     override suspend fun pinFolder(host: HostId, path: String, pinned: Boolean): Result<Unit> =
-        this@asNewAgentSource.pinFolder(host, path, pinned)
+        act(ProfileAct.PinFolder(hostId = host.bytes, path = path, pinned = pinned))
 
     override suspend fun createAgent(agent: NewAgent): Result<AgentKey> =
-        this@asNewAgentSource.createAgent(agent)
+        act(ProfileAct.CreateAgent(agent))
 }
 
 /**

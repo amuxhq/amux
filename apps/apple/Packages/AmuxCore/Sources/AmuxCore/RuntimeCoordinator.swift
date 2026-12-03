@@ -358,7 +358,7 @@ public final class RuntimeCoordinator {
     private func listSources() {
         guard let runtime else { return }
         runtime.request(.listSources(profile: active ? registry.profile : nil))
-        profile?.setForeground(active)
+        profile?.request(.setForeground(active))
     }
 
     /// Makes sure an account whose profile trusts `host` is on screen, as a

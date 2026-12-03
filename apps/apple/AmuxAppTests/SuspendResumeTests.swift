@@ -55,8 +55,8 @@ final class SuspendResumeTests: XCTestCase {
         // the link it offers.
         guard case .success(let desk) = await runtime.act(.createProfile, as: ProfileView.self),
               case .success(let link) = await runtime.act(.offerPairing(profile: desk.id), as: String.self),
-              case .success(let pending) = await phone.beginPair(.link(link)),
-              case .success = await phone.confirmPair(pending) else {
+              case .success(let pending) = await phone.act(.beginPair(.link(link)), as: PendingPair.self),
+              case .success = await phone.act(.confirmPair(token: pending.token), as: Nothing.self) else {
             first.stop()
             return XCTFail("the desk did not pair")
         }

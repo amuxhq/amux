@@ -92,13 +92,16 @@ functions of their own. `amux_runtime_request(rt, request_json)` takes a
 `RuntimeRequest` and returns its answer at once; `amux_runtime_act(rt,
 act_json)` takes a `RuntimeAct` and returns a ticket, whose answer a later
 `amux_runtime_step` hands over in `answers`, after the deltas of what it
-moved. `amux_request(request_json)` takes a `StatelessRequest`, for what
+moved. An open profile is asked the same way: `amux_profile_request(profile,
+request_json)` takes a `ProfileRequest` and `amux_profile_act(profile,
+act_json)` a `ProfileAct`, whose answer comes after what it moved in the
+fleet. `amux_request(request_json)` takes a `StatelessRequest`, for what
 needs no handle. Every answer is `{"Ok": answer}` or `{"Err": reason}`; each
 case's documentation says what its answer holds. A request that does not read
 as its enum answers `Err` saying why, under its ticket for an act. A request
-on a runtime that has stopped answers `{"Err":"the runtime has stopped"}`,
-and an act on one answers ticket 0. A null pointer returned means the call
-itself failed.
+on a runtime that has stopped, or a profile closed, answers
+`{"Err":"the runtime has stopped"}`, and an act on one answers ticket 0. A
+null pointer returned means the call itself failed.
 
 The installation's registry, by profile id, is made of acts:
 `CreateProfile`, `DeleteProfile` (the installation keeps at least one),
@@ -157,31 +160,31 @@ answers `MachineSettings` (the machine's name, start at login where the
 install has a supervisor, keep awake, repositories, usage counts and automatic
 reports) and `UpdateSettings` applies a `SettingsChange` at
 once, answering the settings it left. The repositories are the folders the
-config pins, changed only by pinning one (`amux_profile_pin_folder`); where
+config pins, changed only by pinning one (`ProfileAct::PinFolder`); where
 Claude Code and Codex ran lately is the History folders of the machine's own
 host entry. `WebSignInLink` answers a
 one-time link that signs the browser in to the profile's account and opens
 `path` (`/offer` after a sign-in on this computer).
 
-The steps are a profile's: `amux_profile_watch_onboarding` follows them,
+The steps are a profile's: the request `WatchOnboarding` follows them,
 handing over an `OnboardingState` (each step's state, whether finishing
 was dismissed, and the
 shared `OnboardingView` with where it opens and how many steps are left)
-whenever they move; `amux_profile_answer_onboarding` tells the daemon an
+whenever they move; the act `AnswerOnboarding` tells the daemon an
 `OnboardingAnswer` (a step shown, done or skipped, finishing dismissed, a
 sign-in offer shown) and answers the state after it.
 `StatelessRequest::OnboardingNext` applies the shared rule for the step after another.
 Pairing a phone opens a window that takes the PIN or the
-QR code's secret: `amux_profile_open_pairing(profile, ttl_seconds)` closes
+QR code's secret: the act `OpenPairing { ttl_seconds }` closes
 any window open, opens one and answers its `PairingWindowView` (PIN, QR
 link, lifetime), and hands over a `PairingStatusView` (open, a phone
 joining, locked out after wrong PINs, the device paired) as it moves, until
-`amux_profile_close_pairing`.
+the act `ClosePairing`.
 
 ## Views and deltas
 
 A fleet and a chat each open with the whole of what they show, and then
-hear what moved. `amux_fleet_opening(profile)` answers a `FleetDelta` with
+hear what moved. The request `FleetOpening` answers a `FleetDelta` with
 home's sections and every host; `amux_session_opening(chat)` a `ChatDelta`
 with every key, the frame, the head ask, the overview, the settings and the
 agents its rows open. No
@@ -231,7 +234,7 @@ newest step until `amux_session_toggle_run` opens it, and keeps an open run open
 trims its oldest; it folds each finished turn until
 `amux_session_toggle_turn_id` opens it, except one that ends while the reader
 is in history, which stays open; a fleet lists a family's members under its root once
-`amux_fleet_toggle_family` opens it, narrowed by the last `amux_fleet_filter`.
+the request `ToggleFamily` opens it, narrowed by the last `Filter`.
 Each change is handed over by the next step.
 
 The host says where its reader is with `amux_session_follow(chat, following)`:
@@ -240,9 +243,10 @@ the window stays put, arrivals are held apart and the frame's `arrivals_held`
 says so; the return releases them, or reloads the newest rows when more
 arrived than the window holds.
 
-Other reads return at once: `amux_fleet_card`, `amux_fleet_family`,
-`amux_fleet_settle_warning` (what settling an agent costs, and so whether to
-ask first). Some requests need
+Other profile requests answer at once: `Card`, `Family`, `SettleWarning`
+(what settling an agent costs, and so whether to ask first) and
+`SetForeground`, which closes every agent's stream as the app leaves the
+foreground and reopens them on its return. Some requests need
 no handle, because they are the shared rules applied to values the phone
 already holds, and go through `amux_request` as a `StatelessRequest`:
 `AgentNameProblem` (why a name cannot name an agent), `NewAgentSettings` and
@@ -277,28 +281,25 @@ prompt, interrupting, stopping a job, switching back, resuming with the
 exited composer's draft and paging older rows; `ChatAct` says what each
 answers), `amux_session_put_blob`, `amux_session_open_overview` (the changed files for
 a `Comparison`, as the agent's host lists them when the overview opens),
-`amux_profile_host_catalogue` (what a provider offers on a
-host with no agent running, for the new-agent screen),
-`amux_profile_begin_pair` (a PIN or a pairing
-link: reaches and authenticates the machine, answering its name and
-fingerprint), `amux_profile_confirm_pair` and `amux_profile_abandon_pair`
-(the person's decision), `amux_profile_offer_sign_in` (offers a paired
-machine, by host id, this profile's account) and
-`amux_profile_answer_sign_in_offer` (a `SignInAnswer`, answering a
-`SignInOfferOutcome`: `SignedIn` with the profile's `ProfileView` once it is
-signed in to the offered account, `Declined` once the offer ended, or
-`Unreachable` when the machine that offered could not be reached, whose offer
-stands while it keeps it), `amux_profile_unpair`, `amux_profile_roster` (this
-device's identity in the profile and the machines it trusts),
-`amux_profile_create_agent`, `amux_profile_directories`,
-`amux_profile_agent_act` (rename, stop, delete),
-`amux_profile_delete_warning` (what a delete does to the agent's workspace,
-as its host previews it), `amux_profile_dump` (the one dump, saved or sent) and
-`amux_profile_submit_report` (writes the report around that dump and sends
-it, answering a `ReportSent`).
-`amux_session_discard` forgets a not-confirmed input at once, and
-`amux_profile_set_foreground(profile, foreground)` closes every agent's
-stream as the app leaves the foreground and reopens them on its return.
+and `amux_profile_act`, whose `ProfileAct` cases are: `HostCatalogue` (what
+a provider offers on a host with no agent running, for the new-agent
+screen), `BeginPair` (a PIN or a pairing link: reaches and authenticates the
+machine, answering its name and fingerprint), `ConfirmPair` and
+`AbandonPair` (the person's decision), `OfferSignIn` (offers a paired
+machine, by host id, this profile's account), `AnswerSignInOffer` (a
+`SignInAnswer`, answering a `SignInOfferOutcome`: `SignedIn` with the
+profile's `ProfileView` once it is signed in to the offered account,
+`Declined` once the offer ended, or `Unreachable` when the machine that
+offered could not be reached, whose offer stands while it keeps it),
+`Unpair`, `Roster` (this device's identity in the profile and the machines it
+trusts), `CreateAgent`, `Directories`, `PinFolder`, `AgentAct` (rename,
+settle, pin, delete), `DeleteWarning` (what a delete does to the agent's
+workspace, as its host previews it), `Dump` (the one dump, saved or sent),
+`AnswerOnboarding`, `OpenPairing` and `ClosePairing`.
+`amux_profile_submit_report` writes the report around that dump and sends
+it, answering a `ReportSent`; it is a call of its own because the frozen
+frame crosses as bytes, as an attachment's do.
+`amux_session_discard` forgets a not-confirmed input at once.
 
 ## The review page
 

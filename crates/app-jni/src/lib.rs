@@ -611,19 +611,38 @@ pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_profileFleetId(
     })
 }
 
+/// Answers a `ProfileRequest` as JSON at once.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_profileDump(
+pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_profileRequest(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
-    reason: JString,
-) -> jlong {
-    guard_jni(&mut env, 0, |env| {
-        let reason = opt_string(env, reason)?.unwrap_or_default();
-        Ok(ticket_on_profile(handle, |profile| profile.dump(&reason)))
+    request_json: JString,
+) -> jstring {
+    guard_jni(&mut env, std::ptr::null_mut(), |env| {
+        request_on(env, request_json, |request| {
+            with_profile(handle, |profile| profile.request(Some(request)))
+        })
     })
 }
 
+/// Starts a `ProfileAct` given as JSON and answers its ticket; a later
+/// `runtimeStep` hands over its answer under it.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_profileAct(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    act_json: JString,
+) -> jlong {
+    guard_jni(&mut env, 0, |env| {
+        let act = req_string(env, act_json, "actJson")?;
+        Ok(ticket_on_profile(handle, |profile| profile.act(Some(&act))))
+    })
+}
+
+/// Writes and sends a person's report; its own function rather than a
+/// `ProfileAct`, because the frame crosses as bytes, as an attachment's do.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_profileSubmitReport(
     mut env: JNIEnv,
@@ -640,345 +659,6 @@ pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_profileSubmitRepor
         Ok(ticket_on_profile(handle, |profile| {
             profile.submit_report(&dump_path, header, frame)
         }))
-    })
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_profileBeginPair(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    request_json: JString,
-) -> jlong {
-    guard_jni(&mut env, 0, |env| {
-        let request = opt_string(env, request_json)?;
-        Ok(ticket_on_profile(handle, |profile| {
-            profile.begin_pair(request.as_deref())
-        }))
-    })
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_profileOfferSignIn(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    host_id_json: JString,
-) -> jlong {
-    guard_jni(&mut env, 0, |env| {
-        let host_id = opt_string(env, host_id_json)?;
-        Ok(ticket_on_profile(handle, |profile| {
-            profile.offer_sign_in(host_id.as_deref())
-        }))
-    })
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_profileAnswerSignInOffer(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    answer_json: JString,
-) -> jlong {
-    guard_jni(&mut env, 0, |env| {
-        let answer = opt_string(env, answer_json)?;
-        Ok(ticket_on_profile(handle, |profile| {
-            profile.answer_sign_in_offer(answer.as_deref())
-        }))
-    })
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_profileWatchOnboarding(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-) {
-    guard_jni(&mut env, (), |_| {
-        let _ = with_profile(handle, AmuxProfile::watch_onboarding);
-        Ok(())
-    });
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_profileAnswerOnboarding(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    answer_json: JString,
-) -> jlong {
-    guard_jni(&mut env, 0, |env| {
-        let answer = opt_string(env, answer_json)?;
-        Ok(ticket_on_profile(handle, |profile| {
-            profile.answer_onboarding(answer.as_deref())
-        }))
-    })
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_profileOpenPairing(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    ttl_seconds: jlong,
-) -> jlong {
-    guard_jni(&mut env, 0, |_| {
-        let ttl = u64::try_from(ttl_seconds).unwrap_or(0);
-        Ok(ticket_on_profile(handle, |profile| {
-            profile.open_pairing(ttl)
-        }))
-    })
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_profileClosePairing(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-) -> jlong {
-    guard_jni(&mut env, 0, |_| {
-        Ok(ticket_on_profile(handle, AmuxProfile::close_pairing))
-    })
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_profileConfirmPair(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    token_json: JString,
-) -> jlong {
-    guard_jni(&mut env, 0, |env| {
-        let token = opt_string(env, token_json)?;
-        Ok(ticket_on_profile(handle, |profile| {
-            profile.confirm_pair(token.as_deref())
-        }))
-    })
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_profileAbandonPair(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    token_json: JString,
-) -> jlong {
-    guard_jni(&mut env, 0, |env| {
-        let token = opt_string(env, token_json)?;
-        Ok(ticket_on_profile(handle, |profile| {
-            profile.abandon_pair(token.as_deref())
-        }))
-    })
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_profileUnpair(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    host_id_json: JString,
-) -> jlong {
-    guard_jni(&mut env, 0, |env| {
-        let host_id = opt_string(env, host_id_json)?;
-        Ok(ticket_on_profile(handle, |profile| {
-            profile.unpair(host_id.as_deref())
-        }))
-    })
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_profileRoster(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-) -> jlong {
-    guard_jni(&mut env, 0, |_| {
-        Ok(ticket_on_profile(handle, AmuxProfile::roster))
-    })
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_profileCreateAgent(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    agent_json: JString,
-) -> jlong {
-    guard_jni(&mut env, 0, |env| {
-        let agent = opt_string(env, agent_json)?;
-        Ok(ticket_on_profile(handle, |profile| {
-            profile.create_agent(agent.as_deref())
-        }))
-    })
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_profileDirectories(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    host_id_json: JString,
-    query: JString,
-    limit: jint,
-) -> jlong {
-    guard_jni(&mut env, 0, |env| {
-        let host_id = opt_string(env, host_id_json)?;
-        let query = opt_string(env, query)?.unwrap_or_default();
-        let limit = u32::try_from(limit).unwrap_or(0);
-        Ok(ticket_on_profile(handle, |profile| {
-            profile.directories(host_id.as_deref(), &query, limit)
-        }))
-    })
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_profilePinFolder(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    host_id_json: JString,
-    path: JString,
-    pinned: jboolean,
-) -> jlong {
-    guard_jni(&mut env, 0, |env| {
-        let host_id = opt_string(env, host_id_json)?;
-        let path = opt_string(env, path)?.unwrap_or_default();
-        Ok(ticket_on_profile(handle, |profile| {
-            profile.pin_folder(host_id.as_deref(), &path, pinned != 0)
-        }))
-    })
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_profileAgentAct(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    agent_json: JString,
-    act_json: JString,
-) -> jlong {
-    guard_jni(&mut env, 0, |env| {
-        let agent = opt_string(env, agent_json)?;
-        let act = opt_string(env, act_json)?;
-        Ok(ticket_on_profile(handle, |profile| {
-            profile.agent_act(agent.as_deref(), act.as_deref())
-        }))
-    })
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_profileDeleteWarning(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    agent_json: JString,
-) -> jlong {
-    guard_jni(&mut env, 0, |env| {
-        let agent = opt_string(env, agent_json)?;
-        Ok(ticket_on_profile(handle, |profile| {
-            profile.delete_warning(agent.as_deref())
-        }))
-    })
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_profileHostCatalogue(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    host_id_json: JString,
-    provider_json: JString,
-) -> jlong {
-    guard_jni(&mut env, 0, |env| {
-        let host_id = opt_string(env, host_id_json)?;
-        let provider = opt_string(env, provider_json)?;
-        Ok(ticket_on_profile(handle, |profile| {
-            profile.host_catalogue(host_id.as_deref(), provider.as_deref())
-        }))
-    })
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_profileSetForeground(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    foreground: jboolean,
-) {
-    guard_jni(&mut env, (), |_| {
-        let _ = with_profile(handle, |profile| profile.set_foreground(foreground != 0));
-        Ok(())
-    });
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_fleetOpening(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-) -> jstring {
-    guard_jni(&mut env, std::ptr::null_mut(), |env| {
-        let opening = with_profile(handle, AmuxProfile::fleet_opening).flatten();
-        into_jstring(env, opening)
-    })
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_fleetToggleFamily(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    root_json: JString,
-) {
-    guard_jni(&mut env, (), |env| {
-        let root = opt_string(env, root_json)?;
-        let _ = with_profile(handle, |profile| {
-            profile.fleet_toggle_family(root.as_deref())
-        });
-        Ok(())
-    });
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_fleetFilter(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    filter_json: JString,
-) {
-    guard_jni(&mut env, (), |env| {
-        let filter = opt_string(env, filter_json)?;
-        let _ = with_profile(handle, |profile| profile.fleet_filter(filter.as_deref()));
-        Ok(())
-    });
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_fleetCard(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    agent_json: JString,
-) -> jstring {
-    guard_jni(&mut env, std::ptr::null_mut(), |env| {
-        let agent = opt_string(env, agent_json)?;
-        let card = with_profile(handle, |profile| profile.fleet_card(agent.as_deref())).flatten();
-        into_jstring(env, card)
-    })
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_fleetFamily(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    agent_json: JString,
-) -> jstring {
-    guard_jni(&mut env, std::ptr::null_mut(), |env| {
-        let agent = opt_string(env, agent_json)?;
-        let family =
-            with_profile(handle, |profile| profile.fleet_family(agent.as_deref())).flatten();
-        into_jstring(env, family)
     })
 }
 

@@ -165,8 +165,8 @@ final class RuntimeCoordinatorTests: XCTestCase {
         }
         guard case .success(let desk) = await runtime.act(.createProfile, as: ProfileView.self),
               case .success(let link) = await runtime.act(.offerPairing(profile: desk.id), as: String.self),
-              case .success(let pending) = await phone.beginPair(.link(link)),
-              case .success = await phone.confirmPair(pending),
+              case .success(let pending) = await phone.act(.beginPair(.link(link)), as: PendingPair.self),
+              case .success = await phone.act(.confirmPair(token: pending.token), as: Nothing.self),
               let host = HostId(bytes: pending.hostId) else {
             coordinator.stop()
             throw Refused("the desk did not pair")
@@ -201,7 +201,9 @@ final class RuntimeCoordinatorTests: XCTestCase {
             coordinator.fedLifecycles?.contains(.suspending) ?? true,
             "a push that ended in front of somebody suspended the runtime")
         XCTAssertTrue(online(coordinator, host), "the desk's link closed")
-        guard case .success = await phone.directories(on: host, matching: "", limit: 1) else {
+        guard case .success = await phone.act(
+            .directories(hostId: host.bytes, query: "", limit: 1), as: Directories.self)
+        else {
             return XCTFail("a call to the desk did not reach it")
         }
     }
@@ -224,10 +226,11 @@ final class RuntimeCoordinatorTests: XCTestCase {
         // the phone dials the desk again, so the call itself is what says
         // the link is back; one made while it is down is refused at once.
         let deadline = Date().addingTimeInterval(30)
-        var answered = await phone.directories(on: host, matching: "", limit: 1)
+        let listing = ProfileAct.directories(hostId: host.bytes, query: "", limit: 1)
+        var answered = await phone.act(listing, as: Directories.self)
         while case .failure = answered, Date() < deadline {
             try? await Task.sleep(for: .milliseconds(100))
-            answered = await phone.directories(on: host, matching: "", limit: 1)
+            answered = await phone.act(listing, as: Directories.self)
         }
         guard case .success = answered else {
             return XCTFail("a call to the desk never reached it: \(answered)")
@@ -421,8 +424,8 @@ final class RuntimeCoordinatorTests: XCTestCase {
             }
             let fleet = try runtime.open(profile) { _ in }
             defer { fleet.close() }
-            guard case .success(let pending) = await fleet.beginPair(.link(link)),
-                  case .success = await fleet.confirmPair(pending) else {
+            guard case .success(let pending) = await fleet.act(.beginPair(.link(link)), as: PendingPair.self),
+                  case .success = await fleet.act(.confirmPair(token: pending.token), as: Nothing.self) else {
                 throw Refused("\(profile) did not pair")
             }
             host = HostId(bytes: pending.hostId)

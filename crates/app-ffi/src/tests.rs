@@ -10,7 +10,8 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use app_runtime::values::{
-    ActOutcome, CommandOutcome, PageOutcome, RuntimeAct, RuntimeRequest, StatelessRequest,
+    ActOutcome, CommandOutcome, PageOutcome, ProfileAct, ProfileRequest, RuntimeAct,
+    RuntimeRequest, StatelessRequest,
 };
 use net_harness::{AgentDecl, FakeKind, HostDecl, Net, Topology};
 use node::SourcePolicy;
@@ -122,6 +123,20 @@ fn runtime_act(runtime: *const AmuxRuntime, act: impl serde::Serialize) -> u64 {
     let act = c(&serde_json::to_string(&act).unwrap());
     // SAFETY: the runtime is live or null; the string lives for the call.
     unsafe { amux_runtime_act(runtime, act.as_ptr()) }
+}
+
+/// Answers a request on an open profile, as `amux_profile_request` does.
+fn profile_request(profile: *const AmuxProfile, request: impl serde::Serialize) -> Value {
+    let request = c(&serde_json::to_string(&request).unwrap());
+    // SAFETY: the profile is open or null; the string lives for the call.
+    take(unsafe { amux_profile_request(profile, request.as_ptr()) })
+}
+
+/// Starts an act on an open profile, as `amux_profile_act` does.
+fn profile_act(profile: *const AmuxProfile, act: impl serde::Serialize) -> u64 {
+    let act = c(&serde_json::to_string(&act).unwrap());
+    // SAFETY: the profile is open or null; the string lives for the call.
+    unsafe { amux_profile_act(profile, act.as_ptr()) }
 }
 
 /// Starts a `ChatAct` on an open chat.
@@ -350,8 +365,7 @@ impl Phone {
         assert!(!profile.is_null());
         // SAFETY: the profile is open.
         let fleet = unsafe { amux_profile_fleet_id(profile) };
-        // SAFETY: as above.
-        let opening = take(unsafe { amux_fleet_opening(profile) });
+        let opening = profile_request(profile, ProfileRequest::FleetOpening)["Ok"].clone();
         self.seen
             .borrow_mut()
             .fleets
@@ -523,22 +537,23 @@ fn pin(net: &Net, tokio: &tokio::runtime::Runtime) -> (String, Vec<String>) {
 fn pair_desk(phone: &Phone, net: &Net, tokio: &tokio::runtime::Runtime) -> String {
     let (pin, addrs) = pin(net, tokio);
     let desk = net.host("desk").unwrap();
-    let request = c(&json!({"Pin": {
-        "host_id": desk.host_id.as_bytes().to_vec(),
-        "pin": pin,
-        "addrs": addrs,
-    }})
-    .to_string());
-    // SAFETY: the runtime is live; the strings live for the call.
-    phone.started(unsafe { amux_profile_begin_pair(phone.profile, request.as_ptr()) });
+    phone.started(profile_act(
+        phone.profile,
+        json!({"BeginPair": {"Pin": {
+            "host_id": desk.host_id.as_bytes().to_vec(),
+            "pin": pin,
+            "addrs": addrs,
+        }}}),
+    ));
     let pending = phone.result();
     assert_eq!(pending["Ok"]["name"], "desk", "{pending}");
     assert_eq!(pending["Ok"]["via"], "Direct", "{pending}");
     let fingerprint = pending["Ok"]["fingerprint"].as_str().unwrap().to_owned();
     assert_eq!(fingerprint.len(), 64, "{pending}");
-    let token = c(&pending["Ok"]["token"].to_string());
-    // SAFETY: the runtime is live; the strings live for the call.
-    phone.started(unsafe { amux_profile_confirm_pair(phone.profile, token.as_ptr()) });
+    phone.started(profile_act(
+        phone.profile,
+        json!({"ConfirmPair": {"token": pending["Ok"]["token"]}}),
+    ));
     let paired = phone.result();
     assert!(paired.get("Ok").is_some(), "{paired}");
     fingerprint
@@ -593,8 +608,7 @@ fn the_phone_pairs_opens_a_chat_answers_its_asks_and_pages_through_the_c_abi() {
     );
 
     // The roster names this phone and the desk by the same fingerprint.
-    // SAFETY: the runtime is live.
-    phone.started(unsafe { amux_profile_roster(phone.profile) });
+    phone.started(profile_act(phone.profile, ProfileAct::Roster));
     let roster = phone.result();
     assert_eq!(roster["Ok"]["identity"]["name"], "phone", "{roster}");
     assert_eq!(roster["Ok"]["peers"][0]["name"], "desk", "{roster}");
@@ -705,22 +719,23 @@ fn the_phone_pairs_opens_a_chat_answers_its_asks_and_pages_through_the_c_abi() {
             .as_array()
             .is_some_and(|rows| rows.len() == 1)
     });
-    // SAFETY: the runtime is live; the string lives for the call.
-    let card_json = take(unsafe { amux_fleet_card(phone.profile, agent_c.as_ptr()) });
+    let card_json = profile_request(phone.profile, json!({"Card": agent}))["Ok"].clone();
     assert_eq!(card_json["name"], "worker");
     assert_eq!(card_json["host"], "desk");
-    // SAFETY: the runtime is live; the string lives for the call.
-    let warning = take(unsafe { amux_fleet_settle_warning(phone.profile, agent_c.as_ptr()) });
+    let warning = profile_request(phone.profile, json!({"SettleWarning": agent}))["Ok"].clone();
     assert_eq!(warning["background_jobs"], 0, "{warning}");
     assert!(warning["resumable"].is_boolean(), "{warning}");
     let hosts = phone.seen.borrow().fleets[&phone.fleet].1.clone();
     assert_eq!(hosts[0]["local"], true, "{hosts}");
     assert!(hosts.to_string().contains("\"desk\""));
-    let desk_id = c(&json!(desk.host_id.as_bytes().to_vec()).to_string());
-    // SAFETY: the runtime is live; the strings live for the call.
-    phone.started(unsafe {
-        amux_profile_directories(phone.profile, desk_id.as_ptr(), std::ptr::null(), 20)
-    });
+    phone.started(profile_act(
+        phone.profile,
+        ProfileAct::Directories {
+            host_id: desk.host_id.as_bytes().to_vec(),
+            query: String::new(),
+            limit: 20,
+        },
+    ));
     // Answered either way; the desk may not list its repositories.
     let directories = phone.result();
     assert!(
@@ -729,26 +744,15 @@ fn the_phone_pairs_opens_a_chat_answers_its_asks_and_pages_through_the_c_abi() {
     );
 
     // Renamed from outside its chat, the card follows.
-    let rename = c(&json!({"Rename": "builder"}).to_string());
-    // SAFETY: the runtime is live; the strings live for the call.
-    phone.started(unsafe {
-        amux_profile_agent_act(phone.profile, agent_c.as_ptr(), rename.as_ptr())
-    });
+    let rename = |name: &str| json!({"AgentAct": {"agent": agent, "act": {"Rename": name}}});
+    let named =
+        |name: &str| profile_request(phone.profile, json!({"Card": agent}))["Ok"]["name"] == name;
+    phone.started(profile_act(phone.profile, rename("builder")));
     assert!(phone.result().get("Ok").is_some());
-    phone.until("the new name", || {
-        // SAFETY: the runtime is live; the string lives for the call.
-        take(unsafe { amux_fleet_card(phone.profile, agent_c.as_ptr()) })["name"] == "builder"
-    });
-    let rename = c(&json!({"Rename": "worker"}).to_string());
-    // SAFETY: the runtime is live; the strings live for the call.
-    phone.started(unsafe {
-        amux_profile_agent_act(phone.profile, agent_c.as_ptr(), rename.as_ptr())
-    });
+    phone.until("the new name", || named("builder"));
+    phone.started(profile_act(phone.profile, rename("worker")));
     assert!(phone.result().get("Ok").is_some());
-    phone.until("the name back", || {
-        // SAFETY: the runtime is live; the string lives for the call.
-        take(unsafe { amux_fleet_card(phone.profile, agent_c.as_ptr()) })["name"] == "worker"
-    });
+    phone.until("the name back", || named("worker"));
 
     // Called from a thread outside the pool, as the app's main thread is.
     runtime_request(phone.runtime, RuntimeRequest::ListSources { profile: None });
@@ -884,15 +888,14 @@ fn the_phone_pairs_opens_a_chat_answers_its_asks_and_pages_through_the_c_abi() {
     // A live agent's session stays with the fleet once its chat closes; an
     // exited one's goes, and a chat opened on it again holds its history
     // whole: nothing older is left to page in.
-    let stop = c(&json!("Close").to_string());
-    // SAFETY: the runtime is live; the strings live for the call.
-    phone
-        .started(unsafe { amux_profile_agent_act(phone.profile, agent_c.as_ptr(), stop.as_ptr()) });
+    phone.started(profile_act(
+        phone.profile,
+        json!({"AgentAct": {"agent": agent, "act": "Close"}}),
+    ));
     assert!(phone.result().get("Ok").is_some());
     phone.until("the agent exited", || {
-        // SAFETY: the runtime is live; the string lives for the call.
-        let card = take(unsafe { amux_fleet_card(phone.profile, agent_c.as_ptr()) });
-        card.to_string().contains("Exited")
+        let card = profile_request(phone.profile, json!({"Card": agent}));
+        card["Ok"].to_string().contains("Exited")
     });
     let chat = phone.open_chat(phone.profile, &agent_c);
     assert!(!chat.is_null());
@@ -912,9 +915,12 @@ fn the_phone_pairs_opens_a_chat_answers_its_asks_and_pages_through_the_c_abi() {
     );
 
     // A dump carries the fleet and the open chat.
-    let reason = c("asked for in a test");
-    // SAFETY: the runtime is live; the string lives for the call.
-    phone.started(unsafe { amux_profile_dump(phone.profile, reason.as_ptr()) });
+    phone.started(profile_act(
+        phone.profile,
+        ProfileAct::Dump {
+            reason: "asked for in a test".into(),
+        },
+    ));
     let dumped = phone.result();
     let bundle = std::path::PathBuf::from(dumped["Ok"].as_str().expect("a bundle"));
     assert!(bundle.join("client/fleet/state.txt").is_file());
@@ -938,11 +944,11 @@ fn nothing_closed_is_handed_over_while_its_acts_are_in_flight() {
     let phone = Phone::start();
     pair_desk(&phone, &net, &tokio);
     let worker = net.agent("worker").unwrap();
-    let agent = c(&json!({
+    let key = json!({
         "host": worker.host_id.as_bytes().to_vec(),
         "agent": worker.id.as_bytes().to_vec(),
-    })
-    .to_string());
+    });
+    let agent = c(&key.to_string());
     phone.until("the desk's agent", || {
         phone.view()["sections"][0]["rows"]
             .as_array()
@@ -968,16 +974,17 @@ fn nothing_closed_is_handed_over_while_its_acts_are_in_flight() {
     settle(&phone, closing_fleet);
     // SAFETY: from `amux_session_open`, not used again.
     unsafe { amux_session_close(chat) };
-    rename(&phone, &agent, watching, "renamed");
+    rename(&phone, &key, watching, "renamed");
     // The fleet moved too, and may be handed over; the chat may not.
     while let Some(moved) = phone.redrawn(closing_fleet, Duration::from_secs(1)) {
         assert_eq!(moved, 0, "a closed chat was handed over");
     }
 
     // And a stop waits on it too, holding the fleet past its close.
-    let stop = c(&json!("Close").to_string());
-    // SAFETY: the profile is open; the strings live for the call.
-    phone.started(unsafe { amux_profile_agent_act(closing, agent.as_ptr(), stop.as_ptr()) });
+    phone.started(profile_act(
+        closing,
+        json!({"AgentAct": {"agent": key, "act": "Close"}}),
+    ));
     settle(&phone, closing_fleet);
     // SAFETY: from `amux_profile_open`, not used again.
     unsafe { amux_profile_close(closing) };
@@ -985,7 +992,7 @@ fn nothing_closed_is_handed_over_while_its_acts_are_in_flight() {
         phone.seen.borrow().answers.is_empty(),
         "the acts are still in flight"
     );
-    rename(&phone, &agent, watching, "worker");
+    rename(&phone, &key, watching, "worker");
     assert_eq!(
         phone.redrawn(closing_fleet, Duration::from_secs(1)),
         None,
@@ -1010,17 +1017,17 @@ fn settle(phone: &Phone, fleet: u64) {
 
 /// Renames the agent from the phone's own handle and waits until its fleet
 /// and its open chat both show the name.
-fn rename(phone: &Phone, agent: &CStr, chat: *const AmuxChat, name: &str) {
-    let act = c(&json!({ "Rename": name }).to_string());
-    // SAFETY: the runtime is live; the strings live for the call.
-    phone.started(unsafe { amux_profile_agent_act(phone.profile, agent.as_ptr(), act.as_ptr()) });
+fn rename(phone: &Phone, agent: &Value, chat: *const AmuxChat, name: &str) {
+    phone.started(profile_act(
+        phone.profile,
+        json!({"AgentAct": {"agent": agent, "act": {"Rename": name}}}),
+    ));
     assert!(phone.result().get("Ok").is_some());
     phone.until("the chat renamed", || {
         phone.chat(chat, |held| held.frame["name"] == name)
     });
     phone.until("the fleet renamed", || {
-        // SAFETY: the runtime is live; the string lives for the call.
-        take(unsafe { amux_fleet_card(phone.profile, agent.as_ptr()) })["name"] == name
+        profile_request(phone.profile, json!({"Card": agent}))["Ok"]["name"] == name
     });
 }
 
@@ -1148,15 +1155,17 @@ fn the_profile_registry_through_the_c_abi() {
 fn answering_an_offer_nobody_made_is_refused_through_the_c_abi() {
     let phone = Phone::start();
     for accept in [true, false] {
-        let answer = c(&json!({"host_id": vec![7u8; 16], "accept": accept}).to_string());
-        // SAFETY: the profile is open; the string lives for the call.
-        phone.started(unsafe { amux_profile_answer_sign_in_offer(phone.profile, answer.as_ptr()) });
+        phone.started(profile_act(
+            phone.profile,
+            json!({"AnswerSignInOffer": {"host_id": vec![7u8; 16], "accept": accept}}),
+        ));
         let answered = phone.result();
         assert!(answered["Err"].is_string(), "accept {accept}: {answered}");
     }
-    let nonsense = c("not an answer");
-    // SAFETY: as above.
-    phone.started(unsafe { amux_profile_answer_sign_in_offer(phone.profile, nonsense.as_ptr()) });
+    phone.started(profile_act(
+        phone.profile,
+        json!({"AnswerSignInOffer": "not an answer"}),
+    ));
     assert!(phone.result()["Err"].is_string());
 }
 
@@ -1308,17 +1317,27 @@ fn malformed_calls_are_refused_rather_than_crashing() {
     assert!(reason.contains("no agent"), "{reason}");
     // SAFETY: returned by the library, freed once.
     unsafe { amux_string_free(error) };
-    // SAFETY: the runtime is live; the strings live for the call.
-    phone.started(unsafe {
-        amux_profile_host_catalogue(phone.profile, not_json.as_ptr(), c"\"Claude\"".as_ptr())
-    });
+    for nonsense in [
+        json!({"HostCatalogue": {"host_id": "not bytes", "provider": "claude"}}),
+        json!({"BeginPair": "not a pairing"}),
+        json!({"AnswerOnboarding": "not an answer"}),
+    ] {
+        phone.started(profile_act(phone.profile, &nonsense));
+        let refused = phone.result();
+        let reason = refused["Err"].as_str().expect("refused");
+        assert!(
+            reason.starts_with("the request is not a ProfileAct"),
+            "{reason}"
+        );
+    }
+    // SAFETY: the profile is live; the string lives for the call.
+    phone.started(unsafe { amux_profile_act(phone.profile, not_json.as_ptr()) });
     assert!(phone.result()["Err"].is_string());
-    // SAFETY: the runtime is live; the string lives for the call.
-    phone.started(unsafe { amux_profile_begin_pair(phone.profile, not_json.as_ptr()) });
-    assert!(phone.result()["Err"].is_string());
-    // SAFETY: the runtime is live; the string lives for the call.
-    phone.started(unsafe { amux_profile_answer_onboarding(phone.profile, not_json.as_ptr()) });
-    assert!(phone.result()["Err"].is_string());
+    // SAFETY: the profile is live; the string lives for the call.
+    let refused = take(unsafe { amux_profile_request(phone.profile, not_json.as_ptr()) });
+    assert!(refused["Err"].is_string(), "{refused}");
+    let refused = profile_request(phone.profile, json!({"Card": "nobody"}));
+    assert!(refused["Err"].is_string(), "{refused}");
     // SAFETY: the runtime is live; the string lives for the call.
     phone.started(unsafe { amux_runtime_act(phone.runtime, not_json.as_ptr()) });
     assert!(phone.result()["Err"].is_string());
@@ -1332,6 +1351,9 @@ fn malformed_calls_are_refused_rather_than_crashing() {
     let gone = runtime_request(std::ptr::null(), RuntimeRequest::CancelSignIn);
     assert_eq!(gone["Err"], "the runtime has stopped", "{gone}");
     assert_eq!(runtime_act(std::ptr::null(), RuntimeAct::Settings), 0);
+    let gone = profile_request(std::ptr::null(), ProfileRequest::FleetOpening);
+    assert_eq!(gone["Err"], "the runtime has stopped", "{gone}");
+    assert_eq!(profile_act(std::ptr::null(), ProfileAct::Roster), 0);
     let config = c("{}");
     let mut error = std::ptr::null_mut();
     // SAFETY: the strings live for the call.
@@ -1627,16 +1649,12 @@ fn the_review_page_moves_with_the_chats_deltas_through_the_c_abi() {
 
 #[test]
 fn null_handles_read_as_nothing_and_null_results_free_as_nothing() {
-    // SAFETY: null chats and fleets read as nothing.
+    // SAFETY: a null chat reads as nothing.
     assert!(unsafe { amux_session_opening(std::ptr::null()) }.is_null());
-    // SAFETY: as above.
-    assert!(unsafe { amux_fleet_opening(std::ptr::null()) }.is_null());
-    // SAFETY: a null chat or fleet ignores what it is told.
+    // SAFETY: a null chat ignores what it is told.
     unsafe { amux_session_toggle_run(std::ptr::null(), c"k".as_ptr()) };
     // SAFETY: as above.
     unsafe { amux_session_toggle_turn_id(std::ptr::null(), 1) };
-    // SAFETY: as above.
-    unsafe { amux_fleet_toggle_family(std::ptr::null(), c"[1]".as_ptr()) };
     // SAFETY: as above.
     let blob = unsafe { amux_session_blob(std::ptr::null(), c"[1]".as_ptr()) };
     assert!(blob.data.is_null() && blob.len == 0);
@@ -1663,12 +1681,13 @@ fn null_handles_read_as_nothing_and_null_results_free_as_nothing() {
         unsafe { amux_review_round(std::ptr::null(), c"{}".as_ptr()) },
         0
     );
-    // SAFETY: a null profile is ignored.
-    unsafe { amux_profile_set_foreground(std::ptr::null(), false) };
-    // SAFETY: as above.
-    unsafe { amux_profile_watch_onboarding(std::ptr::null()) };
-    // SAFETY: a null profile or runtime starts no act.
-    assert_eq!(unsafe { amux_profile_open_pairing(std::ptr::null(), 0) }, 0);
+    // A null profile answers that it is gone, and starts no act.
+    let gone = profile_request(std::ptr::null(), ProfileRequest::SetForeground(false));
+    assert!(gone["Err"].is_string(), "{gone}");
+    assert_eq!(
+        profile_act(std::ptr::null(), ProfileAct::OpenPairing { ttl_seconds: 0 }),
+        0
+    );
     assert_eq!(runtime_act(std::ptr::null(), RuntimeAct::Settings), 0);
     // SAFETY: null results free as nothing.
     unsafe { amux_bytes_free(blob) };
@@ -1980,10 +1999,11 @@ fn an_attached_app_follows_its_pairing_window_after_the_daemon_restarts() {
                 .then_some(())
         });
     };
-    // SAFETY: the profile is open.
-    let window = kept.answer(&queue, fleet, unsafe {
-        amux_profile_open_pairing(profile, 60)
-    });
+    let window = kept.answer(
+        &queue,
+        fleet,
+        profile_act(profile, ProfileAct::OpenPairing { ttl_seconds: 60 }),
+    );
     assert!(window["Ok"]["pin"].is_string(), "{window}");
     open(&mut kept);
 
@@ -1992,10 +2012,11 @@ fn an_attached_app_follows_its_pairing_window_after_the_daemon_restarts() {
     kept.pairing.clear();
     // The window went with the daemon; the app renews it.
     let renewed = loop {
-        // SAFETY: the profile is open.
-        let answered = kept.answer(&queue, fleet, unsafe {
-            amux_profile_open_pairing(profile, 60)
-        });
+        let answered = kept.answer(
+            &queue,
+            fleet,
+            profile_act(profile, ProfileAct::OpenPairing { ttl_seconds: 60 }),
+        );
         if answered["Ok"].is_object() {
             break answered;
         }
@@ -2051,8 +2072,7 @@ fn an_attached_app_lists_the_daemons_profiles_and_the_agents_of_one() {
     assert!(!profile.is_null());
     // SAFETY: the profile is open.
     let fleet = unsafe { amux_profile_fleet_id(profile) };
-    // SAFETY: as above.
-    let mut shown = take(unsafe { amux_fleet_opening(profile) }).to_string();
+    let mut shown = profile_request(profile, ProfileRequest::FleetOpening)["Ok"].to_string();
     let deadline = Instant::now() + PATIENCE;
     while !shown.contains("worker") {
         assert!(
@@ -2069,8 +2089,7 @@ fn an_attached_app_lists_the_daemons_profiles_and_the_agents_of_one() {
     }
 
     // The roster is the hosted installation's own, which a daemon keeps.
-    // SAFETY: the profile is open.
-    let ticket = unsafe { amux_profile_roster(profile) };
+    let ticket = profile_act(profile, ProfileAct::Roster);
     let answer = loop {
         let stepped = queue
             .stepped
@@ -2198,8 +2217,8 @@ fn an_attached_mac_app_sets_up_through_the_c_abi() {
     });
 
     // The steps as the daemon keeps them, with where onboarding opens.
-    // SAFETY: the profile is open.
-    unsafe { amux_profile_watch_onboarding(profile) };
+    let following = profile_request(profile, ProfileRequest::WatchOnboarding);
+    assert_eq!(following, json!({"Ok": null}));
     let first = kept.until(&queue, fleet, "the steps", |kept| kept.onboarding.pop());
     assert_eq!(first["view"]["opens_at"], "pair_phone", "{first}");
     assert!(
@@ -2225,9 +2244,7 @@ fn an_attached_mac_app_sets_up_through_the_c_abi() {
         json!({"Shown": "pair_phone"}),
         json!({"Skip": "repositories"}),
     ] {
-        let answer = c(&answer.to_string());
-        // SAFETY: the profile is open; the string lives for the call.
-        let ticket = unsafe { amux_profile_answer_onboarding(profile, answer.as_ptr()) };
+        let ticket = profile_act(profile, json!({ "AnswerOnboarding": answer }));
         let answered = kept.answer(&queue, fleet, ticket);
         assert!(answered["Ok"]["steps"].is_array(), "{answered}");
     }
@@ -2268,10 +2285,11 @@ fn an_attached_mac_app_sets_up_through_the_c_abi() {
 
     // One window takes the PIN or the QR code's link, and its status is
     // handed over while it is open.
-    // SAFETY: the profile is open.
-    let window = kept.answer(&queue, fleet, unsafe {
-        amux_profile_open_pairing(profile, 60)
-    });
+    let window = kept.answer(
+        &queue,
+        fleet,
+        profile_act(profile, ProfileAct::OpenPairing { ttl_seconds: 60 }),
+    );
     let pin = window["Ok"]["pin"].as_str().unwrap();
     assert_eq!(pin.len(), 6, "{window}");
     assert!(
@@ -2284,10 +2302,11 @@ fn an_attached_mac_app_sets_up_through_the_c_abi() {
             .any(|status| status["active"] == true)
             .then_some(())
     });
-    // SAFETY: the profile is open.
-    let closed = kept.answer(&queue, fleet, unsafe {
-        amux_profile_close_pairing(profile)
-    });
+    let closed = kept.answer(
+        &queue,
+        fleet,
+        profile_act(profile, ProfileAct::ClosePairing),
+    );
     assert!(closed["Err"].is_null(), "{closed}");
 
     // The browser's sign-in link needs an account.

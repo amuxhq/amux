@@ -470,35 +470,54 @@ pub unsafe extern "C" fn amux_profile_fleet_id(profile: *const AmuxProfile) -> u
     unsafe { live_profile(profile) }.map_or(0, |open| open.0.fleet_id())
 }
 
-/// Writes a dump of the profile with the fleet's part and the record of
-/// every chat on screen: the one bundle, whether it is then saved or sent
-/// with a person's report. The ticket answers `{"Ok": "<bundle
-/// directory>"}` or `{"Err": ..}`.
+/// Answers a `ProfileRequest` as JSON at once: `{"Ok": answer}` or
+/// `{"Err": reason}`, each case's answer as the request names it. The
+/// fleet's reads, its filter and folded families, the foreground and
+/// following the profile's setting up are asked this way. The caller frees
+/// the answer.
 ///
 /// # Safety
-/// `profile` is from `amux_profile_open`; `reason` is a NUL-terminated
-/// string or null.
+/// `profile` is null or from `amux_profile_open`; `request` is a
+/// NUL-terminated string.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_profile_dump(
+pub unsafe extern "C" fn amux_profile_request(
     profile: *const AmuxProfile,
-    reason: *const c_char,
-) -> u64 {
-    guard(0, || {
-        // SAFETY: the caller's contract.
-        let Some(profile) = (unsafe { live_profile(profile) }) else {
-            return 0;
-        };
-        // SAFETY: the caller's contract.
-        let reason = unsafe { text(reason) }.unwrap_or_default();
-        profile.0.dump(reason)
-    })
+    request: *const c_char,
+) -> *mut c_char {
+    // SAFETY: the caller's contract.
+    unsafe {
+        request_on(live_profile(profile), request, |profile, request| {
+            profile.0.request(request)
+        })
+    }
+}
+
+/// Starts a `ProfileAct` given as JSON and answers its ticket at once (0
+/// for no profile); a later `amux_runtime_step` hands over its
+/// `{"Ok": answer}` or `{"Err": reason}` under the ticket, after what it
+/// moved in the fleet. Pairing, the roster, sign-in offers, setting up,
+/// creating and changing agents, a host's folders and catalogue and the
+/// dump are asked this way.
+///
+/// # Safety
+/// `profile` is null or from `amux_profile_open`; `act` is a NUL-terminated
+/// string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn amux_profile_act(profile: *const AmuxProfile, act: *const c_char) -> u64 {
+    // SAFETY: the caller's contract.
+    unsafe {
+        act_on(live_profile(profile), act, |profile, act| {
+            profile.0.act(act)
+        })
+    }
 }
 
 /// Writes a person's report around the dump at `dump_path` (empty when
 /// none was taken; a report's own directory to send it again), with its
 /// `report.json` and the frozen frame as PNG, and sends it to the account
 /// the profile is signed in to. The ticket answers `{"Ok": ReportSent}` or
-/// `{"Err": ..}`.
+/// `{"Err": ..}`. Its own call rather than a `ProfileAct`, because the
+/// frame crosses as bytes, as an attachment's do.
 ///
 /// # Safety
 /// `profile` is from `amux_profile_open`; `dump_path` and `header` are
@@ -530,502 +549,6 @@ pub unsafe extern "C" fn amux_profile_submit_report(
             unsafe { std::slice::from_raw_parts(frame, len) }.to_vec()
         };
         profile.0.submit_report(dump_path, header, frame)
-    })
-}
-
-/// Reaches and authenticates a machine by a `PairRequest` as JSON; the
-/// ticket answers `{"Ok": PendingPair}` or `{"Err": ..}`. Nothing is trusted
-/// until `amux_profile_confirm_pair`.
-///
-/// # Safety
-/// `profile` is from `amux_profile_open`; `request` is a NUL-terminated
-/// string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_profile_begin_pair(
-    profile: *const AmuxProfile,
-    request: *const c_char,
-) -> u64 {
-    guard(0, || {
-        // SAFETY: the caller's contract.
-        let Some(profile) = (unsafe { live_profile(profile) }) else {
-            return 0;
-        };
-        // SAFETY: the caller's contract.
-        profile.0.begin_pair(unsafe { text(request) })
-    })
-}
-
-/// Offers the paired machine whose host id `host_id` names, as a JSON byte
-/// array, this profile's account: the phone signed in first offers the
-/// computer it paired with. The ticket answers `{"Ok": null}` or
-/// `{"Err": ..}`; the offer stands until that machine answers it.
-///
-/// # Safety
-/// `profile` is from `amux_profile_open`; `host_id` is a NUL-terminated
-/// string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_profile_offer_sign_in(
-    profile: *const AmuxProfile,
-    host_id: *const c_char,
-) -> u64 {
-    guard(0, || {
-        // SAFETY: the caller's contract.
-        let Some(profile) = (unsafe { live_profile(profile) }) else {
-            return 0;
-        };
-        // SAFETY: the caller's contract.
-        profile.0.offer_sign_in(unsafe { text(host_id) })
-    })
-}
-
-/// Answers a paired machine's offer of its account, a `SignInAnswer` as
-/// JSON. The ticket answers `{"Ok": SignInOfferOutcome}`: accepting signs
-/// this profile in to that account and answers it signed in, with the
-/// profile list moving too; declining ends the offer; accepting while the
-/// offering machine cannot be reached answers that, and the offer stays in
-/// the profile's list for as long as it still stands. Any other refusal is
-/// `{"Err": ..}`.
-///
-/// # Safety
-/// `profile` is from `amux_profile_open`; `answer` is a NUL-terminated
-/// string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_profile_answer_sign_in_offer(
-    profile: *const AmuxProfile,
-    answer: *const c_char,
-) -> u64 {
-    guard(0, || {
-        // SAFETY: the caller's contract.
-        let Some(profile) = (unsafe { live_profile(profile) }) else {
-            return 0;
-        };
-        // SAFETY: the caller's contract.
-        profile.0.answer_sign_in_offer(unsafe { text(answer) })
-    })
-}
-
-/// Follows the profile's setting up: the next step hands over the steps
-/// as the daemon keeps them, and every step after one that moved them
-/// does, as an `OnboardingState` under the profile's fleet number, until
-/// the profile closes. Following twice changes nothing.
-///
-/// # Safety
-/// `profile` is from `amux_profile_open`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_profile_watch_onboarding(profile: *const AmuxProfile) {
-    guard((), || {
-        // SAFETY: the caller's contract.
-        if let Some(profile) = unsafe { live_profile(profile) } {
-            profile.0.watch_onboarding();
-        }
-    });
-}
-
-/// Tells the daemon what the person did with setting up this profile, an
-/// `OnboardingAnswer` as JSON, counted for this app; the ticket answers
-/// `{"Ok": OnboardingState}`, the steps after it, or `{"Err": ..}`.
-///
-/// # Safety
-/// `profile` is from `amux_profile_open`; `answer` is a NUL-terminated
-/// string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_profile_answer_onboarding(
-    profile: *const AmuxProfile,
-    answer: *const c_char,
-) -> u64 {
-    guard(0, || {
-        // SAFETY: the caller's contract.
-        let Some(profile) = (unsafe { live_profile(profile) }) else {
-            return 0;
-        };
-        // SAFETY: the caller's contract.
-        profile.0.answer_onboarding(unsafe { text(answer) })
-    })
-}
-
-/// Opens a pairing window on the profile that takes the PIN or the QR
-/// code's secret, for `ttl_seconds` (0 for the daemon's own), closing any
-/// window open first, and follows its status: every step after it moved
-/// hands over a `PairingStatusView` under the profile's fleet number until
-/// `amux_profile_close_pairing`. The ticket answers
-/// `{"Ok": PairingWindowView}` or `{"Err": ..}`.
-///
-/// # Safety
-/// `profile` is from `amux_profile_open`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_profile_open_pairing(
-    profile: *const AmuxProfile,
-    ttl_seconds: u64,
-) -> u64 {
-    guard(0, || {
-        // SAFETY: the caller's contract.
-        unsafe { live_profile(profile) }.map_or(0, |profile| profile.0.open_pairing(ttl_seconds))
-    })
-}
-
-/// Closes the profile's pairing window and stops following it; the ticket
-/// answers `{"Ok": null}` or `{"Err": ..}`.
-///
-/// # Safety
-/// `profile` is from `amux_profile_open`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_profile_close_pairing(profile: *const AmuxProfile) -> u64 {
-    guard(0, || {
-        // SAFETY: the caller's contract.
-        unsafe { live_profile(profile) }.map_or(0, |profile| profile.0.close_pairing())
-    })
-}
-
-/// Trusts the machine a pending pairing reached, named by its token as a
-/// JSON byte array; the ticket answers `{"Ok": null}` or `{"Err": ..}`.
-///
-/// # Safety
-/// As for `amux_profile_begin_pair`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_profile_confirm_pair(
-    profile: *const AmuxProfile,
-    token: *const c_char,
-) -> u64 {
-    guard(0, || {
-        // SAFETY: the caller's contract.
-        let Some(profile) = (unsafe { live_profile(profile) }) else {
-            return 0;
-        };
-        // SAFETY: the caller's contract.
-        profile.0.confirm_pair(unsafe { text(token) })
-    })
-}
-
-/// Turns away the machine a pending pairing reached.
-///
-/// # Safety
-/// As for `amux_profile_begin_pair`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_profile_abandon_pair(
-    profile: *const AmuxProfile,
-    token: *const c_char,
-) -> u64 {
-    guard(0, || {
-        // SAFETY: the caller's contract.
-        let Some(profile) = (unsafe { live_profile(profile) }) else {
-            return 0;
-        };
-        // SAFETY: the caller's contract.
-        profile.0.abandon_pair(unsafe { text(token) })
-    })
-}
-
-/// Stops trusting a paired machine, by its host id as a JSON byte array.
-///
-/// # Safety
-/// As for `amux_profile_begin_pair`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_profile_unpair(
-    profile: *const AmuxProfile,
-    host_id: *const c_char,
-) -> u64 {
-    guard(0, || {
-        // SAFETY: the caller's contract.
-        let Some(profile) = (unsafe { live_profile(profile) }) else {
-            return 0;
-        };
-        // SAFETY: the caller's contract.
-        profile.0.unpair(unsafe { text(host_id) })
-    })
-}
-
-/// The profile's identity and the machines it trusts; the ticket answers
-/// `{"Ok": Roster}` or `{"Err": ..}`.
-///
-/// # Safety
-/// `profile` is from `amux_profile_open`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_profile_roster(profile: *const AmuxProfile) -> u64 {
-    guard(0, || {
-        // SAFETY: the caller's contract.
-        unsafe { live_profile(profile) }.map_or(0, |profile| profile.0.roster())
-    })
-}
-
-/// Starts an agent from a `NewAgent` as JSON; the ticket answers
-/// `{"Ok": AgentKey}` or `{"Err": ..}`.
-///
-/// # Safety
-/// `profile` is from `amux_profile_open`; `agent` is a NUL-terminated
-/// string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_profile_create_agent(
-    profile: *const AmuxProfile,
-    agent: *const c_char,
-) -> u64 {
-    guard(0, || {
-        // SAFETY: the caller's contract.
-        let Some(profile) = (unsafe { live_profile(profile) }) else {
-            return 0;
-        };
-        // SAFETY: the caller's contract.
-        profile.0.create_agent(unsafe { text(agent) })
-    })
-}
-
-/// Where a host, by its id as a JSON byte array, offers to start an agent,
-/// matching `query` (or everything when it is null or empty), at most
-/// `limit` of each; the ticket answers `{"Ok": Directories}` or
-/// `{"Err": ..}`.
-///
-/// # Safety
-/// `profile` is from `amux_profile_open`; the strings are NUL-terminated
-/// or null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_profile_directories(
-    profile: *const AmuxProfile,
-    host_id: *const c_char,
-    query: *const c_char,
-    limit: u32,
-) -> u64 {
-    guard(0, || {
-        // SAFETY: the caller's contract.
-        let Some(profile) = (unsafe { live_profile(profile) }) else {
-            return 0;
-        };
-        // SAFETY: the caller's contract.
-        let host_id = unsafe { text(host_id) };
-        // SAFETY: the caller's contract.
-        let query = unsafe { text(query) }.unwrap_or_default();
-        profile.0.directories(host_id, query, limit)
-    })
-}
-
-/// Pins `path` among a host's repositories, the host by its id as a JSON
-/// byte array, or unpins it; the ticket answers `{"Ok": null}` or
-/// `{"Err": ..}`. The host's entry says the change once it has made it.
-///
-/// # Safety
-/// `profile` is from `amux_profile_open`; the strings are NUL-terminated
-/// or null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_profile_pin_folder(
-    profile: *const AmuxProfile,
-    host_id: *const c_char,
-    path: *const c_char,
-    pinned: bool,
-) -> u64 {
-    guard(0, || {
-        // SAFETY: the caller's contract.
-        let Some(profile) = (unsafe { live_profile(profile) }) else {
-            return 0;
-        };
-        // SAFETY: the caller's contract.
-        let host_id = unsafe { text(host_id) };
-        // SAFETY: the caller's contract.
-        let path = unsafe { text(path) }.unwrap_or_default();
-        profile.0.pin_folder(host_id, path, pinned)
-    })
-}
-
-/// Renames, stops or deletes an agent, named by its `AgentKey`, with an
-/// `AgentAct`, both as JSON; the ticket answers `{"Ok": null}` or
-/// `{"Err": ..}`.
-///
-/// # Safety
-/// `profile` is from `amux_profile_open`; the strings are NUL-terminated.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_profile_agent_act(
-    profile: *const AmuxProfile,
-    agent: *const c_char,
-    act: *const c_char,
-) -> u64 {
-    guard(0, || {
-        // SAFETY: the caller's contract.
-        let Some(profile) = (unsafe { live_profile(profile) }) else {
-            return 0;
-        };
-        // SAFETY: the caller's contract.
-        profile
-            .0
-            .agent_act(unsafe { text(agent) }, unsafe { text(act) })
-    })
-}
-
-/// What deleting an agent, named by its `AgentKey` as JSON, does to its
-/// workspace, as the agent's host previews it: the ticket answers
-/// `{"Ok": DeleteWarning}` (`Unknown` when the host could not be asked),
-/// or `{"Ok": null}` when the workspace stays.
-///
-/// # Safety
-/// `profile` is from `amux_profile_open`; the string is NUL-terminated.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_profile_delete_warning(
-    profile: *const AmuxProfile,
-    agent: *const c_char,
-) -> u64 {
-    guard(0, || {
-        // SAFETY: the caller's contract.
-        let Some(profile) = (unsafe { live_profile(profile) }) else {
-            return 0;
-        };
-        // SAFETY: the caller's contract.
-        profile.0.delete_warning(unsafe { text(agent) })
-    })
-}
-
-/// What a provider, as a JSON `Provider` ("Claude" or "Codex"), offers on a
-/// host, by its id as a JSON byte array, with no agent running there; the
-/// ticket answers `{"Ok": Catalogue}` or `{"Err": ..}`.
-///
-/// # Safety
-/// `profile` is from `amux_profile_open`; the strings are NUL-terminated.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_profile_host_catalogue(
-    profile: *const AmuxProfile,
-    host_id: *const c_char,
-    provider: *const c_char,
-) -> u64 {
-    guard(0, || {
-        // SAFETY: the caller's contract.
-        let Some(profile) = (unsafe { live_profile(profile) }) else {
-            return 0;
-        };
-        // SAFETY: the caller's contract.
-        profile
-            .0
-            .host_catalogue(unsafe { text(host_id) }, unsafe { text(provider) })
-    })
-}
-
-/// The app leaving (false) or returning to (true) the foreground: every
-/// agent's stream closes, or reopens. Open chats keep their rows and catch
-/// up when the streams reopen.
-///
-/// # Safety
-/// `profile` is from `amux_profile_open`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_profile_set_foreground(
-    profile: *const AmuxProfile,
-    foreground: bool,
-) {
-    guard((), || {
-        // SAFETY: the caller's contract.
-        if let Some(profile) = unsafe { live_profile(profile) } {
-            profile.0.set_foreground(foreground);
-        }
-    });
-}
-
-// --- the fleet -------------------------------------------------------------
-
-/// The fleet whole as a `FleetDelta`: home's sections, families listed
-/// under the roots `amux_fleet_toggle_family` opened, narrowed by the last
-/// `amux_fleet_filter`, and every host, this device first. Steps after it
-/// hand over what moved since.
-///
-/// # Safety
-/// `profile` is from `amux_profile_open`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_fleet_opening(profile: *const AmuxProfile) -> *mut c_char {
-    guard(std::ptr::null_mut(), || {
-        // SAFETY: the caller's contract.
-        let Some(profile) = (unsafe { live_profile(profile) }) else {
-            return std::ptr::null_mut();
-        };
-        into_c_string(profile.0.fleet_opening())
-    })
-}
-
-/// Lists a family's members under its root, named by the root's agent id
-/// as a JSON byte array, or folds them away again; the next step hands
-/// over the list as it then stands.
-///
-/// # Safety
-/// `profile` is from `amux_profile_open`; `root` is a NUL-terminated string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_fleet_toggle_family(
-    profile: *const AmuxProfile,
-    root: *const c_char,
-) {
-    guard((), || {
-        // SAFETY: the caller's contract.
-        if let Some(profile) = unsafe { live_profile(profile) } {
-            // SAFETY: the caller's contract.
-            profile.0.fleet_toggle_family(unsafe { text(root) });
-        }
-    });
-}
-
-/// Narrows home's list to what a `FleetFilter`, as JSON, keeps; null keeps
-/// every agent. The next step hands over the list as it then stands.
-///
-/// # Safety
-/// `profile` is from `amux_profile_open`; `filter` is null or a
-/// NUL-terminated string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_fleet_filter(profile: *const AmuxProfile, filter: *const c_char) {
-    guard((), || {
-        // SAFETY: the caller's contract.
-        if let Some(profile) = unsafe { live_profile(profile) } {
-            // SAFETY: the caller's contract.
-            profile.0.fleet_filter(unsafe { text(filter) });
-        }
-    });
-}
-
-/// One agent's `FleetCard`, or null JSON when it is not listed.
-///
-/// # Safety
-/// `profile` is from `amux_profile_open`; `agent` is an `AgentKey` as a
-/// NUL-terminated JSON string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_fleet_card(
-    profile: *const AmuxProfile,
-    agent: *const c_char,
-) -> *mut c_char {
-    guard(std::ptr::null_mut(), || {
-        // SAFETY: the caller's contract.
-        let Some(profile) = (unsafe { live_profile(profile) }) else {
-            return std::ptr::null_mut();
-        };
-        // SAFETY: the caller's contract.
-        into_c_string(profile.0.fleet_card(unsafe { text(agent) }))
-    })
-}
-
-/// The `FamilyHeader` over an agent's chat, or null JSON.
-///
-/// # Safety
-/// As for `amux_fleet_card`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_fleet_family(
-    profile: *const AmuxProfile,
-    agent: *const c_char,
-) -> *mut c_char {
-    guard(std::ptr::null_mut(), || {
-        // SAFETY: the caller's contract.
-        let Some(profile) = (unsafe { live_profile(profile) }) else {
-            return std::ptr::null_mut();
-        };
-        // SAFETY: the caller's contract.
-        into_c_string(profile.0.fleet_family(unsafe { text(agent) }))
-    })
-}
-
-/// What settling an agent costs, as a `SettleWarning`, or null JSON for an
-/// agent the fleet does not hold. Ask before settling when it cuts work
-/// short or ends a conversation nothing resumes.
-///
-/// # Safety
-/// As for `amux_fleet_card`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_fleet_settle_warning(
-    profile: *const AmuxProfile,
-    agent: *const c_char,
-) -> *mut c_char {
-    guard(std::ptr::null_mut(), || {
-        // SAFETY: the caller's contract.
-        let Some(profile) = (unsafe { live_profile(profile) }) else {
-            return std::ptr::null_mut();
-        };
-        // SAFETY: the caller's contract.
-        into_c_string(profile.0.fleet_settle_warning(unsafe { text(agent) }))
     })
 }
 

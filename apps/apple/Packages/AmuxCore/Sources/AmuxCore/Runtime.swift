@@ -213,10 +213,10 @@ public enum Moved: Sendable {
     /// an offer gone is missing from the list.
     case signInOffers([SignInOfferView])
     /// The profile's setting up, once it is followed
-    /// (`Profile.watchOnboarding`).
+    /// (`ProfileRequest.watchOnboarding`).
     case onboarding(OnboardingState)
     /// The profile's pairing window, while one is held open
-    /// (`Profile.openPairing`).
+    /// (`ProfileAct.openPairing`).
     case pairing(PairingStatusView)
 }
 
@@ -263,174 +263,46 @@ public final class Profile: @unchecked Sendable {
         lock.withLock { open ? body(handle) : closed }
     }
 
-    // MARK: - The fleet
+    // MARK: - Requests
 
-    /// The fleet whole: home's sections, each family placed by its loudest
-    /// member, with the members of the families `toggleFamily` listed under
-    /// their heads, narrowed by the last `filter`; and every host, this
-    /// phone first. Every delta after it says what moved since.
-    public func fleetOpening() -> FleetDelta {
-        call(FleetDelta(hosts: nil, view: nil)) { live in
-            Bridge.read(FleetDelta.self, amux_fleet_opening(live)) ?? FleetDelta(hosts: nil, view: nil)
-        }
-    }
-
-    /// Lists a family's members under its head, or folds them away again;
-    /// the next delta lists them so.
-    public func toggleFamily(_ head: AgentKey) {
-        call(()) { live in
-            Bridge.json(head.agent).withCString { amux_fleet_toggle_family(live, $0) }
-        }
-    }
-
-    /// Narrows home's list to what `filter` keeps, as the next delta lists
-    /// it.
-    public func filter(_ filter: FleetFilter) {
-        call(()) { live in Bridge.json(filter).withCString { amux_fleet_filter(live, $0) } }
-    }
-
-    /// The app leaving (false) or returning to (true) the foreground: every
-    /// agent's stream closes, or reopens and catches up.
-    public func setForeground(_ foreground: Bool) {
-        call(()) { live in amux_profile_set_foreground(live, foreground) }
-    }
-
-    /// One agent's card, whether or not home lists it as a row: a folded
-    /// family's members have cards too.
-    public func card(_ agent: AgentKey) -> FleetCard? {
-        call(nil) { live in
-            Bridge.json(agent).withCString {
-                Bridge.read(FleetCard?.self, amux_fleet_card(live, $0))
-            } ?? nil
-        }
-    }
-
-    /// The family around an agent's chat: its parent and its children.
-    public func family(_ agent: AgentKey) -> FamilyHeader? {
-        call(nil) { live in
-            Bridge.json(agent).withCString {
-                Bridge.read(FamilyHeader?.self, amux_fleet_family(live, $0))
-            } ?? nil
-        }
-    }
-
-    /// What settling an agent costs, by the shared rule: whether to ask
-    /// first, and what to say.
-    public func settleWarning(_ agent: AgentKey) -> SettleWarning? {
-        call(nil) { live in
-            Bridge.json(agent).withCString {
-                Bridge.read(SettleWarning?.self, amux_fleet_settle_warning(live, $0))
-            } ?? nil
-        }
-    }
-
-    // MARK: - The profile
-
-    /// Reaches and authenticates a machine; nothing is trusted until the
-    /// attempt is confirmed.
-    public func beginPair(_ request: PairRequest) async -> Result<PendingPair, RuntimeFailure> {
-        let request = Bridge.json(request)
-        return await act(PendingPair.self) { live in
-            request.withCString { amux_profile_begin_pair(live, $0) }
-        }
-    }
-
-    public func confirmPair(_ pending: PendingPair) async -> Result<Nothing, RuntimeFailure> {
-        let token = Bridge.json(pending.token)
-        return await act(Nothing.self) { live in
-            token.withCString { amux_profile_confirm_pair(live, $0) }
-        }
-    }
-
-    public func abandonPair(_ pending: PendingPair) async -> Result<Nothing, RuntimeFailure> {
-        let token = Bridge.json(pending.token)
-        return await act(Nothing.self) { live in
-            token.withCString { amux_profile_abandon_pair(live, $0) }
-        }
-    }
-
-    /// Offers a paired machine this profile's account: the person on this
-    /// phone consents for that machine. The offer stands until the machine
-    /// answers it.
-    public func offerSignIn(to host: HostId) async -> Result<Nothing, RuntimeFailure> {
-        let host = Bridge.json(host.bytes)
-        return await act(Nothing.self) { live in
-            host.withCString { amux_profile_offer_sign_in(live, $0) }
-        }
-    }
-
-    /// Answers a paired machine's offer of its account: accepting signs this
-    /// profile in to it, declining ends the offer.
-    public func answerSignInOffer(
-        from host: [UInt8], accept: Bool
-    ) async -> Result<SignInOfferOutcome, RuntimeFailure> {
-        let answer = Bridge.json(SignInAnswer(hostId: host, accept: accept))
-        return await act(SignInOfferOutcome.self) { live in
-            answer.withCString { amux_profile_answer_sign_in_offer(live, $0) }
-        }
-    }
-
-    // MARK: - Setting up
-
-    /// Follows the profile's setting up: `moved` hears the steps now and on
-    /// every change, until the profile closes.
-    public func watchOnboarding() {
-        call(()) { amux_profile_watch_onboarding($0) }
-    }
-
-    /// Tells the daemon what the person did with setting up, counted for
-    /// this app; answers the steps after it.
-    public func answerOnboarding(
-        _ answer: OnboardingAnswer
-    ) async -> Result<OnboardingState, RuntimeFailure> {
-        let answer = Bridge.json(answer)
-        return await act(OnboardingState.self) { live in
-            answer.withCString { amux_profile_answer_onboarding(live, $0) }
-        }
-    }
-
-    /// Opens a pairing window that takes the PIN or the QR code's secret,
-    /// replacing any open one, for `ttl` seconds (0 for the daemon's own);
-    /// `moved` hears its status until `closePairing`.
-    public func openPairing(ttl: UInt64) async -> Result<PairingWindowView, RuntimeFailure> {
-        await act(PairingWindowView.self) { amux_profile_open_pairing($0, ttl) }
-    }
-
-    /// Closes the pairing window and stops following it.
+    /// Asks the profile something it answers at once, as `ProfileRequest`
+    /// says of each case, and answers whether it did.
     @discardableResult
-    public func closePairing() async -> Result<Nothing, RuntimeFailure> {
-        await act(Nothing.self) { amux_profile_close_pairing($0) }
+    public func request(_ request: ProfileRequest) -> Result<Nothing, RuntimeFailure> {
+        self.request(request, as: Nothing.self)
     }
 
-    /// Stops trusting a machine, telling it so where it can be reached.
-    public func unpair(_ host: HostId) async -> Result<Nothing, RuntimeFailure> {
-        let host = Bridge.json(host.bytes)
-        return await act(Nothing.self) { live in
-            host.withCString { amux_profile_unpair(live, $0) }
+    /// Asks the profile or its fleet something it answers at once: the
+    /// case's answer (`ProfileRequest` says each), or why there is none, as
+    /// once the profile has closed.
+    public func request<T: Decodable & Sendable>(
+        _ request: ProfileRequest, as type: T.Type
+    ) -> Result<T, RuntimeFailure> {
+        let request = Bridge.json(request)
+        return call(.failure(RuntimeFailure(Bridge.stoppedReason))) { live in
+            Bridge.reply(T.self, request.withCString { amux_profile_request(live, $0) })
         }
     }
 
-    /// This phone's identity in the profile and the machines it trusts.
-    public func roster() async -> Result<Roster, RuntimeFailure> {
-        await act(Roster.self) { amux_profile_roster($0) }
-    }
-
-    /// Writes a dump of this profile with the fleet's part and the record
-    /// of every chat on screen, and answers the bundle's directory: the
-    /// same bundle whether it is shared or sent with a report.
-    public func dump(reason: String) async -> Result<String, RuntimeFailure> {
-        await act(String.self) { live in
-            reason.withCString { amux_profile_dump(live, $0) }
-        }
+    /// Starts an act on the profile, on the core queue, and waits for the
+    /// step that answers it, after what it moved in the fleet: the case's
+    /// answer (`ProfileAct` says each), or why there is none.
+    @discardableResult
+    public func act<T: Decodable & Sendable>(
+        _ act: ProfileAct, as type: T.Type
+    ) async -> Result<T, RuntimeFailure> {
+        let act = Bridge.json(act)
+        return await ticketed(T.self) { live in act.withCString { amux_profile_act(live, $0) } }
     }
 
     /// Writes a person's report around the dump `upload` names and sends it
     /// to the profile's account; answers where it is kept, and the receipt
-    /// or why it was not sent.
+    /// or why it was not sent. A call of its own, not a `ProfileAct`: the
+    /// frame crosses as bytes, as an attachment's do.
     public func submitReport(_ upload: ReportUpload) async -> Result<ReportSent, RuntimeFailure> {
         let header = String(decoding: upload.header, as: UTF8.self)
         let (path, frame) = (upload.path, upload.frame)
-        return await act(ReportSent.self) { live in
+        return await ticketed(ReportSent.self) { live in
             path.withCString { path in
                 header.withCString { header in
                     frame.withUnsafeBytes { bytes in
@@ -440,73 +312,6 @@ public final class Profile: @unchecked Sendable {
                     }
                 }
             }
-        }
-    }
-
-    // MARK: - Agents
-
-    public func createAgent(_ agent: NewAgent) async -> Result<AgentKey, RuntimeFailure> {
-        let agent = Bridge.json(agent)
-        return await act(AgentKey.self) { live in
-            agent.withCString { amux_profile_create_agent(live, $0) }
-        }
-    }
-
-    /// What a provider offers on a host with no agent running there: what a
-    /// new agent picks its model, effort, permission and mode from.
-    public func hostCatalogue(
-        on host: HostId, provider: String
-    ) async -> Result<Catalogue, RuntimeFailure> {
-        let (host, provider) = (Bridge.json(host.bytes), Bridge.json(provider))
-        return await act(Catalogue.self) { live in
-            host.withCString { host in
-                provider.withCString { amux_profile_host_catalogue(live, host, $0) }
-            }
-        }
-    }
-
-    /// Where a host offers to start an agent, matching `query`.
-    public func directories(
-        on host: HostId, matching query: String, limit: UInt32
-    ) async -> Result<Directories, RuntimeFailure> {
-        let host = Bridge.json(host.bytes)
-        return await act(Directories.self) { live in
-            host.withCString { host in
-                query.withCString { amux_profile_directories(live, host, $0, limit) }
-            }
-        }
-    }
-
-    /// Pins a folder among a host's repositories, or unpins it.
-    public func pinFolder(
-        _ path: String, on host: HostId, pinned: Bool
-    ) async -> Result<Nothing, RuntimeFailure> {
-        let host = Bridge.json(host.bytes)
-        return await act(Nothing.self) { live in
-            host.withCString { host in
-                path.withCString { amux_profile_pin_folder(live, host, $0, pinned) }
-            }
-        }
-    }
-
-    public func act(_ act: AgentAct, on agent: AgentKey) async -> Result<Nothing, RuntimeFailure> {
-        let (agent, act) = (Bridge.json(agent), Bridge.json(act))
-        return await self.act(Nothing.self) { live in
-            agent.withCString { agent in
-                act.withCString { amux_profile_agent_act(live, agent, $0) }
-            }
-        }
-    }
-
-    /// What deleting an agent does to its workspace, from facts that are
-    /// current, or nil when the workspace stays. The uncommitted changes of
-    /// an agent with no process are only known to its host, which is asked
-    /// first, so this can take a moment; a host that cannot say answers
-    /// `.unknown`.
-    public func deleteWarning(_ agent: AgentKey) async -> Result<DeleteWarning?, RuntimeFailure> {
-        let agent = Bridge.json(agent)
-        return await act(DeleteWarning?.self) { live in
-            agent.withCString { amux_profile_delete_warning(live, $0) }
         }
     }
 
@@ -534,7 +339,7 @@ public final class Profile: @unchecked Sendable {
 
     // MARK: - Acts
 
-    private func act<T: Decodable & Sendable>(
+    private func ticketed<T: Decodable & Sendable>(
         _ type: T.Type, _ start: @escaping @Sendable (OpaquePointer) -> UInt64
     ) async -> Result<T, RuntimeFailure> {
         Bridge.answer(T.self, await loop.answer { [self] _ in call(nil) { start($0) } })

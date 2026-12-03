@@ -37,11 +37,11 @@ use std::sync::{Arc, Mutex, Weak};
 pub use app_embedded::{EdgeOverrides, EmbeddedRuntime, ProfileId, StartConfig};
 use app_embedded::{PairRequest, Phone, ProfileView, UsageEvent};
 use app_runtime::values::{
-    AgentAct, AppUpdate, ChatAct, ChatDelta, Draft, FleetDelta, Found, InstallOptions, Installed,
-    MachineSettings, NewAgent, OnboardingAnswer, OnboardingState, PairingStatusView,
-    PairingWindowView, ReviewChange, ReviewChoice, ReviewOutcome, RuntimeAct, RuntimeRequest,
-    SettingsChange, SignInAnswer, SignInCodeView, SignInOfferOutcome, SignInOfferView,
-    StatelessRequest, UpdateCheck,
+    AppUpdate, ChatAct, ChatDelta, Draft, FleetDelta, Found, InstallOptions, Installed,
+    MachineSettings, OnboardingAnswer, OnboardingState, PairingStatusView, PairingWindowView,
+    ProfileAct, ProfileRequest, ReviewChange, ReviewChoice, ReviewOutcome, RuntimeAct,
+    RuntimeRequest, SettingsChange, SignInAnswer, SignInCodeView, SignInOfferOutcome,
+    SignInOfferView, StatelessRequest, UpdateCheck,
 };
 use app_runtime::{AppRuntime, Chat, ReviewSession, Wake};
 pub use client::Surface;
@@ -1517,7 +1517,7 @@ impl AmuxRuntime {
 impl AmuxProfile {
     /// Starts an act on the profile; what it moved in the fleet is handed
     /// over before its answer.
-    fn act<T, F>(&self, act: F) -> u64
+    fn start<T, F>(&self, act: F) -> u64
     where
         T: Serialize + Send + 'static,
         F: Future<Output = T> + Send + 'static,
@@ -1544,59 +1544,126 @@ impl AmuxProfile {
         self.fleet
     }
 
+    // --- requests -----------------------------------------------------------
+
+    /// Answers a `ProfileRequest` as JSON at once, as `{"Ok": answer}` or
+    /// `{"Err": reason}`.
+    pub fn request(&self, request: Option<&str>) -> String {
+        respond(request, |request| {
+            match request {
+                ProfileRequest::FleetOpening => return ok(self.app.fleet_opening()),
+                ProfileRequest::Card(agent) => return ok(self.app.fleet_card(&agent)),
+                ProfileRequest::Family(agent) => return ok(self.app.family_header(&agent)),
+                ProfileRequest::SettleWarning(agent) => {
+                    return ok(self.app.settle_warning(&agent));
+                }
+                ProfileRequest::ToggleFamily(head) => self.toggle_family(&head),
+                ProfileRequest::Filter(filter) => self.filter(filter),
+                ProfileRequest::SetForeground(foreground) => self.set_foreground(foreground),
+                ProfileRequest::WatchOnboarding => self.watch_onboarding(),
+            }
+            ok(())
+        })
+    }
+
+    /// Starts a `ProfileAct` given as JSON and answers its ticket; a later
+    /// step hands over its `{"Ok": answer}` or `{"Err": reason}` under it,
+    /// after what it moved in the fleet. An act that does not read is
+    /// answered so too.
+    pub fn act(&self, act: Option<&str>) -> u64 {
+        let act = match read_request::<ProfileAct>(act) {
+            Ok(act) => act,
+            Err(reason) => return self.start(async move { Answered::<()>::Err(reason) }),
+        };
+        match act {
+            ProfileAct::Dump { reason } => self.dump(reason),
+            ProfileAct::BeginPair(request) => self.begin_pair(request),
+            ProfileAct::ConfirmPair { token } => self.confirm_pair(token),
+            ProfileAct::AbandonPair { token } => self.abandon_pair(token),
+            ProfileAct::OfferSignIn { host_id } => self.offer_sign_in(host_id),
+            ProfileAct::AnswerSignInOffer(answer) => self.answer_sign_in_offer(answer),
+            ProfileAct::AnswerOnboarding(answer) => self.answer_onboarding(answer),
+            ProfileAct::OpenPairing { ttl_seconds } => self.open_pairing(ttl_seconds),
+            ProfileAct::ClosePairing => self.close_pairing(),
+            ProfileAct::Unpair { host_id } => self.unpair(host_id),
+            ProfileAct::Roster => self.roster(),
+            ProfileAct::CreateAgent(agent) => {
+                let app = self.app.clone();
+                self.start(async move { Answered::from(app.create_agent(&agent).await) })
+            }
+            ProfileAct::Directories {
+                host_id,
+                query,
+                limit,
+            } => {
+                let app = self.app.clone();
+                self.start(
+                    async move { Answered::from(app.directories(&host_id, &query, limit).await) },
+                )
+            }
+            ProfileAct::PinFolder {
+                host_id,
+                path,
+                pinned,
+            } => {
+                let app = self.app.clone();
+                self.start(
+                    async move { Answered::from(app.pin_folder(&host_id, &path, pinned).await) },
+                )
+            }
+            ProfileAct::AgentAct { agent, act } => {
+                let app = self.app.clone();
+                self.start(async move { Answered::from(app.agent_act(&agent, &act).await) })
+            }
+            ProfileAct::DeleteWarning(agent) => {
+                let app = self.app.clone();
+                self.start(async move { Answered::Ok(app.delete_warning(&agent).await) })
+            }
+            ProfileAct::HostCatalogue { host_id, provider } => {
+                let app = self.app.clone();
+                self.start(
+                    async move { Answered::from(app.host_catalogue(&host_id, &provider).await) },
+                )
+            }
+        }
+    }
+
     /// Writes a dump of the profile with the fleet's part and the record of
     /// every chat on screen.
-    pub fn dump(&self, reason: &str) -> u64 {
-        let reason = reason.to_owned();
+    fn dump(&self, reason: String) -> u64 {
         let app = self.app.clone();
-        self.act(async move { Answered::from(app.dump(&reason).await) })
+        self.start(async move { Answered::from(app.dump(&reason).await) })
     }
 
     /// Writes a person's report around the dump at `dump_path` and sends it
-    /// to the account the profile is signed in to.
+    /// to the account the profile is signed in to. Not a `ProfileAct`: the
+    /// frame is a screenshot's PNG, which crosses as bytes, as attachments
+    /// do, rather than as JSON.
     pub fn submit_report(&self, dump_path: &str, header: Vec<u8>, frame: Vec<u8>) -> u64 {
         let dump_path = dump_path.to_owned();
         let app = self.app.clone();
-        self.act(async move { Answered::from(app.submit_report(dump_path, header, frame).await) })
+        self.start(async move { Answered::from(app.submit_report(dump_path, header, frame).await) })
     }
 
-    /// Reaches and authenticates a machine by a `PairRequest` as JSON.
-    pub fn begin_pair(&self, request: Option<&str>) -> u64 {
-        let request: Option<PairRequest> = parse(request);
+    /// Reaches and authenticates a machine.
+    fn begin_pair(&self, request: PairRequest) -> u64 {
         let Some(embedded) = self.shared.embedded().cloned() else {
-            return self.act(async { Answered::<()>::Err(ATTACHED.into()) });
+            return self.start(async { Answered::<()>::Err(ATTACHED.into()) });
         };
         let id = self.profile;
-        self.act(async move {
-            let Some(request) = request else {
-                return Answered::Err("the request is not a PairRequest".into());
-            };
-            Answered::from(embedded.begin_pair(id, &request).await)
-        })
+        self.start(async move { Answered::from(embedded.begin_pair(id, &request).await) })
     }
 
-    /// Offers the paired machine whose host id `host_id` names, as a JSON byte
-    /// array, this profile's account.
-    pub fn offer_sign_in(&self, host_id: Option<&str>) -> u64 {
-        let host_id: Option<Vec<u8>> = parse(host_id);
+    /// Offers the paired machine `host_id` names this profile's account.
+    fn offer_sign_in(&self, host_id: Vec<u8>) -> u64 {
         let admin = self.app.client().admin();
-        self.act(async move {
-            let Some(host_id) = host_id else {
-                return Answered::Err("the host id is not a byte array".into());
-            };
-            Answered::from(admin.offer_sign_in(host_id).await)
-        })
+        self.start(async move { Answered::from(admin.offer_sign_in(host_id).await) })
     }
 
-    /// Answers a paired machine's offer of its account, a `SignInAnswer` as
-    /// JSON.
-    pub fn answer_sign_in_offer(&self, answer: Option<&str>) -> u64 {
-        let answer: Option<SignInAnswer> = parse(answer);
+    /// Answers a paired machine's offer of its account.
+    fn answer_sign_in_offer(&self, answer: SignInAnswer) -> u64 {
         let admin = self.app.client().admin();
-        self.act(async move {
-            let Some(answer) = answer else {
-                return Answered::Err("the answer is not a SignInAnswer".into());
-            };
+        self.start(async move {
             let answered = admin
                 .answer_sign_in_offer(wire::AnswerSignInOfferRequest {
                     host_id: answer.host_id,
@@ -1619,7 +1686,7 @@ impl AmuxProfile {
     }
 
     /// Follows the profile's setting up until the profile closes.
-    pub fn watch_onboarding(&self) {
+    fn watch_onboarding(&self) {
         let mut watch = self.onboarding.lock().unwrap_or_else(|p| p.into_inner());
         if watch.is_some() {
             return;
@@ -1642,16 +1709,11 @@ impl AmuxProfile {
         }));
     }
 
-    /// Tells the daemon what the person did with setting up this profile, an
-    /// `OnboardingAnswer` as JSON.
-    pub fn answer_onboarding(&self, answer: Option<&str>) -> u64 {
-        let answer: Option<OnboardingAnswer> = parse(answer);
+    /// Tells the daemon what the person did with setting up this profile.
+    fn answer_onboarding(&self, answer: OnboardingAnswer) -> u64 {
         let installation = self.shared.installation.clone();
         let id = self.profile;
-        self.act(async move {
-            let Some(answer) = answer else {
-                return Answered::Err("the answer is not an OnboardingAnswer".into());
-            };
+        self.start(async move {
             Answered::from(
                 installation
                     .answer_onboarding(wire::AnswerOnboardingRequest {
@@ -1665,8 +1727,8 @@ impl AmuxProfile {
     }
 
     /// Opens a pairing window on the profile and follows its status until
-    /// [`Self::close_pairing`].
-    pub fn open_pairing(&self, ttl_seconds: u64) -> u64 {
+    /// [`ProfileAct::ClosePairing`].
+    fn open_pairing(&self, ttl_seconds: u64) -> u64 {
         let admin = self.app.client().admin();
         {
             let mut watch = self.pairing.lock().unwrap_or_else(|p| p.into_inner());
@@ -1684,7 +1746,7 @@ impl AmuxProfile {
                 }));
             }
         }
-        self.act(async move {
+        self.start(async move {
             // One window is open at a time: a renewal replaces the one
             // before, which may already have ended.
             let _ = admin.cancel_pairing().await;
@@ -1701,7 +1763,7 @@ impl AmuxProfile {
     }
 
     /// Closes the profile's pairing window and stops following it.
-    pub fn close_pairing(&self) -> u64 {
+    fn close_pairing(&self) -> u64 {
         if let Some(watch) = self
             .pairing
             .lock()
@@ -1711,198 +1773,61 @@ impl AmuxProfile {
             watch.abort();
         }
         let admin = self.app.client().admin();
-        self.act(async move { Answered::from(admin.cancel_pairing().await) })
+        self.start(async move { Answered::from(admin.cancel_pairing().await) })
     }
 
-    /// Trusts the machine a pending pairing reached, named by its token as a
-    /// JSON byte array.
-    pub fn confirm_pair(&self, token: Option<&str>) -> u64 {
-        let token: Option<Vec<u8>> = parse(token);
+    /// Trusts the machine a pending pairing reached, named by its token.
+    fn confirm_pair(&self, token: Vec<u8>) -> u64 {
         let Some(embedded) = self.shared.embedded().cloned() else {
-            return self.act(async { Answered::<()>::Err(ATTACHED.into()) });
+            return self.start(async { Answered::<()>::Err(ATTACHED.into()) });
         };
         let id = self.profile;
-        self.act(async move {
-            let Some(token) = token else {
-                return Answered::Err("the token is not a byte array".into());
-            };
-            Answered::from(embedded.confirm_pair(id, &token).await.map(drop))
-        })
+        self.start(async move { Answered::from(embedded.confirm_pair(id, &token).await.map(drop)) })
     }
 
     /// Turns away the machine a pending pairing reached.
-    pub fn abandon_pair(&self, token: Option<&str>) -> u64 {
-        let token: Option<Vec<u8>> = parse(token);
+    fn abandon_pair(&self, token: Vec<u8>) -> u64 {
         let Some(embedded) = self.shared.embedded().cloned() else {
-            return self.act(async { Answered::<()>::Err(ATTACHED.into()) });
+            return self.start(async { Answered::<()>::Err(ATTACHED.into()) });
         };
         let id = self.profile;
-        self.act(async move {
-            let Some(token) = token else {
-                return Answered::Err("the token is not a byte array".into());
-            };
-            Answered::from(embedded.abandon_pair(id, &token).await)
-        })
+        self.start(async move { Answered::from(embedded.abandon_pair(id, &token).await) })
     }
 
-    /// Stops trusting a paired machine, by its host id as a JSON byte array.
-    pub fn unpair(&self, host_id: Option<&str>) -> u64 {
-        let host_id: Option<Vec<u8>> = parse(host_id);
+    /// Stops trusting a paired machine, by its host id.
+    fn unpair(&self, host_id: Vec<u8>) -> u64 {
         let Some(embedded) = self.shared.embedded().cloned() else {
-            return self.act(async { Answered::<()>::Err(ATTACHED.into()) });
+            return self.start(async { Answered::<()>::Err(ATTACHED.into()) });
         };
         let id = self.profile;
-        self.act(async move {
-            let Some(host_id) = host_id else {
-                return Answered::Err("the host id is not a byte array".into());
-            };
-            Answered::from(embedded.unpair(id, &host_id).await)
-        })
+        self.start(async move { Answered::from(embedded.unpair(id, &host_id).await) })
     }
 
     /// The profile's identity and the machines it trusts.
-    pub fn roster(&self) -> u64 {
+    fn roster(&self) -> u64 {
         let Some(embedded) = self.shared.embedded().cloned() else {
-            return self.act(async { Answered::<()>::Err(ATTACHED.into()) });
+            return self.start(async { Answered::<()>::Err(ATTACHED.into()) });
         };
         let id = self.profile;
-        self.act(async move { Answered::from(embedded.roster(id)) })
-    }
-
-    /// Starts an agent from a `NewAgent` as JSON.
-    pub fn create_agent(&self, agent: Option<&str>) -> u64 {
-        let agent: Option<NewAgent> = parse(agent);
-        let app = self.app.clone();
-        self.act(async move {
-            let Some(agent) = agent else {
-                return Answered::Err("the agent is not a NewAgent".into());
-            };
-            Answered::from(app.create_agent(&agent).await)
-        })
-    }
-
-    /// Where a host offers to start an agent, matching `query`, at most
-    /// `limit` of each.
-    pub fn directories(&self, host_id: Option<&str>, query: &str, limit: u32) -> u64 {
-        let host_id: Option<Vec<u8>> = parse(host_id);
-        let query = query.to_owned();
-        let app = self.app.clone();
-        self.act(async move {
-            let Some(host_id) = host_id else {
-                return Answered::Err("the host id is not a byte array".into());
-            };
-            Answered::from(app.directories(&host_id, &query, limit).await)
-        })
-    }
-
-    /// Pins or unpins `path` among a host's repositories.
-    pub fn pin_folder(&self, host_id: Option<&str>, path: &str, pinned: bool) -> u64 {
-        let host_id: Option<Vec<u8>> = parse(host_id);
-        let path = path.to_owned();
-        let app = self.app.clone();
-        self.act(async move {
-            let Some(host_id) = host_id else {
-                return Answered::Err("the host id is not a byte array".into());
-            };
-            Answered::from(app.pin_folder(&host_id, &path, pinned).await)
-        })
-    }
-
-    /// Renames, stops or deletes an agent, named by its `AgentKey`, with an
-    /// `AgentAct`, both as JSON.
-    pub fn agent_act(&self, agent: Option<&str>, act: Option<&str>) -> u64 {
-        let agent: Option<AgentKey> = parse(agent);
-        let act: Option<AgentAct> = parse(act);
-        let app = self.app.clone();
-        self.act(async move {
-            let (Some(agent), Some(act)) = (agent, act) else {
-                return Answered::Err("the agent or the act is not readable".into());
-            };
-            Answered::from(app.agent_act(&agent, &act).await)
-        })
-    }
-
-    /// What deleting an agent does to its workspace, as the agent's host
-    /// previews it: `Unknown` when the host could not be asked, `null` when
-    /// the workspace stays.
-    pub fn delete_warning(&self, agent: Option<&str>) -> u64 {
-        let agent: Option<AgentKey> = parse(agent);
-        let app = self.app.clone();
-        self.act(async move {
-            let Some(agent) = agent else {
-                return Answered::Err("the agent is not readable".into());
-            };
-            Answered::Ok(app.delete_warning(&agent).await)
-        })
-    }
-
-    /// What a provider, by its id as a JSON string ("claude", "codex", an
-    /// ACP agent's), offers on a host with no agent running there.
-    pub fn host_catalogue(&self, host_id: Option<&str>, provider: Option<&str>) -> u64 {
-        let host_id: Option<Vec<u8>> = parse(host_id);
-        let provider: Option<String> = parse(provider);
-        let app = self.app.clone();
-        self.act(async move {
-            let Some(host_id) = host_id else {
-                return Answered::Err("the host id is not a byte array".into());
-            };
-            let Some(provider) = provider else {
-                return Answered::Err("the provider is not a provider id".into());
-            };
-            Answered::from(app.host_catalogue(&host_id, &provider).await)
-        })
+        self.start(async move { Answered::from(embedded.roster(id)) })
     }
 
     /// The app leaving (`false`) or returning to (`true`) the foreground.
-    pub fn set_foreground(&self, foreground: bool) {
+    fn set_foreground(&self, foreground: bool) {
         let _entered = self.shared.handle().enter();
         self.app.set_foreground(foreground);
     }
 
-    // --- the fleet ---------------------------------------------------------
-
-    /// The fleet whole as a JSON `FleetDelta`.
-    pub fn fleet_opening(&self) -> Option<String> {
-        json(&self.app.fleet_opening())
-    }
-
-    /// Lists a family's members under its root, or folds them away again.
-    pub fn fleet_toggle_family(&self, root: Option<&str>) {
-        let Some(root) = parse::<Vec<u8>>(root) else {
-            return;
-        };
-        self.app.toggle_family(&root);
+    /// Lists a family's members under its head, or folds them away again.
+    fn toggle_family(&self, head: &AgentKey) {
+        self.app.toggle_family(&head.agent);
         self.shared.outbox.redraw(self.fleet, 0);
     }
 
-    /// Narrows home's list to what a `FleetFilter`, as JSON, keeps.
-    pub fn fleet_filter(&self, filter: Option<&str>) {
-        let filter: ui_view::FleetFilter = parse(filter).unwrap_or_default();
+    /// Narrows home's list to what `filter` keeps.
+    fn filter(&self, filter: ui_view::FleetFilter) {
         self.app.set_filter(filter);
         self.shared.outbox.redraw(self.fleet, 0);
-    }
-
-    /// One agent's `FleetCard` as JSON, or `"null"` when not listed; `None`
-    /// when `agent` does not parse.
-    pub fn fleet_card(&self, agent: Option<&str>) -> Option<String> {
-        let agent: AgentKey = parse(agent)?;
-        json(&self.app.fleet_card(&agent))
-    }
-
-    /// The `FamilyHeader` over an agent's chat as JSON, or `"null"`; `None`
-    /// when `agent` does not parse.
-    pub fn fleet_family(&self, agent: Option<&str>) -> Option<String> {
-        let agent: AgentKey = parse(agent)?;
-        json(&self.app.family_header(&agent))
-    }
-
-    /// What settling an agent costs, as a JSON `SettleWarning`, or `"null"`
-    /// for an agent the fleet does not hold; `None` when `agent` does not
-    /// parse. Ask before settling when it cuts work short or ends a
-    /// conversation nothing resumes.
-    pub fn fleet_settle_warning(&self, agent: Option<&str>) -> Option<String> {
-        let agent: AgentKey = parse(agent)?;
-        json(&self.app.settle_warning(&agent))
     }
 
     /// Opens a chat on a fleet agent, named by its `AgentKey` as JSON: its

@@ -32,11 +32,16 @@ import sh.amux.values.Found
 import sh.amux.values.NewAgentChoices
 import sh.amux.values.NewAgentPick
 import sh.amux.values.OfferedModel
+import sh.amux.values.ProfileAct
+import sh.amux.values.ProfileRequest
 import sh.amux.values.ProfileView
 import sh.amux.values.Roster
 import sh.amux.values.RuntimeAct
 import sh.amux.values.StartConfig
 import sh.amux.values.StatelessRequest
+
+/** The fleet whole, as the app asks an open profile for it. */
+private val FLEET_OPENING: String = AmuxJson.json.encodeToString<ProfileRequest>(ProfileRequest.FleetOpening)
 
 class NativeBridgeJvmTest {
     private val isWindows: Boolean =
@@ -173,9 +178,9 @@ class NativeBridgeJvmTest {
                     val fleetId = NativeBridge.profileFleetId(profileHandle)
                     assertTrue("expected positive fleet id", fleetId > 0L)
 
-                    val openingJson = NativeBridge.fleetOpening(profileHandle)
+                    val openingJson = NativeBridge.profileRequest(profileHandle, FLEET_OPENING)
                     assertNotNull("fleetOpening should return JSON", openingJson)
-                    val fleetDelta = AmuxJson.json.decodeFromString<FleetDelta>(openingJson!!)
+                    val fleetDelta = Bridge.decodeAnswer<FleetDelta>(openingJson!!).getOrThrow()
                     val hosts = fleetDelta.hosts
                     assertNotNull("fleetOpening should include hosts", hosts)
                     assertTrue(
@@ -185,8 +190,9 @@ class NativeBridgeJvmTest {
                     assertNotNull("fleetOpening should include FleetView", fleetDelta.view)
 
                     // Exercise an async act routed through wake_fd + CoreLoop watcher.
+                    val rosterJson = AmuxJson.json.encodeToString<ProfileAct>(ProfileAct.Roster)
                     val rosterAnswerJson = loop.submitAct {
-                        NativeBridge.profileRoster(profileHandle)
+                        NativeBridge.profileAct(profileHandle, rosterJson)
                     }.get(10, TimeUnit.SECONDS)
                     val rosterEnvelope = AmuxJson.json.parseToJsonElement(rosterAnswerJson).jsonObject
                     val ok = rosterEnvelope["Ok"]
@@ -234,7 +240,10 @@ class NativeBridgeJvmTest {
                     NativeBridge.profileOpen(runtimeHandle, defaultProfile.id)
                 }
                 val fleetId = NativeBridge.profileFleetId(profileHandle)
-                assertNotNull("fleetOpening establishes delta baseline", NativeBridge.fleetOpening(profileHandle))
+                assertNotNull(
+                    "fleetOpening establishes delta baseline",
+                    NativeBridge.profileRequest(profileHandle, FLEET_OPENING),
+                )
                 val received = CompletableFuture<FleetDelta>()
                 loop.watchFleet(fleetId) { event ->
                     if (
@@ -424,7 +433,7 @@ class NativeBridgeJvmTest {
                     NativeBridge.profileOpen(runtimeHandle, defaultProfile.id)
                 }
                 val fleetId = NativeBridge.profileFleetId(profileHandle)
-                assertNotNull(NativeBridge.fleetOpening(profileHandle))
+                assertNotNull(NativeBridge.profileRequest(profileHandle, FLEET_OPENING))
 
                 it.watchFleet(fleetId) { event ->
                     if (event is FleetEvent.Fleet && !stopDurationMs.isDone) {
@@ -494,7 +503,7 @@ class NativeBridgeJvmTest {
                     NativeBridge.profileOpen(runtimeHandle, defaultProfile.id)
                 }
                 val fleetId = NativeBridge.profileFleetId(profileHandle)
-                assertNotNull(NativeBridge.fleetOpening(profileHandle))
+                assertNotNull(NativeBridge.profileRequest(profileHandle, FLEET_OPENING))
                 loop.watchFleet(fleetId) { event ->
                     if (event is FleetEvent.Fleet) {
                         throw IllegalStateException("listener failed")

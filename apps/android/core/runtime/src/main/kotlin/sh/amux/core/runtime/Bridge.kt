@@ -4,7 +4,6 @@ import java.util.logging.Level
 import java.util.logging.Logger
 import kotlin.reflect.typeOf
 import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -121,31 +120,6 @@ object Bridge {
             return Result.failure(RuntimeFailure("bridge answer carried neither Ok nor Err"))
         }
         val okElement = obj["Ok"]!!
-        return try {
-            Result.success(AmuxJson.json.decodeFromJsonElement<T>(okElement))
-        } catch (t: Throwable) {
-            Result.failure(RuntimeFailure("could not decode bridge answer: ${t.message}"))
-        }
-    }
-
-    internal inline fun <reified T> decodeNullableAnswer(raw: String): Result<T?> {
-        val obj = try {
-            AmuxJson.json.parseToJsonElement(raw) as? JsonObject
-        } catch (t: Throwable) {
-            return Result.failure(RuntimeFailure("unreadable bridge answer: ${t.message}"))
-        } ?: return Result.failure(RuntimeFailure("unreadable bridge answer"))
-
-        obj["Err"]?.let { errElement ->
-            val reason = (errElement as? JsonPrimitive)?.content ?: errElement.toString()
-            return Result.failure(RuntimeFailure(reason))
-        }
-        if ("Ok" !in obj) {
-            return Result.failure(RuntimeFailure("bridge answer carried neither Ok nor Err"))
-        }
-        val okElement = obj["Ok"]!!
-        if (okElement is JsonNull) {
-            return Result.success(null)
-        }
         return try {
             Result.success(AmuxJson.json.decodeFromJsonElement<T>(okElement))
         } catch (t: Throwable) {

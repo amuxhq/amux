@@ -197,7 +197,7 @@ final class AppModel {
                 // The steps arrive with a later step; the screens they open
                 // name this Mac by its settings.
                 await loadSettings()
-                opened.watchOnboarding()
+                opened.request(.watchOnboarding)
             case .failure(let error):
                 Self.log.error("open failed: \(error.description, privacy: .public)")
                 problem = error.description
@@ -268,7 +268,7 @@ final class AppModel {
     /// The open agent's parent and children.
     func family(_ agent: AgentKey) -> FamilyHeader? {
         _ = stores?.applied
-        return profile?.family(agent)
+        return profile?.request(.family(agent), as: FamilyHeader?.self).answer ?? nil
     }
 
     /// An agent's row: the sidebar's, or for a family's member, which the
@@ -280,7 +280,9 @@ final class AppModel {
     /// A member of a family, as a row: the runtime lists only heads.
     func member(_ agent: AgentKey) -> FleetRow? {
         _ = stores?.applied
-        guard let card = profile?.card(agent) else { return nil }
+        guard let card = profile?.request(.card(agent), as: FleetCard?.self).answer ?? nil else {
+            return nil
+        }
         return FleetRow(card: card, depth: 1, expanded: false, secondLine: .blank, loud: nil)
     }
 
@@ -290,7 +292,7 @@ final class AppModel {
         _ = stores?.applied
         var at = agent
         var seen: Set<AgentKey> = [agent]
-        while let parent = profile?.family(at)?.parent?.agent, seen.insert(parent).inserted {
+        while let parent = family(at)?.parent?.agent, seen.insert(parent).inserted {
             at = parent
         }
         return at == agent ? nil : at
@@ -445,18 +447,18 @@ final class AppModel {
     /// those Claude Code and Codex ran in lately. Nil before a profile and
     /// this Mac's entry are on hand.
     func folders() async -> Directories? {
-        guard let profile, let local = stores?.hosts.local?.hostId, let host = HostId(bytes: local)
-        else { return nil }
-        return try? await profile.directories(on: host, matching: "", limit: 200).get()
+        guard let profile, let local = stores?.hosts.local?.hostId else { return nil }
+        return try? await profile.act(
+            .directories(hostId: local, query: "", limit: 200), as: Directories.self
+        ).get()
     }
 
     /// Pins a folder among this Mac's repositories, or unpins it; answers
     /// why it did not take, or nil once it did. The entry says the change.
     @discardableResult
     func pin(_ path: String, pinned: Bool) async -> String? {
-        guard let profile, let local = stores?.hosts.local?.hostId, let host = HostId(bytes: local)
-        else { return "amux isn’t running" }
-        switch await profile.pinFolder(path, on: host, pinned: pinned) {
+        guard let profile, let local = stores?.hosts.local?.hostId else { return "amux isn’t running" }
+        switch await profile.act(.pinFolder(hostId: local, path: path, pinned: pinned), as: Nothing.self) {
         case .success: return nil
         case .failure(let error):
             Self.log.error("pin: \(error.description, privacy: .public)")

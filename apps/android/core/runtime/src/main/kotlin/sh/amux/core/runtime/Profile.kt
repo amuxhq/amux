@@ -4,25 +4,10 @@ import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.encodeToString
-import sh.amux.values.AgentAct
 import sh.amux.values.AgentKey
-import sh.amux.values.Catalogue
-import sh.amux.values.DeleteWarning
-import sh.amux.values.Directories
-import sh.amux.values.FamilyHeader
-import sh.amux.values.FleetCard
-import sh.amux.values.FleetDelta
-import sh.amux.values.FleetFilter
-import sh.amux.values.NewAgent
-import sh.amux.values.OnboardingAnswer
-import sh.amux.values.OnboardingState
-import sh.amux.values.PairRequest
-import sh.amux.values.PairingWindowView
-import sh.amux.values.PendingPair
+import sh.amux.values.ProfileAct
+import sh.amux.values.ProfileRequest
 import sh.amux.values.ReportSent
-import sh.amux.values.Roster
-import sh.amux.values.SignInAnswer
-import sh.amux.values.SignInOfferOutcome
 
 /**
  * One open profile's fleet and chats on [Runtime].
@@ -58,134 +43,40 @@ class Profile internal constructor(
         if (open) body(handle) else closed
     }
 
-    // --- Fleet -------------------------------------------------------------
+    // --- Requests ----------------------------------------------------------
 
-    fun fleetOpening(): FleetDelta = withOpen(FleetDelta(hosts = null, view = null)) { live ->
-        val raw = NativeBridge.fleetOpening(live) ?: return@withOpen FleetDelta(hosts = null, view = null)
-        Bridge.decodeNullable<FleetDelta>(raw) ?: FleetDelta(hosts = null, view = null)
-    }
+    /**
+     * Asks the profile or its fleet something it answers at once: the
+     * case's answer (`ProfileRequest` says each, `Unit` for most), or why
+     * there is none, as once the profile has closed.
+     */
+    inline fun <reified T> request(request: ProfileRequest): Result<T> =
+        Bridge.reply(AmuxJson.json.encodeToString(request), ::requestRaw)
 
-    fun toggleFamily(head: AgentKey) {
-        val rootJson = AmuxJson.json.encodeToString(head.agent)
-        withOpen(Unit) { live -> NativeBridge.fleetToggleFamily(live, rootJson) }
-    }
+    /**
+     * Starts an act on the core thread and suspends until a later step hands
+     * over its answer, after what it moved in the fleet: the case's answer
+     * (`ProfileAct` says each), or why there is none.
+     */
+    suspend inline fun <reified T> act(act: ProfileAct): Result<T> =
+        actRaw(AmuxJson.json.encodeToString(act)).fold({ Bridge.decodeAnswer(it) }, { Result.failure(it) })
 
-    fun filter(filter: FleetFilter) {
-        val filterJson = AmuxJson.json.encodeToString(filter)
-        withOpen(Unit) { live -> NativeBridge.fleetFilter(live, filterJson) }
-    }
+    @PublishedApi
+    internal fun requestRaw(json: String): String? =
+        withOpen(CoreLoop.STOPPED_ANSWER) { live -> NativeBridge.profileRequest(live, json) }
 
-    fun setForeground(foreground: Boolean) {
-        withOpen(Unit) { live -> NativeBridge.profileSetForeground(live, foreground) }
-    }
+    @PublishedApi
+    internal suspend fun actRaw(json: String): Result<String> = ticketed { live -> NativeBridge.profileAct(live, json) }
 
-    fun card(agent: AgentKey): FleetCard? {
-        val agentJson = AmuxJson.json.encodeToString(agent)
-        return withOpen(null) { live ->
-            NativeBridge.fleetCard(live, agentJson)?.let { Bridge.decodeNullable<FleetCard>(it) }
-        }
-    }
-
-    fun family(agent: AgentKey): FamilyHeader? {
-        val agentJson = AmuxJson.json.encodeToString(agent)
-        return withOpen(null) { live ->
-            NativeBridge.fleetFamily(live, agentJson)?.let { Bridge.decodeNullable<FamilyHeader>(it) }
-        }
-    }
-
-    // --- Pairing & Roster --------------------------------------------------
-
-    suspend fun beginPair(request: PairRequest): Result<PendingPair> {
-        val requestJson = AmuxJson.json.encodeToString(request)
-        return act { live -> NativeBridge.profileBeginPair(live, requestJson) }
-    }
-
-    suspend fun confirmPair(pending: PendingPair): Result<Unit> {
-        val tokenJson = AmuxJson.json.encodeToString(pending.token)
-        return actUnit { live -> NativeBridge.profileConfirmPair(live, tokenJson) }
-    }
-
-    suspend fun abandonPair(pending: PendingPair): Result<Unit> {
-        val tokenJson = AmuxJson.json.encodeToString(pending.token)
-        return actUnit { live -> NativeBridge.profileAbandonPair(live, tokenJson) }
-    }
-
-    suspend fun offerSignIn(host: HostId): Result<Unit> {
-        val hostJson = AmuxJson.json.encodeToString(host.bytes)
-        return actUnit { live -> NativeBridge.profileOfferSignIn(live, hostJson) }
-    }
-
-    suspend fun answerSignInOffer(hostId: List<Int>, accept: Boolean): Result<SignInOfferOutcome> {
-        val answerJson = AmuxJson.json.encodeToString(SignInAnswer(hostId = hostId, accept = accept))
-        return act { live -> NativeBridge.profileAnswerSignInOffer(live, answerJson) }
-    }
-
-    fun watchOnboarding() {
-        withOpen(Unit) { live -> NativeBridge.profileWatchOnboarding(live) }
-    }
-
-    suspend fun answerOnboarding(answer: OnboardingAnswer): Result<OnboardingState> {
-        val answerJson = AmuxJson.json.encodeToString(answer)
-        return act { live -> NativeBridge.profileAnswerOnboarding(live, answerJson) }
-    }
-
-    suspend fun openPairing(ttlSeconds: Long = 0L): Result<PairingWindowView> =
-        act { live -> NativeBridge.profileOpenPairing(live, ttlSeconds) }
-
-    suspend fun closePairing(): Result<Unit> =
-        actUnit { live -> NativeBridge.profileClosePairing(live) }
-
-    suspend fun unpair(host: HostId): Result<Unit> {
-        val hostJson = AmuxJson.json.encodeToString(host.bytes)
-        return actUnit { live -> NativeBridge.profileUnpair(live, hostJson) }
-    }
-
-    suspend fun roster(): Result<Roster> = act { live -> NativeBridge.profileRoster(live) }
-
-    // --- Reports & Diagnostics ---------------------------------------------
-
-    suspend fun dump(reason: String): Result<String> =
-        act { live -> NativeBridge.profileDump(live, reason) }
-
+    /**
+     * Writes a person's report around the dump [upload] names and sends it
+     * to the profile's account. A call of its own, not a `ProfileAct`: the
+     * frame crosses as bytes, as an attachment's do.
+     */
     override suspend fun submitReport(upload: ReportUpload): Result<ReportSent> =
-        act { live ->
+        ticketed { live ->
             NativeBridge.profileSubmitReport(live, upload.path, upload.header, upload.frame)
-        }
-
-    // --- Agents ------------------------------------------------------------
-
-    suspend fun createAgent(agent: NewAgent): Result<AgentKey> {
-        val agentJson = AmuxJson.json.encodeToString(agent)
-        return act { live -> NativeBridge.profileCreateAgent(live, agentJson) }
-    }
-
-    /** What an agent, by the id the host lists it by, offers on a host with no agent running there. */
-    suspend fun hostCatalogue(host: HostId, provider: String): Result<Catalogue> {
-        val hostJson = AmuxJson.json.encodeToString(host.bytes)
-        val providerJson = AmuxJson.json.encodeToString(provider)
-        return act { live -> NativeBridge.profileHostCatalogue(live, hostJson, providerJson) }
-    }
-
-    suspend fun directories(host: HostId, query: String, limit: Int): Result<Directories> {
-        val hostJson = AmuxJson.json.encodeToString(host.bytes)
-        return act { live -> NativeBridge.profileDirectories(live, hostJson, query, limit) }
-    }
-
-    suspend fun pinFolder(host: HostId, path: String, pinned: Boolean): Result<Unit> {
-        val hostJson = AmuxJson.json.encodeToString(host.bytes)
-        return actUnit { live -> NativeBridge.profilePinFolder(live, hostJson, path, pinned) }
-    }
-
-    suspend fun act(act: AgentAct, agent: AgentKey): Result<Unit> {
-        val agentJson = AmuxJson.json.encodeToString(agent)
-        val actJson = AmuxJson.json.encodeToString(act)
-        return actUnit { live -> NativeBridge.profileAgentAct(live, agentJson, actJson) }
-    }
-
-    suspend fun deleteWarning(agent: AgentKey): Result<DeleteWarning?> {
-        val agentJson = AmuxJson.json.encodeToString(agent)
-        return actNullable { live -> NativeBridge.profileDeleteWarning(live, agentJson) }
-    }
+        }.fold({ Bridge.decodeAnswer(it) }, { Result.failure(it) })
 
     // --- Chats -------------------------------------------------------------
 
@@ -224,40 +115,11 @@ class Profile internal constructor(
 
     // --- Internal act helpers ----------------------------------------------
 
-    private suspend inline fun <reified T> act(
-        noinline start: (Long) -> Long,
-    ): Result<T> {
-        val raw = try {
-            loop.awaitAct { withOpen(0L, start) }
-        } catch (c: CancellationException) {
-            throw c
-        } catch (t: Throwable) {
-            return Result.failure(RuntimeFailure(t.failureDescription))
-        }
-        return Bridge.decodeAnswer(raw)
-    }
-
-    private suspend inline fun <reified T> actNullable(
-        noinline start: (Long) -> Long,
-    ): Result<T?> {
-        val raw = try {
-            loop.awaitAct { withOpen(0L, start) }
-        } catch (c: CancellationException) {
-            throw c
-        } catch (t: Throwable) {
-            return Result.failure(RuntimeFailure(t.failureDescription))
-        }
-        return Bridge.decodeNullableAnswer(raw)
-    }
-
-    private suspend fun actUnit(start: (Long) -> Long): Result<Unit> {
-        val raw = try {
-            loop.awaitAct { withOpen(0L, start) }
-        } catch (c: CancellationException) {
-            throw c
-        } catch (t: Throwable) {
-            return Result.failure(RuntimeFailure(t.failureDescription))
-        }
-        return Bridge.decodeUnitAnswer(raw)
+    private suspend fun ticketed(start: (Long) -> Long): Result<String> = try {
+        Result.success(loop.awaitAct { withOpen(0L, start) })
+    } catch (c: CancellationException) {
+        throw c
+    } catch (t: Throwable) {
+        Result.failure(RuntimeFailure(t.failureDescription))
     }
 }

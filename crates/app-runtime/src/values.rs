@@ -886,6 +886,121 @@ pub enum RuntimeAct {
     WebSignInLink { profile: String, path: String },
 }
 
+/// A request on an open profile or its fleet that answers at once
+/// (`amux_profile_request`), as `{"Ok": answer}` or `{"Err": reason}`; each
+/// case says its answer.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub enum ProfileRequest {
+    /// The fleet whole: home's sections, each family placed by its loudest
+    /// member, with the members of the families `ToggleFamily` opened listed
+    /// under their heads, narrowed by the last `Filter`; and every host,
+    /// this device first. Every step after it hands over what moved since.
+    /// A `FleetDelta`.
+    FleetOpening,
+    /// Lists a family's members under its head, or folds them away again;
+    /// the next step hands over the list as it then stands. Null.
+    ToggleFamily(AgentKey),
+    /// Narrows home's list to what a filter keeps (the default keeps every
+    /// agent); the next step hands over the list as it then stands. Null.
+    Filter(ui_view::FleetFilter),
+    /// One agent's card, whether or not home lists it as a row (a folded
+    /// family's members have cards too): a `FleetCard`, or null for an
+    /// agent the fleet does not hold.
+    Card(AgentKey),
+    /// The family around an agent's chat, its parent and its children: a
+    /// `FamilyHeader`, or null.
+    Family(AgentKey),
+    /// What settling an agent costs, by the shared rule: whether to ask
+    /// first and what to say. A `SettleWarning`, or null for an agent the
+    /// fleet does not hold.
+    SettleWarning(AgentKey),
+    /// The app leaving (false) or returning to (true) the foreground: every
+    /// agent's stream closes, or reopens, and open chats catch up when it
+    /// does. Null.
+    SetForeground(bool),
+    /// Follows the profile's setting up: the next step hands over the steps
+    /// as the daemon keeps them, and every step after one that moved them
+    /// does, until the profile closes. Following twice changes nothing.
+    /// Null.
+    WatchOnboarding,
+}
+
+/// A request on an open profile whose answer comes back from a later step
+/// (`amux_profile_act`): the call returns a ticket at once, and the step
+/// hands over `{"Ok": answer}` or `{"Err": reason}` under it, after what the
+/// act moved in the fleet. Each case says its answer. Hosts are named by
+/// their id's bytes.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub enum ProfileAct {
+    /// Writes a dump of the profile with the fleet's part and the record of
+    /// every chat on screen, saying why it was taken: the one bundle,
+    /// whether it is then saved or sent with a person's report. The
+    /// bundle's directory.
+    Dump { reason: String },
+    /// Reaches and authenticates a machine; nothing is trusted until
+    /// `ConfirmPair`. A `PendingPair`.
+    BeginPair(PairRequest),
+    /// Trusts the machine a pending pairing reached, by its token. Null.
+    ConfirmPair { token: Vec<u8> },
+    /// Turns away the machine a pending pairing reached, by its token.
+    /// Null.
+    AbandonPair { token: Vec<u8> },
+    /// Offers a paired machine this profile's account: the person here
+    /// consents for that machine, and the offer stands until it answers.
+    /// Null.
+    OfferSignIn { host_id: Vec<u8> },
+    /// Answers a paired machine's offer of its account. A
+    /// `SignInOfferOutcome`: accepting signs this profile in to that account
+    /// and answers it signed in, with the profile list moving too;
+    /// declining ends the offer; accepting while the offering machine cannot
+    /// be reached says so, and the offer stays in the profile's list while
+    /// it still stands.
+    AnswerSignInOffer(SignInAnswer),
+    /// Tells the daemon what the person did with setting up this profile,
+    /// counted for this app: the `OnboardingState` after it.
+    AnswerOnboarding(OnboardingAnswer),
+    /// Opens a pairing window that takes the PIN or the QR code's secret,
+    /// for `ttl_seconds` (0 for the daemon's own), closing any window open
+    /// first, and follows its status: every step after it moved hands over
+    /// a `PairingStatusView` until `ClosePairing`. A `PairingWindowView`.
+    OpenPairing { ttl_seconds: u64 },
+    /// Closes the profile's pairing window and stops following it. Null.
+    ClosePairing,
+    /// Stops trusting a paired machine, telling it so where it can be
+    /// reached. Null.
+    Unpair { host_id: Vec<u8> },
+    /// This device's identity in the profile and the machines it trusts: a
+    /// `Roster`. Only an installation hosted here has one.
+    Roster,
+    /// Starts an agent: its `AgentKey`.
+    CreateAgent(NewAgent),
+    /// Where a host offers to start an agent, matching `query` (everything
+    /// when it is empty), at most `limit` of each kind: a `Directories`.
+    Directories {
+        host_id: Vec<u8>,
+        query: String,
+        limit: u32,
+    },
+    /// Pins a folder among a host's repositories, or unpins it; the host's
+    /// entry says the change once it has made it. Null.
+    PinFolder {
+        host_id: Vec<u8>,
+        path: String,
+        pinned: bool,
+    },
+    /// Renames, settles, pins or deletes an agent. Null.
+    AgentAct { agent: AgentKey, act: AgentAct },
+    /// What deleting an agent does to its workspace, as its host previews
+    /// it: a `DeleteWarning` (`Unknown` when the host could not be asked),
+    /// or null when the workspace stays.
+    DeleteWarning(AgentKey),
+    /// What an agent program, by the id the host lists it by, offers on a
+    /// host with no agent running there: a `Catalogue`.
+    HostCatalogue { host_id: Vec<u8>, provider: String },
+}
+
 /// A change to the review open on a chat, made at the agent's host, all of
 /// a call's changes or none.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

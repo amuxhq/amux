@@ -122,6 +122,8 @@ pub fn definitions() -> Map<String, Value> {
         app_runtime::values::StatelessRequest,
         app_runtime::values::RuntimeRequest,
         app_runtime::values::RuntimeAct,
+        app_runtime::values::ProfileRequest,
+        app_runtime::values::ProfileAct,
         app_runtime::values::UsageEvent,
         app_runtime::values::ReportSent,
     );

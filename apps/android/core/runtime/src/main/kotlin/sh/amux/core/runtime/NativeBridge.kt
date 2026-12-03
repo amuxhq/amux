@@ -73,78 +73,25 @@ object NativeBridge {
 
     @JvmStatic external fun profileFleetId(handle: Long): Long
 
-    @JvmStatic external fun profileDump(handle: Long, reason: String): Long
+    /**
+     * A `ProfileRequest` as JSON, answered at once as `{"Ok": answer}` or
+     * `{"Err": reason}`.
+     */
+    @JvmStatic external fun profileRequest(handle: Long, requestJson: String): String?
 
+    /**
+     * Starts a `ProfileAct` given as JSON; its answer arrives in a later step
+     * under the ticket returned. Ticket `0` means the profile has closed.
+     */
+    @JvmStatic external fun profileAct(handle: Long, actJson: String): Long
+
+    /** Writes and sends a person's report; the frame crosses as bytes, so it is not a `ProfileAct`. */
     @JvmStatic external fun profileSubmitReport(
         handle: Long,
         dumpPath: String,
         header: ByteArray,
         frame: ByteArray,
     ): Long
-
-    @JvmStatic external fun profileBeginPair(handle: Long, requestJson: String): Long
-
-    @JvmStatic external fun profileOfferSignIn(handle: Long, hostIdJson: String): Long
-
-    @JvmStatic external fun profileAnswerSignInOffer(handle: Long, answerJson: String): Long
-
-    @JvmStatic external fun profileWatchOnboarding(handle: Long)
-
-    @JvmStatic external fun profileAnswerOnboarding(handle: Long, answerJson: String): Long
-
-    @JvmStatic external fun profileOpenPairing(handle: Long, ttlSeconds: Long): Long
-
-    @JvmStatic external fun profileClosePairing(handle: Long): Long
-
-    @JvmStatic external fun profileConfirmPair(handle: Long, tokenJson: String): Long
-
-    @JvmStatic external fun profileAbandonPair(handle: Long, tokenJson: String): Long
-
-    @JvmStatic external fun profileUnpair(handle: Long, hostIdJson: String): Long
-
-    @JvmStatic external fun profileRoster(handle: Long): Long
-
-    @JvmStatic external fun profileCreateAgent(handle: Long, agentJson: String): Long
-
-    @JvmStatic external fun profileDirectories(
-        handle: Long,
-        hostIdJson: String,
-        query: String,
-        limit: Int,
-    ): Long
-
-    @JvmStatic external fun profilePinFolder(
-        handle: Long,
-        hostIdJson: String,
-        path: String,
-        pinned: Boolean,
-    ): Long
-
-    @JvmStatic external fun profileAgentAct(
-        handle: Long,
-        agentJson: String,
-        actJson: String,
-    ): Long
-
-    @JvmStatic external fun profileDeleteWarning(handle: Long, agentJson: String): Long
-
-    @JvmStatic external fun profileHostCatalogue(
-        handle: Long,
-        hostIdJson: String,
-        providerJson: String,
-    ): Long
-
-    @JvmStatic external fun profileSetForeground(handle: Long, foreground: Boolean)
-
-    @JvmStatic external fun fleetOpening(handle: Long): String?
-
-    @JvmStatic external fun fleetToggleFamily(handle: Long, rootJson: String)
-
-    @JvmStatic external fun fleetFilter(handle: Long, filterJson: String)
-
-    @JvmStatic external fun fleetCard(handle: Long, agentJson: String): String?
-
-    @JvmStatic external fun fleetFamily(handle: Long, agentJson: String): String?
 
     // --- sessions / chats --------------------------------------------------
 

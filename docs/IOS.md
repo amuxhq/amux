@@ -362,12 +362,12 @@ that computer from anywhere. A paired machine can offer its account: the
 runtime lists standing offers in each step (`sign_in_offers`), and the shell
 raises a sheet over the tab, "Sign in as ada@example.com?", saying which
 machine offers it. **Sign In** answers yes
-(`amux_profile_answer_sign_in_offer`), which signs the phone in with a token
+(`ProfileAct::AnswerSignInOffer`), which signs the phone in with a token
 of its own; **Not Now** turns it down and the offer ends. When the offering
 machine is away, the sheet says to open amux there and try again, and the
 offer stands. It works the other way too: a signed-in phone that just paired a
 machine that says it is signed out asks "Sign in laptop as ada@example.com
-too?" and offers its account on yes (`amux_profile_offer_sign_in`). Pairing
+too?" and offers its account on yes (`ProfileAct::OfferSignIn`). Pairing
 stays the only trust decision; the offer only adds the relay as a route, with
 the account's address in front of the person deciding.
 

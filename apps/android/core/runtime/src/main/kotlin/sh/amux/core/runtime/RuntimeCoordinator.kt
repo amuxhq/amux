@@ -16,6 +16,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import sh.amux.values.Bearer
 import sh.amux.values.Found
+import sh.amux.values.ProfileRequest
 import sh.amux.values.ProfileView
 import sh.amux.values.RuntimeAct
 import sh.amux.values.RuntimeRequest
@@ -437,7 +438,7 @@ class RuntimeCoordinator(
         val activeRuntime = runtime ?: return
         val isActive = _state.value.active
         activeRuntime.request<Unit>(RuntimeRequest.ListSources(profile = if (isActive) registry.profile else null))
-        profile?.setForeground(isActive)
+        profile?.request<Unit>(ProfileRequest.SetForeground(isActive))
     }
 
     private fun closeProfile() {

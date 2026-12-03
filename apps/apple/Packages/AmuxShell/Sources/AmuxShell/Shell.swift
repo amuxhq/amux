@@ -552,7 +552,7 @@ private struct ChatPage: View {
         let name = row?.name ?? model?.frame?.name ?? agent.description
         // The card counts what a close cuts on hosts this phone cannot see; a
         // folded family's member has one though home lists no row for it.
-        let card = row?.card ?? stores.profile?.card(agent)
+        let card = row?.card ?? stores.profile?.request(.card(agent), as: FleetCard?.self).answer ?? nil
         let subject = ChatSubject(
             name: name.isEmpty ? agent.description : name,
             host: host?.name ?? row?.hostName ?? "",
@@ -566,9 +566,10 @@ private struct ChatPage: View {
             filing: card?.filing ?? .open,
             topLevel: card?.topLevel ?? true,
             native: card?.native ?? false,
-            settle: stores.profile?.settleWarning(agent),
+            settle: stores.settleWarning(agent),
             provider: card?.providerName ?? "")
-        return Standing(subject: subject, family: stores.profile?.family(agent), listed: row != nil)
+        let family = stores.profile?.request(.family(agent), as: FamilyHeader?.self).answer ?? nil
+        return Standing(subject: subject, family: family, listed: row != nil)
     }
 
     private func act(_ action: ChatAction) {

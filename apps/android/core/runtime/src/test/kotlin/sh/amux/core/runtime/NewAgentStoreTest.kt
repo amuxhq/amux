@@ -37,6 +37,7 @@ import sh.amux.values.Offline
 import sh.amux.values.Platform
 import sh.amux.values.Reach
 import sh.amux.values.RouteKind
+import sh.amux.values.RowState
 import sh.amux.values.SecondLine
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -200,6 +201,7 @@ class NewAgentStoreTest {
             provider = if (kind == Kind.Codex) "codex" else "claude",
             providerName = if (kind == Kind.Codex) "Codex" else "Claude",
             attention = Attention.Idle,
+            state = RowState.Idle,
             cwd = cwd,
             phaseSinceMs = phaseSinceMs,
             host = "desk",

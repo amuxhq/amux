@@ -25,6 +25,7 @@ import sh.amux.values.Offline
 import sh.amux.values.Reach
 import sh.amux.values.RelayLink
 import sh.amux.values.RouteKind
+import sh.amux.values.RowState
 import sh.amux.values.SecondLine
 import sh.amux.values.SectionKind
 import sh.amux.values.WorkspaceGoes
@@ -72,6 +73,7 @@ class FleetStoreTest {
             provider = "claude",
             providerName = "Claude",
             attention = Attention.Working,
+            state = RowState.Working,
             cwd = "/repo",
             phaseSinceMs = phaseSinceMs,
             host = "desk",

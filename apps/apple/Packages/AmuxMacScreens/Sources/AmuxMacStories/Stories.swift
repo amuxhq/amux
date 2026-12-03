@@ -159,17 +159,31 @@ public enum Stories {
     private static func card(
         _ number: UInt8, _ name: String, on host: String, _ attention: Attention, cwd: String = "/src/amux",
         filing: Filing = .open, children: UInt32 = 0, ago: Int64 = 0, exit: ExitCause? = nil,
-        branch: String = "main", reach: Reach = .online(.direct), agent: HostProvider = agents[0]
+        branch: String = "main", reach: Reach = .online(.direct), state: RowState? = nil,
+        agent: HostProvider = agents[0]
     ) -> FleetCard {
         FleetCard(
             agent: AgentKey(host: host == machine ? Array(repeating: 1, count: 16) : elsewhere, agent: Array(repeating: number, count: 16)),
             name: name, handle: name, kind: (["claude": .claude, "codex": .codex] as [String: Kind])[agent.provider] ?? .acp,
             provider: agent.provider, providerName: agent.name,
-            attention: attention, cwd: home(cwd),
+            attention: attention, state: state ?? live(attention, exit: exit, filing: filing), cwd: home(cwd),
             phaseSinceMs: Int64(Date.now.timeIntervalSince1970 * 1000) - ago * 1000,
             host: host, hostReach: reach, children: children, familyAttention: attention,
             members: children + 1, descendants: children, backgroundJobs: 0, closeHeld: false, filing: filing,
             topLevel: true, native: false, branch: branch, exitCause: exit, repository: repository(cwd))
+    }
+
+    /// The state the runtime gives an agent on a reachable host.
+    private static func live(_ attention: Attention, exit: ExitCause?, filing: Filing) -> RowState {
+        switch attention {
+        case .needsYou: return .needsYou
+        case .working: return .working
+        case .starting: return .starting
+        case .idle: return .idle
+        case .exited:
+            if case .failed = exit { return .exited(exit ?? .ended) }
+            return filing == .closed ? .settled : .exited(exit ?? .ended)
+        }
     }
 
     /// The repository the runtime would name for a folder under /src, as if
@@ -226,7 +240,7 @@ public enum Stories {
                 step("cargo build -p amux-ui")),
             row(card(4, "Review the store migration", on: "build-box", .idle, cwd: "/src/amuxcloud", ago: 7_200, agent: agents[2]),
                 .lastSaid("The migration is safe; two nits inside.")),
-            row(card(7, "Profile the phone build", on: "studio", .working, cwd: "/src/amux", ago: 1_800, branch: "phone-profile", reach: .away),
+            row(card(7, "Profile the phone build", on: "studio", .working, cwd: "/src/amux", ago: 1_800, branch: "phone-profile", reach: .away, state: .hostAway),
                 step("Recording a trace")),
             row(card(5, "Bump the toolchain", on: machine, .exited, ago: 86_400, exit: .failed("rustup was not found")),
                 .exited(.failed("rustup was not found"))),

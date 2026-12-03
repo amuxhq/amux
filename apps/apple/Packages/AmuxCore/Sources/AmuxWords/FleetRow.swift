@@ -7,6 +7,8 @@ extension FleetRow: Identifiable {
     public var id: AgentKey { card.agent }
     public var name: String { card.name.isEmpty ? "agent" : card.name }
     public var attention: Attention { card.attention }
+    /// What the row says about the agent, as the runtime decided it.
+    public var state: RowState { card.state }
     public var children: Int { Int(card.children) }
     public var hostName: String { card.host }
     /// How this phone reaches the agent's host.

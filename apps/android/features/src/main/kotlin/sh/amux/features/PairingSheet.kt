@@ -58,8 +58,8 @@ import sh.amux.values.HostView
 import sh.amux.values.PendingPair
 import sh.amux.values.Reach
 import sh.amux.values.RouteKind
+import sh.amux.values.RowState
 import sh.amux.words.Elapsed
-import sh.amux.words.RowState
 
 /**
  * M3 [ModalBottomSheet] presenting the two-step pairing flow (PIN code entry

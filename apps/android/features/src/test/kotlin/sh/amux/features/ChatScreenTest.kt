@@ -52,6 +52,7 @@ import sh.amux.values.Offline
 import sh.amux.values.Overview
 import sh.amux.values.PhaseView
 import sh.amux.values.Placement
+import sh.amux.values.RowState
 import sh.amux.values.TurnEnding
 import sh.amux.values.TurnLine
 import sh.amux.values.Reach
@@ -158,6 +159,7 @@ class ChatScreenTest {
         provider = "claude",
         providerName = "Claude",
         attention = attention,
+        state = if (attention == Attention.NeedsYou) RowState.NeedsYou else RowState.Working,
         cwd = "/Users/ada/source/amux",
         phaseSinceMs = 1_000L,
         host = "desk",

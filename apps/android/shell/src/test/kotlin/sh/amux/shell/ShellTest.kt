@@ -139,6 +139,7 @@ import sh.amux.values.Roster
 import sh.amux.values.RouteKind
 import sh.amux.values.Row
 import sh.amux.values.RowKind
+import sh.amux.values.RowState
 import sh.amux.values.SecondLine
 import sh.amux.values.SectionKind
 import sh.amux.values.Segment
@@ -396,6 +397,7 @@ class ShellTest {
                 provider = "claude",
                 providerName = "Claude",
                 attention = Attention.Idle,
+                state = RowState.Idle,
                 cwd = "/Users/ada/source/amux",
                 phaseSinceMs = 1_000L,
                 host = "desk",
@@ -551,6 +553,7 @@ class ShellTest {
             provider = "claude",
             providerName = "Claude",
             attention = Attention.Idle,
+            state = RowState.Idle,
             cwd = "/Users/ada/source/amux",
             phaseSinceMs = 1_000L,
             host = "desk",

@@ -95,7 +95,7 @@ import sh.amux.design.AmuxHairline
 import sh.amux.design.AmuxPanel
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
-import sh.amux.words.RowState
+import sh.amux.values.RowState
 
 /**
  * Local test tags for [ReportOfferBanner], [ReportOverlay], and [ReportOverlayContent].

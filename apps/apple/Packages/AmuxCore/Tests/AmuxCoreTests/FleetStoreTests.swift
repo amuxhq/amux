@@ -8,6 +8,17 @@ enum Cards {
     static let desk = HostId(UUID(uuidString: "00000000-0000-0000-0000-00000000de5c")!)
     static let now = Date(timeIntervalSince1970: 1_800_000_000)
 
+    /// The state the runtime gives an agent on a reachable host.
+    static func live(_ attention: Attention) -> RowState {
+        switch attention {
+        case .needsYou: .needsYou
+        case .working: .working
+        case .starting: .starting
+        case .idle: .idle
+        case .exited: .exited(.ended)
+        }
+    }
+
     static func key(_ index: Int, on host: HostId = desk) -> AgentKey {
         AgentKey(host: host, agent: UUID(uuidString: String(
             format: "00000000-0000-0000-0000-%012d", index))!)
@@ -18,13 +29,13 @@ enum Cards {
         depth: UInt32 = 0, children: UInt32 = 0, family: Attention? = nil,
         members: UInt32 = 1, expanded: Bool = false, loud: LoudMember? = nil,
         kind: Kind = .claude, provider: String? = nil, reach: Reach = .online(.direct), host: HostId = desk,
-        filing: Filing = .open
+        filing: Filing = .open, state: RowState? = nil
     ) -> FleetRow {
         FleetRow(
             card: FleetCard(
                 agent: key(index, on: host), name: name, handle: name, kind: kind, provider: provider ?? (kind == .codex ? "codex" : "claude"),
                 providerName: provider ?? (kind == .codex ? "Codex" : "Claude"),
-                attention: attention,
+                attention: attention, state: state ?? live(attention),
                 cwd: "/Users/pat/source/\(name)",
                 phaseSinceMs: Int64(now.addingTimeInterval(-60 * minutesAgo)
                     .timeIntervalSince1970 * 1000),

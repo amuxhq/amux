@@ -12,9 +12,9 @@ import sh.amux.values.Filing
 import sh.amux.values.FleetCard
 import sh.amux.values.FleetRow
 import sh.amux.values.Kind
-import sh.amux.values.Offline
 import sh.amux.values.Reach
 import sh.amux.values.RouteKind
+import sh.amux.values.RowState
 import sh.amux.values.SecondLine
 import java.time.Instant
 
@@ -24,8 +24,7 @@ class RowStateTest {
 
     private fun row(
         attention: Attention,
-        kind: Kind = Kind.Claude,
-        reach: Reach = Reach.Online(RouteKind.Direct),
+        state: RowState,
         exitCause: ExitCause? = null,
         filing: Filing = Filing.Open,
         native: Boolean = false,
@@ -37,14 +36,15 @@ class RowStateTest {
             agent = AgentKey(host = hostBytes, agent = agentBytes),
             name = name,
             handle = name,
-            kind = kind,
-            provider = if (kind == Kind.Codex) "codex" else "claude",
-            providerName = if (kind == Kind.Codex) "Codex" else "Claude",
+            kind = Kind.Claude,
+            provider = "claude",
+            providerName = "Claude",
             attention = attention,
+            state = state,
             cwd = "~/src/amux",
             phaseSinceMs = phaseSinceMs,
             host = "Studio.local",
-            hostReach = reach,
+            hostReach = Reach.Online(RouteKind.Direct),
             children = 0,
             familyAttention = attention,
             members = 1,
@@ -65,75 +65,46 @@ class RowStateTest {
     )
 
     @Test
-    fun eachAttentionSpeaksInWords() {
-        assertEquals(RowState.Working, RowState.of(row(Attention.Working)))
-        assertEquals("Working", RowState.of(row(Attention.Working)).word)
-        assertEquals("Starting", RowState.of(row(Attention.Starting)).word)
-        assertEquals("Idle", RowState.of(row(Attention.Idle)).word)
-        assertEquals("Finished", RowState.of(row(Attention.Exited, exitCause = ExitCause.Finished)).word)
-        assertNull(RowState.of(row(Attention.Exited, exitCause = ExitCause.Finished)).elaboration)
-        assertEquals("Stopped", RowState.of(row(Attention.Exited, exitCause = ExitCause.Ended)).word)
-        assertEquals("Ended", RowState.of(row(Attention.Exited, exitCause = ExitCause.Failed("Claude exited: code 1"))).word)
-        assertNull(RowState.of(row(Attention.Exited, exitCause = ExitCause.Failed("code 1"))).elaboration)
+    fun eachStateSpeaksInWords() {
+        assertEquals("Working", RowState.Working.word("Studio"))
+        assertEquals("Starting", RowState.Starting.word("Studio"))
+        assertEquals("Idle", RowState.Idle.word("Studio"))
+        assertEquals("Finished", RowState.Exited(ExitCause.Finished).word("Studio"))
+        assertNull(RowState.Exited(ExitCause.Finished).elaboration)
+        assertEquals("Stopped", RowState.Exited(ExitCause.Ended).word("Studio"))
+        assertEquals("Ended", RowState.Exited(ExitCause.Failed("Claude exited: code 1")).word("Studio"))
+        assertNull(RowState.Exited(ExitCause.Failed("code 1")).elaboration)
     }
 
     @Test
     fun needingYouSaysSoAndIsTheOnlyMark() {
-        val state = RowState.of(row(Attention.NeedsYou))
-        assertEquals(RowState.NeedsYou, state)
-        assertEquals("Needs you", state.word)
+        val state = RowState.NeedsYou
+        assertEquals("Needs you", state.word("Studio"))
         assertTrue(state.needsYou)
-        assertEquals("Needs you", state.spoken)
+        assertEquals("Needs you", state.spoken("Studio"))
     }
 
     @Test
-    fun aKindThisBuildCannotOpenOutranksEverything() {
-        val state = RowState.of(row(Attention.NeedsYou, kind = Kind.Unspecified, reach = Reach.Offline(Offline.Plain)))
-        assertEquals(RowState.Unsupported, state)
-        assertEquals("update amux to open it", state.elaboration)
+    fun aKindThisBuildCannotOpenSaysToUpdate() {
+        assertEquals("update amux to open it", RowState.Unsupported.elaboration)
     }
 
     @Test
-    fun anOfflineHostOutranksARequest() {
-        val state = RowState.of(row(Attention.NeedsYou, reach = Reach.Offline(Offline.Plain)))
-        assertEquals(RowState.HostOffline("Studio"), state)
-        assertEquals("Studio offline", state.word)
-        assertTrue(state.namesTheHost)
-        assertEquals(RowState.HostOffline("Studio"), RowState.of(row(Attention.Working, reach = Reach.Offline(Offline.Revoked))))
-        assertEquals(RowState.HostOffline("Studio"), RowState.of(row(Attention.Working, reach = Reach.Offline(Offline.SignedOut))))
-    }
-
-    @Test
-    fun anEndingOutranksAnOfflineHost() {
-        assertEquals(
-            RowState.Exited(ExitCause.Finished),
-            RowState.of(row(Attention.Exited, reach = Reach.Offline(Offline.Plain), exitCause = ExitCause.Finished)),
-        )
+    fun anOfflineHostIsNamed() {
+        assertEquals("Studio offline", RowState.HostOffline.word("Studio"))
+        assertTrue(RowState.HostOffline.namesTheHost)
     }
 
     @Test
     fun anAwayHostIsNotLive() {
-        val state = RowState.of(row(Attention.Working, reach = Reach.Away))
-        assertEquals(RowState.HostAway("Studio"), state)
-        assertEquals("not live", state.elaboration)
-        assertEquals("Studio is away, not live", state.spoken)
+        assertEquals("not live", RowState.HostAway.elaboration)
+        assertEquals("Studio is away, not live", RowState.HostAway.spoken("Studio"))
     }
 
     @Test
-    fun aSettledAgentIsSettledUnlessItFailed() {
-        assertEquals(RowState.Settled, RowState.of(row(Attention.Exited, exitCause = ExitCause.Ended, filing = Filing.Closed)))
-        assertEquals(RowState.Settled, RowState.of(row(Attention.Exited, exitCause = ExitCause.Finished, filing = Filing.Closed)))
-        assertEquals("Settled", RowState.of(row(Attention.Exited, exitCause = ExitCause.Ended, filing = Filing.Closed)).spoken)
-        val failed = RowState.of(row(Attention.Exited, exitCause = ExitCause.Failed("code 1"), filing = Filing.Closed))
-        assertEquals(RowState.Exited(ExitCause.Failed("code 1")), failed)
-        assertNull(failed.spoken)
-        assertEquals(RowState.Exited(ExitCause.Ended), RowState.of(row(Attention.Exited, exitCause = ExitCause.Ended)))
-    }
-
-    @Test
-    fun aHostReachedAnyWayLetsTheAgentSpeak() {
-        assertEquals(RowState.Working, RowState.of(row(Attention.Working, reach = Reach.Online(RouteKind.Direct))))
-        assertEquals(RowState.Working, RowState.of(row(Attention.Working, reach = Reach.Online(RouteKind.Relay))))
+    fun aSettledAgentSaysSettledAndAFailureLeavesItToTheSecondLine() {
+        assertEquals("Settled", RowState.Settled.spoken("Studio"))
+        assertNull(RowState.Exited(ExitCause.Failed("code 1")).spoken("Studio"))
     }
 
     @Test
@@ -142,8 +113,8 @@ class RowStateTest {
             RowState.NeedsYou,
             RowState.Working,
             RowState.Starting,
-            RowState.HostOffline("a"),
-            RowState.HostAway("a"),
+            RowState.HostOffline,
+            RowState.HostAway,
             RowState.Unsupported,
             RowState.Exited(ExitCause.Ended),
             RowState.Settled,
@@ -154,18 +125,18 @@ class RowStateTest {
 
     @Test
     fun aSubagentIsNeverPinnedOrDeletedOnItsOwnAndFleetRowExtensionsWork() {
-        val settled = row(Attention.Exited, exitCause = ExitCause.Finished, filing = Filing.Closed)
+        val settled = row(Attention.Exited, RowState.Settled, exitCause = ExitCause.Finished, filing = Filing.Closed)
         assertTrue(settled.deletable)
         val nativeSettled = settled.copy(card = settled.card.copy(native = true, topLevel = false))
         assertFalse(nativeSettled.deletable)
         assertTrue(nativeSettled.native)
 
-        val live = row(Attention.Working)
+        val live = row(Attention.Working, RowState.Working)
         assertTrue(live.pinnable)
         val nativeLive = live.copy(card = live.card.copy(native = true))
         assertFalse(nativeLive.pinnable)
 
-        val nameless = row(Attention.Idle, name = "", phaseSinceMs = 1_000L)
+        val nameless = row(Attention.Idle, RowState.Idle, name = "", phaseSinceMs = 1_000L)
         assertEquals("agent", nameless.name)
         assertEquals("5m", nameless.age(Instant.ofEpochMilli(1_000L + 5L * 60_000L)))
         assertEquals("0s", nameless.age(Instant.ofEpochMilli(500L)))

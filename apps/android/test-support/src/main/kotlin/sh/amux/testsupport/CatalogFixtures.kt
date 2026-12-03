@@ -2,6 +2,7 @@ package sh.amux.testsupport
 
 import sh.amux.features.ChatSubject
 import sh.amux.values.Activity
+import sh.amux.values.RowState
 import sh.amux.values.TaskMark
 import sh.amux.values.TaskLine
 import sh.amux.values.TasksView
@@ -506,6 +507,7 @@ internal object CatalogFixtures {
             provider = "claude",
             providerName = "Claude",
             attention = Attention.Working,
+            state = RowState.Working,
             cwd = "/Users/ada/src/amux",
             phaseSinceMs = 0L,
             host = "Studio",
@@ -554,6 +556,7 @@ internal object CatalogFixtures {
         provider = FixtureProviders.of(kind).first.provider,
         providerName = FixtureProviders.of(kind).first.name,
         attention = attention,
+        state = liveState(attention, exitCause),
         cwd = "",
         phaseSinceMs = 0L,
         host = host,
@@ -1358,3 +1361,17 @@ object ReviewStory {
         return out
     }
 }
+
+/** The state the runtime gives an agent on a reachable host. */
+private fun liveState(attention: Attention, exit: ExitCause? = null, filing: Filing = Filing.Open): RowState =
+    when (attention) {
+        Attention.NeedsYou -> RowState.NeedsYou
+        Attention.Working -> RowState.Working
+        Attention.Starting -> RowState.Starting
+        Attention.Idle -> RowState.Idle
+        Attention.Exited -> when {
+            exit is ExitCause.Failed -> RowState.Exited(exit)
+            filing == Filing.Closed -> RowState.Settled
+            else -> RowState.Exited(exit ?: ExitCause.Ended)
+        }
+    }

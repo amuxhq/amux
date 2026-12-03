@@ -33,6 +33,8 @@ pub struct FleetCard {
     /// id ("Claude", "OpenCode", the name a person gave their own agent).
     pub provider_name: String,
     pub attention: Attention,
+    /// What its row says about it, the one state every client draws.
+    pub state: RowState,
     /// How it ended, once it has.
     pub exit_cause: Option<ExitCause>,
     /// The branch of the folder the agent started in, as of its last turn
@@ -68,6 +70,65 @@ pub struct FleetCard {
     /// never offered a resume, a delete, a pin or a terminal of its own.
     /// It is listed under its parent as any child is, by its title.
     pub native: bool,
+}
+
+/// Everything a fleet row can say about its agent, in one closed set, so
+/// no client recombines the agent's attention, how it ended, how it was
+/// filed, whether this build reads its kind and whether its host can be
+/// reached. Each client words and marks it; only `NeedsYou` asks for the
+/// person.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub enum RowState {
+    /// Stopped, and cannot go on without the person.
+    NeedsYou,
+    Working,
+    Starting,
+    Idle,
+    /// Its host is seen only by the relay, which the account's free plan
+    /// does not carry to: the row is what this machine last held.
+    HostAway,
+    /// Its host cannot be reached from here, for any reason: the row is
+    /// what this machine last held.
+    HostOffline,
+    /// A kind this build has no chat for.
+    Unsupported,
+    /// Its process ended, and how.
+    Exited(ExitCause),
+    /// The person settled it and it did not fail: done with, and resumed
+    /// by a message. That its process is not running follows from it.
+    Settled,
+}
+
+/// An agent's row state, read in one order. Being unreadable comes first:
+/// it is a fact about this build, and outranks anything the agent does,
+/// none of which can be acted on from here. How an agent ended comes next,
+/// as its second line has it: an exited agent is history, whatever its
+/// host is doing now. A host out of reach comes next, above needing the
+/// person: what an agent last asked on a host nobody can reach cannot be
+/// answered. Then what the agent is doing.
+fn row_state(fleet: &FleetState, local_host: &[u8], agent: &Agent) -> RowState {
+    if agent.kind() == Kind::Unspecified {
+        return RowState::Unsupported;
+    }
+    let live = match ui_state::attention(agent) {
+        Attention::Exited => {
+            return match ui_state::exit_cause(fleet.host(&agent.host_id), agent) {
+                cause @ ExitCause::Failed(_) => RowState::Exited(cause),
+                _ if agent.filing() == Filing::Closed => RowState::Settled,
+                cause => RowState::Exited(cause),
+            };
+        }
+        Attention::NeedsYou => RowState::NeedsYou,
+        Attention::Working => RowState::Working,
+        Attention::Starting => RowState::Starting,
+        Attention::Idle => RowState::Idle,
+    };
+    match reach(fleet, local_host, &agent.host_id) {
+        Reach::Online(_) => live,
+        Reach::Away => RowState::HostAway,
+        Reach::Offline(_) => RowState::HostOffline,
+    }
 }
 
 /// Home's sections, computed once for every client. Empty sections are
@@ -404,6 +465,7 @@ fn card(fleet: &FleetState, local_host: &[u8], agent: &Agent) -> FleetCard {
         provider: agent.provider.clone(),
         provider_name: ui_state::provider_name(fleet.host(&agent.host_id), agent),
         attention,
+        state: row_state(fleet, local_host, agent),
         exit_cause: (attention == Attention::Exited)
             .then(|| ui_state::exit_cause(fleet.host(&agent.host_id), agent)),
         branch: agent.git().and_then(|git| git.branch.clone()),

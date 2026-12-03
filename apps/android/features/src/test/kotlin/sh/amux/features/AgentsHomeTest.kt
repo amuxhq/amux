@@ -30,6 +30,7 @@ import sh.amux.values.ActivityKind
 import sh.amux.values.ActivityLine
 import sh.amux.values.AgentKey
 import sh.amux.values.Attention
+import sh.amux.values.ExitCause
 import sh.amux.values.Filing
 import sh.amux.values.FleetCard
 import sh.amux.values.FleetFilter
@@ -41,6 +42,7 @@ import sh.amux.values.Kind
 import sh.amux.values.Platform
 import sh.amux.values.Reach
 import sh.amux.values.RouteKind
+import sh.amux.values.RowState
 import sh.amux.values.SecondLine
 import sh.amux.values.SectionKind
 
@@ -88,6 +90,13 @@ class AgentsHomeTest {
             provider = "claude",
             providerName = "Claude",
             attention = attention,
+            state = when (attention) {
+                Attention.NeedsYou -> RowState.NeedsYou
+                Attention.Working -> RowState.Working
+                Attention.Starting -> RowState.Starting
+                Attention.Idle -> RowState.Idle
+                Attention.Exited -> if (filing == Filing.Closed) RowState.Settled else RowState.Exited(ExitCause.Ended)
+            },
             cwd = "/Users/ada/source/amux",
             phaseSinceMs = nowMs - 120_000L,
             host = host.name,

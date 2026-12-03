@@ -341,8 +341,8 @@ public struct SidebarOrder {
     }
 
     private func atWork(_ row: FleetRow) -> Bool {
-        guard !searching, row.card.filing != .pinned, row.card.familyAttention != .needsYou else { return false }
-        switch RowState(row: row) {
+        guard !searching, row.card.filing != .pinned, !row.speaksForAMember else { return false }
+        switch row.state {
         case .working, .starting: return true
         default: return false
         }
@@ -533,12 +533,12 @@ struct FleetRowView: View {
         }
     }
 
-    private var state: RowState { RowState(row: row) }
+    private var state: RowState { row.state }
 
     /// Agents at rest read quieter than the ones at work or waiting, so
     /// the eye goes to what is happening.
     private var dimmed: Bool {
-        if row.card.familyAttention == .needsYou { return false }
+        if row.speaksForAMember { return false }
         switch state {
         case .settled, .idle, .exited(.ended), .exited(.finished): return true
         default: return false
@@ -592,7 +592,7 @@ struct FleetRowView: View {
 
     /// The status the age slot gives way to.
     private var status: (symbol: String?, word: String, color: Color, ticks: Bool)? {
-        if row.card.familyAttention == .needsYou || state == .needsYou {
+        if row.speaksForAMember || state == .needsYou {
             return ("shield", "Needs you", Palette.you, false)
         }
         switch state {
@@ -634,8 +634,8 @@ struct FleetRowView: View {
         {
             return (line.text, color(line.ink))
         }
-        let word = state.word ?? ""
         let host = PlaceNames.host(row.hostName)
+        let word = state.word(machine: host)
         return (state.namesTheHost ? word : "\(word) · \(host)", Palette.textSecondary)
     }
 

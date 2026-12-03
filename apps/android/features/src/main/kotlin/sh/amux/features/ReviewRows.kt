@@ -84,8 +84,8 @@ import sh.amux.values.ReviewContextAsk
 import sh.amux.values.ReviewFileHead
 import sh.amux.values.ReviewGap
 import sh.amux.values.ReviewHunkHead
+import sh.amux.values.RowState
 import sh.amux.words.ChatWords
-import sh.amux.words.RowState
 
 // The review page's rows, each drawn from one of the shared page's rows as
 // handed: the page and a sent review's round draw the same ones.

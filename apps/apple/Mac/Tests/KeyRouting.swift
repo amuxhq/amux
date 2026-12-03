@@ -287,11 +287,23 @@ final class KeyRouting: XCTestCase {
     private static func row(_ number: UInt8, _ attention: Attention, filing: Filing = .open) -> FleetRow {
         let card = FleetCard(
             agent: key(number), name: "Agent \(number)", handle: "agent-\(number)", kind: .claude,
-            provider: "claude", providerName: "Claude", attention: attention, cwd: "/src/amux",
+            provider: "claude", providerName: "Claude", attention: attention,
+            state: Self.state(attention, filing: filing), cwd: "/src/amux",
             phaseSinceMs: 0, host: "here", hostReach: .online(.direct), children: 0, familyAttention: attention,
             members: 1, descendants: 0, backgroundJobs: 0, closeHeld: false, filing: filing, topLevel: true,
             native: false, branch: "main", exitCause: attention == .exited ? .finished : nil, repository: nil)
         return FleetRow(card: card, depth: 0, expanded: false, secondLine: .blank, loud: nil)
+    }
+
+    /// The state the runtime gives a row on a reachable host.
+    private static func state(_ attention: Attention, filing: Filing) -> RowState {
+        switch attention {
+        case .needsYou: .needsYou
+        case .working: .working
+        case .starting: .starting
+        case .idle: .idle
+        case .exited: filing == .closed ? .settled : .exited(.finished)
+        }
     }
 
     private static func section(_ rows: [FleetRow]) -> FleetSection {

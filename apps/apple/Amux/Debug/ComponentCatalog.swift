@@ -1674,18 +1674,18 @@ enum CatalogFixtures {
 
     static let docsSweep = FleetCard(
         agent: AgentKey(host: Array(repeating: 1, count: 16), agent: Array(repeating: 5, count: 16)),
-        name: "docs-sweep", handle: "docs-sweep", kind: .claude, provider: "claude", providerName: "Claude", attention: .exited, cwd: "", phaseSinceMs: 0,
+        name: "docs-sweep", handle: "docs-sweep", kind: .claude, provider: "claude", providerName: "Claude", attention: .exited, state: .exited(.finished), cwd: "", phaseSinceMs: 0,
         host: "Studio", hostReach: .online(.direct), children: 0, familyAttention: .exited,
         members: 1, descendants: 0, backgroundJobs: 0, closeHeld: false, filing: .open, topLevel: true, native: false, branch: nil, exitCause: .finished, repository: nil)
 
     static let family = FamilyHeader(
         children: [
             FleetCard(agent: AgentKey(host: Array(repeating: 1, count: 16), agent: Array(repeating: 3, count: 16)),
-                      name: "worker-2", handle: "worker-2", kind: .claude, provider: "claude", providerName: "Claude", attention: .needsYou, cwd: "", phaseSinceMs: 0,
+                      name: "worker-2", handle: "worker-2", kind: .claude, provider: "claude", providerName: "Claude", attention: .needsYou, state: .needsYou, cwd: "", phaseSinceMs: 0,
                       host: "Laptop", hostReach: .online(.direct), children: 0, familyAttention: .needsYou,
                       members: 1, descendants: 0, backgroundJobs: 0, closeHeld: false, filing: .open, topLevel: true, native: false, branch: nil, exitCause: nil, repository: nil),
             FleetCard(agent: AgentKey(host: Array(repeating: 1, count: 16), agent: Array(repeating: 4, count: 16)),
-                      name: "worker-3", handle: "worker-3", kind: .codex, provider: "codex", providerName: "Codex", attention: .working, cwd: "", phaseSinceMs: 0,
+                      name: "worker-3", handle: "worker-3", kind: .codex, provider: "codex", providerName: "Codex", attention: .working, state: .working, cwd: "", phaseSinceMs: 0,
                       host: "Studio", hostReach: .online(.direct), children: 0, familyAttention: .working,
                       members: 1, descendants: 0, backgroundJobs: 0, closeHeld: false, filing: .open, topLevel: true, native: false, branch: nil, exitCause: nil, repository: nil),
         ],
@@ -2461,7 +2461,7 @@ extension CatalogFixtures {
         parent: FleetCard(
             agent: AgentKey(host: Array(repeating: 1, count: 16), agent: Array(repeating: 2, count: 16)),
             name: "pairing-audit", handle: "pairing-audit", kind: .claude, provider: "claude", providerName: "Claude", attention: .working,
-            cwd: "/Users/ada/src/amux", phaseSinceMs: 0, host: "Studio", hostReach: .online(.direct),
+            state: .working, cwd: "/Users/ada/src/amux", phaseSinceMs: 0, host: "Studio", hostReach: .online(.direct),
             children: 4, familyAttention: .needsYou, members: 5, descendants: 4, backgroundJobs: 0,
             closeHeld: false, filing: .open, topLevel: true, native: false, branch: nil, exitCause: nil,
             repository: nil))

@@ -98,8 +98,8 @@ import sh.amux.values.ReviewPage
 import sh.amux.values.ReviewRow
 import sh.amux.values.ReviewRowOf
 import sh.amux.values.ReviewView
+import sh.amux.values.RowState
 import sh.amux.words.ChatWords
-import sh.amux.words.RowState
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min

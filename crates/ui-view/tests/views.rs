@@ -3969,6 +3969,103 @@ fn agents_on_a_host_that_no_longer_trusts_this_machine_do_not_read_away() {
     );
 }
 
+/// A row's state is read in one order: a kind this build cannot read, then
+/// how an agent ended (a failure whatever its filing, else settled when the
+/// person settled it), then its host out of reach, above needing the person,
+/// then what the agent is doing.
+#[test]
+fn a_rows_state_is_read_in_one_order() {
+    let mut fleet = FleetState::new();
+    fleet.update(host_entry("desk", None));
+    fleet.update(host_entry("laptop", None));
+    fleet.update(host_entry("cabin", None));
+    set_host(&mut fleet, "laptop", |entry| {
+        reads(entry, wire::trusted::Reach::Away(wire::Away {}));
+    });
+    set_host(&mut fleet, "cabin", |entry| {
+        reads(
+            entry,
+            wire::trusted::Reach::Offline(wire::Offline {
+                revoked: true,
+                ..Default::default()
+            }),
+        );
+    });
+    let ended = |host: &str, id: &str, cause: wire::ExitCause, filing: wire::Filing| wire::Agent {
+        lifecycle: wire::Lifecycle::Exited as i32,
+        filing: filing as i32,
+        exit: Some(wire::IncarnationEnd {
+            cause: cause as i32,
+            ..Default::default()
+        }),
+        ..fleet_entry(host, id, Phase::Idle, None, 1)
+    };
+    let mut unknown = fleet_entry("desk", "unknown", Phase::NeedsYou, None, 1);
+    unknown.kind = Kind::Unspecified as i32;
+    for agent in [
+        unknown,
+        fleet_entry("desk", "asking", Phase::NeedsYou, None, 1),
+        fleet_entry("desk", "busy", Phase::Working, None, 1),
+        fleet_entry("desk", "booting", Phase::Starting, None, 1),
+        fleet_entry("desk", "resting", Phase::Idle, None, 1),
+        fleet_entry("laptop", "far-asking", Phase::NeedsYou, None, 1),
+        fleet_entry("cabin", "unpaired", Phase::Working, None, 1),
+        ended(
+            "desk",
+            "finished",
+            wire::ExitCause::Finished,
+            wire::Filing::Open,
+        ),
+        ended(
+            "desk",
+            "settled",
+            wire::ExitCause::Finished,
+            wire::Filing::Closed,
+        ),
+        ended(
+            "cabin",
+            "stopped",
+            wire::ExitCause::Stopped,
+            wire::Filing::Open,
+        ),
+        ended(
+            "desk",
+            "crashed",
+            wire::ExitCause::ProviderExited,
+            wire::Filing::Closed,
+        ),
+    ] {
+        fleet.update(listed(agent));
+    }
+    let state = |host: &str, id: &str| {
+        let card = fleet_card(&fleet, b"desk", id.as_bytes()).unwrap();
+        assert_eq!(card.agent.host, host.as_bytes());
+        card.state
+    };
+    assert_eq!(state("desk", "unknown"), RowState::Unsupported);
+    assert_eq!(state("desk", "asking"), RowState::NeedsYou);
+    assert_eq!(state("desk", "busy"), RowState::Working);
+    assert_eq!(state("desk", "booting"), RowState::Starting);
+    assert_eq!(state("desk", "resting"), RowState::Idle);
+    assert_eq!(state("laptop", "far-asking"), RowState::HostAway);
+    assert_eq!(state("cabin", "unpaired"), RowState::HostOffline);
+    assert_eq!(
+        state("desk", "finished"),
+        RowState::Exited(ExitCause::Finished)
+    );
+    assert_eq!(state("desk", "settled"), RowState::Settled);
+    // An agent that ended is history, whatever its host does now.
+    assert_eq!(
+        state("cabin", "stopped"),
+        RowState::Exited(ExitCause::Ended)
+    );
+    // A failure says so, settled or not.
+    assert!(matches!(
+        state("desk", "crashed"),
+        RowState::Exited(ExitCause::Failed(_))
+    ));
+}
+
 /// Codex's "don't ask again" on a patch approval covers the files in the
 /// patch, as Codex's own view says ("for these files"); the next patch
 /// asks again. The choice names those files rather than promising the

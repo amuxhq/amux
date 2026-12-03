@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
+import sh.amux.values.RowState
 import sh.amux.words.workingDirectory
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Archive
@@ -108,18 +109,22 @@ import sh.amux.values.SectionKind
 import sh.amux.words.ChatWords
 import sh.amux.words.FleetWords
 import sh.amux.words.PlaceNames
-import sh.amux.words.RowState
 import sh.amux.words.age
 import sh.amux.words.children
 import sh.amux.words.closed
 import sh.amux.words.deletable
+import sh.amux.words.elaboration
 import sh.amux.words.hostName
 import sh.amux.words.id
 import sh.amux.words.name
+import sh.amux.words.namesTheHost
+import sh.amux.words.needsYou
 import sh.amux.words.pinnable
 import sh.amux.words.pinned
 import sh.amux.words.readable
 import sh.amux.words.speaksForAMember
+import sh.amux.words.spoken
+import sh.amux.words.word
 
 internal data class HomeCallout(
     val id: String,
@@ -782,7 +787,7 @@ private fun AgentListRow(
     val colors = AmuxTheme.colors
     val typography = AmuxTheme.typography
     val density = LocalDensity.current
-    val rowState = remember(row) { RowState.of(row) }
+    val rowState = row.card.state
     val isLargeText = density.fontScale >= 1.3f
     val indent = AgentMarkColumn * row.depth
     val hasFamilyToggle = row.depth == 0 && row.children > 0
@@ -798,7 +803,7 @@ private fun AgentListRow(
             provider = row.card.providerName,
             now = now,
             backgroundJobs = row.card.backgroundJobs,
-        ) ?: fallbackPreview(rowState)
+        ) ?: fallbackPreview(rowState, PlaceNames.host(row.hostName))
     }
 
     val hostLabel = if (namesHosts) PlaceNames.host(row.hostName) else null
@@ -823,7 +828,7 @@ private fun AgentListRow(
         buildList {
             add(row.name)
             if (row.pinned) add(spokenPinned)
-            rowState.spoken?.let(::add)
+            rowState.spoken(PlaceNames.host(row.hostName))?.let(::add)
             secondLine?.text?.let(::add)
             if (row.speaksForAMember) add(spokenMember)
             add(listOf(PlaceNames.host(row.hostName), row.workingDirectory).filter { it.isNotEmpty() }.joinToString(", "))
@@ -1067,12 +1072,12 @@ private val MarkAboveBaseline = 5.dp
 /** iOS's agent row minimum: a one-line row is no shorter than a two-line one. */
 private val AgentRowMinHeight = 64.dp
 
-private fun fallbackPreview(state: RowState): FleetWords.Line? {
+private fun fallbackPreview(state: RowState, machine: String): FleetWords.Line? {
     if (state.namesTheHost) return null
     return when (state) {
         is RowState.Exited, RowState.Unsupported, RowState.Starting -> {
-            val words = listOfNotNull(state.word, state.elaboration)
-            if (words.isEmpty()) null else FleetWords.Line(words.joinToString(" · "), FleetWords.Ink.Quiet)
+            val words = listOfNotNull(state.word(machine), state.elaboration)
+            FleetWords.Line(words.joinToString(" · "), FleetWords.Ink.Quiet)
         }
         else -> null
     }

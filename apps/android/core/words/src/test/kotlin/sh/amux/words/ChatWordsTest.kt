@@ -59,6 +59,7 @@ import sh.amux.values.ReviewStatus
 import sh.amux.values.RouteKind
 import sh.amux.values.Row
 import sh.amux.values.RowKind
+import sh.amux.values.RowState
 import sh.amux.values.Run
 import sh.amux.values.RunCounts
 import sh.amux.values.TurnEnding
@@ -966,6 +967,7 @@ class ChatWordsTest {
             provider = "codex",
             providerName = "Codex",
             attention = Attention.Working,
+            state = RowState.HostAway,
             cwd = "~/src",
             phaseSinceMs = 0L,
             host = "desk",

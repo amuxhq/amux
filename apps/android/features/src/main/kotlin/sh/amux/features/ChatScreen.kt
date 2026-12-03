@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import sh.amux.words.RowState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
@@ -54,6 +53,7 @@ import kotlinx.coroutines.flow.flowOf
 import sh.amux.design.AmuxGround
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
+import sh.amux.values.RowState
 import sh.amux.values.SentReviewRef
 import sh.amux.values.ReviewPage
 import sh.amux.values.ReviewChip

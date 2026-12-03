@@ -586,7 +586,7 @@ dead is its parent's to hear of. A drain hands due rows to a `PushSender` with
 the paired hosts that want notifications. Holding and sending a notice
 interprets nothing. The daemon never talks to a push service or holds a device
 token: `HttpSender` seals the notice to each recipient's key and posts the
-sealed copies to the account service with the profile's own access token, so
+sealed copies to the account service with the profile's own session token, so
 neither that service nor the platform's can read it. A host says it wants
 notifications on its own inventory entry, which only hosts paired with it read
 ([the protocol](PROTOCOL.md#chapter-3-presence)).

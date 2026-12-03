@@ -76,7 +76,6 @@ task here.
 | `edge/mod.rs` | The SSH link socket's accept loop and its links; an in-process loopback link; the pairing service; following the account's plan | Each awaits a socket, a server or a watch. |
 | `edge/peer.rs`, `grpc.rs`, `front_door.rs` | The link's, the client sockets' and the front door's gRPC servers | Servers await connections for their lifetime. |
 | `edge/cloud.rs` | The relay attempt's task; the losing QUIC dial after TCP won | A network dial and the link it runs; the losing dial is still in flight. |
-| `edge/account.rs` | A token exchange and the save of its rotated refresh token | Detached so a caller's cancellation cannot land between the two and lose the token. |
 | `services/reachability.rs` | The discovery event loop; one per dial; redialling once a dial in flight settles; one per host dialled through forwarders | Each awaits discovery, a link's establishment or a backoff. |
 | `discovery/mdns.rs` | The browse receiver thread and the wake monitor thread | The mDNS library's channel and the sleep detector block. |
 | `daemon.rs` | Republishing a profile's description when its edge's status moves | Awaits a watch. |
@@ -104,7 +103,7 @@ slots shared between the tasks above.
 | `runtime.rs` | `launch`, `agents`, `background`, `recent`, `join_hook`, `replicas` (source policy, open sources, when each replica was last read), `replica_blobs` | Settings and live agent handles read and written from gRPC handlers, the core thread and tasks; replica files and their recency are the driver's, handed to the core's retention as an input. |
 | `runtime.rs` (`AgentHandle`) | The control socket's write half; replies and dumps awaiting the agent; its pids; why it failed to start; its tasks | The writer, the watcher, callers and kill paths each reach the one agent from their own task. |
 | `offers.rs` | Each provider's offer and each folder's; one helper run per provider | Refreshes, spawns and the host entry read and write them; the run lock keeps one catalogue subprocess per provider. |
-| `edge/account.rs` | The account record; the access token; one change at a time | Admin handlers, the cloud link and the host entry share them; a refresh's exchange and save must not interleave with a sign-out. |
+| `edge/account.rs` | The account record; one change at a time | Admin handlers, the cloud link and the host entry share the record; a bind, a sign-out and the save of a renamed account must not interleave. |
 | `edge/mod.rs`, `edge/cloud.rs` | The running cloud link and its attempt; the edge's tasks; the refresh receiver | Start, stop, refresh and the core's dial paths hold the link across its stop. |
 | `edge/relay_server.rs`, `dispatcher.rs` | Each relay account's state; QUIC retry admission | Accepting link tasks create and read accounts; the accept path admits addresses not yet validated. |
 | `auth/jwt.rs` | The signing keys and when they were fetched | Many link tasks validate tokens while one refreshes the keys over the network. |

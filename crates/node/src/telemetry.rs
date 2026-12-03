@@ -65,7 +65,7 @@ impl analytics::Accounts for Profiles {
 
     async fn bearer(&self, host: HostId) -> Option<String> {
         let edge = self.runtime(host)?.edge()?;
-        edge.access_token().await.ok().map(|token| token.bearer)
+        edge.session_token()
     }
 }
 

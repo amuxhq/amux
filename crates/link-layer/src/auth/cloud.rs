@@ -6,8 +6,6 @@ use jiff::Timestamp;
 use serde::Deserialize;
 use thiserror::Error;
 
-use crate::auth::{AccessToken, AuthError, CredentialProvider};
-
 #[derive(Debug, Error)]
 pub enum CloudError {
     #[error("Not signed in: `amux login` signs this profile in")]
@@ -49,33 +47,19 @@ impl From<ApiConnectResult> for CloudRoutingConnectionDetails {
     }
 }
 
-/// Fetch connection details from the cloud API using the profile's opaque
-/// session token.
+/// Fetch connection details from the cloud API, presenting the profile's
+/// opaque session token as the bearer.
 ///
-/// Shared by both initial connection and connection-JWT refresh. There is no
-/// token refresh retry loop: a 401 Unauthorized response immediately fails
-/// authentication so the profile transitions to `SignInAgain`.
+/// Shared by both initial connection and connection-JWT refresh. A 401
+/// Unauthorized fails authentication at once: a session token is never
+/// refreshed, so only signing in again mends it.
 pub async fn fetch_routing_connection_details(
     cloud_url: &str,
-    credentials: &dyn CredentialProvider,
+    session_token: &str,
 ) -> std::result::Result<CloudRoutingConnectionDetails, CloudError> {
-    let access_token = credentials
-        .access_token()
-        .await
-        .map_err(cloud_error_from_auth)?;
-    fetch_connection(cloud_url, credentials, &access_token)
-        .await
-        .map(Into::into)
-}
-
-async fn fetch_connection(
-    cloud_url: &str,
-    credentials: &dyn CredentialProvider,
-    access_token: &AccessToken,
-) -> std::result::Result<ApiConnectResult, CloudError> {
     let response = reqwest::Client::new()
         .get(format!("{}/api/connect", cloud_url.trim_end_matches('/')))
-        .bearer_auth(&access_token.bearer)
+        .bearer_auth(session_token)
         .send()
         .await
         .map_err(|error| CloudError::Connection(error.to_string()))?;
@@ -83,17 +67,14 @@ async fn fetch_connection(
     let status = response.status();
     if status.is_success() {
         return response
-            .json()
+            .json::<ApiConnectResult>()
             .await
+            .map(Into::into)
             .map_err(|error| CloudError::Connection(error.to_string()));
     }
 
     let body = response.text().await.unwrap_or_default();
-    let error = cloud_error_from_response(status, &body);
-    if matches!(error, CloudError::Auth(_)) {
-        credentials.invalidate(access_token);
-    }
-    Err(error)
+    Err(cloud_error_from_response(status, &body))
 }
 
 fn cloud_error_from_response(status: reqwest::StatusCode, body: &str) -> CloudError {
@@ -107,29 +88,9 @@ fn cloud_error_from_response(status: reqwest::StatusCode, body: &str) -> CloudEr
     CloudError::Connection(format!("API returned {status}: {body}"))
 }
 
-fn cloud_error_from_auth(error: AuthError) -> CloudError {
-    match error {
-        AuthError::Unauthenticated | AuthError::AccountMismatch => CloudError::NotAuthenticated,
-        AuthError::Provider(message) => CloudError::Connection(message),
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use std::time::SystemTime;
-
     use super::*;
-
-    struct TestCredentials;
-
-    #[async_trait::async_trait]
-    impl CredentialProvider for TestCredentials {
-        async fn access_token(&self) -> Result<AccessToken, AuthError> {
-            unreachable!("fetch_connection receives its access token directly")
-        }
-
-        fn invalidate(&self, _token: &AccessToken) {}
-    }
 
     #[test]
     fn connect_response_classification_distinguishes_terminal_failures() {
@@ -172,32 +133,11 @@ mod tests {
             .unwrap();
         let address = listener.local_addr().unwrap();
         drop(listener);
-        let access_token = AccessToken {
-            bearer: "test".to_string(),
-            expires_at: Some(SystemTime::now()),
-            tier: None,
-        };
 
-        let error = fetch_connection(
-            &format!("http://{address}"),
-            &TestCredentials,
-            &access_token,
-        )
-        .await
-        .unwrap_err();
+        let error = fetch_routing_connection_details(&format!("http://{address}"), "test")
+            .await
+            .unwrap_err();
 
         assert!(matches!(error, CloudError::Connection(_)));
-    }
-
-    #[test]
-    fn provider_errors_remain_retriable_cloud_connection_errors() {
-        assert!(matches!(
-            cloud_error_from_auth(AuthError::Provider("temporary failure".to_string())),
-            CloudError::Connection(_)
-        ));
-        assert!(matches!(
-            cloud_error_from_auth(AuthError::Unauthenticated),
-            CloudError::NotAuthenticated
-        ));
     }
 }

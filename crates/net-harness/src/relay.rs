@@ -3,10 +3,10 @@
 //!
 //! One [`Relay`] is a production [`CloudLinkServer`] serving its QUIC
 //! carrier and its TCP fallback on loopback, beside a stand-in for the
-//! cloud: the OAuth token and userinfo endpoints a sign-in calls, the
-//! connect call that mints a relay credential for the account's current
-//! tier, and the plan read a phone makes (`/api/graphql`). Credentials
-//! expire on the net's policy clock. Each host dials the relay's QUIC
+//! cloud: the session endpoints a sign-in and sign-out call (device code,
+//! ticket, logout, `/api/me`), the connect call that mints a relay
+//! credential for the account's current tier, and the plan read a phone
+//! makes (`/api/graphql`). Credentials expire on the net's policy clock. Each host dials the relay's QUIC
 //! carrier through its own [`UdpGate`], so a test can take UDP away from
 //! one host and give it back.
 
@@ -85,7 +85,7 @@ struct CloudState {
     devices: Vec<(String, Option<String>)>,
     /// Sign-in tickets minted, in order.
     tickets: Vec<Ticket>,
-    /// The OAuth client each ticket redemption named, and whether it was
+    /// The client kind each ticket redemption named, and whether it was
     /// honoured, in order.
     redeemed: Vec<(String, bool)>,
     /// One-time web sign-in links handed out, in order: the account and
@@ -406,7 +406,7 @@ impl Relay {
         self.cloud.state.lock().unwrap().tickets.clone()
     }
 
-    /// The OAuth client each ticket redemption named, and whether the
+    /// The client kind each ticket redemption named, and whether the
     /// ticket was honoured, in order.
     pub fn redeemed(&self) -> Vec<(String, bool)> {
         self.cloud.state.lock().unwrap().redeemed.clone()

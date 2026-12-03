@@ -220,7 +220,7 @@ installation.
 
 `AndroidManifest.xml` sets `android:allowBackup="false"`, and both
 `data_extraction_rules.xml` and `backup_rules.xml` exclude `amux/installation`
-so device keys and refresh tokens never leave the phone through cloud backup or
+so device keys and session tokens never leave the phone through cloud backup or
 device-to-device transfer.
 
 `AppLifecycleObserver` wires `ProcessLifecycleOwner` into runtime lifecycle

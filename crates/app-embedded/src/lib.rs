@@ -74,10 +74,10 @@ impl Default for EdgeOverrides {
 
 /// A client opening again within this long is the same visit.
 const CLIENT_OPENED_EVERY: Duration = Duration::from_secs(60 * 60);
-/// How long a flush as the app leaves the screen may take.
-/// The OAuth client the phone signs in as, the one its browser sign-in
+/// The client kind the phone signs in as, the one its browser sign-in
 /// names too.
 pub const MOBILE_CLIENT_ID: &str = "mobile";
+/// How long a flush as the app leaves the screen may take.
 const BACKGROUND_FLUSH: Duration = Duration::from_secs(3);
 
 /// What only the app sees, as the event it is sent as.
@@ -118,8 +118,8 @@ pub enum EmbeddedError {
     Profile(#[from] ProfileRefusal),
     #[error(transparent)]
     Link(#[from] node::QrPairingError),
-    #[error("{0}")]
-    Account(#[from] node::AuthError),
+    #[error("profile {0} is not signed in")]
+    SignedOut(ProfileId),
     #[error("{0}")]
     Relay(String),
     #[error("checkpointing profile {0}: {1}")]
@@ -629,14 +629,14 @@ impl EmbeddedRuntime {
     /// A bearer for the account service: the profile's stored opaque session
     /// token, returned directly without a network call.
     pub async fn access_token(&self, profile: ProfileId) -> Result<Bearer, EmbeddedError> {
-        let token = self.edge(profile)?.access_token().await?;
+        let bearer = self
+            .edge(profile)?
+            .session_token()
+            .ok_or(EmbeddedError::SignedOut(profile))?;
+        // The service alone knows when a session ends; a 401 says it has.
         Ok(Bearer {
-            bearer: token.bearer,
-            expires_at_ms: token.expires_at.and_then(|at| {
-                at.duration_since(std::time::UNIX_EPOCH)
-                    .ok()
-                    .map(|since| since.as_millis() as i64)
-            }),
+            bearer,
+            expires_at_ms: None,
         })
     }
 

@@ -576,7 +576,7 @@ to one. The complete control vocabulary is:
   offer; a peer that declined answers any later offer from that host, such as
   one that crossed its answer on a fresh link, by declining again rather than
   showing it, until it restarts. Accepting makes the offerer ask the account service for a one-time
-  ticket bound to the peer's host id (`POST /api/sign-in-tickets`) and answer
+  ticket bound to the peer's host id (`POST /api/auth/tickets`) and answer
   `SignInTicket` with it, or with the status of why it could not; the peer
   redeems the ticket at once under its own sign-in client and binds the
   profile the offer reached. Accepting ends nothing by itself: the offer
@@ -890,18 +890,18 @@ profile changes: one created or deleted, a sign-in or sign-out, its relay
 link, its account's name or picture. A client draws its profiles from
 this stream alone.
 
-Two ways sign a profile in. `BindProfile` takes a refresh token a client got
-itself in a browser (the phone and the Mac app), names the OAuth client it was
-issued to, and the client forgets it. `SignIn` is for every other client: the
-daemon runs the device flow under the `cli` client, streams the code and the
-page to open (`verification_uri_complete` has the code filled in), and ends
-the stream with the signed-in profile once the person approves. A profile
-named for either that already holds agents or paired hosts is not adopted
-silently: `BindProfile` refuses with `FAILED_PRECONDITION` and keeps the login
-a while, so binding again with the same token and `adopt_non_pristine` needs
-no second login; `SignIn` sends an `adopt` event and waits for
+Two ways sign a profile in. `BindProfile` takes the opaque session token a
+client got itself in a browser (the phone), and the client forgets it.
+`SignIn` is for every other client, the Mac app included: the daemon runs the
+device sign-in, streams the code and the page to open
+(`verification_uri_complete` has the code filled in), and ends the stream
+with the signed-in profile once the person approves. A profile named for
+either that already holds agents or paired hosts is not adopted silently:
+`BindProfile` refuses with `FAILED_PRECONDITION`, and binding again with the
+same token and `adopt_non_pristine` adopts it, since a session token signs in
+as often as it is presented; `SignIn` sends an `adopt` event and waits for
 `AnswerSignIn`. Closing the `SignIn` stream abandons it. `WebSignInLink` answers a
-one-time link (from `POST /api/web-sign-in-links`) that signs a browser in to
+one-time link (from `POST /api/auth/web-links`) that signs a browser in to
 a signed-in profile's account and opens a page of its account service, such
 as the after-sign-in offer page (`/offer`); a path that is not that
 service's own is refused. The rules behind these calls are `node::Registry`'s; the front

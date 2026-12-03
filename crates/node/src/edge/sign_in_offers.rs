@@ -309,13 +309,9 @@ impl Edge {
         struct Minted {
             ticket: String,
         }
-        let service = self
-            .account_service()
-            .ok_or_else(|| Status::failed_precondition("this profile is signed out"))?;
-        let token = self
-            .access_token()
-            .await
-            .map_err(|error| Status::unavailable(error.to_string()))?;
+        let (Some(service), Some(token)) = (self.account_service(), self.session_token()) else {
+            return Err(Status::failed_precondition("this profile is signed out"));
+        };
         let answer = reqwest::Client::builder()
             .timeout(MINT_TIMEOUT)
             .redirect(reqwest::redirect::Policy::none())
@@ -325,7 +321,7 @@ impl Edge {
                 "{}/api/auth/tickets",
                 service.trim_end_matches('/')
             ))
-            .bearer_auth(&token.bearer)
+            .bearer_auth(&token)
             .json(&serde_json::json!({ "host_id": peer.simple().to_string() }))
             .send()
             .await
@@ -509,7 +505,7 @@ pub(crate) async fn redeem_and_bind(
     let host = edge.host_id().simple().to_string();
     let client = edge.sign_in_client.clone();
     let device_name = edge.device_identity().name;
-    let session_token = link_layer::auth::oauth::redeem_sign_in_ticket(
+    let session_token = link_layer::auth::session::redeem_sign_in_ticket(
         &cloud_url,
         &client,
         &ticket,

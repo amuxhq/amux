@@ -415,13 +415,11 @@ generated values (`AmuxValues`), which build for macOS as well as iOS:
   `Runtime.start` does, over the daemon's sockets. Calls only an installation
   hosted in the app can answer (offering pairing from this device, its roster,
   a bearer) answer that they are the phone's.
-- `WebSignIn` runs amux.sh's sign-in in `ASWebAuthenticationSession`, presented
-  over the app's window. On the Mac the session opens the person's default
-  browser when it supports authentication sessions, and Safari's window
-  otherwise. `CloudEndpoint.desktop` names the account service's `desktop`
-  client and its `sh.amux.desktop://callback` redirect; the session catches the
-  redirect itself, so nothing registers the scheme. The refresh token goes to
-  the daemon with the runtime's `bind` act, and the app keeps nothing.
+- Signing in is the daemon's: the runtime's `signIn` act runs
+  `InstallationService.SignIn`, and the app opens the approval page it names
+  in the person's default browser and shows the code beside a Cancel, in
+  Setup, Settings and the profile menu, until the person approves. The daemon
+  keeps the session; the app never holds a token.
 
 - The bridge's `checkForUpdate` request looks for a newer version of the app itself
   ([Updates](#updates)).

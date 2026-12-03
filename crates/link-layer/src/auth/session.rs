@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
-pub enum OAuthError {
+pub enum SessionError {
     #[error("auth configuration error: {0}")]
     Config(String),
     #[error("auth request error: {0}")]
@@ -27,12 +27,12 @@ const DEFAULT_INTERVAL: Duration = Duration::from_secs(5);
 
 /// The HTTP client for auth exchanges. Redirects are refused: following one
 /// would forward credentials to whatever host the redirect names.
-fn http_client() -> Result<reqwest::Client, OAuthError> {
+fn http_client() -> Result<reqwest::Client, SessionError> {
     reqwest::ClientBuilder::new()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(30))
         .build()
-        .map_err(|e| OAuthError::Config(e.to_string()))
+        .map_err(|e| SessionError::Config(e.to_string()))
 }
 
 #[derive(Serialize)]
@@ -110,37 +110,37 @@ async fn post_json<B: Serialize, T: serde::de::DeserializeOwned>(
     http: &reqwest::Client,
     url: &str,
     payload: &B,
-) -> Result<Answer<T>, OAuthError> {
+) -> Result<Answer<T>, SessionError> {
     let response = http
         .post(url)
         .header(reqwest::header::ACCEPT, "application/json")
         .json(payload)
         .send()
         .await
-        .map_err(|e| OAuthError::Request(e.to_string()))?;
+        .map_err(|e| SessionError::Request(e.to_string()))?;
     let status = response.status();
     let body = response
         .bytes()
         .await
-        .map_err(|e| OAuthError::Request(e.to_string()))?;
+        .map_err(|e| SessionError::Request(e.to_string()))?;
     if status.is_success() {
         return serde_json::from_slice(&body)
             .map(Answer::Ok)
-            .map_err(|e| OAuthError::Request(format!("unreadable answer from {url}: {e}")));
+            .map_err(|e| SessionError::Request(format!("unreadable answer from {url}: {e}")));
     }
     match serde_json::from_slice::<ErrorResponse>(&body) {
         Ok(error) => Ok(Answer::Refused(error)),
-        Err(_) => Err(OAuthError::Request(format!("{url} answered {status}"))),
+        Err(_) => Err(SessionError::Request(format!("{url} answered {status}"))),
     }
 }
 
-fn refused(error: &ErrorResponse) -> OAuthError {
+fn refused(error: &ErrorResponse) -> SessionError {
     let description = error
         .error_description
         .as_deref()
         .map(|description| format!(": {description}"))
         .unwrap_or_default();
-    OAuthError::Request(format!("{}{description}", error.error))
+    SessionError::Request(format!("{}{description}", error.error))
 }
 
 /// A device sign-in under way (RFC 8628 response shape): the code the person
@@ -167,7 +167,7 @@ impl DeviceSignIn {
         cloud_url: &str,
         device_name: &str,
         host_id: Option<&str>,
-    ) -> Result<Self, OAuthError> {
+    ) -> Result<Self, SessionError> {
         let http = http_client()?;
         let base = cloud_url.trim_end_matches('/');
         let request = DeviceStartRequest {
@@ -197,7 +197,7 @@ impl DeviceSignIn {
 
     /// Polls until the person approves the code, and returns the opaque
     /// session token it was exchanged for.
-    pub async fn finish(mut self) -> Result<String, OAuthError> {
+    pub async fn finish(mut self) -> Result<String, SessionError> {
         loop {
             tokio::time::sleep(self.interval).await;
             let answer = post_json::<_, SessionResponse>(
@@ -211,7 +211,7 @@ impl DeviceSignIn {
             match answer {
                 Answer::Ok(session) => {
                     if session.token.trim().is_empty() {
-                        return Err(OAuthError::NoSessionToken);
+                        return Err(SessionError::NoSessionToken);
                     }
                     return Ok(session.token);
                 }
@@ -222,7 +222,7 @@ impl DeviceSignIn {
                 },
             }
             if Instant::now() >= self.deadline {
-                return Err(OAuthError::Request(
+                return Err(SessionError::Request(
                     "the sign-in code expired before it was approved".into(),
                 ));
             }
@@ -240,7 +240,7 @@ pub async fn redeem_sign_in_ticket(
     ticket: &str,
     host_id: &str,
     device_name: Option<&str>,
-) -> Result<String, OAuthError> {
+) -> Result<String, SessionError> {
     let http = http_client()?;
     let request = TicketRedeemRequest {
         ticket,
@@ -262,7 +262,7 @@ pub async fn redeem_sign_in_ticket(
         Answer::Refused(error) => return Err(refused(&error)),
     };
     if session.token.trim().is_empty() {
-        return Err(OAuthError::NoSessionToken);
+        return Err(SessionError::NoSessionToken);
     }
     Ok(session.token)
 }
@@ -270,19 +270,19 @@ pub async fn redeem_sign_in_ticket(
 /// Revokes the current opaque session at the cloud (`POST /api/auth/logout`),
 /// immediately invalidating it for `/api/connect`, `/api/me`, and all other
 /// cloud endpoints.
-pub async fn revoke_session(cloud_url: &str, session_token: &str) -> Result<(), OAuthError> {
+pub async fn revoke_session(cloud_url: &str, session_token: &str) -> Result<(), SessionError> {
     let url = format!("{}/api/auth/logout", cloud_url.trim_end_matches('/'));
     let response = reqwest::ClientBuilder::new()
         .redirect(reqwest::redirect::Policy::none())
         // A sign-out waits on this, and goes ahead without it.
         .timeout(Duration::from_secs(10))
         .build()
-        .map_err(|e| OAuthError::Config(e.to_string()))?
+        .map_err(|e| SessionError::Config(e.to_string()))?
         .post(&url)
         .bearer_auth(session_token)
         .send()
         .await
-        .map_err(|e| OAuthError::Request(e.to_string()))?;
+        .map_err(|e| SessionError::Request(e.to_string()))?;
     let status = response.status();
     if status.is_success() {
         return Ok(());
@@ -290,7 +290,7 @@ pub async fn revoke_session(cloud_url: &str, session_token: &str) -> Result<(), 
     let body = response.bytes().await.unwrap_or_default();
     Err(match serde_json::from_slice::<ErrorResponse>(&body) {
         Ok(error) => refused(&error),
-        Err(_) => OAuthError::Request(format!("{url} answered {status}")),
+        Err(_) => SessionError::Request(format!("{url} answered {status}")),
     })
 }
 

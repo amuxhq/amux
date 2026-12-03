@@ -245,13 +245,13 @@ in, then any account, then the unbound profile.
 `AccountRegistry` remembers only which account is on screen and, per account,
 what it last listed and what the account service last said. Which accounts
 exist, their addresses and whether they are signed in are the registry's to
-say. A profile alone holds and spends its account's refresh token; the app
-borrows a bearer from it for its own calls to amux.sh.
+say. A profile alone holds its account's session token; the app borrows it
+as a bearer for its own calls to amux.sh.
 
 The account disc at the top left of the Agents list opens a menu of the
 accounts, Add Account and Settings, a sheet with its own navigation stack.
 The disc shows the account's profile picture: amux.sh names it in the
-`picture` claim of its userinfo answer, the daemon keeps it with the account
+`picture` of its `/api/me` answer, the daemon keeps it with the account
 when it binds the profile, and the embedded runtime's account view carries
 it to the app. Initials stand in until it loads, and where there is none.
 
@@ -284,9 +284,9 @@ nothing; a refusal is an alert in amux.sh's own words with Try Again.
 When signing back in returns a different account from the one asked for, a
 dialog names both and adds nothing until the person continues as the returned
 account or cancels. A sign-in's session stays in memory until the account is
-kept: only then is its refresh token handed to the account's profile
+kept: only then is its session token handed to the account's profile
 (the runtime's `Bind` act), so an account that was turned down writes nothing
-down, and cancelling lets its session go.
+down, and cancelling revokes its session and lets it go.
 
 The calls on amux.sh, their answers and the choices between them (where a
 blocked deletion sends the person, which store bought a subscription) are the

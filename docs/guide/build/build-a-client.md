@@ -407,8 +407,8 @@ in.
 ### 4. Sign in
 
 Signing in binds a profile to an amux.sh account. The daemon does it, so a
-client never sees a password or holds a token. `SignIn` runs the OAuth
-device flow and streams what happens:
+client never sees a password or holds a token. `SignIn` runs a device
+sign-in and streams what happens:
 
 1. **A `code` event.** Show the person `user_code` and open
    `verification_uri_complete` in their browser, or show `verification_uri`

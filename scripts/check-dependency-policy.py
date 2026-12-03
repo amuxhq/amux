@@ -277,9 +277,6 @@ SUPPORT_ALLOWED_LOCAL = {
         "core-ring", "daemon-core", "interpret", "journal", "models", "provider-fakes",
         "relay-core", "source-tree", "store", "supervisor-core", "ui-state", "wire",
     },
-    # The protocol's properties, explored over the real code: the store, the
-    # journal and the message types, each state-machine core, and the
-    # clients' session state.
     # The seeded chats the benchmarks play into every client, as the script
     # a fake provider plays them from, and the report each benchmark writes.
     "test-chats": {"provider-script"},
@@ -291,6 +288,9 @@ SUPPORT_ALLOWED_LOCAL = {
         "agent-dir", "client", "net-harness", "qualification", "test-chats", "tui",
         "ui-runtime", "wire",
     },
+    # The protocol's properties, explored over the real code: the store, the
+    # journal and the message types, each state-machine core, and the
+    # clients' session state.
     "models": {"agent-core", "daemon-core", "interpret", "journal", "path-core", "provider-script", "relay-core", "release", "socket-core", "store", "supervisor-core", "ui-state", "wire", "workspace-core"},
 }
 

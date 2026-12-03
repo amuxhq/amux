@@ -95,6 +95,15 @@ The principles that follow from that picture:
 - **Full state per revision.** Items are complete every time they are sent,
   except live appends to one text field, so a late arrival never needs a
   replay protocol.
+- **The interpreter states turns; the store keeps them.** A turn is one
+  stretch of the provider's work. The interpreter writes it as a `Turn`
+  record, the same shape for every kind, when it opens and again whole
+  when it ends, and stamps each item it emits meanwhile. When the daemon
+  marks an agent exited with a turn still open (its process was killed or
+  gone before its interpreter could end it), the store ends that turn in
+  the same write. A finished turn's record never changes: a second end is
+  not applied, and a new item stamped with it is filed outside it. See
+  [turns](JOURNAL_AND_STORE.md#turns).
 - **Pure functions with recorded inputs.** The interpreter's step, the
   model's update and every view read nothing from the world: ids, time and
   randomness arrive as inputs. That is what makes every layer replayable
@@ -820,6 +829,8 @@ typed inputs and outputs, with no runtime, socket or lock in its graph.
 | [`testnet`](../crates/testnet/src/lib.rs) | The `testnet` command: `serve`, the control verbs that drive a served net from a shell, and the client journeys. Above the harness, because it links the terminal client and its renderer. |
 | [`provider-fakes`](../crates/provider-fakes/src/lib.rs) | Scripted stand-ins for the Claude and Codex binaries, playing authored scripts or recordings. |
 | [`provider-script`](../crates/provider-script/src/lib.rs) | The script a fake plays, as types: below the fakes, so the models, which only write scripts, are not rebuilt when a fake's engine changes. |
+| [`test-chats`](../crates/test-chats/src/lib.rs) | The chats the benchmarks play into every client: seeded, realistic turns, their JSON form, and the script a fake provider plays them from. |
+| [`chat-bench`](../crates/chat-bench/src/main.rs) | The chat benchmarks of the terminal client and the daemon's wire: the benchmark chats played into a served net and measured through the client. See [performance](PERFORMANCE.md). |
 | [`qualification`](../crates/qualification/src/lib.rs) | Environment-dependent checks: live providers and performance baselines on enrolled machines, and the probes (`claude-probe`, `codex-probe`) that record the live lane's provider traffic and join it to the corpora beside the interpreter goldens. |
 | [`models`](../crates/models/README.md) | The protocol's promises as properties, explored by a checker over the real code. |
 | [`replay-support`](../crates/replay-support/src/lib.rs) | `just repro`: replays a report's records (each agent's as a made-up stream, the daemon core's, each chat's), an installation's own rings, or a relay's or supervisor's report, with the protocol's properties and the checks judged at every step. |
@@ -827,6 +838,8 @@ typed inputs and outputs, with no runtime, socket or lock in its graph.
 | [`shot`](../crates/shot/README.md) | Deterministic PNG renderings of the terminal client's named states, and its storybook of whole screens. |
 | [`xtask`](../crates/xtask/src/main.rs) | Developer tasks: protobuf codegen and releases. |
 | [`ios-tools`](../crates/ios-tools/src/main.rs) | The phone's developer tools: iOS verification, Swift type generation and the screenshot comparator. |
+| [`source-tree`](../crates/source-tree/src/lib.rs) | Where a crate's files in the checkout are when its tests and developer tools read them at run time, under Cargo and Buck2 alike. |
+| [`dev-only`](../third-party/rust/dev-only/Cargo.toml) | The third-party crates the workspace uses only in tests, listed as ordinary dependencies so Buck2's generated third-party build has them. Nothing links it. |
 
 ## The dependency policy
 
@@ -840,9 +853,10 @@ workspace crates, and ignores dev-dependencies. Its rules:
    check fails when the actual set differs in either direction, so adding
    an edge, or dropping one, is a deliberate edit to the policy. A crate
    missing from the policy fails too.
-2. **Production never depends on test support.** `patience`, `testnet`,
-   `qualification`, `provider-fakes`, `fake-amux`, `shot`, `models` and
-   `replay-support` may be depended on only by each other.
+2. **Production never depends on test support.** `patience`,
+   `net-harness`, `simnet`, `testnet`, `qualification`, `provider-fakes`,
+   `provider-script`, `fake-amux`, `shot`, `models`, `replay-support`,
+   `test-chats` and `chat-bench` may be depended on only by each other.
 3. **The UI never reaches the daemon or a provider.** `client`, `ui-state`,
    `ui-view`, `ui-code`, `ui-runtime`, `tui` and `app-runtime` may not
    reach `node`, `store`, `interpret`, `agent`, `acp-protocol`,
@@ -875,15 +889,15 @@ The allowed sets encode the layering above:
 | `agent-dir` | `os`, `wire` | `os` on Windows alone: the pipe name file's patient rename, and the user's SID a pipe is owned by |
 | `preview` | `attachments`, `wire` | |
 | `core-ring` | `journal` | a core's input ring, in segments named as the journal's are; its drivers hand it the durable write (`os::fs::write_durably`) its checkpoints are put in place with, since a core takes no `os`; it also holds what more than one core names the same way (a host, a link, where a candidate address came from), so the link cores share them with the daemon's core without depending on it |
-| `interpret` | `attachments`, `claude-protocol`, `codex-protocol`, `core-ring`, `preview`, `redaction`, `wire` | the pure step, the checks every kind's steps meet, the agent's record built from its facts ring, and the walker that writes a protocol message as its structure alone |
-| `daemon-core` | at most `core-ring`, `journal`, `store`, `wire` | holds the store, reads journals, records its inputs |
+| `interpret` | `acp-protocol`, `attachments`, `claude-protocol`, `codex-protocol`, `core-ring`, `preview`, `redaction`, `wire` | the pure step, the checks every kind's steps meet, the agent's record built from its facts ring, and the walker that writes a protocol message as its structure alone |
+| `daemon-core` | at most `core-ring`, `journal`, `store`, `wire`, `workspace-core` | holds the store, reads journals, records its inputs, and composes the workspace core |
 | `relay-core` | at most `core-ring`, `wire` | names hosts and links and reports dumps as the daemon core does, through the ring's crate, which holds what the cores share, so a change to the daemon's core does not rebuild it |
 | `path-core` | at most `core-ring`, `wire` | names links and reports dumps the same way, and takes the forwarding refusal from the message types |
 | `socket-core` | at most `path-core` | names links and paths as the path machine does |
 | `agent-core` | at most `core-ring`, `interpret`, `journal`, `wire` | wraps the interpreter |
 | `supervisor-core` | at most `core-ring`, `release` | reads release manifests and version stamps, and shares the cores' step budget and dump reasons from the ring's crate |
 | `workspace-core` | nothing in the workspace | the daemon core composes it and runs it inside its own step, so it needs no budget or dump reason of its own |
-| `agent` | `agent-core`, `agent-dir`, `attachments`, `claude-protocol`, `codex-protocol`, `core-ring`, `git-facts`, `interpret`, `journal`, `log-file`, `os`, `wire` | the agent core's driver with each provider's host inside it, and the only production crate that reads a provider |
+| `agent` | `acp-protocol`, `agent-core`, `agent-dir`, `attachments`, `claude-protocol`, `codex-protocol`, `core-ring`, `git-facts`, `interpret`, `journal`, `log-file`, `os`, `wire` | the agent core's driver with each provider's host inside it, and the only production crate that reads a provider |
 | `link-layer` | `agent-dir`, `analytics`, `core-ring`, `daemon-core`, `os`, `path-core`, `relay-core`, `socket-core`, `wire` | the driver of the relay and path cores and everything a link is made of; no settings or agent in its graph, and never `node`: what it asks of the profile's core is a trait the daemon implements, and where its dumps go is given to it. `daemon-core` for the types it speaks to that core in, which brings `store` and `journal` into its graph unused |
 | `node` | `agent-dir`, `analytics`, `attachments`, `core-ring`, `daemon-core`, `git-facts`, `highlight`, `installer`, `journal`, `link-layer`, `log-file`, `os`, `redaction`, `release`, `settings`, `store`, `supervisor-core`, `wire` | the driver of the daemon and supervisor cores, over the links `link-layer` runs; reaches agents only through the directory contract, never the `agent` or `interpret` crates, so the phone hosts a runtime with no interpreter or provider-protocol crates in its graph (only the cross-boundary provider types and Codex permission preset table in `wire`); `highlight` to colour a review's files and name each changed file's language by the rule the clients colour it by; `installer` for fetching a release, so the supervisor's update downloads and checks a build as a client's first install does |
 | `client` | `agent-dir`, `wire` | the local socket and the clock come from the contract crate |
@@ -898,11 +912,20 @@ The allowed sets encode the layering above:
 | `amux` | `agent`, `agent-dir`, `analytics`, `client`, `exe-resource`, `log-file`, `node`, `os`, `settings`, `tui`, `wire` | the one binary; `exe-resource` in its build script; `tui` on Unix only |
 | `launch` | `exe-resource`, `os` | `amux-launch`, Windows' login item: starts `amux supervise` with no window and starts it again when its line dies; it shares only the lineage's pipe with amux ([Supervisor](SUPERVISOR.md#the-launcher-windows)), so a launcher of one release works with any release's amux; `exe-resource` in its build script |
 | `models` | `agent-core`, `daemon-core`, `interpret`, `journal`, `path-core`, `provider-script`, `relay-core`, `release`, `socket-core`, `store`, `supervisor-core`, `ui-state`, `wire`, `workspace-core` | the properties, explored over the real cores, store and session state |
-| `replay-support` | `core-ring`, `daemon-core`, `interpret`, `journal`, `models`, `provider-fakes`, `relay-core`, `store`, `supervisor-core`, `ui-state`, `wire` | replays the core's and the sessions' records, judging the models' properties; an agent's record carries no provider's words, so it replays as a stream made up from it through the real interpreter, held to the provider's types by the fakes' conformance; an installation's facts rings replay through the interpreter as they are, and the relay's and supervisor's reports through their cores; `just repro`, a debugging tool nothing links |
-| `qualification` | `net-harness`, `node`, `provider-fakes`, `redaction`, `wire` | the live lane and the performance workloads over the harness; its probe records a provider's stdio and sanitizes what it records; its OS readers (a process's memory, the machine's model, the load average, the open-file allowance) live in `src/platform/` |
-| `xtask` | `os`, `release` | signs releases; `os` for the release key's owner-only files |
+| `replay-support` | `core-ring`, `daemon-core`, `interpret`, `journal`, `models`, `provider-fakes`, `relay-core`, `source-tree`, `store`, `supervisor-core`, `ui-state`, `wire` | replays the core's and the sessions' records, judging the models' properties; an agent's record carries no provider's words, so it replays as a stream made up from it through the real interpreter, held to the provider's types by the fakes' conformance; an installation's facts rings replay through the interpreter as they are, and the relay's and supervisor's reports through their cores; `just repro`, a debugging tool nothing links |
+| `qualification` | `net-harness`, `node`, `provider-fakes`, `redaction`, `source-tree`, `wire` | the live lane and the performance workloads over the harness; its probe records a provider's stdio and sanitizes what it records; its OS readers (a process's memory, the machine's model, the load average, the open-file allowance) live in `src/platform/` |
+| `xtask` | `os`, `release`, `source-tree` | signs releases; `os` for the release key's owner-only files |
 | `installer` | `agent-dir`, `os`, `release`, `settings` | finds the front door from the settings, checks a download against the manifest, and waits on the local socket, without the daemon; its `fetch` is the one download of a release, which the daemon's supervisor uses too |
-| `ios-tools` | `app-runtime`, `ui-state`, `ui-view`, `wire` | generates the Swift and Kotlin mirrors and the markdown fixtures |
+| `ios-tools` | `app-runtime`, `source-tree`, `ui-state`, `ui-view`, `wire` | generates the Swift and Kotlin mirrors and the markdown fixtures |
+| `source-tree`, `patience`, `provider-script`, `dev-only` | nothing in the workspace | leaves: where a crate's files are when a test or tool reads them; the one wait every test crate shares; the script a fake plays; the third-party crates only tests use, listed so Buck2's build has them |
+| `test-chats` | `provider-script` | the benchmark chats, as the script a fake plays them from |
+| `provider-fakes` | `acp-protocol`, `claude-protocol`, `codex-protocol`, `os`, `provider-script` | speak each protocol from its recordings and check what they compose against the protocol crates' types, never through a host crate, so a host bug cannot hide behind shared host code; `os` for the session a scripted tool shell leads |
+| `net-harness` | `agent-dir`, `client`, `daemon-core`, `journal`, `node`, `os`, `patience`, `provider-fakes`, `release`, `settings`, `store`, `test-chats`, `wire` | real daemons in process on the fake providers, acted on through the client library as a person's client is; no model and no terminal client |
+| `simnet` | `daemon-core`, `interpret`, `models`, `net-harness`, `node`, `provider-fakes`, `source-tree`, `store`, `wire` | every core of a topology in one process, walked by seed over the composed-net model |
+| `testnet` | `agent-dir`, `net-harness`, `node`, `os`, `provider-fakes`, `shot`, `source-tree`, `test-chats`, `tui` | drives a served net from outside: the control verbs and the client journeys, the terminal client in tmux and its screens drawn through `shot` |
+| `shot` | `interpret`, `os`, `settings`, `source-tree`, `tui`, `ui-code`, `ui-state`, `ui-view`, `wire` | the terminal client's named states and storybook, drawn to PNG |
+| `fake-amux` | `agent-dir`, `node`, `os` | the real supervisor over a scripted daemon |
+| `chat-bench` | `agent-dir`, `client`, `net-harness`, `qualification`, `test-chats`, `tui`, `ui-runtime`, `wire` | the terminal client's and the wire's benchmarks over a served net, the machine named as the performance checks name it |
 
 The phone bridge (`app-embedded`, `app-bridge`, `app-ffi`, `app-jni`) links `node` on purpose: it
 hosts the runtime in process. `just mobile-check` checks

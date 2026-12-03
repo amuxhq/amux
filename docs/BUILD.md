@@ -242,6 +242,12 @@ scripts/nativelink.py install      # once, and after its version changes
 scripts/nativelink.py status
 ```
 
+Its cache holds at most 80 GiB on a Mac. On a disk with less room to spare,
+give it less with `scripts/nativelink.py install --cas-gib 40`: once the disk
+is full NativeLink fails its writes, and builds with them, before it evicts
+anything. The size is remembered, so a later `install` keeps it until it is
+given again.
+
 Two macOS settings make it usable, both once per machine and again after an
 upgrade to NativeLink changes its binary:
 

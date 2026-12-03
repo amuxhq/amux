@@ -24,6 +24,30 @@ def load(name: str):
 nativelink = load("nativelink")
 
 
+class RememberTest(unittest.TestCase):
+    """What a later install keeps of an earlier one's settings."""
+
+    def setUp(self):
+        cache = Path(tempfile.mkdtemp(prefix="nativelink-settings-"))
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(cache)])
+        for name, value in {"CACHE": cache, "SETTINGS": cache / "settings.json"}.items():
+            original = getattr(nativelink, name)
+            setattr(nativelink, name, value)
+            self.addCleanup(setattr, nativelink, name, original)
+
+    def test_the_cache_size_is_the_platforms_until_given_and_then_kept(self):
+        self.assertEqual(nativelink.remember(None, None, None), ({}, nativelink.default_cas_gib()))
+        self.assertEqual(nativelink.remember(None, None, 40), ({}, 40))
+        self.assertEqual(nativelink.remember(None, None, None), ({}, 40))
+
+    def test_the_remote_and_the_cache_size_are_kept_apart(self):
+        nativelink.remember(None, None, 30)
+        remote = {"remote": "grpc://127.0.0.1:50051", "workers": "127.0.0.1:50062"}
+        self.assertEqual(nativelink.remember(remote["remote"], remote["workers"], None), (remote, 30))
+        self.assertEqual(nativelink.remember(None, None, None), (remote, 30))
+        self.assertEqual(nativelink.remember("none", None, None), ({}, 30))
+
+
 @unittest.skipUnless(sys.platform == "darwin", "the start script is the Mac's")
 class StartScriptTest(unittest.TestCase):
     def setUp(self):

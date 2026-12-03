@@ -3,7 +3,7 @@
 action to (docs/BUILD.md, "The build cache"). A Windows development machine
 runs one the same way (docs/BUILD.md, "A Windows development machine").
 
-    nativelink.py install [--cores N] [--background] [--remote URL --workers HOST:PORT]
+    nativelink.py install [--cores N] [--background] [--cas-gib N] [--remote URL --workers HOST:PORT]
         Write the config and a launchd agent (on Windows, a scheduled task),
         and (re)start it.
     nativelink.py uninstall
@@ -38,6 +38,11 @@ worker registers with this scheduler at, to run the actions only Linux can
 run (build/nativelink/mac.json5). The build host's own setup says which
 values those are. They are remembered, so a later `install` keeps them;
 `--remote none` drops them.
+
+`--cas-gib` is the most the cache holds, in GiB: 80 on a Mac, 40 on
+Windows, unless given. Give less where the disk has less room to spare, as
+NativeLink fails writes rather than evicting once the disk is full. It is
+remembered as the remote is.
 """
 
 import argparse
@@ -245,19 +250,31 @@ def settings() -> dict:
         return {}
 
 
-def remember(remote: str | None, workers: str | None) -> dict:
-    """The remote this NativeLink fronts: the one given, else the one it was
-    last installed with."""
+def default_cas_gib() -> int:
+    """The most a machine's cache holds unless told otherwise. A Mac's
+    builds fill 40 GiB in about two hours, and a result whose outputs were
+    evicted runs again though the action cache still lists it, so a Mac
+    keeps twice that. A Windows machine's disk is the smaller one."""
+    return 40 if WINDOWS else 80
+
+
+def remember(remote: str | None, workers: str | None, cas_gib: int | None) -> tuple[dict, int]:
+    """The remote this NativeLink fronts, and the most its cache holds in
+    GiB: those given, else those it was last installed with."""
     saved = settings()
     if remote == "none":
-        saved = {}
+        saved.pop("remote", None)
+        saved.pop("workers", None)
     elif remote is not None:
         if workers is None:
             sys.exit("nativelink: --remote needs --workers, the address on this Mac the remote's worker registers at")
-        saved = {"remote": remote, "workers": workers}
+        saved |= {"remote": remote, "workers": workers}
+    if cas_gib is not None:
+        saved["cas_gib"] = cas_gib
     CACHE.mkdir(parents=True, exist_ok=True)
     SETTINGS.write_text(json.dumps(saved) + "\n")
-    return saved
+    fronted = {key: saved[key] for key in ("remote", "workers") if key in saved}
+    return fronted, saved.get("cas_gib", default_cas_gib())
 
 
 def fill(template: str, values: dict) -> str:
@@ -266,18 +283,14 @@ def fill(template: str, values: dict) -> str:
     return template
 
 
-def render(cores: int, background: bool, remote: dict) -> None:
+def render(cores: int, background: bool, remote: dict, cas_gib: int) -> None:
     # The cores the worker offers, for scripts/buck-config.py: a test that
     # uses every core reserves them all (build/toolchains/BUCK).
     CACHE.mkdir(parents=True, exist_ok=True)
     (CACHE / "cores").write_text(f"{cores}\n")
     values = {
         "cpu": cpu(),
-        # A Mac's builds fill 40 GiB in about two hours, and a result whose
-        # outputs were evicted runs again though the action cache still
-        # lists it, so a Mac keeps twice that. A Windows machine's disk is
-        # the smaller one.
-        "cas_bytes": str((40 if WINDOWS else 80) * GIB),
+        "cas_bytes": str(cas_gib * GIB),
         "ac_bytes": str(4 * GIB),
         "cores": str(cores),
         # Three quarters of the machine's memory, in KiB.
@@ -463,14 +476,14 @@ while ((Get-NetTCPConnection -State Listen -LocalPort 50051 -ErrorAction Silentl
 """
 
 
-def install_windows(cores: int, remote: dict) -> None:
+def install_windows(cores: int, remote: dict, cas_gib: int) -> None:
     """Runs it as a scheduled task of this user's that starts at boot,
     signed in or not (S4U: no password is stored, and it has no network
     credentials, which nothing it runs uses), and starts again a minute
     after it stops. At boot the tailnet address the remote's worker
     registers at may not be up yet; NativeLink then can't bind it, exits,
     and is started again."""
-    render(cores, False, remote)
+    render(cores, False, remote, cas_gib)
     powershell(f"""
 $ErrorActionPreference = 'Stop'
 $action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument '/c "{START_CMD}"'
@@ -492,11 +505,11 @@ Start-ScheduledTask -TaskName '{TASK}'
         print(f"nativelink: in front of {remote['remote']}; its worker registers at {remote['workers']}")
 
 
-def install(cores: int, background: bool, remote: dict) -> None:
+def install(cores: int, background: bool, remote: dict, cas_gib: int) -> None:
     if WINDOWS:
-        install_windows(cores, remote)
+        install_windows(cores, remote, cas_gib)
         return
-    render(cores, background, remote)
+    render(cores, background, remote, cas_gib)
     LOG.parent.mkdir(parents=True, exist_ok=True)
     PLIST.parent.mkdir(parents=True, exist_ok=True)
     plist = {
@@ -605,7 +618,11 @@ def main() -> None:
     parser.add_argument("--remote", help="a Linux build host's NativeLink, grpc://HOST:PORT, or `none`")
     parser.add_argument("--workers", help="HOST:PORT on this Mac where the remote's worker registers")
     parser.add_argument("--results", type=Path, help="windows: where the results are kept")
-    parser.add_argument("--cas-gib", type=int, default=6, help="macos: the most the CAS holds, in GiB")
+    parser.add_argument(
+        "--cas-gib", type=int, default=None,
+        help="the most the CAS holds, in GiB: for install and run 80 on a Mac and 40 on Windows,"
+        " remembered; for macos 6",
+    )
     args = parser.parse_args()
     if args.command == "windows":
         if args.directory is None or args.remote is None:
@@ -615,14 +632,16 @@ def main() -> None:
     if args.command == "macos":
         if args.directory is None:
             parser.error("macos needs the directory its cache goes in")
-        macos(args.directory, args.cas_gib, args.cores or os.cpu_count() or 3)
+        macos(args.directory, args.cas_gib or 6, args.cores or os.cpu_count() or 3)
         return
     if WINDOWS:
         args.cores = max(args.cores or os.cpu_count() or 1, WINDOWS_WHOLE_WORKER)
     else:
         args.cores = args.cores or max(1, (os.cpu_count() or 4) - 3)
+    if args.cas_gib is not None and args.cas_gib < 1:
+        parser.error("--cas-gib takes a whole number of GiB, at least 1")
     if args.command == "install":
-        install(args.cores, args.background, remember(args.remote, args.workers))
+        install(args.cores, args.background, *remember(args.remote, args.workers, args.cas_gib))
     elif args.command == "uninstall":
         uninstall()
     elif args.command == "status":
@@ -631,7 +650,7 @@ def main() -> None:
         else:
             sys.exit("nativelink: nothing answers on 127.0.0.1:50051; run `just nativelink install`")
     else:
-        render(args.cores, args.background, remember(args.remote, args.workers))
+        render(args.cores, args.background, *remember(args.remote, args.workers, args.cas_gib))
         os.execv(binary(), [binary(), str(CONFIG)])
 
 

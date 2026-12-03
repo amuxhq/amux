@@ -17,6 +17,9 @@ git-facts = { workspace = true }
 # Names each changed file's language by the rule every client colours
 # code by.
 highlight = { workspace = true }
+# The supervisor fetches an update as a client fetches a first install:
+# the manifest verified, the build checked against it.
+installer = { workspace = true }
 async-trait = { workspace = true }
 base64 = { workspace = true }
 bytes = { workspace = true }

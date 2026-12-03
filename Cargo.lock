@@ -2623,6 +2623,7 @@ dependencies = [
  "hpke",
  "http-body",
  "hyper-util",
+ "installer",
  "interpret",
  "jiff",
  "journal",

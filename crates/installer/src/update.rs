@@ -19,7 +19,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::{Error, artifact, config, http, io, manifest};
+use crate::{Error, config, fetch, io, manifest};
 
 /// The Mac app's entry in its feed's manifest.
 pub const TARGET: &str = "mac-app";
@@ -64,7 +64,7 @@ pub fn feed_url(config: &settings::InstallationConfig) -> String {
 pub async fn check(options: &Options) -> Result<Option<Staged>, Error> {
     let config = config(options.config.as_deref())?;
     let url = feed_url(&config);
-    let client = http(&url)?;
+    let client = fetch::client(&url)?;
     let manifest = manifest(&client, &url, config.channel_name()).await?;
     // Nothing newer: whatever is staged has been swapped in, or is older
     // than the running app.
@@ -90,7 +90,7 @@ pub async fn check(options: &Options) -> Result<Option<Staged>, Error> {
         .map_err(io("creating", &options.dir))?;
     remove_others(&options.dir, None);
     let zip = options.dir.join(format!("{}.zip", build.version));
-    artifact(&client, build, &zip, |_| {}).await?;
+    fetch::artifact(&client, build, &zip, |_| {}).await?;
     let unpacked = unpack(&zip, &staged).await;
     let _ = std::fs::remove_file(&zip);
     unpacked?;

@@ -66,8 +66,10 @@ ALLOWED_LOCAL = {
     # no interpreter or provider-protocol crates in its graph. redaction walks
     # wire descriptors and redacts free text without touching interpret.
     # highlight for the language of each file an agent changed, named by the
-    # same rule the clients colour it by.
-    "node": {"agent-dir", "analytics", "attachments", "core-ring", "daemon-core", "git-facts", "highlight", "journal", "link-layer", "log-file", "os", "redaction", "release", "settings", "store", "supervisor-core", "wire"},
+    # same rule the clients colour it by. installer for fetching a release:
+    # the supervisor's update downloads and checks a build as a client's
+    # first install does, through the one implementation.
+    "node": {"agent-dir", "analytics", "attachments", "core-ring", "daemon-core", "git-facts", "highlight", "installer", "journal", "link-layer", "log-file", "os", "redaction", "release", "settings", "store", "supervisor-core", "wire"},
     # How a host reaches its peers: links, what carries them, routing,
     # discovery and the device identity. It drives the forwarding and path
     # cores and tells the profile's core through a trait the daemon

@@ -749,6 +749,7 @@ CRATES = {
             "//crates/daemon-core:daemon-core",
             "//crates/git-facts:git-facts",
             "//crates/highlight:highlight",
+            "//crates/installer:installer",
             "//crates/journal:journal",
             "//crates/link-layer:link-layer",
             "//crates/log-file:log-file",

@@ -513,7 +513,7 @@ class PlatformCheckTest(unittest.TestCase):
         )
         self.assertEqual(self.counted(), {"crates/agent/src/lib.rs": [2, 8, 16]})
 
-    # The ways around it Phase 0's codex review found, each held.
+    # Ways around the check a review found, each held.
 
     def test_a_nested_cfg_exempts_only_where_every_enclosing_cfg_attr_applies_on_windows(self):
         self.write(
@@ -684,7 +684,7 @@ class PlatformCheckTest(unittest.TestCase):
         )
         self.assertEqual(self.counted(), {"crates/agent/src/lib.rs": [5]})
 
-    # The ways around it Phase 0's second codex review found, each held.
+    # More ways around the check a second review found, each held.
 
     def test_a_marked_block_arm_without_its_comma_exempts_only_itself(self):
         self.write(

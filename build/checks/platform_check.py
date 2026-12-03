@@ -118,8 +118,8 @@ HOMES = (
     "crates/app-ffi/",
     "crates/app-jni/",
     "crates/launch/",
-    # Test and harness crates' own platform code (Phase 6, WP6.2a): what only
-    # that harness needs, behind an API with no `cfg`.
+    # Test and harness crates' own platform code: what only that harness
+    # needs, behind an API with no `cfg`.
     "crates/qualification/src/platform/",
 )
 

@@ -639,6 +639,7 @@ struct ActivityLine: View {
 
     @Environment(\.design) private var design
     @Environment(\.photographed) private var photographed
+    @Environment(\.photographedAt) private var photographedAt
     @Environment(\.reducesMotion) private var reducesMotion
     let activity: Activity
     let subject: ChatWords.Subject?
@@ -656,10 +657,10 @@ struct ActivityLine: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             if photographed {
-                words(elapsed: activity.elapsedMs)
+                words(elapsed: ChatWords.elapsedMs(activity, at: photographedAt ?? .now))
             } else {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
-                    words(elapsed: ChatWords.liveElapsedMs(activity, at: context.date))
+                    words(elapsed: ChatWords.elapsedMs(activity, at: context.date))
                 }
             }
             rule

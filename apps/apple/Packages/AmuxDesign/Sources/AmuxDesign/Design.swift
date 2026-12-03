@@ -262,6 +262,12 @@ extension EnvironmentValues {
         get { self[PhotographedKey.self] }
         set { self[PhotographedKey.self] = newValue }
     }
+
+    /// The moment a photographed screen is of. A clock the screen draws, such
+    /// as how long an agent has been at work, reads this rather than the time
+    /// the picture is taken, so two pictures of one screen agree; unset, it
+    /// reads the time it is drawn.
+    @Entry public var photographedAt: Date? = nil
 }
 
 /// What the reader has asked the system to do less of.

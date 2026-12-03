@@ -471,15 +471,15 @@ enum ComponentCatalog {
             },
             composer("working", height: 190, rows: [F.runningCommand], frame: ScriptedChat.frame(
                 phase: .working,
-                activity: Activity(kind: .running(key: F.runningCommand.id), sinceMs: 0, elapsedMs: 12_000, turnElapsedMs: 12_000))),
+                activity: CatalogFixtures.activity(.running(key: F.runningCommand.id), for: 12_000))),
             composer("thinking", height: 190, frame: ScriptedChat.frame(
-                phase: .working, activity: Activity(kind: .thinking, sinceMs: 0, elapsedMs: 24_000, turnElapsedMs: 24_000)),
+                phase: .working, activity: CatalogFixtures.activity(.thinking, for: 24_000)),
                 draft: "Also check the Windows path."),
             composer("retrying", height: 190, frame: ScriptedChat.frame(
                 phase: .working,
-                activity: Activity(kind: .retrying(attempt: 2, maxAttempts: 10, retryAtMs: nil), sinceMs: 0, elapsedMs: 3_000, turnElapsedMs: 3_000))),
+                activity: CatalogFixtures.activity(.retrying(attempt: 2, maxAttempts: 10, retryAtMs: nil), for: 3_000))),
             composer("queued", height: 400, frame: ScriptedChat.frame(
-                phase: .working, activity: Activity(kind: .working, sinceMs: 0, elapsedMs: 41_000, turnElapsedMs: 41_000),
+                phase: .working, activity: CatalogFixtures.activity(.working, for: 41_000),
                 queue: F.queue)),
             composer("not-confirmed", height: 280, frame: ScriptedChat.frame(underway: [
                 SentPrompt(inputId: [4], text: [.text(Markdown(words: "Run the focused tests."))], lands: .queue, underway: .mayNotHaveArrived),
@@ -488,7 +488,7 @@ enum ComponentCatalog {
                 RefusedPrompt(inputId: [5], reason: Refusal(reason: .hostUnreachable, detail: nil)),
             ]), refusedWords: [[5]: "Run the focused tests."]),
             composer("sending", height: 280, frame: ScriptedChat.frame(
-                phase: .working, activity: Activity(kind: .working, sinceMs: 0, elapsedMs: 4_000, turnElapsedMs: 4_000),
+                phase: .working, activity: CatalogFixtures.activity(.working, for: 4_000),
                 underway: [
                     SentPrompt(inputId: [6], text: [.text(Markdown(words: "Run the focused tests."))], lands: .queue, underway: .sending(waiting: false)),
                     SentPrompt(inputId: [7], text: [.text(Markdown(words: "Then the Windows check."))], lands: .queue, underway: .sending(waiting: true)),
@@ -508,7 +508,7 @@ enum ComponentCatalog {
             composer("detached", height: 180, frame: ScriptedChat.frame(mode: .waiting(.detached), caughtUp: false),
                      draft: "Also add a test for the new string."),
             composer("catching-up", height: 160, frame: ScriptedChat.frame(mode: .waiting(.catchingUp), caughtUp: false)),
-            composer("strip", height: 280, frame: ScriptedChat.frame(phase: .working, activity: Activity(kind: .working, sinceMs: 0, elapsedMs: 94_000, turnElapsedMs: 94_000)),
+            composer("strip", height: 280, frame: ScriptedChat.frame(phase: .working, activity: CatalogFixtures.activity(.working, for: 94_000)),
                      strip: ScriptedChat.strip(
                         tasks: F.pairingTasks,
                         context: ContextView(usedTokens: 168_000, nearFull: true, percent: 84, windowTokens: 200_000),
@@ -534,7 +534,7 @@ enum ComponentCatalog {
             // The dock opened: the task list, the agents this one started,
             // then the chip and a queued prompt.
             composer("strip-expanded", height: 1000, frame: ScriptedChat.frame(
-                phase: .working, activity: Activity(kind: .working, sinceMs: 0, elapsedMs: 8_000, turnElapsedMs: 8_000),
+                phase: .working, activity: CatalogFixtures.activity(.working, for: 8_000),
                 queue: [
                     QueuedRow(inputId: [1], text: [.text("Once the suite is green, squash it into one commit.")], steered: false, canWithdraw: true, canSendNow: true, fromAgent: nil),
                 ]),
@@ -559,7 +559,7 @@ enum ComponentCatalog {
                 phase: .idle, reviewChip: ReviewChip(comments: 3, moved: false)),
                      draft: "These three, then run the suite."),
             composer("review-chip-working", height: 220, frame: ScriptedChat.frame(
-                phase: .working, activity: Activity(kind: .working, sinceMs: 0, elapsedMs: 8_000, turnElapsedMs: 8_000),
+                phase: .working, activity: CatalogFixtures.activity(.working, for: 8_000),
                 reviewChip: ReviewChip(comments: 1, moved: true))),
             composer("strip-trouble", height: 220, frame: ScriptedChat.frame(), strip: ScriptedChat.strip(
                 model: "gpt-5", usage: UsageView(blocked: false, windows: [UsageWindowView(label: .fiveHour, state: .nearLimit, resetsAtMs: nil, usedPercent: 91)], credits: nil),
@@ -677,7 +677,7 @@ enum ComponentCatalog {
                     rows: F.working,
                     frame: ScriptedChat.frame(
                         phase: .working,
-                        activity: Activity(kind: .running(key: "w06"), sinceMs: 0, elapsedMs: 33_000, turnElapsedMs: 33_000)),
+                        activity: CatalogFixtures.activity(.running(key: "w06"), for: 33_000)),
                     strip: ScriptedChat.strip(model: "opus 4.6"))
             }),
             chat("run-open", chat: {
@@ -721,7 +721,7 @@ enum ComponentCatalog {
                     rows: F.working,
                     frame: ScriptedChat.frame(
                         phase: .working,
-                        activity: Activity(kind: .running(key: "w06"), sinceMs: 0, elapsedMs: 33_000, turnElapsedMs: 33_000),
+                        activity: CatalogFixtures.activity(.running(key: "w06"), for: 33_000),
                         queue: F.queue),
                     strip: ScriptedChat.strip(model: "opus 4.6"))
             }),
@@ -1326,6 +1326,12 @@ enum CatalogFixtures {
     /// The catalogue's clock, where a view reads ages and resets against it.
     static let now = Date(timeIntervalSince1970: 1_790_000_000)
 
+    /// An activity `ms` into what it names, by the catalogue's clock.
+    static func activity(_ kind: ActivityKind, for ms: Int64) -> Activity {
+        let since = Int64(now.timeIntervalSince1970 * 1_000) - ms
+        return Activity(kind: kind, sinceMs: since, turnSinceMs: since)
+    }
+
     static let git = Git(
         baseBranch: "main", branch: "refactor-auth",
         checkout: nil,
@@ -1716,6 +1722,7 @@ struct ComponentExampleView: View {
         .environment(\.design, Design.app)
         .environment(\.codeHighlighting, .bridge)
         .environment(\.photographed, true)
+        .environment(\.photographedAt, CatalogFixtures.now)
         .environment(\.reducesMotion, true)
         .environment(\.reducesTransparency, reducesTransparency)
         .environment(\.dynamicTypeSize, example.dynamicTypeSize)
@@ -2410,7 +2417,7 @@ extension CatalogFixtures {
             rows: delegating,
             frame: ScriptedChat.frame(
                 phase: .working,
-                activity: Activity(kind: .subagents(count: 3), sinceMs: 0, elapsedMs: 41_000, turnElapsedMs: 41_000)),
+                activity: CatalogFixtures.activity(.subagents(count: 3), for: 41_000)),
             strip: ScriptedChat.strip(model: "opus 4.6"),
             agents: ChatAgents(
                 agents: delegated.map { opened($0.0, $0.1, $0.2) },
@@ -2441,7 +2448,7 @@ extension CatalogFixtures {
         return ScriptedChat.frame(
             name: "sub-3f9a01c2", kind: .claude, phase: phase, mode: .native(stop: stop),
             activity: working
-                ? Activity(kind: .running(key: "s07"), sinceMs: 0, elapsedMs: 19_000, turnElapsedMs: 19_000) : nil)
+                ? CatalogFixtures.activity(.running(key: "s07"), for: 19_000) : nil)
     }
 
     static let nativeSubject = ChatSubject(

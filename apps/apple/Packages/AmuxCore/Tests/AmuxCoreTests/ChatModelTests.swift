@@ -99,7 +99,7 @@ private final class FakeChat: ChatSource, @unchecked Sendable {
     func opening() -> ChatDelta {
         pending = ChatChanges(keys: [], reloaded: false, session: false)
         sentKeys = drawn
-        (sentFrame, sentCard, sentFacts, sentOffered) = (Self.drawn(current), card, facts, offered)
+        (sentFrame, sentCard, sentFacts, sentOffered) = (current, card, facts, offered)
         sentAgents = agents
         return ChatDelta(
             chat: 0, rows: handsOverRows ? ordered : [], agents: agents, ask: AskMoved(card: card), frame: current,
@@ -125,8 +125,8 @@ private final class FakeChat: ChatSource, @unchecked Sendable {
         }
         sentKeys = now
         let rows = ordered.filter { wanted.contains($0.id) }
-        let frame = Self.drawn(current) == sentFrame ? nil : current
-        sentFrame = Self.drawn(current)
+        let frame = current == sentFrame ? nil : current
+        sentFrame = current
         let ask = sentCard == .some(card) ? nil : AskMoved(card: card)
         sentCard = card
         let overview = sentFacts == .some(facts) ? nil : facts
@@ -181,16 +181,6 @@ private final class FakeChat: ChatSource, @unchecked Sendable {
             new.removeFirst()
         }
         return splices
-    }
-
-    /// A frame moved only by the clock is not handed over, as the runtime
-    /// hands it over.
-    private static func drawn(_ frame: ChatFrame) -> ChatFrame {
-        var frame = frame
-        if let activity = frame.composer.activity, activity.sinceMs > 0 {
-            frame.composer.activity?.elapsedMs = 0
-        }
-        return frame
     }
 
     /// Rows arriving at the head as the session takes them: while the

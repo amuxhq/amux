@@ -2367,7 +2367,7 @@ impl App {
                         let state = session.state();
                         (
                             ui_state::agent_key(state.agent()),
-                            ui_view::session_line(&state, now),
+                            ui_view::session_line(&state),
                         )
                     })
                     .collect();

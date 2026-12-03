@@ -338,16 +338,17 @@ final class ChatWordsTests: XCTestCase {
             "Retrying · attempt 2 of 10 · in 9s")
     }
 
-    /// A live clock counts from the start time alone: the frame's elapsed
-    /// time was already "now − since" when it was built, so adding to it
-    /// would count the time before the frame twice.
-    func testALiveClockCountsFromTheStartTimeOnly() {
+    /// The clock counts from the activity's start; one with no start shows
+    /// no time, and a clock behind the start never goes negative.
+    func testTheClockCountsFromTheActivitysStart() {
         let since: Int64 = 1_700_000_000_000
-        let activity = Activity(kind: .working, sinceMs: since, elapsedMs: 4_000, turnElapsedMs: 4_000)
+        let activity = Activity(kind: .working, sinceMs: since, turnSinceMs: since)
         let now = Date(timeIntervalSince1970: Double(since + 10_000) / 1_000)
-        XCTAssertEqual(ChatWords.liveElapsedMs(activity, at: now), 10_000)
-        let unstarted = Activity(kind: .working, sinceMs: 0, elapsedMs: 4_000, turnElapsedMs: 4_000)
-        XCTAssertEqual(ChatWords.liveElapsedMs(unstarted, at: now), 4_000)
+        XCTAssertEqual(ChatWords.elapsedMs(activity, at: now), 10_000)
+        let unstarted = Activity(kind: .working, sinceMs: 0, turnSinceMs: 0)
+        XCTAssertEqual(ChatWords.elapsedMs(unstarted, at: now), 0)
+        let early = Date(timeIntervalSince1970: Double(since - 1_000) / 1_000)
+        XCTAssertEqual(ChatWords.elapsedMs(activity, at: early), 0)
     }
 
     /// The line draws its subject in mono and its time at the right end, so

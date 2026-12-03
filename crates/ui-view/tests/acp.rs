@@ -131,7 +131,7 @@ fn an_exited_agent_is_resumed_only_where_its_program_reopens_conversations() {
             Vec::new(),
         );
         assert_eq!(state.composer(), composer, "resumable: {resumable}");
-        assert_eq!(ui_view::composer(&state, 0).mode, composer);
+        assert_eq!(ui_view::composer(&state).mode, composer);
     }
 }
 

@@ -382,7 +382,7 @@ internal object CatalogFixtures {
     val askedCommand: Row = r("x6", 60, command("cargo test -p amux-ui", CallPhase.Asking, exit = null), attention = true)
 
     /** The working turn's activity: the whole suite running for 33 seconds. */
-    val workingActivity = Activity(kind = ActivityKind.Running("w06"), sinceMs = 0L, elapsedMs = 33_000L, turnElapsedMs = 33_000L)
+    val workingActivity = Activity(kind = ActivityKind.Running("w06"), sinceMs = NOW_MS - 33_000L, turnSinceMs = NOW_MS - 33_000L)
 
     const val PLAN_TITLE = "Collapse the pairing failures onto one message"
     const val PLAN_SOURCE = "The client maps gRPC statuses onto distinct strings in three places. The protocol refuses " +
@@ -459,7 +459,7 @@ internal object CatalogFixtures {
         },
     )
 
-    val delegatingActivity = Activity(kind = ActivityKind.Subagents(3), sinceMs = 0L, elapsedMs = 41_000L, turnElapsedMs = 41_000L)
+    val delegatingActivity = Activity(kind = ActivityKind.Subagents(3), sinceMs = NOW_MS - 41_000L, turnSinceMs = NOW_MS - 41_000L)
 
     /** Subagent 21's own chat: the task its parent gave it, its thinking, the tools it ran and its answer so far. */
     val subagentWork: List<Row> = listOf(
@@ -481,7 +481,7 @@ internal object CatalogFixtures {
         kind = Kind.Claude,
         phase = PhaseView.Working,
         mode = Composer.Native(stop),
-        activity = Activity(kind = ActivityKind.Running("s07"), sinceMs = 0L, elapsedMs = 19_000L, turnElapsedMs = 19_000L),
+        activity = Activity(kind = ActivityKind.Running("s07"), sinceMs = NOW_MS - 19_000L, turnSinceMs = NOW_MS - 19_000L),
     )
 
     val nativeSubject = ChatSubject(

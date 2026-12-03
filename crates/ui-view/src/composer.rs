@@ -111,14 +111,14 @@ pub struct ComposerView {
     pub activity: Option<Activity>,
 }
 
-pub fn composer(state: &SessionState, now_ms: i64) -> ComposerView {
+pub fn composer(state: &SessionState) -> ComposerView {
     let mode = state.composer();
     ComposerView {
         // With the host out of reach the phase is the last one heard, not
         // what the agent is doing: no clock counts a turn that may be over.
         activity: match mode {
             Composer::Waiting(Waiting::Detached) => None,
-            _ => crate::fleet::activity(state, now_ms),
+            _ => crate::fleet::activity(state),
         },
         mode,
     }

@@ -132,12 +132,8 @@ fn home_says_a_parents_subagent_waits_on_you_as_its_chat_does() {
     let mut working = family.state.agent().clone();
     working.status_mut().phase = Phase::Working as i32;
     inventory(&mut family.fleet, wire::inventory_event::Of::Agent(working));
-    let lines = |family: &Family| {
-        HashMap::from([(
-            parent.clone(),
-            ui_view::session_line(&family.state, family.at),
-        )])
-    };
+    let lines =
+        |family: &Family| HashMap::from([(parent.clone(), ui_view::session_line(&family.state))]);
     let mut home = crate::home::Home::default();
     home.select(parent.clone());
     home.key(&family.fleet, key(KeyCode::Right));

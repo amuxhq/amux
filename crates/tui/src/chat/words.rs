@@ -462,22 +462,25 @@ pub(crate) fn activity_words(kind: &ActivityKind) -> String {
     }
 }
 
-/// While the agent works, one quiet line that it is, and for how long, in
-/// whole seconds once there is one. What it is doing shows as live steps in
-/// the feed, so a call in flight is the turn's work, timed with the turn.
-/// While the agent waits on its subagents and one of them waits on the
-/// person, the line says how they stand, as their group's row does, from
-/// `live`: the subagents the chat's rows opened that are still live.
+/// While the agent works, one quiet line that it is, and for how long at
+/// `now_ms`, in whole seconds once there is one. What it is doing shows as
+/// live steps in the feed, so a call in flight is the turn's work, timed
+/// with the turn. While the agent waits on its subagents and one of them
+/// waits on the person, the line says how they stand, as their group's row
+/// does, from `live`: the subagents the chat's rows opened that are still
+/// live.
 pub(super) fn quiet_activity(
     activity: &ui_state::Activity,
     live: &ui_view::GroupState,
+    now_ms: i64,
     width: usize,
     theme: Theme,
 ) -> Line<'static> {
-    let ms = match activity.kind {
-        ActivityKind::Working | ActivityKind::Running { .. } => activity.turn_elapsed_ms,
-        _ => activity.elapsed_ms,
+    let since = match activity.kind {
+        ActivityKind::Working | ActivityKind::Running { .. } => activity.turn_since_ms,
+        _ => activity.since_ms,
     };
+    let ms = (now_ms - since).max(0);
     let mut line = Line::from(Span::raw("    "));
     if matches!(activity.kind, ActivityKind::Subagents { .. }) && live.needs_you > 0 {
         for (at, (words, ink)) in feed::group_words(live, theme).into_iter().enumerate() {
@@ -496,8 +499,8 @@ pub(super) fn quiet_activity(
     }
     if let ActivityKind::Retrying { retry_at_ms, .. } = activity.kind {
         // How long until the next attempt says more than how long since the
-        // last. The activity's own clock is since plus elapsed.
-        let left = retry_at_ms.map_or(0, |at| at - activity.since_ms - activity.elapsed_ms);
+        // last.
+        let left = retry_at_ms.map_or(0, |at| at - now_ms);
         if left >= 1_000 {
             let left = text::duration(left - left % 1_000);
             push(&mut line, format!(" · in {left}"), theme.faint(), width);

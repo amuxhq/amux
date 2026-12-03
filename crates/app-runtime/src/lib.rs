@@ -54,7 +54,6 @@ pub type HostWake = Arc<dyn Fn(Wake) + Send + Sync>;
 /// The drivers of one profile's chats and fleet.
 pub struct AppRuntime {
     client: Client,
-    clock: Arc<dyn client::Clock>,
     local_host: Vec<u8>,
     wake: HostWake,
     fleet: Arc<Fleet>,
@@ -80,14 +79,13 @@ impl AppRuntime {
         local_host: Vec<u8>,
         wake: HostWake,
     ) -> Result<AppRuntime, RpcError> {
-        let fleet = Arc::new(Fleet::connect(client.clone(), clock.clone()).await?);
+        let fleet = Arc::new(Fleet::connect(client.clone(), clock).await?);
         let fleet_wake = wake.clone();
         let fleet_changes = Arc::new(Coalescer::new(Arc::new(move || fleet_wake(Wake::Fleet))));
         let fleet_watcher =
             tokio::spawn(watch_fleet(Arc::downgrade(&fleet), fleet_changes.clone()));
         Ok(AppRuntime {
             client,
-            clock,
             local_host,
             wake,
             fleet,
@@ -136,7 +134,6 @@ impl AppRuntime {
             session,
             Arc::downgrade(&self.fleet),
             Arc::new(move || wake(Wake::Chat(id))),
-            self.clock.clone(),
         );
         chat.read_kept_draft();
         Ok(chat)
@@ -162,7 +159,6 @@ impl AppRuntime {
     pub fn fleet_view(&self) -> FleetView {
         let expand = self.expanded.lock().unwrap().clone();
         let filter = self.filter.lock().unwrap().clone();
-        let now_ms = self.clock.now_ms();
         // Each session is read on its own, before the fleet is.
         let lines = self
             .fleet
@@ -172,7 +168,7 @@ impl AppRuntime {
                 let state = session.state();
                 (
                     ui_state::agent_key(state.agent()),
-                    ui_view::session_line(&state, now_ms),
+                    ui_view::session_line(&state),
                 )
             })
             .collect();

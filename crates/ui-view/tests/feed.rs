@@ -840,7 +840,7 @@ fn the_fleet_row_names_a_running_command_by_its_description() {
     chat.open();
     chat.add(It::Prompt("test"));
     chat.put(command("Run the store's tests", "", ToolState::Running));
-    let line = ui_view::session_line(&chat.state, 10_000);
+    let line = ui_view::session_line(&chat.state);
     assert_eq!(
         line.step.and_then(|step| step.step).as_deref(),
         Some("Run the store's tests")
@@ -1426,7 +1426,7 @@ fn waiting_on_background_work_reads_as_the_jobs() {
     chat.open();
     chat.add(It::Prompt("start them"));
     chat.add(It::Run("sleep 1", 0));
-    let line = ui_view::session_line(&chat.state, 10_000);
+    let line = ui_view::session_line(&chat.state);
     assert_eq!(
         line.step.map(|step| step.activity.kind),
         Some(ui_state::ActivityKind::Background { jobs: 2 })

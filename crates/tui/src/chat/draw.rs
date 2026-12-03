@@ -280,7 +280,7 @@ impl ChatView {
         top.push(Line::default());
 
         let mut bottom: Vec<Line<'static>> = Vec::new();
-        let view = composer_view(state, now_ms);
+        let view = composer_view(state);
         self.note_sent(state, now_ms);
         // The running turn's live end, after its newest row and scrolled
         // with it: a prompt on its way while the agent was idle, then what
@@ -308,6 +308,7 @@ impl ChatView {
             tail.push(quiet_activity(
                 activity,
                 &self.agents.live,
+                now_ms,
                 feed_width,
                 theme,
             ));

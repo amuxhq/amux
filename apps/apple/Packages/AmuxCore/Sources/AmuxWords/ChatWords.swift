@@ -466,13 +466,11 @@ public enum ChatWords {
 
     // MARK: - The activity line
 
-    /// How long `activity` has been at it at `date`, for a clock that keeps
-    /// counting between frames. The frame's `elapsedMs` is already "now −
-    /// since" as of when the frame was built, so a live clock counts from the
-    /// start time alone rather than adding to it. With no start time the
-    /// elapsed time stands as given.
-    public static func liveElapsedMs(_ activity: Activity, at date: Date) -> Int64 {
-        guard activity.sinceMs > 0 else { return activity.elapsedMs }
+    /// How long `activity` has been at it at `date`. The activity carries
+    /// only when it began, so this device's clock does the counting; with
+    /// no start there is no time to show.
+    public static func elapsedMs(_ activity: Activity, at date: Date) -> Int64 {
+        guard activity.sinceMs > 0 else { return 0 }
         return max(0, Int64(date.timeIntervalSince1970 * 1_000) - activity.sinceMs)
     }
 

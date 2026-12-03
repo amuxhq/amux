@@ -1695,14 +1695,11 @@ private fun ActivityLineView(
     val colors = AmuxTheme.colors
     val typography = AmuxTheme.typography
     // The one place the activity line reads the clock, so a tick redraws
-    // this line and not the composer around it.
+    // this line and not the composer around it. The activity carries only
+    // when it began; with no clock or no start there is no time to show.
     val nowMs = clock.nowMs()
     val elapsedMs = remember(activity, nowMs) {
-        if (nowMs > 0L && activity.sinceMs > 0L) {
-            maxOf(0L, nowMs - activity.sinceMs)
-        } else {
-            activity.elapsedMs
-        }
+        if (nowMs > 0L && activity.sinceMs > 0L) maxOf(0L, nowMs - activity.sinceMs) else 0L
     }
     val parts = remember(activity, elapsedMs, subject, subagents) {
         ChatWords.activityParts(

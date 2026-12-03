@@ -135,8 +135,7 @@ class AgentsHomeTest {
                     activity = Activity(
                         kind = ActivityKind.Running("t1"),
                         sinceMs = nowMs - 10_000L,
-                        elapsedMs = 10_000L,
-                        turnElapsedMs = 10_000L,
+                        turnSinceMs = nowMs - 10_000L,
                     ),
                     step = "cargo test -p store",
                 ),

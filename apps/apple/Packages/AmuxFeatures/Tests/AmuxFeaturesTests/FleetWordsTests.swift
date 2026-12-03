@@ -44,7 +44,7 @@ final class FleetWordsTests: XCTestCase {
         }
         XCTAssertEqual(with(.lastSaid("Started the server."), 1), "1 background job · Started the server.")
         XCTAssertEqual(with(.blank, 3), "3 background jobs running")
-        let thinking = Activity(kind: .thinking, sinceMs: 0, elapsedMs: 0, turnElapsedMs: 0)
+        let thinking = Activity(kind: .thinking, sinceMs: 0, turnSinceMs: 0)
         XCTAssertEqual(
             with(.step(AmuxValues.ActivityLine(activity: thinking, step: nil, subagents: nil)), 2),
             "2 background jobs · \(said(.step(AmuxValues.ActivityLine(activity: thinking, step: nil, subagents: nil)))!)")
@@ -53,9 +53,9 @@ final class FleetWordsTests: XCTestCase {
     }
 
     func testAWorkingAgentNamesItsStep() {
-        let running = Activity(kind: .running(key: "s1"), sinceMs: 0, elapsedMs: 0, turnElapsedMs: 0)
+        let running = Activity(kind: .running(key: "s1"), sinceMs: 0, turnSinceMs: 0)
         XCTAssertEqual(said(.step(AmuxValues.ActivityLine(activity: running, step: "npm test\nmore", subagents: nil))), "npm test")
-        let thinking = Activity(kind: .thinking, sinceMs: 0, elapsedMs: 0, turnElapsedMs: 0)
+        let thinking = Activity(kind: .thinking, sinceMs: 0, turnSinceMs: 0)
         XCTAssertEqual(said(.step(AmuxValues.ActivityLine(activity: thinking, step: nil, subagents: nil))), "Thinking")
     }
 
@@ -63,7 +63,7 @@ final class FleetWordsTests: XCTestCase {
     /// them waits on the person, as its chat's activity line does, and
     /// that they work otherwise.
     func testAParentSaysASubagentWaitsOnYouAsItsChatDoes() {
-        let waits = Activity(kind: .subagents(count: 3), sinceMs: 0, elapsedMs: 0, turnElapsedMs: 0)
+        let waits = Activity(kind: .subagents(count: 3), sinceMs: 0, turnSinceMs: 0)
         func live(running: UInt32, needsYou: UInt32) -> GroupState {
             GroupState(
                 agents: running + needsYou, running: running, needsYou: needsYou, idle: 0, finished: 0,

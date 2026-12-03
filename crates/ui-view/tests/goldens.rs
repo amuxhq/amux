@@ -233,7 +233,6 @@ fn commit_agent(
     order: &mut Vec<Vec<u8>>,
     fleet: &mut FleetState,
     part: &wire::AgentStep,
-    at: i64,
 ) -> Vec<String> {
     let name = sub_name(&part.agent_id);
     if let Some(start) = &part.start
@@ -316,8 +315,8 @@ fn commit_agent(
     }
     let composing = format!(
         "  [{name}] composer {:?} activity={:?} phase={:?}",
-        composer(&sub.state, at).mode,
-        sub.state.activity(at).map(|activity| activity.kind),
+        composer(&sub.state).mode,
+        sub.state.activity().map(|activity| activity.kind),
         sub.state.phase(),
     );
     if composing != sub.last_composer {
@@ -408,14 +407,6 @@ fn render(kind: Kind, provider: &str, frames: &[Replayed]) -> (String, String) {
             lines.push(describe_card(card.as_ref()));
             last_card = card;
         }
-        let at = frame
-            .step
-            .items
-            .iter()
-            .chain(frame.step.agents.iter().flat_map(|part| &part.items))
-            .map(|item| item.at_ms)
-            .max()
-            .unwrap_or(0);
         let mut agent_lines = Vec::new();
         for part in &frame.step.agents {
             agent_lines.extend(commit_agent(
@@ -425,15 +416,14 @@ fn render(kind: Kind, provider: &str, frames: &[Replayed]) -> (String, String) {
                 &mut started,
                 &mut fleet,
                 part,
-                at,
             ));
         }
         // Placed as if each prompt was first drawn in the queue: where a
         // prompt is drawn is the client's memory, not the session's.
         let composing = format!(
             "  composer {:?} activity={:?} queue={:?} underway={:?} refused={:?}",
-            composer(&state, at).mode,
-            state.activity(at).map(|activity| activity.kind),
+            composer(&state).mode,
+            state.activity().map(|activity| activity.kind),
             queue_rows(&state),
             prompts_underway(&state),
             refused_prompts(&state)
@@ -484,7 +474,7 @@ fn render(kind: Kind, provider: &str, frames: &[Replayed]) -> (String, String) {
         let _ = writeln!(
             out,
             "  composer {:?} phase={:?}",
-            composer(&sub.state, 0).mode,
+            composer(&sub.state).mode,
             sub.state.phase()
         );
         let _ = writeln!(out, "== chat");

@@ -104,7 +104,7 @@ change.
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
-use client::{Clock, Installation, Surface, SystemClock};
+use client::{Installation, Surface, SystemClock};
 use ui_runtime::Fleet;
 use ui_view::{FleetView, SecondLine};
 
@@ -156,7 +156,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// The fleet as amux's own clients list it: sections of families, each row
 /// with the line under its name.
 fn view(fleet: &Fleet, local_host: &[u8]) -> FleetView {
-    let now_ms = SystemClock.now_ms();
     // Read each session before the fleet, never holding both at once.
     let lines: HashMap<_, _> = fleet
         .sessions()
@@ -165,7 +164,7 @@ fn view(fleet: &Fleet, local_host: &[u8]) -> FleetView {
             let state = session.state();
             (
                 ui_state::agent_key(state.agent()),
-                ui_view::session_line(&state, now_ms),
+                ui_view::session_line(&state),
             )
         })
         .collect();

@@ -186,8 +186,8 @@ pub struct SessionLine {
     pub opens: Vec<Vec<u8>>,
 }
 
-pub fn session_line(state: &SessionState, now_ms: i64) -> SessionLine {
-    let step = activity(state, now_ms).map(|activity| ActivityLine {
+pub fn session_line(state: &SessionState) -> SessionLine {
+    let step = activity(state).map(|activity| ActivityLine {
         step: step_subject(state, &activity),
         activity,
         subagents: None,
@@ -224,8 +224,8 @@ fn said(state: &SessionState) -> Option<Said> {
 /// nothing more specific is under way, a step still running in this turn
 /// is what the agent is doing: Codex writes reasoning and notes while a
 /// command runs, and the newest item alone would say only "Working".
-pub(crate) fn activity(state: &SessionState, now_ms: i64) -> Option<Activity> {
-    let activity = state.activity(now_ms)?;
+pub(crate) fn activity(state: &SessionState) -> Option<Activity> {
+    let activity = state.activity()?;
     if !matches!(
         activity.kind,
         ActivityKind::Working | ActivityKind::Background { .. }
@@ -255,8 +255,7 @@ pub(crate) fn activity(state: &SessionState, now_ms: i64) -> Option<Activity> {
                 key: held.item.key.clone(),
             },
             since_ms: held.item.at_ms,
-            elapsed_ms: (now_ms - held.item.at_ms).max(0),
-            turn_elapsed_ms: activity.turn_elapsed_ms,
+            turn_since_ms: activity.turn_since_ms,
         },
         None => activity,
     })

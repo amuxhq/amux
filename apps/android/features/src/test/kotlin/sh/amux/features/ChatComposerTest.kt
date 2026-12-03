@@ -147,8 +147,7 @@ class ChatComposerTest {
                 activity = Activity(
                     kind = ActivityKind.Subagents(count = 3),
                     sinceMs = 1_000L,
-                    elapsedMs = 12_000L,
-                    turnElapsedMs = 12_000L,
+                    turnSinceMs = 1_000L,
                 ),
             ),
             phase = PhaseView.Working,

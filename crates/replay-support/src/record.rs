@@ -55,15 +55,13 @@ fn history(history: &ClientSessionHistory) -> ClientHistory {
 /// that message's outcome.
 fn steps(history: &ClientSessionHistory) -> Result<Vec<String>, String> {
     let mut state = SessionState::from_wire(history.start.clone().unwrap_or_default())?;
-    let mut now = 0;
-    let mut steps = vec![structure(&state, now)];
+    let mut steps = vec![structure(&state)];
     for traced in history.events.iter().flat_map(|events| &events.traced) {
-        now = now.max(traced.at_ms);
         let Some(client_traced::Event::Msg(msg)) = &traced.event else {
             continue;
         };
         let outcome = state.update(Msg::from_wire(msg.clone())?);
-        let mut step = structure(&state, now);
+        let mut step = structure(&state);
         let _ = write!(step, " | {}", outcome_structure(&outcome));
         steps.push(step);
     }
@@ -85,7 +83,7 @@ fn outcome_structure(outcome: &Outcome) -> String {
 /// Everything the session model concludes, without what a view draws
 /// from a body: the window's rows by key, order, revision and class, the
 /// runs, the inputs, the asks, the queue, the phase and the activity line.
-fn structure(state: &SessionState, now_ms: i64) -> String {
+fn structure(state: &SessionState) -> String {
     let mut out = String::new();
     let transcript = state.transcript();
     for held in transcript.iter() {
@@ -178,7 +176,7 @@ fn structure(state: &SessionState, now_ms: i64) -> String {
             sent.in_feed
         );
     }
-    if let Some(activity) = state.activity(now_ms) {
+    if let Some(activity) = state.activity() {
         let kind = match &activity.kind {
             ActivityKind::Running { key } => format!("running {key}"),
             kind => format!("{kind:?}"),
@@ -186,7 +184,7 @@ fn structure(state: &SessionState, now_ms: i64) -> String {
         let _ = write!(
             out,
             " activity {kind} since {} turn {}",
-            activity.since_ms, activity.turn_elapsed_ms
+            activity.since_ms, activity.turn_since_ms
         );
     }
     out

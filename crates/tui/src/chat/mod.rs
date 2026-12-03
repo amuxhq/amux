@@ -1150,7 +1150,7 @@ mod tests {
 
     use super::*;
 
-    fn retrying_line(since_ms: i64, elapsed_ms: i64, retry_at_ms: Option<i64>) -> String {
+    fn retrying_line(since_ms: i64, now_ms: i64, retry_at_ms: Option<i64>) -> String {
         let activity = ui_state::Activity {
             kind: ActivityKind::Retrying {
                 attempt: 6,
@@ -1158,12 +1158,12 @@ mod tests {
                 retry_at_ms,
             },
             since_ms,
-            elapsed_ms,
-            turn_elapsed_ms: elapsed_ms,
+            turn_since_ms: since_ms,
         };
         quiet_activity(
             &activity,
             &ui_view::GroupState::default(),
+            now_ms,
             80,
             Theme::default(),
         )
@@ -1180,15 +1180,15 @@ mod tests {
     #[test]
     fn a_retry_says_when_the_next_attempt_is() {
         assert_eq!(
-            retrying_line(1_000, 2_000, Some(22_000)),
+            retrying_line(1_000, 3_000, Some(22_000)),
             "Retrying · attempt 6 of 10 · in 19s"
         );
         assert_eq!(
-            retrying_line(1_000, 21_000, Some(22_000)),
+            retrying_line(1_000, 22_000, Some(22_000)),
             "Retrying · attempt 6 of 10"
         );
         assert_eq!(
-            retrying_line(1_000, 2_000, None),
+            retrying_line(1_000, 3_000, None),
             "Retrying · attempt 6 of 10"
         );
     }

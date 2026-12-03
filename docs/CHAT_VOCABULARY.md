@@ -29,7 +29,7 @@ future client.
 | Place | The question | What it is in the system | How clients read it |
 |---|---|---|---|
 | **Chat row** | Would you scroll back to find it? | An item in the agent's journal: a reply, an edit, a command, a decision. It stays in history. | `ui_view::feed`, one row per item that draws |
-| **Activity line** | Does it only matter while it is happening? | Derived from the newest items and the snapshot's phase by `SessionState::activity`, timed by the renderer against item timestamps. Replaced as the agent moves on; never a row. | `ui_view::composer(state, now_ms).activity` |
+| **Activity line** | Does it only matter while it is happening? | Derived from the newest items and the snapshot's phase by `SessionState::activity`, timed by the renderer against item timestamps. Replaced as the agent moves on; never a row. | `ui_view::composer(state).activity` |
 | **Ask** | Does it need your decision? | An entry in the snapshot's ask list, opened and closed only by provider facts. It takes over the composer; once settled it leaves a decision in the chat. | `ui_view::ask_card` |
 | **Session fact** | Does it describe the session rather than an event? | The snapshot's fields: what every kind says the same way in its envelope (model, effort, permission, mode, sign-in, background processes, context, tool servers) and the rest in its per-kind body (tasks, usage). Always the latest value. | `ui_view::overview`, `ui_view::context`, `ui_view::sign_in`, `ui_view::settings` |
 | **Hidden** | None of the above? | Plumbing, kept in the interpreter's facts ring for debug reports, or a journal record no client draws. An item that belongs to the overview or the activity line maps to `RowKind::Hidden`. A failure can promote a fact to a notice row. | never drawn |
@@ -121,7 +121,7 @@ subagent on request (Claude and Codex). An ask there is answered as any ask is.
 ## The activity line
 
 The moving mark above the composer says the agent is doing something, and its words say what. It is not a row,
-so none of it ends up in history. `SessionState::activity(now_ms)` returns an `Activity` whose `ActivityKind` is
+so none of it ends up in history. `SessionState::activity()` returns an `Activity` whose `ActivityKind` is
 one of:
 
 | Kind | When |
@@ -135,11 +135,13 @@ one of:
 
 `ui_view::composer` and each fleet row read it through the view, which names a step still running in the turn
 when the newest item says only `Working` (Codex writes reasoning while a command runs). The line is empty unless
-the phase is working. Elapsed time is measured from the relevant item's timestamp with
-the renderer's clock, which is why the terminal ticks while an agent works and at no other time. The terminal
-draws it as the running turn's live end in the feed (`Working · 33s`), where `Worked 6m` stands once the turn
-ends; its steps say what is running, so it times the turn (`turn_elapsed_ms`) even while a call is in flight, and
-shows no time until the turn's first second.
+the phase is working. The `Activity` carries only when things began: `since_ms`, when what it names began (its
+item, or the turn), and `turn_since_ms`, when the turn began. Each client counts the elapsed time from those with
+its own clock, so the value holds still while the agent stays at one thing, and only the line's own clock ticks:
+the terminal redraws while an agent works and at no other time, and the apps redraw the line alone each second.
+The terminal draws it as the running turn's live end in the feed (`Working · 33s`), where `Worked 6m` stands once
+the turn ends; its steps say what is running, so it times the turn (from `turn_since_ms`) even while a call is in
+flight, and shows no time until the turn's first second. A retry counts down to `retry_at_ms` on the same clock.
 
 ## Asks
 

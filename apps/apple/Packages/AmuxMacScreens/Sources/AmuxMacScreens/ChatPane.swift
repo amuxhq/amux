@@ -234,7 +234,7 @@ struct LiveTime: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
-            let elapsed = ChatWords.liveElapsedMs(activity, at: context.date)
+            let elapsed = ChatWords.elapsedMs(activity, at: context.date)
             Text(ChatWords.duration(elapsed / 1_000 * 1_000)).monospacedDigit()
         }
     }
@@ -248,7 +248,7 @@ private struct ActivityLine: View {
         // A step at work says so itself, with its time.
         if let activity = chat.frame?.composer.activity, !activity.kind.isRunningStep {
             TimelineView(.periodic(from: .now, by: 1)) { context in
-                let elapsed = ChatWords.liveElapsedMs(activity, at: context.date)
+                let elapsed = ChatWords.elapsedMs(activity, at: context.date)
                 let parts = ChatWords.activityParts(
                     activity.kind, elapsedMs: elapsed, subject: nil,
                     sinceMs: activity.sinceMs, subagents: chat.liveSubagents)

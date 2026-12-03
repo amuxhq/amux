@@ -1010,8 +1010,7 @@ pub fn authored_home() -> HomeScene {
             activity: Activity {
                 kind: ActivityKind::Running { key: "call".into() },
                 since_ms: NOW,
-                elapsed_ms: 0,
-                turn_elapsed_ms: 0,
+                turn_since_ms: NOW,
             },
             step: Some(step.to_owned()),
             subagents: None,

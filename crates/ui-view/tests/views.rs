@@ -880,7 +880,7 @@ fn authored(kind: Kind) -> String {
     let body = full_snapshot(kind, vec![unknown], vec![codex_question]);
     let mut show = |label: &str, state: &SessionState| {
         let _ = writeln!(out, "## {label}");
-        let _ = writeln!(out, "  composer {:?}", composer(state, 10_000));
+        let _ = writeln!(out, "  composer {:?}", composer(state));
         let _ = writeln!(out, "  queue {:?}", queue_rows(state));
         let _ = writeln!(out, "  underway {:?}", prompts_underway(state));
         let _ = writeln!(out, "  refused {:?}", refused_prompts(state));
@@ -1111,11 +1111,7 @@ fn a_sign_in_problem_leaves_the_composer_sending() {
         ));
         state.update(caught_up());
         assert!(sign_in(&state).is_some(), "{kind:?}: no sign-in problem");
-        assert_eq!(
-            composer(&state, 0).mode,
-            ui_state::Composer::Send,
-            "{kind:?}"
-        );
+        assert_eq!(composer(&state).mode, ui_state::Composer::Send, "{kind:?}");
         assert!(state.can_send(), "{kind:?}");
     }
 }
@@ -2385,7 +2381,7 @@ fn a_reply_opening_with_an_attachment_still_says_something_on_its_row() {
         wire::ClaudeSnapshot::default(),
         vec![reply],
     );
-    let said = session_line(&state, 5_000)
+    let said = session_line(&state)
         .last_said
         .expect("an idle agent that replied has a last line");
     assert!(
@@ -2541,7 +2537,7 @@ fn each_row_says_what_its_state_calls_for() {
     let mut lines = HashMap::new();
     for (entry, notice, items) in rows {
         let state = session_saying(&entry, notice, items);
-        lines.insert(ui_state::agent_key(&entry), session_line(&state, 5_000));
+        lines.insert(ui_state::agent_key(&entry), session_line(&state));
         fleet.update(listed(entry));
     }
     // Exited agents need no session to say why they ended.
@@ -2698,11 +2694,11 @@ fn rows_hold_their_order_while_an_agent_streams() {
     }
     let key = ui_state::agent_key(&streamer);
     let mut state = session_on(&streamer, wire::ClaudeSnapshot::default(), vec![]);
-    let view = |fleet: &FleetState, state: &SessionState, now: i64| {
-        let lines = HashMap::from([(key.clone(), session_line(state, now))]);
+    let view = |fleet: &FleetState, state: &SessionState| {
+        let lines = HashMap::from([(key.clone(), session_line(state))]);
         fleet_view(fleet, b"a", &lines, &HashSet::new(), &|_| true)
     };
-    let before = home(&view(&fleet, &state, 0));
+    let before = home(&view(&fleet, &state));
     let mut steps = HashSet::new();
     let mut text = String::new();
     for n in 1..=24u64 {
@@ -2717,7 +2713,7 @@ fn rows_hold_their_order_while_an_agent_streams() {
         };
         state.update(event(session_event::Of::Item(item)));
         fleet.update(listed(streamer.clone()));
-        let now = view(&fleet, &state, n as i64 * 1_000);
+        let now = view(&fleet, &state);
         assert_eq!(home(&now), before, "rows moved at step {n}");
         steps.insert(format!("{:?}", second_lines(&now)["streamer"]));
     }
@@ -2735,7 +2731,7 @@ fn rows_hold_their_order_while_an_agent_streams() {
         })),
         ..streamer.clone()
     }));
-    let after = home(&view(&fleet, &state, 30_000));
+    let after = home(&view(&fleet, &state));
     assert_eq!(after[1].1, "streamer");
 }
 
@@ -3561,7 +3557,7 @@ fn a_rows_last_said_line_reads_markdown_as_plain_words() {
             true,
         )],
     );
-    let said = session_line(&state, 5_000)
+    let said = session_line(&state)
         .last_said
         .expect("an idle agent that replied has a last line");
     assert_eq!(
@@ -3888,7 +3884,7 @@ fn direction_controls_in_names_are_not_drawn_as_direction_changes() {
         wire::ClaudeSnapshot::default(),
         vec![reply],
     );
-    let said = session_line(&state, 5_000).last_said.unwrap_or_default();
+    let said = session_line(&state).last_said.unwrap_or_default();
 
     let mut fleet = FleetState::new();
     fleet.update(host_entry("a", None));
@@ -3934,7 +3930,7 @@ fn a_working_codex_row_names_its_command_past_a_reasoning_item() {
         }),
     );
     let state = codex_session(Phase::Working, vec![command, reasoning]);
-    let step = session_line(&state, 5_000).step;
+    let step = session_line(&state).step;
     assert!(
         step.as_ref()
             .and_then(|line| line.step.as_deref())
@@ -4226,11 +4222,11 @@ fn a_chat_whose_host_is_away_counts_no_working_time() {
     })));
     state.update(caught_up());
     assert!(
-        composer(&state, 60_000).activity.is_some(),
+        composer(&state).activity.is_some(),
         "a working agent on a reachable host shows its clock"
     );
     state.update(event(session_event::Of::Detached(wire::Detached {})));
-    assert_eq!(composer(&state, 60_000).activity, None);
+    assert_eq!(composer(&state).activity, None);
 }
 
 fn session_offering(kind: Kind, catalogue: wire::Catalogue) -> SessionState {

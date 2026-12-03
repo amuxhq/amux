@@ -185,7 +185,7 @@ class ChatModelTest {
         override fun opening(): ChatDelta {
             pending = ChatChanges()
             sentKeys = ordered.map { it.id }
-            sentFrame = drawn(current)
+            sentFrame = current
             hasSentCard = true
             sentCard = card
             hasSentFacts = true
@@ -221,8 +221,8 @@ class ChatModelTest {
             }
             sentKeys = now
             val rows = ordered.filter { it.id in wanted }
-            val nextFrame = if (drawn(current) == sentFrame) null else current
-            sentFrame = drawn(current)
+            val nextFrame = if (current == sentFrame) null else current
+            sentFrame = current
             val nextAsk = if (hasSentCard && sentCard == card) null else AskMoved(card = card)
             hasSentCard = true
             sentCard = card
@@ -479,15 +479,6 @@ class ChatModelTest {
         override fun closeReview() {
             reviewCloses += 1
             reviewOpen = null
-        }
-
-        private fun drawn(frame: ChatFrame): ChatFrame {
-            val activity = frame.composer.activity
-            return if (activity != null && activity.sinceMs > 0L) {
-                frame.copy(composer = frame.composer.copy(activity = activity.copy(elapsedMs = 0L)))
-            } else {
-                frame
-            }
         }
 
         /** How a feed moved from [before] to [now], as the runtime splices it. */

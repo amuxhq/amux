@@ -207,7 +207,7 @@ internal object StoryFleet {
     )
 
     private fun activity(kind: ActivityKind): Activity =
-        Activity(kind = kind, sinceMs = NOW_MS - MINUTE_MS, elapsedMs = MINUTE_MS, turnElapsedMs = MINUTE_MS)
+        Activity(kind = kind, sinceMs = NOW_MS - MINUTE_MS, turnSinceMs = NOW_MS - MINUTE_MS)
 
     fun row(
         index: Int,

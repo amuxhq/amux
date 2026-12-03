@@ -199,7 +199,7 @@ public enum Stories {
     private static func step(_ text: String) -> SecondLine {
         .step(
             ActivityLine(
-                activity: Activity(kind: .running(key: "s"), sinceMs: 0, elapsedMs: 0, turnElapsedMs: 0),
+                activity: Activity(kind: .running(key: "s"), sinceMs: 0, turnSinceMs: 0),
                 step: text, subagents: nil))
     }
 
@@ -439,9 +439,7 @@ public enum Stories {
                 // clock and the list's agree; the step at work began 4s ago.
                 activity: activity.map {
                     let now = Int64(Date.now.timeIntervalSince1970 * 1000)
-                    return Activity(
-                        kind: $0, sinceMs: now - 4_000, elapsedMs: 0,
-                        turnElapsedMs: max(0, now - 4_000 - card.phaseSinceMs))
+                    return Activity(kind: $0, sinceMs: now - 4_000, turnSinceMs: card.phaseSinceMs)
                 }),
             controls: ControlsSummary(effort: "High", mode: nil, model: "Opus 5.5", permission: nil),
             connection: .live, caughtUp: true, hasOlder: false, arrivalsHeld: false, queue: [], underway: [],

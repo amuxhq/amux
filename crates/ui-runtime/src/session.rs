@@ -265,7 +265,7 @@ impl Inner {
         // Read at time zero, so a step's age alone never counts as a move.
         let rows_moved = !outcome.changed.is_empty() || !outcome.turns.is_empty();
         let line_moved = home.is_some() && (rows_moved || outcome.reloaded || outcome.session) && {
-            let line = ui_view::session_line(state, 0);
+            let line = ui_view::session_line(state);
             home_line.replace(line.clone()).as_ref() != Some(&line)
         };
         drop(model);
@@ -712,7 +712,7 @@ impl Session {
     pub(crate) fn on_home(&self, wake: HomeWake) {
         {
             let mut model = self.inner.model();
-            model.home_line = Some(ui_view::session_line(&model.state, 0));
+            model.home_line = Some(ui_view::session_line(&model.state));
         }
         let _ = self.inner.home.set(wake);
     }

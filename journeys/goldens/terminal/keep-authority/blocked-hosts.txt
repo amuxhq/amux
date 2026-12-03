@@ -8,8 +8,8 @@
   ▾ Live 1 ─────────────────────────────────────────────────────────────────────────────────────────────────
                                ╭─ Devices ────────────────────────────────────╮
   › ○ guarded  Claude · /tmp/jo│                                              │                        [x]
-      Only this account reaches│ desk     offline · this device is signed out │
-                               │ laptop   this device                         │
+      Only this account reaches│ laptop   this device                         │
+                               │ desk     offline · this device is signed out │
                                │                                              │
                                │ Pair another device with amux pair           │
                                │ esc close                                    │

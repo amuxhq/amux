@@ -3770,7 +3770,9 @@ impl Net {
     /// Waits until `host` holds `agent`'s row at `order`: its newest row
     /// is that one or a later one. After it, what the host holds through
     /// `order` is what its store reports, on the origin and on a replica
-    /// alike.
+    /// alike: the rows, not yet their final text, since a streamed row
+    /// lands empty and its text in later writes. A test that asserts what
+    /// a replica's rows say waits on [`Net::current`] first.
     pub async fn fence(&self, host: &str, agent: &str, order: u64) -> Result<(), NetError> {
         let at = self.agent(agent)?.clone();
         let key = at.key();

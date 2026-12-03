@@ -112,19 +112,25 @@ async fn held(net: &impl World, host: &str, agent: &str) -> Vec<wire::Item> {
 }
 
 pub async fn a_fence_holds_a_host_to_what_its_own_cursors_report(net: impl World) {
-    // The first turn ends on the origin; fenced to the row that ended it,
-    // the laptop holds everything before it.
+    // The first turn ends on the origin, and the laptop is fenced to the
+    // row that ended it.
     let first = net.turn_ended("worker", 1).await.unwrap();
     net.fence("laptop", "worker", first).await.unwrap();
-    let held_first = held(&net, "laptop", "worker").await;
-    assert!(held_first.iter().any(|item| item.text.contains("one")));
     assert!(
-        !held_first.iter().any(|item| item.text.contains("two")),
+        !held(&net, "laptop", "worker")
+            .await
+            .iter()
+            .any(|item| item.text.contains("two")),
         "the second turn waits on its gate"
     );
-    // The fence holds rows; the end record of the turn they belong to may
-    // still be on its way until the laptop is current.
+    // The fence holds rows by their order, not in their final state. A
+    // streamed answer's row opens empty and its text lands as a later
+    // write, so a replica that heard the turn live can hold the row that
+    // ended it before its text; the end record of the turn may still be on
+    // its way too. Only once the laptop is current are both final.
     net.current("laptop", "worker").await.unwrap();
+    let held_first = held(&net, "laptop", "worker").await;
+    assert!(held_first.iter().any(|item| item.text.contains("one")));
     let key = net.agent("worker").unwrap().key();
     let ended = net
         .read_store("laptop", move |store| {
@@ -149,6 +155,15 @@ pub async fn a_fence_holds_a_host_to_what_its_own_cursors_report(net: impl World
     let second = net.turn_ended("worker", 2).await.unwrap();
     assert!(second > settled);
     net.fence("laptop", "worker", second).await.unwrap();
+    assert!(
+        held(&net, "laptop", "worker")
+            .await
+            .iter()
+            .any(|item| item.order == second),
+        "the fence holds the row that ended the turn"
+    );
+    // As with the first turn, the answer's text is final once current.
+    net.current("laptop", "worker").await.unwrap();
     let held_second = held(&net, "laptop", "worker").await;
     assert!(held_second.iter().any(|item| item.text.contains("two")));
     net.shutdown().await.unwrap();

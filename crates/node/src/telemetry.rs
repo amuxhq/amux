@@ -485,7 +485,7 @@ mod tests {
             Some(InputShape::Answer(Kind::Grok, Ask::Permission))
         );
         // Every built-in has its own token.
-        for agent in wire::agents::BUILT_INS {
+        for agent in wire::agents::built_ins() {
             assert_ne!(
                 kind(wire::Kind::Acp, agent.id),
                 Some(Kind::Custom),

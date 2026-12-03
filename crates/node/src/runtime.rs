@@ -84,6 +84,8 @@ pub struct Launch {
     /// The canonical install path: `amux agent <dir>` runs from it, and the
     /// agent's hooks and tool server run from it too.
     pub install_path: PathBuf,
+    /// The programs Claude's and Codex's agents run as: by default the
+    /// ones `wire::agents` names, found on the PATH.
     pub claude_command: String,
     pub codex_command: String,
     /// The ACP agent programs this host knows: the built-ins and a person's
@@ -178,8 +180,8 @@ impl Default for Launch {
         Self {
             new_agent: settings::NewAgentSettings::default(),
             install_path: std::env::current_exe().unwrap_or_else(|_| PathBuf::from("amux")),
-            claude_command: "claude".to_owned(),
-            codex_command: "codex".to_owned(),
+            claude_command: wire::agents::claude().command.to_owned(),
+            codex_command: wire::agents::codex().command.to_owned(),
             agents: Vec::new(),
             provider_env: HashMap::new(),
             agent: settings::AgentSettings::default(),
@@ -205,6 +207,19 @@ impl Default for Launch {
             experiments: settings::experiments::Enabled::none(),
             suspension: Default::default(),
             wt_home: None,
+        }
+    }
+}
+
+impl Launch {
+    /// The program an agent of `kind` runs as, for Claude and Codex; empty
+    /// for an ACP agent, whose program its id names among
+    /// [`Self::agents`], and for no kind, which runs none.
+    pub fn own_command(&self, kind: Kind) -> &str {
+        match kind {
+            Kind::Claude => &self.claude_command,
+            Kind::Codex => &self.codex_command,
+            Kind::Acp | Kind::Unspecified => "",
         }
     }
 }
@@ -1465,10 +1480,11 @@ impl ProfileRuntime {
         {
             return Err(RegistryError::RunsNoAgents(edge.host_name()));
         }
+        if let Some(own) = wire::agents::own_provider(provider) {
+            return Ok(own.kind);
+        }
         match provider {
             "" => Err(RegistryError::NoProvider),
-            wire::agents::CLAUDE => Ok(Kind::Claude),
-            wire::agents::CODEX => Ok(Kind::Codex),
             agent
                 if self
                     .launch()

@@ -252,8 +252,8 @@ impl std::str::FromStr for CliAgent {
 
     fn from_str(word: &str) -> Result<Self, String> {
         match word {
-            "claude" => Ok(Self::Claude),
-            "codex" => Ok(Self::Codex),
+            wire::agents::CLAUDE => Ok(Self::Claude),
+            wire::agents::CODEX => Ok(Self::Codex),
             id => match settings::agents::id_problem(id) {
                 None => Ok(Self::Other(id.to_owned())),
                 Some(problem) => Err(problem),

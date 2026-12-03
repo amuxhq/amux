@@ -36,7 +36,6 @@ use std::time::Duration;
 use prost::Message as _;
 use sha2::{Digest as _, Sha256};
 use store::StoreError;
-use wire::agents::{CLAUDE, CODEX};
 use wire::{
     AgentCapabilities, Catalogue, ErrorCode, GetCatalogueResponse, ProviderDescriptor,
     ProviderOffer, ProviderOnHost,
@@ -87,28 +86,6 @@ pub const PROVIDERS: &str = "providers";
 
 /// How long `<provider> --version` may take.
 const VERSION_PATIENCE: Duration = Duration::from_secs(10);
-
-/// The providers that are not ACP agents, which the host asks with their
-/// own commands: what `amux catalogue` takes and their copies are named.
-pub const OWN: [&str; 2] = [CLAUDE, CODEX];
-
-fn own_command<'a>(provider: &str, launch: &'a Launch) -> &'a str {
-    if provider == CLAUDE {
-        &launch.claude_command
-    } else {
-        &launch.codex_command
-    }
-}
-
-/// What a person does to sign in to Claude or Codex, in the words amux's
-/// clients have always given; an ACP agent's comes from its `initialize`.
-fn own_sign_in_hint(provider: &str) -> &'static str {
-    if provider == CLAUDE {
-        "Run claude and sign in with /login."
-    } else {
-        "Run codex login."
-    }
-}
 
 /// What a person does to sign in to an ACP agent: the agent's own words
 /// where they name a command to run (OpenCode's "Run `opencode auth login`
@@ -200,7 +177,7 @@ impl Offers {
     /// for, which the runtime does as it starts.
     pub(crate) fn load(profile_dir: &Path, launch: &Launch) -> Self {
         let mut held = HashMap::new();
-        for provider in OWN {
+        for provider in wire::agents::own().map(|own| own.id) {
             let Ok(bytes) = std::fs::read(copy_path(profile_dir, provider)) else {
                 continue;
             };
@@ -287,7 +264,7 @@ impl Offers {
     /// runtime does at once ([`ProfileRuntime::refresh_agents`]).
     pub(crate) fn remembered_changed(&self, launch: &Launch) {
         for (provider, held) in self.held.lock().unwrap().iter_mut() {
-            if OWN.contains(&provider.as_str()) {
+            if wire::agents::own_provider(provider).is_some() {
                 held.offer = host_catalogue(held.asked.clone(), &launch.new_agent.of(provider));
             }
         }
@@ -307,24 +284,20 @@ impl Offers {
     /// out.
     pub(crate) fn on_host(&self, launch: &Launch) -> Vec<ProviderOnHost> {
         let held = self.held.lock().unwrap();
-        let own = OWN.into_iter().map(|provider| {
-            let held = held.get(provider);
+        let own = wire::agents::own().map(|provider| {
+            let held = held.get(provider.id);
             ProviderOnHost {
-                provider: provider.to_owned(),
+                provider: provider.id.to_owned(),
                 catalogue: held.map(|held| held.offer.blob.hash.clone()),
                 signed_in: held.is_some_and(|held| held.offer.signed_in),
                 descriptor: Some(ProviderDescriptor {
-                    name: wire::agents::name_or_id(provider).to_owned(),
-                    sign_in_hint: own_sign_in_hint(provider).to_owned(),
+                    name: provider.name.to_owned(),
+                    sign_in_hint: provider.sign_in_hint.to_owned(),
                     version: held
                         .map(|held| held.offer.provider_version.clone())
                         .unwrap_or_default(),
                 }),
-                capabilities: Some(if provider == CLAUDE {
-                    AgentCapabilities::claude()
-                } else {
-                    AgentCapabilities::codex()
-                }),
+                capabilities: AgentCapabilities::fixed(provider.kind),
             }
         });
         let agents = launch.agents.iter().filter_map(|program| {
@@ -493,7 +466,7 @@ impl ProfileRuntime {
     pub async fn host_catalogue(&self, provider: &str) -> Result<HostCatalogue, CatalogueError> {
         match provider {
             "" => Err(CatalogueError::NoProvider),
-            CLAUDE | CODEX => self.own_catalogue(provider).await,
+            own if wire::agents::own_provider(own).is_some() => self.own_catalogue(own).await,
             agent => self.agent_catalogue(agent).await,
         }
     }
@@ -525,8 +498,8 @@ impl ProfileRuntime {
     /// provider) is left to ask when a copy is wanted.
     pub(crate) fn refresh_own_at_start(&self) {
         if self.launch().ask_providers_at_start {
-            for provider in OWN {
-                self.refresh_own(provider);
+            for provider in wire::agents::own() {
+                self.refresh_own(provider.id);
             }
         }
     }
@@ -560,7 +533,10 @@ impl ProfileRuntime {
     async fn ask_own(&self, provider: &str) -> Result<HostCatalogue, CatalogueError> {
         let offers = self.offers();
         let launch = self.launch();
-        let command = own_command(provider, &launch).to_owned();
+        let kind = wire::agents::own_provider(provider)
+            .ok_or_else(|| CatalogueError::NoAgent(provider.to_owned()))?
+            .kind;
+        let command = launch.own_command(kind).to_owned();
         let now = self.clock_now();
         let held = offers.own_held(provider, now, &launch);
         let version = match &held {

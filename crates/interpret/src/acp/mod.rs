@@ -46,7 +46,7 @@ pub use opening::{ANSWER_WAIT_MS, speaks};
 use prost::Message as _;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-pub use wire::agents::{BUILT_INS, BuiltIn, built_in};
+pub use wire::agents::built_in;
 use wire::{
     AcpAnswer, AcpAsk, AcpItem, AcpSnapshot, AcpTool, AcpToolKind, AgentCapabilities, AgentSpec,
     AskItem, AskOutcome, Catalogue, ContextMeter, Envelope, FormAction, Input, KindInput,

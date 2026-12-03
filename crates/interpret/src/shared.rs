@@ -1106,7 +1106,7 @@ impl<A: OpenAsk> Shared<A> {
             housekept: false,
             subagents: BTreeMap::new(),
             subagent_turns: BTreeMap::new(),
-            capabilities: fixed_capabilities(kind),
+            capabilities: wire::AgentCapabilities::fixed(kind),
             reported: Reported::default(),
             continued: None,
             watch: Watch::default(),
@@ -1152,7 +1152,7 @@ impl<A: OpenAsk> Shared<A> {
         // new process's handshake.
         if let Some(fixed) = wire::Kind::try_from(self.kind)
             .ok()
-            .and_then(fixed_capabilities)
+            .and_then(wire::AgentCapabilities::fixed)
         {
             self.capabilities = Some(fixed);
         }
@@ -3050,18 +3050,6 @@ pub(crate) fn subagent_capabilities(stops_job: bool) -> wire::AgentCapabilities 
     wire::AgentCapabilities {
         stops_job,
         ..wire::AgentCapabilities::default()
-    }
-}
-
-/// What every agent of `kind` can do, for the kinds whose agents are all
-/// alike: Claude and Codex. None for an ACP agent, whose interpreter
-/// says it from its program's handshake. The interpreter runs on the
-/// agent's own host, so it says what the agent can do there.
-fn fixed_capabilities(kind: wire::Kind) -> Option<wire::AgentCapabilities> {
-    match kind {
-        wire::Kind::Claude => Some(wire::AgentCapabilities::claude()),
-        wire::Kind::Codex => Some(wire::AgentCapabilities::codex()),
-        wire::Kind::Acp | wire::Kind::Unspecified => None,
     }
 }
 

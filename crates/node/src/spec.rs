@@ -227,8 +227,6 @@ fn program(launch: &Launch, kind: Kind, resolved: &Resolved) -> Result<Program, 
         env: launch.provider_env.clone(),
     };
     match kind {
-        Kind::Codex => Ok(common(&launch.codex_command)),
-        Kind::Claude => Ok(common(&launch.claude_command)),
         Kind::Acp => {
             let agent = launch
                 .agents
@@ -247,9 +245,9 @@ fn program(launch: &Launch, kind: Kind, resolved: &Resolved) -> Result<Program, 
                 env: agent.environment(&launch.provider_env),
             })
         }
-        // An agent with no kind runs no program; its agent process refuses
-        // to start.
-        Kind::Unspecified => Ok(common("")),
+        // Claude's or Codex's one command. An agent with no kind runs no
+        // program; its agent process refuses to start.
+        Kind::Claude | Kind::Codex | Kind::Unspecified => Ok(common(launch.own_command(kind))),
     }
 }
 

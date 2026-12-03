@@ -88,8 +88,8 @@ pub fn main(provider: &str, command: &str, args: &[String], out: &Path) -> i32 {
         }
     };
     let asked = runtime.block_on(async {
-        let own = [wire::agents::CLAUDE, wire::agents::CODEX].contains(&provider);
-        if own && !args.is_empty() {
+        let own = wire::agents::own_provider(provider).map(|own| own.kind);
+        if own.is_some() && !args.is_empty() {
             return Err(format!("{provider} takes no --arg"));
         }
         let plain = |(catalogue, signed_in)| ProviderOffer {
@@ -97,10 +97,10 @@ pub fn main(provider: &str, command: &str, args: &[String], out: &Path) -> i32 {
             signed_in,
             ..ProviderOffer::default()
         };
-        match provider {
-            wire::agents::CLAUDE => ask_claude(&program).await.map(plain),
-            wire::agents::CODEX => ask_codex(&program).await.map(plain),
-            agent => ask_acp(agent, &program, args, &family).await,
+        match own {
+            Some(wire::Kind::Claude) => ask_claude(&program).await.map(plain),
+            Some(wire::Kind::Codex) => ask_codex(&program).await.map(plain),
+            _ => ask_acp(provider, &program, args, &family).await,
         }
     });
     let written = asked.and_then(|offer| {

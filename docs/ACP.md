@@ -35,7 +35,7 @@ host module, plus the registry that says which programs a host offers.
 | Protocol | [`acp-protocol`](../crates/acp-protocol/src/lib.rs) | Every ACP v1 message in both directions as types, with a tolerant decoder for production, a strict one for the recording checks, and encoders. A test generates every message from ACP's JSON schema, vendored in the crate's `schema/`, and holds the types to it. |
 | Interpreter | [`interpret::acp`](../crates/interpret/src/acp/mod.rs) | What each message means and what to send: whether the agent speaks amux's version, opening, forking or reopening its session (with amux's tool server given as an MCP entry), items, asks, the queue, settings, the turn, sign-in. No clock, no IO. |
 | Host | [`agent::acp`](../crates/agent/src/acp.rs), with the start in [`agent::provider`](../crates/agent/src/provider.rs) | Starting the program over stdio on every platform, `initialize`, and prompts with their attachments as content blocks. |
-| Registry | [`wire::agents`](../crates/wire/src/agents.rs) (the built-ins), [`settings::agents`](../crates/settings/src/agents.rs) (`[agents.<id>]`), [`node::agents`](../crates/node/src/agents.rs) (merging them and finding each command) | Which programs a host can run, by id, and which it offers: those whose command is found. |
+| Registry | [`wire::agents`](../crates/wire/src/agents.rs) (every provider amux knows: Claude, Codex and the built-ins, each with its id, kind, name, program and sign-in hint), [`settings::agents`](../crates/settings/src/agents.rs) (`[agents.<id>]`), [`node::agents`](../crates/node/src/agents.rs) (merging them and finding each command) | Which programs a host can run, by id, and which it offers: those whose command is found. |
 
 On the wire an ACP agent is one kind, `KIND_ACP`, with its own envelope (`AcpItem`, `AcpSnapshot`, `AcpInput`,
 `AcpAsk`, `AcpAnswer` in [`acp.proto`](../proto/amux/v1/acp.proto)). Which agent it is travels as a plain string, the
@@ -171,9 +171,10 @@ words.
    [`crates/qualification/tests/acp/mod.rs`](../crates/qualification/tests/acp/mod.rs) and record every scenario
    under the owner's sign-in: `just live acp <agent> all`. Write what it did in each scenario beside the others'
    and look for what it does that the protocol leaves open.
-2. **Name it.** Add a `BuiltIn` to `wire::agents::BUILT_INS`: its id, the name people see, the command and the
-   arguments that make it serve ACP on its stdio, taken from what the agent's makers publish for ACP clients. A
-   built-in is offered only where its command is found, and amux never installs it.
+2. **Name it.** Add a `Provider` of kind `Acp` to `wire::agents::PROVIDERS`: its id, the name people see, the
+   command and the arguments that make it serve ACP on its stdio, taken from what the agent's makers publish for ACP
+   clients, and what a person runs to sign in. A built-in is offered only where its command is found, and amux never
+   installs it.
 3. **Read it.** Run its recordings through the interpreter with goldens (`crates/interpret/fixtures/acp/`, prefixed
    by the agent), add a quirk only for what step one showed that nothing advertised tells, and keep the test that
    replays every recording with nothing unrecognized passing.

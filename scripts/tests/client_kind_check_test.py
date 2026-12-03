@@ -87,7 +87,7 @@ class ClientKindCheckTest(unittest.TestCase):
         # A built-in added to the list is searched for from then on.
         source = self.root / kinds.BUILT_INS
         source.write_text(source.read_text().replace(
-            'id: "grok",', 'id: "grok",\n    },\n    BuiltIn {\n        id: "newcomer",', 1))
+            'id: "grok",', 'id: "grok",\n    },\n    Provider {\n        id: "newcomer",', 1))
         self.assertIn("newcomer", kinds.built_in_ids(self.root))
         self.plant(FLEET, 'let newcomer = provider == "newcomer";')
         code, out = self.check()
@@ -112,15 +112,15 @@ class ClientKindCheckTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
 
     def test_an_entry_that_matches_nothing_fails(self):
-        source = self.root / "crates/ui-state/src/session/record.rs"
+        source = self.root / "crates/tui/src/vocabulary.rs"
         source.write_text(
             source.read_text().replace(
-                "[wire::agents::CLAUDE, wire::agents::CODEX]", "OWN_PROVIDERS"
+                "fn provider_of(kind: wire::Kind)", "fn renamed_provider_of(kind: wire::Kind)"
             )
         )
         code, out = self.check()
         self.assertEqual(code, 1, out)
-        self.assertIn("stale entry: crates/ui-state/src/session/record.rs kept_provider", out)
+        self.assertIn("stale entry: crates/tui/src/vocabulary.rs provider_of", out)
 
 
     def plant_swift(self, path: str, line: str):

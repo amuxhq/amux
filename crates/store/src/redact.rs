@@ -225,9 +225,9 @@ fn agents(tx: &rusqlite::Transaction<'_>, redactor: &dyn Redactor) -> Result<(),
         )?;
     }
     // A person names their own agent programs; amux's own ids are kept.
-    let own: Vec<&str> = [wire::agents::CLAUDE, wire::agents::CODEX]
-        .into_iter()
-        .chain(wire::agents::BUILT_INS.iter().map(|agent| agent.id))
+    let own: Vec<&str> = wire::agents::PROVIDERS
+        .iter()
+        .map(|provider| provider.id)
         .collect();
     let listed = own
         .iter()

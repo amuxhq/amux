@@ -487,8 +487,7 @@ fn agent(agent: Agent) -> Agent {
 /// A provider id as a record keeps it: Claude's, Codex's or a built-in
 /// agent's as it is, and any other as "custom".
 fn kept_provider(provider: &str) -> String {
-    let own = [wire::agents::CLAUDE, wire::agents::CODEX].contains(&provider)
-        || wire::agents::built_in(provider).is_some();
+    let own = wire::agents::provider(provider).is_some();
     if own { provider } else { "custom" }.to_owned()
 }
 

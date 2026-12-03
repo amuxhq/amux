@@ -40,6 +40,17 @@ impl AgentCapabilities {
         }
     }
 
+    /// What every agent of `kind` can do, for the kinds whose agents are
+    /// all alike: Claude and Codex. None for an ACP agent, whose
+    /// interpreter says it from its program's handshake.
+    pub fn fixed(kind: crate::Kind) -> Option<Self> {
+        match kind {
+            crate::Kind::Claude => Some(Self::claude()),
+            crate::Kind::Codex => Some(Self::codex()),
+            crate::Kind::Acp | crate::Kind::Unspecified => None,
+        }
+    }
+
     /// An ACP agent: `resumable` when its `initialize` answer offered to
     /// resume or load a session (unknown counts as no), `images` when its
     /// prompt capabilities take them, and `sends_now` only for an agent

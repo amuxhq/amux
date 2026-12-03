@@ -1086,15 +1086,14 @@ fn exit_words(agent: &Agent) -> Option<String> {
     }
 }
 
-/// Refuses a provider id no agent can have. Claude, Codex, and any other
-/// id is an ACP agent's, which only the host it runs on knows whether it
-/// offers, so that host refuses one it does not. The host checks the model
-/// and effort against what it offers.
+/// Refuses a provider id no agent can have. Claude's and Codex's ids are
+/// shaped as any other, which is an ACP agent's: only the host it runs on
+/// knows whether it offers one, so that host refuses one it does not. The
+/// host checks the model and effort against what it offers.
 fn agent_named(id: &str) -> Result<(), Refusal> {
-    match id {
-        wire::agents::CLAUDE | wire::agents::CODEX => Ok(()),
-        _ if wire::agents::shape_problem(id).is_none() => Ok(()),
-        _ => Err(format!(
+    match wire::agents::shape_problem(id) {
+        None => Ok(()),
+        Some(_) => Err(format!(
             "no agent {id:?}; use claude, codex or another agent a host offers, by the id list_hosts lists"
         )
         .into()),

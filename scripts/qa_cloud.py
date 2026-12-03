@@ -1,7 +1,8 @@
 """Reaching the real amux.sh as a QA account, from this Mac.
 
-The sign-in here is the app's sign-in: the same authorization-code exchange
-with PKCE, the same client, redirect and scopes, driven against production.
+The sign-in here is the app's sign-in: the same browser sign-in with PKCE at
+`/sign-in/app`, the same client and callback, and the same exchange of its
+code for a session token, driven against production.
 Two recipes need it — one that only reports what an account may do, and one
 that carries a purchase from a phone to the account service — so it lives in
 one place rather than being copied and drifting.
@@ -29,7 +30,6 @@ import credentials  # noqa: E402
 BASE = "https://amux.sh"
 CLIENT_ID = "mobile"
 CALLBACK = "amux://callback"
-SCOPES = ["openid", "profile", "email", "offline_access", "api"]
 # Where an address lives when the environment does not carry one. Outside the
 # tracked tree on purpose: this repository is public and the addresses name
 # accounts with QA privileges.
@@ -150,7 +150,7 @@ class NoRedirect(request.HTTPRedirectHandler):
 
 # Every API ask goes through this, and it has no cookie jar on purpose.
 #
-# The phone has never loaded a page on amux.sh. It holds an access token and
+# The phone has never loaded a page on amux.sh. It holds a session token and
 # nothing else, and that is the whole question these recipes ask: does the
 # token work. Asking through the browser's opener would send the sign-in
 # cookie alongside the token, and amux.sh would answer the cookie — which is
@@ -165,15 +165,12 @@ def verifier_and_challenge() -> tuple[str, str]:
     return verifier, base64.urlsafe_b64encode(digest).decode().rstrip("=")
 
 
-def authorize_url(challenge: str, state: str) -> str:
-    return f"{BASE}/connect/authorize?" + parse.urlencode({
-        "client_id": CLIENT_ID,
-        "response_type": "code",
-        "redirect_uri": CALLBACK,
-        "scope": " ".join(SCOPES),
-        "code_challenge": challenge,
-        "code_challenge_method": "S256",
+def sign_in_url(challenge: str, state: str) -> str:
+    return f"{BASE}/sign-in/app?" + parse.urlencode({
+        "client": CLIENT_ID,
+        "challenge": challenge,
         "state": state,
+        "prompt": "select_account",
     })
 
 
@@ -198,7 +195,7 @@ def form_fields(page: str) -> dict[str, str]:
 def sign_in(browser: Browser, who: str, secret: str, challenge: str,
             state: str) -> str:
     """Drives the browser hand-off to its end and answers the code."""
-    location = authorize_url(challenge, state)
+    location = sign_in_url(challenge, state)
     seen = 0
     while seen < 12:
         seen += 1
@@ -232,7 +229,6 @@ def sign_in(browser: Browser, who: str, secret: str, challenge: str,
         fields = form_fields(body)
         fields["Input.Email"] = who
         fields["Input.Password"] = secret
-        fields["Input.RememberMe"] = "false"
         status, redirect, body = browser.post(location, fields)
         if status == 200:
             fail(
@@ -245,31 +241,32 @@ def sign_in(browser: Browser, who: str, secret: str, challenge: str,
     fail("the sign-in went round in circles and never reached the callback")
 
 
-def redeem(browser: Browser, code: str, verifier: str) -> dict:
-    status, _, body = browser.post(f"{BASE}/connect/token", {
-        "grant_type": "authorization_code",
-        "code": code,
-        "redirect_uri": CALLBACK,
-        "client_id": CLIENT_ID,
-        "code_verifier": verifier,
-    })
+def redeem(code: str, verifier: str) -> str:
+    """The code exchanged for a session, as the app exchanges it: JSON, with
+    no cookie. Answers the session token."""
+    status, body = ask_unsigned(
+        f"{BASE}/api/auth/exchange",
+        json.dumps({"code": code, "code_verifier": verifier}))
     if status != 200:
         fail(f"the authorization code was not redeemed: amux.sh answered {status}")
-    return json.loads(body)
+    token = json.loads(body).get("token")
+    if not token:
+        fail("amux.sh redeemed the code but answered no session token")
+    return token
 
 
-def signed_in(who: str, secret: str) -> dict:
-    """One sign-in, from the authorize request to the redeemed tokens."""
+def signed_in(who: str, secret: str) -> str:
+    """One sign-in, from `/sign-in/app` to the session token."""
     browser = Browser()
     verifier, challenge = verifier_and_challenge()
     state = secrets.token_urlsafe(24)
     code = sign_in(browser, who, secret, challenge, state)
-    return redeem(browser, code, verifier)
+    return redeem(code, verifier)
 
 
 def ask(url: str, token: str, method: str = "GET",
         body: str | None = None) -> tuple[int, str]:
-    """An API request carrying the access token and nothing else."""
+    """An API request carrying the session token and nothing else."""
     prepared = request.Request(
         url, data=body.encode() if body else None, method=method,
         headers={"Authorization": f"Bearer {token}"}
@@ -277,22 +274,13 @@ def ask(url: str, token: str, method: str = "GET",
     return through(API, prepared)[::2]
 
 
-def tier(token: str) -> str:
-    """What the access token itself says this account may do.
-
-    amux.sh recomputes this claim from the account's entitlements every time a
-    token is issued. The entitlement read and the connect endpoint now answer
-    from that same table too, so all three agreeing is what this recipe
-    expects; a disagreement is a defect rather than a fact about the
-    account."""
-    parts = token.split(".")
-    if len(parts) < 2:
-        return "unreadable"
-    payload = parts[1] + "=" * (-len(parts[1]) % 4)
-    try:
-        return json.loads(base64.urlsafe_b64decode(payload)).get("tier") or "absent"
-    except (ValueError, AttributeError):
-        return "unreadable"
+def ask_unsigned(url: str, body: str) -> tuple[int, str]:
+    """A JSON POST carrying no credential at all, for the exchange that
+    yields one."""
+    prepared = request.Request(
+        url, data=body.encode(), method="POST",
+        headers={"Content-Type": "application/json"})
+    return through(API, prepared)[::2]
 
 
 ENTITLEMENT_QUERY = (

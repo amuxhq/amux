@@ -424,10 +424,9 @@ verification list on purpose.
 
 - **`just ios qa-cloud-signin`** signs a QA account into `https://amux.sh`
   with no app, then asks what the app asks: who the account is, what it is
-  entitled to, and whether the relay will issue it a credential. It still
-  signs in through the service's OAuth endpoints (`/connect/authorize` and
-  `/connect/token`), not the phone's `/sign-in/app`, so it proves the reads on
-  this page and not the phone's sign-in.
+  entitled to, and whether the relay will issue it a credential. It signs in
+  the way the phone does, through `/sign-in/app` and `/api/auth/exchange`,
+  filling in the password form the browser would show.
 
 - **`just ios qa-sandbox-purchase`** carries a real App Store sandbox purchase
   from a physical iPhone to the account service and reads back what the

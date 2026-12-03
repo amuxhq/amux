@@ -681,7 +681,7 @@ impl ProfileRuntime {
 /// with the provider it started. Killing the helper alone would leave the
 /// provider running with whatever the daemon's process handed down to it.
 /// On Unix the helper leads a process group of its own, killed with it
-/// ([`os::process::ProcessRef::kill_group`]): that reaches what a provider
+/// ([`os::process::ProcessRef::kill_tree`]): that reaches what a provider
 /// wrapper left holding the helper's pipe once the wrapper exited, which
 /// has been reparented away from below the helper. What the helper started
 /// in groups of their own (an ACP agent) is found below it while it still
@@ -692,11 +692,7 @@ struct Running(Option<os::process::ProcessRef>);
 impl Drop for Running {
     fn drop(&mut self) {
         if let Some(helper) = self.0.take() {
-            // Taken first: once the helper is killed, what it started is no
-            // longer below it.
-            let started = os::process::descendants(helper.pid());
-            let _ = helper.kill_group();
-            os::process::kill_descendants(&started);
+            let _ = helper.kill_tree();
         }
     }
 }

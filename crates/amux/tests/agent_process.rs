@@ -571,9 +571,9 @@ async fn a_killed_agent_takes_its_claude_with_it() {
     } else {
         Ok(())
     };
-    // What a failed run leaves (Windows: the test's job ends it).
+    // What a failed run leaves.
     for left in [agent.dir.to_str().unwrap(), &command] {
-        let _ = Command::new("pkill").args(["-f", left]).status();
+        support::kill_mentioning(left);
     }
     gone.unwrap();
     command_gone.unwrap();

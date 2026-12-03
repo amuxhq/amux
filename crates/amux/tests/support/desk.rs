@@ -237,10 +237,7 @@ impl Drop for Desk {
             .env_remove("AMUX_LOG")
             .output();
         super::kill_agents_under(&self.data);
-        let _ = std::process::Command::new("pkill")
-            .args(["-9", "-f"])
-            .arg(self.root.path())
-            .output();
+        super::kill_mentioning(&self.root.path().to_string_lossy());
     }
 }
 

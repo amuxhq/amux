@@ -260,7 +260,7 @@ fn the_census_leaves_a_childs_children_to_the_job() {
     let sleeper = pid(&driven.expect("pid"));
     let found: Vec<Pid> = descendants(driven.child.id())
         .iter()
-        .map(crate::process::Descendant::pid)
+        .map(|descendant| descendant.pid)
         .collect();
     assert!(found.is_empty(), "the job takes the census on Windows");
     ProcessRef::open(sleeper).unwrap().kill().unwrap();

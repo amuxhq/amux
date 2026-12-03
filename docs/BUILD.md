@@ -305,7 +305,11 @@ Watchman (`[buck2] file_watcher = watchman` in `.buckconfig.local`), and
 [`.watchmanconfig`](../.watchmanconfig) has Watchman watch with kqueue. A
 Mac without Watchman keeps Buck2's own watcher, and every Buck2 command
 there says so; Linux and Windows keep Buck2's own watcher, which reads
-inotify and `ReadDirectoryChangesW`.
+inotify and `ReadDirectoryChangesW`. Watchman reads `.watchmanconfig` only
+as it begins to watch a checkout, so when it already watched one with other
+settings (from before the file, or before the file changed),
+`scripts/buck-config.py` drops that watch, watches the checkout again and
+restarts the tree's daemon.
 
 Buck2's own watcher on macOS reads FSEvents, and before each command it
 takes whatever fseventsd has delivered so far, without waiting for more. On

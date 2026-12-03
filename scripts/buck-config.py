@@ -65,7 +65,9 @@ REACHABLE_SECONDS = 30
 # Whether NativeLink is running in front of the remote (`remote`) or without
 # it (`local`); scripts/nativelink.py's start script writes it.
 SERVING = NATIVELINK / "serving"
-INPUTS = [ROOT / "rust-toolchain.toml", ROOT / "build/tools.json", ROOT / "flake.lock", ROOT / "nix/toolchain.nix", Path(__file__), WORKER_CORES]
+# How Watchman watches this checkout, which it reads only as it begins to.
+WATCHMAN_CONFIG = ROOT / ".watchmanconfig"
+INPUTS = [WATCHMAN_CONFIG, ROOT / "rust-toolchain.toml", ROOT / "build/tools.json", ROOT / "flake.lock", ROOT / "nix/toolchain.nix", Path(__file__), WORKER_CORES]
 
 
 def main_checkout() -> Path | None:
@@ -245,6 +247,37 @@ def file_watcher() -> str | None:
     if platform.system() != "Darwin":
         return None
     return "watchman" if shutil.which("watchman") else None
+
+
+def watch_outdated() -> bool:
+    """Whether Watchman already watches this checkout with settings other
+    than .watchmanconfig's. Watchman reads that file only when a watch is
+    established, so a watch made before the file was there, or before it
+    changed, keeps watching through FSEvents, the very thing the file is
+    there to avoid, until the watch is made again. False wherever that
+    can't be said: no Watchman, none running (`--no-spawn` starts none),
+    or no watch of this checkout, whose first watch reads the file."""
+    try:
+        wanted = json.loads(WATCHMAN_CONFIG.read_text())
+        answer = subprocess.run(
+            ["watchman", "--no-spawn", "get-config", str(ROOT)],
+            capture_output=True, text=True, timeout=10,
+        )
+        effective = json.loads(answer.stdout)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+    return "error" not in effective and effective.get("config") != wanted
+
+
+def rewatch() -> None:
+    """Make Watchman's watch of this checkout again, so it reads
+    .watchmanconfig. A daemon subscribed to the old watch loses it, so the
+    caller restarts the tree's daemon."""
+    for command in (["watch-del", str(ROOT)], ["watch-project", str(ROOT)]):
+        try:
+            subprocess.run(["watchman", "--no-spawn", *command], capture_output=True, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            return
 
 
 def written_file_watcher() -> str | None:
@@ -440,8 +473,15 @@ def configure() -> str:
     if now in ("remote", "local") and running is not None and running != now and time.time() - since > 60:
         restart_nativelink(now)
     watcher_was, watcher = written_file_watcher(), file_watcher()
+    rewatched = False
     if now != was or stale() or watcher != watcher_was:
         write(now)
+        # Asked only as the configuration is written (the watcher switched,
+        # or .watchmanconfig changed), as asking Watchman takes a tenth of a
+        # second.
+        rewatched = watcher == "watchman" and watch_outdated()
+        if rewatched:
+            rewatch()
     if was is not None and now != was:
         # The running daemon still holds the old endpoints.
         kill_daemon()
@@ -450,6 +490,10 @@ def configure() -> str:
         # A daemon makes its watcher as it starts and keeps it.
         kill_daemon()
         print(f"buck-config: Buck2 now learns of edits through {watcher or 'its own watcher'}; restarted this tree's Buck2 daemon", file=sys.stderr)
+    elif rewatched:
+        # Its subscription went with the old watch.
+        kill_daemon()
+        print("buck-config: Watchman watched this tree with old settings; watched it again and restarted this tree's Buck2 daemon", file=sys.stderr)
     if watcher is None and platform.system() == "Darwin" and not os.environ.get("CI"):
         print(
             "buck-config: Watchman isn't installed, so Buck2 can build a file as it was before an edit"

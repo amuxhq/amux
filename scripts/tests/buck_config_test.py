@@ -115,13 +115,16 @@ class FileWatcherTest(unittest.TestCase):
             "serving": lambda: (None, 0.0),
             "stale": lambda: False,
             "write": self.write,
-            "kill_daemon": lambda: self.kills.append(True),
+            "kill_daemon": lambda: self.kills.append("kill"),
+            "watch_outdated": lambda: self.outdated,
+            "rewatch": lambda: self.kills.append("rewatch"),
         }.items():
             patch = mock.patch.object(buck_config, name, value)
             patch.start()
             self.addCleanup(patch.stop)
         self.kills = []
         self.writes = 0
+        self.outdated = False
 
     def write(self, mode):
         self.writes += 1
@@ -162,6 +165,66 @@ class FileWatcherTest(unittest.TestCase):
         with system, which, mock.patch("sys.stderr"):
             buck_config.configure()
         self.assertEqual((self.writes, len(self.kills)), (1, 0))
+
+    def test_an_outdated_watch_is_made_again_before_the_daemon_restarts_once(self):
+        self.outdated = True
+        self.out.write_text("# mode: solo\n")
+        system, which = self.on("Darwin", watchman=True)
+        with system, which, mock.patch("sys.stderr"):
+            buck_config.configure()
+        self.assertEqual((self.writes, self.kills), (1, ["rewatch", "kill"]))
+
+    def test_a_first_configuration_over_an_outdated_watch_makes_it_again(self):
+        self.outdated = True
+        system, which = self.on("Darwin", watchman=True)
+        with system, which, mock.patch("sys.stderr"):
+            buck_config.configure()
+        self.assertEqual((self.writes, self.kills), (1, ["rewatch", "kill"]))
+
+    def test_without_watchman_its_watch_is_not_asked_about(self):
+        self.outdated = True
+        system, which = self.on("Darwin", watchman=False)
+        with system, which, mock.patch("sys.stderr"):
+            buck_config.configure()
+        self.assertEqual(self.kills, [])
+
+
+class WatchOutdatedTest(unittest.TestCase):
+    """Whether Watchman's watch of the checkout holds .watchmanconfig's
+    settings, from what `watchman get-config` answers."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory(prefix="buck-config-")
+        self.addCleanup(directory.cleanup)
+        config = Path(directory.name) / ".watchmanconfig"
+        config.write_text('{"watcher": "kqueue", "ignore_dirs": ["target"]}')
+        patch = mock.patch.object(buck_config, "WATCHMAN_CONFIG", config)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def answering(self, stdout=None, error=None):
+        def run(*args, **kwargs):
+            if error:
+                raise error
+            return mock.Mock(stdout=stdout, returncode=0)
+        return mock.patch.object(buck_config.subprocess, "run", run)
+
+    def test_a_watch_with_other_settings_is_outdated(self):
+        with self.answering('{"version": "1", "config": {}}'):
+            self.assertTrue(buck_config.watch_outdated())
+
+    def test_a_watch_with_the_files_settings_is_not(self):
+        with self.answering('{"version": "1", "config": {"watcher": "kqueue", "ignore_dirs": ["target"]}}'):
+            self.assertFalse(buck_config.watch_outdated())
+
+    def test_no_watch_no_server_and_no_watchman_say_nothing(self):
+        for answer in (
+            self.answering('{"version": "1", "error": "directory is not watched"}'),
+            self.answering("unable to talk to your watchman"),
+            self.answering(error=FileNotFoundError("watchman")),
+        ):
+            with answer:
+                self.assertFalse(buck_config.watch_outdated())
 
 
 if __name__ == "__main__":

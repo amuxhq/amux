@@ -21,6 +21,7 @@ import sh.amux.values.NewAgent
 import sh.amux.values.NewAgentChoices
 import sh.amux.values.NewAgentPick
 import sh.amux.values.SettingsView
+import sh.amux.values.StatelessRequest
 
 /**
  * Runtime seam consumed by [NewAgentStore] so the store can be tested without
@@ -62,16 +63,19 @@ interface NewAgentBridge {
 
 object NativeNewAgentBridge : NewAgentBridge {
     override fun newAgentSettings(catalogue: Catalogue, chosen: NewAgentChoices): SettingsView? =
-        Bridge.newAgentSettings(catalogue, chosen)
+        Bridge.request<SettingsView>(StatelessRequest.NewAgentSettings(catalogue = catalogue, chosen = chosen))
+            .getOrNull()
 
     override fun newAgentPick(
         catalogue: Catalogue,
         chosen: NewAgentChoices,
         pick: NewAgentPick,
-    ): NewAgentChoices? = Bridge.newAgentPick(catalogue, chosen, pick)
+    ): NewAgentChoices? = Bridge.request<NewAgentChoices>(
+        StatelessRequest.NewAgentPick(catalogue = catalogue, chosen = chosen, pick = pick),
+    ).getOrNull()
 
     override fun agentNameProblem(name: String): AgentNameProblem? =
-        Bridge.agentNameProblem(name)
+        Bridge.request<AgentNameProblem?>(StatelessRequest.AgentNameProblem(name)).getOrNull()
 }
 
 /** What the chosen host said a provider offers. */

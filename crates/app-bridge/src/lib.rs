@@ -37,10 +37,11 @@ use std::sync::{Arc, Mutex, Weak};
 pub use app_embedded::{EdgeOverrides, EmbeddedRuntime, ProfileId, StartConfig};
 use app_embedded::{PairRequest, Phone, ProfileView, UsageEvent};
 use app_runtime::values::{
-    AgentAct, ChatAct, ChatDelta, Draft, FleetDelta, Found, MachineSettings, NewAgent,
-    OnboardingAnswer, OnboardingState, PairingStatusView, PairingWindowView, ReviewChange,
-    ReviewChoice, ReviewOutcome, SettingsChange, SignInAnswer, SignInCodeView, SignInOfferOutcome,
-    SignInOfferView,
+    AgentAct, AppUpdate, ChatAct, ChatDelta, Draft, FleetDelta, Found, InstallOptions, Installed,
+    MachineSettings, NewAgent, OnboardingAnswer, OnboardingState, PairingStatusView,
+    PairingWindowView, ReviewChange, ReviewChoice, ReviewOutcome, RuntimeAct, RuntimeRequest,
+    SettingsChange, SignInAnswer, SignInCodeView, SignInOfferOutcome, SignInOfferView,
+    StatelessRequest, UpdateCheck,
 };
 use app_runtime::{AppRuntime, Chat, ReviewSession, Wake};
 pub use client::Surface;
@@ -477,6 +478,107 @@ fn view(profile: Result<wire::Profile, client::RpcError>) -> Answered<ProfileVie
     Answered::from(profile.map(|profile| ProfileView::from(&profile)))
 }
 
+// --- requests ----------------------------------------------------------------
+//
+// Every handle kind takes its requests as one typed value per call: a
+// `<Handle>Request` answered at once, through `request`, and a
+// `<Handle>Act` answered by a later step under the ticket `act` returns.
+// Both answer `{"Ok": answer}` or `{"Err": reason}`, so a client decodes
+// every answer the same way, and the value's Swift and Kotlin mirrors are
+// generated with the rest, so a new case needs no new export, JNI function
+// or hand-written wrapper.
+
+/// What a request answers, before it is written as JSON.
+type Reply = Answered<serde_json::Value>;
+
+/// Answers with `value`.
+fn ok(value: impl Serialize) -> Reply {
+    match serde_json::to_value(value) {
+        Ok(value) => Answered::Ok(value),
+        Err(error) => Answered::Err(error.to_string()),
+    }
+}
+
+/// Answers with a result's value, or its error in words.
+fn answered<T: Serialize, E: std::fmt::Display>(result: Result<T, E>) -> Reply {
+    match result {
+        Ok(value) => ok(value),
+        Err(error) => Answered::Err(error.to_string()),
+    }
+}
+
+/// Reads a request of type `R` from its JSON, or says why it is not one.
+fn read_request<R: DeserializeOwned>(request: Option<&str>) -> Result<R, String> {
+    let name = std::any::type_name::<R>()
+        .rsplit("::")
+        .next()
+        .unwrap_or("request");
+    let text = request.ok_or_else(|| format!("no {name} was given"))?;
+    serde_json::from_str(text).map_err(|error| format!("the request is not a {name}: {error}"))
+}
+
+/// Answers a request given as JSON, as JSON: `{"Ok": answer}`, or
+/// `{"Err": reason}` for a request that does not read or that failed.
+fn respond<R: DeserializeOwned>(request: Option<&str>, answer: impl FnOnce(R) -> Reply) -> String {
+    let answer = match read_request(request) {
+        Ok(request) => answer(request),
+        Err(reason) => Answered::Err(reason),
+    };
+    serde_json::to_string(&answer)
+        .unwrap_or_else(|_| "{\"Err\":\"the answer could not be written\"}".to_owned())
+}
+
+/// Answers a request that needs no handle, a `StatelessRequest` as JSON.
+/// Callable from any thread; an install or an update check blocks until it
+/// is done.
+pub fn request(request: Option<&str>) -> String {
+    respond(request, |request| match request {
+        StatelessRequest::AgentNameProblem(name) => ok(ui_view::agent_name_problem(&name)),
+        StatelessRequest::NewAgentSettings { catalogue, chosen } => {
+            ok(ui_view::new_agent_settings(&catalogue, &chosen))
+        }
+        StatelessRequest::NewAgentPick {
+            catalogue,
+            chosen,
+            pick,
+        } => ok(ui_view::new_agent_pick(&catalogue, &chosen, &pick)),
+        StatelessRequest::OnboardingNext {
+            onboarding,
+            after,
+            finishing,
+        } => ok(ui_view::next_step(
+            &wire::Onboarding::from(&onboarding),
+            after,
+            finishing,
+        )),
+        StatelessRequest::FormProblems { fields, values } => {
+            ok(ui_view::form_problems(&fields, &values))
+        }
+        StatelessRequest::CommandMatches { commands, draft } => {
+            ok(ui_view::command_matches(&commands, &draft))
+        }
+        StatelessRequest::HighlightBlock {
+            code,
+            info,
+            streaming,
+        } => ok(ui_code::highlight_block(
+            ui_code::Highlighter::shared(),
+            &code,
+            &info,
+            streaming,
+        )),
+        StatelessRequest::HighlightPatch { path, hunks } => ok(ui_code::highlight_patch(
+            ui_code::Highlighter::shared(),
+            &path,
+            &hunks,
+        )),
+        StatelessRequest::PastesAsAttachment(pasted) => ok(ui_view::pastes_as_attachment(&pasted)),
+        StatelessRequest::AttachmentLimit => ok(ui_view::ATTACHMENT_SIZE_LIMIT as u64),
+        StatelessRequest::Install(options) => answered(install(options)),
+        StatelessRequest::CheckForUpdate(check) => answered(check_for_update(check)),
+    })
+}
+
 // --- startup and helpers ---------------------------------------------------
 
 /// This build's version string, carrying `+debug-tools` when the driving
@@ -495,109 +597,6 @@ pub fn version() -> String {
 /// before and after something to say what it cost on the wire.
 pub fn bytes_received() -> u64 {
     client::received_bytes() + node::socket::received_bytes()
-}
-
-/// Why `name` cannot name an agent, as a JSON `AgentNameProblem`, or JSON
-/// `null` when it can.
-pub fn agent_name_problem(name: &str) -> Option<String> {
-    json(&ui_view::agent_name_problem(name))
-}
-
-/// A new agent's `SettingsView` from a host's `Catalogue` and the
-/// `NewAgentChoices` made so far, both JSON; `None` when either does not
-/// parse.
-pub fn new_agent_settings(catalogue: Option<&str>, chosen: Option<&str>) -> Option<String> {
-    let catalogue: ui_view::Catalogue = parse(catalogue)?;
-    let chosen: ui_view::NewAgentChoices = parse(chosen)?;
-    json(&ui_view::new_agent_settings(&catalogue, &chosen))
-}
-
-/// The `NewAgentChoices` after a `NewAgentPick`, with the rules a pick
-/// carries; every argument JSON, `None` when one does not parse.
-pub fn new_agent_pick(
-    catalogue: Option<&str>,
-    chosen: Option<&str>,
-    pick: Option<&str>,
-) -> Option<String> {
-    let catalogue: ui_view::Catalogue = parse(catalogue)?;
-    let chosen: ui_view::NewAgentChoices = parse(chosen)?;
-    let pick: ui_view::NewAgentPick = parse(pick)?;
-    json(&ui_view::new_agent_pick(&catalogue, &chosen, &pick))
-}
-
-/// The step a run of setting up shows after `after`, a `SetupStep` as JSON
-/// or `None` from the start, in an `OnboardingState` as JSON.
-pub fn onboarding_next(
-    onboarding: Option<&str>,
-    after: Option<&str>,
-    finishing: bool,
-) -> Option<String> {
-    let onboarding: OnboardingState = parse(onboarding)?;
-    let after: Option<ui_view::SetupStep> = parse(after);
-    json(&ui_view::next_step(
-        &wire::Onboarding::from(&onboarding),
-        after,
-        finishing,
-    ))
-}
-
-/// The problems of a form's values, as the shared view checks them.
-pub fn form_problems(fields: Option<&str>, values: Option<&str>) -> Option<String> {
-    let fields: Vec<ui_view::FormField> = parse(fields)?;
-    let values: Vec<ui_view::FormValue> = parse(values)?;
-    json(&ui_view::form_problems(&fields, &values))
-}
-
-/// The agent's commands matching the word a draft ends in.
-pub fn command_matches(commands: Option<&str>, draft: &str) -> Option<String> {
-    let commands: Vec<ui_view::CommandView> = parse(commands)?;
-    json(&ui_view::command_matches(&commands, draft))
-}
-
-/// Whether `pasted`, arriving in a draft in one paste, joins it as one text
-/// attachment rather than as words.
-pub fn pastes_as_attachment(pasted: &str) -> bool {
-    ui_view::pastes_as_attachment(pasted)
-}
-
-/// The most an attachment may hold, in bytes.
-pub fn attachment_limit() -> u64 {
-    ui_view::ATTACHMENT_SIZE_LIMIT as u64
-}
-
-/// A fenced code block coloured by kind of token, as the shared view
-/// colours it for every client: the code, the fence's info string (its
-/// first word names the language) and whether this is the block still
-/// being written, the last of a message still streaming whose closing
-/// fence has not arrived. Answers a `HighlightedCode` as JSON, one line
-/// for each of the code's lines.
-///
-/// A result that is not `settled` is drawn as it is and asked for again
-/// soon (within a tenth of a second): a grammar is being built, or a
-/// streaming block's completed lines are being passed over, in the
-/// background. Callable from any thread; finished code is kept by content,
-/// so asking again for the same block costs a lookup.
-pub fn highlight_block(code: &str, info: &str, streaming: bool) -> Option<String> {
-    json(&ui_code::highlight_block(
-        ui_code::Highlighter::shared(),
-        code,
-        info,
-        streaming,
-    ))
-}
-
-/// A file's change coloured as the file at `path` is, from its hunks as an
-/// edit ask's card carries them (a `FilePatch`'s `[PatchHunk]` as JSON),
-/// each hunk coloured as a fragment of its own. Answers a `HighlightedCode`
-/// as JSON with one line for each of the hunks' lines, hunk after hunk;
-/// `None` when the hunks do not parse. Settles as [`highlight_block`] does.
-pub fn highlight_patch(path: &str, hunks: Option<&str>) -> Option<String> {
-    let hunks: Vec<ui_view::PatchHunk> = parse(hunks)?;
-    json(&ui_code::highlight_patch(
-        ui_code::Highlighter::shared(),
-        path,
-        &hunks,
-    ))
 }
 
 /// Starts the installation with its transport on a thread of its own and
@@ -656,12 +655,10 @@ pub fn attach_from_json(config: Option<&str>) -> Result<AmuxRuntime, String> {
     attach(&door)
 }
 
-/// Ensures amux is installed and answering, from `InstallOptions` as JSON,
-/// returning an `Installed` serialized as JSON.
+/// Ensures amux is installed and answering, as `StatelessRequest::Install`
+/// asks.
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
-pub fn install_from_json(options: Option<&str>) -> Result<String, String> {
-    let options: app_runtime::values::InstallOptions =
-        parse(options).ok_or_else(|| "the options are not InstallOptions".to_owned())?;
+fn install(options: InstallOptions) -> Result<Installed, String> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -673,24 +670,23 @@ pub fn install_from_json(options: Option<&str>) -> Result<String, String> {
     let outcome = runtime
         .block_on(installer::ensure(&options, |_| {}))
         .map_err(|error| error.to_string())?;
-    let installed = match outcome {
-        installer::Outcome::Running => app_runtime::values::Installed::Running,
-        installer::Outcome::Started => app_runtime::values::Installed::Started,
-        installer::Outcome::Installed { version } => {
-            app_runtime::values::Installed::Installed { version }
-        }
-    };
-    serde_json::to_string(&installed).map_err(|error| error.to_string())
+    Ok(match outcome {
+        installer::Outcome::Running => Installed::Running,
+        installer::Outcome::Started => Installed::Started,
+        installer::Outcome::Installed { version } => Installed::Installed { version },
+    })
 }
 
-/// Checks for a newer version of the Mac app, from an `UpdateCheck` as JSON,
-/// returning an `Option<AppUpdate>` serialized as JSON. Built wherever the
-/// installer is, though only the Mac app's bridge (`amux_check_for_update`)
-/// calls it.
+/// A phone hosts its installation; there is nothing to install.
+#[cfg(any(target_os = "ios", target_os = "android"))]
+fn install(_: InstallOptions) -> Result<Installed, String> {
+    Err("only a desktop app installs amux".to_owned())
+}
+
+/// Checks for a newer version of the app, as `StatelessRequest::CheckForUpdate`
+/// asks. Built wherever the installer is, though only the Mac app asks.
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
-pub fn check_for_update_from_json(check: Option<&str>) -> Result<String, String> {
-    let check: app_runtime::values::UpdateCheck =
-        parse(check).ok_or_else(|| "the check is not an UpdateCheck".to_owned())?;
+fn check_for_update(check: UpdateCheck) -> Result<Option<AppUpdate>, String> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -703,11 +699,16 @@ pub fn check_for_update_from_json(check: Option<&str>) -> Result<String, String>
     let staged = runtime
         .block_on(installer::update::check(&options))
         .map_err(|error| error.to_string())?;
-    let update = staged.map(|staged| app_runtime::values::AppUpdate {
+    Ok(staged.map(|staged| AppUpdate {
         version: staged.version,
         app: staged.app,
-    });
-    serde_json::to_string(&update).map_err(|error| error.to_string())
+    }))
+}
+
+/// A phone's app updates through its store.
+#[cfg(any(target_os = "ios", target_os = "android"))]
+fn check_for_update(_: UpdateCheck) -> Result<Option<AppUpdate>, String> {
+    Err("only the Mac app updates itself".to_owned())
 }
 
 /// How soon a stream from the daemon is opened again after it ends,
@@ -927,7 +928,9 @@ impl AmuxRuntime {
         self.shared.handle()
     }
 
-    fn act<T, F>(&self, act: F) -> u64
+    /// Starts `act` on the transport and answers the ticket its result
+    /// comes back under.
+    fn start<T, F>(&self, act: F) -> u64
     where
         T: Serialize,
         F: Future<Output = T> + Send + 'static,
@@ -937,36 +940,36 @@ impl AmuxRuntime {
 
     /// Runs an act on the hosted installation that names a profile, answering a
     /// profile id that does not parse without running it.
-    fn profile_act<T, F, Fut>(&self, profile: Option<&str>, act: F) -> u64
+    fn profile_act<T, F, Fut>(&self, profile: &str, act: F) -> u64
     where
         T: Serialize + Send + 'static,
         F: FnOnce(Arc<EmbeddedRuntime>, ProfileId) -> Fut,
         Fut: Future<Output = Answered<T>> + Send + 'static,
     {
-        match (profile_id(profile), self.embedded()) {
-            (Some(profile), Some(embedded)) => self.act(act(embedded.clone(), profile)),
+        match (profile_id(Some(profile)), self.embedded()) {
+            (Some(profile), Some(embedded)) => self.start(act(embedded.clone(), profile)),
             (None, _) => {
-                self.act(async { Answered::<T>::Err("the profile is not a profile id".into()) })
+                self.start(async { Answered::<T>::Err("the profile is not a profile id".into()) })
             }
-            (_, None) => self.act(async { Answered::<T>::Err(ATTACHED.into()) }),
+            (_, None) => self.start(async { Answered::<T>::Err(ATTACHED.into()) }),
         }
     }
 
     /// As [`Self::profile_act`], for an act on the installation's profiles,
     /// through whichever installation the app has: the list it left is posted
     /// before its answer.
-    fn profile_act_on_profiles<T, F, Fut>(&self, profile: Option<&str>, act: F) -> u64
+    fn profile_act_on_profiles<T, F, Fut>(&self, profile: &str, act: F) -> u64
     where
         T: Serialize + Send + 'static,
         F: FnOnce(client::Installation, ProfileId) -> Fut,
         Fut: Future<Output = Answered<T>> + Send + 'static,
     {
-        match profile_id(profile) {
+        match profile_id(Some(profile)) {
             Some(profile) => self
                 .shared
                 .act_on_profiles(act(self.shared.installation.clone(), profile)),
             None => {
-                self.act(async { Answered::<T>::Err("the profile is not a profile id".into()) })
+                self.start(async { Answered::<T>::Err("the profile is not a profile id".into()) })
             }
         }
     }
@@ -1081,11 +1084,62 @@ impl AmuxRuntime {
         }
     }
 
+    // --- requests -----------------------------------------------------------
+
+    /// Answers a `RuntimeRequest` as JSON at once, as `{"Ok": answer}` or
+    /// `{"Err": reason}`.
+    pub fn request(&self, request: Option<&str>) -> String {
+        respond(request, |request| {
+            match request {
+                RuntimeRequest::ListSources { profile } => self.list_sources(profile.as_deref()),
+                RuntimeRequest::SourcePolicyListed { profile } => {
+                    return ok(self.source_policy_listed(&profile));
+                }
+                RuntimeRequest::Discovered(found) => self.discovered(found),
+                RuntimeRequest::SetTelemetry(on) => self.set_telemetry(on),
+                RuntimeRequest::SetAutoReports(on) => self.set_auto_reports(on),
+                RuntimeRequest::Record { profile, event } => self.record(profile.as_deref(), event),
+                RuntimeRequest::CancelSignIn => self.cancel_sign_in(),
+            }
+            ok(())
+        })
+    }
+
+    /// Starts a `RuntimeAct` given as JSON and answers its ticket; a later
+    /// step hands over its `{"Ok": answer}` or `{"Err": reason}` under it,
+    /// after what it moved. An act that does not read is answered so too.
+    pub fn act(&self, act: Option<&str>) -> u64 {
+        let act = match read_request::<RuntimeAct>(act) {
+            Ok(act) => act,
+            Err(reason) => return self.start(async move { Answered::<()>::Err(reason) }),
+        };
+        match act {
+            RuntimeAct::CreateProfile => self.create_profile(),
+            RuntimeAct::DeleteProfile { profile } => self.delete_profile(&profile),
+            RuntimeAct::Bind {
+                profile,
+                cloud_url,
+                session_token,
+            } => self.bind(profile, cloud_url, session_token),
+            RuntimeAct::SignIn { profile, cloud_url } => self.sign_in(profile, cloud_url),
+            RuntimeAct::SignOut { profile } => self.sign_out(&profile),
+            RuntimeAct::TrustingProfiles { host_id } => self.trusting_profiles(host_id),
+            RuntimeAct::OfferPairing { profile } => self.offer_pairing(&profile),
+            RuntimeAct::AccessToken { profile } => self.access_token(&profile),
+            RuntimeAct::HostId { profile } => self.host_id(&profile),
+            RuntimeAct::WantNotifications { profile, key } => {
+                self.want_notifications(&profile, key)
+            }
+            RuntimeAct::RefreshEntitlement { profile } => self.refresh_entitlement(&profile),
+            RuntimeAct::Settings => self.settings(),
+            RuntimeAct::UpdateSettings(change) => self.update_settings(change),
+            RuntimeAct::WebSignInLink { profile, path } => self.web_sign_in_link(&profile, path),
+        }
+    }
+
     // --- the profile registry ----------------------------------------------
 
-    /// Creates a profile nobody has signed in on; the ticket answers
-    /// `{"Ok": ProfileView}` or `{"Err": ..}`.
-    pub fn create_profile(&self) -> u64 {
+    fn create_profile(&self) -> u64 {
         let installation = self.shared.installation.clone();
         self.shared.act_on_profiles(async move {
             view(
@@ -1096,9 +1150,7 @@ impl AmuxRuntime {
         })
     }
 
-    /// Deletes a profile by its id; the ticket answers `{"Ok": null}` or
-    /// `{"Err": ..}`.
-    pub fn delete_profile(&self, profile: Option<&str>) -> u64 {
+    fn delete_profile(&self, profile: &str) -> u64 {
         self.profile_act_on_profiles(profile, |installation, profile| async move {
             Answered::from(
                 installation
@@ -1110,12 +1162,7 @@ impl AmuxRuntime {
         })
     }
 
-    /// Binds a profile to an account with the opaque session token (`amux_...`)
-    /// obtained from the account service.
-    pub fn bind(&self, profile: Option<&str>, cloud_url: &str, session_token: &str) -> u64 {
-        let named = profile.map(str::to_owned);
-        let url = cloud_url.to_owned();
-        let token = session_token.to_owned();
+    fn bind(&self, named: Option<String>, url: String, token: String) -> u64 {
         let installation = self.shared.installation.clone();
         self.shared.act_on_profiles(async move {
             let profile = match named.map(|named| named.parse::<ProfileId>()) {
@@ -1145,13 +1192,12 @@ impl AmuxRuntime {
     /// ticket answers `{"Ok": ProfileView}` or `{"Err": ..}`.
     ///
     /// Starting a new sign-in cancels any previous in-flight sign-in.
-    pub fn sign_in(&self, profile: Option<&str>, cloud_url: Option<&str>) -> u64 {
+    fn sign_in(&self, named: Option<String>, cloud_url: Option<String>) -> u64 {
         use futures_util::{FutureExt as _, StreamExt as _};
         use wire::sign_in_event::Of;
 
         self.cancel_sign_in();
-        let named = profile.map(str::to_owned);
-        let url = cloud_url.unwrap_or_default().to_owned();
+        let url = cloud_url.unwrap_or_default();
         let installation = self.shared.installation.clone();
         let outbox = self.shared.outbox.clone();
         let ticket = outbox.tickets.fetch_add(1, Ordering::SeqCst) + 1;
@@ -1253,9 +1299,9 @@ impl AmuxRuntime {
         ticket
     }
 
-    /// Cancels any in-flight device sign-in started with [`AmuxRuntime::sign_in`],
+    /// Cancels any in-flight device sign-in started with [`RuntimeAct::SignIn`],
     /// closing the daemon stream so polling stops immediately.
-    pub fn cancel_sign_in(&self) {
+    fn cancel_sign_in(&self) {
         if let Some(active) = self
             .sign_in
             .lock()
@@ -1267,7 +1313,7 @@ impl AmuxRuntime {
     }
 
     /// Signs a profile out of its account; it stays tied to the account.
-    pub fn sign_out(&self, profile: Option<&str>) -> u64 {
+    fn sign_out(&self, profile: &str) -> u64 {
         self.profile_act_on_profiles(profile, |installation, profile| async move {
             let signed_out = async {
                 let listed = installation.list_profiles().await?;
@@ -1303,15 +1349,11 @@ impl AmuxRuntime {
 
     /// Every profile whose trust store holds a host, by its id as a JSON byte
     /// array, oldest first.
-    pub fn trusting_profiles(&self, host_id: Option<&str>) -> u64 {
-        let host_id: Option<Vec<u8>> = parse(host_id);
+    fn trusting_profiles(&self, host_id: Vec<u8>) -> u64 {
         let Some(embedded) = self.embedded().cloned() else {
-            return self.act(async { Answered::<()>::Err(ATTACHED.into()) });
+            return self.start(async { Answered::<()>::Err(ATTACHED.into()) });
         };
-        self.act(async move {
-            let Some(host_id) = host_id else {
-                return Answered::Err("the host id is not a byte array".into());
-            };
+        self.start(async move {
             Answered::from(embedded.trusting(&host_id).map(|profiles| {
                 profiles
                     .iter()
@@ -1323,7 +1365,7 @@ impl AmuxRuntime {
 
     /// Opens pairing mode on a profile and answers the link its QR code would
     /// carry; only a driving build offers one.
-    pub fn offer_pairing(&self, profile: Option<&str>) -> u64 {
+    fn offer_pairing(&self, profile: &str) -> u64 {
         self.profile_act(profile, |embedded, profile| async move {
             if !cfg!(feature = "debug-tools") {
                 return Answered::Err("only a driving build offers pairing".into());
@@ -1334,7 +1376,7 @@ impl AmuxRuntime {
 
     /// Keeps a source open for every listed agent of `profile`, and only for
     /// open chats on every other profile (or none when `profile` is `None`).
-    pub fn list_sources(&self, profile: Option<&str>) {
+    fn list_sources(&self, profile: Option<&str>) {
         let shown = profile_id(profile);
         // Switching opens and closes sources, which run on the pool.
         let _entered = self.handle().enter();
@@ -1344,8 +1386,8 @@ impl AmuxRuntime {
     }
 
     /// Whether every listed agent of a profile keeps a source open.
-    pub fn source_policy_listed(&self, profile: Option<&str>) -> bool {
-        profile_id(profile).is_some_and(|profile| {
+    fn source_policy_listed(&self, profile: &str) -> bool {
+        profile_id(Some(profile)).is_some_and(|profile| {
             self.embedded().is_some_and(|embedded| {
                 embedded.source_policy(profile).ok() == Some(SourcePolicy::Listed)
             })
@@ -1354,44 +1396,38 @@ impl AmuxRuntime {
 
     /// Hands over the whole set the phone's browser found, as `[Found]`, to
     /// every profile.
-    pub fn discovered(&self, found: Option<&str>) {
-        if let Some(found) = parse::<Vec<Found>>(found) {
-            let _entered = self.handle().enter();
-            if let Some(embedded) = self.embedded() {
-                embedded.discovered(found);
-            }
+    fn discovered(&self, found: Vec<Found>) {
+        let _entered = self.handle().enter();
+        if let Some(embedded) = self.embedded() {
+            embedded.discovered(found);
         }
     }
 
     /// A bearer for a profile's account, which the profile refreshes.
-    pub fn access_token(&self, profile: Option<&str>) -> u64 {
+    fn access_token(&self, profile: &str) -> u64 {
         self.profile_act(profile, |embedded, profile| async move {
             Answered::from(embedded.access_token(profile).await)
         })
     }
 
     /// A profile's host id, which notifications for it are addressed to.
-    pub fn host_id(&self, profile: Option<&str>) -> u64 {
+    fn host_id(&self, profile: &str) -> u64 {
         self.profile_act(profile, |embedded, profile| async move {
             Answered::from(embedded.host_id(profile))
         })
     }
 
-    /// Says whether a profile wants notifications: `key` is a JSON byte array
-    /// or `"null"` to take the wish back.
-    pub fn want_notifications(&self, profile: Option<&str>, key: Option<&str>) -> u64 {
-        let key: Option<Option<Vec<u8>>> = parse(key);
+    /// Says whether a profile wants notifications: the key they are sealed
+    /// to, or none to take the wish back.
+    fn want_notifications(&self, profile: &str, key: Option<Vec<u8>>) -> u64 {
         self.profile_act(profile, |embedded, profile| async move {
-            let Some(key) = key else {
-                return Answered::Err("the key is not a byte array".into());
-            };
             Answered::from(embedded.want_notifications(profile, key))
         })
     }
 
     /// Asks the account service what a profile's account buys now, over its
     /// relay link.
-    pub fn refresh_entitlement(&self, profile: Option<&str>) -> u64 {
+    fn refresh_entitlement(&self, profile: &str) -> u64 {
         self.profile_act(profile, |embedded, profile| async move {
             Answered::from(embedded.refresh_entitlement(profile).await)
         })
@@ -1400,34 +1436,33 @@ impl AmuxRuntime {
     // --- analytics ---------------------------------------------------------
 
     /// The app's telemetry setting changed.
-    pub fn set_telemetry(&self, on: bool) {
+    fn set_telemetry(&self, on: bool) {
         if let Some(embedded) = self.embedded() {
             embedded.set_telemetry(on);
         }
     }
 
     /// The app's automatic-reports setting changed.
-    pub fn set_auto_reports(&self, on: bool) {
+    fn set_auto_reports(&self, on: bool) {
         if let Some(embedded) = self.embedded() {
             embedded.set_auto_reports(on);
         }
     }
 
-    /// Records what only the app sees, a `UsageEvent` as JSON, on `profile`,
-    /// or on every profile when `profile` is `None` or not hosted.
-    pub fn record(&self, profile: Option<&str>, event: Option<&str>) {
-        let (profile, event) = (profile_id(profile), parse::<UsageEvent>(event));
-        if let (Some(event), Some(embedded)) = (event, self.embedded()) {
-            embedded.record(profile, event);
+    /// Records what only the app sees on `profile`, or on every profile
+    /// when `profile` is `None` or not hosted.
+    fn record(&self, profile: Option<&str>, event: UsageEvent) {
+        if let Some(embedded) = self.embedded() {
+            embedded.record(profile_id(profile), event);
         }
     }
 
     // --- settings ----------------------------------------------------------
 
     /// The installation's everyday settings.
-    pub fn settings(&self) -> u64 {
+    fn settings(&self) -> u64 {
         let installation = self.shared.installation.clone();
-        self.act(async move {
+        self.start(async move {
             Answered::from(
                 installation
                     .get_settings()
@@ -1437,14 +1472,10 @@ impl AmuxRuntime {
         })
     }
 
-    /// Changes the installation's settings by a `SettingsChange` as JSON.
-    pub fn update_settings(&self, change: Option<&str>) -> u64 {
-        let change: Option<SettingsChange> = parse(change);
+    /// Changes the installation's settings.
+    fn update_settings(&self, change: SettingsChange) -> u64 {
         let installation = self.shared.installation.clone();
-        self.act(async move {
-            let Some(change) = change else {
-                return Answered::Err("the change is not a SettingsChange".into());
-            };
+        self.start(async move {
             Answered::from(
                 installation
                     .update_settings(change.into())
@@ -1456,10 +1487,10 @@ impl AmuxRuntime {
 
     /// A one-time link that signs the browser in to a profile's account and
     /// opens `path` on its account service.
-    pub fn web_sign_in_link(&self, profile: Option<&str>, path: Option<&str>) -> u64 {
-        let (profile, path) = (profile_id(profile), path.map(str::to_owned));
+    fn web_sign_in_link(&self, profile: &str, path: String) -> u64 {
+        let profile = profile_id(Some(profile));
         let installation = self.shared.installation.clone();
-        self.act(async move {
+        self.start(async move {
             let Some(profile) = profile else {
                 return Answered::Err("the profile is not a profile id".into());
             };
@@ -1467,7 +1498,7 @@ impl AmuxRuntime {
                 installation
                     .web_sign_in_link(wire::WebSignInLinkRequest {
                         profile_id: profile.as_bytes().to_vec(),
-                        path: path.unwrap_or_default(),
+                        path,
                     })
                     .await,
             )
@@ -2239,7 +2270,7 @@ fn answer(value: impl Serialize) -> serde_json::Value {
 mod tests {
     use std::time::{Duration, Instant};
 
-    use super::*;
+    use super::{request as request_of, *};
 
     /// An outbox on its own, counting its rings.
     fn outbox() -> (Arc<Outbox>, Arc<AtomicU64>) {
@@ -2302,16 +2333,46 @@ mod tests {
     }
 
     #[test]
-    fn version_and_stateless_helpers_match_shared_rules() {
+    fn version_and_stateless_requests_match_shared_rules() {
         let v = version();
         assert!(v.starts_with(node::version()));
         assert_eq!(v.ends_with("+debug-tools"), cfg!(feature = "debug-tools"));
-        assert_eq!(agent_name_problem("fix-login").as_deref(), Some("null"));
-        assert_eq!(agent_name_problem("").as_deref(), Some("\"Empty\""));
-        assert_eq!(attachment_limit(), wire::ATTACHMENT_SIZE_LIMIT as u64);
-        assert!(pastes_as_attachment(&"line\n".repeat(8)));
-        assert!(!pastes_as_attachment("two\nlines"));
+        let asked =
+            |request: StatelessRequest| request_of(Some(&serde_json::to_string(&request).unwrap()));
+        assert_eq!(
+            asked(StatelessRequest::AgentNameProblem("fix-login".into())),
+            r#"{"Ok":null}"#
+        );
+        assert_eq!(
+            asked(StatelessRequest::AgentNameProblem(String::new())),
+            r#"{"Ok":"Empty"}"#
+        );
+        assert_eq!(
+            asked(StatelessRequest::AttachmentLimit),
+            format!(r#"{{"Ok":{}}}"#, wire::ATTACHMENT_SIZE_LIMIT)
+        );
+        assert_eq!(
+            asked(StatelessRequest::PastesAsAttachment("line\n".repeat(8))),
+            r#"{"Ok":true}"#
+        );
+        assert_eq!(
+            asked(StatelessRequest::PastesAsAttachment("two\nlines".into())),
+            r#"{"Ok":false}"#
+        );
         assert_eq!(from_hex("0a1bff"), Some(vec![0x0a, 0x1b, 0xff]));
         assert_eq!(from_hex("zz"), None);
+    }
+
+    #[test]
+    fn a_request_that_does_not_read_answers_why() {
+        let answered: serde_json::Value =
+            serde_json::from_str(&request_of(Some(r#"{"Nonsense":1}"#))).unwrap();
+        let reason = answered["Err"].as_str().expect("an error");
+        assert!(
+            reason.starts_with("the request is not a StatelessRequest"),
+            "{reason}"
+        );
+        let answered: serde_json::Value = serde_json::from_str(&request_of(None)).unwrap();
+        assert!(answered["Err"].is_string());
     }
 }

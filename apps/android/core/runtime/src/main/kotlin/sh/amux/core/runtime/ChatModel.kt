@@ -61,6 +61,7 @@ import sh.amux.values.Segment
 import sh.amux.values.SettingChange
 import sh.amux.values.SettingsView
 import sh.amux.values.Splice
+import sh.amux.values.StatelessRequest
 import sh.amux.values.SubagentGroup
 import sh.amux.words.ChatWords
 import sh.amux.words.ChatNotices
@@ -81,12 +82,14 @@ interface ChatBridge {
 /** Production [ChatBridge] backed by [Bridge] / Rust JNI. */
 object NativeChatBridge : ChatBridge {
     override fun commandMatches(commands: List<CommandView>, draft: String): List<CommandMatch> =
-        Bridge.commandMatches(commands, draft)
+        Bridge.request<List<CommandMatch>>(StatelessRequest.CommandMatches(commands = commands, draft = draft))
+            .getOrDefault(emptyList())
 
-    override fun pastesAsAttachment(text: String): Boolean = Bridge.pastesAsAttachment(text)
+    override fun pastesAsAttachment(text: String): Boolean =
+        Bridge.request<Boolean>(StatelessRequest.PastesAsAttachment(text)).getOrDefault(false)
 
     override fun formProblems(fields: List<FormField>, values: List<FormValue>): List<FormProblem>? =
-        Bridge.formProblems(fields, values)
+        Bridge.request<List<FormProblem>>(StatelessRequest.FormProblems(fields = fields, values = values)).getOrNull()
 }
 
 /** What a client command asked the chat screen to open. */

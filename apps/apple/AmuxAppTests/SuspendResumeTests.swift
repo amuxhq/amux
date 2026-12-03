@@ -53,8 +53,8 @@ final class SuspendResumeTests: XCTestCase {
         }
         // A machine to hold: another profile of this installation, paired by
         // the link it offers.
-        guard case .success(let desk) = await runtime.createProfile(),
-              case .success(let link) = await runtime.offerPairing(desk.id),
+        guard case .success(let desk) = await runtime.act(.createProfile, as: ProfileView.self),
+              case .success(let link) = await runtime.act(.offerPairing(profile: desk.id), as: String.self),
               case .success(let pending) = await phone.beginPair(.link(link)),
               case .success = await phone.confirmPair(pending) else {
             first.stop()

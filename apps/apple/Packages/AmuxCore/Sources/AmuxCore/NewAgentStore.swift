@@ -320,7 +320,7 @@ public final class NewAgentStore {
     /// says.
     public var settings: SettingsView? {
         guard let catalogue else { return nil }
-        return Bridge.newAgentSettings(catalogue, chosen)
+        return Bridge.request(.newAgentSettings(catalogue: catalogue, chosen: chosen), as: SettingsView.self).answer
     }
 
     /// Takes a pick. The shared view applies it, with the rules it carries:
@@ -328,7 +328,11 @@ public final class NewAgentStore {
     /// does not take gives way to the normal one.
     public func choose(_ pick: NewAgentPick) {
         let offered = catalogue ?? Catalogue(models: [], commands: [], permissions: [], modes: [], skills: [], newAgent: nil)
-        if let next = Bridge.newAgentPick(offered, chosen, pick) { chosen = next }
+        if let next = Bridge.request(
+            .newAgentPick(catalogue: offered, chosen: chosen, pick: pick), as: NewAgentChoices.self
+        ).answer {
+            chosen = next
+        }
     }
 
     /// Whether a search is typed: the chooser then lists what matches it

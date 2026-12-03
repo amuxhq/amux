@@ -285,7 +285,7 @@ When signing back in returns a different account from the one asked for, a
 dialog names both and adds nothing until the person continues as the returned
 account or cancels. A sign-in's session stays in memory until the account is
 kept: only then is its refresh token handed to the account's profile
-(`amux_runtime_bind`), so an account that was turned down writes nothing
+(the runtime's `Bind` act), so an account that was turned down writes nothing
 down, and cancelling lets its session go.
 
 What the app asks of amux.sh, and how purchases reach it, is on

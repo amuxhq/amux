@@ -34,7 +34,9 @@ import sh.amux.values.NewAgentPick
 import sh.amux.values.OfferedModel
 import sh.amux.values.ProfileView
 import sh.amux.values.Roster
+import sh.amux.values.RuntimeAct
 import sh.amux.values.StartConfig
+import sh.amux.values.StatelessRequest
 
 class NativeBridgeJvmTest {
     private val isWindows: Boolean =
@@ -48,21 +50,28 @@ class NativeBridgeJvmTest {
 
     @Test
     fun attachmentLimitMatchesWireContract() {
-        assertEquals(64L * 1024L * 1024L, NativeBridge.attachmentLimit())
+        assertEquals(64L * 1024L * 1024L, Bridge.request<Long>(StatelessRequest.AttachmentLimit).getOrThrow())
     }
 
     @Test
     fun statelessHelpersAndSerdeRoundTripsMatchRustBridge() {
-        assertEquals("null", NativeBridge.agentNameProblem("fix-login"))
-        val emptyProblemJson = NativeBridge.agentNameProblem("")
-        assertNotNull(emptyProblemJson)
-        val emptyProblem = AmuxJson.json.decodeFromString<AgentNameProblem>(emptyProblemJson!!)
-        assertEquals(AgentNameProblem.Empty, emptyProblem)
+        assertEquals(
+            Result.success(null),
+            Bridge.request<AgentNameProblem?>(StatelessRequest.AgentNameProblem("fix-login")),
+        )
+        assertEquals(
+            AgentNameProblem.Empty,
+            Bridge.request<AgentNameProblem?>(StatelessRequest.AgentNameProblem("")).getOrThrow(),
+        )
 
-        assertTrue(NativeBridge.pastesAsAttachment("line\n".repeat(8)))
-        assertFalse(NativeBridge.pastesAsAttachment("two\nlines"))
+        assertTrue(Bridge.request<Boolean>(StatelessRequest.PastesAsAttachment("line\n".repeat(8))).getOrThrow())
+        assertFalse(Bridge.request<Boolean>(StatelessRequest.PastesAsAttachment("two\nlines")).getOrThrow())
 
-        // Round-trip NewAgentPick.Model(null) against Rust app-bridge new_agent_pick.
+        // A request that does not read answers why rather than nothing.
+        val unread = NativeBridge.request("{\"NoSuchRequest\":1}")
+        assertTrue("expected an Err, got $unread", unread.orEmpty().startsWith("{\"Err\":"))
+
+        // Round-trip NewAgentPick.Model(null) against the Rust rule for a pick.
         val catalogue = Catalogue(
             models = listOf(
                 OfferedModel(
@@ -85,13 +94,9 @@ class NativeBridgeJvmTest {
         assertEquals("""{"Model":null}""", pickJson)
         assertEquals(pick, AmuxJson.json.decodeFromString<NewAgentPick>(pickJson))
 
-        val updatedJson = NativeBridge.newAgentPick(
-            AmuxJson.json.encodeToString(catalogue),
-            AmuxJson.json.encodeToString(chosen),
-            pickJson,
-        )
-        assertNotNull("Rust new_agent_pick should accept Kotlin-serialized NewAgentPick.Model(null)", updatedJson)
-        val updated = AmuxJson.json.decodeFromString<NewAgentChoices>(updatedJson!!)
+        val updated = Bridge.request<NewAgentChoices>(
+            StatelessRequest.NewAgentPick(catalogue = catalogue, chosen = chosen, pick = pick),
+        ).getOrThrow()
         assertNull(updated.model)
 
         // Round-trip AgentAct, ChatDelta, FleetDelta, StartConfig, and Said.
@@ -254,7 +259,7 @@ class NativeBridgeJvmTest {
                     ),
                 )
                 loop.blocking {
-                    NativeBridge.runtimeDiscovered(runtimeHandle, foundJson)
+                    NativeBridge.runtimeRequest(runtimeHandle, """{"Discovered":$foundJson}""")
                 }
 
                 val delta = received.get(10, TimeUnit.SECONDS)
@@ -358,7 +363,7 @@ class NativeBridgeJvmTest {
 
                 gateActive.set(true)
                 val createFuture = loop.submitAct { handle ->
-                    NativeBridge.runtimeCreateProfile(handle)
+                    NativeBridge.runtimeAct(handle, AmuxJson.json.encodeToString<RuntimeAct>(RuntimeAct.CreateProfile))
                 }
                 val observedOrder = createFuture.thenApply { json ->
                     events.add("answer")
@@ -442,7 +447,7 @@ class NativeBridgeJvmTest {
                     ),
                 )
                 it.blocking {
-                    NativeBridge.runtimeDiscovered(runtimeHandle, foundJson)
+                    NativeBridge.runtimeRequest(runtimeHandle, """{"Discovered":$foundJson}""")
                 }
 
                 val elapsedMs = stopDurationMs.get(10, TimeUnit.SECONDS)
@@ -508,7 +513,7 @@ class NativeBridgeJvmTest {
                     ),
                 )
                 loop.blocking {
-                    NativeBridge.runtimeDiscovered(runtimeHandle, foundJson)
+                    NativeBridge.runtimeRequest(runtimeHandle, """{"Discovered":$foundJson}""")
                 }
 
                 val error = reportedError.get(10, TimeUnit.SECONDS)

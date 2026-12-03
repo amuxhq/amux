@@ -8,20 +8,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
-import sh.amux.values.AgentNameProblem
-import sh.amux.values.Catalogue
-import sh.amux.values.CommandMatch
-import sh.amux.values.CommandView
-import sh.amux.values.FormField
-import sh.amux.values.FormProblem
-import sh.amux.values.FormValue
-import sh.amux.values.HighlightedCode
-import sh.amux.values.NewAgentChoices
-import sh.amux.values.NewAgentPick
-import sh.amux.values.OnboardingState
-import sh.amux.values.PatchHunk
-import sh.amux.values.SettingsView
-import sh.amux.values.SetupStep
+import sh.amux.values.StatelessRequest
 
 @PublishedApi
 internal val bridgeLog: Logger = Logger.getLogger("sh.amux.core.runtime.Bridge")
@@ -49,7 +36,8 @@ enum class Lifecycle(val wireValue: String) {
 }
 
 /**
- * Stateless typed helpers over [NativeBridge] plus shared bridge JSON decoding.
+ * Requests that need no handle, over [NativeBridge], plus the bridge's
+ * shared JSON decoding.
  */
 object Bridge {
     const val STOPPED_REASON: String = "the runtime has stopped"
@@ -57,80 +45,28 @@ object Bridge {
     val version: String
         get() = NativeBridge.version()
 
-    val attachmentLimit: Long
-        get() = NativeBridge.attachmentLimit()
-
-    fun agentNameProblem(name: String): AgentNameProblem? {
-        val raw = NativeBridge.agentNameProblem(name) ?: return null
-        return decodeNullable(raw)
-    }
-
-    fun newAgentSettings(catalogue: Catalogue, chosen: NewAgentChoices): SettingsView? {
-        val raw = NativeBridge.newAgentSettings(
-            AmuxJson.json.encodeToString(catalogue),
-            AmuxJson.json.encodeToString(chosen),
-        ) ?: return null
-        return decodeNullable(raw)
-    }
-
-    fun newAgentPick(
-        catalogue: Catalogue,
-        chosen: NewAgentChoices,
-        pick: NewAgentPick,
-    ): NewAgentChoices? {
-        val raw = NativeBridge.newAgentPick(
-            AmuxJson.json.encodeToString(catalogue),
-            AmuxJson.json.encodeToString(chosen),
-            AmuxJson.json.encodeToString(pick),
-        ) ?: return null
-        return decodeNullable(raw)
-    }
-
-    fun onboardingNext(
-        state: OnboardingState,
-        after: SetupStep?,
-        finishing: Boolean,
-    ): SetupStep? {
-        val raw = NativeBridge.onboardingNext(
-            AmuxJson.json.encodeToString(state),
-            after?.let { AmuxJson.json.encodeToString(it) },
-            finishing,
-        ) ?: return null
-        return decodeNullable(raw)
-    }
-
-    fun formProblems(fields: List<FormField>, values: List<FormValue>): List<FormProblem>? {
-        val raw = NativeBridge.formProblems(
-            AmuxJson.json.encodeToString(fields),
-            AmuxJson.json.encodeToString(values),
-        ) ?: return null
-        return decodeNullable(raw)
-    }
-
-    fun commandMatches(commands: List<CommandView>, draft: String): List<CommandMatch> {
-        val raw = NativeBridge.commandMatches(
-            AmuxJson.json.encodeToString(commands),
-            draft,
-        ) ?: return emptyList()
-        return decodeNullable<List<CommandMatch>>(raw) ?: emptyList()
-    }
-
-    fun pastesAsAttachment(text: String): Boolean = NativeBridge.pastesAsAttachment(text)
+    /**
+     * Asks the library something that needs no handle, a shared rule applied
+     * to values the app holds, and answers the case's answer
+     * (`StatelessRequest` says each), or why there is none. Callable from
+     * any thread.
+     */
+    inline fun <reified T> request(request: StatelessRequest): Result<T> =
+        reply(AmuxJson.json.encodeToString(request)) { NativeBridge.request(it) }
 
     /**
-     * A fenced code block coloured by kind of token. Null only when the
-     * library could not answer; a result not `settled` is asked for again
-     * soon.
+     * A request's `{"Ok": T}` or `{"Err": reason}`, as [ask] returned it for
+     * the request's JSON; a library that answered nothing, or refused the
+     * call, answers why.
      */
-    fun highlightBlock(code: String, info: String?, streaming: Boolean): HighlightedCode? {
-        val raw = NativeBridge.highlightBlock(code, info, streaming) ?: return null
-        return decodeNullable(raw)
-    }
-
-    /** An edit's hunks coloured as the file at [path] is. */
-    fun highlightPatch(path: String, hunks: List<PatchHunk>): HighlightedCode? {
-        val raw = NativeBridge.highlightPatch(path, AmuxJson.json.encodeToString(hunks)) ?: return null
-        return decodeNullable(raw)
+    @PublishedApi
+    internal inline fun <reified T> reply(requestJson: String, ask: (String) -> String?): Result<T> {
+        val raw = try {
+            ask(requestJson)
+        } catch (e: BridgeException) {
+            return Result.failure(RuntimeFailure(e.message ?: "the library refused the request"))
+        } ?: return Result.failure(RuntimeFailure("the library answered nothing"))
+        return decodeAnswer(raw)
     }
 
     /**
@@ -161,7 +97,16 @@ object Bridge {
         false
     }
 
+    /**
+     * An answer's `{"Ok": T}` or `{"Err": reason}`; for `Unit`, any `Ok`
+     * will do.
+     */
+    @PublishedApi
     internal inline fun <reified T> decodeAnswer(raw: String): Result<T> {
+        if (typeOf<T>() == typeOf<Unit>()) {
+            @Suppress("UNCHECKED_CAST")
+            return decodeUnitAnswer(raw) as Result<T>
+        }
         val obj = try {
             AmuxJson.json.parseToJsonElement(raw) as? JsonObject
         } catch (t: Throwable) {
@@ -208,6 +153,7 @@ object Bridge {
         }
     }
 
+    @PublishedApi
     internal fun decodeUnitAnswer(raw: String): Result<Unit> {
         val obj = try {
             AmuxJson.json.parseToJsonElement(raw) as? JsonObject

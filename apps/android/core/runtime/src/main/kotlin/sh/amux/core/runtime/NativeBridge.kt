@@ -18,43 +18,15 @@ object NativeBridge {
         }
     }
 
-    // --- stateless helpers -------------------------------------------------
+    // --- the library and requests that need no handle ----------------------
 
     @JvmStatic external fun version(): String
 
-    @JvmStatic external fun agentNameProblem(name: String): String?
-
-    @JvmStatic external fun newAgentSettings(catalogueJson: String, chosenJson: String): String?
-
-    @JvmStatic external fun newAgentPick(
-        catalogueJson: String,
-        chosenJson: String,
-        pickJson: String,
-    ): String?
-
-    @JvmStatic external fun onboardingNext(
-        onboardingJson: String,
-        afterJson: String?,
-        finishing: Boolean,
-    ): String?
-
-    @JvmStatic external fun formProblems(fieldsJson: String, valuesJson: String): String?
-
-    @JvmStatic external fun commandMatches(commandsJson: String, draft: String): String?
-
-    @JvmStatic external fun pastesAsAttachment(pasted: String): Boolean
-
-    @JvmStatic external fun attachmentLimit(): Long
-
     /**
-     * A fenced code block coloured as the shared view colours it: a
-     * `HighlightedCode` as JSON. One not `settled` is drawn as it is and
-     * asked for again within a tenth of a second.
+     * Asks something that needs no handle: a `StatelessRequest` as JSON,
+     * answered at once as `{"Ok": answer}` or `{"Err": reason}`.
      */
-    @JvmStatic external fun highlightBlock(code: String, info: String?, streaming: Boolean): String?
-
-    /** An edit's hunks (`[PatchHunk]` as JSON) coloured as the file at `path` is. */
-    @JvmStatic external fun highlightPatch(path: String, hunksJson: String): String?
+    @JvmStatic external fun request(requestJson: String): String?
 
     // --- runtime lifecycle & stepping --------------------------------------
 
@@ -79,58 +51,19 @@ object NativeBridge {
 
     @JvmStatic external fun runtimeFeed(handle: Long, lifecycleJson: String)
 
-    // --- profile registry & installation acts ------------------------------
+    // --- requests on the runtime ------------------------------------------
 
-    @JvmStatic external fun runtimeCreateProfile(handle: Long): Long
+    /**
+     * A `RuntimeRequest` as JSON, answered at once as `{"Ok": answer}` or
+     * `{"Err": reason}`.
+     */
+    @JvmStatic external fun runtimeRequest(handle: Long, requestJson: String): String?
 
-    @JvmStatic external fun runtimeDeleteProfile(handle: Long, profileId: String): Long
-
-    @JvmStatic external fun runtimeBind(
-        handle: Long,
-        profileId: String?,
-        cloudUrl: String,
-        sessionToken: String,
-    ): Long
-
-    @JvmStatic external fun runtimeSignOut(handle: Long, profileId: String): Long
-
-    @JvmStatic external fun runtimeTrustingProfiles(handle: Long, hostIdJson: String): Long
-
-    @JvmStatic external fun runtimeOfferPairing(handle: Long, profileId: String): Long
-
-    @JvmStatic external fun runtimeListSources(handle: Long, profileId: String?)
-
-    @JvmStatic external fun runtimeSourcePolicyListed(handle: Long, profileId: String): Boolean
-
-    @JvmStatic external fun runtimeDiscovered(handle: Long, foundJson: String)
-
-    @JvmStatic external fun runtimeAccessToken(handle: Long, profileId: String): Long
-
-    @JvmStatic external fun runtimeHostId(handle: Long, profileId: String): Long
-
-    @JvmStatic external fun runtimeWantNotifications(
-        handle: Long,
-        profileId: String,
-        keyJson: String,
-    ): Long
-
-    @JvmStatic external fun runtimeRefreshEntitlement(handle: Long, profileId: String): Long
-
-    @JvmStatic external fun runtimeSetTelemetry(handle: Long, on: Boolean)
-
-    @JvmStatic external fun runtimeSetAutoReports(handle: Long, on: Boolean)
-
-    @JvmStatic external fun runtimeRecord(handle: Long, profileId: String?, eventJson: String)
-
-    @JvmStatic external fun runtimeSettings(handle: Long): Long
-
-    @JvmStatic external fun runtimeUpdateSettings(handle: Long, changeJson: String): Long
-
-    @JvmStatic external fun runtimeWebSignInLink(
-        handle: Long,
-        profileId: String,
-        path: String,
-    ): Long
+    /**
+     * Starts a `RuntimeAct` given as JSON; its answer arrives in a later step
+     * under the ticket returned. Ticket `0` means the runtime has stopped.
+     */
+    @JvmStatic external fun runtimeAct(handle: Long, actJson: String): Long
 
     // --- profiles & fleet --------------------------------------------------
 

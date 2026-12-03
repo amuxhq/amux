@@ -78,11 +78,11 @@ The app runs the authorization-code flow itself (`WebSignIn`, a
 non-ephemeral `ASWebAuthenticationSession`), redeems the code and asks
 `/connect/userinfo` who signed in. That session is held in memory only. When
 the person keeps the account, the app hands the refresh token, the base URL
-and the client identifier to the account's profile (`amux_runtime_bind`) and
+and the client identifier to the account's profile (the runtime's `Bind` act) and
 forgets it. From then on the profile alone holds and spends the refresh
 token. The app uses the sign-in's own access token until a minute before it
 expires, and after that borrows a bearer for its own calls from the profile
-(`amux_runtime_access_token`).
+(its `AccessToken` act).
 
 A desktop client never holds a token. The daemon reads who the account is
 and publishes it on the profile (`Profile.account_name`, `email` and
@@ -205,7 +205,7 @@ one older than that) and hourly while connected, sending each renewal to the
 relay as `Reauth`. A lapse therefore reaches the relay within the hour, and so
 does a purchase no link has presented yet, on whatever plan. After a purchase
 the app does not wait for that: it asks the profile to refresh at once
-(`amux_runtime_refresh_entitlement`). Nor do the account's
+(the runtime's `RefreshEntitlement` act). Nor do the account's
 other machines: when a link presents a paid credential, the relay sends
 `RefreshCredential` to each of the account's links still on the free plan,
 and those profiles refresh at once, so a purchase made on the phone reaches

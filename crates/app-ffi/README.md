@@ -62,7 +62,8 @@ below) and `answers`
 the act moved).
 
 `amux_runtime_start` takes a `StartConfig` and blocks until every profile's
-store is open. A desktop app hosts nothing: `amux_install` takes
+store is open. A desktop app hosts nothing: its first request is
+`StatelessRequest::Install` through `amux_request`, which takes
 `InstallOptions` (the app's own copy of `amux`, whether a fresh install
 starts at login) and blocks, off the main thread, until amux answers,
 answering an `Installed`; then `amux_runtime_attach` takes an `AttachConfig`
@@ -70,7 +71,7 @@ and attaches to that daemon. An attached runtime answers the same calls over
 the daemon's sockets; those only a hosted installation can answer (pairing
 from this device, its roster, a bearer, which profiles trust a host) answer
 `{"Err": ..}` saying the app is attached, and lifecycle inputs do nothing. On
-the Mac, `amux_check_for_update` takes an `UpdateCheck` and blocks, off the
+the Mac, `StatelessRequest::CheckForUpdate` takes an `UpdateCheck` and blocks, off the
 main thread, until a newer app from the Mac feed is staged, answering an
 `AppUpdate`, or `null` when the app is current (docs/MAC.md). Every call that blocks until the cores have done something
 steps them on the calling thread while it waits, so it may be made from the
@@ -84,39 +85,51 @@ anything up. Every delta, the opening too, carries the rows of the keys it
 hands over. Close every chat
 before its profile, and every profile before stopping the runtime.
 
-## The profile registry
+## Requests
 
-The installation's registry, by profile id, each an act answering under its
-ticket: `amux_runtime_create_profile`, `amux_runtime_delete_profile` (the
-installation keeps at least one), `amux_runtime_bind` (a sign-in's opaque
-session token; a named profile is adopted even when it paired machines before,
-null lets the registry pick the account's own profile, else one that holds
-nothing, else a new one), `amux_runtime_sign_in` / `amux_runtime_cancel_sign_in`
-(device-flow sign-in through the daemon's `InstallationService.SignIn`,
-delivering `sign_in_code` in `amux_runtime_step`), `amux_runtime_sign_out`
-(the profile stays tied to its account), `amux_runtime_access_token` (the
-profile's stored opaque session token as a bearer for the account service),
-`amux_runtime_refresh_entitlement` (asks what the account buys now, so a
-purchase lifts the relay's tier at once), `amux_runtime_host_id` (the id a
-notification for the profile is addressed to),
-`amux_runtime_want_notifications` (the public key notifications are sealed to,
-or null to take the wish back; memory-only, so the app says it at every start)
-and `amux_runtime_trusting_profiles`
-(every profile whose trust store holds a host, oldest first); a driving build's
-`amux_runtime_offer_pairing` opens pairing mode on a profile and answers its
-pairing link, so tests can pair two profiles. `amux_runtime_discovered` hands
+A handle's operations are cases of two enums in `app-runtime::values`, not
+functions of their own. `amux_runtime_request(rt, request_json)` takes a
+`RuntimeRequest` and returns its answer at once; `amux_runtime_act(rt,
+act_json)` takes a `RuntimeAct` and returns a ticket, whose answer a later
+`amux_runtime_step` hands over in `answers`, after the deltas of what it
+moved. `amux_request(request_json)` takes a `StatelessRequest`, for what
+needs no handle. Every answer is `{"Ok": answer}` or `{"Err": reason}`; each
+case's documentation says what its answer holds. A request that does not read
+as its enum answers `Err` saying why, under its ticket for an act. A request
+on a runtime that has stopped answers `{"Err":"the runtime has stopped"}`,
+and an act on one answers ticket 0. A null pointer returned means the call
+itself failed.
+
+The installation's registry, by profile id, is made of acts:
+`CreateProfile`, `DeleteProfile` (the installation keeps at least one),
+`Bind` (a sign-in's opaque session token; a named profile is adopted even
+when it paired machines before, none lets the registry pick the account's own
+profile, else one that holds nothing, else a new one), `SignIn` (device-flow
+sign-in through the daemon's `InstallationService.SignIn`, delivering
+`sign_in_code` in `amux_runtime_step` under the act's ticket; the request
+`CancelSignIn` gives it up), `SignOut` (the profile stays tied to its
+account), `AccessToken` (the profile's stored opaque session token as a
+bearer for the account service), `RefreshEntitlement` (asks what the account
+buys now, so a purchase lifts the relay's tier at once), `HostId` (the id a
+notification for the profile is addressed to), `WantNotifications` (the
+public key notifications are sealed to, or none to take the wish back;
+memory-only, so the app says it at every start) and `TrustingProfiles`
+(every profile whose trust store holds a host, oldest first); a driving
+build's `OfferPairing` opens pairing mode on a profile and answers its
+pairing link, so tests can pair two profiles. The request `Discovered` hands
 the whole set the phone's own browser found on the local network, which only
 the system may browse, to every profile.
 
-`amux_runtime_list_sources(rt, profile)` keeps a source open for every listed
-agent of the profile on screen, and only for the chats that open for every
-other profile; null, for the app in the background, lists none.
+The request `ListSources` keeps a source open for every listed agent of the
+profile on screen, and only for the chats that open for every other profile;
+none, for the app in the background, lists none. `SourcePolicyListed` says
+whether a profile lists every agent now.
 
 Product analytics ([what is sent](../../docs/guide/understand/what-amux-sends.md)) is the
 runtime's; the app tells it what only the app knows.
-`amux_runtime_set_telemetry(rt, on)` follows the app's Share Usage setting
+The request `SetTelemetry` follows the app's Share Usage setting
 (the start's `StartConfig.telemetry` is its first value), and off holds back
-what is waiting too. `amux_runtime_set_auto_reports(rt, on)` follows the
+what is waiting too. `SetAutoReports` follows the
 app's Send Automatic Reports setting (first value `StartConfig.auto_reports`):
 whether a report a check takes is sent to the account on its own.
 `amux_runtime_feed(rt, input_json, &error)` feeds the
@@ -127,9 +140,9 @@ checkpoints every profile's core at a passive WAL checkpoint of its store and
 returns once each checkpoint is on the drive; `"NetworkChanged"` binds every
 profile's link socket afresh, so its links move to the new network with
 their QUIC connections, tells every path machine to probe its paths again,
-and writes a `rebind` line to the link log saying so. `amux_runtime_record(rt, profile, event_json)` records a
-`UsageEvent` (the paywall opening, a purchase starting) on that profile, or on
-every profile when `profile` is null. Only a published build sends; every
+and writes a `rebind` line to the link log saying so. The request `Record` records a
+`UsageEvent` (the paywall opening, a purchase starting) on a profile, or on
+every profile when it names none. Only a published build sends; every
 other build records nothing unless `AMUX_ANALYTICS_URL` names a server.
 
 ## Setting up a computer
@@ -139,14 +152,14 @@ to, in the steps and order the daemon keeps, the same ones the terminal
 shows. An attached runtime names itself `mac` to the daemon on every call,
 so the client opening and each step counted say which app it was.
 
-The installation's settings are the runtime's: `amux_runtime_settings`
+The installation's settings are the runtime's: the act `Settings`
 answers `MachineSettings` (the machine's name, start at login where the
 install has a supervisor, keep awake, repositories, usage counts and automatic
-reports) and `amux_runtime_update_settings` applies a `SettingsChange` at
+reports) and `UpdateSettings` applies a `SettingsChange` at
 once, answering the settings it left. The repositories are the folders the
 config pins, changed only by pinning one (`amux_profile_pin_folder`); where
 Claude Code and Codex ran lately is the History folders of the machine's own
-host entry. `amux_runtime_web_sign_in_link(rt, profile, path)` answers a
+host entry. `WebSignInLink` answers a
 one-time link that signs the browser in to the profile's account and opens
 `path` (`/offer` after a sign-in on this computer).
 
@@ -157,7 +170,7 @@ shared `OnboardingView` with where it opens and how many steps are left)
 whenever they move; `amux_profile_answer_onboarding` tells the daemon an
 `OnboardingAnswer` (a step shown, done or skipped, finishing dismissed, a
 sign-in offer shown) and answers the state after it.
-`amux_onboarding_next` applies the shared rule for the step after another.
+`StatelessRequest::OnboardingNext` applies the shared rule for the step after another.
 Pairing a phone opens a window that takes the PIN or the
 QR code's secret: `amux_profile_open_pairing(profile, ttl_seconds)` closes
 any window open, opens one and answers its `PairingWindowView` (PIN, QR
@@ -229,19 +242,20 @@ arrived than the window holds.
 
 Other reads return at once: `amux_fleet_card`, `amux_fleet_family`,
 `amux_fleet_settle_warning` (what settling an agent costs, and so whether to
-ask first),
-`amux_runtime_source_policy_listed`. Some reads need
+ask first). Some requests need
 no handle, because they are the shared rules applied to values the phone
-already holds: `amux_agent_name_problem` (why a name cannot name an agent),
-`amux_new_agent_settings` and `amux_new_agent_pick` (a new agent's pickers
-from a host's catalogue), and `amux_form_problems` (each field's
-`FieldProblem` for a form's `FormField`s and the `FormValue`s entered).
+already holds, and go through `amux_request` as a `StatelessRequest`:
+`AgentNameProblem` (why a name cannot name an agent), `NewAgentSettings` and
+`NewAgentPick` (a new agent's pickers from a host's catalogue),
+`FormProblems` (each field's `FieldProblem` for a form's `FormField`s and the
+`FormValue`s entered), `CommandMatches` (the agent's commands matching the
+word a draft ends in), `PastesAsAttachment` and `AttachmentLimit`.
 
 Code is coloured the same way, by the shared view's highlighting
 (`ui-code`, beside `ui-view`):
-`amux_highlight_block(code, info, streaming)` for a fenced block of an
+`HighlightBlock` for a fenced block of an
 agent's markdown, which the app parses itself, and
-`amux_highlight_patch(path, hunks)` for one file's `[PatchHunk]` in an edit
+`HighlightPatch` for one file's `[PatchHunk]` in an edit
 ask, each hunk coloured apart from the others. Each
 answers a `HighlightedCode`, lines of `CodeRun`s tagged with a `TokenKind`
 that the app maps to its own palette. Either can be called from any thread.

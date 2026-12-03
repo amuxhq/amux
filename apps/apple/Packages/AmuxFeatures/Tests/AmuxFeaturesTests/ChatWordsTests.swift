@@ -493,16 +493,20 @@ final class ChatWordsTests: XCTestCase {
     func testTheSharedCheckGatesSubmitAndAChangedFieldSaysWhy() throws {
         let entries = FormEntry.entries(asked)
         XCTAssertEqual(entries.map(\.value), [.text(""), .text(""), .toggle(true)])
-        let untouched = try XCTUnwrap(Bridge.formProblems(asked, entries.map(\.value)))
+        let untouched = try problems(entries.map(\.value))
         XCTAssertEqual(untouched, [FormProblem(field: 0, problem: .required)])
         XCTAssertNil(FormEntry.shown(untouched, at: 0, of: entries[0]), "a required field says so on its label")
         var filled = entries
         filled[0].value = .text("ada/amux")
         filled[1].value = .text("0")
-        let low = try XCTUnwrap(Bridge.formProblems(asked, filled.map(\.value)))
+        let low = try problems(filled.map(\.value))
         XCTAssertEqual(FormEntry.shown(low, at: 1, of: filled[1]), .belowMinimum(minimum: 1))
         filled[1].value = .text("3")
-        XCTAssertEqual(Bridge.formProblems(asked, filled.map(\.value)), [])
+        XCTAssertEqual(try problems(filled.map(\.value)), [])
+    }
+
+    private func problems(_ values: [FormValue]) throws -> [FormProblem] {
+        try Bridge.request(.formProblems(fields: asked, values: values), as: [FormProblem].self).get()
     }
 
     func testAFormDrawnAgainRestoresTheValuesItKept() {

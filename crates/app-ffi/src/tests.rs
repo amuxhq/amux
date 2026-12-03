@@ -9,7 +9,9 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-use app_runtime::values::{ActOutcome, CommandOutcome, PageOutcome};
+use app_runtime::values::{
+    ActOutcome, CommandOutcome, PageOutcome, RuntimeAct, RuntimeRequest, StatelessRequest,
+};
 use net_harness::{AgentDecl, FakeKind, HostDecl, Net, Topology};
 use node::SourcePolicy;
 use node::link_log::LinkTransition;
@@ -99,6 +101,27 @@ fn take(text: *mut c_char) -> Value {
     // SAFETY: returned by the library, freed once.
     unsafe { amux_string_free(text) };
     value
+}
+
+/// Answers a request that needs no handle, as `amux_request` does.
+fn ask(request: impl serde::Serialize) -> Value {
+    let request = c(&serde_json::to_string(&request).unwrap());
+    // SAFETY: the string lives for the call.
+    take(unsafe { amux_request(request.as_ptr()) })
+}
+
+/// Answers a request on the runtime, as `amux_runtime_request` does.
+fn runtime_request(runtime: *const AmuxRuntime, request: impl serde::Serialize) -> Value {
+    let request = c(&serde_json::to_string(&request).unwrap());
+    // SAFETY: the runtime is live or null; the string lives for the call.
+    take(unsafe { amux_runtime_request(runtime, request.as_ptr()) })
+}
+
+/// Starts an act on the runtime, as `amux_runtime_act` does.
+fn runtime_act(runtime: *const AmuxRuntime, act: impl serde::Serialize) -> u64 {
+    let act = c(&serde_json::to_string(&act).unwrap());
+    // SAFETY: the runtime is live or null; the string lives for the call.
+    unsafe { amux_runtime_act(runtime, act.as_ptr()) }
 }
 
 /// Starts a `ChatAct` on an open chat.
@@ -556,9 +579,12 @@ fn the_phone_pairs_opens_a_chat_answers_its_asks_and_pages_through_the_c_abi() {
     let desk = net.host("desk").unwrap();
 
     // The profile that paired it is the one that trusts it.
-    let host = c(&json!(desk.host_id.as_bytes().to_vec()).to_string());
-    // SAFETY: the runtime is live; the strings live for the call.
-    phone.started(unsafe { amux_runtime_trusting_profiles(phone.runtime, host.as_ptr()) });
+    phone.started(runtime_act(
+        phone.runtime,
+        RuntimeAct::TrustingProfiles {
+            host_id: desk.host_id.as_bytes().to_vec(),
+        },
+    ));
     let trusting = phone.result();
     assert_eq!(
         trusting["Ok"],
@@ -578,19 +604,32 @@ fn the_phone_pairs_opens_a_chat_answers_its_asks_and_pages_through_the_c_abi() {
     );
 
     // Never signed in: the profile lends no bearer.
-    // SAFETY: the runtime is live.
-    phone.started(unsafe { amux_runtime_access_token(phone.runtime, phone.id.as_ptr()) });
+    let profile = phone.id.to_str().unwrap().to_owned();
+    phone.started(runtime_act(
+        phone.runtime,
+        RuntimeAct::AccessToken {
+            profile: profile.clone(),
+        },
+    ));
     assert!(phone.result()["Err"].is_string());
     // Nor can it ask what an account buys.
-    // SAFETY: the runtime is live.
-    phone.started(unsafe { amux_runtime_refresh_entitlement(phone.runtime, phone.id.as_ptr()) });
+    phone.started(runtime_act(
+        phone.runtime,
+        RuntimeAct::RefreshEntitlement {
+            profile: profile.clone(),
+        },
+    ));
     assert!(phone.result()["Err"].is_string());
 
     // The profile's host id is the one the desk pinned, and a key said to
     // it reaches the desk, which keeps it for when the phone's links are
     // closed; taking the wish back takes the key.
-    // SAFETY: the runtime is live.
-    phone.started(unsafe { amux_runtime_host_id(phone.runtime, phone.id.as_ptr()) });
+    phone.started(runtime_act(
+        phone.runtime,
+        RuntimeAct::HostId {
+            profile: profile.clone(),
+        },
+    ));
     let host_id = phone.result();
     let phone_host: Vec<u8> = serde_json::from_value(host_id["Ok"].clone()).expect("its bytes");
     let kept_on_the_desk = || {
@@ -605,44 +644,54 @@ fn the_phone_pairs_opens_a_chat_answers_its_asks_and_pages_through_the_c_abi() {
             .find(|row| row.host_id == phone_host)
             .and_then(|row| row.push_key)
     };
-    let key = c(&json!(vec![5u8; 32]).to_string());
-    // SAFETY: the runtime is live; the strings live for the call.
-    phone.started(unsafe {
-        amux_runtime_want_notifications(phone.runtime, phone.id.as_ptr(), key.as_ptr())
-    });
+    phone.started(runtime_act(
+        phone.runtime,
+        RuntimeAct::WantNotifications {
+            profile: profile.clone(),
+            key: Some(vec![5; 32]),
+        },
+    ));
     assert!(phone.result()["Ok"].is_null());
     phone.until("the desk to keep the key", || {
         kept_on_the_desk() == Some(vec![5; 32])
     });
-    let none = c("null");
-    // SAFETY: the runtime is live; the strings live for the call.
-    phone.started(unsafe {
-        amux_runtime_want_notifications(phone.runtime, phone.id.as_ptr(), none.as_ptr())
-    });
+    phone.started(runtime_act(
+        phone.runtime,
+        RuntimeAct::WantNotifications {
+            profile: profile.clone(),
+            key: None,
+        },
+    ));
     assert!(phone.result()["Ok"].is_null());
     phone.until("the desk to forget the key", || {
         kept_on_the_desk().is_none()
     });
     // A key that isn't one is refused rather than taken for no wish at all.
-    let nonsense = c("\"not bytes\"");
-    // SAFETY: the runtime is live; the strings live for the call.
-    phone.started(unsafe {
-        amux_runtime_want_notifications(phone.runtime, phone.id.as_ptr(), nonsense.as_ptr())
-    });
-    assert!(phone.result()["Err"].is_string());
+    phone.started(runtime_act(
+        phone.runtime,
+        json!({"WantNotifications": {"profile": profile, "key": "not bytes"}}),
+    ));
+    let refused = phone.result();
+    assert!(
+        refused["Err"]
+            .as_str()
+            .is_some_and(|reason| reason.starts_with("the request is not a RuntimeAct")),
+        "{refused}"
+    );
 
     // What the phone's own browser found is handed over whole; one this
     // runtime cannot read is left out.
-    let found = c(&json!([{
-        "host_id": [1, 2, 3],
-        "name": "unreadable",
-        "version": 1,
-        "addrs": ["127.0.0.1:1"],
-        "scope": "",
-    }])
-    .to_string());
-    // SAFETY: the runtime is live; the string lives for the call.
-    unsafe { amux_runtime_discovered(phone.runtime, found.as_ptr()) };
+    let discovered = runtime_request(
+        phone.runtime,
+        json!({"Discovered": [{
+            "host_id": [1, 2, 3],
+            "name": "unreadable",
+            "version": 1,
+            "addrs": ["127.0.0.1:1"],
+            "scope": "",
+        }]}),
+    );
+    assert!(discovered["Ok"].is_null(), "{discovered}");
 
     // The desk's agent reaches the fleet from this device's own rows.
     let worker = net.agent("worker").unwrap();
@@ -702,8 +751,7 @@ fn the_phone_pairs_opens_a_chat_answers_its_asks_and_pages_through_the_c_abi() {
     });
 
     // Called from a thread outside the pool, as the app's main thread is.
-    // SAFETY: the runtime is live.
-    unsafe { amux_runtime_list_sources(phone.runtime, std::ptr::null()) };
+    runtime_request(phone.runtime, RuntimeRequest::ListSources { profile: None });
     // SAFETY: the runtime is live and not stopped until the phone drops.
     let embedded = unsafe { &*phone.runtime }
         .embedded()
@@ -711,10 +759,22 @@ fn the_phone_pairs_opens_a_chat_answers_its_asks_and_pages_through_the_c_abi() {
         .clone();
     let id: ProfileId = phone.id.to_str().unwrap().parse().unwrap();
     assert_eq!(embedded.source_policy(id).unwrap(), SourcePolicy::OnDemand);
-    // SAFETY: the runtime is live.
-    assert!(!unsafe { amux_runtime_source_policy_listed(phone.runtime, phone.id.as_ptr()) });
-    // SAFETY: the runtime is live.
-    unsafe { amux_runtime_list_sources(phone.runtime, phone.id.as_ptr()) };
+    let listed = |profile: &str| {
+        runtime_request(
+            phone.runtime,
+            RuntimeRequest::SourcePolicyListed {
+                profile: profile.to_owned(),
+            },
+        )["Ok"]
+            == true
+    };
+    assert!(!listed(&profile));
+    runtime_request(
+        phone.runtime,
+        RuntimeRequest::ListSources {
+            profile: Some(profile.clone()),
+        },
+    );
     assert_eq!(embedded.source_policy(id).unwrap(), SourcePolicy::Listed);
 
     // A chat: rows by key, a prompt, a permission answered by position.
@@ -986,14 +1046,15 @@ impl Phone {
 )]
 fn the_profile_registry_through_the_c_abi() {
     let phone = Phone::start();
-    // SAFETY: the runtime is live.
-    phone.started(unsafe { amux_runtime_create_profile(phone.runtime) });
+    let my_id = phone.id.to_str().unwrap().to_owned();
+    phone.started(runtime_act(phone.runtime, RuntimeAct::CreateProfile));
     let created = phone.result();
     assert!(
         phone.seen.borrow().profiles.is_some(),
         "the list the act left comes no later than its answer"
     );
-    let other = c(created["Ok"]["id"].as_str().unwrap());
+    let other_id = created["Ok"]["id"].as_str().unwrap().to_owned();
+    let other = c(&other_id);
     assert_eq!(created["Ok"]["account"]["binding"], "Unbound", "{created}");
     assert_eq!(created["Ok"]["subject"], "", "{created}");
     let profiles = phone.profiles_after_a_wake();
@@ -1009,18 +1070,33 @@ fn the_profile_registry_through_the_c_abi() {
     let hosts = |fleet| phone.seen.borrow().fleets[&fleet].1.clone();
     let (mine, theirs) = (hosts(phone.fleet), hosts(theirs));
     assert_ne!(mine[0]["host_id"], theirs[0]["host_id"], "{mine} {theirs}");
-    // SAFETY: the runtime is live; the string lives for the call.
-    unsafe { amux_runtime_list_sources(phone.runtime, phone.id.as_ptr()) };
-    // SAFETY: as above.
-    assert!(!unsafe { amux_runtime_source_policy_listed(phone.runtime, other.as_ptr()) });
-    // SAFETY: as above.
-    assert!(unsafe { amux_runtime_source_policy_listed(phone.runtime, phone.id.as_ptr()) });
+    runtime_request(
+        phone.runtime,
+        RuntimeRequest::ListSources {
+            profile: Some(my_id.clone()),
+        },
+    );
+    let listed = |profile: &str| {
+        runtime_request(
+            phone.runtime,
+            RuntimeRequest::SourcePolicyListed {
+                profile: profile.to_owned(),
+            },
+        )["Ok"]
+            == true
+    };
+    assert!(!listed(&other_id));
+    assert!(listed(&my_id));
     // SAFETY: opened above, not used again.
     unsafe { amux_profile_close(opened) };
 
     // Only a driving build offers pairing from the phone.
-    // SAFETY: the runtime is live; the string lives for the call.
-    phone.started(unsafe { amux_runtime_offer_pairing(phone.runtime, other.as_ptr()) });
+    phone.started(runtime_act(
+        phone.runtime,
+        RuntimeAct::OfferPairing {
+            profile: other_id.clone(),
+        },
+    ));
     let offered = phone.result();
     assert_eq!(
         offered["Ok"].is_string(),
@@ -1028,26 +1104,36 @@ fn the_profile_registry_through_the_c_abi() {
         "{offered}"
     );
 
-    // SAFETY: the runtime is live; the string lives for the call.
-    phone.started(unsafe { amux_runtime_delete_profile(phone.runtime, other.as_ptr()) });
+    phone.started(runtime_act(
+        phone.runtime,
+        RuntimeAct::DeleteProfile { profile: other_id },
+    ));
     let deleted = phone.result();
     assert!(deleted["Ok"].is_null(), "{deleted}");
     let profiles = phone.profiles_after_a_wake();
     assert_eq!(profiles.as_array().unwrap().len(), 1, "{profiles}");
     // The installation keeps at least one.
-    // SAFETY: as above.
-    phone.started(unsafe { amux_runtime_delete_profile(phone.runtime, phone.id.as_ptr()) });
+    phone.started(runtime_act(
+        phone.runtime,
+        RuntimeAct::DeleteProfile { profile: my_id },
+    ));
     assert!(phone.result()["Err"].is_string());
     // Nobody trusts a host nobody paired.
-    let host = c(&json!(vec![7u8; 16]).to_string());
-    // SAFETY: as above.
-    phone.started(unsafe { amux_runtime_trusting_profiles(phone.runtime, host.as_ptr()) });
+    phone.started(runtime_act(
+        phone.runtime,
+        RuntimeAct::TrustingProfiles {
+            host_id: vec![7; 16],
+        },
+    ));
     let trusting = phone.result();
     assert_eq!(trusting["Ok"], json!([]), "{trusting}");
     // A profile id that does not parse is refused.
-    let nonsense = c("not a profile");
-    // SAFETY: as above.
-    phone.started(unsafe { amux_runtime_sign_out(phone.runtime, nonsense.as_ptr()) });
+    phone.started(runtime_act(
+        phone.runtime,
+        RuntimeAct::SignOut {
+            profile: "not a profile".into(),
+        },
+    ));
     assert!(phone.result()["Err"].is_string());
 }
 
@@ -1234,10 +1320,18 @@ fn malformed_calls_are_refused_rather_than_crashing() {
     phone.started(unsafe { amux_profile_answer_onboarding(phone.profile, not_json.as_ptr()) });
     assert!(phone.result()["Err"].is_string());
     // SAFETY: the runtime is live; the string lives for the call.
-    phone.started(unsafe { amux_runtime_update_settings(phone.runtime, not_json.as_ptr()) });
+    phone.started(unsafe { amux_runtime_act(phone.runtime, not_json.as_ptr()) });
     assert!(phone.result()["Err"].is_string());
+    // SAFETY: the runtime is live; the string lives for the call.
+    let refused = take(unsafe { amux_runtime_request(phone.runtime, not_json.as_ptr()) });
+    assert!(refused["Err"].is_string(), "{refused}");
     // SAFETY: the string lives for the call.
-    assert!(unsafe { amux_onboarding_next(not_json.as_ptr(), std::ptr::null(), false) }.is_null());
+    let refused = take(unsafe { amux_request(not_json.as_ptr()) });
+    assert!(refused["Err"].is_string(), "{refused}");
+    // A handle that is gone answers so, at once or by a ticket no act answers.
+    let gone = runtime_request(std::ptr::null(), RuntimeRequest::CancelSignIn);
+    assert_eq!(gone["Err"], "the runtime has stopped", "{gone}");
+    assert_eq!(runtime_act(std::ptr::null(), RuntimeAct::Settings), 0);
     let config = c("{}");
     let mut error = std::ptr::null_mut();
     // SAFETY: the strings live for the call.
@@ -1575,8 +1669,7 @@ fn null_handles_read_as_nothing_and_null_results_free_as_nothing() {
     unsafe { amux_profile_watch_onboarding(std::ptr::null()) };
     // SAFETY: a null profile or runtime starts no act.
     assert_eq!(unsafe { amux_profile_open_pairing(std::ptr::null(), 0) }, 0);
-    // SAFETY: as above.
-    assert_eq!(unsafe { amux_runtime_settings(std::ptr::null()) }, 0);
+    assert_eq!(runtime_act(std::ptr::null(), RuntimeAct::Settings), 0);
     // SAFETY: null results free as nothing.
     unsafe { amux_bytes_free(blob) };
     // SAFETY: as above.
@@ -1608,11 +1701,8 @@ fn the_version_is_one_string_for_the_life_of_the_library() {
 
 #[test]
 fn a_name_field_hears_the_hosts_rule_while_it_is_typed() {
-    let problem = |name: &str| {
-        let name = CString::new(name).unwrap();
-        // SAFETY: the string lives for the call.
-        take(unsafe { amux_agent_name_problem(name.as_ptr()) })
-    };
+    let problem =
+        |name: &str| ask(StatelessRequest::AgentNameProblem(name.to_owned()))["Ok"].clone();
     assert_eq!(problem("fix-login"), Value::Null);
     assert_eq!(problem("fix login"), json!("Characters"));
     assert_eq!(problem(""), json!("Empty"));
@@ -1620,7 +1710,7 @@ fn a_name_field_hears_the_hosts_rule_while_it_is_typed() {
 
 #[test]
 fn a_new_agents_settings_and_picks_come_from_the_shared_view() {
-    let catalogue = c(&json!({
+    let catalogue = json!({
         "hash": [1],
         "models": [
             {"value": "astra", "display_name": "Astra", "description": "", "efforts": ["low", "high"],
@@ -1632,80 +1722,70 @@ fn a_new_agents_settings_and_picks_come_from_the_shared_view() {
         "permissions": [],
         "modes": [],
         "skills": [],
-    })
-    .to_string());
-    let chosen = c(r#"{"model": "astra", "effort": "high", "permission": null, "mode": null}"#);
-    // SAFETY: the strings live for the call.
-    let view = take(unsafe { amux_new_agent_settings(catalogue.as_ptr(), chosen.as_ptr()) });
+    });
+    let chosen = json!({"model": "astra", "effort": "high", "permission": null, "mode": null});
+    let view = ask(json!({"NewAgentSettings": {"catalogue": catalogue, "chosen": chosen}}));
+    let view = &view["Ok"];
     assert_eq!(view["models"][1]["display_name"], json!("sol"));
     assert_eq!(view["changeable"]["effort"], json!(true));
-    let pick = c(r#"{"Model": "sol"}"#);
-    // SAFETY: the strings live for the call.
-    let next =
-        take(unsafe { amux_new_agent_pick(catalogue.as_ptr(), chosen.as_ptr(), pick.as_ptr()) });
+    let next = ask(json!({"NewAgentPick": {
+        "catalogue": catalogue, "chosen": chosen, "pick": {"Model": "sol"},
+    }}));
+    let next = &next["Ok"];
     assert_eq!(next["model"], json!("sol"));
     assert_eq!(
         next["effort"],
         json!(null),
         "another model: its effort is not the person's pick"
     );
-    let broken = c("{");
-    // SAFETY: the strings live for the call.
-    assert!(unsafe { amux_new_agent_settings(broken.as_ptr(), chosen.as_ptr()) }.is_null());
+    let broken = ask(json!({"NewAgentSettings": {"catalogue": "{", "chosen": chosen}}));
+    assert!(broken["Err"].is_string(), "{broken}");
 }
 
 #[test]
 fn a_forms_problems_come_from_the_shared_view() {
-    let fields = c(&json!([
+    let fields = json!([
         {"name": "title", "title": "Title", "description": "", "required": true,
          "kind": {"Text": {"min_length": null, "max_length": null}}, "initial": {"Text": ""}},
         {"name": "estimate", "title": "Estimate", "description": "", "required": false,
          "kind": {"Number": {"integer": true, "minimum": 1.0, "maximum": null}}, "initial": {"Text": ""}},
         {"name": "urgent", "title": "Urgent", "description": "", "required": true,
          "kind": "Toggle", "initial": {"Toggle": false}},
-    ])
-    .to_string());
-    let values = c(r#"[{"Text": " "}, {"Text": "2.5"}]"#);
-    // SAFETY: the strings live for the call.
-    let problems = take(unsafe { amux_form_problems(fields.as_ptr(), values.as_ptr()) });
+    ]);
+    let problems =
+        |values: Value| ask(json!({"FormProblems": {"fields": fields, "values": values}}));
     assert_eq!(
-        problems,
+        problems(json!([{"Text": " "}, {"Text": "2.5"}]))["Ok"],
         json!([
             {"field": 0, "problem": "Required"},
             {"field": 1, "problem": "NotWholeNumber"},
         ]),
         "an untouched required toggle is answered, off"
     );
-    let filled = c(r#"[{"Text": "Flake"}, {"Text": "3"}, {"Toggle": true}]"#);
-    // SAFETY: the strings live for the call.
-    let none = take(unsafe { amux_form_problems(fields.as_ptr(), filled.as_ptr()) });
-    assert_eq!(none, json!([]));
-    let broken = c("{");
-    // SAFETY: the strings live for the call.
-    assert!(unsafe { amux_form_problems(fields.as_ptr(), broken.as_ptr()) }.is_null());
+    let none = problems(json!([{"Text": "Flake"}, {"Text": "3"}, {"Toggle": true}]));
+    assert_eq!(none["Ok"], json!([]));
+    assert!(problems(json!("{"))["Err"].is_string());
 }
 
 #[test]
 fn the_composers_rules_come_from_the_shared_view() {
-    let commands = c(&json!([
+    let commands = json!([
         {"name": "compact", "description": "", "argument_hint": "", "source": "", "sigil": "/", "anywhere": false},
         {"name": "autopilot", "description": "", "argument_hint": "", "source": "", "sigil": "$", "anywhere": true},
-    ])
-    .to_string());
-    let draft = c("please use $auto");
-    // SAFETY: the strings live for the call.
-    let matches = take(unsafe { amux_command_matches(commands.as_ptr(), draft.as_ptr()) });
-    assert_eq!(matches[0]["command"]["name"], json!("autopilot"));
-    assert_eq!(matches[0]["picked"], json!("please use $autopilot "));
-    let broken = c("{");
-    // SAFETY: the strings live for the call.
-    assert!(unsafe { amux_command_matches(broken.as_ptr(), draft.as_ptr()) }.is_null());
-    let long = c(&"line\n".repeat(8));
-    let short = c("two\nlines");
-    // SAFETY: the strings live for the call.
-    assert!(unsafe { amux_pastes_as_attachment(long.as_ptr()) });
-    // SAFETY: the strings live for the call.
-    assert!(!unsafe { amux_pastes_as_attachment(short.as_ptr()) });
+    ]);
+    let matches =
+        ask(json!({"CommandMatches": {"commands": commands, "draft": "please use $auto"}}));
+    assert_eq!(matches["Ok"][0]["command"]["name"], json!("autopilot"));
+    assert_eq!(matches["Ok"][0]["picked"], json!("please use $autopilot "));
+    let broken = ask(json!({"CommandMatches": {"commands": "{", "draft": "please use $auto"}}));
+    assert!(broken["Err"].is_string());
+    let pastes = |text: String| ask(StatelessRequest::PastesAsAttachment(text))["Ok"].clone();
+    assert_eq!(pastes("line\n".repeat(8)), json!(true));
+    assert_eq!(pastes("two\nlines".into()), json!(false));
+    assert_eq!(
+        ask(StatelessRequest::AttachmentLimit)["Ok"],
+        wire::ATTACHMENT_SIZE_LIMIT
+    );
 }
 
 #[test]
@@ -1719,10 +1799,12 @@ fn code_is_coloured_by_the_shared_view() {
     // Grammars build in the background on first use; built here, every
     // answer is settled and coloured.
     ui_code::Highlighter::shared().preload();
-    let code = c("fn main() {}\n// done\n");
-    let info = c("rust title=main.rs");
-    // SAFETY: the strings live for the call.
-    let block = take(unsafe { amux_highlight_block(code.as_ptr(), info.as_ptr(), false) });
+    let block = ask(StatelessRequest::HighlightBlock {
+        code: "fn main() {}\n// done\n".into(),
+        info: "rust title=main.rs".into(),
+        streaming: false,
+    });
+    let block = &block["Ok"];
     assert_eq!(block["settled"], json!(true));
     assert_eq!(block["lines"].as_array().unwrap().len(), 2);
     assert_eq!(
@@ -1734,8 +1816,7 @@ fn code_is_coloured_by_the_shared_view() {
         json!({"text": "// done", "kind": "Comment"})
     );
 
-    let path = c("src/pair.py");
-    let hunks = c(&json!([
+    let hunks = json!([
         {"start": {"old": 3, "new": 3}, "lines": [
             {"number": 3, "kind": "Removed", "text": "    s = \"\"\""},
             {"number": 3, "kind": "Added", "text": "    n = 1"},
@@ -1744,10 +1825,9 @@ fn code_is_coloured_by_the_shared_view() {
         {"start": {"old": 40, "new": 40}, "lines": [
             {"number": 40, "kind": "Added", "text": "    m = 2"},
         ]},
-    ])
-    .to_string());
-    // SAFETY: the strings live for the call.
-    let patch = take(unsafe { amux_highlight_patch(path.as_ptr(), hunks.as_ptr()) });
+    ]);
+    let patch = ask(json!({"HighlightPatch": {"path": "src/pair.py", "hunks": hunks}}));
+    let patch = &patch["Ok"];
     assert_eq!(patch["settled"], json!(true));
     assert_eq!(
         patch["lines"].as_array().unwrap().len(),
@@ -1765,23 +1845,29 @@ fn code_is_coloured_by_the_shared_view() {
     assert!(has(3, json!({"text": "2", "kind": "Number"})), "{patch}");
 }
 
-/// The highlight calls' strings in and out, on paths that need no grammar,
+/// The request calls' strings in and out, on paths that need no grammar,
 /// so the pointer checks still cover them.
 #[test]
-fn highlight_calls_take_and_return_their_strings() {
-    let code = c("fn main() {}\n// done\n");
+fn request_calls_take_and_return_their_strings() {
     // No language is plain, and settled: nothing will colour it.
-    // SAFETY: the string lives for the call; a null info is allowed.
-    let plain = take(unsafe { amux_highlight_block(code.as_ptr(), std::ptr::null(), true) });
-    assert_eq!(plain["settled"], json!(true));
+    let plain = ask(StatelessRequest::HighlightBlock {
+        code: "fn main() {}\n// done\n".into(),
+        info: String::new(),
+        streaming: true,
+    });
+    assert_eq!(plain["Ok"]["settled"], json!(true));
     assert_eq!(
-        plain["lines"][0],
+        plain["Ok"]["lines"][0],
         json!([{"text": "fn main() {}", "kind": "Plain"}])
     );
-    let path = c("src/pair.py");
-    let broken = c("{");
-    // SAFETY: the strings live for the call.
-    assert!(unsafe { amux_highlight_patch(path.as_ptr(), broken.as_ptr()) }.is_null());
+    let broken = ask(json!({"HighlightPatch": {"path": "src/pair.py", "hunks": "{"}}));
+    assert!(broken["Err"].is_string(), "{broken}");
+    // SAFETY: a null request is answered, not read.
+    let none = take(unsafe { amux_request(std::ptr::null()) });
+    assert!(none["Err"].is_string(), "{none}");
+    // SAFETY: as above.
+    let none = take(unsafe { amux_runtime_request(std::ptr::null(), std::ptr::null()) });
+    assert!(none["Err"].is_string(), "{none}");
 }
 
 /// An attached daemon restarts under the app (an update, a stop and a
@@ -2123,15 +2209,15 @@ fn an_attached_mac_app_sets_up_through_the_c_abi() {
             .contains(&json!("pair_phone"))
     );
     // The shared rules say what follows a step.
-    let state = c(&first.to_string());
-    let after = c("\"pair_phone\"");
-    // SAFETY: the strings live for the call.
-    let next = take(unsafe { amux_onboarding_next(state.as_ptr(), after.as_ptr(), false) });
+    let next = |after: Value| {
+        ask(json!({"OnboardingNext": {"onboarding": first, "after": after, "finishing": false}}))
+            ["Ok"]
+            .clone()
+    };
     // Keeping the desk reachable is not needed without a supervisor.
-    assert_eq!(next, "sign_in", "{first}");
-    // SAFETY: as above; null starts from the beginning.
-    let start = take(unsafe { amux_onboarding_next(state.as_ptr(), std::ptr::null(), false) });
-    assert_eq!(start, "pair_phone");
+    assert_eq!(next(json!("pair_phone")), "sign_in", "{first}");
+    // None starts from the beginning.
+    assert_eq!(next(Value::Null), "pair_phone");
 
     // Answers are counted as the Mac app's, and the steps after each come
     // back with it and with the next step.
@@ -2168,17 +2254,16 @@ fn an_attached_mac_app_sets_up_through_the_c_abi() {
     );
 
     // The settings, read and changed at once.
-    // SAFETY: the runtime is live.
-    let settings = kept.answer(&queue, fleet, unsafe { amux_runtime_settings(runtime) });
+    let settings = kept.answer(&queue, fleet, runtime_act(runtime, RuntimeAct::Settings));
     assert!(
         !settings["Ok"]["host_name"].as_str().unwrap().is_empty(),
         "{settings}"
     );
-    let change = c(&json!({"keep_awake": false}).to_string());
-    // SAFETY: the runtime is live; the string lives for the call.
-    let changed = kept.answer(&queue, fleet, unsafe {
-        amux_runtime_update_settings(runtime, change.as_ptr())
-    });
+    let changed = kept.answer(
+        &queue,
+        fleet,
+        runtime_act(runtime, json!({"UpdateSettings": {"keep_awake": false}})),
+    );
     assert_eq!(changed["Ok"]["keep_awake"], false, "{changed}");
 
     // One window takes the PIN or the QR code's link, and its status is
@@ -2206,11 +2291,17 @@ fn an_attached_mac_app_sets_up_through_the_c_abi() {
     assert!(closed["Err"].is_null(), "{closed}");
 
     // The browser's sign-in link needs an account.
-    let path = c("/offer");
-    // SAFETY: the runtime is live; the strings live for the call.
-    let link = kept.answer(&queue, fleet, unsafe {
-        amux_runtime_web_sign_in_link(runtime, id.as_ptr(), path.as_ptr())
-    });
+    let link = kept.answer(
+        &queue,
+        fleet,
+        runtime_act(
+            runtime,
+            RuntimeAct::WebSignInLink {
+                profile: id.to_str().unwrap().to_owned(),
+                path: "/offer".into(),
+            },
+        ),
+    );
     assert!(link["Err"].is_string(), "a signed-out profile: {link}");
 
     drop(queue);
@@ -2223,7 +2314,7 @@ fn an_attached_mac_app_sets_up_through_the_c_abi() {
 }
 
 /// The Mac app signs in through the daemon's `InstallationService.SignIn`
-/// device flow via `amux_runtime_sign_in`, receives the browser approval URL
+/// device flow (`RuntimeAct::SignIn`), receives the browser approval URL
 /// in `step().sign_in_code`, can cancel an in-flight sign-in, and completes
 /// sign-in when the user approves the code in their default browser.
 #[test]
@@ -2240,14 +2331,14 @@ fn an_attached_mac_app_signs_in_through_device_flow_and_can_cancel() {
     let door = net.host("desk").unwrap().front_door.clone();
     let runtime = Box::into_raw(attach(&door).unwrap());
     let queue = Queue::start(runtime);
-    let id = c(&net.host("desk").unwrap().profile.to_string());
-    let cloud_url = c(relay.url());
+    let sign_in = RuntimeAct::SignIn {
+        profile: Some(net.host("desk").unwrap().profile.to_string()),
+        cloud_url: Some(relay.url().to_owned()),
+    };
     let mut kept = Kept::default();
 
     // First attempt: receives a browser approval code, then cancels cleanly.
-    // SAFETY: the runtime is live; the strings live for the call.
-    let cancelled_ticket =
-        unsafe { amux_runtime_sign_in(runtime, id.as_ptr(), cloud_url.as_ptr()) };
+    let cancelled_ticket = runtime_act(runtime, &sign_in);
     assert_ne!(cancelled_ticket, 0);
     let code = kept.until(&queue, 0, "first device code", |kept| {
         kept.sign_in_codes.pop()
@@ -2260,14 +2351,13 @@ fn an_attached_mac_app_signs_in_through_device_flow_and_can_cancel() {
             .contains("userCode="),
         "{code}"
     );
-    // SAFETY: the runtime is live.
-    unsafe { amux_runtime_cancel_sign_in(runtime) };
+    let cancelling = runtime_request(runtime, RuntimeRequest::CancelSignIn);
+    assert!(cancelling["Ok"].is_null(), "{cancelling}");
     let cancelled = kept.answer(&queue, 0, cancelled_ticket);
     assert_eq!(cancelled["Err"], "cancelled", "{cancelled}");
 
     // Second attempt: approved in the browser, signs the profile in.
-    // SAFETY: the runtime is live; the strings live for the call.
-    let ticket = unsafe { amux_runtime_sign_in(runtime, id.as_ptr(), cloud_url.as_ptr()) };
+    let ticket = runtime_act(runtime, &sign_in);
     assert_ne!(ticket, 0);
     let code = kept.until(&queue, 0, "second device code", |kept| {
         kept.sign_in_codes.pop()

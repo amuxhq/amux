@@ -6,7 +6,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.encodeToString
 import sh.amux.values.AgentAct
 import sh.amux.values.AgentKey
-import sh.amux.values.Bearer
 import sh.amux.values.Catalogue
 import sh.amux.values.DeleteWarning
 import sh.amux.values.Directories
@@ -41,9 +40,6 @@ class Profile internal constructor(
 
     private val lock = ReentrantLock()
     private var open = true
-
-    val listsSources: Boolean
-        get() = runtime.listsSources(id)
 
     override fun close() {
         val wasOpen = lock.withLock {
@@ -145,10 +141,6 @@ class Profile internal constructor(
     }
 
     suspend fun roster(): Result<Roster> = act { live -> NativeBridge.profileRoster(live) }
-
-    suspend fun accessToken(): Result<Bearer> = runtime.accessToken(id)
-
-    suspend fun refreshEntitlement(): Result<Unit> = runtime.refreshEntitlement(id)
 
     // --- Reports & Diagnostics ---------------------------------------------
 

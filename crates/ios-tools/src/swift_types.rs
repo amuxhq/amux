@@ -119,6 +119,9 @@ pub fn definitions() -> Map<String, Value> {
         app_runtime::values::Directories,
         app_runtime::values::AgentAct,
         app_runtime::values::ChatAct,
+        app_runtime::values::StatelessRequest,
+        app_runtime::values::RuntimeRequest,
+        app_runtime::values::RuntimeAct,
         app_runtime::values::UsageEvent,
         app_runtime::values::ReportSent,
     );

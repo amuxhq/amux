@@ -9,7 +9,7 @@ import os
 /// screen a step, each with Later.
 ///
 /// The daemon keeps which steps are done or skipped, and the shared rules
-/// (`Onboarding.next`, `OnboardingState.view`) say where a run opens, what
+/// (`StatelessRequest.onboardingNext`, `OnboardingState.view`) say where a run opens, what
 /// follows a step and how many are left; this model holds what a screen
 /// has chosen so far and carries out what the person does. A step the
 /// daemon sees happen elsewhere (a phone paired from the terminal, a
@@ -153,7 +153,7 @@ final class Setup {
 
     /// "Finish Setting Up": the first step left, skipped ones included.
     func finishSettingUp() {
-        guard let state, let next = Onboarding.next(in: state, after: nil, finishing: true) else {
+        guard let state, let next = Self.next(in: state, after: nil, finishing: true) else {
             return
         }
         begin(next, finishing: true)
@@ -216,7 +216,7 @@ final class Setup {
             if step == .pair_phone && paired != nil {
                 .keep_reachable
             } else {
-                state.flatMap { Onboarding.next(in: $0, after: step, finishing: finishing) }
+                state.flatMap { Self.next(in: $0, after: step, finishing: finishing) }
             }
         if let next {
             enter(next)
@@ -601,5 +601,13 @@ final class Setup {
         if let new = app.localAgents.first(where: { !agentsBefore.contains($0) }) {
             home(new)
         }
+    }
+
+    /// The step a run shows after `after` (from the start when nil), by the
+    /// shared rule; nil ends the run.
+    private static func next(in state: OnboardingState, after: SetupStep?, finishing: Bool) -> SetupStep? {
+        Bridge.request(
+            .onboardingNext(onboarding: state, finishing: finishing, after: after), as: SetupStep?.self
+        ).answer ?? nil
     }
 }

@@ -2,6 +2,8 @@ package sh.amux.shell
 
 import sh.amux.core.runtime.Bridge
 import sh.amux.features.CodeHighlighting
+import sh.amux.values.HighlightedCode
+import sh.amux.values.StatelessRequest
 
 /**
  * Code coloured by the shared view through the bridge: a markdown block and
@@ -10,8 +12,13 @@ import sh.amux.features.CodeHighlighting
  * answer draws the code plain.
  */
 val BridgeCodeHighlighting: CodeHighlighting = CodeHighlighting { request ->
-    when (request) {
-        is CodeHighlighting.Request.Block -> Bridge.highlightBlock(request.code, request.info, request.streaming)
-        is CodeHighlighting.Request.Patch -> Bridge.highlightPatch(request.path, request.hunks)
+    val asked: StatelessRequest = when (request) {
+        is CodeHighlighting.Request.Block -> StatelessRequest.HighlightBlock(
+            code = request.code,
+            info = request.info,
+            streaming = request.streaming,
+        )
+        is CodeHighlighting.Request.Patch -> StatelessRequest.HighlightPatch(path = request.path, hunks = request.hunks)
     }
+    Bridge.request<HighlightedCode>(asked).getOrNull()
 }

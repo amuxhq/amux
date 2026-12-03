@@ -705,6 +705,187 @@ pub enum ChatAct {
     PageOlder,
 }
 
+/// A request that needs no handle (`amux_request`): one of the shared rules
+/// applied to values the app already holds, or a desktop app's installer.
+/// It answers at once, as `{"Ok": answer}` or `{"Err": reason}`; each case
+/// says its answer.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub enum StatelessRequest {
+    /// Why a name cannot name an agent, the rule every host holds a create
+    /// or a rename to: an `AgentNameProblem`, or null when it can.
+    AgentNameProblem(String),
+    /// A new agent's pickers from a host's catalogue and what is chosen so
+    /// far: a `SettingsView`.
+    NewAgentSettings {
+        catalogue: wire::Catalogue,
+        chosen: ui_view::NewAgentChoices,
+    },
+    /// What is chosen for a new agent after a pick, with the rules a pick
+    /// carries (another model starts at its default effort, and so on): a
+    /// `NewAgentChoices`.
+    NewAgentPick {
+        catalogue: wire::Catalogue,
+        chosen: ui_view::NewAgentChoices,
+        pick: ui_view::NewAgentPick,
+    },
+    /// The step a run of setting up shows after `after` (from the start
+    /// when none): the next one still needed and, when the person came back
+    /// to finish, the next one skipped too. A `SetupStep`, or null when the
+    /// run is over.
+    OnboardingNext {
+        onboarding: OnboardingState,
+        after: Option<SetupStep>,
+        finishing: bool,
+    },
+    /// Each field's problem with the values entered, in the form's order:
+    /// `[FormProblem]`, empty when the form can be submitted.
+    FormProblems {
+        fields: Vec<ui_view::FormField>,
+        values: Vec<FormValue>,
+    },
+    /// The agent's commands matching the word a draft ends in, each with
+    /// the draft it leaves once picked: `[CommandMatch]`.
+    CommandMatches {
+        commands: Vec<ui_view::CommandView>,
+        draft: String,
+    },
+    /// A fenced block of an agent's markdown coloured by kind of token: the
+    /// code, the fence's info string (its first word names the language),
+    /// and whether it is the block still being written, the last of a
+    /// message still streaming. A `HighlightedCode`; one not `settled` is
+    /// drawn as it is and asked for again within a tenth of a second.
+    /// Finished code is kept by content, so asking again costs a lookup.
+    HighlightBlock {
+        code: String,
+        info: String,
+        streaming: bool,
+    },
+    /// One file's hunks, as an edit ask's card carries them, each coloured
+    /// as a fragment of its own as the file at `path` is: a
+    /// `HighlightedCode` with one line for each of the hunks' lines.
+    HighlightPatch {
+        path: String,
+        hunks: Vec<ui_view::PatchHunk>,
+    },
+    /// Whether text arriving in a draft in one paste joins it as one text
+    /// attachment rather than as words: a bool.
+    PastesAsAttachment(String),
+    /// The most an attachment may hold, in bytes: a number.
+    AttachmentLimit,
+    /// A desktop app's first request: makes sure amux is installed and
+    /// answering, installing the app's own copy or a checked download when
+    /// it is missing, and starting it. An `Installed`. It blocks for as
+    /// long as that takes, so it is made off the main thread.
+    Install(InstallOptions),
+    /// Looks for a newer version of the Mac app in the feed beside amux's
+    /// own: an `AppUpdate` once that version is downloaded, checked and
+    /// unpacked, or null when the running app is current. It blocks for as
+    /// long as the download takes, so it is made off the main thread.
+    CheckForUpdate(UpdateCheck),
+}
+
+/// A request on the runtime that answers at once (`amux_runtime_request`),
+/// as `{"Ok": answer}` or `{"Err": reason}`; each case says its answer.
+/// Profiles are named by their id.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub enum RuntimeRequest {
+    /// Keeps a source open for every listed agent of the profile in front
+    /// of somebody, and only for the chats that open on every other
+    /// profile; none, for the app in the background, lists none. Null.
+    ListSources { profile: Option<String> },
+    /// Whether every listed agent of a profile keeps a source open: a bool.
+    SourcePolicyListed { profile: String },
+    /// The whole set of machines the platform found on the local network,
+    /// handed to every profile. Null.
+    Discovered(Vec<Found>),
+    /// The app's Share Usage setting moved; off holds back what is waiting
+    /// too. Null.
+    SetTelemetry(bool),
+    /// The app's Send Automatic Reports setting moved: whether a report one
+    /// of amux's checks takes is sent to the account on its own. Null.
+    SetAutoReports(bool),
+    /// Records what only the app sees (the paywall opening, a purchase
+    /// starting) on the profile it concerns, or on every profile with none.
+    /// Null.
+    Record {
+        profile: Option<String>,
+        event: UsageEvent,
+    },
+    /// Cancels the device sign-in in flight, closing the daemon's stream so
+    /// its polling stops; the sign-in's act answers that it was cancelled.
+    /// Null.
+    CancelSignIn,
+}
+
+/// A request on the runtime whose answer comes back from a later step
+/// (`amux_runtime_act`): the call returns a ticket at once, and the step
+/// hands over `{"Ok": answer}` or `{"Err": reason}` under it, after what the
+/// act moved. Each case says its answer. Profiles are named by their id.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub enum RuntimeAct {
+    /// A profile nobody has signed in on: its `ProfileView`.
+    CreateProfile,
+    /// Deletes a profile: its key, the machines it trusts and its store.
+    /// The installation keeps at least one; close it first. Null.
+    DeleteProfile { profile: String },
+    /// Binds a profile to an account with the opaque session token a
+    /// sign-in obtained from the account service at `cloud_url`; the relay
+    /// link comes up from there. A named profile is adopted even when it
+    /// paired machines before; none lets the registry pick the account's
+    /// own profile, else one that holds nothing, else a new one. Its
+    /// `ProfileView`.
+    Bind {
+        profile: Option<String>,
+        cloud_url: String,
+        session_token: String,
+    },
+    /// Signs in through the daemon's device flow. The browser approval code
+    /// comes in a step's `sign_in_code`, under this act's ticket; the
+    /// answer is the signed-in `ProfileView`. A new sign-in cancels the one
+    /// in flight.
+    SignIn {
+        profile: Option<String>,
+        cloud_url: Option<String>,
+    },
+    /// Signs a profile out of its account; it stays tied to the account.
+    /// Its `ProfileView`.
+    SignOut { profile: String },
+    /// Every profile whose trust store holds a host, by the host's id,
+    /// oldest first: `[String]`, profile ids.
+    TrustingProfiles { host_id: Vec<u8> },
+    /// Opens pairing mode on a profile: the link its QR code would carry.
+    /// Only a driving build offers one, so tests can pair two profiles.
+    OfferPairing { profile: String },
+    /// A bearer for a profile's account service, from its stored session
+    /// token, without a network call: a `Bearer`.
+    AccessToken { profile: String },
+    /// A profile's host id, which a notification for it is addressed to:
+    /// the id's bytes.
+    HostId { profile: String },
+    /// Says whether a profile wants notifications: the public key they are
+    /// sealed to, or none to take the wish back. Nothing keeps it, so the
+    /// app says it at every start. Null.
+    WantNotifications {
+        profile: String,
+        key: Option<Vec<u8>>,
+    },
+    /// Asks the account service what a profile's account buys now, over its
+    /// relay link, so a purchase lifts the relay's tier at once. Null.
+    RefreshEntitlement { profile: String },
+    /// The installation's everyday settings: a `MachineSettings`.
+    Settings,
+    /// Changes the installation's settings, each in force at once: the
+    /// `MachineSettings` the change left.
+    UpdateSettings(SettingsChange),
+    /// A one-time link that signs the browser in to a profile's account and
+    /// opens `path` on its account service (`/offer` after a sign-in on
+    /// this computer): the link, or an error for a profile signed out.
+    WebSignInLink { profile: String, path: String },
+}
+
 /// A change to the review open on a chat, made at the agent's host, all of
 /// a call's changes or none.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

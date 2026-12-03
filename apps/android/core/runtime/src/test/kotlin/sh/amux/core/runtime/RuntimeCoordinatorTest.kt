@@ -20,6 +20,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeFalse
 import org.junit.Test
 import sh.amux.values.Found
+import sh.amux.values.ProfileView
+import sh.amux.values.RuntimeAct
+import sh.amux.values.RuntimeRequest
 
 class RuntimeCoordinatorTest {
     private val isWindows: Boolean =
@@ -85,7 +88,7 @@ class RuntimeCoordinatorTest {
                 val defaultProfileId = coordinator.snapshot.profiles.single().id
                 assertEquals(defaultProfileId, coordinator.profile?.id)
                 assertEquals("Android Coordinator Test", signedOut.hosts.snapshot.local?.name)
-                assertTrue(runtime!!.listsSources(defaultProfileId))
+                assertTrue(listsSources(runtime!!, defaultProfileId))
                 assertTrue(discovery.starts >= 1)
 
                 // Feed a discovered LAN peer and verify it lands in HostsStore.discovered.
@@ -109,13 +112,13 @@ class RuntimeCoordinatorTest {
                 assertEquals(peerHostId, signedOut.hosts.snapshot.windowToOffer?.id)
 
                 // Create a second profile and confirm profile list updates.
-                val second = withTimeout(10_000L) { runtime.createProfile() }
+                val second = withTimeout(10_000L) { runtime.act<ProfileView>(RuntimeAct.CreateProfile) }
                 assertTrue("createProfile should succeed: $second", second.isSuccess)
                 val secondProfileId = second.getOrThrow().id
                 withTimeout(10_000L) {
                     coordinator.state.first { it.profiles.size == 2 }
                 }
-                assertTrue(withTimeout(10_000L) { runtime.deleteProfile(secondProfileId) }.isSuccess)
+                assertTrue(withTimeout(10_000L) { runtime.act<Unit>(RuntimeAct.DeleteProfile(profile = secondProfileId)) }.isSuccess)
                 withTimeout(10_000L) {
                     coordinator.state.first { it.profiles.size == 1 }
                 }
@@ -128,12 +131,12 @@ class RuntimeCoordinatorTest {
 
                 // Ordered lifecycle: Foreground -> Background -> Suspending -> Foreground -> NetworkChanged.
                 coordinator.setActive(false)
-                assertFalse(runtime.listsSources(defaultProfileId))
+                assertFalse(listsSources(runtime, defaultProfileId))
                 assertTrue(discovery.stops >= 1)
 
                 withTimeout(10_000L) { coordinator.suspending() }
                 coordinator.setActive(true)
-                assertTrue(runtime.listsSources(defaultProfileId))
+                assertTrue(listsSources(runtime, defaultProfileId))
 
                 networkWatch.trigger()
                 val flushed = CompletableDeferred<Unit>()
@@ -270,7 +273,7 @@ class RuntimeCoordinatorTest {
                 val stopped = withTimeout(5_000L) {
                     while (true) {
                         val created = createdRef.get()
-                        if (created != null && created.createProfile().isFailure) {
+                        if (created != null && created.act<ProfileView>(RuntimeAct.CreateProfile).isFailure) {
                             return@withTimeout true
                         }
                         kotlinx.coroutines.yield()
@@ -513,3 +516,7 @@ class RuntimeCoordinatorTest {
         }
     }
 }
+
+/** Whether every listed agent of [profile] keeps a source open now. */
+private fun listsSources(runtime: Runtime, profile: String): Boolean =
+    runtime.request<Boolean>(RuntimeRequest.SourcePolicyListed(profile = profile)).getOrThrow()

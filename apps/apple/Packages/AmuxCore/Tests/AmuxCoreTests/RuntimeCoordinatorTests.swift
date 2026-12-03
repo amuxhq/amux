@@ -97,13 +97,14 @@ final class RuntimeCoordinatorTests: XCTestCase {
         guard let runtime = await coordinator.started(), let profile = coordinator.profile else {
             return XCTFail("the runtime did not start")
         }
-        guard case .failure = await runtime.accessToken(profile.id) else {
+        guard case .failure = await runtime.act(.accessToken(profile: profile.id), as: Bearer.self) else {
             return XCTFail("a bearer was lent for no account")
         }
-        runtime.discovered([Found(
+        runtime.request(.discovered([Found(
             hostId: HostId(UUID()).bytes, name: "elsewhere", addrs: ["127.0.0.1:9"],
-            scope: "another-scope", pairingOpen: false)])
-        guard case .success(let trusting) = await runtime.trusting(HostId(UUID())),
+            scope: "another-scope", pairingOpen: false)]))
+        guard case .success(let trusting) = await runtime.act(
+                  .trustingProfiles(hostId: HostId(UUID()).bytes), as: [String].self),
               trusting.isEmpty else {
             return XCTFail("a profile trusts a machine nobody paired")
         }
@@ -119,11 +120,11 @@ final class RuntimeCoordinatorTests: XCTestCase {
         guard await coordinator.started() != nil, let profile = coordinator.profile else {
             return XCTFail("the runtime did not start")
         }
-        XCTAssertTrue(profile.listsSources)
+        XCTAssertTrue(listsSources(profile.runtime, profile.id))
         coordinator.setActive(false)
-        XCTAssertFalse(profile.listsSources)
+        XCTAssertFalse(listsSources(profile.runtime, profile.id))
         coordinator.setActive(true)
-        XCTAssertTrue(profile.listsSources)
+        XCTAssertTrue(listsSources(profile.runtime, profile.id))
     }
 
     func testAPushInTheBackgroundWarmsItsChatUnderTheOnDemandPolicy() async {
@@ -134,15 +135,15 @@ final class RuntimeCoordinatorTests: XCTestCase {
         guard await coordinator.started() != nil, let profile = coordinator.profile else {
             return XCTFail("the runtime did not start")
         }
-        XCTAssertTrue(profile.listsSources)
+        XCTAssertTrue(listsSources(profile.runtime, profile.id))
         // No machine is paired, so no profile trusts the host and no chat is
         // opened; what matters is the policy the wake left behind.
         let agent = AgentKey(host: HostId(UUID()), agent: UUID())
         let warmed = await coordinator.warm(agent, inBackground: true, within: .milliseconds(300))
         XCTAssertEqual(warmed, .unknownHost, "no profile trusts a host nobody paired")
-        XCTAssertFalse(profile.listsSources, "a background wake opens only the chat it names")
+        XCTAssertFalse(listsSources(profile.runtime, profile.id), "a background wake opens only the chat it names")
         coordinator.setActive(true)
-        XCTAssertTrue(profile.listsSources, "the foreground lists every agent again")
+        XCTAssertTrue(listsSources(profile.runtime, profile.id), "the foreground lists every agent again")
     }
 
     /// A signed-out phone in front of somebody, linked to a desk it paired
@@ -162,8 +163,8 @@ final class RuntimeCoordinatorTests: XCTestCase {
             coordinator.stop()
             throw Refused("the runtime did not start")
         }
-        guard case .success(let desk) = await runtime.createProfile(),
-              case .success(let link) = await runtime.offerPairing(desk.id),
+        guard case .success(let desk) = await runtime.act(.createProfile, as: ProfileView.self),
+              case .success(let link) = await runtime.act(.offerPairing(profile: desk.id), as: String.self),
               case .success(let pending) = await phone.beginPair(.link(link)),
               case .success = await phone.confirmPair(pending),
               let host = HostId(bytes: pending.hostId) else {
@@ -255,7 +256,9 @@ final class RuntimeCoordinatorTests: XCTestCase {
         await eventually("ada's stores fed") { stores.hosts.local != nil }
         await eventually("ada's account read") { stores.hosts.account?.binding == .signedIn }
         XCTAssertEqual(stores.hosts.account?.email, "ada@example.com")
-        guard case .success(let bearer) = await runtime.accessToken(before ?? "") else {
+        guard case .success(let bearer) = await runtime.act(
+            .accessToken(profile: before ?? ""), as: Bearer.self)
+        else {
             return XCTFail("ada's profile lends no bearer")
         }
         XCTAssertEqual(bearer.bearer, "amux_ada")
@@ -292,8 +295,8 @@ final class RuntimeCoordinatorTests: XCTestCase {
         XCTAssertEqual(registry.accounts.map(\.profile).sorted(), [ada, bob].compactMap { $0 }.sorted())
         XCTAssertEqual(binding(coordinator, ada), .signedIn)
         XCTAssertEqual(binding(coordinator, bob), .signedIn)
-        XCTAssertTrue(runtime.listsSources(bob ?? ""))
-        XCTAssertFalse(runtime.listsSources(ada ?? ""), "only the profile on screen lists")
+        XCTAssertTrue(listsSources(runtime, bob ?? ""))
+        XCTAssertFalse(listsSources(runtime, ada ?? ""), "only the profile on screen lists")
         let bobStores = coordinator.stores
         await eventually("bob's phone listed") { bobStores.hosts.local != nil }
         XCTAssertNotEqual(bobStores.hosts.local?.hostId, adaHost, "each account's fleet is its own")
@@ -406,12 +409,14 @@ final class RuntimeCoordinatorTests: XCTestCase {
     private func desk(
         _ coordinator: RuntimeCoordinator, _ runtime: Runtime, trustedBy profiles: [String]
     ) async throws -> HostId {
-        guard case .success(let desk) = await runtime.createProfile() else {
+        guard case .success(let desk) = await runtime.act(.createProfile, as: ProfileView.self) else {
             throw Refused("no desk profile")
         }
         var host: HostId?
         for profile in profiles {
-            guard case .success(let link) = await runtime.offerPairing(desk.id) else {
+            guard case .success(let link) = await runtime.act(
+                .offerPairing(profile: desk.id), as: String.self)
+            else {
                 throw Refused("no pairing link offered")
             }
             let fleet = try runtime.open(profile) { _ in }
@@ -445,7 +450,7 @@ final class RuntimeCoordinatorTests: XCTestCase {
         XCTAssertEqual(coordinator.profile?.id, ada)
         XCTAssertEqual(changed, 1, "the pages of the account left are dropped")
         XCTAssertEqual(live(), both, "every bound profile keeps its relay link")
-        XCTAssertFalse(runtime.listsSources(ada), "a background wake opens only its chat")
+        XCTAssertFalse(listsSources(runtime, ada), "a background wake opens only its chat")
 
         // The host of the account on screen: nothing moves.
         let again = AgentKey(host: host, agent: UUID())
@@ -472,7 +477,9 @@ final class RuntimeCoordinatorTests: XCTestCase {
         let (coordinator, registry, runtime, ada, bob) = try await twoAccounts(service)
         defer { coordinator.stop() }
         let host = try await desk(coordinator, runtime, trustedBy: [ada, bob])
-        guard case .success(let trusting) = await runtime.trusting(host) else {
+        guard case .success(let trusting) = await runtime.act(
+            .trustingProfiles(hostId: host.bytes), as: [String].self)
+        else {
             return XCTFail("the runtime did not answer")
         }
         XCTAssertEqual(trusting, [ada, bob], "oldest first")
@@ -506,7 +513,7 @@ final class RuntimeCoordinatorTests: XCTestCase {
         XCTAssertEqual(coordinator.profile?.id, bob)
         XCTAssertEqual(changed, 0)
         XCTAssertEqual(binding(coordinator, ada), .signedIn)
-        XCTAssertTrue(runtime.listsSources(bob), "still in front of somebody")
+        XCTAssertTrue(listsSources(runtime, bob), "still in front of somebody")
 
         let tapped = await coordinator.bringForward(host)
         XCTAssertTrue(tapped)
@@ -557,14 +564,16 @@ final class RuntimeCoordinatorTests: XCTestCase {
         // First attempt: receives the device code, then cancels cleanly.
         var firstCode: SignInCodeView?
         let cancelledTask = Task {
-            await runtime.signIn(profileId, cloud: service.url) { code in
+            await runtime.act(
+                .signIn(cloudUrl: service.url.absoluteString, profile: profileId), as: ProfileView.self
+            ) { code in
                 firstCode = code
             }
         }
         await eventually("first device code") { firstCode != nil }
         XCTAssertEqual(firstCode?.userCode, "BCDF-GHJK")
         XCTAssertTrue(firstCode?.verificationUriComplete.contains("userCode=BCDF-GHJK") ?? false)
-        runtime.cancelSignIn()
+        runtime.request(.cancelSignIn)
         let cancelledResult = await cancelledTask.value
         guard case .failure(let cancelledError) = cancelledResult else {
             return XCTFail("expected cancelled failure, got \(cancelledResult)")
@@ -574,7 +583,9 @@ final class RuntimeCoordinatorTests: XCTestCase {
         // Second attempt: approves in the fake cloud, signs the profile in.
         var secondCode: SignInCodeView?
         let approvedTask = Task {
-            await runtime.signIn(profileId, cloud: service.url) { code in
+            await runtime.act(
+                .signIn(cloudUrl: service.url.absoluteString, profile: profileId), as: ProfileView.self
+            ) { code in
                 secondCode = code
             }
         }
@@ -588,6 +599,11 @@ final class RuntimeCoordinatorTests: XCTestCase {
         XCTAssertEqual(view.account.binding, .signedIn)
         XCTAssertEqual(view.account.email, "ada@example.com")
     }
+}
+
+/// Whether every listed agent of a profile keeps a source open now.
+private func listsSources(_ runtime: Runtime, _ profile: String) -> Bool {
+    runtime.request(.sourcePolicyListed(profile: profile), as: Bool.self).answer ?? false
 }
 
 private struct Refused: Error, CustomStringConvertible {

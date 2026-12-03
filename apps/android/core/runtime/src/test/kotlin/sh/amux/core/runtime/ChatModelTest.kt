@@ -1036,7 +1036,7 @@ class ChatModelTest {
         model.replyInstead("Hold off", encoded)!!.join()
         assertEquals(listOf("Hold off"), source.replied)
 
-        // Form draft + live validation via Bridge.formProblems.
+        // Form draft + live validation through the bridge's form check.
         val emptyValues = listOf(FormValue.Text(""))
         val problems = model.formProblems(fields, emptyValues)
         assertEquals(1, problems.size)

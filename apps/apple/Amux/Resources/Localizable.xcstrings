@@ -2473,18 +2473,6 @@
         }
       }
     },
-    "amux did not install" : {
-      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxCore/Runtime.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "amux did not install"
-          }
-        }
-      }
-    },
     "amux is not running on this phone yet. Try again in a moment." : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxCore/Reporting.swift.",
       "extractionState" : "manual",
@@ -6769,30 +6757,6 @@
         }
       }
     },
-    "the update check answered something unreadable" : {
-      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxCore/Runtime.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "the update check answered something unreadable"
-          }
-        }
-      }
-    },
-    "the update check failed" : {
-      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxCore/Runtime.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "the update check failed"
-          }
-        }
-      }
-    },
     "Thinking" : {
       "comment" : "English app copy. Used in ios/Packages/AmuxCore/Sources/AmuxCore/ComposerState.swift.",
       "extractionState" : "manual",
@@ -9421,14 +9385,14 @@
         }
       }
     },
-    "the installer answered something unreadable" : {
+    "the library answered nothing" : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxCore/Runtime.swift.",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "the installer answered something unreadable"
+            "value" : "the library answered nothing"
           }
         }
       }

@@ -403,7 +403,7 @@ pointer.
 Everything in Rust, and on the Swift side the `AmuxCore` package with its
 generated values (`AmuxValues`), which build for macOS as well as iOS:
 
-- `Runtime.install(_:)` makes sure amux is installed and answering. It returns
+- The bridge's `install` request makes sure amux is installed and answering. It returns
   at once when the daemon answers, starts an installed amux that is stopped,
   and otherwise downloads the stable channel's build, checks it against the
   signed manifest, and starts it. The app carries no amux of its own: a Mac
@@ -421,9 +421,9 @@ generated values (`AmuxValues`), which build for macOS as well as iOS:
   otherwise. `CloudEndpoint.desktop` names the account service's `desktop`
   client and its `sh.amux.desktop://callback` redirect; the session catches the
   redirect itself, so nothing registers the scheme. The refresh token goes to
-  the daemon with `Runtime.bind`, and the app keeps nothing.
+  the daemon with the runtime's `bind` act, and the app keeps nothing.
 
-- `Runtime.checkForUpdate(_:)` looks for a newer version of the app itself
+- The bridge's `checkForUpdate` request looks for a newer version of the app itself
   ([Updates](#updates)).
 - The setting-up calls: the installation's settings, a
   profile's steps and their answers, a pairing window and its status, and a

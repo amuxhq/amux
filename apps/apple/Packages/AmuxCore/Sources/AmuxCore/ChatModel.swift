@@ -1095,7 +1095,7 @@ public final class ChatModel {
     public var slashMatches: [CommandMatch] {
         guard let commands = settings?.commands, !commands.isEmpty,
               draft.contains(where: { $0 == "/" || $0 == "$" }) else { return [] }
-        return Array(Bridge.commandMatches(commands, draft).prefix(Self.slashRows))
+        return Array((Bridge.request(.commandMatches(commands: commands, draft: draft), as: [CommandMatch].self).answer ?? []).prefix(Self.slashRows))
     }
 
     /// Puts a picked command in the draft as the agent reads one.
@@ -1131,7 +1131,7 @@ public final class ChatModel {
         let old = Array(draft)
         let edit = caret.flatMap { DraftEdit(endingAt: $0, from: old, to: new) } ?? DraftEdit(from: old, to: new)
         var inserted = Array(new[edit.start..<edit.insertedEnd])
-        guard Bridge.pastesAsAttachment(String(inserted)) else {
+        guard Bridge.request(.pastesAsAttachment(String(inserted)), as: Bool.self).answer ?? false else {
             editing = edit
             draft = String(new)
             return

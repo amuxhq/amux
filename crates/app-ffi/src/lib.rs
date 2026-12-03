@@ -125,6 +125,48 @@ unsafe fn held_chat<'a>(chat: *const AmuxChat) -> Option<&'a AmuxChat> {
     unsafe { chat.as_ref() }
 }
 
+/// What a request on a handle that is gone answers.
+const GONE: &str = "{\"Err\":\"the runtime has stopped\"}";
+
+/// Answers a handle's request given as JSON, as JSON the caller frees; a
+/// handle that is gone answers that the runtime has stopped. Null only when
+/// the request panicked, which a shipping build aborts on instead. Each handle's
+/// `amux_<handle>_request` is this over its own request type.
+///
+/// # Safety
+/// `request` is null or a NUL-terminated string that lives for the call.
+unsafe fn request_on<H>(
+    handle: Option<&H>,
+    request: *const c_char,
+    answer: impl FnOnce(&H, Option<&str>) -> String,
+) -> *mut c_char {
+    guard(std::ptr::null_mut(), || {
+        let answered = match handle {
+            // SAFETY: the caller's contract.
+            Some(handle) => answer(handle, unsafe { text(request) }),
+            None => GONE.to_owned(),
+        };
+        into_c_string(Some(answered))
+    })
+}
+
+/// Starts a handle's act given as JSON and answers its ticket, or 0, which
+/// no act answers, when the handle is gone. Each handle's
+/// `amux_<handle>_act` is this over its own act type.
+///
+/// # Safety
+/// `act` is null or a NUL-terminated string that lives for the call.
+unsafe fn act_on<H>(
+    handle: Option<&H>,
+    act: *const c_char,
+    start: impl FnOnce(&H, Option<&str>) -> u64,
+) -> u64 {
+    guard(0, || {
+        // SAFETY: the caller's contract.
+        handle.map_or(0, |handle| start(handle, unsafe { text(act) }))
+    })
+}
+
 /// Writes a failure's reason where the caller asked for it.
 ///
 /// # Safety
@@ -154,197 +196,19 @@ pub extern "C" fn amux_bytes_received() -> u64 {
     app_bridge::bytes_received()
 }
 
-/// Why `name` cannot name an agent, as a JSON `AgentNameProblem`, or JSON
-/// null when it can: the rule every host holds a create or a rename to, so a field can
-/// say so while it is typed. The caller frees the answer.
+/// Answers a request that needs no handle, a `StatelessRequest` as JSON:
+/// `{"Ok": answer}` or `{"Err": reason}`. Callable from any thread; an
+/// install or an update check blocks until it is done, so those are asked
+/// off the main thread. The caller frees the answer.
 ///
 /// # Safety
-/// `name` is a NUL-terminated string that lives for the call.
+/// `request` is a NUL-terminated string.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_agent_name_problem(name: *const c_char) -> *mut c_char {
-    // SAFETY: the caller's contract above.
-    let name = unsafe { text(name) }.unwrap_or_default();
-    into_c_string(app_bridge::agent_name_problem(name))
-}
-
-/// A new agent's `SettingsView` from a host's `Catalogue` and the
-/// `NewAgentChoices` made so far, both JSON; null when either does not
-/// parse. The caller frees the answer.
-///
-/// # Safety
-/// The strings are NUL-terminated.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_new_agent_settings(
-    catalogue: *const c_char,
-    chosen: *const c_char,
-) -> *mut c_char {
+pub unsafe extern "C" fn amux_request(request: *const c_char) -> *mut c_char {
     guard(std::ptr::null_mut(), || {
         // SAFETY: the caller's contract.
-        let catalogue = unsafe { text(catalogue) };
-        // SAFETY: the caller's contract.
-        let chosen = unsafe { text(chosen) };
-        into_c_string(app_bridge::new_agent_settings(catalogue, chosen))
+        into_c_string(Some(app_bridge::request(unsafe { text(request) })))
     })
-}
-
-/// The `NewAgentChoices` after a `NewAgentPick`, with the rules a pick
-/// carries (another model starts at its default effort, and so on); every
-/// argument JSON, null when one does not parse. The caller frees the
-/// answer.
-///
-/// # Safety
-/// The strings are NUL-terminated.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_new_agent_pick(
-    catalogue: *const c_char,
-    chosen: *const c_char,
-    pick: *const c_char,
-) -> *mut c_char {
-    guard(std::ptr::null_mut(), || {
-        // SAFETY: the caller's contract.
-        let catalogue = unsafe { text(catalogue) };
-        // SAFETY: the caller's contract.
-        let chosen = unsafe { text(chosen) };
-        // SAFETY: the caller's contract.
-        let pick = unsafe { text(pick) };
-        into_c_string(app_bridge::new_agent_pick(catalogue, chosen, pick))
-    })
-}
-
-/// The step a run of setting up shows after `after`, a `SetupStep` as JSON
-/// or null from the start, in an `OnboardingState` as JSON: the next one
-/// still needed and, when the person came back to finish (`finishing`),
-/// the next one skipped too. Answers the step as JSON, `null` when the run
-/// is over, or null for a state that does not parse.
-///
-/// # Safety
-/// `onboarding` is a NUL-terminated string; `after` is null or one.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_onboarding_next(
-    onboarding: *const c_char,
-    after: *const c_char,
-    finishing: bool,
-) -> *mut c_char {
-    guard(std::ptr::null_mut(), || {
-        // SAFETY: the caller's contract.
-        let onboarding = unsafe { text(onboarding) };
-        // SAFETY: the caller's contract.
-        let after = unsafe { text(after) };
-        into_c_string(app_bridge::onboarding_next(onboarding, after, finishing))
-    })
-}
-
-/// The problems of a form's values, as the shared view checks them: the
-/// form's `FormField`s and the person's `FormValue`s, both JSON arrays in
-/// the form's order, give a JSON array of `FormProblem`, empty when the
-/// form can be submitted; null when either does not parse. The caller
-/// frees the answer.
-///
-/// # Safety
-/// The strings are NUL-terminated.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_form_problems(
-    fields: *const c_char,
-    values: *const c_char,
-) -> *mut c_char {
-    guard(std::ptr::null_mut(), || {
-        // SAFETY: the caller's contract.
-        let fields = unsafe { text(fields) };
-        // SAFETY: the caller's contract.
-        let values = unsafe { text(values) };
-        into_c_string(app_bridge::form_problems(fields, values))
-    })
-}
-
-/// The agent's commands matching the word a draft ends in, as the shared
-/// view finds them: the settings view's `[CommandView]` as JSON and the
-/// draft's text give a JSON array of `CommandMatch`, each with the draft
-/// it leaves once picked; null when the commands do not parse. The caller
-/// frees the answer.
-///
-/// # Safety
-/// The strings are NUL-terminated.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_command_matches(
-    commands: *const c_char,
-    draft: *const c_char,
-) -> *mut c_char {
-    guard(std::ptr::null_mut(), || {
-        // SAFETY: the caller's contract.
-        let commands = unsafe { text(commands) };
-        // SAFETY: the caller's contract.
-        let draft = unsafe { text(draft) }.unwrap_or_default();
-        into_c_string(app_bridge::command_matches(commands, draft))
-    })
-}
-
-/// A fenced code block coloured by kind of token, as the shared view
-/// colours it for every client: the code, the fence's info string (its
-/// first word names the language) and whether this is the block still
-/// being written, the last of a message still streaming whose closing
-/// fence has not arrived. Answers a `HighlightedCode` as JSON, one line
-/// for each of the code's lines; null only when the code is not UTF-8.
-/// The caller frees the answer.
-///
-/// A result that is not `settled` is drawn as it is and asked for again
-/// soon (within a tenth of a second): a grammar is being built, or a
-/// streaming block's completed lines are being passed over, in the
-/// background. Callable from any thread; finished code is kept by content,
-/// so asking again for the same block costs a lookup.
-///
-/// # Safety
-/// The strings are NUL-terminated; `info` may be null for no language.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_highlight_block(
-    code: *const c_char,
-    info: *const c_char,
-    streaming: bool,
-) -> *mut c_char {
-    guard(std::ptr::null_mut(), || {
-        // SAFETY: the caller's contract.
-        let Some(code) = (unsafe { text(code) }) else {
-            return std::ptr::null_mut();
-        };
-        // SAFETY: the caller's contract.
-        let info = unsafe { text(info) }.unwrap_or_default();
-        into_c_string(app_bridge::highlight_block(code, info, streaming))
-    })
-}
-
-/// A file's change coloured as the file at `path` is, from its hunks as
-/// an edit ask's card carries them (a `FilePatch`'s `[PatchHunk]` as JSON),
-/// each hunk coloured as a fragment of its own. Answers a `HighlightedCode`
-/// as JSON with one line for each of the hunks' lines, hunk after hunk;
-/// null when the hunks do not parse. Settles and frees as
-/// `amux_highlight_block` does.
-///
-/// # Safety
-/// The strings are NUL-terminated.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_highlight_patch(
-    path: *const c_char,
-    hunks: *const c_char,
-) -> *mut c_char {
-    guard(std::ptr::null_mut(), || {
-        // SAFETY: the caller's contract.
-        let path = unsafe { text(path) }.unwrap_or_default();
-        // SAFETY: the caller's contract.
-        let hunks = unsafe { text(hunks) };
-        into_c_string(app_bridge::highlight_patch(path, hunks))
-    })
-}
-
-/// Whether `pasted`, arriving in a draft in one paste, joins it as one
-/// text attachment rather than as words, by the rule every client's paste
-/// follows.
-///
-/// # Safety
-/// `pasted` is a NUL-terminated string that lives for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_pastes_as_attachment(pasted: *const c_char) -> bool {
-    // SAFETY: the caller's contract.
-    let pasted = unsafe { text(pasted) }.unwrap_or_default();
-    app_bridge::pastes_as_attachment(pasted)
 }
 
 /// Starts the installation from a `StartConfig` as JSON, its transport
@@ -383,7 +247,7 @@ pub unsafe extern "C" fn amux_runtime_start(
 /// and their agents, reached over its sockets, and nothing hosted here.
 /// Calls that only an installation hosted here can answer (pairing from
 /// this device, its roster, a bearer) answer that they are the phone's.
-/// Install amux first (`amux_install`). Null on failure, with the reason in
+/// Install amux first (`StatelessRequest::Install`). Null on failure, with the reason in
 /// `error` when it is not null, which the caller frees.
 ///
 /// # Safety
@@ -404,65 +268,6 @@ pub unsafe extern "C" fn amux_runtime_attach(
     );
     match attached {
         Ok(runtime) => Box::into_raw(runtime),
-        Err(reason) => {
-            // SAFETY: the caller's contract.
-            unsafe { fail(error, reason) };
-            std::ptr::null_mut()
-        }
-    }
-}
-
-/// Makes sure amux is installed and answering, from `InstallOptions` as
-/// JSON, and answers what it did as an `Installed`: it returns at once when
-/// amux answers, starts an installed one that is stopped, and otherwise
-/// downloads the stable channel's build, checks it against its signed
-/// manifest, and starts it. Blocks for as long as that
-/// takes, so call it off the main thread. Null on failure, with the reason
-/// in `error` when it is not null, which the caller frees.
-///
-/// # Safety
-/// `options` is a NUL-terminated string; `error` is null or writable.
-#[cfg(not(any(target_os = "ios", target_os = "android")))]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_install(
-    options: *const c_char,
-    error: *mut *mut c_char,
-) -> *mut c_char {
-    let installed = guard(Err("installing panicked".to_owned()), || {
-        // SAFETY: the caller's contract.
-        app_bridge::install_from_json(unsafe { text(options) })
-    });
-    match installed {
-        Ok(installed) => into_c_string(Some(installed)),
-        Err(reason) => {
-            // SAFETY: the caller's contract.
-            unsafe { fail(error, reason) };
-            std::ptr::null_mut()
-        }
-    }
-}
-
-/// Looks for a newer version of the Mac app, from an `UpdateCheck` as JSON,
-/// in the feed beside amux's own, and answers an `AppUpdate` as JSON once
-/// that version is downloaded, checked against its signed manifest and
-/// unpacked, or `null` when the running app is current. Blocks for as long
-/// as the download takes, so call it off the main thread. Null on failure,
-/// with the reason in `error` when it is not null, which the caller frees.
-///
-/// # Safety
-/// `check` is a NUL-terminated string; `error` is null or writable.
-#[cfg(target_os = "macos")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_check_for_update(
-    check: *const c_char,
-    error: *mut *mut c_char,
-) -> *mut c_char {
-    let checked = guard(Err("checking for an update panicked".to_owned()), || {
-        // SAFETY: the caller's contract.
-        app_bridge::check_for_update_from_json(unsafe { text(check) })
-    });
-    match checked {
-        Ok(update) => into_c_string(Some(update)),
         Err(reason) => {
             // SAFETY: the caller's contract.
             unsafe { fail(error, reason) };
@@ -502,7 +307,7 @@ pub unsafe extern "C" fn amux_runtime_wake_fd(runtime: *const AmuxRuntime) -> c_
 /// - `pairing`: `[{"fleet": n, "status": PairingStatusView}]`, each open
 ///   pairing window whose status moved.
 /// - `sign_in_code`: `SignInCodeView`, present when an in-flight device
-///   sign-in (`amux_runtime_sign_in`) received its browser approval code.
+///   sign-in (`RuntimeAct::SignIn`) received its browser approval code.
 /// - `answers`: `[{"ticket": n, "json": text}]`, each act that ended, its
 ///   result under the ticket the act returned, after the deltas of what it
 ///   moved.
@@ -568,446 +373,42 @@ pub unsafe extern "C" fn amux_runtime_stop(runtime: *mut AmuxRuntime) {
     });
 }
 
-// --- the profile registry ------------------------------------------------
-
-/// Creates a profile nobody has signed in on; the ticket answers
-/// `{"Ok": ProfileView}` or `{"Err": ..}`.
+/// Answers a `RuntimeRequest` as JSON at once: `{"Ok": answer}` or
+/// `{"Err": reason}`, each case's answer as the request names it. The
+/// caller frees the answer.
 ///
 /// # Safety
-/// `runtime` is from `amux_runtime_start`.
+/// `runtime` is null or from `amux_runtime_start` or `amux_runtime_attach`;
+/// `request` is a NUL-terminated string.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_runtime_create_profile(runtime: *const AmuxRuntime) -> u64 {
-    guard(0, || {
-        // SAFETY: the caller's contract.
-        unsafe { live_runtime(runtime) }.map_or(0, |runtime| runtime.0.create_profile())
-    })
-}
-
-/// Deletes a profile, by its id: its key, the machines it trusts and its
-/// store. The installation keeps at least one. Close it first. The ticket
-/// answers `{"Ok": null}` or `{"Err": ..}`.
-///
-/// # Safety
-/// `runtime` is from `amux_runtime_start`; `profile` is a NUL-terminated
-/// string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_runtime_delete_profile(
+pub unsafe extern "C" fn amux_runtime_request(
     runtime: *const AmuxRuntime,
-    profile: *const c_char,
-) -> u64 {
-    guard(0, || {
-        // SAFETY: the caller's contract.
-        let Some(runtime) = (unsafe { live_runtime(runtime) }) else {
-            return 0;
-        };
-        // SAFETY: the caller's contract.
-        runtime.0.delete_profile(unsafe { text(profile) })
-    })
-}
-
-/// Binds a profile to an account with the opaque session token (`amux_...`)
-/// the app's sign-in obtained from the account service; the relay link comes
-/// up from there. A named `profile` is adopted even when it paired machines
-/// before; null lets the registry pick the account's own profile, else one
-/// that holds nothing, else a new one. The ticket answers `{"Ok": ProfileView}`
-/// or `{"Err": ..}`.
-///
-/// # Safety
-/// `runtime` is from `amux_runtime_start`; `profile` is null or a
-/// NUL-terminated string; the other strings are NUL-terminated.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_runtime_bind(
-    runtime: *const AmuxRuntime,
-    profile: *const c_char,
-    cloud_url: *const c_char,
-    session_token: *const c_char,
-) -> u64 {
-    guard(0, || {
-        // SAFETY: the caller's contract.
-        let Some(runtime) = (unsafe { live_runtime(runtime) }) else {
-            return 0;
-        };
-        // SAFETY: the caller's contract.
-        let named = unsafe { text(profile) };
-        // SAFETY: the caller's contract.
-        let url = unsafe { text(cloud_url) }.unwrap_or_default();
-        // SAFETY: the caller's contract.
-        let token = unsafe { text(session_token) }.unwrap_or_default();
-        runtime.0.bind(named, url, token)
-    })
-}
-
-/// Starts a device-flow sign-in through the daemon's `InstallationService.SignIn`
-/// RPC. The browser approval code is delivered in the next step's `sign_in_code`
-/// (`SignInCodeView`, carrying this ticket and `verification_uri_complete` to
-/// open in the user's default browser). The ticket answers `{"Ok": ProfileView}`
-/// once approved, or `{"Err": ..}`.
-///
-/// Starting a new sign-in cancels any previous in-flight sign-in.
-///
-/// # Safety
-/// `runtime` is from `amux_runtime_start` or `amux_runtime_attach`; `profile`
-/// and `cloud_url` are null or NUL-terminated strings.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_runtime_sign_in(
-    runtime: *const AmuxRuntime,
-    profile: *const c_char,
-    cloud_url: *const c_char,
-) -> u64 {
-    guard(0, || {
-        // SAFETY: the caller's contract.
-        let Some(runtime) = (unsafe { live_runtime(runtime) }) else {
-            return 0;
-        };
-        // SAFETY: the caller's contract.
-        let named = unsafe { text(profile) };
-        // SAFETY: the caller's contract.
-        let url = unsafe { text(cloud_url) };
-        runtime.0.sign_in(named, url)
-    })
-}
-
-/// Cancels any in-flight device-flow sign-in started by `amux_runtime_sign_in`,
-/// closing the daemon stream so polling stops immediately.
-///
-/// # Safety
-/// `runtime` is null or from `amux_runtime_start` or `amux_runtime_attach`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_runtime_cancel_sign_in(runtime: *const AmuxRuntime) {
-    guard((), || {
-        // SAFETY: the caller's contract.
-        if let Some(runtime) = unsafe { live_runtime(runtime) } {
-            runtime.0.cancel_sign_in();
-        }
-    });
-}
-
-/// Signs a profile out of its account; it stays tied to the account. The
-/// ticket answers `{"Ok": ProfileView}` or `{"Err": ..}`.
-///
-/// # Safety
-/// As for `amux_runtime_delete_profile`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_runtime_sign_out(
-    runtime: *const AmuxRuntime,
-    profile: *const c_char,
-) -> u64 {
-    guard(0, || {
-        // SAFETY: the caller's contract.
-        let Some(runtime) = (unsafe { live_runtime(runtime) }) else {
-            return 0;
-        };
-        // SAFETY: the caller's contract.
-        runtime.0.sign_out(unsafe { text(profile) })
-    })
-}
-
-/// Every profile whose trust store holds a host, by its id as a JSON byte
-/// array, oldest first; the ticket answers `{"Ok": ["<profile id>", ..]}` or
-/// `{"Err": ..}`.
-///
-/// # Safety
-/// `runtime` is from `amux_runtime_start`; `host_id` is a NUL-terminated
-/// string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_runtime_trusting_profiles(
-    runtime: *const AmuxRuntime,
-    host_id: *const c_char,
-) -> u64 {
-    guard(0, || {
-        // SAFETY: the caller's contract.
-        let Some(runtime) = (unsafe { live_runtime(runtime) }) else {
-            return 0;
-        };
-        // SAFETY: the caller's contract.
-        runtime.0.trusting_profiles(unsafe { text(host_id) })
-    })
-}
-
-/// Opens pairing mode on a profile and answers the link its QR code would
-/// carry; the ticket answers `{"Ok": "https://amux.sh/p#.."}` or `{"Err": ..}`. Only
-/// a driving build offers one: the phone shows no pairing code of its own.
-///
-/// # Safety
-/// As for `amux_runtime_delete_profile`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_runtime_offer_pairing(
-    runtime: *const AmuxRuntime,
-    profile: *const c_char,
-) -> u64 {
-    guard(0, || {
-        // SAFETY: the caller's contract.
-        let Some(runtime) = (unsafe { live_runtime(runtime) }) else {
-            return 0;
-        };
-        // SAFETY: the caller's contract.
-        runtime.0.offer_pairing(unsafe { text(profile) })
-    })
-}
-
-/// Every listed agent of the profile in front of somebody keeps a source
-/// open; every other profile's, and every profile's when `profile` is null
-/// (the app in the background), opens sources only for the chats that
-/// open.
-///
-/// # Safety
-/// `runtime` is from `amux_runtime_start`; `profile` is null or a
-/// NUL-terminated string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_runtime_list_sources(
-    runtime: *const AmuxRuntime,
-    profile: *const c_char,
-) {
-    guard((), || {
-        // SAFETY: the caller's contract.
-        if let Some(runtime) = unsafe { live_runtime(runtime) } {
-            // SAFETY: the caller's contract.
-            runtime.0.list_sources(unsafe { text(profile) });
-        }
-    });
-}
-
-/// Whether every listed agent of a profile keeps a source open.
-///
-/// # Safety
-/// `runtime` is from `amux_runtime_start`; `profile` is a NUL-terminated
-/// string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_runtime_source_policy_listed(
-    runtime: *const AmuxRuntime,
-    profile: *const c_char,
-) -> bool {
-    guard(false, || {
-        // SAFETY: the caller's contract.
-        unsafe { live_runtime(runtime) }.is_some_and(|runtime| {
-            // SAFETY: the caller's contract.
-            runtime.0.source_policy_listed(unsafe { text(profile) })
+    request: *const c_char,
+) -> *mut c_char {
+    // SAFETY: the caller's contract.
+    unsafe {
+        request_on(live_runtime(runtime), request, |runtime, request| {
+            runtime.0.request(request)
         })
-    })
+    }
 }
 
-/// Hands over the whole set the phone's browser found, as `[Found]`, to
-/// every profile.
+/// Starts a `RuntimeAct` given as JSON and answers its ticket at once (0
+/// for no runtime); a later `amux_runtime_step` hands over its
+/// `{"Ok": answer}` or `{"Err": reason}` under the ticket, after what it
+/// moved.
 ///
 /// # Safety
-/// `runtime` is from `amux_runtime_start`; `found` is a NUL-terminated
-/// string.
+/// `runtime` is null or from `amux_runtime_start` or `amux_runtime_attach`;
+/// `act` is a NUL-terminated string.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_runtime_discovered(
-    runtime: *const AmuxRuntime,
-    found: *const c_char,
-) {
-    guard((), || {
-        // SAFETY: the caller's contract.
-        if let Some(runtime) = unsafe { live_runtime(runtime) } {
-            // SAFETY: the caller's contract.
-            runtime.0.discovered(unsafe { text(found) });
-        }
-    });
-}
-
-/// A bearer for a profile's account: its stored opaque session token, returned
-/// directly without a network call; the ticket answers `{"Ok": Bearer}` or
-/// `{"Err": ..}`.
-///
-/// # Safety
-/// As for `amux_runtime_delete_profile`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_runtime_access_token(
-    runtime: *const AmuxRuntime,
-    profile: *const c_char,
-) -> u64 {
-    guard(0, || {
-        // SAFETY: the caller's contract.
-        let Some(runtime) = (unsafe { live_runtime(runtime) }) else {
-            return 0;
-        };
-        // SAFETY: the caller's contract.
-        runtime.0.access_token(unsafe { text(profile) })
-    })
-}
-
-/// A profile's host id, which is what a notification for it is addressed
-/// to; the ticket answers `{"Ok": [byte, ..]}` or `{"Err": ..}`.
-///
-/// # Safety
-/// As for `amux_runtime_delete_profile`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_runtime_host_id(
-    runtime: *const AmuxRuntime,
-    profile: *const c_char,
-) -> u64 {
-    guard(0, || {
-        // SAFETY: the caller's contract.
-        let Some(runtime) = (unsafe { live_runtime(runtime) }) else {
-            return 0;
-        };
-        // SAFETY: the caller's contract.
-        runtime.0.host_id(unsafe { text(profile) })
-    })
-}
-
-/// Says whether a profile wants notifications: `key` is a JSON byte array,
-/// the public key they are sealed to, or `null` to take the wish back. Nothing
-/// keeps it, so the app says it at every start. The ticket answers
-/// `{"Ok": null}` or `{"Err": ..}`.
-///
-/// # Safety
-/// As for `amux_runtime_delete_profile`; `key` is a NUL-terminated string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_runtime_want_notifications(
-    runtime: *const AmuxRuntime,
-    profile: *const c_char,
-    key: *const c_char,
-) -> u64 {
-    guard(0, || {
-        // SAFETY: the caller's contract.
-        let Some(runtime) = (unsafe { live_runtime(runtime) }) else {
-            return 0;
-        };
-        // SAFETY: the caller's contract.
-        runtime
-            .0
-            .want_notifications(unsafe { text(profile) }, unsafe { text(key) })
-    })
-}
-
-/// Asks the account service what a profile's account buys now, over its
-/// relay link, so the relay's tier follows a purchase at once; the ticket
-/// answers `{"Ok": null}` or `{"Err": ..}`.
-///
-/// # Safety
-/// As for `amux_runtime_delete_profile`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_runtime_refresh_entitlement(
-    runtime: *const AmuxRuntime,
-    profile: *const c_char,
-) -> u64 {
-    guard(0, || {
-        // SAFETY: the caller's contract.
-        let Some(runtime) = (unsafe { live_runtime(runtime) }) else {
-            return 0;
-        };
-        // SAFETY: the caller's contract.
-        runtime.0.refresh_entitlement(unsafe { text(profile) })
-    })
-}
-
-// --- analytics -------------------------------------------------------------
-
-/// The app's telemetry setting changed: off stops anything still waiting
-/// from being sent.
-///
-/// # Safety
-/// `runtime` is from `amux_runtime_start`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_runtime_set_telemetry(runtime: *const AmuxRuntime, on: bool) {
-    guard((), || {
-        // SAFETY: the caller's contract.
-        if let Some(runtime) = unsafe { live_runtime(runtime) } {
-            runtime.0.set_telemetry(on);
-        }
-    });
-}
-
-/// The app's automatic-reports setting changed.
-///
-/// # Safety
-/// `runtime` is from `amux_runtime_start`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_runtime_set_auto_reports(runtime: *const AmuxRuntime, on: bool) {
-    guard((), || {
-        // SAFETY: the caller's contract.
-        if let Some(runtime) = unsafe { live_runtime(runtime) } {
-            runtime.0.set_auto_reports(on);
-        }
-    });
-}
-
-/// Records what only the app sees, a `UsageEvent` as JSON, on the profile it
-/// concerns, or on every profile when `profile` is null or not hosted.
-///
-/// # Safety
-/// `runtime` is from `amux_runtime_start`; `profile` is null or a
-/// NUL-terminated string; `event` is a NUL-terminated string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_runtime_record(
-    runtime: *const AmuxRuntime,
-    profile: *const c_char,
-    event: *const c_char,
-) {
-    guard((), || {
-        // SAFETY: the caller's contract.
-        if let Some(runtime) = unsafe { live_runtime(runtime) } {
-            // SAFETY: the caller's contract.
-            runtime
-                .0
-                .record(unsafe { text(profile) }, unsafe { text(event) });
-        }
-    });
-}
-
-// --- settings ----------------------------------------------------------------
-
-/// The installation's everyday settings; the ticket answers
-/// `{"Ok": MachineSettings}` or `{"Err": ..}`.
-///
-/// # Safety
-/// `runtime` is from `amux_runtime_start`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_runtime_settings(runtime: *const AmuxRuntime) -> u64 {
-    guard(0, || {
-        // SAFETY: the caller's contract.
-        unsafe { live_runtime(runtime) }.map_or(0, |runtime| runtime.0.settings())
-    })
-}
-
-/// Changes the installation's settings by a `SettingsChange` as JSON, each
-/// in force at once; the ticket answers `{"Ok": MachineSettings}`, the
-/// settings as the change left them, or `{"Err": ..}`.
-///
-/// # Safety
-/// `runtime` is from `amux_runtime_start`; `change` is a NUL-terminated
-/// string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_runtime_update_settings(
-    runtime: *const AmuxRuntime,
-    change: *const c_char,
-) -> u64 {
-    guard(0, || {
-        // SAFETY: the caller's contract.
-        let Some(runtime) = (unsafe { live_runtime(runtime) }) else {
-            return 0;
-        };
-        // SAFETY: the caller's contract.
-        runtime.0.update_settings(unsafe { text(change) })
-    })
-}
-
-/// A one-time link that signs the browser in to a profile's account and
-/// opens `path` on its account service (`/offer`, the page after signing
-/// in). The ticket answers `{"Ok": "<url>"}`, or `{"Err": ..}` for a
-/// profile signed out.
-///
-/// # Safety
-/// `runtime` is from `amux_runtime_start`; `profile` and `path` are
-/// NUL-terminated strings.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_runtime_web_sign_in_link(
-    runtime: *const AmuxRuntime,
-    profile: *const c_char,
-    path: *const c_char,
-) -> u64 {
-    guard(0, || {
-        // SAFETY: the caller's contract.
-        let Some(runtime) = (unsafe { live_runtime(runtime) }) else {
-            return 0;
-        };
-        // SAFETY: the caller's contract.
-        runtime
-            .0
-            .web_sign_in_link(unsafe { text(profile) }, unsafe { text(path) })
-    })
+pub unsafe extern "C" fn amux_runtime_act(runtime: *const AmuxRuntime, act: *const c_char) -> u64 {
+    // SAFETY: the caller's contract.
+    unsafe {
+        act_on(live_runtime(runtime), act, |runtime, act| {
+            runtime.0.act(act)
+        })
+    }
 }
 
 // --- one profile ---------------------------------------------------------

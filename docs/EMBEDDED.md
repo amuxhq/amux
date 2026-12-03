@@ -258,10 +258,30 @@ return at once. An act that waits returns a ticket at once, and its JSON
 result comes back from a later `amux_runtime_step` under that ticket; nothing
 in the library calls into the client.
 
+What a handle is asked is a typed value, not a function of its own. A handle
+kind has a request call, `amux_<handle>_request(handle, request_json)`, which
+takes a case of its `<Handle>Request` enum and answers at once, and an act
+call, `amux_<handle>_act(handle, act_json)`, which takes a case of its
+`<Handle>Act` enum and returns the ticket. What needs no handle goes through
+`amux_request(request_json)` as a `StatelessRequest`. Every answer, at once
+or under a ticket, is `{"Ok": answer}` or `{"Err": reason}`, and each case's
+documentation says what its answer holds. A request the library cannot read
+answers `Err` with why (under its ticket, for an act); a request on a handle
+that is gone answers `{"Err":"the runtime has stopped"}`, and an act on one
+answers ticket 0. The enums live in `app-runtime::values` and are mirrored into
+Swift and Kotlin like every other value, so an app builds a case, sends it
+through its one call and decodes the answer as the type the case names:
+`request(_:as:)` and `act(_:as:)` in Swift, `request<T>` and `act<T>` in
+Kotlin. A new operation is a new case and its arm in `app-bridge`; the C
+exports, the JNI functions and the apps' bridge code stay as they are. The
+runtime (`RuntimeRequest`, `RuntimeAct`) and what needs no handle are asked
+this way, and a chat's acts are `ChatAct`s; the rest of the profile, fleet,
+session and review calls are still one function each.
+
 | Family | Handle | What it covers |
 | --- | --- | --- |
-| `amux_install` | none | A desktop app's first call: finds amux, installs the app's copy or a checked download when it is missing, and starts it ([the installer](../crates/installer/src/lib.rs)); blocks |
-| `amux_runtime_*` | `AmuxRuntime` | The installation: start (hosted) or attach (a daemon on this machine) and stop, the wake descriptor and the step, lifecycle inputs (foreground, background, suspending, network changed), the profile list, the registry (create, delete, bind, sign out), source policy, discovered machines, bearers, entitlement refresh, which profiles trust a host, product analytics (the setting and the app's own events) |
+| `amux_request` | none | `StatelessRequest`: the shared rules applied to values the app holds (an agent's name, a new agent's pickers, a form's problems, matching commands, what a paste becomes, the attachment limit, coloured code, the next setup step), and a desktop app's first request, which finds amux, installs the app's copy or a checked download when it is missing, and starts it ([the installer](../crates/installer/src/lib.rs)), and the Mac app's update check; those two block |
+| `amux_runtime_*` | `AmuxRuntime` | The installation: start (hosted) or attach (a daemon on this machine) and stop, the wake descriptor and the step, lifecycle inputs (foreground, background, suspending, network changed), the profile list; `amux_runtime_request` takes a `RuntimeRequest` (source policy, discovered machines, product analytics: the setting and the app's own events, cancelling a sign-in) and `amux_runtime_act` a `RuntimeAct` (the registry: create, delete, bind, sign in and out; bearers, the host id, notifications, entitlement refresh, which profiles trust a host, the installation's settings, a web sign-in link) |
 | `amux_profile_*` | `AmuxProfile` | One profile open on screen: pairing, the roster, account state, creating agents, where a host offers to start one and pinning its folders, a host's catalogue, renaming, stopping and deleting agents and the host's delete warning, the dump |
 | `amux_fleet_*` | `AmuxProfile` | That profile's fleet: rows, cards, family headers, hosts, and taking its changes |
 | `amux_session_*` | `AmuxChat` | One open chat: keys and rows by key, the ask card, overview, settings and frame, taking changes; sending, answering, withdrawing, interrupting, resuming, paging and blobs; the composer's review chip comes with the frame, and a send with it is an act |
@@ -273,7 +293,7 @@ runtime.
 
 ```c
 AmuxRuntime *rt = amux_runtime_start(config_json, &error);
-/* or, on a desktop: amux_install(options_json, &error), then
+/* or, on a desktop: amux_request("{\"Install\":{...}}"), then
    rt = amux_runtime_attach(attach_json, &error) */
 /* watch amux_runtime_wake_fd(rt); call amux_runtime_step(rt) when readable */
 AmuxProfile *p = amux_profile_open(rt, profile_id, &error);

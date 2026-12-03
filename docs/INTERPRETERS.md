@@ -19,8 +19,9 @@ every kind's goldens print are in
 [`describe`](../crates/interpret/src/describe.rs). Claude's own item body,
 tool vocabulary and task list are in
 [`claude/items.rs`](../crates/interpret/src/claude/items.rs), its
-answers to asks in `claude/answers.rs` and a subagent's own
-conversation in `claude/conversation.rs`.
+answers to asks in `claude/answers.rs`, and the one reader of a
+conversation's thread, the agent's own or a subagent's, in
+`claude/conversation.rs`.
 
 The interpreters are the only place provider facts are read, and, with the
 client's thin per-kind layer, the only code that decodes an item or snapshot
@@ -378,6 +379,25 @@ subagent is not running.
 A Claude subagent's chat holds its prompt, thinking, replies, and calls
 with their results, keyed as the agent's own are; its snapshot body is a
 `ClaudeSnapshot`.
+
+Claude writes a subagent's frames as it writes the agent's own, so one
+reader (`claude::conversation::Thread`) draws both threads' blocks, calls,
+results and decisions, with the thread as its parameter. A subagent's thread
+reads differently only where its chat must:
+
+- Its prompt is drawn from its own user frame (or its `task_started`), where
+  the agent's own prompts are drawn as amux hands them to Claude.
+- A call it launched in the background stays running until that work ends,
+  since its run is one turn still open; the agent's own finishes as
+  launched with its turn, and its work's end is a notification of its own.
+- A finished call is dropped, where the agent's own stay until its turn
+  ends, for a later notification or subagent frame to be matched to.
+- Its calls are not read under a permission mode, and its `status` call
+  sets its own row's work. A reply of its own is not the line the agent's
+  row quotes.
+- Only the agent's own thread streams, and only it reads Claude's commands,
+  usage, sign-in and turn results; an error on a subagent's request is its
+  row, not the agent's sign-in or turn.
 
 Claude keeps one task list for a session, its subagents included: a task a
 subagent creates is listed by its host's `TaskList`. So a subagent's

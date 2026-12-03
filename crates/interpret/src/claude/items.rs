@@ -1707,14 +1707,6 @@ impl<T> Tool<T> {
         }
     }
 
-    /// Emits the call's item, keyed `key`, into the agent's own part, if it
-    /// is drawn and changed since the last emission.
-    pub(crate) fn emit(&mut self, shared: &mut Shared<ClaudeAsk>, emit: &mut Emit, key: &str) {
-        if let Some(draft) = self.draft(key) {
-            shared.item(emit, draft);
-        }
-    }
-
     /// The call's item, keyed `key`, when it is drawn and changed since the
     /// last one: a question or a plan as its ask, a message sent with
     /// amux's tool as that message, anything else as a tool step. Whose

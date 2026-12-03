@@ -34,6 +34,7 @@ use claude_protocol::stream::{
     GenerateSessionTitleRequest, PermissionMode, PermissionResult, PermissionUpdate,
     PermissionUpdateDestination,
 };
+use conversation::{MainThread, SubagentThread, Thread as _};
 use items::{
     Jobs, Task, Verdict, agent_message_item, boundary_item, context_meter, item_body, launch_arg,
     task_list,
@@ -1184,31 +1185,14 @@ impl State {
         let Some(id) = meta.map(|meta| meta.tool_use_id) else {
             return;
         };
-        let now = self.shared.now_ms();
-        if let Some(child) = who {
-            if let Some(sub) = self.subagents.get_mut(child) {
-                let mut view = self.shared.subagent(emit, child);
-                sub.conversation.dismissed(&mut view, &id, now);
+        match who {
+            Some(child) => {
+                if let Some(mut thread) = self.subagent_thread(emit, child) {
+                    thread.dismissed(&id);
+                }
             }
-            return;
+            None => self.main_thread(emit).dismissed(&id),
         }
-        let Some(tool) = self.tools.get_mut(&id) else {
-            return;
-        };
-        if let Some(plan) = tool.plan.as_mut().filter(|plan| plan.undecided()) {
-            *plan = Verdict::of(wire::PlanVerdict::Dismissed);
-        }
-        if tool.question && tool.asked.is_none() {
-            tool.asked = Some(ask_item::dismissed());
-        }
-        if matches!(
-            wire::ToolState::try_from(tool.state),
-            Ok(wire::ToolState::Pending | wire::ToolState::Running)
-        ) {
-            tool.state = wire::ToolState::Cancelled as i32;
-            tool.ended_at_ms.get_or_insert(now);
-        }
-        self.emit_tool(emit, &id);
     }
 
     fn decide(&mut self, emit: &mut Emit, tool_use_id: &str, decided: Decided) {
@@ -1223,25 +1207,38 @@ impl State {
         tool_use_id: &str,
         decided: Decided,
     ) {
-        let now = self.shared.now_ms();
-        if let Some(child) = who {
-            if let Some(sub) = self.subagents.get_mut(child) {
-                let mut view = self.shared.subagent(emit, child);
-                sub.conversation
-                    .decide(&mut view, tool_use_id, decided, now);
+        match who {
+            Some(child) => {
+                if let Some(mut thread) = self.subagent_thread(emit, child) {
+                    thread.decide(tool_use_id, decided);
+                }
             }
-            return;
-        }
-        if let Some(tool) = self.tools.get_mut(tool_use_id) {
-            conversation::apply_decided(tool, decided, now);
-            self.emit_tool(emit, tool_use_id);
+            None => self.main_thread(emit).decide(tool_use_id, decided),
         }
     }
 
     fn emit_tool(&mut self, emit: &mut Emit, id: &str) {
-        if let Some(tool) = self.tools.get_mut(id) {
-            tool.emit(&mut self.shared, emit, id);
-        }
+        self.main_thread(emit).emit_tool(id);
+    }
+
+    /// The agent's own thread, to read into its own part of the step.
+    fn main_thread<'a>(&'a mut self, emit: &'a mut Emit) -> MainThread<'a> {
+        MainThread { state: self, emit }
+    }
+
+    /// The thread of the subagent `child`, to read into its part of the
+    /// step; None when no record of it is kept.
+    fn subagent_thread<'a>(
+        &'a mut self,
+        emit: &'a mut Emit,
+        child: &str,
+    ) -> Option<SubagentThread<'a>> {
+        let sub = self.subagents.get_mut(child)?;
+        Some(SubagentThread {
+            conversation: &mut sub.conversation,
+            view: self.shared.subagent(emit, child),
+            tasks: &mut self.tasks,
+        })
     }
 
     /// The boundary the next init makes when it is known before that init

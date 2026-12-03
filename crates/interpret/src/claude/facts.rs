@@ -6,9 +6,9 @@ use claude_protocol::stream::control::{CanUseToolRequest, ControlOutcome};
 use claude_protocol::stream::init::SlashCommand;
 use claude_protocol::stream::{
     self, AssistantMessage, CompactTrigger, ContentBlock, ControlRequest, ControlRequestBody,
-    ControlResponse, InitializationResult, Message, MessageContent, ModelUsage, Output,
-    RateLimitInfo, ResultCommon, ResultError, ResultMessage, SessionTitleResult, SettingsResult,
-    StreamDelta, StreamEvent, SystemInitMessage, TaskUsage, Usage, UserMessageOutput,
+    ControlResponse, InitializationResult, Message, ModelUsage, Output, RateLimitInfo,
+    ResultCommon, ResultError, ResultMessage, SessionTitleResult, SettingsResult, StreamDelta,
+    StreamEvent, SystemInitMessage, TaskUsage, Usage, UserMessageOutput,
 };
 use prost::Message as _;
 use serde::{Deserialize, Serialize};
@@ -17,24 +17,19 @@ use wire::claude_item::Kind;
 use wire::{
     BoundaryKind, ClaudePermissionAsk, ClaudeUsage, ClaudeUsageWindow, DecisionOutcome, FormAsk,
     Limit, LinkAsk, SignIn, SignInState, TaskState as WireTaskState, ToolServer, ToolServerStatus,
-    ToolState, TurnOutcome, UsageMeter, UsageState,
+    TurnOutcome, UsageMeter, UsageState,
 };
 
 use super::answers::{AnswerShape, Decided, ToolDecisionState};
-use super::conversation::{launched_in_background, runs_subagent, subagent_answer};
+use super::conversation::{Thread as _, ran_subagents, results};
 use super::items::{
-    AnsweredResult, JobInput, PLAN_TOOL, QUESTION_TOOL, SHELL_TOOL, auto_models, blocks_text,
-    claude_limit, item_body, job_kind, message_text, offered_commands, offered_models, old_source,
-    permission_scopes, plan_ask, question_ask, question_ask_text, split_tool_name, tool_input,
-    tool_result_text,
+    JobInput, PLAN_TOOL, QUESTION_TOOL, SHELL_TOOL, auto_models, blocks_text, claude_limit,
+    item_body, job_kind, message_text, offered_commands, offered_models, old_source,
+    permission_scopes, plan_ask, question_ask, split_tool_name, tool_input,
 };
-use super::{AskMeta, Request, State, StreamingCall, TaskState, Tool, streamed};
+use super::{AskMeta, Request, State, StreamingCall, TaskState, streamed};
 use crate::shared::{json_as_written, without_terminal_codes};
-use crate::{
-    Channel, Effect, Emit, Fact, ItemDraft, Wakeup, ask_item, is_status_tool, status_working_on,
-};
-
-const INTERRUPTED: &str = "[Request interrupted by user";
+use crate::{Channel, Effect, Emit, Fact, ItemDraft, Wakeup, ask_item};
 
 /// Claude's own tools that schedule a wake-up and cancel one.
 const SCHEDULE_WAKEUP_TOOL: &str = "ScheduleWakeup";
@@ -920,7 +915,7 @@ impl State {
                         );
                     }
                     ContentBlock::ToolUse { id, name, .. } => {
-                        self.tool_seen(emit, id, name, None);
+                        self.main_thread(emit).tool_seen(id, name, None);
                     }
                     _ => {}
                 }
@@ -995,7 +990,7 @@ impl State {
         if line_ended {
             self.streaming_calls.remove(&index);
         }
-        self.tool_seen(emit, &id, &name, Some(&input));
+        self.main_thread(emit).tool_seen(&id, &name, Some(&input));
     }
 
     fn open_block(&mut self, emit: &mut Emit, key: String, text: &str, thinking: bool) {
@@ -1022,36 +1017,7 @@ impl State {
                 wire::ClaudeItem::decode(open.body.as_slice()).map(|item| item.kind),
                 Ok(Some(Kind::Thinking(_)))
             );
-            self.close_block(emit, key, open.text, thinking);
-        }
-    }
-
-    fn close_block(&mut self, emit: &mut Emit, key: String, text: String, thinking: bool) {
-        let (body, (text, attachments)) = if thinking {
-            (
-                item_body(Kind::Thinking(wire::Thinking { complete: true })),
-                (text, Vec::new()),
-            )
-        } else {
-            (
-                item_body(Kind::Message(wire::Text { complete: true })),
-                crate::shared::parse_reply(text),
-            )
-        };
-        self.shared.item(
-            emit,
-            ItemDraft {
-                key: key.clone(),
-                text,
-                attachments,
-                body,
-                complete: true,
-                ..Default::default()
-            },
-        );
-        if !thinking {
-            self.shared.note_message(&key);
-            self.shared.reply_said(emit, &key);
+            self.main_thread(emit).said(key, open.text, thinking);
         }
     }
 
@@ -1131,19 +1097,7 @@ impl State {
             }
             self.shared
                 .stopped_by(super::items::blocked_by(&error, &text, self.spent_until()));
-            self.shared.item(
-                emit,
-                ItemDraft {
-                    key: assistant.uuid.clone(),
-                    body: item_body(Kind::ApiError(wire::ApiError {
-                        error_kind: error,
-                        message: text,
-                        ..Default::default()
-                    })),
-                    complete: true,
-                    ..Default::default()
-                },
-            );
+            self.main_thread(emit).failed(&assistant.uuid, error, text);
             return;
         }
         if message.model != "<synthetic>" {
@@ -1170,90 +1124,24 @@ impl State {
             }
             return;
         }
-        self.blocks
-            .insert(message_id.clone(), base + blocks.len() as u32);
-        for (offset, block) in blocks.iter().enumerate() {
-            let key = format!("{message_id}:{}", base + offset as u32);
-            match block {
-                ContentBlock::Text { text, .. } => self.close_block(emit, key, text.clone(), false),
-                ContentBlock::Thinking { thinking, .. } => {
-                    self.close_block(emit, key, thinking.clone(), true)
-                }
-                // Claude keeps a redacted block's thinking to itself.
-                ContentBlock::RedactedThinking { .. } => {
-                    self.close_block(emit, key, String::new(), true)
-                }
-                ContentBlock::ToolUse {
-                    id, name, input, ..
-                } => {
-                    self.tool_seen(emit, id, name, Some(input));
-                }
-                other => self.shared.item(
-                    emit,
-                    ItemDraft {
-                        key,
-                        body: item_body(Kind::Unrecognized(wire::Unrecognized {
-                            fact_type: format!("assistant/{}", other.kind()),
-                            summary: String::new(),
-                        })),
-                        complete: true,
-                        ..Default::default()
-                    },
-                ),
-            }
-        }
-    }
-
-    fn tool_seen(&mut self, emit: &mut Emit, id: &str, name: &str, input: Option<&Value>) {
-        if id.is_empty() {
-            return;
-        }
-        let (server, tool_name) = split_tool_name(name);
-        let status = is_status_tool(&server, &tool_name);
-        if status
-            && let Some(input) = input
-            && let Some(working_on) = status_working_on(input.to_string().as_bytes())
-        {
-            self.shared.set_working_on(working_on);
-        }
-        let now = self.shared.now_ms();
-        let planning = self.mode.in_force();
-        let tool = self
-            .tools
-            .entry(id.to_owned())
-            .or_insert_with(|| Tool::running(name, now, planning, ()));
-        if let Some(input) = input {
-            tool.set_input(input);
-        }
-        self.emit_tool(emit, id);
+        self.main_thread(emit).content(&message_id, blocks);
     }
 
     fn user(&mut self, emit: &mut Emit, user: &UserMessageOutput) {
         let content = &user.message.content;
-        if let MessageContent::Blocks(blocks) = content {
-            for block in blocks {
-                if let ContentBlock::ToolResult {
-                    tool_use_id,
-                    content,
-                    is_error,
-                    ..
-                } = block
-                {
-                    self.tool_result(
-                        emit,
-                        tool_use_id,
-                        content.as_ref(),
-                        is_error.unwrap_or(false),
-                        user.tool_use_result.as_ref(),
-                    );
-                }
+        let result = user.tool_use_result.as_ref();
+        let said = self.said_by(ran_subagents(&self.tools, content));
+        for (id, _, is_error) in results(content) {
+            if let Some(tool) = self.tools.get(id)
+                && tool.server.is_empty()
+                && !is_error
+            {
+                let (name, input) = (tool.name.clone(), tool.input.clone());
+                self.scheduled(id, &name, &input, result);
             }
         }
-        // The compaction summary Claude writes back is its own; Claude's
-        // compaction row carries the counts.
-        if message_text(content).trim_start().starts_with(INTERRUPTED) {
-            self.interrupted = true;
-        }
+        self.main_thread(emit).user("", content, result, &said);
+        self.calls_returned(emit, content, result);
     }
 
     /// Claude replays a prompt sent into the running turn when it takes it:
@@ -1293,87 +1181,6 @@ impl State {
         } else {
             super::items::input_written(&mut self.shared, uuid);
         }
-    }
-
-    fn tool_result(
-        &mut self,
-        emit: &mut Emit,
-        id: &str,
-        content: Option<&stream::ToolResultBody>,
-        is_error: bool,
-        result: Option<&Value>,
-    ) {
-        let output = tool_result_text(content);
-        let now = self.shared.now_ms();
-        let said = self
-            .tools
-            .get(id)
-            .filter(|tool| !tool.child_agent_id.is_empty())
-            .and_then(|tool| self.last_said(&tool.child_agent_id));
-        self.call_returned(emit, id, is_error, &output, result);
-        let Some(tool) = self.tools.get_mut(id) else {
-            self.shared.result_without_call("a user message");
-            return;
-        };
-        if tool.server.is_empty() && !is_error {
-            let (name, input) = (tool.name.clone(), tool.input.clone());
-            self.scheduled(id, &name, &input, result);
-        }
-        let Some(tool) = self.tools.get_mut(id) else {
-            return;
-        };
-        let denied = tool
-            .decision
-            .as_ref()
-            .is_some_and(|decision| decision.outcome == DecisionOutcome::Denied as i32);
-        // A subagent launched, or continued, in the background: the call
-        // finishes as launched, and what its result says is for the model.
-        if !is_error && runs_subagent(tool) && launched_in_background(result, &output) {
-            tool.finish_as_launched(now);
-            return self.emit_tool(emit, id);
-        }
-        // A call the person interrupted, or one amux's own rejection
-        // refused, was cancelled rather than failed: neither is the tool
-        // going wrong. A subagent's calls read the same way.
-        let refused = is_error && output.starts_with(super::answers::REJECTED);
-        tool.state = if denied {
-            ToolState::Denied
-        } else if refused || (is_error && output.starts_with(INTERRUPTED)) {
-            ToolState::Cancelled
-        } else if is_error {
-            ToolState::Failed
-        } else {
-            ToolState::Succeeded
-        } as i32;
-        // A denial's result is the rejection amux wrote; the person's note
-        // is on the decision.
-        tool.outcome_text = if denied && output.starts_with(super::answers::REJECTED) {
-            String::new()
-        } else if tool.state == ToolState::Succeeded as i32 && runs_subagent(tool) {
-            subagent_answer(said.as_deref(), output)
-        } else {
-            output
-        };
-        tool.take_result(result);
-        // A question nothing here closed: Claude's own record says how.
-        if tool.question && tool.asked.is_none() {
-            tool.asked = Some(match result.map(AnsweredResult::deserialize) {
-                // A record with no answers in it answered nothing: every
-                // field of Claude's record is optional, so any object reads
-                // as one.
-                Some(Ok(answered)) if !is_error && !answered.answers.is_empty() => {
-                    ask_item::recorded_by_claude(
-                        &question_ask_text(&tool.input),
-                        &answered.answers,
-                        &answered.annotations,
-                    )
-                }
-                _ => ask_item::dismissed(),
-            });
-        }
-        tool.ended_at_ms.get_or_insert(now);
-        tool.apply_to_tasks(&mut self.tasks, result.unwrap_or(&Value::Null));
-        self.emit_tool(emit, id);
     }
 
     /// A local command's output. Output no command typed through amux
@@ -1636,14 +1443,13 @@ impl State {
         // it, so the ask always has an item to point at.
         match &who {
             Some(child) => {
-                let now = self.shared.now_ms();
-                if let Some(sub) = self.subagents.get_mut(child) {
-                    let mut view = self.shared.subagent(emit, child);
-                    sub.conversation
-                        .tool_seen(&mut view, &tool_use_id, name, Some(input), now);
+                if let Some(mut thread) = self.subagent_thread(emit, child) {
+                    thread.tool_seen(&tool_use_id, name, Some(input));
                 }
             }
-            None => self.tool_seen(emit, &tool_use_id, name, Some(input)),
+            None => self
+                .main_thread(emit)
+                .tool_seen(&tool_use_id, name, Some(input)),
         }
         let (server, tool) = split_tool_name(name);
         // An ask Claude says may offer no persistent rule offers no scope:

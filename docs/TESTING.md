@@ -456,7 +456,7 @@ targets re-records every Rust golden in the table.
 | View data goldens | `crates/ui-view/tests/goldens` | `just goldens //crates/ui-view:integration` |
 | Terminal component goldens (text plus style map) | `crates/tui/tests/golden` | `just goldens //crates/tui:unit //crates/tui:integration` |
 | Fake-provider scripts and served topologies | `journeys/scripts`, `journeys/topologies` | by hand |
-| Journey screen goldens: terminal frames and styles, phone element geometry | `journeys/goldens/terminal/<story>`, `journeys/goldens/phone/<story>`, `journeys/goldens/android/<story>` | `UPDATE_JOURNEY_GOLDENS=1` |
+| Journey screen goldens: terminal frames and styles, phone element geometry | `journeys/goldens/terminal/<story>`, `journeys/goldens/phone/<story>`, `journeys/goldens/android/<story>` | `UPDATE_JOURNEY_GOLDENS=1`; every terminal story with `just goldens //crates/testnet:terminal-journeys`, one with `UPDATE_JOURNEY_GOLDENS=1 just journey terminal <story>` |
 | Performance baselines | `perf/baselines` | `just perf --baseline` and `just ios perf --baseline`; see [Performance](PERFORMANCE.md) |
 
 The recordings and live captures are read by the protocol crates' strict decode tests (every message decodes to a

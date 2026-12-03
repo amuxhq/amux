@@ -11,8 +11,9 @@ rewritten where it is committed. Review the diff, then commit it; the next
 `just test` reruns only the tests that read what changed.
 
 With no targets it re-records the goldens of the interpreters, the terminal
-client and the views. The phone and terminal journeys keep their own
-recipes (`just journey`, `just ios`).
+client and the views. `//crates/testnet:terminal-journeys` re-records every
+terminal journey; `just journey terminal NAME` with `UPDATE_JOURNEY_GOLDENS=1`
+re-records one, and the phone's journeys keep `just ios`.
 """
 
 import os
@@ -30,6 +31,7 @@ SWITCHES = {
     "INTERPRET_UPDATE_GOLDENS": "1",
     "UPDATE_GOLDENS": "1",
     "UI_VIEW_UPDATE_GOLDENS": "1",
+    "UPDATE_JOURNEY_GOLDENS": "1",
 }
 
 DEFAULT_TARGETS = [

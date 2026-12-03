@@ -39,7 +39,10 @@ amux_check(
     command = [
         "sh",
         "-c",
-        "TESTNET_BINARIES=$PWD/$TESTNET_BINARIES AMUX_SOURCE_ROOT=$PWD exec \"$1\" journey terminal all",
+        # A test gets the binaries' path relative to the checkout, and
+        # `buck2 run` (`just goldens`) an absolute one.
+        "case $TESTNET_BINARIES in /*) ;; *) TESTNET_BINARIES=$PWD/$TESTNET_BINARIES ;; esac; " +
+        "AMUX_SOURCE_ROOT=$PWD exec \"$1\" journey terminal all",
         "sh",
         "$(location :testnet-bin)",
     ],

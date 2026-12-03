@@ -532,8 +532,18 @@ pub fn turn_coverage<I: Interpreter>(fixture: &Path) -> Result<TurnCoverage, Str
 }
 
 /// Runs one fixture through interpreter `I` and checks its golden, its
-/// expectations, the invariants and the checkpoint property.
+/// expectations, the invariants and the checkpoint property. With
+/// [`UPDATE_GOLDENS_ENV`] set to 1 it writes the golden instead of
+/// comparing against it.
 pub fn run_golden<I: Interpreter>(fixture: &Path) -> GoldenReport {
+    let update = std::env::var(UPDATE_GOLDENS_ENV).is_ok_and(|value| value == "1");
+    golden_run::<I>(fixture, update)
+}
+
+/// [`run_golden`], told whether to write the golden rather than read the
+/// switch: a test of the comparison itself compares even while the goldens
+/// are being re-recorded.
+pub(crate) fn golden_run<I: Interpreter>(fixture: &Path, update: bool) -> GoldenReport {
     let text = match std::fs::read_to_string(fixture) {
         Ok(text) => text,
         Err(error) => return GoldenReport::fail(fixture, format!("read fixture: {error}")),
@@ -605,7 +615,7 @@ pub fn run_golden<I: Interpreter>(fixture: &Path) -> GoldenReport {
     }
 
     let golden_path = fixture.with_extension("golden");
-    if std::env::var(UPDATE_GOLDENS_ENV).is_ok_and(|value| value == "1") {
+    if update {
         match std::fs::write(&golden_path, &report.rendered) {
             Ok(()) => report.updated = true,
             Err(error) => report.failures.push(format!("write golden: {error}")),

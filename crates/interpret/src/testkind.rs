@@ -853,7 +853,7 @@ mod tests {
         let fixture = dir.join("tiny.json");
         std::fs::write(&fixture, r#"{"events": [{"tick": 5}]}"#).unwrap();
         std::fs::write(dir.join("tiny.golden"), "## 0 initial\nsomething else\n").unwrap();
-        let report = run_golden::<TestKind>(&fixture);
+        let report = crate::golden::golden_run::<TestKind>(&fixture, false);
         std::fs::remove_dir_all(&dir).unwrap();
         assert!(report.violations.is_empty(), "{:?}", report.violations);
         assert_eq!(report.failures.len(), 1, "{:?}", report.failures);

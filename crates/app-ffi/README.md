@@ -216,7 +216,8 @@ draws the calls of one turn that opened several agents as one row until
 `amux_session_toggle_group` opens it, and draws each run folded to its
 newest step until `amux_session_toggle_run` opens it, and keeps an open run open as it grows, pages in older steps or
 trims its oldest; it folds each finished turn until
-`amux_session_toggle_turn_id` opens it; a fleet lists a family's members under its root once
+`amux_session_toggle_turn_id` opens it, except one that ends while the reader
+is in history, which stays open; a fleet lists a family's members under its root once
 `amux_fleet_toggle_family` opens it, narrowed by the last `amux_fleet_filter`.
 Each change is handed over by the next step.
 

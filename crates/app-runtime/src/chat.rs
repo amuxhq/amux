@@ -370,8 +370,8 @@ impl Chat {
     pub fn opening(&self) -> ChatDelta {
         let mut sent = self.sent.lock().unwrap();
         let sent = sent.insert(Sent::default());
-        let batch = self.changes.take();
-        let mut opening = self.moved(sent, true, &batch.keys);
+        self.changes.take();
+        let mut opening = self.moved(sent, true);
         opening.review = self.review_page().and_then(|review| review.hand_over(true));
         opening
     }
@@ -383,7 +383,7 @@ impl Chat {
         let mut sent = self.sent.lock().unwrap();
         let sent = sent.as_mut()?;
         let batch = self.changes.take();
-        let mut delta = self.moved(sent, batch.reloaded, &batch.keys);
+        let mut delta = self.moved(sent, batch.reloaded);
         delta.review = self
             .review_page()
             .and_then(|review| review.hand_over(false));
@@ -400,19 +400,16 @@ impl Chat {
     }
 
     /// Everything that moved against `sent`, from one read of the session.
-    fn moved(&self, sent: &mut Sent, reloaded: bool, changed: &[Key]) -> ChatDelta {
+    fn moved(&self, sent: &mut Sent, reloaded: bool) -> ChatDelta {
         let ended = self.session.ended().map(|error| error.to_string());
         let files = self.changed_files.lock().unwrap().clone();
         let state = self.session.state();
         let mut fold = self.fold.lock().unwrap();
-        // Open runs and groups are re-held on their newest member, so each
-        // stays open as it grows, older entries page in, or the window
-        // trims it.
-        if reloaded || !changed.is_empty() {
-            ui_view::keep_open_runs(&state, &mut fold.runs);
-            ui_view::keep_open_runs(&state, &mut fold.groups);
+        // Every opened turn whose work the window lacks is read; a read
+        // already under way goes on alone.
+        for turn in ui_view::settle_fold(&state, &mut fold) {
+            self.read_turn(turn);
         }
-        self.read_open_turns(&state, &fold);
         let feed = ui_view::feed_with(&state, &fold, &mut self.feed_cache.lock().unwrap());
         let (keys, rows) = sent.feed_moved(feed, reloaded);
         drop(fold);
@@ -447,23 +444,6 @@ impl Chat {
             }),
             review: None,
             kept_draft: self.kept_draft_once(),
-        }
-    }
-
-    /// Starts reading every turn the reader opened whose work the window
-    /// does not hold: one opened before a reconnect swapped the window, or
-    /// one paged back in. A read already under way goes on alone, and a
-    /// turn whose read failed waits for the reader to open it again.
-    fn read_open_turns(&self, state: &SessionState, fold: &FoldState) {
-        let transcript = state.transcript();
-        for &turn in &fold.turns {
-            let folded = matches!(transcript.work(turn), Some(ui_state::Work::Folded { .. }));
-            let unread = transcript
-                .turn(turn)
-                .is_some_and(|held| held.unread.is_some());
-            if folded && !unread {
-                self.read_turn(turn);
-            }
         }
     }
 

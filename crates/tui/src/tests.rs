@@ -4292,6 +4292,140 @@ fn an_open_earlier_work_dropped_by_a_reconnect_is_read_again() {
     assert_eq!(view.owed_reads(), vec![running]);
 }
 
+/// The running turn ending while the reader is scrolled back anywhere in
+/// the chat stays open, so nothing they read folds away under them; one
+/// ending while they follow the newest row folds to its line.
+#[test]
+fn the_running_turn_ending_while_scrolled_back_stays_open() {
+    for scrolled in [false, true] {
+        // Rows from before the turn to scroll back into, then the turn.
+        let mut state = chat(replies(1, 60));
+        let mut work = vec![prompt_item(61, "the prompt")];
+        work.extend(replies(62, 70));
+        let record = |ended: bool| wire::Turn {
+            id: 1,
+            revision: if ended { 2 } else { 1 },
+            first_order: if ended { 61 } else { 0 },
+            last_order: if ended { 70 } else { 0 },
+            started_at_ms: 61_000,
+            ended_at_ms: ended.then_some(150_000),
+            outcome: wire::TurnOutcome::Completed as i32,
+            opened_by: if ended {
+                vec!["k61".into()]
+            } else {
+                Vec::new()
+            },
+            answer: if ended {
+                vec!["k70".into()]
+            } else {
+                Vec::new()
+            },
+            ..wire::Turn::default()
+        };
+        state.update(event(session_event::Of::Turn(wire::TurnEntry {
+            turn: Some(record(false)),
+            shown: Vec::new(),
+        })));
+        for item in &work {
+            state.update(event(session_event::Of::Item(Item {
+                turn: 1,
+                ..item.clone()
+            })));
+        }
+        let mut view = ChatView::new(b"agent".to_vec(), 0);
+        let (screen, _) = feed(&mut view, &state);
+        if scrolled {
+            for _ in 0..4 {
+                view.key(&state, key(KeyCode::PageUp), theme());
+            }
+            assert_eq!(tell(&mut view, &mut state), Some(false));
+            let (screen, _) = feed(&mut view, &state);
+            assert!(
+                !screen.contains("the prompt"),
+                "the reader is above the turn:\n{screen}"
+            );
+        } else {
+            assert!(screen.contains("reply number 69"), "{screen}");
+        }
+        let shown = [&work[0], &work[9]]
+            .into_iter()
+            .map(|item| Item {
+                turn: 1,
+                ..item.clone()
+            })
+            .collect();
+        state.update(event(session_event::Of::Turn(wire::TurnEntry {
+            turn: Some(record(true)),
+            shown,
+        })));
+        let (screen, _) = feed(&mut view, &state);
+        assert_eq!(view.fold.turns.contains(&1), scrolled, "{screen}");
+        assert_eq!(view.owed_reads(), Vec::<u64>::new(), "its work is held");
+        if !scrolled {
+            assert!(screen.contains("Worked for 1m 29s ›"), "{screen}");
+            assert!(!screen.contains("reply number 69"), "{screen}");
+        }
+    }
+}
+
+/// A turn the reader opened stays open when the window lets it go, and
+/// when a page brings it back its work is read again and it draws open.
+#[test]
+fn an_opened_turn_stays_open_out_of_the_window() {
+    let turns = (0..4)
+        .map(|at| {
+            let from = at * 4 + 1;
+            let mut items = vec![prompt_item(from, &format!("prompt {at}"))];
+            items.extend(replies(from + 1, from + 3));
+            Turned::new(at + 1, items, wire::TurnOutcome::Completed)
+        })
+        .collect();
+    let mut state = turned_chat(turns);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
+    feed(&mut view, &state);
+    assert_eq!(view.toggle_turn(&state, 1), vec![ChatEffect::OpenTurn(1)]);
+    let line = |view: &ChatView, state: &SessionState| {
+        ui_view::feed(state, &view.fold)
+            .rows
+            .into_iter()
+            .find_map(|row| match row.kind {
+                ui_view::RowKind::TurnLine(line) if line.turn == 1 => Some(line),
+                _ => None,
+            })
+    };
+    feed(&mut view, &state);
+    assert!(line(&view, &state).unwrap().open);
+    let transcript = state.transcript();
+    let record = transcript.turn(1).unwrap().record.clone();
+    let shown: Vec<Item> = ["k1", "k4"]
+        .into_iter()
+        .map(|key| transcript.get(key).unwrap().item.clone())
+        .collect();
+
+    state.update(Msg::Window(2));
+    assert!(state.transcript().turn(1).is_none());
+    feed(&mut view, &state);
+    assert!(view.fold.turns.contains(&1));
+
+    // The reader goes back in history, and the page lands.
+    state.update(Msg::Following(false));
+    let epoch = state.epoch();
+    state.update(Msg::Entries {
+        entries: vec![wire::Entry {
+            of: Some(wire::entry::Of::Turn(wire::TurnEntry {
+                turn: Some(record),
+                shown,
+            })),
+        }],
+        exhausted: true,
+        epoch,
+    });
+    feed(&mut view, &state);
+    assert_eq!(view.owed_reads(), vec![1]);
+    let returned = line(&view, &state).unwrap();
+    assert!(returned.open && returned.loading);
+}
+
 /// A finished turn folds to its prompt, its line and its answer; Enter on
 /// its focused line opens it, its work drawn between the line and the
 /// answer with its reads folded to a run's line, and closes it again; a

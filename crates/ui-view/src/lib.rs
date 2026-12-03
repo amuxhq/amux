@@ -47,7 +47,7 @@ pub use composer::{
 };
 pub use feed::{
     Feed, FeedCache, FeedChanges, FoldState, Splice, TurnToggle, earlier_work_id, feed,
-    feed_changes, feed_with, toggle_turn, turn_line_id,
+    feed_changes, feed_with, settle_fold, toggle_turn, turn_line_id,
 };
 pub use fleet::{
     ActivityLine, ExitCause, FamilyHeader, FleetCard, FleetFilter, FleetOnly, FleetRow,

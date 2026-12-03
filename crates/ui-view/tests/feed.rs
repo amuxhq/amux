@@ -8,7 +8,7 @@ use prost::Message as _;
 use ui_state::{Msg, SessionState, Unread};
 use ui_view::{
     AskRow, CallPhase, Feed, FeedCache, FoldState, Placement, Resolution, Row, RowKind, Splice,
-    TurnEnding, earlier_work_id, feed, feed_changes, feed_with, turn_line_id,
+    TurnEnding, earlier_work_id, feed, feed_changes, feed_with, settle_fold, turn_line_id,
 };
 use wire::{Item, ToolState, TurnOutcome, session_event};
 
@@ -1197,6 +1197,139 @@ fn the_running_turn_ending_folds_it() {
     assert_eq!(opened[3..5], ["k4", "turn-line:2"]);
     assert!(line(&chat.feed(&opening(&[2])), 2).loading);
     assert_eq!(chat.state.transcript().check(), Ok(()));
+}
+
+/// The running turn ending folds it for a reader following the newest
+/// row; one reading history keeps it open, so what they read stays, and
+/// folds it from its line as any turn they opened.
+#[test]
+fn the_running_turn_ending_in_history_stays_open() {
+    let mut chat = Chat::new();
+    let mut fold = FoldState::default();
+    for (turn, following) in [(1, true), (2, false)] {
+        chat.state.update(Msg::Following(true));
+        chat.open();
+        let prompt = chat.add(It::Prompt("go"));
+        chat.add(It::Read("a.rs"));
+        let answer = chat.add(It::Say("went"));
+        assert_eq!(settle_fold(&chat.state, &mut fold), Vec::<u64>::new());
+        assert_eq!(fold.running, Some(turn));
+        chat.state.update(Msg::Following(following));
+        chat.end(TurnOutcome::Completed, "", &[&prompt], &[], &[&answer]);
+        assert_eq!(
+            settle_fold(&chat.state, &mut fold),
+            Vec::<u64>::new(),
+            "the window holds the ended turn whole"
+        );
+        assert_eq!(fold.running, None);
+        assert_eq!(fold.turns.contains(&turn), !following, "turn {turn}");
+        let feed = chat.feed(&fold);
+        assert_eq!(line(&feed, turn).open, !following, "turn {turn}");
+    }
+    assert!(ids(&chat.feed(&fold)).contains(&"k5".to_owned()));
+    assert_eq!(
+        ui_view::toggle_turn(&chat.state, 2, &mut fold.turns),
+        ui_view::TurnToggle::Closed
+    );
+    // Settling again does not open it a second time.
+    settle_fold(&chat.state, &mut fold);
+    assert!(fold.turns.is_empty());
+}
+
+/// A turn the reader opened stays open when the window trims it away, and
+/// when a page brings it back without its work, settling the fold names it
+/// for a read; once the work lands it draws open, and a turn whose read
+/// failed is not named again.
+#[test]
+fn an_opened_turn_stays_open_out_of_the_window_and_is_read_when_it_returns() {
+    let mut chat = Chat::new();
+    let mut fold = FoldState::default();
+    for _ in 0..4 {
+        chat.open();
+        let prompt = chat.add(It::Prompt("go"));
+        chat.add(It::Read("a.rs"));
+        chat.add(It::Say("looking"));
+        let answer = chat.add(It::Say("went"));
+        chat.end(TurnOutcome::Completed, "", &[&prompt], &[], &[&answer]);
+    }
+    assert_eq!(
+        ui_view::toggle_turn(&chat.state, 1, &mut fold.turns),
+        ui_view::TurnToggle::Opened
+    );
+    assert_eq!(settle_fold(&chat.state, &mut fold), Vec::<u64>::new());
+    assert!(line(&chat.feed(&fold), 1).open);
+    let transcript = chat.state.transcript();
+    let record = transcript.turn(1).unwrap().record.clone();
+    let work: Vec<Item> = transcript
+        .iter()
+        .filter(|held| held.item.turn == 1)
+        .map(|held| held.item.clone())
+        .collect();
+
+    // The window narrows while the reader follows: the opened turn leaves.
+    chat.state.update(Msg::Window(2));
+    assert!(chat.state.transcript().turn(1).is_none());
+    assert_eq!(settle_fold(&chat.state, &mut fold), Vec::<u64>::new());
+    assert!(fold.turns.contains(&1), "out of the window, still open");
+
+    // In history, a page brings it back as an outline does: its record
+    // and what it draws folded.
+    chat.state.update(Msg::Following(false));
+    let epoch = chat.state.epoch();
+    let shown = work
+        .iter()
+        .filter(|item| record.opened_by.contains(&item.key) || record.answer.contains(&item.key))
+        .cloned()
+        .collect();
+    chat.state.update(Msg::Entries {
+        entries: vec![wire::Entry {
+            of: Some(wire::entry::Of::Turn(wire::TurnEntry {
+                turn: Some(record),
+                shown,
+            })),
+        }],
+        exhausted: true,
+        epoch,
+    });
+    assert_eq!(settle_fold(&chat.state, &mut fold), vec![1]);
+    assert!(line(&chat.feed(&fold), 1).loading);
+
+    // A read that failed waits for the reader to open the turn again.
+    chat.state.update(Msg::TurnUnread {
+        turn: 1,
+        epoch,
+        why: Unread::Failed,
+    });
+    assert_eq!(settle_fold(&chat.state, &mut fold), Vec::<u64>::new());
+    chat.state.update(Msg::TurnClosed { turn: 1 });
+    assert_eq!(settle_fold(&chat.state, &mut fold), vec![1]);
+
+    chat.state.update(Msg::TurnItems {
+        turn: 1,
+        items: work,
+        done: true,
+        epoch,
+    });
+    assert_eq!(settle_fold(&chat.state, &mut fold), Vec::<u64>::new());
+    let feed = chat.feed(&fold);
+    assert!(line(&feed, 1).open && !line(&feed, 1).loading);
+    assert_eq!(ids(&feed)[..5], ["k1", "turn-line:1", "k2", "k3", "k4"]);
+}
+
+/// Open runs and groups are held again by their newest member as the fold
+/// settles, so a run that grows stays open.
+#[test]
+fn settling_the_fold_keeps_a_growing_run_open() {
+    let mut chat = Chat::new();
+    chat.open();
+    chat.add(It::Prompt("go"));
+    chat.add(It::Read("a.rs"));
+    chat.add(It::Read("b.rs"));
+    let mut fold = FoldState::default();
+    ui_view::toggle_run(&chat.state, &"k2".to_owned(), &mut fold.runs);
+    chat.add(It::Read("c.rs"));
+    settle_fold(&chat.state, &mut fold);
+    assert_eq!(fold.runs, ["k4".to_owned()].into());
 }
 
 #[test]

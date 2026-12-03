@@ -203,7 +203,7 @@ order in `[oldest_held, head]`. Each item is decoded once per revision into a `H
   steered it; a turn the reader expanded is not trimmed. The trim gives up that work before the last 24 entries
   below the running turn and keeps the turn's newest 24 items before any of those, the shape a chat opens with,
   so a long turn streaming in never trims away the turns above it for steps a run under way does not draw (a
-  client paging for rows above the screen would fetch them again for the next item to trim). When the turn ends it folds as any turn. No run spans
+  client paging for rows above the screen would fetch them again for the next item to trim). When the turn ends it folds as any turn, unless the reader is in history (below, under Finished turns fold). No run spans
   a gap. A re-tail lets go of the running turn's work below its newest items, which may have been revised while
   the stream was down.
 
@@ -485,9 +485,10 @@ A run's ends move with the window, so neither names it: a page merges older step
 the newest row trims its oldest steps. A client therefore holds an open run by one of its steps, and a run is open
 when the client's set holds any member (`run_is_open`, a lookup per held key, never a walk of the run).
 `toggle_run` opens a run by holding its newest step, which no page moves, and closes it by forgetting every member the
-set holds; `keep_open_runs` moves each hold to its run's current newest step, so a client that calls it as rows
-arrive keeps a growing run open while the window trims it. What the client holds survives both merges and trims, and
-a hold whose step left the window opens the run again when it pages back in.
+set holds; `keep_open_runs` moves each hold to its run's current newest step, and `settle_fold` (below), which every
+client calls before it reads the feed, calls it for the runs and the groups, so a growing run stays open while the
+window trims it. What the client holds survives both merges and trims, and a hold whose step left the window opens
+the run again when it pages back in.
 
 **Finished turns fold.** A finished turn draws, as Codex's desktop app draws one, what opened it, any steers it
 took (as plain bubbles), its line (`TurnLine`: how long it took and how it ended, `Completed`, `Stopped`, `Failed`
@@ -497,6 +498,21 @@ and its final message. Nothing else of it draws, however the turn went. The read
 each run folded as in the running turn, steers at their place with their mark. The running turn's items draw as
 they arrive; a chat that opened on a turn already under way draws its earlier work as one row (below, under
 Opening a turn).
+
+Which turns are open is decided once for every client, by
+[`settle_fold(state, fold)`](../crates/ui-view/src/feed.rs), which each client calls before it reads the feed
+whenever the session or the fold moved. The fold stays the client's own value, passed in; the function reads only
+the session and that value. Three rules hold:
+
+- The running turn ending while the reader is in history (`SessionState::following` is false) joins the open set,
+  wherever in the chat they are reading, so nothing they read folds away under them; following the newest row,
+  they see it fold to its line. The fold remembers which turn was running (`FoldState.running`) to see it end.
+- A turn the reader opened stays in the set while it is out of the window, and reads open again when a page
+  brings it back.
+- It answers every opened turn the window holds without all its work and whose read has not failed, and the
+  client starts `open_turn` for each: one just opened, one paged back in, one that ended in history after the chat
+  opened on it mid-way, one whose work a Reset or a re-tail let go. The session reads a turn once however often it
+  is asked, so a client keeps no record of what it asked; a failed read waits for the reader to toggle the turn.
 
 Two guarantees follow, and any list technique, including the inverted list chat apps use, can rely on them: a
 row's id never changes, and the rows two feeds both hold stand in the same order. Opening or closing a turn, the

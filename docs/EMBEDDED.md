@@ -96,7 +96,10 @@ window keeps at most 200 while the reader follows the newest row
 (`CHAT_CAP`). It holds what the reader opened in one `FoldState`: turns by id
 (`toggle_turn_id`, which reads a turn's work in behind when this device does
 not hold it, and opens the running turn's `EarlierWork` row the same way),
-runs and groups (`toggle_run`, `toggle_group`). A turn opening or folding,
+runs and groups (`toggle_run`, `toggle_group`), and before each delta brings
+that fold up to the session with `ui_view::settle_fold`, as every client
+does: a turn that ends while the reader is in history stays open, and an
+opened turn paged back in is read again. A turn opening or folding,
 the running turn ending, and a page landing change the middle of the list, so
 the ids move by splices (`KeysMoved::Splices`), each naming the row it
 follows, the rows it removes and the rows it inserts, and a delta's rows are

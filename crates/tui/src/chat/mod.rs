@@ -292,22 +292,13 @@ pub struct ChatView {
     pub fold: ui_view::FoldState,
     /// The feed as last read from the session, which the layout walks.
     rows: layout::Rows,
-    /// The session's revision and the fold `rows` were read at: a frame
-    /// drawn for anything else (a scroll, a key typed, the clock) reads
-    /// the feed again only when one of them moved, since building it walks
-    /// the whole window.
+    /// The session's revision and the fold `rows` were read at.
     rows_read: Option<(u64, ui_view::FoldState)>,
     /// The folded turns' rows the last read built, which the next reuses.
     feed_cache: ui_view::FeedCache,
-    /// Opened turns whose work is to be read again: a Reset, or a
-    /// reconnect that re-tailed the running turn, dropped what was held of
-    /// it. The app takes them after each frame.
+    /// Opened turns whose work the session is to read, as reading the feed
+    /// found them. The app takes them after each frame.
     owed_reads: Vec<u64>,
-    /// The opened turns the last frame held whole, so losing their work
-    /// without a Reset is seen.
-    whole: std::collections::BTreeSet<u64>,
-    /// The turn running when the last frame was drawn, so its end is seen.
-    running_turn: Option<u64>,
     /// The agent's device by name, as the last frame read it.
     host: Option<String>,
     pub focus: Option<Key>,
@@ -492,8 +483,6 @@ impl ChatView {
             rows_read: None,
             feed_cache: ui_view::FeedCache::default(),
             owed_reads: Vec::new(),
-            whole: std::collections::BTreeSet::new(),
-            running_turn: None,
             host: None,
             focus: None,
             editor: Editor::default(),

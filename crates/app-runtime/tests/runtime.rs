@@ -1568,6 +1568,70 @@ async fn a_feed_chat_sends_a_splice_when_the_running_turn_folds() {
     net.shutdown().await.unwrap();
 }
 
+/// The running turn ending while the reader is in history stays open, so
+/// what they read does not fold away under them: the second turn's answer
+/// is in, the reader scrolls back, and only then does the turn end.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_feed_chat_keeps_the_running_turn_open_when_it_ends_in_history() {
+    let net = Net::start(
+        Topology::new().host("desk").agent(
+            AgentDecl::new("worker", "desk")
+                .kind(FakeKind::Claude)
+                .steps(vec![
+                    text("turn one answer"),
+                    Step::TurnEnd,
+                    explore(),
+                    text("turn two answer"),
+                    Step::WaitFor { path: "end".into() },
+                    Step::TurnEnd,
+                ])
+                .prompt("go"),
+        ),
+    )
+    .await
+    .unwrap();
+    let (runtime, mut host) = open(&net).await;
+    let (chat, mut held) = opened_feed(&runtime, &worker(&net)).await;
+    feed_until(
+        &mut host,
+        &chat,
+        &mut held,
+        "the first turn folded",
+        |chat, _| {
+            chat.frame().caught_up
+                && matches!(chat.frame().phase, PhaseView::Idle)
+                && turn_lines(chat).len() == 1
+        },
+    )
+    .await;
+    chat.send(&Draft::words("again")).await;
+    feed_until(
+        &mut host,
+        &chat,
+        &mut held,
+        "the second turn's answer",
+        |chat, held| says(chat, "turn two answer") && held == chat.keys().as_slice(),
+    )
+    .await;
+
+    chat.follow(false);
+    net.open_gate("end").unwrap();
+    feed_until(
+        &mut host,
+        &chat,
+        &mut held,
+        "the second turn ended open",
+        |chat, held| {
+            turn_lines(chat).len() == 2
+                && turn_lines(chat)[1].open
+                && held == chat.keys().as_slice()
+        },
+    )
+    .await;
+    assert!(says(&chat, "turn two answer"));
+    net.shutdown().await.unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_feed_chat_holds_its_open_turns_across_a_reconnect() {
     let net = Net::start(working()).await.unwrap();

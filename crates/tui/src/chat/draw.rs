@@ -41,13 +41,11 @@ impl ChatView {
         if state.epoch() != self.epoch {
             // A Reset swapped the transcript in: scroll to the newest, the
             // one whole-list reload. Turns the reader had open stay open,
-            // and their work is read again.
+            // and reading the feed again reads their work.
             self.epoch = state.epoch();
             self.follow();
             self.focus = None;
             self.page_asked = None;
-            self.owed_reads.extend(self.fold.turns.iter().copied());
-            self.whole.clear();
         }
         let shown = match &mut self.round {
             Some((_, page)) => Some(page),
@@ -996,59 +994,24 @@ impl ChatView {
         page && (self.page_asked != state.oldest_entry() || self.page_asked.is_none())
     }
 
-    /// Reads the feed as the reader has it folded. Open runs and groups
-    /// are held by their newest members again first, so trimming a run's
-    /// oldest steps never folds it. The running turn ending while the
-    /// reader is in history inside it keeps it open, so what they read
-    /// stays; following the newest row they see it fold.
+    /// Reads the feed as the reader has it folded, when the session or the
+    /// fold moved since the last read: a frame drawn for anything else (a
+    /// scroll, a key typed, the clock) keeps the rows it has, since
+    /// building them walks the whole window. The fold is brought up to the
+    /// session first, and the opened turns whose work it names are owed a
+    /// read.
     fn read_feed(&mut self, state: &SessionState) {
-        ui_view::keep_open_runs(state, &mut self.fold.runs);
-        ui_view::keep_open_runs(state, &mut self.fold.groups);
-        let transcript = state.transcript();
-        let running = transcript.running_turn().map(ui_state::HeldTurn::id);
-        if let Some(ended) = self.running_turn.filter(|turn| Some(*turn) != running)
-            && transcript
-                .turn(ended)
-                .is_some_and(ui_state::HeldTurn::finished)
-            && let Anchor::Top { key, .. } | Anchor::Lead { key, .. } = &self.anchor
-            && transcript
-                .get(key)
-                .is_some_and(|held| held.item.turn == ended)
-        {
-            self.fold.turns.insert(ended);
-        }
-        self.running_turn = running;
-        // A turn that left the window is no longer the reader's to hold.
-        self.fold
-            .turns
-            .retain(|turn| transcript.turn(*turn).is_some());
-        // An opened turn held whole that no longer is lost its work without
-        // a Reset (a reconnect re-tailed the running turn past it, or the
-        // turn ended while the stream was down): read it again, or it would
-        // sit on "loading" until the reader closed and opened it.
-        let whole: std::collections::BTreeSet<u64> = self
-            .fold
-            .turns
-            .iter()
-            .copied()
-            .filter(|turn| transcript.work(*turn) == Some(ui_state::Work::Whole))
-            .collect();
-        self.owed_reads.extend(
-            self.fold
-                .turns
-                .iter()
-                .filter(|turn| self.whole.contains(turn) && !whole.contains(turn)),
-        );
-        self.whole = whole;
         let current = self
             .rows_read
             .as_ref()
             .is_some_and(|(revision, fold)| *revision == state.revision() && *fold == self.fold);
-        if !current {
-            self.rows =
-                layout::Rows::new(ui_view::feed_with(state, &self.fold, &mut self.feed_cache));
-            self.rows_read = Some((state.revision(), self.fold.clone()));
+        if current {
+            return;
         }
+        self.owed_reads
+            .extend(ui_view::settle_fold(state, &mut self.fold));
+        self.rows = layout::Rows::new(ui_view::feed_with(state, &self.fold, &mut self.feed_cache));
+        self.rows_read = Some((state.revision(), self.fold.clone()));
     }
 
     /// The pane beside the chat: a hairline rule down its left edge, then

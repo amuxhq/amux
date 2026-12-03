@@ -302,79 +302,57 @@ impl OpenTurn {
     }
 }
 
-/// How an item stands toward its turn's answer, read from its body.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Reading {
-    /// The agent's words to the person: part of the answer once the kind
-    /// notes it complete.
-    Reply,
-    /// Thinking, or what no client draws: it neither is the answer nor
-    /// ends it.
-    Quiet,
-    /// Anything else: the reply before it is not the turn's last stretch
-    /// if more follows.
-    Other,
+/// Whether an item of the kind numbered `kind`, read from its body, ends
+/// the stretch of reply written before it: anything but the agent's words
+/// to the person, its thinking, and what no client draws. The reply before
+/// it is then not the turn's last stretch if more follows. The test kind
+/// writes Claude's bodies under no kind.
+pub(crate) fn breaks_reply(kind: i32, body: &[u8]) -> bool {
+    match wire::Kind::try_from(kind) {
+        Ok(wire::Kind::Codex) => codex_breaks_reply(body),
+        Ok(wire::Kind::Acp) => acp_breaks_reply(body),
+        _ => claude_breaks_reply(body),
+    }
 }
 
-impl Reading {
-    /// The reading of an item of the kind numbered `kind`. The test kind
-    /// writes Claude's bodies under no kind.
-    pub(crate) fn of(kind: i32, body: &[u8]) -> Self {
-        match wire::Kind::try_from(kind) {
-            Ok(wire::Kind::Codex) => Self::codex(body),
-            Ok(wire::Kind::Acp) => Self::acp(body),
-            _ => Self::claude(body),
-        }
+fn claude_breaks_reply(body: &[u8]) -> bool {
+    use wire::claude_item::Kind;
+    use wire::claude_tool_input::Of;
+    let Ok(item) = wire::ClaudeItem::decode(body) else {
+        return true;
+    };
+    match item.kind {
+        Some(Kind::Message(_) | Kind::Thinking(_)) => false,
+        Some(Kind::Status(status)) => status.status() == wire::ClaudeStatusKind::Compacting,
+        Some(Kind::Tool(tool)) => !matches!(
+            tool.input.as_ref().and_then(|input| input.of.as_ref()),
+            Some(Of::TaskList(_))
+        ),
+        _ => true,
     }
+}
 
-    fn claude(body: &[u8]) -> Self {
-        use wire::claude_item::Kind;
-        use wire::claude_tool_input::Of;
-        let Ok(item) = wire::ClaudeItem::decode(body) else {
-            return Self::Other;
-        };
-        match item.kind {
-            Some(Kind::Message(_)) => Self::Reply,
-            Some(Kind::Thinking(_)) => Self::Quiet,
-            Some(Kind::Status(status)) if status.status() != wire::ClaudeStatusKind::Compacting => {
-                Self::Quiet
-            }
-            Some(Kind::Tool(tool))
-                if matches!(
-                    tool.input.as_ref().and_then(|input| input.of.as_ref()),
-                    Some(Of::TaskList(_))
-                ) =>
-            {
-                Self::Quiet
-            }
-            _ => Self::Other,
-        }
-    }
+fn codex_breaks_reply(body: &[u8]) -> bool {
+    use wire::codex_item::Kind;
+    let Ok(item) = wire::CodexItem::decode(body) else {
+        return true;
+    };
+    !matches!(
+        item.kind,
+        Some(Kind::Message(_) | Kind::Reasoning(_) | Kind::SafetyCheck(_))
+    )
+}
 
-    fn codex(body: &[u8]) -> Self {
-        use wire::codex_item::Kind;
-        let Ok(item) = wire::CodexItem::decode(body) else {
-            return Self::Other;
-        };
-        match item.kind {
-            Some(Kind::Message(_)) => Self::Reply,
-            Some(Kind::Reasoning(_) | Kind::SafetyCheck(_)) => Self::Quiet,
-            _ => Self::Other,
-        }
-    }
-
-    fn acp(body: &[u8]) -> Self {
-        use wire::acp_item::Kind;
-        let Ok(item) = wire::AcpItem::decode(body) else {
-            return Self::Other;
-        };
-        match item.kind {
-            Some(Kind::Message(_)) => Self::Reply,
-            Some(Kind::Thought(_)) => Self::Quiet,
-            // A question tool's call is drawn by its ask's row.
-            Some(Kind::Tool(tool)) if !tool.ask_item_key.is_empty() => Self::Quiet,
-            _ => Self::Other,
-        }
+fn acp_breaks_reply(body: &[u8]) -> bool {
+    use wire::acp_item::Kind;
+    let Ok(item) = wire::AcpItem::decode(body) else {
+        return true;
+    };
+    match item.kind {
+        Some(Kind::Message(_) | Kind::Thought(_)) => false,
+        // A question tool's call is drawn by its ask's row.
+        Some(Kind::Tool(tool)) => tool.ask_item_key.is_empty(),
+        _ => true,
     }
 }
 
@@ -476,7 +454,7 @@ impl TurnCounter {
     /// The stamp of an item under `key` written now that the step does not
     /// already hold: the running turn's id, which takes the key, or 0
     /// between turns and for a key first written between them.
-    pub(crate) fn stamp(&mut self, key: &str, reading: impl FnOnce() -> Reading) -> u64 {
+    pub(crate) fn stamp(&mut self, key: &str, breaks_reply: impl FnOnce() -> bool) -> u64 {
         let Some(turn) = &mut self.current else {
             self.loose.insert(key.to_owned());
             return 0;
@@ -486,7 +464,7 @@ impl TurnCounter {
         }
         if turn.keys.insert(key.to_owned()) {
             turn.first.get_or_insert_with(|| key.to_owned());
-            if reading() == Reading::Other && !turn.answer.is_empty() {
+            if !turn.answer.is_empty() && breaks_reply() {
                 turn.answer_closed = true;
             }
         }
@@ -779,7 +757,7 @@ impl Lane<'_> {
             (Some(turn), _) | (None, Some(turn)) => turn,
             (None, None) => self
                 .turns
-                .stamp(&draft.key, || Reading::of(kind, &draft.body)),
+                .stamp(&draft.key, || breaks_reply(kind, &draft.body)),
         };
         let item = Item {
             key: draft.key,

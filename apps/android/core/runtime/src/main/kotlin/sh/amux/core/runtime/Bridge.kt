@@ -1,16 +1,11 @@
 package sh.amux.core.runtime
 
-import java.util.logging.Level
-import java.util.logging.Logger
 import kotlin.reflect.typeOf
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
 import sh.amux.values.StatelessRequest
-
-@PublishedApi
-internal val bridgeLog: Logger = Logger.getLogger("sh.amux.core.runtime.Bridge")
 
 /** Why the embedded Rust library did not do what it was asked, in its own words. */
 class RuntimeFailure(val description: String) : Exception(description) {
@@ -66,34 +61,6 @@ object Bridge {
             return Result.failure(RuntimeFailure(e.message ?: "the library refused the request"))
         } ?: return Result.failure(RuntimeFailure("the library answered nothing"))
         return decodeAnswer(raw)
-    }
-
-    /**
-     * Decodes a value the library returned. Only a JSON `null` means none;
-     * anything this build cannot read is logged as the bug it is, and the
-     * caller draws what it had.
-     */
-    internal inline fun <reified T> decodeNullable(raw: String): T? {
-        val trimmed = raw.trim()
-        if (trimmed == "null") return null
-        return try {
-            AmuxJson.json.decodeFromString<T>(trimmed)
-        } catch (e: IllegalArgumentException) {
-            unreadable(typeOf<T>().toString(), e)
-            null
-        }
-    }
-
-    @PublishedApi
-    internal fun unreadable(type: String, error: IllegalArgumentException) {
-        bridgeLog.log(Level.WARNING, "the library returned a $type this build cannot read", error)
-    }
-
-    /** Whether an act answered `{"Err": …}`, as every act does once its chat or runtime is gone. */
-    internal fun isErrAnswer(raw: String): Boolean = try {
-        (AmuxJson.json.parseToJsonElement(raw) as? JsonObject)?.containsKey("Err") == true
-    } catch (_: IllegalArgumentException) {
-        false
     }
 
     /**

@@ -95,13 +95,22 @@ act_json)` takes a `RuntimeAct` and returns a ticket, whose answer a later
 moved. An open profile is asked the same way: `amux_profile_request(profile,
 request_json)` takes a `ProfileRequest` and `amux_profile_act(profile,
 act_json)` a `ProfileAct`, whose answer comes after what it moved in the
-fleet. `amux_request(request_json)` takes a `StatelessRequest`, for what
-needs no handle. Every answer is `{"Ok": answer}` or `{"Err": reason}`; each
-case's documentation says what its answer holds. A request that does not read
-as its enum answers `Err` saying why, under its ticket for an act. A request
-on a runtime that has stopped, or a profile closed, answers
-`{"Err":"the runtime has stopped"}`, and an act on one answers ticket 0. A
-null pointer returned means the call itself failed.
+fleet; and so is an open chat, with the review page open on it:
+`amux_session_request(chat, request_json)` takes a `ChatRequest` and
+`amux_session_act(chat, act_json)` a `ChatAct`, whose answer comes after what
+it moved in the chat. `amux_request(request_json)` takes a `StatelessRequest`,
+for what needs no handle. Every answer is `{"Ok": answer}` or
+`{"Err": reason}`; each case's documentation says what its answer holds. A
+request that does not read as its enum answers `Err` saying why, under its
+ticket for an act. A request on a runtime that has stopped, or a profile or
+chat closed, answers `{"Err":"the runtime has stopped"}`, and an act on one
+answers ticket 0. A null pointer returned means the call itself failed.
+
+What carries bytes keeps a call of its own, so the bytes cross as bytes
+rather than as a JSON array of numbers: `amux_session_put_blob` stores an
+attachment's bytes (a ticket answering `{"Ok": BlobRef}`),
+`amux_session_blob` hands them back as `AmuxBytes` once fetched, and
+`amux_profile_submit_report` sends a report with its frozen frame.
 
 The installation's registry, by profile id, is made of acts:
 `CreateProfile`, `DeleteProfile` (the installation keeps at least one),
@@ -184,8 +193,8 @@ the act `ClosePairing`.
 ## Views and deltas
 
 A fleet and a chat each open with the whole of what they show, and then
-hear what moved. The request `FleetOpening` answers a `FleetDelta` with
-home's sections and every host; `amux_session_opening(chat)` a `ChatDelta`
+hear what moved. The profile request `FleetOpening` answers a `FleetDelta`
+with home's sections and every host; the chat request `Opening` a `ChatDelta`
 with every key, the frame, the head ask, the overview, the settings and the
 agents its rows open. No
 step hands over a delta for either before its opening. After it, a step
@@ -208,8 +217,8 @@ by `Splices`: each, top first, takes the rows `removed` out after the row
 sides hold never trade places. `Reload` hands over every id. A delta's
 `rows` are every row inserted and every held row whose content moved, so the
 host reads none as it draws.
-`amux_session_toggle_turn_id(chat, turn)` opens or closes a finished turn by
-the `turn` its line names: the line reads open at once, and a turn whose
+The chat request `ToggleTurn(turn)` opens or closes a finished turn by the
+`turn` its line names: the line reads open at once, and a turn whose
 work this device does not hold is read in behind, its rows spliced in under
 the line as they land; with the agent's host out of reach the line reads
 `unreachable` and the turn stays folded until it is closed and opened again.
@@ -218,8 +227,9 @@ between what opened it and its newest items, as one `EarlierWork` row (id
 `earlier-work:<turn>`, worded "Earlier work"); the same call with the `turn`
 it names opens and closes it as it does a turn's line, the work spliced in
 under the row as it is read.
-`amux_session_toggle_run` and `amux_session_toggle_group` open runs and
-groups of subagent calls, by any of their rows.
+`ToggleRun` and `ToggleGroup` open runs and groups of subagent calls, by any
+of their rows; `RowsFor` reads rows by key, for a row drawn for the first
+time or after a reload.
 
 A row that opens an agent (a subagent's or a child's call) carries its id
 in `opens`; the delta's `agents` says how each such agent stands, from the
@@ -229,21 +239,28 @@ though no row changes. Tapping the row opens that agent's chat with
 
 What a view folds is held in Rust, so a read needs nothing passed in: a chat
 draws the calls of one turn that opened several agents as one row until
-`amux_session_toggle_group` opens it, and draws each run folded to its
-newest step until `amux_session_toggle_run` opens it, and keeps an open run open as it grows, pages in older steps or
-trims its oldest; it folds each finished turn until
-`amux_session_toggle_turn_id` opens it, except one that ends while the reader
-is in history, which stays open; a fleet lists a family's members under its root once
+`ToggleGroup` opens it, and draws each run folded to its newest step until
+`ToggleRun` opens it, and keeps an open run open as it grows, pages in older
+steps or trims its oldest; it folds each finished turn until `ToggleTurn`
+opens it, except one that ends while the reader is in history, which stays
+open; a fleet lists a family's members under its root once
 the request `ToggleFamily` opens it, narrowed by the last `Filter`.
 Each change is handed over by the next step.
 
-The host says where its reader is with `amux_session_follow(chat, following)`:
+The host says where its reader is with the chat request `Follow(following)`:
 false when the reader leaves the newest row, true on the return. In history
 the window stays put, arrivals are held apart and the frame's `arrivals_held`
 says so; the return releases them, or reloads the newest rows when more
 arrived than the window holds.
 
-Other profile requests answer at once: `Card`, `Family`, `SettleWarning`
+Other chat requests answer at once: `KeptDraft` (the draft this device kept
+for the agent), `KeepDraft` (keeps the composer's draft past the chat and the
+app; an empty one is forgotten), `DraftOf` (a queued or sent prompt as the
+draft it came from, for a withdraw or an edit), `Discard` (forgets a
+not-confirmed input), `AttachmentRefusal` (why an attachment would be refused
+before anything of it is stored), `BlobFailed` and `FetchBlob` (whether an
+attachment's fetch failed, and fetching it again). Other profile requests
+answer at once: `Card`, `Family`, `SettleWarning`
 (what settling an agent costs, and so whether to ask first) and
 `SetForeground`, which closes every agent's stream as the app leaves the
 foreground and reopens them on its return. Some requests need
@@ -273,15 +290,15 @@ block is finished, and finished code is kept by content in Rust.
 
 Acts that wait on the agent return a ticket at once (0 when the handle is
 gone), and their JSON result comes back in a later step's answers under it:
-`amux_session_act` (a `ChatAct`: sending a draft, running one that may be
-one of the client's own commands, answering an ask by choice index, by one
-`QuestionResponse` per question or by one `FormValue` per field, replying
-instead, a pick from the settings view, withdrawing, steering or resending a
-prompt, interrupting, stopping a job, switching back, resuming with the
-exited composer's draft and paging older rows; `ChatAct` says what each
-answers), `amux_session_put_blob`, `amux_session_open_overview` (the changed files for
-a `Comparison`, as the agent's host lists them when the overview opens),
-and `amux_profile_act`, whose `ProfileAct` cases are: `HostCatalogue` (what
+`amux_session_act`, whose `ChatAct` cases are sending a draft, running one
+that may be one of the client's own commands, answering an ask by choice
+index, by one `QuestionResponse` per question or by one `FormValue` per
+field, replying instead, a pick from the settings view, withdrawing, steering
+or resending a prompt, interrupting, stopping a job, resuming with the exited
+composer's draft, paging older rows, `OpenOverview` (the changed files for a
+`Comparison`, as the agent's host lists them when the overview opens) and the
+review page's acts below; `amux_session_put_blob`; and `amux_profile_act`,
+whose `ProfileAct` cases are: `HostCatalogue` (what
 a provider offers on a host with no agent running, for the new-agent
 screen), `BeginPair` (a PIN or a pairing link: reaches and authenticates the
 machine, answering its name and fingerprint), `ConfirmPair` and
@@ -299,30 +316,28 @@ workspace, as its host previews it), `Dump` (the one dump, saved or sent),
 `amux_profile_submit_report` writes the report around that dump and sends
 it, answering a `ReportSent`; it is a call of its own because the frozen
 frame crosses as bytes, as an attachment's do.
-`amux_session_discard` forgets a not-confirmed input at once.
 
 ## The review page
 
-`amux_review_*` act on the review page open on an `AmuxChat`, which needs
-the reviews experiment on the agent's host. `amux_review_open(chat,
-base_branch, refresh)` opens it, or opens it again (`base_branch` picks the
-base anew, `refresh` takes a snapshot even with drafts); from then the
-chat's deltas carry the page whole (`review`) whenever it moved, until
-`amux_review_close`. The app draws it as handed: `amux_review_files(chat,
-paths)` fetches the bodies the page lists in `to_fetch` (null for all of
-them), `amux_review_context(chat, ask)` loads a gap's `ReviewContextAsk`,
-and `amux_review_edit(chat, changes)` makes a JSON array of
+The review page open on an `AmuxChat`, which needs the reviews experiment on
+the agent's host, is asked through the chat's own calls. The act
+`OpenReview { base_branch, refresh }` opens it, or opens it again
+(`base_branch` picks the base anew, `refresh` takes a snapshot even with
+drafts); from then the chat's deltas carry the page whole (`review`)
+whenever it moved, until the request `CloseReview`. The app draws it as
+handed: the act `ReviewFiles(paths)` fetches the bodies the page lists in
+`to_fetch` (all of them when `paths` is empty), `ReviewContext(ask)` loads a
+gap's `ReviewContextAsk`, and `EditReview(changes)` makes a list of
 `ReviewChange`s all or none, with no page open too, as the chip's ✕ does.
-Those return tickets answered with a `ReviewOutcome`; `amux_review_round(
-chat, sent)` returns one answered with the `ReviewPage` of the round a sent
-review closed, or null once the host no longer holds it. Three return at
-once: `amux_review_choose(chat, choice)` takes a `ReviewChoice` (a view, a
-file folded or opened, an outdated comment opened or folded),
-`amux_review_page(chat)` answers the open page, and
-`amux_review_anchor(chat, from, to)` the `ReviewAnchor` a selection of the
-last page's rows comments on, or null for one with no line or across
-files. The composer's chip comes with the chat's frame (`review_chip`), and
-a send with it is the `SendWithReview` act.
+Those answer a `ReviewOutcome`; `ReviewRound(sent)` answers the `ReviewPage`
+of the round a sent review closed, by the `SentReviewRef` its attachment
+draws with, or null once the host no longer holds it. Three are requests
+that answer at once: `ChooseInReview(choice)` takes a `ReviewChoice` (a
+view, a file folded or opened, an outdated comment opened or folded),
+`ReviewPage` answers the open page, and `ReviewAnchor { from, to }` the
+`ReviewAnchor` a selection of the last page's rows comments on, or null for
+one with no line or across files. The composer's chip comes with the chat's
+frame (`review_chip`), and a send with it is the `SendWithReview` act.
 
 ## Ownership
 

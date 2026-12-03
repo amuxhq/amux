@@ -273,23 +273,22 @@ Swift and Kotlin like every other value, so an app builds a case, sends it
 through its one call and decodes the answer as the type the case names:
 `request(_:as:)` and `act(_:as:)` in Swift, `request<T>` and `act<T>` in
 Kotlin. A new operation is a new case and its arm in `app-bridge`; the C
-exports, the JNI functions and the apps' bridge code stay as they are. The
-runtime (`RuntimeRequest`, `RuntimeAct`), an open profile and its fleet
-(`ProfileRequest`, `ProfileAct`) and what needs no handle are asked this way,
-and a chat's acts are `ChatAct`s; the rest of the session and review calls are
-still one function each. What is not a question and its answer keeps a call
-of its own: starting, attaching and stopping, the wake descriptor and the
-step, opening and closing a handle and the ids deltas name it by, bytes in
-and out (an attachment's, and a report's frozen frame), and freeing what the
-library handed out.
+exports, the JNI functions and the apps' bridge code stay as they are. Every
+handle is asked this way: the runtime (`RuntimeRequest`, `RuntimeAct`), an
+open profile and its fleet (`ProfileRequest`, `ProfileAct`), an open chat and
+the review page open on it (`ChatRequest`, `ChatAct`), and what needs no
+handle. What is not a question and its answer keeps a call of its own:
+starting, attaching and stopping, the wake descriptor and the step, opening
+and closing a handle and the ids deltas name it by, bytes in and out (an
+attachment's, and a report's frozen frame), the version and the byte count,
+and freeing what the library handed out.
 
 | Family | Handle | What it covers |
 | --- | --- | --- |
 | `amux_request` | none | `StatelessRequest`: the shared rules applied to values the app holds (an agent's name, a new agent's pickers, a form's problems, matching commands, what a paste becomes, the attachment limit, coloured code, the next setup step), and a desktop app's first request, which finds amux, installs the app's copy or a checked download when it is missing, and starts it ([the installer](../crates/installer/src/lib.rs)), and the Mac app's update check; those two block |
 | `amux_runtime_*` | `AmuxRuntime` | The installation: start (hosted) or attach (a daemon on this machine) and stop, the wake descriptor and the step, lifecycle inputs (foreground, background, suspending, network changed), the profile list; `amux_runtime_request` takes a `RuntimeRequest` (source policy, discovered machines, product analytics: the setting and the app's own events, cancelling a sign-in) and `amux_runtime_act` a `RuntimeAct` (the registry: create, delete, bind, sign in and out; bearers, the host id, notifications, entitlement refresh, which profiles trust a host, the installation's settings, a web sign-in link) |
 | `amux_profile_*` | `AmuxProfile` | One profile open on screen and its fleet: open, close and the number its deltas name it by; `amux_profile_request` takes a `ProfileRequest` (the fleet whole, cards, family headers and what settling costs, the filter and folded families, the foreground, following setting up) and `amux_profile_act` a `ProfileAct` (pairing and the pairing window, the roster, sign-in offers, setting up, creating agents, where a host offers to start one and pinning its folders, a host's catalogue, renaming, settling and deleting agents and the host's delete warning, the dump); `amux_profile_submit_report` sends a report with its frozen frame as bytes |
-| `amux_session_*` | `AmuxChat` | One open chat: keys and rows by key, the ask card, overview, settings and frame, taking changes; sending, answering, withdrawing, interrupting, resuming, paging and blobs; the composer's review chip comes with the frame, and a send with it is an act |
-| `amux_review_*` | `AmuxChat` | The review page open on a chat: open (or open again, picking the base or refreshing), fetching file bodies, more context, edits made all or none, choosing a view or folding, the page as it is now, the anchor a selection of rows comments on, closing it, and opening a sent review's round; the page itself moves in the chat's deltas |
+| `amux_session_*` | `AmuxChat` | One open chat: open, close and the number its deltas name it by; `amux_session_request` takes a `ChatRequest` (the chat whole, rows by key, folding runs, groups and turns, where the reader is, the kept draft and a prompt's draft, forgetting an input, an attachment's refusal, a failed fetch and fetching again, and on the review page open on the chat: a choice, the page as it is now, the anchor a selection of rows comments on, closing it) and `amux_session_act` a `ChatAct` (sending, commands, answering asks, settings, withdrawing, steering and resending, interrupting, stopping a job, resuming, paging, the overview's files, and the review page: opening it, fetching file bodies, more context, edits made all or none, a sent review's round); `amux_session_put_blob` and `amux_session_blob` carry an attachment's bytes. The page itself moves in the chat's deltas, and the composer's review chip comes with the frame |
 
 The lifecycle nests: start the runtime, open a profile, open chats on it;
 close every chat before its profile and every profile before stopping the

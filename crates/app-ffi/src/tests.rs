@@ -10,8 +10,8 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use app_runtime::values::{
-    ActOutcome, CommandOutcome, PageOutcome, ProfileAct, ProfileRequest, RuntimeAct,
-    RuntimeRequest, StatelessRequest,
+    ActOutcome, ChatAct, ChatRequest, CommandOutcome, PageOutcome, ProfileAct, ProfileRequest,
+    ReviewChange, ReviewOutcome, RuntimeAct, RuntimeRequest, StatelessRequest,
 };
 use net_harness::{AgentDecl, FakeKind, HostDecl, Net, Topology};
 use node::SourcePolicy;
@@ -139,10 +139,17 @@ fn profile_act(profile: *const AmuxProfile, act: impl serde::Serialize) -> u64 {
     unsafe { amux_profile_act(profile, act.as_ptr()) }
 }
 
-/// Starts a `ChatAct` on an open chat.
-fn chat_act(chat: *const AmuxChat, act: Value) -> u64 {
-    let act = c(&act.to_string());
-    // SAFETY: the chat is open; the string lives for the call.
+/// Answers a request on an open chat, as `amux_session_request` does.
+fn chat_request(chat: *const AmuxChat, request: impl serde::Serialize) -> Value {
+    let request = c(&serde_json::to_string(&request).unwrap());
+    // SAFETY: the chat is open or null; the string lives for the call.
+    take(unsafe { amux_session_request(chat, request.as_ptr()) })
+}
+
+/// Starts an act on an open chat, as `amux_session_act` does.
+fn chat_act(chat: *const AmuxChat, act: impl serde::Serialize) -> u64 {
+    let act = c(&serde_json::to_string(&act).unwrap());
+    // SAFETY: the chat is open or null; the string lives for the call.
     unsafe { amux_session_act(chat, act.as_ptr()) }
 }
 
@@ -383,8 +390,7 @@ impl Phone {
         }
         // SAFETY: the chat is open.
         let (fleet, id) = unsafe { (amux_profile_fleet_id(profile), amux_session_id(chat)) };
-        // SAFETY: as above.
-        let opening = take(unsafe { amux_session_opening(chat) });
+        let opening = chat_request(chat, ChatRequest::Opening)["Ok"].clone();
         self.seen
             .borrow_mut()
             .chats
@@ -869,8 +875,10 @@ fn the_phone_pairs_opens_a_chat_answers_its_asks_and_pages_through_the_c_abi() {
         phone.chat(feed, |held| held.keys.iter().any(|key| key == line))
     });
     let folded = phone.chat(feed, |held| held.keys.clone());
-    // SAFETY: the chat is open.
-    unsafe { amux_session_toggle_turn_id(feed, 2) };
+    assert_eq!(
+        chat_request(feed, ChatRequest::ToggleTurn(2)),
+        json!({"Ok": null})
+    );
     phone.until("the turn's work under its line", || {
         phone.chat(feed, |held| held.keys.len() > folded.len())
     });
@@ -1363,8 +1371,9 @@ fn malformed_calls_are_refused_rather_than_crashing() {
     unsafe { amux_string_free(error) };
 }
 
-fn outcome<T: serde::de::DeserializeOwned>(value: Value) -> T {
-    serde_json::from_value(value).unwrap()
+/// An act's answer, as `{"Ok": T}`.
+fn outcome<T: serde::de::DeserializeOwned>(answer: Value) -> T {
+    serde_json::from_value(answer["Ok"].clone()).unwrap_or_else(|error| panic!("{answer}: {error}"))
 }
 
 /// What the loop's shape promises: the cores step on the app's queue and
@@ -1566,58 +1575,71 @@ fn the_review_page_moves_with_the_chats_deltas_through_the_c_abi() {
         phone.chat(chat, |mirror| mirror.frame["review_chip"].is_null()),
         "the row has no review"
     );
-    // SAFETY: the chat is open.
-    assert_eq!(take(unsafe { amux_review_page(chat) }), Value::Null);
+    assert_eq!(
+        chat_request(chat, ChatRequest::ReviewPage),
+        json!({"Ok": null})
+    );
     // With no page open there is nothing to fetch or to draw.
-    // SAFETY: the chat is open.
-    phone.started(unsafe { amux_review_files(chat, std::ptr::null()) });
-    assert!(phone.result()["Failed"].is_string());
-    // SAFETY: the chat is open.
-    assert_eq!(take(unsafe { amux_review_anchor(chat, 0, 0) }), Value::Null);
+    phone.started(chat_act(chat, ChatAct::ReviewFiles(Vec::new())));
+    assert!(matches!(
+        outcome::<ReviewOutcome>(phone.result()),
+        ReviewOutcome::Failed(_)
+    ));
+    assert_eq!(
+        chat_request(chat, ChatRequest::ReviewAnchor { from: 0, to: 0 }),
+        json!({"Ok": null})
+    );
 
     // The desk runs no reviews: the page says so, from the chat's deltas,
     // and before the open's answer.
-    // SAFETY: the chat is open.
-    phone.started(unsafe { amux_review_open(chat, std::ptr::null(), false) });
-    assert_eq!(phone.result(), json!("Unavailable"));
+    phone.started(chat_act(
+        chat,
+        ChatAct::OpenReview {
+            base_branch: None,
+            refresh: false,
+        },
+    ));
+    assert_eq!(
+        outcome::<ReviewOutcome>(phone.result()),
+        ReviewOutcome::Unavailable
+    );
     let page = phone.chat(chat, |mirror| mirror.review.clone());
     assert_eq!(page["banners"], json!(["NotOffered"]), "{page}");
     assert_eq!(page["opening"], false);
-    // SAFETY: the chat is open.
-    assert_eq!(take(unsafe { amux_review_page(chat) }), page);
-    // SAFETY: the chat is open.
-    assert_eq!(take(unsafe { amux_review_anchor(chat, 0, 3) }), Value::Null);
-    let choice = c(&json!({"View": "All"}).to_string());
-    // SAFETY: the chat is open; the string lives for the call.
-    unsafe { amux_review_choose(chat, choice.as_ptr()) };
-    // SAFETY: the chat is open; the string lives for the call.
-    unsafe { amux_review_choose(chat, c"not json".as_ptr()) };
-    let discard = c(&json!(["DiscardDrafts"]).to_string());
-    // SAFETY: the chat is open; the string lives for the call.
-    phone.started(unsafe { amux_review_edit(chat, discard.as_ptr()) });
-    assert_eq!(phone.result(), json!("Unavailable"));
-    // SAFETY: the chat is open; the string lives for the call.
-    phone.started(unsafe { amux_review_edit(chat, c"[\"Nonsense\"]".as_ptr()) });
-    assert!(phone.result()["Failed"].is_string());
-    // SAFETY: the chat is open; the string lives for the call.
-    phone.started(unsafe { amux_review_context(chat, c"{}".as_ptr()) });
-    assert!(phone.result()["Failed"].is_string());
+    assert_eq!(chat_request(chat, ChatRequest::ReviewPage)["Ok"], page);
+    assert_eq!(
+        chat_request(chat, ChatRequest::ReviewAnchor { from: 0, to: 3 }),
+        json!({"Ok": null})
+    );
+    let choice = json!({"ChooseInReview": {"View": "All"}});
+    assert_eq!(chat_request(chat, choice), json!({"Ok": null}));
+    let refused = chat_request(chat, json!({"ChooseInReview": "not a choice"}));
+    assert!(refused["Err"].is_string(), "{refused}");
+    phone.started(chat_act(
+        chat,
+        ChatAct::EditReview(vec![ReviewChange::DiscardDrafts]),
+    ));
+    assert_eq!(
+        outcome::<ReviewOutcome>(phone.result()),
+        ReviewOutcome::Unavailable
+    );
+    phone.started(chat_act(chat, json!({"EditReview": ["Nonsense"]})));
+    let refused = phone.result();
+    let reason = refused["Err"].as_str().expect("refused");
+    assert!(
+        reason.starts_with("the request is not a ChatAct"),
+        "{reason}"
+    );
+    phone.started(chat_act(chat, json!({"ReviewContext": {}})));
+    assert!(phone.result()["Err"].is_string());
 
     // A sent review's round opens apart from the page; a host with no
     // reviews holds no round, so the chip shows its text.
-    let sent = c(&json!({
-        "review_id": [1, 2],
-        "round": 1,
-        "snapshot": "5".repeat(40),
-        "comments": [{"id": [3], "revision": 1}],
-    })
-    .to_string());
-    // SAFETY: the chat is open; the string lives for the call.
-    phone.started(unsafe { amux_review_round(chat, sent.as_ptr()) });
-    assert_eq!(phone.result(), Value::Null);
-    // SAFETY: the chat is open; the string lives for the call.
-    phone.started(unsafe { amux_review_round(chat, c"{}".as_ptr()) });
-    assert_eq!(phone.result(), Value::Null);
+    phone.started(chat_act(
+        chat,
+        json!({"ReviewRound": {"review_id": [1, 2], "round": 1, "input_id": [3]}}),
+    ));
+    assert_eq!(phone.result(), json!({"Ok": null}));
     assert_eq!(
         phone.chat(chat, |mirror| mirror.review.clone()),
         page,
@@ -1636,10 +1658,14 @@ fn the_review_page_moves_with_the_chats_deltas_through_the_c_abi() {
             .is_some_and(Vec::is_empty)
     }));
 
-    // SAFETY: the chat is open.
-    unsafe { amux_review_close(chat) };
-    // SAFETY: the chat is open.
-    assert_eq!(take(unsafe { amux_review_page(chat) }), Value::Null);
+    assert_eq!(
+        chat_request(chat, ChatRequest::CloseReview),
+        json!({"Ok": null})
+    );
+    assert_eq!(
+        chat_request(chat, ChatRequest::ReviewPage),
+        json!({"Ok": null})
+    );
     // SAFETY: the chat is open, and closed once.
     unsafe { amux_session_close(chat) };
     assert_eq!(CAUGHT.with(std::cell::Cell::get), 0, "a call panicked");
@@ -1649,38 +1675,31 @@ fn the_review_page_moves_with_the_chats_deltas_through_the_c_abi() {
 
 #[test]
 fn null_handles_read_as_nothing_and_null_results_free_as_nothing() {
-    // SAFETY: a null chat reads as nothing.
-    assert!(unsafe { amux_session_opening(std::ptr::null()) }.is_null());
-    // SAFETY: a null chat ignores what it is told.
-    unsafe { amux_session_toggle_run(std::ptr::null(), c"k".as_ptr()) };
-    // SAFETY: as above.
-    unsafe { amux_session_toggle_turn_id(std::ptr::null(), 1) };
-    // SAFETY: as above.
+    // A null chat answers that it is gone, and starts no act.
+    for request in [
+        ChatRequest::Opening,
+        ChatRequest::ToggleRun("k".into()),
+        ChatRequest::ToggleTurn(1),
+        ChatRequest::ReviewPage,
+        ChatRequest::CloseReview,
+    ] {
+        let gone = chat_request(std::ptr::null(), request);
+        assert_eq!(gone["Err"], "the runtime has stopped", "{gone}");
+    }
+    assert_eq!(chat_act(std::ptr::null(), ChatAct::Interrupt), 0);
+    assert_eq!(
+        chat_act(
+            std::ptr::null(),
+            ChatAct::OpenReview {
+                base_branch: None,
+                refresh: false
+            }
+        ),
+        0
+    );
+    // SAFETY: a null chat has no bytes.
     let blob = unsafe { amux_session_blob(std::ptr::null(), c"[1]".as_ptr()) };
     assert!(blob.data.is_null() && blob.len == 0);
-    // SAFETY: a null chat has no review page.
-    assert!(unsafe { amux_review_page(std::ptr::null()) }.is_null());
-    // SAFETY: as above.
-    assert!(unsafe { amux_review_anchor(std::ptr::null(), 0, 0) }.is_null());
-    // SAFETY: as above.
-    unsafe { amux_review_choose(std::ptr::null(), c"{\"View\":\"All\"}".as_ptr()) };
-    // SAFETY: as above.
-    unsafe { amux_review_close(std::ptr::null()) };
-    // SAFETY: a null chat starts no act.
-    assert_eq!(
-        unsafe { amux_review_open(std::ptr::null(), std::ptr::null(), false) },
-        0
-    );
-    // SAFETY: as above.
-    assert_eq!(
-        unsafe { amux_review_files(std::ptr::null(), std::ptr::null()) },
-        0
-    );
-    // SAFETY: as above.
-    assert_eq!(
-        unsafe { amux_review_round(std::ptr::null(), c"{}".as_ptr()) },
-        0
-    );
     // A null profile answers that it is gone, and starts no act.
     let gone = profile_request(std::ptr::null(), ProfileRequest::SetForeground(false));
     assert!(gone["Err"].is_string(), "{gone}");

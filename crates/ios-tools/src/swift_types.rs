@@ -118,6 +118,7 @@ pub fn definitions() -> Map<String, Value> {
         wire::Catalogue,
         app_runtime::values::Directories,
         app_runtime::values::AgentAct,
+        app_runtime::values::ChatRequest,
         app_runtime::values::ChatAct,
         app_runtime::values::StatelessRequest,
         app_runtime::values::RuntimeRequest,

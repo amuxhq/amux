@@ -101,61 +101,19 @@ object NativeBridge {
 
     @JvmStatic external fun sessionClose(handle: Long)
 
-    @JvmStatic external fun sessionOpening(handle: Long): String?
+    /**
+     * A `ChatRequest` as JSON, answered at once as `{"Ok": answer}` or
+     * `{"Err": reason}`.
+     */
+    @JvmStatic external fun sessionRequest(handle: Long, requestJson: String): String?
 
-    @JvmStatic external fun sessionFollow(handle: Long, following: Boolean)
-
-    @JvmStatic external fun sessionKeptDraft(handle: Long): String?
-
-    @JvmStatic external fun sessionAttachmentRefusal(handle: Long, name: String, mime: String, size: Long): String?
-
-    @JvmStatic external fun sessionKeepDraft(handle: Long, draftJson: String)
-
-    @JvmStatic external fun sessionRowsFor(handle: Long, keysJson: String): String?
-
-    @JvmStatic external fun sessionToggleRun(handle: Long, member: String)
-
-    @JvmStatic external fun sessionToggleGroup(handle: Long, member: String)
-
-    @JvmStatic external fun sessionToggleTurn(handle: Long, turn: Long)
-
+    /**
+     * Starts a `ChatAct` given as JSON; its answer arrives in a later step
+     * under the ticket returned. Ticket `0` means the chat has closed.
+     */
     @JvmStatic external fun sessionAct(handle: Long, actJson: String): Long
 
-    @JvmStatic external fun sessionDraftOf(handle: Long, inputIdJson: String): String?
-
-    @JvmStatic external fun sessionDiscard(handle: Long, inputIdJson: String)
-
-    @JvmStatic external fun sessionOpenOverview(handle: Long, comparisonJson: String): Long
-
-    // --- the review page open on a chat -------------------------------------
-
-    /** Opens the agent's review page on the chat; the ticket answers a `ReviewOutcome`. */
-    @JvmStatic external fun reviewOpen(handle: Long, baseBranch: String?, refresh: Boolean): Long
-
-    /** Opens a sent review's round by its `SentReviewRef`; the ticket answers a `ReviewPage` or null. */
-    @JvmStatic external fun reviewRound(handle: Long, sentJson: String): Long
-
-    /** Fetches file bodies (`[String]` as JSON, or null for every file in `to_fetch`). */
-    @JvmStatic external fun reviewFiles(handle: Long, pathsJson: String?): Long
-
-    /** Loads more context for a gap's `ReviewContextAsk`. */
-    @JvmStatic external fun reviewContext(handle: Long, askJson: String): Long
-
-    /** Changes the review at the agent's host: `[ReviewChange]`, all or none. */
-    @JvmStatic external fun reviewEdit(handle: Long, changesJson: String): Long
-
-    /** Takes a `ReviewChoice`; the next step hands over the page drawn so. */
-    @JvmStatic external fun reviewChoose(handle: Long, choiceJson: String)
-
-    /** The open review page as a `ReviewPage`, or JSON null with none open. */
-    @JvmStatic external fun reviewPage(handle: Long): String?
-
-    /** The `ReviewAnchor` a selection of the last page's rows comments on, or JSON null. */
-    @JvmStatic external fun reviewAnchor(handle: Long, from: Int, to: Int): String?
-
-    /** Closes the review page open on the chat. */
-    @JvmStatic external fun reviewClose(handle: Long)
-
+    /** Stores an attachment's bytes; they cross as bytes, so it is not a `ChatAct`. */
     @JvmStatic external fun sessionPutBlob(
         handle: Long,
         bytes: ByteArray,
@@ -163,9 +121,6 @@ object NativeBridge {
         mime: String,
     ): Long
 
+    /** An attachment's bytes once fetched; they cross as bytes, so it is not a `ChatRequest`. */
     @JvmStatic external fun sessionBlob(handle: Long, hashJson: String): ByteArray?
-
-    @JvmStatic external fun sessionBlobFailed(handle: Long, hashJson: String): Boolean
-
-    @JvmStatic external fun sessionFetchBlob(handle: Long, hashJson: String)
 }

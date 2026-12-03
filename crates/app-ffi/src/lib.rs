@@ -17,10 +17,6 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 pub use app_bridge::{EdgeOverrides, Lifecycle, ProfileId, StartConfig};
 
-mod review;
-
-pub use review::*;
-
 // The tests drive real agent processes and watch the wake descriptor as
 // the iOS app's run loop does.
 // Unix only by nature: the phone's bridge, whose wake is a descriptor (poll)
@@ -614,249 +610,46 @@ pub unsafe extern "C" fn amux_session_close(chat: *mut AmuxChat) {
     }
 }
 
-/// The chat whole as a `ChatDelta`, for the app's model opening on it:
-/// every key, the frame and the views around it. No step hands over a
-/// delta of the chat before this; every one after says what moved since.
+/// Answers a `ChatRequest` as JSON at once: `{"Ok": answer}` or
+/// `{"Err": reason}`, each case's answer as the request names it. The
+/// chat's opening, its rows by key, what it folds, where the reader is,
+/// drafts and the review page open on it are asked this way. The caller
+/// frees the answer.
 ///
 /// # Safety
-/// `chat` is from `amux_session_open`.
+/// `chat` is null or from `amux_session_open`; `request` is a
+/// NUL-terminated string.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_session_opening(chat: *const AmuxChat) -> *mut c_char {
-    guard(std::ptr::null_mut(), || {
-        // SAFETY: the caller's contract.
-        let Some(open) = (unsafe { held_chat(chat) }) else {
-            return std::ptr::null_mut();
-        };
-        into_c_string(open.0.opening())
-    })
-}
-
-/// Tells the chat whether the reader is at the newest row (true) or has
-/// scrolled into history (false). A chat opens following.
-///
-/// # Safety
-/// `chat` is from `amux_session_open`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_session_follow(chat: *const AmuxChat, following: bool) {
-    guard((), || {
-        // SAFETY: the caller's contract.
-        if let Some(open) = unsafe { held_chat(chat) } {
-            open.0.follow(following);
-        }
-    });
-}
-
-/// The `Draft` this device kept for the agent when the chat opened, or
-/// null JSON.
-///
-/// # Safety
-/// `chat` is from `amux_session_open`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_session_kept_draft(chat: *const AmuxChat) -> *mut c_char {
-    guard(std::ptr::null_mut(), || {
-        // SAFETY: the caller's contract.
-        let Some(open) = (unsafe { held_chat(chat) }) else {
-            return std::ptr::null_mut();
-        };
-        into_c_string(open.0.kept_draft())
-    })
-}
-
-/// Keeps a `Draft`, as JSON, with this device's daemon as it now stands,
-/// so it outlives the chat and the app; an empty one is forgotten.
-///
-/// # Safety
-/// `chat` is from `amux_session_open`; `draft` is a NUL-terminated string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_session_keep_draft(chat: *const AmuxChat, draft: *const c_char) {
-    guard((), || {
-        // SAFETY: the caller's contract.
-        if let Some(open) = unsafe { held_chat(chat) } {
-            // SAFETY: the caller's contract.
-            open.0.keep_draft(unsafe { text(draft) });
-        }
-    });
-}
-
-/// `[Row]` for these keys (a JSON array of strings), in order, skipping
-/// keys not held, each run folded to its newest step unless
-/// `amux_session_toggle_run` opened it: for a row drawn for the first
-/// time, or after a reload.
-///
-/// # Safety
-/// `chat` is from `amux_session_open`; `keys` is NUL-terminated or null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_session_rows_for(
+pub unsafe extern "C" fn amux_session_request(
     chat: *const AmuxChat,
-    keys: *const c_char,
+    request: *const c_char,
 ) -> *mut c_char {
-    guard(std::ptr::null_mut(), || {
-        // SAFETY: the caller's contract.
-        let Some(open) = (unsafe { held_chat(chat) }) else {
-            return std::ptr::null_mut();
-        };
-        // SAFETY: the caller's contract.
-        into_c_string(open.0.rows_for(unsafe { text(keys) }))
-    })
+    // SAFETY: the caller's contract.
+    unsafe {
+        request_on(held_chat(chat), request, |chat, request| {
+            chat.0.request(request)
+        })
+    }
 }
 
-/// Opens or closes the run the row `member` belongs to; the next step
-/// hands over its rows drawn so. The chat keeps an open run open as it
-/// grows, older steps page in, or the window trims it.
+/// Starts a `ChatAct` given as JSON and answers its ticket at once (0 for
+/// no chat); a later `amux_runtime_step` hands over its `{"Ok": answer}` or
+/// `{"Err": reason}` under the ticket, after what it moved in the chat.
+/// Sending, answering asks, the queue, paging, the overview and the review
+/// page's acts are asked this way.
 ///
 /// # Safety
-/// `chat` is from `amux_session_open`; `member` is NUL-terminated or null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_session_toggle_run(chat: *const AmuxChat, member: *const c_char) {
-    guard((), || {
-        // SAFETY: the caller's contract.
-        if let Some(open) = unsafe { held_chat(chat) } {
-            // SAFETY: the caller's contract.
-            let member = unsafe { text(member) }.unwrap_or_default();
-            open.0.toggle_run(member);
-        }
-    });
-}
-
-/// Opens or closes the group of calls that opened agents the row `member`
-/// belongs to ("3 subagents"); the next step hands over its rows drawn so.
-/// Opening a row's agent is a separate gesture: `amux_session_open` on the
-/// agent the delta's `agents` names for the row's `opens`.
-///
-/// # Safety
-/// `chat` is from `amux_session_open`; `member` is NUL-terminated or null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_session_toggle_group(chat: *const AmuxChat, member: *const c_char) {
-    guard((), || {
-        // SAFETY: the caller's contract.
-        if let Some(open) = unsafe { held_chat(chat) } {
-            // SAFETY: the caller's contract.
-            let member = unsafe { text(member) }.unwrap_or_default();
-            open.0.toggle_group(member);
-        }
-    });
-}
-
-/// Opens or closes a finished turn by its id, as its `TurnLine` row names
-/// it: the line reads open at once, and a turn whose work is not held is
-/// read in behind, its rows spliced in under the line in later steps.
-///
-/// # Safety
-/// `chat` is from `amux_session_open`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_session_toggle_turn_id(chat: *const AmuxChat, turn: u64) {
-    guard((), || {
-        // SAFETY: the caller's contract.
-        if let Some(open) = unsafe { held_chat(chat) } {
-            open.0.toggle_turn_id(turn);
-        }
-    });
-}
-
-/// Starts a `ChatAct`, as JSON, on the chat; the ticket answers what the
-/// act says it answers.
-///
-/// # Safety
-/// `chat` is from `amux_session_open`; `act` is a NUL-terminated string.
+/// `chat` is null or from `amux_session_open`; `act` is a NUL-terminated
+/// string.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn amux_session_act(chat: *const AmuxChat, act: *const c_char) -> u64 {
-    guard(0, || {
-        // SAFETY: the caller's contract.
-        let Some(open) = (unsafe { held_chat(chat) }) else {
-            return 0;
-        };
-        // SAFETY: the caller's contract.
-        open.0.act(unsafe { text(act) })
-    })
-}
-
-/// A queued or sent prompt as the `Draft` it came from, its words and every
-/// attachment whole, or null JSON: what a withdraw or an edit puts back in
-/// the composer.
-///
-/// # Safety
-/// `chat` is from `amux_session_open`; `input_id` is a NUL-terminated JSON
-/// byte array.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_session_draft_of(
-    chat: *const AmuxChat,
-    input_id: *const c_char,
-) -> *mut c_char {
-    guard(std::ptr::null_mut(), || {
-        // SAFETY: the caller's contract.
-        let Some(open) = (unsafe { held_chat(chat) }) else {
-            return std::ptr::null_mut();
-        };
-        // SAFETY: the caller's contract.
-        into_c_string(open.0.draft_of(unsafe { text(input_id) }))
-    })
-}
-
-/// Forgets a not-confirmed input.
-///
-/// # Safety
-/// `chat` is from `amux_session_open`; `input_id` is a NUL-terminated JSON
-/// byte array.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_session_discard(chat: *const AmuxChat, input_id: *const c_char) {
-    guard((), || {
-        // SAFETY: the caller's contract.
-        if let Some(open) = unsafe { held_chat(chat) } {
-            // SAFETY: the caller's contract.
-            open.0.discard(unsafe { text(input_id) });
-        }
-    });
-}
-
-/// Asks the agent's host which files changed for `comparison` (a JSON
-/// `Comparison`), as the overview opens; the ticket answers
-/// `{"Ok": Overview}` or `{"Err": ..}`.
-///
-/// # Safety
-/// `chat` is from `amux_session_open`; `comparison` is a C string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_session_open_overview(
-    chat: *const AmuxChat,
-    comparison: *const c_char,
-) -> u64 {
-    guard(0, || {
-        // SAFETY: the caller's contract.
-        let Some(open) = (unsafe { held_chat(chat) }) else {
-            return 0;
-        };
-        // SAFETY: the caller's contract.
-        open.0.open_overview(unsafe { text(comparison) })
-    })
-}
-
-/// Why an attachment of `size` bytes would be refused before anything of
-/// it is read or stored, as a JSON string naming the file; JSON `null` when
-/// it may go.
-///
-/// # Safety
-/// `chat` is from `amux_session_open`; the strings are NUL-terminated.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_session_attachment_refusal(
-    chat: *const AmuxChat,
-    name: *const c_char,
-    mime: *const c_char,
-    size: u64,
-) -> *mut c_char {
-    guard(std::ptr::null_mut(), || {
-        // SAFETY: the caller's contract.
-        let Some(open) = (unsafe { held_chat(chat) }) else {
-            return std::ptr::null_mut();
-        };
-        // SAFETY: the caller's contract.
-        let name = unsafe { text(name) }.unwrap_or_default();
-        // SAFETY: the caller's contract.
-        let mime = unsafe { text(mime) }.unwrap_or_default();
-        into_c_string(open.0.attachment_refusal(name, mime, size))
-    })
+    // SAFETY: the caller's contract.
+    unsafe { act_on(held_chat(chat), act, |chat, act| chat.0.act(act)) }
 }
 
 /// Stores bytes to attach to a prompt; the ticket answers
-/// `{"Ok": BlobRef}` or `{"Err": ..}`.
+/// `{"Ok": BlobRef}` or `{"Err": ..}`. Its own call rather than a
+/// `ChatAct`, because the bytes cross as bytes.
 ///
 /// # Safety
 /// `chat` is from `amux_session_open`; `data` points to `len` bytes; the
@@ -890,7 +683,8 @@ pub unsafe extern "C" fn amux_session_put_blob(
 
 /// An attachment's bytes, by its hash as a JSON byte array, once fetched.
 /// Empty until then: asking starts the fetch, and the rows that show it
-/// change when it lands.
+/// change when it lands. Its own call rather than a `ChatRequest`, because
+/// the bytes cross as bytes.
 ///
 /// # Safety
 /// `chat` is from `amux_session_open`; `hash` is a NUL-terminated string.
@@ -910,41 +704,6 @@ pub unsafe extern "C" fn amux_session_blob(
             None => AmuxBytes::empty(),
         }
     })
-}
-
-/// Whether fetching an attachment's bytes failed, by its hash as a JSON byte
-/// array.
-///
-/// # Safety
-/// `chat` is from `amux_session_open`; `hash` is a NUL-terminated string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_session_blob_failed(
-    chat: *const AmuxChat,
-    hash: *const c_char,
-) -> bool {
-    guard(false, || {
-        // SAFETY: the caller's contract.
-        unsafe { held_chat(chat) }.is_some_and(|open| {
-            // SAFETY: the caller's contract.
-            open.0.blob_failed(unsafe { text(hash) })
-        })
-    })
-}
-
-/// Fetches an attachment's bytes again, after a failure. The rows that show
-/// it change when it lands.
-///
-/// # Safety
-/// `chat` is from `amux_session_open`; `hash` is a NUL-terminated string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_session_fetch_blob(chat: *const AmuxChat, hash: *const c_char) {
-    guard((), || {
-        // SAFETY: the caller's contract.
-        if let Some(open) = unsafe { held_chat(chat) } {
-            // SAFETY: the caller's contract.
-            open.0.fetch_blob(unsafe { text(hash) });
-        }
-    });
 }
 
 // --- freeing ---------------------------------------------------------------

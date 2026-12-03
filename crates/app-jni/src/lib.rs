@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use app_bridge::{AmuxChat, AmuxProfile, AmuxRuntime};
 use jni::JNIEnv;
 use jni::objects::{JByteArray, JClass, JString};
-use jni::sys::{JNI_FALSE, JNI_TRUE, jboolean, jbyteArray, jint, jlong, jstring};
+use jni::sys::{jbyteArray, jint, jlong, jstring};
 
 #[cfg(unix)]
 mod unix;
@@ -387,10 +387,6 @@ fn into_jbyte_array(env: &mut JNIEnv, value: Option<Arc<[u8]>>) -> Result<jbyteA
         .map_err(|error| format!("failed to allocate JNI byte array: {error}"))
 }
 
-fn to_jbool(value: bool) -> jboolean {
-    if value { JNI_TRUE } else { JNI_FALSE }
-}
-
 // --- requests ----------------------------------------------------------------
 //
 // Each handle kind takes its requests through one function answering at once
@@ -700,114 +696,23 @@ pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_sessionClose(
     });
 }
 
+/// Answers a `ChatRequest` as JSON at once.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_sessionOpening(
+pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_sessionRequest(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
+    request_json: JString,
 ) -> jstring {
     guard_jni(&mut env, std::ptr::null_mut(), |env| {
-        let opening = with_chat(handle, AmuxChat::opening).flatten();
-        into_jstring(env, opening)
+        request_on(env, request_json, |request| {
+            with_chat(handle, |chat| chat.request(Some(request)))
+        })
     })
 }
 
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_sessionFollow(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    following: jboolean,
-) {
-    guard_jni(&mut env, (), |_| {
-        let _ = with_chat(handle, |chat| chat.follow(following != 0));
-        Ok(())
-    });
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_sessionKeptDraft(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-) -> jstring {
-    guard_jni(&mut env, std::ptr::null_mut(), |env| {
-        let draft = with_chat(handle, AmuxChat::kept_draft).flatten();
-        into_jstring(env, draft)
-    })
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_sessionKeepDraft(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    draft_json: JString,
-) {
-    guard_jni(&mut env, (), |env| {
-        let draft = opt_string(env, draft_json)?;
-        let _ = with_chat(handle, |chat| chat.keep_draft(draft.as_deref()));
-        Ok(())
-    });
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_sessionRowsFor(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    keys_json: JString,
-) -> jstring {
-    guard_jni(&mut env, std::ptr::null_mut(), |env| {
-        let keys = opt_string(env, keys_json)?;
-        let rows = with_chat(handle, |chat| chat.rows_for(keys.as_deref())).flatten();
-        into_jstring(env, rows)
-    })
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_sessionToggleRun(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    member: JString,
-) {
-    guard_jni(&mut env, (), |env| {
-        let member = opt_string(env, member)?.unwrap_or_default();
-        let _ = with_chat(handle, |chat| chat.toggle_run(&member));
-        Ok(())
-    });
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_sessionToggleGroup(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    member: JString,
-) {
-    guard_jni(&mut env, (), |env| {
-        let member = opt_string(env, member)?.unwrap_or_default();
-        let _ = with_chat(handle, |chat| chat.toggle_group(&member));
-        Ok(())
-    });
-}
-
-/// Opens or closes a finished turn by its id.
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_sessionToggleTurn(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    turn: jlong,
-) {
-    guard_jni(&mut env, (), |_| {
-        let turn = u64::try_from(turn).unwrap_or(0);
-        let _ = with_chat(handle, |chat| chat.toggle_turn_id(turn));
-        Ok(())
-    });
-}
-
+/// Starts a `ChatAct` given as JSON and answers its ticket; a later
+/// `runtimeStep` hands over its answer under it.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_sessionAct(
     mut env: JNIEnv,
@@ -816,207 +721,13 @@ pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_sessionAct(
     act_json: JString,
 ) -> jlong {
     guard_jni(&mut env, 0, |env| {
-        let act = opt_string(env, act_json)?;
-        Ok(ticket_on_chat(handle, |chat| chat.act(act.as_deref())))
+        let act = req_string(env, act_json, "actJson")?;
+        Ok(ticket_on_chat(handle, |chat| chat.act(Some(&act))))
     })
 }
 
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_sessionDraftOf(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    input_id_json: JString,
-) -> jstring {
-    guard_jni(&mut env, std::ptr::null_mut(), |env| {
-        let input_id = opt_string(env, input_id_json)?;
-        let draft = with_chat(handle, |chat| chat.draft_of(input_id.as_deref())).flatten();
-        into_jstring(env, draft)
-    })
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_sessionDiscard(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    input_id_json: JString,
-) {
-    guard_jni(&mut env, (), |env| {
-        let input_id = opt_string(env, input_id_json)?;
-        let _ = with_chat(handle, |chat| chat.discard(input_id.as_deref()));
-        Ok(())
-    });
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_sessionOpenOverview(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    comparison_json: JString,
-) -> jlong {
-    guard_jni(&mut env, 0, |env| {
-        let comparison = opt_string(env, comparison_json)?;
-        Ok(ticket_on_chat(handle, |chat| {
-            chat.open_overview(comparison.as_deref())
-        }))
-    })
-}
-
-// --- the review page ---------------------------------------------------------
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_reviewOpen(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    base_branch: JString,
-    refresh: jboolean,
-) -> jlong {
-    guard_jni(&mut env, 0, |env| {
-        let base_branch = opt_string(env, base_branch)?;
-        Ok(ticket_on_chat(handle, |chat| {
-            chat.review_open(base_branch.as_deref(), refresh == JNI_TRUE)
-        }))
-    })
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_reviewRound(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    sent_json: JString,
-) -> jlong {
-    guard_jni(&mut env, 0, |env| {
-        let sent = opt_string(env, sent_json)?;
-        Ok(ticket_on_chat(handle, |chat| {
-            chat.review_round(sent.as_deref())
-        }))
-    })
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_reviewFiles(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    paths_json: JString,
-) -> jlong {
-    guard_jni(&mut env, 0, |env| {
-        let paths = opt_string(env, paths_json)?;
-        Ok(ticket_on_chat(handle, |chat| {
-            chat.review_files(paths.as_deref())
-        }))
-    })
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_reviewContext(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    ask_json: JString,
-) -> jlong {
-    guard_jni(&mut env, 0, |env| {
-        let ask = opt_string(env, ask_json)?;
-        Ok(ticket_on_chat(handle, |chat| {
-            chat.review_context(ask.as_deref())
-        }))
-    })
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_reviewEdit(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    changes_json: JString,
-) -> jlong {
-    guard_jni(&mut env, 0, |env| {
-        let changes = opt_string(env, changes_json)?;
-        Ok(ticket_on_chat(handle, |chat| {
-            chat.review_edit(changes.as_deref())
-        }))
-    })
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_reviewChoose(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    choice_json: JString,
-) {
-    guard_jni(&mut env, (), |env| {
-        let choice = opt_string(env, choice_json)?;
-        let _ = with_chat(handle, |chat| chat.review_choose(choice.as_deref()));
-        Ok(())
-    });
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_reviewPage(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-) -> jstring {
-    guard_jni(&mut env, std::ptr::null_mut(), |env| {
-        let page = with_chat(handle, AmuxChat::review_page).flatten();
-        into_jstring(env, page)
-    })
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_reviewAnchor(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    from: jint,
-    to: jint,
-) -> jstring {
-    guard_jni(&mut env, std::ptr::null_mut(), |env| {
-        let (from, to) = (from.max(0) as u32, to.max(0) as u32);
-        let anchor = with_chat(handle, |chat| chat.review_anchor(from, to)).flatten();
-        into_jstring(env, anchor)
-    })
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_reviewClose(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-) {
-    guard_jni(&mut env, (), |_| {
-        let _ = with_chat(handle, AmuxChat::review_close);
-        Ok(())
-    });
-}
-
-/// Why an attachment of `size` bytes would be refused before anything of it
-/// is read or stored (too large, or a kind the agent takes none of), as a
-/// JSON string naming the file; JSON `null` when it may go.
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_sessionAttachmentRefusal(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    name: JString,
-    mime: JString,
-    size: jlong,
-) -> jstring {
-    guard_jni(&mut env, std::ptr::null_mut(), |env| {
-        let name = opt_string(env, name)?.unwrap_or_default();
-        let mime = opt_string(env, mime)?.unwrap_or_default();
-        let size = u64::try_from(size).unwrap_or(0);
-        let refusal =
-            with_chat(handle, |chat| chat.attachment_refusal(&name, &mime, size)).flatten();
-        into_jstring(env, refusal)
-    })
-}
-
+/// Stores an attachment's bytes; its own function rather than a `ChatAct`,
+/// because the bytes cross as bytes.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_sessionPutBlob(
     mut env: JNIEnv,
@@ -1036,6 +747,8 @@ pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_sessionPutBlob(
     })
 }
 
+/// An attachment's bytes once fetched; its own function rather than a
+/// `ChatRequest`, because the bytes cross as bytes.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_sessionBlob(
     mut env: JNIEnv,
@@ -1048,34 +761,6 @@ pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_sessionBlob(
         let bytes = with_chat(handle, |chat| chat.blob(hash.as_deref())).flatten();
         into_jbyte_array(env, bytes)
     })
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_sessionBlobFailed(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    hash_json: JString,
-) -> jboolean {
-    guard_jni(&mut env, JNI_FALSE, |env| {
-        let hash = opt_string(env, hash_json)?;
-        let failed = with_chat(handle, |chat| chat.blob_failed(hash.as_deref())).unwrap_or(false);
-        Ok(to_jbool(failed))
-    })
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_sessionFetchBlob(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    hash_json: JString,
-) {
-    guard_jni(&mut env, (), |env| {
-        let hash = opt_string(env, hash_json)?;
-        let _ = with_chat(handle, |chat| chat.fetch_blob(hash.as_deref()));
-        Ok(())
-    });
 }
 
 #[cfg(test)]
@@ -1165,8 +850,8 @@ mod tests {
         assert!(with_profile(profile_handle, AmuxProfile::fleet_id).is_none());
         assert!(open_profile_handle(runtime_handle, &profile_id).is_err());
         assert!(open_chat_handle(profile_handle, "{}").is_err());
-        // A chat handle that is not open reads nothing and opens no turn.
-        assert!(with_chat(profile_handle, |chat| chat.toggle_turn_id(1)).is_none());
+        // A chat handle that is not open reads nothing.
+        assert!(with_chat(profile_handle, AmuxChat::id).is_none());
 
         // Verify explicit profileClose unlinks from a live parent runtime too.
         let second_runtime = start_runtime_from_json(&config).expect("restart runtime");

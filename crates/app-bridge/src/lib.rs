@@ -8,7 +8,7 @@
 //! of every value.
 //!
 //! A profile's fleet and each open chat open with the whole of what they
-//! show (`fleet_opening`, `opening`); after that a step hands over what moved
+//! show (`ProfileRequest::FleetOpening`, `ChatRequest::Opening`); after that a step hands over what moved
 //! in each as a delta, only what moved. Rows are handed out by an id that
 //! never changes, and a chat's id sequence moves by splices between the rows
 //! the host holds until a delta reloads it; there is no slot identity to keep
@@ -37,20 +37,19 @@ use std::sync::{Arc, Mutex, Weak};
 pub use app_embedded::{EdgeOverrides, EmbeddedRuntime, ProfileId, StartConfig};
 use app_embedded::{PairRequest, Phone, ProfileView, UsageEvent};
 use app_runtime::values::{
-    AppUpdate, ChatAct, ChatDelta, Draft, FleetDelta, Found, InstallOptions, Installed,
+    AppUpdate, ChatAct, ChatDelta, ChatRequest, FleetDelta, Found, InstallOptions, Installed,
     MachineSettings, OnboardingAnswer, OnboardingState, PairingStatusView, PairingWindowView,
-    ProfileAct, ProfileRequest, ReviewChange, ReviewChoice, ReviewOutcome, RuntimeAct,
-    RuntimeRequest, SettingsChange, SignInAnswer, SignInCodeView, SignInOfferOutcome,
-    SignInOfferView, StatelessRequest, UpdateCheck,
+    ProfileAct, ProfileRequest, ReviewOutcome, RuntimeAct, RuntimeRequest, SettingsChange,
+    SignInAnswer, SignInCodeView, SignInOfferOutcome, SignInOfferView, StatelessRequest,
+    UpdateCheck,
 };
-use app_runtime::{AppRuntime, Chat, ReviewSession, Wake};
+use app_runtime::{AppRuntime, Chat, Wake};
 pub use client::Surface;
 use node::SourcePolicy;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tokio::runtime::Handle;
-use ui_state::{AgentKey, Key};
-use ui_view::{Comparison, ReviewContextAsk};
+use ui_state::AgentKey;
 
 /// An in-flight device sign-in (`InstallationService.SignIn`), kept outside
 /// [`Shared`] so the task holds no strong reference to the transport owner and
@@ -1895,94 +1894,66 @@ impl AmuxChat {
         drop(self);
     }
 
-    /// Why an attachment of `size` bytes would be refused before anything
-    /// of it is read or stored, as a JSON string naming the file; `"null"`
-    /// when it may go.
-    pub fn attachment_refusal(&self, name: &str, mime: &str, size: u64) -> Option<String> {
-        self.read(|chat| json(&chat.attachment_refusal(name, mime, size)))
+    // --- requests -----------------------------------------------------------
+
+    /// Answers a `ChatRequest` as JSON at once, as `{"Ok": answer}` or
+    /// `{"Err": reason}`. Reads run inside the runtime, so one that starts a
+    /// fetch can spawn it.
+    pub fn request(&self, request: Option<&str>) -> String {
+        respond(request, |request| {
+            self.read(|chat| {
+                match request {
+                    ChatRequest::Opening => return ok(chat.opening()),
+                    ChatRequest::KeptDraft => return ok(chat.kept_draft()),
+                    ChatRequest::RowsFor(keys) => return ok(chat.rows_for(&keys)),
+                    ChatRequest::DraftOf(input_id) => return ok(chat.draft_of(&input_id)),
+                    ChatRequest::AttachmentRefusal { name, mime, size } => {
+                        return ok(chat.attachment_refusal(&name, &mime, size));
+                    }
+                    ChatRequest::BlobFailed(hash) => return ok(chat.blob_failed(&hash)),
+                    ChatRequest::ReviewPage => {
+                        return ok(chat.review_page().map(|page| page.read()));
+                    }
+                    ChatRequest::ReviewAnchor { from, to } => {
+                        return ok(chat
+                            .review_page()
+                            .and_then(|page| page.anchor(from as usize, to as usize)));
+                    }
+                    ChatRequest::Follow(following) => chat.follow(following),
+                    ChatRequest::KeepDraft(draft) => chat.keep_draft(&draft),
+                    ChatRequest::ToggleRun(member) => chat.toggle_run(&member),
+                    ChatRequest::ToggleGroup(member) => chat.toggle_group(&member),
+                    ChatRequest::ToggleTurn(turn) => chat.toggle_turn_id(turn),
+                    ChatRequest::Discard(input_id) => chat.discard(&input_id),
+                    ChatRequest::FetchBlob(hash) => chat.fetch_blob(&hash),
+                    ChatRequest::ChooseInReview(choice) => {
+                        if let Some(page) = chat.review_page() {
+                            page.choose(choice);
+                        }
+                    }
+                    ChatRequest::CloseReview => chat.close_review(),
+                }
+                ok(())
+            })
+        })
     }
 
-    /// The chat whole as a JSON `ChatDelta`.
-    pub fn opening(&self) -> Option<String> {
-        self.read(|chat| json(&chat.opening()))
-    }
-
-    /// Tells the chat whether the reader is at the newest row.
-    pub fn follow(&self, following: bool) {
-        self.read(|chat| chat.follow(following));
-    }
-
-    /// The `Draft` this device kept for the agent when the chat opened, as
-    /// JSON (`"null"` when none).
-    pub fn kept_draft(&self) -> Option<String> {
-        self.read(|chat| json(&chat.kept_draft()))
-    }
-
-    /// Keeps a `Draft`, as JSON, with this device's daemon.
-    pub fn keep_draft(&self, draft: Option<&str>) {
-        let Some(draft) = parse::<Draft>(draft) else {
-            return;
-        };
-        self.read(|chat| chat.keep_draft(&draft));
-    }
-
-    /// `[Row]` for these keys (a JSON array of strings), in order.
-    pub fn rows_for(&self, keys: Option<&str>) -> Option<String> {
-        let keys: Vec<Key> = parse(keys).unwrap_or_default();
-        self.read(|chat| json(&chat.rows_for(&keys)))
-    }
-
-    /// Opens or closes the run the row `member` belongs to.
-    pub fn toggle_run(&self, member: &str) {
-        self.read(|chat| chat.toggle_run(member));
-    }
-
-    /// Opens or closes the group of calls that opened agents the row `member`
-    /// belongs to.
-    pub fn toggle_group(&self, member: &str) {
-        self.read(|chat| chat.toggle_group(member));
-    }
-
-    /// Opens or closes a finished turn by its id, as its
-    /// `TurnLine` row names it; a turn whose work is not held is read in
-    /// behind, its rows arriving in later deltas.
-    pub fn toggle_turn_id(&self, turn: u64) {
-        self.read(|chat| chat.toggle_turn_id(turn));
-    }
-
-    /// Starts a `ChatAct`, as JSON, on the chat.
+    /// Starts a `ChatAct` given as JSON and answers its ticket; a later step
+    /// hands over its `{"Ok": answer}` or `{"Err": reason}` under it, after
+    /// what it moved in the chat. An act that does not read is answered so
+    /// too.
     pub fn act(&self, act: Option<&str>) -> u64 {
-        let chat_act: Option<ChatAct> = parse(act);
+        let act = read_request::<ChatAct>(act);
         self.start_act(|chat| async move {
-            match chat_act {
-                Some(chat_act) => acted(&chat, chat_act).await,
-                None => answer(Answered::<()>::Err("the act is not a ChatAct".into())),
+            match act {
+                Ok(act) => acted(&chat, act).await,
+                Err(reason) => Answered::Err(reason),
             }
         })
     }
 
-    /// A queued or sent prompt as the `Draft` it came from, as JSON.
-    pub fn draft_of(&self, input_id: Option<&str>) -> Option<String> {
-        let id: Vec<u8> = parse(input_id).unwrap_or_default();
-        self.read(|chat| json(&chat.draft_of(&id)))
-    }
-
-    /// Forgets a not-confirmed input.
-    pub fn discard(&self, input_id: Option<&str>) {
-        let id: Vec<u8> = parse(input_id).unwrap_or_default();
-        self.read(|chat| chat.discard(&id));
-    }
-
-    /// Asks the agent's host which files changed for `comparison` (a JSON
-    /// `Comparison`), as the overview opens.
-    pub fn open_overview(&self, comparison: Option<&str>) -> u64 {
-        let comparison: Comparison = parse(comparison).unwrap_or_default();
-        self.start_act(
-            move |chat| async move { Answered::from(chat.open_overview(comparison).await) },
-        )
-    }
-
-    /// Stores bytes to attach to a prompt.
+    /// Stores bytes to attach to a prompt. Not a `ChatAct`: the bytes cross
+    /// as bytes rather than as a JSON array of numbers.
     pub fn put_blob(&self, bytes: Vec<u8>, name: &str, mime: &str) -> u64 {
         let name = name.to_owned();
         let mime = mime.to_owned();
@@ -1991,204 +1962,60 @@ impl AmuxChat {
         })
     }
 
-    /// An attachment's bytes, by its hash as a JSON byte array, once fetched.
+    /// An attachment's bytes, by its hash as a JSON byte array, once
+    /// fetched; asking starts the fetch. Not a `ChatRequest`, for the same
+    /// reason as [`AmuxChat::put_blob`].
     pub fn blob(&self, hash: Option<&str>) -> Option<Arc<[u8]>> {
         let hash: Vec<u8> = parse(hash).unwrap_or_default();
         self.read(|chat| chat.blob(&hash))
     }
-
-    /// Whether fetching an attachment's bytes failed, by its hash as a JSON
-    /// byte array.
-    pub fn blob_failed(&self, hash: Option<&str>) -> bool {
-        let hash: Vec<u8> = parse(hash).unwrap_or_default();
-        self.chat.blob_failed(&hash)
-    }
-
-    /// Fetches an attachment's bytes again, after a failure.
-    pub fn fetch_blob(&self, hash: Option<&str>) {
-        let hash: Vec<u8> = parse(hash).unwrap_or_default();
-        self.read(|chat| chat.fetch_blob(&hash));
-    }
-
-    // --- the review page -----------------------------------------------------
-    //
-    // The agent's review page open on the chat: from `review_open` the
-    // chat's deltas carry the page whole whenever it moved (`review`), until
-    // `review_close`. The app draws the page as handed: it asks for the
-    // bodies the page lists in `to_fetch`, for more context from a gap's
-    // asks, and turns a selection of rows into an anchor here. Acts answer
-    // by ticket with a `ReviewOutcome`, after the step that hands over what
-    // they moved. The chip comes with the chat's frame (`review_chip`), and
-    // a send with the review is the chat's `SendWithReview` act. A review
-    // sent into the chat opens its round by `review_round`, apart from the
-    // page.
-
-    /// Starts an act on the chat's open review page.
-    fn page_act<F, Fut>(&self, act: F) -> u64
-    where
-        F: FnOnce(Arc<ReviewSession>) -> Fut + Send + 'static,
-        Fut: Future<Output = ReviewOutcome> + Send + 'static,
-    {
-        self.start_act(move |chat| async move {
-            match chat.review_page() {
-                Some(page) => act(page).await,
-                None => ReviewOutcome::Failed("no review page is open on the chat".into()),
-            }
-        })
-    }
-
-    /// Opens the agent's review page on the chat, or opens the open page's
-    /// review again. `base_branch` (`None` to keep the review's) picks its
-    /// base anew; `refresh` takes a snapshot even with drafts, moving them
-    /// onto it. The ticket answers a `ReviewOutcome`; the page itself comes
-    /// with the chat's deltas, and says too what the open learned.
-    pub fn review_open(&self, base_branch: Option<&str>, refresh: bool) -> u64 {
-        let base_branch = base_branch.map(str::to_owned);
-        self.start_act(move |chat| async move { chat.open_review(base_branch, refresh).await })
-    }
-
-    /// Opens the round a review sent into the chat closed: `sent` is the
-    /// `SentReviewRef` its attachment draws with, as JSON. The ticket
-    /// answers the round's `ReviewPage`, its whole diff and the comments it
-    /// sent, read from the agent's host (or with the host out of reach, from
-    /// what was loaded, saying so: with none of it loaded, a page with no
-    /// header and only that banner), or JSON null when the message closed no
-    /// round or the host no longer holds it, and the chip shows its text
-    /// instead. It opens no page on the chat and moves none open there.
-    pub fn review_round(&self, sent: Option<&str>) -> u64 {
-        let sent: Option<SentRound> = parse(sent);
-        self.start_act(move |chat| async move {
-            let sent = sent?;
-            chat.review_round(&sent.review_id, &sent.input_id).await
-        })
-    }
-
-    /// Fetches file bodies for the view the page shows: `paths` as a JSON
-    /// array of strings, those on screen first, or `None` for every file the
-    /// page lists in `to_fetch`. The page moves as each batch lands; the
-    /// ticket answers a `ReviewOutcome` once all have.
-    pub fn review_files(&self, paths: Option<&str>) -> u64 {
-        let paths: Option<Vec<String>> = match paths {
-            None => Some(Vec::new()),
-            paths => parse(paths),
-        };
-        self.page_act(move |page| async move {
-            match paths {
-                Some(paths) => page.files(paths).await,
-                None => ReviewOutcome::Failed("the paths are not a JSON array of strings".into()),
-            }
-        })
-    }
-
-    /// Loads more context: a `ReviewContextAsk` as JSON, one of a gap's
-    /// asks. The gap draws as loading until the lines arrive; the ticket
-    /// answers a `ReviewOutcome`.
-    pub fn review_context(&self, ask: Option<&str>) -> u64 {
-        let ask: Option<ReviewContextAsk> = parse(ask);
-        self.page_act(move |page| async move {
-            match ask {
-                Some(ask) => page.context(ask).await,
-                None => ReviewOutcome::Failed("the ask is not a ReviewContextAsk".into()),
-            }
-        })
-    }
-
-    /// Changes the review at the agent's host: a JSON array of
-    /// `ReviewChange`, made all or none. Works with no page open too, as the
-    /// chip's discard does. The ticket answers a `ReviewOutcome`.
-    pub fn review_edit(&self, changes: Option<&str>) -> u64 {
-        let changes: Option<Vec<ReviewChange>> = parse(changes);
-        self.start_act(move |chat| async move {
-            match changes {
-                Some(changes) => chat.edit_review(changes).await,
-                None => ReviewOutcome::Failed("the changes are not ReviewChanges".into()),
-            }
-        })
-    }
-
-    /// Takes a `ReviewChoice`, as JSON: a view switched to, a file folded or
-    /// opened, an outdated comment opened or folded. The next step hands
-    /// over the page drawn so. Nothing happens with no page open or a
-    /// choice that does not parse.
-    pub fn review_choose(&self, choice: Option<&str>) {
-        let Some(choice) = parse::<ReviewChoice>(choice) else {
-            return;
-        };
-        self.read(|chat| {
-            if let Some(page) = chat.review_page() {
-                page.choose(choice);
-            }
-        });
-    }
-
-    /// The open review page as a `ReviewPage`, or JSON null with none open:
-    /// for a model opening on a page already open. It is the page handed
-    /// over from then, which anchors count rows of.
-    pub fn review_page(&self) -> Option<String> {
-        self.read(|chat| json(&chat.review_page().map(|page| page.read())))
-    }
-
-    /// Where a comment on a selection of the page's rows goes: the rows from
-    /// index `from` to `to`, in either order, of the page handed over last,
-    /// as a `ReviewAnchor` for a `Comment` change; JSON null for a selection
-    /// with no line, across files, or with no page open.
-    pub fn review_anchor(&self, from: u32, to: u32) -> Option<String> {
-        self.read(|chat| {
-            json(
-                &chat
-                    .review_page()
-                    .and_then(|page| page.anchor(from as usize, to as usize)),
-            )
-        })
-    }
-
-    /// Closes the review page open on the chat: it stops following the
-    /// agent's row, and no delta carries it again. Its acts in flight are
-    /// answered all the same.
-    pub fn review_close(&self) {
-        self.read(|chat| chat.close_review());
-    }
 }
 
-/// What a sent review's attachment names of its round, as the chat's rows
-/// carry it (`SentReviewRef`).
-#[derive(Deserialize)]
-struct SentRound {
-    review_id: Vec<u8>,
-    input_id: Vec<u8>,
-}
-
-/// Runs an act on the chat and answers it as JSON.
-async fn acted(chat: &Chat, act: ChatAct) -> serde_json::Value {
+/// Runs an act on the chat and answers it.
+async fn acted(chat: &Arc<Chat>, act: ChatAct) -> Reply {
     match act {
-        ChatAct::Send(draft) => answer(Answered::Ok(chat.send(&draft).await)),
-        ChatAct::SendWithReview(draft) => {
-            answer(Answered::from(chat.send_with_review(&draft).await))
-        }
-        ChatAct::Command(draft) => answer(chat.command(&draft).await),
+        ChatAct::Send(draft) => ok(chat.send(&draft).await),
+        ChatAct::SendWithReview(draft) => answered(chat.send_with_review(&draft).await),
+        ChatAct::Command(draft) => ok(chat.command(&draft).await),
         ChatAct::Answer { ask, choice, note } => {
-            answer(chat.answer_choice(&ask, choice as usize, &note).await)
+            ok(chat.answer_choice(&ask, choice as usize, &note).await)
         }
-        ChatAct::AnswerForm { ask, values } => answer(chat.answer_form(&ask, &values).await),
+        ChatAct::AnswerForm { ask, values } => ok(chat.answer_form(&ask, &values).await),
         ChatAct::AnswerQuestions { ask, responses } => {
-            answer(chat.answer_questions(&ask, &responses).await)
+            ok(chat.answer_questions(&ask, &responses).await)
         }
         ChatAct::ReplyInstead { ask, reply, so_far } => {
-            answer(chat.reply_instead(&ask, &reply, &so_far).await)
+            ok(chat.reply_instead(&ask, &reply, &so_far).await)
         }
-        ChatAct::ChangeSetting(change) => answer(chat.change_setting(&change).await),
-        ChatAct::Withdraw(id) => answer(chat.withdraw(&id).await),
-        ChatAct::SendNow(id) => answer(chat.send_now(&id).await),
-        ChatAct::Resend(id) => answer(chat.resend(&id).await),
-        ChatAct::Interrupt => answer(chat.interrupt().await),
-        ChatAct::StopJob(key) => answer(chat.stop_job(&key).await),
-        ChatAct::Resume(draft) => answer(chat.resume_with(&draft).await),
-        ChatAct::PageOlder => answer(chat.page_older().await),
+        ChatAct::ChangeSetting(change) => ok(chat.change_setting(&change).await),
+        ChatAct::Withdraw(id) => ok(chat.withdraw(&id).await),
+        ChatAct::SendNow(id) => ok(chat.send_now(&id).await),
+        ChatAct::Resend(id) => ok(chat.resend(&id).await),
+        ChatAct::Interrupt => ok(chat.interrupt().await),
+        ChatAct::StopJob(key) => ok(chat.stop_job(&key).await),
+        ChatAct::Resume(draft) => ok(chat.resume_with(&draft).await),
+        ChatAct::PageOlder => ok(chat.page_older().await),
+        ChatAct::OpenOverview(comparison) => answered(chat.open_overview(comparison).await),
+        ChatAct::OpenReview {
+            base_branch,
+            refresh,
+        } => ok(chat.open_review(base_branch, refresh).await),
+        ChatAct::ReviewFiles(paths) => ok(match chat.review_page() {
+            Some(page) => page.files(paths).await,
+            None => no_review_page(),
+        }),
+        ChatAct::ReviewContext(ask) => ok(match chat.review_page() {
+            Some(page) => page.context(ask).await,
+            None => no_review_page(),
+        }),
+        ChatAct::EditReview(changes) => ok(chat.edit_review(changes).await),
+        ChatAct::ReviewRound(sent) => ok(chat.review_round(&sent.review_id, &sent.input_id).await),
     }
 }
 
-fn answer(value: impl Serialize) -> serde_json::Value {
-    serde_json::to_value(value).unwrap_or_default()
+/// What an act on the review page answers with none open on the chat.
+fn no_review_page() -> ReviewOutcome {
+    ReviewOutcome::Failed("no review page is open on the chat".into())
 }
 
 #[cfg(test)]

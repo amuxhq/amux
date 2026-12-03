@@ -780,7 +780,7 @@ over: the splices that move the feed's row ids (`KeysMoved::Splices`) or, after 
 every id a splice inserts and of the ids it held that changed, built and decoded on the core queue; the draft this device kept for the agent, once, after it was read
 in the background; and the frame, the head ask, the overview, the settings and the agents the rows open (`chat_agents`) only when they moved, the frame not for the clock
 alone. A chat also watches the fleet while its rows open agents, since the fleet moving changes how they stand
-and no row; a group is opened and closed with `Chat::toggle_group` (`amux_session_toggle_group`). Opening a chat
+and no row; a group is opened and closed with `Chat::toggle_group` (the bridge's `ChatRequest::ToggleGroup`). Opening a chat
 does not wait on the agent's host: the session widens and the open returns, the tail filling as an ordinary page and
 the kept draft following in a later delta. The Swift `ChatModel` makes a cell for every row a delta hands over, so drawing and scrolling read
 nothing by key; a read by key is left as the fallback for a source that hands keys alone. `StoreBundle` draws a

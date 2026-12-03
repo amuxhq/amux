@@ -596,12 +596,6 @@ public enum Bridge {
         return RuntimeFailure(reason)
     }
 
-    /// Passes a string the library may take as null.
-    static func optional<T>(_ text: String?, _ body: (UnsafePointer<CChar>?) -> T) -> T {
-        guard let text else { return body(nil) }
-        return text.withCString { body($0) }
-    }
-
     static func json<T: Encodable>(_ value: T) -> String {
         guard let data = try? JSONEncoder().encode(value) else { return "null" }
         return String(decoding: data, as: UTF8.self)
@@ -641,11 +635,6 @@ public enum Bridge {
         case .ok(let value): return .success(value)
         case .err(let reason): return .failure(RuntimeFailure(reason))
         }
-    }
-
-    /// An act's JSON that is the value itself, not an answer.
-    static func value<T: Decodable & Sendable>(_ type: T.Type, _ text: String) -> T? {
-        try? JSONDecoder().decode(T.self, from: Data(text.utf8))
     }
 
     private enum Answer<T: Decodable>: Decodable {

@@ -10,10 +10,11 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ui_state::{AgentKey, Connection, InputState, Key, PhaseView, Refusal};
 use ui_view::{
-    AskCard, ChatAgents, ComposerView, ContextView, ControlsSummary, FleetView, FormValue,
-    HostGroup, OnboardingView, Overview, PLACEHOLDER, QuestionResponse, QueuedRow, Reach,
-    RefusedPrompt, Repository, ReviewAnchor, ReviewChip, ReviewPage, ReviewView, Row, SentPrompt,
-    SettingChange, SettingsView, SetupStep, SignInView, Splice,
+    AskCard, ChatAgents, Comparison, ComposerView, ContextView, ControlsSummary, FleetView,
+    FormValue, HostGroup, OnboardingView, Overview, PLACEHOLDER, QuestionResponse, QueuedRow,
+    Reach, RefusedPrompt, Repository, ReviewAnchor, ReviewChip, ReviewContextAsk, ReviewPage,
+    ReviewView, Row, SentPrompt, SentReviewRef, SettingChange, SettingsView, SetupStep, SignInView,
+    Splice,
 };
 use wire::{BlobRef, Platform, RouteKind};
 
@@ -638,11 +639,88 @@ pub struct Directories {
     pub history: Vec<Directory>,
 }
 
-/// An act on an open chat. Its answer is a `SendOutcome` for `Send` and
-/// `SendWithReview` (as `{"Ok": SendOutcome}`), a `CommandOutcome` for
-/// `Command`, a `SendOutcome`
-/// or null for `Resend`, a `PageOutcome` for `PageOlder`, and an
-/// `ActOutcome` for every other.
+/// A request on an open chat that answers at once (`amux_session_request`),
+/// as `{"Ok": answer}` or `{"Err": reason}`; each case says its answer.
+/// Inputs are named by their id's bytes and attachments by their hash's.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub enum ChatRequest {
+    /// The chat whole, for a model opening on it: every key, the frame and
+    /// the views around it. No step hands over a delta of the chat before
+    /// this; every one after says what moved since. A `ChatDelta`.
+    Opening,
+    /// Whether the reader is at the newest row (true) or has scrolled into
+    /// history (false); a chat opens following. Null.
+    Follow(bool),
+    /// The draft this device kept for the agent when the chat opened: a
+    /// `Draft`, or null.
+    KeptDraft,
+    /// Keeps a draft with this device's daemon as it now stands, so it
+    /// outlives the chat and the app; an empty one is forgotten. Null.
+    KeepDraft(Draft),
+    /// The rows for these keys, in order, skipping keys not held, each run
+    /// folded to its newest step unless `ToggleRun` opened it: for a row
+    /// drawn for the first time, or after a reload. `[Row]`.
+    RowsFor(Vec<Key>),
+    /// Opens or closes the run the row named belongs to; the next step hands
+    /// over its rows drawn so. An open run stays open as it grows, as older
+    /// steps page in and as the window trims it. Null.
+    ToggleRun(Key),
+    /// Opens or closes the group of calls that opened agents the row named
+    /// belongs to ("3 subagents"); the next step hands over its rows drawn
+    /// so. Opening a row's agent is a gesture apart: a chat opened on the
+    /// agent the delta's `agents` names for the row's `opens`. Null.
+    ToggleGroup(Key),
+    /// Opens or closes a finished turn by its id, as its `TurnLine` row
+    /// names it: the line reads open at once, and a turn whose work is not
+    /// held is read in behind, its rows spliced in under the line in later
+    /// steps. Null.
+    ToggleTurn(u64),
+    /// A queued or sent prompt, by its input id, as the `Draft` it came
+    /// from, its words and every attachment whole, or null: what a withdraw
+    /// or an edit puts back in the composer.
+    DraftOf(Vec<u8>),
+    /// Forgets a not-confirmed input, by its id. Null.
+    Discard(Vec<u8>),
+    /// Why an attachment of `size` bytes would be refused before anything
+    /// of it is read or stored (too large, or a kind the agent takes none
+    /// of), in words naming the file, or null when it may go.
+    AttachmentRefusal {
+        name: String,
+        mime: String,
+        size: u64,
+    },
+    /// Whether fetching an attachment's bytes failed, by its hash: a bool.
+    BlobFailed(Vec<u8>),
+    /// Fetches an attachment's bytes again, by its hash, after a failure;
+    /// the rows that show it change when it lands. Null.
+    FetchBlob(Vec<u8>),
+    /// A choice on the review page: a view switched to, a file folded or
+    /// opened, an outdated comment opened or folded. The next step hands
+    /// over the page drawn so; with no page open nothing happens. Null.
+    ChooseInReview(ReviewChoice),
+    /// The review page open on the chat, for a model opening on a page
+    /// already open: a `ReviewPage`, or null with none open. It is the page
+    /// handed over from then, which `ReviewAnchor` counts rows of.
+    ReviewPage,
+    /// Where a comment on a selection of the page's rows goes: the rows from
+    /// index `from` to `to`, in either order, of the page handed over last,
+    /// as a `ReviewAnchor` for a `Comment` change, or null for a selection
+    /// with no line, across files, or with no page open.
+    ReviewAnchor { from: u32, to: u32 },
+    /// Closes the review page open on the chat: it stops following the
+    /// agent's row, and no delta carries it again. Its acts in flight are
+    /// answered all the same. Null.
+    CloseReview,
+}
+
+/// A request on an open chat whose answer comes back from a later step
+/// (`amux_session_act`): the call returns a ticket at once, and the step
+/// hands over `{"Ok": answer}` or `{"Err": reason}` under it, after what the
+/// act moved in the chat. A `SendOutcome` for `Send` and `SendWithReview`,
+/// a `CommandOutcome` for `Command`, a `SendOutcome` or null for `Resend`, a
+/// `PageOutcome` for `PageOlder` and an `ActOutcome` for the rest of the
+/// chat's own acts; the overview's and the review's say theirs.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub enum ChatAct {
@@ -703,6 +781,39 @@ pub enum ChatAct {
     /// A page of older outline entries, below the oldest held, of the
     /// session's page size.
     PageOlder,
+    /// The files changed for a comparison, as the agent's host lists them
+    /// when the overview opens: an `Overview`.
+    OpenOverview(Comparison),
+    /// Opens the agent's review page on the chat, or opens the open page's
+    /// review again: `base_branch` (none keeps the review's) picks its base
+    /// anew, and `refresh` takes a snapshot even with drafts, moving them
+    /// onto it. From then the chat's deltas carry the page whole whenever
+    /// it moved, until `CloseReview`, and the page says too what the open
+    /// learned. A `ReviewOutcome`.
+    OpenReview {
+        base_branch: Option<String>,
+        refresh: bool,
+    },
+    /// Fetches file bodies for the view the page shows, those on screen
+    /// first, or with none named every file the page lists in `to_fetch`.
+    /// The page moves as each batch lands; a `ReviewOutcome` once all have.
+    ReviewFiles(Vec<String>),
+    /// Loads more context, one of a gap's asks; the gap draws as loading
+    /// until the lines arrive. A `ReviewOutcome`.
+    ReviewContext(ReviewContextAsk),
+    /// Changes the review at the agent's host, all the changes or none;
+    /// with no page open too, as the chip's discard does. A
+    /// `ReviewOutcome`.
+    EditReview(Vec<ReviewChange>),
+    /// Opens the round a review sent into the chat closed, by the reference
+    /// its attachment draws with: the round's `ReviewPage`, its whole diff
+    /// and the comments it sent, read from the agent's host (or with the
+    /// host out of reach, from what was loaded, saying so: with none of it
+    /// loaded, a page with no header and only that banner), or null when the
+    /// message closed no round or the host no longer holds it, and the chip
+    /// shows its text instead. It opens no page on the chat and moves none
+    /// open there.
+    ReviewRound(SentReviewRef),
 }
 
 /// A request that needs no handle (`amux_request`): one of the shared rules
@@ -1006,8 +1117,8 @@ pub enum ProfileAct {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub enum ReviewChange {
-    /// A new draft on the lines `anchor` names, as `amux_review_anchor`
-    /// gives them for a selection of the page's rows.
+    /// A new draft on the lines `anchor` names, as the chat's
+    /// `ReviewAnchor` request gives them for a selection of the page's rows.
     Comment { anchor: ReviewAnchor, text: String },
     /// New words for a comment, draft or sent, by its id; it stays where
     /// it was written.

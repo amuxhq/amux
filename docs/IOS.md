@@ -335,8 +335,8 @@ gave it (a row reads "macOS · Local", "macOS · Direct", "macOS · over SSH",
 "macOS · Relayed" or "macOS · connecting"). Coming forward, the phone dials
 every machine again, and for up to 12 seconds tells the runtime which ones it
 is still waiting on and has not heard fail; the runtime lists those as
-connecting, among the reachable ones, so a machine that answers does not move
-up the list. Machines found and not yet paired are offered as
+connecting, by name among the relayed ones, so a machine that answers through
+the relay does not move. Machines found and not yet paired are offered as
 cards above it. Tapping a host opens its page: how the phone reaches it and,
 when it is away or offline, what that means for its agents; its platform,
 version, providers and addresses; that its last dial failed while it is

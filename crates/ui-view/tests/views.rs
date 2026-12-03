@@ -4090,7 +4090,7 @@ fn a_device_still_being_dialled_lists_with_the_reachable_ones() {
         .collect();
     assert_eq!(
         order,
-        ["Phone", "studio", "attic", "cabin", "barn", "gone", "zed"]
+        ["Phone", "attic", "studio", "cabin", "barn", "gone", "zed"]
     );
 }
 

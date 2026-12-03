@@ -815,8 +815,9 @@ pub enum HostGroup {
     Online,
     /// Out of reach only because this device is still dialling it: a phone
     /// drops every link while it is put away and dials them all again when
-    /// it comes back. Listed with the reachable hosts, where it most likely
-    /// is, so the list does not reorder the moment it answers.
+    /// it comes back. Listed among the relayed hosts, by name, since the
+    /// relay reaches it wherever it is, so the list does not reorder the
+    /// moment it answers that way.
     Connecting,
     /// Seen only by the relay, which the account's free plan does not carry
     /// to.
@@ -873,9 +874,9 @@ pub fn host_group(
 
 /// Every host this machine knows, in the order every device list draws
 /// them: this machine, then the hosts it trusts, then those nobody paired;
-/// within each, nearest route first (reachable, then still being dialled,
-/// then away, then offline), then by name without regard to case.
-/// `dialling` is as [`host_group`] reads it.
+/// within each, nearest route first (reachable, a host still being dialled
+/// among the relayed ones, then away, then offline), then by name without
+/// regard to case. `dialling` is as [`host_group`] reads it.
 pub fn devices<'a>(
     fleet: &'a FleetState,
     local_host: &[u8],
@@ -886,7 +887,10 @@ pub fn devices<'a>(
         .map(|entry| {
             (
                 entry.trusted().is_none(),
-                host_group(fleet, local_host, dialling, entry.host_id()),
+                match host_group(fleet, local_host, dialling, entry.host_id()) {
+                    HostGroup::Connecting => HostGroup::Relayed,
+                    group => group,
+                },
                 entry.name().to_lowercase(),
                 entry,
             )

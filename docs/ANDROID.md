@@ -135,8 +135,8 @@ Kotlin owns the loop (`CoreLoop` in `:core:runtime`):
 `NewAgentStore`, `SignInOffers` and open `ChatModel` instances for one account.
 `HostsStore` keeps which paired computers the phone is still dialling since
 the app came forward (12 seconds at most) and tells the runtime each time they
-change; the runtime lists them as connecting, after the reachable computers and
-before away and offline ones, so the Computers tab, the host page and the New
+change; the runtime lists them as connecting, by name among the relayed
+computers, so the Computers tab, the host page and the New
 Agent picker draw the group and order they are handed.
 `ChatModel` maintains the windowed row keys, `following` and `arrivalsHeld`
 state, top-edge paging, reset reloads, per-key row invalidation, persisted

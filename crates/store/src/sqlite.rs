@@ -1235,6 +1235,9 @@ struct Writing {
     /// The turns this commit has read or written, as their rows now hold
     /// them; None for a turn with no row yet.
     turns: HashMap<u64, Option<Turn>>,
+    /// Turns that received items in this commit and need their stored
+    /// `[first_order, last_order]` span updated before the transaction ends.
+    filed_turns: BTreeSet<u64>,
     violations: Vec<TurnViolation>,
     pending_append: Option<PendingAppend>,
 }
@@ -1253,6 +1256,7 @@ impl Writing {
             next_position,
             records: Vec::new(),
             turns: HashMap::new(),
+            filed_turns: BTreeSet::new(),
             violations: Vec::new(),
             pending_append: None,
         })
@@ -1316,17 +1320,20 @@ impl Writing {
         turn.revision = self.row.next_revision;
         self.row.next_revision += 1;
         rows.put_turn(agent, &turn)?;
+        self.filed_turns.remove(&turn.id);
         self.turns.insert(turn.id, Some(turn.clone()));
         self.records.push(Record::Turn(turn));
         Ok(())
     }
 
-    /// Moves the held rows of the turns items were just filed under to
-    /// take them in. Not a write of the turn's record, so no revision: a
-    /// turn's orders follow its items, and its record's revision its own
-    /// writes. A turn with no row yet takes its orders when its record
-    /// comes.
-    fn follow_items(&mut self, rows: &Rows<'_>, filed: BTreeSet<u64>) -> Result<(), StoreError> {
+    /// Moves the held rows of the turns items were filed under during this
+    /// commit to take them in. Flushed once per commit batch alongside
+    /// `flush_append` rather than on every step. Not a write of the turn's
+    /// record, so no revision: a turn's orders follow its items, and its
+    /// record's revision its own writes. A turn with no row yet takes its
+    /// orders when its record comes.
+    fn follow_items(&mut self, rows: &Rows<'_>) -> Result<(), StoreError> {
+        let filed = std::mem::take(&mut self.filed_turns);
         for id in filed {
             let Some(Some(held)) = self.turns.get(&id) else {
                 continue;
@@ -1425,7 +1432,6 @@ impl Writing {
         } = part;
         let agent = self.row.agent.clone();
         let recovered = self.recovered(rows, turns)?;
-        let mut filed = BTreeSet::new();
         // The items and appends not yet filed.
         let mut next = 0;
         let mut appends: Vec<&wire::Append> = appends.iter().collect();
@@ -1447,7 +1453,7 @@ impl Writing {
                         false => of[next..].iter().position(mine).unwrap_or(0),
                     };
                 for item in &items[next..until] {
-                    self.file_item(rows, item, &recovered, &mut filed)?;
+                    self.file_item(rows, item, &recovered)?;
                 }
                 next = until;
                 if ends {
@@ -1468,9 +1474,8 @@ impl Writing {
             }
         }
         for item in &items[next..] {
-            self.file_item(rows, item, &recovered, &mut filed)?;
+            self.file_item(rows, item, &recovered)?;
         }
-        self.follow_items(rows, filed)?;
         for append in appends {
             self.file_append(rows, append, &recovered)?;
         }
@@ -1532,7 +1537,6 @@ impl Writing {
         rows: &Rows<'_>,
         item: &Item,
         recovered: &BTreeSet<u64>,
-        filed: &mut BTreeSet<u64>,
     ) -> Result<(), StoreError> {
         self.flush_append(rows)?;
         if self.recovering(rows, recovered, &item.key)? {
@@ -1571,7 +1575,7 @@ impl Writing {
         }
         (item.order, item.turn) = (order, turn);
         if turn != 0 {
-            filed.insert(turn);
+            self.filed_turns.insert(turn);
         }
         self.records.push(Record::Item(item));
         Ok(())
@@ -1889,12 +1893,14 @@ fn commit(
         }
     }
     host.flush_append(rows)?;
+    host.follow_items(rows)?;
     committed.cursor = host.row.ingest_cursor;
     rows.upsert_agent(&host.row, AgentUpdate::Committed)?;
     committed.records = host.records;
     committed.turn_violations = host.violations;
     for mut sub in subagents {
         sub.flush_append(rows)?;
+        sub.follow_items(rows)?;
         rows.upsert_agent(&sub.row, AgentUpdate::SubagentCommitted)?;
         committed.turn_violations.extend(sub.violations);
         committed.subagents.push((sub.row.agent, sub.records));

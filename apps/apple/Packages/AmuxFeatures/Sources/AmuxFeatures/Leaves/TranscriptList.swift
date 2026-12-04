@@ -511,8 +511,6 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         measurements += 1
         measurer.rootView = AnyView(content(for: item, photographed: true).id(measurements))
         measurer.view.frame = CGRect(x: 0, y: 0, width: width, height: 0)
-        measurer.view.setNeedsLayout()
-        measurer.view.layoutIfNeeded()
         let height = measurer.sizeThatFits(in: CGSize(width: width, height: UIView.layoutFittingExpandedSize.height))
             .height
         if let row {
@@ -522,18 +520,23 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
     }
 
     private func configuration(for item: ListItem, in cell: UICollectionViewCell) -> UIContentConfiguration {
-        UIHostingConfiguration {
-            content(for: item)
-                // Hosted content reports its frames in a global space that
-                // is the window's as of its own last layout, which goes
-                // stale as the cell scrolls; the root's origin from the same
-                // pass turns them into positions within the cell.
-                .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: {
-                    [weak self] origin in self?.rooted(at: origin, for: item)
-                }
-                .onPreferenceChange(IdentifiedElements.self) { [weak self, weak cell] elements in
-                    MainActor.assumeIsolated { self?.declare(elements, for: item, in: cell) }
-                }
+        let reportGeometry = environment.reportsElements
+        return UIHostingConfiguration {
+            if reportGeometry {
+                content(for: item)
+                    // Hosted content reports its frames in a global space that
+                    // is the window's as of its own last layout, which goes
+                    // stale as the cell scrolls; the root's origin from the same
+                    // pass turns them into positions within the cell.
+                    .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: {
+                        [weak self] origin in self?.rooted(at: origin, for: item)
+                    }
+                    .onPreferenceChange(IdentifiedElements.self) { [weak self, weak cell] elements in
+                        MainActor.assumeIsolated { self?.declare(elements, for: item, in: cell) }
+                    }
+            } else {
+                content(for: item)
+            }
         }
         .margins(.all, 0)
     }
@@ -597,32 +600,95 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
             remeasure = true
         }
         self.landings = landingById
+        var changedRows: Set<String> = []
         if let last = self.revision, last != revision {
             // Every row read since the last layout, however many wakes
             // that took: the model stamps each cell as it reads it.
             for case .row(let id) in items where model.revision(of: id) > last {
                 layout.forget(.row(id))
+                changedRows.insert(id)
             }
             remeasure = true
         }
         self.revision = revision
-        if remeasure || items != self.items {
+        let itemsChanged = items != self.items
+        // Detect pure tail append (common during streaming): every previous
+        // item kept its exact index, so nothing was removed and only changed
+        // rows, their predecessors, and the previous tail can change joins.
+        let tailAppend: Bool = {
+            guard itemsChanged, items.count >= self.items.count else { return false }
+            for i in self.items.indices where items[i] != self.items[i] { return false }
+            return true
+        }()
+        if remeasure || itemsChanged {
             // A row whose neighbours moved draws again: its rail, or a
             // turn's closing words, came or went without the row changing.
-            let moved = forgetMovedJoins(items)
+            let moved: [String]
+            if !itemsChanged || tailAppend {
+                moved = forgetMovedJoinsIncremental(
+                    items, changedRows: changedRows, previousCount: self.items.count)
+            } else {
+                moved = forgetMovedJoins(items)
+            }
             if !moved.isEmpty {
                 remeasure = true
                 reconfigure += moved.map { .row($0) }
             }
         }
-        if items != self.items { apply(items) }
-        if !reconfigure.isEmpty {
-            var snapshot = dataSource.snapshot()
-            snapshot.reconfigureItems(reconfigure.filter { snapshot.indexOfItem($0) != nil })
-            dataSource.apply(snapshot, animatingDifferences: false)
+        if itemsChanged {
+            apply(items, reconfiguring: reconfigure, pruned: !tailAppend)
+        } else {
+            if !reconfigure.isEmpty {
+                var snapshot = dataSource.snapshot()
+                snapshot.reconfigureItems(reconfigure.filter { snapshot.indexOfItem($0) != nil })
+                dataSource.apply(snapshot, animatingDifferences: false)
+            }
+            if remeasure { replace() }
         }
-        if remeasure { replace() }
         if jumps.jumpRequested(toNewest) { scrollToNewest() }
+    }
+
+    /// Incremental join check when no existing row was removed or reordered:
+    /// only rows whose own content changed, the row immediately above a changed
+    /// row, or the old tail row before newly appended items can have a new join.
+    private func forgetMovedJoinsIncremental(
+        _ items: [ListItem], changedRows: Set<String>, previousCount: Int
+    ) -> [String] {
+        var candidates: Set<String> = changedRows
+        if previousCount > 0, previousCount < items.count {
+            for i in stride(from: previousCount - 1, through: 0, by: -1) {
+                if case .row(let id) = items[i] {
+                    candidates.insert(id)
+                    break
+                }
+            }
+        }
+        if !changedRows.isEmpty {
+            var prevRow: String?
+            for item in items {
+                guard case .row(let id) = item else { continue }
+                if let prevRow, changedRows.contains(id) {
+                    candidates.insert(prevRow)
+                }
+                prevRow = id
+            }
+        }
+        var moved: [String] = []
+        for id in candidates {
+            var changed = false
+            if let was = joins[id], layout.measured(.row(id)) {
+                if join(of: id) != was {
+                    layout.forget(.row(id))
+                    joins[id] = nil
+                    changed = true
+                }
+            }
+            if !changed, let was = drawnJoins[id], join(of: id) != was {
+                changed = true
+            }
+            if changed { moved.append(id) }
+        }
+        return moved
     }
 
     /// Forgets the height of every measured row whose rail now joins the
@@ -679,14 +745,18 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
     /// the window dropping rows move nothing the reader is looking at. The
     /// rows that landed are measured as they are placed, which each layout
     /// pass holds the row through.
-    private func apply(_ items: [ListItem]) {
+    private func apply(_ items: [ListItem], reconfiguring reconfigure: [ListItem] = [], pruned: Bool = true) {
         let held = view.keepsBottom ? nil : hold()
         self.items = items
-        measured.keep(only: items)
+        if pruned { measured.keep(only: items) }
         layout.items = items
         var snapshot = NSDiffableDataSourceSnapshot<Int, ListItem>()
         snapshot.appendSections([0])
         snapshot.appendItems(items)
+        if !reconfigure.isEmpty {
+            let valid = reconfigure.filter { snapshot.indexOfItem($0) != nil }
+            if !valid.isEmpty { snapshot.reconfigureItems(valid) }
+        }
         dataSource.apply(snapshot, animatingDifferences: false)
         view.layoutIfNeeded()
         if let held {

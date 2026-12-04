@@ -86,9 +86,18 @@ final class ChatWordsTests: XCTestCase {
     }
 
     func testSettlingAsksWhenItCutsWorkOrEndsTheConversationForGood() {
-        let warning = { (turn: SettleTurn?, jobs: UInt32, resumable: Bool, native: Bool) in
-            SettleWarning(
-                backgroundJobs: jobs, subagents: 0, resumable: resumable, providerSubagent: native, turn: turn)
+        let warning = { (turn: SettleTurn?, jobs: UInt32, resumable: Bool, native: Bool) -> SettleWarning in
+            let cuts: SettleCuts? = switch (turn, jobs > 0) {
+            case (.working?, false): .working
+            case (.working?, true): .workingAndJobs(jobs: jobs)
+            case (.needsYou?, false): .needsYou
+            case (.needsYou?, true): .needsYouAndJobs(jobs: jobs)
+            case (nil, true): .jobs(jobs: jobs)
+            case (nil, false): nil
+            }
+            return SettleWarning(
+                backgroundJobs: jobs, subagents: 0, resumable: resumable, providerSubagent: native,
+                cutsSummary: cuts, turn: turn)
         }
         let idle = warning(nil, 0, true, false)
         XCTAssertFalse(idle.asks, "a message undoes it")
@@ -288,12 +297,23 @@ final class ChatWordsTests: XCTestCase {
         XCTAssertEqual(ChatWords.activity(.subagents(count: 3), elapsedMs: 5_000, subject: nil), "3 subagents working")
         // One of them waiting on the person: how they stand, as their group's row says it.
         let waiting = GroupState(
-            agents: 3, running: 2, needsYou: 1, idle: 0, finished: 0, ended: 0, failed: 0, unknown: 0)
+            agents: 3, running: 2, needsYou: 1, idle: 0, finished: 0, ended: 0, failed: 0, unknown: 0,
+            summary: SubagentGroupSummary(
+                total: 3,
+                parts: [
+                    StandingCount(standing: .running, count: 2),
+                    StandingCount(standing: .needsYou, count: 1),
+                ],
+                standing: .needsYou))
         XCTAssertEqual(
             ChatWords.activity(.subagents(count: 3), elapsedMs: 5_000, subject: nil, subagents: waiting),
             "3 subagents · 2 running · 1 waiting on you")
         let working = GroupState(
-            agents: 3, running: 3, needsYou: 0, idle: 0, finished: 0, ended: 0, failed: 0, unknown: 0)
+            agents: 3, running: 3, needsYou: 0, idle: 0, finished: 0, ended: 0, failed: 0, unknown: 0,
+            summary: SubagentGroupSummary(
+                total: 3,
+                parts: [StandingCount(standing: .running, count: 3)],
+                standing: .running))
         XCTAssertEqual(
             ChatWords.activity(.subagents(count: 3), elapsedMs: 5_000, subject: nil, subagents: working),
             "3 subagents working")
@@ -371,10 +391,14 @@ final class ChatWordsTests: XCTestCase {
     func testAReachedLimitIsNamedWithItsResetInAComposerThatStillSends() {
         let now = Date(milliseconds: 1_800_000_000_000)
         let nowMs: Int64 = 1_800_000_000_000
-        let usage = UsageView(blocked: true, windows: [
-            UsageWindowView(label: .fiveHour, state: .blocked, resetsAtMs: nowMs + 7_200_000, usedPercent: 100),
-            UsageWindowView(label: .weekly(model: nil), state: .ok, resetsAtMs: nowMs + 259_200_000, usedPercent: 64),
-        ], credits: nil)
+        let usage = UsageView(
+            blocked: true,
+            windows: [
+                UsageWindowView(label: .fiveHour, state: .blocked, resetsAtMs: nowMs + 7_200_000, usedPercent: 100),
+                UsageWindowView(label: .weekly(model: nil), state: .ok, resetsAtMs: nowMs + 259_200_000, usedPercent: 64),
+            ],
+            credits: nil,
+            limitNotice: LimitNotice(label: .fiveHour, resetsAtMs: nowMs + 7_200_000))
         let reached = ChatWords.limitReached(usage, now: now)
         XCTAssertTrue(reached.hasPrefix("5-hour limit reached · resets "), reached)
         XCTAssertEqual(
@@ -383,9 +407,13 @@ final class ChatWordsTests: XCTestCase {
             reached, "the limit is said where the next message is typed")
         var past = usage
         past.windows[0].resetsAtMs = nowMs - 1
+        past.limitNotice = LimitNotice(label: .fiveHour, resetsAtMs: nowMs - 1)
         XCTAssertEqual(ChatWords.limitReached(past, now: now), "5-hour limit reached", "a reset already past is not promised")
         XCTAssertEqual(
-            ChatWords.limitReached(UsageView(blocked: true, windows: [], credits: nil), now: now), "Usage limit reached")
+            ChatWords.limitReached(
+                UsageView(blocked: true, windows: [], credits: nil, limitNotice: LimitNotice(label: nil, resetsAtMs: nil)),
+                now: now),
+            "Usage limit reached")
     }
 
     func testAWindowOfUnknownUseReadsADashAndIsNeverTheFullest() {
@@ -394,7 +422,11 @@ final class ChatWordsTests: XCTestCase {
         let unknown = UsageWindowView(label: .named("overage"), state: .unspecified, resetsAtMs: nil, usedPercent: nil)
         XCTAssertEqual(ChatWords.used(unknown), "—")
         XCTAssertEqual(
-            ChatWords.limitReached(UsageView(blocked: true, windows: [unknown, known], credits: nil), now: now),
+            ChatWords.limitReached(
+                UsageView(
+                    blocked: true, windows: [unknown, known], credits: nil,
+                    limitNotice: LimitNotice(label: .fiveHour, resetsAtMs: nil)),
+                now: now),
             "5-hour limit reached")
     }
 
@@ -621,14 +653,16 @@ final class ChatWordsTests: XCTestCase {
     /// How a subagent stands reads from its fleet row whenever the fleet
     /// holds it, the call's own state only in its place.
     func testASubagentStandsAsItsFleetRowSays() {
-        let opened = { (phase: PhaseView) in
-            OpenedAgent(agent: AgentKey(host: [1], agent: [2]), name: "Survey", kind: .claude, phase: phase)
+        let opened = { (phase: PhaseView, standing: AgentStanding) in
+            OpenedAgent(
+                agent: AgentKey(host: [1], agent: [2]), name: "Survey", kind: .claude,
+                phase: phase, standing: standing)
         }
-        XCTAssertEqual(AgentStanding.of(opened(.working), call: .succeeded).words, "running")
-        XCTAssertEqual(AgentStanding.of(opened(.needsYou), call: .running).words, "waiting on you")
-        XCTAssertEqual(AgentStanding.of(opened(.exited(cause: .finished)), call: .running).words, "done")
-        XCTAssertEqual(AgentStanding.of(opened(.exited(cause: .ended)), call: .failed).words, "stopped")
-        XCTAssertEqual(AgentStanding.of(opened(.exited(cause: .failed("code 1"))), call: .succeeded).words, "failed")
+        XCTAssertEqual(AgentStanding.of(opened(.working, .running), call: .succeeded).words, "running")
+        XCTAssertEqual(AgentStanding.of(opened(.needsYou, .needsYou), call: .running).words, "waiting on you")
+        XCTAssertEqual(AgentStanding.of(opened(.exited(cause: .finished), .done), call: .running).words, "done")
+        XCTAssertEqual(AgentStanding.of(opened(.exited(cause: .ended), .stopped), call: .failed).words, "stopped")
+        XCTAssertEqual(AgentStanding.of(opened(.exited(cause: .failed("code 1")), .failed), call: .succeeded).words, "failed")
         XCTAssertEqual(AgentStanding.of(nil, call: .succeeded).words, "done")
         XCTAssertEqual(AgentStanding.of(nil, call: .pending).words, "running")
     }
@@ -637,13 +671,28 @@ final class ChatWordsTests: XCTestCase {
     /// what the fleet does not hold, and its mark taking the person first.
     func testAGroupSaysWhatItsSubagentsComeTo() {
         let state = GroupState(
-            agents: 4, running: 2, needsYou: 1, idle: 0, finished: 1, ended: 0, failed: 0, unknown: 0)
+            agents: 4, running: 2, needsYou: 1, idle: 0, finished: 1, ended: 0, failed: 0, unknown: 0,
+            summary: SubagentGroupSummary(
+                total: 4,
+                parts: [
+                    StandingCount(standing: .running, count: 2),
+                    StandingCount(standing: .needsYou, count: 1),
+                    StandingCount(standing: .done, count: 1),
+                ],
+                standing: .needsYou))
         XCTAssertEqual(ChatWords.subagentGroup(4), "4 subagents")
         XCTAssertEqual(ChatWords.subagentGroup(1), "1 subagent")
         XCTAssertEqual(ChatWords.subagentGroupState(state), "2 running · 1 waiting on you · 1 done")
         XCTAssertEqual(ChatWords.subagentGroupStanding(state), .needsYou)
         let ended = GroupState(
-            agents: 3, running: 0, needsYou: 0, idle: 0, finished: 1, ended: 1, failed: 0, unknown: 1)
+            agents: 3, running: 0, needsYou: 0, idle: 0, finished: 1, ended: 1, failed: 0, unknown: 1,
+            summary: SubagentGroupSummary(
+                total: 3,
+                parts: [
+                    StandingCount(standing: .done, count: 1),
+                    StandingCount(standing: .stopped, count: 1),
+                ],
+                standing: .done))
         XCTAssertEqual(ChatWords.subagentGroupState(ended), "1 done · 1 stopped")
         XCTAssertEqual(ChatWords.subagentGroupStanding(ended), .done)
     }

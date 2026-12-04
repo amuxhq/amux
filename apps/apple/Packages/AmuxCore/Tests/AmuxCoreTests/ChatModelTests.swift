@@ -274,8 +274,8 @@ private final class FakeChat: ChatSource, @unchecked Sendable {
             commands: 0, edits: 0, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0)
         for index in members {
             ordered[index].placement =
-                open ? (index == members.first ? .under(counts: none, open: true) : .own)
-                : (index == members.last ? .folded(counts: none, kept: false) : .own)
+                open ? (index == members.first ? .under(counts: none, clauses: [], open: true) : .own)
+                : (index == members.last ? .folded(counts: none, clauses: [], kept: false) : .own)
             pending.keys.append(ordered[index].id)
         }
     }
@@ -396,7 +396,17 @@ private func call(_ id: String, _ order: UInt64, opens agent: UInt8, group: Suba
 private func agents(_ standing: [(UInt8, PhaseView)]) -> ChatAgents {
     ChatAgents(
         agents: standing.map {
-            OpenedAgent(agent: AgentKey(host: [1], agent: [$0.0]), name: "sub-\($0.0)", kind: .claude, phase: $0.1)
+            let s: AgentStanding = switch $0.1 {
+            case .starting, .working: .running
+            case .needsYou: .needsYou
+            case .idle: .idle
+            case .exited(.finished): .done
+            case .exited(.ended): .stopped
+            case .exited(.failed): .failed
+            }
+            return OpenedAgent(
+                agent: AgentKey(host: [1], agent: [$0.0]), name: "sub-\($0.0)", kind: .claude,
+                phase: $0.1, standing: s)
         },
         groups: [], live: .empty)
 }
@@ -430,7 +440,7 @@ private func frame(
             stopsJob: true, resumable: true, sendsNow: true, images: true,
             passesUnknownCommands: true), phase: phase,
         composer: ComposerView(mode: mode, activity: nil), controls: ControlsSummary(effort: nil, mode: nil, model: nil, permission: nil), connection: .live, caughtUp: caughtUp,
-        hasOlder: hasOlder, arrivalsHeld: false, queue: [], underway: [], refused: [], askInput: nil, context: nil, ended: nil, git: nil,
+        hasOlder: hasOlder, arrivalsHeld: false, queue: [], underway: [], refused: [], askInput: nil, context: nil, ended: nil, exit: nil, git: nil,
         reviewChip: reviewChip, signIn: nil)
 }
 
@@ -1323,7 +1333,14 @@ final class ChatModelTests: XCTestCase {
         ]
         let source = FakeChat(rows: rows, frame: frame())
         let standing = GroupState(
-            agents: 3, running: 2, needsYou: 1, idle: 0, finished: 0, ended: 0, failed: 0, unknown: 0)
+            agents: 3, running: 2, needsYou: 1, idle: 0, finished: 0, ended: 0, failed: 0, unknown: 0,
+            summary: SubagentGroupSummary(
+                total: 3,
+                parts: [
+                    StandingCount(standing: .running, count: 2),
+                    StandingCount(standing: .needsYou, count: 1),
+                ],
+                standing: .needsYou))
         source.agents = ChatAgents(
             agents: [], groups: [GroupView(first: "c1", state: standing)], live: standing)
         let model = ChatModel(source: source)
@@ -1358,7 +1375,7 @@ final class ChatModelTests: XCTestCase {
     func testOpeningARunAsksTheRuntimeAndItsRowsComeWithTheNextDelta() {
         let run = Run(last: "b", steps: 2, live: false, openBelow: false, gapBelow: false, recent: nil)
         func opened(_ row: Row?) -> Bool {
-            if case .under(_, let open)? = row?.placement { return open }
+            if case .under(_, _, let open)? = row?.placement { return open }
             return false
         }
         let source = FakeChat(rows: [row("a", 1, run: run), row("b", 2, run: run), row("c", 3)], frame: frame())
@@ -1414,26 +1431,35 @@ final class ChatModelTests: XCTestCase {
         let source = FakeChat(rows: [row("a", 1)], frame: frame())
         source.card = card("ask:1")
         let model = ChatModel(source: source)
-        let picked = QuestionDraft(
-            step: 1, picks: [[2], []], others: [nil, "Only on staging"], highlighted: [2, nil],
-            skipped: [false, false], notes: ["", "and say when"], noting: [false, true])
+        let picked = AskDraft(
+            askKey: "ask:1", mode: .normal, note: "", reply: "", planAutoAccept: false,
+            grantForSession: false, linkOpened: false, step: 1, reviewing: false,
+            questions: [
+                QuestionDraftItem(
+                    picked: [2], skipped: false, confirmedEmpty: false, note: "", noteOpen: false,
+                    highlighted: 2, other: nil),
+                QuestionDraftItem(
+                    picked: [], skipped: false, confirmedEmpty: false, note: "and say when",
+                    noteOpen: true, highlighted: nil, other: "Only on staging"),
+            ],
+            formValues: [], formTouched: [], formSubmitAttempted: false)
         model.keep(picked, onAsk: "ask:1")
         model.keep(picked, onAsk: "ask:2")
-        XCTAssertNil(model.questionDraft(onAsk: "ask:2"), "only the head ask keeps progress")
+        XCTAssertNil(model.askDraft(onAsk: "ask:2"), "only the head ask keeps progress")
 
         source.pending = ChatChanges(keys: [], reloaded: false, session: true)
         source.deliver(to: model)
-        XCTAssertEqual(model.questionDraft(onAsk: "ask:1"), picked, "the ask is still open")
+        XCTAssertEqual(model.askDraft(onAsk: "ask:1"), picked, "the ask is still open")
 
         source.card = card("ask:2")
         source.pending = ChatChanges(keys: [], reloaded: false, session: true)
         source.deliver(to: model)
-        XCTAssertNil(model.questionDraft(onAsk: "ask:1"), "the ask closed")
+        XCTAssertNil(model.askDraft(onAsk: "ask:1"), "the ask closed")
 
         source.card = card("ask:1")
         source.pending = ChatChanges(keys: [], reloaded: false, session: true)
         source.deliver(to: model)
-        XCTAssertNil(model.questionDraft(onAsk: "ask:1"), "gone for good once closed")
+        XCTAssertNil(model.askDraft(onAsk: "ask:1"), "gone for good once closed")
     }
 
     func testAFormsValuesStayUntilItsAskCloses() async {
@@ -1448,20 +1474,24 @@ final class ChatModelTests: XCTestCase {
         source.card = card("ask:1")
         let model = ChatModel(source: source)
         let typed: [FormValue] = [.text("Fleet rows lose their branch"), .choice(0)]
-        model.keep(form: typed, onAsk: "ask:1")
-        model.keep(form: typed, onAsk: "ask:2")
-        XCTAssertEqual(model.formDraft(onAsk: "ask:1"), typed)
-        XCTAssertNil(model.formDraft(onAsk: "ask:2"), "only the head ask keeps values")
+        let formDraft = AskDraft(
+            askKey: "ask:1", mode: .normal, note: "", reply: "", planAutoAccept: false,
+            grantForSession: false, linkOpened: false, step: 0, reviewing: false,
+            questions: [], formValues: typed, formTouched: [0, 1], formSubmitAttempted: false)
+        model.keep(formDraft, onAsk: "ask:1")
+        model.keep(formDraft, onAsk: "ask:2")
+        XCTAssertEqual(model.askDraft(onAsk: "ask:1")?.formValues, typed)
+        XCTAssertNil(model.askDraft(onAsk: "ask:2"), "only the head ask keeps values")
 
         source.pending = ChatChanges(keys: [], reloaded: false, session: true)
         source.deliver(to: model)
-        XCTAssertEqual(model.formDraft(onAsk: "ask:1"), typed, "the ask is still open")
+        XCTAssertEqual(model.askDraft(onAsk: "ask:1")?.formValues, typed, "the ask is still open")
 
         source.card = card("ask:2")
         source.pending = ChatChanges(keys: [], reloaded: false, session: true)
         source.deliver(to: model)
-        XCTAssertNil(model.formDraft(onAsk: "ask:1"), "the ask closed")
-        XCTAssertNil(model.formDraft(onAsk: "ask:2"), "a new form starts empty")
+        XCTAssertNil(model.askDraft(onAsk: "ask:1"), "the ask closed")
+        XCTAssertNil(model.askDraft(onAsk: "ask:2"), "a new form starts empty")
     }
 
     private func git(uncommitted: ChangeTotals?, onBranch: ChangeTotals?, base: String? = "main") -> Git {

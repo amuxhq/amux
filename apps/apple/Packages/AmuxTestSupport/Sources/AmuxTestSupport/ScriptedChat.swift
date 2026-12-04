@@ -56,7 +56,8 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
         agents: ChatAgents = ChatAgents(
             agents: [], groups: [],
             live: GroupState(
-                agents: 0, running: 0, needsYou: 0, idle: 0, finished: 0, ended: 0, failed: 0, unknown: 0)),
+                agents: 0, running: 0, needsYou: 0, idle: 0, finished: 0, ended: 0, failed: 0, unknown: 0,
+                summary: SubagentGroupSummary(total: 0, parts: [], standing: .done))),
         images: [[UInt8]: Data] = [:]
     ) {
         ordered = rows
@@ -109,7 +110,7 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
             composer: ComposerView(mode: mode, activity: activity), controls: ControlsSummary(effort: nil, mode: nil, model: nil, permission: nil), connection: .live,
             caughtUp: caughtUp, hasOlder: hasOlder, arrivalsHeld: false, queue: queue,
             underway: underway, refused: refused, askInput: nil, context: nil,
-            ended: nil,
+            ended: nil, exit: nil,
             git: nil, reviewChip: reviewChip, signIn: nil)
     }
 
@@ -384,8 +385,12 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
                 return row
             }
             var counts = Self.none
-            if case .folded(let all, _) = steps.last?.placement { counts = all }
-            row.placement = .under(counts: counts, open: true)
+            var clauses: [RunClause] = []
+            if case .folded(let all, let c, _) = steps.last?.placement {
+                counts = all
+                clauses = c
+            }
+            row.placement = .under(counts: counts, clauses: clauses, open: true)
             return row
         }
         if case .own = row.placement, run.recent != 0 { return nil }
@@ -455,10 +460,13 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
             row.run = Run(
                 last: last.id, steps: total, live: live, openBelow: openBelow, gapBelow: false,
                 recent: after.flatMap { $0 < 2 ? $0 : nil })
-            row.placement =
-                row.id != last.id ? (kept ? .kept : .own)
-                : live ? hidden.map { .under(counts: $0, open: false) } ?? .own
-                : .folded(counts: counted(steps[...]), kept: kept)
+            if row.id != last.id {
+                row.placement = kept ? .kept : .own
+            } else if live {
+                row.placement = hidden.map { .under(counts: $0, clauses: [], open: false) } ?? .own
+            } else {
+                row.placement = .folded(counts: counted(steps[...]), clauses: [], kept: kept)
+            }
             return row
         }
     }

@@ -231,6 +231,37 @@ def _offset_to_line(offsets: list[int], pos: int) -> int:
     return lo + 1
 
 
+def _scan_rust_char_literal(text: str, start: int) -> int | None:
+    """If `text[start]` (which must be `'`) opens a Rust char literal such as
+    `'a'`, `'\"'`, `'\\''`, `'\\x7f'`, or `'\\u{1234}'`, return the index right
+    after the closing `'`. Return None for lifetimes like `'a` or `'static`."""
+    n = len(text)
+    if start + 2 >= n or text[start] != "'":
+        return None
+    nxt = text[start + 1]
+    if nxt == "\n" or nxt == "'":
+        return None
+    if nxt == "\\":
+        # Escaped char literal: \', \\, \n, \xNN, \u{...}
+        j = start + 2
+        if j >= n:
+            return None
+        esc = text[j]
+        if esc == "u" and j + 1 < n and text[j + 1] == "{":
+            close = text.find("}", j + 2)
+            if close != -1 and close + 1 < n and text[close + 1] == "'":
+                return close + 2
+            return None
+        if esc == "x" and j + 3 < n and text[j + 3] == "'":
+            return j + 4
+        if j + 1 < n and text[j + 1] == "'":
+            return j + 2
+        return None
+    if text[start + 2] == "'":
+        return start + 3
+    return None
+
+
 def _strip_rust_noncode(text: str) -> str:
     """Replace Rust comments and string/char literals with spaces while
     preserving line structure, so attribute matching ignores comments/strings."""
@@ -286,6 +317,23 @@ def _strip_rust_noncode(text: str) -> str:
                                 out[p] = " "
                         i = stop
                         continue
+        # Byte-char literal b'...' / char literal '...' (without matching lifetimes like 'a or 'static).
+        if ch == "b" and i + 1 < n and text[i + 1] == "'" and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")):
+            end = _scan_rust_char_literal(text, i + 1)
+            if end is not None:
+                for p in range(i, end):
+                    if out[p] != "\n":
+                        out[p] = " "
+                i = end
+                continue
+        if ch == "'":
+            end = _scan_rust_char_literal(text, i)
+            if end is not None:
+                for p in range(i, end):
+                    if out[p] != "\n":
+                        out[p] = " "
+                i = end
+                continue
         # Ordinary string literal (keep contents blanked, preserve quotes? No,
         # blank contents inside quotes so `"#[ignore]"` is never matched, while
         # keeping the quote delimiters when inside an attribute? Actually we
@@ -397,30 +445,56 @@ def _infer_rust_target_and_name(path: str, fn_name: str, repro: str) -> tuple[st
     return path, fn_name
 
 
-def _find_attached_comment_block(lines: list[str], attr_line_0: int) -> tuple[int, dict[str, str]] | None:
-    """Walk upward past sibling attributes (e.g. `#[test]`, `#[tokio::test]`)
-    to find a `// quarantine:` block directly above the attribute stack."""
+def _find_attached_comment_block(
+    lines: list[str], masked_lines: list[str], attr_line_0: int
+) -> tuple[int, dict[str, str]] | None:
+    """Walk upward past sibling attributes (including multi-line attributes
+    like `#[tokio::test(...)]`) to find a `// quarantine:` block directly above
+    the attribute stack. Uses `masked_lines` for bracket counting so brackets
+    inside string/char literals or comments are ignored."""
     i = attr_line_0
+    bracket_depth = 0
     while i > 0:
-        prev = lines[i - 1].strip()
-        if prev.startswith("#[") or prev.endswith("]"):
+        prev = masked_lines[i - 1].strip()
+        if bracket_depth > 0:
+            # Inside a multi-line sibling attribute: walk until its opening `#[` line.
+            bracket_depth += prev.count("]") - prev.count("[")
+            i -= 1
+            if bracket_depth < 0:
+                bracket_depth = 0
+            continue
+        if prev.startswith("#["):
             i -= 1
             continue
+        if prev.endswith("]"):
+            depth = prev.count("]") - prev.count("[")
+            if depth > 0:
+                bracket_depth = depth
+                i -= 1
+                continue
         break
     return parse_comment_block(lines, i)
 
 
-def _find_following_fn_name(lines: list[str], end_line_0: int) -> str | None:
-    for i in range(end_line_0 + 1, min(len(lines), end_line_0 + 15)):
-        stripped = lines[i].strip()
-        if not stripped or stripped.startswith("//") or stripped.startswith("#["):
+def _find_following_fn_name(lines: list[str], masked_lines: list[str], end_line_0: int) -> str | None:
+    bracket_depth = 0
+    for i in range(end_line_0 + 1, min(len(lines), end_line_0 + 25)):
+        stripped = masked_lines[i].strip()
+        if not stripped:
+            continue
+        if bracket_depth > 0:
+            bracket_depth += stripped.count("[") - stripped.count("]")
+            if bracket_depth < 0:
+                bracket_depth = 0
+            continue
+        if stripped.startswith("#["):
+            depth = stripped.count("[") - stripped.count("]")
+            if depth > 0:
+                bracket_depth = depth
             continue
         match = RUST_FN_RE.match(lines[i])
         if match:
             return match.group(1)
-        # Multi-line attribute body
-        if stripped.endswith("]") or stripped.endswith(",") or stripped.endswith("("):
-            continue
         break
     return None
 
@@ -440,6 +514,7 @@ def scan_rust(path: str, text: str) -> tuple[list[Entry], list[Violation]]:
     masked = _strip_rust_noncode(text)
     offsets = _line_offsets(text)
     lines = text.splitlines()
+    masked_lines = masked.splitlines()
     claimed_quarantine_headers: set[int] = set()
 
     for match in RUST_ATTR_START_RE.finditer(masked):
@@ -480,7 +555,7 @@ def scan_rust(path: str, text: str) -> tuple[list[Entry], list[Violation]]:
             if not summary:
                 violations.append(Violation(path, line_no, '`#[ignore = "quarantine: ..."]` must include a non-empty summary'))
                 continue
-            block = _find_attached_comment_block(lines, line_no - 1)
+            block = _find_attached_comment_block(lines, masked_lines, line_no - 1)
             if block is None:
                 violations.append(
                     Violation(
@@ -495,7 +570,7 @@ def scan_rust(path: str, text: str) -> tuple[list[Entry], list[Violation]]:
             validated = validate_metadata(path, header_line, fields, violations)
             if validated is None:
                 continue
-            fn_name = _find_following_fn_name(lines, end_line_no - 1)
+            fn_name = _find_following_fn_name(lines, masked_lines, end_line_no - 1)
             if not fn_name:
                 violations.append(Violation(path, line_no, '`#[ignore = "quarantine: ..."]` must be attached to a test `fn`'))
                 continue
@@ -1030,22 +1105,62 @@ def check_diff(root: Path, base: str, head: str = "HEAD") -> list[str]:
         # For source files, every added/removed diff line must be part of a
         # quarantine annotation/guard (never production code or test deletions).
         diff_text = _git(root, "diff", "-U0", base, head, "--", rel).stdout
+        added_block: list[str] = []
+
+        def _flush_added_block() -> None:
+            nonlocal added_block
+            if not added_block:
+                return
+            idx = 0
+            while idx < len(added_block):
+                content = added_block[idx]
+                if not content.strip():
+                    idx += 1
+                    continue
+                if any(pat.match(content) for pat in ALLOWED_ADDED_QUARANTINE_PATTERNS):
+                    idx += 1
+                    continue
+                # Accept rustfmt-wrapped multi-line `#[ignore = "quarantine: ..."]` attributes,
+                # using the Rust lexer to locate the matching `]` outside string literals.
+                if re.match(r"^\s*#\[ignore\b", content):
+                    rest = "\n".join(added_block[idx:])
+                    rest_masked = _strip_rust_noncode(rest)
+                    open_pos = rest_masked.find("[")
+                    extracted = (
+                        _extract_balanced_bracket(rest_masked, rest, open_pos)
+                        if open_pos != -1
+                        else None
+                    )
+                    if extracted is not None:
+                        inner, close_pos = extracted
+                        trailing = rest_masked[close_pos + 1 :].split("\n", 1)[0].strip()
+                        if not trailing:
+                            ignore_match = RUST_IGNORE_RE.match(inner)
+                            if ignore_match and ignore_match.group(1) is not None:
+                                reason = _unescape_rust_string(ignore_match.group(1)).strip()
+                                if reason.startswith("quarantine:"):
+                                    consumed_lines = rest[: close_pos + 1].count("\n") + 1
+                                    idx += consumed_lines
+                                    continue
+                errors.append(
+                    f"{rel}: adds non-quarantine line `{content.strip()}` alongside a new quarantine"
+                )
+                idx += 1
+            added_block = []
+
         for raw_line in diff_text.splitlines():
             if raw_line.startswith(("---", "+++", "@@", "diff ", "index ", "new file", "deleted file")):
+                _flush_added_block()
                 continue
             if raw_line.startswith("-"):
+                _flush_added_block()
                 errors.append(
                     f"{rel}: removes line `{raw_line[1:].strip()}` alongside a new quarantine; quarantine commits must not delete or edit existing code"
                 )
                 continue
             if raw_line.startswith("+"):
-                content = raw_line[1:]
-                if not content.strip():
-                    continue
-                if not any(pat.match(content) for pat in ALLOWED_ADDED_QUARANTINE_PATTERNS):
-                    errors.append(
-                        f"{rel}: adds non-quarantine line `{content.strip()}` alongside a new quarantine"
-                    )
+                added_block.append(raw_line[1:])
+        _flush_added_block()
     return errors
 
 
@@ -1071,10 +1186,46 @@ def _can_run_on_host(entry: Entry, host: str) -> bool:
     return True
 
 
-def probe_verdict(passed: int, total: int, probe: bool) -> str:
+RUNNER_SUMMARY_RE = re.compile(r"(?m)^(\d+)\s+passed,\s+(\d+)\s+failed\s*$")
+
+
+def parse_runner_summary(output: str) -> tuple[int, int] | None:
+    """Return (passed, failed) from the test runner's final summary line, or
+    None when no runner summary was printed (e.g., build/infra failure)."""
+    matches = RUNNER_SUMMARY_RE.findall(output)
+    if not matches:
+        return None
+    passed, failed = matches[-1]
+    return int(passed), int(failed)
+
+
+def classify_verify_result(returncode: int, output: str) -> tuple[str, int, int]:
+    """Classify a `flake-verify` run on origin/main.
+
+    Returns (status, passed, failed) where status is:
+      - "reproduced": at least one test case actually failed
+      - "not_reproduced": at least one test case ran, 0 failed, and exit == 0
+      - "error": build error, invalid target/filter (0 tests matched), or runner error
+    """
+    summary = parse_runner_summary(output)
+    if summary is None:
+        return "error", 0, 0
+    passed, failed = summary
+    if passed + failed == 0:
+        return "error", 0, 0
+    if failed > 0:
+        return "reproduced", passed, failed
+    if returncode != 0:
+        return "error", passed, failed
+    return "not_reproduced", passed, failed
+
+
+def probe_verdict(passed: int | None, total: int, probe: bool) -> str:
     """Classify a single run or multi-round probe outcome. A single probe
     passing N/N is reported as PASSED (not HEALED), since a load-sensitive
     flake can pass a small probe without being fixed."""
+    if passed is None:
+        return "UNSUPPORTED"
     if passed == total:
         return "PASSED" if probe else "PASS"
     if passed == 0:
@@ -1093,7 +1244,7 @@ def probe_rust_command(root: Path, entry: Entry, rounds: int, load: bool = False
             "sh",
             str(root / "scripts" / "flaky.sh"),
             "--load",
-            "--ignored",
+            "--ignored-only",
             "--probe",
             entry.target,
             entry.name,
@@ -1163,8 +1314,12 @@ def acquire_lock(lock_path: Path, on_wait: Callable[[], None] | None = None) -> 
                     fcntl.flock(lock, fcntl.LOCK_UN)
 
 
-def _run_entry_rounds(root: Path, entry: Entry, rounds: int, load: bool = False) -> tuple[int, int, str]:
-    """Run one quarantined entry `rounds` times. Returns (passed, total, detail)."""
+def _run_entry_rounds(root: Path, entry: Entry, rounds: int, load: bool = False) -> tuple[int | None, int, str]:
+    """Run one quarantined entry `rounds` times. Returns (passed_or_none, total, detail).
+
+    Returns passed=None for surfaces whose Buck2 test targets run hermetically
+    and would silently drop AMUX_RUN_QUARANTINED and return a cached pass.
+    """
     env = dict(os.environ)
     env["AMUX_RUN_QUARANTINED"] = "1"
     env["AMUX_TEST_NO_RETRY"] = "1"
@@ -1173,31 +1328,33 @@ def _run_entry_rounds(root: Path, entry: Entry, rounds: int, load: bool = False)
         env.update(extra_env)
         proc = subprocess.run(cmd, cwd=root, env=env, text=True, capture_output=True)
         out = proc.stdout + proc.stderr
-        match = re.search(r"(\d+)\s+passed,\s+(\d+)\s+failed", out)
-        if match:
-            passed, failed = int(match.group(1)), int(match.group(2))
-            total = passed + failed
-            if total == 0:
-                return 0, rounds, f"matched 0 ignored tests for {entry.target} {entry.name!r}"
-            return passed, total, out
-        return (rounds if proc.returncode == 0 else 0), rounds, out
+        summary = parse_runner_summary(out)
+        if summary is None:
+            return 0, rounds, f"no test-runner summary found (exit {proc.returncode}):\n{out}"
+        passed, failed = summary
+        total = passed + failed
+        if total == 0:
+            return 0, rounds, f"matched 0 ignored tests for {entry.target} {entry.name!r}"
+        return passed, total, out
 
-    passed = 0
-    last_out = ""
-    for _ in range(rounds):
-        if entry.surface == "journey":
+    if entry.surface == "journey":
+        passed = 0
+        last_out = ""
+        for _ in range(rounds):
             cmd = ["just", "journey", "terminal", entry.name]
-        elif entry.surface == "js":
-            cmd = ["just", "browser", "test"]
-        elif entry.surface == "apple":
-            cmd = ["just", "mac", "test"] if entry.path.startswith("apps/apple/Mac/") else ["just", "ios", "unit"]
-        else:
-            cmd = ["just", "android", "unit"]
-        proc = subprocess.run(cmd, cwd=root, env=env, text=True, capture_output=True)
-        last_out = proc.stdout + proc.stderr
-        if proc.returncode == 0:
-            passed += 1
-    return passed, rounds, last_out
+            proc = subprocess.run(cmd, cwd=root, env=env, text=True, capture_output=True)
+            last_out = proc.stdout + proc.stderr
+            if proc.returncode == 0:
+                passed += 1
+        return passed, rounds, last_out
+
+    return (
+        None,
+        rounds,
+        f"quarantine run/probe is unsupported for surface {entry.surface!r}: "
+        "its Buck2 test target runs hermetically and drops AMUX_RUN_QUARANTINED "
+        "(run the test directly with AMUX_RUN_QUARANTINED=1 outside the Buck2 cache instead)",
+    )
 
 
 def cmd_check(args: argparse.Namespace) -> int:
@@ -1260,6 +1417,7 @@ def cmd_run_or_probe(args: argparse.Namespace, probe: bool) -> int:
     host = host_platform()
     today = datetime.date.today()
     broken = 0
+    unsupported = 0
     failed_any = 0
     for e in selected:
         if not _can_run_on_host(e, host):
@@ -1267,6 +1425,11 @@ def cmd_run_or_probe(args: argparse.Namespace, probe: bool) -> int:
             continue
         passed, total, output = _run_entry_rounds(root, e, rounds, load=load)
         verdict = probe_verdict(passed, total, probe)
+        if passed is None:
+            unsupported += 1
+            failed_any += 1
+            print(f"{verdict:11} [{e.surface}] {e.target} :: {e.name} ({output}; age {e.age_days(today)}d)", file=sys.stderr)
+            continue
         if passed == 0:
             broken += 1
         if passed < total:
@@ -1278,9 +1441,10 @@ def cmd_run_or_probe(args: argparse.Namespace, probe: bool) -> int:
             if tail:
                 print(tail)
     if probe:
+        extra = f"; {unsupported} unsupported" if unsupported else ""
         print(
             f"\nquarantine probe summary: {len(selected)} total "
-            f"(soft budget <= {SOFT_COUNT_BUDGET}, <= {SOFT_AGE_DAYS}d); {broken} hard-broken"
+            f"(soft budget <= {SOFT_COUNT_BUDGET}, <= {SOFT_AGE_DAYS}d); {broken} hard-broken{extra}"
         )
         if args.fail_on_broken and broken:
             return 1
@@ -1335,10 +1499,33 @@ def cmd_verify(args: argparse.Namespace) -> int:
             cmd.append("--load")
         cmd.extend([args.target, args.test, str(args.count)])
         print(f"flake-verify: running {args.target} {args.test} ({args.count} rounds) on origin/main@{short_sha}", flush=True)
-        proc = subprocess.run(cmd, cwd=tree)
-    if proc.returncode == 0:
+        captured_lines: list[str] = []
+        with subprocess.Popen(
+            cmd,
+            cwd=tree,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            errors="replace",
+        ) as proc:
+            assert proc.stdout is not None
+            for line in proc.stdout:
+                sys.stdout.write(line)
+                sys.stdout.flush()
+                captured_lines.append(line)
+            returncode = proc.wait()
+    captured = "".join(captured_lines)
+    status, passed, failed = classify_verify_result(returncode, captured)
+    if status == "error":
         print(
-            f"\nflake-verify: NOT REPRODUCED on origin/main@{short_sha} ({args.count}/{args.count} passed).\n"
+            f"\nflake-verify: ERROR on origin/main@{short_sha} (exit {returncode}; {passed} passed, {failed} failed).\n"
+            "Could not run the test (build failure, invalid target/filter, or runner error). Do NOT quarantine.",
+            file=sys.stderr,
+        )
+        return 2
+    if status == "not_reproduced":
+        print(
+            f"\nflake-verify: NOT REPRODUCED on origin/main@{short_sha} ({passed}/{passed} passed).\n"
             "Treat the failure on your branch as a deterministic regression and fix it.",
             file=sys.stderr,
         )
@@ -1348,7 +1535,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
     plat = host_platform()
     load_flag = " --load" if not args.no_load else ""
     print(
-        f"\nflake-verify: REPRODUCED on origin/main@{short_sha}.\n"
+        f"\nflake-verify: REPRODUCED on origin/main@{short_sha} ({passed} passed, {failed} failed).\n"
         "Land a standalone quarantine commit directly off origin/main (never inside a feature branch):\n\n"
         "// quarantine:\n"
         f"//   since: {today}\n"

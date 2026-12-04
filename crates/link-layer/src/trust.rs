@@ -3,7 +3,7 @@
 //! step, and the driver publishes each store the core serves into the
 //! shared copy here.
 
-pub use daemon_core::trust::{Reachability, TrustChange, TrustEntry, TrustStore};
+pub use core_ring::trust::{Reachability, TrustChange, TrustEntry, TrustStore};
 
 /// The trust store as the core last published it, for the handshakes and
 /// the shell's reads. Only the driver writes it.

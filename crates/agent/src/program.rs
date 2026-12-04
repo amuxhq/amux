@@ -2,7 +2,7 @@
 //! installed: the one rule for the provider's launch, the catalogue and the
 //! version probe.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 /// of `PATHEXT`'s extensions, `env`'s when it sets one, so npm's `.cmd`
 /// shim is too, which starting the name alone never finds. The command as
 /// given when nothing is found, so the start fails naming it.
-pub fn find(command: &str, env: &HashMap<String, String>) -> PathBuf {
+pub fn find(command: &str, env: &BTreeMap<String, String>) -> PathBuf {
     os::paths::Lookup::new(env)
         .find(command.as_ref())
         .unwrap_or_else(|| PathBuf::from(command))
@@ -25,7 +25,7 @@ pub fn find(command: &str, env: &HashMap<String, String>) -> PathBuf {
 /// ([`os::paths::Lookup::refreshed_path`]): where `env` sets none and
 /// Windows' `Path` gained a folder since the daemon started. npm's
 /// `claude.cmd`, found in that folder, then finds `node` beside it.
-pub fn refreshed_path(env: &HashMap<String, String>) -> Option<OsString> {
+pub fn refreshed_path(env: &BTreeMap<String, String>) -> Option<OsString> {
     os::paths::Lookup::new(env)
         .refreshed_path()
         .map(OsStr::to_owned)
@@ -46,7 +46,7 @@ pub fn through_cmd(program: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
+    use std::collections::BTreeMap;
     use std::path::Path;
 
     /// A shim named on the provider's own `PATH` is found by its bare
@@ -59,7 +59,7 @@ mod tests {
         let shim = dir.path().join(file);
         std::fs::write(&shim, "").unwrap();
         os::fs::make_executable(&shim).unwrap();
-        let env = HashMap::from([("PATH".to_owned(), dir.path().display().to_string())]);
+        let env = BTreeMap::from([("PATH".to_owned(), dir.path().display().to_string())]);
         let found = super::find("tool", &env);
         assert_eq!(
             found.file_name().unwrap().to_ascii_lowercase(),
@@ -81,7 +81,7 @@ mod tests {
             std::fs::write(&path, "").unwrap();
             os::fs::make_executable(&path).unwrap();
         }
-        let env = HashMap::from([
+        let env = BTreeMap::from([
             ("PATH".to_owned(), dir.path().display().to_string()),
             ("PATHEXT".to_owned(), ".CMD;.EXE".to_owned()),
         ]);

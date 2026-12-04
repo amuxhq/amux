@@ -159,6 +159,10 @@ test *ARGS:
 checks:
     "{{just_executable()}}" test //: //js: //apps/apple/Tools: //apps/android/tools:
 
+# Fast inner-loop verification: Buck2 unit tests + Clippy only for changed crates (scripts/fast.py).
+fast *ARGS:
+    {{bounded}} 1200 scripts/py -B scripts/fast.py "$@"
+
 # Run tests for one named workspace crate.
 test-crate CRATE:
     {{bounded}} 3600 {{buck2}} test //crates/{{CRATE}}: --exclude live -- --timeout 3600
@@ -227,9 +231,22 @@ parity:
     {{bounded}} 300 scripts/py build/checks/parity.py
 
 # Fail when a test-only crate or a test feature reaches the desktop binary
-# or the extension's WebAssembly as they ship (build/checks/shipping.py).
+# or a phone bridge as they ship (build/checks/shipping.py).
 shipping-check:
     {{bounded}} 600 scripts/py build/checks/shipping.py
+
+# Type-check the desktop shipping binaries in the non-testing configuration
+# (`<host>-shipping-dev`, rmeta only — no codegen or linking), so shipping-only
+# `#[cfg(not(feature = "testing"))]` compile errors are caught in premerge
+# without compiling the full workspace twice.
+shipping-build:
+    {{bounded}} 1200 {{buck2}} build --materializations none --target-platforms root//build/platforms:{{host_platform}}-shipping-dev '//crates/amux:amux[check]' '//crates/launch:amux-launch[check]'
+
+# Type-check the Windows desktop shipping binaries on a Linux worker (rmeta
+# only), so Windows-only `#[cfg(not(feature = "testing"))]` compile errors are
+# caught in premerge before landing.
+shipping-build-windows:
+    {{bounded}} 1200 {{buck2}} build --materializations none --target-platforms root//build/platforms:{{windows_platform}}-shipping-dev '//crates/amux:amux[check]' '//crates/launch:amux-launch[check]'
 
 # After a dependency or a crate's version changes in a Cargo.toml:
 # regenerate third-party/rust/BUCK from the manifests and Cargo.lock with
@@ -369,7 +386,7 @@ env NAME:
 # crash and prints the command that replays it. `--seconds N` and target
 # names (`just fuzz-smoke journal_reader`) change the run. Needs cargo-fuzz.
 fuzz-smoke *ARGS:
-    {{bounded}} 1500 scripts/py scripts/fuzz-smoke.py "$@"
+    {{bounded}} 1500 scripts/py scripts/fuzz-smoke.py --cargo "{{nightly_cargo}}" "$@"
 
 # Run the phone's C ABI tests under the pinned nightly's Miri, which checks
 # every pointer handed across the boundary, read and freed again. Tests that
@@ -402,7 +419,7 @@ cores-check:
 # here: `--list` prints every conditional counted.
 # Fail on desktop-platform code outside its homes.
 platform-check *ARGS:
-    if [ $# -eq 0 ]; then "{{just_executable()}}" test //:platform-check; else {{bounded}} 120 scripts/py -B build/checks/platform_check.py "$@"; fi
+    if [ $# -eq 0 ]; then "{{just_executable()}}" test //:platform-check; else {{bounded}} 120 {{buck2}} run //crates/xtask:xtask -- platform-check "$@"; fi
 
 # Enforce production and test-infrastructure dependency boundaries.
 dependency-policy:
@@ -556,7 +573,7 @@ qa *ARGS:
 # Qualify desktop performance on an enrolled machine. Pass --baseline to
 # record the current release medians after every absolute budget passes.
 perf *ARGS:
-    set -e; if [ "${1-}" = -- ]; then shift; fi; {{bounded}} 2400 cargo build --locked --release -p qualification --bin perf --features perf; {{bounded}} 2400 cargo build --locked --release -p amux -p provider-fakes --bins; {{bounded}} 1800 target/release/perf "$@"
+    set -e; if [ "${1-}" = -- ]; then shift; fi; {{bounded}} 2400 cargo build --locked --release -p qualification --bin perf --features perf; {{bounded}} 2400 cargo build --locked --release -p amux -p provider-fakes --bins --features node/testing; {{bounded}} 1800 target/release/perf "$@"
 
 # Records the release flood under an Instruments template on this Mac, for
 # reading what the daemon's core thread spends its time on and waits for
@@ -564,7 +581,7 @@ perf *ARGS:
 # 15 s in (the agents it leaves ignore SIGTERM and are killed), `just perf-profile 'Time
 # Profiler'` records it whole. Trace and report land in target/perf-profile/.
 perf-profile TEMPLATE LIMIT="300s":
-    set -e; {{bounded}} 2400 cargo build --locked --release -p qualification --bin perf --features perf; {{bounded}} 2400 cargo build --locked --release -p amux -p provider-fakes --bins; mkdir -p target/perf-profile; out="target/perf-profile/$(date +%Y%m%d-%H%M%S)"; window=; case "{{TEMPLATE}}" in "System Trace") window="--window 300s" ;; esac; {{bounded}} 1800 xcrun xctrace record --template "{{TEMPLATE}}" $window --no-prompt --time-limit "{{LIMIT}}" --env TESTNET_BINARIES="$PWD/target/release" --target-stdout "$out.log" --output "$out.trace" --launch -- "$PWD/target/release/perf" --only flood || echo "xctrace exited $? (a time limit ends the run this way)"; pkill -9 -f "$PWD/target/release/amux agent" || true; pkill -9 -f "$PWD/target/release/fake-" || true; pkill -9 -f "$PWD/target/release/perf --cluster-warmer" || true; test -d "$out.trace"; echo "$out.trace"
+    set -e; {{bounded}} 2400 cargo build --locked --release -p qualification --bin perf --features perf; {{bounded}} 2400 cargo build --locked --release -p amux -p provider-fakes --bins --features node/testing; mkdir -p target/perf-profile; out="target/perf-profile/$(date +%Y%m%d-%H%M%S)"; window=; case "{{TEMPLATE}}" in "System Trace") window="--window 300s" ;; esac; {{bounded}} 1800 xcrun xctrace record --template "{{TEMPLATE}}" $window --no-prompt --time-limit "{{LIMIT}}" --env TESTNET_BINARIES="$PWD/target/release" --target-stdout "$out.log" --output "$out.trace" --launch -- "$PWD/target/release/perf" --only flood || echo "xctrace exited $? (a time limit ends the run this way)"; pkill -9 -f "$PWD/target/release/amux agent" || true; pkill -9 -f "$PWD/target/release/fake-" || true; pkill -9 -f "$PWD/target/release/perf --cluster-warmer" || true; test -d "$out.trace"; echo "$out.trace"
 
 # The Mac app's chat benchmarks (docs/PERFORMANCE.md, "The chat benchmarks"),
 # measured in the app's own model with its window drawn off every display;
@@ -574,8 +591,9 @@ bench-mac *ARGS:
     #!/usr/bin/env sh
     set -eu
     if [ "${1-}" = -- ]; then shift; fi
-    TESTNET_BINARIES=$({{bounded}} 1800 scripts/built //crates/provider-fakes:binaries)
-    testnet=$({{bounded}} 1800 scripts/built //crates/testnet:testnet-bin)
+    release=--target-platforms=root//build/platforms:{{host_platform}}-testing-release
+    TESTNET_BINARIES=$({{bounded}} 1800 scripts/built //crates/provider-fakes:binaries "$release")
+    testnet=$({{bounded}} 1800 scripts/built //crates/testnet:testnet-bin "$release")
     export TESTNET_BINARIES
     {{bounded}} 3600 {{buck2}} build //apps/apple:AmuxMacBench --out target/mac/AmuxMacBench.xctest
     exec {{bounded}} 7200 "$testnet" journey bench-mac "$@"
@@ -587,8 +605,9 @@ bench-phone *ARGS:
     #!/usr/bin/env sh
     set -eu
     if [ "${1-}" = -- ]; then shift; fi
-    TESTNET_BINARIES=$({{bounded}} 1800 scripts/built //crates/provider-fakes:binaries)
-    testnet=$({{bounded}} 1800 scripts/built //crates/testnet:testnet-bin)
+    release=--target-platforms=root//build/platforms:{{host_platform}}-testing-release
+    TESTNET_BINARIES=$({{bounded}} 1800 scripts/built //crates/provider-fakes:binaries "$release")
+    testnet=$({{bounded}} 1800 scripts/built //crates/testnet:testnet-bin "$release")
     export TESTNET_BINARIES
     {{bounded}} 3600 scripts/py -B apps/apple/Tools/ios-build.py --configuration measured
     exec scripts/with iphone -- {{bounded}} 7200 "$testnet" journey bench-phone "$@"

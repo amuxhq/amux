@@ -1451,7 +1451,7 @@ impl Transition<'_> {
             for input in inputs {
                 let kind = input.kind();
                 let from = out.len();
-                daemon.step(input, &mut out);
+                daemon_core::ingest::step_with_journals(daemon, input, &mut out);
                 if broke.is_none() {
                     broke = judge_step(daemon, &out[from..], kind, name, &others);
                 }
@@ -1569,7 +1569,9 @@ impl Transition<'_> {
         dir.lay_out(&host.journals);
         let (out, print) = slot.start_with(&mut host.held, options, |daemon| {
             let mut out = Vec::new();
-            let mut step = |daemon: &mut Daemon, input: Input| daemon.step(input, &mut out);
+            let mut step = |daemon: &mut Daemon, input: Input| {
+                daemon_core::ingest::step_with_journals(daemon, input, &mut out)
+            };
             step(
                 daemon,
                 Input::Tick {
@@ -2103,7 +2105,10 @@ impl Transition<'_> {
                 | Output::PairEnded { .. }
                 | Output::RefuseResumed { .. }
                 | Output::PeerAddresses { .. }
-                | Output::ObservedAddress { .. } => {}
+                | Output::ObservedAddress { .. }
+                | Output::ReadJournal { .. }
+                | Output::ReclaimJournal { .. }
+                | Output::CloseJournalReader { .. } => {}
             }
         }
     }
@@ -2758,6 +2763,7 @@ fn timer_kind(id: &TimerId) -> &'static str {
         TimerId::Attempt(_) => "Attempt",
         TimerId::Retry(_) => "Retry",
         TimerId::RelayRetry => "RelayRetry",
+        TimerId::ReleaseHeld => "ReleaseHeld",
     }
 }
 

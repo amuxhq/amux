@@ -145,16 +145,15 @@ fn an_agents_record_that_broke_a_check_reproduces_it_at_its_event() {
         ..wire::AgentSpec::default()
     };
     let (state, _) = Claude::initial(&spec);
-    let mut ring = Vec::new();
+    let mut ring = core_ring::Batch::new();
     for event in &events {
-        ring.extend(serde_json::to_vec(&interpret::ring::Entry::of(event)).unwrap());
-        ring.push(b'\n');
+        ring.push(&interpret::ring::Entry::of(event)).unwrap();
     }
     let record = interpret::record::record::<Claude>(
         &spec,
         [7; 16],
         Value::Null,
-        [(interpret::encode_checkpoint(&state), ring)],
+        [(interpret::encode_checkpoint(&state), ring.into_bytes())],
     );
     std::fs::write(
         dumped.path().join(format!("agents/{agent}/record")),
@@ -279,19 +278,14 @@ fn an_installation_replays_its_core_and_its_agents_facts() {
     let newest = *journal::segments(&facts).unwrap().last().unwrap();
     let segment = journal::segment_path(&facts, newest);
     let mut ring = std::fs::read(&segment).unwrap();
-    let lines = ring.iter().filter(|byte| **byte == b'\n').count()
-        + journal::segments(&facts)
-            .unwrap()
-            .iter()
-            .filter(|start| **start != newest)
-            .map(|start| {
-                std::fs::read(journal::segment_path(&facts, *start))
-                    .unwrap()
-                    .iter()
-                    .filter(|byte| **byte == b'\n')
-                    .count()
-            })
-            .sum::<usize>();
+    let lines = journal::segments(&facts)
+        .unwrap()
+        .iter()
+        .map(|start| {
+            let bytes = std::fs::read(journal::segment_path(&facts, *start)).unwrap();
+            core_ring::inputs::<interpret::ring::Entry>(&bytes).len()
+        })
+        .sum::<usize>();
     let planted = Event::Fact(Fact {
         channel: Channel::Stream,
         payload: serde_json::to_vec(&json!({"type": "user", "session_id": "s",
@@ -300,8 +294,9 @@ fn an_installation_replays_its_core_and_its_agents_facts() {
         ]}}))
         .unwrap(),
     });
-    ring.extend(serde_json::to_vec(&interpret::ring::Entry::of(&planted)).unwrap());
-    ring.push(b'\n');
+    let mut extra = core_ring::Batch::new();
+    extra.push(&interpret::ring::Entry::of(&planted)).unwrap();
+    ring.extend(extra.as_bytes());
     std::fs::write(&segment, ring).unwrap();
     let broken = repro(&copy.path().to_string_lossy(), keep.path(), no_bucket).unwrap();
     print(&broken);

@@ -189,7 +189,7 @@ impl Choice {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub enum ChoiceOutcome {
     AllowOnce,
@@ -260,7 +260,7 @@ impl ChoiceOutcome {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub enum Scope {
     Session,
@@ -1157,10 +1157,10 @@ pub struct QuestionResponse {
     #[serde(default)]
     pub picked: Vec<u32>,
     /// The words typed as "Something else"; None when nothing was typed.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub other: Option<String>,
     /// Empty when there is none.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub note: String,
 }
 

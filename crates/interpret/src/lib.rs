@@ -7,7 +7,8 @@
 //! There is no clock (time arrives as [`Event::Tick`]), no id generation
 //! (ids arrive on inputs and facts) and no I/O. The kind-neutral pieces every
 //! interpreter shares live in [`Shared`]; the golden harness that replays
-//! recorded and authored facts through an interpreter is [`run_golden`].
+//! recorded and authored facts through an interpreter is `run_golden`
+//! (compiled only under `test` or feature `golden`).
 
 #![forbid(unsafe_code)]
 
@@ -17,6 +18,7 @@ pub mod checks;
 pub mod claude;
 pub mod codex;
 mod describe;
+#[cfg(any(test, feature = "golden"))]
 mod golden;
 mod launch;
 mod notice;
@@ -33,6 +35,7 @@ pub mod unknown;
 pub mod testkind;
 
 pub use claude::items::{FileStep, NOTEBOOK_OLD_SOURCE, file_step, tool_input};
+#[cfg(any(test, feature = "golden"))]
 pub use golden::{
     Committer, EndRules, FixtureInput, FixtureScript, GoldenReport, Replayed, TurnCoverage,
     UPDATE_GOLDENS_ENV, acp_input, check_invariants, claude_input, codex_input, fixture_script,
@@ -132,6 +135,7 @@ pub trait Interpreter {
 
     /// The wire input an authored fixture's input stands for. None for an
     /// input this kind has no arm for.
+    #[cfg(any(test, feature = "golden"))]
     fn fixture_input(input_id: Vec<u8>, input: &FixtureInput) -> Option<Input>;
 
     /// Turns a recorded provider corpus into events, for recorded fixtures.
@@ -139,6 +143,7 @@ pub trait Interpreter {
     /// it, so a person's input to one comes back as [`Event::ChildInput`]
     /// whose `agent_id` is that id's UTF-8: the harness addresses it under
     /// the fixture's agent, as it does an authored `child_input`.
+    #[cfg(any(test, feature = "golden"))]
     fn recording(format: &str, bytes: &[u8]) -> Result<Vec<Event>, String> {
         let _ = bytes;
         Err(format!(

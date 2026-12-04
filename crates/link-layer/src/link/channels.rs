@@ -73,7 +73,7 @@ pub enum ChannelError {
 /// What a call to a host says when that host refused this host's
 /// certificate as no longer trusted: the words the core keeps as the
 /// host's dial error too.
-pub use daemon_core::payload::TRUST_REVOKED;
+pub use core_ring::TRUST_REVOKED;
 
 /// Whether `status` is a host saying it no longer trusts this one, as
 /// [`ChannelError::status`] writes it.
@@ -271,7 +271,7 @@ struct Cached {
 #[derive(Default)]
 struct Ending {
     ended: AtomicBool,
-    tell: OnceLock<(Arc<dyn ProfileCore>, daemon_core::ChannelId)>,
+    tell: OnceLock<(Arc<dyn ProfileCore>, core_ring::ChannelId)>,
 }
 
 impl Ending {
@@ -288,7 +288,7 @@ impl Ending {
     /// Tells `core` when the channel ends, or now if it already has. A
     /// channel ending as it is armed may be told twice; the core forgets a
     /// channel once.
-    fn arm(&self, core: Arc<dyn ProfileCore>, channel: daemon_core::ChannelId) {
+    fn arm(&self, core: Arc<dyn ProfileCore>, channel: core_ring::ChannelId) {
         let _ = self.tell.set((core, channel));
         if self.has_ended() {
             self.tell_ended();
@@ -305,7 +305,7 @@ impl Ending {
     /// channel.
     fn tell_answered(&self) {
         if let Some((core, channel)) = self.tell.get() {
-            core.report(daemon_core::Input::ChannelAnswered { channel: *channel });
+            core.report(crate::LinkEvent::ChannelAnswered { channel: *channel });
         }
     }
 }
@@ -329,12 +329,12 @@ pub struct ChannelPool {
 /// up waiting dropped it.
 struct Telling {
     core: Arc<dyn ProfileCore>,
-    channel: daemon_core::ChannelId,
+    channel: core_ring::ChannelId,
     told: bool,
 }
 
 impl Telling {
-    fn opened(mut self) -> (Arc<dyn ProfileCore>, daemon_core::ChannelId) {
+    fn opened(mut self) -> (Arc<dyn ProfileCore>, core_ring::ChannelId) {
         self.told = true;
         (self.core.clone(), self.channel)
     }
@@ -567,7 +567,7 @@ impl ChannelPool {
                 channel,
                 told: false,
             },
-            Err(daemon_core::payload::ChannelError::Unpinned) => return Err(unpinned(key.peer)),
+            Err(core_ring::ChannelError::Unpinned) => return Err(unpinned(key.peer)),
             Err(_) => return Err(unavailable()),
         };
         let ended = Arc::new(Ending::default());

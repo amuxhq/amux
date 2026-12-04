@@ -400,9 +400,9 @@ impl Machine for Replication {
             .commit(&agent(), &[(1, first)], CLOCK)
             .expect("the origin commits");
         origin.set_marker(&agent(), Some(Marker::CaughtUp));
-        TrustStore::of_hosts([REPLICA]).write_for_test(&mut origin);
+        daemon_core::trust::write_for_test(&TrustStore::of_hosts([REPLICA]), &mut origin);
         let mut replica = Sqlite::open_in_memory(REPLICA.0).expect("a replica opens");
-        TrustStore::of_hosts([ORIGIN]).write_for_test(&mut replica);
+        daemon_core::trust::write_for_test(&TrustStore::of_hosts([ORIGIN]), &mut replica);
         let (origin, _) = Held::of(Daemon::new(origin, options(1)));
         let (replica, _) = Held::of(Daemon::new(replica, options(1)));
         let mut s = State {

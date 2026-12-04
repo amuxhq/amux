@@ -57,10 +57,9 @@ already stopped needs nothing: it starts with its tools the next time it
 resumes.
 
 The browser extension updates itself from the Chrome Web Store, a little
-after amux does. Until its update arrives, an extension too old for your
-amux says "this version of amux needs a newer amux browser extension" and
-does nothing else. To update it at once, open `chrome://extensions`, turn on
-Developer mode and click Update.
+after amux does. If the extension stops connecting after an amux update (or
+prompts you to update), update the extension at once: open
+`chrome://extensions`, turn on Developer mode and click Update.
 
 ## Channels
 

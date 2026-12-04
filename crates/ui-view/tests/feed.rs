@@ -585,7 +585,10 @@ fn an_opened_turn_draws_its_work_as_runs_between_line_and_answer() {
             "k8"
         ]
     );
-    let Placement::Under { counts, open: true } = &row(&feed, "k2").placement else {
+    let Placement::Under {
+        counts, open: true, ..
+    } = &row(&feed, "k2").placement
+    else {
         panic!("{:?}", row(&feed, "k2").placement);
     };
     assert_eq!(counts.reads, 2);
@@ -788,6 +791,7 @@ fn the_running_turn_draws_its_newest_step_and_any_running() {
     let Placement::Under {
         counts,
         open: false,
+        ..
     } = &row(&feed, "k2").placement
     else {
         panic!("{:?}", row(&feed, "k2").placement);

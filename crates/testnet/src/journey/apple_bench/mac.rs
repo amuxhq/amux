@@ -5,10 +5,8 @@
 //! of every display. Nothing reaches the desktop.
 
 use std::fs::File;
-use std::io::{BufRead as _, BufReader};
 use std::path::Path;
-use std::process::{Child, Command, ExitCode, Stdio};
-use std::sync::mpsc;
+use std::process::{Command, ExitCode, Stdio};
 use std::time::{Duration, Instant};
 
 use net_harness::Binaries;
@@ -156,7 +154,7 @@ fn one_run(
 
 /// `testnet serve` on the bench's topology, in a process of its own.
 struct Served {
-    process: Option<Child>,
+    process: net_harness::served::ServedProcess,
     ready: Readiness,
 }
 
@@ -167,65 +165,28 @@ impl Served {
         std::fs::create_dir_all(scratch).map_err(|error| error.to_string())?;
         let binaries = Binaries::for_driver()?;
         let testnet = std::env::current_exe().map_err(|error| error.to_string())?;
-        let mut process = Command::new(testnet)
-            .arg("serve")
-            .arg(topology)
-            .arg("--root-in")
-            .arg(scratch)
-            .current_dir(root())
-            .env_remove("AMUX_LOG")
-            .env_remove("AMUX_CONFIG")
-            .env("TMPDIR", scratch)
-            .env("AMUX_TEST_DISCOVERY_MODE", "disabled")
-            .env(net_harness::PREBUILT_ENV, binaries.dir())
-            .stdout(Stdio::piped())
-            .stderr(File::create(output.join("testnet.log")).map_err(|error| error.to_string())?)
-            .spawn()
-            .map_err(|error| format!("testnet serve: {error}"))?;
-        let stdout = process.stdout.take().expect("piped");
-        let (sent, readiness) = mpsc::channel();
-        std::thread::spawn(move || {
-            let mut line = String::new();
-            let _ = BufReader::new(stdout).read_line(&mut line);
-            let _ = sent.send(line);
-        });
-        let ready = match readiness.recv_timeout(Duration::from_secs(300)) {
-            Ok(line) if !line.is_empty() => serde_json::from_str::<Readiness>(&line)
-                .map_err(|error| format!("readiness: {error}")),
-            Ok(_) => Err("testnet exited before readiness".to_owned()),
-            Err(_) => Err("testnet readiness timed out".to_owned()),
-        };
-        match ready {
-            Ok(ready) => Ok(Served {
-                process: Some(process),
-                ready,
-            }),
-            Err(error) => {
-                let _ = process.kill();
-                let _ = process.wait();
-                Err(error)
-            }
-        }
+        let mut options = net_harness::served::ServeOptions::new(
+            testnet,
+            topology.to_path_buf(),
+            binaries.dir().to_path_buf(),
+        );
+        options.root_in = Some(scratch.to_path_buf());
+        options.current_dir = Some(root().to_path_buf());
+        options.stderr = Stdio::from(
+            File::create(output.join("testnet.log")).map_err(|error| error.to_string())?,
+        );
+        options.env_remove = vec!["AMUX_LOG".to_owned(), "AMUX_CONFIG".to_owned()];
+        options.env = vec![
+            ("TMPDIR".to_owned(), scratch.to_string_lossy().into_owned()),
+            ("AMUX_TEST_DISCOVERY_MODE".to_owned(), "disabled".to_owned()),
+        ];
+        let process = net_harness::served::ServedProcess::spawn(options)?;
+        let ready = process.ready.clone();
+        Ok(Served { process, ready })
     }
 
     fn shutdown(&mut self) {
-        let Some(mut process) = self.process.take() else {
-            return;
-        };
-        let _ = door(
-            self.ready.control,
-            &Control::Shutdown,
-            Duration::from_secs(30),
-        );
-        let deadline = Instant::now() + Duration::from_secs(60);
-        while process.try_wait().ok().flatten().is_none() {
-            if Instant::now() > deadline {
-                let _ = process.kill();
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        let _ = process.wait();
+        self.process.shutdown();
         let _ = std::fs::remove_dir_all(SCRATCH);
     }
 }

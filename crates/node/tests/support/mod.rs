@@ -178,9 +178,7 @@ impl Install {
     ) {
         let mut row = self.trusted_host(peer).expect("the peer is trusted");
         edit(&mut row);
-        self.store()
-            .put_trusted_host(&row, store::Durability::Normal)
-            .expect("the row writes");
+        self.store().put_trusted_host(&row).expect("the row writes");
     }
 }
 

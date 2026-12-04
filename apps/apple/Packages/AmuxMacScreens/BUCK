@@ -1,5 +1,5 @@
 load("//build:rust.bzl", "amux_files")
-load("//apps/apple:defs.bzl", "copied", "package_library")
+load("//apps/apple:defs.bzl", "copied", "package_library", "package_tests")
 
 # The Mac app's screens, drawn from values and reporting through actions.
 # Only the values and their words: nothing here may reach `AmuxCore`, whose
@@ -27,6 +27,21 @@ package_library(
     deps = [
         ":AmuxMacScreens",
         "//apps/apple/Packages/AmuxCore:AmuxFixtures",
+        "//apps/apple/Packages/AmuxCore:AmuxValues",
+        "//apps/apple/Packages/AmuxCore:AmuxWords",
+    ],
+    mac = True,
+)
+
+# Direct unit tests for pure layout, ordering, history, diff, and wording logic
+# in AmuxMacScreens without booting the Mac app or linking Rust.
+package_tests(
+    name = "AmuxMacScreensTests",
+    package = "AmuxMacScreens",
+    srcs = glob(["Tests/AmuxMacScreensTests/**/*.swift"]),
+    deps = [
+        ":AmuxMacScreens",
+        "//apps/apple/Packages/AmuxCore:AmuxFeed",
         "//apps/apple/Packages/AmuxCore:AmuxValues",
         "//apps/apple/Packages/AmuxCore:AmuxWords",
     ],

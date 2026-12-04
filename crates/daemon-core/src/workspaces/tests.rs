@@ -106,7 +106,7 @@ fn create(agent: AgentId, name: Option<&str>, new_workspace: bool, cwd: &str) ->
 impl Rig {
     fn step(&mut self, input: Input) -> Vec<Output> {
         let mut out = Vec::new();
-        self.daemon.step(input, &mut out);
+        crate::ingest::step_with_journals(&mut self.daemon, input, &mut out);
         let dumps: Vec<_> = out
             .iter()
             .filter(|output| matches!(output, Output::Dump { .. }))

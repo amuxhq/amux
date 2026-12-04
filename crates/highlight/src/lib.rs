@@ -70,9 +70,22 @@ pub struct Run {
     pub kind: TokenKind,
 }
 
+/// A stretch of one line's text as a byte range into the source string,
+/// avoiding per-token string allocations for callers that only need spans
+/// or byte lengths.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct TokenSpan {
+    pub range: std::ops::Range<usize>,
+    pub kind: TokenKind,
+}
+
 /// One line of code, without its line ending, as runs. Neighbouring runs
 /// differ in kind; an empty line has none.
 pub type Line = Vec<Run>;
+
+/// One line of code, without its line ending, as byte-range spans into the
+/// source string. Neighbouring spans differ in kind; an empty line has none.
+pub type SpanLine = Vec<TokenSpan>;
 
 /// A block of code as lines of runs: one line for each of the code's
 /// lines, as [`str::lines`] splits them.

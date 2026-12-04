@@ -1,55 +1,24 @@
 # Operating Rules
 
-amux is released. From 0.9.0 on, builds of different versions meet; from
-0.11.0 on, a build reads what 0.11.0 or a later release left on disk. Five
-things are promises, and a change keeps them:
+amux is pre-release (clean cut — no released users yet). Embrace breaking
+changes cleanly and do **not** add backwards-compatibility cruft: no `reserved`
+tags for removed pre-release fields, no legacy migration or format shims, and
+no dual framing for unpublished protocols. `just proto-compat` still runs
+`buf lint`, while its breaking check and `just store-check` remain dormant
+until the first public release cut (`0.11.0`+, once tagged).
 
-- **The protocol.** From 0.11.0 on, `amux.v1` only adds, as
-  `proto/amux/v1/README.md` says (reserve a retired number; never renumber,
-  retype or rename), which `just proto-compat` checks. `docs/WIRE.md` has
-  the steps for a new field.
-  `amux.dump` and `amux.experimental` are exempt.
-- **The store.** It changes by appending a migration that only adds; a
-  released migration is never edited. `just store-check` checks both, and
-  `docs/JOURNAL_AND_STORE.md` has the steps.
-- **A profile on disk.** What a release wrote, a later build opens: the
-  `account` and `profile` files, and each agent's spec, journal and facts.
-  A new field is one an older file can lack. The upgrade test
-  (`crates/node/tests/upgrade.rs`) opens the profile 0.11.0 left, plus one
-  from a later release only when that release writes something 0.11.0's
-  profile can't hold.
-- **The config file.** A key a release read keeps being read; a rename
-  keeps the old name working. A key no build knows is ignored with a
-  warning, so a config a release accepted never stops amux starting.
-- **Commands amux runs on itself.** `amux supervise`, `amux daemon`,
-  `amux relay`, the `--config` option, and `amux internal mcp`,
-  `ssh-pair`, `ssh-link` and `browser` keep their names and arguments, and
-  `browser` its message framing. So does Windows' launcher:
-  `amux-launch <args>` runs `amux <args>` from its own folder, and
-  `amux supervise` honours `AMUX_LAUNCH_LINEAGE` (keeps the handle, hands it
-  to its successor, writes `0` to it before a deliberate exit) and
-  `AMUX_LAUNCH_RESTART` (a restart that finds a stop asked for exits
-  without a daemon). A login item
-  or service unit, a supervisor handing over to the release it installed, a
-  running agent's provider, a browser's native messaging host and a paired
-  host at another version call them long after the build that wrote the
-  call. The command-line test in `crates/amux/src/main.rs` parses each one.
-  Commands a person types change freely.
-
-**Experiments are exempt.** An experiment is switched on per installation and
-lives in `amux.experimental`, in the entries of `experimental` maps, in store
-tables named `exp_*` and under `[experiments.<name>]` in the config. None of
-that is promised: it may change or go in any release, and its data may be
-dropped on upgrade. What switches experiments on (`experiments.enabled` and
-the settings fields), and each `experimental` map itself, is promised like
-everything else. An experiment must not keep anything it can't afford to lose
-in those places; what must survive lives in a promised place or with the thing
-it describes. The registry is `crates/settings/src/experiments.rs`.
+Once the public release is cut, five things become promises (`proto/amux/v1/README.md`,
+`docs/WIRE.md`, `docs/JOURNAL_AND_STORE.md`, `crates/node/tests/upgrade.rs`,
+and `crates/amux/src/main.rs`'s command-line test): `amux.v1` wire schemas,
+store migrations, on-disk profile files, config keys, and self-invoked CLI
+commands (`amux supervise`, `amux daemon`, `amux relay`, `--config`,
+`amux internal mcp`/`ssh-pair`/`ssh-link`/`browser`, and `amux-launch` with
+`AMUX_LAUNCH_LINEAGE`/`AMUX_LAUNCH_RESTART`). Experiments (`amux.experimental`,
+`exp_*` store tables, `[experiments.<name>]`, registry in
+`crates/settings/src/experiments.rs`) remain exempt even after release.
 
 Nothing else is promised. Crate APIs, internals and test formats change
-freely, and nothing gets a shim for a shape no release shipped. A change that
-cannot keep a promise is not made by breaking it: it is the next protocol
-(`amux/2`, beside `amux/1`) or a new column or table.
+freely, and nothing gets a shim for a shape no release shipped.
 
 - Build, test and lint through `just` (`just --list`); `wt` is for worktrees
   and this tree's daemon. Recipes carry timeouts; a firing timeout is a hang

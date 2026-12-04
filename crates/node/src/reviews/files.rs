@@ -25,6 +25,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
+#[cfg(any(test, feature = "testing"))]
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
@@ -536,10 +537,12 @@ fn clipped(line: &mut ReviewLine) {
 /// Whole files this process has highlighted, each file's every side and
 /// every read counted once: what the cache by object id saves shows as
 /// this not moving.
+#[cfg(any(test, feature = "testing"))]
 pub fn files_highlighted() -> u64 {
     HIGHLIGHTED.load(Ordering::Relaxed)
 }
 
+#[cfg(any(test, feature = "testing"))]
 static HIGHLIGHTED: AtomicU64 = AtomicU64::new(0);
 
 /// Where an agent's review reads git: the agent's folder, with its
@@ -1000,10 +1003,11 @@ fn highlighted(path: &str, bytes: &[u8]) -> Body {
     if binary || bytes.len() as u64 > git_facts::LARGE_FILE_BYTES {
         return Body::Unshown;
     }
+    #[cfg(any(test, feature = "testing"))]
     HIGHLIGHTED.fetch_add(1, Ordering::Relaxed);
     let text = String::from_utf8_lossy(bytes);
     let language = Language::from_file(path, &text);
-    let lines = Highlighter::shared().highlight_now(&text, language);
+    let lines = Highlighter::shared().highlight_spans_now(&text, language);
     let definitions = Definitions::of(&text, language);
     Body::Code {
         lines: lines.into_iter().map(|line| runs(&line)).collect(),
@@ -1012,14 +1016,14 @@ fn highlighted(path: &str, bytes: &[u8]) -> Body {
 }
 
 /// A highlighted line as the protocol's runs; none for a line all plain.
-fn runs(line: &highlight::Line) -> Box<[ReviewRun]> {
-    if line.iter().all(|run| run.kind == TokenKind::Plain) {
+fn runs(line: &highlight::SpanLine) -> Box<[ReviewRun]> {
+    if line.iter().all(|span| span.kind == TokenKind::Plain) {
         return Box::new([]);
     }
     line.iter()
-        .map(|run| ReviewRun {
-            kind: token_kind(run.kind) as i32,
-            len: run.text.len() as u32,
+        .map(|span| ReviewRun {
+            kind: token_kind(span.kind) as i32,
+            len: span.range.len() as u32,
         })
         .collect()
 }

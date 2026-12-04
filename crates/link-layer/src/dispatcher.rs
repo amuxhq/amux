@@ -355,7 +355,7 @@ impl TunnelDispatcher {
         &self,
         arrival: Arrival,
         addr: std::net::SocketAddr,
-        (path, through): (PathKind, Option<daemon_core::LinkId>),
+        (path, through): (PathKind, Option<core_ring::LinkId>),
         spent: Option<crate::resource_limits::Spent>,
         socket: &std::sync::Arc<crate::link::socket::LinkSocket>,
         shutdown_rx: watch::Receiver<bool>,

@@ -42,7 +42,8 @@ use super::root;
 
 const APP: &str = "target/ios/Measured-iphonesimulator/Amux.app";
 const DEVICE_APP: &str = "target/ios/Measured-iphoneos/Amux.app";
-const TOPOLOGY_TOOL: &str = "target/debug/perf-topology";
+const TOPOLOGY_TOOL_ENV: &str = "AMUX_PERF_TOPOLOGY";
+const TOPOLOGY_TOOL_FALLBACK: &str = "target/debug/perf-topology";
 const OUTPUT: &str = "target/ios/perf";
 const BASELINES: &str = "perf/baselines/phone";
 
@@ -1777,14 +1778,23 @@ pub(crate) fn run(asked: Asked) -> ExitCode {
             if asked.device { " --device" } else { "" }
         ));
     }
-    let tool = root.join(TOPOLOGY_TOOL);
+    let tool = topology_tool(&root);
     if !tool.is_file() {
         return refused(format!(
-            "{} is not built; `just ios tools` builds it",
+            "{} is not built; set {TOPOLOGY_TOOL_ENV} or build //crates/qualification:perf-topology (`just ios tools`)",
             tool.display()
         ));
     }
-    match measure(asked, bench, &budgets, &model, &name, app, &baseline_file) {
+    match measure(
+        asked,
+        bench,
+        &budgets,
+        &model,
+        &name,
+        app,
+        &baseline_file,
+        &tool,
+    ) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => {
             eprintln!("phone perf: over budget");
@@ -1797,6 +1807,15 @@ pub(crate) fn run(asked: Asked) -> ExitCode {
     }
 }
 
+fn topology_tool(root: &Path) -> PathBuf {
+    let raw = std::env::var_os(TOPOLOGY_TOOL_ENV)
+        .or_else(|| std::env::var_os("CARGO_BIN_EXE_perf-topology"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| root.join(TOPOLOGY_TOOL_FALLBACK));
+    std::path::absolute(&raw).unwrap_or(raw)
+}
+
+#[allow(clippy::too_many_arguments)]
 fn measure(
     asked: Asked,
     bench: Bench,
@@ -1805,17 +1824,23 @@ fn measure(
     name: &str,
     app: PathBuf,
     baseline_file: &Path,
+    topology_tool: &Path,
 ) -> Result<bool, String> {
     let root = root();
     let output = root.join(OUTPUT);
     let _ = std::fs::remove_dir_all(&output);
     std::fs::create_dir_all(&output).map_err(|error| error.to_string())?;
     let topology = output.join("topology.json");
-    let generated = Command::new(root.join(TOPOLOGY_TOOL))
+    let generated = Command::new(topology_tool)
         .arg("phone")
         .arg(&topology)
         .output()
-        .map_err(|error| format!("perf-topology: {error}"))?;
+        .map_err(|error| {
+            format!(
+                "perf-topology ({}): {error} (set {TOPOLOGY_TOOL_ENV} or build //crates/qualification:perf-topology)",
+                topology_tool.display()
+            )
+        })?;
     if !generated.status.success() {
         return Err(format!(
             "perf-topology: {}",

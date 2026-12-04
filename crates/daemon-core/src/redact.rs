@@ -60,6 +60,19 @@ pub(crate) fn write_opaque<S: Serializer>(
     written
 }
 
+/// Writes raw `bytes` through `to`, marked as `what` for a redacting writer
+/// on binary serializers (such as `postcard`).
+pub(crate) fn write_opaque_bytes<S: Serializer>(
+    what: Opaque,
+    bytes: &[u8],
+    to: S,
+) -> Result<S::Ok, S::Error> {
+    NEXT.with(|next| next.set(Some(what)));
+    let written = to.serialize_bytes(bytes);
+    NEXT.with(|next| next.set(None));
+    written
+}
+
 /// A [checkpoint](crate::Daemon::checkpoint) with its state redacted; one
 /// that does not decode is refused.
 pub fn checkpoint(checkpoint: &[u8], redactor: &dyn Redactor) -> Result<Vec<u8>, RestoreError> {
@@ -81,11 +94,11 @@ impl Recorded {
     }
 }
 
-/// A value written as JSON through the redactor and read back.
+/// A value written as binary through the redactor and read back.
 fn redacted<T: Serialize + serde::de::DeserializeOwned>(value: &T, redactor: &dyn Redactor) -> T {
-    let json = serde_json::to_vec(&Redacting::value(value, redactor))
-        .expect("a core value writes as JSON");
-    serde_json::from_slice(&json).expect("a redacted core value reads back as its type")
+    let bytes =
+        postcard::to_allocvec(&Redacting::value(value, redactor)).expect("a core value serializes");
+    postcard::from_bytes(&bytes).expect("a redacted core value reads back as its type")
 }
 
 /// Where a value sits: the redactor, and the type and field that hold it.
@@ -264,7 +277,14 @@ impl<'r, S: Serializer> Serializer for Redacting<'r, S> {
         self.inner.serialize_char(v)
     }
     fn serialize_bytes(self, v: &[u8]) -> Result<S::Ok, S::Error> {
-        self.inner.serialize_bytes(v)
+        match NEXT.with(|next| next.take()) {
+            Some(Opaque::Message(package, name)) => {
+                let redacted = self.at.redactor.message(&format!("{package}.{name}"), v);
+                self.inner.serialize_bytes(&redacted)
+            }
+            Some(Opaque::Verbatim) | None => self.inner.serialize_bytes(v),
+            Some(Opaque::Hash) => self.inner.serialize_bytes(&self.at.redactor.hash(v)),
+        }
     }
     fn serialize_none(self) -> Result<S::Ok, S::Error> {
         self.inner.serialize_none()
@@ -575,11 +595,11 @@ mod tests {
         let restored = Daemon::restore(&redacted, store, PathBuf::new())
             .expect("the redacted checkpoint restores");
         let again = restored.checkpoint();
-        let kept = hex(&own("the desk REMOVED").encode_to_vec());
+        let kept = own("the desk REMOVED").encode_to_vec();
         assert!(
             again
                 .windows(kept.len())
-                .any(|window| window == kept.as_bytes()),
+                .any(|window| window == kept.as_slice()),
             "the restored core holds the redacted entry"
         );
     }

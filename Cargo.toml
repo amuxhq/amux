@@ -13,7 +13,6 @@ members = [
     "crates/agent-dir",
     "crates/amux",
     "crates/attachments",
-    "crates/browser-core",
     "crates/preview",
     "crates/claude-protocol",
     "crates/chat-bench",
@@ -119,7 +118,6 @@ tui = { path = "crates/tui" }
 provider-fakes = { path = "crates/provider-fakes" }
 provider-script = { path = "crates/provider-script" }
 test-chats = { path = "crates/test-chats" }
-qualification = { path = "crates/qualification" }
 acp-protocol = { path = "crates/acp-protocol" }
 claude-protocol = { path = "crates/claude-protocol" }
 codex-protocol = { path = "crates/codex-protocol" }
@@ -265,6 +263,9 @@ zstd = { version = "0.14", default-features = false }
 stateright = "0.31"
 # Generated cases with shrinking for the pure-function property tests.
 proptest = { version = "1.11", default-features = false, features = ["std"] }
+# Rust AST parser for `xtask platform-check`.
+proc-macro2 = { version = "1", features = ["span-locations"] }
+syn = { version = "2", features = ["full", "visit", "parsing"] }
 
 # Cargo defaults macOS debug profiles to split-debuginfo = "unpacked", which
 # keeps every codegen unit's object file under target/<profile>/deps for the
@@ -335,14 +336,6 @@ codegen-units = 1
 debug = "line-tables-only"
 panic = "abort"
 incremental = false
-
-# The browser extension's WebAssembly: small, since it ships inside the
-# extension, and with nothing to symbolicate it against.
-[profile.wasm]
-inherits = "release"
-opt-level = "s"
-debug = false
-strip = true
 
 [profile.full-debug]
 inherits = "dev"

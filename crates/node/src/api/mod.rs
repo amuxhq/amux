@@ -17,6 +17,7 @@ mod host {
 }
 mod local;
 mod peer;
+#[cfg(any(test, feature = "testing"))]
 pub(crate) mod testing;
 
 use std::sync::Weak;

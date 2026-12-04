@@ -107,12 +107,14 @@ fn the_daemon_cores_part_prints_its_checkpoint_inputs_and_store() {
             failed: None,
         },
     ];
-    let mut written = String::new();
+    let mut batch = core_ring::Batch::new();
+    let mut expected_lines = String::new();
     for line in &lines {
-        written.push_str(&serde_json::to_string(line).unwrap());
-        written.push('\n');
+        batch.push(line).unwrap();
+        expected_lines.push_str(&serde_json::to_string(line).unwrap());
+        expected_lines.push('\n');
     }
-    std::fs::write(core.join("inputs"), &written).unwrap();
+    std::fs::write(core.join("inputs"), batch.as_bytes()).unwrap();
 
     let bundle = Bundle::open(dir).expect("the bundle opens");
     let read = bundle
@@ -126,7 +128,7 @@ fn the_daemon_cores_part_prints_its_checkpoint_inputs_and_store() {
         "\n== daemon core ==\n",
         "\n-- checkpoint (",
         "-- inputs (1 inputs, 1 journal reads) --\n",
-        &written,
+        &expected_lines,
         "-- store as of the checkpoint --\nagent 22222222-2222-2222-2222-222222222222 \
          \"worker\" host 11111111-1111-1111-1111-111111111111 lifecycle 1 ingest_cursor=57 ",
     ] {

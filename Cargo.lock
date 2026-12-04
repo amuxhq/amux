@@ -162,6 +162,8 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "tui",
+ "ui-state",
+ "ui-view",
  "uuid",
  "vt100",
  "wire",
@@ -571,21 +573,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "browser-core"
-version = "0.1.0"
-dependencies = [
- "attachments",
- "base64 0.22.1",
- "prost",
- "serde",
- "serde_json",
- "ui-state",
- "ui-view",
- "uuid",
- "wire",
-]
-
-[[package]]
 name = "bumpalo"
 version = "3.20.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -728,7 +715,7 @@ dependencies = [
  "client",
  "crossterm",
  "net-harness",
- "qualification",
+ "os",
  "ratatui",
  "serde_json",
  "tempfile",
@@ -926,9 +913,12 @@ name = "core-ring"
 version = "0.1.0"
 dependencies = [
  "journal",
+ "postcard",
  "serde",
  "serde_json",
  "tempfile",
+ "uuid",
+ "wire",
 ]
 
 [[package]]
@@ -2069,6 +2059,7 @@ dependencies = [
  "claude-protocol",
  "codex-protocol",
  "core-ring",
+ "interpret",
  "jiff",
  "preview",
  "prost",
@@ -2323,7 +2314,6 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "core-ring",
- "daemon-core",
  "futures-util",
  "hyper-util",
  "if-addrs",
@@ -2552,7 +2542,6 @@ dependencies = [
  "agent-dir",
  "analytics",
  "app-runtime",
- "base64 0.22.1",
  "bytes",
  "client",
  "daemon-core",
@@ -2630,6 +2619,7 @@ dependencies = [
  "libc",
  "link-layer",
  "log-file",
+ "node",
  "os",
  "patience",
  "prost",
@@ -3341,7 +3331,6 @@ dependencies = [
  "ui-state",
  "unicode-width 0.2.2",
  "uuid",
- "windows-sys 0.61.2",
  "wire",
 ]
 
@@ -5914,11 +5903,13 @@ name = "xtask"
 version = "0.1.0"
 dependencies = [
  "os",
+ "proc-macro2",
  "protoc-bin-vendored",
  "release",
  "semver",
  "serde_json",
  "source-tree",
+ "syn 2.0.119",
  "tempfile",
  "tonic-prost-build",
 ]

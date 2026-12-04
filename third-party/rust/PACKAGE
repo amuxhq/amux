@@ -25,8 +25,4 @@ set_reindeer_platforms(select({
         "prelude//cpu:arm64": "android-arm64",
         "prelude//cpu:x86_64": "android-x86_64",
     }),
-    "prelude//os:none": select({
-        "DEFAULT": None,
-        "prelude//cpu:wasm32": "wasm32",
-    }),
 }))

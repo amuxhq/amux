@@ -10,12 +10,12 @@
 ## 53 recorded 52: fact Stream type=stream_event uuid=dbcf6287-e63a-493b-a019-f1105110a63d
   composer Send activity=Some(Subagents { count: 2 }) queue=[] underway=[] refused=[]
 ## 85 recorded 84: fact Stream type=system subtype=task_started uuid=60a3e42b-2bb7-419c-998f-223a67162b97 tool_use_id=toolu_016TnZ9tUY4YP6EzRwAhZv5Q
-  agents [sub-b6e35886 "Run sleep then echo RED" Working, sub-d04df506 "Run sleep then echo GREEN" Working] groups [toolu_01AXqJ5VmMhYkEH9KTp4Zm8D GroupState { agents: 2, running: 2, needs_you: 0, idle: 0, finished: 0, ended: 0, failed: 0, unknown: 0 }]
+  agents [sub-b6e35886 "Run sleep then echo RED" Working, sub-d04df506 "Run sleep then echo GREEN" Working] groups [toolu_01AXqJ5VmMhYkEH9KTp4Zm8D GroupState { agents: 2, running: 2, needs_you: 0, idle: 0, finished: 0, ended: 0, failed: 0, unknown: 0, summary: SubagentGroupSummary { total: 2, parts: [StandingCount { standing: Running, count: 2 }], standing: Running } }]
   [sub-d04df506] composer Native { stop: Offered { key: "a7c5e007129d7e95d" } } activity=Some(Working) phase=Working
 ## 87 recorded 86: fact Stream type=stream_event uuid=6e27c25e-df55-443f-8b40-2332192717bd
   composer Send activity=Some(Subagents { count: 3 }) queue=[] underway=[] refused=[]
 ## 121 recorded 120: fact Stream type=system subtype=task_started uuid=ce53ecb8-55ff-45c8-9ad0-777c8271d07c tool_use_id=toolu_01X8WTkZ9fKYbN6Ltm9mtS2s
-  agents [sub-b6e35886 "Run sleep then echo RED" Working, sub-d04df506 "Run sleep then echo GREEN" Working, sub-9d12cfeb "Run sleep then echo BLUE" Working] groups [toolu_01AXqJ5VmMhYkEH9KTp4Zm8D GroupState { agents: 3, running: 3, needs_you: 0, idle: 0, finished: 0, ended: 0, failed: 0, unknown: 0 }]
+  agents [sub-b6e35886 "Run sleep then echo RED" Working, sub-d04df506 "Run sleep then echo GREEN" Working, sub-9d12cfeb "Run sleep then echo BLUE" Working] groups [toolu_01AXqJ5VmMhYkEH9KTp4Zm8D GroupState { agents: 3, running: 3, needs_you: 0, idle: 0, finished: 0, ended: 0, failed: 0, unknown: 0, summary: SubagentGroupSummary { total: 3, parts: [StandingCount { standing: Running, count: 3 }], s…
   [sub-9d12cfeb] composer Native { stop: Offered { key: "aa310ef8215b96459" } } activity=Some(Working) phase=Working
 ## 133 recorded 132: fact Stream type=assistant uuid=bfd6df01-b04f-4cbd-9bbb-aec86f3bf204
   [sub-b6e35886] composer Native { stop: Offered { key: "a4511b61132653745" } } activity=Some(Running { key: "toolu_01LRXiRo8Z8mpd78NXS7pw5h" }) phase=Working
@@ -30,17 +30,17 @@
 ## 160 recorded 159: fact Stream type=user uuid=6014e485-539e-4802-b08b-53f3b7356102
   [sub-9d12cfeb] composer Native { stop: Offered { key: "aa310ef8215b96459" } } activity=Some(Working) phase=Working
 ## 166 recorded 165: fact Stream type=system subtype=task_notification uuid=73cf7149-b545-45ba-8594-81235d7031c8 tool_use_id=toolu_01AXqJ5VmMhYkEH9KTp4Zm8D
-  agents [sub-b6e35886 "Run sleep then echo RED" Exited { cause: Finished }, sub-d04df506 "Run sleep then echo GREEN" Working, sub-9d12cfeb "Run sleep then echo BLUE" Working] groups [toolu_01AXqJ5VmMhYkEH9KTp4Zm8D GroupState { agents: 3, running: 2, needs_you: 0, idle: 0, finished: 1, ended: 0, failed: 0, unknown: 0 }]
+  agents [sub-b6e35886 "Run sleep then echo RED" Exited { cause: Finished }, sub-d04df506 "Run sleep then echo GREEN" Working, sub-9d12cfeb "Run sleep then echo BLUE" Working] groups [toolu_01AXqJ5VmMhYkEH9KTp4Zm8D GroupState { agents: 3, running: 2, needs_you: 0, idle: 0, finished: 1, ended: 0, failed: 0, unknown: 0, summary: SubagentGroupSummary { total: 3, parts: [StandingCount { standing: Runn…
   [sub-b6e35886] composer Native { stop: Unavailable } activity=None phase=Exited { cause: Finished }
 ## 168 recorded 167: fact Stream type=user uuid=eb757d38-9d39-4b1c-939c-126bafd141c6
   composer Send activity=Some(Subagents { count: 2 }) queue=[] underway=[] refused=[]
 ## 176 recorded 175: fact Stream type=system subtype=task_notification uuid=d00e420a-84eb-4e83-81f5-ccbc64b8d41b tool_use_id=toolu_016TnZ9tUY4YP6EzRwAhZv5Q
-  agents [sub-b6e35886 "Run sleep then echo RED" Exited { cause: Finished }, sub-d04df506 "Run sleep then echo GREEN" Exited { cause: Finished }, sub-9d12cfeb "Run sleep then echo BLUE" Working] groups [toolu_01AXqJ5VmMhYkEH9KTp4Zm8D GroupState { agents: 3, running: 1, needs_you: 0, idle: 0, finished: 2, ended: 0, failed: 0, unknown: 0 }]
+  agents [sub-b6e35886 "Run sleep then echo RED" Exited { cause: Finished }, sub-d04df506 "Run sleep then echo GREEN" Exited { cause: Finished }, sub-9d12cfeb "Run sleep then echo BLUE" Working] groups [toolu_01AXqJ5VmMhYkEH9KTp4Zm8D GroupState { agents: 3, running: 1, needs_you: 0, idle: 0, finished: 2, ended: 0, failed: 0, unknown: 0, summary: SubagentGroupSummary { total: 3, parts: [StandingCou…
   [sub-d04df506] composer Native { stop: Unavailable } activity=None phase=Exited { cause: Finished }
 ## 177 recorded 176: fact Stream type=user uuid=25abab32-bc10-48d3-b869-c01a68dec1b9
   composer Send activity=Some(Subagents { count: 1 }) queue=[] underway=[] refused=[]
 ## 185 recorded 184: fact Stream type=system subtype=task_notification uuid=bf072125-18a2-4929-bf64-611141ad4c57 tool_use_id=toolu_01X8WTkZ9fKYbN6Ltm9mtS2s
-  agents [sub-b6e35886 "Run sleep then echo RED" Exited { cause: Finished }, sub-d04df506 "Run sleep then echo GREEN" Exited { cause: Finished }, sub-9d12cfeb "Run sleep then echo BLUE" Exited { cause: Finished }] groups [toolu_01AXqJ5VmMhYkEH9KTp4Zm8D GroupState { agents: 3, running: 0, needs_you: 0, idle: 0, finished: 3, ended: 0, failed: 0, unknown: 0 }]
+  agents [sub-b6e35886 "Run sleep then echo RED" Exited { cause: Finished }, sub-d04df506 "Run sleep then echo GREEN" Exited { cause: Finished }, sub-9d12cfeb "Run sleep then echo BLUE" Exited { cause: Finished }] groups [toolu_01AXqJ5VmMhYkEH9KTp4Zm8D GroupState { agents: 3, running: 0, needs_you: 0, idle: 0, finished: 3, ended: 0, failed: 0, unknown: 0, summary: SubagentGroupSummary { total: 3, …
   [sub-9d12cfeb] composer Native { stop: Unavailable } activity=None phase=Exited { cause: Finished }
 ## 187 recorded 186: fact Stream type=user uuid=b6a6eacd-66fc-4efd-95ce-f6a2d16fbd9c
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]

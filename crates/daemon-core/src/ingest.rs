@@ -2,7 +2,7 @@
 //! step, and each record answered to its subscribers after the commit that
 //! made it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -12,7 +12,7 @@ use wire::{CaughtUp, session_event};
 
 use crate::Daemon;
 use crate::ids::{AgentId, TimerId};
-use crate::io::{IngestEnd, Ingested, Output};
+use crate::io::{IngestEnd, Ingested, Input, JournalRead, Output};
 use crate::serve::event;
 
 /// The most journal frames one step commits. A step delays every other
@@ -35,12 +35,36 @@ pub struct Journals {
     caught_up_due: BTreeSet<AgentId>,
     /// Agents whose next batch waits on an armed timer.
     more: BTreeSet<AgentId>,
+    /// Agents whose journal has been read at least once since start/restore,
+    /// so subsequent empty reads skip scanning `journal::end` unless the
+    /// reader reports a truncated/torn tail. Not checkpoint state.
+    #[serde(skip)]
+    seen_before: BTreeSet<AgentId>,
+    /// Monotonic generation counter for [`Output::ReadJournal`] requests.
+    next_read_id: u64,
+    /// Agents with an off-thread `Output::ReadJournal` currently in flight,
+    /// mapped to its generation id so stale completions after a drop/resume
+    /// cycle are ignored.
+    in_flight: BTreeMap<AgentId, u64>,
+    /// Agents nudged again while an off-thread `ReadJournal` was in flight.
+    again: BTreeSet<AgentId>,
+}
+
+impl Journals {
+    pub(crate) fn canonical(&self) -> Journals {
+        let mut journals = self.clone();
+        journals.next_read_id = 0;
+        for read_id in journals.in_flight.values_mut() {
+            *read_id = 0;
+        }
+        journals
+    }
 }
 
 #[derive(Debug)]
 enum IngestError {
     Store(store::StoreError),
-    Journal(std::io::Error),
+    Journal(String),
     /// A round the committed items close could not be written, so neither
     /// were they.
     Review(String),
@@ -49,12 +73,6 @@ enum IngestError {
 impl From<store::StoreError> for IngestError {
     fn from(error: store::StoreError) -> Self {
         IngestError::Store(error)
-    }
-}
-
-impl From<std::io::Error> for IngestError {
-    fn from(error: std::io::Error) -> Self {
-        IngestError::Journal(error)
     }
 }
 
@@ -75,14 +93,115 @@ impl Daemon {
         self.journals.caught_up_due.insert(agent);
     }
 
-    /// Reads one batch of the agent's journal from its row's cursor and
-    /// commits it in one transaction, then answers each record to the
-    /// agent's streams. A journal holding more than a batch arms a timer
-    /// for the next, so other inputs are stepped between batches.
+    /// Drops ingest bookkeeping for `agent` and tells the driver to close
+    /// any cached open journal reader for it. If a journal read (or follow-up
+    /// batch timer) was in flight, cancels it and emits a failed
+    /// [`Output::Ingested`] so callers waiting on `Driver::ingest` do not hang
+    /// when the stale read completion is later discarded.
+    pub(crate) fn drop_journal_agent(&mut self, agent: AgentId, out: &mut Vec<Output>) {
+        self.journals.seen_before.remove(&agent);
+        let was_in_flight = self.journals.in_flight.remove(&agent).is_some();
+        let had_more = self.journals.more.remove(&agent);
+        self.journals.again.remove(&agent);
+        if had_more {
+            out.push(Output::CancelTimer {
+                id: TimerId::Ingest(agent),
+            });
+        }
+        out.push(Output::CloseJournalReader { agent });
+        if was_in_flight || had_more {
+            out.push(Output::Ingested {
+                agent,
+                report: Ingested {
+                    frames: 0,
+                    turn_ends: 0,
+                    kind: 0,
+                    provider: String::new(),
+                    picked: None,
+                    acp_sign_in: None,
+                    acp_catalogue: None,
+                    end: IngestEnd::Failed("the agent's journal was closed".to_owned()),
+                    seen: 0,
+                    skipped: 0,
+                },
+            });
+        }
+    }
+
+    /// Requests one bounded off-thread read of `agent`'s journal from its
+    /// row's cursor; the driver performs the disk I/O off the core thread and
+    /// feeds back [`Input::JournalFrames`]. Coalesces redundant nudges while
+    /// a read is already in flight.
     pub(crate) fn ingest(&mut self, agent: AgentId, out: &mut Vec<Output>) {
-        let report = self
-            .ingest_batch(agent, out)
-            .unwrap_or_else(|(error, seen)| Ingested {
+        if self.journals.in_flight.contains_key(&agent) {
+            self.journals.again.insert(agent);
+            return;
+        }
+        let key = AgentKey::new(self.store.own_host(), agent.0);
+        let cursor = match self.store.cursor(&key) {
+            Ok(cursor) => cursor,
+            Err(error) => {
+                let report = Ingested {
+                    frames: 0,
+                    turn_ends: 0,
+                    kind: 0,
+                    provider: String::new(),
+                    picked: None,
+                    acp_sign_in: None,
+                    acp_catalogue: None,
+                    end: IngestEnd::Failed(IngestError::Store(error).to_string()),
+                    seen: 0,
+                    skipped: 0,
+                };
+                if self.journals.more.remove(&agent) {
+                    out.push(Output::CancelTimer {
+                        id: TimerId::Ingest(agent),
+                    });
+                }
+                self.journal_read(agent, out);
+                out.push(Output::Ingested { agent, report });
+                return;
+            }
+        };
+        let check_rewind = !self.journals.seen_before.contains(&agent);
+        self.journals.next_read_id += 1;
+        let read_id = self.journals.next_read_id;
+        self.journals.in_flight.insert(agent, read_id);
+        out.push(Output::ReadJournal {
+            agent,
+            read_id,
+            cursor,
+            check_rewind,
+        });
+    }
+
+    /// The timer armed for the agent's next batch fired.
+    pub(crate) fn ingest_again(&mut self, agent: AgentId, out: &mut Vec<Output>) {
+        self.journals.more.remove(&agent);
+        self.ingest(agent, out);
+    }
+
+    /// Commits one off-thread journal read (`Input::JournalFrames`) in a
+    /// single SQLite transaction and publishes the committed records to
+    /// subscribers.
+    pub(crate) fn journal_frames(
+        &mut self,
+        agent: AgentId,
+        read_id: u64,
+        read: JournalRead,
+        out: &mut Vec<Output>,
+    ) {
+        if self.journals.in_flight.get(&agent).copied() != Some(read_id) {
+            // Stale read completing after `drop_journal_agent` (and possibly a
+            // subsequent resume/nudge): drop it without disturbing any fresh
+            // in-flight read or touching the store.
+            return;
+        }
+        self.journals.in_flight.remove(&agent);
+        let seen = read.seen;
+        let mut report = self
+            .commit_journal_read(agent, read, out)
+            .unwrap_or_else(|error| Ingested {
                 frames: 0,
                 turn_ends: 0,
                 kind: 0,
@@ -94,7 +213,8 @@ impl Daemon {
                 seen,
                 skipped: 0,
             });
-        if report.end == IngestEnd::More {
+        let batched_more = report.end == IngestEnd::More;
+        if batched_more {
             self.journals.more.insert(agent);
             out.push(Output::ArmTimer {
                 id: TimerId::Ingest(agent),
@@ -105,72 +225,90 @@ impl Daemon {
                 id: TimerId::Ingest(agent),
             });
         }
-        if report.end != IngestEnd::More {
-            self.journal_read(agent, out);
+        let failed = matches!(report.end, IngestEnd::Failed(_));
+        let reread_now = !batched_more && !failed && self.journals.again.remove(&agent);
+        if reread_now {
+            // Another nudge (e.g. ControlClosed) arrived while this read was
+            // in flight: keep waiters and exit finalization waiting until the
+            // follow-up read drains any final journal frames.
+            report.end = IngestEnd::More;
+            out.push(Output::Ingested { agent, report });
+            self.ingest(agent, out);
+        } else {
+            if failed {
+                self.journals.again.remove(&agent);
+            }
+            if !batched_more {
+                self.journal_read(agent, out);
+            }
+            out.push(Output::Ingested { agent, report });
         }
-        out.push(Output::Ingested { agent, report });
     }
 
-    /// The timer armed for the agent's next batch fired.
-    pub(crate) fn ingest_again(&mut self, agent: AgentId, out: &mut Vec<Output>) {
-        self.journals.more.remove(&agent);
-        self.ingest(agent, out);
-    }
-
-    /// One batch, and how far the journal was seen when it failed.
-    fn ingest_batch(
+    fn commit_journal_read(
         &mut self,
         agent: AgentId,
-        out: &mut Vec<Output>,
-    ) -> Result<Ingested, (IngestError, u64)> {
-        let mut seen = 0;
-        self.read_and_commit(agent, &mut seen, out)
-            .map_err(|error| (error, seen))
-    }
-
-    fn read_and_commit(
-        &mut self,
-        agent: AgentId,
-        seen: &mut u64,
+        read: JournalRead,
         out: &mut Vec<Output>,
     ) -> Result<Ingested, IngestError> {
         let key = AgentKey::new(self.store.own_host(), agent.0);
-        let dir = self.journal_dir(agent);
-        let cursor = self.store.cursor(&key)?;
-        // The row's cursor rules: a commit the store refused left the
-        // reader past it.
-        let held = self.journal_readers.remove(&agent);
-        let opened = held.is_none();
-        let mut reader = held.unwrap_or_else(|| journal::Reader::new(&dir, cursor));
-        reader.seek(cursor);
-        let read = self.read_batch(&mut reader, agent, &key, cursor, opened, seen);
-        self.journal_readers.insert(agent, reader);
-        let batch = read?;
+        if let Some(error) = read.error {
+            return Err(IngestError::Journal(error));
+        }
+        self.journals.seen_before.insert(agent);
+        let current_cursor = self.store.cursor(&key)?;
+        if let Some(end) = read.rewind_to
+            && end < current_cursor
+        {
+            tracing::warn!(
+                ?agent,
+                cursor = current_cursor,
+                end,
+                "the journal ends below the cursor; rewinding"
+            );
+            self.store.rewind_cursor(&key, end)?;
+            self.rewound(agent, end);
+        } else if read.cursor != current_cursor {
+            // Another step moved the cursor while the off-thread read was in
+            // flight; schedule a fresh read from the current cursor.
+            self.journals.again.insert(agent);
+            return Ok(Ingested {
+                frames: 0,
+                turn_ends: 0,
+                kind: 0,
+                provider: String::new(),
+                picked: None,
+                acp_sign_in: None,
+                acp_catalogue: None,
+                end: IngestEnd::Read,
+                seen: read.seen,
+                skipped: 0,
+            });
+        }
         // A torn frame in the newest segment is a write still under way:
         // the journal has not ended yet, and its Nudge will come.
-        let at_end =
-            !batch.more && !matches!(batch.torn, Some(journal::Torn { skipped: false, .. }));
+        let at_end = !read.more && !read.torn_incomplete;
         let mut report = Ingested {
-            frames: batch.frames.len() as u32,
+            frames: read.frames.len() as u32,
             turn_ends: 0,
             kind: 0,
             provider: String::new(),
             picked: None,
             acp_sign_in: None,
             acp_catalogue: None,
-            end: if batch.more {
+            end: if read.more {
                 IngestEnd::More
             } else {
                 IngestEnd::Read
             },
-            seen: *seen,
+            seen: read.seen,
             skipped: 0,
         };
-        if !batch.frames.is_empty() {
+        if !read.frames.is_empty() {
             // The rows of the provider subagents the batch starts come
             // first, as a spawn's row does: each exists before its first
             // item, and a subscriber hears of it before anything in it.
-            let made = self.make_subagents(&key, &batch.frames, out)?;
+            let made = self.make_subagents(&key, &read.frames, out)?;
             let clock = CommitClock {
                 now_ms: self.timers.now_ms as i64,
                 notify_delay_ms: self.settings.notify_delay_ms,
@@ -182,7 +320,7 @@ impl Daemon {
                 self.store
                     .commit_reviewed(
                         &key,
-                        &batch.frames,
+                        &read.frames,
                         clock,
                         |committed, writer| match reviews {
                             true => {
@@ -193,12 +331,12 @@ impl Daemon {
                         },
                     )?;
             self.committed(agent);
-            report.turn_ends = batch
+            report.turn_ends = read
                 .frames
                 .iter()
                 .filter(|(_, step)| step.report.is_some())
                 .count() as u32;
-            report.picked = batch
+            report.picked = read
                 .frames
                 .iter()
                 .filter_map(|(_, step)| step.picked.clone())
@@ -207,7 +345,7 @@ impl Daemon {
                     held.effort = newer.effort.or(held.effort);
                     held
                 });
-            if let Some(snapshot) = batch
+            if let Some(snapshot) = read
                 .frames
                 .iter()
                 .rev()
@@ -288,66 +426,23 @@ impl Daemon {
             self.subagents_committed(&key, &made, committed.changes, out)?;
             // A message waiting for its acceptance is answered after the
             // subscribers were told of what the batch committed.
-            let accepted: Vec<Vec<u8>> = batch
+            let accepted: Vec<Vec<u8>> = read
                 .frames
                 .iter()
                 .flat_map(|(_, step)| step.accepted.iter().cloned())
                 .collect();
             self.lane_committed(agent, &accepted, out);
         }
-        if at_end && self.journals.caught_up_due.remove(&agent) {
+        if at_end
+            && !self.journals.again.contains(&agent)
+            && self.journals.caught_up_due.remove(&agent)
+        {
             self.announce_caught_up(&key, out)?;
             // A subagent has no Hello of its own: its host's journal read
             // to the end is everything it has said too.
             self.subagents_caught_up(&key, out)?;
         }
         Ok(report)
-    }
-
-    /// One batch from the cursor, rewinding the row's cursor first when
-    /// the journal shows it lost its tail. `opened` says the reader is new:
-    /// the first read since the daemon started, or since the agent's last
-    /// incarnation ended.
-    fn read_batch(
-        &mut self,
-        reader: &mut journal::Reader,
-        agent: AgentId,
-        key: &AgentKey,
-        cursor: u64,
-        opened: bool,
-        seen: &mut u64,
-    ) -> Result<journal::Batch, IngestError> {
-        let mut batch = reader.read_up_to(INGEST_BATCH)?;
-        *seen = batch.seen;
-        if batch.frames.is_empty() && (opened || batch.seen < cursor || batch.torn.is_some()) {
-            // The journal ending below the cursor, or torn bytes at it, may
-            // mean the cursor is past the journal's last whole frame: the
-            // store reached the drive after committing frames the unsynced
-            // journal then lost to a power cut, which cuts the file short or
-            // leaves it zero-filled. A zero-filled tail ending exactly at the
-            // cursor shows no sign at all, so a reader's first read checks
-            // too: a power cut is always followed by one. The agent
-            // re-derives from the last whole frame, so that is where the
-            // cursor goes; revisions keep counting up, so what it writes
-            // again is new to every subscriber. Finding that frame decodes
-            // the newest segment, so it is done only then and not on every
-            // empty read.
-            let end = journal::end(&self.journal_dir(agent))?;
-            if end < cursor {
-                tracing::warn!(
-                    ?agent,
-                    cursor,
-                    end,
-                    "the journal ends below the cursor; rewinding"
-                );
-                self.store.rewind_cursor(key, end)?;
-                self.rewound(agent, end);
-                reader.seek(end);
-                batch = reader.read_up_to(INGEST_BATCH)?;
-                *seen = (*seen).max(end).max(batch.seen);
-            }
-        }
-        Ok(batch)
     }
 
     /// A turn record with the items it draws above its work, each in full:
@@ -360,10 +455,8 @@ impl Daemon {
         owner: &AgentKey,
         turn: wire::Turn,
     ) -> Result<session_event::Of, store::StoreError> {
-        let mut shown = Vec::new();
-        for key in store::TurnEntry::shown_keys(&turn) {
-            shown.extend(self.store.get(owner, key)?);
-        }
+        let keys = store::TurnEntry::shown_keys(&turn);
+        let shown = self.store.items_by_keys(owner, &keys)?;
         Ok(session_event::Of::Turn(wire::TurnEntry {
             turn: Some(turn),
             shown,
@@ -425,18 +518,155 @@ impl Daemon {
         Ok(())
     }
 
-    /// The agent's journal is about to be laid out again under its
-    /// directory, as a replay does before each step: the reader held open
-    /// on the old files is dropped, and the next read opens what is there
-    /// then. A live journal is only ever appended to and reclaimed, which
-    /// the held reader follows on its own.
+    /// Resets `seen_before` for `agent` when its journal files are relaid on
+    /// disk (e.g. replay).
     pub fn journal_relaid(&mut self, agent: AgentId) {
-        self.journal_readers.remove(&agent);
+        self.journals.seen_before.remove(&agent);
     }
 
-    /// The agent's journal, where this core reads it.
+    /// The agent's journal, where the driver reads it.
     pub fn journal_dir(&self, agent: AgentId) -> PathBuf {
         journal_dir(&self.options.agents, agent)
+    }
+}
+
+/// Reads up to [`INGEST_BATCH`] frames from `dir` using a reusable
+/// [`journal::Reader`], checking `journal::end(dir)` for power-loss tail
+/// truncation when `check_rewind` is true or the read ended short/torn.
+/// Executed off the core thread by drivers.
+pub fn read_journal_with_reader(
+    reader: &mut journal::Reader,
+    dir: &Path,
+    cursor: u64,
+    check_rewind: bool,
+) -> JournalRead {
+    reader.seek(cursor);
+    let mut batch = match reader.read_up_to(INGEST_BATCH) {
+        Ok(batch) => batch,
+        Err(error) => {
+            return JournalRead {
+                cursor,
+                error: Some(error.to_string()),
+                ..JournalRead::default()
+            };
+        }
+    };
+    let mut seen = batch.seen;
+    let mut rewind_to = None;
+    if batch.frames.is_empty() && (check_rewind || batch.seen < cursor || batch.torn.is_some()) {
+        match journal::end(dir) {
+            Ok(end) if end < cursor => {
+                rewind_to = Some(end);
+                reader.seek(end);
+                match reader.read_up_to(INGEST_BATCH) {
+                    Ok(rewound) => {
+                        seen = seen.max(end).max(rewound.seen);
+                        batch = rewound;
+                    }
+                    Err(error) => {
+                        return JournalRead {
+                            cursor,
+                            rewind_to,
+                            seen: seen.max(end),
+                            error: Some(error.to_string()),
+                            ..JournalRead::default()
+                        };
+                    }
+                }
+            }
+            Ok(_) => {}
+            Err(error) => {
+                return JournalRead {
+                    cursor,
+                    seen,
+                    error: Some(error.to_string()),
+                    ..JournalRead::default()
+                };
+            }
+        }
+    }
+    let torn_incomplete = matches!(batch.torn, Some(journal::Torn { skipped: false, .. }));
+    JournalRead {
+        cursor,
+        rewind_to,
+        frames: batch.frames,
+        more: batch.more,
+        torn_incomplete,
+        seen,
+        error: None,
+    }
+}
+
+/// Reads one batch from `agent`'s journal under `agents` using a fresh reader.
+pub fn read_journal(agents: &Path, agent: AgentId, cursor: u64, check_rewind: bool) -> JournalRead {
+    let dir = journal_dir(agents, agent);
+    let mut reader = journal::Reader::new(&dir, cursor);
+    read_journal_with_reader(&mut reader, &dir, cursor, check_rewind)
+}
+
+/// Deletes `agent`'s journal segments wholly below `below`, keeping the newest
+/// [`KEPT_SEGMENTS`] for dumps. Executed off the core thread by drivers.
+pub fn reclaim_journal(agents: &Path, agent: AgentId, below: u64) {
+    let dir = journal_dir(agents, agent);
+    let starts = match journal::reclaimable(&dir, below, KEPT_SEGMENTS) {
+        Ok(starts) => starts,
+        Err(error) => {
+            tracing::warn!(%error, "listing journal segments failed");
+            return;
+        }
+    };
+    for start in starts {
+        if let Err(error) = std::fs::remove_file(journal::segment_path(&dir, start)) {
+            tracing::warn!(%error, start, "deleting an ingested journal segment failed");
+        }
+    }
+}
+
+/// Steps `daemon` with `input` and synchronously fulfills any
+/// [`Output::ReadJournal`] / [`Output::ReclaimJournal`] outputs against
+/// `daemon.options.agents`, for tests and synchronous model checkers.
+pub fn step_with_journals(daemon: &mut Daemon, input: Input, out: &mut Vec<Output>) {
+    let mut start = out.len();
+    daemon.step(input, out);
+    loop {
+        let pending: Vec<Output> = out[start..]
+            .iter()
+            .filter(|output| {
+                matches!(
+                    output,
+                    Output::ReadJournal { .. } | Output::ReclaimJournal { .. }
+                )
+            })
+            .cloned()
+            .collect();
+        if pending.is_empty() {
+            break;
+        }
+        start = out.len();
+        for output in pending {
+            match output {
+                Output::ReadJournal {
+                    agent,
+                    read_id,
+                    cursor,
+                    check_rewind,
+                } => {
+                    let read = read_journal(&daemon.options.agents, agent, cursor, check_rewind);
+                    daemon.step(
+                        Input::JournalFrames {
+                            agent,
+                            read_id,
+                            read: Box::new(read),
+                        },
+                        out,
+                    );
+                }
+                Output::ReclaimJournal { agent, below } => {
+                    reclaim_journal(&daemon.options.agents, agent, below);
+                }
+                _ => {}
+            }
+        }
     }
 }
 
@@ -518,7 +748,7 @@ mod tests {
 
     fn step(daemon: &mut Daemon, input: Input) -> Vec<Output> {
         let mut out = Vec::new();
-        daemon.step(input, &mut out);
+        super::step_with_journals(daemon, input, &mut out);
         out
     }
 
@@ -1493,5 +1723,159 @@ mod tests {
             .map(|key_of| rig.daemon.store.get(&key, key_of).unwrap().unwrap())
             .collect();
         assert_eq!(entry.shown, stored);
+    }
+
+    /// If `ControlClosed` arrives while an older journal read (that missed the
+    /// agent's final frame) is in flight, the stale EOF completion must kick
+    /// off the queued reread before finalizing the exit so the final frame is
+    /// committed.
+    #[test]
+    fn control_closed_during_in_flight_read_drains_final_frame_before_exit() {
+        let mut rig = rig();
+        // Start an off-thread read before the final frame is written.
+        let mut out = Vec::new();
+        rig.daemon.step(Input::Nudge { agent: AGENT }, &mut out);
+        let first_read_id = out
+            .iter()
+            .find_map(|o| match o {
+                Output::ReadJournal { agent, read_id, .. } if *agent == AGENT => Some(*read_id),
+                _ => None,
+            })
+            .expect("nudge starts ReadJournal");
+        // Agent writes its final item and closes control while the stale read
+        // is still in flight.
+        rig.journal.append(&item(99)).unwrap();
+        out.clear();
+        rig.daemon.step(
+            Input::ControlClosed {
+                agent: AGENT,
+                ended: crate::families::Ended::Exited,
+            },
+            &mut out,
+        );
+        // Now the stale read returns EOF (0 frames, cursor 0).
+        out.clear();
+        rig.daemon.step(
+            Input::JournalFrames {
+                agent: AGENT,
+                read_id: first_read_id,
+                read: Box::new(JournalRead {
+                    cursor: 0,
+                    rewind_to: None,
+                    frames: Vec::new(),
+                    more: false,
+                    torn_incomplete: false,
+                    seen: 0,
+                    error: None,
+                }),
+            },
+            &mut out,
+        );
+        let second_read_id = out
+            .iter()
+            .find_map(|o| match o {
+                Output::ReadJournal { agent, read_id, .. } if *agent == AGENT => Some(*read_id),
+                _ => None,
+            })
+            .expect("stale EOF must trigger the queued reread");
+        assert!(
+            out.iter().any(|o| matches!(
+                o,
+                Output::Ingested { agent, report }
+                    if *agent == AGENT && report.end == IngestEnd::More
+            )),
+            "waiters must stay pending until the reread finishes: {out:?}"
+        );
+        // Fulfill the follow-up read: the final item is committed!
+        let reread = read_journal(&rig.daemon.options.agents, AGENT, 0, false);
+        assert_eq!(reread.frames.len(), 1);
+        out.clear();
+        rig.daemon.step(
+            Input::JournalFrames {
+                agent: AGENT,
+                read_id: second_read_id,
+                read: Box::new(reread),
+            },
+            &mut out,
+        );
+        let key = AgentKey::new(OWN, AGENT.0);
+        let kept = rig.daemon.store.get(&key, "k099").unwrap();
+        assert!(kept.is_some(), "final item committed before exit");
+    }
+
+    #[test]
+    fn stale_journal_frames_after_drop_and_resume_do_not_clobber_fresh_read() {
+        let mut rig = rig();
+        let mut out = Vec::new();
+        rig.daemon.step(Input::Nudge { agent: AGENT }, &mut out);
+        let stale_read_id = out
+            .iter()
+            .find_map(|o| match o {
+                Output::ReadJournal { agent, read_id, .. } if *agent == AGENT => Some(*read_id),
+                _ => None,
+            })
+            .expect("first nudge starts ReadJournal");
+
+        // Agent is dropped while the first read is still in flight: closes the
+        // reader and resolves any pending ingest waiters immediately.
+        out.clear();
+        rig.daemon.drop_journal_agent(AGENT, &mut out);
+        assert!(
+            out.iter()
+                .any(|o| matches!(o, Output::CloseJournalReader { agent } if *agent == AGENT))
+        );
+        assert!(
+            out.iter().any(|o| matches!(
+                o,
+                Output::Ingested { agent, report }
+                    if *agent == AGENT && matches!(report.end, IngestEnd::Failed(_))
+            )),
+            "canceling an in-flight read must resolve ingest waiters: {out:?}"
+        );
+
+        // Agent resumes and kicks off a fresh read before the stale one returns.
+        out.clear();
+        rig.daemon.step(Input::Nudge { agent: AGENT }, &mut out);
+        let fresh_read_id = out
+            .iter()
+            .find_map(|o| match o {
+                Output::ReadJournal { agent, read_id, .. } if *agent == AGENT => Some(*read_id),
+                _ => None,
+            })
+            .expect("resume nudge starts a fresh ReadJournal");
+        assert_ne!(stale_read_id, fresh_read_id);
+
+        // Stale read from before the drop arrives first: must be ignored without
+        // disturbing the fresh in-flight read or committing anything.
+        rig.journal.append(&item(100)).unwrap();
+        let stale = read_journal(&rig.daemon.options.agents, AGENT, 0, false);
+        assert_eq!(stale.frames.len(), 1);
+        out.clear();
+        rig.daemon.step(
+            Input::JournalFrames {
+                agent: AGENT,
+                read_id: stale_read_id,
+                read: Box::new(stale.clone()),
+            },
+            &mut out,
+        );
+        assert!(out.is_empty(), "stale read must emit nothing: {out:?}");
+        let key = AgentKey::new(OWN, AGENT.0);
+        assert!(rig.daemon.store.get(&key, "k100").unwrap().is_none());
+
+        // Now the fresh read completes: its frames commit normally.
+        out.clear();
+        rig.daemon.step(
+            Input::JournalFrames {
+                agent: AGENT,
+                read_id: fresh_read_id,
+                read: Box::new(stale),
+            },
+            &mut out,
+        );
+        assert!(
+            rig.daemon.store.get(&key, "k100").unwrap().is_some(),
+            "fresh read commits after stale read was ignored"
+        );
     }
 }

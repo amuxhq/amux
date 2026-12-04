@@ -15,12 +15,16 @@ load("@toolchains//:nix.bzl", "nix_toolchain")
         "clippy.toml",
         "journeys/manifest.json",
         "justfile",
-        "qa/FINDING.md",
         "tests/stories.json",
     ]
 ]
 
 # Read at run time by tests, as their `resources`.
+amux_files(
+    name = "qa-finding",
+    srcs = ["qa/FINDING.md"],
+)
+
 amux_files(
     name = "journeys",
     srcs = glob(["journeys/**"]),
@@ -217,8 +221,8 @@ amux_check(
 # check wasn't given fails it.
 amux_check(
     name = "platform-check",
-    command = ["python3", "build/checks/platform_check.py", "--tracked", "build/checks/inputs/tracked"],
-    deps = ["//build:platform-check", "//build:tracked"] + ["//crates/{}:rust-files".format(crate) for crate in sorted(CRATES)],
+    command = ["$(location //crates/xtask:xtask)", "platform-check", "--tracked", "build/checks/inputs/tracked"],
+    deps = ["//build:tracked"] + ["//crates/{}:rust-files".format(crate) for crate in sorted(CRATES)],
 )
 
 _ANDROID_MODULES = [
@@ -298,7 +302,6 @@ _CLIENT_KIND_SOURCES = [
         "//apps/apple/Packages/AmuxShell:swift",
         "//apps/apple/Packages/AmuxTestSupport:swift",
         "//crates/app-runtime:files",
-        "//crates/browser-core:files",
         "//crates/tui:files",
         "//crates/ui-runtime:files",
         "//crates/ui-state:files",
@@ -364,7 +367,6 @@ amux_script_tests(
         "env": {"deps": [":environments"]},
         "icon": {"deps": ["//apps/apple:release-files"]},
         "nativelink": {"deps": ["//build:nativelink"]},
-        "platform_check": {"deps": ["//build:platform-check"]},
         "qa_sandbox_purchase": {"srcs": [".gitignore"], "deps": ["//apps/apple:release-files"]},
         "release": {"srcs": [".gitignore"], "deps": ["//apps/apple:release-files"]},
         "store_check": {"deps": ["//crates/store:src/schema.rs"]},

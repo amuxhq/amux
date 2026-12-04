@@ -161,6 +161,14 @@ class ChatComposerTest {
                 ended = 0,
                 failed = 0,
                 unknown = 0,
+                summary = sh.amux.values.SubagentGroupSummary(
+                    total = 3,
+                    parts = listOf(
+                        sh.amux.values.StandingCount(sh.amux.values.AgentStanding.Running, 2),
+                        sh.amux.values.StandingCount(sh.amux.values.AgentStanding.NeedsYou, 1),
+                    ),
+                    standing = sh.amux.values.AgentStanding.NeedsYou,
+                ),
             ),
         )
 

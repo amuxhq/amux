@@ -1,18 +1,11 @@
-// The way to amux: native messaging to `amux internal browser`, which makes
-// each call as raw gRPC on the installation's socket or a profile's, and
-// streams the answers back. Calls are numbered; a response message too large
-// for one frame arrives in parts, joined here. Every call names who answers
-// it by its authority, which the bridge passes to the node behind the socket:
-// a host's id to carry it there, or `NODE` for the node itself.
+// The way to amux: native messaging to `amux internal browser`, which speaks
+// high-level JSON operations over stdin/stdout (framing 3) and owns the
+// typed `amux.v1` client calls and fleet projection on the Rust side.
 
-/** Where a call goes: the installation's front door, or a profile by its id in hex. */
-export type Target = "installation" | string;
-
-/** How a call ended: gRPC's code, its message, and its details in base64. */
-export interface End {
+/** How a request or stream failed: gRPC's status code and message. */
+export interface RpcError {
   code: number;
   message: string;
-  details: string;
 }
 
 /** Why amux could not be reached at all. */
@@ -23,7 +16,7 @@ export type Unreachable =
   | "stopped";
 
 export class CallError extends Error {
-  constructor(readonly end: End) {
+  constructor(readonly end: RpcError) {
     super(end.message || `amux ended the call with code ${end.code}`);
   }
 }
@@ -32,33 +25,24 @@ export class CallError extends Error {
 export const UNAVAILABLE = 14;
 
 /**
- * The revision of the framing this extension speaks: every call carries an
- * authority. An amux whose bridge says less is older than this extension.
+ * The revision of the framing this extension speaks: high-level JSON
+ * operations. An amux whose bridge says less is older than this extension.
  */
-export const FRAMING = 2;
+export const FRAMING = 3;
 
-/** The authority of a call the node behind the socket answers itself. */
-export const NODE = "amux.local";
-
-interface Open {
-  onMessage(message: string): void;
-  onEnd(end: End): void;
-  part: string[];
+interface OpenUnary {
+  kind: "unary";
+  resolve(value: unknown): void;
+  reject(error: CallError): void;
 }
 
-/** Joins a message's parts: base64 of consecutive byte ranges. */
-export function joinParts(parts: readonly string[]): string {
-  if (parts.length === 1) return parts[0]!;
-  const bytes = parts.map((part) => Uint8Array.from(atob(part), (c) => c.charCodeAt(0)));
-  const total = bytes.reduce((sum, chunk) => sum + chunk.length, 0);
-  const joined = new Uint8Array(total);
-  let at = 0;
-  for (const chunk of bytes) {
-    joined.set(chunk, at);
-    at += chunk.length;
-  }
-  return toBase64(joined);
+interface OpenStream {
+  kind: "stream";
+  onEvent(event: unknown): void;
+  onEnd(end: RpcError): void;
 }
+
+type Open = OpenUnary | OpenStream;
 
 export function toBase64(bytes: Uint8Array): string {
   let binary = "";
@@ -71,14 +55,11 @@ export function toBase64(bytes: Uint8Array): string {
 
 /** A frame as the bridge sends it. */
 type Frame =
-  /**
-   * `framing`: the revision of the framing the bridge speaks. A revision may
-   * drop what an earlier one allowed, as 2 made every call name its authority,
-   * so a bridge below `FRAMING` cannot serve this extension.
-   */
   | { hello: { version: string; framing: number } }
-  | { id: number; message: string; more?: boolean }
-  | { id: number; end: End };
+  | { id: number; ok: unknown }
+  | { id: number; error: RpcError }
+  | { id: number; event: unknown }
+  | { id: number; end: RpcError };
 
 /** The native port, opened on first use and again after it closes. */
 export class Bridge {
@@ -133,17 +114,23 @@ export class Bridge {
 
   private connect(): chrome.runtime.Port {
     if (this.port) return this.port;
+    this.version = null;
+    this.framing = null;
     const port = chrome.runtime.connectNative(this.host);
     this.port = port;
     port.onMessage.addListener((frame: Frame) => this.receive(frame));
     port.onDisconnect.addListener(() => {
+      if (this.port !== port) return;
       const error = chrome.runtime.lastError?.message ?? "";
       this.forget();
       this.unreachable = /not found|forbidden/i.test(error) ? "not-installed" : "stopped";
-      const ended: End = { code: UNAVAILABLE, message: error || "amux's bridge stopped", details: "" };
+      const ended: RpcError = { code: UNAVAILABLE, message: error || "amux's bridge stopped" };
       const open = [...this.open.values()];
       this.open.clear();
-      for (const call of open) call.onEnd(ended);
+      for (const call of open) {
+        if (call.kind === "unary") call.reject(new CallError(ended));
+        else call.onEnd(ended);
+      }
       this.changed();
     });
     return port;
@@ -154,48 +141,86 @@ export class Bridge {
       this.version = frame.hello.version;
       this.framing = frame.hello.framing;
       this.unreachable = null;
+      if (frame.hello.framing < FRAMING) {
+        const ended: RpcError = { code: 9, message: "this version of amux needs updating" };
+        const open = [...this.open.values()];
+        this.open.clear();
+        for (const call of open) {
+          if (call.kind === "unary") call.reject(new CallError(ended));
+          else call.onEnd(ended);
+        }
+        const port = this.port;
+        this.port = null;
+        port?.disconnect();
+      }
       this.changed();
       return;
     }
     const call = this.open.get(frame.id);
     if (!call) return;
+    if (call.kind === "unary") {
+      this.open.delete(frame.id);
+      if ("ok" in frame) call.resolve(frame.ok);
+      else if ("error" in frame) call.reject(new CallError(frame.error));
+      else if ("end" in frame) call.reject(new CallError(frame.end));
+      this.release();
+      return;
+    }
     if ("end" in frame) {
       this.open.delete(frame.id);
       call.onEnd(frame.end);
       this.release();
       return;
     }
-    call.part.push(frame.message);
-    if (!frame.more) {
-      const message = joinParts(call.part);
-      call.part = [];
-      call.onMessage(message);
+    if ("error" in frame) {
+      this.open.delete(frame.id);
+      call.onEnd(frame.error);
+      this.release();
+      return;
+    }
+    if ("event" in frame) {
+      call.onEvent(frame.event);
     }
   }
 
-  /**
-   * Opens a stream: `onMessage` hears each response message (base64),
-   * `onEnd` how it ended. `authority` names who answers it: a host's id in
-   * the form every client writes it, or `NODE`. Answers a function that
-   * cancels it.
-   */
-  stream(
-    target: Target,
-    authority: string,
-    method: string,
-    body: string,
-    onMessage: (message: string) => void,
-    onEnd: (end: End) => void,
+  /** Sends one unary operation and resolves with its `ok` payload. */
+  request<T = unknown>(op: string, params: Record<string, unknown> = {}): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const id = this.next++;
+      this.open.set(id, {
+        kind: "unary",
+        resolve: (value) => resolve(value as T),
+        reject,
+      });
+      try {
+        this.connect().postMessage({ id, op, ...params });
+      } catch (error) {
+        if (this.open.delete(id)) {
+          reject(new CallError({ code: UNAVAILABLE, message: String(error) }));
+        }
+      }
+    });
+  }
+
+  /** Opens a streaming operation and returns a function that cancels it. */
+  stream<T = unknown>(
+    op: string,
+    params: Record<string, unknown>,
+    onEvent: (event: T) => void,
+    onEnd: (end: RpcError) => void,
   ): () => void {
     const id = this.next++;
-    this.open.set(id, { onMessage, onEnd, part: [] });
-    const failed = (error: unknown) => {
-      if (this.open.delete(id)) onEnd({ code: UNAVAILABLE, message: String(error), details: "" });
-    };
+    this.open.set(id, {
+      kind: "stream",
+      onEvent: (event) => onEvent(event as T),
+      onEnd,
+    });
     try {
-      this.connect().postMessage({ id, call: { target, method, body, authority } });
+      this.connect().postMessage({ id, op, ...params });
     } catch (error) {
-      failed(error);
+      if (this.open.delete(id)) {
+        onEnd({ code: UNAVAILABLE, message: String(error) });
+      }
     }
     return () => {
       if (this.open.delete(id)) {
@@ -203,26 +228,5 @@ export class Bridge {
         this.release();
       }
     };
-  }
-
-  /** A call answered by one message, by whoever `authority` names. */
-  unary(target: Target, authority: string, method: string, body: string): Promise<string> {
-    return new Promise((resolve, reject) => {
-      let answer: string | null = null;
-      this.stream(
-        target,
-        authority,
-        method,
-        body,
-        (message) => {
-          answer = message;
-        },
-        (end) => {
-          if (end.code !== 0) reject(new CallError(end));
-          else if (answer === null) reject(new CallError({ code: 2, message: "amux answered nothing", details: "" }));
-          else resolve(answer);
-        },
-      );
-    });
   }
 }

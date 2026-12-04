@@ -48,11 +48,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,16 +70,20 @@ import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
 import sh.amux.values.AskBody
 import sh.amux.values.AskCard
+import sh.amux.values.AskDraft
+import sh.amux.values.AskEvent
+import sh.amux.values.AskMode
+import sh.amux.values.AskSubmit
+import sh.amux.values.AskViewState
 import sh.amux.values.CardState
-import sh.amux.values.ChoiceOutcome
-import sh.amux.values.FormField
-import sh.amux.values.FormProblem
+import sh.amux.values.DenyNoteView
 import sh.amux.values.FormValue
 import sh.amux.values.QuestionResponse
 import sh.amux.values.Refusal
-import sh.amux.values.RefusalReason
+import sh.amux.words.AskReducer
 import sh.amux.words.ChatNotices
 import sh.amux.words.ChatWords
+import sh.amux.words.toSpec
 
 
 /** What the person did on an ask card. */
@@ -121,6 +127,11 @@ sealed interface AskAction {
     data object Discard : AskAction
 }
 
+/** CompositionLocal providing the shared Rust-backed [AskReducer]. */
+val LocalAskReducer = staticCompositionLocalOf<AskReducer> {
+    error("LocalAskReducer not provided")
+}
+
 /**
  * The head ask docked in place of the chat composer.
  *
@@ -133,11 +144,9 @@ fun AskCardView(
     card: AskCard,
     onAction: (AskAction) -> Unit,
     modifier: Modifier = Modifier,
-    keptQuestionDraft: QuestionDraft? = null,
-    onQuestionDraftChange: (QuestionDraft) -> Unit = {},
-    keptFormValues: List<FormValue>? = null,
-    onFormValuesChange: (List<FormValue>) -> Unit = {},
-    validateForm: (List<FormField>, List<FormValue>) -> List<FormProblem> = ::validateFormFields,
+    keptDraft: AskDraft? = null,
+    onDraftChange: (AskDraft) -> Unit = {},
+    reducer: AskReducer = LocalAskReducer.current,
     onInterrupt: (() -> Unit)? = null,
     onCopyCode: (String) -> Unit = {},
 ) {
@@ -146,13 +155,40 @@ fun AskCardView(
         if (onInterrupt != null) onInterrupt() else onAction(AskAction.Interrupt)
     }
 
-    // Hoisted above the CardState branch so typed denial / send-back notes,
-    // plan toggles and how long a grant lasts survive Sending -> Rejected for
-    // the same ask key.
-    var noting by remember(card.key) { mutableStateOf(false) }
-    var noteText by remember(card.key) { mutableStateOf("") }
-    var planAutoAccept by remember(card.key) { mutableStateOf(false) }
-    var grantForSession by remember(card.key) { mutableStateOf(false) }
+    val spec = remember(card) { card.toSpec() }
+    var transition by remember(card.key, reducer) {
+        mutableStateOf(reducer.init(spec, keptDraft))
+    }
+
+    // Re-sync derived view when the card's choices/spec update for the same key.
+    LaunchedEffect(spec, reducer) {
+        transition = reducer.init(spec, transition.draft, fallback = transition)
+    }
+
+    val dispatch: (AskEvent) -> Unit = { event ->
+        val next = reducer.reduce(spec, transition.draft, event, fallback = transition)
+        transition = next
+        onDraftChange(next.draft)
+        when (val intent = next.submit) {
+            is AskSubmit.Choice -> onAction(
+                AskAction.Choose(
+                    index = intent.choice,
+                    note = intent.note.takeIf { it.isNotEmpty() },
+                    askKey = card.key,
+                ),
+            )
+            is AskSubmit.Questions -> onAction(
+                AskAction.Respond(responses = intent.responses, askKey = card.key),
+            )
+            is AskSubmit.Reply -> onAction(
+                AskAction.Reply(text = intent.text, soFar = intent.soFar, askKey = card.key),
+            )
+            is AskSubmit.Form -> onAction(
+                AskAction.Submit(values = intent.values, askKey = card.key),
+            )
+            null -> Unit
+        }
+    }
 
     AmuxPanel(
         modifier = modifier
@@ -207,28 +243,20 @@ fun AskCardView(
                     onDiscard = { onAction(AskAction.Discard) },
                 )
                 if (card.state is CardState.Open || card.state is CardState.Rejected) {
-                    AskCardBody(
-                        card = card,
-                        noting = noting,
-                        onNotingChange = { noting = it },
-                        noteText = noteText,
-                        onNoteTextChange = { noteText = it },
-                        planAutoAccept = planAutoAccept,
-                        onPlanAutoAcceptChange = { planAutoAccept = it },
-                        grantForSession = grantForSession,
-                        onGrantForSessionChange = { grantForSession = it },
-                        keptQuestionDraft = keptQuestionDraft,
-                        onQuestionDraftChange = onQuestionDraftChange,
-                        keptFormValues = keptFormValues,
-                        onFormValuesChange = onFormValuesChange,
-                        validateForm = validateForm,
-                        onAction = onAction,
-                        onInterrupt = triggerInterrupt,
-                        onCopyCode = onCopyCode,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f, fill = false),
-                    )
+                    key(card.key) {
+                        AskCardBody(
+                            card = card,
+                            draft = transition.draft,
+                            view = transition.view,
+                            dispatch = dispatch,
+                            onAction = onAction,
+                            onInterrupt = triggerInterrupt,
+                            onCopyCode = onCopyCode,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f, fill = false),
+                        )
+                    }
                 }
             }
         }
@@ -421,19 +449,9 @@ private fun askBodyIcon(body: AskBody): ImageVector = when (body) {
 @Composable
 private fun AskCardBody(
     card: AskCard,
-    noting: Boolean,
-    onNotingChange: (Boolean) -> Unit,
-    noteText: String,
-    onNoteTextChange: (String) -> Unit,
-    planAutoAccept: Boolean,
-    onPlanAutoAcceptChange: (Boolean) -> Unit,
-    grantForSession: Boolean,
-    onGrantForSessionChange: (Boolean) -> Unit,
-    keptQuestionDraft: QuestionDraft?,
-    onQuestionDraftChange: (QuestionDraft) -> Unit,
-    keptFormValues: List<FormValue>?,
-    onFormValuesChange: (List<FormValue>) -> Unit,
-    validateForm: (List<FormField>, List<FormValue>) -> List<FormProblem>,
+    draft: AskDraft,
+    view: AskViewState,
+    dispatch: (AskEvent) -> Unit,
     onAction: (AskAction) -> Unit,
     onInterrupt: () -> Unit,
     onCopyCode: (String) -> Unit,
@@ -444,21 +462,18 @@ private fun AskCardBody(
             QuestionAskSection(
                 cardKey = card.key,
                 questions = body.value,
-                keptDraft = keptQuestionDraft,
-                onDraftChange = onQuestionDraftChange,
-                onRespond = { onAction(AskAction.Respond(it, askKey = card.key)) },
-                onReply = { text, soFar -> onAction(AskAction.Reply(text, soFar, askKey = card.key)) },
+                draft = draft,
+                view = view,
+                dispatch = dispatch,
                 modifier = modifier,
             )
         }
         is AskBody.Command -> {
             PermissionAskSection(
                 card = card,
-                noting = noting,
-                onNotingChange = onNotingChange,
-                note = noteText,
-                onNoteChange = onNoteTextChange,
-                onAction = onAction,
+                draft = draft,
+                view = view,
+                dispatch = dispatch,
                 modifier = modifier,
             ) {
                 AskSubjectBox(text = body.command)
@@ -478,11 +493,9 @@ private fun AskCardBody(
             var showWholeDiff by remember(card.key) { mutableStateOf(false) }
             PermissionAskSection(
                 card = card,
-                noting = noting,
-                onNotingChange = onNotingChange,
-                note = noteText,
-                onNoteChange = onNoteTextChange,
-                onAction = onAction,
+                draft = draft,
+                view = view,
+                dispatch = dispatch,
                 modifier = modifier,
             ) {
                 // A path too long for its line is cut in its middle, so the
@@ -531,11 +544,9 @@ private fun AskCardBody(
         is AskBody.Tool -> {
             PermissionAskSection(
                 card = card,
-                noting = noting,
-                onNotingChange = onNotingChange,
-                note = noteText,
-                onNoteChange = onNoteTextChange,
-                onAction = onAction,
+                draft = draft,
+                view = view,
+                dispatch = dispatch,
                 modifier = modifier,
             ) {
                 if (body.arguments.isNotEmpty()) {
@@ -548,13 +559,9 @@ private fun AskCardBody(
             // only the decision.
             PlanAskSection(
                 card = card,
-                autoAccept = planAutoAccept,
-                onAutoAcceptChange = onPlanAutoAcceptChange,
-                noting = noting,
-                onNotingChange = onNotingChange,
-                note = noteText,
-                onNoteChange = onNoteTextChange,
-                onAction = onAction,
+                draft = draft,
+                view = view,
+                dispatch = dispatch,
                 modifier = modifier,
             )
         }
@@ -562,10 +569,9 @@ private fun AskCardBody(
             FormAskSection(
                 card = card,
                 form = body,
-                keptValues = keptFormValues,
-                onValuesChange = onFormValuesChange,
-                validateForm = validateForm,
-                onAction = onAction,
+                draft = draft,
+                view = view,
+                dispatch = dispatch,
                 modifier = modifier,
             )
         }
@@ -573,7 +579,10 @@ private fun AskCardBody(
             LinkAskSection(
                 card = card,
                 link = body,
-                onAction = onAction,
+                draft = draft,
+                view = view,
+                dispatch = dispatch,
+                onOpenUrl = { onAction(AskAction.OpenUrl(it)) },
                 modifier = modifier,
             )
         }
@@ -581,9 +590,9 @@ private fun AskCardBody(
             AccessAskSection(
                 card = card,
                 access = body,
-                forSession = grantForSession,
-                onForSessionChange = onGrantForSessionChange,
-                onAction = onAction,
+                draft = draft,
+                view = view,
+                dispatch = dispatch,
                 modifier = modifier,
             )
         }
@@ -615,17 +624,13 @@ private fun AskCardBody(
 @Composable
 internal fun NoteStepSection(
     card: AskCard,
-    denyIndices: List<Int>,
+    denyView: DenyNoteView,
     note: String,
-    onNoteChange: (String) -> Unit,
-    onBack: () -> Unit,
-    onChoose: (Int, String?) -> Unit,
+    dispatch: (AskEvent) -> Unit,
 ) {
     val colors = AmuxTheme.colors
-    val required = denyIndices.any { card.choices[it].outcome == ChoiceOutcome.SendBack }
-    val takesNote = denyIndices.any { card.choices[it].takesNote }
     val heading = stringResource(
-        if (required) R.string.ask_note_what_should_change else R.string.ask_note_why_optional,
+        if (denyView.noteRequired) R.string.ask_note_what_should_change else R.string.ask_note_why_optional,
     )
 
     Column(
@@ -636,7 +641,7 @@ internal fun NoteStepSection(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (takesNote) {
+            if (denyView.takesNote) {
                 Text(
                     text = heading,
                     style = AmuxTheme.typography.caption,
@@ -647,7 +652,7 @@ internal fun NoteStepSection(
                 Spacer(modifier = Modifier.weight(1f))
             }
             TextButton(
-                onClick = onBack,
+                onClick = { dispatch(AskEvent.CloseDenyNote) },
                 modifier = Modifier.testTag(AskReviewTags.ASK_NOTE_BACK),
             ) {
                 Text(
@@ -658,10 +663,10 @@ internal fun NoteStepSection(
             }
         }
 
-        if (takesNote) {
+        if (denyView.takesNote) {
             AmuxField(
                 value = note,
-                onValueChange = onNoteChange,
+                onValueChange = { dispatch(AskEvent.SetNote(it)) },
                 placeholder = stringResource(R.string.ask_note_placeholder),
                 singleLine = false,
                 minLines = 2,
@@ -673,25 +678,18 @@ internal fun NoteStepSection(
             )
         }
 
-        val ordered = denyIndices.sortedByDescending { card.choices[it].outcome == ChoiceOutcome.DenyAndStop }
-        val trimmed = note.trim()
         AskButtonPair(
-            buttons = ordered.map { index ->
+            buttons = denyView.choices.map { item ->
                 @Composable {
-                    val choice = card.choices[index]
-                    val isStop = choice.outcome == ChoiceOutcome.DenyAndStop
-                    val enabled = !(choice.outcome == ChoiceOutcome.SendBack && trimmed.isEmpty())
+                    val choice = card.choices[item.index]
                     val buttonLabel = ChatWords.choice(choice.copy(takesNote = false))
                     AmuxActionButton(
                         label = buttonLabel,
-                        kind = if (isStop && ordered.size > 1) ActionButtonKind.Outline else ActionButtonKind.Primary,
+                        kind = if (item.primary) ActionButtonKind.Primary else ActionButtonKind.Outline,
                         fillWidth = true,
-                        enabled = enabled,
-                        onClick = {
-                            val outgoing = if (choice.takesNote && trimmed.isNotEmpty()) trimmed else null
-                            onChoose(index, outgoing)
-                        },
-                        modifier = Modifier.testTag(AskReviewTags.askChoice(index)),
+                        enabled = item.canSubmit,
+                        onClick = { dispatch(AskEvent.ConfirmDeny(item.index)) },
+                        modifier = Modifier.testTag(AskReviewTags.askChoice(item.index)),
                     )
                 }
             },

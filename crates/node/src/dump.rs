@@ -781,24 +781,18 @@ fn write_core(
 ) -> Result<CoreDumped, String> {
     // One for the record, so an identifier has one alias throughout it.
     let structure = Structure::new();
-    let mut lines = Vec::new();
+    let mut batch = core_ring::Batch::new();
     let (mut inputs, mut reads) = (0, 0);
-    for line in captured.lines.split(|byte| *byte == b'\n') {
-        if line.is_empty() {
-            continue;
-        }
-        // A line this build cannot read ends what it can replay, as it ends
-        // a resume.
-        let Ok(recorded) = serde_json::from_slice::<Recorded>(line) else {
-            break;
-        };
+    for recorded in core_ring::inputs::<Recorded>(&captured.lines) {
         match recorded {
             Recorded::Input(_) => inputs += 1,
             Recorded::Read { .. } => reads += 1,
         }
-        lines.extend(serde_json::to_vec(&recorded.redacted(&structure)).expect("a line writes"));
-        lines.push(b'\n');
+        batch
+            .push(&recorded.redacted(&structure))
+            .expect("a ring entry writes");
     }
+    let lines = batch.into_bytes();
     let bytes = compressed_len(&lines);
     if bytes > limit {
         return Ok(CoreDumped {
@@ -972,7 +966,7 @@ mod tests {
     fn a_window_past_the_limit_is_counted_and_not_written() {
         // Randomness does not compress: enough of it passes the limit.
         let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
-        let mut lines = Vec::new();
+        let mut batch = core_ring::Batch::new();
         for _ in 0..4_000 {
             let mut bytes = [0; 32];
             for byte in &mut bytes {
@@ -982,12 +976,11 @@ mod tests {
                 *byte = (seed >> 56) as u8;
             }
             let input = Recorded::Input(Box::new(daemon_core::Input::Entropy(bytes)));
-            lines.extend(serde_json::to_vec(&input).unwrap());
-            lines.push(b'\n');
+            batch.push(&input).unwrap();
         }
         let captured = Captured {
             checkpoint: Vec::new(),
-            lines,
+            lines: batch.into_bytes(),
         };
         let dir = tempfile::tempdir().unwrap();
         let out = dir.path().join(CORE);

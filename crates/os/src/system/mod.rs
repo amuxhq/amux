@@ -1,6 +1,8 @@
 //! What the operating system is: its version, as a person would name it,
 //! and the name it gives this computer.
 
+use std::io;
+
 #[cfg(unix)]
 mod unix;
 #[cfg(unix)]
@@ -12,6 +14,53 @@ use windows as imp;
 
 #[cfg(test)]
 mod tests;
+
+/// Which residency measure [`process_memory`] read on this platform.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MemoryMetric {
+    /// Darwin's ledger-backed physical footprint from `TASK_VM_INFO`.
+    PhysicalFootprint,
+    /// Linux's resident set size from `/proc/<pid>/statm`.
+    Rss,
+    /// Windows' private bytes (`PrivateUsage` from `GetProcessMemoryInfo`).
+    PrivateBytes,
+}
+
+impl MemoryMetric {
+    /// The exact name performance reports use.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::PhysicalFootprint => "physical footprint",
+            Self::Rss => "RSS",
+            Self::PrivateBytes => "private bytes",
+        }
+    }
+}
+
+/// One residency reading from [`process_memory`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MemorySample {
+    pub bytes: u64,
+    pub metric: MemoryMetric,
+}
+
+impl MemorySample {
+    pub const fn name(self) -> &'static str {
+        self.metric.name()
+    }
+}
+
+/// The process `pid`'s memory: macOS's physical footprint, Linux's resident set,
+/// Windows' private bytes. Returns `Unsupported` on mobile platforms.
+pub fn process_memory(pid: crate::Pid) -> io::Result<MemorySample> {
+    imp::process_memory(pid)
+}
+
+/// The machine's hardware model (`hw.model` on macOS, DMI product name on
+/// Linux). Returns `Unsupported` where no hardware model is read.
+pub fn machine_model() -> io::Result<String> {
+    imp::machine_model()
+}
 
 /// The operating system's version: the product version on macOS and iOS
 /// (`15.1`), the Android release (`14`), the kernel release on Linux and

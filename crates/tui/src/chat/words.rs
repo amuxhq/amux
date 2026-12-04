@@ -60,40 +60,53 @@ pub(super) fn problem_words(
     host: &str,
     theme: Theme,
 ) -> Option<(String, ratatui::style::Style)> {
-    let away_words = || {
-        let host = if host.is_empty() { "its device" } else { host };
-        match reach {
-            Reach::Offline(Offline::SignedOut) => {
+    let problem = ui_view::chat_problem(state, reach, Some(host))?;
+    let away_words = |host: Option<&str>, away: ui_view::AwayReason| {
+        let host = host.unwrap_or("its device");
+        match away {
+            ui_view::AwayReason::DeviceSignedOut => {
                 format!("{host} away · this device is signed out")
             }
-            Reach::Offline(Offline::Revoked) => format!("{host} unpaired this device"),
-            Reach::Away => format!("{host} away · {FREE_PLAN_AWAY}"),
-            Reach::Online(_) | Reach::Offline(Offline::Plain) => {
-                format!("{host} away · not current")
-            }
+            ui_view::AwayReason::DeviceRevoked => format!("{host} unpaired this device"),
+            ui_view::AwayReason::RelayNeedsPro => format!("{host} away · {FREE_PLAN_AWAY}"),
+            ui_view::AwayReason::Offline => format!("{host} away · not current"),
         }
     };
-    Some(match (state.composer(), state.phase()) {
-        // Resuming asks the host, so why it is away matters more than why
-        // the agent ended.
-        (_, PhaseView::Exited { cause }) if !reach.online() => {
-            let ended = match cause {
-                ExitCause::Failed(_) => "ended",
-                _ if settled(state) => "settled",
-                ExitCause::Finished => "finished",
-                ExitCause::Ended => "stopped",
+    let (words, style) = match &problem {
+        ui_view::ChatProblem::ExitedAway { exit, host, away } => {
+            let ended = match exit {
+                ui_view::AgentExit::Failed { .. } => "ended",
+                ui_view::AgentExit::Settled => "settled",
+                ui_view::AgentExit::Finished => "finished",
+                ui_view::AgentExit::Stopped => "stopped",
             };
-            (format!("{ended} · {}", away_words()), theme.warning())
+            (
+                format!("{ended} · {}", away_words(host.as_deref(), *away)),
+                theme.warning(),
+            )
         }
-        (_, PhaseView::Exited { cause }) => (exit_words(&cause, settled(state)), theme.faint()),
-        (Composer::Waiting(Waiting::Detached), _) => (away_words(), theme.warning()),
-        (Composer::Waiting(Waiting::Reconnecting), _) => {
-            ("reconnecting".to_owned(), theme.warning())
+        ui_view::ChatProblem::Exited(exit) => (exit_badge_words(exit), theme.faint()),
+        ui_view::ChatProblem::HostAway { host, away } => {
+            (away_words(host.as_deref(), *away), theme.warning())
         }
-        (Composer::Waiting(Waiting::CatchingUp), _) => ("catching up".to_owned(), theme.faint()),
-        _ if state.reset_pending() => ("refreshing".to_owned(), theme.faint()),
-        _ => return None,
-    })
+        ui_view::ChatProblem::Detached { host } => (
+            away_words(host.as_deref(), ui_view::AwayReason::Offline),
+            theme.warning(),
+        ),
+        ui_view::ChatProblem::Reconnecting => ("reconnecting".to_owned(), theme.warning()),
+        ui_view::ChatProblem::CatchingUp => ("catching up".to_owned(), theme.faint()),
+        ui_view::ChatProblem::Refreshing => ("refreshing".to_owned(), theme.faint()),
+    };
+    Some((words, style))
+}
+
+fn exit_badge_words(exit: &ui_view::AgentExit) -> String {
+    match exit {
+        ui_view::AgentExit::Failed { detail } => detail.clone(),
+        ui_view::AgentExit::Settled => "settled".to_owned(),
+        ui_view::AgentExit::Finished => "finished".to_owned(),
+        ui_view::AgentExit::Stopped => "stopped".to_owned(),
+    }
 }
 
 /// Why a setting cannot change from here, as a notice: the agent has not
@@ -113,12 +126,7 @@ pub(super) fn unchangeable_words(item: crate::setup::Item) -> String {
 /// settled says so, since that is what they did; why one failed outranks
 /// it, and nobody stopped one that failed, so it is not said to be stopped.
 pub(super) fn exit_words(cause: &ExitCause, settled: bool) -> String {
-    match cause {
-        ExitCause::Failed(cause) => cause.clone(),
-        _ if settled => "settled".to_owned(),
-        ExitCause::Finished => "finished".to_owned(),
-        ExitCause::Ended => "stopped".to_owned(),
-    }
+    exit_badge_words(&ui_view::AgentExit::of(cause, settled))
 }
 
 pub(super) fn settled(state: &SessionState) -> bool {
@@ -318,23 +326,22 @@ fn sign_in_steps(who: &str, hint: &str) -> Vec<(String, bool)> {
 /// Why the composer cannot send while the link to the agent's host is
 /// down, for the box's edge; None when it can.
 pub(super) fn waiting_words(composer: &Composer, host: &str, reach: Reach) -> Option<String> {
-    Some(match composer {
-        Composer::Waiting(Waiting::Detached) => match reach {
-            Reach::Offline(Offline::Revoked) => format!("{host} unpaired this device"),
-            Reach::Offline(Offline::SignedOut) => {
-                format!("{host} is away · this device is signed out")
+    Some(match ui_view::composer_wait(composer, reach, Some(host))? {
+        ui_view::ComposerWait::HostAway { host, away } => {
+            let host = host.as_deref().unwrap_or("");
+            match away {
+                ui_view::AwayReason::DeviceRevoked => format!("{host} unpaired this device"),
+                ui_view::AwayReason::DeviceSignedOut => {
+                    format!("{host} is away · this device is signed out")
+                }
+                ui_view::AwayReason::RelayNeedsPro => format!("{host} is away · {FREE_PLAN_AWAY}"),
+                ui_view::AwayReason::Offline => format!("{host} is away"),
             }
-            Reach::Away => format!("{host} is away · {FREE_PLAN_AWAY}"),
-            Reach::Online(_) | Reach::Offline(Offline::Plain) => format!("{host} is away"),
-        },
+        }
         // The client talks only to this machine's daemon: reconnecting is
         // that daemon gone, never the agent's host, as home says it.
-        Composer::Waiting(Waiting::Reconnecting) => "reconnecting to amux".to_owned(),
-        Composer::Waiting(Waiting::CatchingUp) => "catching up".to_owned(),
-        // Its box says who runs it, in place of a field.
-        Composer::Native { .. } | Composer::Send | Composer::Resume | Composer::Ended => {
-            return None;
-        }
+        ui_view::ComposerWait::Reconnecting => "reconnecting to amux".to_owned(),
+        ui_view::ComposerWait::CatchingUp => "catching up".to_owned(),
     })
 }
 
@@ -476,28 +483,77 @@ pub(super) fn quiet_activity(
     width: usize,
     theme: Theme,
 ) -> Line<'static> {
-    let since = match activity.kind {
-        ActivityKind::Working | ActivityKind::Running { .. } => activity.turn_since_ms,
-        _ => activity.since_ms,
-    };
-    let ms = (now_ms - since).max(0);
+    let notice = ui_view::activity_notice(activity, live);
     let mut line = Line::from(Span::raw("    "));
-    if matches!(activity.kind, ActivityKind::Subagents { .. }) && live.needs_you > 0 {
-        for (at, (words, ink)) in feed::group_words(live, theme).into_iter().enumerate() {
-            if at > 0 {
-                push(&mut line, " · ", theme.faint(), width);
+    let (since, retry_at_ms) = match &notice {
+        ui_view::ActivityNotice::SubagentsWaiting { since_ms, .. } => {
+            for (at, (words, ink)) in feed::group_words(live, theme).into_iter().enumerate() {
+                if at > 0 {
+                    push(&mut line, " · ", theme.faint(), width);
+                }
+                push(&mut line, words, ink, width);
             }
-            push(&mut line, words, ink, width);
+            (*since_ms, None)
         }
-    } else {
-        push(
-            &mut line,
-            activity_words(&activity.kind),
-            theme.muted(),
-            width,
-        );
-    }
-    if let ActivityKind::Retrying { retry_at_ms, .. } = activity.kind {
+        ui_view::ActivityNotice::Running { turn_since_ms, .. } => {
+            push(&mut line, "Working", theme.muted(), width);
+            (*turn_since_ms, None)
+        }
+        ui_view::ActivityNotice::Working { since_ms } => {
+            push(&mut line, "Working", theme.muted(), width);
+            (*since_ms, None)
+        }
+        ui_view::ActivityNotice::Thinking { since_ms } => {
+            push(&mut line, "Thinking", theme.muted(), width);
+            (*since_ms, None)
+        }
+        ui_view::ActivityNotice::SubagentsWorking { count, since_ms } => {
+            push(
+                &mut line,
+                format!(
+                    "{count} subagent{} working",
+                    if *count == 1 { "" } else { "s" }
+                ),
+                theme.muted(),
+                width,
+            );
+            (*since_ms, None)
+        }
+        ui_view::ActivityNotice::BackgroundJobs { count, since_ms } => {
+            push(
+                &mut line,
+                format!(
+                    "{count} background job{} running",
+                    if *count == 1 { "" } else { "s" }
+                ),
+                theme.muted(),
+                width,
+            );
+            (*since_ms, None)
+        }
+        ui_view::ActivityNotice::Compacting { since_ms } => {
+            push(&mut line, "Compacting", theme.muted(), width);
+            (*since_ms, None)
+        }
+        ui_view::ActivityNotice::SafetyCheck { since_ms } => {
+            push(&mut line, "Running safety checks", theme.muted(), width);
+            (*since_ms, None)
+        }
+        ui_view::ActivityNotice::Retrying {
+            attempt,
+            max_attempts,
+            retry_at_ms,
+            since_ms,
+        } => {
+            let words = match max_attempts {
+                Some(max) => format!("Retrying · attempt {attempt} of {max}"),
+                None => format!("Retrying · attempt {attempt}"),
+            };
+            push(&mut line, words, theme.muted(), width);
+            (*since_ms, Some(*retry_at_ms))
+        }
+    };
+    if let Some(retry_at_ms) = retry_at_ms {
         // How long until the next attempt says more than how long since the
         // last.
         let left = retry_at_ms.map_or(0, |at| at - now_ms);
@@ -505,9 +561,12 @@ pub(super) fn quiet_activity(
             let left = text::duration(left - left % 1_000);
             push(&mut line, format!(" · in {left}"), theme.faint(), width);
         }
-    } else if ms >= 1_000 {
-        let elapsed = text::duration(ms - ms % 1_000);
-        push(&mut line, format!(" · {elapsed}"), theme.faint(), width);
+    } else {
+        let ms = (now_ms - since).max(0);
+        if ms >= 1_000 {
+            let elapsed = text::duration(ms - ms % 1_000);
+            push(&mut line, format!(" · {elapsed}"), theme.faint(), width);
+        }
     }
     line
 }

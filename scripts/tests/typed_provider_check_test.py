@@ -83,10 +83,27 @@ class TypedProviderCheckTest(unittest.TestCase):
         self.assertIn("in planted", out)
 
     def test_test_modules_are_not_searched(self):
-        # A file with a test module, which everything after it is part of.
         source = self.root / "crates/interpret/src/codex/mod.rs"
-        source.write_text(source.read_text() + '\nfn after_tests() { let _ = serde_json::json!({}); }\n')
+        source.write_text(
+            source.read_text()
+            + "\n#[cfg(test)]\nmod extra_tests {\n"
+            + "    const CLOSE: char = '}';\n"
+            + "    fn inside(bytes: [u8; 2]) { let _ = (CLOSE, bytes, serde_json::json!({})); }\n"
+            + "}\n"
+            + "#[cfg(test)] fn same_line_test(\n    values: [u8; 2],\n) {\n    let _ = (values, serde_json::json!({}));\n}\n"
+        )
         self.assertEqual(self.check()[0], 0)
+
+    def test_production_code_after_cfg_test_module_is_still_searched(self):
+        source = self.root / "crates/interpret/src/codex/mod.rs"
+        source.write_text(
+            source.read_text()
+            + "\n#[cfg(test)] fn inline_test() {}\n"
+            + "fn after_inline() { let _ = serde_json::json!({}); }\n"
+        )
+        code, out = self.check()
+        self.assertEqual(code, 1, out)
+        self.assertIn("in after_inline", out)
 
     def test_an_exemption_that_matches_nothing_fails(self):
         source = self.root / "crates/interpret/src/codex/facts.rs"

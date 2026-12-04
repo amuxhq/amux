@@ -55,14 +55,14 @@ struct ChatRow: View {
             switch row.placement {
             case .own, .kept:
                 kind
-            case .under(let counts, let open):
+            case .under(let counts, let clauses, let open):
                 VStack(alignment: .leading, spacing: 0) {
-                    runLine(runWords(counts), open: open, rail: RailJoin(continues: true))
+                    runLine(runWords(counts, clauses: clauses), open: open, rail: RailJoin(continues: true))
                     kind
                 }
-            case .folded(let counts, let kept):
+            case .folded(let counts, let clauses, let kept):
                 VStack(alignment: .leading, spacing: 0) {
-                    runLine(runWords(counts), open: false, rail: kept ? RailJoin(continues: true) : rail)
+                    runLine(runWords(counts, clauses: clauses), open: false, rail: kept ? RailJoin(continues: true) : rail)
                     if kept { kind }
                 }
             }
@@ -70,8 +70,9 @@ struct ChatRow: View {
     }
 
     /// "Read 4 files, ran 3 commands": what a run's steps did.
-    private func runWords(_ counts: RunCounts) -> String {
-        row.run.map { ChatWords.run($0, counts: counts) } ?? ""
+    private func runWords(_ counts: RunCounts, clauses: [RunClause]) -> String {
+        if !clauses.isEmpty { return ChatWords.run(clauses: clauses) }
+        return row.run.map { ChatWords.run($0, counts: counts) } ?? ""
     }
 
     /// "4 subagents  2 running · 1 waiting on you": a group's one line,
@@ -89,7 +90,7 @@ struct ChatRow: View {
     /// Each count in the ink its own row would take.
     private static func groupMeta(_ state: GroupState) -> Text {
         ChatWords.subagentGroupParts(state).enumerated().reduce(Text("")) { text, item in
-            let part = Text("\(item.element.count) \(item.element.standing.words)")
+            let part = Text(item.element.standing.countWords(item.element.count))
                 .foregroundStyle(ink(item.element.standing))
             return item.offset == 0 ? text + part : text + Text(" · ").foregroundStyle(Palette.textTertiary) + part
         }
@@ -180,7 +181,7 @@ struct ChatRow: View {
             if let opened {
                 // The agent this spawn started, as the fleet has it: a click
                 // opens its chat, and the line says how it stands now.
-                let standing = AgentStanding(opened.phase)
+                let standing = opened.standing
                 GridLine(
                     glyph: standing == .needsYou ? "shield" : glyph(state, "user-plus"),
                     accented: accented(state), failed: state == .failed, you: standing == .needsYou,

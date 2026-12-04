@@ -2,6 +2,7 @@ package sh.amux.words
 
 import sh.amux.push.PushWords
 import sh.amux.values.ActivityKind
+import sh.amux.values.AgentExit
 import sh.amux.values.AgentNameProblem
 import sh.amux.values.AnswerView
 import sh.amux.values.AskBody
@@ -27,6 +28,7 @@ import sh.amux.values.FileRow
 import sh.amux.values.FleetCard
 import sh.amux.values.GroupState
 import sh.amux.values.JobRow
+import sh.amux.values.LimitNotice
 import sh.amux.values.LineKind
 import sh.amux.values.ModeChoice
 import sh.amux.values.Offline
@@ -55,11 +57,16 @@ import sh.amux.values.ReviewView
 import sh.amux.values.Row
 import sh.amux.values.RowKind
 import sh.amux.values.Run
+import sh.amux.values.RunClause
+import sh.amux.values.RunClauseKind
+import sh.amux.values.RunCount
 import sh.amux.values.RunCounts
 import sh.amux.values.Scope
 import sh.amux.values.ProsePart
 import sh.amux.values.Segment
 import sh.amux.values.ServerView
+import sh.amux.values.SettleCuts
+import sh.amux.values.SettleWarning
 import sh.amux.values.SettingsView
 import sh.amux.values.SignInState
 import sh.amux.values.SignInView
@@ -171,16 +178,73 @@ object ChatWords {
     // Rows
 
     /**
-     * `"Read 3 files, edited 2 files, ran 4 commands"`: what a run's steps
-     * did, in the terminal's words and order, with `"+"` on each count when
-     * the run continues below what this phone holds, and with no numbers
-     * (`"Read files, ran commands"`) when the running turn's unread earlier
-     * work cuts it.
+     * Formats Rust-ordered [RunClause]s into a run summary.
+     */
+    fun run(clauses: List<RunClause>): String {
+        val words = clauses.joinToString(", ") { runClause(it) }
+        return words.replaceFirstChar { it.titlecase(Locale.ROOT) }
+    }
+
+    private fun runClause(clause: RunClause): String = when (clause.kind) {
+        RunClauseKind.Reads -> when (val c = clause.count) {
+            RunCount.Uncounted -> "read files"
+            is RunCount.AtLeast -> "read ${c.value}+ files"
+            is RunCount.Exact -> if (c.value == 1) "read 1 file" else "read ${c.value} files"
+        }
+        RunClauseKind.Edits -> when (val c = clause.count) {
+            RunCount.Uncounted -> "edited files"
+            is RunCount.AtLeast -> "edited ${c.value}+ files"
+            is RunCount.Exact -> if (c.value == 1) "edited 1 file" else "edited ${c.value} files"
+        }
+        RunClauseKind.Commands -> when (val c = clause.count) {
+            RunCount.Uncounted -> "ran commands"
+            is RunCount.AtLeast -> "ran ${c.value}+ commands"
+            is RunCount.Exact -> if (c.value == 1) "ran 1 command" else "ran ${c.value} commands"
+        }
+        RunClauseKind.Searches -> when (val c = clause.count) {
+            RunCount.Uncounted -> "searched"
+            is RunCount.AtLeast -> "searched ${c.value}+ times"
+            is RunCount.Exact -> if (c.value == 1) "searched once" else "searched ${c.value} times"
+        }
+        RunClauseKind.Lists -> when (val c = clause.count) {
+            RunCount.Uncounted -> "listed folders"
+            is RunCount.AtLeast -> "listed ${c.value}+ folders"
+            is RunCount.Exact -> if (c.value == 1) "listed 1 folder" else "listed ${c.value} folders"
+        }
+        RunClauseKind.Fetches -> when (val c = clause.count) {
+            RunCount.Uncounted -> "fetched pages"
+            is RunCount.AtLeast -> "fetched ${c.value}+ pages"
+            is RunCount.Exact -> if (c.value == 1) "fetched 1 page" else "fetched ${c.value} pages"
+        }
+        RunClauseKind.OtherTools -> when (val c = clause.count) {
+            RunCount.Uncounted -> "used tools"
+            is RunCount.AtLeast -> "used ${c.value}+ tools"
+            is RunCount.Exact -> if (c.value == 1) "used 1 tool" else "used ${c.value} tools"
+        }
+        RunClauseKind.Subagents -> when (val c = clause.count) {
+            RunCount.Uncounted -> "started subagents"
+            is RunCount.AtLeast -> "started ${c.value}+ subagents"
+            is RunCount.Exact -> if (c.value == 1) "started 1 subagent" else "started ${c.value} subagents"
+        }
+        RunClauseKind.Denied -> when (val c = clause.count) {
+            RunCount.Uncounted -> "denied steps"
+            is RunCount.AtLeast -> "denied ${c.value}+ steps"
+            is RunCount.Exact -> if (c.value == 1) "denied 1 step" else "denied ${c.value} steps"
+        }
+        RunClauseKind.Steps -> when (val c = clause.count) {
+            RunCount.Uncounted -> "took steps"
+            is RunCount.AtLeast -> "took ${c.value}+ steps"
+            is RunCount.Exact -> if (c.value == 1) "took 1 step" else "took ${c.value} steps"
+        }
+    }
+
+    /**
+     * `"Read 3 files, edited 2 files, ran 4 commands"`: fallback for callers
+     * that hold a [Run] and [RunCounts] directly without pre-computed clauses.
      */
     fun run(run: Run?, counts: RunCounts?): String {
         val openBelow = run?.openBelow == true
         val gapBelow = run?.gapBelow == true
-        val plus = if (openBelow) "+" else ""
         val c = counts ?: RunCounts(
             commands = 0,
             edits = 0,
@@ -192,35 +256,29 @@ object ChatWords {
             other = 0,
             denied = 0,
         )
-        // "1+ files": a count that is a floor may be more than one.
-        fun part(count: Int, verb: String, one: String, many: String): String? {
-            if (count <= 0) return null
-            if (gapBelow) return "$verb $many"
-            val noun = if (count == 1 && !openBelow) one else many
-            return "$verb $count$plus $noun"
+        fun count(n: Int): RunCount = when {
+            gapBelow -> RunCount.Uncounted
+            openBelow -> RunCount.AtLeast(n)
+            else -> RunCount.Exact(n)
         }
-        val searches = when {
-            gapBelow -> if (c.searches > 0) "searched" else null
-            c.searches == 1 && !openBelow -> "searched once"
-            else -> part(c.searches, "searched", "time", "times")
-        }
-        val parts = listOfNotNull(
-            part(c.reads, "read", "file", "files"),
-            part(c.edits, "edited", "file", "files"),
-            part(c.commands, "ran", "command", "commands"),
-            searches,
-            part(c.lists, "listed", "folder", "folders"),
-            part(c.fetches, "fetched", "page", "pages"),
-            part(c.other, "used", "tool", "tools"),
-            part(c.subagents, "started", "subagent", "subagents"),
-            part(c.denied, "denied", "step", "steps"),
+        val pairs = listOf(
+            c.reads to RunClauseKind.Reads,
+            c.edits to RunClauseKind.Edits,
+            c.commands to RunClauseKind.Commands,
+            c.searches to RunClauseKind.Searches,
+            c.lists to RunClauseKind.Lists,
+            c.fetches to RunClauseKind.Fetches,
+            c.other to RunClauseKind.OtherTools,
+            c.subagents to RunClauseKind.Subagents,
+            c.denied to RunClauseKind.Denied,
         )
-        val words = if (parts.isEmpty()) {
-            part(run?.steps ?: 0, "took", "step", "steps") ?: ""
-        } else {
-            parts.joinToString(", ")
+        val clauses = pairs.mapNotNull { (n, kind) ->
+            if (n > 0) RunClause(kind = kind, count = count(n)) else null
+        }.ifEmpty {
+            val steps = run?.steps ?: 0
+            if (steps > 0) listOf(RunClause(kind = RunClauseKind.Steps, count = count(steps))) else emptyList()
         }
-        return words.replaceFirstChar { it.titlecase(Locale.ROOT) }
+        return run(clauses)
     }
 
     /**
@@ -946,9 +1004,9 @@ object ChatWords {
     fun inBackground(count: Int): String = "$count in background"
 
     /**
-     * `"5-hour limit reached · resets 11:24 PM"`: the window of a usage limit
-     * that has been reached, the fullest one whose use is known when the
-     * provider does not say which.
+     * `"5-hour limit reached · resets 11:24 PM"`: driven by Rust's
+     * pre-selected `UsageView.limitNotice` when present, falling back to
+     * selecting the blocked or fullest window for hand-built test fixtures.
      */
     fun limitReached(
         usage: UsageView,
@@ -956,14 +1014,17 @@ object ChatWords {
         zone: ZoneId = ZoneId.systemDefault(),
         locale: Locale = Locale.getDefault(),
     ): String {
-        val window = usage.windows.firstOrNull { it.state == UsageState.Blocked }
-            ?: usage.windows
-                .mapNotNull { w -> w.usedPercent?.let { w to it } }
-                .maxByOrNull { it.second }
-                ?.first
-            ?: return "Usage limit reached"
-        val reached = "${usageLabel(window.label)} reached"
-        val at = window.resetsAtMs ?: return reached
+        val notice = usage.limitNotice ?: run {
+            val window = usage.windows.firstOrNull { it.state == UsageState.Blocked }
+                ?: usage.windows
+                    .mapNotNull { w -> w.usedPercent?.let { w to it } }
+                    .maxByOrNull { it.second }
+                    ?.first
+            LimitNotice(label = window?.label, resetsAtMs = window?.resetsAtMs)
+        }
+        val label = notice.label ?: return "Usage limit reached"
+        val reached = "${usageLabel(label)} reached"
+        val at = notice.resetsAtMs ?: return reached
         if (!Instant.ofEpochMilli(at).isAfter(now)) return reached
         return "$reached · resets ${resets(at, now = now, zone = zone, locale = locale)}"
     }
@@ -1011,6 +1072,85 @@ object ChatWords {
     }
 
     /**
+     * What settling an agent cuts short, mapped 1:1 from Rust's closed
+     * [SettleCuts] enum to whole localized sentences (zero `" and "` glue).
+     */
+    fun closeCuts(name: String, warning: SettleWarning): String? =
+        warning.cutsSummary?.let { closeCuts(name = name, cuts = it) }
+
+    /** Formats one [SettleCuts] combination as a whole sentence. */
+    fun closeCuts(name: String, cuts: SettleCuts): String = when (cuts) {
+        SettleCuts.Working -> "$name is working."
+        is SettleCuts.WorkingAndJobs ->
+            if (cuts.jobs == 1) {
+                "$name is working and has 1 background job."
+            } else {
+                "$name is working and has ${cuts.jobs} background jobs."
+            }
+        is SettleCuts.WorkingAndSubagents ->
+            if (cuts.subagents == 1) {
+                "$name is working and has 1 subagent."
+            } else {
+                "$name is working and has ${cuts.subagents} subagents."
+            }
+        is SettleCuts.WorkingAndBoth -> when {
+            cuts.jobs == 1 && cuts.subagents == 1 ->
+                "$name is working and has 1 background job and 1 subagent."
+            cuts.jobs == 1 ->
+                "$name is working and has 1 background job and ${cuts.subagents} subagents."
+            cuts.subagents == 1 ->
+                "$name is working and has ${cuts.jobs} background jobs and 1 subagent."
+            else ->
+                "$name is working and has ${cuts.jobs} background jobs and ${cuts.subagents} subagents."
+        }
+        SettleCuts.NeedsYou -> "$name needs you mid-turn."
+        is SettleCuts.NeedsYouAndJobs ->
+            if (cuts.jobs == 1) {
+                "$name needs you mid-turn and has 1 background job."
+            } else {
+                "$name needs you mid-turn and has ${cuts.jobs} background jobs."
+            }
+        is SettleCuts.NeedsYouAndSubagents ->
+            if (cuts.subagents == 1) {
+                "$name needs you mid-turn and has 1 subagent."
+            } else {
+                "$name needs you mid-turn and has ${cuts.subagents} subagents."
+            }
+        is SettleCuts.NeedsYouAndBoth -> when {
+            cuts.jobs == 1 && cuts.subagents == 1 ->
+                "$name needs you mid-turn and has 1 background job and 1 subagent."
+            cuts.jobs == 1 ->
+                "$name needs you mid-turn and has 1 background job and ${cuts.subagents} subagents."
+            cuts.subagents == 1 ->
+                "$name needs you mid-turn and has ${cuts.jobs} background jobs and 1 subagent."
+            else ->
+                "$name needs you mid-turn and has ${cuts.jobs} background jobs and ${cuts.subagents} subagents."
+        }
+        is SettleCuts.Jobs ->
+            if (cuts.jobs == 1) {
+                "$name has 1 background job."
+            } else {
+                "$name has ${cuts.jobs} background jobs."
+            }
+        is SettleCuts.Subagents ->
+            if (cuts.subagents == 1) {
+                "$name has 1 subagent."
+            } else {
+                "$name has ${cuts.subagents} subagents."
+            }
+        is SettleCuts.JobsAndSubagents -> when {
+            cuts.jobs == 1 && cuts.subagents == 1 ->
+                "$name has 1 background job and 1 subagent."
+            cuts.jobs == 1 ->
+                "$name has 1 background job and ${cuts.subagents} subagents."
+            cuts.subagents == 1 ->
+                "$name has ${cuts.jobs} background jobs and 1 subagent."
+            else ->
+                "$name has ${cuts.jobs} background jobs and ${cuts.subagents} subagents."
+        }
+    }
+
+    /**
      * What settling an agent cuts short, as the settle confirm says it:
      * `"desk-1 is working and has 2 background jobs and 1 subagent."` Null when
      * settling cuts nothing under way, so it settles without asking.
@@ -1037,22 +1177,35 @@ object ChatWords {
     private enum class Turn { Working, NeedsYou, None }
 
     private fun closeCuts(name: String, turn: Turn, jobs: Int, subAgents: Int): String? {
-        val held = mutableListOf<String>()
-        if (jobs > 0) {
-            held.add(if (jobs == 1) "1 background job" else "$jobs background jobs")
+        val cuts = when (turn) {
+            Turn.Working -> when {
+                jobs > 0 && subAgents > 0 -> SettleCuts.WorkingAndBoth(jobs = jobs, subagents = subAgents)
+                jobs > 0 -> SettleCuts.WorkingAndJobs(jobs = jobs)
+                subAgents > 0 -> SettleCuts.WorkingAndSubagents(subagents = subAgents)
+                else -> SettleCuts.Working
+            }
+            Turn.NeedsYou -> when {
+                jobs > 0 && subAgents > 0 -> SettleCuts.NeedsYouAndBoth(jobs = jobs, subagents = subAgents)
+                jobs > 0 -> SettleCuts.NeedsYouAndJobs(jobs = jobs)
+                subAgents > 0 -> SettleCuts.NeedsYouAndSubagents(subagents = subAgents)
+                else -> SettleCuts.NeedsYou
+            }
+            Turn.None -> when {
+                jobs > 0 && subAgents > 0 -> SettleCuts.JobsAndSubagents(jobs = jobs, subagents = subAgents)
+                jobs > 0 -> SettleCuts.Jobs(jobs = jobs)
+                subAgents > 0 -> SettleCuts.Subagents(subagents = subAgents)
+                else -> return null
+            }
         }
-        if (subAgents > 0) {
-            held.add(if (subAgents == 1) "1 subagent" else "$subAgents subagents")
-        }
-        val has = held.joinToString(" and ")
-        return when (turn) {
-            Turn.Working ->
-                if (has.isEmpty()) "$name is working." else "$name is working and has $has."
-            Turn.NeedsYou ->
-                if (has.isEmpty()) "$name needs you mid-turn." else "$name needs you mid-turn and has $has."
-            Turn.None ->
-                if (has.isEmpty()) null else "$name has $has."
-        }
+        return closeCuts(name = name, cuts = cuts)
+    }
+
+    /** Formats Rust's pre-resolved [AgentExit] badge (`Failed > Settled > Finished > Stopped`). */
+    fun exited(exit: AgentExit): String = when (exit) {
+        is AgentExit.Failed -> exit.detail.replaceFirstChar { it.titlecase(Locale.ROOT) }
+        AgentExit.Settled -> "Settled"
+        AgentExit.Finished -> "Finished"
+        AgentExit.Stopped -> "Stopped"
     }
 
     /**
@@ -1060,13 +1213,16 @@ object ChatWords {
      * said to be settled; why it failed outranks both, in words that name
      * what ended it ("Claude exited: exit code 1"), since nobody stopped it.
      */
-    fun exited(cause: ExitCause, settled: Boolean = false): String = when (cause) {
-        is ExitCause.Failed -> cause.value.replaceFirstChar { it.titlecase(Locale.ROOT) }
-        else -> when {
-            settled -> "Settled"
-            cause == ExitCause.Finished -> "Finished"
-            else -> "Stopped"
+    fun exited(cause: ExitCause, settled: Boolean = false): String {
+        val exit = when (cause) {
+            is ExitCause.Failed -> AgentExit.Failed(detail = cause.value)
+            else -> when {
+                settled -> AgentExit.Settled
+                cause == ExitCause.Finished -> AgentExit.Finished
+                else -> AgentExit.Stopped
+            }
         }
+        return exited(exit)
     }
 
     // Settings

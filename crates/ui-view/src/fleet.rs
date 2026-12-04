@@ -15,6 +15,7 @@ use wire::{Agent, Filing, HostEntry, Kind, Lifecycle, RouteKind, Said, Wants, tr
 
 use crate::repository::Repository;
 use crate::rows::RowKind;
+use crate::status::{SettleCuts, settle_cuts};
 use crate::subagents::GroupState;
 use crate::text::{within, without_direction_controls};
 
@@ -928,6 +929,9 @@ pub struct SettleWarning {
     pub resumable: bool,
     /// A subagent its parent's provider runs.
     pub provider_subagent: bool,
+    /// Structured combination of live work settling cuts short (zero fragment
+    /// glue in clients).
+    pub cuts_summary: Option<SettleCuts>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -966,12 +970,15 @@ pub fn settle_warning(fleet: &FleetState, agent: &AgentKey) -> Option<SettleWarn
         _ => None,
     };
     let seen = live_descendants(fleet, agent);
+    let background_jobs = entry.status().background_jobs;
+    let subagents = entry.descendants.max(seen);
     Some(SettleWarning {
         turn,
-        background_jobs: entry.status().background_jobs,
-        subagents: entry.descendants.max(seen),
+        background_jobs,
+        subagents,
         resumable: ui_state::offered_capabilities(fleet.host(&entry.host_id), entry).resumable,
         provider_subagent: entry.native.is_some(),
+        cuts_summary: settle_cuts(turn, background_jobs, subagents),
     })
 }
 

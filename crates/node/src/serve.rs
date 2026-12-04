@@ -194,14 +194,7 @@ impl ProfileRuntime {
                 if let Some(host) = host {
                     rows.retain(|row| row.agent.host == host.as_bytes());
                 } else if let Some(prefix) = short.filter(|_| rows.is_empty()) {
-                    rows = store
-                        .agents()?
-                        .into_iter()
-                        .filter(|row| {
-                            uuid::Uuid::from_slice(&row.agent.agent)
-                                .is_ok_and(|id| id.simple().to_string().starts_with(&prefix))
-                        })
-                        .collect();
+                    rows = store.agents_by_id_prefix(&prefix)?;
                 }
                 Ok(rows)
             })

@@ -1,7 +1,6 @@
 # The browser extension's JavaScript (docs/BROWSER.md, "Building and
-# testing"): the npm packages, the checks and tests, and the extension built
-# around browser-core's WebAssembly. `just browser check` runs the checks,
-# `just browser test` everything.
+# testing"): the npm packages, the checks and tests, and the extension.
+# `just browser check` runs the checks, `just browser test` everything.
 load("//build:checks.bzl", "amux_check")
 load("//build:js.bzl", "js_action", "js_check")
 load("//build:rust.bzl", "amux_files")
@@ -42,13 +41,6 @@ amux_files(
 _NODE = select({
     "DEFAULT": {"NODE_BIN": "$(location //build:node)/bin"},
     "prelude//os:linux": {},
-})
-
-_CORE = "//crates/browser-core:browser-core[shared]"
-
-_WASM = select({
-    "DEFAULT": {"AMUX_BROWSER_CORE": (_CORE, "root//build/platforms:wasm-shipping-wasm")},
-    "prelude//os:linux": {"AMUX_BROWSER_CORE": (_CORE, "root//build/platforms:wasm-shipping-wasm-on-linux")},
 })
 
 js_action(
@@ -96,9 +88,7 @@ js_check(
 )
 
 # The extension, as the store gets it (`dist`) and as a development tree
-# loads it (`dist-dev`), around browser-core's WebAssembly built as it ships.
-# A Linux build takes it built on Linux too: a Linux action can't read what
-# a Mac's worker built.
+# loads it (`dist-dev`).
 [
     js_action(
         name = name,
@@ -109,7 +99,6 @@ js_check(
         srcs = _SOURCES,
         deps = [":node_modules", "//build:js.py"],
         env = _NODE,
-        env_deps = _WASM,
         visibility = ["PUBLIC"],
     )
     for name, flags in [("dist", []), ("dist-dev", ["--dev"])]

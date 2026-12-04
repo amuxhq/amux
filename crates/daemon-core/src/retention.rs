@@ -135,7 +135,7 @@ impl Daemon {
         if let Some(own) =
             AgentId::from_slice(&agent.agent).filter(|_| agent.host == self.store.own_host())
         {
-            self.journal_readers.remove(&own);
+            self.drop_journal_agent(own, out);
             // Retention never discards a workspace's changes.
             self.member_removed(own, false, out);
         }

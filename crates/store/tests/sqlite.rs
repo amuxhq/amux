@@ -325,38 +325,32 @@ fn a_paired_host_is_kept_rewritten_and_forgotten_with_its_generation() {
     let dir = tempfile::tempdir().unwrap();
     let mut store = open(&dir);
     let desk = b"desk-host".as_slice();
-    store
-        .put_trusted_host(&trusted(desk, "desk"), store::Durability::Synced)
-        .unwrap();
+    store.put_trusted_host(&trusted(desk, "desk")).unwrap();
     store.record_host_generation(desk, 3).unwrap();
     let mut renamed = trusted(desk, "study desk");
     renamed.signed_in = Some(true);
     renamed.platform = 2;
-    store
-        .put_trusted_host(&renamed, store::Durability::Normal)
-        .unwrap();
+    store.put_trusted_host(&renamed).unwrap();
     drop(store);
 
     let mut store = open(&dir);
     assert_eq!(store.trusted_hosts().unwrap(), vec![renamed]);
     assert_eq!(store.host_generation(desk).unwrap(), Some(3));
-    store
-        .remove_trusted_host(desk, store::Durability::Synced)
-        .unwrap();
+    store.remove_trusted_host(desk).unwrap();
     assert!(store.trusted_hosts().unwrap().is_empty());
     assert_eq!(store.host_generation(desk).unwrap(), None);
     assert!(matches!(
-        store.put_trusted_host(&trusted(OWN, "me"), store::Durability::Normal),
+        store.put_trusted_host(&trusted(OWN, "me")),
         Err(StoreError::OwnHost)
     ));
 }
 
 #[test]
-fn a_synced_write_leaves_the_store_unsynced_after_it() {
+fn trusted_host_writes_keep_store_in_wal_normal_mode() {
     let dir = tempfile::tempdir().unwrap();
     let mut store = open(&dir);
     store
-        .put_trusted_host(&trusted(b"desk-host", "desk"), store::Durability::Synced)
+        .put_trusted_host(&trusted(b"desk-host", "desk"))
         .unwrap();
     let synchronous: i64 = store
         .connection()
@@ -935,4 +929,104 @@ fn a_redacted_copy_names_a_persons_own_agent_custom() {
         .collect();
     providers.sort();
     assert_eq!(providers, ["codex", "custom", "grok"]);
+}
+
+#[test]
+fn agents_by_id_prefix_filters_16_byte_uuids_in_sql() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = open(&dir);
+    let a = [0xab, 0xcd, 0x12, 0x34, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
+    let b = [0xab, 0xcd, 0x99, 0x00, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2];
+    let c = [0xde, 0xad, 0xbe, 0xef, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3];
+    for id in [a.as_slice(), b.as_slice(), c.as_slice(), b"not-a-uuid"] {
+        store
+            .put_agent(&AgentRow::new(
+                AgentKey::new(OWN, id.to_vec()),
+                wire::Kind::Codex,
+                "/",
+            ))
+            .unwrap();
+    }
+    let both = store.agents_by_id_prefix("abcd").unwrap();
+    assert_eq!(both.len(), 2);
+    let one = store.agents_by_id_prefix("AbCd1234").unwrap();
+    assert_eq!(one.len(), 1);
+    assert_eq!(one[0].agent.agent, a);
+    assert!(store.agents_by_id_prefix("").unwrap().is_empty());
+    assert!(store.agents_by_id_prefix("%").unwrap().is_empty());
+    assert!(store.agents_by_id_prefix("ffff").unwrap().is_empty());
+}
+
+#[test]
+fn consecutive_appends_coalesce_into_a_single_sqlite_update() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = open(&dir);
+    let agent = AgentKey::new(OWN, b"streamer".to_vec());
+    store
+        .put_agent(&AgentRow::new(agent.clone(), wire::Kind::Codex, "/"))
+        .unwrap();
+    store.commit(&agent, &[(1, step(&["m1"]))], CLOCK).unwrap();
+    store
+        .connection()
+        .execute_batch(
+            "CREATE TEMP TABLE item_updates (n INTEGER NOT NULL);
+             INSERT INTO item_updates VALUES (0);
+             CREATE TEMP TRIGGER count_item_updates AFTER UPDATE ON main.items BEGIN
+                 UPDATE item_updates SET n = n + 1;
+             END;",
+        )
+        .unwrap();
+    let frames: Vec<(u64, Step)> = (0..20)
+        .map(|i| {
+            (
+                i + 2,
+                Step {
+                    appends: vec![wire::Append {
+                        key: "m1".into(),
+                        text: format!("-{i}"),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                },
+            )
+        })
+        .collect();
+    let committed = store.commit(&agent, &frames, CLOCK).unwrap();
+    assert_eq!(committed.records.len(), 20);
+    let updates: i64 = store
+        .connection()
+        .query_row("SELECT n FROM temp.item_updates", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(
+        updates, 1,
+        "20 consecutive appends flush as 1 SQLite UPDATE"
+    );
+    let item = store.get(&agent, "m1").unwrap().unwrap();
+    assert!(item.text.ends_with("-18-19"));
+    assert_eq!(item.revision, 21);
+
+    // items_by_keys returns items in caller order and omits missing keys.
+    store
+        .commit(&agent, &[(100, step(&["m2", "m3"]))], CLOCK)
+        .unwrap();
+    let picked = store
+        .items_by_keys(&agent, &["m3", "missing", "m1"])
+        .unwrap();
+    let keys: Vec<&str> = picked.iter().map(|i| i.key.as_str()).collect();
+    assert_eq!(keys, ["m3", "m1"]);
+}
+
+#[test]
+fn a_prerelease_store_without_item_pools_is_rejected_at_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("store.sqlite");
+    drop(open(&dir));
+    Connection::open(&path)
+        .unwrap()
+        .execute_batch("DROP TABLE item_pools;")
+        .unwrap();
+    assert!(matches!(
+        Sqlite::open(&path, OWN),
+        Err(OpenError::Foreign(message)) if message.contains("item_pools")
+    ));
 }

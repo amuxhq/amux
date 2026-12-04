@@ -448,6 +448,14 @@ class ChatWordsTest {
             ended = 0,
             failed = 0,
             unknown = 0,
+            summary = sh.amux.values.SubagentGroupSummary(
+                total = 3,
+                parts = listOf(
+                    sh.amux.values.StandingCount(sh.amux.values.AgentStanding.Running, 2),
+                    sh.amux.values.StandingCount(sh.amux.values.AgentStanding.NeedsYou, 1),
+                ),
+                standing = sh.amux.values.AgentStanding.NeedsYou,
+            ),
         )
         assertEquals(
             "3 subagents · 2 running · 1 waiting on you",
@@ -462,6 +470,11 @@ class ChatWordsTest {
             ended = 0,
             failed = 0,
             unknown = 0,
+            summary = sh.amux.values.SubagentGroupSummary(
+                total = 3,
+                parts = listOf(sh.amux.values.StandingCount(sh.amux.values.AgentStanding.Running, 3)),
+                standing = sh.amux.values.AgentStanding.Running,
+            ),
         )
         assertEquals(
             "3 subagents working",
@@ -857,21 +870,22 @@ class ChatWordsTest {
 
     @Test
     fun aSubagentStandsAsItsFleetRowSays() {
-        fun opened(phase: PhaseView) = OpenedAgent(
+        fun opened(phase: PhaseView, standing: sh.amux.values.AgentStanding) = OpenedAgent(
             agent = AgentKey(host = listOf(1), agent = listOf(2)),
             name = "Survey",
             kind = Kind.Claude,
             phase = phase,
+            standing = standing,
         )
-        assertEquals("running", AgentStanding.of(opened(PhaseView.Working), CallPhase.Succeeded).words)
-        assertTrue(AgentStanding.of(opened(PhaseView.Working), CallPhase.Succeeded).live)
-        assertEquals("waiting on you", AgentStanding.of(opened(PhaseView.NeedsYou), CallPhase.Running).words)
-        assertFalse(AgentStanding.of(opened(PhaseView.NeedsYou), CallPhase.Running).live)
-        assertEquals("done", AgentStanding.of(opened(PhaseView.Exited(ExitCause.Finished)), CallPhase.Running).words)
-        assertEquals("stopped", AgentStanding.of(opened(PhaseView.Exited(ExitCause.Ended)), CallPhase.Failed).words)
-        assertEquals("failed", AgentStanding.of(opened(PhaseView.Exited(ExitCause.Failed("code 1"))), CallPhase.Succeeded).words)
-        assertEquals("done", AgentStanding.of(null, CallPhase.Succeeded).words)
-        assertEquals("running", AgentStanding.of(null, CallPhase.Pending).words)
+        assertEquals("running", agentStandingOf(opened(PhaseView.Working, sh.amux.values.AgentStanding.Running), CallPhase.Succeeded).words)
+        assertTrue(agentStandingOf(opened(PhaseView.Working, sh.amux.values.AgentStanding.Running), CallPhase.Succeeded).live)
+        assertEquals("waiting on you", agentStandingOf(opened(PhaseView.NeedsYou, sh.amux.values.AgentStanding.NeedsYou), CallPhase.Running).words)
+        assertFalse(agentStandingOf(opened(PhaseView.NeedsYou, sh.amux.values.AgentStanding.NeedsYou), CallPhase.Running).live)
+        assertEquals("done", agentStandingOf(opened(PhaseView.Exited(ExitCause.Finished), sh.amux.values.AgentStanding.Done), CallPhase.Running).words)
+        assertEquals("stopped", agentStandingOf(opened(PhaseView.Exited(ExitCause.Ended), sh.amux.values.AgentStanding.Stopped), CallPhase.Failed).words)
+        assertEquals("failed", agentStandingOf(opened(PhaseView.Exited(ExitCause.Failed("code 1")), sh.amux.values.AgentStanding.Failed), CallPhase.Succeeded).words)
+        assertEquals("done", agentStandingOf(null, CallPhase.Succeeded).words)
+        assertEquals("running", agentStandingOf(null, CallPhase.Pending).words)
     }
 
     @Test
@@ -885,11 +899,20 @@ class ChatWordsTest {
             ended = 0,
             failed = 0,
             unknown = 0,
+            summary = sh.amux.values.SubagentGroupSummary(
+                total = 4,
+                parts = listOf(
+                    sh.amux.values.StandingCount(sh.amux.values.AgentStanding.Running, 2),
+                    sh.amux.values.StandingCount(sh.amux.values.AgentStanding.NeedsYou, 1),
+                    sh.amux.values.StandingCount(sh.amux.values.AgentStanding.Done, 1),
+                ),
+                standing = sh.amux.values.AgentStanding.NeedsYou,
+            ),
         )
         assertEquals("4 subagents", ChatWords.subagentGroup(4))
         assertEquals("1 subagent", ChatWords.subagentGroup(1))
         assertEquals("2 running · 1 waiting on you · 1 done", ChatWords.subagentGroupState(state))
-        assertEquals(AgentStanding.NeedsYou, ChatWords.subagentGroupStanding(state))
+        assertEquals(sh.amux.values.AgentStanding.NeedsYou, ChatWords.subagentGroupStanding(state))
 
         val ended = GroupState(
             agents = 3,
@@ -900,9 +923,17 @@ class ChatWordsTest {
             ended = 1,
             failed = 0,
             unknown = 1,
+            summary = sh.amux.values.SubagentGroupSummary(
+                total = 3,
+                parts = listOf(
+                    sh.amux.values.StandingCount(sh.amux.values.AgentStanding.Done, 1),
+                    sh.amux.values.StandingCount(sh.amux.values.AgentStanding.Stopped, 1),
+                ),
+                standing = sh.amux.values.AgentStanding.Done,
+            ),
         )
         assertEquals("1 done · 1 stopped", ChatWords.subagentGroupState(ended))
-        assertEquals(AgentStanding.Done, ChatWords.subagentGroupStanding(ended))
+        assertEquals(sh.amux.values.AgentStanding.Done, ChatWords.subagentGroupStanding(ended))
         assertEquals(0, EMPTY_GROUP_STATE.agents)
     }
 

@@ -80,11 +80,9 @@ internal fun ChatBottomDock(
             AskCardView(
                 card = activeAsk,
                 onAction = callbacks.onAskAction,
-                keptQuestionDraft = state.keptQuestionDraft,
-                onQuestionDraftChange = { draft -> callbacks.onQuestionDraftChange(activeAsk.key, draft) },
-                keptFormValues = state.keptFormValues,
-                onFormValuesChange = { values -> callbacks.onFormValuesChange(activeAsk.key, values) },
-                validateForm = callbacks.validateForm,
+                keptDraft = state.keptAskDraft,
+                onDraftChange = { draft -> callbacks.onAskDraftChange(activeAsk.key, draft) },
+                reducer = callbacks.askReducer ?: LocalAskReducer.current,
                 onInterrupt = callbacks.onInterrupt,
                 onCopyCode = callbacks.onCopyCode,
             )
@@ -95,11 +93,9 @@ internal fun ChatBottomDock(
             AskCardView(
                 card = activeAsk,
                 onAction = callbacks.onAskAction,
-                keptQuestionDraft = state.keptQuestionDraft,
-                onQuestionDraftChange = { draft -> callbacks.onQuestionDraftChange(activeAsk.key, draft) },
-                keptFormValues = state.keptFormValues,
-                onFormValuesChange = { values -> callbacks.onFormValuesChange(activeAsk.key, values) },
-                validateForm = callbacks.validateForm,
+                keptDraft = state.keptAskDraft,
+                onDraftChange = { draft -> callbacks.onAskDraftChange(activeAsk.key, draft) },
+                reducer = callbacks.askReducer ?: LocalAskReducer.current,
                 onInterrupt = callbacks.onInterrupt,
                 onCopyCode = callbacks.onCopyCode,
             )

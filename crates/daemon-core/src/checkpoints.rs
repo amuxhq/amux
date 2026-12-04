@@ -25,10 +25,13 @@ use serde::{Deserialize, Serialize};
 use store::AgentKey;
 
 use crate::Daemon;
-use crate::ids::{AgentId, JobId, TimerId};
-use crate::ingest::KEPT_SEGMENTS;
+use crate::ids::{AgentId, CallId, JobId, TimerId};
 use crate::io::{Input, Job, Output};
 use crate::payload::{ClientRequest, JobResult};
+
+/// Maximum held inputs drained in one step once a WAL checkpoint completes,
+/// bounding per-step latency under `StepBudget::DAEMON`.
+pub(crate) const MAX_RELEASE_PER_STEP: usize = 32;
 
 /// What the core remembers about its checkpoints.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -36,6 +39,10 @@ pub struct Checkpoints {
     /// The checkpoint timer is armed: something was committed since the
     /// last checkpoint was taken.
     armed: bool,
+    /// A security-sensitive write (such as unpairing) committed while a
+    /// checkpoint was already under way, so a follow-up checkpoint must start
+    /// as soon as the current one lands.
+    urgent: bool,
     /// The checkpoint being taken.
     taking: Option<Taking>,
     /// Each agent's cursor as of the newest checkpoint on the drive: the
@@ -51,6 +58,15 @@ pub struct Checkpoints {
     /// Inputs that may write the store, stepped while the WAL was being
     /// moved into the main file, in the order they came.
     held: VecDeque<Input>,
+    /// O(log N) dedup index for idempotent `Nudge` inputs currently in `held`.
+    #[serde(skip)]
+    held_nudges: BTreeSet<AgentId>,
+    /// O(log N) dedup index for idempotent `Timer` inputs currently in `held`.
+    #[serde(skip)]
+    held_timers: BTreeSet<TimerId>,
+    /// O(log N) dedup index for `ClientCall` inputs currently in `held`.
+    #[serde(skip)]
+    held_calls: BTreeSet<CallId>,
 }
 
 /// A checkpoint in flight: the WAL job under way, during which store
@@ -109,20 +125,70 @@ impl Checkpoints {
         self.held.len()
     }
 
-    /// Keeps `input` for after the WAL checkpoint, if one is under way and
-    /// the input may write the store; gives it back otherwise. One the same
-    /// as an input already waiting is the same news twice (a second nudge
-    /// of one journal) and waits as that one.
-    pub(crate) fn hold(&mut self, input: Input) -> Option<Input> {
-        match &self.taking {
-            Some(Taking { job, .. }) if writes(&input, *job) => {
-                if !self.held.contains(&input) {
-                    self.held.push_back(input);
+    /// Rebuilds the in-memory O(log N) dedup sets from `held` after restoring a
+    /// checkpoint.
+    pub(crate) fn rebuild_dedup(&mut self) {
+        self.held_nudges.clear();
+        self.held_timers.clear();
+        self.held_calls.clear();
+        for input in &self.held {
+            match input {
+                Input::Nudge { agent } => {
+                    self.held_nudges.insert(*agent);
                 }
-                None
+                Input::Timer { id } => {
+                    self.held_timers.insert(*id);
+                }
+                Input::ClientCall { call, .. } => {
+                    self.held_calls.insert(*call);
+                }
+                _ => {}
             }
-            _ => Some(input),
         }
+    }
+
+    /// Keeps `input` for after the WAL checkpoint (or behind an already-queued
+    /// backlog so writes preserve FIFO order), if it may write the store;
+    /// gives it back otherwise. Idempotent signals (`Nudge`, `Timer`, and
+    /// duplicate `ClientCall` ids) already waiting are deduplicated in
+    /// O(log N) without scanning or deep-comparing queued payloads.
+    pub(crate) fn hold(&mut self, input: Input) -> Option<Input> {
+        let should_hold = match &self.taking {
+            Some(Taking { job, .. }) => writes(&input, Some(*job)),
+            None => !self.held.is_empty() && writes(&input, None),
+        };
+        if should_hold {
+            let inserted = match &input {
+                Input::Nudge { agent } => self.held_nudges.insert(*agent),
+                Input::Timer { id } => self.held_timers.insert(*id),
+                Input::ClientCall { call, .. } => self.held_calls.insert(*call),
+                _ => true,
+            };
+            if !inserted {
+                return None;
+            }
+            self.held.push_back(input);
+            None
+        } else {
+            Some(input)
+        }
+    }
+
+    fn pop_held(&mut self) -> Option<Input> {
+        let input = self.held.pop_front()?;
+        match &input {
+            Input::Nudge { agent } => {
+                self.held_nudges.remove(agent);
+            }
+            Input::Timer { id } => {
+                self.held_timers.remove(id);
+            }
+            Input::ClientCall { call, .. } => {
+                self.held_calls.remove(call);
+            }
+            _ => {}
+        }
+        Some(input)
     }
 }
 
@@ -132,9 +198,9 @@ impl Checkpoints {
 /// routing, and peers' reads. Writes to files beside the store (trust,
 /// drafts, blobs) count as writes, so the core the checkpoint serializes
 /// has asked for none of them since its main file was cut.
-fn writes(input: &Input, copying: JobId) -> bool {
+fn writes(input: &Input, copying: Option<JobId>) -> bool {
     match input {
-        Input::JobDone { job, .. } => *job != copying,
+        Input::JobDone { job, .. } => copying != Some(*job),
         Input::ClientCall { request, .. } => !matches!(
             request,
             ClientRequest::SubscribeSession { .. }
@@ -146,7 +212,12 @@ fn writes(input: &Input, copying: JobId) -> bool {
         ),
         Input::Tick { .. }
         | Input::Timer {
-            id: TimerId::Checkpoint | TimerId::Refresh(_) | TimerId::Attempt(_) | TimerId::Retry(_),
+            id:
+                TimerId::Checkpoint
+                | TimerId::ReleaseHeld
+                | TimerId::Refresh(_)
+                | TimerId::Attempt(_)
+                | TimerId::Retry(_),
         }
         | Input::AnswerLagged { .. }
         | Input::LinkUp { .. }
@@ -174,6 +245,17 @@ fn writes(input: &Input, copying: JobId) -> bool {
 }
 
 impl Daemon {
+    /// Starts a checkpoint immediately, or queues an immediate follow-up when
+    /// one is already under way (e.g. rotating its ring) so security-sensitive
+    /// revocations do not wait for the normal periodic interval.
+    pub(crate) fn take_checkpoint_soon(&mut self, out: &mut Vec<Output>) {
+        if self.checkpoints.taking() {
+            self.checkpoints.urgent = true;
+            return;
+        }
+        self.take_checkpoint(out);
+    }
+
     /// Takes a checkpoint: asks for the WAL to be moved into the store's
     /// main file, holding store writes until it is. One being taken
     /// already makes this one due an interval on.
@@ -243,6 +325,7 @@ impl Daemon {
             }
             result => {
                 tracing::warn!(?result, "a checkpoint failed; the next is an interval on");
+                self.checkpoints.urgent = false;
                 self.checkpoints.committed.extend(cursors.into_keys());
                 self.arm_checkpoint(out);
             }
@@ -252,25 +335,44 @@ impl Daemon {
     /// The driver's ring starts again at the checkpoint just serialized:
     /// the WAL job synced the main file, so the cursors it took are on the
     /// drive and the journal below them goes.
-    pub(crate) fn checkpointed(&mut self) {
+    pub(crate) fn checkpointed(&mut self, out: &mut Vec<Output>) {
         let Some(cursors) = self.checkpoints.landing.take() else {
             return;
         };
         for (agent, cursor) in cursors {
             self.checkpoints.durable.insert(agent, cursor);
-            self.reclaim(agent, cursor);
+            self.reclaim(agent, cursor, out);
+        }
+        if std::mem::take(&mut self.checkpoints.urgent) {
+            self.take_checkpoint(out);
         }
     }
 
-    /// Steps the inputs that waited for a WAL checkpoint, in the order they
-    /// came, unless one is under way; one of them may start the next. Then
-    /// starts the trust changes queued behind it: an input it does not hold,
-    /// such as a link's control frame, may have queued one.
-    pub(crate) fn release_held(&mut self, out: &mut Vec<Output>) {
-        while !self.checkpoints.holding()
-            && let Some(input) = self.checkpoints.held.pop_front()
+    /// Steps up to [`MAX_RELEASE_PER_STEP`] inputs (accumulated in `drained`
+    /// across the step) that waited for a WAL checkpoint, in the order they
+    /// came, unless one is under way; one of them may start the next. When
+    /// `arm_more` is true and held inputs still remain, arms an immediate
+    /// [`TimerId::ReleaseHeld`] so the backlog drains across bounded steps.
+    /// Then starts the trust changes queued behind it: an input it does not
+    /// hold, such as a link's control frame, may have queued one.
+    pub(crate) fn release_held(
+        &mut self,
+        drained: &mut usize,
+        arm_more: bool,
+        out: &mut Vec<Output>,
+    ) {
+        while *drained < MAX_RELEASE_PER_STEP
+            && !self.checkpoints.holding()
+            && let Some(input) = self.checkpoints.pop_held()
         {
             self.dispatch(input, out);
+            *drained += 1;
+        }
+        if arm_more && !self.checkpoints.holding() && !self.checkpoints.held.is_empty() {
+            out.push(Output::ArmTimer {
+                id: TimerId::ReleaseHeld,
+                at_ms: self.timers.now_ms,
+            });
         }
         self.next_trust_change(out);
     }
@@ -316,24 +418,12 @@ impl Daemon {
         });
     }
 
-    /// Deletes the agent's journal segments that lie wholly below `below`,
-    /// a cursor on the drive, keeping the newest [`KEPT_SEGMENTS`] of them
-    /// for dumps.
-    fn reclaim(&mut self, agent: AgentId, below: u64) {
+    /// Asks the driver to delete the agent's journal segments that lie wholly
+    /// below `below`, a cursor on the drive, keeping the newest
+    /// [`KEPT_SEGMENTS`](crate::ingest::KEPT_SEGMENTS) of them for dumps.
+    fn reclaim(&mut self, agent: AgentId, below: u64, out: &mut Vec<Output>) {
         self.touched.reclaimed.push((agent, below));
-        let dir = self.journal_dir(agent);
-        let starts = match journal::reclaimable(&dir, below, KEPT_SEGMENTS) {
-            Ok(starts) => starts,
-            Err(error) => {
-                tracing::warn!(%error, "listing journal segments failed");
-                return;
-            }
-        };
-        for start in starts {
-            if let Err(error) = std::fs::remove_file(journal::segment_path(&dir, start)) {
-                tracing::warn!(%error, start, "deleting an ingested journal segment failed");
-            }
-        }
+        out.push(Output::ReclaimJournal { agent, below });
     }
 }
 
@@ -372,7 +462,7 @@ mod tests {
 
     fn step(daemon: &mut Daemon, input: Input) -> Vec<Output> {
         let mut out = Vec::new();
-        daemon.step(input, &mut out);
+        crate::ingest::step_with_journals(daemon, input, &mut out);
         out
     }
 
@@ -582,6 +672,61 @@ mod tests {
         assert!(armed(&busy), "the next is an interval on: {busy:?}");
         assert_eq!(serialized(&busy), None, "nothing is serialized");
         assert!(!daemon.checkpoints().taking());
+        assert_eq!(daemon.checkpoints().held(), 0);
+    }
+
+    #[test]
+    fn held_backlog_drains_in_bounded_steps() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Sqlite::open_in_memory(OWN.to_vec()).unwrap();
+        let mut daemon = Daemon::new(
+            store,
+            StartOptions {
+                agents: dir.path().to_path_buf(),
+                budget: crate::StepBudget::UNLIMITED,
+                ..StartOptions::default()
+            },
+        );
+        step(&mut daemon, Input::Swept);
+        let started = step(
+            &mut daemon,
+            Input::Timer {
+                id: TimerId::Checkpoint,
+            },
+        );
+        let wal = wal_job(&started).expect("WAL job");
+        let total = MAX_RELEASE_PER_STEP * 2 + 5;
+        for i in 0..total {
+            let mut id = [0u8; 16];
+            id[..8].copy_from_slice(&(i as u64 + 1).to_le_bytes());
+            assert!(!spawned(&step(&mut daemon, create(AgentId(id)))));
+        }
+        assert_eq!(daemon.checkpoints().held(), total);
+        let done = step(
+            &mut daemon,
+            Input::JobDone {
+                job: wal,
+                result: JobResult::Done,
+            },
+        );
+        assert!(serialized(&done).is_some());
+        let first = step(&mut daemon, Input::Checkpointed);
+        assert_eq!(daemon.checkpoints().held(), total - MAX_RELEASE_PER_STEP);
+        assert!(first.iter().any(|output| matches!(
+            output,
+            Output::ArmTimer {
+                id: TimerId::ReleaseHeld,
+                ..
+            }
+        )));
+        while daemon.checkpoints().held() > 0 {
+            step(
+                &mut daemon,
+                Input::Timer {
+                    id: TimerId::ReleaseHeld,
+                },
+            );
+        }
         assert_eq!(daemon.checkpoints().held(), 0);
     }
 }

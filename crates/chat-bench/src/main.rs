@@ -99,8 +99,7 @@ fn bench(
         eprintln!("{client}: run {run} of {runs}");
         runtime.block_on(case(&mut recorder))?;
     }
-    let machine = qualification::platform::machine_model()
-        .unwrap_or_else(|_| std::env::consts::OS.to_owned());
+    let machine = os::system::machine_model().unwrap_or_else(|_| std::env::consts::OS.to_owned());
     let report = recorder.report(runs, &machine);
     report.write(out)?;
     println!("{}", report.table());

@@ -1,6 +1,6 @@
 //! The pairing window as the handshakes read it.
 
-use daemon_core::pairing::WindowStatus;
+use core_ring::WindowStatus;
 
 /// The pairing window as the core last said: what the pre-trust handshake
 /// reads before a stream reaches the core, what the discovery advertisement

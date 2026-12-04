@@ -194,5 +194,103 @@ CREATE INDEX turns_by_revision ON turns (origin_host, agent_id, revision);
 -- An outline serves the unfinished turn's items as entries of their own:
 -- found without reading every turn the agent had.
 CREATE INDEX turns_unfinished ON turns (origin_host, agent_id) WHERE ended_at_ms IS NULL;
+
+-- Running byte totals of held items and turns per origin host, maintained by
+-- triggers on `items` and `turns` so retention reads O(hosts) rows and
+-- opening a store needs no full-table scan.
+CREATE TABLE item_pools (
+  origin_host         BLOB    PRIMARY KEY,
+  bytes               INTEGER NOT NULL
+) STRICT;
+
+CREATE TRIGGER item_pools_insert AFTER INSERT ON items BEGIN
+  INSERT INTO item_pools (origin_host, bytes) VALUES (
+    NEW.origin_host,
+    length(CAST(NEW.key AS BLOB)) + length(CAST(NEW.text AS BLOB))
+      + length(NEW.body) + IFNULL(length(NEW.attachments), 0)
+      + IFNULL(length(NEW.input_id), 0) + 4 + 48
+  )
+  ON CONFLICT (origin_host) DO UPDATE SET bytes = bytes + excluded.bytes;
+END;
+
+CREATE TRIGGER item_pools_update AFTER UPDATE ON items
+WHEN NEW.origin_host = OLD.origin_host
+BEGIN
+  UPDATE item_pools SET bytes = bytes + (
+    length(CAST(NEW.key AS BLOB)) + length(CAST(NEW.text AS BLOB))
+      + length(NEW.body) + IFNULL(length(NEW.attachments), 0)
+      + IFNULL(length(NEW.input_id), 0)
+    - length(CAST(OLD.key AS BLOB)) - length(CAST(OLD.text AS BLOB))
+      - length(OLD.body) - IFNULL(length(OLD.attachments), 0)
+      - IFNULL(length(OLD.input_id), 0)
+  ) WHERE origin_host = NEW.origin_host;
+END;
+
+CREATE TRIGGER item_pools_update_host AFTER UPDATE ON items
+WHEN NEW.origin_host != OLD.origin_host
+BEGIN
+  UPDATE item_pools SET bytes = bytes - (
+    length(CAST(OLD.key AS BLOB)) + length(CAST(OLD.text AS BLOB))
+      + length(OLD.body) + IFNULL(length(OLD.attachments), 0)
+      + IFNULL(length(OLD.input_id), 0) + 4 + 48
+  ) WHERE origin_host = OLD.origin_host;
+  INSERT INTO item_pools (origin_host, bytes) VALUES (
+    NEW.origin_host,
+    length(CAST(NEW.key AS BLOB)) + length(CAST(NEW.text AS BLOB))
+      + length(NEW.body) + IFNULL(length(NEW.attachments), 0)
+      + IFNULL(length(NEW.input_id), 0) + 4 + 48
+  )
+  ON CONFLICT (origin_host) DO UPDATE SET bytes = bytes + excluded.bytes;
+END;
+
+CREATE TRIGGER item_pools_delete AFTER DELETE ON items BEGIN
+  UPDATE item_pools SET bytes = bytes - (
+    length(CAST(OLD.key AS BLOB)) + length(CAST(OLD.text AS BLOB))
+      + length(OLD.body) + IFNULL(length(OLD.attachments), 0)
+      + IFNULL(length(OLD.input_id), 0) + 4 + 48
+  ) WHERE origin_host = OLD.origin_host;
+END;
+
+CREATE TRIGGER turn_pools_insert AFTER INSERT ON turns BEGIN
+  INSERT INTO item_pools (origin_host, bytes) VALUES (
+    NEW.origin_host,
+    IFNULL(length(NEW.opened_by), 0) + IFNULL(length(NEW.steers), 0)
+      + IFNULL(length(NEW.answer), 0) + IFNULL(length(NEW.body), 0) + 48
+  )
+  ON CONFLICT (origin_host) DO UPDATE SET bytes = bytes + excluded.bytes;
+END;
+
+CREATE TRIGGER turn_pools_update AFTER UPDATE ON turns
+WHEN NEW.origin_host = OLD.origin_host
+BEGIN
+  UPDATE item_pools SET bytes = bytes + (
+    IFNULL(length(NEW.opened_by), 0) + IFNULL(length(NEW.steers), 0)
+      + IFNULL(length(NEW.answer), 0) + IFNULL(length(NEW.body), 0)
+    - IFNULL(length(OLD.opened_by), 0) - IFNULL(length(OLD.steers), 0)
+      - IFNULL(length(OLD.answer), 0) - IFNULL(length(OLD.body), 0)
+  ) WHERE origin_host = NEW.origin_host;
+END;
+
+CREATE TRIGGER turn_pools_update_host AFTER UPDATE ON turns
+WHEN NEW.origin_host != OLD.origin_host
+BEGIN
+  UPDATE item_pools SET bytes = bytes - (
+    IFNULL(length(OLD.opened_by), 0) + IFNULL(length(OLD.steers), 0)
+      + IFNULL(length(OLD.answer), 0) + IFNULL(length(OLD.body), 0) + 48
+  ) WHERE origin_host = OLD.origin_host;
+  INSERT INTO item_pools (origin_host, bytes) VALUES (
+    NEW.origin_host,
+    IFNULL(length(NEW.opened_by), 0) + IFNULL(length(NEW.steers), 0)
+      + IFNULL(length(NEW.answer), 0) + IFNULL(length(NEW.body), 0) + 48
+  )
+  ON CONFLICT (origin_host) DO UPDATE SET bytes = bytes + excluded.bytes;
+END;
+
+CREATE TRIGGER turn_pools_delete AFTER DELETE ON turns BEGIN
+  UPDATE item_pools SET bytes = bytes - (
+    IFNULL(length(OLD.opened_by), 0) + IFNULL(length(OLD.steers), 0)
+      + IFNULL(length(OLD.answer), 0) + IFNULL(length(OLD.body), 0) + 48
+  ) WHERE origin_host = OLD.origin_host;
+END;
 "#,
 ];

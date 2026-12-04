@@ -1,0 +1,817 @@
+use super::*;
+
+// --- the composer ----------------------------------------------------------
+
+/// A draft is taken at any time, but Enter sends it only once the chat is
+/// current: before then nothing goes, the words stay in the composer and
+/// its top edge says why. Caught up, the same Enter sends it.
+#[test]
+fn a_draft_is_taken_any_time_and_sent_only_once_the_chat_is_current() {
+    let mut state = SessionState::new(
+        fixtures::agent(Kind::Claude),
+        crate::chat::layout::CAP as usize,
+    );
+    state.update(Msg::Connection(ui_state::Connection::Live));
+    state.update(snapshot(Phase::Idle, vec![], vec![]));
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
+    typed(&mut view, &state, "hello");
+    let (buffer, _) = draw(&mut view, &state, 0, W, H, theme());
+    assert!(text(&buffer).contains("catching up"), "{}", text(&buffer));
+    let effects = view.key(&state, key(KeyCode::Enter), theme());
+    assert_eq!(effects, vec![], "Enter sent while catching up");
+    assert_eq!(view.editor.text(), "hello", "the draft left the composer");
+    state.update(caught_up(0));
+    let effects = view.key(&state, key(KeyCode::Enter), theme());
+    assert_eq!(
+        effects,
+        vec![ChatEffect::Prompt {
+            text: "hello".into(),
+            attachments: vec![]
+        }]
+    );
+    assert!(view.editor.is_empty());
+}
+
+/// An agent whose account needs signing in says how above a composer that
+/// still sends: someone who signed in elsewhere tries again by sending, and
+/// the provider's next good answer clears the notice.
+#[test]
+fn a_signed_out_agent_says_how_to_sign_in_and_still_sends() {
+    let (_, state, at) = fixtures::frames(Kind::Claude, "recorded_sign_in_problem")
+        .pop()
+        .expect("the recording has frames");
+    assert!(
+        ui_view::sign_in(&state).is_some(),
+        "the recording ends needing a sign-in"
+    );
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
+    typed(&mut view, &state, "check the links");
+    let (buffer, _) = draw(&mut view, &state, at, W, H, theme());
+    let screen = text(&buffer);
+    assert!(screen.contains("Claude needs you to sign in"), "{screen}");
+    assert!(screen.contains("/login"), "{screen}");
+    assert!(
+        screen.contains("Signed in elsewhere? Send a message to try again."),
+        "{screen}"
+    );
+    assert!(
+        screen.contains("check the links"),
+        "the draft is not shown: {screen}"
+    );
+    assert_eq!(
+        view.key(&state, key(KeyCode::Enter), theme()),
+        vec![ChatEffect::Prompt {
+            text: "check the links".into(),
+            attachments: vec![]
+        }]
+    );
+}
+
+#[test]
+fn an_exited_entry_offers_resume_with_the_draft() {
+    let mut state = chat(replies(1, 3));
+    let mut exited = fixtures::agent(Kind::Claude);
+    exited.lifecycle = wire::Lifecycle::Exited as i32;
+    exited.exit = Some(wire::IncarnationEnd {
+        cause: wire::ExitCause::Finished as i32,
+        detail: None,
+        ..Default::default()
+    });
+    state.update(Msg::Entry(exited));
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
+    let (buffer, _) = draw(&mut view, &state, 0, W, H, theme());
+    let screen = text(&buffer);
+    assert!(screen.contains("Enter resumes"), "{screen}");
+    // A one-shot agent that ended after its turn finished.
+    assert!(screen.contains("finished"), "{screen}");
+    assert!(!screen.contains("exited · finished"), "{screen}");
+    typed(&mut view, &state, "carry on");
+    let (buffer, _) = draw(&mut view, &state, 0, W, H, theme());
+    assert!(text(&buffer).contains("enter resume"));
+    assert_eq!(
+        view.key(&state, key(KeyCode::Enter), theme()),
+        vec![ChatEffect::Resume {
+            text: "carry on".into(),
+            attachments: vec![]
+        }]
+    );
+}
+
+pub(super) fn prompt(id: &[u8], words: &str) -> wire::Input {
+    let mut input = ui_runtime::inputs::prompt(Kind::Claude, words, vec![]).unwrap();
+    input.input_id = id.to_vec();
+    input
+}
+
+#[test]
+fn an_unconfirmed_prompt_offers_resend_and_discard() {
+    let mut state = chat(replies(1, 3));
+    state.update(Msg::Send(prompt(b"p1", "did this land")));
+    state.update(Msg::Sent(b"p1".to_vec(), InputOutcome::Lost));
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
+    let (buffer, _) = draw(&mut view, &state, 0, W, H, theme());
+    let screen = text(&buffer);
+    assert!(screen.contains("did this land"), "{screen}");
+    assert!(screen.contains("may not have arrived"), "{screen}");
+    view.key(&state, key(KeyCode::Up), theme());
+    assert_eq!(view.tray, Some(0));
+    let (buffer, _) = draw(&mut view, &state, 0, W, H, theme());
+    let screen = text(&buffer);
+    assert!(screen.contains("[Resend] [Discard]"), "{screen}");
+    assert!(
+        screen.contains("enter resend   backspace discard"),
+        "{screen}"
+    );
+    assert_eq!(
+        view.key(&state, key(KeyCode::Enter), theme()),
+        vec![ChatEffect::Resend { id: b"p1".to_vec() }]
+    );
+    view.key(&state, key(KeyCode::Up), theme());
+    assert_eq!(
+        view.key(&state, key(KeyCode::Backspace), theme()),
+        vec![ChatEffect::Discard { id: b"p1".to_vec() }]
+    );
+}
+
+#[test]
+fn a_queued_prompt_can_be_withdrawn_or_sent_now() {
+    let queued = wire::QueuedInput {
+        input_id: b"q1".to_vec(),
+        text: "and then the docs".into(),
+        ..Default::default()
+    };
+    let mut state = chat(replies(1, 3));
+    state.update(snapshot(Phase::Working, vec![], vec![queued]));
+    assert_eq!(queue_rows(&state).len(), 1);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
+    let (buffer, _) = draw(&mut view, &state, 0, W, H, theme());
+    let screen = text(&buffer);
+    assert!(
+        screen.contains("and then the docs") && screen.contains("queued"),
+        "{screen}"
+    );
+    view.key(&state, key(KeyCode::Up), theme());
+    let (buffer, _) = draw(&mut view, &state, 0, W, H, theme());
+    let screen = text(&buffer);
+    assert!(screen.contains("[Send Now] [Withdraw]"), "{screen}");
+    assert!(
+        screen.contains("enter send now   backspace withdraw"),
+        "{screen}"
+    );
+    assert_eq!(
+        view.key(&state, key(KeyCode::Enter), theme()),
+        vec![ChatEffect::SendNow { id: b"q1".to_vec() }]
+    );
+    view.tray = Some(0);
+    assert_eq!(
+        view.key(&state, key(KeyCode::Backspace), theme()),
+        vec![ChatEffect::Withdraw {
+            id: b"q1".to_vec(),
+            text: "and then the docs".into(),
+            attachments: vec![]
+        }]
+    );
+}
+
+/// A queued prompt that carried a review, withdrawn, comes back to the
+/// composer without the review, as a refused one does: its comments are
+/// still drafts on the agent's host, so the chip is back and the next send
+/// carries one review read afresh, never the old one beside a new one.
+#[test]
+fn a_withdrawn_prompt_comes_back_without_the_review_it_carried() {
+    let mut state = chat(replies(1, 3));
+    let mut agent = state.agent().clone();
+    wire::experimental::REVIEW_ROW.put(
+        &mut agent.experimental,
+        &wire::experimental::ReviewRowEntry {
+            drafts: 1,
+            counter: 4,
+            moved: false,
+            review_id: b"review".to_vec(),
+        },
+    );
+    state.update(Msg::Entry(agent));
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
+    let chip = |view: &mut ChatView, state: &SessionState| {
+        let (buffer, _) = draw(view, state, 0, W, H, theme());
+        text(&buffer).contains("[review · 1 comment ✕]")
+    };
+    assert!(chip(&mut view, &state));
+    typed(&mut view, &state, "have a look");
+    assert!(matches!(
+        view.key(&state, key(KeyCode::Enter), theme()).as_slice(),
+        [ChatEffect::PromptWithReview { .. }]
+    ));
+    assert!(!chip(&mut view, &state), "the send took the chip");
+
+    // The prompt waits in the queue, with the review and a note it carried.
+    let summary = wire::experimental::ReviewSummary {
+        id: b"review".to_vec(),
+        snapshot: "5".repeat(40),
+        ..Default::default()
+    };
+    let draft = wire::experimental::ReviewerComment {
+        id: b"d1".to_vec(),
+        text: "say why".into(),
+        revision: 1,
+        ..Default::default()
+    };
+    let review = ui_view::sent_review::attachment(&summary, &[draft]);
+    let note = wire::Attachment {
+        of: Some(wire::attachment::Of::Text(wire::InlineText {
+            name: "note".into(),
+            text: "kept".into(),
+        })),
+        ..Default::default()
+    };
+    let queued = wire::QueuedInput {
+        input_id: b"q1".to_vec(),
+        text: format!("have a look {}", attachments::PLACEHOLDER),
+        attachments: vec![note.clone(), review],
+        ..Default::default()
+    };
+    state.update(snapshot(Phase::Working, vec![], vec![queued]));
+    view.tray = Some(0);
+    let effects = view.key(&state, key(KeyCode::Backspace), theme());
+    let [
+        ChatEffect::Withdraw {
+            text: words,
+            attachments,
+            ..
+        },
+    ] = effects.as_slice()
+    else {
+        panic!("a withdrawal: {effects:?}");
+    };
+    // The host took it back: the app hands the prompt to the composer.
+    view.take_back(words, attachments.clone());
+    assert_eq!(view.editor.attachments(), [note], "the review stays behind");
+    assert!(view.editor.text().starts_with("have a look"));
+    assert!(
+        chip(&mut view, &state),
+        "the chip is back for the next send"
+    );
+}
+
+#[test]
+fn a_steered_prompt_reads_sending_into_this_turn_until_its_reflection() {
+    let queued = wire::QueuedInput {
+        input_id: b"q1".to_vec(),
+        text: "use the other file".into(),
+        steer: true,
+        ..Default::default()
+    };
+    let mut state = chat(replies(1, 3));
+    state.update(snapshot(Phase::Working, vec![], vec![queued]));
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
+    let (buffer, _) = draw(&mut view, &state, 0, W, H, theme());
+    let screen = text(&buffer);
+    assert!(
+        screen.contains("use the other file") && screen.contains("sending into this turn"),
+        "{screen}"
+    );
+}
+
+/// A pasted file is an image only if its bytes are one both providers read
+/// natively, typed by the bytes: a PNG with no extension is a PNG, and a
+/// file named `.png` that is not one is a file.
+#[test]
+fn a_pasted_file_is_an_image_by_its_bytes() {
+    let state = chat(replies(1, 3));
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
+    let dir = tempfile::tempdir().unwrap();
+    let mut pasted = |name: &str, bytes: &[u8]| {
+        let path = dir.path().join(name);
+        std::fs::write(&path, bytes).unwrap();
+        match view.paste(&state, ClipboardContent::Path(path)).unwrap() {
+            Some(ChatEffect::Attach { mime, .. }) => mime,
+            other => panic!("{other:?}"),
+        }
+    };
+    assert_eq!(pasted("screenshot", b"\x89PNG\r\n\x1a\n"), "image/png");
+    assert!(!pasted("fake.png", b"not a picture").starts_with("image/"));
+    let _ = state;
+}
+
+#[test]
+fn ctrl_v_attaches_a_file_through_put_blob() {
+    let state = chat(replies(1, 3));
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
+    assert_eq!(
+        view.key(&state, ctrl('v'), theme()),
+        vec![ChatEffect::Paste]
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("shot.png");
+    std::fs::write(&path, b"\x89PNG\r\n\x1a\n").unwrap();
+    let effect = view.paste(&state, ClipboardContent::Path(path)).unwrap();
+    assert_eq!(
+        effect,
+        Some(ChatEffect::Attach {
+            name: "shot.png".into(),
+            mime: "image/png".into(),
+            bytes: b"\x89PNG\r\n\x1a\n".to_vec()
+        })
+    );
+    typed(&mut view, &state, "see ");
+    view.attach_blob(
+        &state,
+        wire::BlobRef {
+            hash: vec![7; 32],
+            name: "shot.png".into(),
+            mime: "image/png".into(),
+            size: 9,
+        },
+    );
+    let (buffer, _) = draw(&mut view, &state, 0, W, H, theme());
+    assert!(
+        text(&buffer).contains("see [shot.png · 9 B]"),
+        "{}",
+        text(&buffer)
+    );
+    let effects = view.key(&state, key(KeyCode::Enter), theme());
+    let [ChatEffect::Prompt { text, attachments }] = effects.as_slice() else {
+        panic!("{effects:?}");
+    };
+    assert_eq!(text, &format!("see {}", attachments::PLACEHOLDER));
+    assert!(matches!(
+        attachments[0].of,
+        Some(wire::attachment::Of::Image(_))
+    ));
+}
+
+// --- Detached and Reset ----------------------------------------------------
+
+/// A chat whose host is away keeps its rows and says the host is away and
+/// the chat not current, and keeps what is being typed.
+#[test]
+fn detached_keeps_the_rows_and_the_draft() {
+    let mut state = chat(replies(1, 5));
+    state.update(Msg::Host(wire::HostEntry {
+        host: Some(wire::Host {
+            host_id: b"host".to_vec(),
+            name: "studio".into(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }));
+    state.update(event(session_event::Of::Detached(wire::Detached {})));
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
+    typed(&mut view, &state, "still typing");
+    let (buffer, _) = draw(&mut view, &state, 0, W, H, theme());
+    let screen = text(&buffer);
+    assert!(screen.contains("studio away · not current"), "{screen}");
+    assert!(screen.contains("studio is away"), "{screen}");
+    assert!(screen.contains("reply number 5"), "{screen}");
+    // What Enter does here is decided elsewhere: nothing is sent and the
+    // words stay (round2::a_prompt_sent_while_the_host_is_away_…).
+    assert_eq!(view.editor.text(), "still typing");
+}
+
+/// Signed out, this machine names itself as the reason a host is out of reach:
+/// the header, the placeholder, the keys under the composer and both rows
+/// of the hosts overlay, never a claim about the host.
+#[test]
+fn a_host_out_of_reach_while_this_machine_is_signed_out_names_this_machines_sign_out() {
+    let mut fleet = FleetState::new();
+    let mut laptop = host(b"laptop", "laptop", Reads::Online);
+    if let wire::inventory_event::Of::Host(entry) = &mut laptop {
+        entry.host.get_or_insert_default().account_signed_in = Some(false);
+    }
+    inventory(&mut fleet, laptop);
+    let mut desk = host(b"host", "desk", Reads::Offline);
+    if let wire::inventory_event::Of::Host(entry) = &mut desk {
+        entry.host.get_or_insert_default().account_signed_in = Some(true);
+    }
+    inventory(&mut fleet, desk);
+
+    let mut state = chat(replies(1, 5));
+    state.update(Msg::Host(fleet.host(b"host").unwrap().clone()));
+    state.update(event(session_event::Of::Detached(wire::Detached {})));
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
+    view.reach = ui_view::reach(&fleet, b"laptop", b"host");
+    let (buffer, _) = draw(&mut view, &state, 0, W, H, theme());
+    let screen = text(&buffer);
+    assert!(
+        screen.contains("desk away · this device is signed out"),
+        "{screen}"
+    );
+    assert!(
+        screen.contains("desk is away · this device is signed out"),
+        "{screen}"
+    );
+    typed(&mut view, &state, "still there?");
+    let (buffer, _) = draw(&mut view, &state, 0, W, H, theme());
+    let screen = text(&buffer);
+    assert!(
+        screen.contains("can't send until this device signs in"),
+        "{screen}"
+    );
+
+    let screen: Vec<String> = crate::hosts::modal_rows(&fleet, b"laptop", theme())
+        .iter()
+        .map(|line| {
+            line.spans
+                .iter()
+                .map(|span| span.content.as_ref())
+                .collect()
+        })
+        .collect();
+    let screen = screen.join("\n");
+    assert!(
+        screen.contains("offline · this device is signed out"),
+        "{screen}"
+    );
+    assert!(!screen.contains("not signed in"), "{screen}");
+    // Home's top line says how to sign in again.
+    let mut fleet_view = crate::home::Home::new(crate::home::Place {
+        local_host: b"laptop".to_vec(),
+        ..Default::default()
+    });
+    let screen = fleet_screen(&mut fleet_view, &fleet);
+    assert!(screen.contains("signed out · amux login"), "{screen}");
+
+    // Signed in again, the words are what they always were.
+    let mut signed_in = host(b"laptop", "laptop", Reads::Online);
+    if let wire::inventory_event::Of::Host(entry) = &mut signed_in {
+        entry.host.get_or_insert_default().account_signed_in = Some(true);
+    }
+    inventory(&mut fleet, signed_in);
+    view.reach = ui_view::reach(&fleet, b"laptop", b"host");
+    let (buffer, _) = draw(&mut view, &state, 0, W, H, theme());
+    let screen = text(&buffer);
+    assert!(screen.contains("desk away · not current"), "{screen}");
+    assert!(!screen.contains("signed out"), "{screen}");
+}
+
+/// A host the relay refused while the account is on the free plan is
+/// away because the free plan relays nothing between hosts, and every
+/// place that says it is away says so: the hosts overlay put a stale
+/// direct-dial error in its place, and the chat said only "away".
+#[test]
+fn a_host_away_on_the_free_plan_names_the_plan() {
+    let mut fleet = FleetState::new();
+    inventory(&mut fleet, host(b"laptop", "laptop", Reads::Online));
+    let mut desk = host(b"host", "desk", Reads::Away);
+    if let wire::inventory_event::Of::Host(entry) = &mut desk {
+        entry.host.get_or_insert_default().account_signed_in = Some(true);
+    }
+    inventory(&mut fleet, desk);
+
+    let mut state = chat(replies(1, 5));
+    state.update(Msg::Host(fleet.host(b"host").unwrap().clone()));
+    state.update(event(session_event::Of::Detached(wire::Detached {})));
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
+    view.reach = ui_view::reach(&fleet, b"laptop", b"host");
+    let (buffer, _) = draw(&mut view, &state, 0, W, H, theme());
+    let screen = text(&buffer);
+    assert!(
+        screen.contains("desk away · relayed connections need Pro"),
+        "{screen}"
+    );
+    assert!(
+        screen.contains("desk is away · relayed connections need Pro"),
+        "{screen}"
+    );
+
+    let rows: Vec<String> = crate::hosts::modal_rows(&fleet, b"laptop", theme())
+        .iter()
+        .map(|line| {
+            line.spans
+                .iter()
+                .map(|span| span.content.as_ref())
+                .collect()
+        })
+        .collect();
+    let rows = rows.join("\n");
+    assert!(
+        rows.contains("away · relayed connections need Pro"),
+        "{rows}"
+    );
+}
+
+/// An empty chat caught up from its host has nothing yet, even while the
+/// fleet, on its own stream, still has the host away; once its source
+/// is lost the chat says the host is away.
+#[test]
+fn an_empty_caught_up_chat_is_not_away_by_a_lagging_fleet() {
+    let mut state = chat(vec![]);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
+    view.reach = ui_view::Reach::Offline(ui_view::Offline::Plain);
+    let screen = text(&draw(&mut view, &state, 0, W, H, theme()).0);
+    assert!(
+        screen.contains("Nothing here yet. Write to the agent below to start."),
+        "{screen}"
+    );
+    assert!(!screen.contains("device is away"), "{screen}");
+
+    state.update(event(session_event::Of::Detached(wire::Detached {})));
+    let screen = text(&draw(&mut view, &state, 0, W, H, theme()).0);
+    assert!(
+        screen.contains("Its device is away, and nothing of this chat is held here yet."),
+        "{screen}"
+    );
+}
+
+/// A host that closed its link saying it no longer trusts this machine is
+/// captioned and headed with that, never with its own old sign-in.
+#[test]
+fn a_host_that_revoked_trust_says_so_instead_of_not_signed_in() {
+    let mut fleet = FleetState::new();
+    inventory(&mut fleet, host(b"laptop", "laptop", Reads::Online));
+    let mut desk = host(b"host", "desk", Reads::Offline);
+    if let wire::inventory_event::Of::Host(entry) = &mut desk {
+        entry.host.get_or_insert_default().account_signed_in = Some(false);
+        entry.standing = Some(wire::host_entry::Standing::Trusted(wire::Trusted {
+            reach: Some(wire::trusted::Reach::Offline(wire::Offline {
+                revoked: true,
+                ..Default::default()
+            })),
+            current: false,
+        }));
+    }
+    inventory(&mut fleet, desk);
+
+    let screen: Vec<String> = crate::hosts::modal_rows(&fleet, b"laptop", theme())
+        .iter()
+        .map(|line| {
+            line.spans
+                .iter()
+                .map(|span| span.content.as_ref())
+                .collect()
+        })
+        .collect();
+    let screen = screen.join("\n");
+    assert!(
+        screen.contains("offline · unpaired this device"),
+        "{screen}"
+    );
+    assert!(!screen.contains("not signed in"), "{screen}");
+
+    let mut state = chat(replies(1, 5));
+    state.update(Msg::Host(fleet.host(b"host").unwrap().clone()));
+    state.update(event(session_event::Of::Detached(wire::Detached {})));
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
+    view.reach = ui_view::reach(&fleet, b"laptop", b"host");
+    let (buffer, _) = draw(&mut view, &state, 0, W, H, theme());
+    let screen = text(&buffer);
+    assert!(screen.contains("desk unpaired this device"), "{screen}");
+    assert!(
+        screen.contains("can't send until you pair again"),
+        "{screen}"
+    );
+
+    // Home's top line says how to pair again, and does not count it away.
+    let mut fleet_view = crate::home::Home::new(crate::home::Place {
+        local_host: b"laptop".to_vec(),
+        ..Default::default()
+    });
+    let screen = fleet_screen(&mut fleet_view, &fleet);
+    assert!(
+        screen.contains("desk unpaired this device · amux pair desk"),
+        "{screen}"
+    );
+    assert!(!screen.contains("away"), "{screen}");
+}
+
+#[test]
+fn a_reset_keeps_the_rows_until_caught_up_then_shows_the_newest() {
+    let mut state = chat(replies(1, 60));
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
+    feed(&mut view, &state);
+    view.key(&state, key(KeyCode::PageUp), theme());
+    let (before, _) = feed(&mut view, &state);
+
+    state.update(event(session_event::Of::Reset(wire::Reset {
+        generation: 1,
+    })));
+    state.update(snapshot(Phase::Idle, vec![], vec![]));
+    for order in 200..=210 {
+        let mut fresh = item(order, None);
+        fresh.key = format!("fresh{order}");
+        state.update(event(session_event::Of::Item(fresh)));
+    }
+    let (during, _) = feed(&mut view, &state);
+    assert_eq!(
+        before.lines().nth(5),
+        during.lines().nth(5),
+        "rows stay on screen"
+    );
+    assert!(
+        during.contains("refreshing") || during.contains("catching up"),
+        "{during}"
+    );
+
+    state.update(caught_up(0));
+    let (after, _) = feed(&mut view, &state);
+    assert_eq!(view.anchor, Anchor::Bottom);
+    assert!(after.contains("reply number 210"), "{after}");
+}
+
+// --- hosts and the fleet ---------------------------------------------------
+
+pub(super) fn inventory(fleet: &mut FleetState, of: wire::inventory_event::Of) {
+    fleet.update(FleetMsg::Event(Box::new(wire::InventoryEvent {
+        of: Some(of),
+    })));
+}
+
+/// How a test host reads.
+#[derive(Clone, Copy)]
+pub(super) enum Reads {
+    Online,
+    Away,
+    Offline,
+    Candidate,
+}
+
+pub(super) fn host(id: &[u8], name: &str, reads: Reads) -> wire::inventory_event::Of {
+    use wire::trusted::Reach;
+    let trusted = |reach| wire::HostEntry {
+        providers: offered_providers(),
+        ..wire::HostEntry::trusted_host(id, name, reach)
+    };
+    wire::inventory_event::Of::Host(match reads {
+        Reads::Candidate => {
+            wire::HostEntry::candidate_host(id, name, vec!["192.168.1.9:4000".into()])
+        }
+        Reads::Online => trusted(Reach::Online(wire::Online::via(wire::RouteKind::Direct))),
+        Reads::Away => trusted(Reach::Away(wire::Away {})),
+        Reads::Offline => trusted(Reach::Offline(wire::Offline::default())),
+    })
+}
+
+/// A host nobody paired that the named neighbors announce, each with
+/// whether this machine admitted it as the cloud relay.
+fn announced(id: &[u8], name: &str, by: &[(&str, bool)]) -> wire::inventory_event::Of {
+    let by = by
+        .iter()
+        .map(|(name, relay)| wire::Host {
+            host_id: name.as_bytes().to_vec(),
+            name: (*name).to_owned(),
+            capabilities: Some(wire::HostCapabilities {
+                cloud_relay: *relay,
+            }),
+            ..wire::Host::default()
+        })
+        .collect();
+    wire::inventory_event::Of::Host(wire::HostEntry {
+        standing: Some(wire::host_entry::Standing::Candidate(wire::Candidate {
+            announced_by: by,
+            ..wire::Candidate::default()
+        })),
+        ..wire::HostEntry::candidate_host(id, name, Vec::new())
+    })
+}
+
+#[test]
+fn the_hosts_overlay_draws_trusted_hosts_and_candidates() {
+    let mut fleet = FleetState::new();
+    inventory(&mut fleet, host(b"a", "studio", Reads::Online));
+    inventory(&mut fleet, host(b"b", "laptop", Reads::Offline));
+    inventory(&mut fleet, host(b"c", "den mac", Reads::Candidate));
+    inventory(&mut fleet, announced(b"d", "nova", &[("s1.amux.sh", true)]));
+    inventory(
+        &mut fleet,
+        announced(b"e", "nas", &[("studio", false), ("s1.amux.sh", true)]),
+    );
+    let lines = crate::hosts::modal_rows(&fleet, b"a", theme());
+    let screen: Vec<String> = lines
+        .iter()
+        .map(|line| {
+            line.spans
+                .iter()
+                .map(|span| span.content.as_ref())
+                .collect()
+        })
+        .collect();
+    let screen = screen.join("\n");
+    let row = |name: &str| {
+        screen
+            .lines()
+            .find(|line| line.trim_start().starts_with(name))
+            .unwrap_or_else(|| panic!("{name}\n{screen}"))
+            .to_owned()
+    };
+    assert!(row("laptop").ends_with("offline"), "{screen}");
+    assert!(row("studio").ends_with("this device"), "{screen}");
+    assert!(
+        row("den mac").ends_with("found nearby · amux pair 'den mac'"),
+        "{screen}"
+    );
+    assert!(
+        row("nova").ends_with("on your account · relayed connections need Pro · amux pair nova"),
+        "{screen}"
+    );
+    assert!(
+        row("nas").ends_with("through studio · amux pair nas"),
+        "a paired host pairs it on any plan: {screen}"
+    );
+    let studio = screen.find("studio").unwrap();
+    let candidate = screen.find("den mac").unwrap();
+    assert!(studio < candidate, "trusted hosts come first");
+}
+
+pub(super) fn agent_row(
+    id: &[u8],
+    name: &str,
+    phase: Phase,
+    parent: Option<&[u8]>,
+) -> wire::inventory_event::Of {
+    wire::inventory_event::Of::Agent(wire::Agent {
+        agent_id: id.to_vec(),
+        host_id: b"a".to_vec(),
+        kind: Kind::Claude as i32,
+        provider: wire::agents::CLAUDE.into(),
+        name: name.into(),
+        lifecycle: wire::Lifecycle::Live as i32,
+        status: wire::AgentStatus::in_phase(phase),
+        parent: parent.map(|parent| wire::AgentRef {
+            host_id: b"a".to_vec(),
+            agent_id: parent.to_vec(),
+        }),
+        ..Default::default()
+    })
+}
+
+pub(super) fn fleet_screen(view: &mut crate::home::Home, fleet: &FleetState) -> String {
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(W, H)).unwrap();
+    terminal
+        .draw(|frame| {
+            let area = frame.area();
+            view.draw(frame, area, fleet, &HashMap::new(), None, 0, theme());
+        })
+        .unwrap();
+    text(terminal.backend().buffer())
+}
+
+#[test]
+fn the_fleet_says_restart_to_update_when_the_daemon_runs_another_build() {
+    let mut fleet = FleetState::new();
+    let mut studio = host(b"a", "studio", Reads::Online);
+    if let wire::inventory_event::Of::Host(entry) = &mut studio {
+        entry.host.get_or_insert_default().version = "0.8.0".into();
+    }
+    inventory(&mut fleet, studio);
+    inventory(
+        &mut fleet,
+        wire::inventory_event::Of::CaughtUp(wire::CaughtUp { revision: 0 }),
+    );
+    let mut view = crate::home::Home::new(crate::home::Place {
+        version: "0.8.0".into(),
+        local_host: b"a".to_vec(),
+        ..Default::default()
+    });
+    let screen = fleet_screen(&mut view, &fleet);
+    assert!(!screen.contains("restart to update"), "{screen}");
+    view.place.version = "0.7.0".into();
+    let screen = fleet_screen(&mut view, &fleet);
+    assert!(
+        screen.contains("amux 0.8.0 running · restart to update"),
+        "{screen}"
+    );
+}
+
+/// This machine, `a`, offering Claude, as the agents `agent_row` lists
+/// were started, and Codex.
+pub(super) fn studio_host() -> wire::inventory_event::Of {
+    wire::inventory_event::Of::Host(wire::HostEntry {
+        providers: vec![
+            crate::sessions::offered("claude", "Claude", Kind::Claude),
+            crate::sessions::offered("codex", "Codex", Kind::Codex),
+        ],
+        ..wire::HostEntry::trusted_host(
+            b"a",
+            "studio",
+            wire::trusted::Reach::Online(wire::Online::via(wire::RouteKind::Direct)),
+        )
+    })
+}
+
+#[test]
+fn an_answered_question_row_reads_the_question_and_what_was_picked() {
+    for (kind, name, row) in [
+        (
+            Kind::Claude,
+            "recorded_question_asked",
+            "Which color do you prefer?\n  │   → Blue",
+        ),
+        (
+            Kind::Claude,
+            "recorded_question_every_shape",
+            "Answered 4 questions",
+        ),
+    ] {
+        let (_, state, at) = fixtures::frames(kind, name).pop().unwrap();
+        let mut view = ChatView::new(b"agent".to_vec(), at);
+        let (buffer, _) = draw(&mut view, &state, at, W, H, theme());
+        let screen = text(&buffer);
+        assert!(screen.contains(row), "{name}:\n{screen}");
+        if name == "recorded_question_every_shape" {
+            assert!(screen.contains("→ Hammer, Drill"), "{screen}");
+            assert!(screen.contains("→ Whatever is fresh"), "{screen}");
+        } else {
+            assert!(screen.contains("Answered a question"), "{screen}");
+        }
+    }
+}

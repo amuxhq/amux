@@ -60,6 +60,7 @@ import sh.amux.values.ReviewChip
 import sh.amux.values.AgentKey
 import sh.amux.values.AgentNameProblem
 import sh.amux.values.AskCard
+import sh.amux.values.AskDraft
 import sh.amux.values.AttachmentView
 import sh.amux.values.BlobRef
 import sh.amux.values.ChangeTotals
@@ -70,9 +71,6 @@ import sh.amux.values.Composer
 import sh.amux.values.DeleteWarning
 import sh.amux.values.FamilyHeader
 import sh.amux.values.Filing
-import sh.amux.values.FormField
-import sh.amux.values.FormProblem
-import sh.amux.values.FormValue
 import sh.amux.values.GroupState
 import sh.amux.values.OpenedAgent
 import sh.amux.values.Overview
@@ -83,6 +81,7 @@ import sh.amux.values.SentPrompt
 import sh.amux.values.SettingChange
 import sh.amux.values.SettingsView
 import sh.amux.values.Waiting
+import sh.amux.words.AskReducer
 import sh.amux.words.ChatWords
 import sh.amux.words.EMPTY_GROUP_STATE
 import sh.amux.words.OpenableLink
@@ -227,8 +226,7 @@ data class ChatScreenState(
     val activitySubject: String? = null,
     val landingInFeed: List<SentPrompt> = emptyList(),
     val landingInQueue: List<SentPrompt> = emptyList(),
-    val keptQuestionDraft: QuestionDraft? = null,
-    val keptFormValues: List<FormValue>? = null,
+    val keptAskDraft: AskDraft? = null,
     val requestedOverlay: ChatRequestedOverlay? = null,
     val openedAttachment: ChatOpenedAttachmentUi? = null,
     val dictationEnabled: Boolean = false,
@@ -325,9 +323,8 @@ data class ChatScreenCallbacks(
     val onToggleDictation: () -> Unit = {},
     val onOpenDictationSettings: () -> Unit = {},
     val onAskAction: (AskAction) -> Unit = {},
-    val onQuestionDraftChange: (askKey: String, QuestionDraft) -> Unit = { _, _ -> },
-    val onFormValuesChange: (askKey: String, List<FormValue>) -> Unit = { _, _ -> },
-    val validateForm: (List<FormField>, List<FormValue>) -> List<FormProblem> = ::validateFormFields,
+    val onAskDraftChange: (askKey: String, AskDraft) -> Unit = { _, _ -> },
+    val askReducer: AskReducer? = null,
     val onSelectComparison: (Comparison) -> Unit = {},
     val onRetryChangedFiles: () -> Unit = {},
     val onChangeSetting: (SettingChange) -> Unit = {},

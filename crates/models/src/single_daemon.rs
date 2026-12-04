@@ -287,6 +287,10 @@ pub struct State {
     diverged: Option<String>,
     /// The store pins the peer.
     pinned: bool,
+    /// Whether the durable checkpoint on disk pins the peer (tracks WAL
+    /// `synchronous=NORMAL`: an unpin becomes power-loss-durable at the next
+    /// WAL checkpoint or clean reboot).
+    durable_pinned: bool,
     /// The core answered an early read of the peer's.
     early_answered: bool,
     /// The driver served an early call on a link the core did not list.
@@ -319,6 +323,7 @@ type Identity<'a> = (
         &'a Option<String>,
     ),
     (
+        bool,
         bool,
         bool,
         &'a Option<String>,
@@ -354,6 +359,7 @@ impl State {
             ),
             (
                 self.pinned,
+                self.durable_pinned,
                 self.early_answered,
                 &self.early_unaccepted,
                 &self.answered_unpinned,
@@ -438,7 +444,7 @@ impl Machine for SingleDaemon {
         store
             .put_agent(&AgentRow::new(agent(), wire::Kind::Codex, "/src"))
             .expect("the store takes its agent");
-        TrustStore::of_hosts([PEER]).write_for_test(&mut store);
+        daemon_core::trust::write_for_test(&TrustStore::of_hosts([PEER]), &mut store);
         let store = store.dump().expect("the store dumps");
         State {
             durable: store.clone(),
@@ -461,6 +467,7 @@ impl Machine for SingleDaemon {
             dumped: None,
             diverged: None,
             pinned: true,
+            durable_pinned: true,
             early_answered: false,
             early_unaccepted: None,
             answered_unpinned: None,
@@ -588,6 +595,7 @@ impl Machine for SingleDaemon {
                     // store the process has is what was committed before it.
                     next.durable = next.store.clone();
                     next.durable_cursor = next.cursor;
+                    next.durable_pinned = next.pinned;
                 }
                 let run = next
                     .run
@@ -687,6 +695,7 @@ impl Machine for SingleDaemon {
                 next.run = None;
                 next.store = next.durable.clone();
                 next.cursor = next.durable_cursor;
+                next.pinned = next.durable_pinned;
                 let kept = next.written_back;
                 next.journal = std::mem::take(&mut next.journal)
                     .into_iter()
@@ -714,6 +723,7 @@ impl Machine for SingleDaemon {
                 // A clean reboot writes everything back on its way down.
                 next.durable = next.store.clone();
                 next.durable_cursor = next.cursor;
+                next.durable_pinned = next.pinned;
                 next.written_back = journal_end(&next.journal);
                 next.boot += 1;
                 next.owed |= next.unfinished;
@@ -875,7 +885,7 @@ impl SingleDaemon {
             let mut daemon = scratch.daemon(&run.core, &next.store, &next.journal);
             let listed = daemon.links().routes_to(PEER);
             let mut out = Vec::new();
-            stepped(
+            stepped_with_journals(
                 &mut daemon,
                 input.clone(),
                 refuse.then_some(REFUSAL),
@@ -947,11 +957,10 @@ impl SingleDaemon {
                     changed: Some((PEER, TrustChanged::Removed(_))),
                     ..
                 }) => {
-                    // The removal was synced in the step that made it, and
-                    // every commit before it with it.
+                    // Under WAL `synchronous=NORMAL`, the removal survives
+                    // process crashes immediately and becomes power-loss
+                    // durable at the next WAL checkpoint or clean reboot.
                     next.pinned = false;
-                    next.durable = next.store.clone();
-                    next.durable_cursor = next.cursor;
                     run.revoking = true;
                 }
                 Output::Checkpoint { state } => {
@@ -976,9 +985,30 @@ impl SingleDaemon {
 }
 
 /// Steps the core with one input, its store refusing every write with
-/// `refuse` when the drive does. The model and a dump's replay both step
-/// the core through here.
+/// `refuse` when the drive does. A dump's replay steps the core through here
+/// (the ring already carries recorded `Input::JournalFrames`).
 pub fn stepped(daemon: &mut Daemon, input: Input, refuse: Option<&str>, out: &mut Vec<Output>) {
+    stepped_inner(daemon, input, refuse, out, false);
+}
+
+/// Like [`stepped`], also fulfilling `Output::ReadJournal` and
+/// `Output::ReclaimJournal` synchronously against the model's scratch dir.
+fn stepped_with_journals(
+    daemon: &mut Daemon,
+    input: Input,
+    refuse: Option<&str>,
+    out: &mut Vec<Output>,
+) {
+    stepped_inner(daemon, input, refuse, out, true);
+}
+
+fn stepped_inner(
+    daemon: &mut Daemon,
+    input: Input,
+    refuse: Option<&str>,
+    out: &mut Vec<Output>,
+    fulfill_journals: bool,
+) {
     if let Some(why) = refuse {
         let why = why.replace('\'', "''");
         daemon
@@ -990,7 +1020,11 @@ pub fn stepped(daemon: &mut Daemon, input: Input, refuse: Option<&str>, out: &mu
             ))
             .expect("the refusal installs");
     }
-    daemon.step(input, out);
+    if fulfill_journals {
+        daemon_core::ingest::step_with_journals(daemon, input, out);
+    } else {
+        daemon.step(input, out);
+    }
     if refuse.is_some() {
         daemon
             .store()
@@ -1072,7 +1106,7 @@ fn replay(live: &State) -> Option<String> {
         let mut out = Vec::new();
         for (input, journal, refuse) in &live.ring.inputs {
             scratch.lay_out(journal);
-            stepped(
+            stepped_with_journals(
                 &mut daemon,
                 input.clone(),
                 refuse.then_some(REFUSAL),

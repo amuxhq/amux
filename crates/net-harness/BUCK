@@ -10,7 +10,6 @@ TEST_DEPS = [
     "//crates/ui-runtime:ui-runtime",
     "//crates/ui-state:ui-state",
     "//crates/ui-view:ui-view",
-    "//third-party/rust:base64",
 ]
 
 amux_rust_library(

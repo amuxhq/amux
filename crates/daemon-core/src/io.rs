@@ -282,6 +282,38 @@ pub enum Input {
         agent: AgentId,
         problem: Option<String>,
     },
+    /// A batch of frames the driver read off-thread from an agent's journal
+    /// in response to [`Output::ReadJournal`].
+    JournalFrames {
+        agent: AgentId,
+        /// Generation minted by [`Output::ReadJournal`]; stale completions
+        /// from before a drop/resume cycle do not match and are ignored.
+        read_id: u64,
+        read: Box<JournalRead>,
+    },
+}
+
+/// One off-thread read of an agent's journal, returned to the core as
+/// [`Input::JournalFrames`].
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct JournalRead {
+    /// The cursor the read started from.
+    pub cursor: u64,
+    /// When the journal ended below `cursor` (e.g. unsynced tail lost to
+    /// power cut), the offset the store's cursor should rewind to before
+    /// committing `frames`.
+    pub rewind_to: Option<u64>,
+    #[serde(with = "codec::frames")]
+    pub frames: Vec<(u64, wire::Step)>,
+    /// True when more whole frames follow `frames` in the journal.
+    pub more: bool,
+    /// True when the newest segment ended with an unskipped torn frame
+    /// (a write still under way).
+    pub torn_incomplete: bool,
+    /// Furthest byte offset seen in the journal during this read.
+    pub seen: u64,
+    /// Any I/O error encountered while reading the journal.
+    pub error: Option<String>,
 }
 
 impl Input {
@@ -341,6 +373,7 @@ impl Input {
             Input::ShellSession { .. } => "ShellSession",
             Input::LinkCarried { .. } => "LinkCarried",
             Input::WorkspaceEnvironment { .. } => "WorkspaceEnvironment",
+            Input::JournalFrames { .. } => "JournalFrames",
         }
     }
 }
@@ -430,6 +463,26 @@ pub enum Output {
     /// for the move lands in a step the new segment records.
     Checkpoint {
         state: Vec<u8>,
+    },
+    /// Read up to `INGEST_BATCH` frames from `agent`'s journal starting at
+    /// `cursor` off the core thread, checking for a truncated tail when
+    /// `check_rewind` is true, and feed back [`Input::JournalFrames`] with
+    /// the same `read_id`.
+    ReadJournal {
+        agent: AgentId,
+        read_id: u64,
+        cursor: u64,
+        check_rewind: bool,
+    },
+    /// Delete `agent`'s journal segments wholly below `below` (keeping
+    /// `KEPT_SEGMENTS` for dumps) off the core thread.
+    ReclaimJournal {
+        agent: AgentId,
+        below: u64,
+    },
+    /// Drop any cached open journal reader held by the driver for `agent`.
+    CloseJournalReader {
+        agent: AgentId,
     },
     /// The core's word on the channel the shell wanted: the id to open it
     /// under, reported as [`Input::ChannelClosed`] when it closes or never

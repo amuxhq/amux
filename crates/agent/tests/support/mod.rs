@@ -155,7 +155,7 @@ impl Agent {
 
     /// The facts ring's entries, oldest first: every event the
     /// interpreter was fed, as private/facts/ holds them.
-    pub fn facts(&self) -> Vec<serde_json::Value> {
+    pub fn facts(&self) -> Vec<interpret::ring::Entry> {
         let dir = self.dir.join(agent::PRIVATE).join("facts");
         let mut segments: Vec<(u64, PathBuf)> = std::fs::read_dir(&dir)
             .into_iter()
@@ -170,11 +170,8 @@ impl Agent {
         segments
             .into_iter()
             .flat_map(|(_, path)| {
-                std::fs::read_to_string(path)
-                    .unwrap_or_default()
-                    .lines()
-                    .filter_map(|line| serde_json::from_str(line).ok())
-                    .collect::<Vec<_>>()
+                let bytes = std::fs::read(path).unwrap_or_default();
+                core_ring::inputs::<interpret::ring::Entry>(&bytes)
             })
             .collect()
     }
@@ -232,7 +229,7 @@ impl Agent {
             .command
             .unwrap_or_else(|| fake.to_str().unwrap().to_owned());
         let provider_args = setup.provider_args;
-        let mut provider_env: std::collections::HashMap<String, String> = [
+        let mut provider_env: std::collections::BTreeMap<String, String> = [
             (
                 SCRIPT_ENV.to_owned(),
                 script_path.to_str().unwrap().to_owned(),

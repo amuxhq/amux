@@ -1,16 +1,5 @@
 package sh.amux.features
 
-import androidx.compose.foundation.layout.height
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import sh.amux.design.backdrop
-import sh.amux.design.ThumbTarget
-import androidx.compose.foundation.layout.heightIn
-import sh.amux.design.IconSize
-import sh.amux.design.AmuxShapes
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -20,35 +9,33 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -59,144 +46,40 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import sh.amux.design.AmuxShapes
 import sh.amux.design.AmuxTheme
+import sh.amux.design.IconSize
 import sh.amux.design.Space
+import sh.amux.design.ThumbTarget
+import sh.amux.design.backdrop
 import sh.amux.design.thumbTarget
+import sh.amux.values.AskDraft
+import sh.amux.values.AskEvent
+import sh.amux.values.AskMode
+import sh.amux.values.AskViewState
 import sh.amux.values.InlineRun
 import sh.amux.values.OptionView
-import sh.amux.values.QuestionResponse
+import sh.amux.values.QuestionAnswerSummary
 import sh.amux.values.QuestionView
-
-/** Progress kept across navigation for a multi-step question ask. */
-@Immutable
-data class QuestionDraft(
-    val step: Int = 0,
-    val picks: List<Set<Int>> = emptyList(),
-    val others: List<String?> = emptyList(),
-    val highlighted: List<Int?> = emptyList(),
-    val skipped: List<Boolean> = emptyList(),
-    val notes: List<String> = emptyList(),
-    val noting: List<Boolean> = emptyList(),
-    val reviewing: Boolean = false,
-    val replying: Boolean = false,
-    val replyText: String = "",
-) {
-    fun fits(count: Int): Boolean =
-        picks.size == count &&
-            others.size == count &&
-            highlighted.size == count &&
-            skipped.size == count &&
-            notes.size == count &&
-            noting.size == count
-}
+import sh.amux.values.StepAdvance
 
 @Composable
 internal fun QuestionAskSection(
     cardKey: String,
     questions: List<QuestionView>,
-    keptDraft: QuestionDraft?,
-    onDraftChange: (QuestionDraft) -> Unit,
-    onRespond: (List<QuestionResponse>) -> Unit,
-    onReply: (String, List<QuestionResponse>) -> Unit,
+    draft: AskDraft,
+    view: AskViewState,
+    dispatch: (AskEvent) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val qView = view.questions ?: return
     val count = questions.size
-    val initialDraft = remember(cardKey, count) {
-        buildInitialQuestionDraft(count = count, kept = keptDraft)
-    }
-    var step by remember(cardKey) { mutableIntStateOf(initialDraft.step) }
-    var picks by remember(cardKey) { mutableStateOf(initialDraft.picks) }
-    var others by remember(cardKey) { mutableStateOf(initialDraft.others) }
-    var highlighted by remember(cardKey) { mutableStateOf(initialDraft.highlighted) }
-    var skipped by remember(cardKey) { mutableStateOf(initialDraft.skipped) }
-    var notes by remember(cardKey) { mutableStateOf(initialDraft.notes) }
-    var noting by remember(cardKey) { mutableStateOf(initialDraft.noting) }
-    var reviewing by remember(cardKey) { mutableStateOf(initialDraft.reviewing) }
-    var replying by remember(cardKey) { mutableStateOf(initialDraft.replying) }
-    var replyText by remember(cardKey) { mutableStateOf(initialDraft.replyText) }
+    val replying = view.mode == AskMode.ReplyInstead
+    val reviewing = qView.reviewing
+    val step = qView.step
 
     BackHandler(enabled = replying || reviewing || step > 0) {
-        when {
-            replying -> replying = false
-            reviewing -> {
-                reviewing = false
-                step = (count - 1).coerceAtLeast(0)
-            }
-            step > 0 -> step -= 1
-        }
-    }
-
-    LaunchedEffect(step, picks, others, highlighted, skipped, notes, noting, reviewing, replying, replyText) {
-        onDraftChange(
-            QuestionDraft(
-                step = step,
-                picks = picks,
-                others = others,
-                highlighted = highlighted,
-                skipped = skipped,
-                notes = notes,
-                noting = noting,
-                reviewing = reviewing,
-                replying = replying,
-                replyText = replyText,
-            ),
-        )
-    }
-
-    fun answered(index: Int): Boolean {
-        if (index !in picks.indices) return false
-        return picks[index].isNotEmpty() || others[index]?.isNotBlank() == true
-    }
-
-    fun decided(index: Int): Boolean =
-        answered(index) || (index in skipped.indices && skipped[index])
-
-    fun buildResponses(
-        currentPicks: List<Set<Int>> = picks,
-        currentOthers: List<String?> = others,
-        currentNotes: List<String> = notes,
-    ): List<QuestionResponse> = questions.indices.map { index ->
-        val note = currentNotes.getOrElse(index) { "" }.trim()
-        val other = currentOthers.getOrNull(index)?.takeIf { it.isNotBlank() }
-        val pickedList = if (other != null && !questions[index].multiSelect) {
-            emptyList()
-        } else {
-            currentPicks.getOrElse(index) { emptySet() }.sorted()
-        }
-        QuestionResponse(
-            note = note.ifEmpty { null },
-            other = other,
-            picked = pickedList,
-        )
-    }
-
-    val hasPreviews = remember(questions) {
-        questions.any { q -> q.options.any { it.preview.isNotEmpty() } }
-    }
-    val tapAnswers = count == 1 && !questions[0].multiSelect && !hasPreviews && noting.firstOrNull() != true
-
-    fun advanceFrom(index: Int) {
-        if (!answered(index)) return
-        when {
-            count == 1 -> onRespond(buildResponses())
-            index + 1 < count -> step = index + 1
-            else -> reviewing = true
-        }
-    }
-
-    fun skipAt(index: Int) {
-        if (index !in skipped.indices) return
-        val nextPicks = picks.toMutableList().apply { this[index] = emptySet() }
-        val nextOthers = others.toMutableList().apply { this[index] = null }
-        val nextSkipped = skipped.toMutableList().apply { this[index] = true }
-        picks = nextPicks
-        others = nextOthers
-        skipped = nextSkipped
-        when {
-            count == 1 -> onRespond(buildResponses(currentPicks = nextPicks, currentOthers = nextOthers))
-            index + 1 < count -> step = index + 1
-            else -> reviewing = true
-        }
+        dispatch(AskEvent.StepBack)
     }
 
     val colors = AmuxTheme.colors
@@ -217,7 +100,7 @@ internal fun QuestionAskSection(
                     modifier = Modifier.weight(1f),
                 )
                 TextButton(
-                    onClick = { replying = false },
+                    onClick = { dispatch(AskEvent.CloseReply) },
                     modifier = Modifier.testTag(AskReviewTags.ASK_REPLY_BACK),
                 ) {
                     Text(
@@ -228,8 +111,8 @@ internal fun QuestionAskSection(
                 }
             }
             AmuxField(
-                value = replyText,
-                onValueChange = { replyText = it },
+                value = draft.reply,
+                onValueChange = { dispatch(AskEvent.SetReply(it)) },
                 singleLine = false,
                 minLines = 2,
                 maxLines = 5,
@@ -242,12 +125,12 @@ internal fun QuestionAskSection(
                 label = stringResource(R.string.ask_question_reply_send),
                 kind = ActionButtonKind.Primary,
                 fillWidth = true,
-                enabled = replyText.trim().isNotEmpty(),
-                onClick = { onReply(replyText, buildResponses()) },
+                enabled = view.canSendReply,
+                onClick = { dispatch(AskEvent.SendReply) },
                 modifier = Modifier.testTag(AskReviewTags.ASK_REPLY_SEND),
             )
         } else {
-            if (count > 1) {
+            if (qView.showSteps) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -258,14 +141,12 @@ internal fun QuestionAskSection(
                         val title = q.header.ifEmpty {
                             stringResource(R.string.ask_question_step_number, index + 1)
                         }
+                        val stepState = qView.steps.getOrNull(index)
                         QuestionStepChip(
                             title = title,
                             current = !reviewing && step == index,
-                            done = decided(index),
-                            onClick = {
-                                reviewing = false
-                                step = index
-                            },
+                            done = stepState?.decided == true,
+                            onClick = { dispatch(AskEvent.GoToStep(index)) },
                             modifier = Modifier.testTag(AskReviewTags.askStep(index)),
                         )
                     }
@@ -273,7 +154,7 @@ internal fun QuestionAskSection(
                         title = stringResource(R.string.ask_question_review_step),
                         current = reviewing,
                         done = false,
-                        onClick = { reviewing = true },
+                        onClick = { dispatch(AskEvent.GoToReview) },
                         modifier = Modifier.testTag(AskReviewTags.ASK_STEP_REVIEW),
                     )
                 }
@@ -288,26 +169,23 @@ internal fun QuestionAskSection(
                     verticalArrangement = Arrangement.spacedBy(Space.s),
                 ) {
                     questions.forEachIndexed { index, q ->
-                        val summary = questionSummaryText(
-                            question = q,
-                            picked = picks.getOrElse(index) { emptySet() },
-                            other = others.getOrNull(index),
-                            isSkipped = skipped.getOrElse(index) { false },
-                        )
+                        val stepState = qView.steps.getOrNull(index)
+                        val summary = summaryText(stepState?.summary ?: QuestionAnswerSummary.Unanswered)
                         val heading = if (q.header.isEmpty()) {
                             q.questionRuns.plainText()
                         } else {
                             "${q.header} · ${q.questionRuns.plainText()}"
                         }
-                        val noteText = notes.getOrElse(index) { "" }.trim()
+                        val noteText = draft.questions.getOrNull(index)?.note?.trim().orEmpty()
+                        val decided = stepState?.decided == true
+                        val answered = stepState?.answered == true
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(AmuxTheme.metrics.controlRadius))
                                 .background(colors.sunken)
                                 .clickable(role = Role.Button) {
-                                    reviewing = false
-                                    step = index
+                                    dispatch(AskEvent.GoToStep(index))
                                 }
                                 .heightIn(min = ThumbTarget.MinSize)
                                 .padding(horizontal = Space.m, vertical = Space.s)
@@ -315,8 +193,8 @@ internal fun QuestionAskSection(
                                 // clients report it; the summary says it aloud.
                                 .semantics {
                                     reportedValue = when {
-                                        answered(index) -> "answered"
-                                        decided(index) -> "skipped"
+                                        answered -> "answered"
+                                        decided -> "skipped"
                                         else -> "open"
                                     }
                                 }
@@ -333,7 +211,7 @@ internal fun QuestionAskSection(
                             Text(
                                 text = summary,
                                 style = AmuxTheme.typography.bodyEmphasis,
-                                color = if (decided(index)) colors.ink else colors.accent,
+                                color = if (decided) colors.ink else colors.accent,
                             )
                             if (noteText.isNotEmpty()) {
                                 Text(
@@ -352,13 +230,16 @@ internal fun QuestionAskSection(
                     label = stringResource(R.string.ask_question_send_answers),
                     kind = ActionButtonKind.Primary,
                     fillWidth = true,
-                    enabled = questions.indices.all(::decided),
-                    onClick = { onRespond(buildResponses()) },
+                    enabled = qView.canSendAll,
+                    onClick = { dispatch(AskEvent.SubmitQuestions) },
                     modifier = Modifier.testTag(AskReviewTags.ASK_SEND),
                 )
             } else if (step in questions.indices) {
                 val index = step
                 val currentQuestion = questions[index]
+                val stepState = qView.steps.getOrNull(index)
+                val item = draft.questions.getOrNull(index)
+                val pickedSet = item?.picked?.toSet().orEmpty()
                 val bodyScrollState = key(cardKey, index) { rememberScrollState() }
 
                 Column(
@@ -375,15 +256,8 @@ internal fun QuestionAskSection(
                         modifier = Modifier.testTag(AskReviewTags.ASK_QUESTION),
                     )
 
-                    val previewOptionIndex = run {
-                        val hi = highlighted.getOrNull(index)
-                        if (hi != null && hi in currentQuestion.options.indices && currentQuestion.options[hi].preview.isNotEmpty()) {
-                            hi
-                        } else {
-                            currentQuestion.options.indexOfFirst { it.preview.isNotEmpty() }.takeIf { it >= 0 }
-                        }
-                    }
-                    if (previewOptionIndex != null) {
+                    val previewOptionIndex = stepState?.previewOption
+                    if (previewOptionIndex != null && previewOptionIndex in currentQuestion.options.indices) {
                         val option = currentQuestion.options[previewOptionIndex]
                         Column(
                             modifier = Modifier
@@ -405,57 +279,33 @@ internal fun QuestionAskSection(
                         verticalArrangement = Arrangement.spacedBy(Space.s),
                     ) {
                         currentQuestion.options.forEachIndexed { position, option ->
-                            val isSelected = position in picks.getOrElse(index) { emptySet() }
+                            val isSelected = position in pickedSet
                             QuestionOptionRow(
                                 option = option,
                                 multi = currentQuestion.multiSelect,
                                 isSelected = isSelected,
                                 onClick = {
-                                    val nextSkipped = skipped.toMutableList().apply { this[index] = false }
-                                    val nextHighlighted = highlighted.toMutableList().apply { this[index] = position }
-                                    skipped = nextSkipped
-                                    highlighted = nextHighlighted
-                                    if (currentQuestion.multiSelect) {
-                                        val nextPicks = picks.toMutableList()
-                                        val currentSet = nextPicks[index]
-                                        nextPicks[index] = if (position in currentSet) currentSet - position else currentSet + position
-                                        picks = nextPicks
-                                    } else {
-                                        val nextOthers = others.toMutableList().apply { this[index] = null }
-                                        val nextPicks = picks.toMutableList().apply { this[index] = setOf(position) }
-                                        others = nextOthers
-                                        picks = nextPicks
-                                        if (tapAnswers) {
-                                            onRespond(buildResponses(currentPicks = nextPicks, currentOthers = nextOthers))
-                                        } else if (!hasPreviews && !noting.getOrElse(index) { false }) {
-                                            if (count == 1) {
-                                                onRespond(buildResponses(currentPicks = nextPicks, currentOthers = nextOthers))
-                                            } else if (index + 1 < count) {
-                                                step = index + 1
-                                            } else {
-                                                reviewing = true
-                                            }
-                                        }
-                                    }
+                                    dispatch(
+                                        AskEvent.ToggleOption(
+                                            question = index,
+                                            option = position,
+                                            autoAdvance = true,
+                                            advance = StepAdvance.Sequential,
+                                        ),
+                                    )
                                 },
                                 modifier = Modifier.testTag(AskReviewTags.askOption(position)),
                             )
                         }
 
                         if (currentQuestion.allowOther) {
-                            val otherValue = others.getOrNull(index)
+                            val otherValue = item?.other
                             if (otherValue != null) {
                                 val otherLabel = stringResource(R.string.ask_question_something_else)
                                 AmuxField(
                                     value = otherValue,
                                     onValueChange = { typed ->
-                                        val nextOthers = others.toMutableList().apply { this[index] = typed }
-                                        val nextSkipped = skipped.toMutableList().apply { this[index] = false }
-                                        others = nextOthers
-                                        skipped = nextSkipped
-                                        if (!currentQuestion.multiSelect) {
-                                            picks = picks.toMutableList().apply { this[index] = emptySet() }
-                                        }
+                                        dispatch(AskEvent.SetOther(question = index, text = typed))
                                     },
                                     placeholder = otherLabel,
                                     visualTransformation = if (currentQuestion.secret) {
@@ -492,24 +342,19 @@ internal fun QuestionAskSection(
                                     multi = currentQuestion.multiSelect,
                                     isSelected = false,
                                     quiet = true,
-                                    onClick = {
-                                        others = others.toMutableList().apply { this[index] = "" }
-                                        if (!currentQuestion.multiSelect) {
-                                            picks = picks.toMutableList().apply { this[index] = emptySet() }
-                                        }
-                                    },
+                                    onClick = { dispatch(AskEvent.OpenOther(question = index)) },
                                     modifier = Modifier.testTag(AskReviewTags.ASK_OPTION_OTHER),
                                 )
                             }
                         }
                     }
 
-                    if (noting.getOrElse(index) { false }) {
+                    if (item?.noteOpen == true) {
                         val notePlaceholder = stringResource(R.string.ask_question_note_placeholder)
                         AmuxField(
-                            value = notes.getOrElse(index) { "" },
+                            value = item.note,
                             onValueChange = { typed ->
-                                notes = notes.toMutableList().apply { this[index] = typed }
+                                dispatch(AskEvent.SetQuestionNote(question = index, text = typed))
                             },
                             placeholder = notePlaceholder,
                             singleLine = false,
@@ -522,9 +367,7 @@ internal fun QuestionAskSection(
                         )
                     } else {
                         TextButton(
-                            onClick = {
-                                noting = noting.toMutableList().apply { this[index] = true }
-                            },
+                            onClick = { dispatch(AskEvent.OpenQuestionNote(question = index)) },
                             // Clear of the buttons below, so the two
                             // targets don't overlap.
                             modifier = Modifier
@@ -541,8 +384,8 @@ internal fun QuestionAskSection(
                     }
                 }
 
-                val isTypingOther = others.getOrNull(index) != null
-                val selectedCount = picks.getOrElse(index) { emptySet() }.size
+                val isTypingOther = item?.other != null
+                val selectedCount = pickedSet.size
                 val singleQuestion = count == 1
                 val nextLabel = when {
                     currentQuestion.multiSelect && selectedCount > 0 -> stringResource(
@@ -554,14 +397,22 @@ internal fun QuestionAskSection(
                 }
 
                 AskButtonPair(
-                    primary = if (!tapAnswers || isTypingOther) {
+                    primary = if (!qView.tapAnswers || isTypingOther) {
                         {
                             AmuxActionButton(
                                 label = nextLabel,
                                 kind = ActionButtonKind.Primary,
                                 fillWidth = true,
-                                enabled = answered(index),
-                                onClick = { advanceFrom(index) },
+                                enabled = stepState?.canAdvance == true,
+                                onClick = {
+                                    dispatch(
+                                        AskEvent.AdvanceQuestion(
+                                            question = index,
+                                            allowEmptyMulti = false,
+                                            advance = StepAdvance.Sequential,
+                                        ),
+                                    )
+                                },
                                 modifier = Modifier.testTag(AskReviewTags.ASK_NEXT),
                             )
                         }
@@ -573,7 +424,14 @@ internal fun QuestionAskSection(
                             label = stringResource(R.string.ask_question_skip),
                             kind = ActionButtonKind.Outline,
                             fillWidth = true,
-                            onClick = { skipAt(index) },
+                            onClick = {
+                                dispatch(
+                                    AskEvent.SkipQuestion(
+                                        question = index,
+                                        advance = StepAdvance.Sequential,
+                                    ),
+                                )
+                            },
                             modifier = Modifier.testTag(AskReviewTags.ASK_SKIP),
                         )
                     },
@@ -581,7 +439,7 @@ internal fun QuestionAskSection(
             }
 
             TextButton(
-                onClick = { replying = true },
+                onClick = { dispatch(AskEvent.OpenReply) },
                 modifier = Modifier.testTag(AskReviewTags.ASK_REPLY_LINK),
                 contentPadding = PaddingValues(horizontal = Space.xs, vertical = Space.xs),
             ) {
@@ -595,46 +453,17 @@ internal fun QuestionAskSection(
     }
 }
 
-private fun buildInitialQuestionDraft(
-    count: Int,
-    kept: QuestionDraft?,
-): QuestionDraft {
-    if (kept != null && kept.fits(count)) return kept
-    return QuestionDraft(
-        step = 0,
-        picks = List(count) { emptySet() },
-        others = List(count) { null },
-        highlighted = List(count) { null },
-        skipped = List(count) { false },
-        notes = List(count) { "" },
-        noting = List(count) { false },
-        reviewing = false,
-        replying = false,
-        replyText = "",
-    )
-}
-
 @Composable
-private fun questionSummaryText(
-    question: QuestionView,
-    picked: Set<Int>,
-    other: String?,
-    isSkipped: Boolean,
-): String {
-    val parts = picked.sorted().mapNotNull { pos ->
-        question.options.getOrNull(pos)?.let { it.labelRuns.plainText() }
-    }.toMutableList()
-    if (!other.isNullOrBlank()) {
-        parts += if (question.secret) {
-            stringResource(R.string.ask_question_answered_hidden)
-        } else {
-            "\u201C$other\u201D"
+private fun summaryText(summary: QuestionAnswerSummary): String = when (summary) {
+    QuestionAnswerSummary.Unanswered -> stringResource(R.string.ask_question_not_answered)
+    QuestionAnswerSummary.Skipped -> stringResource(R.string.ask_question_skipped)
+    QuestionAnswerSummary.SecretAnswered -> stringResource(R.string.ask_question_answered_hidden)
+    is QuestionAnswerSummary.Answered -> {
+        val parts = summary.labels.toMutableList()
+        if (!summary.other.isNullOrBlank()) {
+            parts += "\u201C${summary.other}\u201D"
         }
-    }
-    return when {
-        parts.isNotEmpty() -> parts.joinToString(", ")
-        isSkipped -> stringResource(R.string.ask_question_skipped)
-        else -> stringResource(R.string.ask_question_not_answered)
+        parts.joinToString(", ")
     }
 }
 

@@ -97,7 +97,8 @@ import sh.amux.values.RowKind
 import sh.amux.values.Markdown
 import sh.amux.values.ProsePart
 import sh.amux.values.SendState
-import sh.amux.words.AgentStanding
+import sh.amux.values.AgentStanding
+import sh.amux.words.words
 import sh.amux.words.ChatWords
 import sh.amux.words.OpenableLink
 import sh.amux.words.RailJoin
@@ -264,7 +265,11 @@ private fun PlacedRow(
             is Placement.Under -> {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     RunHeaderLine(
-                        words = ChatWords.run(row.run, counts = placement.counts),
+                        words = if (placement.clauses.isNotEmpty()) {
+                            ChatWords.run(placement.clauses)
+                        } else {
+                            ChatWords.run(row.run, counts = placement.counts)
+                        },
                         open = placement.open,
                         rail = RailJoin(continues = true),
                         onToggleRun = { callbacks.onToggleRun(row.id) },
@@ -286,7 +291,11 @@ private fun PlacedRow(
             is Placement.Folded -> {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     RunHeaderLine(
-                        words = ChatWords.run(row.run, counts = placement.counts),
+                        words = if (placement.clauses.isNotEmpty()) {
+                            ChatWords.run(placement.clauses)
+                        } else {
+                            ChatWords.run(row.run, counts = placement.counts)
+                        },
                         open = false,
                         rail = if (placement.kept) RailJoin(continues = true) else rail,
                         onToggleRun = { callbacks.onToggleRun(row.id) },

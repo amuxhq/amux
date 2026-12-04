@@ -13,7 +13,6 @@ use std::time::{Duration, SystemTime};
 
 use daemon_core::{AttemptId, Input, RelayCarriers, RelayOutcome};
 use futures_util::FutureExt;
-use link_layer::ProfileCore as _;
 use link_layer::auth::cloud::{
     CloudError, CloudRoutingConnectionDetails, fetch_routing_connection_details,
 };

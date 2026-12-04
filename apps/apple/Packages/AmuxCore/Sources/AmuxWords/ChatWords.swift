@@ -71,42 +71,86 @@ public enum ChatWords {
 
     // MARK: - Rows
 
-    /// "Read 3 files, edited 2 files, ran 4 commands": what a run's steps
-    /// did, in the terminal's words and order, with "+" on each count when
-    /// the run continues below what this phone holds, and with no numbers
-    /// ("Read files, ran commands") when the running turn's unread earlier
-    /// work cuts it, since nothing says how many of its steps sit there.
+    /// Formats Rust-ordered `RunClause`s into a localized run summary.
+    public static func run(clauses: [RunClause]) -> String {
+        let parts = clauses.map(runClause)
+        let words = parts.joined(separator: ", ")
+        return words.prefix(1).uppercased() + words.dropFirst()
+    }
+
+    private static func runClause(_ clause: RunClause) -> String {
+        switch (clause.kind, clause.count) {
+        case (.reads, .uncounted): String(localized: "read files")
+        case (.reads, .atLeast(let n)): String(localized: "read \(n)+ files")
+        case (.reads, .exact(1)): String(localized: "read 1 file")
+        case (.reads, .exact(let n)): String(localized: "read \(n) files")
+        case (.edits, .uncounted): String(localized: "edited files")
+        case (.edits, .atLeast(let n)): String(localized: "edited \(n)+ files")
+        case (.edits, .exact(1)): String(localized: "edited 1 file")
+        case (.edits, .exact(let n)): String(localized: "edited \(n) files")
+        case (.commands, .uncounted): String(localized: "ran commands")
+        case (.commands, .atLeast(let n)): String(localized: "ran \(n)+ commands")
+        case (.commands, .exact(1)): String(localized: "ran 1 command")
+        case (.commands, .exact(let n)): String(localized: "ran \(n) commands")
+        case (.searches, .uncounted): String(localized: "searched")
+        case (.searches, .atLeast(let n)): String(localized: "searched \(n)+ times")
+        case (.searches, .exact(1)): String(localized: "searched once")
+        case (.searches, .exact(let n)): String(localized: "searched \(n) times")
+        case (.lists, .uncounted): String(localized: "listed folders")
+        case (.lists, .atLeast(let n)): String(localized: "listed \(n)+ folders")
+        case (.lists, .exact(1)): String(localized: "listed 1 folder")
+        case (.lists, .exact(let n)): String(localized: "listed \(n) folders")
+        case (.fetches, .uncounted): String(localized: "fetched pages")
+        case (.fetches, .atLeast(let n)): String(localized: "fetched \(n)+ pages")
+        case (.fetches, .exact(1)): String(localized: "fetched 1 page")
+        case (.fetches, .exact(let n)): String(localized: "fetched \(n) pages")
+        case (.otherTools, .uncounted): String(localized: "used tools")
+        case (.otherTools, .atLeast(let n)): String(localized: "used \(n)+ tools")
+        case (.otherTools, .exact(1)): String(localized: "used 1 tool")
+        case (.otherTools, .exact(let n)): String(localized: "used \(n) tools")
+        case (.subagents, .uncounted): String(localized: "started subagents")
+        case (.subagents, .atLeast(let n)): String(localized: "started \(n)+ subagents")
+        case (.subagents, .exact(1)): String(localized: "started 1 subagent")
+        case (.subagents, .exact(let n)): String(localized: "started \(n) subagents")
+        case (.denied, .uncounted): String(localized: "denied steps")
+        case (.denied, .atLeast(let n)): String(localized: "denied \(n)+ steps")
+        case (.denied, .exact(1)): String(localized: "denied 1 step")
+        case (.denied, .exact(let n)): String(localized: "denied \(n) steps")
+        case (.steps, .uncounted): String(localized: "took steps")
+        case (.steps, .atLeast(let n)): String(localized: "took \(n)+ steps")
+        case (.steps, .exact(1)): String(localized: "took 1 step")
+        case (.steps, .exact(let n)): String(localized: "took \(n) steps")
+        }
+    }
+
+    /// "Read 3 files, edited 2 files, ran 4 commands": fallback for callers
+    /// that hold a `Run` and `RunCounts` directly without pre-computed clauses.
     public static func run(_ run: Run, counts: RunCounts?) -> String {
-        let plus = run.openBelow ? "+" : ""
         let counts = counts ?? RunCounts(
             commands: 0, edits: 0, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0,
             denied: 0)
-        // "1+ files": a count that is a floor may be more than one.
-        func part(_ count: UInt32, _ verb: String, _ one: String, _ many: String) -> String? {
-            guard count > 0 else { return nil }
-            if run.gapBelow { return "\(verb) \(many)" }
-            let noun = count == 1 && !run.openBelow ? one : many
-            return "\(verb) \(count)\(plus) \(noun)"
+        func count(_ n: UInt32) -> RunCount {
+            if run.gapBelow { return .uncounted }
+            return run.openBelow ? .atLeast(n) : .exact(n)
         }
-        let searches = run.gapBelow
-            ? (counts.searches > 0 ? "searched" : nil)
-            : counts.searches == 1 && !run.openBelow
-            ? "searched once" : part(counts.searches, "searched", "time", "times")
-        let parts: [String] = [
-            part(counts.reads, "read", "file", "files"),
-            part(counts.edits, "edited", "file", "files"),
-            part(counts.commands, "ran", "command", "commands"),
-            searches,
-            part(counts.lists, "listed", "folder", "folders"),
-            part(counts.fetches, "fetched", "page", "pages"),
-            part(counts.other, "used", "tool", "tools"),
-            part(counts.subagents, "started", "subagent", "subagents"),
-            part(counts.denied, "denied", "step", "steps"),
-        ].compactMap { $0 }
-        let words = parts.isEmpty
-            ? part(run.steps, "took", "step", "steps") ?? ""
-            : parts.joined(separator: ", ")
-        return words.prefix(1).uppercased() + words.dropFirst()
+        let pairs: [(UInt32, RunClauseKind)] = [
+            (counts.reads, .reads),
+            (counts.edits, .edits),
+            (counts.commands, .commands),
+            (counts.searches, .searches),
+            (counts.lists, .lists),
+            (counts.fetches, .fetches),
+            (counts.other, .otherTools),
+            (counts.subagents, .subagents),
+            (counts.denied, .denied),
+        ]
+        var clauses = pairs.compactMap { n, kind -> RunClause? in
+            n > 0 ? RunClause(kind: kind, count: count(n)) : nil
+        }
+        if clauses.isEmpty && run.steps > 0 {
+            clauses.append(RunClause(kind: .steps, count: count(run.steps)))
+        }
+        return Self.run(clauses: clauses)
     }
 
     /// What the agent said a command is for, as it wrote it; nil when it
@@ -907,15 +951,14 @@ public enum ChatWords {
         String(localized: "\(count) in background")
     }
 
-    /// "5-hour limit reached · resets 23:24": the window of a usage limit
-    /// that has been reached, the fullest one whose use is known when the
-    /// provider does not say which. Sending stays open: the provider may still take a prompt.
+    /// "5-hour limit reached · resets 23:24": formats Rust's pre-selected
+    /// `LimitNotice` without duplicating window precedence.
     public static func limitReached(_ usage: UsageView, now: Date) -> String {
-        let window = usage.windows.first { $0.state == .blocked }
-            ?? usage.windows.compactMap { window in window.usedPercent.map { (window, $0) } }.max { $0.1 < $1.1 }?.0
-        guard let window else { return String(localized: "Usage limit reached") }
-        let reached = String(localized: "\(usageLabel(window.label)) reached")
-        guard let at = window.resetsAtMs, Date(milliseconds: at) > now else { return reached }
+        guard let notice = usage.limitNotice, let label = notice.label else {
+            return String(localized: "Usage limit reached")
+        }
+        let reached = String(localized: "\(usageLabel(label)) reached")
+        guard let at = notice.resetsAtMs, Date(milliseconds: at) > now else { return reached }
         return String(localized: "\(reached) · resets \(resets(at, now: now))")
     }
 
@@ -961,17 +1004,78 @@ public enum ChatWords {
         }
     }
 
-    /// What closing an agent cuts short, as the close confirm says it:
-    /// "desk-1 is working and has 2 background jobs and 1 subagent." Nil when
-    /// closing cuts nothing under way.
+    /// What closing an agent cuts short, mapped 1:1 from Rust's closed
+    /// `SettleCuts` enum to whole localized sentences (zero `" and "` glue).
     public static func closeCuts(name: String, _ warning: SettleWarning) -> String? {
-        let turn: Turn = switch warning.turn {
-        case .working?: .working
-        case .needsYou?: .needsYou
-        case nil: .none
+        guard let cuts = warning.cutsSummary else { return nil }
+        return closeCuts(name: name, cuts)
+    }
+
+    /// Formats one `SettleCuts` combination as a whole localized sentence.
+    public static func closeCuts(name: String, _ cuts: SettleCuts) -> String {
+        switch cuts {
+        case .working:
+            String(localized: "\(name) is working.")
+        case .workingAndJobs(let jobs):
+            jobs == 1
+                ? String(localized: "\(name) is working and has 1 background job.")
+                : String(localized: "\(name) is working and has \(jobs) background jobs.")
+        case .workingAndSubagents(let subagents):
+            subagents == 1
+                ? String(localized: "\(name) is working and has 1 subagent.")
+                : String(localized: "\(name) is working and has \(subagents) subagents.")
+        case .workingAndBoth(let jobs, let subagents):
+            switch (jobs == 1, subagents == 1) {
+            case (true, true):
+                String(localized: "\(name) is working and has 1 background job and 1 subagent.")
+            case (true, false):
+                String(localized: "\(name) is working and has 1 background job and \(subagents) subagents.")
+            case (false, true):
+                String(localized: "\(name) is working and has \(jobs) background jobs and 1 subagent.")
+            case (false, false):
+                String(localized: "\(name) is working and has \(jobs) background jobs and \(subagents) subagents.")
+            }
+        case .needsYou:
+            String(localized: "\(name) needs you mid-turn.")
+        case .needsYouAndJobs(let jobs):
+            jobs == 1
+                ? String(localized: "\(name) needs you mid-turn and has 1 background job.")
+                : String(localized: "\(name) needs you mid-turn and has \(jobs) background jobs.")
+        case .needsYouAndSubagents(let subagents):
+            subagents == 1
+                ? String(localized: "\(name) needs you mid-turn and has 1 subagent.")
+                : String(localized: "\(name) needs you mid-turn and has \(subagents) subagents.")
+        case .needsYouAndBoth(let jobs, let subagents):
+            switch (jobs == 1, subagents == 1) {
+            case (true, true):
+                String(localized: "\(name) needs you mid-turn and has 1 background job and 1 subagent.")
+            case (true, false):
+                String(localized: "\(name) needs you mid-turn and has 1 background job and \(subagents) subagents.")
+            case (false, true):
+                String(localized: "\(name) needs you mid-turn and has \(jobs) background jobs and 1 subagent.")
+            case (false, false):
+                String(localized: "\(name) needs you mid-turn and has \(jobs) background jobs and \(subagents) subagents.")
+            }
+        case .jobs(let jobs):
+            jobs == 1
+                ? String(localized: "\(name) has 1 background job.")
+                : String(localized: "\(name) has \(jobs) background jobs.")
+        case .subagents(let subagents):
+            subagents == 1
+                ? String(localized: "\(name) has 1 subagent.")
+                : String(localized: "\(name) has \(subagents) subagents.")
+        case .jobsAndSubagents(let jobs, let subagents):
+            switch (jobs == 1, subagents == 1) {
+            case (true, true):
+                String(localized: "\(name) has 1 background job and 1 subagent.")
+            case (true, false):
+                String(localized: "\(name) has 1 background job and \(subagents) subagents.")
+            case (false, true):
+                String(localized: "\(name) has \(jobs) background jobs and 1 subagent.")
+            case (false, false):
+                String(localized: "\(name) has \(jobs) background jobs and \(subagents) subagents.")
+            }
         }
-        return closeCuts(
-            name: name, turn: turn, jobs: Int(warning.backgroundJobs), subAgents: Int(warning.subagents))
     }
 
     /// What settling ends for good, when nothing can reopen the agent's
@@ -980,45 +1084,25 @@ public enum ChatWords {
         warning.endsForGood ? settleEndsForGood(provider: provider) : nil
     }
 
-    /// Whether a turn is under way that a close would cut.
-    private enum Turn { case working, needsYou, none }
-
-    private static func closeCuts(name: String, turn: Turn, jobs: Int, subAgents: Int) -> String? {
-        var held: [String] = []
-        if jobs > 0 {
-            held.append(jobs == 1 ? String(localized: "1 background job") : String(localized: "\(jobs) background jobs"))
-        }
-        if subAgents > 0 {
-            held.append(subAgents == 1 ? String(localized: "1 subagent") : String(localized: "\(subAgents) subagents"))
-        }
-        let has = held.joined(separator: String(localized: " and "))
-        switch turn {
-        case .working:
-            return has.isEmpty
-                ? String(localized: "\(name) is working.")
-                : String(localized: "\(name) is working and has \(has).")
-        case .needsYou:
-            return has.isEmpty
-                ? String(localized: "\(name) needs you mid-turn.")
-                : String(localized: "\(name) needs you mid-turn and has \(has).")
-        case .none:
-            return has.isEmpty ? nil : String(localized: "\(name) has \(has).")
+    /// Formats Rust's pre-resolved `AgentExit` badge (Failed > Settled > Finished > Stopped).
+    public static func exited(_ exit: AgentExit) -> String {
+        switch exit {
+        case .failed(let detail): detail.prefix(1).uppercased() + detail.dropFirst()
+        case .settled: String(localized: "Settled")
+        case .finished: String(localized: "Finished")
+        case .stopped: String(localized: "Stopped")
         }
     }
 
-    /// The exited agent's head in the composer. An agent the person
-    /// settled is said to be settled, which is what they did: that its
-    /// process is not running follows. Why it failed outranks both, since
-    /// that is the one thing the person could not have known, in words
-    /// that name what ended it ("Claude exited: exit code 1"), since nobody
-    /// stopped it.
+    /// The exited agent's head in the composer.
     public static func exited(_ cause: ExitCause, settled: Bool = false) -> String {
-        switch cause {
-        case .failed(let cause): cause.prefix(1).uppercased() + cause.dropFirst()
-        case _ where settled: String(localized: "Settled")
-        case .finished: String(localized: "Finished")
-        case .ended: String(localized: "Stopped")
+        let exit: AgentExit = switch cause {
+        case .failed(let detail): .failed(detail: detail)
+        case _ where settled: .settled
+        case .finished: .finished
+        case .ended: .stopped
         }
+        return exited(exit)
     }
 
     // MARK: - Settings
@@ -1366,7 +1450,7 @@ public enum ChatWords {
 /// The shared settle rule, as the fleet's own `SettleWarning` methods say it.
 extension SettleWarning {
     /// Settling cuts work short: a turn, a background job or a subagent.
-    public var cuts: Bool { turn != nil || backgroundJobs > 0 || subagents > 0 }
+    public var cuts: Bool { cutsSummary != nil }
 
     /// Settling ends the conversation for good: nothing resumes it. A
     /// provider's subagent goes with its parent, so it never loses anything.

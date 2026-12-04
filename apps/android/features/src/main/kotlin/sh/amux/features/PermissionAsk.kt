@@ -40,6 +40,10 @@ import androidx.compose.ui.unit.dp
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
 import sh.amux.values.AskCard
+import sh.amux.values.AskDraft
+import sh.amux.values.AskEvent
+import sh.amux.values.AskMode
+import sh.amux.values.AskViewState
 import sh.amux.values.FilePatch
 import sh.amux.values.FileRow
 import sh.amux.values.PatchLine
@@ -51,21 +55,17 @@ import androidx.compose.ui.text.AnnotatedString
 @Composable
 internal fun PermissionAskSection(
     card: AskCard,
-    noting: Boolean,
-    onNotingChange: (Boolean) -> Unit,
-    note: String,
-    onNoteChange: (String) -> Unit,
-    onAction: (AskAction) -> Unit,
+    draft: AskDraft,
+    view: AskViewState,
+    dispatch: (AskEvent) -> Unit,
     modifier: Modifier = Modifier,
     subject: @Composable () -> Unit,
 ) {
+    val controls = view.permission ?: return
+    val noting = view.mode == AskMode.DenyNote
     BackHandler(enabled = noting) {
-        onNotingChange(false)
+        dispatch(AskEvent.CloseDenyNote)
     }
-
-    val primaryIndex = card.choices.indexOfFirst { it.primary }.takeIf { it >= 0 }
-    val denyIndices = card.choices.indices.filter { card.choices[it].refuses }
-    val scopeIndices = card.choices.indices.filter { it != primaryIndex && it !in denyIndices }
 
     Column(
         modifier = modifier,
@@ -80,17 +80,17 @@ internal fun PermissionAskSection(
         ) {
             subject()
 
-            if (!noting && scopeIndices.isNotEmpty()) {
+            if (!noting && controls.scopes.isNotEmpty()) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(Space.s),
                 ) {
-                    scopeIndices.forEach { index ->
+                    controls.scopes.forEach { index ->
                         val row = ChatWords.scopeRow(card.choices[index])
                         AskScopeChoiceRow(
                             title = row.title,
                             detail = row.detail,
-                            onClick = { onAction(AskAction.Choose(index, null, askKey = card.key)) },
+                            onClick = { dispatch(AskEvent.Choose(index)) },
                             modifier = Modifier.testTag(AskReviewTags.askChoice(index)),
                         )
                     }
@@ -98,37 +98,36 @@ internal fun PermissionAskSection(
             }
         }
 
-        if (noting) {
+        val denyView = view.denyNote
+        if (noting && denyView != null) {
             NoteStepSection(
                 card = card,
-                denyIndices = denyIndices,
-                note = note,
-                onNoteChange = onNoteChange,
-                onBack = { onNotingChange(false) },
-                onChoose = { index, text -> onAction(AskAction.Choose(index, text, askKey = card.key)) },
+                denyView = denyView,
+                note = draft.note,
+                dispatch = dispatch,
             )
         } else {
-            val firstDeny = denyIndices.firstOrNull()
+            val firstDeny = controls.denies.firstOrNull()
             AskButtonPair(
-                primary = primaryIndex?.let { idx ->
+                primary = controls.primary?.let { idx ->
                     {
                         AmuxActionButton(
                             label = ChatWords.button(card.choices[idx]),
                             kind = ActionButtonKind.Primary,
                             fillWidth = true,
-                            onClick = { onAction(AskAction.Choose(idx, null, askKey = card.key)) },
+                            onClick = { dispatch(AskEvent.Choose(idx)) },
                             modifier = Modifier.testTag(AskReviewTags.askChoice(idx)),
                         )
                     }
                 },
                 secondary = firstDeny?.let { idx ->
-                    if (denyIndices.size == 1 && !card.choices[idx].takesNote) {
+                    if (!controls.denyOpensStep) {
                         {
                             AmuxActionButton(
                                 label = ChatWords.button(card.choices[idx]),
                                 kind = ActionButtonKind.Outline,
                                 fillWidth = true,
-                                onClick = { onAction(AskAction.Choose(idx, null, askKey = card.key)) },
+                                onClick = { dispatch(AskEvent.Choose(idx)) },
                                 modifier = Modifier.testTag(AskReviewTags.askChoice(idx)),
                             )
                         }
@@ -138,7 +137,7 @@ internal fun PermissionAskSection(
                                 label = stringResource(R.string.ask_deny_ellipsis),
                                 kind = ActionButtonKind.Outline,
                                 fillWidth = true,
-                                onClick = { onNotingChange(true) },
+                                onClick = { dispatch(AskEvent.OpenDenyNote) },
                                 modifier = Modifier.testTag(AskReviewTags.ASK_DENY),
                             )
                         }

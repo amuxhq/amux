@@ -4,7 +4,6 @@ import sh.amux.values.CallPhase
 import sh.amux.values.Draft
 import sh.amux.values.DraftAttachment
 import sh.amux.values.DraftPart
-import sh.amux.values.QuestionResponse
 import sh.amux.values.Row
 import sh.amux.values.RowKind
 import sh.amux.values.Segment
@@ -214,51 +213,6 @@ data class DictationState(
     fun stop(): DictationState = DictationState(phase = Phase.Idle)
 
     fun failed(): DictationState = DictationState(phase = Phase.Unavailable)
-}
-
-/**
- * A question card part way through: where it stands, what is picked, typed,
- * skipped and noted per question, and a reply being written.
- */
-data class QuestionDraft(
-    val step: Int = 0,
-    val picks: List<Set<Int>>,
-    val others: List<String?>,
-    val highlighted: List<Int?>,
-    val skipped: List<Boolean> = List(picks.size) { false },
-    val notes: List<String> = List(picks.size) { "" },
-    val noting: List<Boolean> = List(picks.size) { false },
-    val reviewing: Boolean = false,
-    val replying: Boolean = false,
-    val reply: String = "",
-) {
-    /** Whether this draft was kept for a card with [count] questions. */
-    fun fits(count: Int): Boolean =
-        picks.size == count &&
-            others.size == count &&
-            highlighted.size == count &&
-            skipped.size == count &&
-            notes.size == count &&
-            noting.size == count
-
-    /**
-     * Encodes each question's picks, typed "Something else" words, skip state,
-     * and optional note into [QuestionResponse] entries in question order.
-     */
-    fun toResponses(): List<QuestionResponse> = picks.indices.map { i ->
-        val note = notes.getOrNull(i)?.trim()?.takeIf { it.isNotEmpty() }
-        if (skipped.getOrNull(i) == true) {
-            QuestionResponse(note = note, other = null, picked = emptyList())
-        } else {
-            val chosen = picks[i].sorted()
-            val typedOther = others.getOrNull(i)?.takeIf { it.isNotBlank() }
-            QuestionResponse(
-                note = note,
-                other = typedOther,
-                picked = if (chosen.isNotEmpty() || typedOther == null) chosen else null,
-            )
-        }
-    }
 }
 
 /**

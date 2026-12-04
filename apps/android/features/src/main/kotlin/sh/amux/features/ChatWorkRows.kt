@@ -47,6 +47,7 @@ import sh.amux.values.AgentKey
 import sh.amux.values.CallPhase
 import sh.amux.values.ChildAction
 import sh.amux.values.FileChangeView
+import sh.amux.values.AgentStanding
 import sh.amux.values.FileRow
 import sh.amux.values.GroupState
 import sh.amux.values.OpenedAgent
@@ -56,11 +57,13 @@ import sh.amux.values.SubagentGroup
 import sh.amux.values.TurnClosing
 import sh.amux.values.TurnEnding
 import sh.amux.values.TurnLine
-import sh.amux.words.AgentStanding
 import sh.amux.words.ChatWords
 import sh.amux.words.RailJoin
+import sh.amux.words.agentStandingOf
+import sh.amux.words.live
 import sh.amux.words.subagentGroup
 import sh.amux.words.subagentGroupStanding
+import sh.amux.words.words
 
 @Composable
 internal fun RunHeaderLine(
@@ -312,7 +315,7 @@ internal fun ChildRowView(
     val subject = if (kind.host.isEmpty()) who else stringResource(R.string.chat_row_child_on_host, who, kind.host)
 
     if (opened != null) {
-        val standing = AgentStanding.of(opened.phase)
+        val standing = opened.standing
         GridRow(
             kindTag = "child",
             glyph = if (standing == AgentStanding.NeedsYou) Icons.Outlined.FrontHand else callGlyph(kind.state, Icons.Outlined.PersonAdd),
@@ -362,7 +365,7 @@ internal fun SubagentRowView(
     onToggleExpand: () -> Unit,
     onOpenAgent: (AgentKey) -> Unit,
 ) {
-    val standing = AgentStanding.of(opened = opened, call = kind.state)
+    val standing = agentStandingOf(opened = opened, call = kind.state)
     val verb = stringResource(
         if (kind.continued) R.string.chat_row_subagent_continued else R.string.chat_row_subagent_verb,
     )

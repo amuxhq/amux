@@ -33,7 +33,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::rows::{self, BLOCK, EVICTED, Rows, WeighedTurn};
+use crate::rows::{AgentUpdate, Rows, WeighedTurn};
 use crate::sqlite::entries_floor;
 use crate::{AgentKey, AgentRow, StoreError, TurnEntry};
 
@@ -231,7 +231,7 @@ fn empty_subagent(
     let mut row = row.clone();
     row.complete_from_order = Some(from_order);
     row.exhausted = true;
-    tables.upsert_agent(&row, &rows::update_of(BLOCK))?;
+    tables.upsert_agent(&row, AgentUpdate::Block)?;
     sweep.steps.push(SweepStep::Trimmed {
         agent: row.agent,
         rows: count,
@@ -354,7 +354,7 @@ fn trim_rounds(
         // Own history below the boundary is gone for good; a replica's is
         // still at the origin.
         row.exhausted = own;
-        tables.upsert_agent(&row, &rows::update_of(BLOCK))?;
+        tables.upsert_agent(&row, AgentUpdate::Block)?;
         let after = tables.pool_bytes(own)?;
         sweep.steps.push(SweepStep::Trimmed {
             agent: agent.clone(),
@@ -425,7 +425,7 @@ fn evict_replica(tables: &Rows<'_>, row: &AgentRow) -> Result<(), StoreError> {
     row.exhausted = false;
     row.source_cursor = 0;
     row.source_generation = 0;
-    tables.upsert_agent(&row, &rows::update_of(EVICTED))
+    tables.upsert_agent(&row, AgentUpdate::Evicted)
 }
 
 pub(crate) fn sweep_replicas(

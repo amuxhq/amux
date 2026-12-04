@@ -211,7 +211,7 @@ axis (`target_os = "ios"`, `target_os = "android"`) is a product choice and may 
 `cfg!(windows)` read as a value, such as a default editor or a path separator, rather than as the condition of a
 statement.
 
-`just platform-check` holds both rules ([`build/checks/platform_check.py`](../build/checks/platform_check.py) says
+`just platform-check` holds both rules ([`crates/xtask/src/platform_check.rs`](../crates/xtask/src/platform_check.rs) says
 exactly what it counts, and what it takes for test code and for `cfg!` read as data): no file outside the homes holds
 a conditional, and no test is ignored on Windows. `just premerge` runs it through its Buck2 test
 `//:platform-check`. Every gate out of scope on Windows or only one OS has by nature is counted, and `--list` prints

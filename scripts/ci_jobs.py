@@ -25,6 +25,7 @@ runs: a skipped job must be one that was decided.
 """
 
 import argparse
+import ast
 import json
 import os
 import re
@@ -37,6 +38,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TABLE = ROOT / "build" / "ci-jobs.toml"
 WORKFLOW = ".github/workflows/ci.yml"
 LOCK = "Cargo.lock"
+CRATES_BZL = "build/crates.bzl"
 # The runs on main whose passes count: a push's, and one started by hand.
 EVENTS_THAT_PASS = ("push", "workflow_dispatch")
 # How far back to look for a job's last pass: past this many of main's runs
@@ -201,6 +203,53 @@ def lock_first_party_only(base_text: str | None, head_text: str | None) -> bool:
     return all("source" not in (old.get(key) or new[key]) for key in changed)
 
 
+def _parse_crates_bzl(text: str | None) -> dict[str, dict] | None:
+    """Parse `CRATES = { ... }` from build/crates.bzl as a pure dict literal.
+    Returns None on any unexpected structure so callers fail open to everyone."""
+    if text is None:
+        return None
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return None
+    if len(tree.body) != 1 or not isinstance(tree.body[0], ast.Assign):
+        return None
+    assign = tree.body[0]
+    if len(assign.targets) != 1 or not isinstance(assign.targets[0], ast.Name) or assign.targets[0].id != "CRATES":
+        return None
+    try:
+        value = ast.literal_eval(assign.value)
+    except (ValueError, SyntaxError):
+        return None
+    if not isinstance(value, dict) or not all(isinstance(k, str) and isinstance(v, dict) for k, v in value.items()):
+        return None
+    return value
+
+
+def crates_bzl_changed(base_text: str | None, head_text: str | None) -> list[str] | None:
+    """Diff build/crates.bzl per crate.
+
+    Returns the sorted list of modified crate names when only platform-neutral
+    metadata (`version`, `deps`, `optional`, `dev`) of existing crates changed.
+    Returns `None` (failing open to `everyone`) when crates were added/removed,
+    any platform-conditional `when` table changed (which can alter iOS/macOS/
+    Windows graphs in ways a substring scan cannot safely decide), or the file
+    structure changed.
+    """
+    old = _parse_crates_bzl(base_text)
+    new = _parse_crates_bzl(head_text)
+    if old is None or new is None or set(old.keys()) != set(new.keys()):
+        return None
+    changed: list[str] = []
+    for name in sorted(old):
+        if old[name] == new[name]:
+            continue
+        if old[name].get("when") != new[name].get("when"):
+            return None
+        changed.append(name)
+    return changed
+
+
 def workflow_owners(text: str) -> tuple[dict[int, str | None], dict[str, set[str]]]:
     """For each line of the workflow, the job whose block holds it (None
     outside `jobs:`), and for each job, the jobs that reuse a block of its
@@ -281,12 +330,23 @@ def decide(table: Table, files: list[str], contents: Contents) -> dict[str, tupl
     contained: dict[str, str] = {}
     workflow_hits: set[str] = set()
     looked_up = [f for f in files if any(j.contains and j.contains_in.match(f) for j in table.jobs)]
-    contents.prefetch(looked_up + [f for f in files if f in (LOCK, WORKFLOW)])
+    contents.prefetch(looked_up + [f for f in files if f in (LOCK, CRATES_BZL, WORKFLOW)])
     for path in files:
         if path == LOCK and table.everyone.match(path):
             if lock_first_party_only(contents.read(contents.base, path), contents.read(contents.head, path)):
                 continue
             everyone.append(path)
+            continue
+        if path == CRATES_BZL and table.everyone.match(path):
+            changed = crates_bzl_changed(contents.read(contents.base, path), contents.read(contents.head, path))
+            if changed is None:
+                everyone.append(path)
+                continue
+            for crate in changed:
+                virtual = f"crates/{crate}/Cargo.toml"
+                for job in table.jobs:
+                    if job.paths.match(virtual):
+                        named.setdefault(job.key, f"{path} ({crate})")
             continue
         if path == WORKFLOW:
             touched = workflow_jobs(contents.read(contents.base, path), contents.read(contents.head, path))

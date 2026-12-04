@@ -6,90 +6,112 @@ use std::cell::RefCell;
 use tree_sitter_highlight::{HighlightEvent, Highlighter};
 
 use crate::grammar::{Configured, GrammarId, injected};
-use crate::{Line, Run, TokenKind};
+use crate::{Line, Run, SpanLine, TokenKind, TokenSpan};
 
-/// Lines being assembled from pieces of text, each piece one kind. A line
-/// ends at each `\n` (a `\r` before it is dropped), and code ending in a
-/// newline has no empty line after it, so the lines are those
+/// Lines being assembled as byte ranges into `code`, each piece one kind.
+/// A line ends at each `\n` (a `\r` before it is dropped), and code ending
+/// in a newline has no empty line after it, so the lines are those
 /// [`str::lines`] gives.
-struct Builder {
-    lines: Vec<Line>,
-    current: Line,
+struct SpanBuilder {
+    lines: Vec<SpanLine>,
+    current: SpanLine,
 }
 
-impl Builder {
+impl SpanBuilder {
     fn new() -> Self {
-        Builder {
+        SpanBuilder {
             lines: Vec::new(),
             current: Vec::new(),
         }
     }
 
-    fn push(&mut self, text: &str, kind: TokenKind) {
-        let mut pieces = text.split('\n');
-        if let Some(first) = pieces.next() {
-            self.piece(first, kind);
-        }
-        for piece in pieces {
-            self.end_line();
-            self.piece(piece, kind);
+    fn push(&mut self, code: &str, start: usize, end: usize, kind: TokenKind) {
+        let mut cursor = start;
+        for piece in code[start..end].split('\n') {
+            if cursor > start {
+                self.end_line(code);
+            }
+            let piece_end = cursor + piece.len();
+            self.piece(cursor, piece_end, kind);
+            cursor = piece_end + 1;
         }
     }
 
-    fn piece(&mut self, text: &str, kind: TokenKind) {
-        if text.is_empty() {
+    fn piece(&mut self, start: usize, end: usize, kind: TokenKind) {
+        if start == end {
             return;
         }
         match self.current.last_mut() {
-            Some(last) if last.kind == kind => last.text.push_str(text),
-            _ => self.current.push(Run {
-                text: text.to_owned(),
+            Some(last) if last.kind == kind && last.range.end == start => last.range.end = end,
+            _ => self.current.push(TokenSpan {
+                range: start..end,
                 kind,
             }),
         }
     }
 
-    fn end_line(&mut self) {
+    fn end_line(&mut self, code: &str) {
         if let Some(last) = self.current.last_mut()
-            && last.text.ends_with('\r')
+            && last.range.end > last.range.start
+            && code.as_bytes().get(last.range.end - 1) == Some(&b'\r')
         {
-            last.text.pop();
-            if last.text.is_empty() {
+            last.range.end -= 1;
+            if last.range.is_empty() {
                 self.current.pop();
             }
         }
         self.lines.push(std::mem::take(&mut self.current));
     }
 
-    fn finish(mut self, code: &str) -> Vec<Line> {
+    fn finish(mut self, code: &str) -> Vec<SpanLine> {
         if !code.is_empty() && !code.ends_with('\n') {
-            self.end_line();
+            self.end_line(code);
         }
         self.lines
     }
 }
 
-/// The code in the reading ink, one run a line.
-pub(crate) fn plain(code: &str) -> Vec<Line> {
-    let mut lines = Builder::new();
-    lines.push(code, TokenKind::Plain);
+fn materialize(code: &str, lines: Vec<SpanLine>) -> Vec<Line> {
+    lines
+        .into_iter()
+        .map(|line| {
+            line.into_iter()
+                .map(|span| Run {
+                    text: code[span.range].to_owned(),
+                    kind: span.kind,
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// The code in the reading ink, one span a line.
+pub(crate) fn plain_spans(code: &str) -> Vec<SpanLine> {
+    let mut lines = SpanBuilder::new();
+    lines.push(code, 0, code.len(), TokenKind::Plain);
     lines.finish(code)
 }
 
-/// A unified diff coloured by its lines' prefixes. A file's header lines
-/// come only outside a hunk: inside one, its `@@` header's counts say how
-/// many lines are the hunk's, so a removed `-- comment` and an added `++ x`
-/// are a removed and an added line even though they read `--- ` and
-/// `+++ `. Outside a counted hunk (before the first, after one's lines run
-/// out, or in a hunk written without counts, as agents often write them),
-/// a `---` line followed by a `+++` line names a file's two sides, so both
-/// are headers.
-pub(crate) fn diff(code: &str) -> Vec<Line> {
-    let mut lines = Builder::new();
+/// The code in the reading ink, one run a line.
+pub(crate) fn plain(code: &str) -> Vec<Line> {
+    materialize(code, plain_spans(code))
+}
+
+/// A unified diff coloured by its lines' prefixes, as byte ranges into
+/// `code`. A file's header lines come only outside a hunk: inside one, its
+/// `@@` header's counts say how many lines are the hunk's, so a removed
+/// `-- comment` and an added `++ x` are a removed and an added line even
+/// though they read `--- ` and `+++ `. Outside a counted hunk (before the
+/// first, after one's lines run out, or in a hunk written without counts, as
+/// agents often write them), a `---` line followed by a `+++` line names a
+/// file's two sides, so both are headers.
+pub(crate) fn diff_spans(code: &str) -> Vec<SpanLine> {
+    let mut lines = SpanBuilder::new();
     let source: Vec<&str> = code.split_inclusive('\n').collect();
     // Lines each side of the counted hunk still holds.
     let (mut old_left, mut new_left) = (0u32, 0u32);
     let mut header_follows = false;
+    let mut offset = 0usize;
     for (at, line) in source.iter().enumerate() {
         // No line of a hunk starts `@@` (each starts with its sign or a
         // space), so a hunk header starts a hunk even where the one before
@@ -131,9 +153,16 @@ pub(crate) fn diff(code: &str) -> Vec<Line> {
                 _ => TokenKind::Plain,
             }
         };
-        lines.push(line, kind);
+        let end = offset + line.len();
+        lines.push(code, offset, end, kind);
+        offset = end;
     }
     lines.finish(code)
+}
+
+/// A unified diff coloured by its lines' prefixes.
+pub(crate) fn diff(code: &str) -> Vec<Line> {
+    materialize(code, diff_spans(code))
 }
 
 /// The old and new line counts of a hunk header after its `@@`: `-3,2
@@ -157,21 +186,22 @@ thread_local! {
     static HIGHLIGHTER: RefCell<Highlighter> = RefCell::new(Highlighter::new());
 }
 
-/// The code through `host`'s grammar. `config` finds a built grammar for
-/// the host and for each grammar it injects; the caller has made sure they
-/// are all built. Code the highlighter fails on is drawn plain.
-pub(crate) fn highlighted<'a>(
+/// The code through `host`'s grammar as byte ranges into `code`. `config`
+/// finds a built grammar for the host and for each grammar it injects; the
+/// caller has made sure they are all built. Code the highlighter fails on is
+/// drawn plain.
+pub(crate) fn highlighted_spans<'a>(
     code: &str,
     host: GrammarId,
     config: impl Fn(GrammarId) -> Option<&'a Configured>,
-) -> Vec<Line> {
+) -> Vec<SpanLine> {
     let Some(configured) = config(host) else {
-        return plain(code);
+        return plain_spans(code);
     };
     let kinds = &configured.kinds;
     HIGHLIGHTER.with(|highlighter| {
         let Ok(mut highlighter) = highlighter.try_borrow_mut() else {
-            return plain(code);
+            return plain_spans(code);
         };
         let events =
             highlighter.highlight(&configured.config, code.as_bytes(), None, None, |name| {
@@ -180,9 +210,9 @@ pub(crate) fn highlighted<'a>(
                     .map(|injected| &injected.config)
             });
         let Ok(events) = events else {
-            return plain(code);
+            return plain_spans(code);
         };
-        let mut lines = Builder::new();
+        let mut lines = SpanBuilder::new();
         let mut stack: Vec<TokenKind> = Vec::new();
         for event in events {
             match event {
@@ -194,16 +224,28 @@ pub(crate) fn highlighted<'a>(
                 }
                 Ok(HighlightEvent::Source { start, end }) => {
                     let kind = stack.last().copied().unwrap_or(TokenKind::Plain);
-                    match code.get(start..end) {
-                        Some(text) => lines.push(text, kind),
-                        None => return plain(code),
+                    if code.get(start..end).is_some() {
+                        lines.push(code, start, end, kind);
+                    } else {
+                        return plain_spans(code);
                     }
                 }
-                Err(_) => return plain(code),
+                Err(_) => return plain_spans(code),
             }
         }
         lines.finish(code)
     })
+}
+
+/// The code through `host`'s grammar. `config` finds a built grammar for
+/// the host and for each grammar it injects; the caller has made sure they
+/// are all built. Code the highlighter fails on is drawn plain.
+pub(crate) fn highlighted<'a>(
+    code: &str,
+    host: GrammarId,
+    config: impl Fn(GrammarId) -> Option<&'a Configured>,
+) -> Vec<Line> {
+    materialize(code, highlighted_spans(code, host, config))
 }
 
 #[cfg(test)]
@@ -297,5 +339,30 @@ mod tests {
             runs(&diff("-a\n+b")),
             vec![vec![("-a", Deleted)], vec![("+b", Inserted)]]
         );
+    }
+
+    #[test]
+    fn highlight_spans_now_matches_highlight_now() {
+        let highlighter = crate::Highlighter::new();
+        for (code, lang) in [
+            (
+                "fn main() {\r\n    let x = \"hi\";\r\n}\n",
+                Some(crate::Language::Rust),
+            ),
+            ("-old\n+new\n ctx\n", Some(crate::Language::Diff)),
+            ("plain\r\n\nline\n", None),
+        ] {
+            let owned = highlighter.highlight_now(code, lang);
+            let spans = highlighter.highlight_spans_now(code, lang);
+            let rebuilt: Vec<Vec<(&str, TokenKind)>> = spans
+                .iter()
+                .map(|line| {
+                    line.iter()
+                        .map(|s| (&code[s.range.clone()], s.kind))
+                        .collect()
+                })
+                .collect();
+            assert_eq!(rebuilt, runs(&owned));
+        }
     }
 }

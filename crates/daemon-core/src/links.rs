@@ -1021,7 +1021,7 @@ mod tests {
             },
         );
         let host = Uuid::from_bytes(PEER.0);
-        let held = crate::trust::TrustStore::load(daemon.store());
+        let held = crate::trust::load(daemon.store());
         assert_eq!(
             held.entry(host).map(|entry| &entry.listed),
             Some(&list),

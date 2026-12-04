@@ -21,6 +21,7 @@ mod facts;
 mod grok;
 mod offer;
 mod opening;
+#[cfg(any(test, feature = "golden"))]
 mod recording;
 
 use std::collections::BTreeMap;
@@ -54,14 +55,16 @@ use wire::{
     acp_answer, acp_ask, acp_input, acp_item, ask_item as wire_ask_item,
 };
 
+#[cfg(any(test, feature = "golden"))]
+use crate::FixtureInput;
 use crate::describe::{clip, describe_cause, or_dash};
 use crate::serde_pb::{self, to_hex};
 use crate::shared::{
     AMUX_TOOL_SERVER, EarlyBoundary, agent_message_body, agent_message_key, provider_text,
 };
 use crate::{
-    Checkpoint, Effect, Emit, Event, FixtureInput, Interpreter, ItemDraft, ItemView, Shared,
-    SnapshotView, ask_item, unknown,
+    Checkpoint, Effect, Emit, Event, Interpreter, ItemDraft, ItemView, Shared, SnapshotView,
+    ask_item, unknown,
 };
 
 /// The id the agent process gives its `initialize` request.
@@ -2423,10 +2426,12 @@ impl Interpreter for Acp {
         describe_snapshot(snapshot)
     }
 
+    #[cfg(any(test, feature = "golden"))]
     fn fixture_input(input_id: Vec<u8>, input: &FixtureInput) -> Option<Input> {
         crate::golden::acp_input(input_id, input)
     }
 
+    #[cfg(any(test, feature = "golden"))]
     fn recording(format: &str, bytes: &[u8]) -> Result<Vec<Event>, String> {
         recording::read(format, bytes)
     }

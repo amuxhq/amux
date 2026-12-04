@@ -33,6 +33,7 @@ overnight_cleanup.py
 # Unattended-flight state and its eventual local handoff proof are workspace
 # artifacts, not source inputs.
 .autopilot/
+.claude/
 .handoff
 .handoff/
 

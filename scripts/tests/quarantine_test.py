@@ -106,6 +106,36 @@ class QuarantineScanTest(unittest.TestCase):
         self.assertEqual(entries, [])
         self.assertEqual(violations, [])
 
+    def test_rust_char_literal_quote_and_multiline_sibling_attrs(self):
+        src = textwrap.dedent(
+            """\
+            fn quote_helper(ch: char, b: u8) -> bool {
+                ch == '"' || ch == '\\'' || b == b'"'
+            }
+
+            fn lifetime<'a>(s: &'a str) -> &'a str { s }
+
+            // quarantine:
+            //   since: 2026-12-01
+            //   main: a1b2c3d4
+            //   platforms: linux
+            //   rate: 1/20
+            //   repro: just flaky --load --ignored //crates/node:unit multiline_attr_test 20
+            //   symptom: timing race
+            #[tokio::test(
+                flavor = "multi_thread",
+                worker_threads = 2
+            )]
+            #[ignore = "quarantine: timing race"]
+            #[should_panic(expected = "[")]
+            async fn multiline_attr_test() {}
+            """
+        )
+        entries, violations = q.scan_rust("crates/node/src/lib.rs", src)
+        self.assertEqual(violations, [])
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0].name, "multiline_attr_test")
+
     def test_rust_rejects_bad_metadata_and_orphan_block(self):
         bad = textwrap.dedent(
             """\
@@ -319,6 +349,29 @@ class QuarantineDiffCheckTest(unittest.TestCase):
         self._git("commit", "-am", "quarantine: reach-host")
         self.assertEqual(q.check_diff(self.repo, self.base, "HEAD"), [])
 
+    def test_standalone_rust_quarantine_multiline_rustfmt_passes(self):
+        wrapped = textwrap.dedent(
+            """\
+            // quarantine:
+            //   since: 2026-12-01
+            //   main: a1b2c3d4
+            //   platforms: linux, macos
+            //   rate: 3/50 under --load
+            //   repro: just flaky --load --ignored //crates/node:unit flaky_one 50
+            //   symptom: timed out waiting for peer inventory after relaunch on busy runner
+            #[ignore = "quarantine: [worker] timed out waiting for peer inventory \\
+                after relaunch on busy runner"]
+            #[test]
+            fn flaky_one() {}
+            """
+        )
+        (self.repo / "crates/node/src/lib.rs").write_text(
+            "pub fn answer() -> u32 { 42 }\n\n" + wrapped,
+            encoding="utf-8",
+        )
+        self._git("commit", "-am", "quarantine: wrapped flaky_one")
+        self.assertEqual(q.check_diff(self.repo, self.base, "HEAD"), [])
+
     def test_removing_quarantine_alongside_fix_passes(self):
         # First land a quarantine on base.
         (self.repo / "crates/node/src/lib.rs").write_text(
@@ -372,13 +425,60 @@ class QuarantineProbeAndLockTest(unittest.TestCase):
                 "sh",
                 "/repo/scripts/flaky.sh",
                 "--load",
-                "--ignored",
+                "--ignored-only",
                 "--probe",
                 "//crates/node:integration",
                 "link_stories::reconnects",
                 "10",
             ],
         )
+
+    def test_parse_runner_summary_uses_final_summary_line(self):
+        out = (
+            "PASS  my_test (0.10s)\n"
+            "  inner output says 99 passed, 0 failed\n"
+            "\n"
+            "0 passed, 1 failed\n"
+        )
+        self.assertEqual(q.parse_runner_summary(out), (0, 1))
+        self.assertIsNone(q.parse_runner_summary("error: could not compile `node`"))
+
+    def test_classify_verify_result_never_fails_open_on_build_or_empty(self):
+        # Build failure or bad target -> error, never reproduced.
+        self.assertEqual(q.classify_verify_result(1, "Command failed: unknown target //crates/nope:unit"), ("error", 0, 0))
+        # Filter matched 0 tests -> error, never not_reproduced or reproduced.
+        self.assertEqual(q.classify_verify_result(0, "\n0 passed, 0 failed\n"), ("error", 0, 0))
+        # Real test failure -> reproduced.
+        self.assertEqual(q.classify_verify_result(1, "FAIL foo (0.2s)\n\n3 passed, 1 failed\n"), ("reproduced", 3, 1))
+        # All tests passed -> not_reproduced.
+        self.assertEqual(q.classify_verify_result(0, "PASS foo (0.2s)\n\n20 passed, 0 failed\n"), ("not_reproduced", 20, 0))
+        # Non-zero exit despite 0 failed -> error.
+        self.assertEqual(q.classify_verify_result(1, "PASS foo (0.2s)\n\n1 passed, 0 failed\n"), ("error", 1, 0))
+
+    def test_non_rust_hermetic_surfaces_report_unsupported_not_passed(self):
+        for surface, path, target in (
+            ("apple", "apps/apple/Mac/Tests/SampleTests.swift", "//apps/apple:AmuxMacTests"),
+            ("android", "apps/android/features/src/test/kotlin/SampleTest.kt", "//apps/android/features:"),
+            ("js", "js/extension/test/e2e/popup.spec.ts", "//js:e2e"),
+        ):
+            entry = q.Entry(
+                surface=surface,
+                path=path,
+                line=10,
+                name="flaky",
+                target=target,
+                since="2026-12-01",
+                main="a1b2c3d4",
+                platforms=("linux",),
+                rate="1/20",
+                repro="manual",
+                symptom="race",
+            )
+            passed, total, detail = q._run_entry_rounds(Path("/repo"), entry, rounds=10)
+            self.assertIsNone(passed)
+            self.assertEqual(total, 10)
+            self.assertIn("unsupported", detail)
+            self.assertEqual(q.probe_verdict(passed, total, probe=True), "UNSUPPORTED")
 
     def test_acquire_lock_serializes_concurrent_callers(self):
         import threading

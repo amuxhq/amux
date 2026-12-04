@@ -14,13 +14,11 @@ just := just_executable()
 default:
     @just --list browser
 
-# browser-core as WebAssembly, then the extension around it, into
-# js/extension/dist. `--dev` builds js/extension/dist-dev instead, the copy a
-# development tree loads unpacked, which starts `just browser dev-host`'s
-# host rather than an installed amux.
+# Builds the extension into js/extension/dist. `--dev` builds
+# js/extension/dist-dev instead, the copy a development tree loads unpacked,
+# which starts `just browser dev-host`'s host rather than an installed amux.
 # Build the browser extension.
 build *ARGS:
-    wasm=$({{bounded}} 900 scripts/built '//crates/browser-core:browser-core[shared]' --target-platforms root//build/platforms:wasm-shipping-wasm) && AMUX_BROWSER_CORE=$wasm \
     {{bounded}} 300 sh -c 'cd js && { [ "${AMUX_NPM_READY-}" = 1 ] || npm ci --no-audit --no-fund --loglevel=error; } && cd extension && node build.ts "$@"' sh "$@"
 
 # Biome, the types, the unit tests, and the end-to-end test in Chromium

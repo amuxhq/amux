@@ -97,9 +97,7 @@ impl Inner {
     }
 
     fn report(&self, input: Input) {
-        if let Some(core) = self.channels.link_registry().core() {
-            core.report(input);
-        }
+        self.connections.report(input);
     }
 }
 

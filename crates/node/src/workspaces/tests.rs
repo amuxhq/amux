@@ -480,7 +480,7 @@ stop = "echo stopped >> .wt/ran"
         assert_eq!(env.vars["SHOP_MODE"], "tree-fix-scroll");
         assert_eq!(env.vars["WT_TREE"], "shop/fix-scroll");
         assert_eq!(env.path_prefix, vec![path.join(".wt/bin")]);
-        let mut provider = std::collections::HashMap::from([
+        let mut provider = std::collections::BTreeMap::from([
             ("PATH".to_owned(), "/usr/bin".to_owned()),
             ("KEPT".to_owned(), "yes".to_owned()),
         ]);

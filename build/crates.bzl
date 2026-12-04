@@ -53,6 +53,7 @@ CRATES = {
         "when": {},
         "optional": {},
         "dev": [
+            "//crates/interpret:interpret",
             "//crates/patience:patience",
             "//crates/provider-fakes:provider-fakes",
             "//crates/source-tree:source-tree",
@@ -108,13 +109,13 @@ CRATES = {
             "//crates/node:node",
             "//crates/os:os",
             "//crates/settings:settings",
+            "//crates/ui-state:ui-state",
+            "//crates/ui-view:ui-view",
             "//crates/wire:wire",
             "//third-party/rust:anyhow",
             "//third-party/rust:base64",
-            "//third-party/rust:bytes",
             "//third-party/rust:clap",
             "//third-party/rust:futures-util",
-            "//third-party/rust:hyper-util",
             "//third-party/rust:qrcode",
             "//third-party/rust:semver",
             "//third-party/rust:serde",
@@ -124,7 +125,6 @@ CRATES = {
             "//third-party/rust:toml",
             "//third-party/rust:toml_edit",
             "//third-party/rust:tonic",
-            "//third-party/rust:tower",
             "//third-party/rust:tracing",
             "//third-party/rust:tracing-subscriber",
             "//third-party/rust:uuid"
@@ -139,13 +139,17 @@ CRATES = {
             "//crates/agent:agent",
             "//crates/exe-resource:exe-resource",
             "//crates/journal:journal",
+            "//crates/node:node",
+            "//crates/os:os",
             "//crates/patience:patience",
             "//crates/provider-fakes:provider-fakes",
             "//crates/release:release",
             "//crates/source-tree:source-tree",
             "//crates/wire:wire",
+            "//third-party/rust:bytes",
             "//third-party/rust:http-body-util",
             "//third-party/rust:hyper",
+            "//third-party/rust:hyper-util",
             "//third-party/rust:libc",
             "//third-party/rust:portable-pty",
             "//third-party/rust:prost",
@@ -153,6 +157,7 @@ CRATES = {
             "//third-party/rust:ring",
             "//third-party/rust:tempfile",
             "//third-party/rust:tokio",
+            "//third-party/rust:tower",
             "//third-party/rust:uuid",
             "//third-party/rust:vt100"
         ]
@@ -305,30 +310,13 @@ CRATES = {
         "optional": {},
         "dev": []
     },
-    "browser-core": {
-        "version": "0.1.0",
-        "deps": [
-            "//crates/attachments:attachments",
-            "//crates/ui-state:ui-state",
-            "//crates/ui-view:ui-view",
-            "//crates/wire:wire",
-            "//third-party/rust:base64",
-            "//third-party/rust:prost",
-            "//third-party/rust:serde",
-            "//third-party/rust:serde_json",
-            "//third-party/rust:uuid"
-        ],
-        "when": {},
-        "optional": {},
-        "dev": []
-    },
     "chat-bench": {
         "version": "0.1.0",
         "deps": [
             "//crates/agent-dir:agent-dir",
             "//crates/client:client",
             "//crates/net-harness:net-harness",
-            "//crates/qualification:qualification",
+            "//crates/os:os",
             "//crates/test-chats:test-chats",
             "//crates/tui:tui",
             "//crates/ui-runtime:ui-runtime",
@@ -396,8 +384,11 @@ CRATES = {
         "version": "0.1.0",
         "deps": [
             "//crates/journal:journal",
+            "//crates/wire:wire",
+            "//third-party/rust:postcard",
             "//third-party/rust:serde",
-            "//third-party/rust:serde_json"
+            "//third-party/rust:serde_json",
+            "//third-party/rust:uuid"
         ],
         "when": {},
         "optional": {},
@@ -540,6 +531,7 @@ CRATES = {
         "when": {},
         "optional": {},
         "dev": [
+            "//crates/interpret:interpret",
             "//crates/source-tree:source-tree",
             "//third-party/rust:toml"
         ]
@@ -591,7 +583,6 @@ CRATES = {
             "//crates/agent-dir:agent-dir",
             "//crates/analytics:analytics",
             "//crates/core-ring:core-ring",
-            "//crates/daemon-core:daemon-core",
             "//crates/os:os",
             "//crates/path-core:path-core",
             "//crates/relay-core:relay-core",
@@ -735,8 +726,7 @@ CRATES = {
             "//crates/interpret:interpret",
             "//crates/ui-runtime:ui-runtime",
             "//crates/ui-state:ui-state",
-            "//crates/ui-view:ui-view",
-            "//third-party/rust:base64"
+            "//crates/ui-view:ui-view"
         ]
     },
     "node": {
@@ -749,7 +739,6 @@ CRATES = {
             "//crates/daemon-core:daemon-core",
             "//crates/git-facts:git-facts",
             "//crates/highlight:highlight",
-            "//crates/installer:installer",
             "//crates/journal:journal",
             "//crates/link-layer:link-layer",
             "//crates/log-file:log-file",
@@ -758,7 +747,6 @@ CRATES = {
             "//crates/release:release",
             "//crates/settings:settings",
             "//crates/store:store",
-            "//crates/supervisor-core:supervisor-core",
             "//crates/wire:wire",
             "//third-party/rust:async-trait",
             "//third-party/rust:base64",
@@ -793,6 +781,10 @@ CRATES = {
             "cfg(all(unix, not(any(target_os = \"ios\", target_os = \"android\"))))": [
                 "//third-party/rust:wt"
             ],
+            "cfg(not(any(target_os = \"ios\", target_os = \"android\")))": [
+                "//crates/installer:installer",
+                "//crates/supervisor-core:supervisor-core"
+            ],
             "cfg(unix)": [
                 "//third-party/rust:libc"
             ],
@@ -805,6 +797,7 @@ CRATES = {
             "//crates/interpret:interpret",
             "//crates/journal:journal",
             "//crates/link-layer:link-layer",
+            "//crates/node:node",
             "//crates/patience:patience",
             "//crates/provider-fakes:provider-fakes",
             "//crates/release:release",
@@ -910,6 +903,7 @@ CRATES = {
         "deps": [
             "//crates/net-harness:net-harness",
             "//crates/node:node",
+            "//crates/os:os",
             "//crates/provider-fakes:provider-fakes",
             "//crates/redaction:redaction",
             "//crates/source-tree:source-tree",
@@ -932,9 +926,6 @@ CRATES = {
         "when": {
             "cfg(unix)": [
                 "//third-party/rust:libc"
-            ],
-            "cfg(windows)": [
-                "//third-party/rust:windows-sys"
             ]
         },
         "optional": {},
@@ -1021,6 +1012,7 @@ CRATES = {
         "when": {},
         "optional": {},
         "dev": [
+            "//crates/interpret:interpret",
             "//crates/net-harness:net-harness",
             "//third-party/rust:postcard",
             "//third-party/rust:tokio",
@@ -1353,9 +1345,11 @@ CRATES = {
             "//crates/os:os",
             "//crates/release:release",
             "//crates/source-tree:source-tree",
+            "//third-party/rust:proc-macro2",
             "//third-party/rust:protoc-bin-vendored",
             "//third-party/rust:semver",
             "//third-party/rust:serde_json",
+            "//third-party/rust:syn",
             "//third-party/rust:tonic-prost-build"
         ],
         "when": {},

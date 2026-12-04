@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rusqlite::{OptionalExtension as _, TransactionBehavior, params};
 use wire::experimental::{ReviewDefinition, ReviewLine};
 
-use crate::rows::{self, Rows};
+use crate::rows::Rows;
 use crate::{AgentKey, AgentRow, Sqlite, StoreError};
 
 /// The SQL that makes the experiment's tables, run each time a store opens
@@ -312,13 +312,7 @@ impl ReviewWriter<'_> {
     /// Writes the agent's row's experimental map whole; false without a
     /// row.
     pub fn set_experimental(&self, map: &BTreeMap<String, Vec<u8>>) -> Result<bool, StoreError> {
-        let Some(mut row) = self.rows.agent(self.agent)? else {
-            return Ok(false);
-        };
-        row.experimental = map.clone();
-        self.rows
-            .upsert_agent(&row, &rows::update_of(rows::EXPERIMENTAL))?;
-        Ok(true)
+        self.rows.set_experimental(self.agent, map)
     }
 
     /// Begins the agent's review, with nothing in it yet.

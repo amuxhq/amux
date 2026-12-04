@@ -1,17 +1,7 @@
-//! Unix: `getloadavg`, `RLIMIT_NOFILE` and the exit status's signal; the
-//! memory and model readers per OS beside this file.
+//! Unix: `getloadavg`, `RLIMIT_NOFILE` and the exit status's signal.
 
 use std::io;
 use std::os::unix::process::ExitStatusExt as _;
-
-#[cfg(target_os = "linux")]
-mod linux;
-#[cfg(target_os = "linux")]
-pub(super) use linux::{machine_model, memory};
-#[cfg(target_os = "macos")]
-mod macos;
-#[cfg(target_os = "macos")]
-pub(super) use macos::{machine_model, memory};
 
 pub(super) fn load_average() -> io::Result<[f64; 3]> {
     let mut values = [0_f64; 3];

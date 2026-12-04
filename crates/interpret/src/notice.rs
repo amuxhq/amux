@@ -227,6 +227,7 @@ pub(crate) fn spent_until<'a>(meters: impl Iterator<Item = &'a wire::UsageMeter>
 }
 
 /// A notice on one line, for the goldens.
+#[cfg(any(test, feature = "golden"))]
 pub(crate) fn describe(notice: &Notice) -> String {
     let wants = |wants: &Option<ask_notice::Wants>| match wants {
         Some(ask_notice::Wants::Run(run)) => format!("run {:?}", run.command),

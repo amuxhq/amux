@@ -390,10 +390,13 @@ async fn a_loaded_session_replays_without_drawing_twice() {
     agent.ready().await;
     assert_eq!(sent(&agent, "session/load").len(), 1);
     assert!(sent(&agent, "session/resume").is_empty());
-    let replayed = agent
-        .facts()
-        .iter()
-        .any(|fact| fact.to_string().contains("user_message_chunk"));
+    let replayed = agent.facts().iter().any(|entry| {
+        matches!(
+            entry,
+            interpret::ring::Entry::Fact { payload, .. }
+                if String::from_utf8_lossy(payload).contains("user_message_chunk")
+        )
+    });
     assert!(replayed, "the agent replayed nothing");
     assert_eq!(drawn(&agent.log()), 1, "the replay was drawn again");
     // Each process plays the script from its start, so the next turn says

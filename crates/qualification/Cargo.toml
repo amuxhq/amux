@@ -57,7 +57,7 @@ path = "src/bin/acp_probe/main.rs"
 source-tree = { workspace = true }
 anyhow = { workspace = true }
 jiff = { workspace = true }
-node = { workspace = true }
+node = { workspace = true, features = ["testing"] }
 provider-fakes = { workspace = true }
 quinn = { workspace = true }
 rcgen = { workspace = true }
@@ -72,14 +72,12 @@ thiserror = { workspace = true }
 tokio = { workspace = true }
 tokio-rustls = { workspace = true }
 tonic = { workspace = true }
+os = { workspace = true }
 uuid = { workspace = true, features = ["v4"] }
 wire = { workspace = true, features = ["grpc"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }
-
-[target.'cfg(windows)'.dependencies]
-windows-sys = { workspace = true }
 
 [dev-dependencies]
 agent-dir = { workspace = true }
@@ -87,7 +85,7 @@ attachments = { workspace = true }
 client = { workspace = true }
 futures-util = { workspace = true }
 hyper-util = { workspace = true }
-interpret = { workspace = true }
+interpret = { workspace = true, features = ["golden"] }
 os = { workspace = true, features = ["async"] }
 prost = { workspace = true }
 tempfile = { workspace = true }

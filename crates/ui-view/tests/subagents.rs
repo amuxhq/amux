@@ -241,21 +241,29 @@ fn a_group_reads_how_its_agents_stand_from_the_fleet() {
         fleet.update(listed(subagent(n, phase, exited)));
     }
     let agents: Vec<Vec<u8>> = (0..5).map(subagent_id).collect();
+    let expected_group = GroupState {
+        agents: 5,
+        running: 2,
+        needs_you: 1,
+        finished: 1,
+        unknown: 1,
+        ..GroupState::default()
+    };
     assert_eq!(
         group_state(&fleet, &agents),
         GroupState {
-            agents: 5,
-            running: 2,
-            needs_you: 1,
-            finished: 1,
-            unknown: 1,
-            ..GroupState::default()
+            summary: expected_group.summarize(),
+            ..expected_group
         }
     );
     let waiting = opened_agent(&fleet, &subagent_id(2)).unwrap();
     assert_eq!(
-        (waiting.name.as_str(), waiting.phase),
-        ("survey part 2", PhaseView::NeedsYou)
+        (waiting.name.as_str(), waiting.phase, waiting.standing),
+        (
+            "survey part 2",
+            PhaseView::NeedsYou,
+            ui_view::AgentStanding::NeedsYou
+        )
     );
 
     let mut state = session(parent());
@@ -270,13 +278,17 @@ fn a_group_reads_how_its_agents_stand_from_the_fleet() {
     assert_eq!(seen.groups[0].state.needs_you, 1);
     // What the activity line says while the agent waits on them: the live
     // ones, without the one that finished.
+    let expected_live = GroupState {
+        agents: 3,
+        running: 2,
+        needs_you: 1,
+        ..GroupState::default()
+    };
     assert_eq!(
         seen.live,
         GroupState {
-            agents: 3,
-            running: 2,
-            needs_you: 1,
-            ..GroupState::default()
+            summary: expected_live.summarize(),
+            ..expected_live
         }
     );
 }

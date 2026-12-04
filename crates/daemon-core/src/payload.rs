@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-pub use core_ring::Source;
+pub use core_ring::{CarrierKind, ChannelError, PeerAddress, PublicKey, Source, TRUST_REVOKED};
 use serde::{Deserialize, Serialize};
 
 use crate::codec;
@@ -49,44 +49,6 @@ pub struct PushRecipient {
     /// The public key a push to it is sealed to.
     pub push_key: Vec<u8>,
 }
-
-/// What a host's dial error says of one that refused this host's
-/// certificate.
-pub const TRUST_REVOKED: &str = "the host no longer trusts this machine";
-
-/// How a link reaches its peer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum CarrierKind {
-    /// The peer's own connection, over the network.
-    Direct,
-    /// The peer's own connection, carried over SSH.
-    Ssh,
-    /// A connection to a relay, which reaches the hosts it claims.
-    Relay,
-    /// The peer's own connection, its packets forwarded by the relay or by
-    /// a paired daemon.
-    Forwarded,
-}
-
-/// An address a peer can be reached at, and where it came from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct PeerAddress {
-    pub addr: std::net::SocketAddr,
-    pub source: Source,
-}
-
-/// Why the core would not open a channel.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum ChannelError {
-    /// The link it was asked on is not up.
-    NoLink,
-    /// No key is pinned for the peer: it is not paired.
-    Unpinned,
-}
-
-/// A peer's identity key, as a resumed link's ticket names it.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct PublicKey(pub Vec<u8>);
 
 /// Where a Subscribe stream starts. The tail and the cap count outline
 /// entries: a finished turn is one `turn` event with the items it draws

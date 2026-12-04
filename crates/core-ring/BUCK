@@ -1,12 +1,6 @@
-load("//build:rust.bzl", "amux_rust_library", "cargo_deps")
-
-DEPS = cargo_deps()
-
-TEST_DEPS = [
-    "//third-party/rust:tempfile",
-]
+load("//build:rust.bzl", "amux_rust_library", "cargo_deps", "cargo_dev_deps")
 
 amux_rust_library(
-    deps = DEPS,
-    test_deps = TEST_DEPS,
+    deps = cargo_deps(),
+    test_deps = cargo_dev_deps(),
 )

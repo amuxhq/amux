@@ -856,10 +856,10 @@ async fn a_phone_signed_in_to_the_account_reaches_its_hosts_over_the_relay() {
     assert_eq!(listed(&embedded, phone).await.account.pro, Some(true));
     // What the account buys changes (a purchase, or here a lapse) and the
     // phone asks at once rather than waiting for the link's next refresh.
-    relay.set_tier("ada", node::harness::Tier::Free);
+    relay.set_tier("ada", node::Tier::Free);
     embedded.refresh_entitlement(phone).await.unwrap();
     assert_eq!(listed(&embedded, phone).await.account.pro, Some(false));
-    relay.set_tier("ada", node::harness::Tier::Pro);
+    relay.set_tier("ada", node::Tier::Pro);
     embedded.refresh_entitlement(phone).await.unwrap();
     assert_eq!(listed(&embedded, phone).await.account.pro, Some(true));
     // The account lists its hosts; pairing is what makes one trusted. The

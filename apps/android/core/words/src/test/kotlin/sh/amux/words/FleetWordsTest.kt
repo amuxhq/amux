@@ -88,6 +88,14 @@ class FleetWordsTest {
             ended = 0,
             failed = 0,
             unknown = 0,
+            summary = sh.amux.values.SubagentGroupSummary(
+                total = running + needsYou,
+                parts = listOfNotNull(
+                    if (running > 0) sh.amux.values.StandingCount(sh.amux.values.AgentStanding.Running, running) else null,
+                    if (needsYou > 0) sh.amux.values.StandingCount(sh.amux.values.AgentStanding.NeedsYou, needsYou) else null,
+                ),
+                standing = if (needsYou > 0) sh.amux.values.AgentStanding.NeedsYou else sh.amux.values.AgentStanding.Running,
+            ),
         )
         assertEquals(
             "3 subagents · 2 running · 1 waiting on you",

@@ -26,7 +26,7 @@
 //! Everything here blocks on git, the file system and wt's locks: the
 //! driver calls it off the core's thread.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -55,7 +55,7 @@ pub(crate) struct Environment {
 impl Environment {
     /// Joins this environment to a provider's, its `PATH` in front of the
     /// one `env` sets, or else the daemon's own.
-    pub fn apply(&self, env: &mut HashMap<String, String>) {
+    pub fn apply(&self, env: &mut BTreeMap<String, String>) {
         env.extend(self.vars.clone());
         if self.path_prefix.is_empty() {
             return;

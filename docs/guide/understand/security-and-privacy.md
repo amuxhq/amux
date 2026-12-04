@@ -106,7 +106,9 @@ once, later attempts fail, and its agents leave your fleet. On the device you
 unpaired, the other device shows as offline, marked **unpaired this
 device**, and its agents are out of reach there until the two pair again.
 Each profile keeps its own pairings, so unpairing in one leaves the others as
-they were.
+they were. Unpairing starts a background disk flush right away rather than
+waiting for the periodic checkpoint, so once that flush completes a reboot or
+power cut does not restore the unpaired device.
 
 **Signing out** doesn't untrust anything. It only takes the relay away. Devices
 this device reaches directly or over SSH work as before. Devices that only the

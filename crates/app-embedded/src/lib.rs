@@ -588,7 +588,7 @@ impl EmbeddedRuntime {
         let found: Vec<_> = found
             .into_iter()
             .filter_map(|found| {
-                Some(node::harness::Advertisement {
+                Some(node::discovery::Advertisement {
                     host_id: node::HostId::from_slice(&found.host_id).ok()?,
                     name: found.name,
                     addrs: found

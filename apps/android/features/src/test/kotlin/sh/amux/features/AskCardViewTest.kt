@@ -33,6 +33,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import sh.amux.core.runtime.NativeChatBridge
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
 import sh.amux.values.AskBody
@@ -124,7 +125,7 @@ class AskCardViewTest {
 
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
-                AskCardView(
+                AskCardView(reducer = NativeChatBridge, 
                     card = askCard,
                     onAction = { actions += it },
                     onInterrupt = { interrupted = true },
@@ -192,7 +193,7 @@ class AskCardViewTest {
 
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
-                AskCardView(card = askCard, onAction = { actions += it })
+                AskCardView(reducer = NativeChatBridge, card = askCard, onAction = { actions += it })
             }
         }
 
@@ -228,7 +229,7 @@ class AskCardViewTest {
 
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
-                AskCardView(card = askCard, onAction = { actions += it })
+                AskCardView(reducer = NativeChatBridge, card = askCard, onAction = { actions += it })
             }
         }
 
@@ -264,7 +265,7 @@ class AskCardViewTest {
 
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
-                AskCardView(card = askCard, onAction = { actions += it })
+                AskCardView(reducer = NativeChatBridge, card = askCard, onAction = { actions += it })
             }
         }
 
@@ -310,7 +311,7 @@ class AskCardViewTest {
 
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
-                AskCardView(card = askCard, onAction = { actions += it })
+                AskCardView(reducer = NativeChatBridge, card = askCard, onAction = { actions += it })
             }
         }
 
@@ -351,7 +352,7 @@ class AskCardViewTest {
 
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
-                AskCardView(card = askCard, onAction = { actions += it })
+                AskCardView(reducer = NativeChatBridge, card = askCard, onAction = { actions += it })
             }
         }
 
@@ -408,7 +409,7 @@ class AskCardViewTest {
 
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
-                AskCardView(card = askCard, onAction = { actions += it })
+                AskCardView(reducer = NativeChatBridge, card = askCard, onAction = { actions += it })
             }
         }
 
@@ -432,7 +433,10 @@ class AskCardViewTest {
             AskAction.Submit(listOf(FormValue.Text("3"), FormValue.Toggle(true)), askKey = "ask-1"),
             actions.last(),
         )
-        assertEquals(listOf(FieldProblem.NotANumber), validateFormFields(fields, listOf(FormValue.Text("x"), FormValue.Toggle(false))).map { it.problem })
+        assertEquals(
+            listOf(FieldProblem.NotANumber),
+            NativeChatBridge.formProblems(fields, listOf(FormValue.Text("x"), FormValue.Toggle(false)))?.map { it.problem },
+        )
     }
 
     @Test
@@ -452,7 +456,7 @@ class AskCardViewTest {
         )
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
-                AskCardView(card = linkCard, onAction = { actions += it })
+                AskCardView(reducer = NativeChatBridge, card = linkCard, onAction = { actions += it })
             }
         }
 
@@ -482,7 +486,7 @@ class AskCardViewTest {
 
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
-                AskCardView(card = accessCard, onAction = { actions += it })
+                AskCardView(reducer = NativeChatBridge, card = accessCard, onAction = { actions += it })
             }
         }
 
@@ -518,7 +522,7 @@ class AskCardViewTest {
         var currentCard by mutableStateOf(accessCard)
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
-                AskCardView(card = currentCard, onAction = { actions += it })
+                AskCardView(reducer = NativeChatBridge, card = currentCard, onAction = { actions += it })
             }
         }
 
@@ -548,7 +552,7 @@ class AskCardViewTest {
         )
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
-                AskCardView(card = askCard, onAction = { actions += it })
+                AskCardView(reducer = NativeChatBridge, card = askCard, onAction = { actions += it })
             }
         }
 
@@ -564,7 +568,7 @@ class AskCardViewTest {
         val unknown = card(body = AskBody.Unknown, choices = emptyList())
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
-                AskCardView(card = unknown, onAction = { actions += it })
+                AskCardView(reducer = NativeChatBridge, card = unknown, onAction = { actions += it })
             }
         }
 
@@ -585,7 +589,7 @@ class AskCardViewTest {
         )
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
-                AskCardView(card = sendingCard, onAction = {})
+                AskCardView(reducer = NativeChatBridge, card = sendingCard, onAction = {})
             }
         }
 
@@ -603,7 +607,7 @@ class AskCardViewTest {
         )
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
-                AskCardView(card = notConfirmed, onAction = { actions += it })
+                AskCardView(reducer = NativeChatBridge, card = notConfirmed, onAction = { actions += it })
             }
         }
 
@@ -624,7 +628,7 @@ class AskCardViewTest {
         )
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
-                AskCardView(card = rejected, onAction = { actions += it })
+                AskCardView(reducer = NativeChatBridge, card = rejected, onAction = { actions += it })
             }
         }
 
@@ -655,7 +659,7 @@ class AskCardViewTest {
 
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
-                AskCardView(card = askCard, onAction = { actions += it })
+                AskCardView(reducer = NativeChatBridge, card = askCard, onAction = { actions += it })
             }
         }
 
@@ -693,7 +697,7 @@ class AskCardViewTest {
         )
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
-                AskCardView(card = activeCard, onAction = {})
+                AskCardView(reducer = NativeChatBridge, card = activeCard, onAction = {})
             }
         }
 
@@ -739,7 +743,7 @@ class AskCardViewTest {
         )
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
-                AskCardView(card = askCard, onAction = {})
+                AskCardView(reducer = NativeChatBridge, card = askCard, onAction = {})
             }
         }
 
@@ -771,10 +775,10 @@ class AskCardViewTest {
                 initial = FormValue.Text("-3.5"),
             ),
         )
-        val problems = validateFormFields(fields, listOf(FormValue.Many(emptyList()), FormValue.Text("-3.5")))
+        val problems = NativeChatBridge.formProblems(fields, listOf(FormValue.Many(emptyList()), FormValue.Text("-3.5")))!!
         assertTrue("optional empty Many and negative decimal must be valid: $problems", problems.isEmpty())
 
-        val tooFew = validateFormFields(fields, listOf(FormValue.Many(listOf(0)), FormValue.Text("-3.5")))
+        val tooFew = NativeChatBridge.formProblems(fields, listOf(FormValue.Many(listOf(0)), FormValue.Text("-3.5")))!!
         assertEquals(listOf(FieldProblem.TooFew(2)), tooFew.map { it.problem })
     }
 
@@ -792,7 +796,7 @@ class AskCardViewTest {
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
                 Box(modifier = Modifier.heightIn(max = 520.dp)) {
-                    AskCardView(card = currentCard, onAction = {})
+                    AskCardView(reducer = NativeChatBridge, card = currentCard, onAction = {})
                 }
             }
         }
@@ -858,7 +862,7 @@ class AskCardViewTest {
         composeRule.setContent {
             CompositionLocalProvider(LocalOnBackPressedDispatcherOwner provides backOwner) {
                 AmuxTheme(appearance = Appearance.Light, photographed = true) {
-                    AskCardView(card = askCard, onAction = {})
+                    AskCardView(reducer = NativeChatBridge, card = askCard, onAction = {})
                 }
             }
         }
@@ -905,7 +909,7 @@ class AskCardViewTest {
 
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
-                AskCardView(card = askCard, onAction = { actions += it })
+                AskCardView(reducer = NativeChatBridge, card = askCard, onAction = { actions += it })
             }
         }
 

@@ -141,6 +141,7 @@ fn approval_name(policy: &AskForApproval) -> Option<String> {
 }
 
 /// The named permission a turn's overrides make, if they make one.
+#[cfg(any(test, feature = "golden"))]
 pub(super) fn named_permission(
     approval: &AskForApproval,
     sandbox: &SandboxPolicy,

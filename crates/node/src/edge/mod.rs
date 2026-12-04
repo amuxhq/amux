@@ -35,7 +35,6 @@ pub(crate) use account::Account;
 use account::Binding;
 pub use cloud::UDP_BLOCKED_MEMORY;
 use futures_util::stream;
-use link_layer::ProfileCore as _;
 use link_layer::discovery::{Advertisement, Discovery, FoundHosts, local_pairing_addrs};
 use link_layer::dispatcher::TunnelDispatcher;
 use link_layer::identity::{DeviceIdentity, IdentityError};
@@ -134,13 +133,13 @@ pub type DiscoveryFactory = Arc<dyn Fn() -> Result<Arc<dyn Discovery>, String> +
 
 /// The desktop's local-network discovery: mDNS, with one browser for every
 /// profile the factory serves. (The phone has none; only the system may
-/// browse there, and the app hands its results over.) A debug build can
+/// browse there, and the app hands its results over.) A test build can
 /// swap in a scripted stand-in with `AMUX_TEST_DISCOVERY_MODE`.
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub fn mdns_discovery() -> DiscoveryFactory {
     let shared = link_layer::discovery::MdnsShared::default();
     Arc::new(move || {
-        #[cfg(debug_assertions)]
+        #[cfg(any(test, feature = "testing"))]
         match std::env::var("AMUX_TEST_DISCOVERY_MODE").as_deref() {
             Ok("scripted" | "disabled") => {
                 return Ok(
@@ -158,13 +157,16 @@ pub fn mdns_discovery() -> DiscoveryFactory {
     })
 }
 
-/// The interface addresses a host lists, where a debug build is told to
+/// The interface addresses a host lists, where a test build is told to
 /// stand in for the machine's with `AMUX_TEST_INTERFACES`, a comma-separated
 /// list that may be empty; unset, the system's are read. A test network's
 /// process hosts list none, as its in-process hosts on loopback do, so no
 /// link finds a way around the network the test imitates.
 pub fn test_interfaces() -> Option<Vec<std::net::IpAddr>> {
-    #[cfg(all(debug_assertions, not(any(target_os = "ios", target_os = "android"))))]
+    #[cfg(all(
+        any(test, feature = "testing"),
+        not(any(target_os = "ios", target_os = "android"))
+    ))]
     if let Ok(listed) = std::env::var("AMUX_TEST_INTERFACES") {
         return Some(
             listed
@@ -498,7 +500,7 @@ impl Edge {
         // dialled as one this edge found itself would be.
         let handed = platform.is_none();
         let discovery: Arc<dyn Discovery> =
-            platform.unwrap_or_else(|| Arc::new(link_layer::discovery::ScriptedDiscovery::new()));
+            platform.unwrap_or_else(|| Arc::new(link_layer::discovery::NoopDiscovery));
         let found = Arc::new(FoundHosts::default());
         let first_flights = Arc::new(first_flight::FirstFlights::default());
         let reachability = ReachabilityLinkConnector::new(ConnectorParts {
@@ -900,9 +902,8 @@ impl Edge {
             .filter(|_| self.lan_addr.is_some());
         self.local_host.set_listed(own_listed(lan, Some(&addrs)));
         let machines_told = self.paths.network_changed();
-        if let Some(core) = self.channels.link_registry().core() {
-            core.report(daemon_core::Input::NetworkChanged);
-        }
+        crate::driver::CoreLinks::new(self.runtime.clone())
+            .report(daemon_core::Input::NetworkChanged);
         crate::link_log::Rebind {
             rebound,
             machines_told,

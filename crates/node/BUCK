@@ -1,4 +1,6 @@
-load("//build:rust.bzl", "amux_rust_library", "amux_rust_test", "cargo_deps")
+load("//build:rust.bzl", "TESTING", "amux_rust_library", "amux_rust_test", "cargo_deps")
+
+FEATURES = select({"DEFAULT": [], TESTING: ["testing"]})
 
 DEPS = cargo_deps()
 
@@ -22,6 +24,7 @@ INTEGRATION_TEST_DEPS = [
 
 amux_rust_library(
     deps = DEPS,
+    features = FEATURES,
     test_deps = TEST_DEPS,
     test_resources = ["//apps/apple/Packages/AmuxPush:sealed-pushes"],
     # The unit tests start only the fake providers; the integration tests
@@ -32,6 +35,7 @@ amux_rust_library(
 amux_rust_test(
     name = "integration",
     deps = DEPS + TEST_DEPS + INTEGRATION_TEST_DEPS,
+    features = FEATURES,
     binaries = True,
     # Four cases at a time everywhere, Windows too, where the default is
     # two: at two it ran 307 s on Windows, the longest test there by far.

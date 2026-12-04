@@ -21,6 +21,10 @@ import sh.amux.values.AttachmentView
 import sh.amux.values.ActOutcome
 import sh.amux.values.ActivityKind
 import sh.amux.values.AskCard
+import sh.amux.values.AskDraft
+import sh.amux.values.AskEvent
+import sh.amux.values.AskSpec
+import sh.amux.values.AskTransition
 import sh.amux.values.BlobRef
 import sh.amux.values.CardState
 import sh.amux.values.ChangeTotals
@@ -63,6 +67,7 @@ import sh.amux.values.SettingsView
 import sh.amux.values.Splice
 import sh.amux.values.StatelessRequest
 import sh.amux.values.SubagentGroup
+import sh.amux.words.AskReducer
 import sh.amux.words.ChatWords
 import sh.amux.words.ChatNotices
 import sh.amux.words.EMPTY_GROUP_STATE
@@ -73,10 +78,19 @@ import sh.amux.words.EMPTY_GROUP_STATE
  * Defaults to [NativeChatBridge] (the real Rust library via JNI); tests or
  * host previews without JNI loaded may pass a lightweight stand-in.
  */
-interface ChatBridge {
+interface ChatBridge : AskReducer {
     fun commandMatches(commands: List<CommandView>, draft: String): List<CommandMatch>
     fun pastesAsAttachment(text: String): Boolean
     fun formProblems(fields: List<FormField>, values: List<FormValue>): List<FormProblem>?
+    override fun init(spec: AskSpec, kept: AskDraft?, fallback: AskTransition?): AskTransition =
+        NativeChatBridge.init(spec, kept, fallback)
+    override fun reduce(
+        spec: AskSpec,
+        draft: AskDraft,
+        event: AskEvent,
+        fallback: AskTransition?,
+    ): AskTransition =
+        NativeChatBridge.reduce(spec, draft, event, fallback)
 }
 
 /** Production [ChatBridge] backed by [Bridge] / Rust JNI. */
@@ -90,6 +104,60 @@ object NativeChatBridge : ChatBridge {
 
     override fun formProblems(fields: List<FormField>, values: List<FormValue>): List<FormProblem>? =
         Bridge.request<List<FormProblem>>(StatelessRequest.FormProblems(fields = fields, values = values)).getOrNull()
+
+    override fun init(spec: AskSpec, kept: AskDraft?, fallback: AskTransition?): AskTransition =
+        Bridge.request<AskTransition>(
+            StatelessRequest.AskInit(spec = spec, kept = kept, preselectRecommended = false),
+        ).getOrElse { fallbackTransition(spec.key, kept, fallback) }
+
+    override fun reduce(
+        spec: AskSpec,
+        draft: AskDraft,
+        event: AskEvent,
+        fallback: AskTransition?,
+    ): AskTransition =
+        Bridge.request<AskTransition>(StatelessRequest.AskReduce(spec = spec, draft = draft, event = event))
+            .getOrElse { fallbackTransition(spec.key, draft, fallback) }
+
+    private fun fallbackTransition(
+        askKey: String,
+        draft: AskDraft?,
+        previous: AskTransition?,
+    ): AskTransition {
+        if (previous != null && previous.draft.askKey == askKey) {
+            return AskTransition(draft = draft ?: previous.draft, view = previous.view, submit = null)
+        }
+        val keptDraft = draft ?: AskDraft(
+            askKey = askKey,
+            mode = sh.amux.values.AskMode.Normal,
+            note = "",
+            reply = "",
+            planAutoAccept = false,
+            grantForSession = false,
+            linkOpened = false,
+            step = 0,
+            reviewing = false,
+            questions = emptyList(),
+            formValues = emptyList(),
+            formTouched = emptyList(),
+            formSubmitAttempted = false,
+        )
+        return AskTransition(
+            draft = keptDraft,
+            view = sh.amux.values.AskViewState(
+                mode = keptDraft.mode,
+                canSendReply = false,
+                access = null,
+                denyNote = null,
+                form = null,
+                link = null,
+                permission = null,
+                plan = null,
+                questions = null,
+            ),
+            submit = null,
+        )
+    }
 }
 
 /** What a client command asked the chat screen to open. */
@@ -375,8 +443,7 @@ class ChatModel(
     private var dictation: DictationState = DictationState()
     private var slashMatches: List<CommandMatch> = emptyList()
 
-    private var questionKept: Pair<String, QuestionDraft>? = null
-    private var formKept: Pair<String, List<FormValue>>? = null
+    private var askKept: Pair<String, AskDraft>? = null
 
     private data class Listed(val comparison: Comparison, val totals: ChangeTotals?)
     private var overviewShown: Boolean = false
@@ -814,11 +881,8 @@ class ChatModel(
         }
         delta.ask?.let { moved ->
             ask = moved.card
-            if (questionKept != null && questionKept?.first != ask?.key) {
-                questionKept = null
-            }
-            if (formKept != null && formKept?.first != ask?.key) {
-                formKept = null
+            if (askKept != null && askKept?.first != ask?.key) {
+                askKept = null
             }
         }
         delta.overview?.let { incomingOverview ->
@@ -1044,21 +1108,17 @@ class ChatModel(
 
     // --- Ask Unsent State & Answering --------------------------------------
 
-    fun keepQuestionDraft(askKey: String, draft: QuestionDraft) {
+    /** Shared ask reducer backed by this chat's [ChatBridge]. */
+    val askReducer: AskReducer
+        get() = bridge
+
+    fun keepAskDraft(askKey: String, draft: AskDraft) {
         if (ask?.key != askKey) return
-        questionKept = askKey to draft
+        askKept = askKey to draft
     }
 
-    fun questionDraft(askKey: String): QuestionDraft? =
-        if (questionKept?.first == askKey) questionKept?.second else null
-
-    fun keepFormDraft(askKey: String, values: List<FormValue>) {
-        if (ask?.key != askKey) return
-        formKept = askKey to values.toList()
-    }
-
-    fun formDraft(askKey: String): List<FormValue>? =
-        if (formKept?.first == askKey) formKept?.second else null
+    fun askDraft(askKey: String): AskDraft? =
+        if (askKept?.first == askKey) askKept?.second else null
 
     /** Live validation problems for a tool-server form via [ChatBridge.formProblems]. */
     fun formProblems(fields: List<FormField>, values: List<FormValue>): List<FormProblem> =

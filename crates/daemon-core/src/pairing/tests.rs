@@ -641,7 +641,7 @@ fn an_ssh_pairing_commits_through_the_same_trust_writes() {
     );
     let out = joiner.take();
     assert!(
-        crate::trust::TrustStore::load(joiner.daemon.store())
+        crate::trust::load(joiner.daemon.store())
             .entry(Uuid::from_bytes([OFFERER; 16]))
             .is_some(),
         "the store holds the pairing"

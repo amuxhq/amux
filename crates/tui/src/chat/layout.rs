@@ -276,7 +276,7 @@ impl Frame<'_> {
                     );
                 let step = Toggle::Step(row.id.clone());
                 match &row.placement {
-                    ui_view::Placement::Folded { counts, kept } => (
+                    ui_view::Placement::Folded { counts, kept, .. } => (
                         Placement::Folded {
                             run: run.clone(),
                             counts: counts.clone(),
@@ -285,7 +285,7 @@ impl Frame<'_> {
                         Toggle::Run(run.last.clone()),
                     ),
                     ui_view::Placement::Kept => (Placement::Failed, step),
-                    ui_view::Placement::Under { counts, open } => (
+                    ui_view::Placement::Under { counts, open, .. } => (
                         Placement::Step {
                             header: Some(Header {
                                 run: run.clone(),
@@ -442,6 +442,7 @@ impl Frame<'_> {
         let ui_view::Placement::Under {
             counts,
             open: false,
+            ..
         } = &row.placement
         else {
             return None;

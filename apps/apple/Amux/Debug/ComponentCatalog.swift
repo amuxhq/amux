@@ -195,10 +195,10 @@ enum ComponentCatalog {
             row("explore", r("e1", 17, .explore(verb: .read, subject: "crates/wire/src/codes.rs", state: .succeeded, result: ""))),
             row("run", r("e2", 18, .explore(verb: .search, subject: "INVALID_PIN", state: .succeeded, result: ""),
                 run: Run(last: "e2", steps: 6, live: false, openBelow: false, gapBelow: false, recent: 0),
-                placement: .folded(counts: RunCounts(commands: 0, edits: 0, reads: 4, searches: 2, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0), kept: false))),
+                placement: .folded(counts: RunCounts(commands: 0, edits: 0, reads: 4, searches: 2, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0), clauses: [], kept: false))),
             row("run-open-below", r("e3", 19, .explore(verb: .read, subject: "src/lib.rs", state: .succeeded, result: ""),
                 run: Run(last: "e3", steps: 40, live: false, openBelow: true, gapBelow: false, recent: 0),
-                placement: .folded(counts: RunCounts(commands: 0, edits: 0, reads: 40, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0), kept: false))),
+                placement: .folded(counts: RunCounts(commands: 0, edits: 0, reads: 40, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0), clauses: [], kept: false))),
             // A call from history, which names no agent: what the call came
             // to is all there is to say.
             row("subagent-running", r("a1", 20, .subagent(
@@ -519,7 +519,7 @@ enum ComponentCatalog {
             composer("strip-claude", height: 220, frame: ScriptedChat.frame(), strip: ScriptedChat.strip(
                 context: ContextView(usedTokens: 30_513, nearFull: false, percent: 16, windowTokens: 200_000),
                 model: "claude-opus-5-5", effort: "low", mode: "plan",
-                usage: UsageView(blocked: false, windows: [UsageWindowView(label: .fiveHour, state: .nearLimit, resetsAtMs: nil, usedPercent: 83)], credits: nil),
+                usage: UsageView(blocked: false, windows: [UsageWindowView(label: .fiveHour, state: .nearLimit, resetsAtMs: nil, usedPercent: 83)], credits: nil, limitNotice: nil),
                 failedServers: [ServerView(name: "claude.ai Google Drive", error: "", needsAuth: true)],
                 background: 3)),
             composer("strip-codex", height: 220, frame: ScriptedChat.frame(), strip: ScriptedChat.strip(
@@ -562,7 +562,7 @@ enum ComponentCatalog {
                 phase: .working, activity: CatalogFixtures.activity(.working, for: 8_000),
                 reviewChip: ReviewChip(comments: 1, moved: true))),
             composer("strip-trouble", height: 220, frame: ScriptedChat.frame(), strip: ScriptedChat.strip(
-                model: "gpt-5", usage: UsageView(blocked: false, windows: [UsageWindowView(label: .fiveHour, state: .nearLimit, resetsAtMs: nil, usedPercent: 91)], credits: nil),
+                model: "gpt-5", usage: UsageView(blocked: false, windows: [UsageWindowView(label: .fiveHour, state: .nearLimit, resetsAtMs: nil, usedPercent: 91)], credits: nil, limitNotice: nil),
                 failedServers: [ServerView(name: "github", error: "exited", needsAuth: false)])),
             composer("sign-in", height: 240, frame: ScriptedChat.frame(), strip: ScriptedChat.strip(signIn: F.failedSignIn)),
             // The settings card once per provider kind, from the settings
@@ -583,7 +583,7 @@ enum ComponentCatalog {
                 model.type("Why does this fail? " + (1...14).map { "error[E0308]: mismatched types at line \($0)" }.joined(separator: "\n"))
             },
             composer("usage-blocked", height: 200, frame: ScriptedChat.frame(), strip: ScriptedChat.strip(
-                usage: UsageView(blocked: true, windows: [UsageWindowView(label: .weekly(model: nil), state: .blocked, resetsAtMs: nil, usedPercent: 100)], credits: nil))),
+                usage: UsageView(blocked: true, windows: [UsageWindowView(label: .weekly(model: nil), state: .blocked, resetsAtMs: nil, usedPercent: 100)], credits: nil, limitNotice: LimitNotice(label: .weekly(model: nil), resetsAtMs: nil)))),
         ]
     }()
 
@@ -1364,7 +1364,7 @@ enum CatalogFixtures {
                 UsageWindowView(label: .fiveHour, state: .nearLimit, resetsAtMs: nil, usedPercent: 91),
                 UsageWindowView(label: .weekly(model: nil), state: .ok, resetsAtMs: ms + 4 * 86_400_000, usedPercent: 40),
                 UsageWindowView(label: .weekly(model: "Fable"), state: .nearLimit, resetsAtMs: ms + 4 * 86_400_000, usedPercent: 84),
-            ], credits: nil),
+            ], credits: nil, limitNotice: nil),
             failedServers: [ServerView(name: "github", error: "The token expired.", needsAuth: true)],
             git: git, changes: changes)
         strip.overview.jobs = [
@@ -1394,7 +1394,7 @@ enum CatalogFixtures {
     static let workingSubject = ChatSubject(
         name: subject.name, host: subject.host, directory: subject.directory, branch: subject.branch,
         reach: subject.reach,
-        settle: SettleWarning(backgroundJobs: 2, subagents: 1, resumable: true, providerSubagent: false, turn: .working))
+        settle: SettleWarning(backgroundJobs: 2, subagents: 1, resumable: true, providerSubagent: false, cutsSummary: .workingAndBoth(jobs: 2, subagents: 1), turn: .working))
     static let closedSubject = ChatSubject(
         name: "refactor-auth", host: "Studio", directory: "/Users/ada/src/amux", branch: "ada/refactor-auth",
         reach: .online(.direct), filing: .closed)
@@ -2374,7 +2374,15 @@ extension CatalogFixtures {
     }
 
     static func opened(_ index: UInt8, _ title: String, _ phase: PhaseView) -> OpenedAgent {
-        OpenedAgent(agent: subagent(index), name: title, kind: .claude, phase: phase)
+        let standing: AgentStanding = switch phase {
+        case .starting, .working: .running
+        case .needsYou: .needsYou
+        case .idle: .idle
+        case .exited(.finished): .done
+        case .exited(.ended): .stopped
+        case .exited(.failed): .failed
+        }
+        return OpenedAgent(agent: subagent(index), name: title, kind: .claude, phase: phase, standing: standing)
     }
 
     /// The Agent call that started subagent `agent`.
@@ -2396,7 +2404,15 @@ extension CatalogFixtures {
     ]
 
     static let delegatedState = GroupState(
-        agents: 4, running: 2, needsYou: 1, idle: 0, finished: 1, ended: 0, failed: 0, unknown: 0)
+        agents: 4, running: 2, needsYou: 1, idle: 0, finished: 1, ended: 0, failed: 0, unknown: 0,
+        summary: SubagentGroupSummary(
+            total: 4,
+            parts: [
+                StandingCount(standing: .running, count: 2),
+                StandingCount(standing: .needsYou, count: 1),
+                StandingCount(standing: .done, count: 1),
+            ],
+            standing: .needsYou))
 
     /// A turn that hands its work to four subagents at once, its calls
     /// folded into one group as the shared view folds them.
@@ -2424,7 +2440,14 @@ extension CatalogFixtures {
                 agents: delegated.map { opened($0.0, $0.1, $0.2) },
                 groups: [GroupView(first: "d04", state: delegatedState)],
                 live: GroupState(
-                    agents: 3, running: 2, needsYou: 1, idle: 0, finished: 0, ended: 0, failed: 0, unknown: 0)))
+                    agents: 3, running: 2, needsYou: 1, idle: 0, finished: 0, ended: 0, failed: 0, unknown: 0,
+                    summary: SubagentGroupSummary(
+                        total: 3,
+                        parts: [
+                            StandingCount(standing: .running, count: 2),
+                            StandingCount(standing: .needsYou, count: 1),
+                        ],
+                        standing: .needsYou))))
     }
 
     /// Subagent 21's own chat: the task its parent gave it, its thinking,

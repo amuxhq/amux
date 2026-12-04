@@ -429,12 +429,11 @@ pub fn core_violation() -> Dumped {
         },
         subscribe(2),
     ];
-    let mut written = String::new();
+    let mut batch = core_ring::Batch::new();
     for input in inputs {
-        written.push_str(&serde_json::to_string(&Recorded::Input(Box::new(input))).unwrap());
-        written.push('\n');
+        batch.push(&Recorded::Input(Box::new(input))).unwrap();
     }
-    std::fs::write(core.join("inputs"), written).unwrap();
+    std::fs::write(core.join("inputs"), batch.as_bytes()).unwrap();
     dumped
 }
 

@@ -39,6 +39,7 @@ zstd = { workspace = true }
 [dev-dependencies]
 source-tree = { workspace = true }
 futures-util = { workspace = true }
+interpret = { workspace = true, features = ["golden"] }
 patience = { workspace = true }
 provider-fakes = { workspace = true }
 tempfile = { workspace = true }

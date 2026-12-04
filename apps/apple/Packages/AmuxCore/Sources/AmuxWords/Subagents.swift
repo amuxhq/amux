@@ -1,45 +1,17 @@
 import AmuxValues
 
-/// Where an agent a call opened stands, as the call's row says it.
-///
-/// A call can return while the agent it started runs on, and only the
-/// fleet knows of an ask that agent waits on, so the agent's fleet row
-/// decides this whenever this client's fleet holds it. The call's own
-/// state stands in only when the fleet does not, or for a call from
-/// history that names no agent.
-public enum AgentStanding: Equatable, Sendable {
-    case running
-    case needsYou
-    /// Live and waiting for its parent, as an amux child between turns.
-    case idle
-    case done
-    case stopped
-    case failed
-
-    public init(_ phase: PhaseView) {
-        switch phase {
-        case .starting, .working: self = .running
-        case .needsYou: self = .needsYou
-        case .idle: self = .idle
-        case .exited(.finished): self = .done
-        case .exited(.ended): self = .stopped
-        case .exited(.failed): self = .failed
-        }
-    }
-
-    public init(_ call: CallPhase) {
-        switch call {
-        case .pending, .running: self = .running
-        case .asking: self = .needsYou
-        case .succeeded: self = .done
-        case .failed: self = .failed
-        case .cancelled, .denied: self = .stopped
-        }
-    }
-
+/// Localized wording and helpers for the Rust-defined `AgentStanding`.
+extension AgentStanding {
     /// The agent `opened` when the fleet holds it, else the call's `state`.
     public static func of(_ opened: OpenedAgent?, call state: CallPhase) -> AgentStanding {
-        opened.map { AgentStanding($0.phase) } ?? AgentStanding(state)
+        if let opened { return opened.standing }
+        return switch state {
+        case .pending, .running: .running
+        case .asking: .needsYou
+        case .succeeded: .done
+        case .failed: .failed
+        case .cancelled, .denied: .stopped
+        }
     }
 
     /// "running", "waiting on you", "done", as the row's meta.
@@ -54,6 +26,18 @@ public enum AgentStanding: Equatable, Sendable {
         }
     }
 
+    /// Whole localized phrase for one standing bucket in a group summary.
+    public func countWords(_ count: UInt32) -> String {
+        switch self {
+        case .running: String(localized: "\(count) running")
+        case .needsYou: String(localized: "\(count) waiting on you")
+        case .idle: String(localized: "\(count) idle")
+        case .done: String(localized: "\(count) done")
+        case .stopped: String(localized: "\(count) stopped")
+        case .failed: String(localized: "\(count) failed")
+        }
+    }
+
     /// Still at work, so a row draws it bright.
     public var live: Bool { self == .running }
 }
@@ -61,7 +45,8 @@ public enum AgentStanding: Equatable, Sendable {
 extension GroupState {
     /// No agents at all: what a chat whose rows open none comes to.
     public static let empty = GroupState(
-        agents: 0, running: 0, needsYou: 0, idle: 0, finished: 0, ended: 0, failed: 0, unknown: 0)
+        agents: 0, running: 0, needsYou: 0, idle: 0, finished: 0, ended: 0, failed: 0, unknown: 0,
+        summary: SubagentGroupSummary(total: 0, parts: [], standing: .done))
 }
 
 extension ChatWords {
@@ -71,39 +56,25 @@ extension ChatWords {
     }
 
     /// "2 running · 1 waiting on you · 1 done": what a group's agents come
-    /// to, by where each stands, in the order a reader acts on them.
+    /// to, by where each stands, in Rust's canonical action order.
     public static func subagentGroupState(_ state: GroupState) -> String {
-        subagentGroupParts(state).map { "\($0.count) \($0.standing.words)" }.joined(separator: " · ")
+        state.summary.parts.map { $0.standing.countWords($0.count) }.joined(separator: " · ")
     }
 
     /// "3 subagents · 2 running · 1 waiting on you": the activity line while
-    /// the agent waits on its subagents and one of them waits on the person,
-    /// `live` being the chat's subagents still at work or waiting, in their
-    /// group row's words.
+    /// the agent waits on its subagents and one of them waits on the person.
     public static func subagentActivity(_ live: GroupState) -> String {
         "\(subagentGroup(live.agents)) · \(subagentGroupState(live))"
     }
 
     /// The counts `subagentGroupState` says, apart, so a client can ink each.
-    /// Agents this client's fleet does not hold yet are left unsaid rather
-    /// than guessed at.
     public static func subagentGroupParts(_ state: GroupState) -> [(count: UInt32, standing: AgentStanding)] {
-        [
-            (state.running, AgentStanding.running), (state.needsYou, .needsYou), (state.idle, .idle),
-            (state.finished, .done), (state.ended, .stopped), (state.failed, .failed),
-        ]
-        .filter { $0.0 > 0 }
-        .map { (count: $0.0, standing: $0.1) }
+        state.summary.parts.map { (count: $0.count, standing: $0.standing) }
     }
 
-    /// The one standing a group's mark takes: the person first, then work
-    /// under way, then a failure, else done.
+    /// The one standing a group's mark takes, computed once in Rust.
     public static func subagentGroupStanding(_ state: GroupState) -> AgentStanding {
-        if state.needsYou > 0 { return .needsYou }
-        if state.running > 0 { return .running }
-        if state.failed > 0 { return .failed }
-        if state.finished == 0 && state.ended > 0 { return .stopped }
-        return .done
+        state.summary.standing
     }
 
     /// "Claude runs this subagent": the head of a provider subagent's

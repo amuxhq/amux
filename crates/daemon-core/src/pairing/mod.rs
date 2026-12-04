@@ -77,27 +77,7 @@ pub enum WindowSecret {
     PinAndQr { pin: String, qr: Vec<u8> },
 }
 
-/// A host a window's pairing trusted.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct PairedPeer {
-    pub host: HostId,
-    pub name: String,
-    pub pubkey: Vec<u8>,
-}
-
-/// The pairing window as people watching it see it.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct WindowStatus {
-    pub active: bool,
-    /// Too many wrong secrets closed the last window.
-    pub locked_out: bool,
-    /// A joiner proved the secret: its person is confirming, or its key
-    /// is being written.
-    pub joining: bool,
-    /// The host the window's last pairing trusted, until another window
-    /// opens.
-    pub paired: Option<PairedPeer>,
-}
+pub use core_ring::{PairedPeer, WindowStatus};
 
 /// How a secret travelled, as analytics and the reason log count it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]

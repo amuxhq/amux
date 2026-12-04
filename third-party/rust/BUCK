@@ -1275,42 +1275,6 @@ third_party_rust_library(
 )
 
 third_party_http_archive(
-    name = "bumpalo-3.20.3.crate",
-    sha256 = "72f5acc6cb2ba439de613abc23857ec3d78374d8ed5ac84e9d11336e87da8649",
-    size_bytes = 98671,
-    strip_prefix = "bumpalo-3.20.3",
-    urls = ["https://static.crates.io/crates/bumpalo/3.20.3/download"],
-    visibility = [],
-)
-
-third_party_rust_library(
-    name = "bumpalo-3",
-    srcs = [":bumpalo-3.20.3.crate"],
-    crate = "bumpalo",
-    crate_root = "bumpalo-3.20.3.crate/src/lib.rs",
-    edition = "2021",
-    env = {
-        "CARGO_BIN_NAME": "bumpalo",
-        "CARGO_CRATE_NAME": "bumpalo",
-        "CARGO_MANIFEST_DIR": "bumpalo-3.20.3.crate",
-        "CARGO_PKG_AUTHORS": "Nick Fitzgerald <fitzgen@gmail.com>",
-        "CARGO_PKG_DESCRIPTION": "A fast bump allocation arena for Rust.",
-        "CARGO_PKG_HOMEPAGE": "",
-        "CARGO_PKG_NAME": "bumpalo",
-        "CARGO_PKG_README": "README.md",
-        "CARGO_PKG_REPOSITORY": "https://github.com/fitzgen/bumpalo",
-        "CARGO_PKG_RUST_VERSION": "1.71.1",
-        "CARGO_PKG_VERSION": "3.20.3",
-        "CARGO_PKG_VERSION_MAJOR": "3",
-        "CARGO_PKG_VERSION_MINOR": "20",
-        "CARGO_PKG_VERSION_PATCH": "3",
-        "CARGO_PKG_VERSION_PRE": "",
-    },
-    features = ["default"],
-    visibility = [],
-)
-
-third_party_http_archive(
     name = "by_address-1.2.1.crate",
     sha256 = "64fa3c856b712db6612c019f14756e64e4bcea13337a6b33b696333a9eaa2d06",
     size_bytes = 8437,
@@ -3748,34 +3712,12 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PATCH": "14",
         "CARGO_PKG_VERSION_PRE": "",
     },
-    features = ["std"],
-    platform = {
-        "android-arm64": dict(
-            features = ["default"],
-            deps = [":libc-0.2"],
-        ),
-        "android-x86_64": dict(
-            features = ["default"],
-            deps = [":libc-0.2"],
-        ),
-        "ios-arm64": dict(
-            features = ["default"],
-            deps = [":libc-0.2"],
-        ),
-        "ios-sim-arm64": dict(
-            features = ["default"],
-            deps = [":libc-0.2"],
-        ),
-        "linux-x86_64": dict(
-            features = ["default"],
-            deps = [":libc-0.2"],
-        ),
-        "macos-arm64": dict(
-            features = ["default"],
-            deps = [":libc-0.2"],
-        ),
-    },
+    features = [
+        "default",
+        "std",
+    ],
     visibility = [],
+    deps = [":libc-0.2"],
 )
 
 third_party_http_archive(
@@ -4798,9 +4740,6 @@ third_party_rust_library(
         "macos-arm64": dict(
             deps = [":rustix-1"],
         ),
-        "wasm32": dict(
-            deps = [":rustix-1"],
-        ),
         "windows-arm64-msvc": dict(
             deps = [":windows-link-0.2"],
         ),
@@ -4862,17 +4801,6 @@ third_party_rust_library(
         ),
         "macos-arm64": dict(
             deps = [":libc-0.2"],
-        ),
-        "wasm32": dict(
-            features = [
-                "js",
-                "js-sys",
-                "wasm-bindgen",
-            ],
-            deps = [
-                ":js-sys-0.3",
-                ":wasm-bindgen-0.2",
-            ],
         ),
     },
     visibility = [],
@@ -4990,10 +4918,6 @@ third_party_rust_library(
         ),
         "macos-arm64": dict(
             deps = [":libc-0.2"],
-        ),
-        "wasm32": dict(
-            features = ["wasm_js"],
-            deps = [":wasm-bindgen-0.2"],
         ),
     },
     visibility = [],
@@ -5970,6 +5894,7 @@ third_party_rust_library(
     features = [
         "client",
         "client-legacy",
+        "client-proxy",
         "default",
         "http1",
         "http2",
@@ -5978,81 +5903,18 @@ third_party_rust_library(
         "service",
         "tokio",
     ],
-    platform = {
-        "android-arm64": dict(
-            features = ["client-proxy"],
-            deps = [
-                ":base64-0.22",
-                ":ipnet-2",
-                ":percent-encoding-2",
-            ],
-        ),
-        "android-x86_64": dict(
-            features = ["client-proxy"],
-            deps = [
-                ":base64-0.22",
-                ":ipnet-2",
-                ":percent-encoding-2",
-            ],
-        ),
-        "ios-arm64": dict(
-            features = ["client-proxy"],
-            deps = [
-                ":base64-0.22",
-                ":ipnet-2",
-                ":percent-encoding-2",
-            ],
-        ),
-        "ios-sim-arm64": dict(
-            features = ["client-proxy"],
-            deps = [
-                ":base64-0.22",
-                ":ipnet-2",
-                ":percent-encoding-2",
-            ],
-        ),
-        "linux-x86_64": dict(
-            features = ["client-proxy"],
-            deps = [
-                ":base64-0.22",
-                ":ipnet-2",
-                ":percent-encoding-2",
-            ],
-        ),
-        "macos-arm64": dict(
-            features = ["client-proxy"],
-            deps = [
-                ":base64-0.22",
-                ":ipnet-2",
-                ":percent-encoding-2",
-            ],
-        ),
-        "windows-arm64-msvc": dict(
-            features = ["client-proxy"],
-            deps = [
-                ":base64-0.22",
-                ":ipnet-2",
-                ":percent-encoding-2",
-            ],
-        ),
-        "windows-msvc": dict(
-            features = ["client-proxy"],
-            deps = [
-                ":base64-0.22",
-                ":ipnet-2",
-                ":percent-encoding-2",
-            ],
-        ),
-    },
     visibility = [],
     deps = [
+        ":base64-0.22",
         ":bytes-1",
         ":futures-channel-0.3",
         ":futures-util-0.3",
         ":http-1",
         ":http-body-1",
         ":hyper-1",
+        ":ipnet-2",
         ":libc-0.2",
+        ":percent-encoding-2",
         ":pin-project-lite-0.2",
         ":socket2-0.6",
         ":tokio-1",
@@ -6590,9 +6452,6 @@ third_party_rust_library(
         "macos-arm64": dict(
             deps = [":libc-0.2"],
         ),
-        "wasm32": dict(
-            deps = [":libc-0.2"],
-        ),
         "windows-arm64-msvc": dict(
             deps = [":windows-sys-0.61"],
         ),
@@ -7076,9 +6935,6 @@ third_party_rust_library(
         "jcore": ":jiff-core-0.1",
     },
     platform = {
-        "wasm32": dict(
-            deps = [":jiff-tzdb-platform-0.1"],
-        ),
         "windows-arm64-msvc": dict(
             deps = [
                 ":jiff-tzdb-platform-0.1",
@@ -7489,51 +7345,6 @@ third_party_rust_library(
         ),
     },
     visibility = [],
-)
-
-third_party_http_archive(
-    name = "js-sys-0.3.104.crate",
-    sha256 = "0e0c1080212aad755ea003d18543e8768dd432c48819efd73a7bf1e39b7a5a3a",
-    size_bytes = 108816,
-    strip_prefix = "js-sys-0.3.104",
-    urls = ["https://static.crates.io/crates/js-sys/0.3.104/download"],
-    visibility = [],
-)
-
-third_party_rust_library(
-    name = "js-sys-0.3",
-    srcs = [":js-sys-0.3.104.crate"],
-    crate = "js_sys",
-    crate_root = "js-sys-0.3.104.crate/src/lib.rs",
-    edition = "2021",
-    env = {
-        "CARGO_BIN_NAME": "js_sys",
-        "CARGO_CRATE_NAME": "js_sys",
-        "CARGO_MANIFEST_DIR": "js-sys-0.3.104.crate",
-        "CARGO_PKG_AUTHORS": "The wasm-bindgen Developers",
-        "CARGO_PKG_DESCRIPTION": "Bindings for all JS global objects and functions in all JS environments like\nNode.js and browsers, built on `#[wasm_bindgen]` using the `wasm-bindgen` crate.\n",
-        "CARGO_PKG_HOMEPAGE": "https://wasm-bindgen.github.io/wasm-bindgen/",
-        "CARGO_PKG_NAME": "js-sys",
-        "CARGO_PKG_README": "README.md",
-        "CARGO_PKG_REPOSITORY": "https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys",
-        "CARGO_PKG_RUST_VERSION": "1.77",
-        "CARGO_PKG_VERSION": "0.3.104",
-        "CARGO_PKG_VERSION_MAJOR": "0",
-        "CARGO_PKG_VERSION_MINOR": "3",
-        "CARGO_PKG_VERSION_PATCH": "104",
-        "CARGO_PKG_VERSION_PRE": "",
-    },
-    features = [
-        "default",
-        "std",
-        "unsafe-eval",
-    ],
-    visibility = [],
-    deps = [
-        ":cfg-if-1",
-        ":futures-util-0.3",
-        ":wasm-bindgen-0.2",
-    ],
 )
 
 third_party_http_archive(
@@ -10438,6 +10249,12 @@ third_party_rust_library(
     ],
 )
 
+alias(
+    name = "proc-macro2",
+    actual = ":proc-macro2-1",
+    visibility = ["PUBLIC"],
+)
+
 third_party_http_archive(
     name = "proc-macro2-1.0.107.crate",
     sha256 = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9",
@@ -10474,6 +10291,7 @@ third_party_rust_library(
     features = [
         "default",
         "proc-macro",
+        "span-locations",
     ],
     rustc_flags = ["@$(location :proc-macro2-1-build-script-run[rustc_flags])"],
     visibility = [],
@@ -10506,6 +10324,7 @@ cargo.rust_binary(
     features = [
         "default",
         "proc-macro",
+        "span-locations",
     ],
     visibility = [],
 )
@@ -10529,6 +10348,7 @@ third_party_buildscript_run(
     features = [
         "default",
         "proc-macro",
+        "span-locations",
     ],
     rustc_link_lib = True,
     rustc_link_search = True,
@@ -11407,35 +11227,6 @@ third_party_rust_library(
         "proto": ":quinn-proto-0.11",
         "udp": ":quinn-udp-0.5",
     },
-    platform = {
-        "android-arm64": dict(
-            deps = [":socket2-0.6"],
-        ),
-        "android-x86_64": dict(
-            deps = [":socket2-0.6"],
-        ),
-        "ios-arm64": dict(
-            deps = [":socket2-0.6"],
-        ),
-        "ios-sim-arm64": dict(
-            deps = [":socket2-0.6"],
-        ),
-        "linux-x86_64": dict(
-            deps = [":socket2-0.6"],
-        ),
-        "macos-arm64": dict(
-            deps = [":socket2-0.6"],
-        ),
-        "wasm32": dict(
-            deps = [":web-time-1"],
-        ),
-        "windows-arm64-msvc": dict(
-            deps = [":socket2-0.6"],
-        ),
-        "windows-msvc": dict(
-            deps = [":socket2-0.6"],
-        ),
-    },
     rustc_flags = ["@$(location :quinn-0.11-build-script-run[rustc_flags])"],
     visibility = [],
     deps = [
@@ -11443,6 +11234,7 @@ third_party_rust_library(
         ":pin-project-lite-0.2",
         ":rustc-hash-2",
         ":rustls-0.23",
+        ":socket2-0.6",
         ":thiserror-2",
         ":tokio-1",
         ":tracing-0.1",
@@ -11543,15 +11335,6 @@ third_party_rust_library(
         "ring",
         "rustls-ring",
     ],
-    platform = {
-        "wasm32": dict(
-            deps = [
-                ":getrandom-0.4",
-                ":rustls-pki-types-1",
-                ":web-time-1",
-            ],
-        ),
-    },
     rustc_flags = ["-Cdebug-assertions=off"],
     visibility = [],
     deps = [
@@ -11604,35 +11387,15 @@ third_party_rust_library(
     },
     features = ["tracing"],
     platform = {
-        "android-arm64": dict(
-            deps = [":socket2-0.6"],
-        ),
-        "android-x86_64": dict(
-            deps = [":socket2-0.6"],
-        ),
-        "ios-arm64": dict(
-            deps = [":socket2-0.6"],
-        ),
-        "ios-sim-arm64": dict(
-            deps = [":socket2-0.6"],
-        ),
-        "linux-x86_64": dict(
-            deps = [":socket2-0.6"],
-        ),
-        "macos-arm64": dict(
-            deps = [":socket2-0.6"],
-        ),
         "windows-arm64-msvc": dict(
             deps = [
                 ":once_cell-1",
-                ":socket2-0.6",
                 ":windows-sys-0.52",
             ],
         ),
         "windows-msvc": dict(
             deps = [
                 ":once_cell-1",
-                ":socket2-0.6",
                 ":windows-sys-0.52",
             ],
         ),
@@ -11641,6 +11404,7 @@ third_party_rust_library(
     visibility = [],
     deps = [
         ":libc-0.2",
+        ":socket2-0.6",
         ":tracing-0.1",
     ],
 )
@@ -12448,9 +12212,6 @@ third_party_rust_library(
         "macos-arm64": dict(
             deps = [":rustix-0.38"],
         ),
-        "wasm32": dict(
-            deps = [":rustix-0.38"],
-        ),
         "windows-arm64-msvc": dict(
             deps = [":windows-0.58"],
         ),
@@ -12889,187 +12650,33 @@ third_party_rust_library(
         "rustls-tls-webpki-roots",
         "rustls-tls-webpki-roots-no-provider",
     ],
-    platform = {
-        "android-arm64": dict(
-            deps = [
-                ":http-body-1",
-                ":http-body-util-0.1",
-                ":hyper-1",
-                ":hyper-rustls-0.27",
-                ":hyper-util-0.1",
-                ":log-0.4",
-                ":percent-encoding-2",
-                ":pin-project-lite-0.2",
-                ":rustls-0.23",
-                ":rustls-pki-types-1",
-                ":tokio-1",
-                ":tokio-rustls-0.26",
-                ":tower-0.5",
-                ":tower-http-0.6",
-                ":tower-service-0.3",
-                ":webpki-roots-1",
-            ],
-        ),
-        "android-x86_64": dict(
-            deps = [
-                ":http-body-1",
-                ":http-body-util-0.1",
-                ":hyper-1",
-                ":hyper-rustls-0.27",
-                ":hyper-util-0.1",
-                ":log-0.4",
-                ":percent-encoding-2",
-                ":pin-project-lite-0.2",
-                ":rustls-0.23",
-                ":rustls-pki-types-1",
-                ":tokio-1",
-                ":tokio-rustls-0.26",
-                ":tower-0.5",
-                ":tower-http-0.6",
-                ":tower-service-0.3",
-                ":webpki-roots-1",
-            ],
-        ),
-        "ios-arm64": dict(
-            deps = [
-                ":http-body-1",
-                ":http-body-util-0.1",
-                ":hyper-1",
-                ":hyper-rustls-0.27",
-                ":hyper-util-0.1",
-                ":log-0.4",
-                ":percent-encoding-2",
-                ":pin-project-lite-0.2",
-                ":rustls-0.23",
-                ":rustls-pki-types-1",
-                ":tokio-1",
-                ":tokio-rustls-0.26",
-                ":tower-0.5",
-                ":tower-http-0.6",
-                ":tower-service-0.3",
-                ":webpki-roots-1",
-            ],
-        ),
-        "ios-sim-arm64": dict(
-            deps = [
-                ":http-body-1",
-                ":http-body-util-0.1",
-                ":hyper-1",
-                ":hyper-rustls-0.27",
-                ":hyper-util-0.1",
-                ":log-0.4",
-                ":percent-encoding-2",
-                ":pin-project-lite-0.2",
-                ":rustls-0.23",
-                ":rustls-pki-types-1",
-                ":tokio-1",
-                ":tokio-rustls-0.26",
-                ":tower-0.5",
-                ":tower-http-0.6",
-                ":tower-service-0.3",
-                ":webpki-roots-1",
-            ],
-        ),
-        "linux-x86_64": dict(
-            deps = [
-                ":http-body-1",
-                ":http-body-util-0.1",
-                ":hyper-1",
-                ":hyper-rustls-0.27",
-                ":hyper-util-0.1",
-                ":log-0.4",
-                ":percent-encoding-2",
-                ":pin-project-lite-0.2",
-                ":rustls-0.23",
-                ":rustls-pki-types-1",
-                ":tokio-1",
-                ":tokio-rustls-0.26",
-                ":tower-0.5",
-                ":tower-http-0.6",
-                ":tower-service-0.3",
-                ":webpki-roots-1",
-            ],
-        ),
-        "macos-arm64": dict(
-            deps = [
-                ":http-body-1",
-                ":http-body-util-0.1",
-                ":hyper-1",
-                ":hyper-rustls-0.27",
-                ":hyper-util-0.1",
-                ":log-0.4",
-                ":percent-encoding-2",
-                ":pin-project-lite-0.2",
-                ":rustls-0.23",
-                ":rustls-pki-types-1",
-                ":tokio-1",
-                ":tokio-rustls-0.26",
-                ":tower-0.5",
-                ":tower-http-0.6",
-                ":tower-service-0.3",
-                ":webpki-roots-1",
-            ],
-        ),
-        "wasm32": dict(
-            deps = [
-                ":js-sys-0.3",
-                ":wasm-bindgen-0.2",
-                ":wasm-bindgen-futures-0.4",
-                ":web-sys-0.3",
-            ],
-        ),
-        "windows-arm64-msvc": dict(
-            deps = [
-                ":http-body-1",
-                ":http-body-util-0.1",
-                ":hyper-1",
-                ":hyper-rustls-0.27",
-                ":hyper-util-0.1",
-                ":log-0.4",
-                ":percent-encoding-2",
-                ":pin-project-lite-0.2",
-                ":rustls-0.23",
-                ":rustls-pki-types-1",
-                ":tokio-1",
-                ":tokio-rustls-0.26",
-                ":tower-0.5",
-                ":tower-http-0.6",
-                ":tower-service-0.3",
-                ":webpki-roots-1",
-            ],
-        ),
-        "windows-msvc": dict(
-            deps = [
-                ":http-body-1",
-                ":http-body-util-0.1",
-                ":hyper-1",
-                ":hyper-rustls-0.27",
-                ":hyper-util-0.1",
-                ":log-0.4",
-                ":percent-encoding-2",
-                ":pin-project-lite-0.2",
-                ":rustls-0.23",
-                ":rustls-pki-types-1",
-                ":tokio-1",
-                ":tokio-rustls-0.26",
-                ":tower-0.5",
-                ":tower-http-0.6",
-                ":tower-service-0.3",
-                ":webpki-roots-1",
-            ],
-        ),
-    },
     visibility = [],
     deps = [
         ":base64-0.22",
         ":bytes-1",
         ":futures-core-0.3",
         ":http-1",
+        ":http-body-1",
+        ":http-body-util-0.1",
+        ":hyper-1",
+        ":hyper-rustls-0.27",
+        ":hyper-util-0.1",
+        ":log-0.4",
+        ":percent-encoding-2",
+        ":pin-project-lite-0.2",
+        ":rustls-0.23",
+        ":rustls-pki-types-1",
         ":serde-1",
         ":serde_json-1",
         ":serde_urlencoded-0.7",
         ":sync_wrapper-1",
+        ":tokio-1",
+        ":tokio-rustls-0.26",
+        ":tower-0.5",
+        ":tower-http-0.6",
+        ":tower-service-0.3",
         ":url-2",
+        ":webpki-roots-1",
     ],
 )
 
@@ -13243,9 +12850,6 @@ third_party_rust_library(
                 ":libc-0.2",
                 ":ring-0.17-ring-c-asm-macos-arm64",
             ],
-        ),
-        "wasm32": dict(
-            features = ["wasm32_unknown_unknown_js"],
         ),
         "windows-arm64-msvc": dict(
             deps = [
@@ -13827,38 +13431,13 @@ third_party_rust_library(
         "modern_sqlite",
         "wal",
     ],
-    platform = {
-        "android-arm64": dict(
-            deps = [":libsqlite3-sys-0.39"],
-        ),
-        "android-x86_64": dict(
-            deps = [":libsqlite3-sys-0.39"],
-        ),
-        "ios-arm64": dict(
-            deps = [":libsqlite3-sys-0.39"],
-        ),
-        "ios-sim-arm64": dict(
-            deps = [":libsqlite3-sys-0.39"],
-        ),
-        "linux-x86_64": dict(
-            deps = [":libsqlite3-sys-0.39"],
-        ),
-        "macos-arm64": dict(
-            deps = [":libsqlite3-sys-0.39"],
-        ),
-        "windows-arm64-msvc": dict(
-            deps = [":libsqlite3-sys-0.39"],
-        ),
-        "windows-msvc": dict(
-            deps = [":libsqlite3-sys-0.39"],
-        ),
-    },
     visibility = [],
     deps = [
         ":bitflags-2",
         ":fallible-iterator-0.3",
         ":fallible-streaming-iterator-0.1",
         ":hashlink-0.12",
+        ":libsqlite3-sys-0.39",
         ":smallvec-1",
     ],
 )
@@ -14021,12 +13600,6 @@ third_party_rust_library(
             },
             deps = [":libc-0.2"],
         ),
-        "wasm32": dict(
-            named_deps = {
-                "libc_errno": ":errno-0.3",
-            },
-            deps = [":libc-0.2"],
-        ),
     },
     rustc_flags = ["@$(location :rustix-0.38-build-script-run[rustc_flags])"],
     visibility = [],
@@ -14133,17 +13706,17 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PRE": "",
         "OUT_DIR": "$(location :rustix-1-build-script-run[out_dir])",
     },
-    features = ["system"],
+    features = [
+        "alloc",
+        "default",
+        "fs",
+        "std",
+        "stdio",
+        "system",
+        "termios",
+    ],
     platform = {
         "android-arm64": dict(
-            features = [
-                "alloc",
-                "default",
-                "fs",
-                "std",
-                "stdio",
-                "termios",
-            ],
             named_deps = {
                 "libc_errno": ":errno-0.3",
             },
@@ -14153,14 +13726,6 @@ third_party_rust_library(
             ],
         ),
         "android-x86_64": dict(
-            features = [
-                "alloc",
-                "default",
-                "fs",
-                "std",
-                "stdio",
-                "termios",
-            ],
             named_deps = {
                 "libc_errno": ":errno-0.3",
             },
@@ -14171,14 +13736,8 @@ third_party_rust_library(
         ),
         "ios-arm64": dict(
             features = [
-                "alloc",
-                "default",
                 "event",
-                "fs",
                 "net",
-                "std",
-                "stdio",
-                "termios",
             ],
             named_deps = {
                 "libc_errno": ":errno-0.3",
@@ -14187,14 +13746,8 @@ third_party_rust_library(
         ),
         "ios-sim-arm64": dict(
             features = [
-                "alloc",
-                "default",
                 "event",
-                "fs",
                 "net",
-                "std",
-                "stdio",
-                "termios",
             ],
             named_deps = {
                 "libc_errno": ":errno-0.3",
@@ -14203,32 +13756,12 @@ third_party_rust_library(
         ),
         "linux-x86_64": dict(
             features = [
-                "alloc",
-                "default",
                 "event",
-                "fs",
                 "net",
-                "std",
-                "stdio",
-                "termios",
             ],
             deps = [":linux-raw-sys-0.12"],
         ),
         "macos-arm64": dict(
-            features = [
-                "alloc",
-                "default",
-                "fs",
-                "std",
-                "stdio",
-                "termios",
-            ],
-            named_deps = {
-                "libc_errno": ":errno-0.3",
-            },
-            deps = [":libc-0.2"],
-        ),
-        "wasm32": dict(
             named_deps = {
                 "libc_errno": ":errno-0.3",
             },
@@ -14263,72 +13796,32 @@ cargo.rust_binary(
         "CARGO_PKG_VERSION_PATCH": "4",
         "CARGO_PKG_VERSION_PRE": "",
     },
-    features = ["system"],
+    features = [
+        "alloc",
+        "default",
+        "fs",
+        "std",
+        "stdio",
+        "system",
+        "termios",
+    ],
     platform = {
-        "android-arm64": dict(
-            features = [
-                "alloc",
-                "default",
-                "fs",
-                "std",
-                "stdio",
-                "termios",
-            ],
-        ),
-        "android-x86_64": dict(
-            features = [
-                "alloc",
-                "default",
-                "fs",
-                "std",
-                "stdio",
-                "termios",
-            ],
-        ),
         "ios-arm64": dict(
             features = [
-                "alloc",
-                "default",
                 "event",
-                "fs",
                 "net",
-                "std",
-                "stdio",
-                "termios",
             ],
         ),
         "ios-sim-arm64": dict(
             features = [
-                "alloc",
-                "default",
                 "event",
-                "fs",
                 "net",
-                "std",
-                "stdio",
-                "termios",
             ],
         ),
         "linux-x86_64": dict(
             features = [
-                "alloc",
-                "default",
                 "event",
-                "fs",
                 "net",
-                "std",
-                "stdio",
-                "termios",
-            ],
-        ),
-        "macos-arm64": dict(
-            features = [
-                "alloc",
-                "default",
-                "fs",
-                "std",
-                "stdio",
-                "termios",
             ],
         ),
     },
@@ -14351,72 +13844,32 @@ third_party_buildscript_run(
         "CARGO_PKG_VERSION_PATCH": "4",
         "CARGO_PKG_VERSION_PRE": "",
     },
-    features = ["system"],
+    features = [
+        "alloc",
+        "default",
+        "fs",
+        "std",
+        "stdio",
+        "system",
+        "termios",
+    ],
     platform = {
-        "android-arm64": dict(
-            features = [
-                "alloc",
-                "default",
-                "fs",
-                "std",
-                "stdio",
-                "termios",
-            ],
-        ),
-        "android-x86_64": dict(
-            features = [
-                "alloc",
-                "default",
-                "fs",
-                "std",
-                "stdio",
-                "termios",
-            ],
-        ),
         "ios-arm64": dict(
             features = [
-                "alloc",
-                "default",
                 "event",
-                "fs",
                 "net",
-                "std",
-                "stdio",
-                "termios",
             ],
         ),
         "ios-sim-arm64": dict(
             features = [
-                "alloc",
-                "default",
                 "event",
-                "fs",
                 "net",
-                "std",
-                "stdio",
-                "termios",
             ],
         ),
         "linux-x86_64": dict(
             features = [
-                "alloc",
-                "default",
                 "event",
-                "fs",
                 "net",
-                "std",
-                "stdio",
-                "termios",
-            ],
-        ),
-        "macos-arm64": dict(
-            features = [
-                "alloc",
-                "default",
-                "fs",
-                "std",
-                "stdio",
-                "termios",
             ],
         ),
     },
@@ -14457,35 +13910,10 @@ third_party_rust_library(
     features = [
         "ring",
         "std",
+        "tls12",
     ],
     named_deps = {
         "pki_types": ":rustls-pki-types-1",
-    },
-    platform = {
-        "android-arm64": dict(
-            features = ["tls12"],
-        ),
-        "android-x86_64": dict(
-            features = ["tls12"],
-        ),
-        "ios-arm64": dict(
-            features = ["tls12"],
-        ),
-        "ios-sim-arm64": dict(
-            features = ["tls12"],
-        ),
-        "linux-x86_64": dict(
-            features = ["tls12"],
-        ),
-        "macos-arm64": dict(
-            features = ["tls12"],
-        ),
-        "windows-arm64-msvc": dict(
-            features = ["tls12"],
-        ),
-        "windows-msvc": dict(
-            features = ["tls12"],
-        ),
     },
     visibility = [],
     deps = [
@@ -14534,15 +13962,6 @@ third_party_rust_library(
         "default",
         "std",
     ],
-    platform = {
-        "wasm32": dict(
-            features = [
-                "web",
-                "web-time",
-            ],
-            deps = [":web-time-1"],
-        ),
-    },
     visibility = [],
     deps = [":zeroize-1"],
 )
@@ -15595,35 +15014,10 @@ third_party_rust_library(
         "default",
         "oid",
     ],
-    platform = {
-        "android-arm64": dict(
-            deps = [":cpufeatures-0.3"],
-        ),
-        "android-x86_64": dict(
-            deps = [":cpufeatures-0.3"],
-        ),
-        "ios-arm64": dict(
-            deps = [":cpufeatures-0.3"],
-        ),
-        "ios-sim-arm64": dict(
-            deps = [":cpufeatures-0.3"],
-        ),
-        "linux-x86_64": dict(
-            deps = [":cpufeatures-0.3"],
-        ),
-        "macos-arm64": dict(
-            deps = [":cpufeatures-0.3"],
-        ),
-        "windows-arm64-msvc": dict(
-            deps = [":cpufeatures-0.3"],
-        ),
-        "windows-msvc": dict(
-            deps = [":cpufeatures-0.3"],
-        ),
-    },
     visibility = [],
     deps = [
         ":cfg-if-1",
+        ":cpufeatures-0.3",
         ":digest-0.11",
     ],
 )
@@ -16079,9 +15473,6 @@ third_party_rust_library(
         "macos-arm64": dict(
             deps = [":libc-0.2"],
         ),
-        "wasm32": dict(
-            deps = [":libc-0.2"],
-        ),
         "windows-arm64-msvc": dict(
             deps = [":windows-sys-0.61"],
         ),
@@ -16525,6 +15916,12 @@ third_party_rust_library(
     visibility = [],
 )
 
+alias(
+    name = "syn",
+    actual = ":syn-2",
+    visibility = ["PUBLIC"],
+)
+
 third_party_http_archive(
     name = "syn-2.0.119.crate",
     sha256 = "872831b642d1a07999a962a351ed35b955ea2cfc8f3862091e2a240a84f17297",
@@ -16794,57 +16191,34 @@ third_party_rust_library(
     ],
     platform = {
         "android-arm64": dict(
-            deps = [
-                ":getrandom-0.3",
-                ":rustix-1",
-            ],
+            deps = [":rustix-1"],
         ),
         "android-x86_64": dict(
-            deps = [
-                ":getrandom-0.3",
-                ":rustix-1",
-            ],
+            deps = [":rustix-1"],
         ),
         "ios-arm64": dict(
-            deps = [
-                ":getrandom-0.3",
-                ":rustix-1",
-            ],
+            deps = [":rustix-1"],
         ),
         "ios-sim-arm64": dict(
-            deps = [
-                ":getrandom-0.3",
-                ":rustix-1",
-            ],
+            deps = [":rustix-1"],
         ),
         "linux-x86_64": dict(
-            deps = [
-                ":getrandom-0.3",
-                ":rustix-1",
-            ],
+            deps = [":rustix-1"],
         ),
         "macos-arm64": dict(
-            deps = [
-                ":getrandom-0.3",
-                ":rustix-1",
-            ],
+            deps = [":rustix-1"],
         ),
         "windows-arm64-msvc": dict(
-            deps = [
-                ":getrandom-0.3",
-                ":windows-sys-0.52",
-            ],
+            deps = [":windows-sys-0.52"],
         ),
         "windows-msvc": dict(
-            deps = [
-                ":getrandom-0.3",
-                ":windows-sys-0.52",
-            ],
+            deps = [":windows-sys-0.52"],
         ),
     },
     visibility = [],
     deps = [
         ":fastrand-2",
+        ":getrandom-0.3",
         ":once_cell-1",
     ],
 )
@@ -17437,57 +16811,45 @@ third_party_rust_library(
             deps = [
                 ":libc-0.2",
                 ":signal-hook-registry-1",
-                ":socket2-0.6",
             ],
         ),
         "android-x86_64": dict(
             deps = [
                 ":libc-0.2",
                 ":signal-hook-registry-1",
-                ":socket2-0.6",
             ],
         ),
         "ios-arm64": dict(
             deps = [
                 ":libc-0.2",
                 ":signal-hook-registry-1",
-                ":socket2-0.6",
             ],
         ),
         "ios-sim-arm64": dict(
             deps = [
                 ":libc-0.2",
                 ":signal-hook-registry-1",
-                ":socket2-0.6",
             ],
         ),
         "linux-x86_64": dict(
             deps = [
                 ":libc-0.2",
                 ":signal-hook-registry-1",
-                ":socket2-0.6",
             ],
         ),
         "macos-arm64": dict(
             deps = [
                 ":libc-0.2",
                 ":signal-hook-registry-1",
-                ":socket2-0.6",
             ],
         ),
         "windows-arm64-msvc": dict(
             features = ["windows-sys"],
-            deps = [
-                ":socket2-0.6",
-                ":windows-sys-0.61",
-            ],
+            deps = [":windows-sys-0.61"],
         ),
         "windows-msvc": dict(
             features = ["windows-sys"],
-            deps = [
-                ":socket2-0.6",
-                ":windows-sys-0.61",
-            ],
+            deps = [":windows-sys-0.61"],
         ),
     },
     visibility = [],
@@ -17495,6 +16857,7 @@ third_party_rust_library(
         ":bytes-1",
         ":mio-1",
         ":pin-project-lite-0.2",
+        ":socket2-0.6",
         ":tokio-macros-2",
     ],
 )
@@ -17578,56 +16941,10 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PATCH": "5",
         "CARGO_PKG_VERSION_PRE": "",
     },
-    platform = {
-        "android-arm64": dict(
-            features = [
-                "ring",
-                "tls12",
-            ],
-        ),
-        "android-x86_64": dict(
-            features = [
-                "ring",
-                "tls12",
-            ],
-        ),
-        "ios-arm64": dict(
-            features = [
-                "ring",
-                "tls12",
-            ],
-        ),
-        "ios-sim-arm64": dict(
-            features = [
-                "ring",
-                "tls12",
-            ],
-        ),
-        "linux-x86_64": dict(
-            features = [
-                "ring",
-                "tls12",
-            ],
-        ),
-        "macos-arm64": dict(
-            features = [
-                "ring",
-                "tls12",
-            ],
-        ),
-        "windows-arm64-msvc": dict(
-            features = [
-                "ring",
-                "tls12",
-            ],
-        ),
-        "windows-msvc": dict(
-            features = [
-                "ring",
-                "tls12",
-            ],
-        ),
-    },
+    features = [
+        "ring",
+        "tls12",
+    ],
     visibility = [],
     deps = [
         ":rustls-0.23",
@@ -18252,64 +17569,16 @@ third_party_rust_library(
         "make",
         "pin-project-lite",
         "ready-cache",
+        "retry",
         "slab",
         "steer",
         "sync_wrapper",
+        "timeout",
         "tokio",
         "tokio-util",
         "tracing",
         "util",
     ],
-    platform = {
-        "android-arm64": dict(
-            features = [
-                "retry",
-                "timeout",
-            ],
-        ),
-        "android-x86_64": dict(
-            features = [
-                "retry",
-                "timeout",
-            ],
-        ),
-        "ios-arm64": dict(
-            features = [
-                "retry",
-                "timeout",
-            ],
-        ),
-        "ios-sim-arm64": dict(
-            features = [
-                "retry",
-                "timeout",
-            ],
-        ),
-        "linux-x86_64": dict(
-            features = [
-                "retry",
-                "timeout",
-            ],
-        ),
-        "macos-arm64": dict(
-            features = [
-                "retry",
-                "timeout",
-            ],
-        ),
-        "windows-arm64-msvc": dict(
-            features = [
-                "retry",
-                "timeout",
-            ],
-        ),
-        "windows-msvc": dict(
-            features = [
-                "retry",
-                "timeout",
-            ],
-        ),
-    },
     visibility = [],
     deps = [
         ":futures-core-0.3",
@@ -21036,71 +20305,16 @@ third_party_rust_library(
     },
     features = [
         "default",
+        "rng",
         "serde",
         "sha1",
         "std",
+        "v4",
         "v5",
     ],
-    platform = {
-        "android-arm64": dict(
-            features = [
-                "rng",
-                "v4",
-            ],
-            deps = [":getrandom-0.4"],
-        ),
-        "android-x86_64": dict(
-            features = [
-                "rng",
-                "v4",
-            ],
-            deps = [":getrandom-0.4"],
-        ),
-        "ios-arm64": dict(
-            features = [
-                "rng",
-                "v4",
-            ],
-            deps = [":getrandom-0.4"],
-        ),
-        "ios-sim-arm64": dict(
-            features = [
-                "rng",
-                "v4",
-            ],
-            deps = [":getrandom-0.4"],
-        ),
-        "linux-x86_64": dict(
-            features = [
-                "rng",
-                "v4",
-            ],
-            deps = [":getrandom-0.4"],
-        ),
-        "macos-arm64": dict(
-            features = [
-                "rng",
-                "v4",
-            ],
-            deps = [":getrandom-0.4"],
-        ),
-        "windows-arm64-msvc": dict(
-            features = [
-                "rng",
-                "v4",
-            ],
-            deps = [":getrandom-0.4"],
-        ),
-        "windows-msvc": dict(
-            features = [
-                "rng",
-                "v4",
-            ],
-            deps = [":getrandom-0.4"],
-        ),
-    },
     visibility = [],
     deps = [
+        ":getrandom-0.4",
         ":serde_core-1",
         ":sha1_smol-1",
     ],
@@ -21347,422 +20561,6 @@ third_party_rust_library(
     },
     visibility = [],
     deps = [":try-lock-0.2"],
-)
-
-third_party_http_archive(
-    name = "wasm-bindgen-0.2.127.crate",
-    sha256 = "1b70935747edd64d89de3efa29d73789b806c15798f8e7dca4d8ac356b50ce70",
-    size_bytes = 68138,
-    strip_prefix = "wasm-bindgen-0.2.127",
-    urls = ["https://static.crates.io/crates/wasm-bindgen/0.2.127/download"],
-    visibility = [],
-)
-
-third_party_rust_library(
-    name = "wasm-bindgen-0.2",
-    srcs = [":wasm-bindgen-0.2.127.crate"],
-    crate = "wasm_bindgen",
-    crate_root = "wasm-bindgen-0.2.127.crate/src/lib.rs",
-    edition = "2021",
-    env = {
-        "CARGO_BIN_NAME": "wasm_bindgen",
-        "CARGO_CRATE_NAME": "wasm_bindgen",
-        "CARGO_MANIFEST_DIR": "wasm-bindgen-0.2.127.crate",
-        "CARGO_PKG_AUTHORS": "The wasm-bindgen Developers",
-        "CARGO_PKG_DESCRIPTION": "Easy support for interacting between JS and Rust.\n",
-        "CARGO_PKG_HOMEPAGE": "https://wasm-bindgen.github.io/wasm-bindgen",
-        "CARGO_PKG_NAME": "wasm-bindgen",
-        "CARGO_PKG_README": "README.md",
-        "CARGO_PKG_REPOSITORY": "https://github.com/wasm-bindgen/wasm-bindgen",
-        "CARGO_PKG_RUST_VERSION": "1.77",
-        "CARGO_PKG_VERSION": "0.2.127",
-        "CARGO_PKG_VERSION_MAJOR": "0",
-        "CARGO_PKG_VERSION_MINOR": "2",
-        "CARGO_PKG_VERSION_PATCH": "127",
-        "CARGO_PKG_VERSION_PRE": "",
-        "OUT_DIR": "$(location :wasm-bindgen-0.2-build-script-run[out_dir])",
-    },
-    features = [
-        "default",
-        "std",
-    ],
-    rustc_flags = ["@$(location :wasm-bindgen-0.2-build-script-run[rustc_flags])"],
-    visibility = [],
-    deps = [
-        ":cfg-if-1",
-        ":once_cell-1",
-        ":wasm-bindgen-macro-0.2",
-        ":wasm-bindgen-shared-0.2",
-    ],
-)
-
-cargo.rust_binary(
-    name = "wasm-bindgen-0.2-build-script-build",
-    srcs = [":wasm-bindgen-0.2.127.crate"],
-    crate = "build_script_build",
-    crate_root = "wasm-bindgen-0.2.127.crate/build.rs",
-    edition = "2021",
-    env = {
-        "CARGO_BIN_NAME": "build-script-build",
-        "CARGO_CRATE_NAME": "build_script_build",
-        "CARGO_MANIFEST_DIR": "wasm-bindgen-0.2.127.crate",
-        "CARGO_PKG_AUTHORS": "The wasm-bindgen Developers",
-        "CARGO_PKG_DESCRIPTION": "Easy support for interacting between JS and Rust.\n",
-        "CARGO_PKG_HOMEPAGE": "https://wasm-bindgen.github.io/wasm-bindgen",
-        "CARGO_PKG_NAME": "wasm-bindgen",
-        "CARGO_PKG_README": "README.md",
-        "CARGO_PKG_REPOSITORY": "https://github.com/wasm-bindgen/wasm-bindgen",
-        "CARGO_PKG_RUST_VERSION": "1.77",
-        "CARGO_PKG_VERSION": "0.2.127",
-        "CARGO_PKG_VERSION_MAJOR": "0",
-        "CARGO_PKG_VERSION_MINOR": "2",
-        "CARGO_PKG_VERSION_PATCH": "127",
-        "CARGO_PKG_VERSION_PRE": "",
-    },
-    features = [
-        "default",
-        "std",
-    ],
-    named_deps = {
-        "rustversion_compat": ":rustversion-1",
-    },
-    visibility = [],
-)
-
-third_party_buildscript_run(
-    name = "wasm-bindgen-0.2-build-script-run",
-    package_name = "wasm-bindgen",
-    buildscript_rule = ":wasm-bindgen-0.2-build-script-build",
-    env = {
-        "CARGO_PKG_AUTHORS": "The wasm-bindgen Developers",
-        "CARGO_PKG_DESCRIPTION": "Easy support for interacting between JS and Rust.\n",
-        "CARGO_PKG_HOMEPAGE": "https://wasm-bindgen.github.io/wasm-bindgen",
-        "CARGO_PKG_README": "README.md",
-        "CARGO_PKG_REPOSITORY": "https://github.com/wasm-bindgen/wasm-bindgen",
-        "CARGO_PKG_RUST_VERSION": "1.77",
-        "CARGO_PKG_VERSION_MAJOR": "0",
-        "CARGO_PKG_VERSION_MINOR": "2",
-        "CARGO_PKG_VERSION_PATCH": "127",
-        "CARGO_PKG_VERSION_PRE": "",
-    },
-    features = [
-        "default",
-        "std",
-    ],
-    rustc_link_lib = True,
-    rustc_link_search = True,
-    version = "0.2.127",
-)
-
-third_party_http_archive(
-    name = "wasm-bindgen-futures-0.4.77.crate",
-    sha256 = "6b7777d5cc23d0e91404e53ce2d5e8ec7acae3026b16233dba62cd3246457950",
-    size_bytes = 8254,
-    strip_prefix = "wasm-bindgen-futures-0.4.77",
-    urls = ["https://static.crates.io/crates/wasm-bindgen-futures/0.4.77/download"],
-    visibility = [],
-)
-
-third_party_rust_library(
-    name = "wasm-bindgen-futures-0.4",
-    srcs = [":wasm-bindgen-futures-0.4.77.crate"],
-    crate = "wasm_bindgen_futures",
-    crate_root = "wasm-bindgen-futures-0.4.77.crate/src/lib.rs",
-    edition = "2021",
-    env = {
-        "CARGO_BIN_NAME": "wasm_bindgen_futures",
-        "CARGO_CRATE_NAME": "wasm_bindgen_futures",
-        "CARGO_MANIFEST_DIR": "wasm-bindgen-futures-0.4.77.crate",
-        "CARGO_PKG_AUTHORS": "The wasm-bindgen Developers",
-        "CARGO_PKG_DESCRIPTION": "Bridging the gap between Rust Futures and JavaScript Promises",
-        "CARGO_PKG_HOMEPAGE": "https://wasm-bindgen.github.io/wasm-bindgen/",
-        "CARGO_PKG_NAME": "wasm-bindgen-futures",
-        "CARGO_PKG_README": "README.md",
-        "CARGO_PKG_REPOSITORY": "https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/futures",
-        "CARGO_PKG_RUST_VERSION": "1.77",
-        "CARGO_PKG_VERSION": "0.4.77",
-        "CARGO_PKG_VERSION_MAJOR": "0",
-        "CARGO_PKG_VERSION_MINOR": "4",
-        "CARGO_PKG_VERSION_PATCH": "77",
-        "CARGO_PKG_VERSION_PRE": "",
-    },
-    features = [
-        "default",
-        "std",
-    ],
-    visibility = [],
-    deps = [
-        ":js-sys-0.3",
-        ":wasm-bindgen-0.2",
-    ],
-)
-
-third_party_http_archive(
-    name = "wasm-bindgen-macro-0.2.127.crate",
-    sha256 = "77775f8f3f7217702089053b94958f8f54061a3f663417df76e19cbdcca29bc1",
-    size_bytes = 9372,
-    strip_prefix = "wasm-bindgen-macro-0.2.127",
-    urls = ["https://static.crates.io/crates/wasm-bindgen-macro/0.2.127/download"],
-    visibility = [],
-)
-
-third_party_rust_library(
-    name = "wasm-bindgen-macro-0.2",
-    srcs = [":wasm-bindgen-macro-0.2.127.crate"],
-    crate = "wasm_bindgen_macro",
-    crate_root = "wasm-bindgen-macro-0.2.127.crate/src/lib.rs",
-    edition = "2021",
-    env = {
-        "CARGO_BIN_NAME": "wasm_bindgen_macro",
-        "CARGO_CRATE_NAME": "wasm_bindgen_macro",
-        "CARGO_MANIFEST_DIR": "wasm-bindgen-macro-0.2.127.crate",
-        "CARGO_PKG_AUTHORS": "The wasm-bindgen Developers",
-        "CARGO_PKG_DESCRIPTION": "Definition of the `#[wasm_bindgen]` attribute, an internal dependency\n",
-        "CARGO_PKG_HOMEPAGE": "https://wasm-bindgen.github.io/wasm-bindgen/",
-        "CARGO_PKG_NAME": "wasm-bindgen-macro",
-        "CARGO_PKG_README": "README.md",
-        "CARGO_PKG_REPOSITORY": "https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/macro",
-        "CARGO_PKG_RUST_VERSION": "1.77",
-        "CARGO_PKG_VERSION": "0.2.127",
-        "CARGO_PKG_VERSION_MAJOR": "0",
-        "CARGO_PKG_VERSION_MINOR": "2",
-        "CARGO_PKG_VERSION_PATCH": "127",
-        "CARGO_PKG_VERSION_PRE": "",
-    },
-    proc_macro = True,
-    visibility = [],
-    deps = [
-        ":quote-1",
-        ":wasm-bindgen-macro-support-0.2",
-    ],
-)
-
-third_party_http_archive(
-    name = "wasm-bindgen-macro-support-0.2.127.crate",
-    sha256 = "e11d33f857dc2fb11b8bc75aee111aa9cbeb12cd9f25efd3d4c2a3dd4e235284",
-    size_bytes = 85236,
-    strip_prefix = "wasm-bindgen-macro-support-0.2.127",
-    urls = ["https://static.crates.io/crates/wasm-bindgen-macro-support/0.2.127/download"],
-    visibility = [],
-)
-
-third_party_rust_library(
-    name = "wasm-bindgen-macro-support-0.2",
-    srcs = [":wasm-bindgen-macro-support-0.2.127.crate"],
-    crate = "wasm_bindgen_macro_support",
-    crate_root = "wasm-bindgen-macro-support-0.2.127.crate/src/lib.rs",
-    edition = "2021",
-    env = {
-        "CARGO_BIN_NAME": "wasm_bindgen_macro_support",
-        "CARGO_CRATE_NAME": "wasm_bindgen_macro_support",
-        "CARGO_MANIFEST_DIR": "wasm-bindgen-macro-support-0.2.127.crate",
-        "CARGO_PKG_AUTHORS": "The wasm-bindgen Developers",
-        "CARGO_PKG_DESCRIPTION": "Implementation APIs for the `#[wasm_bindgen]` attribute",
-        "CARGO_PKG_HOMEPAGE": "https://wasm-bindgen.github.io/wasm-bindgen/",
-        "CARGO_PKG_NAME": "wasm-bindgen-macro-support",
-        "CARGO_PKG_README": "",
-        "CARGO_PKG_REPOSITORY": "https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/macro-support",
-        "CARGO_PKG_RUST_VERSION": "1.77",
-        "CARGO_PKG_VERSION": "0.2.127",
-        "CARGO_PKG_VERSION_MAJOR": "0",
-        "CARGO_PKG_VERSION_MINOR": "2",
-        "CARGO_PKG_VERSION_PATCH": "127",
-        "CARGO_PKG_VERSION_PRE": "",
-    },
-    visibility = [],
-    deps = [
-        ":bumpalo-3",
-        ":proc-macro2-1",
-        ":quote-1",
-        ":syn-2",
-        ":wasm-bindgen-shared-0.2",
-    ],
-)
-
-third_party_http_archive(
-    name = "wasm-bindgen-shared-0.2.127.crate",
-    sha256 = "7ef64dbcc55df09c7e5a46182d181c2cfa3e925f3da937ea764728b4bbb9dcbf",
-    size_bytes = 11291,
-    strip_prefix = "wasm-bindgen-shared-0.2.127",
-    urls = ["https://static.crates.io/crates/wasm-bindgen-shared/0.2.127/download"],
-    visibility = [],
-)
-
-third_party_rust_library(
-    name = "wasm-bindgen-shared-0.2",
-    srcs = [":wasm-bindgen-shared-0.2.127.crate"],
-    crate = "wasm_bindgen_shared",
-    crate_root = "wasm-bindgen-shared-0.2.127.crate/src/lib.rs",
-    edition = "2021",
-    env = {
-        "CARGO_BIN_NAME": "wasm_bindgen_shared",
-        "CARGO_CRATE_NAME": "wasm_bindgen_shared",
-        "CARGO_MANIFEST_DIR": "wasm-bindgen-shared-0.2.127.crate",
-        "CARGO_PKG_AUTHORS": "The wasm-bindgen Developers",
-        "CARGO_PKG_DESCRIPTION": "Shared support between wasm-bindgen and wasm-bindgen cli, an internal\ndependency.\n",
-        "CARGO_PKG_HOMEPAGE": "https://wasm-bindgen.github.io/wasm-bindgen/",
-        "CARGO_PKG_NAME": "wasm-bindgen-shared",
-        "CARGO_PKG_README": "",
-        "CARGO_PKG_REPOSITORY": "https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/shared",
-        "CARGO_PKG_RUST_VERSION": "1.77",
-        "CARGO_PKG_VERSION": "0.2.127",
-        "CARGO_PKG_VERSION_MAJOR": "0",
-        "CARGO_PKG_VERSION_MINOR": "2",
-        "CARGO_PKG_VERSION_PATCH": "127",
-        "CARGO_PKG_VERSION_PRE": "",
-        "OUT_DIR": "$(location :wasm-bindgen-shared-0.2-build-script-run[out_dir])",
-    },
-    rustc_flags = ["@$(location :wasm-bindgen-shared-0.2-build-script-run[rustc_flags])"],
-    visibility = [],
-    deps = [":unicode-ident-1"],
-)
-
-cargo.rust_binary(
-    name = "wasm-bindgen-shared-0.2-build-script-build",
-    srcs = [":wasm-bindgen-shared-0.2.127.crate"],
-    crate = "build_script_build",
-    crate_root = "wasm-bindgen-shared-0.2.127.crate/build.rs",
-    edition = "2021",
-    env = {
-        "CARGO_BIN_NAME": "build-script-build",
-        "CARGO_CRATE_NAME": "build_script_build",
-        "CARGO_MANIFEST_DIR": "wasm-bindgen-shared-0.2.127.crate",
-        "CARGO_PKG_AUTHORS": "The wasm-bindgen Developers",
-        "CARGO_PKG_DESCRIPTION": "Shared support between wasm-bindgen and wasm-bindgen cli, an internal\ndependency.\n",
-        "CARGO_PKG_HOMEPAGE": "https://wasm-bindgen.github.io/wasm-bindgen/",
-        "CARGO_PKG_NAME": "wasm-bindgen-shared",
-        "CARGO_PKG_README": "",
-        "CARGO_PKG_REPOSITORY": "https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/shared",
-        "CARGO_PKG_RUST_VERSION": "1.77",
-        "CARGO_PKG_VERSION": "0.2.127",
-        "CARGO_PKG_VERSION_MAJOR": "0",
-        "CARGO_PKG_VERSION_MINOR": "2",
-        "CARGO_PKG_VERSION_PATCH": "127",
-        "CARGO_PKG_VERSION_PRE": "",
-    },
-    visibility = [],
-)
-
-third_party_buildscript_run(
-    name = "wasm-bindgen-shared-0.2-build-script-run",
-    package_name = "wasm-bindgen-shared",
-    buildscript_rule = ":wasm-bindgen-shared-0.2-build-script-build",
-    env = {
-        "CARGO_MANIFEST_LINKS": "wasm_bindgen",
-        "CARGO_PKG_AUTHORS": "The wasm-bindgen Developers",
-        "CARGO_PKG_DESCRIPTION": "Shared support between wasm-bindgen and wasm-bindgen cli, an internal\ndependency.\n",
-        "CARGO_PKG_HOMEPAGE": "https://wasm-bindgen.github.io/wasm-bindgen/",
-        "CARGO_PKG_README": "",
-        "CARGO_PKG_REPOSITORY": "https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/shared",
-        "CARGO_PKG_RUST_VERSION": "1.77",
-        "CARGO_PKG_VERSION_MAJOR": "0",
-        "CARGO_PKG_VERSION_MINOR": "2",
-        "CARGO_PKG_VERSION_PATCH": "127",
-        "CARGO_PKG_VERSION_PRE": "",
-    },
-    rustc_link_lib = True,
-    rustc_link_search = True,
-    version = "0.2.127",
-)
-
-third_party_http_archive(
-    name = "web-sys-0.3.104.crate",
-    sha256 = "c435338968042f4f59a557f690a253676d47ce13ceb55d70100e7facf6620a30",
-    size_bytes = 682013,
-    strip_prefix = "web-sys-0.3.104",
-    urls = ["https://static.crates.io/crates/web-sys/0.3.104/download"],
-    visibility = [],
-)
-
-third_party_rust_library(
-    name = "web-sys-0.3",
-    srcs = [":web-sys-0.3.104.crate"],
-    crate = "web_sys",
-    crate_root = "web-sys-0.3.104.crate/src/lib.rs",
-    edition = "2021",
-    env = {
-        "CARGO_BIN_NAME": "web_sys",
-        "CARGO_CRATE_NAME": "web_sys",
-        "CARGO_MANIFEST_DIR": "web-sys-0.3.104.crate",
-        "CARGO_PKG_AUTHORS": "The wasm-bindgen Developers",
-        "CARGO_PKG_DESCRIPTION": "Bindings for all Web APIs, a procedurally generated crate from WebIDL\n",
-        "CARGO_PKG_HOMEPAGE": "https://wasm-bindgen.github.io/wasm-bindgen/web-sys/index.html",
-        "CARGO_PKG_NAME": "web-sys",
-        "CARGO_PKG_README": "README.md",
-        "CARGO_PKG_REPOSITORY": "https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/web-sys",
-        "CARGO_PKG_RUST_VERSION": "1.77",
-        "CARGO_PKG_VERSION": "0.3.104",
-        "CARGO_PKG_VERSION_MAJOR": "0",
-        "CARGO_PKG_VERSION_MINOR": "3",
-        "CARGO_PKG_VERSION_PATCH": "104",
-        "CARGO_PKG_VERSION_PRE": "",
-    },
-    features = [
-        "AbortController",
-        "AbortSignal",
-        "Blob",
-        "BlobPropertyBag",
-        "EventTarget",
-        "File",
-        "FormData",
-        "Headers",
-        "ReadableStream",
-        "Request",
-        "RequestCache",
-        "RequestCredentials",
-        "RequestInit",
-        "RequestMode",
-        "Response",
-        "ServiceWorkerGlobalScope",
-        "Window",
-        "WorkerGlobalScope",
-        "default",
-        "std",
-    ],
-    visibility = [],
-    deps = [
-        ":js-sys-0.3",
-        ":wasm-bindgen-0.2",
-    ],
-)
-
-third_party_http_archive(
-    name = "web-time-1.1.0.crate",
-    sha256 = "5a6580f308b1fad9207618087a65c04e7a10bc77e02c8e84e9b00dd4b12fa0bb",
-    size_bytes = 18026,
-    strip_prefix = "web-time-1.1.0",
-    urls = ["https://static.crates.io/crates/web-time/1.1.0/download"],
-    visibility = [],
-)
-
-third_party_rust_library(
-    name = "web-time-1",
-    srcs = [":web-time-1.1.0.crate"],
-    crate = "web_time",
-    crate_root = "web-time-1.1.0.crate/src/lib.rs",
-    edition = "2021",
-    env = {
-        "CARGO_BIN_NAME": "web_time",
-        "CARGO_CRATE_NAME": "web_time",
-        "CARGO_MANIFEST_DIR": "web-time-1.1.0.crate",
-        "CARGO_PKG_AUTHORS": "",
-        "CARGO_PKG_DESCRIPTION": "Drop-in replacement for std::time for Wasm in browsers",
-        "CARGO_PKG_HOMEPAGE": "",
-        "CARGO_PKG_NAME": "web-time",
-        "CARGO_PKG_README": "README.md",
-        "CARGO_PKG_REPOSITORY": "https://github.com/daxpedda/web-time",
-        "CARGO_PKG_RUST_VERSION": "1.60",
-        "CARGO_PKG_VERSION": "1.1.0",
-        "CARGO_PKG_VERSION_MAJOR": "1",
-        "CARGO_PKG_VERSION_MINOR": "1",
-        "CARGO_PKG_VERSION_PATCH": "0",
-        "CARGO_PKG_VERSION_PRE": "",
-    },
-    visibility = [],
-    deps = [
-        ":js-sys-0.3",
-        ":wasm-bindgen-0.2",
-    ],
 )
 
 alias(
@@ -23949,9 +22747,6 @@ third_party_rust_library(
             deps = [":zstd-sys-2-zstd"],
         ),
         "macos-arm64": dict(
-            deps = [":zstd-sys-2-zstd"],
-        ),
-        "wasm32": dict(
             deps = [":zstd-sys-2-zstd"],
         ),
         "windows-arm64-msvc": dict(

@@ -7,7 +7,7 @@
 //! driver holds its stream before the core hears of it, so the driver names
 //! it, from a counter of its own.
 
-pub use core_ring::{HostId, LinkId};
+pub use core_ring::{ChannelId, HostId, LinkId};
 use serde::{Deserialize, Serialize};
 
 /// A call the driver holds open: a client's or peer's request awaiting its
@@ -56,6 +56,8 @@ pub enum TimerId {
     Retry(HostId),
     /// The pause before the relay's next attempt is over.
     RelayRetry,
+    /// More inputs held during a WAL checkpoint wait to drain in a fresh step.
+    ReleaseHeld,
 }
 
 impl TimerId {
@@ -73,10 +75,6 @@ impl TimerId {
 /// [`Input::JobDone`](crate::Input::JobDone) under this id.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct JobId(pub u64);
-
-/// A channel the driver opened over a link at the core's request.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct ChannelId(pub u64);
 
 /// An agent, by its id: for one of this host's own, its directory's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]

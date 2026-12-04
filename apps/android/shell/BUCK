@@ -26,4 +26,5 @@ amux_android_library(
         "//third-party/android:androidx-compose-ui-test-manifest",
         "//third-party/android:kotlinx-coroutines-test",
     ],
+    test_vm_args = ["-Damux.jni.lib=$(location //apps/android/core/runtime:host-jni)"],
 )

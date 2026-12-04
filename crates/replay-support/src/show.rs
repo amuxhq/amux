@@ -253,10 +253,6 @@ fn core_section(
     );
     shown.insert(at.join(CORE_CHECKPOINT));
 
-    // The lines as written, as the facts are: what this build cannot read
-    // is still shown.
-    let text = String::from_utf8_lossy(&read(&at.join(CORE_INPUTS))?).into_owned();
-    let lines: Vec<&str> = text.lines().filter(|line| !line.is_empty()).collect();
     let reads = core
         .inputs
         .iter()
@@ -267,15 +263,10 @@ fn core_section(
         "-- inputs ({} inputs, {reads} journal reads) --",
         core.inputs.len() - reads
     );
-    for line in &lines {
-        let _ = writeln!(out, "{line}");
-    }
-    if lines.len() > core.inputs.len() {
-        let _ = writeln!(
-            out,
-            "this build reads the first {} lines only",
-            core.inputs.len()
-        );
+    for entry in &core.inputs {
+        if let Ok(line) = serde_json::to_string(entry) {
+            let _ = writeln!(out, "{line}");
+        }
     }
     shown.insert(at.join(CORE_INPUTS));
 

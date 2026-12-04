@@ -79,12 +79,17 @@ pub struct ServerView {
     pub needs_auth: bool,
 }
 
+use crate::status::{LimitNotice, limit_notice};
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub struct UsageView {
     pub blocked: bool,
     pub windows: Vec<UsageWindowView>,
     pub credits: Option<String>,
+    /// The single reached limit window selected by canonical precedence when
+    /// `blocked` is true (`None` when not blocked).
+    pub limit_notice: Option<LimitNotice>,
 }
 
 /// One rate-limit window: which limit it is, how much of it is used (none
@@ -312,14 +317,20 @@ pub fn overview(state: &SessionState, changed: Option<&GetChangesResponse>) -> O
         })
         .collect();
     let usage_near_limit = match agent.usage.state() {
-        UsageState::NearLimit | UsageState::Blocked => Some(UsageView {
-            blocked: agent.usage.state() == UsageState::Blocked,
-            windows: usage_windows(&agent.usage),
-            credits: match &agent.usage {
-                Usage::Codex(usage) => usage.credits.clone(),
-                Usage::Claude(_) | Usage::Unknown => None,
-            },
-        }),
+        UsageState::NearLimit | UsageState::Blocked => {
+            let blocked = agent.usage.state() == UsageState::Blocked;
+            let windows = usage_windows(&agent.usage);
+            let limit_notice = limit_notice(blocked, &windows);
+            Some(UsageView {
+                blocked,
+                windows,
+                credits: match &agent.usage {
+                    Usage::Codex(usage) => usage.credits.clone(),
+                    Usage::Claude(_) | Usage::Unknown => None,
+                },
+                limit_notice,
+            })
+        }
         UsageState::Unspecified | UsageState::Ok => None,
     };
     Overview {

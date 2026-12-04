@@ -2018,8 +2018,10 @@ impl<'a> Transition<'a> {
             // The child's host has paired with the parent's before it
             // first starts; from then on the store holds what it trusts.
             if first && host == CHILDS {
-                daemon_core::trust::TrustStore::of_hosts([HOSTS[PARENTS]])
-                    .write_for_test(&mut store);
+                daemon_core::trust::write_for_test(
+                    &daemon_core::trust::TrustStore::of_hosts([HOSTS[PARENTS]]),
+                    &mut store,
+                );
             }
             settle(&mut store, suspension);
             let daemon = Daemon::new(store, options(suspension, rebooted));

@@ -197,6 +197,9 @@ pub struct ChatFrame {
     /// What it can do: which controls its chat offers.
     pub capabilities: Capabilities,
     pub phase: PhaseView,
+    /// Structured exit standing when `phase` is `Exited` (resolves `Failed >
+    /// Settled > Finished > Stopped` once in Rust).
+    pub exit: Option<ui_view::AgentExit>,
     pub composer: ComposerView,
     /// The model, effort in force, and a permission or mode other than the
     /// normal one, as the composer says them.
@@ -854,6 +857,22 @@ pub enum StatelessRequest {
     FormProblems {
         fields: Vec<ui_view::FormField>,
         values: Vec<FormValue>,
+    },
+    /// Initializes an ask card's interactive draft and derived view state: an
+    /// `AskTransition`.
+    AskInit {
+        spec: ui_view::AskSpec,
+        kept: Option<ui_view::AskDraft>,
+        #[serde(default)]
+        preselect_recommended: bool,
+    },
+    /// Applies one interactive event to an ask card's draft, returning the
+    /// next draft, derived view state, and optional submission intent: an
+    /// `AskTransition`.
+    AskReduce {
+        spec: ui_view::AskSpec,
+        draft: ui_view::AskDraft,
+        event: ui_view::AskEvent,
     },
     /// The agent's commands matching the word a draft ends in, each with
     /// the draft it leaves once picked: `[CommandMatch]`.

@@ -2,7 +2,7 @@
 
 `js_action` runs build/js.py over the files it declares, at their paths in
 the checkout, and keeps what the command writes: the installed npm packages,
-or the extension built around browser-core's WebAssembly. The JavaScript's
+or the built browser extension. The JavaScript's
 checks and tests are repository checks (build/checks.bzl) that run the same
 script.
 
@@ -22,8 +22,6 @@ def _js_action_impl(ctx: AnalysisContext) -> list[Provider]:
         inputs.extend(dep[DefaultInfo].default_outputs)
         inputs.extend(dep[DefaultInfo].other_outputs)
     env = dict(ctx.attrs.env)
-    for name, dep in ctx.attrs.env_deps.items():
-        env[name] = cmd_args(dep[DefaultInfo].default_outputs[0])
     nix = ctx.attrs._nix[NixToolchainInfo].run if ctx.attrs._nix else None
     command = cmd_args(
         nix or [],
@@ -48,10 +46,6 @@ _js_action = rule(
         "out": attrs.string(),
         "directory": attrs.bool(default = False),
         "env": attrs.dict(key = attrs.string(), value = attrs.arg(), sorted = False, default = {}),
-        # What env names, built in a configuration of its own (`(target,
-        # platform)`): browser-core's WebAssembly, built as the extension
-        # ships it.
-        "env_deps": attrs.dict(key = attrs.string(), value = attrs.configured_dep(), sorted = False, default = {}),
         "srcs": attrs.list(attrs.source(), default = []),
         "deps": attrs.list(attrs.dep(), default = []),
         "_script": attrs.source(default = "root//build:js.py"),

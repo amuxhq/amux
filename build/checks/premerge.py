@@ -12,11 +12,14 @@ says when each finishes; at the end, the output of every one that failed is
 printed in full, and the run fails if anything did.
 """
 
+import json
 import os
+import re
 import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -33,17 +36,26 @@ PY = [sys.executable] if os.name == "nt" else [str(ROOT / "scripts/py")]
 # and the checks that run Cargo are Buck2 tests in the root BUCK file
 # (`fmt-check`, `shear`, `deny` and the like), so this machine needs no
 # Rust toolchain for any of it.
-SCRIPTS = [
+# Fast Buck2 graph-only checks (`uquery`/`cquery`, no compilation) run
+# concurrently ahead of the build/test wave so multi-call queries cannot be
+# starved past their 300 s budgets by `--materializations none` vs deferred
+# daemon state-sync barriers while a cold `just test` runs for several minutes.
+GRAPH_CHECKS = [
     # Each crate's BUCK against its Cargo.toml: a query of Buck2's graph.
     "parity",
     # What ships carries no test crate or feature: a query of the configured graph.
     "shipping-check",
-    # Clippy: Buck2 actions, cached like the tests, but a build of every
-    # target's clippy output, which `buck2 test` doesn't build.
-    "lint",
     # Which gated CI job a change runs: that the Apple apps' graphs read
     # nothing only they test outside their globs in build/ci-jobs.toml.
     "ci-jobs-check",
+]
+
+SCRIPTS = [
+    # Type-check the desktop shipping binaries without test features (rmeta only).
+    "shipping-build",
+    # Clippy: Buck2 actions, cached like the tests, but a build of every
+    # target's clippy output, which `buck2 test` doesn't build.
+    "lint",
 ]
 
 # Every Windows binary, built on a Linux worker with nothing fetched back:
@@ -53,6 +65,7 @@ SCRIPTS = [
 # `buck2 test` over the Linux targets doesn't build; with no Linux worker in
 # reach it is skipped and says so, as the linux-only tests are.
 WINDOWS = "check-windows"
+WINDOWS_SHIPPING = "shipping-build-windows"
 
 # On Windows, clippy for Linux too, on a Linux worker: `lint` there lints
 # Windows' build, which leaves out every `cfg(unix)` item, so a warning only
@@ -83,7 +96,10 @@ def main(patterns: list[str]) -> int:
         [*PY, str(ROOT / "scripts/buck-config.py"), "decide"],
         cwd=ROOT, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True, check=True,
     ).stdout.strip()
-    env = dict(os.environ, AMUX_BUCK_MODE=mode)
+    # Prevent parallel `git` calls (`just`, `inputs.py`, `ci_jobs.py`) from
+    # refreshing `.git/index`, which otherwise forces Buck2 to serialize
+    # concurrent `cquery`/`uquery` checks behind long-running test builds.
+    env = dict(os.environ, AMUX_BUCK_MODE=mode, GIT_OPTIONAL_LOCKS="0")
     reach: list[bool] = []
 
     def linux() -> bool:
@@ -95,6 +111,8 @@ def main(patterns: list[str]) -> int:
 
     if linux():
         scripts.append((WINDOWS, [WINDOWS]))
+        if os.name != "nt":
+            scripts.append((WINDOWS_SHIPPING, [WINDOWS_SHIPPING]))
     else:
         print(f"premerge: {WINDOWS} skipped: no Linux worker is in reach to build Windows on", flush=True)
     if os.name == "nt":
@@ -116,37 +134,105 @@ def main(patterns: list[str]) -> int:
     subprocess.run([*PY, str(ROOT / "build/checks/inputs.py")], cwd=ROOT, env=env, check=True, stdin=subprocess.DEVNULL)
     logs = Path(tempfile.mkdtemp(prefix="premerge-"))
     running: dict[str, tuple[subprocess.Popen, Path, float]] = {}
-    for name, recipe in scripts:
-        log = logs / f"{name}.log"
-        with log.open("wb") as out:
-            child = subprocess.Popen([JUST, *recipe], cwd=ROOT, env=env, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
-        running[name] = (child, log, time.monotonic())
-    tests = subprocess.Popen([JUST, "test", *patterns], cwd=ROOT, env=env, stdin=subprocess.DEVNULL)
+    tests: subprocess.Popen | None = None
 
     def stop(signum, _frame):
         for child, _, _ in running.values():
             child.terminate()
-        tests.terminate()
+        if tests is not None:
+            tests.terminate()
         sys.exit(128 + signum)
 
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
 
-    failed: list[tuple[str, Path | None]] = []
-    while running:
+    failed: list[tuple[str, list[str], Path | None, int, float, bool]] = []
+    outcomes: list[dict[str, object]] = []
+    graph_scripts = [(name, [name]) for name in GRAPH_CHECKS]
+    recipes_by_name = {name: recipe for name, recipe in [*graph_scripts, *scripts]}
+
+    def _poll_finished() -> None:
         for name, (child, log, since) in list(running.items()):
             if child.poll() is None:
                 continue
             del running[name]
             took = time.monotonic() - since
+            recipe = recipes_by_name[name]
             if child.returncode == 0:
                 print(f"premerge: {name} passed ({took:.1f} s)", flush=True)
+                outcomes.append({
+                    "name": name,
+                    "ok": True,
+                    "exit_code": 0,
+                    "elapsed_s": round(took, 2),
+                    "rerun": " ".join(["just", *recipe]),
+                })
             else:
                 print(f"premerge: {name} FAILED (exit {child.returncode}, {took:.1f} s); its output follows the tests", flush=True)
-                failed.append((name, log))
-        time.sleep(0.1)
-    if tests.wait() != 0:
-        failed.append((f"just test {' '.join(patterns)}", None))
+                failed.append((name, recipe, log, child.returncode, took, True))
+
+    for name, recipe in graph_scripts:
+        log = logs / f"{name}.log"
+        with log.open("wb") as out:
+            child = subprocess.Popen([JUST, *recipe], cwd=ROOT, env=env, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+        running[name] = (child, log, time.monotonic())
+    while running:
+        _poll_finished()
+        if running:
+            time.sleep(0.05)
+
+    for name, recipe in scripts:
+        log = logs / f"{name}.log"
+        with log.open("wb") as out:
+            child = subprocess.Popen([JUST, *recipe], cwd=ROOT, env=env, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+        running[name] = (child, log, time.monotonic())
+    tests_log = logs / "tests.log"
+    tests_started = time.monotonic()
+    tests = subprocess.Popen(
+        [JUST, "test", *patterns],
+        cwd=ROOT,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        stdin=subprocess.DEVNULL,
+    )
+
+    def _tee_tests() -> None:
+        assert tests.stdout is not None
+        with tests_log.open("wb") as sink:
+            while chunk := tests.stdout.read(4096):
+                sink.write(chunk)
+                sink.flush()
+                sys.stdout.buffer.write(chunk)
+                sys.stdout.buffer.flush()
+
+    tee_thread = threading.Thread(target=_tee_tests, daemon=True)
+    tee_thread.start()
+
+    tests_rc: int | None = None
+    tests_took: float | None = None
+    while running or tests_rc is None:
+        _poll_finished()
+        if tests_rc is None:
+            polled = tests.poll()
+            if polled is not None:
+                tests_rc = polled
+                tests_took = time.monotonic() - tests_started
+        if running or tests_rc is None:
+            time.sleep(0.1)
+    tee_thread.join(timeout=10)
+    assert tests_took is not None
+    tests_cmd = ["test", *patterns]
+    if tests_rc == 0:
+        outcomes.append({
+            "name": " ".join(["just", *tests_cmd]),
+            "ok": True,
+            "exit_code": 0,
+            "elapsed_s": round(tests_took, 2),
+            "rerun": " ".join(["just", *tests_cmd]),
+        })
+    else:
+        failed.append((" ".join(["just", *tests_cmd]), tests_cmd, tests_log, tests_rc, tests_took, False))
     # Where the tests' time went (build/checks/timing.py), so a landing's
     # log says it for the build host too.
     ours = [log for log in (ROOT / "buck-out/v2/log").glob("*_test_*_events.pb.zst") if log.stat().st_mtime >= wall_start]
@@ -157,16 +243,68 @@ def main(patterns: list[str]) -> int:
         except subprocess.TimeoutExpired:
             print("timing: no summary (it took over five minutes)", flush=True)
 
-    for name, log in failed:
-        if log is not None:
-            print(f"\n==== premerge: {name} failed ====", flush=True)
-            sys.stdout.write(log.read_text(errors="replace"))
+    for name, recipe, log, rc, took, replay_log in failed:
+        first_errors: list[str] = []
+        if log is not None and log.exists():
+            text = log.read_text(errors="replace")
+            if replay_log:
+                print(f"\n==== premerge: {name} failed ====", flush=True)
+                sys.stdout.write(text)
+            first_errors = _extract_first_errors(text)
+        outcomes.append({
+            "name": name,
+            "ok": False,
+            "exit_code": rc,
+            "elapsed_s": round(took, 2),
+            "rerun": " ".join(["just", *recipe]),
+            "log": str(log) if log is not None else None,
+            "first_errors": first_errors,
+        })
     took = time.monotonic() - started
+    _write_summary(ROOT / "target/premerge-summary.json", ok=not failed, elapsed_s=took, checks=outcomes)
     if failed:
-        print(f"\npremerge: FAILED after {took:.0f} s: {', '.join(name for name, _ in failed)}", flush=True)
+        print(f"\npremerge: FAILED after {took:.0f} s ({len(failed)} failing):", flush=True)
+        for item in [o for o in outcomes if not o["ok"]][:6]:
+            print(f"  - {item['name']} (exit {item['exit_code']}): rerun `{item['rerun']}`", flush=True)
+            for err in item.get("first_errors", [])[:2]:
+                print(f"      {err}", flush=True)
+        print("  summary: target/premerge-summary.json", flush=True)
         return 1
-    print(f"premerge: passed in {took:.0f} s", flush=True)
+    print(f"premerge: passed in {took:.0f} s (summary: target/premerge-summary.json)", flush=True)
     return 0
+
+
+_ERROR_LINE = re.compile(r"(error(\[E\d+\])?:|FAILED|✗ Fail:|warning:|BUILD ERRORS|panicked at)", re.IGNORECASE)
+
+
+def _extract_first_errors(text: str, limit: int = 3) -> list[str]:
+    hits: list[str] = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped and _ERROR_LINE.search(stripped):
+            hits.append(stripped[:200])
+            if len(hits) >= limit:
+                break
+    if not hits:
+        for line in reversed(text.splitlines()):
+            stripped = line.strip()
+            if stripped:
+                hits.append(stripped[:200])
+                break
+    return hits
+
+
+def _write_summary(path: Path, *, ok: bool, elapsed_s: float, checks: list[dict[str, object]]) -> None:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "ok": ok,
+            "elapsed_s": round(elapsed_s, 2),
+            "checks": checks,
+        }
+        path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    except OSError:
+        pass
 
 
 if __name__ == "__main__":

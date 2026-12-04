@@ -38,7 +38,7 @@ pub use blobs::BlobLru;
 pub use explore::{BlockOrders, Dump};
 pub use retention::{Sweep, SweepStep};
 pub use schema::SCHEMA_VERSION;
-pub use sqlite::{Durability, OpenError, Sqlite};
+pub use sqlite::{OpenError, Sqlite};
 
 /// A paired host as the store keeps it. The two address lists are JSON the
 /// daemon core writes and reads; the store does not interpret them.

@@ -78,13 +78,14 @@ pub fn from_bytes(bytes: &[u8]) -> PathBuf {
 /// of `Environment`, for a test on Windows: it must be under
 /// `Software\amux-test-`, so no test reaches the person's own `Path`.
 /// `scripts/install/install.ps1` reads it too. Ignored elsewhere.
+#[cfg(any(test, feature = "testing"))]
 pub const TEST_ENVIRONMENT_KEY: &str = "AMUX_TEST_ENVIRONMENT_KEY";
 
 /// Takes `dir` off the user's own `PATH`, the one each new logon and
 /// terminal starts from; says whether it was on it.
 ///
 /// Windows: every entry of the `Path` value under `HKCU\Environment` that
-/// names `dir` ([`TEST_ENVIRONMENT_KEY`]'s key in a test), compared as
+/// names `dir` (`TEST_ENVIRONMENT_KEY`'s key in a test), compared as
 /// Windows compares folders, with an entry's `%VARIABLES%` expanded. The
 /// other entries stay exactly as written, `%VARIABLES%` and all, and the
 /// value keeps its kind (`REG_EXPAND_SZ`); a value left empty is deleted.
@@ -150,9 +151,9 @@ pub struct Lookup {
 }
 
 impl Lookup {
-    pub fn new(env: &HashMap<String, String>) -> Lookup {
+    pub fn new<'a>(env: impl IntoIterator<Item = (&'a String, &'a String)> + Copy) -> Lookup {
         let var = |name: &str| {
-            env.iter()
+            env.into_iter()
                 .find(|(key, _)| imp::same_variable(key, name))
                 .map(|(_, value)| OsString::from(value))
         };

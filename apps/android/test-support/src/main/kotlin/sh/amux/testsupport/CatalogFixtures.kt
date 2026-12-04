@@ -420,8 +420,25 @@ internal object CatalogFixtures {
     /** An agent its parent's provider runs, as the fleet keys it on Studio. */
     fun subagent(index: Int): AgentKey = AgentKey(host = List(16) { 1 }, agent = List(16) { index })
 
+    private fun standingOf(phase: PhaseView): sh.amux.values.AgentStanding = when (phase) {
+        PhaseView.Starting, PhaseView.Working -> sh.amux.values.AgentStanding.Running
+        PhaseView.NeedsYou -> sh.amux.values.AgentStanding.NeedsYou
+        PhaseView.Idle -> sh.amux.values.AgentStanding.Idle
+        is PhaseView.Exited -> when (phase.cause) {
+            ExitCause.Finished -> sh.amux.values.AgentStanding.Done
+            ExitCause.Ended -> sh.amux.values.AgentStanding.Stopped
+            is ExitCause.Failed -> sh.amux.values.AgentStanding.Failed
+        }
+    }
+
     private fun opened(index: Int, title: String, phase: PhaseView): OpenedAgent =
-        OpenedAgent(agent = subagent(index), name = title, kind = Kind.Claude, phase = phase)
+        OpenedAgent(
+            agent = subagent(index),
+            name = title,
+            kind = Kind.Claude,
+            phase = phase,
+            standing = standingOf(phase),
+        )
 
     /** The Agent call that started subagent [agent]. */
     private fun call(id: String, order: Long, description: String, agent: Int, state: CallPhase): Row = ScriptedChat.row(
@@ -445,10 +462,45 @@ internal object CatalogFixtures {
     /** The group row's key: its first call. */
     const val DELEGATED_GROUP = "d04"
 
-    val delegatedState = GroupState(agents = 4, running = 2, needsYou = 1, idle = 0, finished = 1, ended = 0, failed = 0, unknown = 0)
+    val delegatedState = GroupState(
+        agents = 4,
+        running = 2,
+        needsYou = 1,
+        idle = 0,
+        finished = 1,
+        ended = 0,
+        failed = 0,
+        unknown = 0,
+        summary = sh.amux.values.SubagentGroupSummary(
+            total = 4,
+            parts = listOf(
+                sh.amux.values.StandingCount(standing = sh.amux.values.AgentStanding.Running, count = 2),
+                sh.amux.values.StandingCount(standing = sh.amux.values.AgentStanding.NeedsYou, count = 1),
+                sh.amux.values.StandingCount(standing = sh.amux.values.AgentStanding.Done, count = 1),
+            ),
+            standing = sh.amux.values.AgentStanding.NeedsYou,
+        ),
+    )
 
     /** What the activity line says of the subagents still at work. */
-    val delegatedLive = GroupState(agents = 3, running = 2, needsYou = 1, idle = 0, finished = 0, ended = 0, failed = 0, unknown = 0)
+    val delegatedLive = GroupState(
+        agents = 3,
+        running = 2,
+        needsYou = 1,
+        idle = 0,
+        finished = 0,
+        ended = 0,
+        failed = 0,
+        unknown = 0,
+        summary = sh.amux.values.SubagentGroupSummary(
+            total = 3,
+            parts = listOf(
+                sh.amux.values.StandingCount(standing = sh.amux.values.AgentStanding.Running, count = 2),
+                sh.amux.values.StandingCount(standing = sh.amux.values.AgentStanding.NeedsYou, count = 1),
+            ),
+            standing = sh.amux.values.AgentStanding.NeedsYou,
+        ),
+    )
 
     /** A turn that hands its work to four subagents at once, its calls folded into one group. */
     val delegating: List<Row> = conversation + listOf(

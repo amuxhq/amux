@@ -20,18 +20,6 @@ load(":defs.bzl", "MODES", "TARGETS", "execution_platform", "execution_platforms
     for mode in MODES
 ]
 
-# The extension's WebAssembly as it ships, built on a Linux worker for the
-# JavaScript's Linux targets (build/constraints:on-linux).
-target_platform(
-    name = "wasm-shipping-wasm-on-linux",
-    constraints = TARGETS["wasm"] + [
-        "root//build/constraints:shipping",
-        "root//build/constraints:wasm",
-        "root//build/constraints:on-linux",
-    ],
-    visibility = ["PUBLIC"],
-)
-
 # The iPhone app as the performance suite measures it, for the simulator
 # and for a phone, and the Mac app as its chat benchmarks measure it: the
 # development bridge under an optimised Swift build

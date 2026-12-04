@@ -3,25 +3,37 @@ import AmuxWords
 import SwiftUI
 
 /// What the agent waits on, in the composer's place: what it wants, in
-/// full, and the answers it offers.
+/// full, and the answers it offers, driven by Rust's shared ask reducer.
 struct AskCardView: View {
     let card: AskCard
     let chat: any ChatSurface
 
-    @State private var noting: Int?
-    @State private var note = ""
-    @State private var picks: [Set<UInt32>] = []
-    @State private var others: [String] = []
-    /// Replying in the person's own words instead of answering, and what
-    /// they wrote: with the composer away while the ask is open, this is
-    /// where they say something else.
-    @State private var replying = false
-    @State private var reply = ""
+    @State private var transition: AskTransition?
+    /// The refusal choice the user clicked to enter the `.denyNote` step, so
+    /// pressing Return confirms that same choice instead of falling back to the
+    /// last refusal.
+    @State private var notedChoice: UInt32?
     /// A text field outside the card has the keys: Return and Escape are
     /// its own, never an answer.
     @State private var typingElsewhere = false
     /// The view with the keys uses Return and Escape itself.
     @FocusedValue(\.keepsAnswerKeys) private var keysKept
+
+    private var current: AskTransition {
+        if let transition, transition.draft.askKey == card.key { return transition }
+        return chat.askTransition(for: card)
+    }
+
+    private var draft: AskDraft { current.draft }
+    private var viewState: AskViewState { current.view }
+
+    private func send(_ event: AskEvent) {
+        let next = chat.reduceAsk(for: card, event: event)
+        transition = next
+        if next.view.mode != .denyNote {
+            notedChoice = nil
+        }
+    }
 
     /// It asks a question rather than for leave.
     private var asks: Bool {
@@ -47,6 +59,7 @@ struct AskCardView: View {
             state
             switch card.body {
             case .question(let questions): questionButtons(questions)
+            case .form: formButtons
             case .unknown: stopButton
             default: choices
             }
@@ -58,7 +71,10 @@ struct AskCardView: View {
         .overlay(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous).strokeBorder(Palette.edge))
         .elevation(.floating)
         .background(KeysReader { _, elsewhere in typingElsewhere = elsewhere })
-        .onChange(of: card.key, initial: true) { _, _ in reset() }
+        .onChange(of: card.key, initial: true) { _, _ in
+            notedChoice = nil
+            transition = chat.askTransition(for: card)
+        }
     }
 
     /// Return and Escape answer only while nothing else wants them: no text
@@ -69,19 +85,6 @@ struct AskCardView: View {
 
     /// `key`, while the card may have it.
     private func shortcut(_ key: KeyboardShortcut) -> KeyboardShortcut? { keysFree ? key : nil }
-
-    private func reset() {
-        noting = nil
-        note = ""
-        replying = false
-        reply = ""
-        if case .question(let questions) = card.body {
-            picks = questions.map { question in
-                Set(question.options.indices.filter { question.options[$0].recommended }.prefix(1).map(UInt32.init))
-            }
-            others = questions.map { _ in "" }
-        }
-    }
 
     // MARK: - What it wants
 
@@ -107,14 +110,18 @@ struct AskCardView: View {
             if !arguments.isEmpty { Mono(text: arguments, lines: 12) }
         case .question(let questions):
             ForEach(Array(questions.enumerated()), id: \.offset) { index, question in
+                let item = index < draft.questions.count ? draft.questions[index] : nil
                 Question(
                     question: question,
-                    picked: Binding(
-                        get: { index < picks.count ? picks[index] : [] },
-                        set: { if index < picks.count { picks[index] = $0 } }),
+                    picked: Set(item?.picked ?? []),
                     other: Binding(
-                        get: { index < others.count ? others[index] : "" },
-                        set: { if index < others.count { others[index] = $0 } }))
+                        get: { item?.other ?? "" },
+                        set: { send(.setOther(question: UInt32(index), text: $0)) }),
+                    onToggle: { option in
+                        send(.toggleOption(
+                            question: UInt32(index), option: option, autoAdvance: false,
+                            advance: .sequential))
+                    })
             }
         case .plan(let body, let title):
             ScrollView {
@@ -126,8 +133,16 @@ struct AskCardView: View {
             }
             .frame(maxHeight: 280)
         case .form(_, let message, let fields):
-            Text(message).foregroundStyle(Palette.textSecondary)
-            Text(fields.map(\.title).joined(separator: ", ")).font(.ui(.meta)).foregroundStyle(Palette.textTertiary)
+            if !message.isEmpty { Text(message).foregroundStyle(Palette.textSecondary) }
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(Array(fields.enumerated()), id: \.offset) { index, field in
+                    let value = index < draft.formValues.count ? draft.formValues[index] : field.initial
+                    let problem = viewState.form?.shownProblems.first { Int($0.field) == index }?.problem
+                    MacFormFieldView(field: field, value: value, problem: problem) { updated in
+                        send(.setFormValue(field: UInt32(index), value: updated))
+                    }
+                }
+            }
         case .link(_, let message, let url, _):
             Text(message).foregroundStyle(Palette.textSecondary)
             if let link = URL(string: url) { Link(url, destination: link).font(.ui(.meta)) }
@@ -175,21 +190,79 @@ struct AskCardView: View {
         }
     }
 
-    @ViewBuilder private var choices: some View {
-        if replying {
-            replyRow(soFar: [])
-        } else if let index = noting {
+    @ViewBuilder private var formButtons: some View {
+        if viewState.mode == .replyInstead {
+            replyRow
+        } else if viewState.mode == .denyNote, let deny = viewState.denyNote {
+            denyNoteRow(deny)
+        } else {
             HStack(spacing: 8) {
-                TextField("Say why (optional)", text: $note)
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit { send(index) }
-                Button("Cancel") { noting = nil }
+                if card.replyInstead {
+                    Button("Reply Instead") { send(.openReply) }
+                        .buttonStyle(PillButtonStyle())
+                        .disabled(card.state == .sending)
+                }
+                Spacer(minLength: 0)
+                if let decline = viewState.form?.declineChoice {
+                    let choice = card.choices[Int(decline)]
+                    Button(ChatWords.button(choice)) {
+                        if choice.takesNote {
+                            notedChoice = decline
+                            send(.choose(decline))
+                        } else {
+                            send(.confirmDeny(decline))
+                        }
+                    }
                     .buttonStyle(PillButtonStyle())
+                    .disabled(card.state == .sending)
                     .keyboardShortcut(shortcut(.cancelAction))
-                Button(ChatWords.button(card.choices[index]).replacingOccurrences(of: "…", with: "")) { send(index) }
+                }
+                Button("Submit") { send(.submitForm) }
                     .buttonStyle(PillButtonStyle(prominent: true))
+                    .disabled(card.state == .sending || viewState.form?.canSubmit != true)
                     .keyboardShortcut(shortcut(.defaultAction))
             }
+        }
+    }
+
+    @ViewBuilder private func denyNoteRow(_ deny: DenyNoteView) -> some View {
+        let selectedChoice = deny.choices.first(where: { $0.index == notedChoice })
+            ?? deny.choices.first(where: \.primary)
+            ?? deny.choices.last
+        HStack(spacing: 8) {
+            if deny.takesNote {
+                TextField(
+                    deny.noteRequired ? "What should change" : "Say why (optional)",
+                    text: Binding(get: { draft.note }, set: { send(.setNote($0)) })
+                )
+                .textFieldStyle(.roundedBorder)
+                .onSubmit {
+                    if let selectedChoice, selectedChoice.canSubmit {
+                        send(.confirmDeny(selectedChoice.index))
+                    }
+                }
+            }
+            Button("Cancel") { send(.closeDenyNote) }
+                .buttonStyle(PillButtonStyle())
+                .keyboardShortcut(shortcut(.cancelAction))
+            ForEach(deny.choices, id: \.index) { item in
+                let idx = Int(item.index)
+                let isDefault = item.index == selectedChoice?.index
+                Button(ChatWords.button(card.choices[idx]).replacingOccurrences(of: "…", with: "")) {
+                    send(.confirmDeny(item.index))
+                }
+                .buttonStyle(PillButtonStyle(prominent: isDefault))
+                .disabled(card.state == .sending || !item.canSubmit)
+                .keyboardShortcut(isDefault ? shortcut(.defaultAction) : nil)
+            }
+        }
+    }
+
+    @ViewBuilder private var choices: some View {
+        if viewState.mode == .replyInstead {
+            replyRow
+        } else if viewState.mode == .denyNote, let deny = viewState.denyNote {
+            denyNoteRow(deny)
         } else {
             // One row at the right, the refusals first and the first of
             // them on Escape, the expected answer last and on Return, as a
@@ -199,7 +272,7 @@ struct AskCardView: View {
                 // An agent that takes the person's own words in place of
                 // any answer (an ACP agent's) offers them on every ask.
                 if card.replyInstead {
-                    Button("Reply Instead") { replying = true }
+                    Button("Reply Instead") { send(.openReply) }
                         .buttonStyle(PillButtonStyle())
                         .disabled(card.state == .sending)
                 }
@@ -213,7 +286,7 @@ struct AskCardView: View {
                         if !otherChoices.isEmpty {
                             Menu {
                                 ForEach(otherChoices, id: \.self) { index in
-                                    Button(ChatWords.button(card.choices[index])) { pick(index) }
+                                    Button(ChatWords.button(card.choices[index])) { send(.choose(UInt32(index))) }
                                 }
                             } label: {
                                 Icon("chevron-down", size: 12)
@@ -243,21 +316,35 @@ struct AskCardView: View {
         }
     }
 
-    private var refusals: [Int] { card.choices.indices.filter { card.choices[$0].refuses } }
+    private var refusals: [Int] {
+        if let perm = viewState.permission { return perm.denies.map(Int.init) }
+        if let plan = viewState.plan { return plan.denies.map(Int.init) }
+        if let access = viewState.access { return access.denies.map(Int.init) }
+        if let link = viewState.link { return link.declines.map(Int.init) }
+        return card.choices.indices.filter { card.choices[$0].refuses }
+    }
 
     /// The expected answer, when the card has one the person is led to.
     private var primary: Int? {
         guard !card.defaultToNo else { return nil }
+        if let perm = viewState.permission { return perm.primary.map(Int.init) }
+        if let plan = viewState.plan { return plan.activeApprove.map(Int.init) }
+        if let access = viewState.access { return access.activeGrant.map(Int.init) }
+        if let link = viewState.link { return link.done.map(Int.init) }
         return card.choices.indices.first { card.choices[$0].primary && !card.choices[$0].refuses }
     }
 
     /// The answers that are neither a refusal nor the expected one.
     private var otherChoices: [Int] {
-        card.choices.indices.filter { !card.choices[$0].refuses && $0 != primary }
-    }
-
-    private func pick(_ index: Int) {
-        if card.choices[index].takesNote { noting = index } else { chat.answer(choice: index, note: nil) }
+        if let perm = viewState.permission {
+            var out: [Int] = []
+            if let p = perm.primary, Int(p) != primary {
+                out.append(Int(p))
+            }
+            out.append(contentsOf: perm.scopes.map(Int.init))
+            return out
+        }
+        return card.choices.indices.filter { !card.choices[$0].refuses && $0 != primary }
     }
 
     /// A choice as a pill with the key that answers it.
@@ -265,7 +352,18 @@ struct AskCardView: View {
         let choice = card.choices[index]
         let prominent = index == primary
         return Button {
-            pick(index)
+            if choice.refuses {
+                if choice.takesNote {
+                    notedChoice = UInt32(index)
+                    send(.choose(UInt32(index)))
+                } else {
+                    // Mac displays every refusal directly on the main row, so
+                    // refusals that don't take a note submit in one click.
+                    send(.confirmDeny(UInt32(index)))
+                }
+            } else {
+                send(.choose(UInt32(index)))
+            }
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(ChatWords.button(choice))
@@ -287,81 +385,43 @@ struct AskCardView: View {
         return nil
     }
 
-    /// The choices in a dialog's order: refusals first, the expected one
-    /// last, the rest as the provider gave them.
-    private var ordered: [Int] {
-        let indices = Array(card.choices.indices)
-        func rank(_ index: Int) -> Int {
-            let choice = card.choices[index]
-            if choice.refuses { return 0 }
-            if choice.primary && !card.defaultToNo { return 2 }
-            return 1
-        }
-        return indices.sorted { rank($0) == rank($1) ? $0 < $1 : rank($0) < rank($1) }
-    }
-
-    private func send(_ index: Int) {
-        chat.answer(choice: index, note: note.isEmpty ? nil : note)
-        noting = nil
-        note = ""
-    }
-
-    private func responses(_ questions: [QuestionView]) -> [QuestionResponse] {
-        questions.indices.map { index in
-            let other = index < others.count && !others[index].isEmpty ? others[index] : nil
-            let picked = index < picks.count ? picks[index].sorted() : []
-            return QuestionResponse(note: nil, other: other, picked: picked.isEmpty ? nil : picked)
-        }
-    }
-
     @ViewBuilder private func questionButtons(_ questions: [QuestionView]) -> some View {
-        if replying {
-            replyRow(soFar: responses(questions))
+        if viewState.mode == .replyInstead {
+            replyRow
         } else {
-            answerButtons(questions)
+            HStack(spacing: 8) {
+                Button("Reply Instead") { send(.openReply) }
+                    .buttonStyle(PillButtonStyle())
+                Spacer()
+                Button("Skip") { send(.skipAllQuestions) }
+                    .buttonStyle(PillButtonStyle())
+                Button("Answer") { send(.submitQuestions) }
+                    .buttonStyle(PillButtonStyle(prominent: true))
+                    .keyboardShortcut(shortcut(.defaultAction))
+                    .disabled(
+                        card.state == .sending
+                            || !(viewState.questions?.steps.contains(where: \.answered) ?? false))
+            }
         }
     }
 
     /// The person's own words in place of an answer, with what they had
-    /// answered so far; the shared answer builder makes the agent's input.
-    private func replyRow(soFar: [QuestionResponse]) -> some View {
+    /// answered so far; Rust's reducer builds the submission payload.
+    private var replyRow: some View {
         HStack(spacing: 8) {
-            TextField("Reply in your own words", text: $reply)
-                .textFieldStyle(.roundedBorder)
-                .onSubmit { sendReply(soFar: soFar) }
-            Button("Cancel") { replying = false }
+            TextField(
+                "Reply in your own words",
+                text: Binding(get: { draft.reply }, set: { send(.setReply($0)) })
+            )
+            .textFieldStyle(.roundedBorder)
+            .onSubmit { send(.sendReply) }
+            Button("Cancel") { send(.closeReply) }
                 .buttonStyle(PillButtonStyle())
                 .keyboardShortcut(shortcut(.cancelAction))
-            Button("Reply") { sendReply(soFar: soFar) }
+            Button("Reply") { send(.sendReply) }
                 .buttonStyle(PillButtonStyle(prominent: true))
                 .keyboardShortcut(shortcut(.defaultAction))
-                .disabled(reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        }
-    }
-
-    private func sendReply(soFar: [QuestionResponse]) {
-        let text = reply.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        chat.replyInstead(text, soFar: soFar)
-        replying = false
-        reply = ""
-    }
-
-    private func answerButtons(_ questions: [QuestionView]) -> some View {
-        HStack(spacing: 8) {
-            Button("Reply Instead") { replying = true }
-                .buttonStyle(PillButtonStyle())
-            Spacer()
-            Button("Skip") {
-                chat.answer(responses: questions.map { _ in QuestionResponse(note: nil, other: nil, picked: nil) })
-            }
-            .buttonStyle(PillButtonStyle())
-            Button("Answer") {
-                chat.answer(responses: responses(questions))
-            }
-            .buttonStyle(PillButtonStyle(prominent: true))
-            .keyboardShortcut(shortcut(.defaultAction))
-            .disabled(card.state == .sending)
+                .disabled(!viewState.canSendReply)
         }
     }
 }
@@ -369,8 +429,9 @@ struct AskCardView: View {
 /// One question: its options to pick, and room for another answer.
 private struct Question: View {
     let question: QuestionView
-    @Binding var picked: Set<UInt32>
+    let picked: Set<UInt32>
     @Binding var other: String
+    let onToggle: (UInt32) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -378,11 +439,7 @@ private struct Question: View {
             ForEach(Array(question.options.enumerated()), id: \.offset) { index, option in
                 let number = UInt32(index)
                 Button {
-                    if question.multiSelect {
-                        if picked.contains(number) { picked.remove(number) } else { picked.insert(number) }
-                    } else {
-                        picked = [number]
-                    }
+                    onToggle(number)
                 } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Icon(mark(number), size: 14)
@@ -400,7 +457,11 @@ private struct Question: View {
                 .buttonStyle(.plain)
             }
             if question.allowOther {
-                TextField("Something else", text: $other).textFieldStyle(.roundedBorder)
+                if question.secret {
+                    SecureField("Something else", text: $other).textFieldStyle(.roundedBorder)
+                } else {
+                    TextField("Something else", text: $other).textFieldStyle(.roundedBorder)
+                }
             }
         }
         .font(.ui(.body))
@@ -410,6 +471,58 @@ private struct Question: View {
         let on = picked.contains(number)
         if question.multiSelect { return on ? "square-check" : "square" }
         return on ? "circle-dot" : "circle"
+    }
+}
+
+/// Interactive Mac form field rendered over Rust's `FormField` + `FormValue`.
+private struct MacFormFieldView: View {
+    let field: FormField
+    let value: FormValue
+    let problem: FieldProblem?
+    let onChange: (FormValue) -> Void
+
+    private var label: String { field.required ? "\(field.title) *" : field.title }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            switch field.kind {
+            case .toggle:
+                let on = if case .toggle(let flag) = value { flag } else { false }
+                Toggle(field.title, isOn: Binding(get: { on }, set: { onChange(.toggle($0)) }))
+            case .choice(let options):
+                let chosen = if case .choice(let idx) = value { idx } else { UInt32?.none }
+                Picker(label, selection: Binding(get: { chosen }, set: { onChange(.choice($0)) })) {
+                    Text("Choose").tag(UInt32?.none)
+                    ForEach(options.indices, id: \.self) { idx in
+                        Text(options[idx]).tag(UInt32?(UInt32(idx)))
+                    }
+                }
+            case .many(let options, _, _):
+                let picked = if case .many(let items) = value { items } else { [UInt32]() }
+                Text(label).font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
+                ForEach(options.indices, id: \.self) { idx in
+                    let pos = UInt32(idx)
+                    Toggle(
+                        options[idx],
+                        isOn: Binding(
+                            get: { picked.contains(pos) },
+                            set: { on in
+                                let rest = picked.filter { $0 != pos }
+                                onChange(.many((on ? rest + [pos] : rest).sorted()))
+                            }))
+                }
+            case .text, .number:
+                let typed = if case .text(let s) = value { s } else { "" }
+                Text(label).font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
+                TextField(field.title, text: Binding(get: { typed }, set: { onChange(.text($0)) }))
+                    .textFieldStyle(.roundedBorder)
+            }
+            if let problem {
+                Text(ChatWords.fieldProblem(problem))
+                    .font(.ui(.caption))
+                    .foregroundStyle(Palette.failure)
+            }
+        }
     }
 }
 

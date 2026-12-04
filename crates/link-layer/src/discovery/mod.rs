@@ -17,11 +17,32 @@ use crate::HostId;
 // the app hands over what the system resolves.
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod mdns;
+#[cfg(any(test, feature = "testing"))]
 mod scripted;
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub use mdns::{MdnsDiscovery, MdnsShared};
+#[cfg(any(test, feature = "testing"))]
 pub use scripted::ScriptedDiscovery;
+
+/// A discovery stub for edges that have no local-network browser of their own
+/// (the phone, where the system browses and hands results over, or an edge with
+/// discovery disabled).
+pub struct NoopDiscovery;
+
+impl Discovery for NoopDiscovery {
+    fn advertise(&self, _advert: Advertisement) -> Result<(), DiscoveryError> {
+        Ok(())
+    }
+
+    fn withdraw(&self) {}
+
+    fn browse(&self) -> broadcast::Receiver<DiscoveryEvent> {
+        broadcast::channel(1).1
+    }
+
+    fn requery(&self) {}
+}
 
 /// The DNS-SD service type advertised by an amux LAN listener.
 pub const SERVICE_TYPE: &str = "_amux._udp.local.";

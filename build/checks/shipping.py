@@ -47,11 +47,29 @@ def _policy():
 TEST_CRATES = _policy().TEST_SUPPORT | {"source-tree"}
 
 # Each workspace crate's features that exist for tests and tools.
-TEST_FEATURES = {"debug-tools", "explore", "fixtures", "schema", "synthetic", "test-key", "testing", "testkind"}
+TEST_FEATURES = {
+    "debug-tools",
+    "explore",
+    "fixtures",
+    "golden",
+    "schema",
+    "synthetic",
+    "test-key",
+    "testing",
+    "testkind",
+}
 
-# What no phone's bridge links: the agent's process, the interpreters and the
-# providers' message types.
-OFF_THE_PHONE = {"agent", "claude-protocol", "codex-protocol", "interpret"}
+# What no phone's bridge links: the agent's process, the interpreters, the
+# providers' message types, and the desktop supervisor/updater.
+OFF_THE_PHONE = {
+    "acp-protocol",
+    "agent",
+    "claude-protocol",
+    "codex-protocol",
+    "installer",
+    "interpret",
+    "supervisor-core",
+}
 # Third-party crates the same holds for: the schema generator.
 OFF_THE_PHONE_THIRD_PARTY = ("schemars",)
 
@@ -75,7 +93,6 @@ class Product:
 
 PRODUCTS = {
     "the desktop binary": Product("//crates/amux:amux", "macos-shipping-release"),
-    "the browser extension's WebAssembly": Product("//crates/browser-core:browser-core", "wasm-shipping-wasm"),
     "the iPhone app's bridge": Product("//crates/app-ffi:app-ffi", "ios-shipping-release", phone=True),
     "the iPhone app's bridge in a driven build": Product(
         "//crates/app-ffi:app-ffi", "ios-sim-shipping-phone-dev", phone=True, allowed={"debug-tools"}

@@ -111,6 +111,12 @@ public protocol ChatSurface: AnyObject {
     func answer(choice: Int, note: String?)
     func answer(responses: [QuestionResponse])
     func replyInstead(_ text: String, soFar: [QuestionResponse])
+    func submit(form values: [FormValue])
+    /// Initializes or restores the shared Rust reducer state for `card`.
+    func askTransition(for card: AskCard) -> AskTransition
+    /// Applies one `AskEvent` through the shared Rust reducer and submits
+    /// automatically when the transition produces an `AskSubmit`.
+    func reduceAsk(for card: AskCard, event: AskEvent) -> AskTransition
 
     // MARK: Changes
 

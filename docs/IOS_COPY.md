@@ -110,15 +110,17 @@ declare support for translated locales or infer localized number/plural
 formatting from Swift expressions. Copy returned by models and helpers is
 reviewed just like text written directly in a view.
 
-The checker scans all Swift sources in the app and every package, including
-report views. Raw strings, multiline strings and strings inside
-interpolation are included. It refuses any new nonempty literal until it
-appears in the appropriate catalogue or receives an exact non-copy exemption
-in `apps/apple/Tools/noncopy.json`. An exemption names its file, literal, surrounding
-source, occurrence count and reason. It is for protocol fields, asset names,
-formatting, harness diagnostics and verbatim fixture content. It is never a
-way to approve interface copy. Reusing an exempt protocol key as a new label,
-moving its use or leaving a stale exemption fails the check.
+The checker validates `Localizable.xcstrings` (and `DebugCopy.xcstrings`)
+against the mechanical punctuation rules and scans shipping iOS Swift sources
+(excluding `Amux/Debug/`, `AmuxTestSupport/`, `AmuxMacScreens/`, and generated
+files) for user-facing SwiftUI copy calls (`Text`, `Label`, `Button`,
+`.navigationTitle`, `.accessibilityLabel`, etc.), including fallback word
+literals inside string interpolations. Pure symbol/interpolation templates
+with no words (`"%@"`, `"+%@"`, `"⋯"`) and non-UI literals (SF Symbols, wire
+keys, logs) are ignored automatically. Any intentional non-copy literal passed
+to a UI view (such as an example path placeholder) is recorded in
+`apps/apple/Tools/noncopy.json` by file, literal, count and reason (without
+pinning exact surrounding source lines). Stale exemptions fail the check.
 
 There is no automatic inventory refresh. Review the literal's use before
 adding or changing an exemption. The lint enforces coverage and the mechanical

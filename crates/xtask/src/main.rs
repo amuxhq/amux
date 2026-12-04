@@ -1,16 +1,20 @@
 mod credentials;
 mod mac;
+mod platform_check;
 mod release;
 mod signing;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     match std::env::args().nth(1).as_deref() {
         Some("codegen") => codegen(&std::env::args().skip(2).collect::<Vec<_>>()),
+        Some("platform-check") => {
+            platform_check::main(&std::env::args().skip(2).collect::<Vec<_>>())
+        }
         Some("release") => release::main(&std::env::args().skip(2).collect::<Vec<_>>()),
         Some("mac") => mac::main(&std::env::args().skip(2).collect::<Vec<_>>()),
         _ => {
             eprintln!(
-                "usage: xtask <codegen [--contract DIR] [--internal DIR] [--out DIR]|release <key generate [--file PATH]|cut VERSION|deploy VERSION [--channel C] [--rollout N] [--key-file PATH]>|mac <release VERSION [--rehearse] [--no-notarize]|deploy VERSION [--channel C] [--key-file PATH]>>"
+                "usage: xtask <codegen [--contract DIR] [--internal DIR] [--out DIR]|platform-check [--list] [--root DIR] [--tracked FILE]|release <key generate [--file PATH]|cut VERSION|deploy VERSION [--channel C] [--rollout N] [--key-file PATH]>|mac <release VERSION [--rehearse] [--no-notarize]|deploy VERSION [--channel C] [--key-file PATH]>>"
             );
             std::process::exit(2);
         }
@@ -183,11 +187,12 @@ fn codegen(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     // Every agent row carries its git facts, and the store's records hold
     // rows by value, so the checkout's room is taken only when there is one.
     config.boxed(".amux.v1.Git.checkout");
-    // An experimental map encodes in key order, so a message with one
-    // encodes to the same bytes every time.
+    // Maps that appear in core checkpoints/rings encode in key order, so a
+    // message with one encodes to the same bytes every time.
     config.btree_map([
         ".amux.v1.Agent.experimental",
         ".amux.v1.AgentSpec.experimental",
+        ".amux.v1.AgentSpec.provider_env",
         ".amux.v1.Attachment.experimental",
         ".amux.v1.DeleteAgentRequest.experimental",
         ".amux.v1.Prompt.experimental",

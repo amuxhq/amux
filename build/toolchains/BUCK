@@ -27,7 +27,6 @@ _NIX = select({
     "DEFAULT": select({
         "DEFAULT": None,
         "prelude//os:linux": "root//:nix-linux",
-        "root//build/constraints:on-linux": "root//:nix-linux",
         "prelude//os:android": "root//:nix-linux",
         "prelude//os:windows": "root//:nix-linux",
     }),
@@ -128,16 +127,8 @@ amux_cxx_toolchain(
     c_flags = _IOS_C_FLAGS + select({"DEFAULT": [], "prelude//os:windows": ["/MD"]}),
     cxx_flags = _IOS_C_FLAGS + select({"DEFAULT": [], "prelude//os:windows": ["/MD"]}),
     cxx_compiler = _LOCAL_CXX if _LOCAL_LINUX else (None if _LOCAL_WINDOWS else "/usr/bin/clang++"),
-    # WebAssembly links with the lld the pinned Rust ships, as Cargo's wasm32
-    # builds do; rustc tells it which flavour.
-    linker = select({
-        "DEFAULT": _LOCAL_CXX if _LOCAL_LINUX else (None if _LOCAL_WINDOWS else "/usr/bin/clang++"),
-        "prelude//os:none": "{}/lib/rustlib/{}/bin/rust-lld".format(
-            read_root_config("rust", "toolchain_dir", ""),
-            "aarch64-apple-darwin" if host_info().os.is_macos else "x86_64-unknown-linux-gnu",
-        ),
-    }),
-    linker_type = select({"DEFAULT": None, "prelude//os:none": "wasm", "prelude//os:windows": "windows"}),
+    linker = _LOCAL_CXX if _LOCAL_LINUX else (None if _LOCAL_WINDOWS else "/usr/bin/clang++"),
+    linker_type = select({"DEFAULT": None, "prelude//os:windows": "windows"}),
     # A Windows release keeps its symbols in a PDB beside the binary
     # (scripts/release-build.py). rustc asks the linker for one whenever
     # there is debug info; saying /DEBUG here too is what makes Buck2 declare
@@ -146,10 +137,8 @@ amux_cxx_toolchain(
         "DEFAULT": [],
         "prelude//os:windows": select({"DEFAULT": [], "root//build/constraints:release": ["/DEBUG"]}),
     }),
-    # The same for WebAssembly under the Linux toolchain: its Rust's lld.
     nix_linker = select({
         "DEFAULT": "bin/c++",
-        "prelude//os:none": "lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld",
         "prelude//os:windows": select({
             "DEFAULT": "bin/lld-link",
             "prelude//cpu:arm64": "arm64/bin/lld-link",
@@ -184,21 +173,18 @@ _MODE_RUSTC_FLAGS = select({
     "root//build/constraints:full-debug": ["-Copt-level=0", "-Cdebuginfo=2", "-Cdebug-assertions=on", "-Coverflow-checks=on"],
     "root//build/constraints:release": ["-Copt-level=3", "-Ccodegen-units=1", "-Cdebuginfo=line-tables-only", "-Cpanic=abort", "-Cdebug-assertions=off", "-Coverflow-checks=off", "-Cembed-bitcode=yes"],
     "root//build/constraints:phone-dev": ["-Copt-level=3", "-Ccodegen-units=16", "-Cdebuginfo=0", "-Cpanic=abort", "-Cdebug-assertions=off", "-Coverflow-checks=off"],
-    "root//build/constraints:wasm": ["-Copt-level=s", "-Ccodegen-units=1", "-Cdebuginfo=0", "-Cpanic=abort", "-Cdebug-assertions=off", "-Coverflow-checks=off", "-Cembed-bitcode=yes"],
 })
 
 # Fat LTO applies where Cargo applies it: when the final artifact is linked.
 _MODE_BINARY_FLAGS = select({
     "DEFAULT": [],
     "root//build/constraints:release": ["-Clto=fat"],
-    "root//build/constraints:wasm": ["-Clto=fat", "-Cstrip=symbols"],
 })
 
 _PANIC_RUNTIME = select({
     "DEFAULT": "unwind",
     "root//build/constraints:release": "abort",
     "root//build/constraints:phone-dev": "abort",
-    "root//build/constraints:wasm": "abort",
 })
 
 # .cargo/config.toml: Apple targets keep debug info in a packed .dSYM.

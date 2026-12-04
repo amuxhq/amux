@@ -160,6 +160,15 @@ impl Shared {
         self.outbox.act(self.handle(), act)
     }
 
+    /// As [`Self::act`], when the future already produces a serialized JSON
+    /// [`Reply`].
+    fn act_reply<F>(&self, act: F) -> u64
+    where
+        F: Future<Output = Reply> + Send + 'static,
+    {
+        self.outbox.act_reply(self.handle(), act)
+    }
+
     /// Starts an act that changes the profile list. The list as the act
     /// left it is posted before the act's answer, so the app holds it by
     /// the time it hears the answer.
@@ -408,6 +417,23 @@ impl Outbox {
         });
         ticket
     }
+
+    fn act_reply<F>(self: &Arc<Self>, handle: &Handle, act: F) -> u64
+    where
+        F: Future<Output = Reply> + Send + 'static,
+    {
+        let ticket = self.tickets.fetch_add(1, Ordering::SeqCst) + 1;
+        let owed = Owed {
+            outbox: self.clone(),
+            ticket,
+            answered: false,
+        };
+        handle.spawn(async move {
+            let result = act.await;
+            owed.answer(result.0);
+        });
+        ticket
+    }
 }
 
 /// An act's one answer, owed from the moment the act is started. A stop
@@ -489,22 +515,53 @@ fn view(profile: Result<wire::Profile, client::RpcError>) -> Answered<ProfileVie
 // generated with the rest, so a new case needs no new export, JNI function
 // or hand-written wrapper.
 
-/// What a request answers, before it is written as JSON.
-type Reply = Answered<serde_json::Value>;
+/// Shared Tokio runtime for stateless blocking calls (account service,
+/// desktop install, desktop update check), avoiding per-call runtime
+/// creation.
+pub(crate) fn shared_runtime() -> Result<&'static tokio::runtime::Runtime, String> {
+    static RUNTIME: std::sync::OnceLock<Result<tokio::runtime::Runtime, String>> =
+        std::sync::OnceLock::new();
+    RUNTIME
+        .get_or_init(|| {
+            tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
+                .thread_name("amux-bridge-stateless")
+                .enable_all()
+                .build()
+                .map_err(|error| error.to_string())
+        })
+        .as_ref()
+        .map_err(Clone::clone)
+}
 
-/// Answers with `value`.
+/// What a request or chat act answers, already serialized as JSON
+/// (`{"Ok": answer}` or `{"Err": reason}`), without allocating an
+/// intermediate `serde_json::Value` tree.
+struct Reply(String);
+
+const UNWRITABLE_ANSWER: &str = "{\"Err\":\"the answer could not be written\"}";
+
+/// Answers with `value`, serialized directly into JSON.
 fn ok(value: impl Serialize) -> Reply {
-    match serde_json::to_value(value) {
-        Ok(value) => Answered::Ok(value),
-        Err(error) => Answered::Err(error.to_string()),
+    match serde_json::to_string(&Answered::Ok(value)) {
+        Ok(json) => Reply(json),
+        Err(error) => err(error.to_string()),
     }
+}
+
+/// Answers with an error string, serialized directly into JSON.
+fn err(reason: impl Into<String>) -> Reply {
+    Reply(
+        serde_json::to_string(&Answered::<()>::Err(reason.into()))
+            .unwrap_or_else(|_| UNWRITABLE_ANSWER.to_owned()),
+    )
 }
 
 /// Answers with a result's value, or its error in words.
 fn answered<T: Serialize, E: std::fmt::Display>(result: Result<T, E>) -> Reply {
     match result {
         Ok(value) => ok(value),
-        Err(error) => Answered::Err(error.to_string()),
+        Err(error) => err(error.to_string()),
     }
 }
 
@@ -521,12 +578,10 @@ fn read_request<R: DeserializeOwned>(request: Option<&str>) -> Result<R, String>
 /// Answers a request given as JSON, as JSON: `{"Ok": answer}`, or
 /// `{"Err": reason}` for a request that does not read or that failed.
 fn respond<R: DeserializeOwned>(request: Option<&str>, answer: impl FnOnce(R) -> Reply) -> String {
-    let answer = match read_request(request) {
-        Ok(request) => answer(request),
-        Err(reason) => Answered::Err(reason),
-    };
-    serde_json::to_string(&answer)
-        .unwrap_or_else(|_| "{\"Err\":\"the answer could not be written\"}".to_owned())
+    match read_request(request) {
+        Ok(request) => answer(request).0,
+        Err(reason) => err(reason).0,
+    }
 }
 
 /// Answers a request that needs no handle, a `StatelessRequest` as JSON.
@@ -554,6 +609,14 @@ pub fn request(request: Option<&str>) -> String {
         )),
         StatelessRequest::FormProblems { fields, values } => {
             ok(ui_view::form_problems(&fields, &values))
+        }
+        StatelessRequest::AskInit {
+            spec,
+            kept,
+            preselect_recommended,
+        } => ok(ui_view::ask_draft_init(&spec, kept, preselect_recommended)),
+        StatelessRequest::AskReduce { spec, draft, event } => {
+            ok(ui_view::ask_reduce(&spec, &draft, event))
         }
         StatelessRequest::CommandMatches { commands, draft } => {
             ok(ui_view::command_matches(&commands, &draft))
@@ -662,10 +725,7 @@ pub fn attach_from_json(config: Option<&str>) -> Result<AmuxRuntime, String> {
 /// asks.
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 fn install(options: InstallOptions) -> Result<Installed, String> {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|error| error.to_string())?;
+    let runtime = shared_runtime()?;
     let options = installer::Options {
         config: options.config,
         ..installer::Options::default()
@@ -690,10 +750,7 @@ fn install(_: InstallOptions) -> Result<Installed, String> {
 /// asks. Built wherever the installer is, though only the Mac app asks.
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 fn check_for_update(check: UpdateCheck) -> Result<Option<AppUpdate>, String> {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|error| error.to_string())?;
+    let runtime = shared_runtime()?;
     let options = installer::update::Options {
         config: check.config,
         current: check.current,
@@ -1892,6 +1949,23 @@ impl AmuxChat {
         })
     }
 
+    /// As [`Self::start_act`], when the future produces a pre-serialized
+    /// [`Reply`].
+    fn start_act_reply<F, Fut>(&self, act: F) -> u64
+    where
+        F: FnOnce(Arc<Chat>) -> Fut,
+        Fut: Future<Output = Reply> + Send + 'static,
+    {
+        let acting = act(self.chat.clone());
+        let outbox = self.shared.outbox.clone();
+        let (fleet, id) = (self.fleet, self.chat.id());
+        self.shared.act_reply(async move {
+            let answer = acting.await;
+            outbox.redraw(fleet, id);
+            answer
+        })
+    }
+
     /// The number deltas name this chat by, within its fleet.
     pub fn id(&self) -> u64 {
         self.chat.id()
@@ -1955,10 +2029,10 @@ impl AmuxChat {
     /// too.
     pub fn act(&self, act: Option<&str>) -> u64 {
         let act = read_request::<ChatAct>(act);
-        self.start_act(|chat| async move {
+        self.start_act_reply(|chat| async move {
             match act {
                 Ok(act) => acted(&chat, act).await,
-                Err(reason) => Answered::Err(reason),
+                Err(reason) => err(reason),
             }
         })
     }

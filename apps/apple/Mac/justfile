@@ -30,6 +30,10 @@ build:
 storybook *ARGS:
     {{python}} -B apps/apple/Tools/mac-storybook.py "$@"
 
+# Pure unit tests for AmuxMacScreens (no daemon, no app host).
+unit *ARGS:
+    if [ "${1-}" = -- ]; then shift; fi; {{bounded}} 1800 {{buck2}} test //apps/apple/Packages/AmuxMacScreens:AmuxMacScreensTests "$@"
+
 # Walks setting up through the app's own model against a scratch daemon and
 # holds the screens to the storybook list. Windows are never put on screen,
 # and it runs in the test runner rather than the app, so nothing shows on
@@ -39,7 +43,7 @@ storybook *ARGS:
 # starts.
 # Run the Mac app's tests.
 test *ARGS:
-    if [ "${1-}" = -- ]; then shift; fi; {{bounded}} 3600 {{buck2}} test //apps/apple:AmuxMacTests "$@"
+    if [ "${1-}" = -- ]; then shift; fi; {{bounded}} 3600 {{buck2}} test //apps/apple/Packages/AmuxMacScreens:AmuxMacScreensTests //apps/apple:AmuxMacTests "$@"
 
 # Runs the built app in the foreground against this checkout's installation
 # (AMUX_CONFIG, as wt sets it), starting the checkout's daemon first so the

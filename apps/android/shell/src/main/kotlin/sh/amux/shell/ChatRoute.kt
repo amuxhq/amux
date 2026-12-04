@@ -57,7 +57,6 @@ import sh.amux.features.ChatScreenCallbacks
 import sh.amux.features.ChatPlaceholderScreen
 import sh.amux.features.TestTags
 import sh.amux.features.defaultValidateAgentName
-import sh.amux.features.validateFormFields
 import sh.amux.values.AgentKey
 import sh.amux.values.AgentNameProblem
 import sh.amux.values.BlobRef
@@ -338,8 +337,7 @@ internal fun ChatRoute(
             chat = chatState,
             subject = subject,
             family = family,
-            keptQuestionDraft = askKey?.let(model::questionDraft),
-            keptFormValues = askKey?.let(model::formDraft),
+            keptAskDraft = askKey?.let(model::askDraft),
             openedAttachment = openedAttachmentUi,
             dictationEnabled = dictationAvailable,
         )
@@ -475,16 +473,10 @@ internal fun ChatRoute(
                     AskAction.Discard -> model.discardAnswer()
                 }
             },
-            onQuestionDraftChange = { askKey, uiDraft ->
-                model.keepQuestionDraft(askKey, ChatMappers.toRuntimeQuestionDraft(uiDraft))
+            onAskDraftChange = { askKey, draft ->
+                model.keepAskDraft(askKey, draft)
             },
-            onFormValuesChange = { askKey, values ->
-                model.keepFormDraft(askKey, values)
-            },
-            validateForm = { fields, values ->
-                runCatching { model.formProblems(fields, values) }
-                    .getOrElse { validateFormFields(fields, values) }
-            },
+            askReducer = model.askReducer,
             onSelectComparison = { comparison -> model.compare(comparison) },
             onRetryChangedFiles = { model.retryChangedFiles() },
             onChangeSetting = { setting -> model.change(setting) },

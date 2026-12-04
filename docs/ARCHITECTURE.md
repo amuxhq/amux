@@ -753,7 +753,7 @@ every message a provider sends or is sent.
 | [`settings`](../crates/settings/src/lib.rs) | Installation, profile and UI settings, and where their files live. |
 | [`redaction`](../crates/redaction/src/lib.rs) | The structural redactor for free text and JSON in reports, logs and captures. |
 | [`log-file`](../crates/log-file/src/lib.rs) | The capped log file every process writes, rotated to one `.1`, and the tail a dump reads. |
-| [`os`](../crates/os/src/lib.rs) | The operating-system primitives several crates share, each one API with an implementation per OS, so callers write no `cfg`: starting a process in the background (no window, detached, breaking away from the starter's job), handle hygiene at start, an agent's `Family` (a Job Object on Windows; process groups, the tether and the census on Unix), a `ProcessRef` that a reused pid can't fool, handing files to a successor, `signal::terminated` (the OS asking a process to stop, a session's end included), the user's own PATH an uninstall takes amux's folder off (`paths::remove_from_user_path`), the system's version and the computer's name (`system::version`, `system::computer_name`), the wake descriptor an app's run loop watches (`wake::Descriptor`), and the smaller facts a caller would otherwise write `cfg` for: the signal mask a launcher left (`process::unblock_signals`), reaping what an exec'd image inherits (`process::reap_inherited`), a pipe as async streams, a file's identity and execute bit, signing a changed program again and clearing a download's quarantine (macOS), a path from the bytes a program printed, and the login shell. Its `testing` feature adds what only tests use: in-process stop events and `testing::faults`, the filesystem faults a test injects. Depends only on `libc` and `windows-sys`, plus tokio behind its `async` feature, and builds for every target, iOS and Android too. Agent-dir, agent, node, amux, analytics, app-embedded, installer, log-file, git-facts, settings, tui, the launcher and test crates may depend on it; no core, nor wire, interpret, the UI library, client or browser-core. Desktop-platform conditionals (`cfg(unix)`, `cfg(windows)`, a desktop `target_os`, `libc::`, `windows_sys::`) live only here and in the few other homes named for platform code, which `just platform-check` holds ([holding a test back on Windows](TESTING.md#holding-a-test-back-on-windows)). |
+| [`os`](../crates/os/src/lib.rs) | The operating-system primitives several crates share, each one API with an implementation per OS, so callers write no `cfg`: starting a process in the background (no window, detached, breaking away from the starter's job), handle hygiene at start, an agent's `Family` (a Job Object on Windows; process groups, the tether and the census on Unix), a `ProcessRef` that a reused pid can't fool, handing files to a successor, `signal::terminated` (the OS asking a process to stop, a session's end included), the user's own PATH an uninstall takes amux's folder off (`paths::remove_from_user_path`), the system's version and the computer's name (`system::version`, `system::computer_name`), the wake descriptor an app's run loop watches (`wake::Descriptor`), and the smaller facts a caller would otherwise write `cfg` for: the signal mask a launcher left (`process::unblock_signals`), reaping what an exec'd image inherits (`process::reap_inherited`), a pipe as async streams, a file's identity and execute bit, signing a changed program again and clearing a download's quarantine (macOS), a path from the bytes a program printed, and the login shell. Its `testing` feature adds what only tests use: in-process stop events and `testing::faults`, the filesystem faults a test injects. Depends only on `libc` and `windows-sys`, plus tokio behind its `async` feature, and builds for every target, iOS and Android too. Agent-dir, agent, node, amux, analytics, app-embedded, installer, log-file, git-facts, settings, tui, the launcher and test crates may depend on it; no core, nor wire, interpret, the UI library or client. Desktop-platform conditionals (`cfg(unix)`, `cfg(windows)`, a desktop `target_os`, `libc::`, `windows_sys::`) live only here and in the few other homes named for platform code, which `just platform-check` holds ([holding a test back on Windows](TESTING.md#holding-a-test-back-on-windows)). |
 | [`release`](../crates/release/src/lib.rs) | A release channel's signed manifest: signing, verification and the build a host installs, shared by the daemon, the installer and the release tool; the keys a build trusts and the target it was built for; and the version stamp in a built binary, with re-stamping a copy ([`version_stamp`](../crates/release/src/version_stamp.rs)). |
 | [`exe-resource`](../crates/exe-resource/src/lib.rs) | What each Windows program amux ships is linked with besides its code: the application manifest (`asInvoker`, Windows 10 and 11, long paths, UTF-8) and VERSIONINFO with its crate's version, written as a `.res` file the linker takes. The programs' build scripts call it under Cargo and its binary runs as Buck2's resource step (`windows_resource` in `build/rust.bzl`), so both builds embed the same bytes; it also reads them back out of a built program, for the test that checks they are there. |
 | [`installer`](../crates/installer/src/lib.rs) | What every client calls first: finds amux at the front door, downloads the channel's build and checks it against the signed manifest when it is missing, and starts it. Does not link the daemon. |
@@ -817,7 +817,6 @@ typed inputs and outputs, with no runtime, socket or lock in its graph.
 | [`app-bridge`](../crates/app-bridge/src/lib.rs) | The language-neutral bridge over the embedded runtime, its chats and fleet, with view values as JSON; and the phone apps' one client for the account service ([the cloud page](CLOUD.md)). |
 | [`app-ffi`](../crates/app-ffi/README.md) | The C ABI facade over `app-bridge` that the iPhone and Mac apps call. See [embedding](EMBEDDED.md). |
 | [`app-jni`](../crates/app-jni/src/lib.rs) | The JNI facade over `app-bridge` that the Android app and JVM tests call. |
-| [`browser-core`](../crates/browser-core/src/lib.rs) | The client crates the browser extension runs, compiled to WebAssembly: the fleet model, the rows its agent picker draws, and the `amux.v1` messages it sends and reads, behind one JSON entry point. |
 
 **Verification and tools** — never linked by production code.
 
@@ -845,29 +844,28 @@ typed inputs and outputs, with no runtime, socket or lock in its graph.
 
 `just dependency-policy` runs
 [`scripts/check-dependency-policy.py`](../scripts/check-dependency-policy.py)
-in CI over `cargo metadata`. It looks only at dependencies on other
-workspace crates, and ignores dev-dependencies. Its rules:
+in CI over `cargo metadata`. It enforces architectural boundaries (rather than
+mirroring every crate's `Cargo.toml` edge list):
 
-1. **Every workspace crate is listed, and its edges are exactly the listed
-   ones.** Each crate has an allowed set of workspace dependencies, and the
-   check fails when the actual set differs in either direction, so adding
-   an edge, or dropping one, is a deliberate edit to the policy. A crate
-   missing from the policy fails too.
-2. **Production never depends on test support.** `patience`,
+1. **Production never depends on test support.** `patience`,
    `net-harness`, `simnet`, `testnet`, `qualification`, `provider-fakes`,
    `provider-script`, `fake-amux`, `shot`, `models`, `replay-support`,
    `test-chats` and `chat-bench` may be depended on only by each other.
-3. **The UI never reaches the daemon or a provider.** `client`, `ui-state`,
+2. **The UI never reaches the daemon or a provider.** `client`, `ui-state`,
    `ui-view`, `ui-code`, `ui-runtime`, `tui` and `app-runtime` may not
    reach `node`, `store`, `interpret`, `agent`, `acp-protocol`,
    `claude-protocol` or `codex-protocol`, directly or through
    any chain of dependencies.
-4. **A core reaches no runtime.** Each state-machine core's edges stay
+3. **A core reaches no runtime.** Each state-machine core's edges stay
    within its listed set, an upper bound rather than an exact list, so a
    core takes in its machines one at a time. No core, and not the ring
    they record into, links tokio, itself or through a crate it is built
    from: the same policy follows each core's crates with the features the
-   core asks of them, and third-party crates through the lockfile. `just
+   core asks of them, and third-party crates through the lockfile.
+4. **Protocol crates stay pure.** `acp-protocol`, `claude-protocol` and
+   `codex-protocol` may depend only on `serde` and `serde_json`.
+5. **Raw OS FFI crates stay in platform homes.** Only `os` and approved
+   platform-home crates may depend directly on `libc` or `windows-sys`. `just
    cores-check` adds what a dependency graph cannot say: none of their
    sources holds a lock, spawns a task or awaits.
 5. **Every dependency comes from crates.io, but rustls and wt.** The sources
@@ -908,8 +906,7 @@ The allowed sets encode the layering above:
 | `app-bridge` | `app-embedded`, `app-runtime`, `client`, `installer` (desktop only), `node`, `ui-code`, `ui-state`, `ui-view`, `wire` | the language-neutral bridge over both, and the apps' account-service client, over the HTTP stack the profile runtime already links |
 | `app-ffi` | `app-bridge` | the C ABI facade over the bridge |
 | `app-jni` | `app-bridge` | the JNI facade over the bridge |
-| `browser-core` | `attachments`, `ui-state`, `ui-view`, `wire` | the pure client crates, with no runtime, socket or driver, since the extension does its own I/O |
-| `amux` | `agent`, `agent-dir`, `analytics`, `client`, `exe-resource`, `log-file`, `node`, `os`, `settings`, `tui`, `wire` | the one binary; `exe-resource` in its build script; `tui` on Unix only |
+| `amux` | `agent`, `agent-dir`, `analytics`, `client`, `exe-resource`, `log-file`, `node`, `os`, `settings`, `tui`, `ui-state`, `ui-view`, `wire` | the one binary; `exe-resource` in its build script; `tui` on Unix only |
 | `launch` | `exe-resource`, `os` | `amux-launch`, Windows' login item: starts `amux supervise` with no window and starts it again when its line dies; it shares only the lineage's pipe with amux ([Supervisor](SUPERVISOR.md#the-launcher-windows)), so a launcher of one release works with any release's amux; `exe-resource` in its build script |
 | `models` | `agent-core`, `daemon-core`, `interpret`, `journal`, `path-core`, `provider-script`, `relay-core`, `release`, `socket-core`, `store`, `supervisor-core`, `ui-state`, `wire`, `workspace-core` | the properties, explored over the real cores, store and session state |
 | `replay-support` | `core-ring`, `daemon-core`, `interpret`, `journal`, `models`, `provider-fakes`, `relay-core`, `source-tree`, `store`, `supervisor-core`, `ui-state`, `wire` | replays the core's and the sessions' records, judging the models' properties; an agent's record carries no provider's words, so it replays as a stream made up from it through the real interpreter, held to the provider's types by the fakes' conformance; an installation's facts rings replay through the interpreter as they are, and the relay's and supervisor's reports through their cores; `just repro`, a debugging tool nothing links |

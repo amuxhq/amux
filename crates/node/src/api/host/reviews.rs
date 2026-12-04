@@ -223,21 +223,18 @@ mod tests {
             store.put_agent(&row).unwrap();
             // Paired, so its copy is kept: never reached in these tests.
             store
-                .put_trusted_host(
-                    &store::TrustedHost {
-                        host_id: paired.as_bytes().to_vec(),
-                        pubkey: vec![7; 32],
-                        name: "desk".to_owned(),
-                        on_account: false,
-                        signed_in: None,
-                        platform: 0,
-                        ssh: None,
-                        direct: "[]".to_owned(),
-                        listed: "[]".to_owned(),
-                        push_key: None,
-                    },
-                    store::Durability::Normal,
-                )
+                .put_trusted_host(&store::TrustedHost {
+                    host_id: paired.as_bytes().to_vec(),
+                    pubkey: vec![7; 32],
+                    name: "desk".to_owned(),
+                    on_account: false,
+                    signed_in: None,
+                    platform: 0,
+                    ssh: None,
+                    direct: "[]".to_owned(),
+                    listed: "[]".to_owned(),
+                    push_key: None,
+                })
                 .unwrap();
             drop(store);
 

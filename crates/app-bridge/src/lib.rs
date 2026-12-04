@@ -610,6 +610,10 @@ pub fn request(request: Option<&str>) -> String {
         StatelessRequest::FormProblems { fields, values } => {
             ok(ui_view::form_problems(&fields, &values))
         }
+        StatelessRequest::AskInit { spec, kept } => ok(ui_view::ask_draft_init(&spec, kept)),
+        StatelessRequest::AskReduce { spec, draft, event } => {
+            ok(ui_view::ask_reduce(&spec, &draft, event))
+        }
         StatelessRequest::CommandMatches { commands, draft } => {
             ok(ui_view::command_matches(&commands, &draft))
         }

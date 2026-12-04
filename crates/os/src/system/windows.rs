@@ -10,14 +10,21 @@
 //! Settings shows, in the case it was given (the NetBIOS name is upper
 //! case and at most 15 characters).
 
-use std::ptr;
+use std::{io, ptr};
 
+use windows_sys::Win32::Foundation::{CloseHandle, FALSE, HANDLE};
 use windows_sys::Win32::System::Registry::{
     HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW,
 };
 use windows_sys::Win32::System::SystemInformation::{
     ComputerNamePhysicalDnsHostname, GetComputerNameExW,
 };
+use windows_sys::Win32::System::Threading::{
+    OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ,
+};
+
+use crate::Pid;
+use crate::system::{MemoryMetric, MemorySample};
 
 const CURRENT_VERSION: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
 
@@ -104,4 +111,71 @@ pub(super) fn host_name() -> Option<String> {
     }
     buffer.truncate(size as usize);
     String::from_utf16(&buffer).ok()
+}
+
+/// `PROCESS_MEMORY_COUNTERS_EX`, which the windows-sys features the
+/// workspace builds don't carry (`Win32_System_ProcessStatus`).
+#[repr(C)]
+#[derive(Default)]
+struct ProcessMemoryCountersEx {
+    cb: u32,
+    page_fault_count: u32,
+    peak_working_set_size: usize,
+    working_set_size: usize,
+    quota_peak_paged_pool_usage: usize,
+    quota_paged_pool_usage: usize,
+    quota_peak_non_paged_pool_usage: usize,
+    quota_non_paged_pool_usage: usize,
+    pagefile_usage: usize,
+    peak_pagefile_usage: usize,
+    private_usage: usize,
+}
+
+// kernel32's export of psapi's GetProcessMemoryInfo, present since
+// Windows 7. raw-dylib needs no import library.
+#[link(name = "kernel32.dll", kind = "raw-dylib", modifiers = "+verbatim")]
+unsafe extern "system" {
+    fn K32GetProcessMemoryInfo(
+        process: HANDLE,
+        counters: *mut ProcessMemoryCountersEx,
+        size: u32,
+    ) -> i32;
+}
+
+pub(super) fn process_memory(pid: Pid) -> io::Result<MemorySample> {
+    // SAFETY: plain call; a null handle is checked below.
+    let process = unsafe {
+        OpenProcess(
+            PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ,
+            FALSE,
+            pid,
+        )
+    };
+    if process.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    let mut counters = ProcessMemoryCountersEx {
+        cb: size_of::<ProcessMemoryCountersEx>() as u32,
+        ..ProcessMemoryCountersEx::default()
+    };
+    // SAFETY: `counters` is writable storage of the size passed, and
+    // `process` is the handle opened above.
+    let read = unsafe { K32GetProcessMemoryInfo(process, &mut counters, counters.cb) };
+    let error = io::Error::last_os_error();
+    // SAFETY: closing the handle opened above, once.
+    unsafe { CloseHandle(process) };
+    if read == 0 {
+        return Err(error);
+    }
+    Ok(MemorySample {
+        bytes: counters.private_usage as u64,
+        metric: MemoryMetric::PrivateBytes,
+    })
+}
+
+pub(super) fn machine_model() -> io::Result<String> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "no Windows machine model is read",
+    ))
 }

@@ -11,10 +11,11 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ui_view::{
-    AskBody, AskCard, CardState, Choice, ChoiceOutcome, FieldProblem, FileChangeView, FileRow,
-    FormField as Field, FormFieldKind as FieldKind, FormValue, LineKind, PermissionGrant,
-    QuestionResponse, QuestionView, Scope, answer_input, form_answer, form_problems,
-    question_answer, reply_answer,
+    AskBody, AskCard, AskDraft, AskEvent, AskSubmit, CardState, Choice, ChoiceOutcome,
+    FieldProblem, FileChangeView, FileRow, FormField as Field, FormFieldKind as FieldKind,
+    FormValue, LineKind, PermissionGrant, QuestionDraftItem, QuestionResponse, QuestionView, Scope,
+    StepAdvance, ask_draft_init, ask_question_responses, ask_reduce, ask_submit_input,
+    form_problems,
 };
 
 use super::{Keys, keys};
@@ -35,36 +36,14 @@ pub enum AskAction {
     OpenUrl(String),
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
-struct QuestionPick {
-    selected: Vec<u32>,
-    other: Option<String>,
-    /// Left unanswered on purpose: the person chose Skip.
-    skipped: bool,
-    /// A multi-select confirmed with nothing ticked: an empty pick is its
-    /// answer, as the provider's own Submit sends one.
-    none: bool,
-    /// The person's note on this question.
-    note: String,
+fn pick_answered(pick: &QuestionDraftItem) -> bool {
+    pick.confirmed_empty
+        || !pick.picked.is_empty()
+        || pick.other.as_deref().is_some_and(|o| !o.is_empty())
 }
 
-impl QuestionPick {
-    fn answered(&self) -> bool {
-        self.none || !self.selected.is_empty() || self.other.as_ref().is_some_and(|o| !o.is_empty())
-    }
-
-    /// Answered or skipped: nothing more to ask of it.
-    fn done(&self) -> bool {
-        self.answered() || self.skipped
-    }
-
-    fn response(&self) -> QuestionResponse {
-        QuestionResponse {
-            picked: self.selected.clone(),
-            other: self.other.clone().filter(|other| !other.is_empty()),
-            note: self.note.trim().to_owned(),
-        }
-    }
+fn pick_done(pick: &QuestionDraftItem) -> bool {
+    pick_answered(pick) || pick.skipped
 }
 
 /// This client's state for the head ask.
@@ -74,7 +53,8 @@ pub struct AskUi {
     selected: usize,
     note: Editor,
     step: usize,
-    picks: Vec<QuestionPick>,
+    /// Shared ask reducer state (drives choices, questions, forms, reply-instead).
+    draft: AskDraft,
     other: Editor,
     fields: Vec<Field>,
     /// Whether the person has the ask's keys, or has handed them to the
@@ -240,11 +220,11 @@ impl AskUi {
             },
             ..AskUi::default()
         };
+        self.draft = ask_draft_init(&card.spec(), None).draft;
         self.declines_with_words =
             card.reply_instead && matches!(card.body, AskBody::Form { .. } | AskBody::Link { .. });
         match &card.body {
             AskBody::Question(questions) => {
-                self.picks = vec![QuestionPick::default(); questions.len()];
                 self.other.secret = questions.first().is_some_and(|q| q.secret);
                 self.noting = questions
                     .first()
@@ -254,7 +234,7 @@ impl AskUi {
                 // Each field starts where the shared view says: its default,
                 // a toggle off.
                 self.fields = fields.clone();
-                self.picks = fields
+                self.draft.questions = fields
                     .iter()
                     .map(|field| form_pick(field, &field.initial))
                     .collect();
@@ -564,7 +544,11 @@ impl AskUi {
         } else {
             String::new()
         };
-        match answer_input(card, &choice.answer, &note) {
+        let submit = AskSubmit::Choice {
+            choice: index as u32,
+            note,
+        };
+        match ask_submit_input(card, &submit) {
             Some(input) => {
                 self.sent = Some(index);
                 AskAction::Answer(Box::new(input))
@@ -1219,18 +1203,18 @@ fn takes_notes(card: &AskCard) -> bool {
 /// "The shell", "The fleet, The chat", "The fleet, tmux style": an answer
 /// in words, the options picked then the words typed, empty when the
 /// question was skipped.
-fn pick_words(question: &QuestionView, pick: &QuestionPick) -> String {
-    if !pick.answered() {
+fn pick_words(question: &QuestionView, pick: &QuestionDraftItem) -> String {
+    if !pick_answered(pick) {
         return String::new();
     }
-    if question.secret && pick.answered() {
+    if question.secret && pick_answered(pick) {
         return "answered (hidden)".to_owned();
     }
     let other = pick.other.as_ref().filter(|other| !other.is_empty());
-    if pick.selected.is_empty() && other.is_none() {
+    if pick.picked.is_empty() && other.is_none() {
         return "nothing picked".to_owned();
     }
-    pick.selected
+    pick.picked
         .iter()
         .filter_map(|i| question.options.get(*i as usize))
         .map(|option| option.label.clone())
@@ -1270,25 +1254,24 @@ impl AskUi {
 
     /// Each question's response, a skip where it was not answered, with
     /// the note being typed on the current one.
-    fn responses(&self) -> Vec<QuestionResponse> {
-        self.picks
-            .iter()
-            .enumerate()
-            .map(|(at, pick)| {
-                let mut response = if pick.answered() {
-                    pick.response()
-                } else {
-                    QuestionResponse {
-                        note: pick.note.trim().to_owned(),
-                        ..QuestionResponse::skip()
-                    }
-                };
-                if at == self.step && !self.in_review_count(self.picks.len()) {
-                    response.note = self.note.text().trim().to_owned();
+    fn responses(&self, card: &AskCard) -> Vec<QuestionResponse> {
+        let mut draft = self.draft.clone();
+        if !self.in_review_count(draft.questions.len())
+            && let Some(item) = draft.questions.get_mut(self.step)
+        {
+            item.note = self.note.text().to_owned();
+        }
+        let spec = card.spec();
+        if matches!(spec.body, ui_view::AskSpecBody::Question(_)) {
+            let mut responses = ask_question_responses(&spec, &draft);
+            for (resp, item) in responses.iter_mut().zip(&draft.questions) {
+                if !pick_answered(item) {
+                    resp.note = item.note.trim().to_owned();
                 }
-                response
-            })
-            .collect()
+            }
+            return responses;
+        }
+        Vec::new()
     }
 
     fn in_review_count(&self, count: usize) -> bool {
@@ -1297,7 +1280,7 @@ impl AskUi {
 
     /// Keeps the current question's note with it, before moving off it.
     fn stash_note(&mut self) {
-        if let Some(pick) = self.picks.get_mut(self.step) {
+        if let Some(pick) = self.draft.questions.get_mut(self.step) {
             pick.note = self.note.text().to_owned();
         }
     }
@@ -1318,15 +1301,18 @@ impl AskUi {
         self.note = Editor::default();
         if step >= count && count > 1 {
             self.step = count;
+            self.draft.reviewing = true;
             self.selected = count;
             return;
         }
         self.step = step.min(count.saturating_sub(1));
-        let pick = &self.picks[self.step];
+        self.draft.step = self.step as u32;
+        self.draft.reviewing = false;
+        let pick = &self.draft.questions[self.step];
         let other_row = questions[self.step].options.len();
         let draft = self.drafts[self.step].clone();
         self.note.insert_str(&pick.note);
-        self.selected = match (&pick.other, pick.selected.first()) {
+        self.selected = match (&pick.other, pick.picked.first()) {
             (Some(other), _) if !other.is_empty() => other_row,
             (_, Some(first)) => *first as usize,
             _ if !draft.is_empty() => other_row,
@@ -1353,7 +1339,7 @@ impl AskUi {
         }
         let next = (1..count)
             .map(|ahead| (self.step + ahead) % count)
-            .find(|at| !self.picks[*at].done());
+            .find(|at| !pick_done(&self.draft.questions[*at]));
         self.question_goto(questions, next.unwrap_or(count));
         AskAction::None
     }
@@ -1385,8 +1371,10 @@ impl AskUi {
 
     /// Sends the answers, a skipped question with none.
     fn send_boxed_questions(&mut self, card: &AskCard) -> AskAction {
-        let answer = question_answer(card, &self.responses());
-        match answer_input(card, &answer, "") {
+        let submit = AskSubmit::Questions {
+            responses: self.responses(card),
+        };
+        match ask_submit_input(card, &submit) {
             Some(input) => AskAction::Answer(Box::new(input)),
             None => AskAction::None,
         }
@@ -1398,11 +1386,43 @@ impl AskUi {
         if words.is_empty() {
             return AskAction::None;
         }
-        let answer = reply_answer(card, &words, &self.responses());
-        match answer_input(card, &answer, "") {
+        let submit = AskSubmit::Reply {
+            text: words,
+            so_far: self.responses(card),
+        };
+        match ask_submit_input(card, &submit) {
             Some(input) => AskAction::Answer(Box::new(input)),
             None => AskAction::None,
         }
+    }
+
+    /// Applies a reducer event for a real `AskBody::Question` ask, syncing TUI
+    /// step/review focus and emitting [`AskAction::Answer`] if submitted.
+    fn apply_question_event(
+        &mut self,
+        card: &AskCard,
+        questions: &[QuestionView],
+        event: AskEvent,
+    ) -> AskAction {
+        self.stash_note();
+        let spec = card.spec();
+        let transition = ask_reduce(&spec, &self.draft, event);
+        self.draft = transition.draft;
+        if let Some(submit) = transition.submit {
+            return match ask_submit_input(card, &submit) {
+                Some(input) => AskAction::Answer(Box::new(input)),
+                None => AskAction::None,
+            };
+        }
+        let target = if self.draft.reviewing {
+            questions.len()
+        } else {
+            self.draft.step as usize
+        };
+        if target != self.step {
+            self.question_goto(questions, target);
+        }
+        AskAction::None
     }
 
     /// Acts on row `at` of the current question: picks an option (toggles
@@ -1417,30 +1437,72 @@ impl AskUi {
     ) -> AskAction {
         let question = &questions[self.step];
         let rows = QuestionRows::of(question, card);
+        let is_real_question = matches!(card.body, AskBody::Question(_));
         self.selected = at;
         if at < rows.options {
             let option = at as u32;
-            let pick = &mut self.picks[self.step];
+            if is_real_question {
+                if !question.multi_select {
+                    // TUI always auto-advances on single-select (even with previews or notes).
+                    let step = self.step as u32;
+                    let pick = &mut self.draft.questions[self.step];
+                    pick.skipped = false;
+                    pick.confirmed_empty = false;
+                    pick.picked = vec![option];
+                    pick.other = None;
+                    return self.apply_question_event(
+                        card,
+                        questions,
+                        AskEvent::AdvanceQuestion {
+                            question: step,
+                            allow_empty_multi: false,
+                            advance: StepAdvance::NextUnanswered,
+                        },
+                    );
+                }
+                if confirm {
+                    return self.apply_question_event(
+                        card,
+                        questions,
+                        AskEvent::AdvanceQuestion {
+                            question: self.step as u32,
+                            allow_empty_multi: true,
+                            advance: StepAdvance::NextUnanswered,
+                        },
+                    );
+                }
+                return self.apply_question_event(
+                    card,
+                    questions,
+                    AskEvent::ToggleOption {
+                        question: self.step as u32,
+                        option,
+                        auto_advance: false,
+                        advance: StepAdvance::NextUnanswered,
+                    },
+                );
+            }
+            let pick = &mut self.draft.questions[self.step];
             pick.skipped = false;
             if !question.multi_select {
-                pick.selected = vec![option];
+                pick.picked = vec![option];
                 pick.other = None;
                 return self.question_answered(card, questions);
             }
             if confirm {
-                pick.none = !pick.answered();
+                pick.confirmed_empty = !pick_answered(pick);
                 return self.question_answered(card, questions);
             }
             // Ticking keeps any words typed as "Something else": a
             // multi-select sends both.
-            pick.none = false;
-            match pick.selected.iter().position(|s| *s == option) {
+            pick.confirmed_empty = false;
+            match pick.picked.iter().position(|s| *s == option) {
                 Some(found) => {
-                    pick.selected.remove(found);
+                    pick.picked.remove(found);
                 }
                 None => {
-                    pick.selected.push(option);
-                    pick.selected.sort_unstable();
+                    pick.picked.push(option);
+                    pick.picked.sort_unstable();
                 }
             }
             return AskAction::None;
@@ -1457,13 +1519,36 @@ impl AskUi {
                 return AskAction::None;
             }
             if confirm && !typed.is_empty() {
-                let pick = &mut self.picks[self.step];
+                if is_real_question {
+                    let step = self.step as u32;
+                    let spec = card.spec();
+                    self.stash_note();
+                    self.draft = ask_reduce(
+                        &spec,
+                        &self.draft,
+                        AskEvent::SetOther {
+                            question: step,
+                            text: typed,
+                        },
+                    )
+                    .draft;
+                    return self.apply_question_event(
+                        card,
+                        questions,
+                        AskEvent::AdvanceQuestion {
+                            question: step,
+                            allow_empty_multi: false,
+                            advance: StepAdvance::NextUnanswered,
+                        },
+                    );
+                }
+                let pick = &mut self.draft.questions[self.step];
                 // A multi-select keeps its ticks beside the typed words;
                 // a single choice is one or the other.
                 if !question.multi_select {
-                    pick.selected.clear();
+                    pick.picked.clear();
                 }
-                pick.none = false;
+                pick.confirmed_empty = false;
                 pick.other = Some(typed);
                 pick.skipped = false;
                 return self.question_answered(card, questions);
@@ -1471,15 +1556,25 @@ impl AskUi {
             return AskAction::None;
         }
         if rows.skip == Some(at) {
-            let pick = &mut self.picks[self.step];
-            pick.selected.clear();
-            pick.other = None;
-            pick.skipped = true;
-            pick.none = false;
             self.other = Editor::default();
             if let Some(draft) = self.drafts.get_mut(self.step) {
                 draft.clear();
             }
+            if is_real_question {
+                return self.apply_question_event(
+                    card,
+                    questions,
+                    AskEvent::SkipQuestion {
+                        question: self.step as u32,
+                        advance: StepAdvance::NextUnanswered,
+                    },
+                );
+            }
+            let pick = &mut self.draft.questions[self.step];
+            pick.picked.clear();
+            pick.other = None;
+            pick.skipped = true;
+            pick.confirmed_empty = false;
             return self.question_answered(card, questions);
         }
         if rows.out == Some(at) {
@@ -1594,7 +1689,7 @@ impl AskUi {
                 KeyCode::Esc => {
                     let empty = self.other.text().is_empty();
                     self.other = Editor::default();
-                    self.picks[self.step].other = None;
+                    self.draft.questions[self.step].other = None;
                     if let Some(draft) = self.drafts.get_mut(self.step) {
                         draft.clear();
                     }
@@ -1794,8 +1889,8 @@ impl AskUi {
         };
         // What Enter does next: send a lone question, or move on to the next
         // unanswered one, or to the review when none is left.
-        let others_open =
-            (0..questions.len()).any(|at| at != self.step && !self.picks[at].answered());
+        let others_open = (0..questions.len())
+            .any(|at| at != self.step && !pick_answered(&self.draft.questions[at]));
         let enter = if !several {
             "send"
         } else if others_open {
@@ -1888,7 +1983,13 @@ impl AskUi {
             // Each tab is its name with a space either side, so the current
             // one's chip fits around it; ‹ and › at the ends say ←/→ move.
             // Always drawn, so the row never shifts as the current tab does.
-            let marks: usize = self.picks.iter().filter(|pick| pick.answered()).count() * 2;
+            let marks: usize = self
+                .draft
+                .questions
+                .iter()
+                .filter(|pick| pick_answered(pick))
+                .count()
+                * 2;
             let room = width.saturating_sub(2 + 4 + marks + 3 * names.len());
             let natural: usize = names.iter().map(|name| text::str_width(name)).sum();
             let cap = if natural <= room {
@@ -1905,7 +2006,7 @@ impl AskUi {
                 if at > 0 {
                     push(&mut head, " ", theme.faint(), width);
                 }
-                let answered = self.picks.get(at).is_some_and(QuestionPick::answered);
+                let answered = self.draft.questions.get(at).is_some_and(pick_answered);
                 let style = if at == current {
                     chip
                 } else if answered {
@@ -1957,7 +2058,7 @@ impl AskUi {
                         .push((out.lines.len(), (0, width), BoxSpot::Choice(at)));
                     out.lines.push(row);
                 }
-                let words = pick_words(question, &self.picks[at]);
+                let words = pick_words(question, &self.draft.questions[at]);
                 let (words, ink) = if words.is_empty() {
                     ("skipped".to_owned(), theme.faint())
                 } else if lit {
@@ -1981,7 +2082,7 @@ impl AskUi {
                         .push((out.lines.len(), (0, width), BoxSpot::Choice(at)));
                     out.lines.push(row);
                 }
-                let note = self.picks[at].note.trim();
+                let note = self.draft.questions[at].note.trim();
                 if !note.is_empty() {
                     let mut row = Line::default();
                     push(&mut row, "      Note: ", theme.faint(), width);
@@ -2463,7 +2564,7 @@ impl AskUi {
             cursor: None,
             spots: Vec::new(),
         };
-        let pick = &self.picks[self.step];
+        let pick = &self.draft.questions[self.step];
         let row_line = |at: usize, lit: bool| {
             let mut row = Line::default();
             push(
@@ -2484,7 +2585,7 @@ impl AskUi {
             let lit = self.selected == at;
             let mut row = row_line(at, lit);
             if question.multi_select {
-                let on = pick.selected.contains(&(at as u32));
+                let on = pick.picked.contains(&(at as u32));
                 push(
                     &mut row,
                     if on { "[✓] " } else { "[ ] " },
@@ -2763,12 +2864,12 @@ fn form_questions(fields: &[Field]) -> Vec<QuestionView> {
 /// A form field's value as its question's pick: a toggle is "Yes" (the
 /// first row) or "No", a choice or several its options, and text or a
 /// number what is typed.
-fn form_pick(field: &Field, value: &FormValue) -> QuestionPick {
-    let mut pick = QuestionPick::default();
+fn form_pick(field: &Field, value: &FormValue) -> QuestionDraftItem {
+    let mut pick = QuestionDraftItem::default();
     match (&field.kind, value) {
-        (FieldKind::Toggle, FormValue::Toggle(on)) => pick.selected = vec![u32::from(!*on)],
-        (FieldKind::Choice { .. }, FormValue::Choice(Some(at))) => pick.selected = vec![*at],
-        (FieldKind::Many { .. }, FormValue::Many(picked)) => pick.selected = picked.clone(),
+        (FieldKind::Toggle, FormValue::Toggle(on)) => pick.picked = vec![u32::from(!*on)],
+        (FieldKind::Choice { .. }, FormValue::Choice(Some(at))) => pick.picked = vec![*at],
+        (FieldKind::Many { .. }, FormValue::Many(picked)) => pick.picked = picked.clone(),
         (FieldKind::Text { .. } | FieldKind::Number { .. }, FormValue::Text(typed))
             if !typed.is_empty() =>
         {
@@ -2780,11 +2881,11 @@ fn form_pick(field: &Field, value: &FormValue) -> QuestionPick {
 }
 
 /// A form field's question pick back as the value the shared view checks.
-fn form_value(field: &Field, pick: &QuestionPick) -> FormValue {
+fn form_value(field: &Field, pick: &QuestionDraftItem) -> FormValue {
     match &field.kind {
-        FieldKind::Toggle => FormValue::Toggle(pick.selected.first() == Some(&0)),
-        FieldKind::Choice { .. } => FormValue::Choice(pick.selected.first().copied()),
-        FieldKind::Many { .. } => FormValue::Many(pick.selected.clone()),
+        FieldKind::Toggle => FormValue::Toggle(pick.picked.first() == Some(&0)),
+        FieldKind::Choice { .. } => FormValue::Choice(pick.picked.first().copied()),
+        FieldKind::Many { .. } => FormValue::Many(pick.picked.clone()),
         FieldKind::Text { .. } | FieldKind::Number { .. } => {
             FormValue::Text(pick.other.clone().unwrap_or_default())
         }
@@ -2852,7 +2953,7 @@ impl AskUi {
     fn form_values(&self) -> Vec<FormValue> {
         self.fields
             .iter()
-            .zip(&self.picks)
+            .zip(&self.draft.questions)
             .map(|(field, pick)| form_value(field, pick))
             .collect()
     }
@@ -2887,19 +2988,29 @@ impl AskUi {
     fn choose(card: &AskCard, outcome: &ChoiceOutcome) -> AskAction {
         card.choices
             .iter()
-            .find(|choice| &choice.outcome == outcome)
-            .and_then(|choice| answer_input(card, &choice.answer, ""))
+            .position(|choice| &choice.outcome == outcome)
+            .and_then(|choice| {
+                ask_submit_input(
+                    card,
+                    &AskSubmit::Choice {
+                        choice: choice as u32,
+                        note: String::new(),
+                    },
+                )
+            })
             .map_or(AskAction::None, |input| AskAction::Answer(Box::new(input)))
     }
 
     /// Submits the form with what was given for each field, as the shared
     /// view encodes it.
     fn submit_form(&mut self, card: &AskCard) -> AskAction {
-        match form_answer(card, &self.form_values()) {
-            Ok(Some(answer)) => answer_input(card, &answer, "")
-                .map_or(AskAction::None, |input| AskAction::Answer(Box::new(input))),
-            Ok(None) | Err(_) => AskAction::None,
-        }
+        self.draft.form_values = self.form_values();
+        let transition = ask_reduce(&card.spec(), &self.draft, AskEvent::SubmitForm);
+        self.draft = transition.draft;
+        transition
+            .submit
+            .and_then(|submit| ask_submit_input(card, &submit))
+            .map_or(AskAction::None, |input| AskAction::Answer(Box::new(input)))
     }
 
     /// A link's rows: open it, say it is done, and the Decline footer.

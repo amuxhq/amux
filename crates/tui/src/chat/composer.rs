@@ -151,20 +151,15 @@ pub(crate) fn limit_name(label: &ui_view::UsageLabel) -> String {
 /// has been reached, for the composer's edge; the fullest one when the
 /// provider does not say which. None when no limit is reached.
 pub fn limit_reached(overview: &Overview, now_ms: i64) -> Option<String> {
-    let usage = overview
+    let notice = overview
         .usage_near_limit
         .as_ref()
-        .filter(|usage| usage.blocked)?;
-    let Some(window) = usage
-        .windows
-        .iter()
-        .find(|window| window.state == wire::UsageState::Blocked)
-        .or_else(|| fullest(&usage.windows).map(|(window, _)| window))
-    else {
+        .and_then(|usage| usage.limit_notice.as_ref())?;
+    let Some(label) = &notice.label else {
         return Some("Usage limit reached".to_owned());
     };
-    let mut words = format!("{} reached", limit_name(&window.label));
-    if let Some(at) = window.resets_at_ms.filter(|at| *at > now_ms) {
+    let mut words = format!("{} reached", limit_name(label));
+    if let Some(at) = notice.resets_at_ms.filter(|at| *at > now_ms) {
         words.push_str(&format!(" · resets {}", resets(at, now_ms)));
     }
     Some(words)

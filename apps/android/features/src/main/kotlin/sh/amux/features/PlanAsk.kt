@@ -1,81 +1,62 @@
 package sh.amux.features
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
-import sh.amux.values.AskBody
 import sh.amux.values.AskCard
+import sh.amux.values.AskDraft
+import sh.amux.values.AskEvent
+import sh.amux.values.AskMode
+import sh.amux.values.AskViewState
 import sh.amux.values.ChoiceOutcome
 import sh.amux.words.ChatWords
 
 @Composable
 internal fun PlanAskSection(
     card: AskCard,
-    autoAccept: Boolean,
-    onAutoAcceptChange: (Boolean) -> Unit,
-    noting: Boolean,
-    onNotingChange: (Boolean) -> Unit,
-    note: String,
-    onNoteChange: (String) -> Unit,
-    onAction: (AskAction) -> Unit,
+    draft: AskDraft,
+    view: AskViewState,
+    dispatch: (AskEvent) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = AmuxTheme.colors
+    val controls = view.plan ?: return
+    val noting = view.mode == AskMode.DenyNote
     BackHandler(enabled = noting) {
-        onNotingChange(false)
+        dispatch(AskEvent.CloseDenyNote)
     }
-
-    val approveIndices = card.choices.indices.filter { card.choices[it].outcome is ChoiceOutcome.ApprovePlan }
-    val switchedIndex = approveIndices.firstOrNull {
-        val outcome = card.choices[it].outcome as? ChoiceOutcome.ApprovePlan
-        outcome != null && outcome.mode.isNotEmpty()
-    }
-    val plainIndex = approveIndices.firstOrNull {
-        val outcome = card.choices[it].outcome as? ChoiceOutcome.ApprovePlan
-        outcome != null && outcome.mode.isEmpty()
-    }
-    val otherIndices = card.choices.indices.filter { it !in approveIndices }
 
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(Space.m),
     ) {
-        if (noting) {
+        val denyView = view.denyNote
+        if (noting && denyView != null) {
             NoteStepSection(
                 card = card,
-                denyIndices = otherIndices,
-                note = note,
-                onNoteChange = onNoteChange,
-                onBack = { onNotingChange(false) },
-                onChoose = { index, text -> onAction(AskAction.Choose(index, text, askKey = card.key)) },
+                denyView = denyView,
+                note = draft.note,
+                dispatch = dispatch,
             )
         } else {
-            if (switchedIndex != null && plainIndex != null) {
+            val switchedIndex = controls.switched
+            if (controls.showSwitch && switchedIndex != null) {
                 val switchedChoice = card.choices[switchedIndex]
                 val switchTitle = ChatWords.planSwitch(switchedChoice)
                 // One stop for TalkBack: the switch's words and its state.
                 AmuxSwitchRow(
-                    checked = autoAccept,
-                    onCheckedChange = onAutoAcceptChange,
+                    checked = draft.planAutoAccept,
+                    onCheckedChange = { dispatch(AskEvent.SetPlanAutoAccept(it)) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag(AskReviewTags.ASK_PLAN_SWITCH),
@@ -100,32 +81,30 @@ internal fun PlanAskSection(
 
             // The only way to approve also changes the permission mode: no
             // switch to offer, so say what Approve will do in its place.
-            if (switchedIndex != null && plainIndex == null) {
-                val outcome = card.choices[switchedIndex].outcome as ChoiceOutcome.ApprovePlan
-                Text(
-                    text = stringResource(R.string.ask_plan_switches, outcome.modeName.ifEmpty { outcome.mode }),
-                    style = AmuxTheme.typography.detail,
-                    color = colors.inkMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag(AskReviewTags.ASK_PLAN_SWITCHES),
-                )
+            if (!controls.showSwitch && switchedIndex != null) {
+                val outcome = card.choices[switchedIndex].outcome as? ChoiceOutcome.ApprovePlan
+                if (outcome != null) {
+                    Text(
+                        text = stringResource(R.string.ask_plan_switches, outcome.modeName.ifEmpty { outcome.mode }),
+                        style = AmuxTheme.typography.detail,
+                        color = colors.inkMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag(AskReviewTags.ASK_PLAN_SWITCHES),
+                    )
+                }
             }
 
-            val activeApproveIndex = (if (autoAccept) switchedIndex else plainIndex) ?: approveIndices.firstOrNull()
-            // Approve says the same whether or not the mode changes: the
-            // switch or the caption above it already says what else happens.
-            val approveLabel = activeApproveIndex?.let { stringResource(R.string.ask_plan_approve) }
-
-            val firstOther = otherIndices.firstOrNull()
+            val approveLabel = controls.activeApprove?.let { stringResource(R.string.ask_plan_approve) }
+            val firstOther = controls.denies.firstOrNull()
             AskButtonPair(
-                primary = if (activeApproveIndex != null && approveLabel != null) {
+                primary = if (controls.activeApprove != null && approveLabel != null) {
                     {
                         AmuxActionButton(
                             label = approveLabel,
                             kind = ActionButtonKind.Primary,
                             fillWidth = true,
-                            onClick = { onAction(AskAction.Choose(activeApproveIndex, null, askKey = card.key)) },
+                            onClick = { dispatch(AskEvent.ApprovePlan) },
                             modifier = Modifier.testTag(AskReviewTags.ASK_PLAN_APPROVE),
                         )
                     }
@@ -139,13 +118,7 @@ internal fun PlanAskSection(
                             label = ChatWords.choice(choice),
                             kind = ActionButtonKind.Outline,
                             fillWidth = true,
-                            onClick = {
-                                if (choice.takesNote) {
-                                    onNotingChange(true)
-                                } else {
-                                    onAction(AskAction.Choose(idx, null, askKey = card.key))
-                                }
-                            },
+                            onClick = { dispatch(AskEvent.Choose(idx)) },
                             modifier = Modifier.testTag(AskReviewTags.askChoice(idx)),
                         )
                     }

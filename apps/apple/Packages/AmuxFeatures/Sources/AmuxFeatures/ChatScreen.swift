@@ -315,6 +315,9 @@ public struct ChatScreen: View {
 
     private var placeLine: String {
         if detached, subject.reachable { return String(localized: "\(subject.host) · out of reach") }
+        if let exit = model.frame?.exit {
+            return ChatWords.exited(exit)
+        }
         if case .exited(let cause)? = model.frame?.phase {
             return ChatWords.exited(cause, settled: subject.filing == .closed)
         }
@@ -704,17 +707,10 @@ public struct ChatStanding: View {
             }
     }
 
-    /// A question card's picks live on the chat, like the draft.
-    private func keeping(_ ask: AskCard) -> QuestionKeeping {
-        QuestionKeeping(kept: model.questionDraft(onAsk: ask.key)) { [model] in
+    /// The ask's reducer draft lives on the chat, like the message draft.
+    private func keeping(_ ask: AskCard) -> AskKeeping {
+        AskKeeping(kept: model.askDraft(onAsk: ask.key)) { [model] in
             model.keep($0, onAsk: ask.key)
-        }
-    }
-
-    /// So are a tool server form's values.
-    private func formKeeping(_ ask: AskCard) -> FormKeeping {
-        FormKeeping(kept: model.formDraft(onAsk: ask.key)) { [model] in
-            model.keep(form: $0, onAsk: ask.key)
         }
     }
 
@@ -775,10 +771,10 @@ public struct ChatStanding: View {
             case nil:
                 if let ask = model.ask, ask.state != .dismissed {
                     HeightCap(cap: askRoom) {
-                        AskCardView(card: ask, questions: keeping(ask), form: formKeeping(ask), act: answer)
+                        AskCardView(card: ask, keeping: keeping(ask), act: answer)
                     }
                 } else {
-                    if let ask = model.ask { AskCardView(card: ask, questions: keeping(ask), form: formKeeping(ask), act: answer) }
+                    if let ask = model.ask { AskCardView(card: ask, keeping: keeping(ask), act: answer) }
                     composerStack
                 }
             }

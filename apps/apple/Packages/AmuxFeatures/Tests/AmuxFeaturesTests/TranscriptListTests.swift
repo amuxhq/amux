@@ -466,7 +466,7 @@ private final class StubChat: ChatSource, @unchecked Sendable {
                 passesUnknownCommands: true), phase: .idle,
             composer: ComposerView(mode: .send, activity: nil), controls: ControlsSummary(effort: nil, mode: nil, model: nil, permission: nil), connection: .live, caughtUp: true,
             hasOlder: hasOlder, arrivalsHeld: false, queue: [], underway: [], refused: [], askInput: nil,
-            context: nil, ended: nil, git: nil, reviewChip: nil, signIn: nil)
+            context: nil, ended: nil, exit: nil, git: nil, reviewChip: nil, signIn: nil)
     }
     func send(_ draft: Draft) async -> Result<SendOutcome, RuntimeFailure> { .failure(RuntimeFailure("stub")) }
     func answer(_ ask: String, choice: Int, note: String?) async -> ActOutcome? { nil }

@@ -96,6 +96,87 @@ impl RunCounts {
     }
 }
 
+/// How a run clause's count should be formatted by each client.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub enum RunCount {
+    /// Exact count (`n >= 1`).
+    Exact(u32),
+    /// Floor count (`open_below`: `n+`, always plural even when `n == 1`).
+    AtLeast(u32),
+    /// Unknown count (`gap_below`: omit number entirely).
+    Uncounted,
+}
+
+/// What kind of work a run clause represents, in canonical display order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub enum RunClauseKind {
+    Reads,
+    Edits,
+    Commands,
+    Searches,
+    Lists,
+    Fetches,
+    OtherTools,
+    Subagents,
+    Denied,
+    /// Fallback when all nine category counts are zero.
+    Steps,
+}
+
+/// One ordered, localized-ready clause in a run summary (zero English strings).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct RunClause {
+    pub kind: RunClauseKind,
+    pub count: RunCount,
+}
+
+/// Resolves the canonical ordered list of [`RunClause`]s for `counts` under
+/// `run`'s `steps` / `open_below` / `gap_below` flags.
+pub fn run_clauses(counts: &RunCounts, run: &Run) -> Vec<RunClause> {
+    let make = |n: u32, kind: RunClauseKind| -> Option<RunClause> {
+        (n > 0).then_some(RunClause {
+            kind,
+            count: if run.gap_below {
+                RunCount::Uncounted
+            } else if run.open_below {
+                RunCount::AtLeast(n)
+            } else {
+                RunCount::Exact(n)
+            },
+        })
+    };
+    let mut clauses: Vec<RunClause> = [
+        make(counts.reads, RunClauseKind::Reads),
+        make(counts.edits, RunClauseKind::Edits),
+        make(counts.commands, RunClauseKind::Commands),
+        make(counts.searches, RunClauseKind::Searches),
+        make(counts.lists, RunClauseKind::Lists),
+        make(counts.fetches, RunClauseKind::Fetches),
+        make(counts.other, RunClauseKind::OtherTools),
+        make(counts.subagents, RunClauseKind::Subagents),
+        make(counts.denied, RunClauseKind::Denied),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    if clauses.is_empty() {
+        clauses.push(RunClause {
+            kind: RunClauseKind::Steps,
+            count: if run.gap_below {
+                RunCount::Uncounted
+            } else if run.open_below {
+                RunCount::AtLeast(run.steps)
+            } else {
+                RunCount::Exact(run.steps)
+            },
+        });
+    }
+    clauses
+}
+
 /// Where an item's row stands among the runs.
 pub(crate) enum InRun {
     /// It is in no run.
@@ -133,10 +214,21 @@ pub(crate) fn place(
     let recent = step.then(|| steps_after(state, &run, order)).flatten();
     // Only once its turn has ended, so never in a live run.
     let kept = step && (failed || failed_kind(kind)) && unresolved(state, held);
+    let run_view = Run {
+        last: run.newest_key.clone(),
+        steps: run.steps,
+        live,
+        open_below: run.open_below,
+        gap_below: gap_below(state, &run),
+        recent,
+    };
     let placement = if run_is_open(state, order, open) {
         if held.item.key == run.oldest_key {
+            let counts = tally(state, &run, false).all;
+            let clauses = run_clauses(&counts, &run_view);
             Placement::Under {
-                counts: tally(state, &run, false).all,
+                counts,
+                clauses,
                 open: true,
             }
         } else {
@@ -148,16 +240,22 @@ pub(crate) fn place(
         }
         let tally = tally(state, &run, true);
         if tally.first_shown == Some(order) && !tally.hidden.is_empty() {
+            let counts = tally.hidden;
+            let clauses = run_clauses(&counts, &run_view);
             Placement::Under {
-                counts: tally.hidden,
+                counts,
+                clauses,
                 open: false,
             }
         } else {
             Placement::Own
         }
     } else if recent == Some(0) {
+        let counts = tally(state, &run, false).all;
+        let clauses = run_clauses(&counts, &run_view);
         Placement::Folded {
-            counts: tally(state, &run, false).all,
+            counts,
+            clauses,
             kept,
         }
     } else if kept {
@@ -165,17 +263,7 @@ pub(crate) fn place(
     } else {
         return InRun::FoldedAway;
     };
-    InRun::Placed(
-        Run {
-            last: run.newest_key.clone(),
-            steps: run.steps,
-            live,
-            open_below: run.open_below,
-            gap_below: gap_below(state, &run),
-            recent,
-        },
-        placement,
-    )
+    InRun::Placed(run_view, placement)
 }
 
 /// Whether the item is in a run of a turn still under way and that run

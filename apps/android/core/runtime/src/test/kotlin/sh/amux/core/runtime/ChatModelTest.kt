@@ -90,9 +90,20 @@ import sh.amux.values.SettingsView
 import sh.amux.values.SubagentGroup
 import sh.amux.values.Underway
 import sh.amux.values.Waiting
-import sh.amux.words.AgentStanding
+import sh.amux.values.AgentStanding
+import sh.amux.values.AskDraft
+import sh.amux.values.AskEvent
+import sh.amux.values.AskMode
+import sh.amux.values.AskSpec
+import sh.amux.values.AskSpecBody
+import sh.amux.values.AskSubmit
+import sh.amux.values.QuestionDraftItem
+import sh.amux.values.QuestionSpec
+import sh.amux.values.StandingCount
+import sh.amux.values.SubagentGroupSummary
 import sh.amux.words.ChatWords
 import sh.amux.words.EMPTY_GROUP_STATE
+import sh.amux.words.agentStandingOf
 import sh.amux.words.nativeStop
 import sh.amux.words.subagentGroupStanding
 import sh.amux.words.subagentGroupState
@@ -583,6 +594,17 @@ class ChatModelTest {
         run = null,
     )
 
+    private fun standingOf(phase: PhaseView): AgentStanding = when (phase) {
+        PhaseView.Starting, PhaseView.Working -> AgentStanding.Running
+        PhaseView.NeedsYou -> AgentStanding.NeedsYou
+        PhaseView.Idle -> AgentStanding.Idle
+        is PhaseView.Exited -> when (phase.cause) {
+            ExitCause.Finished -> AgentStanding.Done
+            ExitCause.Ended -> AgentStanding.Stopped
+            is ExitCause.Failed -> AgentStanding.Failed
+        }
+    }
+
     private fun chatAgents(vararg standing: Pair<Int, PhaseView>): ChatAgents = ChatAgents(
         agents = standing.map { (id, phase) ->
             OpenedAgent(
@@ -590,6 +612,7 @@ class ChatModelTest {
                 name = "sub-$id",
                 kind = Kind.Claude,
                 phase = phase,
+                standing = standingOf(phase),
             )
         },
         groups = emptyList(),
@@ -1008,28 +1031,49 @@ class ChatModelTest {
         model.answer(choice = 1, note = "only read-only")!!.join()
         assertEquals(listOf(Triple("ask:1", 1, "only read-only")), source.answeredChoices)
 
-        // Question draft preserves multi-select picks + "Something else" + note.
-        val qDraft = QuestionDraft(
+        // Ask draft persists per ask key and clears when head ask changes.
+        val keptDraft = AskDraft(
+            askKey = "ask:1",
+            mode = AskMode.Normal,
+            note = "",
+            reply = "",
+            planAutoAccept = false,
+            grantForSession = false,
+            linkOpened = false,
             step = 1,
-            picks = listOf(setOf(0, 2), emptySet()),
-            others = listOf("custom option", null),
-            highlighted = listOf(2, null),
-            skipped = listOf(false, true),
-            notes = listOf("staging only", ""),
-            noting = listOf(true, false),
-        )
-        model.keepQuestionDraft("ask:1", qDraft)
-        model.keepQuestionDraft("ask:other", qDraft)
-        assertEquals(qDraft, model.questionDraft("ask:1"))
-        assertNull(model.questionDraft("ask:other"))
-
-        val encoded = qDraft.toResponses()
-        assertEquals(
-            listOf(
-                QuestionResponse(note = "staging only", other = "custom option", picked = listOf(0, 2)),
-                QuestionResponse(note = null, other = null, picked = emptyList()),
+            reviewing = false,
+            questions = listOf(
+                QuestionDraftItem(
+                    picked = listOf(0, 2),
+                    skipped = false,
+                    confirmedEmpty = false,
+                    note = "staging only",
+                    noteOpen = true,
+                    highlighted = 2,
+                    other = "custom option",
+                ),
+                QuestionDraftItem(
+                    picked = emptyList(),
+                    skipped = true,
+                    confirmedEmpty = false,
+                    note = "",
+                    noteOpen = false,
+                    highlighted = null,
+                    other = null,
+                ),
             ),
-            encoded,
+            formValues = emptyList(),
+            formTouched = emptyList(),
+            formSubmitAttempted = false,
+        )
+        model.keepAskDraft("ask:1", keptDraft)
+        model.keepAskDraft("ask:other", keptDraft)
+        assertEquals(keptDraft, model.askDraft("ask:1"))
+        assertNull(model.askDraft("ask:other"))
+
+        val encoded = listOf(
+            QuestionResponse(note = "staging only", other = "custom option", picked = listOf(0, 2)),
+            QuestionResponse(note = null, other = null, picked = emptyList()),
         )
         model.answerQuestions(encoded)!!.join()
         assertEquals(listOf(encoded), source.responded)
@@ -1044,17 +1088,14 @@ class ChatModelTest {
 
         val validValues = listOf(FormValue.Text("Fix login"))
         assertTrue(model.formProblems(fields, validValues).isEmpty())
-        model.keepFormDraft("ask:1", validValues)
-        assertEquals(validValues, model.formDraft("ask:1"))
         model.submitForm(validValues)!!.join()
         assertEquals(listOf(validValues), source.submittedForms)
 
-        // When head ask changes to ask:2, unsent drafts for ask:1 clear permanently.
+        // When head ask changes to ask:2, unsent draft for ask:1 clears permanently.
         source.card = source.card!!.copy(key = "ask:2")
         source.pending.session = true
         source.deliver(model)
-        assertNull(model.questionDraft("ask:1"))
-        assertNull(model.formDraft("ask:1"))
+        assertNull(model.askDraft("ask:1"))
     }
 
     @Test
@@ -1066,11 +1107,25 @@ class ChatModelTest {
             subagentCallRow("c2", 3, opensAgent = 10, group = group),
         )
         val source = FakeChat(rows, chatFrame())
-        val initialStanding = GroupState(agents = 2, running = 2, needsYou = 0, idle = 0, finished = 0, ended = 0, failed = 0, unknown = 0)
+        val initialStanding = GroupState(
+            agents = 2,
+            running = 2,
+            needsYou = 0,
+            idle = 0,
+            finished = 0,
+            ended = 0,
+            failed = 0,
+            unknown = 0,
+            summary = SubagentGroupSummary(
+                total = 2,
+                parts = listOf(StandingCount(AgentStanding.Running, 2)),
+                standing = AgentStanding.Running,
+            ),
+        )
         source.agents = ChatAgents(
             agents = listOf(
-                OpenedAgent(AgentKey(listOf(1), listOf(9)), "sub-9", Kind.Claude, PhaseView.Working),
-                OpenedAgent(AgentKey(listOf(1), listOf(10)), "sub-10", Kind.Claude, PhaseView.Working),
+                OpenedAgent(AgentKey(listOf(1), listOf(9)), "sub-9", Kind.Claude, PhaseView.Working, AgentStanding.Running),
+                OpenedAgent(AgentKey(listOf(1), listOf(10)), "sub-10", Kind.Claude, PhaseView.Working, AgentStanding.Running),
             ),
             groups = listOf(GroupView(first = "c1", state = initialStanding)),
             live = initialStanding,
@@ -1081,7 +1136,7 @@ class ChatModelTest {
         val callCell = model.cell("c1")
         val beforeProseRev = proseCell.revision
         val beforeCallRev = callCell.revision
-        assertEquals(AgentStanding.Running, AgentStanding.of(callCell.openedAgent, CallPhase.Succeeded))
+        assertEquals(AgentStanding.Running, agentStandingOf(callCell.openedAgent, CallPhase.Succeeded))
         // A folded group draws at its first call alone.
         fun drawn(id: String): Boolean = model.cell(id).row!!.let { row ->
             row.group?.let { it.open || it.first == row.id } ?: true
@@ -1089,11 +1144,28 @@ class ChatModelTest {
         assertEquals(listOf("p1", "c1"), listOf("p1", "c1", "c2").filter(::drawn))
 
         // Fleet reports sub-9 now needs you -> only call/group cells restamp, prose cell untouched.
-        val nextStanding = GroupState(agents = 2, running = 1, needsYou = 1, idle = 0, finished = 0, ended = 0, failed = 0, unknown = 0)
+        val nextStanding = GroupState(
+            agents = 2,
+            running = 1,
+            needsYou = 1,
+            idle = 0,
+            finished = 0,
+            ended = 0,
+            failed = 0,
+            unknown = 0,
+            summary = SubagentGroupSummary(
+                total = 2,
+                parts = listOf(
+                    StandingCount(AgentStanding.Running, 1),
+                    StandingCount(AgentStanding.NeedsYou, 1),
+                ),
+                standing = AgentStanding.NeedsYou,
+            ),
+        )
         source.agents = ChatAgents(
             agents = listOf(
-                OpenedAgent(AgentKey(listOf(1), listOf(9)), "sub-9", Kind.Claude, PhaseView.NeedsYou),
-                OpenedAgent(AgentKey(listOf(1), listOf(10)), "sub-10", Kind.Claude, PhaseView.Working),
+                OpenedAgent(AgentKey(listOf(1), listOf(9)), "sub-9", Kind.Claude, PhaseView.NeedsYou, AgentStanding.NeedsYou),
+                OpenedAgent(AgentKey(listOf(1), listOf(10)), "sub-10", Kind.Claude, PhaseView.Working, AgentStanding.Running),
             ),
             groups = listOf(GroupView(first = "c1", state = nextStanding)),
             live = nextStanding,
@@ -1102,7 +1174,7 @@ class ChatModelTest {
 
         assertEquals(beforeProseRev, proseCell.revision)
         assertTrue(callCell.revision > beforeCallRev)
-        assertEquals(AgentStanding.NeedsYou, AgentStanding.of(callCell.openedAgent, CallPhase.Succeeded))
+        assertEquals(AgentStanding.NeedsYou, agentStandingOf(callCell.openedAgent, CallPhase.Succeeded))
         assertEquals("1 running · 1 waiting on you", ChatWords.subagentGroupState(callCell.groupState!!))
         assertEquals(AgentStanding.NeedsYou, ChatWords.subagentGroupStanding(callCell.groupState!!))
         assertEquals(nextStanding, model.snapshot.liveSubagents)
@@ -1771,14 +1843,26 @@ class ChatModelTest {
 
     @Test
     fun questionDraftToResponsesPreservesNonblankOtherVerbatimAndDropsBlank() {
-        val draft = QuestionDraft(
-            picks = listOf(emptySet(), emptySet()),
-            others = listOf("  secret  ", "   "),
-            highlighted = listOf(null, null),
+        val spec = AskSpec(
+            key = "ask-secret",
+            body = AskSpecBody.Question(
+                listOf(
+                    QuestionSpec(multiSelect = false, allowOther = true, secret = true, options = emptyList()),
+                    QuestionSpec(multiSelect = false, allowOther = true, secret = false, options = emptyList()),
+                ),
+            ),
+            choices = emptyList(),
+            replyInstead = false,
+            defaultToNo = false,
         )
-        val responses = draft.toResponses()
-        assertEquals("  secret  ", responses[0].other)
-        assertNull(responses[1].other)
+        var t = NativeChatBridge.init(spec, null)
+        t = NativeChatBridge.reduce(spec, t.draft, AskEvent.SetOther(question = 0, text = "  secret  "))
+        t = NativeChatBridge.reduce(spec, t.draft, AskEvent.SetOther(question = 1, text = "   "))
+        t = NativeChatBridge.reduce(spec, t.draft, AskEvent.SkipQuestion(question = 1, advance = sh.amux.values.StepAdvance.Sequential))
+        t = NativeChatBridge.reduce(spec, t.draft, AskEvent.SubmitQuestions)
+        val submit = t.submit as AskSubmit.Questions
+        assertEquals("  secret  ", submit.responses[0].other)
+        assertNull(submit.responses[1].other)
     }
 
     @Test

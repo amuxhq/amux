@@ -22,13 +22,13 @@ use windows as imp;
 /// The process `pid`'s memory: macOS's physical footprint, Linux's
 /// resident set, Windows' private bytes ([`crate::perf::MemoryMetric`]).
 pub fn memory(pid: u32) -> io::Result<MemorySample> {
-    imp::memory(pid)
+    os::system::process_memory(pid)
 }
 
 /// The machine's hardware model (`hw.model`; Linux's DMI product name).
 /// Windows: `Unsupported`, as no Windows machine is enrolled.
 pub fn machine_model() -> io::Result<String> {
-    imp::machine_model()
+    os::system::machine_model()
 }
 
 /// The 1, 5 and 15 minute load averages. Windows, which keeps none:

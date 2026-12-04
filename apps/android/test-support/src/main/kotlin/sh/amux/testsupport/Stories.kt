@@ -64,7 +64,11 @@ import sh.amux.features.PaywallPlanPeriod
 import sh.amux.features.PaywallPlanUi
 import sh.amux.features.PaywallScreen
 import sh.amux.features.PaywallScreenState
-import sh.amux.features.QuestionDraft
+import sh.amux.core.runtime.NativeChatBridge
+import sh.amux.features.ChatScreenCallbacks
+import sh.amux.values.AskDraft
+import sh.amux.values.AskMode
+import sh.amux.values.QuestionDraftItem
 import sh.amux.features.RenameAgentCard
 import sh.amux.features.ReportDeliveryUi
 import sh.amux.features.ReportMarkUi
@@ -1397,7 +1401,12 @@ object Stories {
 
     @Composable
     private fun StoryChatScreen(chat: StoryChat) {
-        ChatScreen(state = chat.state, rowSource = chat.source, clock = STORY_CLOCK)
+        ChatScreen(
+            state = chat.state,
+            rowSource = chat.source,
+            callbacks = ChatScreenCallbacks(askReducer = NativeChatBridge),
+            clock = STORY_CLOCK,
+        )
     }
 
     /**
@@ -1422,7 +1431,7 @@ object Stories {
         openedAgents: Map<List<Int>, OpenedAgent> = emptyMap(),
         liveSubagents: GroupState = EMPTY_GROUP_STATE,
         draft: String = "",
-        questionDraft: QuestionDraft? = null,
+        askDraft: AskDraft? = null,
         canResume: Boolean = false,
         canSend: Boolean = false,
         loadingHint: Boolean = false,
@@ -1453,7 +1462,7 @@ object Stories {
             },
             changes = git?.uncommitted?.takeIf { it.files > 0 || it.added + it.removed > 0 },
             activitySubject = running?.let { key -> rows.firstOrNull { it.id == key } }?.let(ChatWords::subject),
-            keptQuestionDraft = questionDraft,
+            keptAskDraft = askDraft,
             dictationEnabled = true,
             reviewChip = shown.reviewChip,
         )
@@ -1555,7 +1564,7 @@ object Stories {
         id: String,
         title: String,
         card: AskCard,
-        draft: QuestionDraft? = null,
+        draft: AskDraft? = null,
         taps: List<String> = emptyList(),
         fontScale: Float = 1.0f,
         description: String = "The iOS catalogue's ask.$id, docked in place of the composer.",
@@ -1572,7 +1581,7 @@ object Stories {
                 rows = F.conversation.take(1),
                 frame = ScriptedChat.frame(kind = card.kind, phase = PhaseView.NeedsYou),
                 card = card,
-                questionDraft = draft,
+                askDraft = draft?.copy(askKey = card.key),
             ),
         )
     }
@@ -1589,17 +1598,30 @@ object Stories {
         reviewing: Boolean = false,
         replying: Boolean = false,
         replyText: String = "",
-    ): QuestionDraft = QuestionDraft(
+    ): AskDraft = AskDraft(
+        askKey = "",
+        mode = if (replying) AskMode.ReplyInstead else AskMode.Normal,
+        note = "",
+        reply = replyText,
+        planAutoAccept = false,
+        grantForSession = false,
+        linkOpened = false,
         step = if (reviewing) count - 1 else 0,
-        picks = picks,
-        others = others,
-        highlighted = highlighted,
-        skipped = skipped,
-        notes = notes,
-        noting = noting,
         reviewing = reviewing,
-        replying = replying,
-        replyText = replyText,
+        questions = List(count) { index ->
+            QuestionDraftItem(
+                picked = picks.getOrElse(index) { emptySet() }.sorted(),
+                skipped = skipped.getOrElse(index) { false },
+                confirmedEmpty = false,
+                note = notes.getOrElse(index) { "" },
+                noteOpen = noting.getOrElse(index) { false },
+                highlighted = highlighted.getOrNull(index),
+                other = others.getOrNull(index),
+            )
+        },
+        formValues = emptyList(),
+        formTouched = emptyList(),
+        formSubmitAttempted = false,
     )
 
     // --- Other screens --------------------------------------------------------

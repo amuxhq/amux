@@ -450,11 +450,5 @@ fn topology(dir: &Path, short: &Chat, long: &Chat, stream: &Chat) -> Result<Path
 }
 
 pub(crate) fn host_model() -> String {
-    std::process::Command::new("sysctl")
-        .args(["-n", "hw.model"])
-        .output()
-        .ok()
-        .filter(|output| output.status.success())
-        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
-        .unwrap_or_else(|| std::env::consts::OS.to_owned())
+    os::system::machine_model().unwrap_or_else(|_| std::env::consts::OS.to_owned())
 }

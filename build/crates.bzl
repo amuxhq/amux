@@ -316,7 +316,7 @@ CRATES = {
             "//crates/agent-dir:agent-dir",
             "//crates/client:client",
             "//crates/net-harness:net-harness",
-            "//crates/qualification:qualification",
+            "//crates/os:os",
             "//crates/test-chats:test-chats",
             "//crates/tui:tui",
             "//crates/ui-runtime:ui-runtime",
@@ -903,6 +903,7 @@ CRATES = {
         "deps": [
             "//crates/net-harness:net-harness",
             "//crates/node:node",
+            "//crates/os:os",
             "//crates/provider-fakes:provider-fakes",
             "//crates/redaction:redaction",
             "//crates/source-tree:source-tree",
@@ -925,9 +926,6 @@ CRATES = {
         "when": {
             "cfg(unix)": [
                 "//third-party/rust:libc"
-            ],
-            "cfg(windows)": [
-                "//third-party/rust:windows-sys"
             ]
         },
         "optional": {},

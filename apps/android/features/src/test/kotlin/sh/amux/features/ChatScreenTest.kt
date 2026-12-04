@@ -453,7 +453,10 @@ class ChatScreenTest {
                 ChatScreen(
                     state = state,
                     rowSource = StaticChatRowSource(rows),
-                    callbacks = ChatScreenCallbacks(onAskAction = { askActions += it }),
+                    callbacks = ChatScreenCallbacks(
+                        onAskAction = { askActions += it },
+                        askReducer = sh.amux.core.runtime.NativeChatBridge,
+                    ),
                 )
             }
         }
@@ -503,7 +506,11 @@ class ChatScreenTest {
 
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
-                ChatScreen(state = state, rowSource = StaticChatRowSource(rows), callbacks = ChatScreenCallbacks())
+                ChatScreen(
+                    state = state,
+                    rowSource = StaticChatRowSource(rows),
+                    callbacks = ChatScreenCallbacks(askReducer = sh.amux.core.runtime.NativeChatBridge),
+                )
             }
         }
 
@@ -539,7 +546,11 @@ class ChatScreenTest {
 
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
-                ChatScreen(state = state, rowSource = StaticChatRowSource(emptyList()), callbacks = ChatScreenCallbacks())
+                ChatScreen(
+                    state = state,
+                    rowSource = StaticChatRowSource(emptyList()),
+                    callbacks = ChatScreenCallbacks(askReducer = sh.amux.core.runtime.NativeChatBridge),
+                )
             }
         }
 

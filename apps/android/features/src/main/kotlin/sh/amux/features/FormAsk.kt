@@ -56,113 +56,26 @@ import sh.amux.design.Space
 import sh.amux.design.thumbTarget
 import sh.amux.values.AskBody
 import sh.amux.values.AskCard
-import sh.amux.values.Choice
-import sh.amux.values.ChoiceOutcome
+import sh.amux.values.AskDraft
+import sh.amux.values.AskEvent
+import sh.amux.values.AskViewState
 import sh.amux.values.FieldProblem
 import sh.amux.values.FormField
 import sh.amux.values.FormFieldKind
-import sh.amux.values.FormProblem
 import sh.amux.values.FormValue
 import sh.amux.words.ChatWords
-import kotlin.math.floor
-
-/**
- * Pure Kotlin schema validation matching `ui_view::form_problems` so [AskCardView]
- * validates forms offline in tests and storybook and can also be overridden by
- * a bridge-backed validator.
- */
-fun validateFormFields(
-    fields: List<FormField>,
-    values: List<FormValue>,
-): List<FormProblem> {
-    val problems = mutableListOf<FormProblem>()
-    fields.forEachIndexed { index, field ->
-        val value = values.getOrNull(index) ?: field.initial
-        val problem = validateSingleField(field, value)
-        if (problem != null) {
-            problems += FormProblem(field = index, problem = problem)
-        }
-    }
-    return problems
-}
-
-private fun validateSingleField(field: FormField, value: FormValue): FieldProblem? =
-    when (val kind = field.kind) {
-        is FormFieldKind.Text -> {
-            val trimmed = (value as? FormValue.Text)?.value?.trim().orEmpty()
-            val minLen = kind.minLength
-            val maxLen = kind.maxLength
-            when {
-                trimmed.isEmpty() -> if (field.required) FieldProblem.Required else null
-                minLen != null && trimmed.length < minLen -> FieldProblem.TooShort(minLen)
-                maxLen != null && trimmed.length > maxLen -> FieldProblem.TooLong(maxLen)
-                else -> null
-            }
-        }
-        is FormFieldKind.Number -> {
-            val trimmed = (value as? FormValue.Text)?.value?.trim().orEmpty()
-            val minVal = kind.minimum
-            val maxVal = kind.maximum
-            if (trimmed.isEmpty()) {
-                if (field.required) FieldProblem.Required else null
-            } else {
-                val parsed = trimmed.toDoubleOrNull()
-                when {
-                    parsed == null || !parsed.isFinite() -> FieldProblem.NotANumber
-                    kind.integer && floor(parsed) != parsed -> FieldProblem.NotWholeNumber
-                    minVal != null && parsed < minVal -> FieldProblem.BelowMinimum(minVal)
-                    maxVal != null && parsed > maxVal -> FieldProblem.AboveMaximum(maxVal)
-                    else -> null
-                }
-            }
-        }
-        FormFieldKind.Toggle -> null
-        is FormFieldKind.Choice -> {
-            val chosen = (value as? FormValue.Choice)?.value
-            if (chosen == null || chosen !in kind.options.indices) {
-                if (field.required) FieldProblem.Required else null
-            } else {
-                null
-            }
-        }
-        is FormFieldKind.Many -> {
-            val picked = (value as? FormValue.Many)?.value.orEmpty()
-                .filter { it in kind.options.indices }
-                .distinct()
-            val minItems = kind.minItems
-            val maxItems = kind.maxItems
-            when {
-                picked.isEmpty() -> if (field.required) FieldProblem.Required else null
-                minItems != null && picked.size < minItems -> FieldProblem.TooFew(minItems)
-                maxItems != null && picked.size > maxItems -> FieldProblem.TooMany(maxItems)
-                else -> null
-            }
-        }
-    }
 
 @Composable
 internal fun FormAskSection(
     card: AskCard,
     form: AskBody.Form,
-    keptValues: List<FormValue>?,
-    onValuesChange: (List<FormValue>) -> Unit,
-    validateForm: (List<FormField>, List<FormValue>) -> List<FormProblem>,
-    onAction: (AskAction) -> Unit,
+    draft: AskDraft,
+    view: AskViewState,
+    dispatch: (AskEvent) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val initialValues = remember(card.key, form.fields) {
-        if (keptValues != null && keptValues.size == form.fields.size) {
-            keptValues
-        } else {
-            form.fields.map { it.initial }
-        }
-    }
-    var values by remember(card.key) { mutableStateOf(initialValues) }
-    var touched by remember(card.key) { mutableStateOf(emptySet<Int>()) }
-
-    // The check goes to the core; it runs when the values change, not on every redraw.
-    val problems = remember(form.fields, values) { validateForm(form.fields, values) }
-    val problemsByField = problems.associateBy { it.field }
+    val formView = view.form ?: return
+    val shownByField = formView.shownProblems.associateBy { it.field }
 
     Column(
         modifier = modifier,
@@ -179,32 +92,21 @@ internal fun FormAskSection(
                 AskWhyText(text = form.message)
             }
             form.fields.forEachIndexed { index, field ->
-                val currentValue = values.getOrElse(index) { field.initial }
-                val rawProblem = problemsByField[index]?.problem
-                val shownProblem = when {
-                    rawProblem == null -> null
-                    rawProblem != FieldProblem.Required -> rawProblem
-                    index in touched -> rawProblem
-                    else -> null
-                }
+                val currentValue = draft.formValues.getOrElse(index) { field.initial }
+                val shownProblem = shownByField[index]?.problem
                 FormFieldControl(
                     field = field,
                     value = currentValue,
                     problem = shownProblem,
                     onValueChange = { updated ->
-                        val next = values.toMutableList()
-                        while (next.size <= index) next.add(form.fields[next.size].initial)
-                        next[index] = updated
-                        values = next
-                        touched = touched + index
-                        onValuesChange(next)
+                        dispatch(AskEvent.SetFormValue(field = index, value = updated))
                     },
                 )
             }
         }
 
-        val submitIndex = card.choices.indexOfFirst { it.outcome == ChoiceOutcome.Submit }.takeIf { it >= 0 }
-        val declineIndex = card.choices.indexOfFirst { it.outcome != ChoiceOutcome.Submit }.takeIf { it >= 0 }
+        val submitIndex = formView.submitChoice
+        val declineIndex = formView.declineChoice
 
         AskButtonPair(
             primary = submitIndex?.let {
@@ -213,8 +115,8 @@ internal fun FormAskSection(
                         label = stringResource(R.string.ask_form_submit),
                         kind = ActionButtonKind.Primary,
                         fillWidth = true,
-                        enabled = problems.isEmpty(),
-                        onClick = { onAction(AskAction.Submit(values, askKey = card.key)) },
+                        enabled = formView.canSubmit,
+                        onClick = { dispatch(AskEvent.SubmitForm) },
                         modifier = Modifier.testTag(AskReviewTags.ASK_SUBMIT),
                     )
                 }
@@ -225,7 +127,7 @@ internal fun FormAskSection(
                         label = ChatWords.choice(card.choices[idx]),
                         kind = ActionButtonKind.Outline,
                         fillWidth = true,
-                        onClick = { onAction(AskAction.Choose(idx, null, askKey = card.key)) },
+                        onClick = { dispatch(AskEvent.Choose(idx)) },
                         modifier = Modifier.testTag(AskReviewTags.askChoice(idx)),
                     )
                 }

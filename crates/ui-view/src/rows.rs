@@ -18,7 +18,7 @@ pub(crate) mod acp;
 use crate::ask::{QuestionView, Scope, lift_rule, lifted, question, scope_of};
 use crate::code::LineKind;
 use crate::markdown::{InlineRun, Markdown};
-use crate::run::{InRun, Run, RunCounts};
+use crate::run::{InRun, Run, RunClause, RunCounts};
 use crate::segments::{ProsePart, prose_parts, segments};
 use crate::subagents::{Groups, SubagentGroup};
 use crate::text::{terminal_text, within, without_direction_controls};
@@ -342,11 +342,19 @@ pub enum Placement {
     /// step, under the line that folds it again, counting every step; or
     /// the oldest of a live run's shown steps, under what the steps it no
     /// longer shows did.
-    Under { counts: RunCounts, open: bool },
+    Under {
+        counts: RunCounts,
+        clauses: Vec<RunClause>,
+        open: bool,
+    },
     /// A finished run's newest step, which draws as the run's one line.
     /// `kept`: the step is also a failure its turn never fixed, drawn
     /// under that line.
-    Folded { counts: RunCounts, kept: bool },
+    Folded {
+        counts: RunCounts,
+        clauses: Vec<RunClause>,
+        kept: bool,
+    },
     /// A step a folded run keeps in view on its own row: a failure its
     /// turn never fixed.
     Kept,

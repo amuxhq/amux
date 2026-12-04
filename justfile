@@ -578,8 +578,9 @@ bench-mac *ARGS:
     #!/usr/bin/env sh
     set -eu
     if [ "${1-}" = -- ]; then shift; fi
-    TESTNET_BINARIES=$({{bounded}} 1800 scripts/built //crates/provider-fakes:binaries)
-    testnet=$({{bounded}} 1800 scripts/built //crates/testnet:testnet-bin)
+    release=--target-platforms=root//build/platforms:{{host_platform}}-testing-release
+    TESTNET_BINARIES=$({{bounded}} 1800 scripts/built //crates/provider-fakes:binaries "$release")
+    testnet=$({{bounded}} 1800 scripts/built //crates/testnet:testnet-bin "$release")
     export TESTNET_BINARIES
     {{bounded}} 3600 {{buck2}} build //apps/apple:AmuxMacBench --out target/mac/AmuxMacBench.xctest
     exec {{bounded}} 7200 "$testnet" journey bench-mac "$@"
@@ -591,8 +592,9 @@ bench-phone *ARGS:
     #!/usr/bin/env sh
     set -eu
     if [ "${1-}" = -- ]; then shift; fi
-    TESTNET_BINARIES=$({{bounded}} 1800 scripts/built //crates/provider-fakes:binaries)
-    testnet=$({{bounded}} 1800 scripts/built //crates/testnet:testnet-bin)
+    release=--target-platforms=root//build/platforms:{{host_platform}}-testing-release
+    TESTNET_BINARIES=$({{bounded}} 1800 scripts/built //crates/provider-fakes:binaries "$release")
+    testnet=$({{bounded}} 1800 scripts/built //crates/testnet:testnet-bin "$release")
     export TESTNET_BINARIES
     {{bounded}} 3600 scripts/py -B apps/apple/Tools/ios-build.py --configuration measured
     exec scripts/with iphone -- {{bounded}} 7200 "$testnet" journey bench-phone "$@"

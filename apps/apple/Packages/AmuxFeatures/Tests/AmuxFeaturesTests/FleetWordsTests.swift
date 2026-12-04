@@ -65,9 +65,15 @@ final class FleetWordsTests: XCTestCase {
     func testAParentSaysASubagentWaitsOnYouAsItsChatDoes() {
         let waits = Activity(kind: .subagents(count: 3), sinceMs: 0, turnSinceMs: 0)
         func live(running: UInt32, needsYou: UInt32) -> GroupState {
-            GroupState(
-                agents: running + needsYou, running: running, needsYou: needsYou, idle: 0, finished: 0,
-                ended: 0, failed: 0, unknown: 0)
+            var parts: [StandingCount] = []
+            if running > 0 { parts.append(StandingCount(standing: .running, count: running)) }
+            if needsYou > 0 { parts.append(StandingCount(standing: .needsYou, count: needsYou)) }
+            let total = running + needsYou
+            return GroupState(
+                agents: total, running: running, needsYou: needsYou, idle: 0, finished: 0,
+                ended: 0, failed: 0, unknown: 0,
+                summary: SubagentGroupSummary(
+                    total: total, parts: parts, standing: needsYou > 0 ? .needsYou : .running))
         }
         XCTAssertEqual(
             said(.step(AmuxValues.ActivityLine(

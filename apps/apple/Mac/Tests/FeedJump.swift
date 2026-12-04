@@ -241,7 +241,7 @@ private final class Held: ChatSource, @unchecked Sendable {
         composer: ComposerView(mode: .send, activity: nil),
         controls: ControlsSummary(effort: nil, mode: nil, model: nil, permission: nil), connection: .live,
         caughtUp: true, hasOlder: false, arrivalsHeld: false, queue: [], underway: [], refused: [], askInput: nil,
-        context: nil, ended: nil, git: nil, reviewChip: nil, signIn: nil)
+        context: nil, ended: nil, exit: nil, git: nil, reviewChip: nil, signIn: nil)
 
     func follow(_ following: Bool) {}
     func rows(for keys: [String]) -> [Row] { rows.filter { keys.contains($0.id) } }

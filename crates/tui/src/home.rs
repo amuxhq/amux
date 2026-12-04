@@ -2070,26 +2070,38 @@ impl Home {
 /// background jobs and its subagents ("is working and has 2 background
 /// jobs and 1 subagent").
 fn close_cuts(warning: &ui_view::SettleWarning) -> Option<String> {
-    // An ask open is a turn under way too: settling ends it unanswered.
-    let turn = warning.turn.map(|turn| match turn {
-        ui_view::SettleTurn::Working => "is working",
-        ui_view::SettleTurn::NeedsYou => "needs you mid-turn",
-    });
-    let count = |n: u32, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
-    let mut has = Vec::new();
-    if warning.background_jobs > 0 {
-        has.push(count(warning.background_jobs, "background job"));
-    }
-    if warning.subagents > 0 {
-        has.push(count(warning.subagents, "subagent"));
-    }
-    let has = has.join(" and ");
-    match (turn, has.is_empty()) {
-        (None, true) => None,
-        (Some(turn), true) => Some(turn.to_owned()),
-        (Some(turn), false) => Some(format!("{turn} and has {has}")),
-        (None, false) => Some(format!("has {has}")),
-    }
+    let jobs = |n: u32| format!("{n} background job{}", if n == 1 { "" } else { "s" });
+    let subs = |n: u32| format!("{n} subagent{}", if n == 1 { "" } else { "s" });
+    Some(match warning.cuts_summary? {
+        ui_view::SettleCuts::Working => "is working".to_owned(),
+        ui_view::SettleCuts::WorkingAndJobs { jobs: j } => {
+            format!("is working and has {}", jobs(j))
+        }
+        ui_view::SettleCuts::WorkingAndSubagents { subagents: s } => {
+            format!("is working and has {}", subs(s))
+        }
+        ui_view::SettleCuts::WorkingAndBoth {
+            jobs: j,
+            subagents: s,
+        } => format!("is working and has {} and {}", jobs(j), subs(s)),
+        ui_view::SettleCuts::NeedsYou => "needs you mid-turn".to_owned(),
+        ui_view::SettleCuts::NeedsYouAndJobs { jobs: j } => {
+            format!("needs you mid-turn and has {}", jobs(j))
+        }
+        ui_view::SettleCuts::NeedsYouAndSubagents { subagents: s } => {
+            format!("needs you mid-turn and has {}", subs(s))
+        }
+        ui_view::SettleCuts::NeedsYouAndBoth {
+            jobs: j,
+            subagents: s,
+        } => format!("needs you mid-turn and has {} and {}", jobs(j), subs(s)),
+        ui_view::SettleCuts::Jobs { jobs: j } => format!("has {}", jobs(j)),
+        ui_view::SettleCuts::Subagents { subagents: s } => format!("has {}", subs(s)),
+        ui_view::SettleCuts::JobsAndSubagents {
+            jobs: j,
+            subagents: s,
+        } => format!("has {} and {}", jobs(j), subs(s)),
+    })
 }
 
 /// What asking before a delete says: the delete, then, while its host is

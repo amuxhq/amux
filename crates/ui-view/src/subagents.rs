@@ -31,6 +31,88 @@ use ui_state::{
 use wire::{Agent, Kind};
 
 use crate::fleet::ExitCause;
+use crate::rows::CallPhase;
+use crate::status::Tone;
+
+/// Where an agent a call opened stands, as the call's row says it.
+///
+/// Computed once in Rust so TUI, Apple, and Android share one canonical
+/// mapping and precedence order instead of duplicating it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub enum AgentStanding {
+    Running,
+    NeedsYou,
+    /// Live and waiting for its parent, as an amux child between turns.
+    Idle,
+    #[default]
+    Done,
+    Stopped,
+    Failed,
+}
+
+impl AgentStanding {
+    pub fn of_phase(phase: &PhaseView) -> Self {
+        match phase {
+            PhaseView::Starting | PhaseView::Working => Self::Running,
+            PhaseView::NeedsYou => Self::NeedsYou,
+            PhaseView::Idle => Self::Idle,
+            PhaseView::Exited { cause } => match cause {
+                ExitCause::Finished => Self::Done,
+                ExitCause::Ended => Self::Stopped,
+                ExitCause::Failed(_) => Self::Failed,
+            },
+        }
+    }
+
+    pub fn of_call(call: CallPhase) -> Self {
+        match call {
+            CallPhase::Pending | CallPhase::Running => Self::Running,
+            CallPhase::Asking => Self::NeedsYou,
+            CallPhase::Succeeded => Self::Done,
+            CallPhase::Failed => Self::Failed,
+            CallPhase::Cancelled | CallPhase::Denied => Self::Stopped,
+        }
+    }
+
+    pub fn of(opened: Option<&OpenedAgent>, call: CallPhase) -> Self {
+        opened.map_or_else(|| Self::of_call(call), |o| o.standing)
+    }
+
+    pub fn tone(self) -> Tone {
+        match self {
+            Self::NeedsYou => Tone::Attention,
+            Self::Failed => Tone::Error,
+            Self::Running => Tone::Muted,
+            Self::Idle | Self::Done | Self::Stopped => Tone::Quiet,
+        }
+    }
+
+    pub fn is_live(self) -> bool {
+        self == Self::Running
+    }
+}
+
+/// One non-zero standing bucket inside a [`SubagentGroupSummary`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct StandingCount {
+    pub standing: AgentStanding,
+    pub count: u32,
+}
+
+/// Canonical display breakdown and overall standing of a subagent group.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct SubagentGroupSummary {
+    pub total: u32,
+    /// Non-zero counts in canonical action order:
+    /// Running, NeedsYou, Idle, Done, Stopped, Failed.
+    pub parts: Vec<StandingCount>,
+    /// Overall standing precedence:
+    /// NeedsYou > Running > Failed > Stopped (when finished == 0) > Done.
+    pub standing: AgentStanding,
+}
 
 /// The calls in one turn that opened more than one agent, stated on each
 /// of them.
@@ -62,6 +144,8 @@ pub struct OpenedAgent {
     /// Where it stands: working, waiting on the person, idle, or how it
     /// ended.
     pub phase: PhaseView,
+    /// Canonical standing derived from `phase`.
+    pub standing: AgentStanding,
 }
 
 /// What the agents of a group come to, by where each stands: "2 running ·
@@ -82,6 +166,43 @@ pub struct GroupState {
     pub failed: u32,
     /// Not in this client's fleet: not listed yet, or deleted.
     pub unknown: u32,
+    /// Pre-computed canonical breakdown and overall standing.
+    pub summary: SubagentGroupSummary,
+}
+
+impl GroupState {
+    /// Recomputes [`SubagentGroupSummary`] from the raw counters.
+    pub fn summarize(&self) -> SubagentGroupSummary {
+        let mut parts = Vec::with_capacity(6);
+        for (count, standing) in [
+            (self.running, AgentStanding::Running),
+            (self.needs_you, AgentStanding::NeedsYou),
+            (self.idle, AgentStanding::Idle),
+            (self.finished, AgentStanding::Done),
+            (self.ended, AgentStanding::Stopped),
+            (self.failed, AgentStanding::Failed),
+        ] {
+            if count > 0 {
+                parts.push(StandingCount { standing, count });
+            }
+        }
+        let standing = if self.needs_you > 0 {
+            AgentStanding::NeedsYou
+        } else if self.running > 0 {
+            AgentStanding::Running
+        } else if self.failed > 0 {
+            AgentStanding::Failed
+        } else if self.finished == 0 && self.ended > 0 {
+            AgentStanding::Stopped
+        } else {
+            AgentStanding::Done
+        };
+        SubagentGroupSummary {
+            total: self.agents,
+            parts,
+            standing,
+        }
+    }
 }
 
 /// The agents a chat's held rows open, with each group's combined state:
@@ -114,11 +235,14 @@ pub struct GroupView {
 /// hold it, and then the call's own state is all a client can say.
 pub fn opened_agent(fleet: &FleetState, agent_id: &[u8]) -> Option<OpenedAgent> {
     let agent = fleet.find(agent_id)?;
+    let phase = phase_of(fleet, agent);
+    let standing = AgentStanding::of_phase(&phase);
     Some(OpenedAgent {
         agent: agent_key(agent),
         name: shown_name(agent).to_owned(),
         kind: agent.kind(),
-        phase: phase_of(fleet, agent),
+        phase,
+        standing,
     })
 }
 
@@ -155,6 +279,7 @@ pub fn group_state(fleet: &FleetState, agents: &[Vec<u8>]) -> GroupState {
         };
         *count += 1;
     }
+    state.summary = state.summarize();
     state
 }
 

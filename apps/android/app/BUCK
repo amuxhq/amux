@@ -301,6 +301,7 @@ amux_robolectric_test(
     manifest_skeleton = ":manifest-main",
     compose = True,
     serialization = True,
+    vm_args = ["-Damux.jni.lib=$(location //apps/android/core/runtime:host-jni)"],
 )
 
 # The automated Compose accessibility audit across every registered story,
@@ -318,6 +319,7 @@ amux_robolectric_test(
     manifest_skeleton = ":manifest-main",
     compose = True,
     serialization = True,
+    vm_args = ["-Damux.jni.lib=$(location //apps/android/core/runtime:host-jni)"],
     test_class_names = ["sh.amux.android.AccessibilityAuditTest"],
 )
 
@@ -338,6 +340,7 @@ amux_robolectric_test(
     manifest_skeleton = ":manifest-main",
     compose = True,
     serialization = True,
+    vm_args = ["-Damux.jni.lib=$(location //apps/android/core/runtime:host-jni)"],
     test_class_names = ["sh.amux.android.StorybookCaptureTest"],
 )
 

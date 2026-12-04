@@ -715,7 +715,7 @@ dependencies = [
  "client",
  "crossterm",
  "net-harness",
- "qualification",
+ "os",
  "ratatui",
  "serde_json",
  "tempfile",
@@ -3331,7 +3331,6 @@ dependencies = [
  "ui-state",
  "unicode-width 0.2.2",
  "uuid",
- "windows-sys 0.61.2",
  "wire",
 ]
 

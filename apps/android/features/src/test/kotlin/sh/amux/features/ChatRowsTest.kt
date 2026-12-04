@@ -204,7 +204,7 @@ class ChatRowsTest {
                 result = "permission denied",
             ),
             run = foldedRun,
-        ).copy(placement = Placement.Folded(counts, kept = true))
+        ).copy(placement = Placement.Folded(counts = counts, clauses = emptyList(), kept = true))
 
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
@@ -297,6 +297,7 @@ class ChatRowsTest {
             name = "audit-pass",
             kind = Kind.Claude,
             phase = PhaseView.NeedsYou,
+            standing = sh.amux.values.AgentStanding.NeedsYou,
         )
 
         val subagentRow = makeRow(
@@ -336,6 +337,15 @@ class ChatRowsTest {
             ended = 0,
             failed = 0,
             unknown = 0,
+            summary = sh.amux.values.SubagentGroupSummary(
+                total = 4,
+                parts = listOf(
+                    sh.amux.values.StandingCount(sh.amux.values.AgentStanding.Running, 2),
+                    sh.amux.values.StandingCount(sh.amux.values.AgentStanding.NeedsYou, 1),
+                    sh.amux.values.StandingCount(sh.amux.values.AgentStanding.Done, 1),
+                ),
+                standing = sh.amux.values.AgentStanding.NeedsYou,
+            ),
         )
 
         composeRule.setContent {
@@ -736,7 +746,7 @@ class ChatRowsTest {
                 verb = ExploreVerb.Read, subject = "crates/store/README.md", state = CallPhase.Succeeded, result = "",
             ),
             run = run,
-        ).copy(placement = Placement.Folded(counts, kept = false))
+        ).copy(placement = Placement.Folded(counts = counts, clauses = emptyList(), kept = false))
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
                 ChatRowView(row = row)

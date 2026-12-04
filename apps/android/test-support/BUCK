@@ -22,8 +22,12 @@ amux_android_library(
         "//third-party/android:kotlinx-coroutines-core",
         "//third-party/android:androidx-compose-ui-test-manifest",
     ],
-    # The registry test checks the stories against the shared list.
-    test_vm_args = ["-Damux.stories=$(location //:tests/stories.json)"],
+    # The registry test checks the stories against the shared list, and story
+    # snapshots drive AskCardView through the real Rust reducer via host JNI.
+    test_vm_args = [
+        "-Damux.stories=$(location //:tests/stories.json)",
+        "-Damux.jni.lib=$(location //apps/android/core/runtime:host-jni)",
+    ],
     test_deps = [
         "//third-party/android:androidx-compose-ui-test-junit4",
         "//third-party/android:roborazzi",

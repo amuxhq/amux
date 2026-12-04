@@ -11,6 +11,7 @@
 //! turn's line is the one row that is no item.
 
 mod ask;
+mod ask_draft;
 mod changed_words;
 mod code;
 mod composer;
@@ -27,12 +28,20 @@ mod rows;
 mod run;
 mod segments;
 mod settings;
+mod status;
 mod subagents;
 mod text;
 
 pub use ask::{
     Answer, AskBody, AskCard, CardState, Choice, ChoiceOutcome, OptionView, QuestionResponse,
     QuestionView, Scope, answer_input, ask_card, question_answer, reply_answer,
+};
+pub use ask_draft::{
+    AccessControls, AskDraft, AskEvent, AskMode, AskSpec, AskSpecBody, AskSubmit, AskTransition,
+    AskViewState, ChoiceSpec, DenyNoteChoice, DenyNoteView, FormViewState, LinkControls,
+    PermissionControls, PlanControls, QuestionAnswerSummary, QuestionDraftItem, QuestionOptionSpec,
+    QuestionSpec, QuestionStepState, QuestionsViewState, StepAdvance, ask_draft_init,
+    ask_question_responses, ask_reduce, ask_submit_input, ask_view_state,
 };
 /// The character that marks an attachment's place in text.
 pub use attachments::PLACEHOLDER;
@@ -77,7 +86,9 @@ pub use rows::{
     NoticeSeverity, PatchHead, PatchHunk, PatchLine, PermissionGrant, Placement, PlanVerdict,
     Resolution, Row, RowKind, TurnClosing, TurnEnding, TurnLine, patch_head,
 };
-pub use run::{Run, RunCounts, run_is_open, toggle_run};
+pub use run::{
+    Run, RunClause, RunClauseKind, RunCount, RunCounts, run_clauses, run_is_open, toggle_run,
+};
 pub use segments::{
     AttachmentView, ProsePart, Segment, SentReviewRef, THUMBNAIL_SIZE_LIMIT, prose_parts, segments,
 };
@@ -87,9 +98,15 @@ pub use settings::{
     Slash, controls, cycle_step, new_agent_pick, new_agent_settings, next_setting, setting_input,
     settings, slash,
 };
+pub use status::{
+    ActivityNotice, AgentExit, AwayReason, ChatProblem, CompactionKind, ComposerPrompt,
+    ComposerWait, LimitNotice, NoticeDisplay, PermissionDetail, ReadingState, SettleCuts, Tone,
+    activity_notice, chat_problem, compaction_kind, composer_prompt, composer_wait, limit_notice,
+    notice_display, permission_detail, reading_state, settle_cuts,
+};
 pub use subagents::{
-    ChatAgents, GroupState, GroupView, OpenedAgent, SubagentGroup, chat_agents, group_state,
-    opened_agent, toggle_group,
+    AgentStanding, ChatAgents, GroupState, GroupView, OpenedAgent, StandingCount, SubagentGroup,
+    SubagentGroupSummary, chat_agents, group_state, opened_agent, toggle_group,
 };
 /// Why an input was refused, which every client words.
 pub use ui_state::Refusal;

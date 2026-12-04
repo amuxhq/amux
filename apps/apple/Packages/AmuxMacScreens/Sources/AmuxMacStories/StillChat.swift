@@ -46,9 +46,7 @@ final class StillChat: ChatSurface {
         opened: Set<String> = [], frame: ChatFrame?, ask: AskCard? = nil, changes: ChangeTotals? = nil,
         loading: Bool = false,
         settings: SettingsView? = nil, backgroundJobs: Int = 0, agents: ChatAgents = ChatAgents(
-            agents: [], groups: [],
-            live: GroupState(
-                agents: 0, running: 0, needsYou: 0, idle: 0, finished: 0, ended: 0, failed: 0, unknown: 0))
+            agents: [], groups: [], live: .empty)
     ) {
         self.settings = settings
         self.agents = agents
@@ -133,11 +131,14 @@ final class StillChat: ChatSurface {
     private func placementOpen(_ row: Row, in run: Run) -> Placement {
         let steps = (rows + work.values.flatMap { $0 }).filter { $0.run?.last == run.last }
         guard row.id == steps.first?.id else { return .own }
-        if case .folded(let counts, _) = steps.last?.placement { return .under(counts: counts, open: true) }
+        if case .folded(let counts, let clauses, _) = steps.last?.placement {
+            return .under(counts: counts, clauses: clauses, open: true)
+        }
         return .under(
             counts: RunCounts(
                 commands: 0, edits: 0, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0,
                 denied: 0),
+            clauses: [],
             open: true)
     }
 
@@ -207,6 +208,46 @@ final class StillChat: ChatSurface {
     func answer(choice: Int, note: String?) { ask = nil }
     func answer(responses: [QuestionResponse]) { ask = nil }
     func replyInstead(_ text: String, soFar: [QuestionResponse]) { ask = nil }
+    func submit(form values: [FormValue]) { ask = nil }
+
+    func askTransition(for card: AskCard) -> AskTransition {
+        let questions: [QuestionDraftItem]
+        let formValues: [FormValue]
+        switch card.body {
+        case .question(let qs):
+            questions = qs.map { _ in
+                QuestionDraftItem(
+                    picked: [], skipped: false, confirmedEmpty: false,
+                    note: "", noteOpen: false, highlighted: nil, other: nil)
+            }
+            formValues = []
+        case .form(_, _, let fields):
+            questions = []
+            formValues = fields.map(\.initial)
+        default:
+            questions = []
+            formValues = []
+        }
+        let draft = AskDraft(
+            askKey: card.key, mode: .normal, note: "", reply: "", planAutoAccept: false,
+            grantForSession: false, linkOpened: false, step: 0, reviewing: false,
+            questions: questions, formValues: formValues, formTouched: [], formSubmitAttempted: false)
+        let view = AskViewState(
+            mode: .normal, canSendReply: false, access: nil, denyNote: nil, form: nil, link: nil,
+            permission: nil, plan: nil, questions: nil)
+        return AskTransition(draft: draft, view: view, submit: nil)
+    }
+
+    func reduceAsk(for card: AskCard, event: AskEvent) -> AskTransition {
+        switch event {
+        case .choose, .confirmDeny, .approvePlan, .grantAccess, .submitQuestions, .skipAllQuestions,
+             .sendReply, .submitForm:
+            ask = nil
+        default:
+            break
+        }
+        return askTransition(for: card)
+    }
     var base: String? { "main" }
     var comparison: Comparison = .uncommitted
     var comparisons: [Comparison] { [.uncommitted, .onBranch] }

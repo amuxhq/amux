@@ -258,13 +258,9 @@ public final class ChatModel {
     @ObservationIgnored private var cells: [String: RowCell] = [:]
     public private(set) var frame: ChatFrame?
     public private(set) var ask: AskCard?
-    /// What the person picked and typed on the head ask's questions and has
-    /// not sent, kept like the draft so leaving the chat loses none of it,
-    /// until that ask closes.
-    @ObservationIgnored private var questionKept: (ask: String, draft: QuestionDraft)?
-    /// What the person entered in the head ask's tool server form and has
-    /// not submitted, one value per field, kept the same way.
-    @ObservationIgnored private var formKept: (ask: String, values: [FormValue])?
+    /// Interactive ask reducer draft kept on the head ask so leaving the chat
+    /// and coming back loses none of it, until that ask closes.
+    @ObservationIgnored private var askKept: (ask: String, draft: AskDraft)?
     /// The tasks, background jobs, failed tool servers and usage near a
     /// limit around the chat.
     public private(set) var overview: Overview?
@@ -721,8 +717,7 @@ public final class ChatModel {
         }
         if let moved = delta.ask {
             ask = moved.card
-            if let kept = questionKept?.ask, kept != ask?.key { questionKept = nil }
-            if let kept = formKept?.ask, kept != ask?.key { formKept = nil }
+            if let kept = askKept?.ask, kept != ask?.key { askKept = nil }
         }
         if let overview = delta.overview { self.overview = overview }
         if let settings = delta.settings { self.settings = settings }
@@ -879,26 +874,59 @@ public final class ChatModel {
 
     // MARK: - Writing
 
-    /// Keeps the question card's progress on the head ask.
-    public func keep(_ draft: QuestionDraft, onAsk key: String) {
+    /// Keeps the head ask's interactive reducer draft.
+    public func keep(_ draft: AskDraft, onAsk key: String) {
         guard ask?.key == key else { return }
-        questionKept = (key, draft)
+        askKept = (key, draft)
     }
 
-    /// The progress kept on this ask's question card, if any.
-    public func questionDraft(onAsk key: String) -> QuestionDraft? {
-        questionKept?.ask == key ? questionKept?.draft : nil
+    /// The interactive reducer draft kept on this ask, if any.
+    public func askDraft(onAsk key: String) -> AskDraft? {
+        askKept?.ask == key ? askKept?.draft : nil
     }
 
-    /// Keeps the tool server form's values, one per field, on the head ask.
-    public func keep(form values: [FormValue], onAsk key: String) {
-        guard ask?.key == key else { return }
-        formKept = (key, values)
+    /// Initializes or restores the shared Rust reducer state for `card`.
+    public func askTransition(for card: AskCard) -> AskTransition {
+        let kept = askDraft(onAsk: card.key)
+        if let transition = Bridge.request(
+            .askInit(spec: card.spec, kept: kept), as: AskTransition.self
+        ).answer {
+            keep(transition.draft, onAsk: card.key)
+            return transition
+        }
+        let emptyDraft = AskDraft(
+            askKey: card.key, mode: .normal, note: "", reply: "", planAutoAccept: false,
+            grantForSession: false, linkOpened: false, step: 0, reviewing: false, questions: [],
+            formValues: [], formTouched: [], formSubmitAttempted: false)
+        let emptyView = AskViewState(
+            mode: .normal, canSendReply: false, access: nil, denyNote: nil, form: nil, link: nil,
+            permission: nil, plan: nil, questions: nil)
+        return AskTransition(draft: emptyDraft, view: emptyView, submit: nil)
     }
 
-    /// The values kept on this ask's form, if any.
-    public func formDraft(onAsk key: String) -> [FormValue]? {
-        formKept?.ask == key ? formKept?.values : nil
+    /// Runs one `AskEvent` through Rust's shared reducer, saves the resulting
+    /// draft, and submits automatically when `transition.submit` is present.
+    public func reduceAsk(for card: AskCard, event: AskEvent) -> AskTransition {
+        let current = askDraft(onAsk: card.key) ?? askTransition(for: card).draft
+        guard let transition = Bridge.request(
+            .askReduce(spec: card.spec, draft: current, event: event), as: AskTransition.self
+        ).answer else {
+            return askTransition(for: card)
+        }
+        keep(transition.draft, onAsk: card.key)
+        if let intent = transition.submit {
+            switch intent {
+            case .choice(let choice, let note):
+                _ = answer(choice: Int(choice), note: note.isEmpty ? nil : note)
+            case .questions(let responses):
+                _ = answer(responses: responses)
+            case .reply(let text, let soFar):
+                _ = replyInstead(text, soFar: soFar)
+            case .form(let values):
+                _ = submit(form: values)
+            }
+        }
+        return transition
     }
 
     /// Sending waits for the rows to be current and the agent live; the draft
@@ -1499,45 +1527,6 @@ public final class ChatModel {
     static let notConfirmed = String(
         localized: "The connection dropped before the agent answered.")
     static let closed = String(localized: "This chat is closed.")
-}
-
-/// A question card part way through: where it stands, what is picked,
-/// typed, skipped and noted per question, and a reply being written.
-public struct QuestionDraft: Equatable, Sendable {
-    public var step: Int
-    public var picks: [Set<UInt32>]
-    public var others: [String?]
-    public var highlighted: [UInt32?]
-    public var skipped: [Bool]
-    public var notes: [String]
-    /// Whose note field is open.
-    public var noting: [Bool]
-    public var reviewing: Bool
-    public var replying: Bool
-    public var reply: String
-
-    public init(
-        step: Int = 0, picks: [Set<UInt32>], others: [String?], highlighted: [UInt32?],
-        skipped: [Bool]? = nil, notes: [String]? = nil, noting: [Bool]? = nil,
-        reviewing: Bool = false, replying: Bool = false, reply: String = ""
-    ) {
-        self.step = step
-        self.picks = picks
-        self.others = others
-        self.highlighted = highlighted
-        self.skipped = skipped ?? picks.map { _ in false }
-        self.notes = notes ?? picks.map { _ in "" }
-        self.noting = noting ?? picks.map { _ in false }
-        self.reviewing = reviewing
-        self.replying = replying
-        self.reply = reply
-    }
-
-    /// Whether it was kept for a card of this many questions.
-    public func fits(_ count: Int) -> Bool {
-        [picks.count, others.count, highlighted.count, skipped.count, notes.count, noting.count]
-            .allSatisfy { $0 == count }
-    }
 }
 
 extension Draft {

@@ -930,8 +930,8 @@ class ScriptedChat(
                 val kept = !live && row.id in failed
                 val placement: Placement = when {
                     row.id != last.id -> if (kept) Placement.Kept else Placement.Own
-                    live -> hidden?.let { Placement.Under(it, open = false) } ?: Placement.Own
-                    else -> Placement.Folded(counted(steps), kept)
+                    live -> hidden?.let { Placement.Under(counts = it, clauses = emptyList(), open = false) } ?: Placement.Own
+                    else -> Placement.Folded(counts = counted(steps), clauses = emptyList(), kept = kept)
                 }
                 row.copy(
                     run = Run(
@@ -1044,7 +1044,7 @@ class ScriptedChat(
                 val steps = rows.filter { it.run?.last == run.last && !it.kind.passesThroughRuns }
                 if (row.id != steps.firstOrNull()?.id) return row.copy(placement = Placement.Own)
                 val all = (steps.last().placement as? Placement.Folded)?.counts ?: counted(emptyList())
-                return row.copy(placement = Placement.Under(all, open = true))
+                return row.copy(placement = Placement.Under(counts = all, clauses = emptyList(), open = true))
             }
             if (row.placement == Placement.Own && run.recent != 0) return null
             return row

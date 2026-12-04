@@ -466,7 +466,7 @@ public enum Stories {
                 }),
             controls: ControlsSummary(effort: "High", mode: nil, model: "Opus 5.5", permission: nil),
             connection: .live, caughtUp: true, hasOlder: false, arrivalsHeld: false, queue: [], underway: [],
-            refused: [], askInput: nil, context: nil, ended: nil,
+            refused: [], askInput: nil, context: nil, ended: nil, exit: nil,
             git: Git(
                 baseBranch: "main", branch: card.branch ?? "main",
                 checkout: Checkout(root: card.cwd, main: nil, remote: "github.com/amuxhq/amux"),
@@ -624,14 +624,34 @@ public enum Stories {
                 case .exited: .exited(cause: .finished)
                 default: .working
                 }
+                let standing: AgentStanding = switch attention {
+                case .needsYou: .needsYou
+                case .exited: .done
+                default: .running
+                }
                 return OpenedAgent(
                     agent: AgentKey(host: Array(repeating: 1, count: 16), agent: Array(repeating: number, count: 16)),
-                    name: title, kind: .claude, phase: phase)
+                    name: title, kind: .claude, phase: phase, standing: standing)
             },
             groups: [GroupView(first: "d4", state: GroupState(
-                agents: 4, running: 2, needsYou: 1, idle: 0, finished: 1, ended: 0, failed: 0, unknown: 0))],
+                agents: 4, running: 2, needsYou: 1, idle: 0, finished: 1, ended: 0, failed: 0, unknown: 0,
+                summary: SubagentGroupSummary(
+                    total: 4,
+                    parts: [
+                        StandingCount(standing: .running, count: 2),
+                        StandingCount(standing: .needsYou, count: 1),
+                        StandingCount(standing: .done, count: 1),
+                    ],
+                    standing: .needsYou)))],
             live: GroupState(
-                agents: 3, running: 2, needsYou: 1, idle: 0, finished: 0, ended: 0, failed: 0, unknown: 0))
+                agents: 3, running: 2, needsYou: 1, idle: 0, finished: 0, ended: 0, failed: 0, unknown: 0,
+                summary: SubagentGroupSummary(
+                    total: 3,
+                    parts: [
+                        StandingCount(standing: .running, count: 2),
+                        StandingCount(standing: .needsYou, count: 1),
+                    ],
+                    standing: .needsYou)))
     }
 
     /// The first subagent's own chat: the task its parent gave it, its
@@ -833,10 +853,14 @@ public enum Stories {
         { id in
             let at = ids.firstIndex(of: id) ?? 0
             let after = UInt32(ids.count - 1 - at)
-            let placement: Placement =
-                after != 0 ? .own
-                : live ? hidden.map { .under(counts: $0, open: false) } ?? .own
-                : .folded(counts: counts, kept: false)
+            let placement: Placement
+            if after != 0 {
+                placement = .own
+            } else if live {
+                placement = hidden.map { .under(counts: $0, clauses: [], open: false) } ?? .own
+            } else {
+                placement = .folded(counts: counts, clauses: [], kept: false)
+            }
             return (
                 Run(
                     last: ids[ids.count - 1], steps: UInt32(ids.count), live: live, openBelow: false, gapBelow: gap,

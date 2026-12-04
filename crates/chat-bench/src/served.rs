@@ -2,14 +2,12 @@
 //! measured here shares its process with nothing but itself, and the door
 //! the benchmarks drive it through.
 
-use std::io::{BufRead as _, BufReader, Write as _};
-use std::net::TcpStream;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
 use std::time::Instant;
 
-use anyhow::{Context as _, Result, bail};
-use net_harness::door::{Control, Readiness, ReadyHost, Reply};
+use anyhow::{Context as _, Result, anyhow};
+use net_harness::door::{Control, Readiness, ReadyHost};
+use net_harness::served::{ServeOptions, ServedProcess};
 use net_harness::{AgentDecl, FakeKind, Topology};
 use serde_json::Value;
 use test_chats::Chat;
@@ -33,9 +31,8 @@ impl Agent {
 }
 
 pub struct Served {
-    child: Child,
+    process: ServedProcess,
     pub ready: Readiness,
-    door: (BufReader<TcpStream>, TcpStream),
     /// Where the chats and scripts were written.
     dir: tempfile::TempDir,
 }
@@ -64,45 +61,21 @@ impl Served {
         }
         let file = dir.path().join("topology.json");
         std::fs::write(&file, serde_json::to_vec_pretty(&topology)?)?;
-        let mut child = Command::new(testnet())
-            .arg("serve")
-            .arg(&file)
-            .env("TESTNET_BINARIES", binaries())
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
-            .spawn()
-            .with_context(|| format!("starting {}", testnet().display()))?;
-        let mut line = String::new();
-        BufReader::new(child.stdout.take().expect("piped"))
-            .read_line(&mut line)
-            .context("reading the served net's readiness")?;
-        if line.trim().is_empty() {
-            let _ = child.kill();
-            bail!("the served net exited before it was ready");
-        }
-        let ready: Readiness = serde_json::from_str(line.trim())?;
-        let stream = TcpStream::connect(ready.control)?;
-        let door = (BufReader::new(stream.try_clone()?), stream);
+        let process = ServedProcess::spawn(ServeOptions::new(testnet(), file, binaries()))
+            .map_err(|error| anyhow!("{error}"))?;
+        let ready = process.ready.clone();
         Ok(Served {
-            child,
+            process,
             ready,
-            door,
             dir,
         })
     }
 
     /// Sends one verb and returns what it answered.
     pub fn call(&mut self, control: Control) -> Result<Value> {
-        let (reader, writer) = &mut self.door;
-        writeln!(writer, "{}", serde_json::to_string(&control)?)?;
-        writer.flush()?;
-        let mut line = String::new();
-        reader.read_line(&mut line)?;
-        match serde_json::from_str::<Reply>(line.trim())? {
-            Reply::Ok(value) => Ok(value),
-            Reply::Error { kind, message } => bail!("{control:?}: {kind:?}: {message}"),
-        }
+        self.process
+            .call(control)
+            .map_err(|error| anyhow!("{error}"))
     }
 
     /// Plays `chat` into `agent`, its first turn numbered `first` in the
@@ -165,28 +138,8 @@ impl Served {
     }
 
     pub fn shutdown(mut self) -> Result<()> {
-        let (_, writer) = &mut self.door;
-        let _ = writeln!(writer, "{}", serde_json::to_string(&Control::Shutdown)?);
-        let _ = writer.flush();
-        let deadline = Instant::now() + std::time::Duration::from_secs(60);
-        while Instant::now() < deadline {
-            if self.child.try_wait()?.is_some() {
-                return Ok(());
-            }
-            std::thread::sleep(std::time::Duration::from_millis(100));
-        }
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        self.process.shutdown();
         Ok(())
-    }
-}
-
-impl Drop for Served {
-    fn drop(&mut self) {
-        if matches!(self.child.try_wait(), Ok(None)) {
-            let _ = self.child.kill();
-            let _ = self.child.wait();
-        }
     }
 }
 

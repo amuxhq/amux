@@ -248,6 +248,10 @@ fn text_splits_a_turn_into_runs_stated_on_every_row() {
                 reads: 2,
                 ..RunCounts::default()
             },
+            clauses: vec![ui_view::RunClause {
+                kind: ui_view::RunClauseKind::Reads,
+                count: ui_view::RunCount::Exact(2),
+            }],
             kept: false,
         })
     );
@@ -302,6 +306,10 @@ fn a_run_at_the_head_is_live_and_shows_its_newest_step_under_what_the_rest_did()
                 reads: 2,
                 ..RunCounts::default()
             },
+            clauses: vec![ui_view::RunClause {
+                kind: ui_view::RunClauseKind::Reads,
+                count: ui_view::RunCount::Exact(2),
+            }],
             open: false,
         }),
         "the line above it says what the rest did, a file read twice once"
@@ -330,6 +338,10 @@ fn a_live_run_shows_every_step_still_running() {
                 reads: 1,
                 ..RunCounts::default()
             },
+            clauses: vec![ui_view::RunClause {
+                kind: ui_view::RunClauseKind::Reads,
+                count: ui_view::RunCount::Exact(1),
+            }],
             open: false,
         }),
         "the oldest step shown carries what the hidden ones did"
@@ -376,6 +388,16 @@ fn a_run_counts_each_file_once() {
                 reads: 1,
                 ..RunCounts::default()
             },
+            clauses: vec![
+                ui_view::RunClause {
+                    kind: ui_view::RunClauseKind::Reads,
+                    count: ui_view::RunCount::Exact(1),
+                },
+                ui_view::RunClause {
+                    kind: ui_view::RunClauseKind::Edits,
+                    count: ui_view::RunCount::Exact(2),
+                },
+            ],
             kept: false,
         })
     );
@@ -508,6 +530,10 @@ fn a_runs_placement_says_whether_it_is_open() {
             reads,
             ..RunCounts::default()
         },
+        clauses: vec![ui_view::RunClause {
+            kind: ui_view::RunClauseKind::Reads,
+            count: ui_view::RunCount::Exact(reads),
+        }],
         kept: false,
     };
     let mut open = HashSet::new();
@@ -523,6 +549,10 @@ fn a_runs_placement_says_whether_it_is_open() {
                         reads: 2,
                         ..RunCounts::default()
                     },
+                    clauses: vec![ui_view::RunClause {
+                        kind: ui_view::RunClauseKind::Reads,
+                        count: ui_view::RunCount::Exact(2),
+                    }],
                     open: true,
                 }
             ),

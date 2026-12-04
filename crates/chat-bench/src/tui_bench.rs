@@ -342,7 +342,7 @@ async fn stream_into(
     let case = "stream into long";
     let turn = &stream.turns[0];
     let pid = std::process::id();
-    let memory = || qualification::perf::sample_memory(pid).map(|sample| sample.bytes);
+    let memory = || os::system::process_memory(pid).map(|sample| sample.bytes);
     let before = memory()?;
     let written = screen.written();
     let began = Instant::now();

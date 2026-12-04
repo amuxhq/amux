@@ -581,14 +581,14 @@ fn describe_feed_row(row: &ui_view::Row) -> String {
     }
     let placed = match &row.placement {
         Placement::Own => String::new(),
-        Placement::Under { counts, open } => {
+        Placement::Under { counts, open, .. } => {
             format!(
                 " under[{}{}]",
                 counted(counts),
                 if *open { " open" } else { "" }
             )
         }
-        Placement::Folded { counts, kept } => format!(
+        Placement::Folded { counts, kept, .. } => format!(
             " folded[{}]{}",
             counted(counts),
             if *kept { " kept" } else { "" }

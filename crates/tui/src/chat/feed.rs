@@ -208,52 +208,36 @@ pub(crate) fn lines_words(lines: u32) -> String {
 /// below what the window holds, and with no numbers at all ("Read files,
 /// ran commands") when the running turn's unread earlier work cuts it.
 pub fn counts_words(counts: &RunCounts, run: &Run) -> String {
-    let (steps, open_below) = (run.steps, run.open_below);
-    let plus = if open_below { "+" } else { "" };
-    let part = |n: u32, verb: &str, one: &str, many: &str| {
-        // "1+ files": a count that is a floor may be more than one.
-        (n > 0).then(|| {
-            if run.gap_below {
-                return format!("{verb} {many}");
+    let clauses = ui_view::run_clauses(counts, run);
+    let format_part = |count: ui_view::RunCount, verb: &str, one: &str, many: &str| match count {
+        ui_view::RunCount::Uncounted => format!("{verb} {many}"),
+        ui_view::RunCount::AtLeast(n) => format!("{verb} {n}+ {many}"),
+        ui_view::RunCount::Exact(1) => format!("{verb} 1 {one}"),
+        ui_view::RunCount::Exact(n) => format!("{verb} {n} {many}"),
+    };
+    let parts: Vec<String> = clauses
+        .into_iter()
+        .map(|clause| match (clause.kind, clause.count) {
+            (ui_view::RunClauseKind::Reads, c) => format_part(c, "read", "file", "files"),
+            (ui_view::RunClauseKind::Edits, c) => format_part(c, "edited", "file", "files"),
+            (ui_view::RunClauseKind::Commands, c) => format_part(c, "ran", "command", "commands"),
+            (ui_view::RunClauseKind::Searches, ui_view::RunCount::Uncounted) => {
+                "searched".to_owned()
             }
-            let noun = if n == 1 && !open_below { one } else { many };
-            format!("{verb} {n}{plus} {noun}")
+            (ui_view::RunClauseKind::Searches, ui_view::RunCount::Exact(1)) => {
+                "searched once".to_owned()
+            }
+            (ui_view::RunClauseKind::Searches, c) => format_part(c, "searched", "time", "times"),
+            (ui_view::RunClauseKind::Lists, c) => format_part(c, "listed", "folder", "folders"),
+            (ui_view::RunClauseKind::Fetches, c) => format_part(c, "fetched", "page", "pages"),
+            (ui_view::RunClauseKind::OtherTools, c) => format_part(c, "used", "tool", "tools"),
+            (ui_view::RunClauseKind::Subagents, c) => {
+                format_part(c, "started", "subagent", "subagents")
+            }
+            (ui_view::RunClauseKind::Denied, c) => format_part(c, "denied", "step", "steps"),
+            (ui_view::RunClauseKind::Steps, c) => format_part(c, "took", "step", "steps"),
         })
-    };
-    let searches = match counts.searches {
-        _ if run.gap_below => (counts.searches > 0).then(|| "searched".to_owned()),
-        1 if !open_below => Some("searched once".to_owned()),
-        n => part(n, "searched", "time", "times"),
-    };
-    let mut parts: Vec<String> = [
-        part(counts.reads, "read", "file", "files"),
-        part(counts.edits, "edited", "file", "files"),
-        part(counts.commands, "ran", "command", "commands"),
-        searches,
-        part(counts.lists, "listed", "folder", "folders"),
-        part(counts.fetches, "fetched", "page", "pages"),
-        part(counts.other, "used", "tool", "tools"),
-        part(counts.subagents, "started", "subagent", "subagents"),
-        part(counts.denied, "denied", "step", "steps"),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-    if parts.is_empty() {
-        parts.push(if run.gap_below {
-            "took steps".to_owned()
-        } else {
-            format!(
-                "took {steps}{plus} {}",
-                // "1+ steps": a count that is a floor may be more than one.
-                if steps == 1 && !open_below {
-                    "step"
-                } else {
-                    "steps"
-                }
-            )
-        });
-    }
+        .collect();
     let words = parts.join(", ");
     let mut chars = words.chars();
     chars.next().map_or_else(String::new, |first| {
@@ -1446,45 +1430,53 @@ fn header_line(drawn: &mut Drawn, header: &Header, width: usize, theme: Theme) {
 /// group's line use; None where nothing need be said (an agent amux has
 /// not heard from yet is starting, which the row's verb says).
 pub(crate) fn phase_word(phase: &PhaseView) -> Option<&'static str> {
-    Some(match phase {
-        PhaseView::Starting => return None,
-        PhaseView::Working => "running",
-        PhaseView::NeedsYou => "waiting on you",
-        PhaseView::Idle => "idle",
-        PhaseView::Exited { cause } => match cause {
-            ExitCause::Finished => "done",
-            ExitCause::Ended => "stopped",
-            ExitCause::Failed(_) => "failed",
-        },
-    })
+    if matches!(phase, PhaseView::Starting) {
+        return None;
+    }
+    Some(standing_word(ui_view::AgentStanding::of_phase(phase)))
+}
+
+fn standing_word(standing: ui_view::AgentStanding) -> &'static str {
+    match standing {
+        ui_view::AgentStanding::Running => "running",
+        ui_view::AgentStanding::NeedsYou => "waiting on you",
+        ui_view::AgentStanding::Idle => "idle",
+        ui_view::AgentStanding::Done => "done",
+        ui_view::AgentStanding::Stopped => "stopped",
+        ui_view::AgentStanding::Failed => "failed",
+    }
 }
 
 /// "4 subagents · 2 running · 1 waiting on you · 1 done": a group's size,
 /// then how many stand where, each part with its ink.
 pub(crate) fn group_words(state: &GroupState, theme: Theme) -> Vec<(String, Style)> {
+    let summary = state.summarize();
     let mut parts = vec![(
         format!(
             "{} subagent{}",
-            state.agents,
-            if state.agents == 1 { "" } else { "s" }
+            summary.total,
+            if summary.total == 1 { "" } else { "s" }
         ),
-        if state.running > 0 || state.needs_you > 0 {
+        if matches!(
+            summary.standing,
+            ui_view::AgentStanding::Running | ui_view::AgentStanding::NeedsYou
+        ) {
             theme.bright()
         } else {
             theme.muted()
         },
     )];
-    for (count, word, ink) in [
-        (state.running, "running", theme.muted()),
-        (state.needs_you, "waiting on you", theme.attention()),
-        (state.idle, "idle", theme.faint()),
-        (state.finished, "done", theme.faint()),
-        (state.ended, "stopped", theme.faint()),
-        (state.failed, "failed", theme.error()),
-    ] {
-        if count > 0 {
-            parts.push((format!("{count} {word}"), ink));
-        }
+    for part in summary.parts {
+        let ink = match part.standing.tone() {
+            ui_view::Tone::Attention => theme.attention(),
+            ui_view::Tone::Error => theme.error(),
+            ui_view::Tone::Muted => theme.muted(),
+            ui_view::Tone::Quiet | ui_view::Tone::Warning => theme.faint(),
+        };
+        parts.push((
+            format!("{} {}", part.count, standing_word(part.standing)),
+            ink,
+        ));
     }
     parts
 }

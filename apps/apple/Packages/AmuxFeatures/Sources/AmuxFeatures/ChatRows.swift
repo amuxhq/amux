@@ -87,14 +87,14 @@ public struct ChatRowView: View {
         switch row.placement {
         case .own:
             kindView
-        case .under(let counts, let open):
+        case .under(let counts, let clauses, let open):
             VStack(alignment: .leading, spacing: 0) {
-                runLine(runWords(counts), open: open, rail: RailJoin(continues: true))
+                runLine(runWords(counts, clauses: clauses), open: open, rail: RailJoin(continues: true))
                 kindView
             }
-        case .folded(let counts, let kept):
+        case .folded(let counts, let clauses, let kept):
             VStack(alignment: .leading, spacing: 0) {
-                runLine(runWords(counts), open: false, rail: kept ? RailJoin(continues: true) : rail)
+                runLine(runWords(counts, clauses: clauses), open: false, rail: kept ? RailJoin(continues: true) : rail)
                 // The run's newest step failed and nothing fixed it: it
                 // stays in view under the line, where it ran.
                 if kept {
@@ -107,8 +107,9 @@ public struct ChatRowView: View {
     }
 
     /// "Read 4 files, ran 3 commands": what a run's steps did.
-    private func runWords(_ counts: RunCounts) -> String {
-        row.run.map { ChatWords.run($0, counts: counts) } ?? ""
+    private func runWords(_ counts: RunCounts, clauses: [RunClause]) -> String {
+        if !clauses.isEmpty { return ChatWords.run(clauses: clauses) }
+        return row.run.map { ChatWords.run($0, counts: counts) } ?? ""
     }
 
     /// "4 subagents · 2 running · 1 waiting on you": a group's one line,
@@ -212,7 +213,7 @@ public struct ChatRowView: View {
             if let opened {
                 // The agent this spawn started, as the fleet has it: the row
                 // opens its chat, and says how it stands now.
-                let standing = AgentStanding(opened.phase)
+                let standing = opened.standing
                 GridRow(
                     kind: "child", glyph: standing == .needsYou ? "hand.raised" : glyph(state, "person.badge.plus"),
                     accented: standing == .needsYou || accented(state), failed: state == .failed,

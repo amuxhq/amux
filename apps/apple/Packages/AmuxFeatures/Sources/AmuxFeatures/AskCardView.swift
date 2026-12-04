@@ -38,34 +38,100 @@ public enum AskPreset: Equatable, Sendable {
     case replying(String)
 }
 
-/// Where a question card keeps its progress: what it was left at, and where
-/// each change goes.
-public struct QuestionKeeping: Sendable {
-    let kept: QuestionDraft?
-    let keep: @MainActor @Sendable (QuestionDraft) -> Void
+/// Where an ask card keeps its interactive Rust reducer draft so leaving the
+/// chat and coming back finds it as it was.
+public struct AskKeeping: Sendable {
+    let kept: AskDraft?
+    let keep: @MainActor @Sendable (AskDraft) -> Void
 
-    public init(kept: QuestionDraft?, keep: @escaping @MainActor @Sendable (QuestionDraft) -> Void) {
+    public init(kept: AskDraft?, keep: @escaping @MainActor @Sendable (AskDraft) -> Void) {
         self.kept = kept
         self.keep = keep
     }
 
     /// Kept only while the card is on screen.
-    public static let none = QuestionKeeping(kept: nil) { _ in }
+    public static let none = AskKeeping(kept: nil) { _ in }
 }
 
-/// Where a tool server's form keeps what was entered: the values it was
-/// left at, one per field, and where each change goes.
-public struct FormKeeping: Sendable {
-    let kept: [FormValue]?
-    let keep: @MainActor @Sendable ([FormValue]) -> Void
-
-    public init(kept: [FormValue]?, keep: @escaping @MainActor @Sendable ([FormValue]) -> Void) {
-        self.kept = kept
-        self.keep = keep
+/// Runs `StatelessRequest.askInit` / `.askReduce` synchronously over the Rust bridge.
+private enum AskBridge {
+    static func start(card: AskCard, kept: AskDraft?, preset: AskPreset?) -> AskTransition {
+        var transition = Bridge.request(
+            .askInit(spec: card.spec, kept: kept), as: AskTransition.self
+        ).answer ?? empty(for: card)
+        guard let preset else { return transition }
+        switch preset {
+        case .noting:
+            transition = reduce(card: card, draft: transition.draft, event: .openDenyNote)
+        case .autoAccept:
+            transition = reduce(card: card, draft: transition.draft, event: .setPlanAutoAccept(true))
+        case .replying(let text):
+            transition = reduce(card: card, draft: transition.draft, event: .openReply)
+            transition = reduce(card: card, draft: transition.draft, event: .setReply(text))
+        case .other(let text):
+            transition = reduce(card: card, draft: transition.draft, event: .openOther(question: 0))
+            transition = reduce(card: card, draft: transition.draft, event: .setOther(question: 0, text: text))
+        case .highlighted(let position):
+            transition = reduce(
+                card: card, draft: transition.draft,
+                event: .toggleOption(question: 0, option: position, autoAdvance: false, advance: .sequential))
+        case .questionNote(let text):
+            transition = reduce(card: card, draft: transition.draft, event: .openQuestionNote(question: 0))
+            transition = reduce(card: card, draft: transition.draft, event: .setQuestionNote(question: 0, text: text))
+        case .reviewing(let answers):
+            for (index, answer) in answers.enumerated() {
+                let q = UInt32(index)
+                let chosen = answer.picked ?? []
+                let typed = answer.other.flatMap { $0.isEmpty ? nil : $0 }
+                if chosen.isEmpty && typed == nil {
+                    transition = reduce(
+                        card: card, draft: transition.draft,
+                        event: .skipQuestion(question: q, advance: .sequential))
+                } else {
+                    for opt in chosen {
+                        transition = reduce(
+                            card: card, draft: transition.draft,
+                            event: .toggleOption(question: q, option: opt, autoAdvance: false, advance: .sequential))
+                    }
+                    if let typed {
+                        transition = reduce(card: card, draft: transition.draft, event: .setOther(question: q, text: typed))
+                    }
+                }
+                if let note = answer.note, !note.isEmpty {
+                    transition = reduce(card: card, draft: transition.draft, event: .setQuestionNote(question: q, text: note))
+                }
+            }
+            transition = reduce(card: card, draft: transition.draft, event: .goToReview)
+        }
+        return transition
     }
 
-    /// Kept only while the card is on screen.
-    public static let none = FormKeeping(kept: nil) { _ in }
+    static func reduce(card: AskCard, draft: AskDraft, event: AskEvent) -> AskTransition {
+        Bridge.request(
+            .askReduce(spec: card.spec, draft: draft, event: event), as: AskTransition.self
+        ).answer ?? empty(for: card)
+    }
+
+    static func action(from submit: AskSubmit) -> AskAction {
+        switch submit {
+        case .choice(let choice, let note): .choose(Int(choice), note: note.isEmpty ? nil : note)
+        case .questions(let responses): .respond(responses)
+        case .reply(let text, let soFar): .reply(text, soFar: soFar)
+        case .form(let values): .submit(values)
+        }
+    }
+
+    private static func empty(for card: AskCard) -> AskTransition {
+        AskTransition(
+            draft: AskDraft(
+                askKey: card.key, mode: .normal, note: "", reply: "", planAutoAccept: false,
+                grantForSession: false, linkOpened: false, step: 0, reviewing: false,
+                questions: [], formValues: [], formTouched: [], formSubmitAttempted: false),
+            view: AskViewState(
+                mode: .normal, canSendReply: false, access: nil, denyNote: nil, form: nil,
+                link: nil, permission: nil, plan: nil, questions: nil),
+            submit: nil)
+    }
 }
 
 /// The head ask, docked where the composer was. Every kind fills one
@@ -77,21 +143,18 @@ public struct AskCardView: View {
     @Environment(\.design) private var design
     let card: AskCard
     let preset: AskPreset?
-    let questions: QuestionKeeping
-    let form: FormKeeping
+    let keeping: AskKeeping
     let act: (AskAction) -> Void
 
-    /// `questions` and `form` hold a question card's progress and a form's
-    /// values somewhere that outlives the card, so leaving the chat and
-    /// coming back finds it as it was.
+    /// `keeping` holds the ask's reducer draft somewhere that outlives the
+    /// card, so leaving the chat and coming back finds it as it was.
     public init(
-        card: AskCard, preset: AskPreset? = nil, questions: QuestionKeeping = .none,
-        form: FormKeeping = .none, act: @escaping (AskAction) -> Void
+        card: AskCard, preset: AskPreset? = nil, keeping: AskKeeping = .none,
+        act: @escaping (AskAction) -> Void
     ) {
         self.card = card
         self.preset = preset
-        self.questions = questions
-        self.form = form
+        self.keeping = keeping
         self.act = act
     }
 
@@ -115,7 +178,7 @@ public struct AskCardView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     head
                     stateLine
-                    if showsBody { AskBodyView(card: card, preset: preset, questions: questions, form: form, act: act) }
+                    if showsBody { AskBodyView(card: card, preset: preset, keeping: keeping, act: act) }
                 }
                 .padding(16)
             }
@@ -385,43 +448,38 @@ struct SubjectBox: View {
     }
 }
 
-/// The subject, why it asks, the offered choices and the buttons, filled
-/// per body from the one anatomy.
+/// The subject, why it asks, the offered choices and the buttons, driven by
+/// Rust's shared `askReduce` state machine.
 private struct AskBodyView: View {
     @Environment(\.design) private var design
     @Environment(\.openURL) private var openURL
     let card: AskCard
     let preset: AskPreset?
-    let questions: QuestionKeeping
-    let form: FormKeeping
+    let keeping: AskKeeping
     let act: (AskAction) -> Void
-    /// The deny step is open, with the note it takes.
-    @State private var noting: Bool
-    @State private var note = ""
+    @State private var transition: AskTransition
     @State private var wholeDiff = false
-    @State private var autoAccept = false
-    @State private var forSession = false
-    @State private var opened = false
-    @State private var fields: [FormEntry]?
-    /// The person's own words in place of any answer, being written.
-    @State private var replying: Bool
-    @State private var replyText: String
 
     init(
-        card: AskCard, preset: AskPreset?, questions: QuestionKeeping, form: FormKeeping,
+        card: AskCard, preset: AskPreset?, keeping: AskKeeping,
         act: @escaping (AskAction) -> Void
     ) {
         self.card = card
         self.preset = preset
-        self.questions = questions
-        self.form = form
+        self.keeping = keeping
         self.act = act
-        if case .noting? = preset { _noting = State(initialValue: true) } else { _noting = State(initialValue: false) }
-        _autoAccept = State(initialValue: preset == .autoAccept)
-        if case .replying(let text)? = preset {
-            (_replying, _replyText) = (State(initialValue: true), State(initialValue: text))
-        } else {
-            (_replying, _replyText) = (State(initialValue: false), State(initialValue: ""))
+        _transition = State(initialValue: AskBridge.start(card: card, kept: keeping.kept, preset: preset))
+    }
+
+    private var draft: AskDraft { transition.draft }
+    private var viewState: AskViewState { transition.view }
+
+    private func send(_ event: AskEvent) {
+        let next = AskBridge.reduce(card: card, draft: transition.draft, event: event)
+        transition = next
+        keeping.keep(next.draft)
+        if let submit = next.submit {
+            act(AskBridge.action(from: submit))
         }
     }
 
@@ -430,14 +488,16 @@ private struct AskBodyView: View {
             // A question card scrolls and pins its own buttons, which change
             // from step to step.
             QuestionCard(
-                questions: asked, preset: preset, keeping: self.questions,
-                send: { act(.respond($0)) }, reply: { act(.reply($0, soFar: $1)) })
+                card: card, questions: asked, transition: $transition,
+                sendEvent: send)
         } else {
             PinnedFooter {
                 subject
-                if replying {
-                    ReplyStep(text: $replyText) { replying = false }
-                } else if noting {
+                if viewState.mode == .replyInstead {
+                    ReplyStep(
+                        text: Binding(get: { draft.reply }, set: { send(.setReply($0)) })
+                    ) { send(.closeReply) }
+                } else if viewState.mode == .denyNote {
                     noteRows
                 } else {
                     choiceRows
@@ -445,13 +505,15 @@ private struct AskBodyView: View {
                     // of any answer (an ACP agent's) offers them on every
                     // ask, a form's and a link's included.
                     if card.replyInstead {
-                        link(String(localized: "Reply instead"), id: "ask.reply", value: "") { replying = true }
+                        link(String(localized: "Reply instead"), id: "ask.reply", value: "") {
+                            send(.openReply)
+                        }
                     }
                 }
             } footer: {
-                if replying {
-                    ReplyStep.send(replyText) { act(.reply(replyText, soFar: [])) }
-                } else if noting {
+                if viewState.mode == .replyInstead {
+                    ReplyStep.send(draft.reply) { send(.sendReply) }
+                } else if viewState.mode == .denyNote {
                     noteButtons
                 } else {
                     choiceButtons
@@ -593,70 +655,47 @@ private struct AskBodyView: View {
         }
     }
 
-    private var permissionPrimary: Int? { card.choices.firstIndex { $0.primary } }
-    private var permissionDenies: [Int] { card.choices.indices.filter { card.choices[$0].refuses } }
-
     /// The scopes the agent offered, as rows above Allow and Deny.
     @ViewBuilder
     private var permissionRows: some View {
-        let primary = permissionPrimary
-        let denies = permissionDenies
-        let scopes = card.choices.indices.filter { $0 != primary && !denies.contains($0) }
-        if !scopes.isEmpty {
+        if let perm = viewState.permission, !perm.scopes.isEmpty {
             VStack(spacing: 8) {
-                ForEach(scopes, id: \.self) { index in
+                ForEach(perm.scopes, id: \.self) { rawIndex in
+                    let index = Int(rawIndex)
                     let row = ChatWords.scopeRow(card.choices[index])
                     ChoiceRow(title: row.title, detail: row.detail, id: "ask.choice.\(index)") {
-                        act(.choose(index, note: nil))
+                        send(.choose(rawIndex))
                     }
                 }
             }
         }
     }
 
-    /// Allow beside Deny. Deny opens its own step when there is a note to
-    /// write or a choice between carrying on and stopping; a single deny
-    /// without a note answers at once.
+    /// Allow beside Deny. Deny opens its own step when Rust's reducer marks
+    /// `denyOpensStep`; a single deny without a note answers at once.
     @ViewBuilder
     private var permissionButtons: some View {
-        let primary = permissionPrimary
-        let denies = permissionDenies
-        ButtonPair {
-            if let primary {
-                choiceButton(ChatWords.button(card.choices[primary]), kind: .primary, id: "ask.choice.\(primary)") {
-                    act(.choose(primary, note: nil))
-                }
-            }
-            if let deny = denies.first {
-                if denies.count == 1 && !card.choices[deny].takesNote {
-                    choiceButton(ChatWords.button(card.choices[deny]), kind: .outline, id: "ask.choice.\(deny)") {
-                        act(.choose(deny, note: nil))
-                    }
-                } else {
-                    choiceButton(String(localized: "Deny…"), kind: .outline, id: "ask.deny") {
-                        note = ""
-                        noting = true
+        if let perm = viewState.permission {
+            ButtonPair {
+                if let primary = perm.primary {
+                    let idx = Int(primary)
+                    choiceButton(ChatWords.button(card.choices[idx]), kind: .primary, id: "ask.choice.\(idx)") {
+                        send(.choose(primary))
                     }
                 }
+                if let deny = perm.denies.first {
+                    if !perm.denyOpensStep {
+                        let idx = Int(deny)
+                        choiceButton(ChatWords.button(card.choices[idx]), kind: .outline, id: "ask.choice.\(idx)") {
+                            send(.choose(deny))
+                        }
+                    } else {
+                        choiceButton(String(localized: "Deny…"), kind: .outline, id: "ask.deny") {
+                            send(.openDenyNote)
+                        }
+                    }
+                }
             }
-        }
-    }
-
-    private var planApprove: [Int] {
-        card.choices.indices.filter {
-            if case .approvePlan = card.choices[$0].outcome { true } else { false }
-        }
-    }
-
-    private var planSwitched: Int? {
-        planApprove.first {
-            if case .approvePlan(let mode, _) = card.choices[$0].outcome { !mode.isEmpty } else { false }
-        }
-    }
-
-    private var planPlain: Int? {
-        planApprove.first {
-            if case .approvePlan(let mode, _) = card.choices[$0].outcome { mode.isEmpty } else { false }
         }
     }
 
@@ -664,129 +703,128 @@ private struct AskBodyView: View {
     /// starts.
     @ViewBuilder
     private var planRows: some View {
-        if let switched = planSwitched, planPlain != nil {
-            let title = ChatWords.planSwitch(card.choices[switched])
-            Toggle(isOn: $autoAccept) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title)
-                        .designFont(.body, design)
-                        .foregroundStyle(design.ink.color)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text("As the work starts")
-                        .designFont(.monoSmall, design)
-                        .foregroundStyle(design.inkMuted.color)
-                        .fixedSize(horizontal: false, vertical: true)
+        if let plan = viewState.plan {
+            let autoAcceptBinding = Binding(
+                get: { draft.planAutoAccept },
+                set: { send(.setPlanAutoAccept($0)) })
+            if plan.showSwitch, let switched = plan.switched {
+                let title = ChatWords.planSwitch(card.choices[Int(switched)])
+                Toggle(isOn: autoAcceptBinding) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(title)
+                            .designFont(.body, design)
+                            .foregroundStyle(design.ink.color)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text("As the work starts")
+                            .designFont(.monoSmall, design)
+                            .foregroundStyle(design.inkMuted.color)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
+                .tint(design.accent.color)
+                .oneSwitch(
+                    String(localized: "\(title), As the work starts"),
+                    isOn: autoAcceptBinding)
+                .identified("ask.plan.auto", value: draft.planAutoAccept ? "on" : "off")
+            } else if let switched = plan.switched {
+                let caption = ChatWords.planSwitches(card.choices[Int(switched)])
+                Text(caption)
+                    .designFont(.detail, design)
+                    .foregroundStyle(design.inkMuted.color)
+                    .lineLimit(1)
+                    .identified("ask.plan.switches", label: caption)
             }
-            .tint(design.accent.color)
-            .oneSwitch(
-                String(localized: "\(title), As the work starts"),
-                isOn: $autoAccept)
-            .identified("ask.plan.auto", value: autoAccept ? "on" : "off")
-        } else if let switched = planSwitched {
-            // The only way to approve also changes the permission mode: no
-            // switch to offer, so say what Approve will do in its place
-            // rather than let it change the mode unannounced.
-            let caption = ChatWords.planSwitches(card.choices[switched])
-            Text(caption)
-                .designFont(.detail, design)
-                .foregroundStyle(design.inkMuted.color)
-                .lineLimit(1)
-                .identified("ask.plan.switches", label: caption)
         }
     }
 
     /// Approve, and Send back.
+    @ViewBuilder
     private var planButtons: some View {
-        let approve = planApprove
-        return ButtonPair {
-            if let index = (autoAccept ? planSwitched : planPlain) ?? approve.first {
-                choiceButton(String(localized: "Approve"), kind: .primary, id: "ask.approve") {
-                    act(.choose(index, note: nil))
+        if let plan = viewState.plan {
+            ButtonPair {
+                if plan.activeApprove != nil {
+                    choiceButton(String(localized: "Approve"), kind: .primary, id: "ask.approve") {
+                        send(.approvePlan)
+                    }
                 }
-            }
-            ForEach(card.choices.indices.filter { !approve.contains($0) }, id: \.self) { index in
-                choiceButton(
-                    ChatWords.choice(card.choices[index]), kind: .outline,
-                    id: "ask.choice.\(index)"
-                ) { pick(index) }
+                ForEach(plan.denies, id: \.self) { rawIndex in
+                    let index = Int(rawIndex)
+                    choiceButton(
+                        ChatWords.choice(card.choices[index]), kind: .outline,
+                        id: "ask.choice.\(index)"
+                    ) { send(.choose(rawIndex)) }
+                }
             }
         }
     }
-
-    private var grantForTurn: Int? { card.choices.firstIndex { $0.outcome == .grantForTurn } }
-    private var grantForSession: Int? { card.choices.firstIndex { $0.outcome == .grantForSession } }
 
     /// For this turn or this session.
     @ViewBuilder
     private var accessRows: some View {
-        if grantForTurn != nil, grantForSession != nil {
-            Picker(String(localized: "How long"), selection: $forSession) {
+        if let access = viewState.access, access.showDuration {
+            let forSessionBinding = Binding(
+                get: { draft.grantForSession },
+                set: { send(.setGrantForSession($0)) })
+            Picker(String(localized: "How long"), selection: forSessionBinding) {
                 Text("This turn").tag(false)
                 Text("This session").tag(true)
             }
             .pickerStyle(.segmented)
-            .identified("ask.grant.length", value: forSession ? "session" : "turn")
+            .identified("ask.grant.length", value: draft.grantForSession ? "session" : "turn")
         }
     }
 
     /// Grant, or deny.
+    @ViewBuilder
     private var accessButtons: some View {
-        let turn = grantForTurn
-        let session = grantForSession
-        return ButtonPair {
-            if let index = (forSession ? session : turn) ?? turn ?? session {
-                choiceButton(String(localized: "Grant"), kind: .primary, id: "ask.grant") {
-                    act(.choose(index, note: nil))
+        if let access = viewState.access {
+            ButtonPair {
+                if access.activeGrant != nil {
+                    choiceButton(String(localized: "Grant"), kind: .primary, id: "ask.grant") {
+                        send(.grantAccess)
+                    }
                 }
-            }
-            ForEach(
-                card.choices.indices.filter { $0 != turn && $0 != session }, id: \.self
-            ) { index in
-                choiceButton(
-                    ChatWords.choice(card.choices[index]), kind: .outline,
-                    id: "ask.choice.\(index)"
-                ) { pick(index) }
+                ForEach(access.denies, id: \.self) { rawIndex in
+                    let index = Int(rawIndex)
+                    choiceButton(
+                        ChatWords.choice(card.choices[index]), kind: .outline,
+                        id: "ask.choice.\(index)"
+                    ) { send(.choose(rawIndex)) }
+                }
             }
         }
     }
 
-    /// Native fields from the tool server's schema. Whether the form can go,
-    /// and what is wrong with a field, is the shared view's check.
+    /// Native fields from the tool server's schema, validated by Rust's ask reducer.
     private func formRows(_ asked: [FormField]) -> some View {
-        let current = fields ?? FormEntry.entries(asked, kept: form.kept)
-        let problems = Bridge.request(
-            .formProblems(fields: asked, values: current.map(\.value)), as: [FormProblem].self
-        ).answer
+        let formState = viewState.form
         return VStack(alignment: .leading, spacing: 12) {
-            ForEach(Array(current.enumerated()), id: \.offset) { index, field in
-                FormFieldView(entry: field, problem: FormEntry.shown(problems, at: index, of: field)) { value in
-                    // From the form as it is now: a control can hold on to
-                    // this closure from an earlier drawing (a menu's
-                    // choices), and the copy drawn then lacks later answers.
-                    var edited = fields ?? FormEntry.entries(asked, kept: form.kept)
-                    edited[index].value = value
-                    fields = edited
-                    form.keep(edited.map(\.value))
+            ForEach(Array(asked.enumerated()), id: \.offset) { index, field in
+                let value = index < draft.formValues.count ? draft.formValues[index] : field.initial
+                let entry = FormEntry(field: field, value: value)
+                let shown = formState?.shownProblems.first {
+                    Int($0.field) == index && $0.problem != .required
+                }?.problem
+                FormFieldView(entry: entry, problem: shown) { newValue in
+                    send(.setFormValue(field: UInt32(index), value: newValue))
                 }
             }
         }
     }
 
     private func formButtons(_ asked: [FormField]) -> some View {
-        let values = (fields ?? FormEntry.entries(asked, kept: form.kept)).map(\.value)
-        let problems = Bridge.request(.formProblems(fields: asked, values: values), as: [FormProblem].self).answer
+        let canSubmit = viewState.form?.canSubmit == true
         return ButtonPair {
             ForEach(Array(card.choices.enumerated()), id: \.offset) { index, choice in
                 if choice.outcome == .submit {
                     choiceButton(
                         String(localized: "Submit"), kind: .primary, id: "ask.submit",
-                        enabled: problems?.isEmpty == true
-                    ) { act(.submit(values)) }
+                        enabled: canSubmit
+                    ) { send(.submitForm) }
                 } else {
                     choiceButton(
                         ChatWords.choice(choice), kind: .outline, id: "ask.choice.\(index)"
-                    ) { pick(index) }
+                    ) { send(.choose(UInt32(index))) }
                 }
             }
         }
@@ -794,50 +832,42 @@ private struct AskBodyView: View {
 
     /// Open the link, then say it is done. A link that is not a web page or
     /// an email address has no Open button; its address is still shown.
+    @ViewBuilder
     private func linkButtons(_ url: String, opensHere: Bool) -> some View {
-        let done = card.choices.indices.filter { card.choices[$0].outcome == .openLink }
-        let rest = card.choices.indices.filter { !done.contains($0) }
-        return VStack(spacing: 8) {
-            if opensHere, let link = OpenableLink(string: url), !opened {
-                choiceButton(String(localized: "Open link"), kind: .primary, id: "ask.open") {
-                    opened = true
-                    openURL(link.url)
+        if let linkState = viewState.link {
+            VStack(spacing: 8) {
+                if opensHere, linkState.showOpen, let link = OpenableLink(string: url), !linkState.opened {
+                    choiceButton(String(localized: "Open link"), kind: .primary, id: "ask.open") {
+                        send(.markLinkOpened)
+                        openURL(link.url)
+                    }
                 }
-            }
-            ButtonPair {
-                ForEach(done, id: \.self) { index in
-                    choiceButton(
-                        ChatWords.choice(card.choices[index]), kind: opened ? .primary : .outline,
-                        id: "ask.choice.\(index)"
-                    ) { pick(index) }
-                }
-                ForEach(rest, id: \.self) { index in
-                    choiceButton(
-                        ChatWords.choice(card.choices[index]), kind: .outline, id: "ask.choice.\(index)"
-                    ) { pick(index) }
+                ButtonPair {
+                    if let done = linkState.done {
+                        let idx = Int(done)
+                        choiceButton(
+                            ChatWords.choice(card.choices[idx]),
+                            kind: linkState.opened ? .primary : .outline,
+                            id: "ask.choice.\(idx)"
+                        ) { send(.choose(done)) }
+                    }
+                    ForEach(linkState.declines, id: \.self) { rawIndex in
+                        let idx = Int(rawIndex)
+                        choiceButton(
+                            ChatWords.choice(card.choices[idx]), kind: .outline, id: "ask.choice.\(idx)"
+                        ) { send(.choose(rawIndex)) }
+                    }
                 }
             }
         }
     }
 
-    private func pick(_ index: Int) {
-        if card.choices[index].takesNote {
-            note = ""
-            noting = true
-        } else {
-            act(.choose(index, note: nil))
-        }
-    }
-
-    private var noteEnds: [Int] { card.choices.indices.filter { card.choices[$0].refuses } }
-    private var noteRequired: Bool { noteEnds.contains { card.choices[$0].outcome == .sendBack } }
-
-    /// The deny step, or the note a plan's send-back needs: the note field
-    /// when a choice takes one, above the choices that end it.
+    /// The deny step, or the note a plan's send-back needs: driven by `viewState.denyNote`.
     @ViewBuilder
     private var noteRows: some View {
-        let required = noteRequired
-        if noteEnds.contains(where: { card.choices[$0].takesNote }) {
+        let deny = viewState.denyNote
+        let required = deny?.noteRequired == true
+        if deny?.takesNote == true {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(required ? String(localized: "What should change") : String(localized: "Tell it why (optional)"))
@@ -847,18 +877,22 @@ private struct AskBodyView: View {
                     Spacer(minLength: 6)
                     backButton
                 }
-                TextField("", text: $note, axis: .vertical)
-                    .lineLimit(2...6)
-                    .designFont(.body, design)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
-                    .background {
-                        RoundedRectangle(cornerRadius: design.metrics.controlRadius, style: .continuous)
-                            .fill(design.raised.color)
-                            .strokeBorder(design.ink.color, lineWidth: 1)
-                    }
-                    .accessibilityLabel(required ? String(localized: "What should change") : String(localized: "Tell it why (optional)"))
-                    .identified("ask.note", value: note)
+                TextField(
+                    "",
+                    text: Binding(get: { draft.note }, set: { send(.setNote($0)) }),
+                    axis: .vertical
+                )
+                .lineLimit(2...6)
+                .designFont(.body, design)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background {
+                    RoundedRectangle(cornerRadius: design.metrics.controlRadius, style: .continuous)
+                        .fill(design.raised.color)
+                        .strokeBorder(design.ink.color, lineWidth: 1)
+                }
+                .accessibilityLabel(required ? String(localized: "What should change") : String(localized: "Tell it why (optional)"))
+                .identified("ask.note", value: draft.note)
             }
         } else {
             HStack {
@@ -868,36 +902,30 @@ private struct AskBodyView: View {
         }
     }
 
-    /// The choices that end the note step side by side, carrying on filled.
+    /// The choices that end the note step side by side, ordered by Rust's reducer.
+    @ViewBuilder
     private var noteButtons: some View {
-        let ends = noteEnds
-        return ButtonPair {
-            // Stopping first, carrying on filled beside it.
-            ForEach(ends.sorted { stops(card.choices[$0]) && !stops(card.choices[$1]) }, id: \.self) { index in
-                let choice = card.choices[index]
-                let blank = note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                choiceButton(
-                    ChatWords.choice(Choice(outcome: choice.outcome, primary: choice.primary, takesNote: false, refuses: choice.refuses)),
-                    kind: stops(choice) && ends.count > 1 ? .outline : .primary,
-                    id: "ask.choice.\(index)",
-                    enabled: !(choice.outcome == .sendBack && blank)
-                ) {
-                    act(.choose(index, note: choice.takesNote && !blank ? note : nil))
+        if let deny = viewState.denyNote {
+            ButtonPair {
+                ForEach(deny.choices, id: \.index) { item in
+                    let index = Int(item.index)
+                    let choice = card.choices[index]
+                    choiceButton(
+                        ChatWords.choice(Choice(outcome: choice.outcome, primary: choice.primary, takesNote: false, refuses: choice.refuses)),
+                        kind: item.primary ? .primary : .outline,
+                        id: "ask.choice.\(index)",
+                        enabled: item.canSubmit
+                    ) {
+                        send(.confirmDeny(item.index))
+                    }
                 }
             }
         }
     }
 
-    private func stops(_ choice: Choice) -> Bool {
-        switch choice.outcome {
-        case .denyAndStop: true
-        default: false
-        }
-    }
-
     private var backButton: some View {
         Button {
-            noting = false
+            send(.closeDenyNote)
         } label: {
             Text("Back")
                 .designFont(.detail, design)
@@ -1223,96 +1251,28 @@ private extension FormFieldKind {
 /// a note on each question, skipping one, and replying in the person's own
 /// words instead. One pick-one question without previews answers on the
 /// tap, unless its note is open.
+/// Thin renderer over Rust's `QuestionsViewState` and `AskDraft.questions`.
 struct QuestionCard: View {
     @Environment(\.design) private var design
+    let card: AskCard
     let questions: [QuestionView]
-    let keeping: QuestionKeeping
-    let send: ([QuestionResponse]) -> Void
-    let reply: (String, [QuestionResponse]) -> Void
-    @State private var step = 0
-    @State private var picks: [Set<UInt32>]
-    @State private var others: [String?]
-    @State private var highlighted: [UInt32?]
-    @State private var skipped: [Bool]
-    @State private var notes: [String]
-    @State private var noting: [Bool]
-    @State private var reviewing = false
-    @State private var replying = false
-    @State private var replyText = ""
+    @Binding var transition: AskTransition
+    let sendEvent: (AskEvent) -> Void
 
-    init(
-        questions: [QuestionView], preset: AskPreset? = nil, keeping: QuestionKeeping = .none,
-        send: @escaping ([QuestionResponse]) -> Void,
-        reply: @escaping (String, [QuestionResponse]) -> Void = { _, _ in }
-    ) {
-        self.questions = questions
-        self.keeping = keeping
-        self.send = send
-        self.reply = reply
-        let count = questions.count
-        if let kept = keeping.kept, kept.fits(count) {
-            _step = State(initialValue: kept.step)
-            _picks = State(initialValue: kept.picks)
-            _others = State(initialValue: kept.others)
-            _highlighted = State(initialValue: kept.highlighted)
-            _skipped = State(initialValue: kept.skipped)
-            _notes = State(initialValue: kept.notes)
-            _noting = State(initialValue: kept.noting)
-            _reviewing = State(initialValue: kept.reviewing)
-            _replying = State(initialValue: kept.replying)
-            _replyText = State(initialValue: kept.reply)
-            return
-        }
-        var picks = Array(repeating: Set<UInt32>(), count: count)
-        var others = Array(repeating: String?.none, count: count)
-        var highlighted = Array(repeating: UInt32?.none, count: count)
-        var skipped = Array(repeating: false, count: count)
-        var notes = Array(repeating: "", count: count)
-        var noting = Array(repeating: false, count: count)
-        switch preset {
-        case .other(let text)?: if !others.isEmpty { others[0] = text }
-        case .highlighted(let position)?:
-            if !picks.isEmpty {
-                picks[0] = [position]
-                highlighted[0] = position
-            }
-        case .reviewing(let answers)?:
-            for (index, answer) in answers.enumerated() where index < count {
-                let chosen = answer.picked ?? []
-                let typed = answer.other.flatMap { $0.isEmpty ? nil : $0 }
-                if chosen.isEmpty && typed == nil {
-                    skipped[index] = true
-                } else {
-                    picks[index] = Set(chosen)
-                    others[index] = typed
-                }
-                notes[index] = answer.note ?? ""
-            }
-            _reviewing = State(initialValue: true)
-        case .questionNote(let text)?:
-            if !notes.isEmpty {
-                notes[0] = text
-                noting[0] = true
-            }
-        case .replying(let text)?:
-            _replying = State(initialValue: true)
-            _replyText = State(initialValue: text)
-        default: break
-        }
-        _picks = State(initialValue: picks)
-        _others = State(initialValue: others)
-        _highlighted = State(initialValue: highlighted)
-        _skipped = State(initialValue: skipped)
-        _notes = State(initialValue: notes)
-        _noting = State(initialValue: noting)
-    }
+    private var draft: AskDraft { transition.draft }
+    private var qView: QuestionsViewState? { transition.view.questions }
+    private var step: Int { Int(qView?.step ?? draft.step) }
+    private var reviewing: Bool { qView?.reviewing ?? draft.reviewing }
+    private var replying: Bool { transition.view.mode == .replyInstead }
 
     var body: some View {
         PinnedFooter {
             if replying {
-                replyStep
+                ReplyStep(
+                    text: Binding(get: { draft.reply }, set: { sendEvent(.setReply($0)) })
+                ) { sendEvent(.closeReply) }
             } else {
-                if questions.count > 1 { steps }
+                if qView?.showSteps == true { steps }
                 if reviewing {
                     review
                 } else if questions.indices.contains(step) {
@@ -1321,24 +1281,33 @@ struct QuestionCard: View {
             }
         } footer: {
             if replying {
-                replyButtons
+                ReplyStep.send(draft.reply) { sendEvent(.sendReply) }
             } else {
                 if reviewing {
                     reviewButtons
                 } else if questions.indices.contains(step) {
                     questionButtons(questions[step], at: step)
                 }
-                replyLink
+                textLink(String(localized: "Reply instead"), id: "ask.reply") {
+                    sendEvent(.openReply)
+                }
             }
         }
-        .onChange(of: progress) { _, progress in keeping.keep(progress) }
     }
 
-    private var progress: QuestionDraft {
-        QuestionDraft(
-            step: step, picks: picks, others: others, highlighted: highlighted,
-            skipped: skipped, notes: notes, noting: noting, reviewing: reviewing,
-            replying: replying, reply: replyText)
+    private func stepInfo(_ index: Int) -> QuestionStepState? {
+        guard let steps = qView?.steps, steps.indices.contains(index) else { return nil }
+        return steps[index]
+    }
+
+    private func draftItem(_ index: Int) -> QuestionDraftItem? {
+        draft.questions.indices.contains(index) ? draft.questions[index] : nil
+    }
+
+    private func stepState(_ index: Int) -> String {
+        guard let info = stepInfo(index) else { return "open" }
+        if info.answered { return "answered" }
+        return info.decided ? "skipped" : "open"
     }
 
     /// The questions' headers as steps: done ones carry a check, the one
@@ -1348,17 +1317,17 @@ struct QuestionCard: View {
             HStack(spacing: 6) {
                 ForEach(Array(questions.enumerated()), id: \.offset) { index, question in
                     Button {
-                        reviewing = false
-                        step = index
+                        sendEvent(.goToStep(UInt32(index)))
                     } label: {
                         stepChip(
                             question.header.isEmpty ? String(localized: "Question \(index + 1)") : question.header,
-                            current: !reviewing && index == step, done: decided(index))
+                            current: !reviewing && index == step,
+                            done: stepInfo(index)?.decided == true)
                     }
                     .buttonStyle(.amuxControl)
                     .identified("ask.step.\(index)", value: stepState(index))
                 }
-                Button { reviewing = true } label: {
+                Button { sendEvent(.goToReview) } label: {
                     stepChip(String(localized: "Review"), current: reviewing, done: false)
                 }
                 .buttonStyle(.amuxControl)
@@ -1392,39 +1361,13 @@ struct QuestionCard: View {
         .contentShape(Rectangle())
     }
 
-    private func answered(_ index: Int) -> Bool {
-        guard picks.indices.contains(index) else { return false }
-        return !picks[index].isEmpty || !(others[index] ?? "").isEmpty
-    }
-
-    /// Answered, or left unanswered on purpose.
-    private func decided(_ index: Int) -> Bool {
-        answered(index) || (skipped.indices.contains(index) && skipped[index])
-    }
-
-    private func stepState(_ index: Int) -> String {
-        if answered(index) { return "answered" }
-        return decided(index) ? "skipped" : "open"
-    }
-
-    private var hasPreviews: Bool { questions.contains { $0.options.contains { !$0.preview.isEmpty } } }
-
-    /// Whose preview the question shows: the option last touched, else the
-    /// first that has one. A phone has no hover, so waiting for a touch would
-    /// hide every preview until something was already picked.
     private func previewed(_ question: QuestionView, at index: Int) -> Int? {
-        let highlight = highlighted.indices.contains(index) ? highlighted[index].map(Int.init) : nil
-        if let highlight, question.options.indices.contains(highlight),
-           !question.options[highlight].preview.isEmpty {
-            return highlight
+        if let chosen = stepInfo(index)?.previewOption.map(Int.init),
+           question.options.indices.contains(chosen),
+           !question.options[chosen].preview.isEmpty {
+            return chosen
         }
         return question.options.firstIndex { !$0.preview.isEmpty }
-    }
-
-    /// One tap answers only one pick-one question with no previews, while
-    /// its note is not being written.
-    private var tapAnswers: Bool {
-        questions.count == 1 && !questions[0].multiSelect && !hasPreviews && noting.first != true
     }
 
     @ViewBuilder
@@ -1437,8 +1380,6 @@ struct QuestionCard: View {
         if let shown = previewed(question, at: index) {
             let option = question.options[shown]
             VStack(alignment: .leading, spacing: 4) {
-                // Named, because before a pick it is the first option's,
-                // which nothing else on the card says.
                 Text(design.inline(option.labelRuns))
                     .designFont(.caption, design)
                     .foregroundStyle(design.inkMuted.color)
@@ -1467,20 +1408,24 @@ struct QuestionCard: View {
     /// Skip and Send (or Next), pinned under the question.
     @ViewBuilder
     private func questionButtons(_ question: QuestionView, at index: Int) -> some View {
-        let typing = others.indices.contains(index) && others[index] != nil
-        let count = picks.indices.contains(index) ? picks[index].count : 0
+        let item = draftItem(index)
+        let typing = item?.other != nil
+        let count = item?.picked.count ?? 0
         let last = questions.count == 1
+        let tapAnswers = qView?.tapAnswers == true
         ButtonPair {
             choiceButton(String(localized: "Skip"), kind: .outline, id: "ask.skip") {
-                skip(index)
+                sendEvent(.skipQuestion(question: UInt32(index), advance: .sequential))
             }
             if !tapAnswers || typing {
                 choiceButton(
                     question.multiSelect && count > 0
                         ? (last ? String(localized: "Send · \(count) selected") : String(localized: "Next · \(count) selected"))
                         : (last ? String(localized: "Send") : String(localized: "Next")),
-                    kind: .primary, id: "ask.next", enabled: answered(index)
-                ) { advance(from: index) }
+                    kind: .primary, id: "ask.next", enabled: stepInfo(index)?.canAdvance == true
+                ) {
+                    sendEvent(.advanceQuestion(question: UInt32(index), allowEmptyMulti: false, advance: .sequential))
+                }
             }
         }
     }
@@ -1488,47 +1433,40 @@ struct QuestionCard: View {
     /// A note on this question, for the agent to read with its answer.
     @ViewBuilder
     private func noteField(at index: Int) -> some View {
-        if noting.indices.contains(index) && noting[index] {
-            TextField(
-                String(localized: "A note on this answer"),
-                text: Binding(get: { notes[index] }, set: { notes[index] = $0 }), axis: .vertical
-            )
-            .lineLimit(1...4)
-            .designFont(.body, design)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .background {
-                RoundedRectangle(cornerRadius: design.metrics.controlRadius, style: .continuous)
-                    .fill(design.raised.color)
-                    .strokeBorder(design.hairline.color, lineWidth: 1)
+        if let item = draftItem(index) {
+            if item.noteOpen {
+                TextField(
+                    String(localized: "A note on this answer"),
+                    text: Binding(
+                        get: { item.note },
+                        set: { sendEvent(.setQuestionNote(question: UInt32(index), text: $0)) }),
+                    axis: .vertical
+                )
+                .lineLimit(1...4)
+                .designFont(.body, design)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background {
+                    RoundedRectangle(cornerRadius: design.metrics.controlRadius, style: .continuous)
+                        .fill(design.raised.color)
+                        .strokeBorder(design.hairline.color, lineWidth: 1)
+                }
+                .identified("ask.note.\(index)", value: item.note)
+            } else {
+                textLink(String(localized: "Add a note"), id: "ask.addNote.\(index)") {
+                    sendEvent(.openQuestionNote(question: UInt32(index)))
+                }
             }
-            .identified("ask.note.\(index)", value: notes[index])
-        } else if noting.indices.contains(index) {
-            textLink(String(localized: "Add a note"), id: "ask.addNote.\(index)") { noting[index] = true }
-        }
-    }
-
-    /// Leaves the question unanswered and moves on.
-    private func skip(_ index: Int) {
-        guard skipped.indices.contains(index) else { return }
-        picks[index] = []
-        others[index] = nil
-        skipped[index] = true
-        if questions.count == 1 {
-            send(responses)
-        } else if index + 1 < questions.count {
-            step = index + 1
-        } else {
-            reviewing = true
         }
     }
 
     private func optionButton(
         _ question: QuestionView, _ option: OptionView, _ position: UInt32, at index: Int
     ) -> some View {
-        let selected = picks.indices.contains(index) && picks[index].contains(position)
+        let selected = draftItem(index)?.picked.contains(position) == true
         return Button {
-            select(position, in: question, at: index)
+            sendEvent(.toggleOption(
+                question: UInt32(index), option: position, autoAdvance: true, advance: .sequential))
         } label: {
             OptionRow(
                 label: option.labelRuns, detail: option.description != option.label ? option.descriptionRuns : [],
@@ -1538,38 +1476,12 @@ struct QuestionCard: View {
         .identified("ask.option.\(position)", label: ProseText.plain(option.labelRuns), value: selected ? "selected" : nil)
     }
 
-    private func select(_ position: UInt32, in question: QuestionView, at index: Int) {
-        guard picks.indices.contains(index) else { return }
-        skipped[index] = false
-        highlighted[index] = position
-        if question.multiSelect {
-            if picks[index].contains(position) { picks[index].remove(position) } else {
-                picks[index].insert(position)
-            }
-            return
-        }
-        others[index] = nil
-        picks[index] = [position]
-        if tapAnswers {
-            send(responses)
-        } else if !hasPreviews && !(noting.indices.contains(index) && noting[index]) {
-            advance(from: index)
-        }
-    }
-
     @ViewBuilder
     private func other(_ question: QuestionView, at index: Int) -> some View {
-        let open = others.indices.contains(index) && others[index] != nil
-        if open {
+        if let currentOther = draftItem(index)?.other {
             let binding = Binding(
-                get: { others.indices.contains(index) ? others[index] ?? "" : "" },
-                set: {
-                    // A multi-select keeps its ticks beside the typed words;
-                    // a single choice is one or the other.
-                    others[index] = $0
-                    if !question.multiSelect { picks[index] = [] }
-                    skipped[index] = false
-                })
+                get: { currentOther },
+                set: { sendEvent(.setOther(question: UInt32(index), text: $0)) })
             Group {
                 if question.secret {
                     SecureField(String(localized: "Something else"), text: binding)
@@ -1585,11 +1497,10 @@ struct QuestionCard: View {
                     .fill(design.raised.color)
                     .strokeBorder(design.ink.color, lineWidth: 1)
             }
-            .identified("ask.other", value: question.secret ? nil : others[index])
+            .identified("ask.other", value: question.secret ? nil : currentOther)
         } else {
             Button {
-                others[index] = ""
-                if !question.multiSelect { picks[index] = [] }
+                sendEvent(.openOther(question: UInt32(index)))
             } label: {
                 OptionRow(
                     label: [InlineRun(String(localized: "Something else…"))], detail: [], recommended: false,
@@ -1600,48 +1511,24 @@ struct QuestionCard: View {
         }
     }
 
-    private func advance(from index: Int) {
-        guard answered(index) else { return }
-        if questions.count == 1 {
-            send(responses)
-        } else if index + 1 < questions.count {
-            step = index + 1
-        } else {
-            reviewing = true
-        }
-    }
-
-    /// One response per question, in order: the options ticked and the
-    /// words typed (a multi-select carries both; a single choice one or the
-    /// other), nothing for one not answered, and its note.
-    private var responses: [QuestionResponse] {
-        questions.indices.map { index in
-            let note = notes[index].trimmingCharacters(in: .whitespacesAndNewlines)
-            let other = others[index].flatMap { $0.isEmpty ? nil : $0 }
-            let picked = other != nil && !questions[index].multiSelect ? [] : picks[index].sorted()
-            return QuestionResponse(note: note.isEmpty ? nil : note, other: other, picked: picked)
-        }
-    }
-
-    /// Every answer on one screen; tap one to change it. A question neither
-    /// answered nor skipped is marked and blocks Send.
+    /// Every answer on one screen; tap one to change it.
     @ViewBuilder
     private var review: some View {
         VStack(alignment: .leading, spacing: 12) {
             ForEach(Array(questions.enumerated()), id: \.offset) { index, question in
+                let info = stepInfo(index)
                 Button {
-                    reviewing = false
-                    step = index
+                    sendEvent(.goToStep(UInt32(index)))
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(design.inline(question.header.isEmpty ? question.questionRuns : question.headerRuns + [InlineRun(" · ")] + question.questionRuns))
                             .designFont(.detail, design)
                             .foregroundStyle(design.inkMuted.color)
                             .lineLimit(2)
-                        Text(summary(question, at: index))
+                        Text(summaryWords(info?.summary ?? .unanswered, question: question, at: index))
                             .designFont(.body, design)
-                            .foregroundStyle(decided(index) ? design.ink.color : design.accent.color)
-                        let note = notes[index].trimmingCharacters(in: .whitespacesAndNewlines)
+                            .foregroundStyle(info?.decided == true ? design.ink.color : design.accent.color)
+                        let note = (draftItem(index)?.note ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                         if !note.isEmpty {
                             Text(String(localized: "Note: \(note)"))
                                 .designFont(.detail, design)
@@ -1661,39 +1548,29 @@ struct QuestionCard: View {
     private var reviewButtons: some View {
         choiceButton(
             String(localized: "Send answers"), kind: .primary, id: "ask.send",
-            enabled: questions.indices.allSatisfy(decided)
+            enabled: qView?.canSendAll == true
         ) {
-            send(responses)
+            sendEvent(.submitQuestions)
         }
     }
 
-    private func summary(_ question: QuestionView, at index: Int) -> String {
-        guard picks.indices.contains(index) else { return "" }
-        var parts = picks[index].sorted().compactMap { position in
-            question.options.indices.contains(Int(position))
-                ? ProseText.plain(question.options[Int(position)].labelRuns) : nil
+    private func summaryWords(_ summary: QuestionAnswerSummary, question: QuestionView, at index: Int) -> String {
+        switch summary {
+        case .unanswered:
+            return String(localized: "Not answered")
+        case .skipped:
+            return String(localized: "Skipped")
+        case .secretAnswered:
+            return String(localized: "answered (hidden)")
+        case .answered(let labels, let other):
+            var parts = (draftItem(index)?.picked ?? []).compactMap { position -> String? in
+                question.options.indices.contains(Int(position))
+                    ? ProseText.plain(question.options[Int(position)].labelRuns) : nil
+            }
+            if parts.isEmpty { parts = labels }
+            if let other, !other.isEmpty { parts.append("“\(other)”") }
+            return parts.joined(separator: ", ")
         }
-        if let other = others[index], !other.isEmpty {
-            parts.append(question.secret ? String(localized: "answered (hidden)") : "“\(other)”")
-        }
-        if !parts.isEmpty { return parts.joined(separator: ", ") }
-        return skipped[index] ? String(localized: "Skipped") : String(localized: "Not answered")
-    }
-
-    // MARK: Replying instead
-
-    private var replyLink: some View {
-        textLink(String(localized: "Reply instead"), id: "ask.reply") { replying = true }
-    }
-
-    /// The person's own words in place of the answers; what they had
-    /// answered so far goes with them.
-    private var replyStep: some View {
-        ReplyStep(text: $replyText) { replying = false }
-    }
-
-    private var replyButtons: some View {
-        ReplyStep.send(replyText) { reply(replyText, responses) }
     }
 
     private func textLink(_ title: String, id: String, action: @escaping () -> Void) -> some View {

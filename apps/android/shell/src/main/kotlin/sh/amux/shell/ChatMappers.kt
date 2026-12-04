@@ -6,7 +6,6 @@ import sh.amux.core.runtime.ChatAsk
 import sh.amux.core.runtime.ChatModel
 import sh.amux.core.runtime.ChatPaging
 import sh.amux.core.runtime.ChatUiState
-import sh.amux.core.runtime.QuestionDraft as RuntimeQuestionDraft
 import sh.amux.features.OpenedRound
 import sh.amux.features.ChatOpenedAttachmentUi
 import sh.amux.features.ChatPagingUi
@@ -14,15 +13,14 @@ import sh.amux.features.ChatRequestedOverlay
 import sh.amux.features.ChatScreenState
 import sh.amux.features.ChatSubject
 import sh.amux.features.ComposerAttachmentUi
-import sh.amux.features.QuestionDraft as UiQuestionDraft
 import sh.amux.values.AgentKey
+import sh.amux.values.AskDraft
 import sh.amux.values.AttachmentView
 import sh.amux.values.ChatFrame
 import sh.amux.values.DraftAttachment
 import sh.amux.values.FamilyHeader
 import sh.amux.values.Filing
 import sh.amux.values.FleetRow
-import sh.amux.values.FormValue
 import sh.amux.values.HostView
 import sh.amux.values.Reach
 import sh.amux.values.RouteKind
@@ -78,8 +76,7 @@ object ChatMappers {
         chat: ChatUiState,
         subject: ChatSubject,
         family: FamilyHeader?,
-        keptQuestionDraft: RuntimeQuestionDraft? = null,
-        keptFormValues: List<FormValue>? = null,
+        keptAskDraft: AskDraft? = null,
         openedAttachment: ChatOpenedAttachmentUi? = null,
         dictationEnabled: Boolean = false,
     ): ChatScreenState {
@@ -161,8 +158,7 @@ object ChatMappers {
             activitySubject = chat.activitySubject,
             landingInFeed = chat.landingInFeed,
             landingInQueue = chat.landingInQueue,
-            keptQuestionDraft = keptQuestionDraft?.toUi(),
-            keptFormValues = keptFormValues,
+            keptAskDraft = keptAskDraft,
             requestedOverlay = requestedOverlay,
             openedAttachment = openedAttachment,
             dictationEnabled = dictationEnabled,
@@ -173,30 +169,4 @@ object ChatMappers {
             round = chat.roundOpened?.let { OpenedRound(sent = it.sent, text = it.text) },
         )
     }
-
-    fun toRuntimeQuestionDraft(ui: UiQuestionDraft): RuntimeQuestionDraft = RuntimeQuestionDraft(
-        step = ui.step,
-        picks = ui.picks,
-        others = ui.others,
-        highlighted = ui.highlighted,
-        skipped = ui.skipped,
-        notes = ui.notes,
-        noting = ui.noting,
-        reviewing = ui.reviewing,
-        replying = ui.replying,
-        reply = ui.replyText,
-    )
-    private fun RuntimeQuestionDraft.toUi(): UiQuestionDraft = UiQuestionDraft(
-        step = step,
-        picks = picks,
-        others = others,
-        highlighted = highlighted,
-        skipped = skipped,
-        notes = notes,
-        noting = noting,
-        reviewing = reviewing,
-        replying = replying,
-        replyText = reply,
-    )
-
 }

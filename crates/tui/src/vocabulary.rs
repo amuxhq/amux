@@ -1355,6 +1355,7 @@ fn authored_agent(id: &[u8]) -> Option<ui_view::OpenedAgent> {
             cause: ui_view::ExitCause::Failed("the provider ended it".into()),
         },
     };
+    let standing = ui_view::AgentStanding::of_phase(&phase);
     Some(ui_view::OpenedAgent {
         agent: ui_state::AgentKey {
             host: b"host".to_vec(),
@@ -1363,6 +1364,7 @@ fn authored_agent(id: &[u8]) -> Option<ui_view::OpenedAgent> {
         name: format!("sub-{n:08}"),
         kind: wire::Kind::Claude,
         phase,
+        standing,
     })
 }
 

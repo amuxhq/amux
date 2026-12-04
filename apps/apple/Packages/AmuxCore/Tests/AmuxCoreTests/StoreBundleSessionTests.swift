@@ -44,7 +44,7 @@ final class CaughtUpSession: OpenChat, @unchecked Sendable {
                 stopsJob: true, resumable: true, sendsNow: true, images: true,
                 passesUnknownCommands: true), phase: .needsYou,
             composer: ComposerView(mode: .send, activity: nil), controls: ControlsSummary(effort: nil, mode: nil, model: nil, permission: nil), connection: .live, caughtUp: current,
-            hasOlder: false, arrivalsHeld: false, queue: [], underway: [], refused: [], askInput: nil, context: nil, ended: nil, git: nil,
+            hasOlder: false, arrivalsHeld: false, queue: [], underway: [], refused: [], askInput: nil, context: nil, ended: nil, exit: nil, git: nil,
             reviewChip: nil, signIn: nil)
     }
     func send(_ draft: Draft) async -> Result<SendOutcome, RuntimeFailure> { .failure(RuntimeFailure("no")) }

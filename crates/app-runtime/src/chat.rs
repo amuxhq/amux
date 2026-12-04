@@ -831,12 +831,21 @@ fn opens_agents(session: &Session) -> bool {
 
 pub(crate) fn frame(state: &SessionState, ended: Option<String>) -> ChatFrame {
     let agent = state.agent();
+    let phase = state.phase();
+    let exit = match &phase {
+        ui_state::PhaseView::Exited { cause } => Some(ui_view::AgentExit::of(
+            cause,
+            agent.filing() == wire::Filing::Closed,
+        )),
+        _ => None,
+    };
     ChatFrame {
         agent: ui_state::agent_key(agent),
         name: ui_state::shown_name(agent).to_owned(),
         provider: provider_label(state),
         capabilities: state.capabilities().into(),
-        phase: state.phase(),
+        phase,
+        exit,
         composer: ui_view::composer(state),
         controls: ui_view::controls(state),
         git: agent.git().cloned(),

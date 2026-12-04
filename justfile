@@ -646,13 +646,22 @@ bench-wire *ARGS:
     export TESTNET_BINARIES CHAT_BENCH_TESTNET
     exec {{bounded}} 3600 "$bench" wire "$@"
 
+# Benchmark the stateless FFI bridge (JSON round-trip vs direct Rust).
+bench-bridge *ARGS:
+    #!/usr/bin/env sh
+    set -eu
+    if [ "${1-}" = -- ]; then shift; fi
+    release=--target-platforms=root//build/platforms:{{host_platform}}-testing-release
+    bench=$({{bounded}} 3600 scripts/built //crates/chat-bench:chat-bench "$release")
+    exec {{bounded}} 1800 "$bench" bridge "$@"
+
 # Benchmark the Android app's chat on the pinned emulator, as `bench-tui` does the terminal's.
 bench-android *ARGS:
     #!/usr/bin/env sh
     set -eu
     if [ "${1-}" = -- ]; then shift; fi
     release=--target-platforms=root//build/platforms:{{host_platform}}-testing-release
-    AMUX_ANDROID_APK=$({{bounded}} 3000 scripts/built //apps/android/app:debug)
+    AMUX_ANDROID_APK=$({{bounded}} 3000 scripts/built //apps/android/app:measured)
     TESTNET_BINARIES=$({{bounded}} 3600 scripts/built //crates/provider-fakes:binaries "$release")
     testnet=$({{bounded}} 3600 scripts/built //crates/testnet:testnet-bin "$release")
     export AMUX_ANDROID_APK TESTNET_BINARIES

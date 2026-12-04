@@ -65,7 +65,7 @@ final class ChatBench: XCTestCase {
         try await quiet(meter)
 
         // 1. Opening: each chat cold, then warm from the third chat.
-        try await open(long, "open cold long", model, meter)
+        try await open(long, "open cold long", model, meter, recordFootprint: true)
         try await open(short, "open cold short", model, meter)
         for _ in 0..<repeats {
             try await visit(stream, model, meter)
@@ -88,6 +88,10 @@ final class ChatBench: XCTestCase {
         try await visit(long, model, meter)
         try await scrollBack(stage, model, meter, pages: 20)
 
+        // Idle: five seconds with the long chat open at rest.
+        try await visit(long, model, meter)
+        try await idleOpen(meter, seconds: 5)
+
         // 3. Streaming into the third chat while the reader follows.
         try await visit(stream, model, meter)
         try await streaming(model, meter, cue: out)
@@ -104,7 +108,7 @@ final class ChatBench: XCTestCase {
     /// `bytes`) the bytes read from the host over the same time.
     private func open(
         _ agent: AgentKey, _ name: String, _ model: AppModel, _ meter: MainThreadMeter,
-        bytes counted: Bool = true
+        bytes counted: Bool = true, recordFootprint: Bool = false
     ) async throws {
         try await quiet(meter)
         let bytes = Bridge.bytesReceived
@@ -125,6 +129,9 @@ final class ChatBench: XCTestCase {
         add(name, "settled", "ms", span.settled * 1000)
         if counted {
             add(name, "bytes received", "bytes", Double(Bridge.bytesReceived - bytes))
+        }
+        if recordFootprint {
+            add(name, "memory footprint", "MiB", Footprint.megabytes())
         }
     }
 
@@ -178,8 +185,10 @@ final class ChatBench: XCTestCase {
     private func scrollBack(_ stage: Stage, _ model: AppModel, _ meter: MainThreadMeter, pages: Int) async throws {
         let chat = try XCTUnwrap(model.chat)
         let scroll = try XCTUnwrap(model.feed, "no feed on screen")
+        let bytesBefore = Bridge.bytesReceived
         var perPage: [Double] = []
         var longest: Double = 0
+        var overBudget = 0
         var landed = 0
         while landed < pages, chat.frame?.hasOlder == true {
             try await quiet(meter)
@@ -204,13 +213,31 @@ final class ChatBench: XCTestCase {
             landed += 1
             perPage.append(((drawn.at ?? began) - began) * 1000)
             longest = max(longest, span.longest)
+            overBudget += span.over
         }
         let name = "scroll back long"
         add(name, "pages", "count", Double(landed))
         add(name, "time per page", "ms", median(perPage))
         add(name, "slowest page", "ms", perPage.max() ?? 0)
         add(name, "longest main-thread stretch", "ms", longest * 1000)
+        add(name, "frames over budget", "count", Double(overBudget))
+        add(name, "bytes received", "bytes", Double(Bridge.bytesReceived - bytesBefore))
         add(name, "reached the start", "count", chat.frame?.hasOlder == true ? 0 : 1)
+    }
+
+    /// Five seconds with the long chat open at rest: measures idle main-thread
+    /// CPU and run-loop work when nothing is arriving.
+    private func idleOpen(_ meter: MainThreadMeter, seconds: Double) async throws {
+        try await quiet(meter)
+        meter.start()
+        let began = MainThreadMeter.now
+        try await Task.sleep(for: .seconds(seconds))
+        let span = meter.stop()
+        let elapsed = max(MainThreadMeter.now - began, 0.001)
+        let name = "idle open long"
+        add(name, "main-thread CPU", "%", span.cpuSeconds / elapsed * 100)
+        add(name, "main-thread busy", "ms/s", span.allBusy / elapsed * 1000)
+        add(name, "frames over budget", "count", Double(span.over))
     }
 
     /// Thirty seconds of arrivals into the streaming chat, the reader at the
@@ -228,12 +255,15 @@ final class ChatBench: XCTestCase {
         try Data().write(to: out.appending(path: "cue-stream"))
         try await Task.sleep(for: .seconds(30))
         let span = meter.stop()
-        let seconds = MainThreadMeter.now - began
+        let seconds = max(MainThreadMeter.now - began, 0.001)
+        let afterMemory = Footprint.megabytes()
         let name = "stream into long"
-        add(name, "main-thread busy", "ms/s", span.busy / seconds * 1000)
+        add(name, "main-thread CPU", "%", span.cpuSeconds / seconds * 100)
+        add(name, "main-thread busy", "ms/s", span.allBusy / seconds * 1000)
         add(name, "frames over budget", "count", Double(span.over))
         add(name, "longest main-thread stretch", "ms", span.longest * 1000)
-        add(name, "memory growth", "MiB", Footprint.megabytes() - memory)
+        add(name, "memory growth", "MiB", afterMemory - memory)
+        add(name, "memory footprint", "MiB", afterMemory)
         add(name, "bytes received", "bytes", Double(Bridge.bytesReceived - bytes))
         add(name, "revisions", "count", Double(chat.revision - revision))
         XCTAssertTrue(chat.following, "the reader stayed at the bottom")

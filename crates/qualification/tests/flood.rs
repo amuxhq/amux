@@ -16,6 +16,7 @@ async fn flood_smoke_with_three_agents_measures_every_metric() {
             "flood chat caught up",
             "flood ingest lag",
             "flood agent process memory",
+            "flood host process memory",
             "flood catch-up under K",
             "flood catch-up over K",
             "flood backlog growth with the daemon killed",

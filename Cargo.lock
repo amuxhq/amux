@@ -711,6 +711,8 @@ version = "0.1.0"
 dependencies = [
  "agent-dir",
  "anyhow",
+ "app-bridge",
+ "app-runtime",
  "clap",
  "client",
  "crossterm",
@@ -723,6 +725,7 @@ dependencies = [
  "tokio",
  "tui",
  "ui-runtime",
+ "ui-view",
  "wire",
 ]
 

@@ -105,6 +105,14 @@ pub async fn run(recorder: &mut Recorder) -> Result<()> {
         );
         recorder.add(&case, "bytes sent", (proxy.sent() - sent) as f64, "bytes");
         if *name == "long" {
+            if let Ok(mem) = os::system::process_memory(std::process::id()) {
+                recorder.add(
+                    &case,
+                    "memory footprint",
+                    mem.bytes as f64 / (1024.0 * 1024.0),
+                    "MiB",
+                );
+            }
             kept = Some((proxy, screen));
         }
     }
@@ -216,6 +224,7 @@ pub async fn run(recorder: &mut Recorder) -> Result<()> {
             Duration::from_secs(20),
         )
         .await;
+    idle_open(recorder, &mut screen).await;
     stream_into(recorder, &mut screen, &mut served, &stream).await?;
     drop(screen);
     drop(proxy);
@@ -387,12 +396,47 @@ async fn stream_into(
     );
     recorder.add(
         case,
+        "memory footprint",
+        after as f64 / (1024.0 * 1024.0),
+        "MiB",
+    );
+    recorder.add(
+        case,
         "terminal bytes written",
         (screen.written() - written) as f64 / elapsed,
         "bytes/s",
     );
     recorder.add(case, "stream duration", elapsed, "s");
     Ok(())
+}
+
+/// Five seconds with the long chat open at rest: counts stray ticks, redraws,
+/// and main-thread busy time when nothing is arriving.
+async fn idle_open(recorder: &mut Recorder, screen: &mut Screen) {
+    let case = "idle open long";
+    let written = screen.written();
+    let began = Instant::now();
+    screen.run_for(Duration::from_secs(5)).await;
+    let elapsed = began.elapsed().as_secs_f64().max(0.001);
+    let passes: Vec<_> = screen.passes_since(began).copied().collect();
+    let busy: f64 = passes.iter().map(|pass| ms(pass.busy)).sum();
+    recorder.add(case, "main-thread busy", busy / elapsed, "ms/s");
+    recorder.add(case, "frames drawn", passes.len() as f64, "count");
+    recorder.add(
+        case,
+        "frames over budget",
+        passes
+            .iter()
+            .filter(|pass| pass.busy > FRAME_BUDGET)
+            .count() as f64,
+        "count",
+    );
+    recorder.add(
+        case,
+        "terminal bytes written",
+        (screen.written() - written) as f64 / elapsed,
+        "bytes/s",
+    );
 }
 
 /// The mark of a chat's newest turn: what its drawn tail shows.

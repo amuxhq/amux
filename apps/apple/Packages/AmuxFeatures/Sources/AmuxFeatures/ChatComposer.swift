@@ -26,8 +26,6 @@ struct ComposerBox: View {
     @Environment(\.design) private var design
     @Bindable var model: ChatModel
     let placeholder: String
-    let activity: Activity?
-    let activitySubject: ChatWords.Subject?
     /// Where the exited agent ran, for its head.
     let host: String
     /// Whether the person settled the agent, which its head says.
@@ -51,11 +49,7 @@ struct ComposerBox: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let activity {
-                ActivityLine(activity: activity, subject: activitySubject, subagents: model.liveSubagents)
-            } else if case .exited(let cause)? = model.frame?.phase {
-                exitedHead(cause)
-            }
+            ComposerActivityHeader(model: model, host: host, settled: settled)
             if let sentence = model.dictation.sentence { dictationLine(sentence) }
             if !model.attachments.isEmpty || model.uploading > 0 || model.reviewChip != nil {
                 attachments
@@ -80,9 +74,8 @@ struct ComposerBox: View {
                 .identified("chat.field", label: placeholder, value: model.draft)
             // At an accessibility text size the model's words get a line of
             // their own: beside the buttons there is room for a few letters.
-            if typeSize.isAccessibilitySize, let controls = model.frame?.controls, let chip = pillWords(controls) {
-                modelChip(chip, warns: controls.permission?.neverAsks == true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            if typeSize.isAccessibilitySize {
+                ComposerModelChip(model: model, openSettings: openSettings, accessibilityRow: true)
             }
             // Every control here keeps a 44 pt slot, side by side rather than
             // grown over each other. The row then gives back the slack around
@@ -101,8 +94,8 @@ struct ComposerBox: View {
                 .buttonStyle(.amuxControl)
                 .accessibilityLabel("Attach")
                 .identified("chat.attach", label: String(localized: "Attach"), value: plusOpen ? "open" : "closed")
-                if !typeSize.isAccessibilitySize, let controls = model.frame?.controls, let chip = pillWords(controls) {
-                    modelChip(chip, warns: controls.permission?.neverAsks == true)
+                if !typeSize.isAccessibilitySize {
+                    ComposerModelChip(model: model, openSettings: openSettings, accessibilityRow: false)
                 }
                 Spacer(minLength: 4)
                 Button { dictate(.dictate) } label: {
@@ -126,125 +119,6 @@ struct ComposerBox: View {
         .padding(.bottom, 12)
         .frosted(RoundedRectangle(cornerRadius: design.metrics.floatRadius, style: .continuous))
         .onDisappear { if model.dictation.active { model.dictation.stop() } }
-    }
-
-    /// The exited agent's state where the activity line stands while it
-    /// works: that the process ended, why, and where.
-    private func exitedHead(_ cause: ExitCause) -> some View {
-        let title = ChatWords.exited(cause, settled: settled)
-        return HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: "stop.circle")
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(design.inkMuted.color)
-            Text(title)
-                .designFont(.bodyEmphasis, design)
-                .foregroundStyle(design.ink.color)
-                .lineLimit(1)
-            Spacer(minLength: 8)
-            if !host.isEmpty {
-                Text(verbatim: host)
-                    .designFont(.caption, design)
-                    .foregroundStyle(design.inkFaint.color)
-                    .lineLimit(1)
-            }
-        }
-        .accessibilityElement(children: .combine)
-        .identified("chat.exited", label: title, value: host)
-    }
-
-    /// The pill's words. An agent that has said no model, effort or mode
-    /// yet but offers a pick (an ACP agent's mode) is named instead, so its
-    /// settings can still be reached.
-    private func pillWords(_ controls: ControlsSummary) -> (model: String, detail: String, unusual: [String])? {
-        if let chip = ChatWords.chip(controls, context: model.frame?.context) { return chip }
-        guard let settings = model.settings, let name = model.frame?.provider.name,
-              settings.changeable.model || settings.changeable.effort
-                || settings.changeable.mode
-        else { return nil }
-        return (name, "", [])
-    }
-
-    /// The model and its effort, then a permission or mode other than the
-    /// normal one, as one pill. A permission that stops asking reads
-    /// in red. A tap opens the settings card.
-    private func modelChip(
-        _ chip: (model: String, detail: String, unusual: [String]), warns: Bool
-    ) -> some View {
-        let label = ([chip.model, chip.detail] + chip.unusual).filter { !$0.isEmpty }
-            .joined(separator: " · ")
-        return Button(action: openSettings) {
-            HStack(spacing: 5) {
-                // On its own line at an accessibility size the words wrap
-                // whole. Elsewhere, where the row is tight the effort goes
-                // first, then the model name shortens; the permission and
-                // mode stay.
-                if typeSize.isAccessibilitySize {
-                    // A no-break space holds each "·" to the word before
-                    // it, so a wrapped line never starts with one.
-                    chipWords(
-                        chip.model, detail: chip.detail, unusual: chip.unusual, warns: warns,
-                        joint: "\u{00A0}· ")
-                        .designFont(.caption, design)
-                        .fixedSize(horizontal: false, vertical: true)
-                } else {
-                    ViewThatFits(in: .horizontal) {
-                        chipWords(chip.model, detail: chip.detail, unusual: chip.unusual, warns: warns)
-                        chipWords(chip.model, detail: "", unusual: chip.unusual, warns: warns)
-                        HStack(spacing: 0) {
-                            Text(verbatim: chip.model)
-                                .foregroundStyle(design.inkMuted.color)
-                                .truncationMode(.tail)
-                                .frame(minWidth: 52, alignment: .leading)
-                            chipWords("", detail: "", unusual: chip.unusual, warns: warns, after: true)
-                                .layoutPriority(1)
-                        }
-                    }
-                    .designFont(.caption, design)
-                    .lineLimit(1)
-                }
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(design.inkFaint.color)
-            }
-            .padding(.horizontal, 11)
-            .padding(.vertical, typeSize.isAccessibilitySize ? 6 : 0)
-            .frame(minHeight: 30)
-            .background {
-                // A capsule's ends would cut into words on two lines.
-                if typeSize.isAccessibilitySize {
-                    RoundedRectangle(cornerRadius: 15, style: .continuous).fill(design.sunken.color)
-                } else {
-                    Capsule().fill(design.sunken.color)
-                }
-            }
-            .frame(minHeight: ComposerBox.slot)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.amuxControl)
-        .layoutPriority(1)
-        .disabled(model.settings == nil)
-        .identified("chat.model", label: label)
-    }
-
-    /// The chip's words; `after` when they follow a name drawn apart. The
-    /// first of `unusual` is the permission when `warns`, and reads in red.
-    private func chipWords(
-        _ name: String, detail: String, unusual: [String], warns: Bool, after: Bool = false,
-        joint: String = " · "
-    ) -> some View {
-        var led = after || !name.isEmpty
-        var words = Text(verbatim: name).foregroundStyle(design.inkMuted.color)
-        if !detail.isEmpty {
-            words = words + Text(verbatim: (led ? joint : "") + detail).foregroundStyle(design.inkMuted.color)
-            led = true
-        }
-        for (index, word) in unusual.enumerated() {
-            let red = warns && index == 0
-            words = words + Text(verbatim: (led ? joint : "") + word)
-                .foregroundStyle(red ? design.removed.color : design.ink.color)
-            led = true
-        }
-        return words.truncationMode(.tail)
     }
 
     private var dictationLabel: String {
@@ -482,14 +356,10 @@ struct NativeComposer: View {
     @Environment(\.design) private var design
     let model: ChatModel
     let stop: JobStop
-    let activity: Activity?
-    let activitySubject: ChatWords.Subject?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let activity {
-                ActivityLine(activity: activity, subject: activitySubject, subagents: model.liveSubagents)
-            }
+            ComposerActivityHeader(model: model, host: nil, settled: false)
             HStack(alignment: .center, spacing: 12) {
                 Image(systemName: "arrow.triangle.branch")
                     .font(.system(size: 14, weight: .medium))
@@ -1245,5 +1115,151 @@ extension ComposerBox {
               let at = String.Index(range.lowerBound, within: text)
         else { return nil }
         return text.distance(from: text.startIndex, to: at)
+    }
+}
+
+/// Isolated header leaf that observes fast-moving `model.activity` (and the
+/// running step's subject) without invalidating `ComposerBox`, its `TextField`,
+/// or `ChatStanding` on every streaming tick.
+private struct ComposerActivityHeader: View {
+    @Environment(\.design) private var design
+    let model: ChatModel
+    let host: String?
+    let settled: Bool
+
+    private var activitySubject: ChatWords.Subject? {
+        guard case .running(let key)? = model.activity?.kind else { return nil }
+        return model.cell(for: key).row.flatMap(ChatWords.subject(of:))
+    }
+
+    var body: some View {
+        if let activity = model.activity {
+            ActivityLine(activity: activity, subject: activitySubject, subagents: model.liveSubagents)
+        } else if let host, case .exited(let cause)? = model.frame?.phase {
+            exitedHead(cause, host: host)
+        }
+    }
+
+    private func exitedHead(_ cause: ExitCause, host: String) -> some View {
+        let title = ChatWords.exited(cause, settled: settled)
+        return HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: "stop.circle")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(design.inkMuted.color)
+            Text(title)
+                .designFont(.bodyEmphasis, design)
+                .foregroundStyle(design.ink.color)
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            if !host.isEmpty {
+                Text(verbatim: host)
+                    .designFont(.caption, design)
+                    .foregroundStyle(design.inkFaint.color)
+                    .lineLimit(1)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .identified("chat.exited", label: title, value: host)
+    }
+}
+
+/// Isolated model-and-context pill leaf so `model.context` updates do not
+/// invalidate `ComposerBox` or re-measure its `TextField`.
+private struct ComposerModelChip: View {
+    @Environment(\.design) private var design
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let model: ChatModel
+    let openSettings: () -> Void
+    let accessibilityRow: Bool
+
+    var body: some View {
+        if let controls = model.frame?.controls, let chip = pillWords(controls) {
+            let pill = modelChip(chip, warns: controls.permission?.neverAsks == true)
+            if accessibilityRow {
+                pill.frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                pill
+            }
+        }
+    }
+
+    private func pillWords(_ controls: ControlsSummary) -> (model: String, detail: String, unusual: [String])? {
+        if let chip = ChatWords.chip(controls, context: model.context) { return chip }
+        guard let settings = model.settings, let name = model.frame?.provider.name,
+              settings.changeable.model || settings.changeable.effort
+                || settings.changeable.mode
+        else { return nil }
+        return (name, "", [])
+    }
+
+    private func modelChip(
+        _ chip: (model: String, detail: String, unusual: [String]), warns: Bool
+    ) -> some View {
+        let label = ([chip.model, chip.detail] + chip.unusual).filter { !$0.isEmpty }
+            .joined(separator: " · ")
+        return Button(action: openSettings) {
+            HStack(spacing: 5) {
+                if typeSize.isAccessibilitySize {
+                    chipWords(
+                        chip.model, detail: chip.detail, unusual: chip.unusual, warns: warns,
+                        joint: "\u{00A0}· ")
+                        .designFont(.caption, design)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        chipWords(chip.model, detail: chip.detail, unusual: chip.unusual, warns: warns)
+                        chipWords(chip.model, detail: "", unusual: chip.unusual, warns: warns)
+                        HStack(spacing: 0) {
+                            Text(verbatim: chip.model)
+                                .foregroundStyle(design.inkMuted.color)
+                                .truncationMode(.tail)
+                                .frame(minWidth: 52, alignment: .leading)
+                            chipWords("", detail: "", unusual: chip.unusual, warns: warns, after: true)
+                                .layoutPriority(1)
+                        }
+                    }
+                    .designFont(.caption, design)
+                    .lineLimit(1)
+                }
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(design.inkFaint.color)
+            }
+            .padding(.horizontal, 11)
+            .padding(.vertical, typeSize.isAccessibilitySize ? 6 : 0)
+            .frame(minHeight: 30)
+            .background {
+                if typeSize.isAccessibilitySize {
+                    RoundedRectangle(cornerRadius: 15, style: .continuous).fill(design.sunken.color)
+                } else {
+                    Capsule().fill(design.sunken.color)
+                }
+            }
+            .frame(minHeight: ComposerBox.slot)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.amuxControl)
+        .layoutPriority(1)
+        .disabled(model.settings == nil)
+        .identified("chat.model", label: label)
+    }
+
+    private func chipWords(
+        _ name: String, detail: String, unusual: [String], warns: Bool, after: Bool = false,
+        joint: String = " · "
+    ) -> some View {
+        var led = after || !name.isEmpty
+        var words = Text(verbatim: name).foregroundStyle(design.inkMuted.color)
+        if !detail.isEmpty {
+            words = words + Text(verbatim: (led ? joint : "") + detail).foregroundStyle(design.inkMuted.color)
+            led = true
+        }
+        for (index, word) in unusual.enumerated() {
+            let red = warns && index == 0
+            words = words + Text(verbatim: (led ? joint : "") + word)
+                .foregroundStyle(red ? design.removed.color : design.ink.color)
+            led = true
+        }
+        return words.truncationMode(.tail)
     }
 }

@@ -256,7 +256,22 @@ public final class ChatModel {
     /// just that cell's rail.
     public private(set) var heldCount = 0
     @ObservationIgnored private var cells: [String: RowCell] = [:]
-    public private(set) var frame: ChatFrame?
+    /// The full latest frame, always current for direct reads.
+    @ObservationIgnored private var latestFrame: ChatFrame?
+    /// The latest frame with fast-moving streaming fields (`composer.activity`
+    /// and `context`) cleared, so views observing `frame` (headers, composers,
+    /// footers) do not invalidate on every streaming activity or token-count
+    /// tick. Views that display activity or context observe `activity` /
+    /// `context` directly.
+    private var staticFrame: ChatFrame?
+    public var frame: ChatFrame? {
+        _ = staticFrame
+        return latestFrame
+    }
+    /// What the agent is doing right now, tracked separately from `frame`.
+    public private(set) var activity: Activity?
+    /// The context-window usage, tracked separately from `frame`.
+    public private(set) var context: ContextView?
     public private(set) var ask: AskCard?
     /// Interactive ask reducer draft kept on the head ask so leaving the chat
     /// and coming back loses none of it, until that ask closes.
@@ -707,13 +722,19 @@ public final class ChatModel {
     /// The views a delta says moved. The runtime hands over only what
     /// moved, since an assignment redraws everything that reads it.
     private func show(_ delta: ChatDelta) {
-        let before = frame
+        let before = latestFrame
         if var frame = delta.frame {
             if !frame.refused.isEmpty {
                 frame.refused.forEach(takeBack)
                 frame.refused = []
             }
-            self.frame = frame
+            self.latestFrame = frame
+            if self.activity != frame.composer.activity { self.activity = frame.composer.activity }
+            if self.context != frame.context { self.context = frame.context }
+            var stripped = frame
+            stripped.composer.activity = nil
+            stripped.context = nil
+            if self.staticFrame != stripped { self.staticFrame = stripped }
             if sentChip != nil, frame.reviewChip != sentChip { sentChip = nil }
         }
         if let moved = delta.ask {
@@ -726,7 +747,7 @@ public final class ChatModel {
         // unless the person has started another meanwhile.
         if let kept = delta.keptDraft, !hasDraft { reopen(kept) }
         if let agents = delta.agents { hold(agents) }
-        if frame?.git != before?.git { listChangedFiles() }
+        if latestFrame?.git != before?.git { listChangedFiles() }
     }
 
     /// How the agents the rows open stand moved: the rows that draw them

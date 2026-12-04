@@ -562,7 +562,7 @@ public struct ChatScreen: View {
                     value: "shown"))
             }
         } else if model.empty, let frame = model.frame, frame.composer.mode == .send,
-            frame.composer.activity == nil, landings.isEmpty
+            model.activity == nil, landings.isEmpty
         {
             // Nothing has been said yet and nothing is under way: the chat
             // says so rather than standing blank.
@@ -830,9 +830,7 @@ public struct ChatStanding: View {
         let matches = model.slashMatches
         if !matches.isEmpty { SlashRows(matches: matches, pick: model.pick) }
         if let stop = model.frame?.composer.mode.nativeStop {
-            NativeComposer(
-                model: model, stop: stop, activity: model.frame?.composer.activity,
-                activitySubject: activitySubject)
+            NativeComposer(model: model, stop: stop)
         } else if model.frame?.composer.mode == .ended {
             // Its program cannot reopen the conversation: there is nowhere
             // to type, only what says so.
@@ -846,8 +844,7 @@ public struct ChatStanding: View {
                 .identified("chat.ended", label: ended)
         } else {
             ComposerBox(
-                model: model, placeholder: placeholder, activity: model.frame?.composer.activity,
-                activitySubject: activitySubject, host: subject.host,
+                model: model, placeholder: placeholder, host: subject.host,
                 settled: subject.filing == .closed, plusOpen: showing == .plus,
                 togglePlus: {
                     focused = false
@@ -871,11 +868,6 @@ public struct ChatStanding: View {
         return ChatWords.placeholder(
             model.frame?.composer.mode, host: subject.host,
             reach: subject.reach, connecting: subject.connecting, working: working, limit: limit)
-    }
-
-    private var activitySubject: ChatWords.Subject? {
-        guard case .running(let key)? = model.frame?.composer.activity?.kind else { return nil }
-        return model.cell(for: key).row.flatMap(ChatWords.subject(of:))
     }
 
     private func answer(_ action: AskAction) {

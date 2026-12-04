@@ -152,6 +152,7 @@ public final class ChatFeedView: NSScrollView {
             _ = chat.ids
             _ = chat.revision
             _ = chat.frame
+            _ = chat.activity
             _ = chat.ask
             _ = chat.landing
             _ = chat.olderNotice
@@ -173,7 +174,7 @@ public final class ChatFeedView: NSScrollView {
         var items: [FeedItem] = []
         if chat.olderNotice != nil { items.append(.older) }
         if chat.empty, chat.loadingHint { items.append(.loading) }
-        let activity = chat.frame?.composer.activity
+        let activity = chat.activity
         if chat.empty, let frame = chat.frame, frame.caughtUp, frame.composer.mode == .send, chat.landing.isEmpty,
             activity == nil
         {
@@ -214,7 +215,7 @@ public final class ChatFeedView: NSScrollView {
             }
             landing = chat.landing
         }
-        let activity = chat.frame?.composer.activity
+        let activity = chat.activity
         let running: (row: String, activity: Activity)? = {
             guard let activity, case .running(let key) = activity.kind else { return nil }
             return (key, activity)

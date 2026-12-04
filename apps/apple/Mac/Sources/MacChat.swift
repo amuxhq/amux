@@ -47,6 +47,8 @@ final class MacChat: ChatSurface {
     // MARK: Around the rows
 
     var frame: ChatFrame? { model.frame }
+    var activity: Activity? { model.activity }
+    var context: ContextView? { model.context }
     var ask: AskCard? { model.ask }
     var backgroundJobs: Int { model.overview?.jobs.count ?? 0 }
     var empty: Bool { model.empty }

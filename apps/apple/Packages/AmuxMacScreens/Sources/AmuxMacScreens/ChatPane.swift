@@ -245,7 +245,7 @@ private struct ActivityLine: View {
 
     var body: some View {
         // A step at work says so itself, with its time.
-        if let activity = chat.frame?.composer.activity, !activity.kind.isRunningStep {
+        if let activity = chat.activity, !activity.kind.isRunningStep {
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 let elapsed = ChatWords.elapsedMs(activity, at: context.date)
                 let parts = ChatWords.activityParts(

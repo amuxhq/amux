@@ -4,9 +4,9 @@ load("@prelude//rust:cargo_package.bzl", "cargo")
 load("//build:third_party.bzl", "third_party_buildscript_run", "third_party_cxx_library", "third_party_git_fetch", "third_party_http_archive", "third_party_rust_library")
 
 third_party_git_fetch(
-    name = "rustls-6fb7c0c896042498.git",
+    name = "rustls-ce06eb8b8e4fab75.git",
     repo = "https://github.com/amuxhq/rustls",
-    rev = "ad62be4607107d24c73c9c746dcc9edf57daaaea",
+    rev = "31da69ab446dc81b2c60b2d2b483713fd8457a43",
     visibility = [],
 )
 
@@ -11626,14 +11626,14 @@ third_party_rust_library(
             deps = [
                 ":once_cell-1",
                 ":socket2-0.6",
-                ":windows-sys-0.52",
+                ":windows-sys-0.59",
             ],
         ),
         "windows-msvc": dict(
             deps = [
                 ":once_cell-1",
                 ":socket2-0.6",
-                ":windows-sys-0.52",
+                ":windows-sys-0.59",
             ],
         ),
     },
@@ -14433,14 +14433,14 @@ alias(
 
 third_party_rust_library(
     name = "rustls-0.23",
-    srcs = [":rustls-6fb7c0c896042498.git"],
+    srcs = [":rustls-ce06eb8b8e4fab75.git"],
     crate = "rustls",
-    crate_root = "rustls-6fb7c0c896042498/rustls/src/lib.rs",
+    crate_root = "rustls-ce06eb8b8e4fab75/rustls/src/lib.rs",
     edition = "2021",
     env = {
         "CARGO_BIN_NAME": "rustls",
         "CARGO_CRATE_NAME": "rustls",
-        "CARGO_MANIFEST_DIR": "rustls-6fb7c0c896042498/rustls",
+        "CARGO_MANIFEST_DIR": "rustls-ce06eb8b8e4fab75/rustls",
         "CARGO_PKG_AUTHORS": "",
         "CARGO_PKG_DESCRIPTION": "Rustls is a modern TLS library written in Rust.",
         "CARGO_PKG_HOMEPAGE": "https://github.com/rustls/rustls",
@@ -14448,10 +14448,10 @@ third_party_rust_library(
         "CARGO_PKG_README": "../README.md",
         "CARGO_PKG_REPOSITORY": "https://github.com/rustls/rustls",
         "CARGO_PKG_RUST_VERSION": "1.71",
-        "CARGO_PKG_VERSION": "0.23.46",
+        "CARGO_PKG_VERSION": "0.23.48",
         "CARGO_PKG_VERSION_MAJOR": "0",
         "CARGO_PKG_VERSION_MINOR": "23",
-        "CARGO_PKG_VERSION_PATCH": "46",
+        "CARGO_PKG_VERSION_PATCH": "48",
         "CARGO_PKG_VERSION_PRE": "",
     },
     features = [
@@ -16832,13 +16832,13 @@ third_party_rust_library(
         "windows-arm64-msvc": dict(
             deps = [
                 ":getrandom-0.3",
-                ":windows-sys-0.52",
+                ":windows-sys-0.59",
             ],
         ),
         "windows-msvc": dict(
             deps = [
                 ":getrandom-0.3",
-                ":windows-sys-0.52",
+                ":windows-sys-0.59",
             ],
         ),
     },
@@ -22411,21 +22411,10 @@ third_party_rust_library(
     features = [
         "Win32",
         "Win32_Foundation",
-        "Win32_Networking",
-        "Win32_Networking_WinSock",
-        "Win32_Storage",
-        "Win32_Storage_FileSystem",
         "Win32_System",
-        "Win32_System_Console",
-        "Win32_System_IO",
-        "Win32_System_SystemInformation",
+        "Win32_System_Threading",
         "default",
     ],
-    platform = {
-        "windows-arm64-msvc": dict(
-            features = ["Win32_System_Threading"],
-        ),
-    },
     visibility = [],
     deps = [":windows-targets-0.52"],
 )
@@ -22467,14 +22456,18 @@ third_party_rust_library(
         "Win32_Foundation",
         "Win32_Graphics",
         "Win32_Graphics_Gdi",
+        "Win32_Networking",
+        "Win32_Networking_WinSock",
         "Win32_Security",
         "Win32_Storage",
         "Win32_Storage_FileSystem",
         "Win32_System",
         "Win32_System_Console",
         "Win32_System_DataExchange",
+        "Win32_System_IO",
         "Win32_System_Memory",
         "Win32_System_Ole",
+        "Win32_System_SystemInformation",
         "Win32_UI",
         "Win32_UI_Shell",
         "default",

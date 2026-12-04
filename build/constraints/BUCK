@@ -58,7 +58,7 @@ constraint_setting(
         constraint_setting = ":mode",
         visibility = ["PUBLIC"],
     )
-    for mode in ["dev", "models", "release", "phone-dev", "wasm", "full-debug"]
+    for mode in ["dev", "models", "release", "phone-dev", "full-debug"]
 ]
 
 # Whether a Linux worker is in reach (scripts/buck-config.py writes
@@ -90,21 +90,6 @@ config_setting(
     name = "local-windows-build",
     constraint_values = ["prelude//os/constraints:os[windows]"],
     root_values = {"amux.local": "true"},
-    visibility = ["PUBLIC"],
-)
-
-# Built by the Linux toolchain on a Linux worker, wherever the build starts,
-# for a target that isn't Linux itself: browser-core's WebAssembly as the
-# JavaScript's Linux targets take it (js/BUCK). A Linux action can't read
-# what a Mac's worker built, which stays in the Mac's cache.
-constraint_setting(
-    name = "builder",
-    visibility = ["PUBLIC"],
-)
-
-constraint_value(
-    name = "on-linux",
-    constraint_setting = ":builder",
     visibility = ["PUBLIC"],
 )
 

@@ -109,13 +109,13 @@ CRATES = {
             "//crates/node:node",
             "//crates/os:os",
             "//crates/settings:settings",
+            "//crates/ui-state:ui-state",
+            "//crates/ui-view:ui-view",
             "//crates/wire:wire",
             "//third-party/rust:anyhow",
             "//third-party/rust:base64",
-            "//third-party/rust:bytes",
             "//third-party/rust:clap",
             "//third-party/rust:futures-util",
-            "//third-party/rust:hyper-util",
             "//third-party/rust:qrcode",
             "//third-party/rust:semver",
             "//third-party/rust:serde",
@@ -125,7 +125,6 @@ CRATES = {
             "//third-party/rust:toml",
             "//third-party/rust:toml_edit",
             "//third-party/rust:tonic",
-            "//third-party/rust:tower",
             "//third-party/rust:tracing",
             "//third-party/rust:tracing-subscriber",
             "//third-party/rust:uuid"
@@ -147,8 +146,10 @@ CRATES = {
             "//crates/release:release",
             "//crates/source-tree:source-tree",
             "//crates/wire:wire",
+            "//third-party/rust:bytes",
             "//third-party/rust:http-body-util",
             "//third-party/rust:hyper",
+            "//third-party/rust:hyper-util",
             "//third-party/rust:libc",
             "//third-party/rust:portable-pty",
             "//third-party/rust:prost",
@@ -156,6 +157,7 @@ CRATES = {
             "//third-party/rust:ring",
             "//third-party/rust:tempfile",
             "//third-party/rust:tokio",
+            "//third-party/rust:tower",
             "//third-party/rust:uuid",
             "//third-party/rust:vt100"
         ]
@@ -303,23 +305,6 @@ CRATES = {
         "version": "0.1.0",
         "deps": [
             "//crates/wire:wire"
-        ],
-        "when": {},
-        "optional": {},
-        "dev": []
-    },
-    "browser-core": {
-        "version": "0.1.0",
-        "deps": [
-            "//crates/attachments:attachments",
-            "//crates/ui-state:ui-state",
-            "//crates/ui-view:ui-view",
-            "//crates/wire:wire",
-            "//third-party/rust:base64",
-            "//third-party/rust:prost",
-            "//third-party/rust:serde",
-            "//third-party/rust:serde_json",
-            "//third-party/rust:uuid"
         ],
         "when": {},
         "optional": {},
@@ -740,8 +725,7 @@ CRATES = {
             "//crates/interpret:interpret",
             "//crates/ui-runtime:ui-runtime",
             "//crates/ui-state:ui-state",
-            "//crates/ui-view:ui-view",
-            "//third-party/rust:base64"
+            "//crates/ui-view:ui-view"
         ]
     },
     "node": {

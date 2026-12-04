@@ -11,8 +11,6 @@ use std::process::Stdio;
 use analytics::{
     By, CheckCause, Client, Event, Kind, Method, Origin, PairingFailure, Recording, Role,
 };
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
 use net_harness::{AgentDecl, Net, NetOptions, Topology, until};
 use node::harness::LiveRoute;
 use provider_fakes::script::Step;
@@ -24,9 +22,6 @@ use wire::{ClaudeInput, PromptInput, begin_pair_request, claude_input};
 use crate::support;
 
 const SCOPE: &str = "analytics-test";
-
-/// The authority of a call the node behind the bridge's socket answers.
-const NODE: &str = "amux.local";
 
 /// What `host` counted, without steps that ran over their budget: a step's
 /// budget is wall-clock time, so a loaded machine counts some and an idle
@@ -261,50 +256,26 @@ impl Bridge {
             .expect("the bridge answers")
     }
 
-    /// Opens a call and answers its id.
-    async fn open(
-        &mut self,
-        target: &str,
-        authority: &str,
-        method: &str,
-        request: &impl prost::Message,
-    ) -> u64 {
+    /// Sends one unary op and returns its `ok` value or `error` payload.
+    async fn request(&mut self, mut body: Value) -> Result<Value, Value> {
         let id = self.next;
         self.next += 1;
-        let call = json!({
-            "target": target,
-            "method": method,
-            "body": STANDARD.encode(request.encode_to_vec()),
-            "authority": authority,
-        });
-        self.send(&json!({ "id": id, "call": call })).await;
-        id
-    }
-
-    /// A call answered by one message, or how it ended.
-    async fn unary<T: prost::Message + Default>(
-        &mut self,
-        target: &str,
-        authority: &str,
-        method: &str,
-        request: impl prost::Message,
-    ) -> Result<T, Value> {
-        let id = self.open(target, authority, method, &request).await;
-        let mut answer = None;
-        loop {
-            let frame = self.read().await;
-            assert_eq!(frame["id"], json!(id), "{frame}");
-            if let Some(end) = frame.get("end") {
-                return match end["code"].as_i64() {
-                    Some(0) => Ok(answer.expect("an answer")),
-                    _ => Err(end.clone()),
-                };
-            }
-            assert!(frame.get("more").is_none(), "a small answer in one part");
-            let bytes = STANDARD.decode(frame["message"].as_str().unwrap()).unwrap();
-            answer = Some(T::decode(bytes.as_slice()).unwrap());
+        body["id"] = json!(id);
+        self.send(&body).await;
+        let frame = self.read().await;
+        assert_eq!(frame["id"], json!(id), "{frame}");
+        if let Some(ok) = frame.get("ok") {
+            Ok(ok.clone())
+        } else if let Some(error) = frame.get("error") {
+            Err(error.clone())
+        } else {
+            panic!("unexpected unary answer: {frame}");
         }
     }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -330,38 +301,38 @@ async fn a_page_review_from_the_browser_is_counted_on_the_agents_host() {
     let (desk, laptop) = (host_id(&net, "desk"), host_id(&net, "laptop"));
     pair(&net, "laptop", "desk").await;
     until_via(&net, "laptop", "desk", LiveRoute::Direct).await;
-    let worker = net.agent("worker").unwrap().id.as_bytes().to_vec();
+    let worker = hex(net.agent("worker").unwrap().id.as_bytes());
+    let desk_hex = hex(desk.as_bytes());
+    let laptop_hex = hex(laptop.as_bytes());
 
     let mut bridge = Bridge::start(&net, "laptop");
     let hello = bridge.read().await;
-    assert_eq!(hello["hello"]["framing"], json!(2), "{hello}");
-    let profiles: wire::ListProfilesResponse = bridge
-        .unary(
-            "installation",
-            NODE,
-            "/amux.v1.InstallationService/ListProfiles",
-            wire::ListProfilesRequest {},
-        )
+    assert_eq!(hello["hello"]["framing"], json!(3), "{hello}");
+    let profiles = bridge
+        .request(json!({ "op": "listProfiles" }))
         .await
         .unwrap();
-    let profile: String = profiles.profiles[0]
-        .id
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
+    let profile = profiles[0]["id"].as_str().unwrap().to_owned();
 
     // The extension opens the laptop's fleet, which counts the browser
-    // opening there.
-    let fleet = bridge
-        .open(
-            &profile,
-            NODE,
-            "/amux.v1.InventoryService/SubscribeInventory",
-            &wire::SubscribeInventoryRequest::default(),
-        )
+    // opening there, and sees the desk's paired agent.
+    let fleet = bridge.next;
+    bridge.next += 1;
+    bridge
+        .send(&json!({ "id": fleet, "op": "subscribeFleet", "profile": profile }))
         .await;
-    let first = bridge.read().await;
-    assert_eq!(first["id"], json!(fleet), "{first}");
+    loop {
+        let frame = bridge.read().await;
+        assert_eq!(frame["id"], json!(fleet), "{frame}");
+        let seen = frame["event"]["agents"].as_array().is_some_and(|agents| {
+            agents
+                .iter()
+                .any(|agent| agent["host"] == json!(desk_hex) && agent["agent"] == json!(worker))
+        });
+        if seen {
+            break;
+        }
+    }
     bridge.send(&json!({"id": fleet, "cancel": true})).await;
     loop {
         let frame = bridge.read().await;
@@ -370,43 +341,27 @@ async fn a_page_review_from_the_browser_is_counted_on_the_agents_host() {
         }
     }
 
-    let review = || {
-        wire::Input::new(
-            uuid::Uuid::new_v4().as_bytes().to_vec(),
-            ClaudeInput {
-                of: Some(claude_input::Of::Prompt(PromptInput {
-                    text: "Fix this \u{FFFC}".into(),
-                    attachments: vec![wire::Attachment {
-                        of: Some(wire::attachment::Of::Page(wire::PageReview {
-                            url: "http://localhost:5173/".into(),
-                            title: "Home".into(),
-                            comments: vec![wire::PageComment {
-                                text: "Bigger".into(),
-                                element: Some(wire::PageElement {
-                                    selector: "h1".into(),
-                                    ..Default::default()
-                                }),
-                                quote: "Welcome".into(),
-                                image: None,
-                            }],
-                        })),
-                        ..Default::default()
-                    }],
-                })),
-            },
-        )
-    };
-    // Addressed to the laptop's node, it answers, and it owns no such agent.
+    let review = json!({
+        "url": "http://localhost:5173/",
+        "title": "Home",
+        "comments": [{
+            "text": "Bigger",
+            "element": { "selector": "h1", "text": "", "source": "" },
+            "quote": "Welcome",
+            "image": null,
+        }],
+    });
+    // Addressed to the laptop's host, it owns no such agent.
     let unaddressed = bridge
-        .unary::<wire::SendInputResponse>(
-            &profile,
-            NODE,
-            "/amux.v1.AgentService/SendInput",
-            wire::SendInputRequest {
-                agent_id: worker.clone(),
-                input: Some(review()),
-            },
-        )
+        .request(json!({
+            "op": "sendPrompt",
+            "profile": profile,
+            "host": laptop_hex,
+            "agent": worker,
+            "text": "Fix this \u{FFFC}",
+            "pages": [review],
+            "texts": [],
+        }))
         .await
         .expect_err("the laptop owns no such agent");
     assert_eq!(
@@ -415,22 +370,22 @@ async fn a_page_review_from_the_browser_is_counted_on_the_agents_host() {
         "{unaddressed}"
     );
     // Addressed to the desk, the laptop carries it there.
-    let to_desk = wire::authority(&desk);
-    let verdict: wire::SendInputResponse = bridge
-        .unary(
-            &profile,
-            &to_desk,
-            "/amux.v1.AgentService/SendInput",
-            wire::SendInputRequest {
-                agent_id: worker.clone(),
-                input: Some(review()),
-            },
-        )
+    let verdict = bridge
+        .request(json!({
+            "op": "sendPrompt",
+            "profile": profile,
+            "host": desk_hex,
+            "agent": worker,
+            "text": "Fix this \u{FFFC}",
+            "pages": [review],
+            "texts": [],
+        }))
         .await
         .unwrap();
-    assert!(
-        matches!(verdict.of, Some(wire::send_input_response::Of::Accepted(_))),
-        "the desk's agent took the review: {verdict:?}"
+    assert_eq!(
+        verdict["accepted"],
+        json!(true),
+        "the desk's agent took the review: {verdict}"
     );
 
     let counted = |events: Vec<Event>| -> Vec<Event> {

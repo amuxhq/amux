@@ -12,11 +12,10 @@ TARGETS = {
     "ios-sim": ["prelude//os:iphoneos", "prelude//cpu:arm64", "root//build/constraints:simulator"],
     "android-arm64": ["prelude//os:android", "prelude//cpu:arm64"],
     "android-x86_64": ["prelude//os:android", "prelude//cpu:x86_64"],
-    "wasm": ["prelude//os:none", "prelude//cpu:wasm32"],
 }
 
 # Cargo's profiles.
-MODES = ["dev", "models", "release", "phone-dev", "wasm", "full-debug"]
+MODES = ["dev", "models", "release", "phone-dev", "full-debug"]
 
 # For a rule with no toolchain to say it: a Linux target's actions run on
 # a Linux worker. Buck2 sends an action to the first execution platform it
@@ -204,5 +203,4 @@ RUST_TARGET_TRIPLE = select({
         "prelude//cpu:arm64": "aarch64-linux-android",
         "prelude//cpu:x86_64": "x86_64-linux-android",
     }),
-    "prelude//os:none": "wasm32-unknown-unknown",
 })

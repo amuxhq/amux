@@ -302,7 +302,6 @@ _CLIENT_KIND_SOURCES = [
         "//apps/apple/Packages/AmuxShell:swift",
         "//apps/apple/Packages/AmuxTestSupport:swift",
         "//crates/app-runtime:files",
-        "//crates/browser-core:files",
         "//crates/tui:files",
         "//crates/ui-runtime:files",
         "//crates/ui-state:files",

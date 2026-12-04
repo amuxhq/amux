@@ -20,8 +20,5 @@
       "suggested_key": { "default": "Ctrl+Shift+Period", "mac": "Command+Shift+Period" },
       "description": "Review this page"
     }
-  },
-  "content_security_policy": {
-    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
   }
 }

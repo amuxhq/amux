@@ -64,6 +64,3 @@ target = "aarch64-linux-android"
 
 [platform.android-x86_64]
 target = "x86_64-linux-android"
-
-[platform.wasm32]
-target = "wasm32-unknown-unknown"

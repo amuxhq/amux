@@ -1,28 +1,20 @@
-// Builds the extension into dist/, ready to zip for the
-// store: the four scripts, the panel's page, the manifest, the icons, and
-// browser-core's WebAssembly, which `just browser build` builds first.
+// Builds the extension into dist/, ready to zip for the store: the four
+// scripts, the panel's page, the manifest, and the icons.
 //
 // `--dev` builds the copy a development tree loads: it names itself
 // "amux (dev)" and starts the `sh.amux.browser.dev` host, which
 // `just browser dev-host` points at that tree's own amux, so it never
 // talks to an installed one.
 
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { CONTROLS, tokens } from "../page-review/src/tokens.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const repo = join(here, "../..");
 const dev = process.argv.includes("--dev");
 const out = join(here, dev ? "dist-dev" : "dist");
-const wasm = process.env.AMUX_BROWSER_CORE ?? join(repo, "target/wasm32-unknown-unknown/wasm/browser_core.wasm");
-
-if (!existsSync(wasm)) {
-  console.error(`No ${wasm}: build it first with \`just browser\`.`);
-  process.exit(1);
-}
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
@@ -70,5 +62,4 @@ writeFileSync(
   `${tokens(":root")}\n${CONTROLS}\n${readFileSync(join(here, "static/panel.css"), "utf8")}`,
 );
 cpSync(join(here, "static/icons"), join(out, "icons"), { recursive: true });
-copyFileSync(wasm, join(out, "browser_core.wasm"));
 console.log(`built ${out}`);

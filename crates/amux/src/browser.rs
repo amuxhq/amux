@@ -2,92 +2,67 @@
 //!
 //! A browser starts this command itself, through native messaging, when the
 //! extension connects, and talks to it over stdin and stdout: each message is
-//! a 4-byte length in native byte order and that many bytes of JSON. The
-//! command forwards each call the extension makes, as raw gRPC, to the
-//! installation's front door or to one profile's client socket, and streams
-//! the answers back. It never decodes a request or a response: the extension
-//! encodes and decodes `amux.v1` itself, so this command has no per-call code
-//! and the extension and this build meet only at `amux.v1`.
+//! a 4-byte length in native byte order and that many bytes of JSON.
 //!
-//! The extension sends
+//! This command owns the typed `amux.v1` client calls and the `ui-state` /
+//! `ui-view` fleet projection on behalf of the extension, so the extension
+//! ships pure JavaScript/TypeScript with zero WebAssembly and speaks five
+//! high-level JSON operations:
 //!
 //! ```text
-//! {"id": 1, "call": {"target": "installation" | "<profile id, hex>", "method": "/amux.v1.…/…", "body": "<base64>", "authority": "<host id>"}}
-//! {"id": 1, "cancel": true}
+//! {"id": 1, "op": "listProfiles"}
+//! {"id": 2, "op": "subscribeFleet", "profile": "<hex>"}
+//! {"id": 3, "op": "createAgent", "profile": "<hex>", "cwd": "...", "provider"?: "...", "agent"?: "<hex>"}
+//! {"id": 4, "op": "putBlob", "profile": "<hex>", "host": "<hex>", "agent": "<hex>", "name": "...", "mime": "...", "bytes": "<base64>"}
+//! {"id": 5, "op": "sendPrompt", "profile": "<hex>", "host": "<hex>", "agent": "<hex>", "inputId"?: "<hex>", "text": "...", "pages"?: [...], "texts"?: [...]}
+//! {"id": 2, "cancel": true}
 //! ```
 //!
 //! and this command answers with
 //!
 //! ```text
-//! {"hello": {"version": "0.9.1", "framing": 2}}       once, first
-//! {"id": 1, "message": "<base64>", "more": true}       a part of a response message
-//! {"id": 1, "message": "<base64>"}                     a message, or its last part
-//! {"id": 1, "end": {"code": 0, "message": "", "details": "<base64>"}}
+//! {"hello": {"version": "0.10.3", "framing": 3}}       once, first
+//! {"id": 1, "ok": ...}                                 unary answer
+//! {"id": 1, "error": {"code": 14, "message": "..."}}   unary error
+//! {"id": 2, "event": {"caughtUp": true, "localHost": "...", "agents": [...], "folders": [...]}}
+//! {"id": 2, "end": {"code": 0, "message": ""}}         stream end
 //! ```
 //!
-//! A cancelled call ends with gRPC's "cancelled" (1).
-//!
-//! Every call names its `authority`, and is made with it on the target's
-//! socket: the router behind the socket decides who answers. A host's id in
-//! its canonical form is carried to that host; anything else, `amux.local`
-//! included, is answered by the node. The bridge does not read what the
-//! authority says; one that cannot be an HTTP authority at all ends the call
-//! with "invalid argument".
-//!
-//! `framing` is which revision of this framing the bridge speaks, so an
-//! extension can tell what an amux understands without reading meaning into
-//! amux's version. Framing 2 made `authority` part of every call. A call
-//! without one is from an extension written for framing 1, whose calls this
-//! build no longer serves: the bridge ends it with "failed precondition",
-//! saying the extension needs updating, and stops, so that extension shows
-//! the words as why its connection stopped.
-//!
-//! A browser refuses a message to the extension over 1 MB, so a response
-//! message is sent in parts of at most [`PART`] bytes before encoding, and
-//! the extension joins them. A unary call is a stream of one message. Every
-//! call names this client as the browser ([`wire::SURFACE_HEADER`]), so the
-//! node counts it as one and a carried call reaches its host as a person on
-//! the browser. A browser's own arguments (the extension's origin, and on
-//! Windows a window handle) are accepted and ignored.
-//!
-//! An installed host manifest calls this command long after the build that
-//! wrote it, from an extension at another version.
+//! A cancelled stream ends with gRPC's "cancelled" (1). Every RPC uses
+//! [`client::Client`] with [`Surface::Browser`], so the node counts the
+//! browser surface and carries calls addressed to a paired host to that host.
+//! A browser's own arguments (the extension's origin, and on Windows a window
+//! handle) are accepted and ignored.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Context as _, Result};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use bytes::{Buf as _, BufMut as _};
-use client::{Installation, RpcError, Surface};
+use client::{Client, Installation, RpcError, Surface};
+use futures_util::StreamExt as _;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
 use tokio::sync::{Mutex, mpsc};
-use tonic::codec::{Codec, DecodeBuf, Decoder, EncodeBuf, Encoder};
-use tonic::transport::{Channel, Endpoint};
-
-/// The largest piece of a response message sent in one frame, before
-/// base64: a browser refuses a frame to the extension over 1 MB, and base64
-/// makes 768 KiB into 1 MiB, so this leaves room for the frame around it.
-pub const PART: usize = 512 * 1024;
+use ui_state::{FleetMsg, FleetState};
 
 /// The largest frame read from the extension. A browser sends at most
 /// 64 MiB; an attachment is at most 64 MiB of its own bytes, which base64
 /// and the JSON around it make larger, so the limit allows for both.
 const MOST_IN: u32 = 96 * 1024 * 1024;
 
+/// Maximum serialized size of one host-to-extension frame. Chrome refuses any
+/// native-messaging frame over 1 MiB from the host; keeping each `event`
+/// frame below 768 KiB leaves generous headroom for envelope overhead.
+const MAX_OUT: usize = 768 * 1024;
+
 /// The revision of the framing this bridge speaks, sent in its greeting.
-const FRAMING: u32 = 2;
-
-/// The front door's target name; any other target is a profile's id in hex.
-const INSTALLATION: &str = "installation";
-
-/// Why a call from an extension written for framing 1 is refused.
-const OUTDATED: &str =
-    "this version of amux needs a newer amux browser extension: update the extension";
+/// Revision 3 speaks high-level JSON operations instead of raw gRPC frames.
+pub const FRAMING: u32 = 3;
 
 /// Where the sockets are.
 #[derive(Clone, Debug)]
@@ -102,24 +77,54 @@ pub async fn run(sockets: Sockets) -> Result<()> {
 }
 
 #[derive(Debug, Deserialize)]
-struct Incoming {
+struct FrameHeader {
     id: u64,
-    #[serde(default)]
-    call: Option<Call>,
     #[serde(default)]
     cancel: bool,
 }
 
 #[derive(Debug, Deserialize)]
-struct Call {
-    target: String,
-    method: String,
-    #[serde(default)]
-    body: String,
-    /// Who the call is addressed to, passed through unread. Only an
-    /// extension written for framing 1 leaves it out.
-    #[serde(default)]
-    authority: Option<String>,
+#[serde(tag = "op", rename_all = "camelCase")]
+enum Request {
+    ListProfiles,
+    SubscribeFleet {
+        profile: String,
+    },
+    CreateAgent {
+        profile: String,
+        cwd: String,
+        #[serde(default)]
+        provider: Option<String>,
+        #[serde(default)]
+        agent: Option<String>,
+    },
+    PutBlob {
+        profile: String,
+        host: String,
+        agent: String,
+        name: String,
+        mime: String,
+        bytes: String,
+    },
+    SendPrompt {
+        profile: String,
+        host: String,
+        agent: String,
+        #[serde(default, rename = "inputId")]
+        input_id: Option<String>,
+        text: String,
+        #[serde(default)]
+        pages: Vec<wire::PageReview>,
+        #[serde(default)]
+        texts: Vec<Snippet>,
+    },
+}
+
+/// Text sent from a page: a selection, or a page's or link's address.
+#[derive(Debug, Deserialize)]
+struct Snippet {
+    name: String,
+    text: String,
 }
 
 /// Serves the bridge over `input` and `output`.
@@ -138,7 +143,7 @@ where
         }
     });
     let _ = frames.send(json!({ "hello": { "version": node::version(), "framing": FRAMING } }));
-    let routes = Arc::new(Routes::new(sockets));
+    let state = Arc::new(BridgeState::new(sockets));
     let mut calls: HashMap<u64, tokio::task::AbortHandle> = HashMap::new();
     loop {
         let frame = match read_frame(&mut input).await {
@@ -150,36 +155,50 @@ where
             }
         };
         calls.retain(|_, call| !call.is_finished());
-        let incoming: Incoming = match serde_json::from_slice(&frame) {
-            Ok(incoming) => incoming,
+        let header: FrameHeader = match serde_json::from_slice(&frame) {
+            Ok(header) => header,
             Err(error) => {
                 eprintln!("amux internal browser: a frame that does not read: {error}");
                 continue;
             }
         };
-        let id = incoming.id;
-        if incoming.cancel {
+        let id = header.id;
+        if header.cancel {
             if let Some(call) = calls.remove(&id) {
                 call.abort();
-                let _ = frames.send(end(id, &tonic::Status::cancelled("cancelled")));
+                let _ = frames.send(stream_end(id, &tonic::Status::cancelled("cancelled")));
             }
             continue;
         }
-        let Some(call) = incoming.call else {
-            continue;
-        };
-        let Some(authority) = call.authority.clone() else {
-            let _ = frames.send(end(id, &tonic::Status::failed_precondition(OUTDATED)));
-            break;
+        let request: Request = match serde_json::from_slice(&frame) {
+            Ok(request) => request,
+            Err(error) => {
+                let status = tonic::Status::invalid_argument(format!(
+                    "a request that does not read: {error}"
+                ));
+                let _ = frames.send(unary_error(id, &status));
+                continue;
+            }
         };
         let frames = frames.clone();
-        let routes = routes.clone();
+        let state = state.clone();
         let task = tokio::spawn(async move {
-            let status = match forward(&routes, &call, &authority, id, &frames).await {
-                Ok(()) => tonic::Status::ok(""),
-                Err(status) => status,
-            };
-            let _ = frames.send(end(id, &status));
+            match request {
+                Request::SubscribeFleet { profile } => {
+                    let status = match subscribe_fleet(&state, &profile, id, &frames).await {
+                        Ok(()) => tonic::Status::ok(""),
+                        Err(status) => status,
+                    };
+                    let _ = frames.send(stream_end(id, &status));
+                }
+                unary => {
+                    let frame = match handle_unary(&state, unary).await {
+                        Ok(ok) => json!({ "id": id, "ok": ok }),
+                        Err(status) => unary_error(id, &status),
+                    };
+                    let _ = frames.send(frame);
+                }
+            }
         });
         calls.insert(id, task.abort_handle());
     }
@@ -191,147 +210,369 @@ where
     Ok(())
 }
 
-/// Makes one call and sends each response message as it arrives.
-async fn forward(
-    routes: &Routes,
-    call: &Call,
-    authority: &str,
+async fn handle_unary(state: &BridgeState, request: Request) -> Result<Value, tonic::Status> {
+    match request {
+        Request::ListProfiles => {
+            let profiles = state
+                .door()
+                .await?
+                .list_profiles()
+                .await
+                .map_err(RpcError::into_status)?;
+            Ok(Value::Array(
+                profiles
+                    .into_iter()
+                    .map(|profile| {
+                        json!({
+                            "id": hex(&profile.id),
+                            "label": profile.label,
+                            "email": profile.email,
+                            "accountName": profile.account_name,
+                        })
+                    })
+                    .collect(),
+            ))
+        }
+        Request::CreateAgent {
+            profile,
+            cwd,
+            provider,
+            agent,
+        } => {
+            let client = state.client(&profile).await?;
+            let local_host = client
+                .admin()
+                .get_device_identity()
+                .await
+                .map_err(RpcError::into_status)?
+                .host_id;
+            let provider = state
+                .offered_provider(&profile, &client, &local_host, provider.as_deref())
+                .await?;
+            let agent_id = match agent {
+                Some(agent) => unhex(&agent)?,
+                None => uuid::Uuid::new_v4().as_bytes().to_vec(),
+            };
+            let request = wire::CreateAgentRequest {
+                agent_id,
+                cwd,
+                ..ui_view::create_request(&provider, &ui_view::NewAgentChoices::default())
+            };
+            let created = client
+                .host(&local_host)
+                .agents()
+                .create(request)
+                .await
+                .map_err(RpcError::into_status)?;
+            Ok(json!({
+                "host": hex(&created.host_id),
+                "agent": hex(&created.agent_id),
+            }))
+        }
+        Request::PutBlob {
+            profile,
+            host,
+            agent,
+            name,
+            mime,
+            bytes,
+        } => {
+            let client = state.client(&profile).await?;
+            let host_id = unhex(&host)?;
+            let agent_id = unhex(&agent)?;
+            let decoded = STANDARD
+                .decode(&bytes)
+                .map_err(|_| tonic::Status::invalid_argument("bytes are not base64"))?;
+            let address = wire::AgentRef { host_id, agent_id };
+            let blob = client
+                .agent(&address)
+                .put_blob(&name, &mime, decoded)
+                .await
+                .map_err(RpcError::into_status)?;
+            serde_json::to_value(blob).map_err(|error| tonic::Status::internal(error.to_string()))
+        }
+        Request::SendPrompt {
+            profile,
+            host,
+            agent,
+            input_id,
+            text,
+            pages,
+            texts,
+        } => {
+            let client = state.client(&profile).await?;
+            let host_id = unhex(&host)?;
+            let agent_id = unhex(&agent)?;
+            let input_id = match input_id {
+                Some(id) => unhex(&id)?,
+                None => uuid::Uuid::new_v4().as_bytes().to_vec(),
+            };
+            let key = ui_state::AgentKey {
+                host: host_id.clone(),
+                agent: agent_id.clone(),
+            };
+            let kind = state.agent_kind(&profile, &client, &key).await?;
+            let attachments = pages
+                .into_iter()
+                .map(wire::attachment::Of::Page)
+                .chain(texts.into_iter().map(|snippet| {
+                    wire::attachment::Of::Text(wire::InlineText {
+                        name: snippet.name,
+                        text: snippet.text,
+                    })
+                }))
+                .map(|of| wire::Attachment {
+                    of: Some(of),
+                    ..Default::default()
+                })
+                .collect();
+            let act = ui_view::Act::Prompt(wire::PromptInput { text, attachments });
+            let of = ui_view::act_input(kind, act).ok_or_else(|| {
+                tonic::Status::failed_precondition("an agent of a kind this build does not know")
+            })?;
+            let input = wire::Input::new(input_id, of);
+            let address = wire::AgentRef { host_id, agent_id };
+            let response = client
+                .agent(&address)
+                .send_input(input)
+                .await
+                .map_err(RpcError::into_status)?;
+            Ok(verdict_json(response))
+        }
+        Request::SubscribeFleet { .. } => unreachable!("handled as a stream"),
+    }
+}
+
+async fn subscribe_fleet(
+    state: &BridgeState,
+    profile: &str,
     id: u64,
     frames: &mpsc::UnboundedSender<Value>,
 ) -> Result<(), tonic::Status> {
-    let body = STANDARD
-        .decode(&call.body)
-        .map_err(|_| tonic::Status::invalid_argument("a call's body is not base64"))?;
-    let path = call
-        .method
-        .parse::<tonic::codegen::http::uri::PathAndQuery>()
-        .map_err(|_| tonic::Status::invalid_argument("a call's method is not a path"))?;
-    let channel = routes.channel(&call.target, authority).await?;
-    // Sized as every other amux client is, so a blob up to the attachment
-    // limit arrives (in parts) rather than failing tonic's 4 MiB default.
-    let mut grpc = tonic::client::Grpc::new(channel)
-        .max_decoding_message_size(wire::CHANNEL_MESSAGE_SIZE_LIMIT)
-        .max_encoding_message_size(wire::CHANNEL_MESSAGE_SIZE_LIMIT);
-    grpc.ready()
+    let client = state.client(profile).await?;
+    // Without it every agent reads as another host's; the picker still works.
+    let local_host = client
+        .admin()
+        .get_device_identity()
         .await
-        .map_err(|error| tonic::Status::unavailable(error.to_string()))?;
-    let mut request = tonic::Request::new(body);
-    request.metadata_mut().insert(
-        wire::SURFACE_HEADER,
-        tonic::metadata::AsciiMetadataValue::from_static(Surface::Browser.word()),
-    );
-    let mut stream = grpc
-        .server_streaming(request, path, Raw)
-        .await?
-        .into_inner();
-    while let Some(message) = stream.message().await? {
-        for frame in parts(id, &message) {
-            if frames.send(frame).is_err() {
-                return Ok(());
+        .map(|identity| identity.host_id)
+        .unwrap_or_default();
+    let local_host_hex = hex(&local_host);
+    let mut stream = client
+        .inventory()
+        .subscribe()
+        .await
+        .map_err(RpcError::into_status)?;
+    let generation = state.reset_fleet(profile).await;
+    while let Some(item) = stream.next().await {
+        let event = match item {
+            Ok(event) => event,
+            Err(error) => {
+                state.evict_client(profile).await;
+                return Err(error.into_status());
+            }
+        };
+        let event_frames = {
+            let mut fleets = state.fleets.lock().await;
+            let Some(entry) = fleets.get_mut(profile) else {
+                break;
+            };
+            if entry.generation != generation {
+                break;
+            }
+            entry.state.update(FleetMsg::Event(Box::new(event)));
+            if entry.state.caught_up() {
+                let (agents, folders) = fleet_rows(&entry.state, &local_host, profile);
+                Some(fleet_event_frames(
+                    id,
+                    entry.state.caught_up(),
+                    &local_host_hex,
+                    agents,
+                    folders,
+                    MAX_OUT,
+                ))
+            } else {
+                None
+            }
+        };
+        if let Some(event_frames) = event_frames {
+            for frame in event_frames {
+                if frames.send(frame).is_err() {
+                    return Ok(());
+                }
             }
         }
     }
     Ok(())
 }
 
-/// A response message as the frames that carry it.
-pub fn parts(id: u64, message: &[u8]) -> Vec<Value> {
-    let mut chunks = message.chunks(PART).peekable();
-    if chunks.peek().is_none() {
-        return vec![json!({ "id": id, "message": "" })];
-    }
-    let mut frames = Vec::new();
-    while let Some(chunk) = chunks.next() {
-        let mut frame = json!({ "id": id, "message": STANDARD.encode(chunk) });
-        if chunks.peek().is_some() {
-            frame["more"] = json!(true);
+fn fleet_rows(state: &FleetState, local_host: &[u8], profile: &str) -> (Vec<Value>, Vec<Value>) {
+    let view = ui_view::fleet_view(state, local_host, &HashMap::new(), &HashSet::new(), &|_| {
+        true
+    });
+    let mut agents = Vec::new();
+    for section in view.sections {
+        for row in section.rows {
+            let card = row.card;
+            agents.push(json!({
+                "profile": profile,
+                "host": hex(&card.agent.host),
+                "agent": hex(&card.agent.agent),
+                "name": card.name,
+                "handle": card.handle,
+                "hostName": card.host,
+                "cwd": card.cwd,
+                "repository": card.repository.map(|repository| repository.name).unwrap_or_default(),
+                "closed": section.kind == ui_view::SectionKind::Closed,
+                "needsYou": card.attention == ui_state::Attention::NeedsYou,
+                "local": card.agent.host == local_host,
+            }));
         }
-        frames.push(frame);
     }
+    let folders: Vec<Value> = state
+        .host(local_host)
+        .map_or(&[][..], |host| &host.folders)
+        .iter()
+        .map(|folder| {
+            json!({
+                "profile": profile,
+                "path": folder.path,
+                "name": folder.name,
+            })
+        })
+        .collect();
+    (agents, folders)
+}
+
+/// Splits a fleet snapshot into one or more `event` frames, each serialized
+/// below `max_bytes` so large fleets never trip Chrome's 1 MiB host-to-
+/// extension native-messaging frame limit. All frames except the last carry
+/// `"more": true`.
+fn fleet_event_frames(
+    id: u64,
+    caught_up: bool,
+    local_host_hex: &str,
+    agents: Vec<Value>,
+    folders: Vec<Value>,
+    max_bytes: usize,
+) -> Vec<Value> {
+    let make_frame = |agents: Vec<Value>, folders: Vec<Value>, more: bool| {
+        let mut event = json!({
+            "caughtUp": caught_up,
+            "localHost": local_host_hex,
+            "agents": agents,
+            "folders": folders,
+        });
+        if more {
+            event["more"] = json!(true);
+        }
+        json!({ "id": id, "event": event })
+    };
+
+    let base_bytes = serde_json::to_vec(&make_frame(Vec::new(), Vec::new(), true))
+        .map(|bytes| bytes.len())
+        .unwrap_or(128);
+    let mut frames = Vec::new();
+    let mut cur_agents = Vec::new();
+    let mut cur_folders = Vec::new();
+    let mut cur_bytes = base_bytes;
+
+    for agent in agents {
+        let row_bytes = serde_json::to_vec(&agent)
+            .map(|bytes| bytes.len() + 1)
+            .unwrap_or(0);
+        if (!cur_agents.is_empty() || !cur_folders.is_empty()) && cur_bytes + row_bytes > max_bytes
+        {
+            frames.push(make_frame(
+                std::mem::take(&mut cur_agents),
+                std::mem::take(&mut cur_folders),
+                true,
+            ));
+            cur_bytes = base_bytes;
+        }
+        cur_bytes += row_bytes;
+        cur_agents.push(agent);
+    }
+
+    for folder in folders {
+        let row_bytes = serde_json::to_vec(&folder)
+            .map(|bytes| bytes.len() + 1)
+            .unwrap_or(0);
+        if (!cur_agents.is_empty() || !cur_folders.is_empty()) && cur_bytes + row_bytes > max_bytes
+        {
+            frames.push(make_frame(
+                std::mem::take(&mut cur_agents),
+                std::mem::take(&mut cur_folders),
+                true,
+            ));
+            cur_bytes = base_bytes;
+        }
+        cur_bytes += row_bytes;
+        cur_folders.push(folder);
+    }
+
+    frames.push(make_frame(cur_agents, cur_folders, false));
     frames
 }
 
-fn end(id: u64, status: &tonic::Status) -> Value {
+fn verdict_json(response: wire::SendInputResponse) -> Value {
+    match response.of {
+        Some(wire::send_input_response::Of::Accepted(accepted)) => {
+            json!({ "accepted": true, "queued": accepted.queued })
+        }
+        Some(wire::send_input_response::Of::Rejected(rejected)) => json!({
+            "accepted": false,
+            "refusal": rejected.refusal().as_str_name(),
+            "detail": rejected.detail,
+        }),
+        None => json!({ "accepted": false }),
+    }
+}
+
+fn unary_error(id: u64, status: &tonic::Status) -> Value {
+    json!({
+        "id": id,
+        "error": {
+            "code": status.code() as i32,
+            "message": status.message(),
+        }
+    })
+}
+
+fn stream_end(id: u64, status: &tonic::Status) -> Value {
     json!({
         "id": id,
         "end": {
             "code": status.code() as i32,
             "message": status.message(),
-            "details": STANDARD.encode(status.details()),
         }
     })
 }
 
-/// Where a channel goes: a target's socket, and the authority its calls
-/// are made with.
-type Route = (String, String);
-
-/// The channels to the front door and each profile's socket, one per
-/// target and authority, opened on first use and kept. The bridge's own
-/// question, which socket a profile has, is asked through the client
-/// library on a front door of its own, also opened on first use.
-struct Routes {
-    sockets: Sockets,
-    open: Mutex<HashMap<Route, Channel>>,
-    door: Mutex<Option<Installation>>,
+struct ProfileFleet {
+    generation: u64,
+    state: FleetState,
 }
 
-impl Routes {
-    fn new(sockets: Sockets) -> Routes {
-        Routes {
+/// Shared connections and per-profile fleet state kept across calls on one
+/// native-messaging session.
+struct BridgeState {
+    sockets: Sockets,
+    door: Mutex<Option<Installation>>,
+    clients: Mutex<HashMap<String, Client>>,
+    fleets: Mutex<HashMap<String, ProfileFleet>>,
+    next_generation: AtomicU64,
+}
+
+impl BridgeState {
+    fn new(sockets: Sockets) -> BridgeState {
+        BridgeState {
             sockets,
-            open: Mutex::new(HashMap::new()),
             door: Mutex::new(None),
+            clients: Mutex::new(HashMap::new()),
+            fleets: Mutex::new(HashMap::new()),
+            next_generation: AtomicU64::new(1),
         }
-    }
-
-    async fn channel(&self, target: &str, authority: &str) -> Result<Channel, tonic::Status> {
-        let route = (target.to_owned(), authority.to_owned());
-        if let Some(channel) = self.open.lock().await.get(&route) {
-            return Ok(channel.clone());
-        }
-        let origin = origin(authority)?;
-        let path = match target {
-            INSTALLATION => self.sockets.front_door.clone(),
-            profile => self.profile_socket(profile).await?,
-        };
-        self.dial(route, path, origin).await
-    }
-
-    async fn dial(
-        &self,
-        route: Route,
-        path: PathBuf,
-        origin: Endpoint,
-    ) -> Result<Channel, tonic::Status> {
-        let channel = origin
-            .connect_with_connector(tower::service_fn(move |_| {
-                let path = path.clone();
-                async move {
-                    agent_dir::local_socket::connect(&path)
-                        .await
-                        .map(hyper_util::rt::TokioIo::new)
-                }
-            }))
-            .await
-            .map_err(|error| tonic::Status::unavailable(error.to_string()))?;
-        self.open.lock().await.insert(route, channel.clone());
-        Ok(channel)
-    }
-
-    /// A profile's client socket, as the front door names it.
-    async fn profile_socket(&self, profile: &str) -> Result<PathBuf, tonic::Status> {
-        let profiles = self
-            .door()
-            .await?
-            .list_profiles()
-            .await
-            .map_err(RpcError::into_status)?;
-        profiles
-            .into_iter()
-            .find(|candidate| hex(&candidate.id) == profile)
-            .map(|found| PathBuf::from(found.socket_path))
-            .ok_or_else(|| tonic::Status::not_found(format!("no profile {profile}")))
     }
 
     async fn door(&self) -> Result<Installation, tonic::Status> {
@@ -345,22 +586,134 @@ impl Routes {
         *door = Some(open.clone());
         Ok(open)
     }
-}
 
-/// The endpoint a call with `authority` is made on. A tonic channel writes
-/// its endpoint's authority over every request's, so an authority is a
-/// channel of its own. Only its form as an HTTP authority is looked at;
-/// what it names is the router's to decide.
-fn origin(authority: &str) -> Result<Endpoint, tonic::Status> {
-    let refused = || tonic::Status::invalid_argument("a call's authority is not an authority");
-    let authority = authority
-        .parse::<tonic::codegen::http::uri::Authority>()
-        .map_err(|_| refused())?;
-    Endpoint::from_shared(format!("http://{authority}")).map_err(|_| refused())
+    async fn client(&self, profile: &str) -> Result<Client, tonic::Status> {
+        if let Some(client) = self.clients.lock().await.get(profile).cloned() {
+            return Ok(client);
+        }
+        let door = self.door().await?;
+        let profiles = door.list_profiles().await.map_err(RpcError::into_status)?;
+        let found = profiles
+            .into_iter()
+            .find(|candidate| hex(&candidate.id) == profile)
+            .ok_or_else(|| tonic::Status::not_found(format!("no profile {profile}")))?;
+        let client = door
+            .open_profile(&found)
+            .await
+            .map_err(RpcError::into_status)?;
+        self.clients
+            .lock()
+            .await
+            .insert(profile.to_owned(), client.clone());
+        Ok(client)
+    }
+
+    async fn evict_client(&self, profile: &str) {
+        self.clients.lock().await.remove(profile);
+    }
+
+    async fn reset_fleet(&self, profile: &str) -> u64 {
+        let generation = self.next_generation.fetch_add(1, Ordering::Relaxed);
+        self.fleets.lock().await.insert(
+            profile.to_owned(),
+            ProfileFleet {
+                generation,
+                state: FleetState::new(),
+            },
+        );
+        generation
+    }
+
+    async fn snapshot_fleet(&self, client: &Client) -> Result<FleetState, tonic::Status> {
+        let mut stream = client
+            .inventory()
+            .subscribe()
+            .await
+            .map_err(RpcError::into_status)?;
+        let mut fleet = FleetState::new();
+        while let Some(item) = stream.next().await {
+            let event = item.map_err(RpcError::into_status)?;
+            fleet.update(FleetMsg::Event(Box::new(event)));
+            if fleet.caught_up() {
+                break;
+            }
+        }
+        Ok(fleet)
+    }
+
+    async fn offered_provider(
+        &self,
+        profile: &str,
+        client: &Client,
+        local_host: &[u8],
+        requested: Option<&str>,
+    ) -> Result<String, tonic::Status> {
+        let pick = |fleet: &FleetState| -> Option<String> {
+            let host = fleet.host(local_host)?;
+            let offered = match requested {
+                Some(name) => host.provider(name),
+                None => host.providers.first(),
+            }?;
+            Some(offered.provider.clone())
+        };
+        if let Some(found) = self
+            .fleets
+            .lock()
+            .await
+            .get(profile)
+            .and_then(|entry| pick(&entry.state))
+        {
+            return Ok(found);
+        }
+        let snapshot = self.snapshot_fleet(client).await?;
+        pick(&snapshot).ok_or_else(|| {
+            tonic::Status::failed_precondition(match requested {
+                Some(name) => format!("this device does not offer {name}"),
+                None => "this device offers no agent yet".to_owned(),
+            })
+        })
+    }
+
+    async fn agent_kind(
+        &self,
+        profile: &str,
+        client: &Client,
+        key: &ui_state::AgentKey,
+    ) -> Result<wire::Kind, tonic::Status> {
+        if let Some(kind) = self
+            .fleets
+            .lock()
+            .await
+            .get(profile)
+            .and_then(|entry| entry.state.agent(key).map(|agent| agent.kind()))
+        {
+            return Ok(kind);
+        }
+        let snapshot = self.snapshot_fleet(client).await?;
+        snapshot
+            .agent(key)
+            .map(|agent| agent.kind())
+            .ok_or_else(|| tonic::Status::not_found("no such agent in the fleet"))
+    }
 }
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn unhex(text: &str) -> Result<Vec<u8>, tonic::Status> {
+    let invalid = || tonic::Status::invalid_argument(format!("{text:?} is not hex"));
+    if !text.len().is_multiple_of(2) {
+        return Err(invalid());
+    }
+    (0..text.len())
+        .step_by(2)
+        .map(|at| {
+            text.get(at..at + 2)
+                .and_then(|pair| u8::from_str_radix(pair, 16).ok())
+                .ok_or_else(invalid)
+        })
+        .collect()
 }
 
 async fn read_frame<R: AsyncRead + Unpin>(input: &mut R) -> Result<Option<Vec<u8>>> {
@@ -388,91 +741,9 @@ async fn write_frame<W: AsyncWrite + Unpin>(output: &mut W, frame: &Value) -> st
     output.flush().await
 }
 
-/// Messages as their encoded bytes, passed through untouched.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Raw;
-
-impl Codec for Raw {
-    type Encode = Vec<u8>;
-    type Decode = Vec<u8>;
-    type Encoder = Raw;
-    type Decoder = Raw;
-
-    fn encoder(&mut self) -> Self::Encoder {
-        Raw
-    }
-
-    fn decoder(&mut self) -> Self::Decoder {
-        Raw
-    }
-}
-
-impl Encoder for Raw {
-    type Item = Vec<u8>;
-    type Error = tonic::Status;
-
-    fn encode(&mut self, item: Vec<u8>, dst: &mut EncodeBuf<'_>) -> Result<(), tonic::Status> {
-        dst.put_slice(&item);
-        Ok(())
-    }
-}
-
-impl Decoder for Raw {
-    type Item = Vec<u8>;
-    type Error = tonic::Status;
-
-    fn decode(&mut self, src: &mut DecodeBuf<'_>) -> Result<Option<Vec<u8>>, tonic::Status> {
-        Ok(Some(src.copy_to_bytes(src.remaining()).to_vec()))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// A message too large for one frame goes in parts the extension
-    /// joins; an empty one is still a message.
-    #[test]
-    fn a_large_message_goes_in_parts() {
-        let message: Vec<u8> = (0..PART * 2 + 10).map(|n| n as u8).collect();
-        let frames = parts(7, &message);
-        assert_eq!(frames.len(), 3);
-        assert_eq!(frames[0]["more"], json!(true));
-        assert_eq!(frames[1]["more"], json!(true));
-        assert!(frames[2].get("more").is_none());
-        let joined: Vec<u8> = frames
-            .iter()
-            .flat_map(|frame| STANDARD.decode(frame["message"].as_str().unwrap()).unwrap())
-            .collect();
-        assert_eq!(joined, message);
-        for frame in &frames {
-            assert!(serde_json::to_vec(frame).unwrap().len() < 1024 * 1024);
-        }
-        assert_eq!(parts(1, &[]), [json!({"id": 1, "message": ""})]);
-    }
-
-    /// Any authority an HTTP request can carry is passed on, the router
-    /// deciding what it names; one no request can carry is refused.
-    #[test]
-    fn an_authority_is_passed_on_in_any_form_a_request_carries() {
-        for passed in [
-            "0192f0c8-7a51-7c3e-9d2f-3b1c5e6a7d80",
-            "0192F0C8-7A51-7C3E-9D2F-3B1C5E6A7D80",
-            "amux.local",
-            "desk",
-        ] {
-            let endpoint = origin(passed).unwrap();
-            assert_eq!(
-                endpoint.uri().authority().unwrap().as_str(),
-                passed,
-                "{passed}"
-            );
-        }
-        for refused in ["", "desk/agents", "two words"] {
-            let status = origin(refused).unwrap_err();
-            assert_eq!(status.code(), tonic::Code::InvalidArgument, "{refused:?}");
-        }
-    }
 
     /// Frames are a native-order length and that much JSON, both ways.
     #[tokio::test]
@@ -494,11 +765,11 @@ mod tests {
         assert!(read_frame(&mut ours).await.unwrap().is_none());
     }
 
-    /// With nothing listening, a call ends unavailable rather than taking
+    /// With nothing listening, a request ends unavailable rather than taking
     /// the bridge down, and the bridge greets first and stops when its
     /// input closes.
     #[tokio::test]
-    async fn a_call_with_no_daemon_ends_unavailable() {
+    async fn a_request_with_no_daemon_errors_unavailable() {
         let dir = tempfile::tempdir().unwrap();
         let (mut browser, bridge) = tokio::io::duplex(64 * 1024);
         let (bridge_in, bridge_out) = tokio::io::split(bridge);
@@ -509,26 +780,25 @@ mod tests {
         let hello = read_frame(&mut browser).await.unwrap().unwrap();
         let hello: Value = serde_json::from_slice(&hello).unwrap();
         assert_eq!(hello["hello"]["version"], json!(node::version()));
-        assert_eq!(hello["hello"]["framing"], json!(2));
-        write_frame(
-            &mut browser,
-            &json!({"id": 1, "call": {"target": "installation", "method": "/amux.v1.InstallationService/ListProfiles", "body": "", "authority": "amux.local"}}),
-        )
-        .await
-        .unwrap();
+        assert_eq!(hello["hello"]["framing"], json!(FRAMING));
+        write_frame(&mut browser, &json!({"id": 1, "op": "listProfiles"}))
+            .await
+            .unwrap();
         let ended = read_frame(&mut browser).await.unwrap().unwrap();
         let ended: Value = serde_json::from_slice(&ended).unwrap();
         assert_eq!(ended["id"], json!(1));
-        assert_eq!(ended["end"]["code"], json!(tonic::Code::Unavailable as i32));
+        assert_eq!(
+            ended["error"]["code"],
+            json!(tonic::Code::Unavailable as i32)
+        );
         drop(browser);
         served.await.unwrap().unwrap();
     }
 
-    /// A call with no authority, as an extension written for framing 1
-    /// makes every call, ends saying the extension needs updating, and the
-    /// bridge stops, so that extension shows why its connection stopped.
+    /// An unknown or malformed operation answers with InvalidArgument and
+    /// keeps the bridge running.
     #[tokio::test]
-    async fn a_call_from_an_extension_for_framing_1_is_refused_and_the_bridge_stops() {
+    async fn an_unknown_op_answers_invalid_argument() {
         let dir = tempfile::tempdir().unwrap();
         let (mut browser, bridge) = tokio::io::duplex(64 * 1024);
         let (bridge_in, bridge_out) = tokio::io::split(bridge);
@@ -537,22 +807,92 @@ mod tests {
         };
         let served = tokio::spawn(serve(bridge_in, bridge_out, sockets));
         read_frame(&mut browser).await.unwrap().unwrap();
-        write_frame(
-            &mut browser,
-            &json!({"id": 1, "call": {"target": "installation", "method": "/amux.v1.InstallationService/ListProfiles", "body": ""}}),
-        )
-        .await
-        .unwrap();
+        write_frame(&mut browser, &json!({"id": 7, "op": "nope"}))
+            .await
+            .unwrap();
         let ended = read_frame(&mut browser).await.unwrap().unwrap();
         let ended: Value = serde_json::from_slice(&ended).unwrap();
+        assert_eq!(ended["id"], json!(7));
         assert_eq!(
-            ended,
-            json!({"id": 1, "end": {"code": tonic::Code::FailedPrecondition as i32, "message": OUTDATED, "details": ""}})
+            ended["error"]["code"],
+            json!(tonic::Code::InvalidArgument as i32)
         );
+        drop(browser);
         served.await.unwrap().unwrap();
-        assert!(
-            read_frame(&mut browser).await.unwrap().is_none(),
-            "the bridge stopped"
+    }
+
+    /// `unhex` decodes lowercase and uppercase hex and refuses odd lengths or
+    /// non-hex characters.
+    #[test]
+    fn unhex_round_trips_and_rejects_bad_input() {
+        assert_eq!(unhex("0a1bff").unwrap(), vec![0x0a, 0x1b, 0xff]);
+        assert_eq!(hex(&[0x0a, 0x1b, 0xff]), "0a1bff");
+        assert_eq!(
+            unhex("abc").unwrap_err().code(),
+            tonic::Code::InvalidArgument
         );
+        assert_eq!(
+            unhex("zz").unwrap_err().code(),
+            tonic::Code::InvalidArgument
+        );
+    }
+
+    /// `verdict_json` formats accepted and rejected SendInputResponse values.
+    #[test]
+    fn verdict_json_formats_accepted_and_rejected() {
+        assert_eq!(
+            verdict_json(wire::SendInputResponse {
+                of: Some(wire::send_input_response::Of::Accepted(wire::Accepted {
+                    queued: true,
+                })),
+            }),
+            json!({ "accepted": true, "queued": true })
+        );
+        assert_eq!(
+            verdict_json(wire::SendInputResponse {
+                of: Some(wire::send_input_response::Of::Rejected(wire::Rejected {
+                    refusal: wire::Refusal::NotQueued as i32,
+                    detail: Some("stopped".into()),
+                })),
+            }),
+            json!({ "accepted": false, "refusal": "REFUSAL_NOT_QUEUED", "detail": "stopped" })
+        );
+    }
+
+    /// A fleet whose rows exceed `max_bytes` splits across multiple `event`
+    /// frames, each strictly below the limit, with `more: true` on all but the
+    /// final frame.
+    #[test]
+    fn large_fleet_splits_across_bounded_event_frames() {
+        let agents: Vec<Value> = (0..30)
+            .map(|i| json!({ "agent": format!("{i:032x}"), "name": format!("agent-{i}") }))
+            .collect();
+        let folders: Vec<Value> = (0..10)
+            .map(|i| json!({ "path": format!("/repo/{i}"), "name": format!("repo-{i}") }))
+            .collect();
+        let frames = fleet_event_frames(4, true, "11", agents.clone(), folders.clone(), 600);
+        assert!(
+            frames.len() > 2,
+            "expected multiple frames: {}",
+            frames.len()
+        );
+        let mut joined_agents = Vec::new();
+        let mut joined_folders = Vec::new();
+        for (idx, frame) in frames.iter().enumerate() {
+            let size = serde_json::to_vec(frame).unwrap().len();
+            assert!(size <= 600, "frame {idx} exceeded budget: {size} bytes");
+            let is_last = idx + 1 == frames.len();
+            assert_eq!(frame["event"].get("more").is_some(), !is_last);
+            joined_agents.extend(frame["event"]["agents"].as_array().unwrap().iter().cloned());
+            joined_folders.extend(
+                frame["event"]["folders"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .cloned(),
+            );
+        }
+        assert_eq!(joined_agents, agents);
+        assert_eq!(joined_folders, folders);
     }
 }

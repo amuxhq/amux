@@ -176,9 +176,7 @@ crosses the bridge as JSON. The values are the view layer's rather than
 `highlight`'s so that `highlight` stays free of serialization and its names
 never collide with view values in the generated Swift. The functions are in
 `ui-code` rather than `ui-view` so that a client that draws no code links no
-tree-sitter: the browser extension builds `ui-view` to WebAssembly for its
-agent picker with no C compiler
-([browser](BROWSER.md#webassembly-is-optional)). `ui-code` depends on
+tree-sitter. `ui-code` depends on
 `ui-view`, never the reverse, and the clients that draw code (the terminal,
 the bridge and `shot`) depend on both.
 

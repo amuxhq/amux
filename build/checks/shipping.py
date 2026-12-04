@@ -93,7 +93,6 @@ class Product:
 
 PRODUCTS = {
     "the desktop binary": Product("//crates/amux:amux", "macos-shipping-release"),
-    "the browser extension's WebAssembly": Product("//crates/browser-core:browser-core", "wasm-shipping-wasm"),
     "the iPhone app's bridge": Product("//crates/app-ffi:app-ffi", "ios-shipping-release", phone=True),
     "the iPhone app's bridge in a driven build": Product(
         "//crates/app-ffi:app-ffi", "ios-sim-shipping-phone-dev", phone=True, allowed={"debug-tools"}

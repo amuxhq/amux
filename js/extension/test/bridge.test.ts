@@ -1,17 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { joinParts, toBase64 } from "../src/background/bridge.ts";
+import { toBase64 } from "../src/background/bridge.ts";
 
-describe("the bridge's parts", () => {
-  it("joins a message sent in parts into the bytes it was", () => {
-    const message = Uint8Array.from({ length: 1000 }, (_, n) => n % 251);
-    const parts = [message.subarray(0, 300), message.subarray(300, 700), message.subarray(700)].map(toBase64);
-    const joined = Uint8Array.from(atob(joinParts(parts)), (c) => c.charCodeAt(0));
-    expect(joined).toEqual(message);
-  });
-
-  it("leaves a message in one part as it is", () => {
-    expect(joinParts(["AAEC"])).toBe("AAEC");
-    expect(joinParts([""])).toBe("");
+describe("base64 encoding", () => {
+  it("encodes arbitrary bytes round-trip", () => {
+    const bytes = Uint8Array.from({ length: 1000 }, (_, n) => n % 251);
+    const decoded = Uint8Array.from(atob(toBase64(bytes)), (c) => c.charCodeAt(0));
+    expect(decoded).toEqual(bytes);
   });
 });
 
@@ -50,10 +44,9 @@ describe("the native port", () => {
     const ports = fakeChrome();
     const { Bridge } = await import("../src/background/bridge.ts");
     const bridge = new Bridge("sh.amux.browser");
-    const answered = bridge.unary("installation", "amux.local", "/amux.v1.InstallationService/ListProfiles", "");
-    ports[0]!.deliver({ id: 1, message: "" });
-    ports[0]!.deliver({ id: 1, end: { code: 0, message: "", details: "" } });
-    await answered;
+    const answered = bridge.request("listProfiles");
+    ports[0]!.deliver({ id: 1, ok: [] });
+    expect(await answered).toEqual([]);
     expect(ports[0]!.disconnected).toBe(true);
   });
 
@@ -63,10 +56,8 @@ describe("the native port", () => {
     const bridge = new Bridge("sh.amux.browser");
     bridge.hold(true);
     const cancel = bridge.stream(
-      "installation",
-      "amux.local",
-      "/amux.v1.InventoryService/SubscribeInventory",
-      "",
+      "subscribeFleet",
+      { profile: "ab01" },
       () => {},
       () => {},
     );
@@ -77,38 +68,33 @@ describe("the native port", () => {
     expect(ports[0]!.disconnected).toBe(true);
   });
 
-  it("sends every call at once with the authority it names", async () => {
+  it("sends high-level JSON operations directly", async () => {
     const ports = fakeChrome();
-    const { Bridge, NODE } = await import("../src/background/bridge.ts");
+    const { Bridge } = await import("../src/background/bridge.ts");
     const bridge = new Bridge("sh.amux.browser");
     bridge.hold(true);
+    void bridge.request("listProfiles");
     bridge.stream(
-      "installation",
-      NODE,
-      "/amux.v1.InstallationService/ListProfiles",
-      "",
-      () => {},
-      () => {},
-    );
-    bridge.stream(
-      "ab01",
-      "far",
-      "/amux.v1.AgentService/SendInput",
-      "AA==",
+      "subscribeFleet",
+      { profile: "ab01" },
       () => {},
       () => {},
     );
     expect(ports[0]!.sent).toEqual([
-      {
-        id: 1,
-        call: {
-          target: "installation",
-          method: "/amux.v1.InstallationService/ListProfiles",
-          body: "",
-          authority: NODE,
-        },
-      },
-      { id: 2, call: { target: "ab01", method: "/amux.v1.AgentService/SendInput", body: "AA==", authority: "far" } },
+      { id: 1, op: "listProfiles" },
+      { id: 2, op: "subscribeFleet", profile: "ab01" },
     ]);
+  });
+
+  it("rejects pending requests and disconnects when the host speaks an older framing", async () => {
+    const ports = fakeChrome();
+    const { Bridge, CallError } = await import("../src/background/bridge.ts");
+    const bridge = new Bridge("sh.amux.browser");
+    bridge.hold(true);
+    const pending = bridge.request("listProfiles");
+    ports[0]!.deliver({ hello: { version: "0.10.3", framing: 2 } });
+    await expect(pending).rejects.toBeInstanceOf(CallError);
+    expect(bridge.framing).toBe(2);
+    expect(ports[0]!.disconnected).toBe(true);
   });
 });

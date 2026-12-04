@@ -47,7 +47,6 @@ CRATES = [
     "crates/ui-runtime",
     "crates/tui",
     "crates/app-runtime",
-    "crates/browser-core",
 ]
 
 # The Apple apps, whose Swift is searched too.

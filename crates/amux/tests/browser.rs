@@ -1,9 +1,9 @@
 //! `amux internal browser` against a real daemon, as the browser extension
-//! drives it: the profiles from the front door, a screenshot stored with an
-//! agent, a page review sent to it, and the review read back from its chat;
-//! and a call's authority passed to the router behind the socket. A call
-//! carried to a paired host through the bridge is the testnet's analytics
-//! story, which has the pair.
+//! drives it: the profiles from the front door, the live fleet stream, a
+//! screenshot stored with an agent, a page review sent to it, and the review
+//! read back from its chat; and a call addressed to an unknown host routed
+//! through the carrier. A call carried to a paired host through the bridge is
+//! the testnet's analytics story, which has the pair.
 
 #![cfg(not(windows))] // out of scope on Windows: the browser extension's native host
 
@@ -11,7 +11,7 @@ use std::process::Stdio;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use prost::Message as _;
+use client::{Installation, Surface};
 use provider_fakes::Step;
 use serde_json::{Value, json};
 use support::created_id;
@@ -69,68 +69,23 @@ impl Bridge {
             .expect("the bridge answers")
     }
 
-    /// Makes a call and gathers its messages, joining parts, until it ends.
-    async fn call(
-        &mut self,
-        target: &str,
-        authority: &str,
-        method: &str,
-        request: impl prost::Message,
-    ) -> Result<Vec<Vec<u8>>, Value> {
+    /// Sends one unary op and returns its `ok` value or `error` payload.
+    async fn request(&mut self, mut body: Value) -> Result<Value, Value> {
         let id = self.next;
         self.next += 1;
-        let call = json!({
-            "target": target,
-            "method": method,
-            "body": STANDARD.encode(request.encode_to_vec()),
-            "authority": authority,
-        });
-        self.send(&json!({ "id": id, "call": call })).await;
-        let mut messages = Vec::new();
-        let mut part = Vec::new();
-        loop {
-            let frame = self.read().await;
-            assert_eq!(frame["id"], json!(id));
-            if let Some(end) = frame.get("end") {
-                return match end["code"].as_i64() {
-                    Some(0) => Ok(messages),
-                    _ => Err(end.clone()),
-                };
-            }
-            part.extend(STANDARD.decode(frame["message"].as_str().unwrap()).unwrap());
-            if frame.get("more").is_none() {
-                messages.push(std::mem::take(&mut part));
-            }
+        body["id"] = json!(id);
+        self.send(&body).await;
+        let frame = self.read().await;
+        assert_eq!(frame["id"], json!(id), "{frame}");
+        if let Some(ok) = frame.get("ok") {
+            Ok(ok.clone())
+        } else if let Some(error) = frame.get("error") {
+            Err(error.clone())
+        } else {
+            panic!("unexpected unary answer: {frame}");
         }
     }
-
-    async fn unary<T: prost::Message + Default>(
-        &mut self,
-        target: &str,
-        method: &str,
-        request: impl prost::Message,
-    ) -> T {
-        self.unary_to(target, NODE, method, request).await
-    }
-
-    async fn unary_to<T: prost::Message + Default>(
-        &mut self,
-        target: &str,
-        authority: &str,
-        method: &str,
-        request: impl prost::Message,
-    ) -> T {
-        let messages = self
-            .call(target, authority, method, request)
-            .await
-            .unwrap_or_else(|end| panic!("{method} ended {end}"));
-        assert_eq!(messages.len(), 1, "{method} answers once");
-        T::decode(messages[0].as_slice()).unwrap()
-    }
 }
-
-/// The authority of a call the node behind the bridge's socket answers.
-const NODE: &str = "amux.local";
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
@@ -162,52 +117,88 @@ async fn the_extension_sends_a_page_review_through_the_bridge() {
         ])
         .await;
     let agent = created_id(&created);
+    let agent_hex = hex(&agent);
 
     let mut bridge = Bridge::start(&desk);
     let hello = bridge.read().await;
     assert_eq!(hello["hello"]["version"], json!(node::version()));
-    assert_eq!(hello["hello"]["framing"], json!(2));
+    assert_eq!(hello["hello"]["framing"], json!(3));
 
-    let profiles: wire::ListProfilesResponse = bridge
-        .unary(
-            "installation",
-            "/amux.v1.InstallationService/ListProfiles",
-            wire::ListProfilesRequest {},
-        )
+    let profiles = bridge
+        .request(json!({ "op": "listProfiles" }))
+        .await
+        .unwrap();
+    let profile = profiles[0]["id"].as_str().unwrap().to_owned();
+
+    // Subscribe to the fleet: the first event carries localHost, agents, and
+    // folders once caught up.
+    let stream_id = bridge.next;
+    bridge.next += 1;
+    bridge
+        .send(&json!({ "id": stream_id, "op": "subscribeFleet", "profile": profile }))
         .await;
-    let profile = hex(&profiles.profiles[0].id);
+    let first = bridge.read().await;
+    assert_eq!(first["id"], json!(stream_id), "{first}");
+    let event = &first["event"];
+    assert_eq!(event["caughtUp"], json!(true), "{first}");
+    let local_host = event["localHost"].as_str().unwrap().to_owned();
+    assert!(!local_host.is_empty(), "localHost populated: {first}");
+    assert!(
+        event["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["agent"] == json!(agent_hex) && row["name"] == json!("site")),
+        "the created agent appears in the fleet snapshot: {first}"
+    );
+    bridge
+        .send(&json!({ "id": stream_id, "cancel": true }))
+        .await;
+    loop {
+        let frame = bridge.read().await;
+        if frame["id"] == json!(stream_id)
+            && let Some(end) = frame.get("end")
+        {
+            assert_eq!(
+                end["code"],
+                json!(1),
+                "a cancelled stream ends cancelled: {frame}"
+            );
+            break;
+        }
+    }
 
-    // A screenshot larger than gRPC's default 4 MiB message, to come back in
-    // parts.
+    // A screenshot larger than gRPC's default 4 MiB message goes in through
+    // putBlob and lands intact on the daemon.
     let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
     png.extend((0..5_000_000u32).map(|n| (n % 251) as u8));
-    let stored: wire::PutBlobResponse = bridge
-        .unary(
-            &profile,
-            "/amux.v1.AgentService/PutBlob",
-            wire::PutBlobRequest {
-                agent_id: agent.clone(),
-                name: "region-1.png".into(),
-                mime: "image/png".into(),
-                bytes: png.clone(),
-            },
-        )
-        .await;
-    let image = stored.blob.expect("a stored blob");
-    let fetched: wire::GetBlobResponse = bridge
-        .unary(
-            &profile,
-            "/amux.v1.SessionService/GetBlob",
-            wire::GetBlobRequest {
-                agent_id: agent.clone(),
-                hash: image.hash.clone(),
-            },
-        )
-        .await;
-    assert_eq!(
-        fetched.bytes, png,
-        "the blob comes back whole from its parts"
-    );
+    let stored = bridge
+        .request(json!({
+            "op": "putBlob",
+            "profile": profile,
+            "host": local_host,
+            "agent": agent_hex,
+            "name": "region-1.png",
+            "mime": "image/png",
+            "bytes": STANDARD.encode(&png),
+        }))
+        .await
+        .unwrap();
+    let image: wire::BlobRef = serde_json::from_value(stored).unwrap();
+    assert_eq!(image.name, "region-1.png");
+
+    // Verify via the client library that the 5 MB blob is stored intact.
+    let door = Installation::connect(&desk.socket, Surface::Terminal)
+        .await
+        .unwrap();
+    let profile_row = door.list_profiles().await.unwrap().remove(0);
+    let client = door.open_profile(&profile_row).await.unwrap();
+    let fetched = client
+        .sessions()
+        .get_blob(&agent, &image.hash)
+        .await
+        .unwrap();
+    assert_eq!(fetched, png, "the 5 MB blob is stored intact");
 
     let review = wire::PageReview {
         url: "http://localhost:5173/pricing".into(),
@@ -234,48 +225,31 @@ async fn the_extension_sends_a_page_review_through_the_bridge() {
             },
         ],
     };
-    let input = wire::Input::new(
-        uuid::Uuid::new_v4().as_bytes().to_vec(),
-        wire::ClaudeInput {
-            of: Some(wire::claude_input::Of::Prompt(wire::PromptInput {
-                text: "Fix these \u{FFFC}".into(),
-                attachments: vec![wire::Attachment {
-                    of: Some(wire::attachment::Of::Page(review.clone())),
-                    ..Default::default()
-                }],
-            })),
-        },
-    );
-    let verdict: wire::SendInputResponse = bridge
-        .unary(
-            &profile,
-            "/amux.v1.AgentService/SendInput",
-            wire::SendInputRequest {
-                agent_id: agent.clone(),
-                input: Some(input),
-            },
-        )
-        .await;
-    assert!(
-        matches!(verdict.of, Some(wire::send_input_response::Of::Accepted(_))),
-        "the review was accepted: {verdict:?}"
+    let verdict = bridge
+        .request(json!({
+            "op": "sendPrompt",
+            "profile": profile,
+            "host": local_host,
+            "agent": agent_hex,
+            "text": "Fix these \u{FFFC}",
+            "pages": [review],
+            "texts": [],
+        }))
+        .await
+        .unwrap();
+    assert_eq!(
+        verdict["accepted"],
+        json!(true),
+        "the review was accepted: {verdict}"
     );
 
     let deadline = tokio::time::Instant::now() + support::PATIENCE;
     let sent = loop {
-        let listed: wire::ListEntriesResponse = bridge
-            .unary(
-                &profile,
-                "/amux.v1.SessionService/ListEntries",
-                wire::ListEntriesRequest {
-                    agent_id: agent.clone(),
-                    before_order: None,
-                    page_size: 50,
-                },
-            )
-            .await;
-        // The prompt opens a turn: an item of the running turn, or one a
-        // finished turn shows.
+        let listed = client
+            .sessions()
+            .list_entries(&agent, None, 50)
+            .await
+            .unwrap();
         if let Some(item) = listed
             .entries
             .into_iter()
@@ -302,44 +276,19 @@ async fn the_extension_sends_a_page_review_through_the_bridge() {
         }]
     );
 
-    // Named by its own id as the authority, the desk's node answers as it
-    // does a call to `amux.local`: the router carries only another host's.
-    let identity: wire::GetDeviceIdentityResponse = bridge
-        .unary(
-            &profile,
-            "/amux.v1.ProfileAdminService/GetDeviceIdentity",
-            wire::GetDeviceIdentityRequest {},
-        )
-        .await;
-    let own = uuid::Uuid::from_slice(&identity.identity.unwrap().host_id).unwrap();
-    let addressed: wire::PutBlobResponse = bridge
-        .unary_to(
-            &profile,
-            &wire::authority(&own),
-            "/amux.v1.AgentService/PutBlob",
-            wire::PutBlobRequest {
-                agent_id: agent.clone(),
-                name: "region-2.png".into(),
-                mime: "image/png".into(),
-                bytes: b"\x89PNG\r\n\x1a\nsmall".to_vec(),
-            },
-        )
-        .await;
-    assert_eq!(addressed.blob.expect("a stored blob").name, "region-2.png");
-
-    // Named by a host it does not know, the call goes to the carrier, which
-    // says the host cannot be reached: the bridge passed the authority on.
-    let stranger = wire::authority(&uuid::Uuid::new_v4());
+    // Addressed to a host the node does not know, putBlob goes to the carrier,
+    // which says the host cannot be reached.
+    let stranger = hex(uuid::Uuid::new_v4().as_bytes());
     let carried = bridge
-        .call(
-            &profile,
-            &stranger,
-            "/amux.v1.AgentService/SendInput",
-            wire::SendInputRequest {
-                agent_id: agent.clone(),
-                input: None,
-            },
-        )
+        .request(json!({
+            "op": "putBlob",
+            "profile": profile,
+            "host": stranger,
+            "agent": agent_hex,
+            "name": "x.png",
+            "mime": "image/png",
+            "bytes": STANDARD.encode(b"\x89PNG\r\n\x1a\nsmall"),
+        }))
         .await
         .expect_err("no host to carry it to");
     assert_eq!(
@@ -347,49 +296,23 @@ async fn the_extension_sends_a_page_review_through_the_bridge() {
         json!(tonic::Code::FailedPrecondition as i32),
         "{carried}"
     );
+
+    // An invalid host id (not 16 bytes) is refused with InvalidArgument.
     let refused = bridge
-        .call(
-            &profile,
-            "not an authority",
-            "/amux.v1.AgentService/SendInput",
-            wire::SendInputRequest::default(),
-        )
+        .request(json!({
+            "op": "putBlob",
+            "profile": profile,
+            "host": "deadbeef",
+            "agent": agent_hex,
+            "name": "x.png",
+            "mime": "image/png",
+            "bytes": STANDARD.encode(b"hi"),
+        }))
         .await
-        .expect_err("not an authority");
+        .expect_err("not a 16-byte host id");
     assert_eq!(
         refused["code"],
         json!(tonic::Code::InvalidArgument as i32),
         "{refused}"
     );
-
-    // A stream is cancelled by its id, and ends.
-    let id = bridge.next;
-    bridge.next += 1;
-    bridge
-        .send(&json!({
-            "id": id,
-            "call": {
-                "target": profile,
-                "method": "/amux.v1.InventoryService/SubscribeInventory",
-                "body": STANDARD.encode(wire::SubscribeInventoryRequest::default().encode_to_vec()),
-                "authority": NODE,
-            },
-        }))
-        .await;
-    let first = bridge.read().await;
-    assert_eq!(first["id"], json!(id));
-    assert!(first.get("message").is_some(), "the fleet streams: {first}");
-    bridge.send(&json!({"id": id, "cancel": true})).await;
-    loop {
-        let frame = bridge.read().await;
-        assert_eq!(frame["id"], json!(id));
-        if let Some(end) = frame.get("end") {
-            assert_eq!(
-                end["code"],
-                json!(1),
-                "a cancelled stream ends cancelled: {frame}"
-            );
-            break;
-        }
-    }
 }

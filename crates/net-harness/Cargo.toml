@@ -47,7 +47,6 @@ zstd = { workspace = true }
 [dev-dependencies]
 analytics = { workspace = true }
 app-runtime = { workspace = true }
-base64 = { workspace = true }
 interpret = { workspace = true, features = ["testkind"] }
 ui-runtime = { workspace = true }
 ui-state = { workspace = true }

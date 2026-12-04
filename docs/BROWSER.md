@@ -18,8 +18,6 @@ The pieces:
 - [`js/extension`](../js/extension/): the Chrome extension. A service worker,
   a content script that hosts the overlay in a tab, a script in the page's own
   world that reads source hints, and the side panel.
-- [`crates/browser-core`](../crates/browser-core/src/lib.rs): the client
-  crates the extension runs as WebAssembly.
 - [`amux internal browser`](../crates/amux/src/browser.rs): the bridge a
   browser starts, and [its registration](../crates/amux/src/browser_host.rs).
 - The `page` attachment kind in [`records.proto`](../proto/amux/v1/records.proto),
@@ -83,34 +81,21 @@ remain.
 
 Chrome starts a native messaging host by a manifest file and exchanges JSON
 with it over stdio, each message a 4-byte length in native byte order. The
-host is `amux internal browser`, a byte forwarder: the extension names a target
-(`installation` for the front door, or a profile's id in hex), a gRPC method
-and the encoded request; the bridge makes the call on that socket and streams
-the response messages back. It decodes nothing and has no per-method code. A
-browser refuses a message over 1 MB to an extension, so a response message
-larger than 512 KiB goes in parts the extension joins. Every call carries the
-surface header `browser`.
+host is `amux internal browser`: the extension sends five high-level JSON
+operations (`listProfiles`, `subscribeFleet`, `createAgent`, `putBlob`, and
+`sendPrompt`, plus `cancel`), and `amux internal browser` makes the typed
+`amux.v1` client calls (`client::Client` with `Surface::Browser`) and runs
+`ui-state` / `ui-view`'s fleet projection directly in Rust. The extension
+ships pure JavaScript/TypeScript with zero WebAssembly.
 
-**Addressing a host.** Every call names an `authority`, the host it is
-for, as every client addresses a host service: the host's id in its one
-written form (lowercase, hyphenated), which browser-core's `authority` op
-gives, or `amux.local` for the node behind the target's socket. A call
-without one comes from an extension written for an earlier framing: the
-bridge ends it with "failed precondition", saying the extension needs
-updating, and stops, so nothing of it reaches the node. The bridge makes
-each call with its authority on the target's socket,
-on a channel of its own (a channel writes its own authority over every
-request's, so the bridge keeps one per target and authority), and the router
-behind the socket decides: another host's id is carried to that host over
-the link, anything else is answered by the node. The bridge does not read
-what the authority names; text that no HTTP request could carry as one ends
-the call "invalid argument". The extension names the owning host on every act
-on an agent (creating it, storing a screenshot, sending the review) and
-`amux.local` on reads of its own node (profiles, the device's identity, the
-fleet).
+**Addressing a host.** Every operation on an agent (`putBlob`, `sendPrompt`)
+names the agent's owning `host` id in hex, and `createAgent` runs on the
+profile's own host. `amux internal browser` uses `client::Client` to address
+each call to that host (`wire::authority`), so the profile's node carries
+calls for a paired host over the link and answers calls for itself locally.
 
-**Counting.** The node reads the surface header into the caller, and a call
-it carries reaches the owner as a person on the browser at this host. So the
+**Counting.** Every call carries the `browser` surface header, and a call the
+node carries reaches the owner as a person on the browser at this host. So the
 browser opening is counted on the node it is attached to (`client_opened`,
 when it opens a profile's fleet), and a page review is counted once, on the
 host that owns the agent (`page_review_sent`, with the prompt counted as
@@ -120,31 +105,17 @@ from here or from the paired host), and not on the node that carried it.
 manifest runs it long after the build that wrote the manifest, for an
 extension at another version: its name and its arguments (a browser passes
 the extension's origin, and on Windows a window handle) keep working. The
-command-line test in `crates/amux/src/main.rs` parses it. Everything the
-extension and amux say inside the framing is `amux.v1`. The bridge's greeting
-names the revision of the framing it speaks (`framing`), so an extension can
-tell what an amux understands without reading meaning into amux's version:
+command-line test in `crates/amux/src/main.rs` parses it. The bridge's
+greeting names the revision of the framing it speaks (`framing`), so an
+extension can tell what an amux understands without reading meaning into
+amux's version:
 
 | Framing | Says |
 |---|---|
-| 1 | Calls by target, method and body; parts; cancelling. |
-| 2 | As 1, and every call names its `authority`: a host's id, or `amux.local` for the node behind the socket. |
+| 3 | High-level JSON operations (`listProfiles`, `subscribeFleet`, `createAgent`, `putBlob`, `sendPrompt`, `cancel`). |
 
-Framing 2 is the one revision that did not only add. A bridge speaking it
-answers a call with no `authority`, which only an extension written for
-framing 1 makes, with "failed precondition" saying the extension needs
-updating, and then stops; that extension shows the words as why its
-connection to amux stopped. An extension that hears a framing older than its
-own says amux needs installing or updating, as it does when amux is missing.
-
-The calls inside the framing are `amux.v1`, deployed together with every host
-and app, which the extension cannot be: it updates through the Chrome Web
-Store's review, on the store's schedule. When the calls the extension makes
-move without the framing changing, the published extension stops working
-against the new amux until its update is approved, and an extension built for
-the new calls against an older amux gets "unimplemented". In both cases it
-lists the profiles and then shows no agents and no folders, so it has nowhere
-to send a review and sends nothing to the wrong place.
+An extension that hears a framing older than its own says amux needs
+installing or updating, as it does when amux is missing.
 
 **Registration.** The supervisor writes, when it starts, a host manifest into
 the `NativeMessagingHosts` folder of each Chromium browser installed (Chrome,
@@ -213,29 +184,10 @@ component library: a library would bring React, a CSS framework and a build
 step for six controls, and the overlay, which shares their look, must stay free
 of any framework for the apps that will inject it.
 
-## WebAssembly is optional
-
-The extension compiles the pure client crates (`wire`, `ui-state`, `ui-view`,
-`attachments`, `preview`) to WebAssembly because they happen to be pure, so the
-fleet model, the rows the picker draws and every `amux.v1` encoding are the same
-code the other clients run, and ship with the extension at its own version. Code
-highlighting is not among them: it is tree-sitter and its grammars, which are C,
-and lives in `ui-code` beside `ui-view`; the extension draws no code and does
-not link it. So the WebAssembly is Rust alone, built without a C compiler, and
-it imports nothing: `core.ts` instantiates it with no imports, so a dependency
-that reaches for the browser's JavaScript (randomness, say) stops it loading.
-Staying compatible with WebAssembly is **not** a constraint on those crates. If
-a change to a shared crate breaks the WebAssembly build, the change wins, and
-the extension does in TypeScript what it lost: decoding the fleet for the picker
-and encoding its few requests. Glue for WebAssembly lives only in
-`browser-core`, whose one export takes and answers JSON; shared crates take no
-WebAssembly-specific shims or `cfg`s. The WebAssembly build runs in the
-browser's own recipes and CI job, never in `just premerge`.
-
 ## Building and testing
 
 ```sh
-just browser build          # browser-core as WebAssembly, then js/extension/dist
+just browser build          # js/extension/dist
 just browser build --dev    # js/extension/dist-dev, the copy a development tree loads
 just browser test           # Biome, types, unit tests, and the end-to-end test
 just browser tour           # screenshots of every surface, light and dark
@@ -258,8 +210,8 @@ never reaches an installed amux; the installed extension's host is left alone.
 The checks and tests are Buck2 tests ([`js/BUCK`](../js/BUCK)), so each
 runs again only when a file it reads changes: `//js:biome`, `//js:types`,
 `//js:unit` and `//js:e2e`, over the npm packages `//js:node_modules`
-installs from the lockfile, and the extension `//js:dist-dev` builds around
-browser-core's WebAssembly (`//js:dist` is the store's build). They run on
+installs from the lockfile, and the extension `//js:dist-dev` (`//js:dist` is
+the store's build). They run on
 the Linux build host when it is in reach ([Building](BUILD.md#linux-builds-and-the-build-host)),
 and otherwise on the Mac, except the end-to-end test, which needs the Linux
 toolchain's Chromium: with no Linux worker in reach it is skipped, and `just

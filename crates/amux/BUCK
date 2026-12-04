@@ -1,22 +1,8 @@
-load("//build:rust.bzl", "amux_rust_binary", "amux_rust_test", "cargo_deps")
+load("//build:rust.bzl", "amux_rust_binary", "amux_rust_test", "cargo_deps", "cargo_dev_deps")
 
 DEPS = cargo_deps()
 
-TEST_DEPS = [
-    "//crates/exe-resource:exe-resource",
-    "//crates/source-tree:source-tree",
-    "//crates/journal:journal",
-    "//crates/patience:patience",
-    "//crates/provider-fakes:provider-fakes",
-    "//crates/release:release",
-    "//third-party/rust:http-body-util",
-    "//third-party/rust:hyper",
-    "//third-party/rust:prost",
-    "//third-party/rust:rcgen",
-    "//third-party/rust:ring",
-    "//third-party/rust:tempfile",
-    "//third-party/rust:vt100",
-] + select({"DEFAULT": ["//third-party/rust:libc", "//third-party/rust:portable-pty"], "prelude//os:windows": [], "prelude//os:none": []})
+TEST_DEPS = cargo_dev_deps()
 
 amux_rust_binary(
     name = "amux",

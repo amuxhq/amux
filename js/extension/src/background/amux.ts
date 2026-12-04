@@ -1,7 +1,6 @@
 // amux as the extension sees it: the profiles, each profile's fleet kept
-// from its inventory stream, and sending a page review to an agent. This is
-// the part the drivers play in the other clients; browser-core does every
-// encoding and decoding.
+// from `subscribeFleet`, and sending a page review to an agent through
+// `amux internal browser`'s high-level JSON operations.
 
 import {
   type AgentChoice,
@@ -11,14 +10,24 @@ import {
   type PendingReview,
   type Reach,
 } from "../shared/messages.ts";
-import { Bridge, CallError, FRAMING, NODE, UNAVAILABLE } from "./bridge.ts";
-import { core } from "./core.ts";
+import { Bridge, CallError, FRAMING, toBase64, UNAVAILABLE } from "./bridge.ts";
+
+interface FleetSnapshot {
+  caughtUp: boolean;
+  localHost: string;
+  agents: AgentChoice[];
+  folders: Folder[];
+  more?: boolean;
+}
 
 interface Profile {
   id: string;
   label: string;
   localHost: string;
-  fleet: number;
+  agents: AgentChoice[];
+  folders: Folder[];
+  pendingAgents: AgentChoice[];
+  pendingFolders: Folder[];
   cancel: () => void;
 }
 
@@ -41,7 +50,6 @@ function randomHex(bytes: number): string {
 export class Amux {
   readonly bridge: Bridge;
   private profiles = new Map<string, Profile>();
-  private folders: Folder[] = [];
   private watching = false;
   private retries = 0;
   private retry: ReturnType<typeof setTimeout> | null = null;
@@ -98,7 +106,6 @@ export class Amux {
     this.retry = null;
     for (const profile of this.profiles.values()) {
       profile.cancel();
-      void core({ op: "fleetDrop", fleet: profile.fleet });
     }
     this.profiles.clear();
   }
@@ -117,8 +124,7 @@ export class Amux {
     if (!this.watching) return;
     let listed: Array<{ id: string; label: string }>;
     try {
-      const message = await this.bridge.unary("installation", NODE, "/amux.v1.InstallationService/ListProfiles", "");
-      listed = await core({ op: "profiles", message });
+      listed = await this.bridge.request<Array<{ id: string; label: string }>>("listProfiles");
       this.daemon = "answering";
     } catch (error) {
       if (error instanceof CallError && error.end.code === UNAVAILABLE && this.bridge.version) {
@@ -135,38 +141,46 @@ export class Amux {
     for (const [id, profile] of this.profiles) {
       if (!wanted.has(id)) {
         profile.cancel();
-        void core({ op: "fleetDrop", fleet: profile.fleet });
         this.profiles.delete(id);
       }
     }
     for (const { id, label } of listed) {
-      if (!this.profiles.has(id)) await this.subscribe(id, label);
+      if (!this.profiles.has(id)) this.subscribe(id, label);
     }
-    await this.loadFolders();
     this.changed();
   }
 
-  private async subscribe(id: string, label: string) {
-    // Without it every agent reads as another host's; the picker still works.
-    const localHost = await this.localHost(id);
-    const fleet = await core<number>({ op: "fleetNew" });
-    const profile: Profile = { id, label: label || "amux", localHost, fleet, cancel: () => {} };
-    this.profiles.set(id, profile);
-    profile.cancel = this.bridge.stream(
+  private subscribe(id: string, label: string) {
+    const profile: Profile = {
       id,
-      NODE,
-      "/amux.v1.InventoryService/SubscribeInventory",
-      "",
-      (message) => {
-        void core({ op: "fleetApply", fleet, message })
-          .then(() => this.loadFolders())
-          .then(() => this.changed());
+      label: label || "amux",
+      localHost: "",
+      agents: [],
+      folders: [],
+      pendingAgents: [],
+      pendingFolders: [],
+      cancel: () => {},
+    };
+    this.profiles.set(id, profile);
+    profile.cancel = this.bridge.stream<FleetSnapshot>(
+      "subscribeFleet",
+      { profile: id },
+      (snapshot) => {
+        if (this.profiles.get(id) !== profile) return;
+        profile.pendingAgents.push(...snapshot.agents);
+        profile.pendingFolders.push(...snapshot.folders);
+        if (snapshot.more) return;
+        profile.localHost = snapshot.localHost;
+        profile.agents = profile.pendingAgents;
+        profile.folders = profile.pendingFolders;
+        profile.pendingAgents = [];
+        profile.pendingFolders = [];
+        this.changed();
       },
       () => {
         // The stream ended: start the fleet again from a fresh listing.
         if (this.profiles.get(id) === profile) {
           this.profiles.delete(id);
-          void core({ op: "fleetDrop", fleet });
         }
         this.changed();
         this.again();
@@ -174,40 +188,18 @@ export class Amux {
     );
   }
 
-  /** The folders each profile's own host offers, as its inventory entry says them. */
-  private async loadFolders() {
+  folderList(): Folder[] {
     const folders: Folder[] = [];
     for (const profile of this.profiles.values()) {
-      try {
-        const offered = await core<{ path: string; name: string }[]>({
-          op: "folders",
-          fleet: profile.fleet,
-          localHost: profile.localHost,
-        });
-        for (const folder of offered) {
-          folders.push({ profile: profile.id, path: folder.path, name: folder.name });
-        }
-      } catch {
-        // A fleet dropped meanwhile offers none.
-      }
+      folders.push(...profile.folders);
     }
-    this.folders = folders;
-  }
-
-  folderList(): Folder[] {
-    return this.folders;
+    return folders;
   }
 
   async agents(): Promise<AgentChoice[]> {
     const all: AgentChoice[] = [];
     for (const profile of this.profiles.values()) {
-      const choices = await core<AgentChoice[]>({
-        op: "picker",
-        fleet: profile.fleet,
-        localHost: profile.localHost,
-        profile: profile.id,
-      });
-      all.push(...choices);
+      all.push(...profile.agents);
     }
     return all;
   }
@@ -231,27 +223,19 @@ export class Amux {
     let host: string;
     let agent: string;
     if (destination.kind === "new") {
-      if (!profile.localHost) profile.localHost = await this.localHost(profile.id);
-      if (!profile.localHost) throw new Error("amux did not say which computer this is. Try again.");
-      host = profile.localHost;
-      agent = randomHex(16);
-      const request = await core<string>({
-        op: "createAgent",
-        fleet: profile.fleet,
-        localHost: host,
-        agent,
+      const made = await this.bridge.request<{ host: string; agent: string }>("createAgent", {
+        profile: profile.id,
         cwd: destination.cwd,
+        agent: randomHex(16),
       });
-      await this.bridge.unary(profile.id, await this.authority(host), "/amux.v1.AgentService/CreateAgent", request);
+      host = made.host;
+      agent = made.agent;
       created({ kind: "agent", profile: profile.id, host, agent });
       await this.until(profile, host, agent);
     } else {
       host = destination.host;
       agent = destination.agent;
     }
-    // Every act on the agent goes to the host that owns it, which may be a
-    // paired one the profile's node carries the call to.
-    const authority = await this.authority(host);
 
     const pages = [];
     for (const page of byPage(review.comments)) {
@@ -259,27 +243,21 @@ export class Amux {
       for (const [index, comment] of page.comments.entries()) {
         // Named by its pin's number on its page.
         const name = `region-${index + 1}.png`;
-        comments.push(await this.anchored(profile.id, authority, agent, comment, images.get(comment.id), name));
+        comments.push(await this.anchored(profile.id, host, agent, comment, images.get(comment.id), name));
       }
       pages.push({ url: page.url, title: page.title, comments });
     }
     const placeholders = "￼".repeat(pages.length + review.snippets.length);
     const words = message.trim();
     const text = words ? `${words}\n\n${placeholders}` : placeholders;
-    const request = await core<string>({
-      op: "sendPrompt",
-      fleet: profile.fleet,
+    const verdict = await this.bridge.request<{ accepted: boolean; refusal?: string; detail?: string }>("sendPrompt", {
+      profile: profile.id,
       host,
       agent,
       inputId: randomHex(16),
       text,
       pages,
       texts: review.snippets.map(({ name, text }) => ({ name, text })),
-    });
-    const answer = await this.bridge.unary(profile.id, authority, "/amux.v1.AgentService/SendInput", request);
-    const verdict = await core<{ accepted: boolean; refusal?: string; detail?: string }>({
-      op: "verdict",
-      message: answer,
     });
     if (!verdict.accepted) {
       throw new Error(verdict.detail || `The agent did not take it (${verdict.refusal ?? "refused"}).`);
@@ -291,7 +269,7 @@ export class Amux {
   /** A comment as the wire carries it, its screenshot stored with the agent first. */
   private async anchored(
     profile: string,
-    authority: string,
+    host: string,
     agent: string,
     comment: PendingReview["comments"][number],
     shot: Image | undefined,
@@ -299,50 +277,25 @@ export class Amux {
   ) {
     let image = null;
     if (shot) {
-      const request = await core<string>({
-        op: "putBlob",
+      image = await this.bridge.request("putBlob", {
+        profile,
+        host,
         agent,
         name,
         mime: "image/png",
         bytes: toBase64(shot.png),
       });
-      const stored = await this.bridge.unary(profile, authority, "/amux.v1.AgentService/PutBlob", request);
-      image = await core({ op: "blob", message: stored });
     }
     return { text: comment.text, element: comment.element, quote: comment.quote, image };
-  }
-
-  /** The authority a call to `host` (an id in hex) is made with. */
-  private async authority(host: string): Promise<string> {
-    return core<string>({ op: "authority", host });
-  }
-
-  /** This machine's host id in a profile, or empty when amux does not say. */
-  private async localHost(profile: string): Promise<string> {
-    try {
-      const message = await this.bridge.unary(profile, NODE, "/amux.v1.ProfileAdminService/GetDeviceIdentity", "");
-      return (await core<{ hostId: string }>({ op: "deviceIdentity", message })).hostId;
-    } catch {
-      return "";
-    }
   }
 
   /** Waits for a new agent to appear in its profile's fleet. */
   private async until(profile: Profile, host: string, agent: string) {
     const deadline = Date.now() + NEW_AGENT_PATIENCE_MS;
     while (Date.now() < deadline) {
-      const kind = await core<string | null>({ op: "agentKind", fleet: profile.fleet, host, agent });
-      if (kind) return;
+      if (profile.agents.some((choice) => choice.host === host && choice.agent === agent)) return;
       await new Promise((done) => setTimeout(done, 100));
     }
     throw new Error("The new agent did not start in time.");
   }
-}
-
-function toBase64(bytes: Uint8Array): string {
-  let binary = "";
-  for (let at = 0; at < bytes.length; at += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
-  }
-  return btoa(binary);
 }

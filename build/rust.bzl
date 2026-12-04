@@ -375,7 +375,7 @@ def _cargo() -> dict:
 # terms: whether most platforms meet the condition, and the ones that are
 # the exception. A manifest that writes a condition not listed here fails
 # to load until it is added.
-_NOT_UNIX = ["prelude//os:windows", "prelude//os:none"]
+_NOT_UNIX = ["prelude//os:windows"]
 _PHONES = ["prelude//os:iphoneos", "prelude//os:android"]
 _WHEN = {
     "cfg(unix)": (True, _NOT_UNIX),

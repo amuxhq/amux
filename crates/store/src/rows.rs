@@ -1334,13 +1334,33 @@ impl Rows<'_> {
     }
 
     /// The lowest and highest order of the items stamped with `turn`.
+    ///
+    /// Uses two `ORDER BY position ... LIMIT 1` subqueries so SQLite resolves
+    /// each endpoint with a single seek on `items_by_turn` (`O(log N)`) rather
+    /// than scanning every item in the turn to compute `MIN`/`MAX`/`COUNT(*)`.
     pub(crate) fn turn_span(
         &self,
         agent: &AgentKey,
         turn: u64,
     ) -> Result<Option<(u64, u64)>, StoreError> {
-        let (lowest, highest, count) = self.turn_held(agent, turn)?;
-        Ok((count > 0).then_some((lowest, highest)))
+        let span: (Option<i64>, Option<i64>) = self
+            .conn
+            .prepare_cached(
+                "SELECT \
+                 (SELECT position FROM items \
+                  WHERE origin_host = ?1 AND agent_id = ?2 AND turn = ?3 \
+                  ORDER BY position ASC LIMIT 1), \
+                 (SELECT position FROM items \
+                  WHERE origin_host = ?1 AND agent_id = ?2 AND turn = ?3 \
+                  ORDER BY position DESC LIMIT 1)",
+            )?
+            .query_row(params![agent.host, agent.agent, signed(turn)], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })?;
+        Ok(match span {
+            (Some(lowest), Some(highest)) => Some((lowest as u64, highest as u64)),
+            _ => None,
+        })
     }
 
     /// The lowest and highest order of the items held stamped with

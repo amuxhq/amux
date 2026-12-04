@@ -913,6 +913,7 @@ name = "core-ring"
 version = "0.1.0"
 dependencies = [
  "journal",
+ "postcard",
  "serde",
  "serde_json",
  "tempfile",

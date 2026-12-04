@@ -385,6 +385,7 @@ CRATES = {
         "deps": [
             "//crates/journal:journal",
             "//crates/wire:wire",
+            "//third-party/rust:postcard",
             "//third-party/rust:serde",
             "//third-party/rust:serde_json",
             "//third-party/rust:uuid"

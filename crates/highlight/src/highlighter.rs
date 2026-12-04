@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use crate::grammar::{Configured, GRAMMARS, GrammarId};
-use crate::{Highlighted, Language, Line, render};
+use crate::{Highlighted, Language, Line, SpanLine, render};
 
 /// How often a block still streaming in is highlighted again. Each pass
 /// parses the block from the start, so passing on every line that arrives
@@ -305,6 +305,21 @@ impl Highlighter {
         };
         self.prepare(language);
         self.render(code, grammar)
+    }
+
+    /// As [`Highlighter::highlight_now`], returning byte ranges into `code`
+    /// instead of allocating an owned `String` per token run.
+    pub fn highlight_spans_now(&self, code: &str, language: Option<Language>) -> Vec<SpanLine> {
+        let Some(language) = language else {
+            return render::plain_spans(code);
+        };
+        let Some(grammar) = GrammarId::of(language) else {
+            return render::diff_spans(code);
+        };
+        self.prepare(language);
+        render::highlighted_spans(code, grammar, |grammar| {
+            self.inner.slots[grammar.index()].built.get()?.as_ref()
+        })
     }
 
     /// Builds every grammar on this thread, for a caller that wants its

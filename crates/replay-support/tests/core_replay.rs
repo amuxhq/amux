@@ -342,18 +342,22 @@ fn a_ring_missing_a_read_fails_the_reproduction_property() {
     // the replay no longer reproduces the run it was recorded from.
     let dumped = support::healthy();
     let inputs = dumped.path().join("core/inputs");
-    let ring = std::fs::read_to_string(&inputs).unwrap();
-    let mut lines: Vec<&str> = ring.lines().collect();
-    let at = lines
+    let bytes = std::fs::read(&inputs).unwrap();
+    let mut entries: Vec<daemon_core::Recorded> = core_ring::inputs(&bytes);
+    let at = entries
         .iter()
-        .position(|line| line.starts_with("{\"Read\""))
+        .position(|entry| matches!(entry, daemon_core::Recorded::Read { .. }))
         .expect("the ring records a read");
-    lines.remove(at);
-    std::fs::write(&inputs, lines.join("\n") + "\n").unwrap();
+    entries.remove(at);
+    let mut batch = core_ring::Batch::new();
+    for entry in &entries {
+        batch.push(entry).unwrap();
+    }
+    std::fs::write(&inputs, batch.as_bytes()).unwrap();
     // Steps count inputs: the read's is the input before it.
-    let step = lines[..at]
+    let step = entries[..at]
         .iter()
-        .filter(|line| line.starts_with("{\"Input\""))
+        .filter(|entry| matches!(entry, daemon_core::Recorded::Input(_)))
         .count();
 
     let bundle = Bundle::open(dumped.path()).unwrap();

@@ -56,6 +56,8 @@ pub enum TimerId {
     Retry(HostId),
     /// The pause before the relay's next attempt is over.
     RelayRetry,
+    /// More inputs held during a WAL checkpoint wait to drain in a fresh step.
+    ReleaseHeld,
 }
 
 impl TimerId {

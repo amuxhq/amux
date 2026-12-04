@@ -1188,7 +1188,7 @@ mod tests {
 
     fn step(daemon: &mut Daemon, input: Input) -> Vec<Output> {
         let mut out = Vec::new();
-        daemon.step(input, &mut out);
+        crate::ingest::step_with_journals(daemon, input, &mut out);
         out
     }
 

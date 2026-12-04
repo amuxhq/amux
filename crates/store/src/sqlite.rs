@@ -37,17 +37,6 @@ pub enum OpenError {
     },
 }
 
-/// How far a write must reach before it returns. Commits are otherwise not
-/// synced one by one (`synchronous=NORMAL`): they survive the process
-/// crashing, and a crash of the machine may lose those since the owner's
-/// last checkpoint. A synced write survives that too, at the cost of a
-/// sync of the WAL to the drive.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Durability {
-    Normal,
-    Synced,
-}
-
 pub struct Sqlite {
     pub(crate) conn: Connection,
     pub(crate) own_host: Vec<u8>,
@@ -608,32 +597,6 @@ impl Sqlite {
         result
     }
 
-    /// Runs `f` in one write transaction; a [`Durability::Synced`] one is
-    /// on the drive, past its cache, when this returns.
-    fn write_with<R>(
-        &mut self,
-        durability: Durability,
-        f: impl FnOnce(&Rows<'_>) -> Result<R, StoreError>,
-    ) -> Result<R, StoreError> {
-        match durability {
-            Durability::Normal => self.write(f),
-            Durability::Synced => {
-                // In WAL mode FULL syncs the WAL as the transaction commits;
-                // fullfsync makes that sync pass the drive's cache on macOS.
-                self.conn.pragma_update(None, "synchronous", "FULL")?;
-                self.conn.pragma_update(None, "fullfsync", true)?;
-                let result = self.write(f);
-                let restored = self
-                    .conn
-                    .pragma_update(None, "fullfsync", false)
-                    .and_then(|()| self.conn.pragma_update(None, "synchronous", "NORMAL"));
-                let result = result?;
-                restored?;
-                Ok(result)
-            }
-        }
-    }
-
     /// Runs `f` in one write transaction: all of it lands or none of it
     /// does.
     fn write<R>(
@@ -690,6 +653,12 @@ impl Sqlite {
     /// two hosts chose the same name.
     pub fn agent_by_name(&self, name: &str) -> Result<Vec<AgentRow>, StoreError> {
         self.read(|rows| rows.agents_named(name))
+    }
+
+    /// Every row whose 16-byte agent id begins with `prefix_hex`
+    /// (case-insensitive ASCII hex).
+    pub fn agents_by_id_prefix(&self, prefix_hex: &str) -> Result<Vec<AgentRow>, StoreError> {
+        self.read(|rows| rows.agents_by_id_prefix(prefix_hex))
     }
 
     /// Outline entries by order, newest first, from the block only: those
@@ -1112,25 +1081,17 @@ impl Sqlite {
     }
 
     /// Writes `host` over what was kept of it.
-    pub fn put_trusted_host(
-        &mut self,
-        host: &TrustedHost,
-        durability: Durability,
-    ) -> Result<(), StoreError> {
+    pub fn put_trusted_host(&mut self, host: &TrustedHost) -> Result<(), StoreError> {
         if host.host_id == self.own_host {
             return Err(StoreError::OwnHost);
         }
-        self.write_with(durability, |rows| rows.put_trusted_host(host))
+        self.write(|rows| rows.put_trusted_host(host))
     }
 
     /// Forgets the paired host, and with it the generation its inventory
     /// last reported.
-    pub fn remove_trusted_host(
-        &mut self,
-        host: &[u8],
-        durability: Durability,
-    ) -> Result<(), StoreError> {
-        self.write_with(durability, |rows| rows.remove_trusted_host(host))
+    pub fn remove_trusted_host(&mut self, host: &[u8]) -> Result<(), StoreError> {
+        self.write(|rows| rows.remove_trusted_host(host))
     }
 
     /// The agent's draft, encoded, when one is kept.

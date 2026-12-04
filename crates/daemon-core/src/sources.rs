@@ -1208,10 +1208,7 @@ impl Daemon {
     /// The source's backoff is waited out: it is opened again after its
     /// cursor, while its host's session lasts and its row is held.
     pub(crate) fn source_due(&mut self, host: HostId, agent: AgentId, out: &mut Vec<Output>) {
-        let key = Key {
-            host: host.0.to_vec(),
-            agent: agent.0.to_vec(),
-        };
+        let key = Key::from_ids(host.0, agent.0);
         let Some(source) = self.sources.open.get(&key) else {
             return;
         };

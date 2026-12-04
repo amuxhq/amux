@@ -56,15 +56,10 @@ const ACCESS_QUERY: &str = "{ me { access { pro until grant { __typename \
 
 /// Answers one call, blocking until the service does.
 pub(crate) fn answer(request: AccountRequest) -> AccountReply {
-    let runtime = match tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-    {
+    let runtime = match crate::shared_runtime() {
         Ok(runtime) => runtime,
-        Err(error) => {
-            return AccountReply::Failed(AccountFailure::Network {
-                message: error.to_string(),
-            });
+        Err(message) => {
+            return AccountReply::Failed(AccountFailure::Network { message });
         }
     };
     runtime.block_on(reply(request))

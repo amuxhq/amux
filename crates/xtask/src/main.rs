@@ -187,11 +187,12 @@ fn codegen(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     // Every agent row carries its git facts, and the store's records hold
     // rows by value, so the checkout's room is taken only when there is one.
     config.boxed(".amux.v1.Git.checkout");
-    // An experimental map encodes in key order, so a message with one
-    // encodes to the same bytes every time.
+    // Maps that appear in core checkpoints/rings encode in key order, so a
+    // message with one encodes to the same bytes every time.
     config.btree_map([
         ".amux.v1.Agent.experimental",
         ".amux.v1.AgentSpec.experimental",
+        ".amux.v1.AgentSpec.provider_env",
         ".amux.v1.Attachment.experimental",
         ".amux.v1.DeleteAgentRequest.experimental",
         ".amux.v1.Prompt.experimental",

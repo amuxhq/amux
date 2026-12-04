@@ -1,9 +1,9 @@
-//! One line of an agent's facts ring: every event the interpreter was fed,
-//! as the agent process writes it and a dump carries it. Provider payloads
-//! are text when they are UTF-8, which every provider's are, and hex
-//! otherwise; inputs and agent messages are their encoded protobuf in hex. A segment of the
-//! ring is these lines, one per event; the checkpoint beside it is the
-//! interpreter's state before its first line.
+//! One entry of an agent's facts ring: every event the interpreter was fed,
+//! as the agent process writes it and a dump carries it. Payloads and
+//! protocol messages are kept as raw bytes inside the ring's compact binary
+//! frames (`postcard`). A segment of the ring is these entries, one per
+//! event; the checkpoint beside it is the interpreter's state before its
+//! first entry.
 
 use prost::Message as _;
 use serde::{Deserialize, Serialize};
@@ -12,26 +12,22 @@ use crate::{Channel, Event, Fact};
 
 /// One event as the ring records it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "event", rename_all = "snake_case")]
 pub enum Entry {
     Fact {
         channel: Channel,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        text: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        hex: Option<String>,
+        payload: Vec<u8>,
     },
     Input {
-        hex: String,
+        bytes: Vec<u8>,
     },
     /// The encoded `wire::ChildInput`: a person's input to one of the
     /// provider subagents the agent runs.
     ChildInput {
-        hex: String,
+        bytes: Vec<u8>,
     },
     /// The encoded `wire::Envelope`.
     AgentMessage {
-        hex: String,
+        bytes: Vec<u8>,
     },
     Rename {
         name: String,
@@ -41,7 +37,6 @@ pub enum Entry {
     },
     ProviderExit {
         code: Option<i32>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         signal: Option<i32>,
     },
     DaemonLost,
@@ -49,54 +44,40 @@ pub enum Entry {
     /// The cause's raw value, so one this build does not know is kept.
     Exiting {
         cause: i32,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         detail: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         exit_code: Option<i32>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         signal: Option<i32>,
     },
     /// The encoded `wire::Git`, absent outside a repository.
     Git {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        hex: Option<String>,
+        bytes: Option<Vec<u8>>,
     },
 }
 
 impl Entry {
     pub fn of(event: &Event) -> Self {
         match event {
-            Event::Fact(fact) => match std::str::from_utf8(&fact.payload) {
-                Ok(text) => Entry::Fact {
-                    channel: fact.channel,
-                    text: Some(text.to_owned()),
-                    hex: None,
-                },
-                Err(_) => Entry::Fact {
-                    channel: fact.channel,
-                    text: None,
-                    hex: Some(crate::to_hex(&fact.payload)),
-                },
+            Event::Fact(fact) => Entry::Fact {
+                channel: fact.channel,
+                payload: fact.payload.clone(),
             },
             Event::Input(input) => Entry::Input {
-                hex: crate::to_hex(&input.encode_to_vec()),
+                bytes: input.encode_to_vec(),
             },
             Event::ChildInput {
                 agent_id,
                 input_id,
                 of,
             } => Entry::ChildInput {
-                hex: crate::to_hex(
-                    &wire::ChildInput {
-                        agent_id: agent_id.clone(),
-                        input_id: input_id.clone(),
-                        of: Some(of.clone()),
-                    }
-                    .encode_to_vec(),
-                ),
+                bytes: wire::ChildInput {
+                    agent_id: agent_id.clone(),
+                    input_id: input_id.clone(),
+                    of: Some(of.clone()),
+                }
+                .encode_to_vec(),
             },
             Event::AgentMessage(envelope) => Entry::AgentMessage {
-                hex: crate::to_hex(&envelope.encode_to_vec()),
+                bytes: envelope.encode_to_vec(),
             },
             Event::Rename { name } => Entry::Rename { name: name.clone() },
             Event::Tick { at_ms } => Entry::Tick { at_ms: *at_ms },
@@ -113,7 +94,7 @@ impl Entry {
                 signal: exiting.signal,
             },
             Event::Git(git) => Entry::Git {
-                hex: git.as_ref().map(|git| crate::to_hex(&git.encode_to_vec())),
+                bytes: git.as_ref().map(prost::Message::encode_to_vec),
             },
         }
     }
@@ -121,29 +102,19 @@ impl Entry {
     /// The event again; None for an entry this build cannot read.
     pub fn event(self) -> Option<Event> {
         Some(match self {
-            Entry::Fact { channel, text, hex } => Event::Fact(Fact {
-                channel,
-                payload: match (text, hex) {
-                    (Some(text), _) => text.into_bytes(),
-                    (None, Some(hex)) => crate::from_hex(&hex).ok()?,
-                    (None, None) => Vec::new(),
-                },
-            }),
-            Entry::Input { hex } => {
-                Event::Input(wire::Input::decode(crate::from_hex(&hex).ok()?.as_slice()).ok()?)
-            }
-            Entry::ChildInput { hex } => {
-                let child =
-                    wire::ChildInput::decode(crate::from_hex(&hex).ok()?.as_slice()).ok()?;
+            Entry::Fact { channel, payload } => Event::Fact(Fact { channel, payload }),
+            Entry::Input { bytes } => Event::Input(wire::Input::decode(bytes.as_slice()).ok()?),
+            Entry::ChildInput { bytes } => {
+                let child = wire::ChildInput::decode(bytes.as_slice()).ok()?;
                 Event::ChildInput {
                     agent_id: child.agent_id,
                     input_id: child.input_id,
                     of: child.of?,
                 }
             }
-            Entry::AgentMessage { hex } => Event::AgentMessage(
-                wire::Envelope::decode(crate::from_hex(&hex).ok()?.as_slice()).ok()?,
-            ),
+            Entry::AgentMessage { bytes } => {
+                Event::AgentMessage(wire::Envelope::decode(bytes.as_slice()).ok()?)
+            }
             Entry::Rename { name } => Event::Rename { name },
             Entry::Tick { at_ms } => Event::Tick { at_ms },
             Entry::ProviderExit { code, signal } => Event::ProviderExit { code, signal },
@@ -160,10 +131,10 @@ impl Entry {
                 exit_code,
                 signal,
             }),
-            Entry::Git { hex: None } => Event::Git(None),
-            Entry::Git { hex: Some(hex) } => Event::Git(Some(
-                wire::Git::decode(crate::from_hex(&hex).ok()?.as_slice()).ok()?,
-            )),
+            Entry::Git { bytes: None } => Event::Git(None),
+            Entry::Git { bytes: Some(bytes) } => {
+                Event::Git(Some(wire::Git::decode(bytes.as_slice()).ok()?))
+            }
         })
     }
 }
@@ -261,61 +232,33 @@ mod tests {
             }),
         ];
         for event in events {
-            let line = serde_json::to_vec(&Entry::of(&event)).unwrap();
-            let entry: Entry = serde_json::from_slice(&line).unwrap();
-            assert_eq!(entry.event(), Some(event));
+            let mut batch = core_ring::Batch::new();
+            batch.push(&Entry::of(&event)).unwrap();
+            let decoded: Vec<Entry> = core_ring::inputs(batch.as_bytes());
+            assert_eq!(decoded.len(), 1);
+            assert_eq!(decoded[0].clone().event(), Some(event));
         }
     }
 
-    /// The channel names a ring line carries are part of the facts file
-    /// on disk: a line an earlier build wrote reads as it did.
+    /// A person's input to a subagent round-trips through binary ring frames;
+    /// an empty ChildInput with neither input nor stop is skipped as unreadable.
     #[test]
-    fn channel_names_on_disk_hold() {
-        let line = br#"{"event":"fact","channel":"stream","text":"{}"}"#;
-        let entry: Entry = serde_json::from_slice(line).unwrap();
-        assert_eq!(
-            entry.event(),
-            Some(Event::Fact(Fact {
-                channel: Channel::Stream,
-                payload: b"{}".to_vec(),
-            }))
-        );
-        let written = serde_json::to_string(&Entry::of(&Event::Fact(Fact {
-            channel: Channel::Rpc,
-            payload: b"{}".to_vec(),
-        })))
-        .unwrap();
-        assert_eq!(written, r#"{"event":"fact","channel":"rpc","text":"{}"}"#);
-    }
-
-    /// A person's input to a subagent is a ring line of its own; its body
-    /// is the encoded `ChildInput`, so it reads back whole.
-    #[test]
-    fn a_child_input_line_on_disk_holds() {
-        // ChildInput { agent_id: [7, 7], input_id: "i2", input: { input_id: "i2" } }
-        let line = br#"{"event":"child_input","hex":"0a020707120269321a040a026932"}"#;
-        let entry: Entry = serde_json::from_slice(line).unwrap();
-        let event = entry.event().unwrap();
-        let Event::ChildInput {
-            agent_id,
-            input_id,
-            of: wire::child_input::Of::Input(input),
-        } = &event
-        else {
-            panic!("{event:?}");
+    fn a_child_input_entry_round_trips_and_rejects_empty() {
+        let original = Event::ChildInput {
+            agent_id: vec![7, 7],
+            input_id: b"i2".to_vec(),
+            of: wire::child_input::Of::Input(wire::Input {
+                input_id: b"i2".to_vec(),
+                ..Default::default()
+            }),
         };
-        assert_eq!(agent_id, &[7, 7]);
-        assert_eq!(input_id, b"i2");
-        assert_eq!(input.input_id, b"i2");
-        let written = serde_json::to_string(&Entry::of(&event)).unwrap();
-        assert!(
-            written.starts_with(r#"{"event":"child_input","hex":""#),
-            "{written}"
-        );
-        // A child input that carries neither an input nor a stop is a line
-        // this build cannot read, skipped as any other.
+        let mut batch = core_ring::Batch::new();
+        batch.push(&Entry::of(&original)).unwrap();
+        let entry = core_ring::inputs::<Entry>(batch.as_bytes()).remove(0);
+        assert_eq!(entry.event(), Some(original));
+
         let empty = Entry::ChildInput {
-            hex: crate::to_hex(&wire::ChildInput::default().encode_to_vec()),
+            bytes: wire::ChildInput::default().encode_to_vec(),
         };
         assert_eq!(empty.event(), None);
     }
@@ -328,8 +271,7 @@ mod tests {
         use crate::testkind::TestKind;
         let text = |id: &str| Entry::Fact {
             channel: Channel::Stream,
-            text: Some(format!(r#"{{"type":"text","id":"{id}","delta":"hi"}}"#)),
-            hex: None,
+            payload: format!(r#"{{"type":"text","id":"{id}","delta":"hi"}}"#).into_bytes(),
         };
         let (mut state, _) = TestKind::<false>::initial(&wire::AgentSpec::default());
         let rerun = rerun::<TestKind>(
@@ -337,7 +279,7 @@ mod tests {
             [
                 text("a"),
                 Entry::Input {
-                    hex: "not hex".into(),
+                    bytes: vec![0xff, 0xff, 0xff],
                 },
                 text("b"),
             ],

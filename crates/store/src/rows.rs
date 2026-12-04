@@ -577,6 +577,22 @@ impl Rows<'_> {
         self.agents_where("name = ?1", params![name])
     }
 
+    /// Every 16-byte UUID row whose hex agent id begins with `prefix_hex`
+    /// (case-insensitive ASCII hex).
+    pub(crate) fn agents_by_id_prefix(
+        &self,
+        prefix_hex: &str,
+    ) -> Result<Vec<AgentRow>, StoreError> {
+        if prefix_hex.is_empty() || !prefix_hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Ok(Vec::new());
+        }
+        let pattern = format!("{}%", prefix_hex.to_ascii_uppercase());
+        self.agents_where(
+            "length(agent_id) = 16 AND hex(agent_id) LIKE ?1",
+            params![pattern],
+        )
+    }
+
     /// Inserts the row whole, or writes `update` (a `DO UPDATE SET` list)
     /// over the held one.
     pub(crate) fn upsert_agent(&self, row: &AgentRow, update: &str) -> Result<(), StoreError> {

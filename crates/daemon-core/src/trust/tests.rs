@@ -119,7 +119,7 @@ fn a_row_with_a_bad_key_is_left_out_and_the_rest_read() {
     write_for_test(&trust, &mut store);
     let mut bad = entry_to_row(&a_full_entry(), OTHER);
     bad.pubkey = vec![1, 2, 3];
-    store.put_trusted_host(&bad, Durability::Normal).unwrap();
+    store.put_trusted_host(&bad).unwrap();
     assert_eq!(load(&store), trust);
 }
 
@@ -129,7 +129,7 @@ fn an_unreadable_cached_address_list_reads_as_empty_and_keeps_the_pairing() {
     let mut row = entry_to_row(&a_full_entry(), PEER);
     row.direct = "not a list".to_string();
     row.listed = "[{\"addr\": 7}]".to_string();
-    store.put_trusted_host(&row, Durability::Normal).unwrap();
+    store.put_trusted_host(&row).unwrap();
     let mut kept = TrustStore::default();
     kept.insert_for_test(
         PEER,

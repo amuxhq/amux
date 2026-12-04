@@ -438,10 +438,13 @@ write is made in the core step that decides it, and every read the runtime
 serves runs on that thread in one read transaction, so each read sees one
 commit point and no lock is needed. The one other connection is the passive
 WAL checkpoint, which the driver runs as a job off the core thread (see
-Durability). A write is an ordinary commit, left to the WAL and the next
-checkpoint, unless it is `Durability::Synced`: that transaction runs with
-`synchronous=FULL` and `fullfsync`, and only pairing, unpairing and a
-pairing's rollback ask for it.
+Durability). Every store write—including pairing, unpairing, and trust updates—runs as a
+fast SQLite WAL transaction under `synchronous=NORMAL` with no synchronous
+`F_FULLFSYNC` inside `Daemon::step()`. Process crashes and clean reboots are
+100% durable; sudden whole-machine power loss before the next WAL checkpoint
+(scheduled up to 60 seconds after a commit) may roll back recent writes—including
+a recent pairing or unpairing—cleanly with zero database corruption (after power
+returns, a device unpaired in that lost window would need to be unpaired again).
 
 The runtime's interface is `store::Sqlite`, in
 [`crates/store/src/sqlite.rs`](../crates/store/src/sqlite.rs):

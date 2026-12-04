@@ -52,6 +52,7 @@ pub(crate) use links::{CoreLinks, Wanted};
 pub use stepped::Cores;
 use store::Sqlite;
 pub use streams::{InventorySubscription, Subscription};
+use tokio::io::{AsyncReadExt as _, AsyncSeekExt as _};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::AbortHandle;
 use wire::{GetItemRequest, ListItemsRequest};
@@ -140,6 +141,8 @@ pub(crate) enum Fed {
         store: PathBuf,
         done: oneshot::Sender<Result<Captured, String>>,
     },
+    /// One off-thread journal segment reclamation finished.
+    JournalReclaimed,
     /// Reports are queued, or a timer is due.
     Wake,
     /// The profile is gone.
@@ -239,10 +242,17 @@ impl Driver {
         let core = CoreThread {
             daemon,
             ring,
+            bell: cores.bell(),
+            rotation: None,
+            pending_batches: Vec::new(),
+            pending_batch_bytes: 0,
             store_at_checkpoint,
             checkpointing: None,
             checkpoint_waiting: Vec::new(),
             checkpoint_again: false,
+            checkpoint_outcome: None,
+            reclaims_in_flight: 0,
+            journal_readers: Arc::new(Mutex::new(HashMap::new())),
             drain_waiting: Vec::new(),
             retain_reply: None,
             fed,
@@ -513,23 +523,43 @@ struct Waiting {
     done: oneshot::Sender<Result<u64, String>>,
 }
 
+/// Maximum encoded bytes buffered in `pending_batches` while the core's input
+/// ring rotates off-thread before pausing input intake for backpressure.
+const MAX_PENDING_RING_BYTES: usize = 4 * 1024 * 1024;
+
 /// A profile's core and what its thread keeps.
 pub(crate) struct CoreThread {
     daemon: Daemon,
     /// Every input stepped since the last checkpoint, and what each ingest
-    /// read, when the ring opened.
+    /// read, when the ring opened. Temporarily `None` while rotating off-thread.
     ring: Option<Ring<Recorded>>,
+    /// Wakes the core's scheduler when off-thread ring rotation completes.
+    bell: feed::Bell,
+    /// In-flight off-thread ring rotation result.
+    rotation: Option<oneshot::Receiver<(Ring<Recorded>, std::io::Result<()>)>>,
+    /// Encoded step batches buffered while `ring` rotates off-thread.
+    pending_batches: Vec<core_ring::Batch>,
+    /// Total encoded byte length of `pending_batches`.
+    pending_batch_bytes: usize,
     /// The store's main file holds what the ring's newest checkpoint was
     /// taken beside: the WAL was moved into it whole, and no move has
     /// started since.
     store_at_checkpoint: bool,
-    /// The checkpoint's job in flight: its WAL job, then its write job.
+    /// The checkpoint's job in flight: its WAL job, then its ring rotation.
     checkpointing: Option<JobId>,
     /// Whoever waits for the next checkpoint to be on the drive.
     checkpoint_waiting: Vec<oneshot::Sender<Result<(), String>>>,
     /// A waiter came after the checkpoint in flight cut the store's main
     /// file, so another is taken once it ends.
     checkpoint_again: bool,
+    /// Outcome of the finished checkpoint, waiting for any spawned journal
+    /// segment reclaims to finish before answering `checkpoint_waiting`.
+    checkpoint_outcome: Option<Result<(), String>>,
+    /// Off-thread `ReclaimJournal` tasks currently running.
+    reclaims_in_flight: usize,
+    /// Per-agent reusable journal readers owned by the driver's blocking
+    /// reader pool (never touched inside `Daemon::step`).
+    journal_readers: Arc<Mutex<HashMap<daemon_core::AgentId, Arc<Mutex<journal::Reader>>>>>,
     /// Whoever waits for a drain pass, with the first pass whose report
     /// answers them.
     drain_waiting: Vec<(u64, oneshot::Sender<DrainReport>)>,
@@ -624,6 +654,49 @@ impl CoreThread {
         let _ = driver.slot.set(driver.cores.hold(self));
     }
 
+    /// Polls any in-flight off-thread ring rotation. Returns `true` when input
+    /// intake should pause because buffered batches hit `MAX_PENDING_RING_BYTES`.
+    fn poll_rotation(&mut self) -> bool {
+        let Some(rx) = self.rotation.as_mut() else {
+            return false;
+        };
+        match rx.try_recv() {
+            Ok((mut ring, result)) => {
+                self.rotation = None;
+                if let Err(error) = result {
+                    tracing::warn!(%error, "rotating the core's input ring failed");
+                }
+                self.pending_batch_bytes = 0;
+                for batch in std::mem::take(&mut self.pending_batches) {
+                    if let Err(error) = ring.append_batch(&batch) {
+                        tracing::warn!(%error, "recording a buffered step in the core's ring failed");
+                    }
+                }
+                let full = ring.full();
+                self.ring = Some(ring);
+                self.store_at_checkpoint = true;
+                self.again.push_back(Input::Checkpointed);
+                if full && self.checkpointing.is_none() {
+                    self.again.push_back(Input::Timer {
+                        id: TimerId::Checkpoint,
+                    });
+                }
+                false
+            }
+            Err(oneshot::error::TryRecvError::Empty) => {
+                self.pending_batch_bytes >= MAX_PENDING_RING_BYTES
+            }
+            Err(oneshot::error::TryRecvError::Closed) => {
+                self.rotation = None;
+                self.pending_batches.clear();
+                self.pending_batch_bytes = 0;
+                self.store_at_checkpoint = true;
+                self.again.push_back(Input::Checkpointed);
+                false
+            }
+        }
+    }
+
     /// Steps at most `most` of the inputs waiting, on the calling thread.
     fn step_waiting(&mut self, most: usize) -> stepped::Turn {
         let mut turn = stepped::Turn {
@@ -632,25 +705,32 @@ impl CoreThread {
             ended: false,
         };
         while turn.stepped < most {
+            if self.poll_rotation() {
+                turn.more = false;
+                break;
+            }
             let fed = match self.again.pop_front() {
                 Some(input) => Fed::Input(input),
                 None => match self.fed.try_recv() {
                     Ok(fed) => fed,
                     Err(mpsc::error::TryRecvError::Empty) => {
                         turn.more = false;
-                        return turn;
+                        break;
                     }
                     Err(mpsc::error::TryRecvError::Disconnected) => {
                         turn.ended = true;
-                        return turn;
+                        break;
                     }
                 },
             };
             turn.stepped += 1;
             if !self.turn(fed) {
                 turn.ended = true;
-                return turn;
+                break;
             }
+        }
+        if let Some(ring) = self.ring.as_mut() {
+            let _ = ring.flush();
         }
         turn
     }
@@ -670,6 +750,11 @@ impl CoreThread {
             }
             Fed::Capture { store, done } => {
                 let _ = done.send(self.capture(&store));
+                return true;
+            }
+            Fed::JournalReclaimed => {
+                self.reclaims_in_flight = self.reclaims_in_flight.saturating_sub(1);
+                self.maybe_finish_checkpoint();
                 return true;
             }
             fed => fed,
@@ -757,6 +842,7 @@ impl CoreThread {
             }
             Fed::Wake
             | Fed::Stop
+            | Fed::JournalReclaimed
             | Fed::Channel { .. }
             | Fed::Resumed { .. }
             | Fed::Look(_)
@@ -915,7 +1001,8 @@ impl CoreThread {
             Input::JobDone { job, .. } => Some(*job),
             _ => None,
         };
-        let mut recorded = self.ring.is_some().then(core_ring::Batch::new);
+        let mut recorded =
+            (self.ring.is_some() || self.rotation.is_some()).then(core_ring::Batch::new);
         if let Some(batch) = recorded.as_mut()
             && let Err(error) = batch.push(&Recorded::input(&input))
         {
@@ -935,7 +1022,7 @@ impl CoreThread {
                     tracing::warn!(%error, "encoding what ingest read for the core's ring failed");
                 }
             }
-            self.record_batch(&batch);
+            self.record_batch(batch);
         }
         // The call's own answers reach its queue together, where the first
         // of them stood, so a reader woken by one finds the step's rest: a
@@ -976,17 +1063,26 @@ impl CoreThread {
         {
             self.publish_busy(runtime);
         }
-        if let Some(outcome) = checkpointed
-            && self.checkpointing.is_none()
-        {
-            if std::mem::take(&mut self.checkpoint_again) {
-                self.again.push_back(Input::Timer {
-                    id: TimerId::Checkpoint,
-                });
-            } else {
-                for waiter in self.checkpoint_waiting.drain(..) {
-                    let _ = waiter.send(outcome.clone());
-                }
+        if let Some(outcome) = checkpointed {
+            self.checkpoint_outcome = Some(outcome);
+            self.maybe_finish_checkpoint();
+        }
+    }
+
+    fn maybe_finish_checkpoint(&mut self) {
+        if self.checkpointing.is_some() || self.reclaims_in_flight > 0 {
+            return;
+        }
+        let Some(outcome) = self.checkpoint_outcome.take() else {
+            return;
+        };
+        if std::mem::take(&mut self.checkpoint_again) {
+            self.again.push_back(Input::Timer {
+                id: TimerId::Checkpoint,
+            });
+        } else {
+            for waiter in self.checkpoint_waiting.drain(..) {
+                let _ = waiter.send(outcome.clone());
             }
         }
     }
@@ -1011,13 +1107,19 @@ impl CoreThread {
     }
 
     /// Records one completed step (its input and any journal reads it made) in
-    /// the ring as a single write. A ring that fills before the checkpoint
-    /// interval is up asks for a checkpoint, which starts the next segment.
-    fn record_batch(&mut self, batch: &core_ring::Batch) {
+    /// the ring as a single write (or buffers it while the ring rotates off
+    /// thread). A ring that fills before the checkpoint interval is up asks
+    /// for a checkpoint, which starts the next segment.
+    fn record_batch(&mut self, batch: core_ring::Batch) {
+        if self.rotation.is_some() {
+            self.pending_batch_bytes += batch.as_bytes().len();
+            self.pending_batches.push(batch);
+            return;
+        }
         let Some(ring) = self.ring.as_mut() else {
             return;
         };
-        if let Err(error) = ring.append_batch(batch) {
+        if let Err(error) = ring.append_batch(&batch) {
             tracing::warn!(%error, "recording a step in the core's ring failed");
         }
         if ring.full() && self.checkpointing.is_none() {
@@ -1031,13 +1133,16 @@ impl CoreThread {
     /// store's main file as of that checkpoint copied to `store`. Refused
     /// while the main file is not that store: a WAL move under way, or one
     /// that failed since.
-    fn capture(&self, store: &Path) -> Result<Captured, String> {
+    fn capture(&mut self, store: &Path) -> Result<Captured, String> {
         let runtime = self.runtime.upgrade().ok_or("the profile is stopping")?;
-        if self.ring.is_none() {
+        let Some(ring) = self.ring.as_mut() else {
             return Err("the core's input ring did not open".to_owned());
-        }
+        };
         if !self.store_at_checkpoint {
             return Err("the store's main file is not the checkpoint's".to_owned());
+        }
+        if let Err(error) = ring.flush() {
+            return Err(format!("flushing the core's input ring: {error}"));
         }
         let (checkpoint, lines) = core_ring::newest(&runtime.dir().join(CORE_RING))
             .map_err(|error| format!("the core's input ring: {error}"))?
@@ -1087,7 +1192,10 @@ impl CoreThread {
                 // due now rings the alarm and queues behind the inputs
                 // already waiting.
                 let now = runtime.clock_now().max(0) as u64;
-                let sourcing = matches!(id, TimerId::Follow(_) | TimerId::Source(..));
+                let sourcing = matches!(
+                    id,
+                    TimerId::Follow(_) | TimerId::Source(..) | TimerId::ReleaseHeld
+                );
                 if id.on_link_clock() {
                     self.link_timers.insert(id, at_ms);
                     self.set_link_alarm();
@@ -1107,16 +1215,88 @@ impl CoreThread {
                 self.set_alarm(runtime);
             }
             Output::Checkpoint { state } => {
-                // The inputs after this step are the ones this checkpoint
-                // does not hold; the first of them tells the core so.
-                if let Some(ring) = self.ring.as_mut()
-                    && let Err(error) = ring.rotate(&state)
-                {
-                    tracing::warn!(%error, "rotating the core's input ring failed");
+                // Rotate the input ring off the core thread (`write_durably`
+                // fsync + `prune`), buffering any intermediate step batches
+                // (bounded by `MAX_PENDING_RING_BYTES`) until rotation
+                // completes and then feeding `Checkpointed`.
+                if let Some(mut ring) = self.ring.take() {
+                    let (tx, rx) = oneshot::channel();
+                    self.rotation = Some(rx);
+                    let bell = self.bell.clone();
+                    tokio::spawn(async move {
+                        let rotated = tokio::task::spawn_blocking(move || {
+                            let result = ring.rotate(&state);
+                            (ring, result)
+                        })
+                        .await;
+                        if let Ok(done) = rotated {
+                            let _ = tx.send(done);
+                        }
+                        bell();
+                    });
+                } else {
+                    self.store_at_checkpoint = true;
+                    self.again.push_back(Input::Checkpointed);
                 }
-                // Its WAL job moved every commit into the main file.
-                self.store_at_checkpoint = true;
-                self.again.push_back(Input::Checkpointed);
+            }
+            Output::ReadJournal {
+                agent,
+                cursor,
+                check_rewind,
+            } => {
+                let dir = self.daemon.journal_dir(agent);
+                let readers = self.journal_readers.clone();
+                let inputs = self.inputs.clone();
+                tokio::spawn(async move {
+                    let read = tokio::task::spawn_blocking(move || {
+                        let reader = {
+                            let mut map = readers.lock().unwrap();
+                            map.entry(agent)
+                                .or_insert_with(|| {
+                                    Arc::new(Mutex::new(journal::Reader::new(&dir, cursor)))
+                                })
+                                .clone()
+                        };
+                        let mut reader = reader.lock().unwrap();
+                        daemon_core::ingest::read_journal_with_reader(
+                            &mut reader,
+                            &dir,
+                            cursor,
+                            check_rewind,
+                        )
+                    })
+                    .await
+                    .unwrap_or_else(|error| daemon_core::JournalRead {
+                        cursor,
+                        error: Some(error.to_string()),
+                        ..daemon_core::JournalRead::default()
+                    });
+                    feed(
+                        &inputs,
+                        Input::JournalFrames {
+                            agent,
+                            read: Box::new(read),
+                        },
+                    )
+                    .await;
+                });
+            }
+            Output::ReclaimJournal { agent, below } => {
+                self.reclaims_in_flight += 1;
+                let agents_dir = runtime.dir().join(crate::install::AGENTS);
+                let inputs = self.inputs.clone();
+                tokio::spawn(async move {
+                    let _ = tokio::task::spawn_blocking(move || {
+                        daemon_core::ingest::reclaim_journal(&agents_dir, agent, below);
+                    })
+                    .await;
+                    if let Some(inputs) = inputs.upgrade() {
+                        let _ = inputs.send(Fed::JournalReclaimed).await;
+                    }
+                });
+            }
+            Output::CloseJournalReader { agent } => {
+                self.journal_readers.lock().unwrap().remove(&agent);
             }
             Output::Job {
                 id,
@@ -1651,11 +1831,23 @@ async fn send_file(
         };
         return calls.end(call, Status::Failed(CallError::Blob(too_large)));
     }
-    match tokio::fs::read(&path).await {
+    if wanted == 0 {
+        calls.answer(call, Response::Bytes(Vec::new()));
+        calls.end(call, Status::Ok);
+        return;
+    }
+    let read = async {
+        let mut file = tokio::fs::File::open(&path).await?;
+        if range.start > 0 {
+            file.seek(std::io::SeekFrom::Start(range.start)).await?;
+        }
+        let mut bytes = Vec::with_capacity(usize::try_from(wanted).unwrap_or(0));
+        file.take(wanted).read_to_end(&mut bytes).await?;
+        Ok::<Vec<u8>, std::io::Error>(bytes)
+    }
+    .await;
+    match read {
         Ok(bytes) => {
-            let start = usize::try_from(range.start.min(size)).unwrap_or(usize::MAX);
-            let end = usize::try_from(range.end.min(size)).unwrap_or(usize::MAX);
-            let bytes = bytes.get(start..end).unwrap_or_default().to_vec();
             calls.answer(call, Response::Bytes(bytes));
             calls.end(call, Status::Ok);
         }

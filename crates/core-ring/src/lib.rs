@@ -7,8 +7,12 @@
 //! input. A segment rotates once it reaches its size; the newest two are
 //! kept, so a dump is the last two segments plus the checkpoint at each
 //! one's start. The state at any moment is the newest checkpoint with its
-//! segment's inputs fed through the core again. An input is one JSON line,
-//! so recording one costs one bounded write.
+//! segment's inputs fed through the core again.
+//!
+//! Each entry in a segment is a compact length-prefixed binary frame:
+//! `[u32 little-endian payload length][postcard-encoded payload]`. Writes
+//! are buffered in memory up to [`BUFFER_BYTES`] and flushed on rotation,
+//! explicit [`Ring::flush`], or drop.
 
 mod limit;
 mod shared;
@@ -17,7 +21,7 @@ pub mod trust;
 mod window;
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write as _};
+use std::io::{self, Seek as _, SeekFrom, Write as _};
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 
@@ -34,6 +38,9 @@ pub use window::{WINDOW_INPUTS, Window};
 /// Segments kept.
 const KEEP: usize = 2;
 const CHECKPOINT: &str = "checkpoint";
+/// Buffer capacity for segment appends: absorbs bursts of steps into fewer
+/// syscalls while staying small enough that flushes are sub-millisecond.
+const BUFFER_BYTES: usize = 64 * 1024;
 
 /// How a ring puts a checkpoint in place: whole, replacing any file at the
 /// path, so a reader sees no checkpoint or all of it. The drivers pass
@@ -46,14 +53,25 @@ pub struct Ring<T> {
     dir: PathBuf,
     write: WriteFile,
     segment_bytes: u64,
-    /// The global offset of the next byte.
+    /// The global offset of the next byte (including bytes still in `buf`).
     offset: u64,
-    /// The open segment's start and file.
+    /// The open segment's start offset and underlying file handle.
     segment: (u64, File),
+    /// Buffered bytes not yet flushed to `segment.1`.
+    buf: Vec<u8>,
     inputs: PhantomData<fn(&T)>,
 }
 
-/// One or more JSON lines buffered to append to a [`Ring`] in one write.
+impl<T> Drop for Ring<T> {
+    fn drop(&mut self) {
+        if !self.buf.is_empty() {
+            let _ = self.segment.1.write_all(&self.buf);
+            self.buf.clear();
+        }
+    }
+}
+
+/// One or more binary frames buffered to append to a [`Ring`] in one write.
 #[derive(Default)]
 pub struct Batch {
     bytes: Vec<u8>,
@@ -64,11 +82,28 @@ impl Batch {
         Self::default()
     }
 
-    /// Encodes one line into the batch.
+    /// Encodes one length-prefixed `postcard` frame into the batch.
     pub fn push<U: Serialize + ?Sized>(&mut self, item: &U) -> io::Result<()> {
-        serde_json::to_writer(&mut self.bytes, item).map_err(io::Error::other)?;
-        self.bytes.push(b'\n');
+        let payload = postcard::to_allocvec(item).map_err(io::Error::other)?;
+        let len = u32::try_from(payload.len())
+            .map_err(|_| io::Error::other("a ring entry exceeds 4 GiB"))?;
+        self.bytes.extend_from_slice(&len.to_le_bytes());
+        self.bytes.extend_from_slice(&payload);
         Ok(())
+    }
+
+    /// The encoded bytes held by this batch.
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    /// Consumes the batch and returns its encoded bytes.
+    pub fn into_bytes(self) -> Vec<u8> {
+        self.bytes
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.bytes.is_empty()
     }
 }
 
@@ -102,6 +137,7 @@ impl<T: Serialize + DeserializeOwned> Ring<T> {
             segment_bytes: (ring_bytes / KEEP as u64).max(1),
             offset,
             segment: (offset, segment),
+            buf: Vec::with_capacity(BUFFER_BYTES),
             inputs: PhantomData,
         };
         ring.prune()?;
@@ -114,9 +150,22 @@ impl<T: Serialize + DeserializeOwned> Ring<T> {
         self.offset - self.segment.0 >= self.segment_bytes
     }
 
+    /// Flushes any buffered bytes to the open segment file on disk. On error,
+    /// any unflushed bytes remain in `buf` until either a subsequent flush
+    /// succeeds or [`Ring::undo`] rolls them back.
+    pub fn flush(&mut self) -> io::Result<()> {
+        if self.buf.is_empty() {
+            return Ok(());
+        }
+        self.segment.1.write_all(&self.buf)?;
+        self.buf.clear();
+        Ok(())
+    }
+
     /// Starts a new segment at `checkpoint`, the state now. Segments older
     /// than the two newest are dropped.
     pub fn rotate(&mut self, checkpoint: &[u8]) -> io::Result<()> {
+        self.flush()?;
         let file = start_segment(&self.dir, self.offset, checkpoint, self.write)?;
         self.segment = (self.offset, file);
         self.prune()
@@ -128,12 +177,12 @@ impl<T: Serialize + DeserializeOwned> Ring<T> {
     }
 
     /// Appends one input. A failed write leaves the ring as it was, since a
-    /// torn line would hide every input written after it from a resume.
+    /// torn frame would hide every input written after it from a resume.
     pub fn append(&mut self, input: &T) -> io::Result<()> {
         self.append_as(input)
     }
 
-    /// Appends one line that reads back as a `T`, for a writer that holds
+    /// Appends one entry that reads back as a `T`, for a writer that holds
     /// what it records borrowed. Fails as [`Ring::append`] does.
     pub fn append_as<U: Serialize + ?Sized>(&mut self, input: &U) -> io::Result<()> {
         let mut batch = Batch::new();
@@ -141,16 +190,29 @@ impl<T: Serialize + DeserializeOwned> Ring<T> {
         self.append_batch(&batch)
     }
 
-    /// Appends a pre-encoded batch of JSON lines in a single write, so a live
-    /// reader copying the segment never sees an input without the lines that
-    /// belong to its step. A failed write leaves the ring as it was.
+    /// Appends a pre-encoded batch of binary frames in a single write, so a
+    /// live reader copying the segment never sees an input without the
+    /// entries that belong to its step. A failed write leaves the ring as it
+    /// was.
     pub fn append_batch(&mut self, batch: &Batch) -> io::Result<()> {
         if batch.bytes.is_empty() {
             return Ok(());
         }
-        if let Err(error) = self.segment.1.write_all(&batch.bytes) {
-            self.undo(self.offset);
+        let mark = self.offset;
+        if self.buf.len() + batch.bytes.len() > BUFFER_BYTES
+            && !self.buf.is_empty()
+            && let Err(error) = self.flush()
+        {
+            self.undo(mark);
             return Err(error);
+        }
+        if batch.bytes.len() >= BUFFER_BYTES {
+            if let Err(error) = self.segment.1.write_all(&batch.bytes) {
+                self.undo(mark);
+                return Err(error);
+            }
+        } else {
+            self.buf.extend_from_slice(&batch.bytes);
         }
         self.offset += batch.bytes.len() as u64;
         Ok(())
@@ -158,13 +220,33 @@ impl<T: Serialize + DeserializeOwned> Ring<T> {
 
     /// Takes the open segment back to `offset`, forgetting the inputs after
     /// it: whatever they led to never took effect, so a resume must not
-    /// count them. Best effort; a rotation since `offset` keeps what it
-    /// wrote.
+    /// count them. Discards any buffered bytes beyond `offset` without
+    /// writing them to disk. Best effort; a rotation since `offset` keeps
+    /// what it wrote.
     pub fn undo(&mut self, offset: u64) {
         let start = self.segment.0;
-        if offset >= start
-            && journal::truncate(&journal::segment_path(&self.dir, start), offset - start).is_ok()
-        {
+        if offset < start {
+            return;
+        }
+        let buf_len = self.buf.len() as u64;
+        let disk_offset = self.offset.saturating_sub(buf_len);
+        if offset >= disk_offset {
+            let keep = (offset - disk_offset).min(buf_len) as usize;
+            self.buf.truncate(keep);
+            // If a prior flush partially wrote to the file before failing,
+            // align the on-disk file length with `disk_offset` too.
+            let disk_relative = disk_offset - start;
+            let _ = journal::truncate(&journal::segment_path(&self.dir, start), disk_relative);
+            let _ = self.segment.1.seek(SeekFrom::End(0));
+            self.offset = disk_offset + self.buf.len() as u64;
+            return;
+        }
+        // Rolling back past already-flushed bytes: discard the entire buffer
+        // and truncate the segment file on disk.
+        self.buf.clear();
+        let relative = offset - start;
+        if journal::truncate(&journal::segment_path(&self.dir, start), relative).is_ok() {
+            let _ = self.segment.1.seek(SeekFrom::End(0));
             self.offset = offset;
         }
     }
@@ -185,7 +267,7 @@ impl<T: Serialize + DeserializeOwned> Ring<T> {
 }
 
 /// The newest checkpoint in `dir` and the inputs after it; None when the
-/// ring holds none. A torn last line, from a process that died mid-write, is
+/// ring holds none. A torn last frame, from a process that died mid-write, is
 /// cut.
 pub fn saved<T: DeserializeOwned>(dir: &Path) -> io::Result<Option<Saved<T>>> {
     Ok(newest(dir)?.map(|(checkpoint, segment)| Saved {
@@ -209,15 +291,56 @@ pub fn newest(dir: &Path) -> io::Result<Option<(Vec<u8>, Vec<u8>)>> {
     Ok(None)
 }
 
-/// The inputs of one segment's bytes, in order. A torn last line, from a
-/// process that died mid-write, is cut, and so is everything after a line
-/// this build cannot read.
+/// How decoding a ring segment ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FrameTail {
+    /// Every byte in the segment decoded into complete frames.
+    Clean,
+    /// Trailing bytes formed an incomplete frame (process died mid-write).
+    Torn { offset: usize },
+    /// A complete length-prefixed frame failed to decode as `T`.
+    Malformed { offset: usize, error: String },
+}
+
+/// Decodes one segment's bytes into frames, reporting whether the tail was
+/// clean, torn (incomplete final write), or held a malformed complete frame.
+pub fn decode_frames<T: DeserializeOwned>(segment: &[u8]) -> (Vec<T>, FrameTail) {
+    let mut out = Vec::new();
+    let mut offset = 0;
+    while offset < segment.len() {
+        let rest = &segment[offset..];
+        if rest.len() < 4 {
+            return (out, FrameTail::Torn { offset });
+        }
+        let len = u32::from_le_bytes([rest[0], rest[1], rest[2], rest[3]]) as usize;
+        let payload = &rest[4..];
+        if payload.len() < len {
+            return (out, FrameTail::Torn { offset });
+        }
+        match postcard::from_bytes::<T>(&payload[..len]) {
+            Ok(item) => {
+                out.push(item);
+                offset += 4 + len;
+            }
+            Err(error) => {
+                return (
+                    out,
+                    FrameTail::Malformed {
+                        offset,
+                        error: error.to_string(),
+                    },
+                );
+            }
+        }
+    }
+    (out, FrameTail::Clean)
+}
+
+/// The inputs of one segment's bytes, in order. A torn last frame, from a
+/// process that died mid-write, is cut, and so is everything after a frame
+/// this build cannot decode.
 pub fn inputs<T: DeserializeOwned>(segment: &[u8]) -> Vec<T> {
-    segment
-        .split(|byte| *byte == b'\n')
-        .filter(|line| !line.is_empty())
-        .map_while(|line| serde_json::from_slice(line).ok())
-        .collect()
+    decode_frames(segment).0
 }
 
 /// Where the checkpoint of the segment starting at `start` lives.
@@ -266,6 +389,7 @@ mod tests {
         assert!(ring.rotate(b"next").is_err());
         assert_eq!(journal::segments(&facts).unwrap().len(), 1);
         ring.append(&Tick { at_ms: 2 }).unwrap();
+        ring.flush().unwrap();
         let saved = super::saved::<Tick>(&facts).unwrap().unwrap();
         assert_eq!(saved.checkpoint, b"state");
         assert_eq!(saved.inputs, vec![Tick { at_ms: 1 }, Tick { at_ms: 2 }]);
@@ -275,13 +399,14 @@ mod tests {
     fn the_ring_rotates_by_size_keeps_two_segments_and_resumes_from_the_newest() {
         let dir = tempfile::tempdir().unwrap();
         let facts = dir.path().join("facts");
-        let mut ring = Ring::open(facts.clone(), 60, b"state 0", WRITE).unwrap();
+        let mut ring = Ring::open(facts.clone(), 24, b"state 0", WRITE).unwrap();
         for at in 0..10 {
             if ring.full() {
                 ring.rotate(format!("state {at}").as_bytes()).unwrap();
             }
             ring.append(&Tick { at_ms: at }).unwrap();
         }
+        ring.flush().unwrap();
         let segments = journal::segments(&facts).unwrap();
         assert_eq!(segments.len(), 2);
         for start in &segments {
@@ -294,7 +419,7 @@ mod tests {
 
         // A new process starts its own segment after the last.
         drop(ring);
-        let ring = Ring::<Tick>::open(facts.clone(), 60, b"resumed", WRITE).unwrap();
+        let ring = Ring::<Tick>::open(facts.clone(), 24, b"resumed", WRITE).unwrap();
         assert!(!ring.full());
         let saved = super::saved::<Tick>(&facts).unwrap().unwrap();
         assert_eq!(saved.checkpoint, b"resumed");
@@ -314,7 +439,9 @@ mod tests {
             .append(true)
             .open(journal::segment_path(&facts, start))
             .unwrap();
-        segment.write_all(br#"{"at_ms":"#).unwrap();
+        // Length header claiming 20 bytes, with only 3 trailing bytes.
+        segment.write_all(&20u32.to_le_bytes()).unwrap();
+        segment.write_all(&[1, 2, 3]).unwrap();
 
         let saved = super::saved::<Tick>(&facts).unwrap().unwrap();
         assert_eq!(saved.inputs, vec![Tick { at_ms: 1 }, Tick { at_ms: 2 }]);
@@ -330,13 +457,14 @@ mod tests {
         ring.append(&Tick { at_ms: 2 }).unwrap();
         ring.undo(mark);
         ring.append(&Tick { at_ms: 3 }).unwrap();
+        ring.flush().unwrap();
 
         let saved = super::saved::<Tick>(&facts).unwrap().unwrap();
         assert_eq!(saved.inputs, vec![Tick { at_ms: 1 }, Tick { at_ms: 3 }]);
     }
 
     #[test]
-    fn a_batch_appends_multiple_lines_in_order() {
+    fn a_batch_appends_multiple_frames_in_order() {
         let dir = tempfile::tempdir().unwrap();
         let facts = dir.path().join("facts");
         let mut ring = Ring::<Tick>::open(facts.clone(), 1 << 20, b"state", WRITE).unwrap();
@@ -344,8 +472,65 @@ mod tests {
         batch.push(&Tick { at_ms: 1 }).unwrap();
         batch.push(&Tick { at_ms: 2 }).unwrap();
         ring.append_batch(&batch).unwrap();
+        ring.flush().unwrap();
 
         let saved = super::saved::<Tick>(&facts).unwrap().unwrap();
         assert_eq!(saved.inputs, vec![Tick { at_ms: 1 }, Tick { at_ms: 2 }]);
+    }
+
+    #[test]
+    fn decode_frames_distinguishes_clean_torn_and_malformed() {
+        let mut batch = Batch::new();
+        batch.push(&Tick { at_ms: 7 }).unwrap();
+        let clean = batch.into_bytes();
+        let (items, tail) = super::decode_frames::<Tick>(&clean);
+        assert_eq!(items, vec![Tick { at_ms: 7 }]);
+        assert_eq!(tail, super::FrameTail::Clean);
+
+        let mut torn = clean.clone();
+        torn.extend_from_slice(&10u32.to_le_bytes());
+        torn.extend_from_slice(&[1, 2]);
+        let (items, tail) = super::decode_frames::<Tick>(&torn);
+        assert_eq!(items, vec![Tick { at_ms: 7 }]);
+        assert_eq!(
+            tail,
+            super::FrameTail::Torn {
+                offset: clean.len()
+            }
+        );
+
+        let mut malformed = clean.clone();
+        // Complete frame claiming 0 bytes cannot decode a Tick struct.
+        malformed.extend_from_slice(&0u32.to_le_bytes());
+        let (items, tail) = super::decode_frames::<Tick>(&malformed);
+        assert_eq!(items, vec![Tick { at_ms: 7 }]);
+        assert!(matches!(
+            tail,
+            super::FrameTail::Malformed { offset, .. } if offset == clean.len()
+        ));
+    }
+
+    #[test]
+    fn undo_discards_buffered_suffix_and_truncates_flushed_prefix() {
+        let dir = tempfile::tempdir().unwrap();
+        let facts = dir.path().join("facts");
+        let mut ring = Ring::open(facts.clone(), 1 << 20, b"state", WRITE).unwrap();
+        ring.append(&Tick { at_ms: 1 }).unwrap();
+        ring.flush().unwrap();
+        let after_first = ring.offset();
+        ring.append(&Tick { at_ms: 2 }).unwrap();
+        let after_second = ring.offset();
+        ring.append(&Tick { at_ms: 3 }).unwrap();
+        // Roll back only the still-buffered third entry.
+        ring.undo(after_second);
+        assert_eq!(ring.offset(), after_second);
+        // Roll back across the flushed boundary to after_first.
+        ring.undo(after_first);
+        assert_eq!(ring.offset(), after_first);
+        ring.append(&Tick { at_ms: 4 }).unwrap();
+        drop(ring);
+
+        let saved = super::saved::<Tick>(&facts).unwrap().unwrap();
+        assert_eq!(saved.inputs, vec![Tick { at_ms: 1 }, Tick { at_ms: 4 }]);
     }
 }

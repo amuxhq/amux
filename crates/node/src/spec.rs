@@ -285,7 +285,7 @@ pub fn build(launch: &Launch, at: Incarnation<'_>) -> Result<AgentSpec, Registry
         parent: at.parent,
         provider: at.resolved.provider.clone(),
         provider_args: program.args,
-        provider_env: program.env,
+        provider_env: program.env.into_iter().collect(),
         provider_command: program.command,
         config: Some(EffectiveConfig {
             grace_ms: millis(agent.grace_secs),
@@ -551,7 +551,7 @@ mod tests {
         assert_eq!(spec.provider_args, ["serve", "--stdio"]);
         assert_eq!(
             spec.provider_env,
-            HashMap::from([
+            std::collections::BTreeMap::from([
                 ("SHARED".to_owned(), "s".to_owned()),
                 ("MINE_TOKEN".to_owned(), "t".to_owned()),
             ])

@@ -33,27 +33,90 @@ pub struct Answers {
     /// The highest generation a stream on this host's agents has opened
     /// under.
     opened_under: u64,
+    /// Secondary index: `agent -> CallId`s of open `SubscribeSession` streams
+    /// so `publish_session`, `agent_removed`, and `watched` are O(watchers).
+    #[serde(skip)]
+    sessions_by_agent: BTreeMap<Key, Vec<CallId>>,
+    /// Secondary index: `CallId`s of open `SubscribeInventory` streams so
+    /// `publish_inventory` does not scan session/page calls.
+    #[serde(skip)]
+    inventories: Vec<CallId>,
+}
+
+/// Fixed-size stack bytes for 16-byte UUIDs (zero heap allocation on the hot
+/// path), with a `Vec<u8>` fallback for non-UUID test fixtures.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub(crate) enum KeyBytes {
+    Uuid([u8; 16]),
+    Other(Vec<u8>),
+}
+
+impl KeyBytes {
+    pub(crate) fn from_slice(bytes: &[u8]) -> Self {
+        match <[u8; 16]>::try_from(bytes) {
+            Ok(uuid) => KeyBytes::Uuid(uuid),
+            Err(_) => KeyBytes::Other(bytes.to_vec()),
+        }
+    }
+
+    pub(crate) fn as_slice(&self) -> &[u8] {
+        match self {
+            KeyBytes::Uuid(uuid) => uuid.as_slice(),
+            KeyBytes::Other(bytes) => bytes.as_slice(),
+        }
+    }
+
+    pub(crate) fn to_vec(&self) -> Vec<u8> {
+        self.as_slice().to_vec()
+    }
+}
+
+impl std::ops::Deref for KeyBytes {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        self.as_slice()
+    }
+}
+
+impl PartialEq<[u8; 16]> for KeyBytes {
+    fn eq(&self, other: &[u8; 16]) -> bool {
+        self.as_slice() == other.as_slice()
+    }
+}
+
+impl PartialEq<[u8]> for KeyBytes {
+    fn eq(&self, other: &[u8]) -> bool {
+        self.as_slice() == other
+    }
 }
 
 /// An agent by its host and id, as the checkpoint keeps it.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub(crate) struct Key {
-    pub(crate) host: Vec<u8>,
-    pub(crate) agent: Vec<u8>,
+    pub(crate) host: KeyBytes,
+    pub(crate) agent: KeyBytes,
 }
 
 impl From<&AgentKey> for Key {
     fn from(key: &AgentKey) -> Self {
         Key {
-            host: key.host.clone(),
-            agent: key.agent.clone(),
+            host: KeyBytes::from_slice(&key.host),
+            agent: KeyBytes::from_slice(&key.agent),
         }
     }
 }
 
 impl Key {
+    pub(crate) fn from_ids(host: [u8; 16], agent: [u8; 16]) -> Self {
+        Key {
+            host: KeyBytes::Uuid(host),
+            agent: KeyBytes::Uuid(agent),
+        }
+    }
+
     pub(crate) fn agent_key(&self) -> AgentKey {
-        AgentKey::new(self.host.clone(), self.agent.clone())
+        AgentKey::new(self.host.to_vec(), self.agent.to_vec())
     }
 }
 
@@ -69,6 +132,25 @@ enum OpenCall {
 }
 
 impl Answers {
+    /// Rebuilds the in-memory secondary indexes from `open` after restoring
+    /// a checkpoint.
+    pub(crate) fn rebuild_indexes(&mut self) {
+        self.sessions_by_agent.clear();
+        self.inventories.clear();
+        for (&call, open) in &self.open {
+            match open {
+                OpenCall::Session(key) => {
+                    self.sessions_by_agent
+                        .entry(key.clone())
+                        .or_default()
+                        .push(call);
+                }
+                OpenCall::Inventory { .. } => self.inventories.push(call),
+                OpenCall::Page => {}
+            }
+        }
+    }
+
     fn muted(&self, agent: &AgentKey) -> bool {
         !self.muted.is_empty() && self.muted.contains(&Key::from(agent))
     }
@@ -84,19 +166,47 @@ impl Answers {
     }
 
     pub(crate) fn watched(&self, key: &Key) -> bool {
-        self.open
-            .values()
-            .any(|open| matches!(open, OpenCall::Session(watching) if watching == key))
+        self.sessions_by_agent
+            .get(key)
+            .is_some_and(|calls| !calls.is_empty())
     }
 
     /// Opens `call` as a stream on `agent`.
     fn watch(&mut self, call: CallId, agent: &AgentKey) {
-        self.open.insert(call, OpenCall::Session(Key::from(agent)));
+        self.release(call);
+        let key = Key::from(agent);
+        self.sessions_by_agent
+            .entry(key.clone())
+            .or_default()
+            .push(call);
+        self.open.insert(call, OpenCall::Session(key));
+    }
+
+    /// Opens `call` as an inventory stream.
+    fn watch_inventory(&mut self, call: CallId, only: Option<Vec<u8>>) {
+        self.release(call);
+        self.inventories.push(call);
+        self.open.insert(call, OpenCall::Inventory { only });
     }
 
     /// Lets `call` go.
     fn release(&mut self, call: CallId) -> Option<OpenCall> {
-        self.open.remove(&call)
+        let removed = self.open.remove(&call)?;
+        match &removed {
+            OpenCall::Session(key) => {
+                if let Some(calls) = self.sessions_by_agent.get_mut(key) {
+                    calls.retain(|c| *c != call);
+                    if calls.is_empty() {
+                        self.sessions_by_agent.remove(key);
+                    }
+                }
+            }
+            OpenCall::Inventory { .. } => {
+                self.inventories.retain(|c| *c != call);
+            }
+            OpenCall::Page => {}
+        }
+        Some(removed)
     }
 }
 
@@ -346,7 +456,7 @@ impl Daemon {
             answer(inventory_event::Of::Agent(to_wire(row)));
         }
         answer(inventory_event::Of::CaughtUp(CaughtUp::default()));
-        self.answers.open.insert(call, OpenCall::Inventory { only });
+        self.answers.watch_inventory(call, only);
         Ok(())
     }
 
@@ -520,10 +630,10 @@ impl Daemon {
             self.touched.answered(agent, revision);
         }
         let key = Key::from(agent);
-        for (call, open) in &self.answers.open {
-            if matches!(open, OpenCall::Session(watching) if *watching == key) {
+        if let Some(calls) = self.answers.sessions_by_agent.get(&key) {
+            for &call in calls {
                 out.push(Output::Answer {
-                    call: *call,
+                    call,
                     response: Response::Session(event.clone()),
                 });
             }
@@ -532,12 +642,12 @@ impl Daemon {
 
     /// Tells every inventory stream that carries it of one change.
     pub(crate) fn publish_inventory(&self, event: Arc<InventoryEvent>, out: &mut Vec<Output>) {
-        for (call, open) in &self.answers.open {
-            if let OpenCall::Inventory { only } = open
+        for &call in &self.answers.inventories {
+            if let Some(OpenCall::Inventory { only }) = self.answers.open.get(&call)
                 && carries(only.as_deref(), &event)
             {
                 out.push(Output::Answer {
-                    call: *call,
+                    call,
                     response: Response::Inventory(event.clone()),
                 });
             }
@@ -553,15 +663,13 @@ impl Daemon {
         out: &mut Vec<Output>,
     ) {
         let key = Key::from(agent);
-        let streams: Vec<CallId> = self
+        let streams = self
             .answers
-            .open
-            .iter()
-            .filter(|(_, open)| matches!(open, OpenCall::Session(watching) if *watching == key))
-            .map(|(call, _)| *call)
-            .collect();
+            .sessions_by_agent
+            .remove(&key)
+            .unwrap_or_default();
         for call in streams {
-            self.answers.release(call);
+            self.answers.open.remove(&call);
             out.push(Output::EndCall {
                 call,
                 status: Status::Ok,
@@ -904,6 +1012,9 @@ mod tests {
                 Output::EndCall {
                     call: CallId(2),
                     status: Status::Ok,
+                },
+                Output::CloseJournalReader {
+                    agent: crate::AgentId::from_slice(&agent.agent).unwrap(),
                 },
             ]
         );

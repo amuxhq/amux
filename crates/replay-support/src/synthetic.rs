@@ -47,15 +47,14 @@ pub struct Synthetic {
 }
 
 impl Synthetic {
-    /// The stream as a facts-ring segment: one line per event, as the
-    /// agent process writes them.
+    /// The stream as a facts-ring segment: length-prefixed binary frames,
+    /// as the agent process writes them.
     pub fn ring(&self) -> Vec<u8> {
-        let mut out = Vec::new();
+        let mut batch = core_ring::Batch::new();
         for event in &self.events {
-            out.extend(serde_json::to_vec(&Entry::of(event)).expect("an entry serializes"));
-            out.push(b'\n');
+            batch.push(&Entry::of(event)).expect("an entry serializes");
         }
-        out
+        batch.into_bytes()
     }
 }
 

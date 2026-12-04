@@ -425,7 +425,7 @@ pub(crate) enum Doing {
     },
     /// A process waits for its workspace's claim before it starts.
     AwaitLaunch {
-        #[serde(with = "codec::boxed_message")]
+        #[serde(with = "codec::boxed")]
         spec: Box<AgentSpec>,
     },
     /// The process was started: waiting for its Hello or its end.
@@ -1414,7 +1414,7 @@ impl Daemon {
             self.unmute_published(&key, out);
             return Err(error.into());
         }
-        self.journal_readers.remove(&agent);
+        self.drop_journal_agent(agent, out);
         // A provider subagent has no directory: its files are its host's.
         if native {
             self.answers.unmute(&key);
@@ -1644,7 +1644,7 @@ impl Daemon {
         } else {
             self.publish_row(&key, out)?;
         }
-        self.journal_readers.remove(&agent);
+        self.drop_journal_agent(agent, out);
         if self.store.markers().get(&key) == Some(&Marker::CaughtUp) {
             return Ok(());
         }
@@ -1661,7 +1661,7 @@ impl Daemon {
         let stopped = ended_as(ExitCause::Stopped);
         row.set_exit(&stopped);
         self.record_exit(row, stopped, out)?;
-        self.journal_readers.remove(&agent);
+        self.drop_journal_agent(agent, out);
         if self.store.markers().get(&key) == Some(&Marker::CaughtUp) {
             return Ok(());
         }
@@ -2221,7 +2221,7 @@ impl Daemon {
         }
         // Nothing more comes, so its journal's file is not held open: a
         // daemon may hold the history of many agents that have ended.
-        self.journal_readers.remove(&agent);
+        self.drop_journal_agent(agent, out);
         if self.store.markers().get(&key) == Some(&Marker::CaughtUp) {
             // A subscriber that joined since read it at its cut, and one
             // that joined before was told then.
@@ -2580,7 +2580,7 @@ mod tests {
     impl Rig {
         fn step(&mut self, input: Input) -> Vec<Output> {
             let mut out = Vec::new();
-            self.daemon.step(input, &mut out);
+            crate::ingest::step_with_journals(&mut self.daemon, input, &mut out);
             out
         }
 
@@ -2931,18 +2931,13 @@ mod tests {
         journal
             .append(&wire::Step::default())
             .expect("a frame is written");
-        rig.step(Input::Nudge { agent: PARENT });
-        assert!(
-            rig.daemon.journal_readers.contains_key(&PARENT),
-            "a live agent's reader is held between reads"
-        );
-        rig.step(Input::ControlClosed {
+        let out = rig.step(Input::ControlClosed {
             agent: PARENT,
             ended: Ended::Exited,
         });
         assert!(
-            !rig.daemon.journal_readers.contains_key(&PARENT),
-            "an ended agent's reader is closed"
+            out.contains(&Output::CloseJournalReader { agent: PARENT }),
+            "an ended agent asks the driver to close its journal reader: {out:?}"
         );
     }
 

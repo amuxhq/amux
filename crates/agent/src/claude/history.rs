@@ -61,7 +61,7 @@ fn worktrees(working_dir: &Path) -> Option<Vec<PathBuf>> {
 
 /// Where Claude keeps CLAUDE_CONFIG_DIR's contents: as the agent's
 /// environment or this process sets it, else `~/.claude`.
-pub fn config_root(provider_env: &std::collections::HashMap<String, String>) -> Option<PathBuf> {
+pub fn config_root(provider_env: &std::collections::BTreeMap<String, String>) -> Option<PathBuf> {
     const CONFIG_DIR: &str = "CLAUDE_CONFIG_DIR";
     provider_env
         .get(CONFIG_DIR)

@@ -1,16 +1,17 @@
 //! The daemon as one function of its state and an input.
 //!
 //! [`Daemon::step`] takes one decoded [`Input`] and appends the [`Output`]s
-//! it wants done. Nothing inside a step locks, spawns, awaits or reads the
-//! world: time and randomness arrive as inputs, sockets and codecs are the
-//! driver's, and anything that only produces a result is a [`Job`] whose
-//! outcome comes back as an input. Every step ends by checking the cheap
-//! invariants, and a violation is reported as [`Output::Dump`] rather than
-//! carried on from. `docs/ARCHITECTURE.md` gives the principles.
+//! it wants done. It owns fast WAL SQLite transactions (`synchronous=NORMAL`)
+//! with zero disk fsyncs, zero journal file reads, and zero filesystem
+//! mutations (`read_dir` / `remove_file`): time and randomness arrive as
+//! inputs, sockets, codecs, journal reads and segment reclamation are the
+//! driver's, and anything slow is a [`Job`] whose outcome comes back as an
+//! input. Every step ends by checking the cheap invariants, and a violation
+//! is reported as [`Output::Dump`] rather than carried on from.
+//! `docs/ARCHITECTURE.md` gives the principles.
 
 #![forbid(unsafe_code)]
 
-use std::collections::BTreeMap;
 use std::fmt;
 use std::path::PathBuf;
 
@@ -61,8 +62,8 @@ pub use ids::{
 };
 pub use ingest::Journals;
 pub use io::{
-    IngestEnd, Ingested, Input, Job, Output, ParentSays, Recorded, Settings, ShellWork,
-    SourcePolicy,
+    IngestEnd, Ingested, Input, Job, JournalRead, Output, ParentSays, Recorded, Settings,
+    ShellWork, SourcePolicy,
 };
 pub use links::LinkRegistry;
 pub use notifications::Notifications;
@@ -89,10 +90,6 @@ pub struct Daemon {
     trust: trust::Trust,
     answers: Answers,
     journals: Journals,
-    /// One open reader per agent journal this core has read, so a step
-    /// neither lists the directory nor reopens the segment. Not state: a
-    /// restored core opens them again as it reads.
-    journal_readers: BTreeMap<AgentId, journal::Reader>,
     checkpoints: Checkpoints,
     notifications: Notifications,
     blobs: Blobs,
@@ -163,7 +160,6 @@ impl Daemon {
             pairing: PairingState::default(),
             answers: Answers::default(),
             journals: Journals::default(),
-            journal_readers: BTreeMap::new(),
             checkpoints: Checkpoints::default(),
             notifications: Notifications::default(),
             blobs: Blobs::default(),
@@ -187,7 +183,8 @@ impl Daemon {
         self.touched = Touched::default();
         // What waited out a WAL checkpoint that has ended goes first, so
         // writes land in the order they came.
-        self.release_held(out);
+        let mut released = 0;
+        self.release_held(&mut released, false, out);
         if let Some(input) = self.checkpoints.hold(input) {
             self.dispatch(input, out);
         }
@@ -196,7 +193,7 @@ impl Daemon {
         // next step, the driver's Checkpointed, which the ring segment
         // started at that state records.
         if !self.touched.serialized {
-            self.release_held(out);
+            self.release_held(&mut released, true, out);
         }
         self.settle_deliveries(out);
         self.tell_presence();
@@ -204,8 +201,8 @@ impl Daemon {
         self.follow_touched(out);
         self.arm_on_commit(out);
         let checked = self.check_step_invariants();
-        let (budget, synced) = (self.options.budget, self.touched.synced_micros);
-        for reason in finish_step(started, budget, synced, Some(kind), checked) {
+        let budget = self.options.budget;
+        for reason in finish_step(started, budget, 0, Some(kind), checked) {
             tracing::error!(%reason, input = kind, "a daemon core step asked for a dump");
             out.push(Output::Dump { reason });
         }
@@ -243,6 +240,7 @@ impl Daemon {
                 self.workspace_environment(agent, problem.map_or(Ok(()), Err), out)
             }
             Input::Nudge { agent } => self.ingest(agent, out),
+            Input::JournalFrames { agent, read } => self.journal_frames(agent, *read, out),
             Input::AgentHello { agent } => {
                 self.hello(agent);
                 self.process_hello(agent, out);
@@ -259,7 +257,7 @@ impl Daemon {
                 self.deliveries_due();
                 self.drain_notifications(out);
             }
-            Input::Checkpointed => self.checkpointed(),
+            Input::Checkpointed => self.checkpointed(out),
             Input::Verdict {
                 agent,
                 input_id,
@@ -274,6 +272,9 @@ impl Daemon {
             Input::Timer {
                 id: TimerId::Ingest(agent),
             } => self.ingest_again(agent, out),
+            Input::Timer {
+                id: TimerId::ReleaseHeld,
+            } => {}
             Input::Timer {
                 id: TimerId::Deliveries,
             } => self.deliveries_due(),
@@ -605,9 +606,9 @@ impl Daemon {
             sources,
             families,
             (pairing, trust),
-            (answers, host_set),
+            (mut answers, host_set),
             journals,
-            checkpoints,
+            mut checkpoints,
             notifications,
             blobs,
             (deliveries, workspaces),
@@ -617,6 +618,8 @@ impl Daemon {
             mut options,
         ) = checkpoint_parts(checkpoint)?;
         options.agents = agents;
+        answers.rebuild_indexes();
+        checkpoints.rebuild_dedup();
         let trust = trust.restored(&store);
         Ok(Daemon {
             routing,
@@ -814,9 +817,6 @@ struct Touched {
     /// naming no row at all is not one: a subagent retention reclaimed may
     /// still be reported ended.
     foreign_parts: Vec<(store::AgentKey, Vec<u8>)>,
-    /// How long the step waited on the drive for a synced write, which its
-    /// budget leaves out.
-    synced_micros: u64,
     /// The workspace core's own check that failed after an input the step
     /// fed it.
     workspace_broken: Option<workspace_core::Broken>,

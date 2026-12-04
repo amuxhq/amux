@@ -69,21 +69,18 @@ fn ask_notice(number: u32) -> Notice {
 fn trust_a_phone(install: &Install) {
     install
         .store()
-        .put_trusted_host(
-            &store::TrustedHost {
-                host_id: PHONE.to_vec(),
-                pubkey: vec![7; 32],
-                name: "phone".to_owned(),
-                on_account: false,
-                signed_in: None,
-                platform: 0,
-                ssh: None,
-                direct: "[]".to_owned(),
-                listed: "[]".to_owned(),
-                push_key: Some(PUSH_KEY.to_vec()),
-            },
-            store::Durability::Normal,
-        )
+        .put_trusted_host(&store::TrustedHost {
+            host_id: PHONE.to_vec(),
+            pubkey: vec![7; 32],
+            name: "phone".to_owned(),
+            on_account: false,
+            signed_in: None,
+            platform: 0,
+            ssh: None,
+            direct: "[]".to_owned(),
+            listed: "[]".to_owned(),
+            push_key: Some(PUSH_KEY.to_vec()),
+        })
         .unwrap();
 }
 

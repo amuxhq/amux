@@ -708,16 +708,16 @@ fn replay_agent<I: Interpreter>(
         let bytes = std::fs::read(journal::segment_path(&facts, start))
             .map_err(|error| format!("segment {start}: {error}"))?;
         newest.clear();
-        for text in bytes
-            .split(|byte| *byte == b'\n')
-            .filter(|text| !text.is_empty())
-        {
+        let (entries, tail) = core_ring::decode_frames::<interpret::ring::Entry>(&bytes);
+        if let core_ring::FrameTail::Malformed { offset, error } = tail {
+            return Err(format!("segment {start} at byte {offset}: {error}"));
+        }
+        for entry in entries {
             line += 1;
-            let event = serde_json::from_slice::<interpret::ring::Entry>(text)
-                .ok()
-                .and_then(interpret::ring::Entry::event)
-                .ok_or_else(|| format!("line {line} does not read"))?;
-            let what = format!("agent {id}'s facts line {line}, {}", event_kind(&event));
+            let event = entry
+                .event()
+                .ok_or_else(|| format!("entry {line} does not read"))?;
+            let what = format!("agent {id}'s facts entry {line}, {}", event_kind(&event));
             let stepped = I::step(&mut state, event);
             if let Some(violation) = stepped.broken {
                 return Ok(Err(Failing {

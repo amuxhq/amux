@@ -16090,8 +16090,8 @@ pub struct AgentSpec {
     /// earlier build wrote may hold those flags here too, after the person's.
     #[prost(string, repeated, tag = "6")]
     pub provider_args: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    #[prost(map = "string, string", tag = "7")]
-    pub provider_env: ::std::collections::HashMap<
+    #[prost(btree_map = "string, string", tag = "7")]
+    pub provider_env: ::prost::alloc::collections::BTreeMap<
         ::prost::alloc::string::String,
         ::prost::alloc::string::String,
     >,

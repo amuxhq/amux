@@ -335,11 +335,12 @@ fn codex_acknowledged(agent: &Agent, method: &str) -> bool {
         return false;
     };
     agent.facts().iter().any(|entry| {
-        entry["event"] == "fact"
-            && entry["text"]
-                .as_str()
-                .and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok())
-                .is_some_and(|fact| fact["id"] == id && fact.get("result").is_some())
+        let interpret::ring::Entry::Fact { payload, .. } = entry else {
+            return false;
+        };
+        serde_json::from_slice::<serde_json::Value>(payload)
+            .ok()
+            .is_some_and(|fact| fact["id"] == id && fact.get("result").is_some())
     })
 }
 
@@ -404,23 +405,24 @@ async fn a_message_mid_turn_is_consumed_before_a_one_shot_child_exits(kind: Kind
     let facts = agent.facts();
     let exiting = facts
         .iter()
-        .position(|entry| entry["event"] == "exiting")
+        .position(|entry| matches!(entry, interpret::ring::Entry::Exiting { .. }))
         .expect("the exit is in the facts ring");
-    let taken = |channel: &str, took: &dyn Fn(&serde_json::Value) -> bool| {
+    let taken = |want: interpret::Channel, took: &dyn Fn(&serde_json::Value) -> bool| {
         facts[..exiting].iter().any(|entry| {
-            entry["event"] == "fact"
-                && entry["channel"] == channel
-                && entry["text"]
-                    .as_str()
-                    .and_then(|text| serde_json::from_str(text).ok())
-                    .is_some_and(|fact: serde_json::Value| {
+            let interpret::ring::Entry::Fact { channel, payload } = entry else {
+                return false;
+            };
+            *channel == want
+                && serde_json::from_slice::<serde_json::Value>(payload)
+                    .ok()
+                    .is_some_and(|fact| {
                         fact.to_string().contains("a note from the parent") && took(&fact)
                     })
         })
     };
     match kind {
         Kind::Claude => assert!(
-            taken("stream", &|line| line["type"] == "user"
+            taken(interpret::Channel::Stream, &|line| line["type"] == "user"
                 && line["isReplay"] == true),
             "Claude reflected the message before the exit"
         ),

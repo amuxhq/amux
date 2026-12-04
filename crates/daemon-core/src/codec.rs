@@ -1,16 +1,17 @@
 //! How an input's protocol messages are written where inputs are recorded:
-//! as their protobuf encoding, in hex, so a recorded input is one line of
-//! text and reads back as the same message. Each hex string is marked as
-//! what it is on its way out, so a dump's redaction redacts a message as
-//! that message and leaves an id alone.
+//! raw encoded protobuf bytes on binary serializers (`postcard`, used by
+//! `core-ring` and checkpoints) and hex strings on human-readable serializers
+//! (such as JSON). Each payload is marked as what it is on its way out, so a
+//! dump's redaction redacts a message as that message and leaves an id alone.
 
+use std::fmt;
 use std::sync::Arc;
 
-use serde::de::Error as _;
+use serde::de::{self, Error as _, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use store::AgentKey;
 
-use crate::redact::{Opaque, write_opaque};
+use crate::redact::{Opaque, write_opaque, write_opaque_bytes};
 
 fn hex(bytes: &[u8]) -> String {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";
@@ -22,8 +23,8 @@ fn hex(bytes: &[u8]) -> String {
     text
 }
 
-fn unhex<E: serde::de::Error>(text: &str) -> Result<Vec<u8>, E> {
-    fn digit<E: serde::de::Error>(byte: u8) -> Result<u8, E> {
+fn unhex<E: de::Error>(text: &str) -> Result<Vec<u8>, E> {
+    fn digit<E: de::Error>(byte: u8) -> Result<u8, E> {
         match byte {
             b'0'..=b'9' => Ok(byte - b'0'),
             b'a'..=b'f' => Ok(byte - b'a' + 10),
@@ -39,39 +40,99 @@ fn unhex<E: serde::de::Error>(text: &str) -> Result<Vec<u8>, E> {
         .collect()
 }
 
-/// A message as its marked hex.
+struct RawBytes(Vec<u8>);
+
+impl<'de> Deserialize<'de> for RawBytes {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct BytesVisitor;
+        impl<'de> Visitor<'de> for BytesVisitor {
+            type Value = RawBytes;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a byte buffer")
+            }
+
+            fn visit_bytes<E: de::Error>(self, v: &[u8]) -> Result<Self::Value, E> {
+                Ok(RawBytes(v.to_vec()))
+            }
+
+            fn visit_byte_buf<E: de::Error>(self, v: Vec<u8>) -> Result<Self::Value, E> {
+                Ok(RawBytes(v))
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+                let mut bytes = Vec::with_capacity(seq.size_hint().unwrap_or(0));
+                while let Some(byte) = seq.next_element()? {
+                    bytes.push(byte);
+                }
+                Ok(RawBytes(bytes))
+            }
+        }
+        deserializer.deserialize_byte_buf(BytesVisitor)
+    }
+}
+
+fn read_bytes<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<u8>, D::Error> {
+    if from.is_human_readable() {
+        unhex::<D::Error>(&String::deserialize(from)?)
+    } else {
+        Ok(RawBytes::deserialize(from)?.0)
+    }
+}
+
+fn read_opt_bytes<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Vec<u8>>, D::Error> {
+    if from.is_human_readable() {
+        Option::<String>::deserialize(from)?
+            .map(|text| unhex::<D::Error>(&text))
+            .transpose()
+    } else {
+        Ok(Option::<RawBytes>::deserialize(from)?.map(|raw| raw.0))
+    }
+}
+
+/// A message as its marked raw protobuf bytes (binary) or marked hex (text).
 struct Encoded<'a, T>(&'a T);
 
 impl<T: prost::Message + prost::Name> Serialize for Encoded<'_, T> {
     fn serialize<S: Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
-        write_opaque(
-            Opaque::Message(T::PACKAGE, T::NAME),
-            &hex(&self.0.encode_to_vec()),
-            to,
-        )
+        let bytes = self.0.encode_to_vec();
+        let what = Opaque::Message(T::PACKAGE, T::NAME);
+        if to.is_human_readable() {
+            write_opaque(what, &hex(&bytes), to)
+        } else {
+            write_opaque_bytes(what, &bytes, to)
+        }
     }
 }
 
-/// An id's hex, marked to be kept as it is.
-struct Id(String);
+/// An id's bytes, marked to be kept as they are.
+struct Id<'a>(&'a [u8]);
 
-impl Serialize for Id {
+impl Serialize for Id<'_> {
     fn serialize<S: Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
-        write_opaque(Opaque::Verbatim, &self.0, to)
+        if to.is_human_readable() {
+            write_opaque(Opaque::Verbatim, &hex(self.0), to)
+        } else {
+            write_opaque_bytes(Opaque::Verbatim, self.0, to)
+        }
     }
 }
 
-/// A blob's hash as its marked hex: the hash of a person's file, which a
-/// dump writes as an alias.
+/// A blob's hash: the hash of a person's file, which a dump writes as an
+/// alias.
 pub(crate) mod hash {
     use super::*;
 
     pub(crate) fn serialize<S: Serializer>(bytes: &[u8], to: S) -> Result<S::Ok, S::Error> {
-        write_opaque(Opaque::Hash, &hex(bytes), to)
+        if to.is_human_readable() {
+            write_opaque(Opaque::Hash, &hex(bytes), to)
+        } else {
+            write_opaque_bytes(Opaque::Hash, bytes, to)
+        }
     }
 
     pub(crate) fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<u8>, D::Error> {
-        unhex::<D::Error>(&String::deserialize(from)?)
+        read_bytes(from)
     }
 }
 
@@ -96,9 +157,9 @@ pub(crate) mod sized {
 }
 
 fn decode<'de, T: prost::Message + Default, D: Deserializer<'de>>(
-    text: &str,
+    bytes: &[u8],
 ) -> Result<T, D::Error> {
-    T::decode(unhex::<D::Error>(text)?.as_slice()).map_err(D::Error::custom)
+    T::decode(bytes).map_err(D::Error::custom)
 }
 
 /// One message.
@@ -115,11 +176,11 @@ pub(crate) mod message {
     pub(crate) fn deserialize<'de, T: prost::Message + Default, D: Deserializer<'de>>(
         from: D,
     ) -> Result<T, D::Error> {
-        decode::<T, D>(&String::deserialize(from)?)
+        decode::<T, D>(&read_bytes(from)?)
     }
 }
 
-/// One message, boxed.
+/// One message, boxed, kept boxed so the enum holding it stays small.
 pub(crate) mod boxed {
     use super::*;
 
@@ -134,7 +195,7 @@ pub(crate) mod boxed {
     pub(crate) fn deserialize<'de, T: prost::Message + Default, D: Deserializer<'de>>(
         from: D,
     ) -> Result<Box<T>, D::Error> {
-        decode::<T, D>(&String::deserialize(from)?).map(Box::new)
+        decode::<T, D>(&read_bytes(from)?).map(Box::new)
     }
 }
 
@@ -152,8 +213,8 @@ pub(crate) mod optional_boxed {
     pub(crate) fn deserialize<'de, T: prost::Message + Default, D: Deserializer<'de>>(
         from: D,
     ) -> Result<Option<Box<T>>, D::Error> {
-        Option::<String>::deserialize(from)?
-            .map(|text| decode::<T, D>(&text).map(Box::new))
+        read_opt_bytes(from)?
+            .map(|bytes| decode::<T, D>(&bytes).map(Box::new))
             .transpose()
     }
 }
@@ -172,7 +233,7 @@ pub(crate) mod shared {
     pub(crate) fn deserialize<'de, T: prost::Message + Default, D: Deserializer<'de>>(
         from: D,
     ) -> Result<Arc<T>, D::Error> {
-        decode::<T, D>(&String::deserialize(from)?).map(Arc::new)
+        decode::<T, D>(&read_bytes(from)?).map(Arc::new)
     }
 }
 
@@ -190,33 +251,13 @@ pub(crate) mod optional {
     pub(crate) fn deserialize<'de, T: prost::Message + Default, D: Deserializer<'de>>(
         from: D,
     ) -> Result<Option<T>, D::Error> {
-        Option::<String>::deserialize(from)?
-            .map(|text| decode::<T, D>(&text))
+        read_opt_bytes(from)?
+            .map(|bytes| decode::<T, D>(&bytes))
             .transpose()
     }
 }
 
 /// Messages in order.
-/// [`message`] for a boxed message, kept boxed so the enum holding it
-/// stays small.
-pub(crate) mod boxed_message {
-    use super::*;
-
-    #[allow(clippy::borrowed_box)]
-    pub(crate) fn serialize<T: prost::Message + prost::Name, S: Serializer>(
-        message: &Box<T>,
-        to: S,
-    ) -> Result<S::Ok, S::Error> {
-        super::message::serialize(message.as_ref(), to)
-    }
-
-    pub(crate) fn deserialize<'de, T: prost::Message + Default, D: Deserializer<'de>>(
-        from: D,
-    ) -> Result<Box<T>, D::Error> {
-        super::message::deserialize(from).map(Box::new)
-    }
-}
-
 pub(crate) mod messages {
     use super::*;
 
@@ -230,10 +271,45 @@ pub(crate) mod messages {
     pub(crate) fn deserialize<'de, T: prost::Message + Default, D: Deserializer<'de>>(
         from: D,
     ) -> Result<Vec<T>, D::Error> {
-        Vec::<String>::deserialize(from)?
-            .iter()
-            .map(|text| decode::<T, D>(text))
-            .collect()
+        if from.is_human_readable() {
+            Vec::<String>::deserialize(from)?
+                .iter()
+                .map(|text| decode::<T, D>(&unhex::<D::Error>(text)?))
+                .collect()
+        } else {
+            Vec::<RawBytes>::deserialize(from)?
+                .iter()
+                .map(|raw| decode::<T, D>(&raw.0))
+                .collect()
+        }
+    }
+}
+
+/// Journal frames `(offset, Step)` in order.
+pub(crate) mod frames {
+    use super::*;
+
+    pub(crate) fn serialize<T: prost::Message + prost::Name, S: Serializer>(
+        frames: &[(u64, T)],
+        to: S,
+    ) -> Result<S::Ok, S::Error> {
+        to.collect_seq(frames.iter().map(|(offset, msg)| (*offset, Encoded(msg))))
+    }
+
+    pub(crate) fn deserialize<'de, T: prost::Message + Default, D: Deserializer<'de>>(
+        from: D,
+    ) -> Result<Vec<(u64, T)>, D::Error> {
+        if from.is_human_readable() {
+            Vec::<(u64, String)>::deserialize(from)?
+                .into_iter()
+                .map(|(offset, text)| Ok((offset, decode::<T, D>(&unhex::<D::Error>(&text)?)?)))
+                .collect()
+        } else {
+            Vec::<(u64, RawBytes)>::deserialize(from)?
+                .into_iter()
+                .map(|(offset, raw)| Ok((offset, decode::<T, D>(&raw.0)?)))
+                .collect()
+        }
     }
 }
 
@@ -261,20 +337,25 @@ pub(crate) mod agent_key {
     use super::*;
 
     pub(crate) fn serialize<S: Serializer>(key: &AgentKey, to: S) -> Result<S::Ok, S::Error> {
-        (Id(hex(&key.host)), Id(hex(&key.agent))).serialize(to)
+        (Id(&key.host), Id(&key.agent)).serialize(to)
     }
 
     pub(crate) fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<AgentKey, D::Error> {
-        let (host, agent) = <(String, String)>::deserialize(from)?;
-        Ok(AgentKey::new(
-            unhex::<D::Error>(&host)?,
-            unhex::<D::Error>(&agent)?,
-        ))
+        if from.is_human_readable() {
+            let (host, agent) = <(String, String)>::deserialize(from)?;
+            Ok(AgentKey::new(
+                unhex::<D::Error>(&host)?,
+                unhex::<D::Error>(&agent)?,
+            ))
+        } else {
+            let (host, agent) = <(RawBytes, RawBytes)>::deserialize(from)?;
+            Ok(AgentKey::new(host.0, agent.0))
+        }
     }
 }
 
 /// When clients last used each replica, by agent, in key order so the same
-/// map always reads back as the same line.
+/// map always reads back as the same entry.
 pub(crate) mod last_used {
     use std::collections::HashMap;
 
@@ -284,9 +365,9 @@ pub(crate) mod last_used {
         used: &HashMap<AgentKey, i64>,
         to: S,
     ) -> Result<S::Ok, S::Error> {
-        let mut rows: Vec<(String, String, i64)> = used
+        let mut rows: Vec<(&[u8], &[u8], i64)> = used
             .iter()
-            .map(|(key, at)| (hex(&key.host), hex(&key.agent), *at))
+            .map(|(key, at)| (key.host.as_slice(), key.agent.as_slice(), *at))
             .collect();
         rows.sort();
         to.collect_seq(
@@ -298,14 +379,21 @@ pub(crate) mod last_used {
     pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
         from: D,
     ) -> Result<HashMap<AgentKey, i64>, D::Error> {
-        <Vec<(String, String, i64)>>::deserialize(from)?
-            .into_iter()
-            .map(|(host, agent, at)| {
-                Ok((
-                    AgentKey::new(unhex::<D::Error>(&host)?, unhex::<D::Error>(&agent)?),
-                    at,
-                ))
-            })
-            .collect()
+        if from.is_human_readable() {
+            <Vec<(String, String, i64)>>::deserialize(from)?
+                .into_iter()
+                .map(|(host, agent, at)| {
+                    Ok((
+                        AgentKey::new(unhex::<D::Error>(&host)?, unhex::<D::Error>(&agent)?),
+                        at,
+                    ))
+                })
+                .collect()
+        } else {
+            <Vec<(RawBytes, RawBytes, i64)>>::deserialize(from)?
+                .into_iter()
+                .map(|(host, agent, at)| Ok((AgentKey::new(host.0, agent.0), at)))
+                .collect()
+        }
     }
 }

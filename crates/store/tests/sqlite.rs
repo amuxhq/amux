@@ -325,38 +325,32 @@ fn a_paired_host_is_kept_rewritten_and_forgotten_with_its_generation() {
     let dir = tempfile::tempdir().unwrap();
     let mut store = open(&dir);
     let desk = b"desk-host".as_slice();
-    store
-        .put_trusted_host(&trusted(desk, "desk"), store::Durability::Synced)
-        .unwrap();
+    store.put_trusted_host(&trusted(desk, "desk")).unwrap();
     store.record_host_generation(desk, 3).unwrap();
     let mut renamed = trusted(desk, "study desk");
     renamed.signed_in = Some(true);
     renamed.platform = 2;
-    store
-        .put_trusted_host(&renamed, store::Durability::Normal)
-        .unwrap();
+    store.put_trusted_host(&renamed).unwrap();
     drop(store);
 
     let mut store = open(&dir);
     assert_eq!(store.trusted_hosts().unwrap(), vec![renamed]);
     assert_eq!(store.host_generation(desk).unwrap(), Some(3));
-    store
-        .remove_trusted_host(desk, store::Durability::Synced)
-        .unwrap();
+    store.remove_trusted_host(desk).unwrap();
     assert!(store.trusted_hosts().unwrap().is_empty());
     assert_eq!(store.host_generation(desk).unwrap(), None);
     assert!(matches!(
-        store.put_trusted_host(&trusted(OWN, "me"), store::Durability::Normal),
+        store.put_trusted_host(&trusted(OWN, "me")),
         Err(StoreError::OwnHost)
     ));
 }
 
 #[test]
-fn a_synced_write_leaves_the_store_unsynced_after_it() {
+fn trusted_host_writes_keep_store_in_wal_normal_mode() {
     let dir = tempfile::tempdir().unwrap();
     let mut store = open(&dir);
     store
-        .put_trusted_host(&trusted(b"desk-host", "desk"), store::Durability::Synced)
+        .put_trusted_host(&trusted(b"desk-host", "desk"))
         .unwrap();
     let synchronous: i64 = store
         .connection()
@@ -935,4 +929,30 @@ fn a_redacted_copy_names_a_persons_own_agent_custom() {
         .collect();
     providers.sort();
     assert_eq!(providers, ["codex", "custom", "grok"]);
+}
+
+#[test]
+fn agents_by_id_prefix_filters_16_byte_uuids_in_sql() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = open(&dir);
+    let a = [0xab, 0xcd, 0x12, 0x34, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
+    let b = [0xab, 0xcd, 0x99, 0x00, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2];
+    let c = [0xde, 0xad, 0xbe, 0xef, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3];
+    for id in [a.as_slice(), b.as_slice(), c.as_slice(), b"not-a-uuid"] {
+        store
+            .put_agent(&AgentRow::new(
+                AgentKey::new(OWN, id.to_vec()),
+                wire::Kind::Codex,
+                "/",
+            ))
+            .unwrap();
+    }
+    let both = store.agents_by_id_prefix("abcd").unwrap();
+    assert_eq!(both.len(), 2);
+    let one = store.agents_by_id_prefix("AbCd1234").unwrap();
+    assert_eq!(one.len(), 1);
+    assert_eq!(one[0].agent.agent, a);
+    assert!(store.agents_by_id_prefix("").unwrap().is_empty());
+    assert!(store.agents_by_id_prefix("%").unwrap().is_empty());
+    assert!(store.agents_by_id_prefix("ffff").unwrap().is_empty());
 }

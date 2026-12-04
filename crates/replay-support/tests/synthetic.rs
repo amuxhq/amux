@@ -36,12 +36,11 @@ fn fixtures(kind: &str) -> Vec<PathBuf> {
 }
 
 fn ring(events: &[Event]) -> Vec<u8> {
-    let mut out = Vec::new();
+    let mut batch = core_ring::Batch::new();
     for event in events {
-        out.extend(serde_json::to_vec(&Entry::of(event)).unwrap());
-        out.push(b'\n');
+        batch.push(&Entry::of(event)).unwrap();
     }
-    out
+    batch.into_bytes()
 }
 
 /// The record of `events` run from a fresh interpreter under `spec`.

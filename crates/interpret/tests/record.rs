@@ -11,9 +11,9 @@ use wire::AgentSpec;
 const MARKER: &str = "PLANTEDrecordmarker0007";
 
 fn line(event: &Event) -> Vec<u8> {
-    let mut line = serde_json::to_vec(&Entry::of(event)).unwrap();
-    line.push(b'\n');
-    line
+    let mut batch = core_ring::Batch::new();
+    batch.push(&Entry::of(event)).unwrap();
+    batch.into_bytes()
 }
 
 fn fact(value: Value) -> Event {

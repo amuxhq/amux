@@ -107,7 +107,7 @@ impl Slot {
         let before = Changes::of(self.load(&held.store));
         let mut daemon = self.restore(held);
         let mut out = Vec::new();
-        daemon.step(input, &mut out);
+        daemon_core::ingest::step_with_journals(&mut daemon, input, &mut out);
         let read = read(&daemon);
         self.put_back(held, daemon, Some(before));
         (out, read)

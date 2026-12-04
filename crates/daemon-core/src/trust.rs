@@ -5,25 +5,24 @@
 //! `trusted_hosts` table holds it; the core keeps a copy it serves and
 //! publishes to the shell's handshakes. A change commits in the step that
 //! makes it, before the copy changes, so a change the store refused never
-//! shows. Pairing, unpairing and a pairing undone commit synced, so a
-//! machine that loses power the moment after still holds them; the facts a
-//! host keeps telling (its addresses, whether it is signed in) commit as
-//! the store's other rows do. A change asked for while the store's WAL is
-//! being moved into its main file waits, with any behind it, until the
-//! move is done.
+//! shows. Every trust write commits under WAL `synchronous=NORMAL` like the
+//! store's other rows (surviving process crashes; sudden whole-machine power
+//! loss before the next WAL checkpoint may roll back a recent pairing or
+//! unpairing, documented in `docs/JOURNAL_AND_STORE.md`). A change asked for
+//! while the store's WAL is being moved into its main file waits, with any
+//! behind it, until the move is done.
 //!
 //! A host's key is never replaced: trusting a paired host under another
 //! key is refused, and the person unpairs the old host first.
 
 use std::collections::{BTreeMap, VecDeque};
-use std::time::Instant;
 
 pub use core_ring::trust::{
     PUBKEY_LEN, PairingUpdate, Reachability, TrustChange, TrustEntry, TrustError, TrustStore,
     validate_pubkey,
 };
 use serde::{Deserialize, Serialize};
-use store::{Durability, Sqlite, TrustedHost};
+use store::{Sqlite, TrustedHost};
 use uuid::Uuid;
 
 use crate::Daemon;
@@ -67,7 +66,7 @@ pub fn write_for_test(trust: &TrustStore, store: &mut Sqlite) {
     for (host, entry) in trust.entries() {
         let row = entry_to_row(entry, host);
         store
-            .put_trusted_host(&row, Durability::Normal)
+            .put_trusted_host(&row)
             .expect("the store takes the paired host");
     }
 }
@@ -334,26 +333,10 @@ impl Daemon {
         out: &mut Vec<Output>,
     ) {
         let host = queued.change.host();
-        // Whether the host is trusted at all, and under which key, is what
-        // must outlive the machine losing power; what it last said of
-        // itself it says again.
-        let durability = match queued.change {
-            TrustChange::Pair { .. } | TrustChange::Remove { .. } | TrustChange::Restore { .. } => {
-                Durability::Synced
-            }
-            _ => Durability::Normal,
-        };
-        // The sync waits on the drive, which the step's budget, kept for
-        // work a step should not be doing, leaves out: the one other
-        // reading of the clock a step makes.
-        let started = Instant::now();
         let written = match store_row(&staged, host) {
-            Some(row) => self.store.put_trusted_host(&row, durability),
-            None => self.store.remove_trusted_host(host.as_bytes(), durability),
+            Some(row) => self.store.put_trusted_host(&row),
+            None => self.store.remove_trusted_host(host.as_bytes()),
         };
-        if durability == Durability::Synced {
-            self.touched.synced_micros += started.elapsed().as_micros() as u64;
-        }
         if let Err(error) = written {
             let error = error.to_string();
             tracing::warn!(%error, %host, "cannot save the trust store");

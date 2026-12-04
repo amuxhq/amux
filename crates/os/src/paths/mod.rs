@@ -151,9 +151,9 @@ pub struct Lookup {
 }
 
 impl Lookup {
-    pub fn new(env: &HashMap<String, String>) -> Lookup {
+    pub fn new<'a>(env: impl IntoIterator<Item = (&'a String, &'a String)> + Copy) -> Lookup {
         let var = |name: &str| {
-            env.iter()
+            env.into_iter()
                 .find(|(key, _)| imp::same_variable(key, name))
                 .map(|(_, value)| OsString::from(value))
         };

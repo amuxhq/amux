@@ -50,7 +50,7 @@ pub(crate) struct Driver<I: Interpreter> {
     clock: Arc<dyn Clock>,
     agent: Agent<I>,
     journal: journal::Writer,
-    ring: Ring<Entry>,
+    ring: Option<Ring<Entry>>,
     provider: Option<Provider>,
     /// What the provider is started into, and ended with.
     family: crate::Family,
@@ -198,7 +198,7 @@ pub(crate) async fn run<I: Interpreter>(
         clock,
         agent,
         journal,
-        ring,
+        ring: Some(ring),
         provider: None,
         family,
         daemon: None,
@@ -349,14 +349,31 @@ impl<I: Interpreter> Driver<I> {
             if self.agent.exited().is_some() {
                 return;
             }
-            // A full segment rotates first, checkpointing the state the
-            // input meets. A rotation that fails is a write that fails.
+            // A full segment rotates first off the Tokio worker thread,
+            // checkpointing the state the input meets. A rotation that fails
+            // is a write that fails.
             if !matches!(input, Input::WriteFailed { .. })
-                && self.ring.full()
-                && let Err(error) = self.ring.rotate(&self.agent.checkpoint())
+                && self.ring.as_ref().is_some_and(Ring::full)
             {
-                next = Some(write_failed(error.to_string()));
-                continue;
+                let checkpoint = self.agent.checkpoint();
+                let mut ring = self.ring.take().expect("ring is present");
+                let rotated = tokio::task::spawn_blocking(move || {
+                    let outcome = ring.rotate(&checkpoint);
+                    (ring, outcome)
+                })
+                .await;
+                match rotated {
+                    Ok((ring, Ok(()))) => self.ring = Some(ring),
+                    Ok((ring, Err(error))) => {
+                        self.ring = Some(ring);
+                        next = Some(write_failed(error.to_string()));
+                        continue;
+                    }
+                    Err(error) => {
+                        next = Some(write_failed(error.to_string()));
+                        continue;
+                    }
+                }
             }
             let mut out = Vec::new();
             self.agent.step(
@@ -468,11 +485,39 @@ impl<I: Interpreter> Driver<I> {
     async fn execute(&mut self, out: Vec<Output>) -> Result<(), WriteFailed> {
         // Where the ring stood before the newest event's line.
         let mut mark = None;
+        let mut ring_dirty = false;
         for output in out {
+            let needs_flush = matches!(
+                output,
+                Output::AppendJournal(_)
+                    | Output::WriteProvider(_)
+                    | Output::WriteControl { .. }
+                    | Output::Dump { .. }
+                    | Output::Exit(_)
+            );
+            if ring_dirty && needs_flush {
+                if let Some(ring) = self.ring.as_mut()
+                    && let Err(error) = ring.flush()
+                {
+                    if let Some(mark) = mark {
+                        ring.undo(mark);
+                    }
+                    return Err(WriteFailed(error.to_string()));
+                }
+                ring_dirty = false;
+            }
             let written = match output {
                 Output::Record(entry) => {
-                    mark = Some(self.ring.offset());
-                    self.ring.append(&entry)
+                    if let Some(ring) = self.ring.as_mut() {
+                        mark = Some(ring.offset());
+                        let res = ring.append(&entry);
+                        if res.is_ok() {
+                            ring_dirty = true;
+                        }
+                        res
+                    } else {
+                        Err(std::io::Error::other("facts ring is unavailable"))
+                    }
                 }
                 Output::WriteBlob { hash, bytes } => dir::write_blob(&self.dir, &hash, &bytes),
                 Output::AppendJournal(step) => self.journal.append(&step).map(|_| ()),
@@ -553,11 +598,20 @@ impl<I: Interpreter> Driver<I> {
                 }
             };
             if let Err(error) = written {
-                if let Some(mark) = mark {
-                    self.ring.undo(mark);
+                if let (Some(mark), Some(ring)) = (mark, self.ring.as_mut()) {
+                    ring.undo(mark);
                 }
                 return Err(WriteFailed(error.to_string()));
             }
+        }
+        if ring_dirty
+            && let Some(ring) = self.ring.as_mut()
+            && let Err(error) = ring.flush()
+        {
+            if let Some(mark) = mark {
+                ring.undo(mark);
+            }
+            return Err(WriteFailed(error.to_string()));
         }
         Ok(())
     }
@@ -569,6 +623,9 @@ impl<I: Interpreter> Driver<I> {
     /// before the daemon could ask it for its part, as it does on the
     /// provider's exit.
     fn record(&mut self, admitted: core_ring::Admitted, check: Option<agent_core::Check>) {
+        if let Some(ring) = self.ring.as_mut() {
+            let _ = ring.flush();
+        }
         let facts = crate::dump::facts(&self.dir);
         let spec = self.spec.clone();
         let core = self.agent.summary();
@@ -824,7 +881,7 @@ mod tests {
             clock: Arc::new(crate::clock::ManualClock::new(0)),
             agent,
             journal,
-            ring,
+            ring: Some(ring),
             provider: None,
             family: crate::Family::uncontained(),
             daemon: Some(connected),

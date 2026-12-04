@@ -1616,10 +1616,10 @@ async fn every_input_is_recorded_and_the_ring_starts_again_at_each_checkpoint() 
             let daemon_core::Recorded::Input(input) = line else {
                 continue;
             };
-            if **input == nudge {
+            if matches!(&**input, daemon_core::Input::JournalFrames { .. }) {
                 assert!(
                     matches!(lines.peek(), Some(daemon_core::Recorded::Read { .. })),
-                    "a nudge's read follows it: {:?}",
+                    "a journal batch's read follows it: {:?}",
                     saved.inputs
                 );
             }

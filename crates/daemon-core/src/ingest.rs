@@ -404,10 +404,8 @@ impl Daemon {
         owner: &AgentKey,
         turn: wire::Turn,
     ) -> Result<session_event::Of, store::StoreError> {
-        let mut shown = Vec::new();
-        for key in store::TurnEntry::shown_keys(&turn) {
-            shown.extend(self.store.get(owner, key)?);
-        }
+        let keys = store::TurnEntry::shown_keys(&turn);
+        let shown = self.store.items_by_keys(owner, &keys)?;
         Ok(session_event::Of::Turn(wire::TurnEntry {
             turn: Some(turn),
             shown,

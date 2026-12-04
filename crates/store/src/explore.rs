@@ -91,7 +91,7 @@ impl Sqlite {
                 .conn
                 .prepare(
                     "SELECT name FROM sqlite_master WHERE type = 'table' \
-                     AND name NOT LIKE 'sqlite_%' ORDER BY name",
+                     AND name NOT LIKE 'sqlite_%' AND name != 'item_pools' ORDER BY name",
                 )?
                 .query_map([], |row| row.get::<_, String>(0))?
                 .collect::<Result<Vec<_>, _>>()?;
@@ -173,6 +173,9 @@ impl Sqlite {
         let tx = self.conn.transaction()?;
         for table in &dump.tables {
             tx.execute(&format!("DELETE FROM \"{}\"", table.name), [])?;
+        }
+        tx.execute("DELETE FROM item_pools", [])?;
+        for table in &dump.tables {
             let Some(width) = table.rows.first().map(Vec::len) else {
                 continue;
             };
@@ -314,7 +317,7 @@ impl Sqlite {
     /// Every turn row held for the agent, by id, each with whether the
     /// store holds every item of it.
     pub fn turn_rows(&self, agent: &AgentKey) -> Result<Vec<(Turn, bool)>, StoreError> {
-        let turns = self.read(|rows| rows.turns_where(agent, "ORDER BY turn", &[]))?;
+        let turns = self.read(|rows| rows.all_turns(agent))?;
         turns
             .into_iter()
             .map(|turn| {

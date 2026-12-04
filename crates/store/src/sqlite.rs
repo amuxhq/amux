@@ -9,7 +9,7 @@ use prost::Message as _;
 use rusqlite::{Connection, TransactionBehavior};
 
 use crate::retention::{self, Sweep};
-use crate::rows::{self, ABSORBED, COMMITTED, Rows, SUBAGENT_COMMITTED};
+use crate::rows::{AgentUpdate, Rows};
 use crate::schema::MIGRATIONS;
 use crate::{
     Absorb, Absorbed, AgentKey, AgentRow, Append, CommitClock, Committed, Cut, Delivery, Entry,
@@ -115,14 +115,7 @@ impl Sqlite {
         if !self.is_own(agent) {
             return Err(StoreError::NotOwn);
         }
-        self.write(|rows| {
-            let Some(mut row) = rows.agent(agent)? else {
-                return Ok(false);
-            };
-            row.experimental = map.clone();
-            rows.upsert_agent(&row, &rows::update_of(rows::EXPERIMENTAL))?;
-            Ok(true)
-        })
+        self.write(|rows| rows.set_experimental(agent, map))
     }
 
     /// The incarnation the own agent's current run began at, under the
@@ -163,11 +156,18 @@ impl Sqlite {
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         // Every statement the rows run is one of a few dozen fixed texts;
         // kept prepared, a commit skips parsing them again for each frame.
-        conn.set_prepared_statement_cache_capacity(64);
+        conn.set_prepared_statement_cache_capacity(128);
         migrate(&mut conn, name, MIGRATIONS)?;
-        let tx = conn.transaction()?;
-        rows::keep_pool_totals(&tx)?;
-        tx.commit()?;
+        let has_pools: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'item_pools')",
+            [],
+            |row| row.get(0),
+        )?;
+        if !has_pools {
+            return Err(OpenError::Foreign(format!(
+                "{name} uses an older pre-release store schema without item_pools; reset the profile store"
+            )));
+        }
         Ok(Self {
             conn,
             own_host,
@@ -392,10 +392,8 @@ fn copy_envelope(row: &mut AgentRow, snapshot: &Snapshot) {
 /// that are held: a finished turn's openers, steers and answer, the running
 /// turn's openers and steers so far.
 fn turn_entry(rows: &Rows<'_>, agent: &AgentKey, turn: Turn) -> Result<TurnEntry, StoreError> {
-    let mut shown = Vec::new();
-    for key in TurnEntry::shown_keys(&turn) {
-        shown.extend(rows.item(agent, key)?);
-    }
+    let keys = TurnEntry::shown_keys(&turn);
+    let shown = rows.items_by_keys(agent, &keys)?;
     Ok(TurnEntry { turn, shown })
 }
 
@@ -711,6 +709,12 @@ impl Sqlite {
         self.read(|rows| rows.item(agent, key))
     }
 
+    /// Multiple held items fetched in one query, preserving `keys` order and
+    /// omitting keys not held.
+    pub fn items_by_keys(&self, agent: &AgentKey, keys: &[&str]) -> Result<Vec<Item>, StoreError> {
+        self.read(|rows| rows.items_by_keys(agent, keys))
+    }
+
     /// One turn of the agent's as the store holds it, its orders those of
     /// its first and newest item.
     pub fn turn(&self, agent: &AgentKey, turn: u64) -> Result<Option<Turn>, StoreError> {
@@ -876,8 +880,12 @@ impl Sqlite {
     /// row moving to a new incarnation is back in phase starting: the new
     /// process has said nothing yet.
     pub fn put_agent(&mut self, row: &AgentRow) -> Result<(), StoreError> {
-        let update = rows::registry_update(self.is_own(&row.agent));
-        self.write(|rows| rows.upsert_agent(row, &update))
+        let update = if self.is_own(&row.agent) {
+            AgentUpdate::RegistryOwn
+        } else {
+            AgentUpdate::RegistryReplica
+        };
+        self.write(|rows| rows.upsert_agent(row, update))
     }
 
     /// Writes several rows as [`Sqlite::put_agent`] does, in one
@@ -890,14 +898,19 @@ impl Sqlite {
     /// rather than staying open for ever. Returns each turn it ended, by its
     /// agent, to be told to its readers.
     pub fn put_agents(&mut self, agents: &[AgentRow]) -> Result<Vec<(AgentKey, Turn)>, StoreError> {
-        let own = rows::registry_update(true);
-        let replica = rows::registry_update(false);
         let own_host = self.own_host.clone();
         self.write(|rows| {
             let mut ended = Vec::new();
             for row in agents {
                 let is_own = row.agent.host == own_host;
-                rows.upsert_agent(row, if is_own { &own } else { &replica })?;
+                rows.upsert_agent(
+                    row,
+                    if is_own {
+                        AgentUpdate::RegistryOwn
+                    } else {
+                        AgentUpdate::RegistryReplica
+                    },
+                )?;
                 if is_own
                     && row.lifecycle == wire::Lifecycle::Exited as i32
                     && let Some(turn) = end_open_turn(
@@ -924,14 +937,7 @@ impl Sqlite {
     /// Writes an own row's count of live descendants; false when there is
     /// no such row.
     pub fn set_descendants(&mut self, agent: &AgentKey, count: u32) -> Result<bool, StoreError> {
-        self.write(|rows| {
-            let Some(mut row) = rows.agent(agent)? else {
-                return Ok(false);
-            };
-            row.descendants = count;
-            rows.upsert_agent(&row, &rows::update_of(&["descendants"]))?;
-            Ok(true)
-        })
+        self.write(|rows| rows.set_descendants(agent, count))
     }
 
     /// Writes an own row's phase and when it began, which otherwise only a
@@ -947,13 +953,10 @@ impl Sqlite {
             return Err(StoreError::NotOwn);
         }
         self.write(|rows| {
-            let Some(mut row) = rows.agent(agent)? else {
-                return Ok(false);
-            };
-            row.status.phase = phase as i32;
-            row.status.phase_since_ms = since_ms;
-            rows.upsert_agent(&row, &rows::update_of(&["status"]))?;
-            Ok(true)
+            rows.update_status(agent, |status| {
+                status.phase = phase as i32;
+                status.phase_since_ms = since_ms;
+            })
         })
     }
 
@@ -971,12 +974,9 @@ impl Sqlite {
             return Err(StoreError::NotOwn);
         }
         self.write(|rows| {
-            let Some(mut row) = rows.agent(agent)? else {
-                return Ok(false);
-            };
-            row.status.git = git;
-            rows.upsert_agent(&row, &rows::update_of(&["status"]))?;
-            Ok(true)
+            rows.update_status(agent, |status| {
+                status.git = git;
+            })
         })
     }
 
@@ -1215,6 +1215,17 @@ impl Sqlite {
     }
 }
 
+/// Consecutive streaming appends to the same item key buffered in memory and
+/// written as a single SQLite `text || excluded.text` update, avoiding O(N²)
+/// row copies within a commit or absorb batch.
+struct PendingAppend {
+    key: String,
+    position: u64,
+    turn: u64,
+    revision: u64,
+    text: String,
+}
+
 /// One agent's row while a commit writes it: the host's, or a provider
 /// subagent's its parts are filed under.
 struct Writing {
@@ -1225,6 +1236,7 @@ struct Writing {
     /// them; None for a turn with no row yet.
     turns: HashMap<u64, Option<Turn>>,
     violations: Vec<TurnViolation>,
+    pending_append: Option<PendingAppend>,
 }
 
 impl Writing {
@@ -1242,7 +1254,21 @@ impl Writing {
             records: Vec::new(),
             turns: HashMap::new(),
             violations: Vec::new(),
+            pending_append: None,
         })
+    }
+
+    fn flush_append(&mut self, rows: &Rows<'_>) -> Result<(), StoreError> {
+        if let Some(pending) = self.pending_append.take() {
+            rows.extend_at(
+                &self.row.agent,
+                &pending.key,
+                pending.position,
+                &pending.text,
+                pending.revision,
+            )?;
+        }
+        Ok(())
     }
 
     /// The turn's row as it stands, read once per commit.
@@ -1281,6 +1307,7 @@ impl Writing {
         mut turn: Turn,
         opens_at: Option<u64>,
     ) -> Result<(), StoreError> {
+        self.flush_append(rows)?;
         let agent = &self.row.agent;
         (turn.first_order, turn.last_order) = rows
             .turn_span(agent, turn.id)?
@@ -1507,6 +1534,7 @@ impl Writing {
         recovered: &BTreeSet<u64>,
         filed: &mut BTreeSet<u64>,
     ) -> Result<(), StoreError> {
+        self.flush_append(rows)?;
         if self.recovering(rows, recovered, &item.key)? {
             return Ok(());
         }
@@ -1550,24 +1578,52 @@ impl Writing {
     }
 
     /// Files one append with the agent's next revision, when the item it
-    /// extends is held.
+    /// extends is held. Consecutive appends to the same key coalesce in memory
+    /// and flush to SQLite as a single row update.
     fn file_append(
         &mut self,
         rows: &Rows<'_>,
         append: &wire::Append,
         recovered: &BTreeSet<u64>,
     ) -> Result<(), StoreError> {
-        if self.recovering(rows, recovered, &append.key)? {
-            return Ok(());
+        if let Some(pending) = self.pending_append.as_mut() {
+            if pending.key == append.key {
+                if !recovered.is_empty() && recovered.contains(&pending.turn) {
+                    return Ok(());
+                }
+                let base_revision = pending.revision;
+                let turn = pending.turn;
+                let revision = self.row.next_revision;
+                pending.text.push_str(&append.text);
+                pending.revision = revision;
+                if self.ended(rows, turn)? {
+                    self.broke(
+                        turn,
+                        TurnBreak::ChangedAfterEnd {
+                            key: append.key.clone(),
+                        },
+                    );
+                }
+                self.row.next_revision += 1;
+                self.records.push(Record::Append(Append {
+                    key: append.key.clone(),
+                    base_revision,
+                    revision,
+                    text: append.text.clone(),
+                }));
+                return Ok(());
+            }
+            self.flush_append(rows)?;
         }
-        let agent = self.row.agent.clone();
-        let revision = self.row.next_revision;
-        let Some((base_revision, turn)) =
-            rows.extend(&agent, &append.key, &append.text, revision, None)?
+        let Some((position, base_revision, turn)) = rows.item_meta(&self.row.agent, &append.key)?
         else {
             // The item it extends was never committed: nothing to extend.
             return Ok(());
         };
+        if !recovered.is_empty() && recovered.contains(&turn) {
+            return Ok(());
+        }
+        let revision = self.row.next_revision;
         if self.ended(rows, turn)? {
             self.broke(
                 turn,
@@ -1577,6 +1633,13 @@ impl Writing {
             );
         }
         self.row.next_revision += 1;
+        self.pending_append = Some(PendingAppend {
+            key: append.key.clone(),
+            position,
+            turn,
+            revision,
+            text: append.text.clone(),
+        });
         self.records.push(Record::Append(Append {
             key: append.key.clone(),
             base_revision,
@@ -1596,6 +1659,7 @@ impl Writing {
         rows: &Rows<'_>,
         report: &wire::TurnReport,
     ) -> Result<(String, i32), StoreError> {
+        self.flush_append(rows)?;
         let agent = self.row.agent.clone();
         let Some(turn) = self
             .turn(rows, report.turn_id)?
@@ -1659,12 +1723,12 @@ fn end_open_turn(
     else {
         return Ok(None);
     };
-    let mut row = rows.agent(agent)?.ok_or(StoreError::UnknownAgent)?;
+    let revision = rows
+        .take_next_revision(agent)?
+        .ok_or(StoreError::UnknownAgent)?;
     let mut turn = end_turn(rows, agent, open, outcome, exit)?;
-    turn.revision = row.next_revision;
-    row.next_revision += 1;
+    turn.revision = revision;
     rows.put_turn(agent, &turn)?;
-    rows.upsert_agent(&row, &rows::update_of(&["next_revision"]))?;
     Ok(Some(turn))
 }
 
@@ -1824,12 +1888,14 @@ fn commit(
             }
         }
     }
+    host.flush_append(rows)?;
     committed.cursor = host.row.ingest_cursor;
-    rows.upsert_agent(&host.row, &rows::update_of(COMMITTED))?;
+    rows.upsert_agent(&host.row, AgentUpdate::Committed)?;
     committed.records = host.records;
     committed.turn_violations = host.violations;
-    for sub in subagents {
-        rows.upsert_agent(&sub.row, &rows::update_of(SUBAGENT_COMMITTED))?;
+    for mut sub in subagents {
+        sub.flush_append(rows)?;
+        rows.upsert_agent(&sub.row, AgentUpdate::SubagentCommitted)?;
         committed.turn_violations.extend(sub.violations);
         committed.subagents.push((sub.row.agent, sub.records));
     }
@@ -1873,20 +1939,63 @@ fn absorb(rows: &Rows<'_>, agent: &AgentKey, what: Absorb) -> Result<Absorbed, S
             mut shown,
             live,
         } => {
+            let mut pending: Option<PendingAppend> = None;
+            let flush = |pending: &mut Option<PendingAppend>| -> Result<(), StoreError> {
+                if let Some(p) = pending.take() {
+                    rows.extend_at(agent, &p.key, p.position, &p.text, p.revision)?;
+                }
+                Ok(())
+            };
             for event in events {
                 let record = match event {
-                    Record::Item(item) => absorb_item(&item)?.then_some(Record::Item(item)),
-                    Record::Append(append) => rows
-                        .extend(
-                            agent,
-                            &append.key,
-                            &append.text,
-                            append.revision,
-                            Some(append.base_revision),
-                        )?
-                        // Otherwise the stream ends with the full item;
-                        // nothing to do.
-                        .map(|_| Record::Append(append)),
+                    Record::Item(item) => {
+                        flush(&mut pending)?;
+                        absorb_item(&item)?.then_some(Record::Item(item))
+                    }
+                    Record::Append(append) => {
+                        if let Some(p) = pending.as_mut() {
+                            if p.key == append.key {
+                                if append.base_revision == p.revision {
+                                    p.text.push_str(&append.text);
+                                    p.revision = append.revision;
+                                    Some(Record::Append(append))
+                                } else {
+                                    None
+                                }
+                            } else {
+                                flush(&mut pending)?;
+                                match rows.item_meta(agent, &append.key)? {
+                                    Some((position, held, turn))
+                                        if held == append.base_revision =>
+                                    {
+                                        pending = Some(PendingAppend {
+                                            key: append.key.clone(),
+                                            position,
+                                            turn,
+                                            revision: append.revision,
+                                            text: append.text.clone(),
+                                        });
+                                        Some(Record::Append(append))
+                                    }
+                                    _ => None,
+                                }
+                            }
+                        } else {
+                            match rows.item_meta(agent, &append.key)? {
+                                Some((position, held, turn)) if held == append.base_revision => {
+                                    pending = Some(PendingAppend {
+                                        key: append.key.clone(),
+                                        position,
+                                        turn,
+                                        revision: append.revision,
+                                        text: append.text.clone(),
+                                    });
+                                    Some(Record::Append(append))
+                                }
+                                _ => None,
+                            }
+                        }
+                    }
                     Record::Snapshot(snapshot) => {
                         (snapshot.revision > held_snapshot(&row)).then(|| {
                             copy_envelope(&mut row, &snapshot);
@@ -1894,6 +2003,7 @@ fn absorb(rows: &Rows<'_>, agent: &AgentKey, what: Absorb) -> Result<Absorbed, S
                         })
                     }
                     Record::Turn(turn) => {
+                        flush(&mut pending)?;
                         // Its shown items just before it, so its whole is
                         // judged with them; never ahead of an item's own
                         // record, which a reader must still be told of.
@@ -1910,6 +2020,7 @@ fn absorb(rows: &Rows<'_>, agent: &AgentKey, what: Absorb) -> Result<Absorbed, S
                     absorbed.stored.push(record);
                 }
             }
+            flush(&mut pending)?;
             keep_shown(&shown)?;
         }
         Absorb::Outline { entries } => {
@@ -2030,7 +2141,7 @@ fn absorb(rows: &Rows<'_>, agent: &AgentKey, what: Absorb) -> Result<Absorbed, S
             row.source_cursor = revision;
         }
     }
-    rows.upsert_agent(&row, &rows::update_of(ABSORBED))?;
+    rows.upsert_agent(&row, AgentUpdate::Absorbed)?;
     Ok(absorbed)
 }
 
@@ -2435,6 +2546,22 @@ mod tests {
             .unwrap();
         assert!(pools(&other).0 > 0);
 
+        other.load(&origin.dump().unwrap()).unwrap();
+        assert_eq!(pools(&other), held);
+
+        // Reloading a dump that contains items for the same host whose old
+        // turns are still in `other` must not corrupt `item_pools` totals.
+        let with_turn = Step {
+            turns: vec![Turn {
+                id: 1,
+                ended_at_ms: Some(10),
+                body: vec![9; 200],
+                ..Turn::default()
+            }],
+            ..Step::default()
+        };
+        other.commit(&a, &[(2, with_turn)], CLOCK).unwrap();
+        assert!(pools(&other).0 > held.0);
         other.load(&origin.dump().unwrap()).unwrap();
         assert_eq!(pools(&other), held);
     }

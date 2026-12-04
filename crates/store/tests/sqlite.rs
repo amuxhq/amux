@@ -956,3 +956,77 @@ fn agents_by_id_prefix_filters_16_byte_uuids_in_sql() {
     assert!(store.agents_by_id_prefix("%").unwrap().is_empty());
     assert!(store.agents_by_id_prefix("ffff").unwrap().is_empty());
 }
+
+#[test]
+fn consecutive_appends_coalesce_into_a_single_sqlite_update() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = open(&dir);
+    let agent = AgentKey::new(OWN, b"streamer".to_vec());
+    store
+        .put_agent(&AgentRow::new(agent.clone(), wire::Kind::Codex, "/"))
+        .unwrap();
+    store.commit(&agent, &[(1, step(&["m1"]))], CLOCK).unwrap();
+    store
+        .connection()
+        .execute_batch(
+            "CREATE TEMP TABLE item_updates (n INTEGER NOT NULL);
+             INSERT INTO item_updates VALUES (0);
+             CREATE TEMP TRIGGER count_item_updates AFTER UPDATE ON main.items BEGIN
+                 UPDATE item_updates SET n = n + 1;
+             END;",
+        )
+        .unwrap();
+    let frames: Vec<(u64, Step)> = (0..20)
+        .map(|i| {
+            (
+                i + 2,
+                Step {
+                    appends: vec![wire::Append {
+                        key: "m1".into(),
+                        text: format!("-{i}"),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                },
+            )
+        })
+        .collect();
+    let committed = store.commit(&agent, &frames, CLOCK).unwrap();
+    assert_eq!(committed.records.len(), 20);
+    let updates: i64 = store
+        .connection()
+        .query_row("SELECT n FROM temp.item_updates", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(
+        updates, 1,
+        "20 consecutive appends flush as 1 SQLite UPDATE"
+    );
+    let item = store.get(&agent, "m1").unwrap().unwrap();
+    assert!(item.text.ends_with("-18-19"));
+    assert_eq!(item.revision, 21);
+
+    // items_by_keys returns items in caller order and omits missing keys.
+    store
+        .commit(&agent, &[(100, step(&["m2", "m3"]))], CLOCK)
+        .unwrap();
+    let picked = store
+        .items_by_keys(&agent, &["m3", "missing", "m1"])
+        .unwrap();
+    let keys: Vec<&str> = picked.iter().map(|i| i.key.as_str()).collect();
+    assert_eq!(keys, ["m3", "m1"]);
+}
+
+#[test]
+fn a_prerelease_store_without_item_pools_is_rejected_at_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("store.sqlite");
+    drop(open(&dir));
+    Connection::open(&path)
+        .unwrap()
+        .execute_batch("DROP TABLE item_pools;")
+        .unwrap();
+    assert!(matches!(
+        Sqlite::open(&path, OWN),
+        Err(OpenError::Foreign(message)) if message.contains("item_pools")
+    ));
+}

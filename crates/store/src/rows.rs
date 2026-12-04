@@ -1,14 +1,16 @@
 //! The store's SQL, inside one transaction.
 //!
-//! A commit's writes, its items and its row with the cursor, must stay
-//! `INSERT ... ON CONFLICT DO UPDATE`, never a bare `UPDATE`: the daemon's
-//! crash-injection tests fail a commit with a `BEFORE INSERT` trigger on
-//! `items` or `agents`, which a bare `UPDATE` would slip past. The other
-//! row writes are upserts too. An upsert names the columns its writer owns;
-//! the rest of a held row is left as it is. The bare `UPDATE`s run outside
-//! any commit: `rewind_cursor`, power-loss recovery, and the clearing of
-//! own rows' experimental entries as the store opens
-//! (`experiments::settle`).
+//! A commit's writes—its items, its appends, and its agent row with the
+//! cursor—must stay `INSERT ... ON CONFLICT DO UPDATE`, never a bare
+//! `UPDATE`: the daemon's crash-injection tests fail a commit with a
+//! `BEFORE INSERT` trigger on `items` or `agents`, which a bare `UPDATE`
+//! would slip past. Non-commit single-column mutations (`set_descendants`,
+//! `set_experimental`, `set_phase`, `set_git`, `end_open_turn`,
+//! `rewind_cursor`, power-loss recovery, and `experiments::settle`) use
+//! targeted `UPDATE` statements directly so they neither decode nor
+//! re-encode unrelated protobuf columns.
+
+use std::collections::BTreeMap;
 
 use prost::Message as _;
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -19,39 +21,61 @@ use crate::{
     decode_attachments, decode_keys, encode_attachments, encode_keys,
 };
 
-const AGENT_COLUMNS: &str = "origin_host, agent_id, kind, provider, name, cwd, parent_host, \
-    parent_id, lifecycle, exit_cause, exit_detail, status, title, snapshot, ingest_cursor, \
-    next_revision, source_cursor, source_generation, complete_from_order, exhausted, owes_report, \
-    created_at_ms, incarnation, descendants, filing, filed_at_ms, name_given, native, experimental, \
-    parent_incarnation, exit_code, exit_signal";
+macro_rules! agent_columns {
+    () => {
+        "origin_host, agent_id, kind, provider, name, cwd, parent_host, \
+         parent_id, lifecycle, exit_cause, exit_detail, status, title, snapshot, ingest_cursor, \
+         next_revision, source_cursor, source_generation, complete_from_order, exhausted, owes_report, \
+         created_at_ms, incarnation, descendants, filing, filed_at_ms, name_given, native, experimental, \
+         parent_incarnation, exit_code, exit_signal"
+    };
+}
 
-const ITEM_COLUMNS: &str =
-    "key, position, revision, at_ms, input_id, text, kind, attachments, body, turn";
+macro_rules! item_columns {
+    () => {
+        "key, position, revision, at_ms, input_id, text, kind, attachments, body, turn"
+    };
+}
 
-const TURN_COLUMNS: &str = "turn, revision, first_position, last_position, started_at_ms, \
-    ended_at_ms, outcome, opened_by, steers, answer, body, exit_cause, exit_detail, exit_code, \
-    exit_signal";
+macro_rules! turn_columns {
+    () => {
+        "turn, revision, first_position, last_position, started_at_ms, \
+         ended_at_ms, outcome, opened_by, steers, answer, body, exit_cause, exit_detail, exit_code, \
+         exit_signal"
+    };
+}
 
 /// Whether a row of `turns` is held with every item: as many items stamped
 /// with it as its orders span, or it has none. Items of a turn are
 /// contiguous by order, so the count says it.
-const WHOLE: &str = "(first_position IS NULL OR (SELECT COUNT(*) FROM items i \
-    WHERE i.origin_host = turns.origin_host AND i.agent_id = turns.agent_id \
-    AND i.turn = turns.turn) = last_position - first_position + 1)";
+macro_rules! whole_expr {
+    () => {
+        "(first_position IS NULL OR (SELECT COUNT(*) FROM items i \
+          WHERE i.origin_host = turns.origin_host AND i.agent_id = turns.agent_id \
+          AND i.turn = turns.turn) = last_position - first_position + 1)"
+    };
+}
 
-/// What one held row costs against a retention budget: the byte lengths
+/// What one held item row costs against a retention budget: the byte lengths
 /// (not character counts) of its variable fields, 4 bytes for its kind and
 /// a fixed 48 for the other integers and the index entries beside them.
-/// `{row}` stands for the row the columns are read from: nothing in a query
-/// over `items`, `NEW.` or `OLD.` in the triggers that keep the pools'
-/// totals (see [`keep_pool_totals`]); [`item_bytes`] fills it in.
-const ITEM_BYTES: &str = "(length(CAST({row}key AS BLOB)) + length(CAST({row}text AS BLOB)) \
-    + length({row}body) + IFNULL(length({row}attachments), 0) \
-    + IFNULL(length({row}input_id), 0) + 4 + 48)";
+/// Matches the `item_pools_*` triggers in [`crate::schema`].
+macro_rules! item_bytes_expr {
+    () => {
+        "(length(CAST(key AS BLOB)) + length(CAST(text AS BLOB)) \
+          + length(body) + IFNULL(length(attachments), 0) \
+          + IFNULL(length(input_id), 0) + 4 + 48)"
+    };
+}
 
-/// [`ITEM_BYTES`] over the columns of `row` (`""`, `"NEW."` or `"OLD."`).
-fn item_bytes(row: &str) -> String {
-    ITEM_BYTES.replace("{row}", row)
+/// What one held turn row costs against a retention budget: its key lists and
+/// body, and a fixed 48 for its integers and index entries.
+/// Matches the `turn_pools_*` triggers in [`crate::schema`].
+macro_rules! turn_bytes_expr {
+    () => {
+        "(IFNULL(length(opened_by), 0) + IFNULL(length(steers), 0) \
+          + IFNULL(length(answer), 0) + IFNULL(length(body), 0) + 48)"
+    };
 }
 
 /// A turn as retention weighs it.
@@ -64,236 +88,113 @@ pub(crate) struct WeighedTurn {
     pub(crate) ended: bool,
     /// Held with every item: as many stamped with it as its orders span.
     pub(crate) whole: bool,
-    /// Its row's [`TURN_BYTES`].
+    /// Its row's [`turn_bytes_expr!`].
     pub(crate) bytes: u64,
 }
 
-/// What one held turn row costs against a retention budget, as
-/// [`ITEM_BYTES`] counts an item's: its key lists and body, and a fixed 48
-/// for its integers and index entries.
-const TURN_BYTES: &str = "(IFNULL(length({row}opened_by), 0) + IFNULL(length({row}steers), 0) \
-    + IFNULL(length({row}answer), 0) + IFNULL(length({row}body), 0) + 48)";
-
-/// [`TURN_BYTES`] over the columns of `row`.
-fn turn_bytes(row: &str) -> String {
-    TURN_BYTES.replace("{row}", row)
+macro_rules! registry_set {
+    () => {
+        "kind = excluded.kind, name = excluded.name, cwd = excluded.cwd, \
+         parent_host = excluded.parent_host, parent_id = excluded.parent_id, \
+         lifecycle = excluded.lifecycle, exit_cause = excluded.exit_cause, \
+         exit_detail = excluded.exit_detail, exit_code = excluded.exit_code, \
+         exit_signal = excluded.exit_signal, created_at_ms = excluded.created_at_ms, \
+         incarnation = excluded.incarnation, filing = excluded.filing, \
+         filed_at_ms = excluded.filed_at_ms, title = excluded.title, \
+         name_given = excluded.name_given, native = excluded.native, \
+         provider = excluded.provider"
+    };
 }
 
-/// Keeps the pools' totals on `conn` from here on: a table of running sums
-/// of [`ITEM_BYTES`] and [`TURN_BYTES`], one per origin host, seeded with a
-/// full count of `items` and `turns`, and triggers on both that move them
-/// with every row written or deleted. Retention reads its pools every sweep, and summing every row
-/// each time reads the whole table, every page of it; the totals make that
-/// a read of a row per host. They are kept per host rather than as own and
-/// replica so that they hold whichever host the store takes as its own: an
-/// explored store loading a dump takes the dump's.
-///
-/// The table and triggers are `TEMP`: they live on this connection only and
-/// nothing of them reaches the file, so the schema stays the migrations' and
-/// a store opened by any build counts its own totals. That holds only
-/// because this connection is the store's one writer (the installation lock
-/// keeps it so); a write to `items` on any other connection would leave the
-/// totals wrong until the store opens again. The temp table takes part in
-/// each transaction like any other, so a write that rolls back takes its
-/// totals' change back with it.
-///
-/// Every write to `items` fires one of the triggers: an upsert's insert
-/// fires the insert trigger, its `DO UPDATE` the update trigger, and a
-/// `DO UPDATE ... WHERE` that declines fires neither. An
-/// `INSERT OR REPLACE` would not: the row it replaces is deleted without
-/// firing the delete trigger unless `recursive_triggers` is on, which it is
-/// not, so the totals would keep the replaced row. Items are written with
-/// upserts and never so.
-pub(crate) fn keep_pool_totals(conn: &Connection) -> rusqlite::Result<()> {
-    // One pass in table order: a GROUP BY would sort every row first.
-    let mut totals: std::collections::HashMap<Vec<u8>, i64> = std::collections::HashMap::new();
-    for (table, bytes) in [("items", item_bytes("")), ("turns", turn_bytes(""))] {
-        let mut rows = conn.prepare(&format!("SELECT origin_host, {bytes} FROM main.{table}"))?;
-        let mut rows = rows.query([])?;
-        while let Some(row) = rows.next()? {
-            *totals.entry(row.get(0)?).or_default() += row.get::<_, i64>(1)?;
+macro_rules! agent_upsert_sql {
+    ($update:expr) => {
+        concat!(
+            "INSERT INTO agents (",
+            agent_columns!(),
+            ") VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, \
+             ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, \
+             ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32) \
+             ON CONFLICT (origin_host, agent_id) DO UPDATE SET ",
+            $update
+        )
+    };
+}
+
+/// Which column set [`Rows::upsert_agent`] writes on conflict, each compiled
+/// to a `&'static str` SQL statement for zero-allocation `prepare_cached` lookup.
+#[derive(Clone, Copy)]
+pub(crate) enum AgentUpdate {
+    /// Own row registry write: takes registry columns, resets phase to
+    /// starting (`?33`) and `owes_report = 1` when `incarnation` rises, and
+    /// only ever raises `parent_incarnation`.
+    RegistryOwn,
+    /// Replica row registry/inventory write: takes registry columns, origin's
+    /// `parent_incarnation`, `status`, `descendants`, and `experimental`.
+    RegistryReplica,
+    /// Own host agent commit: envelope, exit cause, cursors, `owes_report`.
+    Committed,
+    /// Own provider subagent commit: `Committed` plus `lifecycle`/`filing`.
+    SubagentCommitted,
+    /// Replica absorb: envelope and block cursors.
+    Absorbed,
+    /// Retention trim: block floor and exhausted flag.
+    Block,
+    /// Retention evict: empty block and cleared source cursor/generation.
+    Evicted,
+}
+
+impl AgentUpdate {
+    const fn sql(self) -> &'static str {
+        match self {
+            Self::RegistryOwn => agent_upsert_sql!(concat!(
+                registry_set!(),
+                ", status = CASE WHEN excluded.incarnation > agents.incarnation \
+                   THEN ?33 ELSE agents.status END, \
+                 owes_report = CASE WHEN excluded.incarnation > agents.incarnation \
+                   THEN 1 ELSE agents.owes_report END, \
+                 parent_incarnation = MAX(agents.parent_incarnation, excluded.parent_incarnation)"
+            )),
+            Self::RegistryReplica => agent_upsert_sql!(concat!(
+                registry_set!(),
+                ", parent_incarnation = excluded.parent_incarnation, \
+                 status = excluded.status, descendants = excluded.descendants, \
+                 experimental = excluded.experimental"
+            )),
+            Self::Committed => agent_upsert_sql!(
+                "exit_cause = excluded.exit_cause, exit_detail = excluded.exit_detail, \
+                 exit_code = excluded.exit_code, exit_signal = excluded.exit_signal, \
+                 status = excluded.status, title = excluded.title, \
+                 snapshot = excluded.snapshot, ingest_cursor = excluded.ingest_cursor, \
+                 next_revision = excluded.next_revision, owes_report = excluded.owes_report"
+            ),
+            Self::SubagentCommitted => agent_upsert_sql!(
+                "exit_cause = excluded.exit_cause, exit_detail = excluded.exit_detail, \
+                 exit_code = excluded.exit_code, exit_signal = excluded.exit_signal, \
+                 status = excluded.status, title = excluded.title, \
+                 snapshot = excluded.snapshot, ingest_cursor = excluded.ingest_cursor, \
+                 next_revision = excluded.next_revision, owes_report = excluded.owes_report, \
+                 lifecycle = excluded.lifecycle, filing = excluded.filing, \
+                 filed_at_ms = excluded.filed_at_ms"
+            ),
+            Self::Absorbed => agent_upsert_sql!(
+                "status = excluded.status, title = excluded.title, \
+                 snapshot = excluded.snapshot, source_cursor = excluded.source_cursor, \
+                 source_generation = excluded.source_generation, \
+                 complete_from_order = excluded.complete_from_order, \
+                 exhausted = excluded.exhausted"
+            ),
+            Self::Block => agent_upsert_sql!(
+                "complete_from_order = excluded.complete_from_order, \
+                 exhausted = excluded.exhausted"
+            ),
+            Self::Evicted => agent_upsert_sql!(
+                "complete_from_order = excluded.complete_from_order, \
+                 exhausted = excluded.exhausted, source_cursor = excluded.source_cursor, \
+                 source_generation = excluded.source_generation"
+            ),
         }
     }
-    // A trigger's body may not qualify a table, and an unqualified name
-    // looks in `temp` first; no main table is called `item_pools`.
-    conn.execute_batch(&format!(
-        "CREATE TEMP TABLE item_pools (
-             origin_host BLOB PRIMARY KEY,
-             bytes INTEGER NOT NULL
-         );
-         CREATE TEMP TRIGGER item_pools_insert AFTER INSERT ON main.items BEGIN
-             INSERT INTO item_pools (origin_host, bytes) VALUES (NEW.origin_host, {new})
-             ON CONFLICT (origin_host) DO UPDATE SET bytes = bytes + excluded.bytes;
-         END;
-         CREATE TEMP TRIGGER item_pools_update AFTER UPDATE ON main.items BEGIN
-             UPDATE item_pools SET bytes = bytes - {old} WHERE origin_host = OLD.origin_host;
-             INSERT INTO item_pools (origin_host, bytes) VALUES (NEW.origin_host, {new})
-             ON CONFLICT (origin_host) DO UPDATE SET bytes = bytes + excluded.bytes;
-         END;
-         CREATE TEMP TRIGGER item_pools_delete AFTER DELETE ON main.items BEGIN
-             UPDATE item_pools SET bytes = bytes - {old} WHERE origin_host = OLD.origin_host;
-         END;
-         CREATE TEMP TRIGGER turn_pools_insert AFTER INSERT ON main.turns BEGIN
-             INSERT INTO item_pools (origin_host, bytes) VALUES (NEW.origin_host, {turn_new})
-             ON CONFLICT (origin_host) DO UPDATE SET bytes = bytes + excluded.bytes;
-         END;
-         CREATE TEMP TRIGGER turn_pools_update AFTER UPDATE ON main.turns BEGIN
-             UPDATE item_pools SET bytes = bytes - {turn_old} WHERE origin_host = OLD.origin_host;
-             INSERT INTO item_pools (origin_host, bytes) VALUES (NEW.origin_host, {turn_new})
-             ON CONFLICT (origin_host) DO UPDATE SET bytes = bytes + excluded.bytes;
-         END;
-         CREATE TEMP TRIGGER turn_pools_delete AFTER DELETE ON main.turns BEGIN
-             UPDATE item_pools SET bytes = bytes - {turn_old} WHERE origin_host = OLD.origin_host;
-         END;",
-        new = item_bytes("NEW."),
-        old = item_bytes("OLD."),
-        turn_new = turn_bytes("NEW."),
-        turn_old = turn_bytes("OLD."),
-    ))?;
-    let mut seed =
-        conn.prepare("INSERT INTO temp.item_pools (origin_host, bytes) VALUES (?1, ?2)")?;
-    for (host, bytes) in totals {
-        seed.execute(params![host, bytes])?;
-    }
-    Ok(())
 }
-
-/// The columns the registry owns: what an own row's daemon or a replica's
-/// inventory says about the agent itself.
-const REGISTRY: &[&str] = &[
-    "kind",
-    "name",
-    "cwd",
-    "parent_host",
-    "parent_id",
-    "lifecycle",
-    "exit_cause",
-    "exit_detail",
-    "exit_code",
-    "exit_signal",
-    "created_at_ms",
-    "incarnation",
-    "filing",
-    "filed_at_ms",
-    "title",
-    "name_given",
-    "native",
-    "provider",
-];
-
-/// What a replica's inventory row carries of its newest snapshot. Not its
-/// last activity: the inventory row does not hold it.
-const INVENTORY_ENVELOPE: &[&str] = &["status"];
-
-/// What a replica's inventory row counts that its origin owns: its live
-/// descendants. An own row's count is the daemon's, written apart.
-const INVENTORY_COUNTS: &[&str] = &["descendants"];
-
-/// The row's experimental map. A replica's inventory row carries it, and it
-/// is replaced whole from the origin's row whatever this host runs; an own
-/// row's is written apart, by the experiments this host runs.
-pub(crate) const EXPERIMENTAL: &[&str] = &["experimental"];
-
-/// What a commit writes: the newest snapshot's envelope, the cause the
-/// journal ended its incarnation with, and the own row's cursors.
-pub(crate) const COMMITTED: &[&str] = &[
-    "exit_cause",
-    "exit_detail",
-    "exit_code",
-    "exit_signal",
-    "status",
-    "title",
-    "snapshot",
-    "ingest_cursor",
-    "next_revision",
-    "owes_report",
-];
-
-/// What a commit writes of a provider subagent: what it writes of any
-/// agent, and the lifecycle its parts' starts and ends move, which for an
-/// agent with a process of its own is the registry's.
-pub(crate) const SUBAGENT_COMMITTED: &[&str] = &[
-    "exit_cause",
-    "exit_detail",
-    "exit_code",
-    "exit_signal",
-    "status",
-    "title",
-    "snapshot",
-    "ingest_cursor",
-    "next_revision",
-    "owes_report",
-    "lifecycle",
-    "filing",
-    "filed_at_ms",
-];
-
-/// What an absorb writes: the newest snapshot's envelope and the replica's
-/// block.
-pub(crate) const ABSORBED: &[&str] = &[
-    "status",
-    "title",
-    "snapshot",
-    "source_cursor",
-    "source_generation",
-    "complete_from_order",
-    "exhausted",
-];
-
-/// Where a block starts after retention trimmed it.
-pub(crate) const BLOCK: &[&str] = &["complete_from_order", "exhausted"];
-
-/// A replica emptied by retention: no block, and nothing its source held.
-pub(crate) const EVICTED: &[&str] = &[
-    "complete_from_order",
-    "exhausted",
-    "source_cursor",
-    "source_generation",
-];
-
-/// The `DO UPDATE SET` list for the named columns.
-pub(crate) fn update_of(columns: &[&str]) -> String {
-    columns
-        .iter()
-        .map(|column| format!("{column} = excluded.{column}"))
-        .collect::<Vec<_>>()
-        .join(", ")
-}
-
-/// What `put_agent` writes over a held row. An own row takes the registry
-/// columns, and one moving to a new incarnation is back in phase starting
-/// with a turn owed: the new process has said nothing yet. Its status is
-/// then `?{STARTED}`, the held status in phase starting, which
-/// [`Rows::upsert_agent`] binds. Its parent incarnation only rises, so a
-/// write from a row read before the parent was last heard from does not
-/// undo it. A replica takes the registry columns, its origin's parent
-/// incarnation and the envelope its inventory row carries.
-pub(crate) fn registry_update(own: bool) -> String {
-    let registry = update_of(REGISTRY);
-    if own {
-        // Every expression on the right reads the held row as it was, so
-        // `agents.incarnation` is the old one.
-        format!(
-            "{registry}, \
-             status = CASE WHEN excluded.incarnation > agents.incarnation \
-               THEN ?{STARTED} ELSE agents.status END, \
-             owes_report = CASE WHEN excluded.incarnation > agents.incarnation \
-               THEN 1 ELSE agents.owes_report END, \
-             parent_incarnation = MAX(agents.parent_incarnation, excluded.parent_incarnation)",
-        )
-    } else {
-        format!(
-            "{registry}, parent_incarnation = excluded.parent_incarnation, {}, {}, {}",
-            update_of(INVENTORY_ENVELOPE),
-            update_of(INVENTORY_COUNTS),
-            update_of(EXPERIMENTAL)
-        )
-    }
-}
-
-/// The parameter `registry_update` binds an own row's started status to:
-/// the one after every column of [`AGENT_COLUMNS`].
-pub(crate) const STARTED: usize = 33;
 
 /// An agents row with its status, snapshot, native and experimental
 /// columns still encoded.
@@ -526,14 +427,12 @@ impl Rows<'_> {
         agent.host == self.own_host
     }
 
-    fn agents_where(
+    fn query_agents(
         &self,
-        condition: &str,
+        sql: &str,
         params: impl rusqlite::Params,
     ) -> Result<Vec<AgentRow>, StoreError> {
-        let mut statement = self.conn.prepare_cached(&format!(
-            "SELECT {AGENT_COLUMNS} FROM agents WHERE {condition} ORDER BY origin_host, agent_id"
-        ))?;
+        let mut statement = self.conn.prepare_cached(sql)?;
         let rows = statement
             .query_map(params, agent_row)?
             .collect::<Result<Vec<_>, _>>()?;
@@ -541,25 +440,54 @@ impl Rows<'_> {
     }
 
     pub(crate) fn agent(&self, agent: &AgentKey) -> Result<Option<AgentRow>, StoreError> {
-        Ok(self
-            .agents_where(
-                "origin_host = ?1 AND agent_id = ?2",
-                params![agent.host, agent.agent],
-            )?
-            .pop())
+        const SQL: &str = concat!(
+            "SELECT ",
+            agent_columns!(),
+            " FROM agents WHERE origin_host = ?1 AND agent_id = ?2"
+        );
+        self.conn
+            .prepare_cached(SQL)?
+            .query_row(params![agent.host, agent.agent], agent_row)
+            .optional()?
+            .map(finish_agent)
+            .transpose()
+    }
+
+    /// Reads only the encoded `status` column of `agent`, avoiding decoding
+    /// `snapshot`, `native`, and `experimental`.
+    fn agent_status(&self, agent: &AgentKey) -> Result<Option<wire::AgentStatus>, StoreError> {
+        let bytes: Option<Vec<u8>> = self
+            .conn
+            .prepare_cached("SELECT status FROM agents WHERE origin_host = ?1 AND agent_id = ?2")?
+            .query_row(params![agent.host, agent.agent], |row| row.get(0))
+            .optional()?;
+        bytes
+            .map(|bytes| {
+                wire::AgentStatus::decode(bytes.as_slice())
+                    .map_err(|error| StoreError::Corrupt(error.to_string()))
+            })
+            .transpose()
     }
 
     pub(crate) fn agents(&self) -> Result<Vec<AgentRow>, StoreError> {
-        self.agents_where("1", params![])
+        const SQL: &str = concat!(
+            "SELECT ",
+            agent_columns!(),
+            " FROM agents ORDER BY origin_host, agent_id"
+        );
+        self.query_agents(SQL, params![])
     }
 
     /// The row an agent id names, this host's own first.
     pub(crate) fn agent_by_id(&self, agent_id: &[u8]) -> Result<Option<AgentRow>, StoreError> {
-        let mut statement = self.conn.prepare_cached(&format!(
-            "SELECT {AGENT_COLUMNS} FROM agents WHERE agent_id = ?1 \
+        const SQL: &str = concat!(
+            "SELECT ",
+            agent_columns!(),
+            " FROM agents WHERE agent_id = ?1 \
              ORDER BY origin_host = ?2 DESC, origin_host LIMIT 1"
-        ))?;
-        statement
+        );
+        self.conn
+            .prepare_cached(SQL)?
             .query_row(params![agent_id, self.own_host], agent_row)
             .optional()?
             .map(finish_agent)
@@ -567,14 +495,22 @@ impl Rows<'_> {
     }
 
     pub(crate) fn agents_of_parent(&self, parent: &AgentKey) -> Result<Vec<AgentRow>, StoreError> {
-        self.agents_where(
-            "parent_host = ?1 AND parent_id = ?2",
-            params![parent.host, parent.agent],
-        )
+        const SQL: &str = concat!(
+            "SELECT ",
+            agent_columns!(),
+            " FROM agents WHERE parent_host = ?1 AND parent_id = ?2 \
+             ORDER BY origin_host, agent_id"
+        );
+        self.query_agents(SQL, params![parent.host, parent.agent])
     }
 
     pub(crate) fn agents_named(&self, name: &str) -> Result<Vec<AgentRow>, StoreError> {
-        self.agents_where("name = ?1", params![name])
+        const SQL: &str = concat!(
+            "SELECT ",
+            agent_columns!(),
+            " FROM agents WHERE name = ?1 ORDER BY origin_host, agent_id"
+        );
+        self.query_agents(SQL, params![name])
     }
 
     /// Every 16-byte UUID row whose hex agent id begins with `prefix_hex`
@@ -583,23 +519,88 @@ impl Rows<'_> {
         &self,
         prefix_hex: &str,
     ) -> Result<Vec<AgentRow>, StoreError> {
+        const SQL: &str = concat!(
+            "SELECT ",
+            agent_columns!(),
+            " FROM agents WHERE length(agent_id) = 16 AND hex(agent_id) LIKE ?1 \
+             ORDER BY origin_host, agent_id"
+        );
         if prefix_hex.is_empty() || !prefix_hex.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Ok(Vec::new());
         }
         let pattern = format!("{}%", prefix_hex.to_ascii_uppercase());
-        self.agents_where(
-            "length(agent_id) = 16 AND hex(agent_id) LIKE ?1",
-            params![pattern],
-        )
+        self.query_agents(SQL, params![pattern])
     }
 
-    /// Inserts the row whole, or writes `update` (a `DO UPDATE SET` list)
-    /// over the held one.
-    pub(crate) fn upsert_agent(&self, row: &AgentRow, update: &str) -> Result<(), StoreError> {
+    /// Targeted single-column update of `descendants`; false when absent.
+    pub(crate) fn set_descendants(&self, agent: &AgentKey, count: u32) -> Result<bool, StoreError> {
+        let changed = self
+            .conn
+            .prepare_cached(
+                "UPDATE agents SET descendants = ?3 WHERE origin_host = ?1 AND agent_id = ?2",
+            )?
+            .execute(params![agent.host, agent.agent, count])?;
+        Ok(changed > 0)
+    }
+
+    /// Targeted single-column update of `experimental`; false when absent.
+    pub(crate) fn set_experimental(
+        &self,
+        agent: &AgentKey,
+        map: &BTreeMap<String, Vec<u8>>,
+    ) -> Result<bool, StoreError> {
+        let changed = self
+            .conn
+            .prepare_cached(
+                "UPDATE agents SET experimental = ?3 WHERE origin_host = ?1 AND agent_id = ?2",
+            )?
+            .execute(params![agent.host, agent.agent, encode_experimental(map)])?;
+        Ok(changed > 0)
+    }
+
+    /// Targeted read-modify-write of ONLY the `status` column; false when absent.
+    pub(crate) fn update_status(
+        &self,
+        agent: &AgentKey,
+        update: impl FnOnce(&mut wire::AgentStatus),
+    ) -> Result<bool, StoreError> {
+        let Some(mut status) = self.agent_status(agent)? else {
+            return Ok(false);
+        };
+        update(&mut status);
+        let changed = self
+            .conn
+            .prepare_cached(
+                "UPDATE agents SET status = ?3 WHERE origin_host = ?1 AND agent_id = ?2",
+            )?
+            .execute(params![agent.host, agent.agent, status.encode_to_vec()])?;
+        Ok(changed > 0)
+    }
+
+    /// Atomically allocates and returns the next revision for `agent`.
+    pub(crate) fn take_next_revision(&self, agent: &AgentKey) -> Result<Option<u64>, StoreError> {
+        let revision: Option<i64> = self
+            .conn
+            .prepare_cached(
+                "UPDATE agents SET next_revision = next_revision + 1 \
+                 WHERE origin_host = ?1 AND agent_id = ?2 \
+                 RETURNING next_revision - 1",
+            )?
+            .query_row(params![agent.host, agent.agent], |row| row.get(0))
+            .optional()?;
+        Ok(revision.map(|revision| revision as u64))
+    }
+
+    /// Inserts the row whole, or writes `update`'s column set over the held one.
+    pub(crate) fn upsert_agent(
+        &self,
+        row: &AgentRow,
+        update: AgentUpdate,
+    ) -> Result<(), StoreError> {
         // What an own row moving to a new incarnation keeps of its status:
         // all of it but its phase, which is back at starting.
-        let started = if update.contains(&format!("?{STARTED}")) {
-            let held = self.agent(&row.agent)?.map(|held| held.status);
+        let started = if matches!(update, AgentUpdate::RegistryOwn) {
+            let held = self.agent_status(&row.agent)?;
             Some(
                 wire::AgentStatus {
                     phase: wire::Phase::Starting as i32,
@@ -611,11 +612,7 @@ impl Rows<'_> {
             None
         };
         self.conn
-            .prepare_cached(&format!(
-                "INSERT INTO agents ({AGENT_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, \
-                 ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, \
-                 ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32) ON CONFLICT (origin_host, agent_id) DO UPDATE SET {update}"
-            ))?
+            .prepare_cached(update.sql())?
             .execute(rusqlite::params_from_iter(
                 params![
                     row.agent.host,
@@ -655,7 +652,11 @@ impl Rows<'_> {
                 ]
                 .iter()
                 .copied()
-                .chain(started.as_ref().map(|started| started as &dyn rusqlite::ToSql)),
+                .chain(
+                    started
+                        .as_ref()
+                        .map(|started| started as &dyn rusqlite::ToSql),
+                ),
             ))?;
         Ok(())
     }
@@ -665,60 +666,62 @@ impl Rows<'_> {
     /// descendants its origin counted, since its origin knows its family
     /// better than this host does.
     pub(crate) fn live_descendants(&self, parent: &AgentKey) -> Result<u32, StoreError> {
-        let count: i64 = self.conn.query_row(
-            "WITH RECURSIVE below (origin_host, agent_id) AS ( \
-               SELECT origin_host, agent_id FROM agents \
-                 WHERE parent_host = ?1 AND parent_id = ?2 \
-               UNION \
-               SELECT agents.origin_host, agents.agent_id FROM agents JOIN below \
-                 ON agents.parent_host = below.origin_host \
-                 AND agents.parent_id = below.agent_id \
-                 WHERE below.origin_host = ?3 \
-             ) \
-             SELECT IFNULL(SUM((agents.lifecycle = ?4) \
-               + CASE WHEN agents.origin_host = ?3 THEN 0 ELSE agents.descendants END), 0) \
-             FROM below JOIN agents USING (origin_host, agent_id)",
-            params![
-                parent.host,
-                parent.agent,
-                self.own_host,
-                wire::Lifecycle::Live as i32
-            ],
-            |row| row.get(0),
-        )?;
+        let count: i64 = self
+            .conn
+            .prepare_cached(
+                "WITH RECURSIVE below (origin_host, agent_id) AS ( \
+                   SELECT origin_host, agent_id FROM agents \
+                     WHERE parent_host = ?1 AND parent_id = ?2 \
+                   UNION \
+                   SELECT agents.origin_host, agents.agent_id FROM agents JOIN below \
+                     ON agents.parent_host = below.origin_host \
+                     AND agents.parent_id = below.agent_id \
+                     WHERE below.origin_host = ?3 \
+                 ) \
+                 SELECT IFNULL(SUM((agents.lifecycle = ?4) \
+                   + CASE WHEN agents.origin_host = ?3 THEN 0 ELSE agents.descendants END), 0) \
+                 FROM below JOIN agents USING (origin_host, agent_id)",
+            )?
+            .query_row(
+                params![
+                    parent.host,
+                    parent.agent,
+                    self.own_host,
+                    wire::Lifecycle::Live as i32
+                ],
+                |row| row.get(0),
+            )?;
         Ok(count.clamp(0, i64::from(u32::MAX)) as u32)
     }
 
     /// Moves an own row's ingest cursor back to `cursor`, never forward.
     /// False when there is no such row.
     pub(crate) fn rewind_cursor(&self, agent: &AgentKey, cursor: u64) -> Result<bool, StoreError> {
-        let changed = self.conn.execute(
-            "UPDATE agents SET ingest_cursor = MIN(ingest_cursor, ?3) \
-             WHERE origin_host = ?1 AND agent_id = ?2",
-            params![agent.host, agent.agent, signed(cursor)],
-        )?;
+        let changed = self
+            .conn
+            .prepare_cached(
+                "UPDATE agents SET ingest_cursor = MIN(ingest_cursor, ?3) \
+                 WHERE origin_host = ?1 AND agent_id = ?2",
+            )?
+            .execute(params![agent.host, agent.agent, signed(cursor)])?;
         Ok(changed > 0)
     }
 
     /// Removes the row, its items and turns, its deliveries and its
     /// notifications.
     pub(crate) fn remove_agent(&self, agent: &AgentKey) -> Result<(), StoreError> {
-        self.conn.execute(
-            "DELETE FROM items WHERE origin_host = ?1 AND agent_id = ?2",
-            params![agent.host, agent.agent],
-        )?;
-        self.conn.execute(
-            "DELETE FROM turns WHERE origin_host = ?1 AND agent_id = ?2",
-            params![agent.host, agent.agent],
-        )?;
-        self.conn.execute(
-            "DELETE FROM agents WHERE origin_host = ?1 AND agent_id = ?2",
-            params![agent.host, agent.agent],
-        )?;
-        self.conn.execute(
-            "DELETE FROM deliveries WHERE child_id = ?1",
-            params![agent.agent],
-        )?;
+        self.conn
+            .prepare_cached("DELETE FROM items WHERE origin_host = ?1 AND agent_id = ?2")?
+            .execute(params![agent.host, agent.agent])?;
+        self.conn
+            .prepare_cached("DELETE FROM turns WHERE origin_host = ?1 AND agent_id = ?2")?
+            .execute(params![agent.host, agent.agent])?;
+        self.conn
+            .prepare_cached("DELETE FROM agents WHERE origin_host = ?1 AND agent_id = ?2")?
+            .execute(params![agent.host, agent.agent])?;
+        self.conn
+            .prepare_cached("DELETE FROM deliveries WHERE child_id = ?1")?
+            .execute(params![agent.agent])?;
         if self.suspension_1 && self.is_own(agent) {
             self.put_run_start(&agent.agent, None)?;
         }
@@ -764,25 +767,87 @@ impl Rows<'_> {
         Ok(())
     }
 
-    fn items_where(
+    fn query_items(
         &self,
-        agent: &AgentKey,
-        condition: &str,
-        params: &[&dyn rusqlite::ToSql],
+        sql: &str,
+        params: impl rusqlite::Params,
     ) -> Result<Vec<Item>, StoreError> {
-        let mut statement = self.conn.prepare_cached(&format!(
-            "SELECT {ITEM_COLUMNS} FROM items WHERE origin_host = ?1 AND agent_id = ?2 {condition}"
-        ))?;
-        let mut all: Vec<&dyn rusqlite::ToSql> = vec![&agent.host, &agent.agent];
-        all.extend_from_slice(params);
+        let mut statement = self.conn.prepare_cached(sql)?;
         let rows = statement
-            .query_map(all.as_slice(), item_row)?
+            .query_map(params, item_row)?
             .collect::<Result<Vec<_>, _>>()?;
         rows.into_iter().map(finish_item).collect()
     }
 
     pub(crate) fn item(&self, agent: &AgentKey, key: &str) -> Result<Option<Item>, StoreError> {
-        Ok(self.items_where(agent, "AND key = ?3", &[&key])?.pop())
+        const SQL: &str = concat!(
+            "SELECT ",
+            item_columns!(),
+            " FROM items WHERE origin_host = ?1 AND agent_id = ?2 AND key = ?3"
+        );
+        self.conn
+            .prepare_cached(SQL)?
+            .query_row(params![agent.host, agent.agent, key], item_row)
+            .optional()?
+            .map(finish_item)
+            .transpose()
+    }
+
+    /// Fetches multiple held items in a single SQL query, preserving `keys`
+    /// order and omitting keys not held.
+    pub(crate) fn items_by_keys(
+        &self,
+        agent: &AgentKey,
+        keys: &[&str],
+    ) -> Result<Vec<Item>, StoreError> {
+        if keys.is_empty() {
+            return Ok(Vec::new());
+        }
+        if keys.len() == 1 {
+            return Ok(self.item(agent, keys[0])?.into_iter().collect());
+        }
+        let mut by_key = std::collections::HashMap::with_capacity(keys.len());
+        for chunk in keys.chunks(256) {
+            let mut sql = String::with_capacity(128 + chunk.len() * 4);
+            sql.push_str(concat!(
+                "SELECT ",
+                item_columns!(),
+                " FROM items WHERE origin_host = ?1 AND agent_id = ?2 AND key IN ("
+            ));
+            for i in 0..chunk.len() {
+                if i > 0 {
+                    sql.push(',');
+                }
+                sql.push('?');
+            }
+            sql.push(')');
+            let mut statement = self.conn.prepare_cached(&sql)?;
+            let mut args: Vec<&dyn rusqlite::ToSql> = Vec::with_capacity(2 + chunk.len());
+            args.push(&agent.host);
+            args.push(&agent.agent);
+            for key in chunk {
+                args.push(key);
+            }
+            let rows = statement
+                .query_map(args.as_slice(), item_row)?
+                .collect::<Result<Vec<_>, _>>()?;
+            for raw in rows {
+                let item = finish_item(raw)?;
+                by_key.insert(item.key.clone(), item);
+            }
+        }
+        let mut ordered = Vec::with_capacity(keys.len());
+        for (idx, key) in keys.iter().enumerate() {
+            let item = if keys[idx + 1..].contains(key) {
+                by_key.get(*key).cloned()
+            } else {
+                by_key.remove(*key)
+            };
+            if let Some(item) = item {
+                ordered.push(item);
+            }
+        }
+        Ok(ordered)
     }
 
     /// An item whose input id is `input_id`, if the agent holds one.
@@ -791,9 +856,17 @@ impl Rows<'_> {
         agent: &AgentKey,
         input_id: &[u8],
     ) -> Result<Option<Item>, StoreError> {
-        Ok(self
-            .items_where(agent, "AND input_id = ?3 LIMIT 1", &[&input_id])?
-            .pop())
+        const SQL: &str = concat!(
+            "SELECT ",
+            item_columns!(),
+            " FROM items WHERE origin_host = ?1 AND agent_id = ?2 AND input_id = ?3 LIMIT 1"
+        );
+        self.conn
+            .prepare_cached(SQL)?
+            .query_row(params![agent.host, agent.agent, input_id], item_row)
+            .optional()?
+            .map(finish_item)
+            .transpose()
     }
 
     /// One held item's text, empty when the key is not held.
@@ -823,6 +896,28 @@ impl Rows<'_> {
             .map(|turn| turn as u64))
     }
 
+    /// A held item's `(position, revision, turn)`.
+    pub(crate) fn item_meta(
+        &self,
+        agent: &AgentKey,
+        key: &str,
+    ) -> Result<Option<(u64, u64, u64)>, StoreError> {
+        Ok(self
+            .conn
+            .prepare_cached(
+                "SELECT position, revision, turn FROM items \
+                 WHERE origin_host = ?1 AND agent_id = ?2 AND key = ?3",
+            )?
+            .query_row(params![agent.host, agent.agent, key], |row| {
+                Ok((
+                    row.get::<_, i64>(0)? as u64,
+                    row.get::<_, i64>(1)? as u64,
+                    row.get::<_, i64>(2)? as u64,
+                ))
+            })
+            .optional()?)
+    }
+
     /// Writes an own item: a new key takes `next_position` and the item's
     /// turn, a held key keeps the position and turn it was first committed
     /// with. Returns the position and turn the item has.
@@ -832,76 +927,84 @@ impl Rows<'_> {
         item: &Item,
         next_position: u64,
     ) -> Result<(u64, u64), StoreError> {
-        let (position, turn): (i64, i64) = self
-            .conn
-            .prepare_cached(&format!(
-                "INSERT INTO items (origin_host, agent_id, {ITEM_COLUMNS}) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12) \
-                 ON CONFLICT (origin_host, agent_id, key) DO UPDATE SET \
-                 revision = excluded.revision, at_ms = excluded.at_ms, \
-                 input_id = excluded.input_id, text = excluded.text, kind = excluded.kind, \
-                 attachments = excluded.attachments, body = excluded.body \
-                 RETURNING position, turn"
-            ))?
-            .query_row(
-                rusqlite::params_from_iter(item_params(agent, item, next_position)),
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )?;
+        const SQL: &str = concat!(
+            "INSERT INTO items (origin_host, agent_id, ",
+            item_columns!(),
+            ") VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12) \
+             ON CONFLICT (origin_host, agent_id, key) DO UPDATE SET \
+             revision = excluded.revision, at_ms = excluded.at_ms, \
+             input_id = excluded.input_id, text = excluded.text, kind = excluded.kind, \
+             attachments = excluded.attachments, body = excluded.body \
+             RETURNING position, turn"
+        );
+        let input_id = (!item.input_id.is_empty()).then_some(&item.input_id);
+        let attachments =
+            (!item.attachments.is_empty()).then(|| encode_attachments(&item.attachments));
+        let (position, turn): (i64, i64) = self.conn.prepare_cached(SQL)?.query_row(
+            params![
+                agent.host,
+                agent.agent,
+                item.key,
+                signed(next_position),
+                signed(item.revision),
+                item.at_ms,
+                input_id,
+                item.text,
+                item.kind,
+                attachments,
+                item.body,
+                signed(item.turn),
+            ],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
         Ok((position as u64, turn as u64))
     }
 
     /// Writes a replica item unless a revision at least as new is held.
     /// Returns whether it was written.
     pub(crate) fn absorb_item(&self, agent: &AgentKey, item: &Item) -> Result<bool, StoreError> {
-        let changed = self
-            .conn
-            .prepare_cached(&format!(
-                "INSERT INTO items (origin_host, agent_id, {ITEM_COLUMNS}) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12) \
-                 ON CONFLICT (origin_host, agent_id, key) DO UPDATE SET \
-                 position = excluded.position, turn = excluded.turn, revision = excluded.revision, \
-                 at_ms = excluded.at_ms, input_id = excluded.input_id, \
-                 text = excluded.text, kind = excluded.kind, \
-                 attachments = excluded.attachments, body = excluded.body \
-                 WHERE excluded.revision > items.revision"
-            ))?
-            .execute(rusqlite::params_from_iter(item_params(
-                agent, item, item.order,
-            )))?;
+        const SQL: &str = concat!(
+            "INSERT INTO items (origin_host, agent_id, ",
+            item_columns!(),
+            ") VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12) \
+             ON CONFLICT (origin_host, agent_id, key) DO UPDATE SET \
+             position = excluded.position, turn = excluded.turn, revision = excluded.revision, \
+             at_ms = excluded.at_ms, input_id = excluded.input_id, \
+             text = excluded.text, kind = excluded.kind, \
+             attachments = excluded.attachments, body = excluded.body \
+             WHERE excluded.revision > items.revision"
+        );
+        let input_id = (!item.input_id.is_empty()).then_some(&item.input_id);
+        let attachments =
+            (!item.attachments.is_empty()).then(|| encode_attachments(&item.attachments));
+        let changed = self.conn.prepare_cached(SQL)?.execute(params![
+            agent.host,
+            agent.agent,
+            item.key,
+            signed(item.order),
+            signed(item.revision),
+            item.at_ms,
+            input_id,
+            item.text,
+            item.kind,
+            attachments,
+            item.body,
+            signed(item.turn),
+        ])?;
         Ok(changed > 0)
     }
 
-    /// Appends `text` to a held item and gives it `revision`, when the item
-    /// is held and, if `base` names one, at that revision. Returns the
-    /// revision it had and the turn it is stamped with.
-    pub(crate) fn extend(
+    /// Appends `text` to a held item at known `position` and stamps `revision`,
+    /// using `INSERT ... ON CONFLICT DO UPDATE` so `BEFORE INSERT ON items`
+    /// crash-injection triggers still fire.
+    pub(crate) fn extend_at(
         &self,
         agent: &AgentKey,
         key: &str,
+        position: u64,
         text: &str,
         revision: u64,
-        base: Option<u64>,
-    ) -> Result<Option<(u64, u64)>, StoreError> {
-        let held: Option<(i64, i64, i64)> = self
-            .conn
-            .prepare_cached(
-                "SELECT position, revision, turn FROM items \
-                 WHERE origin_host = ?1 AND agent_id = ?2 AND key = ?3",
-            )?
-            .query_row(params![agent.host, agent.agent, key], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-            })
-            .optional()?;
-        let Some((position, held, turn)) = held else {
-            return Ok(None);
-        };
-        let held = held as u64;
-        if base.is_some_and(|base| base != held) {
-            return Ok(None);
-        }
-        // The key is held in this transaction, so the insert always meets
-        // its conflict and only the update runs; its values fill the
-        // columns an insert would need and are never stored.
+    ) -> Result<(), StoreError> {
         self.conn
             .prepare_cached(
                 "INSERT INTO items (origin_host, agent_id, key, position, revision, at_ms, \
@@ -914,20 +1017,22 @@ impl Rows<'_> {
                 agent.host,
                 agent.agent,
                 key,
-                position,
+                signed(position),
                 signed(revision),
                 text
             ])?;
-        Ok(Some((held, turn as u64)))
+        Ok(())
     }
 
     /// One turn of the agent's, as its row holds it.
     pub(crate) fn turn(&self, agent: &AgentKey, turn: u64) -> Result<Option<Turn>, StoreError> {
+        const SQL: &str = concat!(
+            "SELECT ",
+            turn_columns!(),
+            " FROM turns WHERE origin_host = ?1 AND agent_id = ?2 AND turn = ?3"
+        );
         self.conn
-            .prepare_cached(&format!(
-                "SELECT {TURN_COLUMNS} FROM turns \
-                 WHERE origin_host = ?1 AND agent_id = ?2 AND turn = ?3"
-            ))?
+            .prepare_cached(SQL)?
             .query_row(params![agent.host, agent.agent, signed(turn)], turn_row)
             .optional()?
             .map(finish_turn)
@@ -936,11 +1041,13 @@ impl Rows<'_> {
 
     /// The agent's turn with the highest id, if it has any.
     pub(crate) fn newest_turn(&self, agent: &AgentKey) -> Result<Option<Turn>, StoreError> {
+        const SQL: &str = concat!(
+            "SELECT ",
+            turn_columns!(),
+            " FROM turns WHERE origin_host = ?1 AND agent_id = ?2 ORDER BY turn DESC LIMIT 1"
+        );
         self.conn
-            .prepare_cached(&format!(
-                "SELECT {TURN_COLUMNS} FROM turns WHERE origin_host = ?1 AND agent_id = ?2 \
-                 ORDER BY turn DESC LIMIT 1"
-            ))?
+            .prepare_cached(SQL)?
             .query_row(params![agent.host, agent.agent], turn_row)
             .optional()?
             .map(finish_turn)
@@ -950,84 +1057,81 @@ impl Rows<'_> {
     /// Writes a turn's row whole, its revision and orders as `turn` has
     /// them; zero orders are none.
     pub(crate) fn put_turn(&self, agent: &AgentKey, turn: &Turn) -> Result<(), StoreError> {
+        const SQL: &str = concat!(
+            "INSERT INTO turns (origin_host, agent_id, ",
+            turn_columns!(),
+            ") VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17) \
+             ON CONFLICT (origin_host, agent_id, turn) DO UPDATE SET \
+             revision = excluded.revision, first_position = excluded.first_position, \
+             last_position = excluded.last_position, started_at_ms = excluded.started_at_ms, \
+             ended_at_ms = excluded.ended_at_ms, outcome = excluded.outcome, \
+             opened_by = excluded.opened_by, steers = excluded.steers, \
+             answer = excluded.answer, body = excluded.body, \
+             exit_cause = excluded.exit_cause, exit_detail = excluded.exit_detail, \
+             exit_code = excluded.exit_code, exit_signal = excluded.exit_signal"
+        );
         let order = |order: u64| (order != 0).then(|| signed(order));
         let exit = turn.exit.as_ref();
-        self.conn
-            .prepare_cached(&format!(
-                "INSERT INTO turns (origin_host, agent_id, {TURN_COLUMNS}) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, \
-                 ?17) \
-                 ON CONFLICT (origin_host, agent_id, turn) DO UPDATE SET \
-                 revision = excluded.revision, first_position = excluded.first_position, \
-                 last_position = excluded.last_position, started_at_ms = excluded.started_at_ms, \
-                 ended_at_ms = excluded.ended_at_ms, outcome = excluded.outcome, \
-                 opened_by = excluded.opened_by, steers = excluded.steers, \
-                 answer = excluded.answer, body = excluded.body, \
-                 exit_cause = excluded.exit_cause, exit_detail = excluded.exit_detail, \
-                 exit_code = excluded.exit_code, exit_signal = excluded.exit_signal"
-            ))?
-            .execute(params![
-                agent.host,
-                agent.agent,
-                signed(turn.id),
-                signed(turn.revision),
-                order(turn.first_order),
-                order(turn.last_order),
-                turn.started_at_ms,
-                turn.ended_at_ms,
-                turn.outcome,
-                encode_keys(&turn.opened_by),
-                encode_keys(&turn.steers),
-                encode_keys(&turn.answer),
-                (!turn.body.is_empty()).then_some(&turn.body),
-                exit.map(|exit| exit.cause),
-                exit.and_then(|exit| exit.detail.as_deref()),
-                exit.and_then(|exit| exit.exit_code),
-                exit.and_then(|exit| exit.signal),
-            ])?;
+        self.conn.prepare_cached(SQL)?.execute(params![
+            agent.host,
+            agent.agent,
+            signed(turn.id),
+            signed(turn.revision),
+            order(turn.first_order),
+            order(turn.last_order),
+            turn.started_at_ms,
+            turn.ended_at_ms,
+            turn.outcome,
+            encode_keys(&turn.opened_by),
+            encode_keys(&turn.steers),
+            encode_keys(&turn.answer),
+            (!turn.body.is_empty()).then_some(&turn.body),
+            exit.map(|exit| exit.cause),
+            exit.and_then(|exit| exit.detail.as_deref()),
+            exit.and_then(|exit| exit.exit_code),
+            exit.and_then(|exit| exit.signal),
+        ])?;
         Ok(())
     }
 
     /// Writes a replica's turn record unless a revision at least as new is
     /// held. Returns whether it was written.
     pub(crate) fn absorb_turn(&self, agent: &AgentKey, turn: &Turn) -> Result<bool, StoreError> {
+        const SQL: &str = concat!(
+            "INSERT INTO turns (origin_host, agent_id, ",
+            turn_columns!(),
+            ") VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17) \
+             ON CONFLICT (origin_host, agent_id, turn) DO UPDATE SET \
+             revision = excluded.revision, first_position = excluded.first_position, \
+             last_position = excluded.last_position, started_at_ms = excluded.started_at_ms, \
+             ended_at_ms = excluded.ended_at_ms, outcome = excluded.outcome, \
+             opened_by = excluded.opened_by, steers = excluded.steers, \
+             answer = excluded.answer, body = excluded.body, \
+             exit_cause = excluded.exit_cause, exit_detail = excluded.exit_detail, \
+             exit_code = excluded.exit_code, exit_signal = excluded.exit_signal \
+             WHERE excluded.revision > turns.revision"
+        );
         let order = |order: u64| (order != 0).then(|| signed(order));
         let exit = turn.exit.as_ref();
-        let changed = self
-            .conn
-            .prepare_cached(&format!(
-                "INSERT INTO turns (origin_host, agent_id, {TURN_COLUMNS}) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, \
-                 ?17) \
-                 ON CONFLICT (origin_host, agent_id, turn) DO UPDATE SET \
-                 revision = excluded.revision, first_position = excluded.first_position, \
-                 last_position = excluded.last_position, started_at_ms = excluded.started_at_ms, \
-                 ended_at_ms = excluded.ended_at_ms, outcome = excluded.outcome, \
-                 opened_by = excluded.opened_by, steers = excluded.steers, \
-                 answer = excluded.answer, body = excluded.body, \
-                 exit_cause = excluded.exit_cause, exit_detail = excluded.exit_detail, \
-                 exit_code = excluded.exit_code, exit_signal = excluded.exit_signal \
-                 WHERE excluded.revision > turns.revision"
-            ))?
-            .execute(params![
-                agent.host,
-                agent.agent,
-                signed(turn.id),
-                signed(turn.revision),
-                order(turn.first_order),
-                order(turn.last_order),
-                turn.started_at_ms,
-                turn.ended_at_ms,
-                turn.outcome,
-                encode_keys(&turn.opened_by),
-                encode_keys(&turn.steers),
-                encode_keys(&turn.answer),
-                (!turn.body.is_empty()).then_some(&turn.body),
-                exit.map(|exit| exit.cause),
-                exit.and_then(|exit| exit.detail.as_deref()),
-                exit.and_then(|exit| exit.exit_code),
-                exit.and_then(|exit| exit.signal),
-            ])?;
+        let changed = self.conn.prepare_cached(SQL)?.execute(params![
+            agent.host,
+            agent.agent,
+            signed(turn.id),
+            signed(turn.revision),
+            order(turn.first_order),
+            order(turn.last_order),
+            turn.started_at_ms,
+            turn.ended_at_ms,
+            turn.outcome,
+            encode_keys(&turn.opened_by),
+            encode_keys(&turn.steers),
+            encode_keys(&turn.answer),
+            (!turn.body.is_empty()).then_some(&turn.body),
+            exit.map(|exit| exit.cause),
+            exit.and_then(|exit| exit.detail.as_deref()),
+            exit.and_then(|exit| exit.exit_code),
+            exit.and_then(|exit| exit.signal),
+        ])?;
         Ok(changed > 0)
     }
 
@@ -1040,11 +1144,14 @@ impl Rows<'_> {
         agent: &AgentKey,
         turn: u64,
     ) -> Result<Option<bool>, StoreError> {
+        const SQL: &str = concat!(
+            "SELECT ",
+            whole_expr!(),
+            " FROM turns WHERE origin_host = ?1 AND agent_id = ?2 AND turn = ?3"
+        );
         Ok(self
             .conn
-            .prepare_cached(&format!(
-                "SELECT {WHOLE} FROM turns WHERE origin_host = ?1 AND agent_id = ?2 AND turn = ?3"
-            ))?
+            .prepare_cached(SQL)?
             .query_row(params![agent.host, agent.agent, signed(turn)], |row| {
                 row.get(0)
             })
@@ -1059,14 +1166,20 @@ impl Rows<'_> {
         agent: &AgentKey,
         floor: u64,
     ) -> Result<Option<Turn>, StoreError> {
+        const SQL: &str = concat!(
+            "SELECT ",
+            turn_columns!(),
+            " FROM turns WHERE origin_host = ?1 AND agent_id = ?2 \
+             AND first_position < ?3 ORDER BY first_position DESC LIMIT 1"
+        );
         Ok(self
-            .turns_where(
-                agent,
-                "AND first_position < ?3 ORDER BY first_position DESC LIMIT 1",
-                &[&signed(floor)],
-            )?
-            .into_iter()
-            .find(|turn| turn.ended_at_ms.is_some() && turn.last_order >= floor))
+            .conn
+            .prepare_cached(SQL)?
+            .query_row(params![agent.host, agent.agent, signed(floor)], turn_row)
+            .optional()?
+            .map(finish_turn)
+            .transpose()?
+            .filter(|turn| turn.ended_at_ms.is_some() && turn.last_order >= floor))
     }
 
     /// Items stamped with `turn` (0: loose items), with
@@ -1081,11 +1194,23 @@ impl Rows<'_> {
         floor: u64,
         limit: u32,
     ) -> Result<Vec<Item>, StoreError> {
-        self.items_where(
-            agent,
-            "AND turn = ?3 AND position >= ?4 AND position < ?5 \
-             ORDER BY position DESC LIMIT ?6",
-            &[&signed(turn), &signed(floor), &signed(below), &limit],
+        const SQL: &str = concat!(
+            "SELECT ",
+            item_columns!(),
+            " FROM items WHERE origin_host = ?1 AND agent_id = ?2 \
+             AND turn = ?3 AND position >= ?4 AND position < ?5 \
+             ORDER BY position DESC LIMIT ?6"
+        );
+        self.query_items(
+            SQL,
+            params![
+                agent.host,
+                agent.agent,
+                signed(turn),
+                signed(floor),
+                signed(below),
+                limit
+            ],
         )
     }
 
@@ -1097,28 +1222,39 @@ impl Rows<'_> {
         after: u64,
         limit: u32,
     ) -> Result<Vec<Item>, StoreError> {
-        self.items_where(
-            agent,
-            "AND turn = ?3 AND position > ?4 ORDER BY position LIMIT ?5",
-            &[&signed(turn), &signed(after), &limit],
+        const SQL: &str = concat!(
+            "SELECT ",
+            item_columns!(),
+            " FROM items WHERE origin_host = ?1 AND agent_id = ?2 \
+             AND turn = ?3 AND position > ?4 ORDER BY position LIMIT ?5"
+        );
+        self.query_items(
+            SQL,
+            params![agent.host, agent.agent, signed(turn), signed(after), limit],
         )
     }
 
-    pub(crate) fn turns_where(
+    fn query_turns(
         &self,
-        agent: &AgentKey,
-        condition: &str,
-        params: &[&dyn rusqlite::ToSql],
+        sql: &str,
+        params: impl rusqlite::Params,
     ) -> Result<Vec<Turn>, StoreError> {
-        let mut statement = self.conn.prepare_cached(&format!(
-            "SELECT {TURN_COLUMNS} FROM turns WHERE origin_host = ?1 AND agent_id = ?2 {condition}"
-        ))?;
-        let mut all: Vec<&dyn rusqlite::ToSql> = vec![&agent.host, &agent.agent];
-        all.extend_from_slice(params);
+        let mut statement = self.conn.prepare_cached(sql)?;
         let rows = statement
-            .query_map(all.as_slice(), turn_row)?
+            .query_map(params, turn_row)?
             .collect::<Result<Vec<_>, _>>()?;
         rows.into_iter().map(finish_turn).collect()
+    }
+
+    /// Every turn of `agent`, oldest first.
+    #[cfg(feature = "explore")]
+    pub(crate) fn all_turns(&self, agent: &AgentKey) -> Result<Vec<Turn>, StoreError> {
+        const SQL: &str = concat!(
+            "SELECT ",
+            turn_columns!(),
+            " FROM turns WHERE origin_host = ?1 AND agent_id = ?2 ORDER BY turn"
+        );
+        self.query_turns(SQL, params![agent.host, agent.agent])
     }
 
     /// Finished turns with items from `floor` up and wholly below `below`
@@ -1130,18 +1266,29 @@ impl Rows<'_> {
         floor: u64,
         limit: u32,
     ) -> Result<Vec<Turn>, StoreError> {
-        self.turns_where(
-            agent,
-            "AND ended_at_ms IS NOT NULL AND first_position >= ?3 AND first_position < ?4 \
-             AND last_position < ?4 ORDER BY first_position DESC LIMIT ?5",
-            &[&signed(floor), &signed(below), &limit],
+        const SQL: &str = concat!(
+            "SELECT ",
+            turn_columns!(),
+            " FROM turns WHERE origin_host = ?1 AND agent_id = ?2 \
+             AND ended_at_ms IS NOT NULL AND first_position >= ?3 AND first_position < ?4 \
+             AND last_position < ?4 ORDER BY first_position DESC LIMIT ?5"
+        );
+        self.query_turns(
+            SQL,
+            params![agent.host, agent.agent, signed(floor), signed(below), limit],
         )
     }
 
     /// The agent's turns that have not ended: its newest at most, unless a
     /// copy holds what its origin broke.
     pub(crate) fn unfinished_turns(&self, agent: &AgentKey) -> Result<Vec<Turn>, StoreError> {
-        self.turns_where(agent, "AND ended_at_ms IS NULL ORDER BY turn", &[])
+        const SQL: &str = concat!(
+            "SELECT ",
+            turn_columns!(),
+            " FROM turns WHERE origin_host = ?1 AND agent_id = ?2 \
+             AND ended_at_ms IS NULL ORDER BY turn"
+        );
+        self.query_turns(SQL, params![agent.host, agent.agent])
     }
 
     /// Items whose revision is above `revision` and that no finished turn
@@ -1152,13 +1299,18 @@ impl Rows<'_> {
         revision: u64,
         limit: u32,
     ) -> Result<Vec<Item>, StoreError> {
-        self.items_where(
-            agent,
-            "AND revision > ?3 AND NOT EXISTS (SELECT 1 FROM turns t \
+        const SQL: &str = concat!(
+            "SELECT ",
+            item_columns!(),
+            " FROM items WHERE origin_host = ?1 AND agent_id = ?2 \
+             AND revision > ?3 AND NOT EXISTS (SELECT 1 FROM turns t \
              WHERE t.origin_host = items.origin_host AND t.agent_id = items.agent_id \
              AND t.turn = items.turn AND t.ended_at_ms IS NOT NULL) \
-             ORDER BY revision LIMIT ?4",
-            &[&signed(revision), &limit],
+             ORDER BY revision LIMIT ?4"
+        );
+        self.query_items(
+            SQL,
+            params![agent.host, agent.agent, signed(revision), limit],
         )
     }
 
@@ -1169,17 +1321,16 @@ impl Rows<'_> {
         revision: u64,
         limit: u32,
     ) -> Result<Vec<Turn>, StoreError> {
-        let mut statement = self.conn.prepare_cached(&format!(
-            "SELECT {TURN_COLUMNS} FROM turns WHERE origin_host = ?1 AND agent_id = ?2 \
+        const SQL: &str = concat!(
+            "SELECT ",
+            turn_columns!(),
+            " FROM turns WHERE origin_host = ?1 AND agent_id = ?2 \
              AND revision > ?3 ORDER BY revision LIMIT ?4"
-        ))?;
-        let rows = statement
-            .query_map(
-                params![agent.host, agent.agent, signed(revision), limit],
-                turn_row,
-            )?
-            .collect::<Result<Vec<_>, _>>()?;
-        rows.into_iter().map(finish_turn).collect()
+        );
+        self.query_turns(
+            SQL,
+            params![agent.host, agent.agent, signed(revision), limit],
+        )
     }
 
     /// The lowest and highest order of the items stamped with `turn`.
@@ -1251,11 +1402,16 @@ impl Rows<'_> {
         min_position: u64,
         limit: u32,
     ) -> Result<Vec<Item>, StoreError> {
+        const SQL: &str = concat!(
+            "SELECT ",
+            item_columns!(),
+            " FROM items WHERE origin_host = ?1 AND agent_id = ?2 \
+             AND position >= ?3 AND position < ?4 ORDER BY position DESC LIMIT ?5"
+        );
         let below = below.map_or(i64::MAX, signed);
-        self.items_where(
-            agent,
-            "AND position >= ?3 AND position < ?4 ORDER BY position DESC LIMIT ?5",
-            &[&signed(min_position), &below, &limit],
+        self.query_items(
+            SQL,
+            params![agent.host, agent.agent, signed(min_position), below, limit],
         )
     }
 
@@ -1308,16 +1464,17 @@ impl Rows<'_> {
     }
 
     pub(crate) fn remove_delivery(&self, delivery: &Delivery) -> Result<(), StoreError> {
-        self.conn.execute(
-            "DELETE FROM deliveries WHERE child_id = ?1 AND incarnation = ?2 AND exited = ?3 \
-             AND turn_id = ?4",
-            params![
+        self.conn
+            .prepare_cached(
+                "DELETE FROM deliveries WHERE child_id = ?1 AND incarnation = ?2 AND exited = ?3 \
+                 AND turn_id = ?4",
+            )?
+            .execute(params![
                 delivery.child_id,
                 delivery.incarnation,
                 i64::from(delivery.is_exit()),
                 signed(delivery.turn_id)
-            ],
-        )?;
+            ])?;
         Ok(())
     }
 
@@ -1351,10 +1508,9 @@ impl Rows<'_> {
     }
 
     pub(crate) fn remove_notifications(&self, agent_id: &[u8]) -> Result<(), StoreError> {
-        self.conn.execute(
-            "DELETE FROM notifications WHERE agent_id = ?1",
-            params![agent_id],
-        )?;
+        self.conn
+            .prepare_cached("DELETE FROM notifications WHERE agent_id = ?1")?
+            .execute(params![agent_id])?;
         Ok(())
     }
 
@@ -1363,10 +1519,9 @@ impl Rows<'_> {
         agent_id: &[u8],
         revision: u64,
     ) -> Result<(), StoreError> {
-        self.conn.execute(
-            "DELETE FROM notifications WHERE agent_id = ?1 AND revision = ?2",
-            params![agent_id, signed(revision)],
-        )?;
+        self.conn
+            .prepare_cached("DELETE FROM notifications WHERE agent_id = ?1 AND revision = ?2")?
+            .execute(params![agent_id, signed(revision)])?;
         Ok(())
     }
 
@@ -1395,15 +1550,17 @@ impl Rows<'_> {
     }
 
     pub(crate) fn put_trusted_host(&self, host: &TrustedHost) -> Result<(), StoreError> {
-        self.conn.execute(
-            "INSERT INTO trusted_hosts (host_id, pubkey, name, on_account, \
-             signed_in, platform, ssh, direct, listed, push_key) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) \
-             ON CONFLICT (host_id) DO UPDATE SET pubkey = excluded.pubkey, \
-             name = excluded.name, on_account = excluded.on_account, signed_in = excluded.signed_in, \
-             platform = excluded.platform, ssh = excluded.ssh, direct = excluded.direct, \
-             listed = excluded.listed, push_key = excluded.push_key",
-            params![
+        self.conn
+            .prepare_cached(
+                "INSERT INTO trusted_hosts (host_id, pubkey, name, on_account, \
+                 signed_in, platform, ssh, direct, listed, push_key) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) \
+                 ON CONFLICT (host_id) DO UPDATE SET pubkey = excluded.pubkey, \
+                 name = excluded.name, on_account = excluded.on_account, signed_in = excluded.signed_in, \
+                 platform = excluded.platform, ssh = excluded.ssh, direct = excluded.direct, \
+                 listed = excluded.listed, push_key = excluded.push_key",
+            )?
+            .execute(params![
                 host.host_id,
                 host.pubkey,
                 host.name,
@@ -1414,60 +1571,60 @@ impl Rows<'_> {
                 host.direct,
                 host.listed,
                 host.push_key,
-            ],
-        )?;
+            ])?;
         Ok(())
     }
 
     pub(crate) fn remove_trusted_host(&self, host: &[u8]) -> Result<(), StoreError> {
-        self.conn.execute(
-            "DELETE FROM trusted_hosts WHERE host_id = ?1",
-            params![host],
-        )?;
         self.conn
-            .execute("DELETE FROM hosts WHERE host_id = ?1", params![host])?;
+            .prepare_cached("DELETE FROM trusted_hosts WHERE host_id = ?1")?
+            .execute(params![host])?;
+        self.conn
+            .prepare_cached("DELETE FROM hosts WHERE host_id = ?1")?
+            .execute(params![host])?;
         Ok(())
     }
 
     pub(crate) fn draft(&self, agent_id: &[u8]) -> Result<Option<Vec<u8>>, StoreError> {
         Ok(self
             .conn
-            .query_row(
-                "SELECT draft FROM drafts WHERE agent_id = ?1",
-                params![agent_id],
-                |row| row.get(0),
-            )
+            .prepare_cached("SELECT draft FROM drafts WHERE agent_id = ?1")?
+            .query_row(params![agent_id], |row| row.get(0))
             .optional()?)
     }
 
     pub(crate) fn put_draft(&self, agent_id: &[u8], draft: &[u8]) -> Result<(), StoreError> {
-        self.conn.execute(
-            "INSERT INTO drafts (agent_id, draft) VALUES (?1, ?2) \
-             ON CONFLICT (agent_id) DO UPDATE SET draft = excluded.draft",
-            params![agent_id, draft],
-        )?;
+        self.conn
+            .prepare_cached(
+                "INSERT INTO drafts (agent_id, draft) VALUES (?1, ?2) \
+                 ON CONFLICT (agent_id) DO UPDATE SET draft = excluded.draft",
+            )?
+            .execute(params![agent_id, draft])?;
         Ok(())
     }
 
     pub(crate) fn delete_draft(&self, agent_id: &[u8]) -> Result<bool, StoreError> {
         Ok(self
             .conn
-            .execute("DELETE FROM drafts WHERE agent_id = ?1", params![agent_id])?
+            .prepare_cached("DELETE FROM drafts WHERE agent_id = ?1")?
+            .execute(params![agent_id])?
             > 0)
     }
 
     pub(crate) fn record_recent_directory(&self, path: &str, at_ms: i64) -> Result<(), StoreError> {
-        self.conn.execute(
-            "INSERT INTO recent_directories (path, last_used_ms) VALUES (?1, ?2) \
-             ON CONFLICT (path) DO UPDATE SET \
-             last_used_ms = max(last_used_ms, excluded.last_used_ms)",
-            params![path, at_ms],
-        )?;
-        self.conn.execute(
-            "DELETE FROM recent_directories WHERE path NOT IN \
-             (SELECT path FROM recent_directories ORDER BY last_used_ms DESC, path LIMIT ?1)",
-            params![crate::RECENT_DIRECTORIES as i64],
-        )?;
+        self.conn
+            .prepare_cached(
+                "INSERT INTO recent_directories (path, last_used_ms) VALUES (?1, ?2) \
+                 ON CONFLICT (path) DO UPDATE SET \
+                 last_used_ms = max(last_used_ms, excluded.last_used_ms)",
+            )?
+            .execute(params![path, at_ms])?;
+        self.conn
+            .prepare_cached(
+                "DELETE FROM recent_directories WHERE path NOT IN \
+                 (SELECT path FROM recent_directories ORDER BY last_used_ms DESC, path LIMIT ?1)",
+            )?
+            .execute(params![crate::RECENT_DIRECTORIES as i64])?;
         Ok(())
     }
 
@@ -1485,11 +1642,8 @@ impl Rows<'_> {
     pub(crate) fn host_generation(&self, host: &[u8]) -> Result<Option<u64>, StoreError> {
         Ok(self
             .conn
-            .query_row(
-                "SELECT generation FROM hosts WHERE host_id = ?1",
-                params![host],
-                |row| row.get::<_, i64>(0),
-            )
+            .prepare_cached("SELECT generation FROM hosts WHERE host_id = ?1")?
+            .query_row(params![host], |row| row.get::<_, i64>(0))
             .optional()?
             .map(|generation| generation as u64))
     }
@@ -1499,21 +1653,22 @@ impl Rows<'_> {
         host: &[u8],
         generation: u64,
     ) -> Result<(), StoreError> {
-        self.conn.execute(
-            "INSERT INTO hosts (host_id, generation) VALUES (?1, ?2) \
-             ON CONFLICT (host_id) DO UPDATE SET generation = excluded.generation",
-            params![host, signed(generation)],
-        )?;
+        self.conn
+            .prepare_cached(
+                "INSERT INTO hosts (host_id, generation) VALUES (?1, ?2) \
+                 ON CONFLICT (host_id) DO UPDATE SET generation = excluded.generation",
+            )?
+            .execute(params![host, signed(generation)])?;
         Ok(())
     }
 
-    /// The bytes own rows (or replica rows) hold, by [`ITEM_BYTES`]: from
-    /// the running totals [`keep_pool_totals`] keeps, not a sum over `items`.
+    /// The bytes own rows (or replica rows) hold, from the persisted
+    /// `item_pools` table maintained by triggers on `items` and `turns`.
     pub(crate) fn pool_bytes(&self, own: bool) -> Result<u64, StoreError> {
         let bytes: i64 = self
             .conn
             .prepare_cached(
-                "SELECT IFNULL(SUM(bytes), 0) FROM temp.item_pools \
+                "SELECT IFNULL(SUM(bytes), 0) FROM item_pools \
                  WHERE (origin_host = ?1) = ?2",
             )?
             .query_row(params![self.own_host, own], |row| row.get(0))?;
@@ -1524,51 +1679,69 @@ impl Rows<'_> {
     /// `items` and `turns`: what [`Rows::pool_bytes`] must always equal.
     #[cfg(test)]
     pub(crate) fn pool_bytes_counted(&self, own: bool) -> Result<u64, StoreError> {
-        let mut total = 0;
-        for (table, bytes) in [("items", item_bytes("")), ("turns", turn_bytes(""))] {
-            let bytes: i64 = self
-                .conn
-                .prepare_cached(&format!(
-                    "SELECT IFNULL(SUM({bytes}), 0) FROM {table} WHERE (origin_host = ?1) = ?2"
-                ))?
-                .query_row(params![self.own_host, own], |row| row.get(0))?;
-            total += bytes as u64;
-        }
-        Ok(total)
+        const ITEMS_SQL: &str = concat!(
+            "SELECT IFNULL(SUM(",
+            item_bytes_expr!(),
+            "), 0) FROM items WHERE (origin_host = ?1) = ?2"
+        );
+        const TURNS_SQL: &str = concat!(
+            "SELECT IFNULL(SUM(",
+            turn_bytes_expr!(),
+            "), 0) FROM turns WHERE (origin_host = ?1) = ?2"
+        );
+        let items: i64 = self
+            .conn
+            .prepare_cached(ITEMS_SQL)?
+            .query_row(params![self.own_host, own], |row| row.get(0))?;
+        let turns: i64 = self
+            .conn
+            .prepare_cached(TURNS_SQL)?
+            .query_row(params![self.own_host, own], |row| row.get(0))?;
+        Ok((items + turns) as u64)
     }
 
-    /// The agent's held rows: the [`ITEM_BYTES`] and [`TURN_BYTES`] of its
-    /// items and turns together, and how many items and turns it holds.
+    /// The agent's held rows: the [`item_bytes_expr!`] and [`turn_bytes_expr!`]
+    /// of its items and turns together, and how many items and turns it holds.
     pub(crate) fn agent_bytes(&self, agent: &AgentKey) -> Result<(u64, u64), StoreError> {
-        let mut total = (0, 0);
-        for (table, bytes) in [("items", item_bytes("")), ("turns", turn_bytes(""))] {
-            let (bytes, rows): (i64, i64) = self
-                .conn
-                .prepare_cached(&format!(
-                    "SELECT IFNULL(SUM({bytes}), 0), COUNT(*) FROM {table} \
-                     WHERE origin_host = ?1 AND agent_id = ?2"
-                ))?
-                .query_row(params![agent.host, agent.agent], |row| {
-                    Ok((row.get(0)?, row.get(1)?))
-                })?;
-            total.0 += bytes as u64;
-            total.1 += rows as u64;
-        }
-        Ok(total)
+        const ITEMS_SQL: &str = concat!(
+            "SELECT IFNULL(SUM(",
+            item_bytes_expr!(),
+            "), 0), COUNT(*) FROM items WHERE origin_host = ?1 AND agent_id = ?2"
+        );
+        const TURNS_SQL: &str = concat!(
+            "SELECT IFNULL(SUM(",
+            turn_bytes_expr!(),
+            "), 0), COUNT(*) FROM turns WHERE origin_host = ?1 AND agent_id = ?2"
+        );
+        let (ib, ic): (i64, i64) = self
+            .conn
+            .prepare_cached(ITEMS_SQL)?
+            .query_row(params![agent.host, agent.agent], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })?;
+        let (tb, tc): (i64, i64) = self
+            .conn
+            .prepare_cached(TURNS_SQL)?
+            .query_row(params![agent.host, agent.agent], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })?;
+        Ok(((ib + tb) as u64, (ic + tc) as u64))
     }
 
     /// The agent's held items from `floor` up, oldest first, as retention
-    /// weighs them: each one's order, [`ITEM_BYTES`] and turn.
+    /// weighs them: each one's order, byte cost, and turn.
     pub(crate) fn items_weighed(
         &self,
         agent: &AgentKey,
         floor: u64,
     ) -> Result<Vec<(u64, u64, u64)>, StoreError> {
-        let mut statement = self.conn.prepare_cached(&format!(
-            "SELECT position, {}, turn FROM items WHERE origin_host = ?1 AND agent_id = ?2 \
-             AND position >= ?3 ORDER BY position",
-            item_bytes("")
-        ))?;
+        const SQL: &str = concat!(
+            "SELECT position, ",
+            item_bytes_expr!(),
+            ", turn FROM items WHERE origin_host = ?1 AND agent_id = ?2 \
+             AND position >= ?3 ORDER BY position"
+        );
+        let mut statement = self.conn.prepare_cached(SQL)?;
         let rows = statement
             .query_map(params![agent.host, agent.agent, signed(floor)], |row| {
                 Ok((
@@ -1583,12 +1756,15 @@ impl Rows<'_> {
 
     /// Each of the agent's turns, as retention weighs it.
     pub(crate) fn turns_weighed(&self, agent: &AgentKey) -> Result<Vec<WeighedTurn>, StoreError> {
-        let mut statement = self.conn.prepare_cached(&format!(
+        const SQL: &str = concat!(
             "SELECT turn, IFNULL(first_position, 0), IFNULL(last_position, 0), \
-             ended_at_ms IS NOT NULL, {WHOLE}, {} \
-             FROM turns WHERE origin_host = ?1 AND agent_id = ?2 ORDER BY turn",
-            turn_bytes("")
-        ))?;
+             ended_at_ms IS NOT NULL, ",
+            whole_expr!(),
+            ", ",
+            turn_bytes_expr!(),
+            " FROM turns WHERE origin_host = ?1 AND agent_id = ?2 ORDER BY turn"
+        );
+        let mut statement = self.conn.prepare_cached(SQL)?;
         let rows = statement
             .query_map(params![agent.host, agent.agent], |row| {
                 Ok(WeighedTurn {
@@ -1613,16 +1789,18 @@ impl Rows<'_> {
         agent: &AgentKey,
         floor: u64,
     ) -> Result<(), StoreError> {
-        self.conn.execute(
-            "DELETE FROM turns WHERE origin_host = ?1 AND agent_id = ?2 AND (last_position < ?3 \
-             OR (last_position IS NULL AND ended_at_ms IS NOT NULL AND turn < (SELECT MAX(turn) \
-             FROM turns WHERE origin_host = ?1 AND agent_id = ?2)))",
-            params![agent.host, agent.agent, signed(floor)],
-        )?;
+        self.conn
+            .prepare_cached(
+                "DELETE FROM turns WHERE origin_host = ?1 AND agent_id = ?2 AND (last_position < ?3 \
+                 OR (last_position IS NULL AND ended_at_ms IS NOT NULL AND turn < (SELECT MAX(turn) \
+                 FROM turns WHERE origin_host = ?1 AND agent_id = ?2)))",
+            )?
+            .execute(params![agent.host, agent.agent, signed(floor)])?;
         Ok(())
     }
 
-    /// Removes a turn's items but those keyed in `keep`. Returns how many
+    /// Removes a turn's items except those keyed in `keep`, in a single SQL
+    /// statement without fetching item `text`/`body` blobs. Returns how many
     /// it removed.
     pub(crate) fn keep_of_turn(
         &self,
@@ -1630,16 +1808,58 @@ impl Rows<'_> {
         turn: u64,
         keep: &[&str],
     ) -> Result<u64, StoreError> {
-        let held = self.items_where(agent, "AND turn = ?3", &[&signed(turn)])?;
-        let mut removed = 0;
-        for item in held
-            .iter()
-            .filter(|item| !keep.contains(&item.key.as_str()))
-        {
-            removed += self.conn.execute(
-                "DELETE FROM items WHERE origin_host = ?1 AND agent_id = ?2 AND key = ?3",
-                params![agent.host, agent.agent, item.key],
-            )? as u64;
+        if keep.is_empty() {
+            let removed = self
+                .conn
+                .prepare_cached(
+                    "DELETE FROM items WHERE origin_host = ?1 AND agent_id = ?2 AND turn = ?3",
+                )?
+                .execute(params![agent.host, agent.agent, signed(turn)])?;
+            return Ok(removed as u64);
+        }
+        if keep.len() <= 512 {
+            let mut sql = String::with_capacity(96 + keep.len() * 2);
+            sql.push_str(
+                "DELETE FROM items WHERE origin_host = ?1 AND agent_id = ?2 AND turn = ?3 \
+                 AND key NOT IN (",
+            );
+            for i in 0..keep.len() {
+                if i > 0 {
+                    sql.push(',');
+                }
+                sql.push('?');
+            }
+            sql.push(')');
+            let turn_signed = signed(turn);
+            let mut args: Vec<&dyn rusqlite::ToSql> = Vec::with_capacity(3 + keep.len());
+            args.push(&agent.host);
+            args.push(&agent.agent);
+            args.push(&turn_signed);
+            for key in keep {
+                args.push(key);
+            }
+            let removed = self.conn.prepare_cached(&sql)?.execute(args.as_slice())?;
+            return Ok(removed as u64);
+        }
+        // Fallback for abnormally huge keep lists: fetch ONLY keys, never blobs.
+        let keep_set: std::collections::HashSet<&str> = keep.iter().copied().collect();
+        let keys: Vec<String> = self
+            .conn
+            .prepare_cached(
+                "SELECT key FROM items WHERE origin_host = ?1 AND agent_id = ?2 AND turn = ?3",
+            )?
+            .query_map(params![agent.host, agent.agent, signed(turn)], |row| {
+                row.get(0)
+            })?
+            .collect::<Result<_, _>>()?;
+        let mut delete = self.conn.prepare_cached(
+            "DELETE FROM items WHERE origin_host = ?1 AND agent_id = ?2 AND key = ?3",
+        )?;
+        let mut removed = 0u64;
+        for key in keys {
+            if !keep_set.contains(key.as_str()) {
+                removed += delete.execute(params![agent.host, agent.agent, key])? as u64;
+            }
         }
         Ok(removed)
     }
@@ -1647,13 +1867,14 @@ impl Rows<'_> {
     /// Removes the items of every turn not held finished: what a copy heard
     /// of a turn while it ran, which may have changed since.
     pub(crate) fn remove_unfinished_items(&self, agent: &AgentKey) -> Result<(), StoreError> {
-        self.conn.execute(
-            "DELETE FROM items WHERE origin_host = ?1 AND agent_id = ?2 AND turn != 0 \
-             AND NOT EXISTS (SELECT 1 FROM turns t WHERE t.origin_host = items.origin_host \
-             AND t.agent_id = items.agent_id AND t.turn = items.turn \
-             AND t.ended_at_ms IS NOT NULL)",
-            params![agent.host, agent.agent],
-        )?;
+        self.conn
+            .prepare_cached(
+                "DELETE FROM items WHERE origin_host = ?1 AND agent_id = ?2 AND turn != 0 \
+                 AND NOT EXISTS (SELECT 1 FROM turns t WHERE t.origin_host = items.origin_host \
+                 AND t.agent_id = items.agent_id AND t.turn = items.turn \
+                 AND t.ended_at_ms IS NOT NULL)",
+            )?
+            .execute(params![agent.host, agent.agent])?;
         Ok(())
     }
 
@@ -1662,50 +1883,27 @@ impl Rows<'_> {
         agent: &AgentKey,
         position: u64,
     ) -> Result<(), StoreError> {
-        self.conn.execute(
-            "DELETE FROM items WHERE origin_host = ?1 AND agent_id = ?2 AND position < ?3",
-            params![agent.host, agent.agent, signed(position)],
-        )?;
+        self.conn
+            .prepare_cached(
+                "DELETE FROM items WHERE origin_host = ?1 AND agent_id = ?2 AND position < ?3",
+            )?
+            .execute(params![agent.host, agent.agent, signed(position)])?;
         Ok(())
     }
 
     /// Removes every item the agent holds.
     pub(crate) fn remove_items(&self, agent: &AgentKey) -> Result<(), StoreError> {
-        self.conn.execute(
-            "DELETE FROM items WHERE origin_host = ?1 AND agent_id = ?2",
-            params![agent.host, agent.agent],
-        )?;
+        self.conn
+            .prepare_cached("DELETE FROM items WHERE origin_host = ?1 AND agent_id = ?2")?
+            .execute(params![agent.host, agent.agent])?;
         Ok(())
     }
 
     /// Removes every turn the agent holds.
     pub(crate) fn remove_turns(&self, agent: &AgentKey) -> Result<(), StoreError> {
-        self.conn.execute(
-            "DELETE FROM turns WHERE origin_host = ?1 AND agent_id = ?2",
-            params![agent.host, agent.agent],
-        )?;
+        self.conn
+            .prepare_cached("DELETE FROM turns WHERE origin_host = ?1 AND agent_id = ?2")?
+            .execute(params![agent.host, agent.agent])?;
         Ok(())
     }
-}
-
-/// An item's twelve column values: its agent, then `ITEM_COLUMNS` in order.
-fn item_params<'a>(
-    agent: &'a AgentKey,
-    item: &'a Item,
-    position: u64,
-) -> Vec<Box<dyn rusqlite::ToSql + 'a>> {
-    vec![
-        Box::new(&agent.host),
-        Box::new(&agent.agent),
-        Box::new(&item.key),
-        Box::new(signed(position)),
-        Box::new(signed(item.revision)),
-        Box::new(item.at_ms),
-        Box::new((!item.input_id.is_empty()).then_some(&item.input_id)),
-        Box::new(&item.text),
-        Box::new(item.kind),
-        Box::new((!item.attachments.is_empty()).then(|| encode_attachments(&item.attachments))),
-        Box::new(&item.body),
-        Box::new(signed(item.turn)),
-    ]
 }

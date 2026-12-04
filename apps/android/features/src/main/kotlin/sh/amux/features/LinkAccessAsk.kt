@@ -28,6 +28,7 @@ import sh.amux.values.AskBody
 import sh.amux.values.AskCard
 import sh.amux.values.AskDraft
 import sh.amux.values.AskEvent
+import sh.amux.values.AskMode
 import sh.amux.values.AskViewState
 import sh.amux.words.ChatWords
 import sh.amux.words.OpenableLink
@@ -36,11 +37,21 @@ import sh.amux.words.OpenableLink
 internal fun LinkAskSection(
     card: AskCard,
     link: AskBody.Link,
+    draft: AskDraft,
     view: AskViewState,
     dispatch: (AskEvent) -> Unit,
     onOpenUrl: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    if (view.mode == AskMode.DenyNote && view.denyNote != null) {
+        NoteStepSection(
+            card = card,
+            denyView = view.denyNote!!,
+            note = draft.note,
+            dispatch = dispatch,
+        )
+        return
+    }
     val controls = view.link ?: return
     val openable = remember(link.url) { OpenableLink.parse(link.url) }
 
@@ -64,7 +75,7 @@ internal fun LinkAskSection(
             }
         }
 
-        if (controls.showOpen && openable != null) {
+        if (controls.showOpen && !controls.opened && openable != null) {
             AmuxActionButton(
                 label = stringResource(R.string.ask_link_open),
                 kind = ActionButtonKind.Primary,

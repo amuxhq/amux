@@ -57,9 +57,9 @@ already stopped needs nothing: it starts with its tools the next time it
 resumes.
 
 The browser extension updates itself from the Chrome Web Store, a little
-after amux does. If the extension and amux are on mismatched framing
-revisions, the side panel prompts you to update. To update the extension at
-once, open `chrome://extensions`, turn on Developer mode and click Update.
+after amux does. If the extension stops connecting after an amux update (or
+prompts you to update), update the extension at once: open
+`chrome://extensions`, turn on Developer mode and click Update.
 
 ## Channels
 

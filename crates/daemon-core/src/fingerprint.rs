@@ -105,7 +105,7 @@ impl Daemon {
             &self.families.canonical(&ids),
             (&self.pairing, &self.trust),
             (&self.answers, &self.host_set),
-            &self.journals,
+            &self.journals.canonical(),
             &self.checkpoints.canonical(&ids),
             &self.notifications.canonical(&ids),
             &self.blobs.canonical(&ids),

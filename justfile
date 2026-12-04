@@ -231,9 +231,22 @@ parity:
     {{bounded}} 300 scripts/py build/checks/parity.py
 
 # Fail when a test-only crate or a test feature reaches the desktop binary
-# or the extension's WebAssembly as they ship (build/checks/shipping.py).
+# or a phone bridge as they ship (build/checks/shipping.py).
 shipping-check:
     {{bounded}} 600 scripts/py build/checks/shipping.py
+
+# Type-check the desktop shipping binaries in the non-testing configuration
+# (`<host>-shipping-dev`, rmeta only — no codegen or linking), so shipping-only
+# `#[cfg(not(feature = "testing"))]` compile errors are caught in premerge
+# without compiling the full workspace twice.
+shipping-build:
+    {{bounded}} 1200 {{buck2}} build --materializations none --target-platforms root//build/platforms:{{host_platform}}-shipping-dev '//crates/amux:amux[check]' '//crates/launch:amux-launch[check]'
+
+# Type-check the Windows desktop shipping binaries on a Linux worker (rmeta
+# only), so Windows-only `#[cfg(not(feature = "testing"))]` compile errors are
+# caught in premerge before landing.
+shipping-build-windows:
+    {{bounded}} 1200 {{buck2}} build --materializations none --target-platforms root//build/platforms:{{windows_platform}}-shipping-dev '//crates/amux:amux[check]' '//crates/launch:amux-launch[check]'
 
 # After a dependency or a crate's version changes in a Cargo.toml:
 # regenerate third-party/rust/BUCK from the manifests and Cargo.lock with

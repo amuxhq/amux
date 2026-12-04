@@ -162,11 +162,11 @@ fun AskCardView(
 
     // Re-sync derived view when the card's choices/spec update for the same key.
     LaunchedEffect(spec, reducer) {
-        transition = reducer.init(spec, transition.draft)
+        transition = reducer.init(spec, transition.draft, fallback = transition)
     }
 
     val dispatch: (AskEvent) -> Unit = { event ->
-        val next = reducer.reduce(spec, transition.draft, event)
+        val next = reducer.reduce(spec, transition.draft, event, fallback = transition)
         transition = next
         onDraftChange(next.draft)
         when (val intent = next.submit) {
@@ -579,6 +579,7 @@ private fun AskCardBody(
             LinkAskSection(
                 card = card,
                 link = body,
+                draft = draft,
                 view = view,
                 dispatch = dispatch,
                 onOpenUrl = { onAction(AskAction.OpenUrl(it)) },

@@ -100,7 +100,9 @@ final class MacChat: ChatSurface {
     func answer(responses: [QuestionResponse]) { _ = model.answer(responses: responses) }
     func replyInstead(_ text: String, soFar: [QuestionResponse]) { _ = model.replyInstead(text, soFar: soFar) }
     func submit(form values: [FormValue]) { _ = model.submit(form: values) }
-    func askTransition(for card: AskCard) -> AskTransition { model.askTransition(for: card) }
+    func askTransition(for card: AskCard) -> AskTransition {
+        model.askTransition(for: card, preselectRecommended: true)
+    }
     func reduceAsk(for card: AskCard, event: AskEvent) -> AskTransition { model.reduceAsk(for: card, event: event) }
 
     // MARK: Changes

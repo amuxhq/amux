@@ -2,7 +2,7 @@
 //! step, and each record answered to its subscribers after the commit that
 //! made it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -40,10 +40,25 @@ pub struct Journals {
     /// reader reports a truncated/torn tail. Not checkpoint state.
     #[serde(skip)]
     seen_before: BTreeSet<AgentId>,
-    /// Agents with an off-thread `Output::ReadJournal` currently in flight.
-    in_flight: BTreeSet<AgentId>,
+    /// Monotonic generation counter for [`Output::ReadJournal`] requests.
+    next_read_id: u64,
+    /// Agents with an off-thread `Output::ReadJournal` currently in flight,
+    /// mapped to its generation id so stale completions after a drop/resume
+    /// cycle are ignored.
+    in_flight: BTreeMap<AgentId, u64>,
     /// Agents nudged again while an off-thread `ReadJournal` was in flight.
     again: BTreeSet<AgentId>,
+}
+
+impl Journals {
+    pub(crate) fn canonical(&self) -> Journals {
+        let mut journals = self.clone();
+        journals.next_read_id = 0;
+        for read_id in journals.in_flight.values_mut() {
+            *read_id = 0;
+        }
+        journals
+    }
 }
 
 #[derive(Debug)]
@@ -79,12 +94,38 @@ impl Daemon {
     }
 
     /// Drops ingest bookkeeping for `agent` and tells the driver to close
-    /// any cached open journal reader for it.
+    /// any cached open journal reader for it. If a journal read (or follow-up
+    /// batch timer) was in flight, cancels it and emits a failed
+    /// [`Output::Ingested`] so callers waiting on `Driver::ingest` do not hang
+    /// when the stale read completion is later discarded.
     pub(crate) fn drop_journal_agent(&mut self, agent: AgentId, out: &mut Vec<Output>) {
         self.journals.seen_before.remove(&agent);
-        self.journals.in_flight.remove(&agent);
+        let was_in_flight = self.journals.in_flight.remove(&agent).is_some();
+        let had_more = self.journals.more.remove(&agent);
         self.journals.again.remove(&agent);
+        if had_more {
+            out.push(Output::CancelTimer {
+                id: TimerId::Ingest(agent),
+            });
+        }
         out.push(Output::CloseJournalReader { agent });
+        if was_in_flight || had_more {
+            out.push(Output::Ingested {
+                agent,
+                report: Ingested {
+                    frames: 0,
+                    turn_ends: 0,
+                    kind: 0,
+                    provider: String::new(),
+                    picked: None,
+                    acp_sign_in: None,
+                    acp_catalogue: None,
+                    end: IngestEnd::Failed("the agent's journal was closed".to_owned()),
+                    seen: 0,
+                    skipped: 0,
+                },
+            });
+        }
     }
 
     /// Requests one bounded off-thread read of `agent`'s journal from its
@@ -92,7 +133,7 @@ impl Daemon {
     /// feeds back [`Input::JournalFrames`]. Coalesces redundant nudges while
     /// a read is already in flight.
     pub(crate) fn ingest(&mut self, agent: AgentId, out: &mut Vec<Output>) {
-        if self.journals.in_flight.contains(&agent) {
+        if self.journals.in_flight.contains_key(&agent) {
             self.journals.again.insert(agent);
             return;
         }
@@ -123,9 +164,12 @@ impl Daemon {
             }
         };
         let check_rewind = !self.journals.seen_before.contains(&agent);
-        self.journals.in_flight.insert(agent);
+        self.journals.next_read_id += 1;
+        let read_id = self.journals.next_read_id;
+        self.journals.in_flight.insert(agent, read_id);
         out.push(Output::ReadJournal {
             agent,
+            read_id,
             cursor,
             check_rewind,
         });
@@ -143,9 +187,16 @@ impl Daemon {
     pub(crate) fn journal_frames(
         &mut self,
         agent: AgentId,
+        read_id: u64,
         read: JournalRead,
         out: &mut Vec<Output>,
     ) {
+        if self.journals.in_flight.get(&agent).copied() != Some(read_id) {
+            // Stale read completing after `drop_journal_agent` (and possibly a
+            // subsequent resume/nudge): drop it without disturbing any fresh
+            // in-flight read or touching the store.
+            return;
+        }
         self.journals.in_flight.remove(&agent);
         let seen = read.seen;
         let mut report = self
@@ -596,6 +647,7 @@ pub fn step_with_journals(daemon: &mut Daemon, input: Input, out: &mut Vec<Outpu
             match output {
                 Output::ReadJournal {
                     agent,
+                    read_id,
                     cursor,
                     check_rewind,
                 } => {
@@ -603,6 +655,7 @@ pub fn step_with_journals(daemon: &mut Daemon, input: Input, out: &mut Vec<Outpu
                     daemon.step(
                         Input::JournalFrames {
                             agent,
+                            read_id,
                             read: Box::new(read),
                         },
                         out,
@@ -1682,11 +1735,13 @@ mod tests {
         // Start an off-thread read before the final frame is written.
         let mut out = Vec::new();
         rig.daemon.step(Input::Nudge { agent: AGENT }, &mut out);
-        assert!(
-            out.iter()
-                .any(|o| matches!(o, Output::ReadJournal { agent, .. } if *agent == AGENT)),
-            "nudge starts ReadJournal: {out:?}"
-        );
+        let first_read_id = out
+            .iter()
+            .find_map(|o| match o {
+                Output::ReadJournal { agent, read_id, .. } if *agent == AGENT => Some(*read_id),
+                _ => None,
+            })
+            .expect("nudge starts ReadJournal");
         // Agent writes its final item and closes control while the stale read
         // is still in flight.
         rig.journal.append(&item(99)).unwrap();
@@ -1703,6 +1758,7 @@ mod tests {
         rig.daemon.step(
             Input::JournalFrames {
                 agent: AGENT,
+                read_id: first_read_id,
                 read: Box::new(JournalRead {
                     cursor: 0,
                     rewind_to: None,
@@ -1715,11 +1771,13 @@ mod tests {
             },
             &mut out,
         );
-        assert!(
-            out.iter()
-                .any(|o| matches!(o, Output::ReadJournal { agent, .. } if *agent == AGENT)),
-            "stale EOF must trigger the queued reread: {out:?}"
-        );
+        let second_read_id = out
+            .iter()
+            .find_map(|o| match o {
+                Output::ReadJournal { agent, read_id, .. } if *agent == AGENT => Some(*read_id),
+                _ => None,
+            })
+            .expect("stale EOF must trigger the queued reread");
         assert!(
             out.iter().any(|o| matches!(
                 o,
@@ -1735,6 +1793,7 @@ mod tests {
         rig.daemon.step(
             Input::JournalFrames {
                 agent: AGENT,
+                read_id: second_read_id,
                 read: Box::new(reread),
             },
             &mut out,
@@ -1742,5 +1801,81 @@ mod tests {
         let key = AgentKey::new(OWN, AGENT.0);
         let kept = rig.daemon.store.get(&key, "k099").unwrap();
         assert!(kept.is_some(), "final item committed before exit");
+    }
+
+    #[test]
+    fn stale_journal_frames_after_drop_and_resume_do_not_clobber_fresh_read() {
+        let mut rig = rig();
+        let mut out = Vec::new();
+        rig.daemon.step(Input::Nudge { agent: AGENT }, &mut out);
+        let stale_read_id = out
+            .iter()
+            .find_map(|o| match o {
+                Output::ReadJournal { agent, read_id, .. } if *agent == AGENT => Some(*read_id),
+                _ => None,
+            })
+            .expect("first nudge starts ReadJournal");
+
+        // Agent is dropped while the first read is still in flight: closes the
+        // reader and resolves any pending ingest waiters immediately.
+        out.clear();
+        rig.daemon.drop_journal_agent(AGENT, &mut out);
+        assert!(
+            out.iter()
+                .any(|o| matches!(o, Output::CloseJournalReader { agent } if *agent == AGENT))
+        );
+        assert!(
+            out.iter().any(|o| matches!(
+                o,
+                Output::Ingested { agent, report }
+                    if *agent == AGENT && matches!(report.end, IngestEnd::Failed(_))
+            )),
+            "canceling an in-flight read must resolve ingest waiters: {out:?}"
+        );
+
+        // Agent resumes and kicks off a fresh read before the stale one returns.
+        out.clear();
+        rig.daemon.step(Input::Nudge { agent: AGENT }, &mut out);
+        let fresh_read_id = out
+            .iter()
+            .find_map(|o| match o {
+                Output::ReadJournal { agent, read_id, .. } if *agent == AGENT => Some(*read_id),
+                _ => None,
+            })
+            .expect("resume nudge starts a fresh ReadJournal");
+        assert_ne!(stale_read_id, fresh_read_id);
+
+        // Stale read from before the drop arrives first: must be ignored without
+        // disturbing the fresh in-flight read or committing anything.
+        rig.journal.append(&item(100)).unwrap();
+        let stale = read_journal(&rig.daemon.options.agents, AGENT, 0, false);
+        assert_eq!(stale.frames.len(), 1);
+        out.clear();
+        rig.daemon.step(
+            Input::JournalFrames {
+                agent: AGENT,
+                read_id: stale_read_id,
+                read: Box::new(stale.clone()),
+            },
+            &mut out,
+        );
+        assert!(out.is_empty(), "stale read must emit nothing: {out:?}");
+        let key = AgentKey::new(OWN, AGENT.0);
+        assert!(rig.daemon.store.get(&key, "k100").unwrap().is_none());
+
+        // Now the fresh read completes: its frames commit normally.
+        out.clear();
+        rig.daemon.step(
+            Input::JournalFrames {
+                agent: AGENT,
+                read_id: fresh_read_id,
+                read: Box::new(stale),
+            },
+            &mut out,
+        );
+        assert!(
+            rig.daemon.store.get(&key, "k100").unwrap().is_some(),
+            "fresh read commits after stale read was ignored"
+        );
     }
 }

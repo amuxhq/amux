@@ -220,7 +220,7 @@ impl AskUi {
             },
             ..AskUi::default()
         };
-        self.draft = ask_draft_init(&card.spec(), None).draft;
+        self.draft = ask_draft_init(&card.spec(), None, false).draft;
         self.declines_with_words =
             card.reply_instead && matches!(card.body, AskBody::Form { .. } | AskBody::Link { .. });
         match &card.body {

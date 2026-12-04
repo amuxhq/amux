@@ -286,6 +286,9 @@ pub enum Input {
     /// in response to [`Output::ReadJournal`].
     JournalFrames {
         agent: AgentId,
+        /// Generation minted by [`Output::ReadJournal`]; stale completions
+        /// from before a drop/resume cycle do not match and are ignored.
+        read_id: u64,
         read: Box<JournalRead>,
     },
 }
@@ -463,9 +466,11 @@ pub enum Output {
     },
     /// Read up to `INGEST_BATCH` frames from `agent`'s journal starting at
     /// `cursor` off the core thread, checking for a truncated tail when
-    /// `check_rewind` is true, and feed back [`Input::JournalFrames`].
+    /// `check_rewind` is true, and feed back [`Input::JournalFrames`] with
+    /// the same `read_id`.
     ReadJournal {
         agent: AgentId,
+        read_id: u64,
         cursor: u64,
         check_rewind: bool,
     },

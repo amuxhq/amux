@@ -2155,12 +2155,6 @@ impl<'ast> Visit<'ast> for FileChecker<'_> {
                 }
                 this.cond_mode = prev;
             }
-            Expr::Closure(c) => {
-                let prev = this.cond_mode;
-                this.cond_mode = CondMode::Data;
-                visit::visit_expr_closure(this, c);
-                this.cond_mode = prev;
-            }
             Expr::Block(b) => {
                 let prev = this.cond_mode;
                 this.cond_mode = CondMode::Data;
@@ -3430,6 +3424,26 @@ mod tests {
                 ("crates/os/src/lib.rs", &[4]),
             ])
         );
+    }
+
+    #[test]
+    fn cfg_inside_condition_closure_counts_while_data_closure_does_not() {
+        let r = Room::new();
+        r.write(
+            "crates/agent/src/lib.rs",
+            concat!(
+                "fn ok() {\n",
+                "    let f = || cfg!(windows);\n",
+                "    let _ = f();\n",
+                "}\n",
+                "fn bad(items: &[u8]) {\n",
+                "    if items.iter().any(|_| cfg!(windows)) {\n",
+                "        run();\n",
+                "    }\n",
+                "}\n",
+            ),
+        );
+        assert_eq!(r.counted(), map(&[("crates/agent/src/lib.rs", &[6])]));
     }
 
     #[cfg(unix)] // Unix only by nature: symlink fixture for Buck2 linked inputs

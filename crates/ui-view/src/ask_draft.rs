@@ -414,13 +414,33 @@ pub struct AskTransition {
 
 /// Initializes an [`AskDraft`] for `spec`, restoring `kept` if it matches
 /// `spec.key` and normalizing question/form shapes.
-pub fn ask_draft_init(spec: &AskSpec, kept: Option<AskDraft>) -> AskTransition {
+///
+/// When `preselect_recommended` is true and no matching `kept` draft is
+/// restored, each question starts with its first recommended option picked
+/// (Mac's default); clearing those picks later is preserved in `kept` so
+/// revisiting the card does not re-pick them.
+pub fn ask_draft_init(
+    spec: &AskSpec,
+    kept: Option<AskDraft>,
+    preselect_recommended: bool,
+) -> AskTransition {
     let mut draft = match kept {
         Some(existing) if existing.ask_key == spec.key => existing,
-        _ => AskDraft {
-            ask_key: spec.key.clone(),
-            ..AskDraft::default()
-        },
+        _ => {
+            let mut fresh = AskDraft {
+                ask_key: spec.key.clone(),
+                ..AskDraft::default()
+            };
+            normalize_draft(spec, &mut fresh);
+            if preselect_recommended && let AskSpecBody::Question(questions) = &spec.body {
+                for (q, item) in questions.iter().zip(fresh.questions.iter_mut()) {
+                    if let Some(rec) = q.options.iter().position(|o| o.recommended) {
+                        item.picked = vec![rec as u32];
+                    }
+                }
+            }
+            fresh
+        }
     };
     normalize_draft(spec, &mut draft);
     let view = ask_view_state(spec, &draft);
@@ -448,10 +468,10 @@ pub fn ask_reduce(spec: &AskSpec, draft: &AskDraft, event: AskEvent) -> AskTrans
     match event {
         AskEvent::Choose(index) => {
             if let Some(choice) = spec.choices.get(index as usize) {
-                let supports_note_step =
-                    matches!(spec.body, AskSpecBody::Permission | AskSpecBody::Plan);
-                let deny_opens = deny_opens_step(spec);
-                if supports_note_step && ((choice.refuses && deny_opens) || choice.takes_note) {
+                let multi_deny_step =
+                    matches!(spec.body, AskSpecBody::Permission | AskSpecBody::Plan)
+                        && deny_opens_step(spec);
+                if (choice.refuses && multi_deny_step) || choice.takes_note {
                     next.mode = AskMode::DenyNote;
                 } else {
                     submit = Some(AskSubmit::Choice {
@@ -1288,7 +1308,7 @@ mod tests {
             reply_instead: false,
             default_to_no: false,
         };
-        let t0 = ask_draft_init(&spec, None);
+        let t0 = ask_draft_init(&spec, None, false);
         let perm = t0.view.permission.as_ref().unwrap();
         assert_eq!(perm.primary, Some(0));
         assert_eq!(perm.scopes, vec![1]);
@@ -1344,7 +1364,7 @@ mod tests {
             reply_instead: false,
             default_to_no: false,
         };
-        let t0 = ask_draft_init(&spec, None);
+        let t0 = ask_draft_init(&spec, None, false);
         let plan = t0.view.plan.as_ref().unwrap();
         assert!(plan.show_switch);
         assert_eq!(plan.active_approve, Some(0));
@@ -1397,7 +1417,7 @@ mod tests {
             reply_instead: true,
             default_to_no: false,
         };
-        let t0 = ask_draft_init(&simple, None);
+        let t0 = ask_draft_init(&simple, None, false);
         assert!(t0.view.questions.as_ref().unwrap().tap_answers);
         let t1 = ask_reduce(
             &simple,
@@ -1433,7 +1453,7 @@ mod tests {
             reply_instead: false,
             default_to_no: false,
         };
-        let p0 = ask_draft_init(&with_preview, None);
+        let p0 = ask_draft_init(&with_preview, None, false);
         assert!(!p0.view.questions.as_ref().unwrap().tap_answers);
         let p1 = ask_reduce(
             &with_preview,
@@ -1489,7 +1509,7 @@ mod tests {
             reply_instead: true,
             default_to_no: false,
         };
-        let t0 = ask_draft_init(&spec, None);
+        let t0 = ask_draft_init(&spec, None, false);
         let t1 = ask_reduce(&spec, &t0.draft, AskEvent::OpenOther { question: 0 });
         let t2 = ask_reduce(
             &spec,
@@ -1589,7 +1609,7 @@ mod tests {
             reply_instead: false,
             default_to_no: false,
         };
-        let t0 = ask_draft_init(&spec, None);
+        let t0 = ask_draft_init(&spec, None, false);
         let f0 = t0.view.form.as_ref().unwrap();
         assert!(!f0.can_submit);
         assert_eq!(f0.problems.len(), 1);
@@ -1623,8 +1643,10 @@ mod tests {
     }
 
     #[test]
-    fn form_and_link_decline_with_takes_note_submits_directly() {
-        let form_spec = AskSpec {
+    fn form_and_link_decline_respects_takes_note() {
+        // ACP form/link declines carry `takes_note: true` and open the optional
+        // note step before submitting.
+        let acp_form = AskSpec {
             key: "acp-form".into(),
             body: AskSpecBody::Form(Vec::new()),
             choices: vec![
@@ -1634,29 +1656,34 @@ mod tests {
             reply_instead: false,
             default_to_no: false,
         };
-        let t0 = ask_draft_init(&form_spec, None);
-        let t1 = ask_reduce(&form_spec, &t0.draft, AskEvent::Choose(1));
-        assert_eq!(t1.view.mode, AskMode::Normal);
+        let t0 = ask_draft_init(&acp_form, None, false);
+        let t1 = ask_reduce(&acp_form, &t0.draft, AskEvent::Choose(1));
+        assert_eq!(t1.view.mode, AskMode::DenyNote);
+        assert!(t1.submit.is_none());
+        let t2 = ask_reduce(&acp_form, &t1.draft, AskEvent::SetNote("not now".into()));
+        let t3 = ask_reduce(&acp_form, &t2.draft, AskEvent::ConfirmDeny(1));
         assert_eq!(
-            t1.submit,
+            t3.submit,
             Some(AskSubmit::Choice {
                 choice: 1,
-                note: String::new(),
+                note: "not now".into(),
             })
         );
 
-        let link_spec = AskSpec {
-            key: "acp-link".into(),
+        // Claude/Codex MCP form/link declines carry `takes_note: false` and
+        // submit directly in one click.
+        let mcp_link = AskSpec {
+            key: "mcp-link".into(),
             body: AskSpecBody::Link { local_page: false },
             choices: vec![
                 choice(ChoiceOutcome::OpenLink, true, false),
-                choice(ChoiceOutcome::Decline, false, true),
+                choice(ChoiceOutcome::Decline, false, false),
             ],
             reply_instead: false,
             default_to_no: false,
         };
-        let l0 = ask_draft_init(&link_spec, None);
-        let l1 = ask_reduce(&link_spec, &l0.draft, AskEvent::Choose(1));
+        let l0 = ask_draft_init(&mcp_link, None, false);
+        let l1 = ask_reduce(&mcp_link, &l0.draft, AskEvent::Choose(1));
         assert_eq!(l1.view.mode, AskMode::Normal);
         assert_eq!(
             l1.submit,
@@ -1694,7 +1721,7 @@ mod tests {
             reply_instead: false,
             default_to_no: false,
         };
-        let t0 = ask_draft_init(&spec, None);
+        let t0 = ask_draft_init(&spec, None, false);
         // Before any selection or highlight, preview_option defaults to the first preview-bearing option.
         assert_eq!(
             t0.view.questions.as_ref().unwrap().steps[0].preview_option,
@@ -1768,5 +1795,78 @@ mod tests {
                 ],
             })
         );
+    }
+
+    #[test]
+    fn preselect_recommended_picks_once_and_respects_cleared_kept_draft() {
+        let spec = AskSpec {
+            key: "q-rec".into(),
+            body: AskSpecBody::Question(vec![
+                QuestionSpec {
+                    multi_select: false,
+                    allow_other: true,
+                    secret: false,
+                    options: vec![
+                        QuestionOptionSpec {
+                            label: "A".into(),
+                            has_preview: false,
+                            recommended: false,
+                        },
+                        QuestionOptionSpec {
+                            label: "B".into(),
+                            has_preview: false,
+                            recommended: true,
+                        },
+                    ],
+                },
+                QuestionSpec {
+                    multi_select: true,
+                    allow_other: false,
+                    secret: false,
+                    options: vec![
+                        QuestionOptionSpec {
+                            label: "X".into(),
+                            has_preview: false,
+                            recommended: true,
+                        },
+                        QuestionOptionSpec {
+                            label: "Y".into(),
+                            has_preview: false,
+                            recommended: true,
+                        },
+                    ],
+                },
+            ]),
+            choices: Vec::new(),
+            reply_instead: false,
+            default_to_no: false,
+        };
+
+        // Default (false) leaves nothing picked.
+        let plain = ask_draft_init(&spec, None, false);
+        assert!(plain.draft.questions[0].picked.is_empty());
+        assert!(plain.draft.questions[1].picked.is_empty());
+
+        // Preselect picks the first recommended option on each question.
+        let pre = ask_draft_init(&spec, None, true);
+        assert_eq!(pre.draft.questions[0].picked, vec![1]);
+        assert_eq!(pre.draft.questions[1].picked, vec![0]);
+
+        // Clearing the pick on question 1 and re-initializing with `kept`
+        // preserves the deliberate empty selection instead of re-picking it.
+        let cleared = ask_reduce(
+            &spec,
+            &pre.draft,
+            AskEvent::ToggleOption {
+                question: 1,
+                option: 0,
+                auto_advance: false,
+                advance: StepAdvance::Sequential,
+            },
+        );
+        assert!(cleared.draft.questions[1].picked.is_empty());
+        let restored = ask_draft_init(&spec, Some(cleared.draft), true);
+        assert_eq!(restored.draft.questions[0].picked, vec![1]);
+        assert!(restored.draft.questions[1].picked.is_empty());
     }
 }

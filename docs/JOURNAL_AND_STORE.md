@@ -440,11 +440,12 @@ commit point and no lock is needed. The one other connection is the passive
 WAL checkpoint, which the driver runs as a job off the core thread (see
 Durability). Every store write—including pairing, unpairing, and trust updates—runs as a
 fast SQLite WAL transaction under `synchronous=NORMAL` with no synchronous
-`F_FULLFSYNC` inside `Daemon::step()`. Process crashes and clean reboots are
-100% durable; sudden whole-machine power loss before the next WAL checkpoint
-(scheduled up to 60 seconds after a commit) may roll back recent writes—including
-a recent pairing or unpairing—cleanly with zero database corruption (after power
-returns, a device unpaired in that lost window would need to be unpaired again).
+`F_FULLFSYNC` inside `Daemon::step()`. Unpairing immediately starts an
+off-thread WAL checkpoint so revocations sync to disk right away without
+blocking the core thread. Process crashes and clean reboots are 100% durable;
+sudden whole-machine power loss before the next WAL checkpoint (scheduled up to
+60 seconds after other commits) may roll back recent writes cleanly with zero
+database corruption.
 
 The runtime's interface is `store::Sqlite`, in
 [`crates/store/src/sqlite.rs`](../crates/store/src/sqlite.rs):

@@ -663,9 +663,13 @@ impl CoreThread {
         match rx.try_recv() {
             Ok((mut ring, result)) => {
                 self.rotation = None;
-                if let Err(error) = result {
-                    tracing::warn!(%error, "rotating the core's input ring failed");
-                }
+                let rotated_ok = match result {
+                    Ok(()) => true,
+                    Err(error) => {
+                        tracing::warn!(%error, "rotating the core's input ring failed");
+                        false
+                    }
+                };
                 self.pending_batch_bytes = 0;
                 for batch in std::mem::take(&mut self.pending_batches) {
                     if let Err(error) = ring.append_batch(&batch) {
@@ -674,7 +678,7 @@ impl CoreThread {
                 }
                 let full = ring.full();
                 self.ring = Some(ring);
-                self.store_at_checkpoint = true;
+                self.store_at_checkpoint = rotated_ok;
                 self.again.push_back(Input::Checkpointed);
                 if full && self.checkpointing.is_none() {
                     self.again.push_back(Input::Timer {
@@ -690,7 +694,7 @@ impl CoreThread {
                 self.rotation = None;
                 self.pending_batches.clear();
                 self.pending_batch_bytes = 0;
-                self.store_at_checkpoint = true;
+                self.store_at_checkpoint = false;
                 self.again.push_back(Input::Checkpointed);
                 false
             }
@@ -1235,28 +1239,39 @@ impl CoreThread {
                         bell();
                     });
                 } else {
-                    self.store_at_checkpoint = true;
+                    // Checkpoints are serialized by `Checkpoints::taking()`, so
+                    // `rotation` should never be in flight here; if it ever
+                    // were in a release build, still push `Checkpointed` so the
+                    // landing phase clears instead of stalling future
+                    // checkpoints, while refusing to mark the store aligned.
+                    debug_assert!(
+                        self.rotation.is_none(),
+                        "checkpoint landed while ring rotation is in flight"
+                    );
+                    self.store_at_checkpoint = self.rotation.is_none();
                     self.again.push_back(Input::Checkpointed);
                 }
             }
             Output::ReadJournal {
                 agent,
+                read_id,
                 cursor,
                 check_rewind,
             } => {
                 let dir = self.daemon.journal_dir(agent);
-                let readers = self.journal_readers.clone();
+                // Acquire or create the cached reader synchronously on the core
+                // thread so an ensuing `Output::CloseJournalReader` removes it
+                // cleanly instead of racing with a worker re-inserting a leaked
+                // reader after the agent is stopped or deleted.
+                let reader = {
+                    let mut map = self.journal_readers.lock().unwrap();
+                    map.entry(agent)
+                        .or_insert_with(|| Arc::new(Mutex::new(journal::Reader::new(&dir, cursor))))
+                        .clone()
+                };
                 let inputs = self.inputs.clone();
                 tokio::spawn(async move {
                     let read = tokio::task::spawn_blocking(move || {
-                        let reader = {
-                            let mut map = readers.lock().unwrap();
-                            map.entry(agent)
-                                .or_insert_with(|| {
-                                    Arc::new(Mutex::new(journal::Reader::new(&dir, cursor)))
-                                })
-                                .clone()
-                        };
                         let mut reader = reader.lock().unwrap();
                         daemon_core::ingest::read_journal_with_reader(
                             &mut reader,
@@ -1275,6 +1290,7 @@ impl CoreThread {
                         &inputs,
                         Input::JournalFrames {
                             agent,
+                            read_id,
                             read: Box::new(read),
                         },
                     )

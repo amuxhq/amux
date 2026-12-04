@@ -261,6 +261,7 @@ public final class ChatModel {
     /// Interactive ask reducer draft kept on the head ask so leaving the chat
     /// and coming back loses none of it, until that ask closes.
     @ObservationIgnored private var askKept: (ask: String, draft: AskDraft)?
+    @ObservationIgnored private var askLastTransition: AskTransition?
     /// The tasks, background jobs, failed tool servers and usage near a
     /// limit around the chat.
     public private(set) var overview: Overview?
@@ -886,34 +887,44 @@ public final class ChatModel {
     }
 
     /// Initializes or restores the shared Rust reducer state for `card`.
-    public func askTransition(for card: AskCard) -> AskTransition {
+    public func askTransition(for card: AskCard, preselectRecommended: Bool = false) -> AskTransition {
         let kept = askDraft(onAsk: card.key)
         if let transition = Bridge.request(
-            .askInit(spec: card.spec, kept: kept), as: AskTransition.self
+            .askInit(spec: card.spec, kept: kept, preselectRecommended: preselectRecommended),
+            as: AskTransition.self
         ).answer {
             keep(transition.draft, onAsk: card.key)
+            askLastTransition = transition
             return transition
         }
-        let emptyDraft = AskDraft(
+        if let last = askLastTransition, last.draft.askKey == card.key {
+            return AskTransition(draft: last.draft, view: last.view, submit: nil)
+        }
+        let fallbackDraft = kept ?? AskDraft(
             askKey: card.key, mode: .normal, note: "", reply: "", planAutoAccept: false,
             grantForSession: false, linkOpened: false, step: 0, reviewing: false, questions: [],
             formValues: [], formTouched: [], formSubmitAttempted: false)
         let emptyView = AskViewState(
-            mode: .normal, canSendReply: false, access: nil, denyNote: nil, form: nil, link: nil,
-            permission: nil, plan: nil, questions: nil)
-        return AskTransition(draft: emptyDraft, view: emptyView, submit: nil)
+            mode: fallbackDraft.mode, canSendReply: false, access: nil, denyNote: nil, form: nil,
+            link: nil, permission: nil, plan: nil, questions: nil)
+        return AskTransition(draft: fallbackDraft, view: emptyView, submit: nil)
     }
 
     /// Runs one `AskEvent` through Rust's shared reducer, saves the resulting
     /// draft, and submits automatically when `transition.submit` is present.
     public func reduceAsk(for card: AskCard, event: AskEvent) -> AskTransition {
-        let current = askDraft(onAsk: card.key) ?? askTransition(for: card).draft
+        let base: AskTransition = if let last = askLastTransition, last.draft.askKey == card.key {
+            last
+        } else {
+            askTransition(for: card)
+        }
         guard let transition = Bridge.request(
-            .askReduce(spec: card.spec, draft: current, event: event), as: AskTransition.self
+            .askReduce(spec: card.spec, draft: base.draft, event: event), as: AskTransition.self
         ).answer else {
-            return askTransition(for: card)
+            return AskTransition(draft: base.draft, view: base.view, submit: nil)
         }
         keep(transition.draft, onAsk: card.key)
+        askLastTransition = transition
         if let intent = transition.submit {
             switch intent {
             case .choice(let choice, let note):

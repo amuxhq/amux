@@ -269,6 +269,16 @@ fn a_change_is_committed_served_and_answered_in_its_step() {
             ..
         }
     )));
+    assert!(
+        out.iter().any(|output| matches!(
+            output,
+            Output::Job {
+                op: Job::CheckpointWal,
+                ..
+            }
+        )),
+        "unpairing must immediately start a WAL checkpoint: {out:?}"
+    );
 }
 
 #[test]
@@ -398,6 +408,62 @@ fn a_change_waits_out_a_checkpoint() {
     assert_eq!(
         held(&daemon).entry(PEER).unwrap().direct,
         vec![addr("10.0.0.2:4000")]
+    );
+}
+
+/// Unpairing while a previous checkpoint is already landing queues an immediate
+/// follow-up WAL checkpoint as soon as `Checkpointed` arrives, rather than
+/// waiting out the periodic checkpoint interval.
+#[test]
+fn unpairing_while_checkpoint_is_landing_queues_immediate_follow_up_checkpoint() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("store.sqlite");
+    let store = Sqlite::open(&path, vec![1; 16]).unwrap();
+    store.leave_checkpoints_to_owner().unwrap();
+    let mut daemon = Daemon::new(
+        store,
+        StartOptions {
+            budget: StepBudget::UNLIMITED,
+            ..StartOptions::default()
+        },
+    );
+    step(&mut daemon, Input::Started);
+    change(&mut daemon, 1, pair(7));
+
+    // Start a periodic checkpoint and finish its WAL job so it enters the
+    // landing phase (ring rotating off-thread, store writes no longer held).
+    let started = step(
+        &mut daemon,
+        Input::Timer {
+            id: crate::TimerId::Checkpoint,
+        },
+    );
+    let Some((wal, Job::CheckpointWal)) = job(&started) else {
+        panic!("timer starts the WAL job: {started:?}");
+    };
+    Sqlite::checkpoint_wal(&path).unwrap();
+    step(
+        &mut daemon,
+        Input::JobDone {
+            job: wal,
+            result: crate::payload::JobResult::Done,
+        },
+    );
+
+    // Unpair while the previous checkpoint is still landing.
+    let removed = change(&mut daemon, 2, TrustChange::Remove { host: PEER });
+    assert!(
+        job(&removed).is_none(),
+        "cannot overlap two checkpoints while one is landing: {removed:?}"
+    );
+    assert!(held(&daemon).entry(PEER).is_none());
+
+    // As soon as the landing checkpoint finishes, the follow-up WAL checkpoint
+    // starts immediately without waiting for TimerId::Checkpoint.
+    let landed = step(&mut daemon, Input::Checkpointed);
+    assert!(
+        matches!(job(&landed), Some((_, Job::CheckpointWal))),
+        "unpair queued an immediate follow-up WAL checkpoint: {landed:?}"
     );
 }
 

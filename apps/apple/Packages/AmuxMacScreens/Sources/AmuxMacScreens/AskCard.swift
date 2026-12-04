@@ -193,6 +193,8 @@ struct AskCardView: View {
     @ViewBuilder private var formButtons: some View {
         if viewState.mode == .replyInstead {
             replyRow
+        } else if viewState.mode == .denyNote, let deny = viewState.denyNote {
+            denyNoteRow(deny)
         } else {
             HStack(spacing: 8) {
                 if card.replyInstead {
@@ -202,10 +204,18 @@ struct AskCardView: View {
                 }
                 Spacer(minLength: 0)
                 if let decline = viewState.form?.declineChoice {
-                    Button(ChatWords.button(card.choices[Int(decline)])) { send(.choose(decline)) }
-                        .buttonStyle(PillButtonStyle())
-                        .disabled(card.state == .sending)
-                        .keyboardShortcut(shortcut(.cancelAction))
+                    let choice = card.choices[Int(decline)]
+                    Button(ChatWords.button(choice)) {
+                        if choice.takesNote {
+                            notedChoice = decline
+                            send(.choose(decline))
+                        } else {
+                            send(.confirmDeny(decline))
+                        }
+                    }
+                    .buttonStyle(PillButtonStyle())
+                    .disabled(card.state == .sending)
+                    .keyboardShortcut(shortcut(.cancelAction))
                 }
                 Button("Submit") { send(.submitForm) }
                     .buttonStyle(PillButtonStyle(prominent: true))
@@ -215,40 +225,44 @@ struct AskCardView: View {
         }
     }
 
+    @ViewBuilder private func denyNoteRow(_ deny: DenyNoteView) -> some View {
+        let selectedChoice = deny.choices.first(where: { $0.index == notedChoice })
+            ?? deny.choices.first(where: \.primary)
+            ?? deny.choices.last
+        HStack(spacing: 8) {
+            if deny.takesNote {
+                TextField(
+                    deny.noteRequired ? "What should change" : "Say why (optional)",
+                    text: Binding(get: { draft.note }, set: { send(.setNote($0)) })
+                )
+                .textFieldStyle(.roundedBorder)
+                .onSubmit {
+                    if let selectedChoice, selectedChoice.canSubmit {
+                        send(.confirmDeny(selectedChoice.index))
+                    }
+                }
+            }
+            Button("Cancel") { send(.closeDenyNote) }
+                .buttonStyle(PillButtonStyle())
+                .keyboardShortcut(shortcut(.cancelAction))
+            ForEach(deny.choices, id: \.index) { item in
+                let idx = Int(item.index)
+                let isDefault = item.index == selectedChoice?.index
+                Button(ChatWords.button(card.choices[idx]).replacingOccurrences(of: "…", with: "")) {
+                    send(.confirmDeny(item.index))
+                }
+                .buttonStyle(PillButtonStyle(prominent: isDefault))
+                .disabled(card.state == .sending || !item.canSubmit)
+                .keyboardShortcut(isDefault ? shortcut(.defaultAction) : nil)
+            }
+        }
+    }
+
     @ViewBuilder private var choices: some View {
         if viewState.mode == .replyInstead {
             replyRow
         } else if viewState.mode == .denyNote, let deny = viewState.denyNote {
-            let selectedChoice = deny.choices.first(where: { $0.index == notedChoice })
-                ?? deny.choices.first(where: \.primary)
-                ?? deny.choices.last
-            HStack(spacing: 8) {
-                if deny.takesNote {
-                    TextField(
-                        deny.noteRequired ? "What should change" : "Say why (optional)",
-                        text: Binding(get: { draft.note }, set: { send(.setNote($0)) })
-                    )
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit {
-                        if let selectedChoice, selectedChoice.canSubmit {
-                            send(.confirmDeny(selectedChoice.index))
-                        }
-                    }
-                }
-                Button("Cancel") { send(.closeDenyNote) }
-                    .buttonStyle(PillButtonStyle())
-                    .keyboardShortcut(shortcut(.cancelAction))
-                ForEach(deny.choices, id: \.index) { item in
-                    let idx = Int(item.index)
-                    let isDefault = item.index == selectedChoice?.index
-                    Button(ChatWords.button(card.choices[idx]).replacingOccurrences(of: "…", with: "")) {
-                        send(.confirmDeny(item.index))
-                    }
-                    .buttonStyle(PillButtonStyle(prominent: isDefault))
-                    .disabled(card.state == .sending || !item.canSubmit)
-                    .keyboardShortcut(isDefault ? shortcut(.defaultAction) : nil)
-                }
-            }
+            denyNoteRow(deny)
         } else {
             // One row at the right, the refusals first and the first of
             // them on Escape, the expected answer last and on Return, as a
@@ -339,9 +353,17 @@ struct AskCardView: View {
         let prominent = index == primary
         return Button {
             if choice.refuses {
-                notedChoice = UInt32(index)
+                if choice.takesNote {
+                    notedChoice = UInt32(index)
+                    send(.choose(UInt32(index)))
+                } else {
+                    // Mac displays every refusal directly on the main row, so
+                    // refusals that don't take a note submit in one click.
+                    send(.confirmDeny(UInt32(index)))
+                }
+            } else {
+                send(.choose(UInt32(index)))
             }
-            send(.choose(UInt32(index)))
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(ChatWords.button(choice))

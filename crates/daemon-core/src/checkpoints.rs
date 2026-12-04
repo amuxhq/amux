@@ -39,6 +39,10 @@ pub struct Checkpoints {
     /// The checkpoint timer is armed: something was committed since the
     /// last checkpoint was taken.
     armed: bool,
+    /// A security-sensitive write (such as unpairing) committed while a
+    /// checkpoint was already under way, so a follow-up checkpoint must start
+    /// as soon as the current one lands.
+    urgent: bool,
     /// The checkpoint being taken.
     taking: Option<Taking>,
     /// Each agent's cursor as of the newest checkpoint on the drive: the
@@ -241,6 +245,17 @@ fn writes(input: &Input, copying: Option<JobId>) -> bool {
 }
 
 impl Daemon {
+    /// Starts a checkpoint immediately, or queues an immediate follow-up when
+    /// one is already under way (e.g. rotating its ring) so security-sensitive
+    /// revocations do not wait for the normal periodic interval.
+    pub(crate) fn take_checkpoint_soon(&mut self, out: &mut Vec<Output>) {
+        if self.checkpoints.taking() {
+            self.checkpoints.urgent = true;
+            return;
+        }
+        self.take_checkpoint(out);
+    }
+
     /// Takes a checkpoint: asks for the WAL to be moved into the store's
     /// main file, holding store writes until it is. One being taken
     /// already makes this one due an interval on.
@@ -310,6 +325,7 @@ impl Daemon {
             }
             result => {
                 tracing::warn!(?result, "a checkpoint failed; the next is an interval on");
+                self.checkpoints.urgent = false;
                 self.checkpoints.committed.extend(cursors.into_keys());
                 self.arm_checkpoint(out);
             }
@@ -326,6 +342,9 @@ impl Daemon {
         for (agent, cursor) in cursors {
             self.checkpoints.durable.insert(agent, cursor);
             self.reclaim(agent, cursor, out);
+        }
+        if std::mem::take(&mut self.checkpoints.urgent) {
+            self.take_checkpoint(out);
         }
     }
 

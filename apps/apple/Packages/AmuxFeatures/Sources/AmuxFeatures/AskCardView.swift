@@ -57,27 +57,28 @@ public struct AskKeeping: Sendable {
 private enum AskBridge {
     static func start(card: AskCard, kept: AskDraft?, preset: AskPreset?) -> AskTransition {
         var transition = Bridge.request(
-            .askInit(spec: card.spec, kept: kept), as: AskTransition.self
-        ).answer ?? empty(for: card)
+            .askInit(spec: card.spec, kept: kept, preselectRecommended: false),
+            as: AskTransition.self
+        ).answer ?? empty(for: card, kept: kept)
         guard let preset else { return transition }
         switch preset {
         case .noting:
-            transition = reduce(card: card, draft: transition.draft, event: .openDenyNote)
+            transition = reduce(card: card, current: transition, event: .openDenyNote)
         case .autoAccept:
-            transition = reduce(card: card, draft: transition.draft, event: .setPlanAutoAccept(true))
+            transition = reduce(card: card, current: transition, event: .setPlanAutoAccept(true))
         case .replying(let text):
-            transition = reduce(card: card, draft: transition.draft, event: .openReply)
-            transition = reduce(card: card, draft: transition.draft, event: .setReply(text))
+            transition = reduce(card: card, current: transition, event: .openReply)
+            transition = reduce(card: card, current: transition, event: .setReply(text))
         case .other(let text):
-            transition = reduce(card: card, draft: transition.draft, event: .openOther(question: 0))
-            transition = reduce(card: card, draft: transition.draft, event: .setOther(question: 0, text: text))
+            transition = reduce(card: card, current: transition, event: .openOther(question: 0))
+            transition = reduce(card: card, current: transition, event: .setOther(question: 0, text: text))
         case .highlighted(let position):
             transition = reduce(
-                card: card, draft: transition.draft,
+                card: card, current: transition,
                 event: .toggleOption(question: 0, option: position, autoAdvance: false, advance: .sequential))
         case .questionNote(let text):
-            transition = reduce(card: card, draft: transition.draft, event: .openQuestionNote(question: 0))
-            transition = reduce(card: card, draft: transition.draft, event: .setQuestionNote(question: 0, text: text))
+            transition = reduce(card: card, current: transition, event: .openQuestionNote(question: 0))
+            transition = reduce(card: card, current: transition, event: .setQuestionNote(question: 0, text: text))
         case .reviewing(let answers):
             for (index, answer) in answers.enumerated() {
                 let q = UInt32(index)
@@ -85,31 +86,31 @@ private enum AskBridge {
                 let typed = answer.other.flatMap { $0.isEmpty ? nil : $0 }
                 if chosen.isEmpty && typed == nil {
                     transition = reduce(
-                        card: card, draft: transition.draft,
+                        card: card, current: transition,
                         event: .skipQuestion(question: q, advance: .sequential))
                 } else {
                     for opt in chosen {
                         transition = reduce(
-                            card: card, draft: transition.draft,
+                            card: card, current: transition,
                             event: .toggleOption(question: q, option: opt, autoAdvance: false, advance: .sequential))
                     }
                     if let typed {
-                        transition = reduce(card: card, draft: transition.draft, event: .setOther(question: q, text: typed))
+                        transition = reduce(card: card, current: transition, event: .setOther(question: q, text: typed))
                     }
                 }
                 if let note = answer.note, !note.isEmpty {
-                    transition = reduce(card: card, draft: transition.draft, event: .setQuestionNote(question: q, text: note))
+                    transition = reduce(card: card, current: transition, event: .setQuestionNote(question: q, text: note))
                 }
             }
-            transition = reduce(card: card, draft: transition.draft, event: .goToReview)
+            transition = reduce(card: card, current: transition, event: .goToReview)
         }
         return transition
     }
 
-    static func reduce(card: AskCard, draft: AskDraft, event: AskEvent) -> AskTransition {
+    static func reduce(card: AskCard, current: AskTransition, event: AskEvent) -> AskTransition {
         Bridge.request(
-            .askReduce(spec: card.spec, draft: draft, event: event), as: AskTransition.self
-        ).answer ?? empty(for: card)
+            .askReduce(spec: card.spec, draft: current.draft, event: event), as: AskTransition.self
+        ).answer ?? AskTransition(draft: current.draft, view: current.view, submit: nil)
     }
 
     static func action(from submit: AskSubmit) -> AskAction {
@@ -121,14 +122,15 @@ private enum AskBridge {
         }
     }
 
-    private static func empty(for card: AskCard) -> AskTransition {
-        AskTransition(
-            draft: AskDraft(
-                askKey: card.key, mode: .normal, note: "", reply: "", planAutoAccept: false,
-                grantForSession: false, linkOpened: false, step: 0, reviewing: false,
-                questions: [], formValues: [], formTouched: [], formSubmitAttempted: false),
+    private static func empty(for card: AskCard, kept: AskDraft? = nil) -> AskTransition {
+        let draft = kept?.askKey == card.key ? kept! : AskDraft(
+            askKey: card.key, mode: .normal, note: "", reply: "", planAutoAccept: false,
+            grantForSession: false, linkOpened: false, step: 0, reviewing: false,
+            questions: [], formValues: [], formTouched: [], formSubmitAttempted: false)
+        return AskTransition(
+            draft: draft,
             view: AskViewState(
-                mode: .normal, canSendReply: false, access: nil, denyNote: nil, form: nil,
+                mode: draft.mode, canSendReply: false, access: nil, denyNote: nil, form: nil,
                 link: nil, permission: nil, plan: nil, questions: nil),
             submit: nil)
     }
@@ -475,7 +477,7 @@ private struct AskBodyView: View {
     private var viewState: AskViewState { transition.view }
 
     private func send(_ event: AskEvent) {
-        let next = AskBridge.reduce(card: card, draft: transition.draft, event: event)
+        let next = AskBridge.reduce(card: card, current: transition, event: event)
         transition = next
         keeping.keep(next.draft)
         if let submit = next.submit {

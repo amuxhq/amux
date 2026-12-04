@@ -240,7 +240,11 @@ impl Daemon {
                 self.workspace_environment(agent, problem.map_or(Ok(()), Err), out)
             }
             Input::Nudge { agent } => self.ingest(agent, out),
-            Input::JournalFrames { agent, read } => self.journal_frames(agent, *read, out),
+            Input::JournalFrames {
+                agent,
+                read_id,
+                read,
+            } => self.journal_frames(agent, read_id, *read, out),
             Input::AgentHello { agent } => {
                 self.hello(agent);
                 self.process_hello(agent, out);

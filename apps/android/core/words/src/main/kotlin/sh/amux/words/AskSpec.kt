@@ -16,8 +16,13 @@ import sh.amux.values.QuestionSpec
  * (`StatelessRequest.AskInit` / `StatelessRequest.AskReduce`).
  */
 interface AskReducer {
-    fun init(spec: AskSpec, kept: AskDraft? = null): AskTransition
-    fun reduce(spec: AskSpec, draft: AskDraft, event: AskEvent): AskTransition
+    fun init(spec: AskSpec, kept: AskDraft? = null, fallback: AskTransition? = null): AskTransition
+    fun reduce(
+        spec: AskSpec,
+        draft: AskDraft,
+        event: AskEvent,
+        fallback: AskTransition? = null,
+    ): AskTransition
 }
 
 /**

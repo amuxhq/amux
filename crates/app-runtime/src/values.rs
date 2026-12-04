@@ -863,6 +863,8 @@ pub enum StatelessRequest {
     AskInit {
         spec: ui_view::AskSpec,
         kept: Option<ui_view::AskDraft>,
+        #[serde(default)]
+        preselect_recommended: bool,
     },
     /// Applies one interactive event to an ask card's draft, returning the
     /// next draft, derived view state, and optional submission intent: an

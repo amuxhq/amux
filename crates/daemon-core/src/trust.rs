@@ -349,6 +349,13 @@ impl Daemon {
         if let TrustChanged::Paired(_) | TrustChanged::Removed(_) = &changed {
             self.trust_committed(id, out);
         }
+        // Unpairing is a rare security-sensitive revocation: kick off an
+        // immediate off-thread WAL checkpoint (or queue an immediate follow-up
+        // if one is already landing) so a sudden power cut cannot resurrect a
+        // revoked peer from the uncheckpointed WAL window.
+        if matches!(changed, TrustChanged::Removed(_)) {
+            self.take_checkpoint_soon(out);
+        }
         // Where the host may be reached is the trust store's in part: an
         // address it answered at, an SSH destination, the account.
         self.tell_paths(id, out);

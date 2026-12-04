@@ -82,10 +82,15 @@ interface ChatBridge : AskReducer {
     fun commandMatches(commands: List<CommandView>, draft: String): List<CommandMatch>
     fun pastesAsAttachment(text: String): Boolean
     fun formProblems(fields: List<FormField>, values: List<FormValue>): List<FormProblem>?
-    override fun init(spec: AskSpec, kept: AskDraft?): AskTransition =
-        NativeChatBridge.init(spec, kept)
-    override fun reduce(spec: AskSpec, draft: AskDraft, event: AskEvent): AskTransition =
-        NativeChatBridge.reduce(spec, draft, event)
+    override fun init(spec: AskSpec, kept: AskDraft?, fallback: AskTransition?): AskTransition =
+        NativeChatBridge.init(spec, kept, fallback)
+    override fun reduce(
+        spec: AskSpec,
+        draft: AskDraft,
+        event: AskEvent,
+        fallback: AskTransition?,
+    ): AskTransition =
+        NativeChatBridge.reduce(spec, draft, event, fallback)
 }
 
 /** Production [ChatBridge] backed by [Bridge] / Rust JNI. */
@@ -100,11 +105,59 @@ object NativeChatBridge : ChatBridge {
     override fun formProblems(fields: List<FormField>, values: List<FormValue>): List<FormProblem>? =
         Bridge.request<List<FormProblem>>(StatelessRequest.FormProblems(fields = fields, values = values)).getOrNull()
 
-    override fun init(spec: AskSpec, kept: AskDraft?): AskTransition =
-        Bridge.request<AskTransition>(StatelessRequest.AskInit(spec = spec, kept = kept)).getOrThrow()
+    override fun init(spec: AskSpec, kept: AskDraft?, fallback: AskTransition?): AskTransition =
+        Bridge.request<AskTransition>(
+            StatelessRequest.AskInit(spec = spec, kept = kept, preselectRecommended = false),
+        ).getOrElse { fallbackTransition(spec.key, kept, fallback) }
 
-    override fun reduce(spec: AskSpec, draft: AskDraft, event: AskEvent): AskTransition =
-        Bridge.request<AskTransition>(StatelessRequest.AskReduce(spec = spec, draft = draft, event = event)).getOrThrow()
+    override fun reduce(
+        spec: AskSpec,
+        draft: AskDraft,
+        event: AskEvent,
+        fallback: AskTransition?,
+    ): AskTransition =
+        Bridge.request<AskTransition>(StatelessRequest.AskReduce(spec = spec, draft = draft, event = event))
+            .getOrElse { fallbackTransition(spec.key, draft, fallback) }
+
+    private fun fallbackTransition(
+        askKey: String,
+        draft: AskDraft?,
+        previous: AskTransition?,
+    ): AskTransition {
+        if (previous != null && previous.draft.askKey == askKey) {
+            return AskTransition(draft = draft ?: previous.draft, view = previous.view, submit = null)
+        }
+        val keptDraft = draft ?: AskDraft(
+            askKey = askKey,
+            mode = sh.amux.values.AskMode.Normal,
+            note = "",
+            reply = "",
+            planAutoAccept = false,
+            grantForSession = false,
+            linkOpened = false,
+            step = 0,
+            reviewing = false,
+            questions = emptyList(),
+            formValues = emptyList(),
+            formTouched = emptyList(),
+            formSubmitAttempted = false,
+        )
+        return AskTransition(
+            draft = keptDraft,
+            view = sh.amux.values.AskViewState(
+                mode = keptDraft.mode,
+                canSendReply = false,
+                access = null,
+                denyNote = null,
+                form = null,
+                link = null,
+                permission = null,
+                plan = null,
+                questions = null,
+            ),
+            submit = null,
+        )
+    }
 }
 
 /** What a client command asked the chat screen to open. */

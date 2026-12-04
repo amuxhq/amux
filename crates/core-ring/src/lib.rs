@@ -151,13 +151,21 @@ impl<T: Serialize + DeserializeOwned> Ring<T> {
     }
 
     /// Flushes any buffered bytes to the open segment file on disk. On error,
-    /// any unflushed bytes remain in `buf` until either a subsequent flush
-    /// succeeds or [`Ring::undo`] rolls them back.
+    /// any partially written bytes on disk are truncated back to the last
+    /// completed flush so a subsequent flush or [`Ring::undo`] never leaves a
+    /// torn frame in the segment.
     pub fn flush(&mut self) -> io::Result<()> {
         if self.buf.is_empty() {
             return Ok(());
         }
-        self.segment.1.write_all(&self.buf)?;
+        if let Err(error) = self.segment.1.write_all(&self.buf) {
+            let start = self.segment.0;
+            let disk_offset = self.offset.saturating_sub(self.buf.len() as u64);
+            let disk_relative = disk_offset.saturating_sub(start);
+            let _ = journal::truncate(&journal::segment_path(&self.dir, start), disk_relative);
+            let _ = self.segment.1.seek(SeekFrom::End(0));
+            return Err(error);
+        }
         self.buf.clear();
         Ok(())
     }
@@ -532,5 +540,39 @@ mod tests {
 
         let saved = super::saved::<Tick>(&facts).unwrap().unwrap();
         assert_eq!(saved.inputs, vec![Tick { at_ms: 1 }, Tick { at_ms: 4 }]);
+    }
+
+    #[test]
+    fn failed_flush_truncates_partial_bytes_before_retry() {
+        let dir = tempfile::tempdir().unwrap();
+        let facts = dir.path().join("facts");
+        let mut ring = Ring::open(facts.clone(), 1 << 20, b"state", WRITE).unwrap();
+        ring.append(&Tick { at_ms: 1 }).unwrap();
+        ring.flush().unwrap();
+        ring.append(&Tick { at_ms: 2 }).unwrap();
+
+        // Simulate a partial write followed by a write error: append partial
+        // garbage to the segment file and replace the handle with a read-only
+        // handle so `flush()` fails and must roll the segment back.
+        let seg_path = journal::segment_path(&facts, ring.segment.0);
+        {
+            let mut raw = fs::OpenOptions::new().append(true).open(&seg_path).unwrap();
+            raw.write_all(&[0xff, 0xfe, 0xfd]).unwrap();
+        }
+        ring.segment.1 = fs::File::open(&seg_path).unwrap();
+        assert!(ring.flush().is_err());
+
+        // Restore a writable append handle and retry flush: the rolled-back
+        // garbage must be gone and both frames must read back cleanly.
+        ring.segment.1 = fs::OpenOptions::new().append(true).open(&seg_path).unwrap();
+        ring.flush().unwrap();
+        ring.append(&Tick { at_ms: 3 }).unwrap();
+        ring.flush().unwrap();
+
+        let saved = super::saved::<Tick>(&facts).unwrap().unwrap();
+        assert_eq!(
+            saved.inputs,
+            vec![Tick { at_ms: 1 }, Tick { at_ms: 2 }, Tick { at_ms: 3 }]
+        );
     }
 }

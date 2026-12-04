@@ -58,6 +58,7 @@ import sh.amux.values.AskBody
 import sh.amux.values.AskCard
 import sh.amux.values.AskDraft
 import sh.amux.values.AskEvent
+import sh.amux.values.AskMode
 import sh.amux.values.AskViewState
 import sh.amux.values.FieldProblem
 import sh.amux.values.FormField
@@ -74,6 +75,15 @@ internal fun FormAskSection(
     dispatch: (AskEvent) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    if (view.mode == AskMode.DenyNote && view.denyNote != null) {
+        NoteStepSection(
+            card = card,
+            denyView = view.denyNote!!,
+            note = draft.note,
+            dispatch = dispatch,
+        )
+        return
+    }
     val formView = view.form ?: return
     val shownByField = formView.shownProblems.associateBy { it.field }
 

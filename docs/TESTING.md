@@ -36,7 +36,7 @@ Each suite proves things at one boundary.
 | Single daemon | Ingest commits a step's items, snapshot and cursor together, assigns revisions, pages and subscribes without loss, and reclaims only what was ingested. | `crates/journal`, `crates/store`, `crates/node/tests` |
 | Many daemons | Discovery, trust, routing, relay, replication, inventory, families and blobs hold across production runtimes under faults. | `crates/net-harness/tests`, `crates/simnet/tests` |
 | Client model | `update(state, msg)` gives the same state under any arrival order; inputs reach a settled, rejected or uncertain state. | `crates/ui-state/tests/spec` |
-| Store, effects, bridge | Runtimes and the embedded owner reach the right service; Swift and Kotlin decode and apply the Rust view and command contract. | `crates/ui-runtime`, `crates/app-runtime`, `crates/app-embedded`, `crates/app-bridge`, `crates/app-jni`, `crates/client`, Swift and Kotlin unit suites |
+| Store, effects, bridge | Runtimes and the embedded owner reach the right service; Swift and Kotlin decode and apply the Rust view and command contract. | `crates/ui-runtime`, `crates/app-runtime`, `crates/app-embedded`, `crates/app-bridge`, `crates/client`, Swift and Kotlin unit suites |
 | Views | Each view is a pure function of session state; row ids are item keys and never move. | `crates/ui-view/tests` |
 | Native presentation | The terminal and the phones draw a view correctly and interaction sends the right command. No picture of either phone is compared in CI ([the iPhone app](IOS.md#no-picture-is-compared), [the Android app](ANDROID.md#headless-storybook)). | `crates/tui/tests`, `apps/apple` unit suites, `apps/android` unit and Robolectric suites |
 | System composition | Built binaries launch, survive, stop and clean up as promised: agents outlive a killed daemon, the supervisor updates and rolls back. | `crates/amux/tests`, `crates/agent/tests/lifecycle.rs`, `crates/node/tests/supervisor.rs` |
@@ -205,7 +205,7 @@ Names carry the platform's suffix (`dispatch::program`, `os::paths::exe_name`) a
 The same rule holds the code: desktop-platform conditionals (`cfg(unix)`, `cfg(windows)`, a desktop `target_os`,
 `target_family`, `std::os::unix`, `std::os::windows`, `libc::`, `windows_sys::`) live in the homes named for
 platform code: `crates/os`, agent-dir's `local_socket`, node's `platform` and the supervisor's
-`login` and `keep_awake`, the terminal client's `platform`, the phone bridges (`app-ffi`, `app-jni`), the
+`login` and `keep_awake`, the terminal client's `platform`, the phone bridge (`app-bridge`), the
 launcher, and qualification's own `src/platform/` (its performance readers). A home's tests are held like any other test, since they test the API callers use without `cfg`; only a home's file for one OS (`process/unix.rs`) may gate the tests of its own code. So a home's shared `tests.rs` holds what is true on every OS, with no gate, and a test of one OS's mechanism (a Job Object, a reused pid) sits in that OS's own module beside its code, declared there with `#[cfg(test)] mod tests;` (`process/windows/tests.rs`, or `signal/windows_tests.rs` named by `#[path]` from `signal/windows.rs`), with the roles and helpers only that OS has, which the shared tests reach through `imp::tests`. Elsewhere, a module gated whole for a feature Windows leaves out carries the same comment, on a gate that leaves it out of a Windows build (`cfg(not(windows))`, never `cfg(windows)`). The mobile
 axis (`target_os = "ios"`, `target_os = "android"`) is a product choice and may appear anywhere, and so may
 `cfg!(windows)` read as a value, such as a default editor or a path separator, rather than as the condition of a
@@ -252,7 +252,7 @@ its hosts' agents folders (`profiles/*/agents/*` of each host's data directory) 
 junction there, so a link in a workspace to another installation never leads it to that installation's agents.
 `testnet ctl down`, ending the agents of a net whose process has crashed, looks in the same folders of each host in
 the net's root, so another installation kept in a workspace is never taken for the net's. The
-C ABI's pointer checks (`just miri`) and the sanitizers run under `cargo test`.
+sanitizers run under `cargo test`.
 
 The runner sets `AMUX_TEST_RUNNER=1` for every test. On Windows, test support that starts amux processes (the
 `amux` suites' `support::amux_binary`, and `net_harness::Net::start`, the tests' net) calls
@@ -263,7 +263,7 @@ driving a net by hand. Run them with `just test-windows`.
 
 CI runs them through Buck2 too: the Linux gate on the build host, the macOS jobs on the runner, the Windows job on a
 Windows worker of its own ([CI](CI.md)). What still tests under Cargo (the models' nightly run, `just sim`, `just
-coverage`; not the pointer checks or the sanitizers, which use `cargo test`) runs under [cargo-nextest](https://nexte.st), configured in
+coverage`; not the sanitizers, which use `cargo test`) runs under [cargo-nextest](https://nexte.st), configured in
 [`.config/nextest.toml`](../.config/nextest.toml) to the same bounds (`brew install cargo-nextest`; the Nix dev shell
 has it), whose setup script ([`scripts/test-binaries.sh`](../scripts/test-binaries.sh)) builds the binaries the tests
 start before any test runs.
@@ -329,16 +329,16 @@ from seeds cut from the recorded provider captures and a real agent's journal an
 target names narrow the run); its corpus and any crashing input stay under `target/fuzz/`, and a crash prints the
 command that replays it. The recipe's comment names the tool it needs installed.
 
-`just sanitize address` and `just sanitize thread` run the tests that reach amux's unsafe code and C: the phone's C
-ABI and runtime, the store over SQLite, the journal, the agent socket, and the library tests of the node
+`just sanitize address` and `just sanitize thread` run the tests that reach amux's unsafe code and C: the phone's
+bridge and runtime, the store over SQLite, the journal, the agent socket, and the library tests of the node
 and the terminal client. Each builds on the pinned nightly with the standard library under the sanitizer, in
 `target/sanitize/<kind>`, along with the `amux` and fake providers the tests' nets start, so their agents run under it
 too. The address sanitizer fails on an access outside an allocation, a use after free or a double free, the thread
 sanitizer on a data race. The C itself is not instrumented, so a race inside SQLite goes unseen, but a bad free in
-it does not. The app-ffi tests `just miri` leaves out (an installation, a tokio runtime) run here. The thread sanitizer runs
+it does not. The thread sanitizer runs
 on Linux only; [`scripts/sanitize.py`](../scripts/sanitize.py) says what it got wrong on macOS, and
 [`scripts/sanitize-thread.supp`](../scripts/sanitize-thread.supp) lists the reports it makes that are not races.
-They run every night in the Nightly workflow, as `just miri` does, and not on a push or a landing
+They run every night in the Nightly workflow, and not on a push or a landing
 ([CI](CI.md#nightlies)).
 
 Recipes carry outer timeouts; a timeout that fires is a

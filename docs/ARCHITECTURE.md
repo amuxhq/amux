@@ -747,7 +747,7 @@ every message a provider sends or is sent.
 
 | Crate | What it is |
 |---|---|
-| [`wire`](../crates/wire/src/lib.rs) | Committed protobuf types for every boundary: the journal's records, the agent spec and control frames, and every service: the local, host and peer services, pairing, profile administration and the installation. Sources in `proto/` (the public contract) and `crates/wire/proto/` (the dump schema only amux reads). The services and tonic sit behind its `grpc` feature, and `schemars` sits behind its `schema` feature: crates that only speak the messages take neither tokio nor schemars from `wire`. |
+| [`wire`](../crates/wire/src/lib.rs) | Committed protobuf types for every boundary: the journal's records, the agent spec and control frames, and every service: the local, host and peer services, pairing, profile administration and the installation. Sources in `proto/` (the public contract) and `crates/wire/proto/` (the dump schema only amux reads). The services and tonic sit behind its `grpc` feature, so crates that only speak the messages take no tokio from `wire`. |
 | [`attachments`](../crates/attachments/src/lib.rs) | Attachments as positioned text, and the `<amux-attachment>` element the model sees. |
 | [`preview`](../crates/preview/src/lib.rs) | The one line a fleet row quotes from a reply: the interpreter writes it onto the agent's record, and the views read it from a chat they hold, so both say the same line. |
 | [`settings`](../crates/settings/src/lib.rs) | Installation, profile and UI settings, and where their files live. |
@@ -899,11 +899,11 @@ The allowed sets encode the layering above:
 | `client` | `agent-dir`, `wire` | the local socket and the clock come from the contract crate |
 | `ui-state` → `wire`; `ui-view` → `attachments`, `preview`, `ui-state`, `wire`; `ui-code` → `highlight`, `ui-view`; `ui-runtime` → `client`, `ui-state`, `ui-view`, `wire` | | the view library; `ui-view` holds no highlighter, since tree-sitter's grammars are C and the browser extension builds the views to WebAssembly without a C compiler; each client that draws code colours what it parses out of a chat through `ui-code` |
 | `tui` | `attachments`, `client`, `os`, `settings`, `ui-code`, `ui-runtime`, `ui-state`, `ui-view`, `wire` | `os` for the home folder a path is shown from; its own OS calls (opening a link, the terminal's raw input) live in `src/platform.rs`; built for Unix alone |
-| `app-runtime` | `client`, `ui-runtime`, `ui-state`, `ui-view`, `wire` | the phone's chats with no `node` |
+| `app-values` | `ui-state`, `ui-view`, `wire` | UniFFI value definitions shared across Swift and Kotlin |
+| `app-runtime` | `app-values`, `client`, `ui-runtime`, `ui-state`, `ui-view`, `wire` | the phone's chats with no `node` |
 | `app-embedded` | `analytics`, `app-runtime`, `client`, `log-file`, `node`, `os`, `wire` | the daemon in the phone's process; `os` for the wake descriptor an app's run loop watches |
-| `app-bridge` | `app-embedded`, `app-runtime`, `client`, `installer` (desktop only), `node`, `ui-code`, `ui-state`, `ui-view`, `wire` | the language-neutral bridge over both, and the apps' account-service client, over the HTTP stack the profile runtime already links |
-| `app-ffi` | `app-bridge` | the C ABI facade over the bridge |
-| `app-jni` | `app-bridge` | the JNI facade over the bridge |
+| `app-bridge` | `app-embedded`, `app-runtime`, `app-values`, `client`, `installer` (desktop only), `node`, `ui-code`, `ui-state`, `ui-view`, `wire` | the UniFFI bridge over both (`libamux_app.a` on Apple, `libamux_app.so` on Android/JVM), and the apps' account-service client, over the HTTP stack the profile runtime already links |
+| `uniffi-bindgen` | `app-bridge` | host-only build tool that generates the Swift and Kotlin UniFFI bindings from `build/uniffi.toml` |
 | `amux` | `agent`, `agent-dir`, `analytics`, `client`, `exe-resource`, `log-file`, `node`, `os`, `settings`, `tui`, `ui-state`, `ui-view`, `wire` | the one binary; `exe-resource` in its build script; `tui` on Unix only |
 | `launch` | `exe-resource`, `os` | `amux-launch`, Windows' login item: starts `amux supervise` with no window and starts it again when its line dies; it shares only the lineage's pipe with amux ([Supervisor](SUPERVISOR.md#the-launcher-windows)), so a launcher of one release works with any release's amux; `exe-resource` in its build script |
 | `models` | `agent-core`, `daemon-core`, `interpret`, `journal`, `path-core`, `provider-script`, `relay-core`, `release`, `socket-core`, `store`, `supervisor-core`, `ui-state`, `wire`, `workspace-core` | the properties, explored over the real cores, store and session state |
@@ -911,7 +911,7 @@ The allowed sets encode the layering above:
 | `qualification` | `net-harness`, `node`, `provider-fakes`, `redaction`, `source-tree`, `wire` | the live lane and the performance workloads over the harness; its probe records a provider's stdio and sanitizes what it records; its OS readers (a process's memory, the machine's model, the load average, the open-file allowance) live in `src/platform/` |
 | `xtask` | `os`, `release`, `source-tree` | signs releases; `os` for the release key's owner-only files |
 | `installer` | `agent-dir`, `os`, `release`, `settings` | finds the front door from the settings, checks a download against the manifest, and waits on the local socket, without the daemon; its `fetch` is the one download of a release, which the daemon's supervisor uses too |
-| `ios-tools` | `app-runtime`, `source-tree`, `ui-state`, `ui-view`, `wire` | generates the Swift and Kotlin mirrors and the markdown fixtures |
+| `ios-tools` | `source-tree`, `ui-view` | runs iOS verification and generates the markdown fixtures |
 | `source-tree`, `patience`, `provider-script`, `dev-only` | nothing in the workspace | leaves: where a crate's files are when a test or tool reads them; the one wait every test crate shares; the script a fake plays; the third-party crates only tests use, listed so Buck2's build has them |
 | `test-chats` | `provider-script` | the benchmark chats, as the script a fake plays them from |
 | `provider-fakes` | `acp-protocol`, `claude-protocol`, `codex-protocol`, `os`, `provider-script` | speak each protocol from its recordings and check what they compose against the protocol crates' types, never through a host crate, so a host bug cannot hide behind shared host code; `os` for the session a scripted tool shell leads |
@@ -922,7 +922,7 @@ The allowed sets encode the layering above:
 | `fake-amux` | `agent-dir`, `node`, `os` | the real supervisor over a scripted daemon |
 | `chat-bench` | `agent-dir`, `client`, `net-harness`, `qualification`, `test-chats`, `tui`, `ui-runtime`, `wire` | the terminal client's and the wire's benchmarks over a served net, the machine named as the performance checks name it |
 
-The phone bridge (`app-embedded`, `app-bridge`, `app-ffi`, `app-jni`) links `node` on purpose: it
+The phone bridge (`app-embedded`, `app-bridge`) links `node` on purpose: it
 hosts the runtime in process. `just mobile-check` checks
 that provider-free graph for iOS, and `just android check` for Android.
 

@@ -126,10 +126,9 @@ maintainer who has read the change pushes its branch to this repository,
 and CI runs on it there, through a pull request from that branch or by hand
 (`gh workflow run ci.yml --ref <branch>`).
 
-The C ABI's pointer checks (`just miri`) and the sanitizers run under
-Cargo, since they rebuild the standard library under their checks, which
-Buck2's Rust rules can't, and in the nightly rather than on a push
-([Nightlies](#nightlies)).
+The sanitizers run under Cargo, since they rebuild the standard library under
+their checks, which Buck2's Rust rules can't, and in the nightly rather than
+on a push ([Nightlies](#nightlies)).
 
 ### Which jobs a change runs
 
@@ -151,8 +150,8 @@ judged in this order:
 2. A job's `paths`, or for a file under its `contains_in`, a `contains`
    substring in the file before or after the change. The phone's is
    everything under `apps/apple` but the Mac app's, the Apple build rules,
-   the C ABI crate it calls (`app-ffi`) and the tools that write its Swift
-   mirrors (`ios-tools`), and code only an iOS build compiles (code for iOS
+   the UniFFI bridge and bindgen crates (`app-bridge`, `uniffi-bindgen`) and
+   the iOS verification tools (`ios-tools`), and code only an iOS build compiles (code for iOS
    and Android alike is the Android build's in the Linux gate). The macOS
    tests and journeys own code only a Mac compiles, the root `justfile` and
    the macOS worker's configuration; Windows owns code only Windows compiles
@@ -309,7 +308,7 @@ running beside it. Nothing walks thousands of seeds on a schedule
 
 What no push or landing waits for runs every night on `main`, at 01:00 UTC,
 in the Nightly workflow on GitHub's hosted runners: the protocol models,
-the C ABI's pointer checks and the sanitizers, and a probe of the
+the sanitizers, fuzzing, and a probe of the
 quarantined tests. They look for faults rarer than a change should wait on,
 and the models alone run for hours. Each job runs
 [`scripts/nightly.py`](../scripts/nightly.py) with its kind, inside the
@@ -318,7 +317,6 @@ repository's `nix develop`:
 | Job | Kind | Runs |
 | --- | --- | --- |
 | Model (one per model) | `models <model>` | `just models-nightly <model>`: the model's tests at its CI bounds and at its nightly bounds, every core of a four-core runner |
-| Pointer checks over the C ABI | `pointers` | `just miri`: the phone's C ABI tests under the pinned nightly's interpreter, which fails on any undefined behaviour in a pointer handed across the boundary, read or freed; the tests that start an installation or a tokio runtime are ignored there, each saying why |
 | Address sanitizer, Thread sanitizer | `address`, `thread` | `just sanitize address` and `just sanitize thread`: the tests that reach unsafe code and C, built on the pinned nightly with the standard library under the sanitizer; `address` fails on an out-of-bounds access, a use after free or a double free, `thread` on a data race |
 | Quarantine probe | `quarantine` | `scripts/quarantine.py probe --load --rounds 10 --fail-on-broken`: every quarantined test ten times under load, naming those that passed every round (candidates to take out of quarantine), those still flaking and those that failed every round, which fail the job ([Quarantining a flaky test](TESTING.md#quarantining-a-flaky-test)) |
 

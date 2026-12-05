@@ -261,6 +261,6 @@ the grammar list.
 | A block plain until its grammar is built, unknown and diff fences, streaming, both sides of a hunk coloured apart, hunks coloured apart, a script's later hunks | [`crates/ui-code/src/lib.rs`](../crates/ui-code/src/lib.rs) | `just test-crate ui-code` |
 | The JSON shape of `HighlightedCode` | `crates/ui-view/src/code.rs` | `just test-crate ui-view` |
 | Which fenced block is still open, a streaming message keeping only settled renders, tokens over diff tints; every token kind readable on every surface (`code_reads_on_every_surface_it_is_drawn_on`) | `crates/tui/src/` | `just test-tui` |
-| The bridge's answers (`code_is_coloured_by_the_shared_view`) | [`crates/app-bridge/src/lib.rs`](../crates/app-bridge/src/lib.rs) | `just test-crate app-bridge` |
+| The bridge's answers (`code_is_coloured_by_the_shared_view`) | [`crates/app-bridge/tests/bridge.rs`](../crates/app-bridge/tests/bridge.rs) | `just test-crate app-bridge` |
 | The Swift side: `CodeHighlightingTests`, `ProseTextTests` and the phone palette's `SyntaxContrastTests`; the Mac palette's `SyntaxContrast` | `apps/apple/` | `just ios unit`, `just mac test` |
 | The host's colouring of a review's files from whole files, cached by object id | [`crates/node/tests/review_files.rs`](../crates/node/tests/review_files.rs) | `just test-crate node` |

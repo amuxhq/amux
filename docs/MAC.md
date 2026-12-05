@@ -425,7 +425,7 @@ generated values (`AmuxValues`), which build for macOS as well as iOS:
   ([Updates](#updates)).
 - The setting-up calls: the installation's settings, a
   profile's steps and their answers, a pairing window and its status, and a
-  web sign-in link (`crates/app-ffi/README.md`). An attached runtime names
+  web sign-in link ([`docs/EMBEDDED.md`](EMBEDDED.md)). An attached runtime names
   itself `mac` to the daemon, which counts the app opening and each step as
   the Mac's.
 

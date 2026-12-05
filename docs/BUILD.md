@@ -63,7 +63,7 @@ actions, as CI's Linux gate does: `scripts/buck2` fetches the pinned
 `buck2` there.
 
 The shell has no rustup, so it provides the nightly's cargo as
-`cargo-nightly`, which `just fmt`, `just miri` and `just sanitize` use
+`cargo-nightly`, which `just fmt` and `just sanitize` use
 whenever it is on the PATH, and `//:fmt-check` runs on the Linux worker. Its date in `nix/toolchain.nix` has to move with the justfile's.
 
 The workspace has one lockfile. Build and verification recipes pass
@@ -87,7 +87,7 @@ run through Buck2 on the build host ([CI](CI.md#the-linux-gate)).
 
 | Recipe | Why it builds with Cargo |
 | --- | --- |
-| `just miri`, `just sanitize`, `just fuzz-smoke` | Each rebuilds the standard library under its checker, sanitizer or the fuzzer's instrumentation on the pinned nightly; Buck2's Rust rules link the toolchain's prebuilt one |
+| `just sanitize`, `just fuzz-smoke` | Each rebuilds the standard library under its sanitizer or the fuzzer's instrumentation on the pinned nightly; Buck2's Rust rules link the toolchain's prebuilt one |
 | `just models-nightly` | The models' nightly bounds run for hours on a hosted runner with no build host, under nextest's `nightly` profile; under Buck2 they would need the build host and outlast its test runner's bound |
 | `just sim` | A walk of many seeds runs each story for minutes inside one test, under nextest's `seeds` profile; Buck2's test runner ends a test after three |
 | `just coverage` | Cargo's coverage tool instruments every crate and gathers the profiles every test process writes, which needs one build tree on this machine |
@@ -790,17 +790,15 @@ lints the schemas with buf, and fails when they no longer read what the latest
 release wrote: a field removed without reserving its number, a number reused
 or retyped, a name changed; [the wire](WIRE.md#compatibility) has the rules.
 
-**Swift and Kotlin value types.** The Swift mirrors of the view values the
-Apple apps read (`Values.swift`, which the Apple build generates with
-`ios-tools swift-types --values`, and the committed
-`apps/apple/Packages/AmuxPush/Sources/AmuxPush/Said.swift`) and the Kotlin
-mirrors the Android app reads (`Values.kt`, which the Android build
-generates, and the committed
-`apps/android/push/src/main/kotlin/sh/amux/push/Said.kt`) are generated from
-the same Rust definitions by `cargo run -p ios-tools -- swift-types` and
-`cargo run -p ios-tools -- kotlin-types`. Unit tests in the `ios-tools` crate,
-run by `just test` and `just premerge`, fail when the committed files differ
-from what the generators write.
+**Swift and Kotlin bindings.** Every value and bridge handle shared with the
+Apple and Android apps is generated at build time by `crates/uniffi-bindgen`
+from the Rust UniFFI definitions and `build/uniffi.toml`
+(`//apps/apple/Packages/AmuxCore:uniffi-swift` and
+`//apps/android/core/values:uniffi-kotlin`) and is never committed. The small
+standalone push payload decoders
+(`apps/apple/Packages/AmuxPush/Sources/AmuxPush/Said.swift` and
+`apps/android/push/src/main/kotlin/sh/amux/push/Said.kt`) are verified against
+the daemon's sealed-push fixtures in `AmuxPushTests` and Android `:push` tests.
 
 ## Worktrees
 
@@ -811,7 +809,7 @@ test task. [`.wt.toml`](../.wt.toml) holds the tree's side:
 - A new tree runs `just build` in the background, logging to
   `.wt/create.log`; `wt ls` shows whether it is still running or failed.
   It copies no build output: what another tree built is already in the
-  cache. A tree that uses Cargo (the phone apps, `just miri`) builds its
+  cache. A tree that uses Cargo (sanitizers, coverage, nightly models) builds its
   own `target/`.
 - `amux` inside a tree is a wrapper, `.wt/bin/amux`, that runs that tree's
   `.wt/build/amux`.

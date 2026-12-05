@@ -136,7 +136,10 @@ async fn trim_logs(dir: PathBuf) {
 pub fn main(dir: PathBuf) -> i32 {
     let family = Family::contain_self();
     claim_stderr(&dir);
-    let runtime = match tokio::runtime::Builder::new_multi_thread()
+    // One agent hosts one provider on a single event loop (blocking work
+    // runs on `spawn_blocking`), so a current-thread runtime avoids spawning
+    // `num_cpus` idle worker threads and stacks per agent process.
+    let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
     {

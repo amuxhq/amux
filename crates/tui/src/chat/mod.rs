@@ -295,7 +295,7 @@ pub struct ChatView {
     /// The session's revision and the fold `rows` were read at.
     rows_read: Option<(u64, ui_view::FoldState)>,
     /// The folded turns' rows the last read built, which the next reuses.
-    feed_cache: ui_view::FeedCache,
+    pub(crate) feed_cache: ui_view::FeedCache,
     /// Opened turns whose work the session is to read, as reading the feed
     /// found them. The app takes them after each frame.
     owed_reads: Vec<u64>,

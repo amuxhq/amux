@@ -1097,18 +1097,33 @@ impl App {
         }
         if let Some(pos) = self.warm.iter().position(|chat| chat.agent == agent) {
             self.opening = None;
-            let mut chat = self.warm.remove(pos);
+            let parked = self.warm.remove(pos);
             if let Some(open) = self.chat.take() {
                 self.keep_draft(&open);
                 self.park_chat(open);
             }
-            chat.view.leader = self.config.leader;
-            chat.view.pane_open = self.layout.overview;
-            chat.view.pane_folds = self.layout.folds_of(&agent.agent);
-            chat.view.comparison = self.layout.comparison;
-            chat.view.copy_on_select = !self.layout.no_copy_on_select;
-            self.home.select(agent);
-            self.chat = Some(chat);
+            // Start a fresh ChatView (every turn and subagent group folded,
+            // following at the newest row) while reusing the warm session,
+            // feed cache, and unsent draft without any RPC round-trip.
+            let kept = composer_draft(&parked.view.editor);
+            parked.session.follow(true);
+            let mut view = ChatView::new(agent.agent.clone(), now_ms());
+            view.feed_cache = parked.view.feed_cache;
+            view.editor.set(&kept.text, kept.attachments);
+            view.leader = self.config.leader;
+            view.local = agent.host == self.config.local_host;
+            view.pane_open = self.layout.overview;
+            view.pane_folds = self.layout.folds_of(&agent.agent);
+            view.comparison = self.layout.comparison;
+            view.copy_on_select = !self.layout.no_copy_on_select;
+            self.home.select(agent.clone());
+            self.chat = Some(OpenChat {
+                session: parked.session,
+                view,
+                agent,
+                servers_shown: tool_servers::Shown::default(),
+                review: None,
+            });
             return;
         }
         self.opening = Some(agent.clone());
@@ -1132,9 +1147,11 @@ impl App {
     }
 
     /// Parks a closed chat in the LRU warm pool, evicting the oldest entry
-    /// past [`WARM_CHATS`].
+    /// past [`WARM_CHATS`]. A chat with a running turn closes normally so
+    /// reopening mid-turn folds earlier work behind `Earlier work ›`.
     fn park_chat(&mut self, chat: OpenChat) {
-        if self.fleet.state().agent(&chat.agent).is_none() {
+        let running = chat.session.state().transcript().running_turn().is_some();
+        if running || self.fleet.state().agent(&chat.agent).is_none() {
             self.fleet.close(&chat.agent);
             return;
         }

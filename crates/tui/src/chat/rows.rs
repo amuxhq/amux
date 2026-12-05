@@ -222,9 +222,7 @@ pub(crate) fn markdown_linked(
             .iter()
             .map(|(from, to, url)| (INDENT + from, INDENT + to, url.clone()))
             .collect();
-        let copy_to = if line.exact {
-            INDENT + line.copy_to
-        } else if line.copy_to > 0 {
+        let copy_to = if line.exact || line.copy_to > 0 {
             INDENT + line.copy_to
         } else {
             0

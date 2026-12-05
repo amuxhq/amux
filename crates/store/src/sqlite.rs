@@ -152,7 +152,10 @@ impl Sqlite {
         name: &str,
         own_host: Vec<u8>,
     ) -> Result<Self, OpenError> {
-        conn.pragma_update(None, "journal_mode", "WAL")?;
+        let mode: String = conn.pragma_query_value(None, "journal_mode", |row| row.get(0))?;
+        if !mode.eq_ignore_ascii_case("wal") {
+            conn.pragma_update(None, "journal_mode", "WAL")?;
+        }
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         // Every statement the rows run is one of a few dozen fixed texts;
         // kept prepared, a commit skips parsing them again for each frame.
@@ -283,6 +286,12 @@ impl Sqlite {
 /// up to date. It is opened as it is: migrations only add, so everything
 /// this build reads and writes is still there.
 fn migrate(conn: &mut Connection, name: &str, migrations: &[&str]) -> Result<(), OpenError> {
+    let known = migrations.len() as u32;
+    let had: u32 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    let application_id: i32 = conn.pragma_query_value(None, "application_id", |row| row.get(0))?;
+    if had >= known && application_id == APPLICATION_ID {
+        return Ok(());
+    }
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let had: u32 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
     let application_id: i32 = tx.pragma_query_value(None, "application_id", |row| row.get(0))?;
@@ -291,7 +300,6 @@ fn migrate(conn: &mut Connection, name: &str, migrations: &[&str]) -> Result<(),
     } else if application_id != APPLICATION_ID {
         return Err(OpenError::Foreign(name.into()));
     }
-    let known = migrations.len() as u32;
     if had >= known {
         return Ok(());
     }

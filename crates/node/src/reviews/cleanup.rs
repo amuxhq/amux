@@ -19,6 +19,10 @@ pub(crate) fn on_open(dir: &Path, store: &store::Sqlite, launch: &Launch) {
     if launch.experiments.is_on(&settings::experiments::REVIEWS) {
         return;
     }
+    let agents = dir.join(AGENTS);
+    if !agents.is_dir() {
+        return;
+    }
     let rows = match store.agents() {
         Ok(rows) => rows,
         Err(error) => {
@@ -26,7 +30,6 @@ pub(crate) fn on_open(dir: &Path, store: &store::Sqlite, launch: &Launch) {
             return;
         }
     };
-    let agents = dir.join(AGENTS);
     let mut removed = 0;
     for row in rows.iter().filter(|row| row.agent.host == store.own_host()) {
         let Ok(agent) = AgentId::from_slice(&row.agent.agent) else {

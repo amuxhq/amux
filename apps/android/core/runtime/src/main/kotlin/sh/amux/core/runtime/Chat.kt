@@ -140,6 +140,26 @@ class Chat internal constructor(
 
     private val lock = ReentrantLock()
     private var open = true
+    @Volatile
+    private var prefetchedOpening: ChatDelta? = null
+    @Volatile
+    private var prefetchedDraftLoaded = false
+    @Volatile
+    private var prefetchedDraft: Draft? = null
+
+    /**
+     * Reads the opening delta (and kept draft when live) on the core thread
+     * before returning the chat to the main thread, so initial feed decoding
+     * never stalls the first frame.
+     */
+    internal fun prefetchOpening() {
+        val delta = request<ChatDelta>(ChatRequest.Opening).getOrNull() ?: return
+        if (delta.frame?.ended == null) {
+            prefetchedDraft = request<Draft?>(ChatRequest.KeptDraft).getOrNull()
+            prefetchedDraftLoaded = true
+        }
+        prefetchedOpening = delta
+    }
 
     override fun close() {
         val shouldClose = lock.withLock {
@@ -185,6 +205,10 @@ class Chat internal constructor(
     // --- The chat as a source ------------------------------------------------
 
     override fun opening(): ChatDelta {
+        prefetchedOpening?.let {
+            prefetchedOpening = null
+            return it
+        }
         val empty = ChatDelta(
             chat = id,
             rows = emptyList(),
@@ -202,7 +226,15 @@ class Chat internal constructor(
         request<Unit>(ChatRequest.Follow(following))
     }
 
-    override fun keptDraft(): Draft? = request<Draft?>(ChatRequest.KeptDraft).getOrNull()
+    override fun keptDraft(): Draft? {
+        if (prefetchedDraftLoaded) {
+            val draft = prefetchedDraft
+            prefetchedDraft = null
+            prefetchedDraftLoaded = false
+            return draft
+        }
+        return request<Draft?>(ChatRequest.KeptDraft).getOrNull()
+    }
 
     override fun attachmentRefusal(name: String, mime: String, size: Long): String? =
         request<String?>(ChatRequest.AttachmentRefusal(name = name, mime = mime, size = size)).getOrNull()

@@ -88,6 +88,10 @@ internal class ModelChatRowSource(
         )
     }
 
+    override fun peekRow(id: String): Row? = model.peekRow(id)
+
+    override fun rowAbove(id: String): Row? = model.rowAbove(id)
+
     override fun rowBelow(id: String): Row? = model.rowBelow(id)
 
     override fun imageBytes(blob: BlobRef): ByteArray? = model.bytesOf(blob)

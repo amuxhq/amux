@@ -423,7 +423,12 @@ private fun ChatScreenContent(
     modifier: Modifier = Modifier,
 ) {
     val colors = AmuxTheme.colors
-    val listState = rememberLazyListState()
+    val lastKey = state.keys.lastOrNull()
+    val lastLandingId = state.landingInFeed.lastOrNull()?.inputId
+    val totalTailAnchor = state.keys.size + state.landingInFeed.size
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = if (state.following && totalTailAnchor > 0) totalTailAnchor - 1 else 0,
+    )
     val currentCallbacks by rememberUpdatedState(callbacks)
     val currentFollowing by rememberUpdatedState(state.following)
 
@@ -472,9 +477,6 @@ private fun ChatScreenContent(
         }
     }
 
-    val lastKey = state.keys.lastOrNull()
-    val lastLandingId = state.landingInFeed.lastOrNull()?.inputId
-    val totalTailAnchor = state.keys.size + state.landingInFeed.size
     var initialFollowDone by remember { mutableStateOf(!state.following || totalTailAnchor == 0) }
     var programmaticScrollCount by remember(listState) { mutableIntStateOf(0) }
     var programmaticScrollEpoch by remember(listState) { mutableIntStateOf(0) }
@@ -487,6 +489,23 @@ private fun ChatScreenContent(
 
     suspend fun pinTranscriptToBottom(lastIndex: Int) {
         if (lastIndex < 0) return
+        val currentInfo = listState.layoutInfo
+        val currentLast = currentInfo.visibleItemsInfo.lastOrNull()
+        if (currentLast != null &&
+            currentLast.index == currentInfo.totalItemsCount - 1 &&
+            currentLast.index >= lastIndex
+        ) {
+            val overflow = (currentLast.offset + currentLast.size) - currentInfo.viewportEndOffset
+            if (overflow <= 0) return
+            programmaticScrollCount += 1
+            try {
+                listState.scrollBy(overflow.toFloat())
+            } finally {
+                programmaticScrollEpoch += 1
+                programmaticScrollCount -= 1
+            }
+            return
+        }
         programmaticScrollCount += 1
         try {
             listState.scrollToItem(lastIndex)

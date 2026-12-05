@@ -405,6 +405,7 @@ class ChatModel(
     private val scope: CoroutineScope = CoroutineScope(scope.coroutineContext + work)
 
     private val mutableKeys = mutableListOf<String>()
+    private var publishedKeys: List<String> = emptyList()
     private val places = mutableMapOf<String, Int>()
     private val cells = mutableMapOf<String, RowCell>()
 
@@ -424,6 +425,7 @@ class ChatModel(
     private var liveSubagents: GroupState = EMPTY_GROUP_STATE
     private var groupStates: Map<String, GroupState> = emptyMap()
     private val expanded = mutableSetOf<String>()
+    private var publishedExpanded: Set<String> = emptySet()
 
     private var paging: ChatPaging = ChatPaging.Idle
     private var loadingHint: Boolean = false
@@ -641,10 +643,19 @@ class ChatModel(
     /** Revision at which a drawn row was last updated; 0 for rows never drawn. */
     fun revisionOf(id: String): Int = cells[id]?.revision ?: 0
 
+    /** Cached row for [id] without triggering a synchronous fetch. */
+    fun peekRow(id: String): Row? = cells[id]?.row
+
+    /** The row drawn above [id], for inter-row spacing without observing it. */
+    fun rowAbove(id: String): Row? {
+        val above = places[id]?.let { mutableKeys.getOrNull(it - 1) } ?: return null
+        return cells[above]?.row ?: cell(above).row
+    }
+
     /** The row drawn below [id], for whether the rail runs on. */
     fun rowBelow(id: String): Row? {
         val below = places[id]?.let { mutableKeys.getOrNull(it + 1) } ?: return null
-        return cell(below).row
+        return cells[below]?.row ?: cell(below).row
     }
 
     /** Opens or closes a row's own detail. */
@@ -652,11 +663,11 @@ class ChatModel(
         if (!expanded.add(id)) {
             expanded.remove(id)
         }
-        if (cells.isNotEmpty()) {
+        publishedExpanded = expanded.toSet()
+        val cell = cells[id]
+        if (cell != null) {
             revision += 1
-            for (cell in cells.values) {
-                cell.bumpRevision(revision)
-            }
+            cell.bumpRevision(revision)
         }
         publish()
     }
@@ -810,6 +821,7 @@ class ChatModel(
     private fun holdKeys(newKeys: List<String>) {
         mutableKeys.clear()
         mutableKeys.addAll(newKeys)
+        publishedKeys = mutableKeys.toList()
         places.clear()
         for ((index, key) in newKeys.withIndex()) {
             places[key] = index
@@ -1851,7 +1863,7 @@ class ChatModel(
     private fun publish() {
         refreshActivitySubject()
         _state.value = ChatUiState(
-            keys = mutableKeys.toList(),
+            keys = publishedKeys,
             sequence = sequence,
             revision = revision,
             empty = empty,
@@ -1866,13 +1878,13 @@ class ChatModel(
             openedAgents = openedAgents,
             liveSubagents = liveSubagents,
             groupStates = groupStates,
-            expanded = expanded.toSet(),
+            expanded = publishedExpanded,
             paging = paging,
             loadingHint = loadingHint,
             following = following,
             toNewest = toNewest,
             draft = draftText,
-            attachments = positionedAttachments.map { it.attachment },
+            attachments = if (positionedAttachments.isEmpty()) emptyList() else positionedAttachments.map { it.attachment },
             uploading = uploading,
             sending = sending,
             notice = notice,

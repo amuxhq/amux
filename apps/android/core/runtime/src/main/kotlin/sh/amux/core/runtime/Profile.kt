@@ -102,7 +102,9 @@ class Profile internal constructor(
                 if (chatHandle == 0L) {
                     throw RuntimeFailure("the chat did not open")
                 }
-                Chat(handle = chatHandle, loop = loop)
+                val chat = Chat(handle = chatHandle, loop = loop)
+                chat.prefetchOpening()
+                chat
             }
         } catch (c: CancellationException) {
             throw c

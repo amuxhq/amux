@@ -21,10 +21,15 @@ public struct Ramp: Sendable, Equatable {
     }
 
     /// Resolves against whatever appearance the view is drawn in.
-    public var color: Color {
-        Color(uiColor: UIColor { traits in
+    public var uiColor: UIColor {
+        UIColor { traits in
             UIColor(rgb: traits.userInterfaceStyle == .dark ? dark : light)
-        })
+        }
+    }
+
+    /// Resolves against whatever appearance the view is drawn in.
+    public var color: Color {
+        Color(uiColor: uiColor)
     }
 }
 

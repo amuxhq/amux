@@ -673,6 +673,7 @@ impl ChatView {
                 theme,
             ));
             self.laid = Laid::default();
+            self.laid_env = None;
         } else {
             let mut laid = self.frame(theme).layout(state);
             // A step revealed within the last screenful cannot reach the
@@ -781,6 +782,14 @@ impl ChatView {
                 ));
             }
             lines.extend(feed);
+            let thumbnails = self.thumbs.enabled() && feed_width >= super::thumbs::LEAST_FEED_WIDTH;
+            self.laid_env = Some((
+                feed_width,
+                theme,
+                self.leader,
+                thumbnails,
+                self.host.clone(),
+            ));
             self.laid = laid;
         }
         let bottom_start = lines.len();

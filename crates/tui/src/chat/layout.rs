@@ -125,6 +125,8 @@ pub struct Block {
     pub toggle: Toggle,
     /// The agent the row's call started, which the leader's Enter opens.
     pub opens: Option<ui_state::AgentKey>,
+    /// Safe to reuse across frames when environment and `row` match.
+    pub reusable: bool,
 }
 
 /// What a frame's layout produced.
@@ -192,6 +194,8 @@ pub struct Frame<'a> {
     pub agents: &'a ui_view::ChatAgents,
     /// The agent's device by name, where a turn's line says it is away.
     pub host: Option<&'a str>,
+    /// Blocks laid out on the previous frame under the same environment.
+    pub prev: &'a [Block],
 }
 
 impl Frame<'_> {
@@ -243,7 +247,33 @@ impl Frame<'_> {
             text,
             toggle: Toggle::Row,
             opens: None,
+            reusable: false,
         })
+    }
+
+    /// Whether a standalone row's rendered block depends solely on `row` and
+    /// the frame's static layout environment (width, theme, leader, host)
+    /// and carries no async syntax highlighting or attachment state.
+    fn reusable_candidate(&self, row: &Row) -> bool {
+        if row.run.is_some()
+            || row.group.is_some()
+            || row.opens.is_some()
+            || self.asking == Some(&row.id)
+            || self.focus == Some(&row.id)
+            || self.expanded.contains(&row.id)
+        {
+            return false;
+        }
+        match &row.kind {
+            RowKind::TurnLine(_) | RowKind::EarlierWork { .. } => true,
+            RowKind::Prompt { text, .. } | RowKind::Prose { text, .. } => {
+                text.iter().all(|part| match part {
+                    ui_view::ProsePart::Text(md) => !has_code_block(&md.blocks),
+                    ui_view::ProsePart::Attachment(_) => false,
+                })
+            }
+            _ => false,
+        }
     }
 
     /// The block for the feed's row at `at`, or None when the terminal
@@ -253,6 +283,18 @@ impl Frame<'_> {
     /// turn lines draw from [`feed`], and the rest keeps its own drawing.
     fn block(&self, state: &SessionState, at: usize) -> Option<Block> {
         let row = self.rows.rows.get(at)?;
+        let reusable = self.reusable_candidate(row);
+        if reusable
+            && let Some(prev) = self
+                .prev
+                .iter()
+                .find(|prev| prev.reusable && prev.key == row.id && prev.row == *row)
+        {
+            let mut block = prev.clone();
+            block.at = at;
+            block.place = self.rows.place(at);
+            return Some(block);
+        }
         if self.asking == Some(&row.id) {
             return self.asked_step(at);
         }
@@ -399,6 +441,7 @@ impl Frame<'_> {
                 text,
                 toggle,
                 opens,
+                reusable,
             },
         )
     }
@@ -467,6 +510,7 @@ impl Frame<'_> {
             text,
             toggle: Toggle::Run(run.last.clone()),
             opens: None,
+            reusable: false,
         })
     }
 
@@ -689,4 +733,15 @@ impl Frame<'_> {
         }
         anchor
     }
+}
+
+fn has_code_block(blocks: &[ui_view::ProseBlock]) -> bool {
+    blocks.iter().any(|block| match block {
+        ui_view::ProseBlock::Code { .. } => true,
+        ui_view::ProseBlock::Quote { blocks } => has_code_block(blocks),
+        ui_view::ProseBlock::List { items, .. } => {
+            items.iter().any(|item| has_code_block(&item.blocks))
+        }
+        _ => false,
+    })
 }

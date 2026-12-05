@@ -467,6 +467,8 @@ pub struct ChatView {
     ask_armed: Option<String>,
     /// The last frame's layout, for scrolling and focus.
     laid: Laid,
+    /// Layout environment `laid.blocks` was built under, for block reuse.
+    laid_env: Option<(usize, Theme, char, bool, Option<String>)>,
     feed: (usize, usize),
     /// Whether the session was last told the reader follows the newest row.
     told_following: bool,
@@ -560,6 +562,7 @@ impl ChatView {
             last_key_at: None,
             ask_armed: None,
             laid: Laid::default(),
+            laid_env: None,
             feed: (0, 0),
             told_following: true,
             page_asked: None,
@@ -567,6 +570,18 @@ impl ChatView {
     }
 
     fn frame<'a>(&'a self, theme: Theme) -> Frame<'a> {
+        let thumbnails = self.thumbs.enabled() && self.feed.0 >= thumbs::LEAST_FEED_WIDTH;
+        let prev = self
+            .laid_env
+            .as_ref()
+            .filter(|(w, t, l, th, h)| {
+                *w == self.feed.0
+                    && *t == theme
+                    && *l == self.leader
+                    && *th == thumbnails
+                    && h.as_deref() == self.host.as_deref()
+            })
+            .map_or(&[][..], |_| self.laid.blocks.as_slice());
         Frame {
             anchor: &self.anchor,
             expanded: &self.fold.expanded,
@@ -578,9 +593,10 @@ impl ChatView {
             rows: &self.rows,
             asking: self.asking.as_ref(),
             tail: &self.feed_tail,
-            thumbnails: self.thumbs.enabled() && self.feed.0 >= thumbs::LEAST_FEED_WIDTH,
+            thumbnails,
             agents: &self.agents,
             host: self.host.as_deref(),
+            prev,
         }
     }
 

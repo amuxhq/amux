@@ -29,11 +29,28 @@ impl LineText {
     /// From the ink alone: everything between a line's first and last
     /// visible character.
     pub fn of(line: &Line<'_>) -> LineText {
+        Self::of_spans(&line.spans)
+    }
+
+    pub fn of_spans(spans: &[ratatui::text::Span<'_>]) -> LineText {
         let mut at = 0;
         let mut first = None;
         let mut last = 0;
-        for span in &line.spans {
-            for grapheme in span.content.graphemes(true) {
+        for span in spans {
+            let text = span.content.as_ref();
+            if text.is_ascii() {
+                for byte in text.bytes() {
+                    if (0x20..=0x7E).contains(&byte) {
+                        if byte != b' ' {
+                            first.get_or_insert(at);
+                            last = at + 1;
+                        }
+                        at += 1;
+                    }
+                }
+                continue;
+            }
+            for grapheme in text.graphemes(true) {
                 let width = str_width(grapheme);
                 if !grapheme.trim().is_empty() {
                     first.get_or_insert(at);

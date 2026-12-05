@@ -1011,16 +1011,12 @@ fn prose_words(
         return;
     }
     let lines = markdown_linked(words, streaming, width.saturating_sub(2), theme);
-    for (line, links, (from, join, exact)) in lines {
+    for (line, links, (from, to, join, exact)) in lines {
         drawn.copy.insert(
             drawn.lines.len(),
             LineText {
                 from,
-                to: if exact {
-                    text::line_width(&line)
-                } else {
-                    LineText::of(&line).to
-                },
+                to,
                 join,
                 exact,
             },

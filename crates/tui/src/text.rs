@@ -24,12 +24,21 @@ pub enum Join {
 
 /// Display width in terminal cells: CJK and emoji two, combining marks zero.
 pub(crate) fn str_width(text: &str) -> usize {
+    if text.is_ascii() {
+        if text.bytes().all(|b| (0x20..=0x7E).contains(&b)) {
+            return text.len();
+        }
+        return text.bytes().filter(|&b| (0x20..=0x7E).contains(&b)).count();
+    }
     unicode_width::UnicodeWidthStr::width(text)
 }
 
 /// The longest prefix of `text` fitting `max` cells, cut at a grapheme
 /// boundary so a wide grapheme never straddles the cut.
 pub(crate) fn clip_to_width(text: &str, max: usize) -> &str {
+    if text.is_ascii() && text.bytes().all(|b| (0x20..=0x7E).contains(&b)) {
+        return &text[..max.min(text.len())];
+    }
     let mut used = 0usize;
     let mut end = 0usize;
     for (offset, grapheme) in text.grapheme_indices(true) {

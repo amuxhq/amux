@@ -30,6 +30,9 @@ pub(crate) struct MdLine {
     /// The column copied text starts at: past a quote's rail and, on a
     /// wrapped line, past the hanging indent.
     pub copy_from: usize,
+    /// The exclusive end column of copied text on this line (0 for a blank
+    /// non-exact line), precomputed once so frames do not rescan spans.
+    pub copy_to: usize,
     /// How the line continues the one before it when copied.
     pub join: Join,
     /// A code line: copied with its spacing as drawn.
@@ -90,7 +93,11 @@ pub(crate) fn markdown_lines(
     }) {
         return lines;
     }
-    let (lines, settled) = render(&markdown.blocks, streaming, width, theme);
+    let (lines, settled) = if streaming && markdown.blocks.len() > 1 {
+        render_streaming(&markdown.blocks, width, theme)
+    } else {
+        render(&markdown.blocks, streaming, width, theme)
+    };
     let lines = Rc::new(lines);
     if !settled {
         return lines;
@@ -103,6 +110,77 @@ pub(crate) fn markdown_lines(
         kept.insert(key, (theme, lines.clone()));
     });
     lines
+}
+
+fn fill_copy_to(lines: &mut [MdLine]) {
+    for line in lines {
+        line.copy_to = if line.exact {
+            spans_width(&line.spans)
+        } else {
+            crate::chat::selection::LineText::of_spans(&line.spans).to
+        };
+    }
+}
+
+/// Renders a streaming multi-block message by caching the rendered prefix
+/// `blocks[..len - 1]` and resuming `Drawer` on only the trailing block.
+fn render_streaming(blocks: &[ProseBlock], width: usize, theme: Theme) -> (Vec<MdLine>, bool) {
+    struct PrefixEntry {
+        width: usize,
+        theme: Theme,
+        blocks: Vec<ProseBlock>,
+        out: Vec<MdLine>,
+        last_blank: bool,
+        settled: bool,
+    }
+    thread_local! {
+        static PREFIX: RefCell<Option<PrefixEntry>> = const { RefCell::new(None) };
+    }
+    let (prefix, last) = (&blocks[..blocks.len() - 1], &blocks[blocks.len() - 1]);
+    let (mut out, last_blank, prefix_settled) = PREFIX.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if let Some(entry) = slot.as_ref()
+            && entry.width == width
+            && entry.theme == theme
+            && entry.blocks == prefix
+            && entry.settled
+        {
+            return (entry.out.clone(), entry.last_blank, entry.settled);
+        }
+        let mut drawer = Drawer::new(width, theme, true);
+        drawer.blocks(prefix);
+        drawer.flush();
+        fill_copy_to(&mut drawer.out);
+        let entry = PrefixEntry {
+            width,
+            theme,
+            blocks: prefix.to_vec(),
+            out: drawer.out.clone(),
+            last_blank: drawer.last_blank,
+            settled: drawer.settled,
+        };
+        let result = (drawer.out, drawer.last_blank, drawer.settled);
+        if entry.settled {
+            *slot = Some(entry);
+        }
+        result
+    });
+    let prefix_len = out.len();
+    let mut drawer = Drawer::new(width, theme, true);
+    drawer.out = out;
+    drawer.last_blank = last_blank;
+    drawer.settled = prefix_settled;
+    drawer.block(last);
+    drawer.flush();
+    fill_copy_to(&mut drawer.out[prefix_len..]);
+    out = drawer.out;
+    while out
+        .last()
+        .is_some_and(|line| line.spans.iter().all(|s| s.content.trim().is_empty()))
+    {
+        out.pop();
+    }
+    (out, drawer.settled)
 }
 
 /// The blocks' lines, and whether every code block in them is settled.
@@ -122,6 +200,7 @@ fn render(
     {
         out.pop();
     }
+    fill_copy_to(&mut out);
     (out, drawer.settled)
 }
 
@@ -425,6 +504,7 @@ impl Drawer {
             spans,
             links,
             copy_from,
+            copy_to: 0,
             join,
             exact: false,
         });

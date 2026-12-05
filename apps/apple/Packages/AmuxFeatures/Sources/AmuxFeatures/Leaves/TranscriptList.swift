@@ -477,12 +477,12 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
     }
 
     /// A row as its cell draws it and as the measurer measures it.
-    private func content(for item: ListItem, photographed: Bool? = nil) -> some View {
+    private func content(for item: ListItem, photographed: Bool? = nil, measurePass: Int = 0) -> some View {
         var environment = self.environment
         if let photographed { environment.photographed = photographed }
         return CellContent(
             model: model, item: item, notice: notice(for: item), landing: landing(for: item),
-            openAgent: { [weak self] in self?.openAgent($0) })
+            measurePass: measurePass, openAgent: { [weak self] in self?.openAgent($0) })
             .padding(.horizontal, environment.design.metrics.gutter)
             .cellEnvironment(environment)
     }
@@ -492,11 +492,11 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         guard width > 0 else { return nil }
         // Measured as if photographed: a row that parses or animates its
         // way to its final shape takes it at once, which is the height the
-        // cell ends up at. The hosting controller takes a new root at its
-        // next layout, so it is laid out before it is asked. Each
-        // measurement is a fresh view: the same row given again would be
-        // judged unchanged and keep the body it drew before, while what it
-        // reads from the row below it may have moved since.
+        // cell ends up at. Keying identity by `item` while bumping
+        // `measurePass` keeps the SwiftUI graph alive across streaming
+        // revisions of the same row (so unchanged equatable prose blocks are
+        // skipped) while still forcing `CellContent` to re-evaluate when a
+        // neighbour's join changed.
         var row: (id: String, revision: Int, join: RailJoin?)?
         if case .row(let id) = item {
             let join = join(of: id)
@@ -509,7 +509,8 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
             }
         }
         measurements += 1
-        measurer.rootView = AnyView(content(for: item, photographed: true).id(measurements))
+        measurer.rootView = AnyView(
+            content(for: item, photographed: true, measurePass: measurements).id(item))
         measurer.view.frame = CGRect(x: 0, y: 0, width: width, height: 0)
         let height = measurer.sizeThatFits(in: CGSize(width: width, height: UIView.layoutFittingExpandedSize.height))
             .height
@@ -922,9 +923,11 @@ private struct CellContent: View {
     let item: ListItem
     let notice: FeedNotice?
     let landing: FeedLanding?
+    var measurePass: Int = 0
     let openAgent: @MainActor (AgentKey) -> Void
 
     var body: some View {
+        let _ = measurePass
         switch item {
         case .row(let id):
             RowCellView(cell: model.cell(for: id), model: model, openAgent: openAgent)

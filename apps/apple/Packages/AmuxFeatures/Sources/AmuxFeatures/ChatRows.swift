@@ -838,82 +838,128 @@ struct RowLine: Layout {
         return (min(subject, content - meta), meta)
     }
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let widths = widths(subviews, within: proposal.width)
-        let line = widths.values.reduce(0, +) + fixed(subviews)
-        let heights = heights(subviews, widths: widths)
+    struct Cache {
+        var roles: [Role] = []
+        var idealWidths: [CGFloat] = []
+        var verbIndex: Int?
+        var subjectIndex: Int?
+        var metaIndex: Int?
+        var fixedSpacing: CGFloat = 0
+        var hasLayout = false
+        var lastAvailable: CGFloat?
+        var widths: [CGFloat?] = []
+        var baselines: [CGFloat] = []
+        var ascent: CGFloat = 0
+        var descent: CGFloat = 0
+    }
+
+    func makeCache(subviews: Subviews) -> Cache {
+        var cache = Cache()
+        updateCache(&cache, subviews: subviews)
+        return cache
+    }
+
+    func updateCache(_ cache: inout Cache, subviews: Subviews) {
+        let count = subviews.count
+        cache.roles.removeAll(keepingCapacity: true)
+        cache.roles.reserveCapacity(count)
+        cache.idealWidths.removeAll(keepingCapacity: true)
+        cache.idealWidths.reserveCapacity(count)
+        cache.verbIndex = nil
+        cache.subjectIndex = nil
+        cache.metaIndex = nil
+        for (index, subview) in subviews.enumerated() {
+            let role = subview[RoleKey.self]
+            cache.roles.append(role)
+            cache.idealWidths.append(subview.sizeThatFits(.unspecified).width)
+            switch role {
+            case .verb: cache.verbIndex = index
+            case .subject: cache.subjectIndex = index
+            case .meta: cache.metaIndex = index
+            }
+        }
+        cache.fixedSpacing = (cache.verbIndex != nil && cache.subjectIndex != nil ? spacing : 0)
+            + (cache.metaIndex != nil ? gap : trailing)
+        cache.hasLayout = false
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+        computeLayout(subviews, within: proposal.width, cache: &cache)
+        var line = cache.fixedSpacing
+        for width in cache.widths {
+            if let width { line += width }
+        }
         return CGSize(
             width: proposal.width.map { $0.isFinite ? $0 : line } ?? line,
-            height: heights.ascent + heights.descent)
+            height: cache.ascent + cache.descent)
     }
 
     func placeSubviews(
-        in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+        in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache
     ) {
-        let widths = widths(subviews, within: bounds.width)
-        let heights = heights(subviews, widths: widths)
+        if !cache.hasLayout || cache.lastAvailable != bounds.width {
+            computeLayout(subviews, within: bounds.width, cache: &cache)
+        }
         var leading = bounds.minX
         for (index, subview) in subviews.enumerated() {
-            guard let width = widths[index] else { continue }
-            let role = subview[RoleKey.self]
+            guard let width = cache.widths[index] else { continue }
+            let role = cache.roles[index]
             let x = role == .meta ? bounds.maxX - width : leading
             if role != .meta { leading = x + width + spacing }
             let size = ProposedViewSize(width: width, height: nil)
-            let baseline = subview.dimensions(in: size)[.firstTextBaseline]
             subview.place(
-                at: CGPoint(x: x, y: bounds.minY + heights.ascent - baseline),
+                at: CGPoint(x: x, y: bounds.minY + cache.ascent - cache.baselines[index]),
                 anchor: .topLeading, proposal: size)
         }
     }
 
-    private func widths(_ subviews: Subviews, within available: CGFloat?) -> [Int: CGFloat] {
-        var ideal: [Role: (index: Int, width: CGFloat)] = [:]
-        for (index, subview) in subviews.enumerated() {
-            ideal[subview[RoleKey.self]] = (index, subview.sizeThatFits(.unspecified).width)
-        }
-        var widths = ideal.values.reduce(into: [Int: CGFloat]()) { $0[$1.index] = $1.width }
-        guard let available, available.isFinite else { return widths }
-        // Without a subject the verb is what the meta shares the line with.
-        let hasSubject = ideal[.subject] != nil
-        let lead = hasSubject ? (ideal[.verb].map { $0.width + spacing } ?? 0) : 0
-        switch (ideal[.subject] ?? ideal[.verb], ideal[.meta]) {
-        case let (.some(main), .some(meta)):
-            let content = max(0, available - lead - gap)
-            let share = Self.split(content: content, subject: main.width, meta: meta.width)
-            widths[main.index] = share.subject
-            widths[meta.index] = share.meta
-        case let (.some(main), .none):
-            widths[main.index] = min(main.width, max(0, available - lead - trailing))
-        case let (.none, .some(meta)):
-            widths[meta.index] = min(meta.width, max(0, available - gap))
-        case (.none, .none):
-            break
-        }
-        if hasSubject, let verb = ideal[.verb] {
-            // A verb longer than the whole line keeps what is left of it.
-            widths[verb.index] = min(verb.width, max(0, available - trailing))
-        }
-        return widths
-    }
+    private func computeLayout(_ subviews: Subviews, within available: CGFloat?, cache: inout Cache) {
+        let count = subviews.count
+        cache.widths.removeAll(keepingCapacity: true)
+        cache.widths.reserveCapacity(count)
+        for _ in 0..<count { cache.widths.append(nil) }
+        if let verb = cache.verbIndex { cache.widths[verb] = cache.idealWidths[verb] }
+        if let subject = cache.subjectIndex { cache.widths[subject] = cache.idealWidths[subject] }
+        if let meta = cache.metaIndex { cache.widths[meta] = cache.idealWidths[meta] }
 
-    private func fixed(_ subviews: Subviews) -> CGFloat {
-        let roles = Set(subviews.map { $0[RoleKey.self] })
-        return (roles.contains(.verb) && roles.contains(.subject) ? spacing : 0)
-            + (roles.contains(.meta) ? gap : trailing)
-    }
+        if let available, available.isFinite {
+            let hasSubject = cache.subjectIndex != nil
+            let lead = hasSubject ? (cache.verbIndex.map { cache.idealWidths[$0] + spacing } ?? 0) : 0
+            let mainIndex = cache.subjectIndex ?? cache.verbIndex
+            switch (mainIndex, cache.metaIndex) {
+            case let (.some(main), .some(meta)):
+                let content = max(0, available - lead - gap)
+                let share = Self.split(
+                    content: content, subject: cache.idealWidths[main], meta: cache.idealWidths[meta])
+                cache.widths[main] = share.subject
+                cache.widths[meta] = share.meta
+            case let (.some(main), .none):
+                cache.widths[main] = min(cache.idealWidths[main], max(0, available - lead - trailing))
+            case let (.none, .some(meta)):
+                cache.widths[meta] = min(cache.idealWidths[meta], max(0, available - gap))
+            case (.none, .none):
+                break
+            }
+            if hasSubject, let verb = cache.verbIndex {
+                cache.widths[verb] = min(cache.idealWidths[verb], max(0, available - trailing))
+            }
+        }
 
-    private func heights(
-        _ subviews: Subviews, widths: [Int: CGFloat]
-    ) -> (ascent: CGFloat, descent: CGFloat) {
+        cache.baselines.removeAll(keepingCapacity: true)
+        cache.baselines.reserveCapacity(count)
         var ascent: CGFloat = 0
         var descent: CGFloat = 0
         for (index, subview) in subviews.enumerated() {
-            let dimensions = subview.dimensions(in: ProposedViewSize(width: widths[index], height: nil))
+            let dimensions = subview.dimensions(in: ProposedViewSize(width: cache.widths[index], height: nil))
             let baseline = dimensions[.firstTextBaseline]
+            cache.baselines.append(baseline)
             ascent = max(ascent, baseline)
             descent = max(descent, dimensions.height - baseline)
         }
-        return (ascent, descent)
+        cache.ascent = ascent
+        cache.descent = descent
+        cache.lastAvailable = available
+        cache.hasLayout = true
     }
 }
 
@@ -928,6 +974,7 @@ extension View {
 /// What the person said, in a bubble set in from the leading edge.
 struct PromptBubble: View {
     @Environment(\.design) private var design
+    @Environment(\.reportsIdentifiedElements) private var reportsElements
     let text: [ProsePart]
     var steered = false
 
@@ -959,7 +1006,8 @@ struct PromptBubble: View {
                 ? "\(ChatWords.spoken(of: text)), \(String(localized: "steered"))"
                 : ChatWords.spoken(of: text))
         .identified(
-            "chat.row.prompt", label: ChatWords.text(of: text), value: steered ? "steered" : nil)
+            "chat.row.prompt", label: reportsElements ? ChatWords.text(of: text) : nil,
+            value: steered ? "steered" : nil)
     }
 }
 
@@ -1093,6 +1141,7 @@ extension AttachmentChip {
 /// by the shared view layer when the row was built.
 struct ProseRow: View {
     @Environment(\.design) private var design
+    @Environment(\.reportsIdentifiedElements) private var reportsElements
     let text: [ProsePart]
     let streaming: Bool
     let workingNote: Bool
@@ -1113,7 +1162,7 @@ struct ProseRow: View {
             }
         }
         .identified(
-            "chat.row.prose", label: ChatWords.text(of: text),
+            "chat.row.prose", label: reportsElements ? ChatWords.text(of: text) : nil,
             value: streaming ? "streaming" : (workingNote ? "working-note" : "final"))
     }
 }
@@ -1136,9 +1185,11 @@ struct Prose: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let title {
-                ProseBlockView(block: .heading(level: 1, text: [InlineRun(title)]), muted: muted)
+                ProseBlockView(
+                    design: design, block: .heading(level: 1, text: [InlineRun(title)]), muted: muted
+                ).equatable()
             }
-            ProseBlocks(blocks: markdown.blocks, muted: muted, streaming: streaming)
+            ProseBlocks(design: design, blocks: markdown.blocks, muted: muted, streaming: streaming)
         }
         .frame(maxWidth: inBubble ? nil : .infinity, alignment: .leading)
         .tint(design.accent.color)
@@ -1157,6 +1208,7 @@ extension InlineRun {
 
 /// Blocks one under another: a document's, a quote's or a list item's.
 private struct ProseBlocks: View {
+    let design: Design
     let blocks: [ProseBlock]
     let muted: Bool
     var streaming = false
@@ -1164,15 +1216,18 @@ private struct ProseBlocks: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: spacing) {
-            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
-                ProseBlockView(block: block, muted: muted, streaming: streaming)
+            ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
+                ProseBlockView(
+                    design: design, block: block, muted: muted,
+                    streaming: streaming && index == blocks.count - 1
+                ).equatable()
             }
         }
     }
 }
 
-private struct ProseBlockView: View {
-    @Environment(\.design) private var design
+private struct ProseBlockView: View, Equatable {
+    let design: Design
     let block: ProseBlock
     let muted: Bool
     var streaming = false
@@ -1212,8 +1267,11 @@ private struct ProseBlockView: View {
                         // The words take the rest of the row. Left flexible,
                         // the grid shares the width out between the columns
                         // and an item's words wrap in a column half the row.
-                        ProseBlocks(blocks: item.blocks, muted: muted || item.task == true, streaming: streaming, spacing: 6)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        ProseBlocks(
+                            design: design, blocks: item.blocks, muted: muted || item.task == true,
+                            streaming: streaming && index == items.count - 1, spacing: 6
+                        )
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
             }
@@ -1223,7 +1281,7 @@ private struct ProseBlockView: View {
         case .quote(let blocks):
             HStack(alignment: .top, spacing: 10) {
                 Capsule().fill(design.inkFaint.color.opacity(0.45)).frame(width: 2.5)
-                ProseBlocks(blocks: blocks, muted: true, streaming: streaming, spacing: 4)
+                ProseBlocks(design: design, blocks: blocks, muted: true, streaming: streaming, spacing: 4)
             }
             .fixedSize(horizontal: false, vertical: true)
         case .table(let alignments, let header, let rows):
@@ -1305,15 +1363,23 @@ private struct CodeBlock: View {
     /// arriving.
     let streaming: Bool
     @State private var answer: HighlightedCode?
+    @State private var built = BuiltCode()
 
     private var request: CodeHighlighting.Request {
         .block(code: text, info: language ?? "", streaming: streaming)
     }
 
-    var body: some View {
+    private var code: AttributedString {
         let request = request
-        let lines = CodeText.lines(text)
-        let runs = (highlighting.kept(request) ?? answer)?.runs(lines) ?? HighlightedCode.plain(lines)
+        let colours = highlighting.kept(request) ?? answer
+        return built.text(for: request, colours, design: design) {
+            let lines = CodeText.lines(text)
+            let runs = colours?.runs(lines) ?? HighlightedCode.plain(lines)
+            return CodeText.attributed(lines: runs) { design.ink($0).color }
+        }
+    }
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let language, !language.isEmpty {
                 Text(language)
@@ -1323,7 +1389,7 @@ private struct CodeBlock: View {
                     .padding(.top, 8)
             }
             ScrollView(.horizontal) {
-                Text(CodeText.attributed(lines: runs) { design.ink($0).color })
+                Text(code)
                     .designFont(.mono, design)
                     .foregroundStyle(design.ink.color)
                     .textSelection(.enabled)
@@ -1341,6 +1407,28 @@ private struct CodeBlock: View {
                 .overlay(shape.strokeBorder(design.hairline.color, lineWidth: 1))
         }
         .task(id: request) { await highlighting.follow(request) { answer = $0 } }
+    }
+}
+
+/// A code block's text as last built, kept until its code, colours, or theme
+/// change.
+@MainActor
+private final class BuiltCode {
+    private var request: CodeHighlighting.Request?
+    private var colours: HighlightedCode?
+    private var design: Design?
+    private var text: AttributedString?
+
+    func text(
+        for request: CodeHighlighting.Request, _ colours: HighlightedCode?, design: Design,
+        build: () -> AttributedString
+    ) -> AttributedString {
+        if let text, request == self.request, colours == self.colours, design == self.design {
+            return text
+        }
+        let text = build()
+        (self.request, self.colours, self.design, self.text) = (request, colours, design, text)
+        return text
     }
 }
 

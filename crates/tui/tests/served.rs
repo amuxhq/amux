@@ -60,7 +60,13 @@ async fn next_app_event(app: &mut tui::App) {
 async fn open_chat(app: &mut tui::App, id: &[u8]) {
     app.config.initial_chat = Some(id.to_vec());
     app.fleet_changed();
-    next_app_event(app).await;
+    if !app
+        .chat
+        .as_ref()
+        .is_some_and(|chat| chat.view.agent_id == id)
+    {
+        next_app_event(app).await;
+    }
     assert!(
         app.chat
             .as_ref()

@@ -27,9 +27,6 @@ public struct ChatPane: View {
         VStack(spacing: 0) {
             Feed(chat: chat, feed: feed, host: host, openChanges: actions.openChanges, openAgent: actions.openAgent)
             Footer(chat: chat, row: row, host: host, openReview: actions.openChanges)
-                // What the person was doing in one chat's composer or ask
-                // stays with that chat.
-                .id(ObjectIdentifier(chat))
         }
     }
 
@@ -300,16 +297,16 @@ private struct Footer: View {
             if let ended = chat.frame?.ended {
                 // The ask the agent ended with stays as a record above it.
                 if let ask = chat.ask {
-                    AskCardView(card: ask, chat: chat)
+                    AskCardView(card: ask, chat: chat).id(ObjectIdentifier(chat))
                 }
                 Text(ended).font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, 8)
             } else if let ask = chat.ask, ask.state != .dismissed {
-                AskCardView(card: ask, chat: chat)
+                AskCardView(card: ask, chat: chat).id(ObjectIdentifier(chat))
             } else {
                 if let ask = chat.ask {
-                    AskCardView(card: ask, chat: chat)
+                    AskCardView(card: ask, chat: chat).id(ObjectIdentifier(chat))
                 }
                 if let stop = chat.frame?.composer.mode.nativeStop {
                     NativeBar(chat: chat, stop: stop)

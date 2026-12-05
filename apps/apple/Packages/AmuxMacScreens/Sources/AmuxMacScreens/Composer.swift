@@ -31,7 +31,7 @@ struct Composer: View {
     var body: some View {
         ComposerShell(
             placeholder: placeholder, text: draft, lines: 2...12, focused: $focused, highlighted: dropping,
-            submit: submit, key: commandKey
+            resetKey: ObjectIdentifier(chat), submit: submit, key: commandKey
         ) {
             if !chat.slashMatches.isEmpty {
                 commands
@@ -90,6 +90,13 @@ struct Composer: View {
         .onDrop(of: [.fileURL], isTargeted: $dropping) { providers in
             Self.urls(from: providers) { chat.attach(files: $0) }
             return true
+        }
+        .onChange(of: ObjectIdentifier(chat)) { _, _ in
+            dropping = false
+            pickingModel = false
+            highlighted = 0
+            paste.attach = { [chat] in chat.attach(files: $0) }
+            if browsing != true { focused = true }
         }
         .onChange(of: chat.slashMatches.map(\.picked)) { highlighted = 0 }
         .onChange(of: focused, initial: true) { _, now in paste.focused = now }
@@ -260,6 +267,9 @@ struct ComposerShell<Above: View, Controls: View, Action: View>: View {
     var focused: FocusState<Bool>.Binding
     /// Files are being dragged over it.
     var highlighted = false
+    /// When set, changing this identity clears the text selection without
+    /// tearing down the underlying `NSTextField`.
+    var resetKey: ObjectIdentifier? = nil
     let submit: () -> Void
     /// The up and down arrows and Tab, for what is listed over the field
     /// to take before the field moves its caret or the focus.
@@ -291,6 +301,7 @@ struct ComposerShell<Above: View, Controls: View, Action: View>: View {
                     return .handled
                 }
                 .onKeyPress(keys: [.upArrow, .downArrow, .tab], phases: [.down, .repeat], action: key)
+                .onChange(of: resetKey) { _, _ in selection = nil }
             HStack(spacing: 2) {
                 controls
                 action.padding(.leading, 4)

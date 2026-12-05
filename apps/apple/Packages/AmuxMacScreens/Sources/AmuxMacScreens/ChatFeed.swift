@@ -196,11 +196,15 @@ public final class ChatFeedView: NSScrollView {
         let held = keepsBottom ? nil : hold()
         let items = items(of: chat)
         var redrawn: Set<FeedItem> = []
+        var changedRows: Set<String> = []
         let now = chat.revision
         if let last = revision, last != now {
             // Every row read since the last look, however many changes
             // that took: the model stamps each row as it reads it.
-            for case .row(let id) in items where chat.revision(of: id) > last { stack.forget(.row(id)) }
+            for case .row(let id) in items where chat.revision(of: id) > last {
+                stack.forget(.row(id))
+                changedRows.insert(id)
+            }
         }
         revision = now
         if chat.olderNotice != older {
@@ -224,13 +228,28 @@ public final class ChatFeedView: NSScrollView {
             for id in [live?.row, running?.row].compactMap({ $0 }) {
                 stack.forget(.row(id))
                 redrawn.insert(.row(id))
+                changedRows.insert(id)
             }
             live = running
         }
+        let previousItems = stack.items
+        let itemsChanged = items != previousItems
+        let tailAppend: Bool = {
+            guard itemsChanged, items.count >= previousItems.count else { return false }
+            for i in previousItems.indices where items[i] != previousItems[i] { return false }
+            return true
+        }()
         // A row whose neighbours moved draws again: its rail, or a turn's
         // closing words, came or went without the row changing.
-        for id in forgetMovedJoins(items) { redrawn.insert(.row(id)) }
-        if items != stack.items { stack.set(items, width: columnWidth) }
+        let movedJoins: [String]
+        if !itemsChanged || tailAppend {
+            movedJoins = forgetMovedJoinsIncremental(
+                items, changedRows: changedRows, previousCount: previousItems.count)
+        } else {
+            movedJoins = forgetMovedJoins(items)
+        }
+        for id in movedJoins { redrawn.insert(.row(id)) }
+        if itemsChanged { stack.set(items, width: columnWidth) }
         for item in redrawn { cells[item]?.host.rootView = content(for: item) }
         let jumped = jumps.jumpRequested(chat.toNewest)
         guard laidOut else {
@@ -239,6 +258,45 @@ public final class ChatFeedView: NSScrollView {
         }
         settle(holding: jumped ? nil : held)
         if jumped { toNewest() }
+    }
+
+    /// Incremental join check when no existing row was removed or reordered:
+    /// only rows whose own content changed, the row immediately above a changed
+    /// row, or the old tail row before newly appended items can have a new join.
+    private func forgetMovedJoinsIncremental(
+        _ items: [FeedItem], changedRows: Set<String>, previousCount: Int
+    ) -> [String] {
+        guard let chat else { return [] }
+        var candidates = changedRows
+        if previousCount > 0, previousCount < items.count {
+            for i in stride(from: previousCount - 1, through: 0, by: -1) {
+                if case .row(let id) = items[i] {
+                    candidates.insert(id)
+                    break
+                }
+            }
+        }
+        if !changedRows.isEmpty {
+            var prevRow: String?
+            for item in items {
+                guard case .row(let id) = item else { continue }
+                if let prevRow, changedRows.contains(id) {
+                    candidates.insert(prevRow)
+                }
+                prevRow = id
+            }
+        }
+        guard !candidates.isEmpty else { return [] }
+        var moved: [String] = []
+        for id in candidates {
+            guard let was = joins[id], stack.measured(.row(id)) else { continue }
+            if join(of: id, in: chat) != was {
+                stack.forget(.row(id))
+                joins[id] = nil
+                moved.append(id)
+            }
+        }
+        return moved
     }
 
     /// Forgets the height of every measured row whose rail now joins the

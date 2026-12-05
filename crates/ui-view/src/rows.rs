@@ -809,6 +809,188 @@ fn claude_started(held: &Held, tool: &ClaudeToolCall) -> i64 {
     tool.started_at_ms.unwrap_or(held.item.at_ms)
 }
 
+/// What a run's summary tally needs from a single step, without building the
+/// full row (avoiding command output ANSI stripping, tail slicing, diff hunk
+/// counting, and JSON parsing for folded steps). Returns `None` for item
+/// variants that should fall back to [`kind_of`].
+pub(crate) enum StepTally {
+    Denied,
+    Command,
+    Edits(Vec<String>),
+    Read(String),
+    Search,
+    List,
+    Fetch,
+    Subagent,
+    Hidden,
+    Other,
+}
+
+fn step_denied(state: i32, decision: Option<&wire::ToolDecision>) -> bool {
+    decision.is_some_and(|d| d.outcome == DecisionOutcome::Denied as i32)
+        || ToolState::try_from(state) == Ok(ToolState::Denied)
+}
+
+fn amux_call_tally(server: &str, tool: &str, denied: bool) -> Option<StepTally> {
+    if server != wire::AMUX_TOOL_SERVER {
+        return None;
+    }
+    match tool {
+        wire::AGENTS_TOOL | wire::HOSTS_TOOL => Some(StepTally::Hidden),
+        wire::START_TOOL | wire::STOP_TOOL => Some(if denied {
+            StepTally::Denied
+        } else {
+            StepTally::Subagent
+        }),
+        _ => None,
+    }
+}
+
+fn explore_tally(verb: ExploreVerb, subject: impl FnOnce() -> String, denied: bool) -> StepTally {
+    if denied {
+        return StepTally::Denied;
+    }
+    match verb {
+        ExploreVerb::Read => StepTally::Read(subject()),
+        ExploreVerb::Search | ExploreVerb::WebSearch => StepTally::Search,
+        ExploreVerb::List => StepTally::List,
+        ExploreVerb::Fetch => StepTally::Fetch,
+    }
+}
+
+/// Fast classification of a tool step for [`crate::run::tally`], matching
+/// `Counting::count(&kind_of(state, held).0)` without formatting outputs or
+/// parsing patches.
+pub(crate) fn tally_step(state: &SessionState, held: &Held) -> Option<StepTally> {
+    match &held.body {
+        ItemBody::Claude(wire::claude_item::Kind::Tool(tool)) => {
+            let denied = step_denied(tool.state, tool.decision.as_ref());
+            let (named, of) = read_input(tool);
+            if !tool.server.is_empty() {
+                if let Some(tally) = amux_call_tally(&tool.server, &tool.name, denied) {
+                    return Some(tally);
+                }
+                return Some(if denied {
+                    StepTally::Denied
+                } else {
+                    StepTally::Other
+                });
+            }
+            if let Some(verb) = explore_verb(tool.class) {
+                return Some(explore_tally(
+                    verb,
+                    || within(&state.agent().cwd, named),
+                    denied,
+                ));
+            }
+            Some(match of {
+                Some(claude_tool_input::Of::Shell(_)) if tool.background => StepTally::Command,
+                Some(claude_tool_input::Of::Shell(_)) => {
+                    if denied {
+                        StepTally::Denied
+                    } else {
+                        StepTally::Command
+                    }
+                }
+                Some(claude_tool_input::Of::Edit(_)) => {
+                    if denied {
+                        StepTally::Denied
+                    } else {
+                        StepTally::Edits(vec![within(&state.agent().cwd, named)])
+                    }
+                }
+                Some(claude_tool_input::Of::Subagent(_)) => {
+                    if denied {
+                        StepTally::Denied
+                    } else {
+                        StepTally::Subagent
+                    }
+                }
+                Some(claude_tool_input::Of::TaskList(_)) => StepTally::Hidden,
+                _ if !tool.child_agent_id.is_empty() => {
+                    if denied {
+                        StepTally::Denied
+                    } else {
+                        StepTally::Subagent
+                    }
+                }
+                _ => {
+                    if denied {
+                        StepTally::Denied
+                    } else {
+                        StepTally::Other
+                    }
+                }
+            })
+        }
+        ItemBody::Codex(wire::codex_item::Kind::Work(work)) => {
+            use wire::work::Of;
+            let denied = step_denied(work.state, work.decision.as_ref());
+            match (&work.of, explore_verb(work.class)) {
+                (Some(Of::Command(command)), Some(verb)) => {
+                    Some(explore_tally(verb, || command.command.clone(), denied))
+                }
+                (Some(Of::Command(_)), _)
+                    if ui_state::body::background_end(&held.item, &held.body) =>
+                {
+                    Some(StepTally::Other)
+                }
+                (Some(Of::Command(command)), _) if command.background => Some(StepTally::Command),
+                (Some(Of::Command(_)), _) => Some(if denied {
+                    StepTally::Denied
+                } else {
+                    StepTally::Command
+                }),
+                (Some(Of::FileChange(change)), _) => Some(if denied {
+                    StepTally::Denied
+                } else {
+                    let cwd = &state.agent().cwd;
+                    StepTally::Edits(
+                        change
+                            .changes
+                            .iter()
+                            .map(|c| within(cwd, &c.path))
+                            .collect(),
+                    )
+                }),
+                (Some(Of::Mcp(call)), _) => {
+                    if let Some(tally) = amux_call_tally(&call.server, &call.tool, denied) {
+                        return Some(tally);
+                    }
+                    Some(if denied {
+                        StepTally::Denied
+                    } else {
+                        StepTally::Other
+                    })
+                }
+                (Some(Of::WebSearch(search)), _) => {
+                    let verb = match search.action() {
+                        wire::WebAction::OpenPage => ExploreVerb::Fetch,
+                        wire::WebAction::FindInPage => ExploreVerb::Search,
+                        wire::WebAction::Search | wire::WebAction::Unspecified => {
+                            ExploreVerb::WebSearch
+                        }
+                    };
+                    Some(explore_tally(verb, String::new, denied))
+                }
+                (Some(Of::Image(_)), _) => Some(StepTally::Other),
+                (Some(Of::Collab(collab)), _)
+                    if ui_state::opens(&held.body).is_some() || collab.tool == "spawnAgent" =>
+                {
+                    Some(if denied {
+                        StepTally::Denied
+                    } else {
+                        StepTally::Subagent
+                    })
+                }
+                (Some(Of::Collab(_)), _) => Some(StepTally::Hidden),
+                (None, _) => Some(StepTally::Other),
+            }
+        }
+        _ => None,
+    }
+}
+
 /// The row kind, the decision meta, and whether it failed, settled when
 /// nothing will move it again (see [`settle`]).
 pub(crate) fn kind_of(state: &SessionState, held: &Held) -> (RowKind, Option<Decision>, bool) {

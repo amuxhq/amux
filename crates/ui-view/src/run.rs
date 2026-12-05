@@ -26,7 +26,9 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use ui_state::{Fold, Held, ItemClass, Key, SessionState};
 
-use crate::rows::{CallPhase, ExploreVerb, Placement, RowKind, kind_of, subject_of};
+use crate::rows::{
+    CallPhase, ExploreVerb, Placement, RowKind, StepTally, kind_of, subject_of, tally_step,
+};
 
 /// How many of a run's newest steps say how many steps follow them: the
 /// newest, and the one before it, which a client draws last while the
@@ -421,12 +423,23 @@ fn tally(state: &SessionState, run: &ui_state::Run, live: bool) -> Tally {
         if held.class.fold() != Fold::Step {
             continue;
         }
-        let kind = kind_of(state, held).0;
-        all.count(&kind);
-        if live && shows_live(held, run) {
+        let shown = live && shows_live(held, run);
+        if shown {
             first_shown.get_or_insert(held.item.order);
+        }
+        if let Some(step) = tally_step(state, held) {
+            if shown {
+                all.count_step(&step);
+            } else {
+                all.count_step(&step);
+                hidden.count_step(&step);
+            }
         } else {
-            hidden.count(&kind);
+            let kind = kind_of(state, held).0;
+            all.count(&kind);
+            if !shown {
+                hidden.count(&kind);
+            }
         }
     }
     Tally {
@@ -446,6 +459,32 @@ struct Counting {
 }
 
 impl Counting {
+    fn count_step(&mut self, step: &StepTally) {
+        let counts = &mut self.counts;
+        match step {
+            StepTally::Denied => counts.denied += 1,
+            StepTally::Command => counts.commands += 1,
+            StepTally::Edits(files) => {
+                for path in files {
+                    if self.edited.insert(path.clone()) {
+                        counts.edits += 1;
+                    }
+                }
+            }
+            StepTally::Read(subject) => {
+                if self.read.insert(subject.clone()) {
+                    counts.reads += 1;
+                }
+            }
+            StepTally::Search => counts.searches += 1,
+            StepTally::List => counts.lists += 1,
+            StepTally::Fetch => counts.fetches += 1,
+            StepTally::Subagent => counts.subagents += 1,
+            StepTally::Hidden => {}
+            StepTally::Other => counts.other += 1,
+        }
+    }
+
     fn count(&mut self, kind: &RowKind) {
         let counts = &mut self.counts;
         if crate::rows::phase_of(kind) == Some(crate::rows::CallPhase::Denied) {

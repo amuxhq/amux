@@ -213,7 +213,12 @@ CRATES = {
             ]
         },
         "optional": {},
-        "dev": []
+        "dev": [
+            "//crates/analytics:analytics",
+            "//crates/net-harness:net-harness",
+            "//crates/provider-fakes:provider-fakes",
+            "//third-party/rust:tempfile"
+        ]
     },
     "app-embedded": {
         "version": "0.2.0",

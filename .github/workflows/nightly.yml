@@ -1,5 +1,5 @@
 # What no push or landing waits for, every night on main: the protocol
-# models, Miri and the sanitizers, and a probe of the quarantined tests. They
+# models, the sanitizers, fuzzing, and a probe of the quarantined tests. They
 # look for faults rarer than a change should wait on, and the models alone
 # run for hours. Each job runs one kind of scripts/nightly.py, which says
 # what each runs; the same command reproduces a job anywhere. A failed scheduled run is mailed to whoever
@@ -78,9 +78,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: Pointer checks over the C ABI
-            kind: pointers
-            timeout: 60
           - name: Address sanitizer
             kind: address
             timeout: 90

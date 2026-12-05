@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 description = "The UniFFI bridge over the embedded runtime, its chats and fleet"
 publish = false
+autotests = false
 
 [lib]
 crate-type = ["rlib", "staticlib", "cdylib"]
@@ -43,6 +44,16 @@ libc = { workspace = true }
 # runtime and has nothing to install.
 [target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
 installer = { workspace = true }
+
+[dev-dependencies]
+analytics = { workspace = true }
+net-harness = { workspace = true }
+provider-fakes = { workspace = true }
+tempfile = { workspace = true }
+
+[[test]]
+name = "bridge"
+path = "tests/bridge.rs"
 
 [lints]
 workspace = true

@@ -245,6 +245,7 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 name = "app-bridge"
 version = "0.2.0"
 dependencies = [
+ "analytics",
  "app-embedded",
  "app-runtime",
  "app-values",
@@ -254,11 +255,14 @@ dependencies = [
  "installer",
  "jiff",
  "libc",
+ "net-harness",
  "node",
+ "provider-fakes",
  "reqwest",
  "ring",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
  "ui-code",
  "ui-state",

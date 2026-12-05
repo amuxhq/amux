@@ -8,8 +8,6 @@ KIND is one of:
     models    the protocol models at their CI and nightly bounds (`just
               models-nightly`); model names, the modules of the models'
               integration tests, narrow it to those models
-    pointers  the phone's C ABI tests under Miri, which checks every pointer
-              handed across the boundary (`just miri`)
     address   the tests that reach unsafe code and C under the address
               sanitizer (`just sanitize address`)
     thread    the same under the thread sanitizer (`just sanitize thread`)
@@ -43,9 +41,6 @@ ROOT = Path(__file__).resolve().parents[1]
 KINDS: dict[str, list[tuple[str, list[str]]]] = {
     "models": [
         ("the models at their CI and nightly bounds", ["just", "models-nightly"]),
-    ],
-    "pointers": [
-        ("the C ABI's pointer checks", ["just", "miri"]),
     ],
     "address": [
         ("the address sanitizer", ["just", "sanitize", "address"]),

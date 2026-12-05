@@ -497,8 +497,19 @@ public enum NativeText {
             while lineEndUTF8 < utf8.endIndex && utf8[lineEndUTF8] != 0x0A {
                 utf8.formIndex(after: &lineEndUTF8)
             }
-            let lineUTF8Count = utf8.distance(from: lineStartUTF8, to: lineEndUTF8)
-            let lineSlice = code[lineStartUTF8..<lineEndUTF8]
+            let fullLineUTF16Count = code[lineStartUTF8..<lineEndUTF8].utf16.count
+            // `highlight` strips a trailing `\r` before `\n`, so hash and match
+            // spans against the CR-stripped slice while still advancing UTF-16
+            // offsets across the full CRLF line.
+            var contentEndUTF8 = lineEndUTF8
+            if contentEndUTF8 > lineStartUTF8 {
+                let beforeEnd = utf8.index(before: contentEndUTF8)
+                if utf8[beforeEnd] == 0x0D {
+                    contentEndUTF8 = beforeEnd
+                }
+            }
+            let lineUTF8Count = utf8.distance(from: lineStartUTF8, to: contentEndUTF8)
+            let lineSlice = code[lineStartUTF8..<contentEndUTF8]
             let lineUTF16Count = lineSlice.utf16.count
             let spans = highlighted.lines[lineIndex]
             if !spans.isEmpty,
@@ -536,7 +547,7 @@ public enum NativeText {
             lineIndex += 1
             if lineEndUTF8 == utf8.endIndex { break }
             lineStartUTF8 = utf8.index(after: lineEndUTF8)
-            lineStartUTF16 += lineUTF16Count + 1
+            lineStartUTF16 += fullLineUTF16Count + 1
         }
         return out
     }

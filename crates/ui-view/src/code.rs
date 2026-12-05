@@ -66,6 +66,7 @@ impl TokenKind {
 /// 31-bit FNV-1a hash of a line's UTF-8 bytes, fitting cleanly in both
 /// unsigned `u32` (Rust/Swift) and signed 32-bit `Int` (Kotlin).
 pub fn line_hash(line: &str) -> u32 {
+    let line = line.strip_suffix('\r').unwrap_or(line);
     let mut h: u32 = 0x811c_9dc5;
     for &b in line.as_bytes() {
         h ^= u32::from(b);
@@ -107,7 +108,8 @@ impl HighlightedCode {
         source_lines
             .iter()
             .enumerate()
-            .map(|(index, &line)| {
+            .map(|(index, &raw)| {
+                let line = raw.strip_suffix('\r').unwrap_or(raw);
                 if line.is_empty() {
                     return Vec::new();
                 }
@@ -177,6 +179,21 @@ mod tests {
         );
         assert_eq!(
             code.runs(&["fn main()"]),
+            vec![vec![
+                CodeRun {
+                    text: "fn".into(),
+                    kind: TokenKind::Keyword,
+                },
+                CodeRun {
+                    text: " main()".into(),
+                    kind: TokenKind::Plain,
+                },
+            ]]
+        );
+        // CRLF lines strip the trailing `\r` before hashing and slicing spans.
+        assert_eq!(line_hash("fn main()\r"), line_hash("fn main()"));
+        assert_eq!(
+            code.runs(&["fn main()\r"]),
             vec![vec![
                 CodeRun {
                     text: "fn".into(),

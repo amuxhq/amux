@@ -184,13 +184,9 @@ uniffi::custom_type!(Choice, ChoiceView, {
         takes_note: choice.takes_note,
         refuses: choice.refuses,
     },
-    try_lift: |view| Ok(Choice {
-        outcome: view.outcome,
-        primary: view.primary,
-        takes_note: view.takes_note,
-        refuses: view.refuses,
-        answer: Answer::Acp(wire::AcpAnswer::default()),
-    }),
+    try_lift: |_view| Err(uniffi::deps::anyhow::anyhow!(
+        "Choice is read-only and cannot be lifted from foreign code"
+    )),
 });
 
 impl Choice {

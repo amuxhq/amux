@@ -166,8 +166,9 @@ extension EnvironmentValues {
 extension HighlightedCode {
     /// 31-bit FNV-1a hash of a line's UTF-8 bytes, matching `ui_view::line_hash`.
     public static func lineHash(_ line: String) -> UInt32 {
+        let stripped = line.hasSuffix("\r") ? String(line.dropLast()) : line
         var h: UInt32 = 0x811c_9dc5
-        for b in line.utf8 {
+        for b in stripped.utf8 {
             h ^= UInt32(b)
             h = h &* 0x0100_0193
         }
@@ -196,7 +197,8 @@ extension HighlightedCode {
     /// answer for the new text is on its way, rather than the code
     /// flashing plain between them.
     public func runs(_ lines: [String]) -> [[CodeRun]] {
-        lines.enumerated().map { index, line in
+        lines.enumerated().map { index, raw in
+            let line = raw.hasSuffix("\r") ? String(raw.dropLast()) : raw
             guard !line.isEmpty else { return [] }
             guard index < self.lines.count, index < self.hashes.count,
                   Self.lineHash(line) == self.hashes[index] else {

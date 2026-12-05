@@ -163,8 +163,9 @@ internal fun codeLines(text: String): List<String> = text.split('\n')
 
 /** 31-bit FNV-1a hash of a line's UTF-8 bytes, matching `ui_view::line_hash`. */
 internal fun lineHash(line: String): UInt {
+    val stripped = line.removeSuffix("\r")
     var h = 0x811c9dc5u
-    for (b in line.encodeToByteArray()) {
+    for (b in stripped.encodeToByteArray()) {
         h = (h xor (b.toUInt() and 0xffu)) * 0x01000193u
     }
     return h and 0x7fffffffu
@@ -187,7 +188,8 @@ internal fun tokenKindFromTag(tag: UInt): TokenKind = when (tag) {
  * else the line plain, so an answer for code that has moved on since never
  * draws the wrong words.
  */
-internal fun HighlightedCode?.runsFor(lines: List<String>): List<List<CodeRun>> = lines.mapIndexed { index, line ->
+internal fun HighlightedCode?.runsFor(lines: List<String>): List<List<CodeRun>> = lines.mapIndexed { index, raw ->
+    val line = raw.removeSuffix("\r")
     if (line.isEmpty()) return@mapIndexed emptyList()
     val spans = this?.lines?.getOrNull(index)
     val expectedHash = this?.hashes?.getOrNull(index)

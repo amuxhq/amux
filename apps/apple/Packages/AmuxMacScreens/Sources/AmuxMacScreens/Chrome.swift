@@ -159,12 +159,48 @@ enum Palette {
         }
     }
 
-    private static let syntaxKeyword = Color(nsColor: dynamic(light: 0x8636B5, dark: 0xC89BF5))
-    private static let syntaxString = Color(nsColor: dynamic(light: 0xA3306E, dark: 0xEE8DC0))
-    private static let syntaxNumber = Color(nsColor: dynamic(light: 0x7E5D00, dark: 0xE0BA5E))
-    private static let syntaxType = Color(nsColor: dynamic(light: 0x136F78, dark: 0x62C7D0))
-    private static let syntaxFunction = Color(nsColor: dynamic(light: 0x4D4FB8, dark: 0xA8ABFA))
-    private static let syntaxComment = Color(nsColor: dynamic(light: 0x63646F, dark: 0x9798A3))
+    static let nsContent = dynamic(light: 0xFCFCFC, dark: 0x000000)
+    static let nsWell = dynamic(light: 0xEBEBED, dark: 0x1E1E1E)
+    static let nsInset = dynamic(light: 0xF5F5F6, dark: 0x0A0A0A)
+    static let nsCodePill = dynamic(light: 0x000000, dark: 0xFFFFFF, alpha: (0.06, 0.1))
+    static let nsLine = dynamic(light: 0x000000, dark: 0xFFFFFF, alpha: (0.08, 0.08))
+    static let nsText = dynamic(light: 0x18181B, dark: 0xF5F5F5)
+    static let nsTextSecondary = dynamic(light: 0x71717B, dark: 0xA1A1A1)
+    static let nsTextTertiary = dynamic(light: 0xA1A1AA, dark: 0x737373)
+    static let nsProse = dynamic(light: 0x18181B, dark: 0xF5F5F5, alpha: (0.9, 0.9))
+    static let nsAccent = dynamic(light: 0x2563EB, dark: 0x3E7BEE)
+    static let nsYou = dynamic(light: 0x2563EB, dark: 0x6EA8FE)
+    static let nsFailure = dynamic(light: 0xDC2626, dark: 0xF26B6B)
+    static let nsAdded = dynamic(light: 0x1A7F37, dark: 0x07C480)
+    static let nsRemoved = dynamic(light: 0xCF222E, dark: 0xFB414A)
+
+    static func nsSyntax(_ kind: TokenKind) -> NSColor? {
+        switch kind {
+        case .plain: nil
+        case .keyword: nsSyntaxKeyword
+        case .string: nsSyntaxString
+        case .number: nsSyntaxNumber
+        case .type: nsSyntaxType
+        case .function: nsSyntaxFunction
+        case .comment: nsSyntaxComment
+        case .inserted: nsAdded
+        case .deleted: nsRemoved
+        }
+    }
+
+    private static let nsSyntaxKeyword = dynamic(light: 0x8636B5, dark: 0xC89BF5)
+    private static let nsSyntaxString = dynamic(light: 0xA3306E, dark: 0xEE8DC0)
+    private static let nsSyntaxNumber = dynamic(light: 0x7E5D00, dark: 0xE0BA5E)
+    private static let nsSyntaxType = dynamic(light: 0x136F78, dark: 0x62C7D0)
+    private static let nsSyntaxFunction = dynamic(light: 0x4D4FB8, dark: 0xA8ABFA)
+    private static let nsSyntaxComment = dynamic(light: 0x63646F, dark: 0x9798A3)
+
+    private static let syntaxKeyword = Color(nsColor: nsSyntaxKeyword)
+    private static let syntaxString = Color(nsColor: nsSyntaxString)
+    private static let syntaxNumber = Color(nsColor: nsSyntaxNumber)
+    private static let syntaxType = Color(nsColor: nsSyntaxType)
+    private static let syntaxFunction = Color(nsColor: nsSyntaxFunction)
+    private static let syntaxComment = Color(nsColor: nsSyntaxComment)
 
     /// A repository's tile colour, as the runtime gives it so every client
     /// draws the same: lettered in white, in light and dark alike.
@@ -654,6 +690,27 @@ enum ProviderMark {
 /// The icons, read once each per drawn size from the package's resources.
 @MainActor
 enum Icons {
+    /// Cached AppKit symbol/template image for native feed cells.
+    private static var nsCache: [String: NSImage] = [:]
+
+    static func nsImage(_ name: String, size: CGFloat) -> NSImage {
+        let key = "\(name)@\(Int((size * 10).rounded()))"
+        if let cached = nsCache[key] { return cached }
+        let img: NSImage
+        if let symbol = symbols[name],
+            let base = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        {
+            let weight: NSFont.Weight = size <= 12 ? .medium : .regular
+            let config = NSImage.SymbolConfiguration(pointSize: size * 0.86, weight: weight)
+            img = base.withSymbolConfiguration(config) ?? base
+        } else {
+            img = image(name, size: size)
+        }
+        img.isTemplate = true
+        nsCache[key] = img
+        return img
+    }
+
     /// The SF Symbol drawn for each of the app's icon names. A name not
     /// here is one of the app's own drawings in `Icons/`: the providers'
     /// marks.

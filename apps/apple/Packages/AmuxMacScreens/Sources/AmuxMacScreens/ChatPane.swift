@@ -41,10 +41,15 @@ private struct Feed: View {
     let host: String
     let openChanges: @MainActor () -> Void
     let openAgent: @MainActor (AgentKey) -> Void
+    @State private var openedSentReview: SentReviewChip.Sent?
 
     var body: some View {
         ChatFeed(
-            chat: chat, kept: feed, host: host, actions: FeedActions(openChanges: openChanges, openAgent: openAgent))
+            chat: chat, kept: feed, host: host,
+            actions: FeedActions(
+                openChanges: openChanges,
+                openAgent: openAgent,
+                openSentReview: { openedSentReview = $0 }))
             // What scrolls under the panel's top fades rather than being cut.
             .overlay(alignment: .top) {
                 LinearGradient(colors: [Palette.content, Palette.content.opacity(0)], startPoint: .top, endPoint: .bottom)
@@ -52,6 +57,12 @@ private struct Feed: View {
                     .allowsHitTesting(false)
             }
             .overlay(alignment: .bottom) { ToNewest(chat: chat) }
+            .sheet(item: $openedSentReview) { review in
+                ReviewRoundSheet(
+                    round: review.sent.round, text: review.text,
+                    read: { await chat.reviewRound(review.sent) },
+                    openReview: openChanges, close: { openedSentReview = nil })
+            }
     }
 }
 

@@ -55,16 +55,16 @@ public final class ChatFeedView: NSScrollView {
     /// No row is taller than this; one measured taller asked for all the
     /// height it was offered.
     static let tallest: CGFloat = 100_000
-    /// The most hosted views kept aside for rows coming into view.
-    static let spares = 12
+    /// The most spare native cells kept aside per cell kind.
+    static let sparesPerKind = 24
 
     private var chat: (any ChatSurface)?
     private var context = FeedContext()
     private let document = FeedDocument()
     private var stack = FeedStack<FeedItem>(estimate: ChatFeedView.estimate, margin: ChatFeedView.margin)
     private var jumps = FeedFollowing()
-    private var cells: [FeedItem: FeedCell] = [:]
-    private var spare: [FeedCell] = []
+    private var cells: [FeedItem: MacFeedCell] = [:]
+    private var spares: [MacFeedCellKind: [MacFeedCell]] = [:]
     /// The feed has been laid out at its width: rows are measured from
     /// then on, not at whatever width it stood at before.
     private var laidOut = false
@@ -81,6 +81,11 @@ public final class ChatFeedView: NSScrollView {
     private var landing: [SentPrompt] = []
     /// The row at work and its activity, handed to that row's cell alone.
     private var live: (row: String, activity: Activity)?
+    /// The standalone activity line's last rendered inputs so streaming tokens
+    /// do not tear down or reconfigure `.activity` unnecessarily.
+    private var shownActivity: Activity?
+    private var shownBackgroundJobs: Int = 0
+    private var shownSubagents: GroupState?
     /// The column width the heights were measured at.
     private var measuredWidth: CGFloat = 0
     /// The width moved during a live resize: heights are measured again
@@ -137,7 +142,9 @@ public final class ChatFeedView: NSScrollView {
         // Code colours or the host's name: every row draws again, and is
         // measured again under it.
         stack.forgetAll()
-        for (item, cell) in cells { cell.host.rootView = content(for: item) }
+        if let currentChat = self.chat {
+            for item in Array(cells.keys) { reconfigureCell(for: item, chat: currentChat) }
+        }
         settle()
     }
 
@@ -204,6 +211,7 @@ public final class ChatFeedView: NSScrollView {
             for case .row(let id) in items where chat.revision(of: id) > last {
                 stack.forget(.row(id))
                 changedRows.insert(id)
+                redrawn.insert(.row(id))
             }
         }
         revision = now
@@ -250,7 +258,18 @@ public final class ChatFeedView: NSScrollView {
         }
         for id in movedJoins { redrawn.insert(.row(id)) }
         if itemsChanged { stack.set(items, width: columnWidth) }
-        for item in redrawn { cells[item]?.host.rootView = content(for: item) }
+        let standaloneActivity: Activity? = (activity != nil && !activity!.kind.isRunningStep) ? activity : nil
+        let bgJobs = chat.backgroundJobs
+        let subagents = chat.liveSubagents
+        if standaloneActivity != shownActivity || bgJobs != shownBackgroundJobs || subagents != shownSubagents {
+            shownActivity = standaloneActivity
+            shownBackgroundJobs = bgJobs
+            shownSubagents = subagents
+            if items.contains(.activity) { redrawn.insert(.activity) }
+        }
+        for item in redrawn where cells[item] != nil {
+            reconfigureCell(for: item, chat: chat)
+        }
         let jumped = jumps.jumpRequested(chat.toNewest)
         guard laidOut else {
             needsLayout = true
@@ -455,7 +474,7 @@ public final class ChatFeedView: NSScrollView {
         settle()
     }
 
-    /// Gives every item near the view a hosted view at its frame, and puts
+    /// Gives every item near the view a native cell at its frame, and puts
     /// aside those of items gone from near it.
     private func place() {
         let near = inStack.insetBy(dx: 0, dy: -Self.margin)
@@ -466,38 +485,135 @@ public final class ChatFeedView: NSScrollView {
             guard frame.height > 0 else { continue }
             let item = stack.items[index]
             shown.insert(item)
-            let view = cell(for: item).host.view
+            let view = cell(for: item)
             let target = frame.offsetBy(dx: x, dy: Self.top).integral
-            if view.frame != target { view.frame = target }
+            if view.frame != target {
+                view.frame = target
+            } else if view.contentDirty {
+                view.layoutContent()
+            }
             if view.isHidden { view.isHidden = false }
         }
         for (item, cell) in cells where !shown.contains(item) {
             cells[item] = nil
-            cell.host.rootView = AnyView(EmptyView())
-            if spare.count < Self.spares {
-                cell.host.view.isHidden = true
-                spare.append(cell)
-            } else {
-                cell.host.view.removeFromSuperview()
-            }
+            recycle(cell)
         }
     }
 
-    /// The item's hosted view, made or taken from those put aside; it
-    /// stands hidden until it is placed.
-    private func cell(for item: FeedItem) -> FeedCell {
-        if let cell = cells[item] { return cell }
-        let cell: FeedCell
-        if let reused = spare.popLast() {
-            cell = reused
-            cell.host.rootView = content(for: item)
+    private func recycle(_ cell: MacFeedCell) {
+        cell.prepareForReuse()
+        var bucket = spares[cell.cellKind] ?? []
+        if bucket.count < Self.sparesPerKind {
+            cell.isHidden = true
+            bucket.append(cell)
+            spares[cell.cellKind] = bucket
         } else {
-            cell = FeedCell(content(for: item))
-            cell.host.view.isHidden = true
-            document.addSubview(cell.host.view)
+            cell.removeFromSuperview()
         }
-        cells[item] = cell
-        return cell
+    }
+
+    /// Reconfigures an existing live cell in place when its kind still matches
+    /// (preserving streaming `NSTextStorage` layout), or swaps it for a matching cell.
+    private func reconfigureCell(for item: FeedItem, chat: any ChatSurface) {
+        let needed = MacFeedCell.kind(for: item, chat: chat)
+        if let existing = cells[item] {
+            if existing.cellKind == needed {
+                configure(existing, for: item, chat: chat)
+                return
+            }
+            cells[item] = nil
+            recycle(existing)
+        }
+        _ = cell(for: item)
+    }
+
+    /// The item's native cell, made or taken from the reuse pool; it stands
+    /// hidden until placed.
+    private func cell(for item: FeedItem) -> MacFeedCell {
+        guard let chat else { return MacNoticeCell() }
+        let needed = MacFeedCell.kind(for: item, chat: chat)
+        if let existing = cells[item] {
+            if existing.cellKind == needed { return existing }
+            cells[item] = nil
+            recycle(existing)
+        }
+        let view: MacFeedCell
+        if var bucket = spares[needed], let reused = bucket.popLast() {
+            spares[needed] = bucket
+            view = reused
+        } else {
+            view = makeCell(kind: needed)
+            view.isHidden = true
+            document.addSubview(view)
+        }
+        configure(view, for: item, chat: chat)
+        cells[item] = view
+        return view
+    }
+
+    private func makeCell(kind: MacFeedCellKind) -> MacFeedCell {
+        switch kind {
+        case .prose: MacProseCell()
+        case .foldLine: MacFoldLineCell()
+        case .grid: MacGridCell()
+        case .prompt: MacPromptCell()
+        case .rule: MacRuleCell()
+        case .notice: MacNoticeCell()
+        }
+    }
+
+    private func configure(_ cell: MacFeedCell, for item: FeedItem, chat: any ChatSurface) {
+        switch item {
+        case .older, .loading, .blank, .activity:
+            (cell as? MacNoticeCell)?.configure(item: item, chat: chat, host: context.host)
+        case .landing(let index):
+            guard index < chat.landing.count else { return }
+            let prompt = chat.landing[index]
+            (cell as? MacPromptCell)?.configure(
+                segments: prompt.text.map(\.segment),
+                steered: false,
+                underway: ChatWords.underway(prompt.underway, host: context.host),
+                openSentReview: context.actions.openSentReview)
+        case .row(let id):
+            guard let row = chat.row(id) else { return }
+            let rowLive: Activity? = (live?.row == id) ? live?.activity : nil
+            switch cell {
+            case let prose as MacProseCell:
+                prose.configure(row: row, highlighting: context.highlighting)
+            case let fold as MacFoldLineCell:
+                fold.configure(row: row, host: context.host) {
+                    if let turn = row.foldedTurn { chat.toggleTurn(turn, at: row.id) }
+                }
+            case let prompt as MacPromptCell:
+                if case .prompt(let text, let steered) = row.kind {
+                    prompt.configure(
+                        segments: text.map(\.segment),
+                        steered: steered,
+                        openSentReview: context.actions.openSentReview)
+                }
+            case let rule as MacRuleCell:
+                switch row.kind {
+                case .compaction(let automatic, let idle, let after, let before):
+                    rule.configure(label: ChatWords.compaction(
+                        before: before, after: after, automatic: automatic, idle: idle))
+                case .boundary(let kind, let cause):
+                    rule.configure(label: ChatWords.boundary(kind, cause: cause))
+                default:
+                    break
+                }
+            case let grid as MacGridCell:
+                grid.configure(
+                    row: row,
+                    chat: chat,
+                    live: rowLive,
+                    host: context.host,
+                    highlighting: context.highlighting,
+                    openAgent: context.actions.openAgent,
+                    openSentReview: context.actions.openSentReview)
+            default:
+                break
+            }
+        }
     }
 
     /// The oldest rows near the view ask for the page before them, before
@@ -512,41 +628,18 @@ public final class ChatFeedView: NSScrollView {
 
     // MARK: - Measuring
 
-    /// A row's content at the column's width, measured by the hosted view
-    /// that draws it, which reads its row and the rows around it as they
-    /// stand now.
+    /// A row's content at the column's width, measured natively by the AppKit
+    /// cell that draws it.
     private func measure(_ item: FeedItem) -> CGFloat? {
         guard let chat else { return nil }
         let width = columnWidth
         guard width > 0 else { return nil }
         if case .row(let id) = item { joins[id] = join(of: id, in: chat) }
-        let height = cell(for: item).host.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude))
-            .height
+        let height = cell(for: item).preferredHeight(forWidth: width)
         // A row that grows to whatever it is offered stands at the estimate
         // rather than taking the feed with it.
         guard height.isFinite, height < Self.tallest else { return Self.estimate }
         return height.rounded(.up)
-    }
-
-    private func content(for item: FeedItem) -> AnyView {
-        guard let chat else { return AnyView(EmptyView()) }
-        var live: Activity?
-        if case .row(let id) = item, self.live?.row == id { live = self.live?.activity }
-        return AnyView(
-            FeedCellContent(
-                chat: chat, item: item, live: live, host: context.host,
-                openAgent: { [weak self] in self?.context.actions.openAgent($0) }
-            )
-            // Its own height: a code block's horizontal scroll view would
-            // otherwise take all the height it is offered.
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(width: columnWidth, alignment: .leading)
-            .environment(\.codeHighlighting, context.highlighting)
-            .environment(
-                \.reviewRounds,
-                ReviewRounds(
-                    read: { [weak chat] in await chat?.reviewRound($0) },
-                    openReview: { [weak self] in self?.context.actions.openChanges() })))
     }
 
     // MARK: - The reader
@@ -698,6 +791,7 @@ struct FeedContext: Equatable {
 struct FeedActions {
     var openChanges: @MainActor () -> Void = {}
     var openAgent: @MainActor (AgentKey) -> Void = { _ in }
+    var openSentReview: @MainActor (SentReviewChip.Sent) -> Void = { _ in }
 }
 
 /// The rows' document: top-down, as a chat is laid out.
@@ -707,18 +801,6 @@ private final class FeedDocument: NSView {
 
 private final class FeedClip: NSClipView {
     override var isFlipped: Bool { true }
-}
-
-/// A row's hosted view, placed and sized by the feed and never by itself.
-@MainActor
-private final class FeedCell {
-    let host: NSHostingController<AnyView>
-
-    init(_ content: AnyView) {
-        host = NSHostingController(rootView: content)
-        host.sizingOptions = []
-        if #available(macOS 14, *) { host.safeAreaRegions = [] }
-    }
 }
 
 /// The feed in a SwiftUI screen: the chat's own kept feed when the app
@@ -771,11 +853,12 @@ struct ChatFeed: NSViewRepresentable {
         staged.recent.removeAll { $0 === feed || $0.superview !== stage }
         staged.recent.append(feed)
         while staged.recent.count > Self.staged { staged.recent.removeFirst().removeFromSuperview() }
-        // The others stand aside past the stage's edge rather than hidden:
-        // a hosted view shown again after hiding draws every row anew.
+        // Native AppKit feeds keep their layout and text caches while hidden
+        // without compositing off-screen backing stores.
         for other in staged.recent where other !== feed {
-            other.frame = stage.bounds.offsetBy(dx: stage.bounds.width + Self.aside, dy: 0)
+            other.isHidden = true
         }
+        feed.isHidden = false
         feed.frame = stage.bounds
         feed.show(chat, context: FeedContext(host: host, highlighting: highlighting, actions: actions))
     }

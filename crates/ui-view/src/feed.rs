@@ -557,6 +557,26 @@ pub struct FeedChanges {
 /// fall between them; were that ever not so, the change is one splice of
 /// everything.
 pub fn feed_changes(before: &Feed, after: &Feed) -> FeedChanges {
+    // Fast path for the common streaming case where no rows were inserted,
+    // removed, or reordered: avoid allocating index maps/sets or cloning anchors.
+    if before.rows.len() == after.rows.len()
+        && before
+            .rows
+            .iter()
+            .zip(&after.rows)
+            .all(|(was, is)| was.id == is.id)
+    {
+        let mut changed = Vec::new();
+        for (was, is) in before.rows.iter().zip(&after.rows) {
+            if was != is {
+                changed.push(is.id.clone());
+            }
+        }
+        return FeedChanges {
+            splices: Vec::new(),
+            changed,
+        };
+    }
     let in_after: std::collections::HashMap<&Key, usize> = after
         .rows
         .iter()

@@ -197,23 +197,43 @@ public enum CodeText {
     public static func attributed(
         _ runs: [CodeRun], _ colour: (TokenKind) -> Color?
     ) -> AttributedString {
-        var text = AttributedString()
-        for run in runs {
-            var piece = AttributedString(run.text)
-            if let colour = colour(run.kind) { piece.foregroundColor = colour }
-            text += piece
-        }
-        return text
+        attributed(lines: [runs], colour)
     }
 
     /// Lines of runs as one text, a line break between each.
     public static func attributed(
         lines: [[CodeRun]], _ colour: (TokenKind) -> Color?
     ) -> AttributedString {
-        var text = AttributedString()
+        var totalBytes = max(0, lines.count - 1)
+        for line in lines {
+            for run in line { totalBytes += run.text.utf8.count }
+        }
+        var raw = String()
+        raw.reserveCapacity(totalBytes)
+        var spans: [(start: Int, end: Int, color: Color)] = []
         for (index, line) in lines.enumerated() {
-            if index > 0 { text += AttributedString("\n") }
-            text += attributed(line, colour)
+            if index > 0 { raw.append("\n") }
+            for run in line {
+                let start = raw.utf8.count
+                raw.append(run.text)
+                if let c = colour(run.kind), !run.text.isEmpty {
+                    spans.append((start, raw.utf8.count, c))
+                }
+            }
+        }
+        var text = AttributedString(raw)
+        guard !spans.isEmpty else { return text }
+        var cursor = text.startIndex
+        var offset = 0
+        for span in spans {
+            if span.start > offset {
+                cursor = text.utf8.index(cursor, offsetBy: span.start - offset)
+                offset = span.start
+            }
+            let end = text.utf8.index(cursor, offsetBy: span.end - offset)
+            text[cursor..<end].foregroundColor = span.color
+            cursor = end
+            offset = span.end
         }
         return text
     }

@@ -1237,12 +1237,12 @@ private struct ProseBlockView: View, Equatable {
     var body: some View {
         switch block {
         case .heading(let level, let text):
-            Text(inline(text))
+            inlineText(text)
                 .font(heading(Int(level)))
                 .foregroundStyle(ink)
                 .fixedSize(horizontal: false, vertical: true)
         case .paragraph(let text):
-            Text(inline(text))
+            inlineText(text)
                 .designFont(.body, design)
                 .foregroundStyle(ink)
                 .lineSpacing(4)
@@ -1319,7 +1319,7 @@ private struct ProseBlockView: View, Equatable {
     private func tableLine(_ cells: [[InlineRun]], _ alignments: [TableAlign], emphasis: Bool) -> some View {
         HStack(alignment: .top, spacing: 0) {
             ForEach(Array(cells.enumerated()), id: \.offset) { index, cell in
-                Text(inline(cell))
+                inlineText(cell)
                     .designFont(emphasis ? .caption : .monoSmall, design)
                     .foregroundStyle(emphasis ? design.inkMuted.color : design.ink.color)
                     .frame(width: index == 0 ? 146 : 128, alignment: Self.alignment(alignments, index))
@@ -1337,8 +1337,14 @@ private struct ProseBlockView: View, Equatable {
         }
     }
 
-    private func inline(_ runs: [InlineRun]) -> AttributedString {
-        design.inline(runs)
+    private func inlineText(_ runs: [InlineRun]) -> Text {
+        if runs.isEmpty { return Text(verbatim: "") }
+        if runs.count == 1, let only = runs.first,
+            !only.strong, !only.emphasis, !only.strikethrough, !only.code, only.link == nil
+        {
+            return Text(verbatim: only.text)
+        }
+        return Text(design.inline(runs))
     }
 
     private func heading(_ level: Int) -> Font {

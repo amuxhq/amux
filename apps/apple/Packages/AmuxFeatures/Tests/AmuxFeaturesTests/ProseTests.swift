@@ -16,9 +16,21 @@ final class ProseTests: XCTestCase {
             "a list's two items stand on two lines")
     }
 
-    /// How tall the prose stands in its first layout, before any task runs.
+    /// How tall the native prose cell stands in its first layout, before any task runs.
     private func firstHeight(of markdown: Markdown) -> CGFloat {
-        let host = UIHostingController(rootView: Prose(markdown: markdown))
+        let row = Row(
+            id: "r1",
+            order: 1,
+            atMs: 0,
+            kind: .prose(text: [.text(markdown)], streaming: false, workingNote: false),
+            run: nil,
+            placement: .own,
+            decision: nil,
+            attention: false,
+            opens: nil,
+            group: nil,
+            closing: nil)
+        let host = UIHostingController(rootView: NativeRowPreview(row: row))
         host.view.frame = CGRect(x: 0, y: 0, width: 320, height: 0)
         host.view.layoutIfNeeded()
         return host.sizeThatFits(in: CGSize(width: 320, height: CGFloat.greatestFiniteMagnitude)).height

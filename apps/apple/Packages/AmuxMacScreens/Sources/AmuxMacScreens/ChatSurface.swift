@@ -20,6 +20,7 @@ public protocol ChatSurface: AnyObject {
     /// again; one never drawn has none.
     var revision: Int { get }
     func revision(of id: String) -> Int
+    func attachmentRevision(of id: String) -> Int
     func isExpanded(_ id: String) -> Bool
     func toggle(_ id: String)
     func toggleRun(_ run: Run)
@@ -159,6 +160,7 @@ public protocol ChatSurface: AnyObject {
 public extension ChatSurface {
     var activity: Activity? { frame?.composer.activity }
     var context: ContextView? { frame?.context }
+    func attachmentRevision(of id: String) -> Int { 0 }
 }
 
 /// The agent's review page as the runtime composed it, and what the person

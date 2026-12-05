@@ -161,12 +161,32 @@ final class MacSelectableTextView: NSTextView {
 
     var storage: NSTextStorage { tkStorage }
 
-    func setAttributedText(_ text: NSAttributedString) {
-        suppressingSelection = true
+    func setAttributedText(_ text: NSAttributedString, preservingSelection: Bool = false) {
+        let saved = preservingSelection ? selectedRange() : NSRange(location: 0, length: 0)
+        let keepSelection = preservingSelection && saved.length > 0
+        suppressingSelection = !keepSelection
         defer { suppressingSelection = false }
+        let oldString = tkStorage.string
+        let newString = text.string
+        if oldString == newString,
+           tkStorage.length > 0,
+           tkStorage.attributes(at: 0, effectiveRange: nil)[.foregroundColor] as? NSColor
+               == text.attributes(at: 0, effectiveRange: nil)[.foregroundColor] as? NSColor
+        {
+            return
+        }
         tkStorage.beginEditing()
-        tkStorage.setAttributedString(text)
+        if keepSelection, newString.hasPrefix(oldString), oldString.utf16.count > 0 {
+            let suffix = text.attributedSubstring(
+                from: NSRange(location: oldString.utf16.count, length: text.length - oldString.utf16.count))
+            tkStorage.append(suffix)
+        } else {
+            tkStorage.setAttributedString(text)
+        }
         tkStorage.endEditing()
+        if keepSelection, NSMaxRange(saved) <= tkStorage.length {
+            super.setSelectedRanges([NSValue(range: saved)], affinity: selectionAffinity, stillSelecting: false)
+        }
     }
 
     func updateStorage<T>(_ body: (NSTextStorage) -> T) -> T {
@@ -536,12 +556,8 @@ private final class MacCodeBlockView: MacWellView {
     private let copyButton = NSButton(frame: .zero)
     private let scrollView = MacCodeScrollView()
     private let textView = MacSelectableTextView()
-    private var language: String?
+    private var highlightState = CodeBlockHighlightState()
     private var codeText: String = ""
-    private var streaming = false
-    private var highlighting = CodeHighlighting.plain
-    private var lastRequest: CodeHighlighting.Request?
-    private var lastAnswer: HighlightedCode?
     private var highlightTask: Task<Void, Never>?
     private var copyResetTask: Task<Void, Never>?
     private var contentSize: NSSize = .zero
@@ -586,45 +602,34 @@ private final class MacCodeBlockView: MacWellView {
         highlightTask = nil
         copyResetTask?.cancel()
         copyResetTask = nil
-        lastRequest = nil
-        lastAnswer = nil
+        highlightState.reset()
         codeText = ""
-        language = nil
         setCopied(false)
     }
 
     func configure(language: String?, text: String, streaming: Bool, highlighting: CodeHighlighting) {
-        let request = CodeHighlighting.Request.block(code: text, info: language ?? "", streaming: streaming)
-        let requestChanged = request != lastRequest || highlighting != self.highlighting
-        self.language = language
-        self.codeText = text
-        self.streaming = streaming
-        self.highlighting = highlighting
         headerLabel.stringValue = language ?? ""
+        let plan = highlightState.prepare(
+            language: language, text: text, streaming: streaming, highlighting: highlighting)
+        if plan.unchanged { return }
 
-        let kept = highlighting.kept(request)
-        if !requestChanged && kept == lastAnswer { return }
+        codeText = text
+        applyCode(text: text, answer: plan.resolvedAnswer)
 
-        lastRequest = request
-        let resolved = kept ?? (requestChanged ? nil : lastAnswer)
-        applyCode(text: text, answer: resolved)
-
-        if requestChanged {
-            highlightTask?.cancel()
-            highlightTask = nil
-            if kept == nil {
-                highlightTask = Task { @MainActor [weak self] in
-                    await highlighting.follow(request) { answer in
-                        guard let self, self.lastRequest == request else { return }
-                        self.applyCode(text: text, answer: answer)
-                    }
+        highlightTask?.cancel()
+        highlightTask = nil
+        if plan.shouldFollow {
+            let request = plan.request
+            highlightTask = Task { @MainActor [weak self] in
+                await highlighting.follow(request) { answer in
+                    guard let self, self.highlightState.recordAnswer(answer, for: request) else { return }
+                    self.applyCode(text: text, answer: answer)
                 }
             }
         }
     }
 
     private func applyCode(text: String, answer: HighlightedCode?) {
-        lastAnswer = answer
         let attr = NativeText.highlightedCode(
             text,
             highlighted: answer,
@@ -660,7 +665,7 @@ private final class MacCodeBlockView: MacWellView {
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         if !codeText.isEmpty {
-            applyCode(text: codeText, answer: lastAnswer)
+            applyCode(text: codeText, answer: highlightState.lastAnswer)
         }
     }
 
@@ -1818,7 +1823,6 @@ private final class MacGridLineView: NSView {
     }
 
     func configure(_ spec: MacGridLineSpec) {
-        prepareForReuse()
         self.spec = spec
 
         let glyphTint: NSColor = if spec.failed {
@@ -1870,6 +1874,8 @@ private final class MacGridLineView: NSView {
             lbl.usesSingleLineMode = spec.codeNote
             lbl.cell?.wraps = !spec.codeNote
             lbl.stringValue = note
+        } else {
+            noteLabel?.isHidden = true
         }
 
         if let quote = spec.quote {
@@ -1881,76 +1887,130 @@ private final class MacGridLineView: NSView {
             }()
             lbl.isHidden = false
             lbl.stringValue = "“\(quote)”"
+        } else {
+            quoteLabel?.isHidden = true
         }
 
         if let tail = spec.tail {
-            let well = MacWellView(fill: Palette.nsInset, border: Palette.nsLine, cornerRadius: Radius.well)
+            let well = tailWell ?? {
+                let w = MacWellView(fill: Palette.nsInset, border: Palette.nsLine, cornerRadius: Radius.well)
+                addSubview(w)
+                tailWell = w
+                return w
+            }()
             var headers: [String] = []
             if tail.trimmed { headers.append("… earlier output trimmed") }
             if tail.earlier > 0 { headers.append(ChatWords.earlierLines(tail.earlier)) }
             if !headers.isEmpty {
-                let hl = makeLabel(font: MacFeedTypography.captionFont, color: Palette.nsTextTertiary, maxLines: 2)
+                let hl = tailHeaderLabel ?? {
+                    let l = makeLabel(font: MacFeedTypography.captionFont, color: Palette.nsTextTertiary, maxLines: 2)
+                    well.addSubview(l)
+                    tailHeaderLabel = l
+                    return l
+                }()
                 hl.stringValue = headers.joined(separator: "\n")
-                well.addSubview(hl)
-                tailHeaderLabel = hl
+            } else if let hl = tailHeaderLabel {
+                hl.removeFromSuperview()
+                tailHeaderLabel = nil
             }
-            let tv = MacSelectableTextView()
+            let tv = tailTextView ?? {
+                let v = MacSelectableTextView()
+                well.addSubview(v)
+                tailTextView = v
+                return v
+            }()
             tv.setAttributedText(NSAttributedString(string: tail.lines.joined(separator: "\n"), attributes: [
                 .font: MacFeedTypography.smallMono,
                 .foregroundColor: spec.failed ? Palette.nsFailure : Palette.nsTextSecondary,
-            ]))
-            well.addSubview(tv)
-            tailTextView = tv
-            addSubview(well)
-            tailWell = well
+            ]), preservingSelection: true)
+        } else if tailWell != nil {
+            tailWell?.removeFromSuperview()
+            tailWell = nil
+            tailHeaderLabel = nil
+            tailTextView = nil
         }
 
         if let detail = spec.detail {
-            if spec.proseDetail {
-                if let limit = spec.detailLines {
-                    let lbl = makeLabel(font: MacFeedTypography.bodyFont, color: Palette.nsTextSecondary, maxLines: limit)
-                    lbl.stringValue = detail
-                    addSubview(lbl)
-                    detailLabel = lbl
+            let needsWell = !spec.proseDetail
+            let needsLabel = spec.detailLines != nil
+            let existingMatches = (detailWell != nil) == needsWell
+                && (detailLabel != nil) == needsLabel
+                && (detailTextView != nil) == !needsLabel
+            if !existingMatches {
+                if detailWell != nil {
+                    detailWell?.removeFromSuperview()
+                    detailWell = nil
+                    detailTextView = nil
+                    detailLabel = nil
                 } else {
-                    let tv = MacSelectableTextView()
-                    tv.setAttributedText(NSAttributedString(string: detail, attributes: [
-                        .font: MacFeedTypography.bodyFont,
-                        .foregroundColor: Palette.nsTextSecondary,
-                    ]))
-                    addSubview(tv)
-                    detailTextView = tv
+                    detailTextView?.removeFromSuperview()
+                    detailTextView = nil
+                    detailLabel?.removeFromSuperview()
+                    detailLabel = nil
                 }
+            }
+            let font = spec.proseDetail ? MacFeedTypography.bodyFont : MacFeedTypography.smallMono
+            let container: NSView
+            if needsWell {
+                container = detailWell ?? {
+                    let w = MacWellView(fill: Palette.nsInset, border: Palette.nsLine, cornerRadius: Radius.well)
+                    addSubview(w)
+                    detailWell = w
+                    return w
+                }()
             } else {
-                let well = MacWellView(fill: Palette.nsInset, border: Palette.nsLine, cornerRadius: Radius.well)
-                if let limit = spec.detailLines {
-                    let lbl = makeLabel(font: MacFeedTypography.smallMono, color: Palette.nsTextSecondary, maxLines: limit)
-                    lbl.stringValue = detail
-                    well.addSubview(lbl)
-                    detailLabel = lbl
-                } else {
-                    let tv = MacSelectableTextView()
-                    tv.setAttributedText(NSAttributedString(string: detail, attributes: [
-                        .font: MacFeedTypography.smallMono,
-                        .foregroundColor: Palette.nsTextSecondary,
-                    ]))
-                    well.addSubview(tv)
-                    detailTextView = tv
-                }
-                addSubview(well)
-                detailWell = well
+                container = self
+            }
+            if let limit = spec.detailLines {
+                let lbl = detailLabel ?? {
+                    let l = makeLabel(font: font, color: Palette.nsTextSecondary, maxLines: limit)
+                    container.addSubview(l)
+                    detailLabel = l
+                    return l
+                }()
+                lbl.font = font
+                lbl.maximumNumberOfLines = limit
+                lbl.stringValue = detail
+            } else {
+                let tv = detailTextView ?? {
+                    let v = MacSelectableTextView()
+                    container.addSubview(v)
+                    detailTextView = v
+                    return v
+                }()
+                tv.setAttributedText(NSAttributedString(string: detail, attributes: [
+                    .font: font,
+                    .foregroundColor: Palette.nsTextSecondary,
+                ]), preservingSelection: true)
+            }
+        } else if detailWell != nil || detailTextView != nil || detailLabel != nil {
+            if detailWell != nil {
+                detailWell?.removeFromSuperview()
+                detailWell = nil
+                detailTextView = nil
+                detailLabel = nil
+            } else {
+                detailTextView?.removeFromSuperview()
+                detailTextView = nil
+                detailLabel?.removeFromSuperview()
+                detailLabel = nil
             }
         }
 
         if spec.live != nil {
-            liveTask = Task { @MainActor [weak self] in
-                while !Task.isCancelled {
-                    try? await Task.sleep(for: .seconds(1))
-                    guard !Task.isCancelled, let self, let spec = self.spec else { break }
-                    self.buildHeaderAttributed(spec)
-                    self.layout()
+            if liveTask == nil {
+                liveTask = Task { @MainActor [weak self] in
+                    while !Task.isCancelled {
+                        try? await Task.sleep(for: .seconds(1))
+                        guard !Task.isCancelled, let self, let spec = self.spec else { break }
+                        self.buildHeaderAttributed(spec)
+                        self.layout()
+                    }
                 }
             }
+        } else {
+            liveTask?.cancel()
+            liveTask = nil
         }
 
         setAccessibilityElement(spec.opens)
@@ -2193,6 +2253,7 @@ final class MacGridCell: MacFeedCell {
     private var lastGroupState: GroupState?
     private var lastHost = ""
     private var lastHighlighting = CodeHighlighting.plain
+    private var lastAttachmentRevision = -1
 
     init() { super.init(kind: .grid) }
 
@@ -2206,6 +2267,7 @@ final class MacGridCell: MacFeedCell {
         clearInlines()
         closingView?.isHidden = true
         lastRow = nil
+        lastAttachmentRevision = -1
     }
 
     private func clearInlines() {
@@ -2248,10 +2310,12 @@ final class MacGridCell: MacFeedCell {
         let expanded = chat.isExpanded(row.id)
         let opened = chat.opened(by: row)
         let groupState = row.group.flatMap(chat.state(of:))
+        let attachmentRevision = chat.attachmentRevision(of: row.id)
 
         if lastRow == row && lastRail == rail && lastExpanded == expanded
             && lastLive == live && lastOpened == opened && lastGroupState == groupState
             && lastHost == host && lastHighlighting == highlighting
+            && lastAttachmentRevision == attachmentRevision
         {
             return
         }
@@ -2263,6 +2327,7 @@ final class MacGridCell: MacFeedCell {
         lastGroupState = groupState
         lastHost = host
         lastHighlighting = highlighting
+        lastAttachmentRevision = attachmentRevision
 
         clearInlines()
 

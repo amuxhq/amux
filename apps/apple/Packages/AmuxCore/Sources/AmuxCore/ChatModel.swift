@@ -707,7 +707,13 @@ public final class ChatModel {
             guard cell.row != row else {
                 // An attachment landing or failing changes nothing a row
                 // holds: being handed the same row again is how it is told.
-                if row.holdsAttachment { cell.attachmentRevision += 1 }
+                // Stamp the cell and model revision too so native feeds
+                // reconfigure and remeasure this row immediately.
+                if row.holdsAttachment {
+                    cell.attachmentRevision += 1
+                    cell.revision = next
+                    moved = true
+                }
                 continue
             }
             cell.row = row

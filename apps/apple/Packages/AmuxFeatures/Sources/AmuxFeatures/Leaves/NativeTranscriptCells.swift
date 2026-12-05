@@ -555,13 +555,10 @@ private final class IOSCodeBlockView: UIView {
     private let langLabel = UILabel()
     private let scrollView = UIScrollView()
     private let textView = IOSSelectableTextView()
-    private var language: String?
+    private var highlightState = CodeBlockHighlightState()
     private var codeText: String = ""
-    private var streaming = false
-    private var highlighting = CodeHighlighting.plain
     private var theme: IOSFeedTheme = IOSFeedTheme.of(design: .app, dynamicTypeSize: .large)
-    private var lastRequest: CodeHighlighting.Request?
-    private var lastAnswer: HighlightedCode?
+    private var lastThemeID: ObjectIdentifier?
     private var highlightTask: Task<Void, Never>?
     private var contentSize: CGSize = .zero
 
@@ -589,8 +586,9 @@ private final class IOSCodeBlockView: UIView {
     func prepareForReuse() {
         highlightTask?.cancel()
         highlightTask = nil
-        lastRequest = nil
-        lastAnswer = nil
+        highlightState.reset()
+        lastThemeID = nil
+        codeText = ""
     }
 
     func configure(
@@ -602,17 +600,16 @@ private final class IOSCodeBlockView: UIView {
         layer.cornerRadius = theme.controlRadius
         layer.borderColor = theme.hairlineColor.cgColor
 
-        let req = CodeHighlighting.Request.block(code: text, info: language ?? "", streaming: streaming)
-        let cached = highlighting.kept(req)
-        if lastRequest == req && lastAnswer == cached && self.highlighting == highlighting {
+        let themeID = ObjectIdentifier(theme)
+        let themeChanged = themeID != lastThemeID
+        let plan = highlightState.prepare(
+            language: language, text: text, streaming: streaming, highlighting: highlighting)
+        if plan.unchanged && !themeChanged {
             return
         }
 
-        self.language = language
+        self.lastThemeID = themeID
         self.codeText = text
-        self.streaming = streaming
-        self.highlighting = highlighting
-        self.lastRequest = req
 
         langLabel.font = theme.sectionTitleFont
         langLabel.textColor = theme.inkFaintColor
@@ -624,22 +621,24 @@ private final class IOSCodeBlockView: UIView {
             langLabel.isHidden = true
         }
 
-        applyCode(highlighted: cached)
+        applyCode(highlighted: plan.resolvedAnswer)
 
-        highlightTask?.cancel()
-        highlightTask = nil
-        if cached?.settled != true {
-            highlightTask = Task { @MainActor [weak self] in
-                await highlighting.follow(req) { [weak self] answer in
-                    guard let self, self.lastRequest == req else { return }
-                    self.applyCode(highlighted: answer)
+        if !plan.unchanged {
+            highlightTask?.cancel()
+            highlightTask = nil
+            if plan.shouldFollow {
+                let req = plan.request
+                highlightTask = Task { @MainActor [weak self] in
+                    await highlighting.follow(req) { [weak self] answer in
+                        guard let self, self.highlightState.recordAnswer(answer, for: req) else { return }
+                        self.applyCode(highlighted: answer)
+                    }
                 }
             }
         }
     }
 
     private func applyCode(highlighted: HighlightedCode?) {
-        lastAnswer = highlighted
         let attr = NativeText.highlightedCode(
             codeText,
             highlighted: highlighted,
@@ -1578,7 +1577,7 @@ final class IOSFoldLineCell: IOSFeedCell {
             failed = line.outcome == .failed
             open = line.open
             state = ChatWords.turnLineState(line, host: host)
-            value = FoldLineRow.value(open: line.open, loading: line.loading, unreachable: line.unreachable, failed: line.failed)
+            value = Self.foldValue(open: line.open, loading: line.loading, unreachable: line.unreachable, failed: line.failed)
             identifier = "chat.row.turn-line:\(line.turn)"
             wordsIdentifier = "chat.row.turn-line"
             hint = line.open ? String(localized: "Hides the turn’s work") : String(localized: "Shows the turn’s work")
@@ -1587,7 +1586,7 @@ final class IOSFoldLineCell: IOSFeedCell {
             failed = false
             open = isOpen
             state = ChatWords.readingState(unreachable: unreachable, failed: isFailed, loading: loading, host: host)
-            value = FoldLineRow.value(open: isOpen, loading: loading, unreachable: unreachable, failed: isFailed)
+            value = Self.foldValue(open: isOpen, loading: loading, unreachable: unreachable, failed: isFailed)
             identifier = "chat.row.earlier-work"
             wordsIdentifier = nil
             hint = isOpen ? String(localized: "Hides the earlier work") : String(localized: "Shows the earlier work")
@@ -1645,6 +1644,10 @@ final class IOSFoldLineCell: IOSFeedCell {
         bodyView.accessibilityElements = ax
         accessibilityElements = [bodyView]
         setNeedsLayout()
+    }
+
+    private static func foldValue(open: Bool, loading: Bool, unreachable: Bool, failed: Bool) -> String {
+        unreachable ? "unreachable" : failed ? "failed" : loading ? "loading" : open ? "open" : "folded"
     }
 
     @objc private func tapped() { onToggle?() }
@@ -1718,6 +1721,7 @@ final class IOSPromptCell: IOSFeedCell {
     private var reportedValue: String?
     private var hasCaption = false
     private var lastClosing: TurnClosing?
+    private var lastAttachmentRevision = -1
     private var closingView: IOSSelectableTextView?
 
     override init(frame: CGRect) {
@@ -1734,6 +1738,7 @@ final class IOSPromptCell: IOSFeedCell {
         clearParts()
         closingView?.isHidden = true
         lastClosing = nil
+        lastAttachmentRevision = -1
         hasCaption = false
     }
 
@@ -1749,9 +1754,11 @@ final class IOSPromptCell: IOSFeedCell {
 
     func configure(
         segments: [ProsePart], steered: Bool, landing: FeedLanding? = nil, closing: TurnClosing? = nil,
+        attachmentRevision: Int = 0,
         model: ChatModel, environment: CellEnvironment, theme: IOSFeedTheme
     ) {
         currentTheme = theme
+        lastAttachmentRevision = attachmentRevision
         clearParts()
 
         bubble.backgroundColor = theme.sunkenColor
@@ -2084,6 +2091,7 @@ private final class IOSGridLineView: UIControl {
     private var idealVerbW: CGFloat = 0
     private var idealSubjectW: CGFloat = 0
     private var idealMetaW: CGFloat = 0
+    private var headerTapBottom: CGFloat = 0
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -2291,6 +2299,12 @@ private final class IOSGridLineView: UIControl {
         accessibilityTraits = spec.opens ? .button : .staticText
     }
 
+    override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
+        guard let spec, spec.opens else { return false }
+        let pt = touch.location(in: self)
+        return pt.y <= max(RowGrid.cell, headerTapBottom)
+    }
+
     @objc private func tapped() {
         guard let spec, spec.opens else { return }
         spec.toggle?()
@@ -2457,6 +2471,7 @@ private final class IOSGridLineView: UIControl {
             l.frame = CGRect(x: RowGrid.text, y: y, width: textW, height: qh)
             y += qh
         }
+        headerTapBottom = y
         if let tv = tailTextView, !tv.isHidden {
             y += 3
             if let l = tailTrimLabel, !l.isHidden {
@@ -3346,5 +3361,184 @@ final class IOSGridCell: IOSFeedCell {
                 identifier: "chat.row.turn-detail", label: closing.words,
                 view: tv, in: self, prefix: prefix, includeGeometry: includeGeometry, into: &out)
         }
+    }
+}
+
+// MARK: - Native Row Preview (for ComponentCatalog & Tests)
+
+private final class PreviewChatSource: ChatSource, @unchecked Sendable {
+    let rows: [Row]
+    let agents: ChatAgents
+    let blobBytes: @MainActor (BlobRef) -> Data?
+
+    init(rows: [Row], opened: OpenedAgent?, group: GroupState?, blobBytes: @escaping @MainActor (BlobRef) -> Data?) {
+        self.rows = rows
+        let groups: [GroupView] = {
+            guard let group, let first = rows.first?.group?.first else { return [] }
+            return [GroupView(first: first, state: group)]
+        }()
+        self.agents = ChatAgents(agents: opened.map { [$0] } ?? [], groups: groups, live: .empty)
+        self.blobBytes = blobBytes
+    }
+
+    func opening() -> ChatDelta {
+        ChatDelta(
+            chat: 0,
+            keys: .reload(rows.map(\.id)),
+            rows: rows,
+            frame: nil,
+            ask: nil,
+            overview: nil,
+            settings: nil,
+            agents: agents,
+            review: nil,
+            keptDraft: nil)
+    }
+
+    func follow(_ following: Bool) {}
+    func rows(for keys: [String]) -> [Row] { rows.filter { keys.contains($0.id) } }
+    func send(_ draft: Draft) async -> Result<SendOutcome, RuntimeFailure> { .failure(RuntimeFailure("preview")) }
+    func answer(_ ask: String, choice: Int, note: String?) async -> ActOutcome? { nil }
+    func answer(_ ask: String, responses: [QuestionResponse]) async -> ActOutcome? { nil }
+    func replyInstead(_ ask: String, text: String, soFar: [QuestionResponse]) async -> ActOutcome? { nil }
+    func toggleRun(_ member: String) {}
+    func toggleGroup(_ member: String) {}
+    func toggleTurn(_ turn: UInt64) {}
+    func answerForm(_ ask: String, values: [FormValue]) async -> ActOutcome? { nil }
+    func withdraw(_ input: [UInt8]) async -> ActOutcome? { nil }
+    func draft(of input: [UInt8]) -> Draft? { nil }
+    func sendNow(_ input: [UInt8]) async -> ActOutcome? { nil }
+    func resend(_ input: [UInt8]) async -> SendOutcome? { nil }
+    func discard(_ input: [UInt8]) {}
+    func interrupt() async -> ActOutcome? { nil }
+    func stopJob(_ key: String) async -> ActOutcome? { nil }
+    func change(_ setting: SettingChange) async -> ActOutcome? { nil }
+    func resume(with draft: Draft) async -> ActOutcome? { nil }
+    func pageOlder() async -> PageOutcome? { nil }
+    func attachmentRefusal(name: String, mime: String, size: Int) -> String? { nil }
+    func putBlob(_ data: Data, name: String, mime: String) async -> Result<BlobRef, RuntimeFailure> {
+        .failure(RuntimeFailure("preview"))
+    }
+    func blob(_ hash: [UInt8]) -> Data? {
+        MainActor.assumeIsolated {
+            blobBytes(BlobRef(hash: hash, name: "", mime: "", size: 0))
+        }
+    }
+    func openOverview(_ comparison: Comparison) async -> Result<Overview, RuntimeFailure> {
+        .failure(RuntimeFailure("preview"))
+    }
+}
+
+/// Renders one `Row` through the exact native UIKit feed cell used in
+/// `TranscriptList`, for `ComponentCatalog` previews and unit tests.
+public struct NativeRowPreview: UIViewRepresentable {
+    @Environment(\.design) private var design
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.codeHighlighting) private var codeHighlighting
+    @Environment(\.chatHost) private var chatHost
+    @Environment(\.attachmentAccess) private var attachmentAccess
+
+    let row: Row
+    let nextRow: Row?
+    let expanded: Bool
+    let opened: OpenedAgent?
+    let groupState: GroupState?
+
+    public init(
+        row: Row, nextRow: Row? = nil, expanded: Bool = false,
+        opened: OpenedAgent? = nil, groupState: GroupState? = nil
+    ) {
+        self.row = row
+        self.nextRow = nextRow
+        self.expanded = expanded
+        self.opened = opened
+        self.groupState = groupState
+    }
+
+    public final class Container: UIView {
+        var cell: IOSFeedCell?
+        var cellKind: IOSFeedCellKind?
+
+        func show(_ kind: IOSFeedCellKind) -> IOSFeedCell {
+            if let cell, cellKind == kind { return cell }
+            cell?.removeFromSuperview()
+            let made: IOSFeedCell = switch kind {
+            case .prose: IOSProseCell(frame: bounds)
+            case .foldLine: IOSFoldLineCell(frame: bounds)
+            case .grid: IOSGridCell(frame: bounds)
+            case .prompt: IOSPromptCell(frame: bounds)
+            case .rule: IOSRuleCell(frame: bounds)
+            case .notice: IOSNoticeCell(frame: bounds)
+            }
+            addSubview(made)
+            cell = made
+            cellKind = kind
+            return made
+        }
+
+        public override func layoutSubviews() {
+            super.layoutSubviews()
+            cell?.frame = bounds
+            cell?.layoutIfNeeded()
+        }
+    }
+
+    public func makeUIView(context: Context) -> Container {
+        let view = Container(frame: .zero)
+        view.backgroundColor = .clear
+        return view
+    }
+
+    public func updateUIView(_ uiView: Container, context: Context) {
+        let rows = nextRow.map { [row, $0] } ?? [row]
+        let source = PreviewChatSource(
+            rows: rows, opened: opened, group: groupState, blobBytes: attachmentAccess.bytes)
+        let model = ChatModel(source: source)
+        if expanded { model.toggle(row.id) }
+        let theme = IOSFeedTheme.of(design: design, dynamicTypeSize: typeSize)
+        let env = CellEnvironment(
+            design: design, photographed: false, reducesMotion: false, reducesTransparency: false,
+            reportsElements: false, reportedPrefix: nil,
+            reportsGeometry: false, dynamicTypeSize: typeSize,
+            codeHighlighting: codeHighlighting, chatHost: chatHost)
+        let kind = IOSFeedCellKind.of(.row(row.id), model: model)
+        let cell = uiView.show(kind)
+        switch cell {
+        case let prose as IOSProseCell:
+            prose.configure(row: row, model: model, attachmentRevision: 0, environment: env, theme: theme)
+        case let fold as IOSFoldLineCell:
+            fold.configure(row: row, host: chatHost, theme: theme, toggle: {})
+        case let prompt as IOSPromptCell:
+            if case .prompt(let text, let steered) = row.kind {
+                prompt.configure(
+                    segments: text, steered: steered, closing: row.closing,
+                    attachmentRevision: 0, model: model, environment: env, theme: theme)
+            }
+        case let rule as IOSRuleCell:
+            switch row.kind {
+            case .compaction(let before, let after, let automatic, let idle):
+                rule.configure(
+                    kind: "compaction",
+                    text: ChatWords.compaction(before: before, after: after, automatic: automatic, idle: idle),
+                    theme: theme)
+            case .boundary(let bkind, let cause):
+                rule.configure(kind: "boundary", text: ChatWords.boundary(bkind, cause: cause), theme: theme)
+            default:
+                break
+            }
+        case let grid as IOSGridCell:
+            grid.configure(
+                row: row, model: model, attachmentRevision: 0,
+                environment: env, theme: theme, openAgent: { _ in })
+        default:
+            break
+        }
+        uiView.setNeedsLayout()
+    }
+
+    public func sizeThatFits(_ proposal: ProposedViewSize, uiView: Container, context: Context) -> CGSize? {
+        let width = proposal.width ?? 390
+        let h = uiView.cell?.preferredHeight(forWidth: width) ?? 0
+        return CGSize(width: width, height: h)
     }
 }

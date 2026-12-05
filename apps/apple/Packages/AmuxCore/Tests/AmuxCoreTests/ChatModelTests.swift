@@ -1043,6 +1043,8 @@ final class ChatModelTests: XCTestCase {
         let model = ChatModel(source: source)
         let cell = model.cell(for: "r1")
         let before = cell.attachmentRevision
+        let beforeCellRev = cell.revision
+        let beforeModelRev = model.revision
         model.apply(ChatDelta(
             chat: 0,
             keys: nil,
@@ -1055,6 +1057,8 @@ final class ChatModelTests: XCTestCase {
             review: nil,
             keptDraft: nil))
         XCTAssertGreaterThan(cell.attachmentRevision, before)
+        XCTAssertGreaterThan(cell.revision, beforeCellRev)
+        XCTAssertGreaterThan(model.revision, beforeModelRev)
     }
 
     func testOpeningAnAttachmentThatFailedFetchesItAgain() {

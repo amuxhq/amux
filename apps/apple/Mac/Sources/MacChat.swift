@@ -32,6 +32,7 @@ final class MacChat: ChatSurface {
     func row(below id: String) -> Row? { model.row(below: id) }
     var revision: Int { model.revision }
     func revision(of id: String) -> Int { model.revision(of: id) }
+    func attachmentRevision(of id: String) -> Int { model.cell(for: id).attachmentRevision }
     func isExpanded(_ id: String) -> Bool { model.isExpanded(id) }
     func toggle(_ id: String) { model.toggle(id) }
     func toggleRun(_ run: Run) { model.toggleRun(run) }

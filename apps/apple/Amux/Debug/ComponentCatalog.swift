@@ -77,9 +77,10 @@ enum ComponentCatalog {
         ) {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                    ChatRowView(
-                        row: row, expanded: expanded,
-                        rail: RailJoin.of(row, next: index + 1 < rows.count ? rows[index + 1] : nil))
+                    NativeRowPreview(
+                        row: row,
+                        nextRow: index + 1 < rows.count ? rows[index + 1] : nil,
+                        expanded: expanded)
                 }
             }
             .environment(\.attachmentAccess, CatalogFixtures.access)
@@ -92,7 +93,7 @@ enum ComponentCatalog {
         _ id: String, height: CGFloat = 110, _ row: Row, opened: OpenedAgent? = nil, group: GroupState? = nil
     ) -> ComponentExample {
         ComponentExample(id: "row.\(id)", family: .rows, canvas: CGSize(width: 390, height: height)) {
-            ChatRowView(row: row, expanded: false, opened: opened, groupState: group)
+            NativeRowPreview(row: row, expanded: false, opened: opened, groupState: group)
                 .environment(\.attachmentAccess, CatalogFixtures.access)
         }
     }

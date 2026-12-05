@@ -437,6 +437,7 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         view.contentInsetAdjustmentBehavior = .never
         view.topEdgeEffect.style = .soft
         view.selfSizingInvalidation = .disabled
+        view.allowsSelection = false
         view.delegate = self
         view.following = { [model] in model.following }
         view.hold = { [weak self] in self?.hold() }
@@ -524,6 +525,7 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
                 if case .prompt(let text, let steered) = row.kind {
                     prompt.configure(
                         segments: text, steered: steered, landing: nil, closing: row.closing,
+                        attachmentRevision: attRev,
                         model: model, environment: environment, theme: theme)
                 }
             case let rule as IOSRuleCell:
@@ -963,11 +965,6 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         forItemAt path: IndexPath
     ) {
         if environment.reportsElements { stale = true }
-    }
-
-    func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
-        collectionView.deselectItem(at: indexPath, animated: false)
-        _ = (collectionView.cellForItem(at: indexPath) as? IOSFeedCell)?.accessibilityActivate()
     }
 
     // MARK: - What the cells declare

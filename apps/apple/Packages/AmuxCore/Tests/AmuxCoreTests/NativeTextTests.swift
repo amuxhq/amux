@@ -130,6 +130,50 @@ final class NativeTextTests: XCTestCase {
         // Line 2 starts at UTF-16 index 14 ("fn")
         XCTAssertEqual(attr.attribute(.foregroundColor, at: 14, effectiveRange: nil) as? NativeColor, red)
     }
+
+    func testHighlightedCodeAppliesPackedSpansWithCRLF() {
+        let code = "let x = 1\r\nfn run() {}\r\n"
+        let highlighted = HighlightedCode(
+            lines: [[0, 3, 1], [0, 2, 1]],
+            hashes: [HighlightedCode.lineHash("let x = 1"), HighlightedCode.lineHash("fn run() {}")],
+            settled: true)
+        let red: NativeColor = .systemRed
+        let attr = NativeText.highlightedCode(
+            code,
+            highlighted: highlighted,
+            font: .monospacedSystemFont(ofSize: 12, weight: .regular),
+            baseInk: .labelColor,
+            lineSpacing: 4
+        ) { kind in kind == .keyword ? red : nil }
+        XCTAssertEqual(attr.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NativeColor, red)
+        // "let x = 1\r\n" is 11 UTF-16 units; "fn" starts at index 11.
+        XCTAssertEqual(attr.attribute(.foregroundColor, at: 11, effectiveRange: nil) as? NativeColor, red)
+    }
+
+    @MainActor
+    func testCodeBlockHighlightStatePreservesPriorAnswerWhileStreaming() {
+        var state = CodeBlockHighlightState()
+        let first = HighlightedCode(
+            lines: [[0, 3, 1]],
+            hashes: [HighlightedCode.lineHash("let x = 1")],
+            settled: false)
+        let highlighting = CodeHighlighting { _ in first }
+        let p1 = state.prepare(language: "rust", text: "let x = 1", streaming: true, highlighting: highlighting)
+        XCTAssertFalse(p1.unchanged)
+        XCTAssertTrue(p1.shouldFollow)
+        XCTAssertTrue(state.recordAnswer(first, for: p1.request))
+
+        // Streaming next token: request changes and isn't cached yet, so prior
+        // answer MUST be preserved rather than flashing plain.
+        let p2 = state.prepare(language: "rust", text: "let x = 1\nlet y", streaming: true, highlighting: highlighting)
+        XCTAssertFalse(p2.unchanged)
+        XCTAssertEqual(p2.resolvedAnswer, first)
+        XCTAssertTrue(p2.shouldFollow)
+
+        // Language change clears the prior answer.
+        let p3 = state.prepare(language: "python", text: "let x = 1\nlet y", streaming: true, highlighting: highlighting)
+        XCTAssertNil(p3.resolvedAnswer)
+    }
 }
 
 #if canImport(UIKit)

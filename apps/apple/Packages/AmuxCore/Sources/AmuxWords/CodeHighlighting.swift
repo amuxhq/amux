@@ -307,3 +307,58 @@ public enum CodeText {
         code.components(separatedBy: "\n")
     }
 }
+
+/// Shared highlighting state for native Mac and iOS code block views.
+/// Preserves the last `HighlightedCode` answer across streaming token appends
+/// (as long as language and `CodeHighlighting` source match) so unchanged lines
+/// keep their syntax colours via per-line FNV-1a hashes while the next answer
+/// is computed asynchronously.
+public struct CodeBlockHighlightState {
+    public private(set) var lastRequest: CodeHighlighting.Request?
+    public private(set) var lastLanguage: String?
+    public private(set) var lastAnswer: HighlightedCode?
+    public private(set) var lastHighlighting: CodeHighlighting = .plain
+
+    public struct Plan {
+        public let request: CodeHighlighting.Request
+        public let unchanged: Bool
+        public let resolvedAnswer: HighlightedCode?
+        public let shouldFollow: Bool
+    }
+
+    public init() {}
+
+    public mutating func reset() {
+        lastRequest = nil
+        lastLanguage = nil
+        lastAnswer = nil
+        lastHighlighting = .plain
+    }
+
+    @MainActor
+    public mutating func prepare(
+        language: String?, text: String, streaming: Bool, highlighting: CodeHighlighting
+    ) -> Plan {
+        let info = language ?? ""
+        let request = CodeHighlighting.Request.block(code: text, info: info, streaming: streaming)
+        let kept = highlighting.kept(request)
+        let sameRequest = request == lastRequest && highlighting == lastHighlighting
+        if sameRequest && kept == lastAnswer {
+            return Plan(request: request, unchanged: true, resolvedAnswer: lastAnswer, shouldFollow: false)
+        }
+        let keepPrevious = lastLanguage == language && lastHighlighting == highlighting
+        let resolved = kept ?? (keepPrevious ? lastAnswer : nil)
+        let shouldFollow = !sameRequest ? (kept?.settled != true) : (kept?.settled != true && lastAnswer?.settled != true)
+        lastRequest = request
+        lastLanguage = language
+        lastHighlighting = highlighting
+        lastAnswer = resolved
+        return Plan(request: request, unchanged: false, resolvedAnswer: resolved, shouldFollow: shouldFollow)
+    }
+
+    public mutating func recordAnswer(_ answer: HighlightedCode?, for request: CodeHighlighting.Request) -> Bool {
+        guard lastRequest == request else { return false }
+        lastAnswer = answer
+        return true
+    }
+}

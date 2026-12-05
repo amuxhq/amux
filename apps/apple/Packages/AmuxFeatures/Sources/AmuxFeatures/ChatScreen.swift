@@ -611,39 +611,6 @@ struct FeedLanding: Hashable, Sendable {
     let state: String
 }
 
-struct FeedLandingView: View {
-    @Environment(\.design) private var design
-    let landing: FeedLanding
-
-    var body: some View {
-        VStack(alignment: .trailing, spacing: 6) {
-            PromptBubble(text: landing.text)
-            Text(landing.state)
-                .designFont(.caption, design)
-                .foregroundStyle(design.inkFaint.color)
-        }
-        .frame(maxWidth: .infinity, alignment: .trailing)
-        .padding(.bottom, RowGrid.prose)
-        .accessibilityElement(children: .combine)
-        .identified(landing.id, label: ChatWords.text(of: landing.text), value: landing.state)
-    }
-}
-
-struct FeedNoticeView: View {
-    @Environment(\.design) private var design
-    let notice: FeedNotice
-
-    var body: some View {
-        Text(notice.text)
-            .designFont(.detail, design)
-            .foregroundStyle(design.inkMuted.color)
-            .frame(maxWidth: .infinity, alignment: .center)
-            .multilineTextAlignment(.center)
-            .padding(.vertical, 18)
-            .identified(notice.id, label: notice.text, value: notice.value)
-    }
-}
-
 /// What stands at the bottom of a chat, one thing at a time: a card about
 /// the agent itself, the head ask docked where the composer was, a card
 /// saying why the agent cannot take a message, or the composer with the
@@ -879,36 +846,6 @@ public struct ChatStanding: View {
         case .stop: model.interrupt()
         case .resend: model.resendAnswer()
         case .discard: model.discardAnswer()
-        }
-    }
-}
-
-/// One row cell: it observes its own row, and the row below it for whether
-/// its rail runs on. Every row the feed hands over draws, placed as given.
-struct RowCellView: View {
-    let cell: RowCell
-    let model: ChatModel
-    /// Opens the chat of an agent this row's call started.
-    var openAgent: @MainActor (AgentKey) -> Void = { _ in }
-
-    var body: some View {
-        if let row = cell.row {
-            ChatRowView(
-                row: row, expanded: model.isExpanded(row.id),
-                rail: RailJoin.of(row, next: model.row(below: row.id)),
-                opened: model.opened(by: row),
-                groupState: row.group.flatMap(model.state(of:)),
-                toggle: { model.toggle(row.id) },
-                toggleRun: { if let run = row.run { model.toggleRun(run) } },
-                toggleGroup: { if let group = row.group { model.toggleGroup(group) } },
-                toggleTurn: { if let turn = row.foldedTurn { model.toggleTurn(turn, at: row.id) } },
-                openAgent: { openAgent($0) })
-            .environment(\.attachmentRevision, cell.attachmentRevision)
-            // A hosted cell sits under the window, not the screen, so what
-            // its attachments open with is handed in here.
-            .environment(\.attachmentAccess, AttachmentAccess(
-                bytes: model.bytes(of:), failed: model.fetchFailed(of:), open: model.open(attachment:),
-                openRound: model.open(round:)))
         }
     }
 }

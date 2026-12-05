@@ -1845,14 +1845,11 @@ fn code_is_coloured_by_the_shared_view() {
     let block = &block["Ok"];
     assert_eq!(block["settled"], json!(true));
     assert_eq!(block["lines"].as_array().unwrap().len(), 2);
-    assert_eq!(
-        block["lines"][0][0],
-        json!({"text": "fn", "kind": "Keyword"})
-    );
-    assert_eq!(
-        block["lines"][1][0],
-        json!({"text": "// done", "kind": "Comment"})
-    );
+    assert_eq!(block["hashes"].as_array().unwrap().len(), 2);
+    // Line 0 starts with `fn` (bytes 0..2, Keyword tag 1); line 1 is `// done` (bytes 0..7, Comment tag 6).
+    let line0 = block["lines"][0].as_array().unwrap();
+    assert_eq!(&line0[0..3], &[json!(0), json!(2), json!(1)]);
+    assert_eq!(block["lines"][1], json!([0, 7, 6]));
 
     let hunks = json!([
         {"start": {"old": 3, "new": 3}, "lines": [
@@ -1872,15 +1869,21 @@ fn code_is_coloured_by_the_shared_view() {
         4,
         "a line for each of the hunks' lines, hunk after hunk"
     );
-    let has = |line: usize, run: serde_json::Value| {
-        patch["lines"][line].as_array().unwrap().contains(&run)
+    let has = |line: usize, start: u64, end: u64, tag: u64| {
+        patch["lines"][line]
+            .as_array()
+            .unwrap()
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .any(|t| *t == [json!(start), json!(end), json!(tag)])
     };
     // The added line is read as the new file reads, outside the string the
-    // removed line opened.
-    assert!(has(1, json!({"text": "1", "kind": "Number"})), "{patch}");
+    // removed line opened (`1` at bytes 8..9, Number tag 3).
+    assert!(has(1, 8, 9, 3), "{patch}");
     // The string the first hunk leaves open does not reach the second,
-    // which is elsewhere in the file.
-    assert!(has(3, json!({"text": "2", "kind": "Number"})), "{patch}");
+    // which is elsewhere in the file (`2` at bytes 8..9, Number tag 3).
+    assert!(has(3, 8, 9, 3), "{patch}");
 }
 
 /// The request calls' strings in and out, on paths that need no grammar,
@@ -1894,10 +1897,7 @@ fn request_calls_take_and_return_their_strings() {
         streaming: true,
     });
     assert_eq!(plain["Ok"]["settled"], json!(true));
-    assert_eq!(
-        plain["Ok"]["lines"][0],
-        json!([{"text": "fn main() {}", "kind": "Plain"}])
-    );
+    assert_eq!(plain["Ok"]["lines"][0], json!([]));
     let broken = ask(json!({"HighlightPatch": {"path": "src/pair.py", "hunks": "{"}}));
     assert!(broken["Err"].is_string(), "{broken}");
     // SAFETY: a null request is answered, not read.

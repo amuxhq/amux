@@ -164,6 +164,30 @@ extension EnvironmentValues {
 }
 
 extension HighlightedCode {
+    /// 31-bit FNV-1a hash of a line's UTF-8 bytes, matching `ui_view::line_hash`.
+    public static func lineHash(_ line: String) -> UInt32 {
+        var h: UInt32 = 0x811c_9dc5
+        for b in line.utf8 {
+            h ^= UInt32(b)
+            h = h &* 0x0100_0193
+        }
+        return h & 0x7fff_ffff
+    }
+
+    public static func tokenKind(_ tag: UInt32) -> TokenKind {
+        switch tag {
+        case 1: .keyword
+        case 2: .string
+        case 3: .number
+        case 4: .type
+        case 5: .function
+        case 6: .comment
+        case 7: .inserted
+        case 8: .deleted
+        default: .plain
+        }
+    }
+
     /// The runs to draw for `lines`, the code's lines as they are now: each
     /// line this answer coloured while its text is still that line's text,
     /// and any other line plain. So an answer for an earlier text of the
@@ -173,11 +197,41 @@ extension HighlightedCode {
     /// flashing plain between them.
     public func runs(_ lines: [String]) -> [[CodeRun]] {
         lines.enumerated().map { index, line in
-            if index < self.lines.count,
-               self.lines[index].reduce(into: "", { $0 += $1.text }) == line {
-                return self.lines[index]
+            guard !line.isEmpty else { return [] }
+            guard index < self.lines.count, index < self.hashes.count,
+                  Self.lineHash(line) == self.hashes[index] else {
+                return Self.plain(line)
             }
-            return Self.plain(line)
+            let spans = self.lines[index]
+            guard !spans.isEmpty else { return Self.plain(line) }
+            let utf8 = line.utf8
+            let totalBytes = utf8.count
+            var out: [CodeRun] = []
+            out.reserveCapacity((spans.count / 3) * 2 + 1)
+            var cursor = utf8.startIndex
+            var offset = 0
+            var i = 0
+            while i + 2 < spans.count {
+                let start = Int(spans[i])
+                let end = Int(spans[i + 1])
+                let kind = Self.tokenKind(spans[i + 2])
+                i += 3
+                guard start >= offset, end > start, end <= totalBytes else { continue }
+                if start > offset {
+                    let sIdx = utf8.index(cursor, offsetBy: start - offset)
+                    out.append(CodeRun(text: String(line[cursor..<sIdx]), kind: .plain))
+                    cursor = sIdx
+                    offset = start
+                }
+                let eIdx = utf8.index(cursor, offsetBy: end - offset)
+                out.append(CodeRun(text: String(line[cursor..<eIdx]), kind: kind))
+                cursor = eIdx
+                offset = end
+            }
+            if offset < totalBytes {
+                out.append(CodeRun(text: String(line[cursor...]), kind: .plain))
+            }
+            return out
         }
     }
 

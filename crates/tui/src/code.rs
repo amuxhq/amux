@@ -52,12 +52,12 @@ pub(crate) fn draw_with(highlighter: Highlighter) {
 /// A line of code as styled runs.
 pub(crate) type Runs = Vec<(String, Style)>;
 
-/// Notes a result's state for the frame, and hands its lines on.
-fn noted(code: HighlightedCode) -> Vec<Vec<CodeRun>> {
+/// Notes a result's state for the frame, and expands its packed spans against `source`.
+fn noted(code: HighlightedCode, source: &[&str]) -> Vec<Vec<CodeRun>> {
     if !code.settled {
         UNSETTLED.with(|unsettled| unsettled.set(true));
     }
-    code.lines
+    code.runs(source)
 }
 
 /// A code block's lines as styled runs, and whether they are settled.
@@ -66,7 +66,8 @@ fn noted(code: HighlightedCode) -> Vec<Vec<CodeRun>> {
 pub(crate) fn block(code: &str, info: &str, streaming: bool, theme: Theme) -> (Vec<Runs>, bool) {
     let highlighted = ui_code::highlight_block(&highlighter(), code, info, streaming);
     let settled = highlighted.settled;
-    let lines = noted(highlighted)
+    let source: Vec<&str> = code.lines().collect();
+    let lines = noted(highlighted, &source)
         .into_iter()
         .map(|line| {
             line.into_iter()
@@ -84,7 +85,14 @@ pub(crate) fn block(code: &str, info: &str, streaming: bool, theme: Theme) -> (V
 /// line for each of its hunks' lines, hunk after hunk; see
 /// [`ui_code::highlight_patch`].
 pub(crate) fn patch(path: &str, hunks: &[PatchHunk]) -> Vec<Vec<CodeRun>> {
-    noted(ui_code::highlight_patch(&highlighter(), path, hunks))
+    let source: Vec<&str> = hunks
+        .iter()
+        .flat_map(|hunk| hunk.lines.iter().map(|line| line.text.as_str()))
+        .collect();
+    noted(
+        ui_code::highlight_patch(&highlighter(), path, hunks),
+        &source,
+    )
 }
 
 /// A diff line's runs in the line's style, each token in its colour.

@@ -161,18 +161,60 @@ private typealias Request = CodeHighlighting.Request
 /** Code's text as lines, as the shared view counts them. */
 internal fun codeLines(text: String): List<String> = text.split('\n')
 
+/** 31-bit FNV-1a hash of a line's UTF-8 bytes, matching `ui_view::line_hash`. */
+internal fun lineHash(line: String): Int {
+    var h = 0x811c9dc5.toInt()
+    for (b in line.encodeToByteArray()) {
+        h = (h xor (b.toInt() and 0xff)) * 0x01000193
+    }
+    return h and 0x7fffffff
+}
+
+internal fun tokenKindFromTag(tag: Int): TokenKind = when (tag) {
+    1 -> TokenKind.Keyword
+    2 -> TokenKind.String
+    3 -> TokenKind.Number
+    4 -> TokenKind.Type
+    5 -> TokenKind.Function
+    6 -> TokenKind.Comment
+    7 -> TokenKind.Inserted
+    8 -> TokenKind.Deleted
+    else -> TokenKind.Plain
+}
+
 /**
  * Each of [lines] as runs: the answer's own where its line reads the same,
  * else the line plain, so an answer for code that has moved on since never
  * draws the wrong words.
  */
 internal fun HighlightedCode?.runsFor(lines: List<String>): List<List<CodeRun>> = lines.mapIndexed { index, line ->
-    val answered = this?.lines?.getOrNull(index)
-    if (answered != null && answered.joinToString("") { it.text } == line) {
-        answered
-    } else {
-        plainRuns(line)
+    if (line.isEmpty()) return@mapIndexed emptyList()
+    val spans = this?.lines?.getOrNull(index)
+    val expectedHash = this?.hashes?.getOrNull(index)
+    if (spans == null || expectedHash == null || expectedHash != lineHash(line) || spans.isEmpty()) {
+        return@mapIndexed plainRuns(line)
     }
+    val bytes = line.encodeToByteArray()
+    val total = bytes.size
+    val out = ArrayList<CodeRun>((spans.size / 3) * 2 + 1)
+    var cursor = 0
+    var i = 0
+    while (i + 2 < spans.size) {
+        val start = spans[i]
+        val end = spans[i + 1]
+        val kind = tokenKindFromTag(spans[i + 2])
+        i += 3
+        if (start < cursor || end <= start || end > total) continue
+        if (start > cursor) {
+            out.add(CodeRun(text = bytes.decodeToString(cursor, start), kind = TokenKind.Plain))
+        }
+        out.add(CodeRun(text = bytes.decodeToString(start, end), kind = kind))
+        cursor = end
+    }
+    if (cursor < total) {
+        out.add(CodeRun(text = bytes.decodeToString(cursor, total), kind = TokenKind.Plain))
+    }
+    out
 }
 
 private fun plainRuns(line: String): List<CodeRun> =

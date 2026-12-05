@@ -24,7 +24,7 @@ use std::time::Instant;
 /// [`HeldJobs`], whose background work it runs when it chooses.
 pub use highlight::{HeldJobs, Highlighter};
 use highlight::{Highlighted, Language};
-use ui_view::{CodeRun, HighlightedCode, LineKind, PatchHunk, PatchLine, TokenKind};
+use ui_view::{HighlightedCode, LineKind, PatchHunk, PatchLine, TokenKind, line_hash};
 
 /// A fenced code block, its language from the fence's info string (its
 /// first word, through the alias table agents' words need: `zsh` is
@@ -64,6 +64,7 @@ pub fn highlight_patch(
 ) -> HighlightedCode {
     let mut out = HighlightedCode {
         lines: Vec::new(),
+        hashes: Vec::new(),
         settled: true,
     };
     // A file without an extension is read by a `#!` on the patch's first
@@ -75,11 +76,17 @@ pub fn highlight_patch(
         let code = match language {
             Some(language) => fragment(highlighter, language, &hunk.lines),
             None => HighlightedCode {
-                lines: hunk.lines.iter().map(|line| plain(&line.text)).collect(),
+                lines: vec![Vec::new(); hunk.lines.len()],
+                hashes: hunk
+                    .lines
+                    .iter()
+                    .map(|line| line_hash(&line.text))
+                    .collect(),
                 settled: true,
             },
         };
         out.lines.extend(code.lines);
+        out.hashes.extend(code.hashes);
         out.settled &= code.settled;
     }
     out
@@ -98,8 +105,16 @@ fn block(
         Some(now) => highlighter.highlight_streaming(code, language, now),
         None => highlighter.highlight(code, language),
     };
+    let mut lines = Vec::with_capacity(highlighted.lines.len());
+    let mut hashes = Vec::with_capacity(highlighted.lines.len());
+    for line in highlighted.lines.iter() {
+        let (spans, hash) = pack_runs(line);
+        lines.push(spans);
+        hashes.push(hash);
+    }
     HighlightedCode {
-        lines: highlighted.lines.iter().map(|line| runs(line)).collect(),
+        lines,
+        hashes,
         settled: highlighted.settled,
     }
 }
@@ -109,7 +124,8 @@ fn block(
 /// own, the context taking the new side's colours.
 fn fragment(highlighter: &Highlighter, language: Language, lines: &[PatchLine]) -> HighlightedCode {
     let mut out = HighlightedCode {
-        lines: lines.iter().map(|line| plain(&line.text)).collect(),
+        lines: vec![Vec::new(); lines.len()],
+        hashes: lines.iter().map(|line| line_hash(&line.text)).collect(),
         settled: true,
     };
     // The old side colours only its removed lines: the context it shares
@@ -141,30 +157,37 @@ fn fragment(highlighter: &Highlighter, language: Language, lines: &[PatchLine]) 
         out.settled &= settled;
         for ((at, line), runs_of) in side.iter().zip(coloured.iter()) {
             if only.is_none_or(|only| line.kind == only) {
-                out.lines[*at] = runs(runs_of);
+                let (spans, hash) = pack_runs(runs_of);
+                out.lines[*at] = spans;
+                out.hashes[*at] = hash;
             }
         }
     }
     out
 }
 
-fn runs(line: &[highlight::Run]) -> Vec<CodeRun> {
-    line.iter()
-        .map(|run| CodeRun {
-            text: run.text.clone(),
-            kind: token_kind(run.kind),
-        })
-        .collect()
-}
-
-fn plain(text: &str) -> Vec<CodeRun> {
-    if text.is_empty() {
-        return Vec::new();
+/// Packs non-plain runs into `(start, end, kind_tag)` UTF-8 byte triples and
+/// computes the line's 31-bit FNV-1a hash in a single pass without cloning text.
+fn pack_runs(line: &[highlight::Run]) -> (Vec<u32>, u32) {
+    let mut spans = Vec::new();
+    let mut offset: u32 = 0;
+    let mut hash: u32 = 0x811c_9dc5;
+    for run in line {
+        for &b in run.text.as_bytes() {
+            hash ^= u32::from(b);
+            hash = hash.wrapping_mul(0x0100_0193);
+        }
+        let len = run.text.len() as u32;
+        let end = offset + len;
+        let kind = token_kind(run.kind);
+        if kind != TokenKind::Plain && len > 0 {
+            spans.push(offset);
+            spans.push(end);
+            spans.push(kind.tag());
+        }
+        offset = end;
     }
-    vec![CodeRun {
-        text: text.to_owned(),
-        kind: TokenKind::Plain,
-    }]
+    (spans, hash & 0x7fff_ffff)
 }
 
 fn token_kind(kind: highlight::TokenKind) -> TokenKind {
@@ -185,19 +208,21 @@ fn token_kind(kind: highlight::TokenKind) -> TokenKind {
 mod tests {
     use super::*;
 
-    fn kinds(code: &HighlightedCode) -> Vec<Vec<(&str, TokenKind)>> {
-        code.lines
-            .iter()
-            .map(|line| {
-                line.iter()
-                    .map(|run| (run.text.as_str(), run.kind))
-                    .collect()
-            })
+    fn kinds(code: &HighlightedCode, source: &[&str]) -> Vec<Vec<(String, TokenKind)>> {
+        code.runs(source)
+            .into_iter()
+            .map(|line| line.into_iter().map(|run| (run.text, run.kind)).collect())
             .collect()
     }
 
-    fn has(code: &HighlightedCode, line: usize, text: &str, kind: TokenKind) -> bool {
-        code.lines[line]
+    fn has(
+        code: &HighlightedCode,
+        source: &[&str],
+        line: usize,
+        text: &str,
+        kind: TokenKind,
+    ) -> bool {
+        code.runs(source)[line]
             .iter()
             .any(|run| run.text == text && run.kind == kind)
     }
@@ -206,16 +231,17 @@ mod tests {
     fn a_block_draws_plain_and_unsettled_until_its_grammar_is_built() {
         let queue = HeldJobs::default();
         let highlighter = queue.highlighter();
+        let src = ["fn main() {}"];
         let first = block(&highlighter, "fn main() {}\n", "rust", None);
         assert!(!first.settled);
         assert_eq!(
-            kinds(&first),
-            vec![vec![("fn main() {}", TokenKind::Plain)]]
+            kinds(&first, &src),
+            vec![vec![("fn main() {}".into(), TokenKind::Plain)]]
         );
         queue.run();
         let ready = block(&highlighter, "fn main() {}\n", "rust", None);
         assert!(ready.settled);
-        assert!(has(&ready, 0, "fn", TokenKind::Keyword));
+        assert!(has(&ready, &src, 0, "fn", TokenKind::Keyword));
     }
 
     #[test]
@@ -224,15 +250,18 @@ mod tests {
         let highlighter = queue.highlighter();
         let plain = block(&highlighter, "puts 1\n", "ruby", None);
         assert!(plain.settled);
-        assert_eq!(kinds(&plain), vec![vec![("puts 1", TokenKind::Plain)]]);
+        assert_eq!(
+            kinds(&plain, &["puts 1"]),
+            vec![vec![("puts 1".into(), TokenKind::Plain)]]
+        );
         let diff = block(&highlighter, "-a\n+b\n c\n", "diff", Some(Instant::now()));
         assert!(diff.settled);
         assert_eq!(
-            kinds(&diff),
+            kinds(&diff, &["-a", "+b", " c"]),
             vec![
-                vec![("-a", TokenKind::Deleted)],
-                vec![("+b", TokenKind::Inserted)],
-                vec![(" c", TokenKind::Plain)],
+                vec![("-a".into(), TokenKind::Deleted)],
+                vec![("+b".into(), TokenKind::Inserted)],
+                vec![(" c".into(), TokenKind::Plain)],
             ]
         );
     }
@@ -243,14 +272,18 @@ mod tests {
         let highlighter = queue.highlighter();
         highlighter.prepare(Language::Rust);
         let now = Instant::now();
+        let src = ["let a = 1;", "let"];
         let first = block(&highlighter, "let a = 1;\nlet", "rust", Some(now));
         assert!(!first.settled, "a pass over the first line is under way");
-        assert!(!has(&first, 0, "let", TokenKind::Keyword));
+        assert!(!has(&first, &src, 0, "let", TokenKind::Keyword));
         queue.run();
         let passed = block(&highlighter, "let a = 1;\nlet", "rust", Some(now));
         assert!(passed.settled);
-        assert!(has(&passed, 0, "let", TokenKind::Keyword));
-        assert_eq!(kinds(&passed)[1], vec![("let", TokenKind::Plain)]);
+        assert!(has(&passed, &src, 0, "let", TokenKind::Keyword));
+        assert_eq!(
+            kinds(&passed, &src)[1],
+            vec![("let".into(), TokenKind::Plain)]
+        );
     }
 
     fn line(kind: LineKind, text: &str) -> PatchLine {
@@ -263,6 +296,13 @@ mod tests {
 
     fn hunk(lines: Vec<PatchLine>) -> PatchHunk {
         PatchHunk { start: None, lines }
+    }
+
+    fn patch_sources(hunks: &[PatchHunk]) -> Vec<&str> {
+        hunks
+            .iter()
+            .flat_map(|h| h.lines.iter().map(|l| l.text.as_str()))
+            .collect()
     }
 
     #[test]
@@ -278,20 +318,22 @@ mod tests {
             line(LineKind::Added, "    n = 1"),
             line(LineKind::Removed, "    \"\"\""),
         ];
-        let code = highlight_patch(&highlighter, "src/f.py", &[hunk(lines)]);
+        let hunks = [hunk(lines)];
+        let src = patch_sources(&hunks);
+        let code = highlight_patch(&highlighter, "src/f.py", &hunks);
         assert!(code.settled);
         assert_eq!(code.lines.len(), 4);
-        assert!(has(&code, 0, "def", TokenKind::Keyword));
-        assert!(has(&code, 1, "\"\"\"", TokenKind::String));
-        assert!(has(&code, 2, "1", TokenKind::Number));
-        assert!(has(&code, 3, "    \"\"\"", TokenKind::String));
+        assert!(has(&code, &src, 0, "def", TokenKind::Keyword));
+        assert!(has(&code, &src, 1, "\"\"\"", TokenKind::String));
+        assert!(has(&code, &src, 2, "1", TokenKind::Number));
+        assert!(has(&code, &src, 3, "    \"\"\"", TokenKind::String));
         let interleaved = block(
             &highlighter,
             "def f():\n    s = \"\"\"\n    n = 1\n    \"\"\"\n",
             "python",
             None,
         );
-        assert!(!has(&interleaved, 2, "1", TokenKind::Number));
+        assert!(!has(&interleaved, &src, 2, "1", TokenKind::Number));
     }
 
     #[test]
@@ -300,14 +342,15 @@ mod tests {
         let highlighter = queue.highlighter();
         highlighter.prepare(Language::Python);
         let hunks = [hunk(vec![line(LineKind::Added, "def b(): pass")])];
+        let src = patch_sources(&hunks);
         let code = highlight_patch(&highlighter, "b.py", &hunks);
         assert!(code.settled);
-        assert!(has(&code, 0, "def", TokenKind::Keyword));
+        assert!(has(&code, &src, 0, "def", TokenKind::Keyword));
         let plain = highlight_patch(&highlighter, "notes.txt", &hunks);
         assert!(plain.settled);
         assert_eq!(
-            kinds(&plain),
-            vec![vec![("def b(): pass", TokenKind::Plain)]]
+            kinds(&plain, &src),
+            vec![vec![("def b(): pass".into(), TokenKind::Plain)]]
         );
     }
 
@@ -326,19 +369,21 @@ mod tests {
             ]),
             hunk(vec![line(LineKind::Added, "fn far() {}")]),
         ];
+        let src = patch_sources(&hunks);
         let code = highlight_patch(&highlighter, "src/lib.rs", &hunks);
         assert!(code.settled);
         assert_eq!(code.lines.len(), 3, "one result line for each patch line");
-        assert!(has(&code, 1, "/* opened here", TokenKind::Comment));
+        assert!(has(&code, &src, 1, "/* opened here", TokenKind::Comment));
         assert!(
-            has(&code, 2, "fn", TokenKind::Keyword),
+            has(&code, &src, 2, "fn", TokenKind::Keyword),
             "{:?}",
-            kinds(&code)
+            kinds(&code, &src)
         );
         // Read as one fragment, the second hunk would be inside the comment.
         let joined = [hunk(hunks.iter().flat_map(|h| h.lines.clone()).collect())];
+        let joined_src = patch_sources(&joined);
         let joined = highlight_patch(&highlighter, "src/lib.rs", &joined);
-        assert!(!has(&joined, 2, "fn", TokenKind::Keyword));
+        assert!(!has(&joined, &joined_src, 2, "fn", TokenKind::Keyword));
     }
 
     /// A script without an extension is read by the `#!` its patch starts
@@ -352,12 +397,13 @@ mod tests {
             hunk(vec![line(LineKind::Context, "#!/usr/bin/env python3")]),
             hunk(vec![line(LineKind::Added, "def far(): pass")]),
         ];
+        let src = patch_sources(&hunks);
         let code = highlight_patch(&highlighter, "bin/tool", &hunks);
         assert!(code.settled);
         assert!(
-            has(&code, 1, "def", TokenKind::Keyword),
+            has(&code, &src, 1, "def", TokenKind::Keyword),
             "{:?}",
-            kinds(&code)
+            kinds(&code, &src)
         );
     }
 
@@ -365,15 +411,13 @@ mod tests {
     fn an_edit_whose_grammar_is_building_is_unsettled() {
         let queue = HeldJobs::default();
         let highlighter = queue.highlighter();
-        let code = highlight_patch(
-            &highlighter,
-            "main.go",
-            &[hunk(vec![line(LineKind::Added, "func main() {}")])],
-        );
+        let hunks = [hunk(vec![line(LineKind::Added, "func main() {}")])];
+        let src = patch_sources(&hunks);
+        let code = highlight_patch(&highlighter, "main.go", &hunks);
         assert!(!code.settled);
         assert_eq!(
-            kinds(&code),
-            vec![vec![("func main() {}", TokenKind::Plain)]]
+            kinds(&code, &src),
+            vec![vec![("func main() {}".into(), TokenKind::Plain)]]
         );
     }
 }

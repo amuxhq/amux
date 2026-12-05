@@ -47,7 +47,7 @@ pub use ask_draft::{
 pub use attachments::PLACEHOLDER;
 pub use attachments::sent_review;
 pub use changed_words::*;
-pub use code::{CodeRun, HighlightedCode, LineKind, TokenKind};
+pub use code::{CodeRun, HighlightedCode, LineKind, TokenKind, line_hash};
 pub use composer::{
     CONTEXT_NEAR_FULL_PERCENT, CommandMatch, ComposerView, ContextView, Lands, PASTE_CHARS,
     PASTE_LINES, QueuedRow, RefusedPrompt, SentPrompt, SignInView, Underway, Untaken,

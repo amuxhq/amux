@@ -27,7 +27,8 @@ class CodeHighlightingTest {
 
     private val block = CodeHighlighting.Request.Block(code = "let x", info = "rust", streaming = false)
     private val coloured = HighlightedCode(
-        lines = listOf(listOf(CodeRun("let", TokenKind.Keyword), CodeRun(" x", TokenKind.Plain))),
+        lines = listOf(listOf(0, 3, 1)),
+        hashes = listOf(lineHash("let x")),
         settled = true,
     )
 
@@ -64,7 +65,7 @@ class CodeHighlightingTest {
     @Test
     fun aLineTheAnswerDoesNotMatchIsDrawnPlain() {
         val runs = coloured.runsFor(listOf("let x", "let y"))
-        assertEquals(coloured.lines[0], runs[0])
+        assertEquals(listOf(CodeRun("let", TokenKind.Keyword), CodeRun(" x", TokenKind.Plain)), runs[0])
         assertEquals(listOf(CodeRun("let y", TokenKind.Plain)), runs[1])
         assertEquals(listOf(emptyList<CodeRun>()), null.runsFor(listOf("")))
     }
@@ -102,7 +103,11 @@ class CodeHighlightingTest {
     fun aBlockThatMovesOnKeepsItsColoursUntilTheNewTextIsAnswered() {
         val first = CodeHighlighting.Request.Block(code = "let x", info = "rust", streaming = true)
         val second = CodeHighlighting.Request.Block(code = "let x\nlet", info = "rust", streaming = true)
-        val grown = HighlightedCode(lines = coloured.lines + listOf(listOf(CodeRun("let", TokenKind.Keyword))), settled = true)
+        val grown = HighlightedCode(
+            lines = coloured.lines + listOf(listOf(0, 3, 1)),
+            hashes = coloured.hashes + listOf(lineHash("let")),
+            settled = true,
+        )
         val answered = CountDownLatch(1)
         val highlighting = CodeHighlighting { request ->
             if (request == second) {

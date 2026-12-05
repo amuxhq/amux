@@ -910,25 +910,11 @@ public final class ChatModel {
     /// Initializes or restores the shared Rust reducer state for `card`.
     public func askTransition(for card: AskCard, preselectRecommended: Bool = false) -> AskTransition {
         let kept = askDraft(onAsk: card.key)
-        if let transition = Bridge.request(
-            .askInit(spec: card.spec, kept: kept, preselectRecommended: preselectRecommended),
-            as: AskTransition.self
-        ).answer {
-            keep(transition.draft, onAsk: card.key)
-            askLastTransition = transition
-            return transition
-        }
-        if let last = askLastTransition, last.draft.askKey == card.key {
-            return AskTransition(draft: last.draft, view: last.view, submit: nil)
-        }
-        let fallbackDraft = kept ?? AskDraft(
-            askKey: card.key, mode: .normal, note: "", reply: "", planAutoAccept: false,
-            grantForSession: false, linkOpened: false, step: 0, reviewing: false, questions: [],
-            formValues: [], formTouched: [], formSubmitAttempted: false)
-        let emptyView = AskViewState(
-            mode: fallbackDraft.mode, canSendReply: false, access: nil, denyNote: nil, form: nil,
-            link: nil, permission: nil, plan: nil, questions: nil)
-        return AskTransition(draft: fallbackDraft, view: emptyView, submit: nil)
+        let transition = Bridge.askInit(
+            spec: card.spec, kept: kept, preselectRecommended: preselectRecommended)
+        keep(transition.draft, onAsk: card.key)
+        askLastTransition = transition
+        return transition
     }
 
     /// Runs one `AskEvent` through Rust's shared reducer, saves the resulting
@@ -939,11 +925,7 @@ public final class ChatModel {
         } else {
             askTransition(for: card)
         }
-        guard let transition = Bridge.request(
-            .askReduce(spec: card.spec, draft: base.draft, event: event), as: AskTransition.self
-        ).answer else {
-            return AskTransition(draft: base.draft, view: base.view, submit: nil)
-        }
+        let transition = Bridge.askReduce(spec: card.spec, draft: base.draft, event: event)
         keep(transition.draft, onAsk: card.key)
         askLastTransition = transition
         if let intent = transition.submit {
@@ -1155,7 +1137,7 @@ public final class ChatModel {
     public var slashMatches: [CommandMatch] {
         guard let commands = settings?.commands, !commands.isEmpty,
               draft.contains(where: { $0 == "/" || $0 == "$" }) else { return [] }
-        return Array((Bridge.request(.commandMatches(commands: commands, draft: draft), as: [CommandMatch].self).answer ?? []).prefix(Self.slashRows))
+        return Array(Bridge.commandMatches(commands: commands, draft: draft).prefix(Self.slashRows))
     }
 
     /// Puts a picked command in the draft as the agent reads one.
@@ -1191,7 +1173,7 @@ public final class ChatModel {
         let old = Array(draft)
         let edit = caret.flatMap { DraftEdit(endingAt: $0, from: old, to: new) } ?? DraftEdit(from: old, to: new)
         var inserted = Array(new[edit.start..<edit.insertedEnd])
-        guard Bridge.request(.pastesAsAttachment(String(inserted)), as: Bool.self).answer ?? false else {
+        guard Bridge.pastesAsAttachment(String(inserted)) else {
             editing = edit
             draft = String(new)
             return
@@ -1684,8 +1666,8 @@ private final class Unopened: ChatSource, @unchecked Sendable {
 
     func opening() -> ChatDelta {
         ChatDelta(
-            chat: 0, rows: [], agents: nil, ask: nil, frame: nil, keptDraft: nil, keys: nil, overview: nil,
-            review: nil, settings: nil)
+            chat: 0, keys: nil, rows: [], frame: nil, ask: nil, overview: nil, settings: nil,
+            agents: nil, review: nil, keptDraft: nil)
     }
     func follow(_ following: Bool) {}
     func rows(for keys: [String]) -> [Row] { [] }

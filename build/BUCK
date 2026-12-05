@@ -8,6 +8,13 @@ export_file(
     visibility = ["PUBLIC"],
 )
 
+# Shared UniFFI binding configuration for Swift and Kotlin codegen.
+export_file(
+    name = "uniffi.toml",
+    src = "uniffi.toml",
+    visibility = ["PUBLIC"],
+)
+
 # protoc for `//crates/wire:protobuf`: the release protoc-bin-vendored
 # (Cargo's codegen) carries, 31.1, from protobuf's own releases, with its
 # include/ of well-known types.

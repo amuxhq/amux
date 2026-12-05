@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.wire.ByteKey
+
 import sh.amux.design.backdrop
 import sh.amux.design.ThumbTarget
 import androidx.compose.foundation.layout.heightIn
@@ -62,13 +64,13 @@ import sh.amux.design.AmuxHairline
 import sh.amux.design.AmuxPanel
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
-import sh.amux.values.AgentNameProblem
-import sh.amux.values.Directory
-import sh.amux.values.HostGroup
-import sh.amux.values.HostProvider
-import sh.amux.values.HostView
-import sh.amux.values.NewAgentPick
-import sh.amux.values.SettingsView
+import sh.amux.wire.AgentNameProblem
+import sh.amux.appvalues.Directory
+import sh.amux.uiview.HostGroup
+import sh.amux.appvalues.HostProvider
+import sh.amux.appvalues.HostView
+import sh.amux.uiview.NewAgentPick
+import sh.amux.uiview.SettingsView
 import sh.amux.words.ChatWords
 import sh.amux.words.PlaceNames
 
@@ -142,7 +144,7 @@ enum class NewAgentOfferUi {
 @Immutable
 data class NewAgentScreenState(
     val hosts: List<HostView> = emptyList(),
-    val selectedHostId: List<Int>? = null,
+    val selectedHostId: ByteKey? = null,
     /** The chosen agent's id; null while the host lists none. */
     val provider: String? = null,
     /** The agents the chosen host offers, named as it names them. */
@@ -202,7 +204,7 @@ data class NewAgentScreenState(
 /** Pure actions emitted by [NewAgentScreen]. */
 sealed interface NewAgentAction {
     data object Back : NewAgentAction
-    data class SelectHost(val hostId: List<Int>) : NewAgentAction
+    data class SelectHost(val hostId: ByteKey) : NewAgentAction
     data class SelectProvider(val provider: String) : NewAgentAction
     data class SetBrowsing(val open: Boolean) : NewAgentAction
     data class ChooseDirectory(val path: String) : NewAgentAction
@@ -1238,8 +1240,8 @@ private fun DirectorySection(
 @Composable
 private fun HostPickerSheetContent(
     hosts: List<HostView>,
-    selectedHostId: List<Int>?,
-    onSelect: (List<Int>) -> Unit,
+    selectedHostId: ByteKey?,
+    onSelect: (ByteKey) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val colors = AmuxTheme.colors
@@ -1343,15 +1345,15 @@ private fun PickerSheetHeader(
 
 @Composable
 private fun hostPickerSubtitle(host: HostView): String = when (host.group) {
-    HostGroup.Away -> stringResource(R.string.new_agent_host_away)
-    HostGroup.Connecting -> stringResource(R.string.new_agent_host_connecting)
-    HostGroup.Offline -> stringResource(R.string.new_agent_host_offline)
-    HostGroup.ThisDevice, HostGroup.Local, HostGroup.Direct, HostGroup.Ssh, HostGroup.Relayed, HostGroup.Online -> {
+    HostGroup.AWAY -> stringResource(R.string.new_agent_host_away)
+    HostGroup.CONNECTING -> stringResource(R.string.new_agent_host_connecting)
+    HostGroup.OFFLINE -> stringResource(R.string.new_agent_host_offline)
+    HostGroup.THIS_DEVICE, HostGroup.LOCAL, HostGroup.DIRECT, HostGroup.SSH, HostGroup.RELAYED, HostGroup.ONLINE -> {
         val route = when (host.group) {
-            HostGroup.Local -> stringResource(R.string.new_agent_host_local)
-            HostGroup.Direct -> stringResource(R.string.new_agent_host_direct)
-            HostGroup.Ssh -> stringResource(R.string.new_agent_host_ssh)
-            HostGroup.Relayed -> stringResource(R.string.new_agent_host_relayed)
+            HostGroup.LOCAL -> stringResource(R.string.new_agent_host_local)
+            HostGroup.DIRECT -> stringResource(R.string.new_agent_host_direct)
+            HostGroup.SSH -> stringResource(R.string.new_agent_host_ssh)
+            HostGroup.RELAYED -> stringResource(R.string.new_agent_host_relayed)
             else -> null
         }
         listOfNotNull(host.platform?.label, route).joinToString(" · ")

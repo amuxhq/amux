@@ -969,7 +969,7 @@ private struct RenameCard: View {
     private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
     /// Why the host would refuse the name, said while it is typed.
     private var problem: AgentNameProblem? {
-        Bridge.request(.agentNameProblem(trimmed), as: AgentNameProblem?.self).answer ?? nil
+        Bridge.agentNameProblem(trimmed)
     }
 
     var body: some View {

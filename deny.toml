@@ -15,6 +15,9 @@ ignore = [
     # Unmaintained, with no known flaw. fontdue reads the fonts the test
     # screenshot renderer ships with; nothing shipped renders a font.
     { id = "RUSTSEC-2026-0192", reason = "ttf-parser reads only the test renderer's own fonts" },
+    # Build-time only: basic-toml is pulled transitively by askama_derive inside
+    # the host-only uniffi_bindgen CLI tool and never enters any shipped binary.
+    { id = "RUSTSEC-2026-0374", reason = "basic-toml is only inside host-only build-time uniffi-bindgen" },
 ]
 
 [licenses]

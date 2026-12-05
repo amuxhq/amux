@@ -1,13 +1,13 @@
 package sh.amux.core.runtime
 
-import sh.amux.values.CallPhase
-import sh.amux.values.Draft
-import sh.amux.values.DraftAttachment
-import sh.amux.values.DraftPart
-import sh.amux.values.Row
-import sh.amux.values.RowKind
-import sh.amux.values.Segment
-import sh.amux.values.ProsePart
+import sh.amux.uiview.CallPhase
+import sh.amux.appvalues.Draft
+import sh.amux.appvalues.DraftAttachment
+import sh.amux.appvalues.DraftPart
+import sh.amux.uiview.Row
+import sh.amux.uiview.RowKind
+import sh.amux.uiview.Segment
+import sh.amux.uiview.ProsePart
 
 /**
  * A photo or file the person picked, ready for [ChatModel.attach].
@@ -279,17 +279,17 @@ fun positionedDraftOf(
  * stays ahead of them, while pastes keep their place wherever they are.
  */
 fun Draft.positionedAttachments(): List<PositionedAttachment> {
-    val lastTextIndex = parts.indexOfLast { it is DraftPart.Text && it.value.isNotEmpty() }
+    val lastTextIndex = parts.indexOfLast { it is DraftPart.Text && it.v1.isNotEmpty() }
     var cursor = 0
     return buildList {
         parts.forEachIndexed { index, part ->
             when (part) {
-                is DraftPart.Text -> cursor += part.value.length
+                is DraftPart.Text -> cursor += part.v1.length
                 is DraftPart.Attachment -> {
                     // A paste keeps its place even after every word, so
                     // words typed later go after it as they did before.
-                    val offset = if (index < lastTextIndex || part.value is DraftAttachment.Text) cursor else null
-                    add(PositionedAttachment(part.value, offset = offset))
+                    val offset = if (index < lastTextIndex || part.v1 is DraftAttachment.Text) cursor else null
+                    add(PositionedAttachment(part.v1, offset = offset))
                 }
             }
         }
@@ -303,18 +303,18 @@ fun Draft.positionedAttachments(): List<PositionedAttachment> {
 val Draft.text: String
     get() = parts.joinToString(separator = "") { part ->
         when (part) {
-            is DraftPart.Text -> part.value
+            is DraftPart.Text -> part.v1
             is DraftPart.Attachment -> "\uFFFC"
         }
     }
 
 /** The words alone, as they return to the composer field. */
 val Draft.words: String
-    get() = parts.mapNotNull { (it as? DraftPart.Text)?.value }.joinToString(separator = "")
+    get() = parts.mapNotNull { (it as? DraftPart.Text)?.v1 }.joinToString(separator = "")
 
 /** The draft's attachments in order. */
 val Draft.attachments: List<DraftAttachment>
-    get() = parts.mapNotNull { (it as? DraftPart.Attachment)?.value }
+    get() = parts.mapNotNull { (it as? DraftPart.Attachment)?.v1 }
 
 /**
  * Inside a run of tool steps, thinking, retry notices, and hidden items
@@ -341,7 +341,7 @@ val RowKind.inFlight: Boolean
             is RowKind.Subagent -> state
             else -> null
         }
-        return phase == CallPhase.Pending || phase == CallPhase.Running
+        return phase == CallPhase.PENDING || phase == CallPhase.RUNNING
     }
 
 /** Whether a row shows an attachment whose bytes it may be waiting on. */

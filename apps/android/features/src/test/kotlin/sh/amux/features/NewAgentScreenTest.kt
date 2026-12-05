@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.wire.ByteKey
+
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
@@ -21,23 +23,23 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
-import sh.amux.values.AgentNameProblem
-import sh.amux.values.Changeability
-import sh.amux.values.Directory
-import sh.amux.values.EffortChoice
+import sh.amux.wire.AgentNameProblem
+import sh.amux.uiview.Changeability
+import sh.amux.appvalues.Directory
+import sh.amux.uiview.EffortChoice
 import sh.amux.testsupport.standInGroup
-import sh.amux.values.HostView
-import sh.amux.values.ModeChoice
-import sh.amux.values.ModelChoice
-import sh.amux.values.NewAgentPick
-import sh.amux.values.Offline
-import sh.amux.values.PermissionChoice
-import sh.amux.values.Platform
-import sh.amux.values.Reach
-import sh.amux.values.RouteKind
-import sh.amux.values.SettingsView
+import sh.amux.appvalues.HostView
+import sh.amux.uiview.ModeChoice
+import sh.amux.uiview.ModelChoice
+import sh.amux.uiview.NewAgentPick
+import sh.amux.uiview.Offline
+import sh.amux.uiview.PermissionChoice
+import sh.amux.wire.Platform
+import sh.amux.uiview.Reach
+import sh.amux.wire.RouteKind
+import sh.amux.uiview.SettingsView
 import sh.amux.testsupport.FixtureProviders
-import sh.amux.values.HostProvider
+import sh.amux.appvalues.HostProvider
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w412dp-h915dp-xxhdpi")
@@ -48,14 +50,14 @@ class NewAgentScreenTest {
     private fun host(
         index: Int,
         name: String,
-        reach: Reach = Reach.Online(RouteKind.Direct),
+        reach: Reach = Reach.Online(RouteKind.DIRECT),
         providers: List<HostProvider> = listOf(
             FixtureProviders.claude(true),
             FixtureProviders.codex(true),
         ),
     ): HostView = HostView(
-        hostId = List(16) { index },
-        link = 0L,
+        hostId = ByteKey(ByteArray(16) { index.toByte() }),
+        link = 0uL,
         name = name,
         local = false,
         trusted = true,
@@ -67,7 +69,7 @@ class NewAgentScreenTest {
         pairingOpen = false,
         current = true,
         providers = providers,
-        platform = Platform.Macos,
+        platform = Platform.MACOS,
     )
 
     private val sampleSettings = SettingsView(
@@ -149,7 +151,7 @@ class NewAgentScreenTest {
     fun switchesHostProviderAndPickersAndSubmitsWhenReady() {
         val desk = host(1, "desk")
         val studio = host(2, "studio")
-        val offline = host(3, "mini", reach = Reach.Offline(Offline.Plain))
+        val offline = host(3, "mini", reach = Reach.Offline(Offline.PLAIN))
         val actions = mutableListOf<NewAgentAction>()
 
         composeRule.setContent {
@@ -285,7 +287,7 @@ class NewAgentScreenTest {
                             listing = NewAgentListingUi.Ready,
                             directory = "/Users/ada/source/amux",
                             name = "Invalid Name",
-                            nameProblem = AgentNameProblem.Characters,
+                            nameProblem = AgentNameProblem.CHARACTERS,
                             failure = "The computer refused that name.",
                         ),
                         onAction = {},

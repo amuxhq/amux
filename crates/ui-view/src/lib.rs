@@ -10,6 +10,8 @@
 //! rows that draw, folded by turn, each placed in its run; a finished
 //! turn's line is the one row that is no item.
 
+uniffi::setup_scaffolding!("amux_ui_view");
+
 mod ask;
 mod ask_draft;
 mod changed_words;

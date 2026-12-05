@@ -1,21 +1,34 @@
-load("//build:android.bzl", "LINUX_EXEC", "LINUX_WORKERS", "PLATFORM", "amux_jvm_library")
-load("//build:rust.bzl", "amux_files")
+load("//build:android.bzl", "amux_jvm_library", "amux_uniffi_kotlin_bindings")
 
-# Values.kt, generated from the Rust definitions of the values the bridge
-# carries (crates/ios-tools' kotlin_types.rs), so it can't drift from them.
-genrule(
-    name = "Values.kt",
-    out = "Values.kt",
-    cmd = "$(exe //crates/ios-tools:ios-tools-bin) kotlin-types --values $OUT",
-    default_target_platform = PLATFORM,
-    target_compatible_with = LINUX_WORKERS,
-    exec_compatible_with = LINUX_EXEC,
+# UniFFI Kotlin bindings generated directly from the compiled Rust bridge
+# (`//crates/app-bridge:app-bridge[shared]` as a host exec dependency so
+# the shipping bundle's target graph stays free of host build artifacts),
+# plus `Values.kt`.
+amux_uniffi_kotlin_bindings(
+    name = "uniffi-kotlin",
+    config = "//build:uniffi.toml",
+    outs = {
+        "amux_wire.kt": "sh/amux/wire/amux_wire.kt",
+        "amux_ui_state.kt": "sh/amux/uistate/amux_ui_state.kt",
+        "amux_ui_view.kt": "sh/amux/uiview/amux_ui_view.kt",
+        "amux_values.kt": "sh/amux/appvalues/amux_values.kt",
+        "Values.kt": "sh/amux/values/Values.kt",
+        "amux_bridge.kt": "sh/amux/bridge/amux_bridge.kt",
+    },
+    visibility = ["PUBLIC"],
 )
 
 amux_jvm_library(
     name = "values",
-    srcs = [":Values.kt"],
-    serialization = True,
-    exported_deps = ["//apps/android/push:push"],
-    deps = ["//third-party/android:kotlinx-serialization-json"],
+    srcs = glob(["src/main/kotlin/**/*.kt"]) + [
+        ":uniffi-kotlin[amux_wire.kt]",
+        ":uniffi-kotlin[amux_ui_state.kt]",
+        ":uniffi-kotlin[amux_ui_view.kt]",
+        ":uniffi-kotlin[amux_values.kt]",
+        ":uniffi-kotlin[Values.kt]",
+    ],
+    exported_deps = [
+        "//apps/android/push:push",
+        "//third-party/android:jna",
+    ],
 )

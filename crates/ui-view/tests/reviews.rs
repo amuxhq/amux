@@ -1260,9 +1260,9 @@ fn a_text_attachment_with_the_entry_draws_as_a_sent_review() {
         [Segment::Attachment(AttachmentView::SentReview {
             comments: 2,
             review: SentReviewRef {
-                review_id: b"review".to_vec(),
+                review_id: b"review".to_vec().into(),
                 round: 2,
-                input_id: b"the prompt".to_vec(),
+                input_id: b"the prompt".to_vec().into(),
             },
             text: "src/store.rs:41\nWhy the flags?".into(),
         })]
@@ -1286,15 +1286,6 @@ fn the_page_and_its_state_cross_as_json() {
     let value = serde_json::to_value(&page).unwrap();
     assert_eq!(value["header"]["view"], "SinceLast");
     assert!(value["rows"][0]["of"]["File"]["path"].is_string());
-    #[cfg(feature = "schema")]
-    {
-        let schema = schemars::schema_for!(ReviewPage);
-        assert!(
-            serde_json::to_string(&schema)
-                .unwrap()
-                .contains("ReviewGap")
-        );
-    }
 }
 
 #[test]

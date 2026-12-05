@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.wire.ByteKey
+
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.unit.height
@@ -8,7 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import java.io.File
-import sh.amux.values.CommandView
+import sh.amux.uiview.CommandView
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -29,45 +31,45 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
-import sh.amux.values.AgentKey
-import sh.amux.values.AskBody
-import sh.amux.values.AskCard
-import sh.amux.values.Attention
-import sh.amux.values.CardState
-import sh.amux.values.ChangeTotals
-import sh.amux.values.Changeability
-import sh.amux.values.ChatFrame
-import sh.amux.values.Choice
-import sh.amux.values.ChoiceOutcome
-import sh.amux.values.Composer
-import sh.amux.values.ComposerView
-import sh.amux.values.Connection
-import sh.amux.values.ControlsSummary
-import sh.amux.values.FamilyHeader
-import sh.amux.values.Filing
-import sh.amux.values.FleetCard
-import sh.amux.values.Kind
-import sh.amux.values.ModelChoice
-import sh.amux.values.Offline
-import sh.amux.values.Overview
-import sh.amux.values.PhaseView
-import sh.amux.values.Placement
-import sh.amux.values.RowState
-import sh.amux.values.TurnEnding
-import sh.amux.values.TurnLine
-import sh.amux.values.Reach
-import sh.amux.values.RouteKind
-import sh.amux.values.Row
-import sh.amux.values.RowKind
-import sh.amux.values.Segment
-import sh.amux.values.SentReviewRef
-import sh.amux.values.SettingsView
-import sh.amux.values.TaskLine
-import sh.amux.values.TaskMark
-import sh.amux.values.TasksView
-import sh.amux.values.Waiting
+import sh.amux.uistate.AgentKey
+import sh.amux.uiview.AskBody
+import sh.amux.uiview.AskCard
+import sh.amux.uistate.Attention
+import sh.amux.uiview.CardState
+import sh.amux.wire.ChangeTotals
+import sh.amux.uiview.Changeability
+import sh.amux.appvalues.ChatFrame
+import sh.amux.uiview.Choice
+import sh.amux.uiview.ChoiceOutcome
+import sh.amux.uistate.Composer
+import sh.amux.uiview.ComposerView
+import sh.amux.uistate.Connection
+import sh.amux.uiview.ControlsSummary
+import sh.amux.uiview.FamilyHeader
+import sh.amux.wire.Filing
+import sh.amux.uiview.FleetCard
+import sh.amux.wire.Kind
+import sh.amux.uiview.ModelChoice
+import sh.amux.uiview.Offline
+import sh.amux.uiview.Overview
+import sh.amux.uistate.PhaseView
+import sh.amux.uiview.Placement
+import sh.amux.uiview.RowState
+import sh.amux.uiview.TurnEnding
+import sh.amux.uiview.TurnLine
+import sh.amux.uiview.Reach
+import sh.amux.wire.RouteKind
+import sh.amux.uiview.Row
+import sh.amux.uiview.RowKind
+import sh.amux.uiview.Segment
+import sh.amux.uiview.SentReviewRef
+import sh.amux.uiview.SettingsView
+import sh.amux.uiview.TaskLine
+import sh.amux.uiview.TaskMark
+import sh.amux.uiview.TasksView
+import sh.amux.uistate.Waiting
 import sh.amux.testsupport.DoorReading
-import sh.amux.values.ProsePart
+import sh.amux.uiview.ProsePart
 import sh.amux.testsupport.plainMarkdown
 import sh.amux.testsupport.prosePart
 import sh.amux.testsupport.MarkdownFixtures
@@ -80,9 +82,9 @@ class ChatScreenTest {
     @get:Rule
     val composeRule = createComposeRule()
 
-    private val agentKey = AgentKey(host = List(16) { 1 }, agent = List(16) { 2 })
-    private val parentKey = AgentKey(host = List(16) { 1 }, agent = List(16) { 1 })
-    private val childKey = AgentKey(host = List(16) { 1 }, agent = List(16) { 3 })
+    private val agentKey = AgentKey(host = ByteKey(ByteArray(16) { 1 }), agent = ByteKey(ByteArray(16) { 2 }))
+    private val parentKey = AgentKey(host = ByteKey(ByteArray(16) { 1 }), agent = ByteKey(ByteArray(16) { 1 }))
+    private val childKey = AgentKey(host = ByteKey(ByteArray(16) { 1 }), agent = ByteKey(ByteArray(16) { 3 }))
 
     private fun baseFrame(
         name: String = "refactor-auth",
@@ -93,12 +95,12 @@ class ChatScreenTest {
     ): ChatFrame = ChatFrame(
         agent = agentKey,
         name = name,
-        provider = FixtureProviders.of(Kind.Claude).first,
-        capabilities = FixtureProviders.of(Kind.Claude).second,
+        provider = FixtureProviders.of(Kind.CLAUDE).first,
+        capabilities = FixtureProviders.of(Kind.CLAUDE).second,
         phase = phase,
         composer = ComposerView(mode = mode, activity = null),
         controls = ControlsSummary(effort = null, mode = null, model = "Opus 4.6", permission = null),
-        connection = Connection.Live,
+        connection = Connection.LIVE,
         caughtUp = true,
         hasOlder = false,
         arrivalsHeld = arrivalsHeld,
@@ -115,7 +117,7 @@ class ChatScreenTest {
     private fun sampleRows(): List<Row> = listOf(
         Row(
             id = "r1",
-            order = 1L,
+            order = 1uL,
             atMs = 1_000L,
             kind = RowKind.Prompt(text = listOf(ProsePart.Text(plainMarkdown("Fix the retry loop."))), steered = false),
             placement = Placement.Own,
@@ -123,7 +125,7 @@ class ChatScreenTest {
         ),
         Row(
             id = "r2",
-            order = 2L,
+            order = 2uL,
             atMs = 2_000L,
             kind = RowKind.Prose(
                 text = listOf(prosePart("Updated backoff logic in `retry.rs`.")),
@@ -155,22 +157,22 @@ class ChatScreenTest {
         agent = agent,
         name = name,
         handle = name,
-        kind = Kind.Claude,
+        kind = Kind.CLAUDE,
         provider = "claude",
         providerName = "Claude",
         attention = attention,
-        state = if (attention == Attention.NeedsYou) RowState.NeedsYou else RowState.Working,
+        state = if (attention == Attention.NEEDS_YOU) RowState.NeedsYou else RowState.Working,
         cwd = "/Users/ada/source/amux",
         phaseSinceMs = 1_000L,
         host = "desk",
-        hostReach = Reach.Online(RouteKind.Direct),
-        children = 0,
+        hostReach = Reach.Online(RouteKind.DIRECT),
+        children = 0u,
         familyAttention = attention,
-        members = 1,
-        descendants = 0,
-        backgroundJobs = 0,
+        members = 1u,
+        descendants = 0u,
+        backgroundJobs = 0u,
         closeHeld = false,
-        filing = Filing.Open,
+        filing = Filing.OPEN,
         topLevel = false,
         native = false,
     )
@@ -191,7 +193,7 @@ class ChatScreenTest {
             keys = rows.map { it.id },
             frame = baseFrame(arrivalsHeld = true, ended = "This agent was deleted on desk."),
             following = false,
-            changes = ChangeTotals(files = 2, added = 18, removed = 4),
+            changes = ChangeTotals(files = 2u, added = 18u, removed = 4u),
             paging = ChatPagingUi.Fetching,
         )
 
@@ -259,12 +261,12 @@ class ChatScreenTest {
         assertEquals("helper" to "helper", read(ChatScreenTags.TITLE))
         assertEquals("live", read(ChatScreenTags.HEADER).second)
 
-        subject = subject.copy(reach = Reach.Offline(Offline.Plain))
+        subject = subject.copy(reach = Reach.Offline(Offline.PLAIN))
         composeRule.waitForIdle()
         assertEquals("desk · away" to "away", read(ChatScreenTags.HEADER))
 
-        subject = subject.copy(reach = Reach.Online(RouteKind.Direct))
-        mode = Composer.Waiting(Waiting.Detached)
+        subject = subject.copy(reach = Reach.Online(RouteKind.DIRECT))
+        mode = Composer.Waiting(Waiting.DETACHED)
         composeRule.waitForIdle()
         assertEquals("detached", read(ChatScreenTags.HEADER).second)
     }
@@ -280,7 +282,7 @@ class ChatScreenTest {
                 name = "refactor-auth",
                 host = "studio",
                 directory = "/Users/ada/source/amux",
-                filing = Filing.Open,
+                filing = Filing.OPEN,
                 topLevel = true,
                 native = false,
             ),
@@ -290,7 +292,7 @@ class ChatScreenTest {
                 jobs = emptyList(),
                 failedServers = emptyList(),
                 changes = null,
-                tasks = TasksView(1, 2, "Verify", listOf(TaskLine("Verify", TaskMark.Current))),
+                tasks = TasksView(1u, 2u, "Verify", listOf(TaskLine("Verify", TaskMark.CURRENT))),
                 usageNearLimit = null,
             ),
             settings = sampleSettings(),
@@ -356,15 +358,15 @@ class ChatScreenTest {
             subject = ChatSubject(
                 name = "sub-1",
                 host = "desk",
-                filing = Filing.Closed,
+                filing = Filing.CLOSED,
                 topLevel = false,
                 native = true,
             ),
             family = FamilyHeader(
                 children = emptyList(),
-                attention = Attention.NeedsYou,
-                needYou = 1,
-                parent = sampleFleetCard(parentKey, "parent-agent", Attention.NeedsYou),
+                attention = Attention.NEEDS_YOU,
+                needYou = 1u,
+                parent = sampleFleetCard(parentKey, "parent-agent", Attention.NEEDS_YOU),
             ),
             frame = baseFrame(name = "sub-1"),
         )
@@ -395,9 +397,9 @@ class ChatScreenTest {
         val state = ChatScreenState(
             subject = ChatSubject(name = "head-agent", host = "desk"),
             family = FamilyHeader(
-                children = listOf(sampleFleetCard(childKey, "worker-a", Attention.NeedsYou)),
-                attention = Attention.NeedsYou,
-                needYou = 1,
+                children = listOf(sampleFleetCard(childKey, "worker-a", Attention.NEEDS_YOU)),
+                attention = Attention.NEEDS_YOU,
+                needYou = 1u,
                 parent = null,
             ),
             frame = baseFrame(name = "head-agent"),
@@ -425,11 +427,11 @@ class ChatScreenTest {
         val askActions = mutableListOf<AskAction>()
         val rows = sampleRows()
         val ask = AskCard(
-            kind = Kind.Claude,
+            kind = Kind.CLAUDE,
             key = "ask-1",
             itemKey = "item-1",
-            position = 1L,
-            count = 1L,
+            position = 1u,
+            count = 1u,
             body = AskBody.Command("cargo test", "", "Verify changes", ""),
             choices = listOf(
                 Choice(ChoiceOutcome.AllowOnce, primary = true, takesNote = false, refuses = false),
@@ -471,11 +473,11 @@ class ChatScreenTest {
     }
 
     private fun accessAsk(paths: Int): AskCard = AskCard(
-        kind = Kind.Claude,
+        kind = Kind.CLAUDE,
         key = "ask-access",
         itemKey = "item-access",
-        position = 1L,
-        count = 1L,
+        position = 1u,
+        count = 1u,
         body = AskBody.Access(
             reason = "Read build inputs",
             read = (1..paths).map { "/var/cache/module-$it/artifacts" },
@@ -531,12 +533,12 @@ class ChatScreenTest {
                     failedServers = emptyList(),
                     changes = null,
                     tasks = TasksView(
-                        done = 1,
-                        total = 2,
+                        done = 1u,
+                        total = 2u,
                         current = "Split the lexer",
                         entries = listOf(
-                            TaskLine("Read the parser", TaskMark.Done),
-                            TaskLine("Split the lexer", TaskMark.Current),
+                            TaskLine("Read the parser", TaskMark.DONE),
+                            TaskLine("Split the lexer", TaskMark.CURRENT),
                         ),
                     ),
                     usageNearLimit = null,
@@ -614,7 +616,7 @@ class ChatScreenTest {
         fun makeRows(range: IntRange): List<Row> = range.map { i ->
             Row(
                 id = "m$i",
-                order = i.toLong(),
+                order = i.toULong(),
                 atMs = i * 1_000L,
                 kind = RowKind.Prose(
                     text = listOf(ProsePart.Text(plainMarkdown("Transcript message number $i with enough text to occupy vertical space."))),
@@ -677,7 +679,7 @@ class ChatScreenTest {
 
         fun prose(id: String, words: String): Row = Row(
             id = id,
-            order = 0L,
+            order = 0uL,
             atMs = 0L,
             kind = RowKind.Prose(
                 text = listOf(ProsePart.Text(plainMarkdown(words))),
@@ -756,7 +758,7 @@ class ChatScreenTest {
     fun anOpenedTurnsLineStaysWhereItWasTappedThroughOpenPagesAndClose() {
         fun prose(id: String): Row = Row(
             id = id,
-            order = 0L,
+            order = 0uL,
             atMs = 0L,
             kind = RowKind.Prose(
                 text = listOf(ProsePart.Text(plainMarkdown("Row $id, with enough words to take up a line or two of the feed."))),
@@ -768,12 +770,12 @@ class ChatScreenTest {
         )
         val line = Row(
             id = "turn-line:7",
-            order = 0L,
+            order = 0uL,
             atMs = 0L,
             kind = RowKind.TurnLine(
                 TurnLine(
-                    turn = 7L,
-                    outcome = TurnEnding.Completed,
+                    turn = 7uL,
+                    outcome = TurnEnding.COMPLETED,
                     open = false,
                     loading = false,
                     unreachable = false,
@@ -822,7 +824,7 @@ class ChatScreenTest {
             screenState = screenState.copy(keys = next.map { it.id })
             composeRule.waitForIdle()
         }
-        val opened = line.copy(kind = RowKind.TurnLine((line.kind as RowKind.TurnLine).value.copy(open = true, loading = true)))
+        val opened = line.copy(kind = RowKind.TurnLine((line.kind as RowKind.TurnLine).v1.copy(open = true, loading = true)))
         composeRule.onNodeWithTag(ChatRowTags.TURN_LINE).performClick()
         composeRule.waitForIdle()
         assertEquals(listOf(7L), toggled)
@@ -842,7 +844,7 @@ class ChatScreenTest {
     fun theEarlierWorkRowStaysWhereItWasTappedThroughOpenPagesAndClose() {
         fun prose(id: String): Row = Row(
             id = id,
-            order = 0L,
+            order = 0uL,
             atMs = 0L,
             kind = RowKind.Prose(
                 text = listOf(ProsePart.Text(plainMarkdown("Row $id, with enough words to take up a line or two of the feed."))),
@@ -854,9 +856,9 @@ class ChatScreenTest {
         )
         fun earlier(open: Boolean, loading: Boolean) = Row(
             id = "earlier-work:7",
-            order = 0L,
+            order = 0uL,
             atMs = 0L,
-            kind = RowKind.EarlierWork(turn = 7L, open = open, loading = loading, unreachable = false, failed = false),
+            kind = RowKind.EarlierWork(turn = 7uL, open = open, loading = loading, unreachable = false, failed = false),
             placement = Placement.Own,
             attention = false,
         )
@@ -1024,7 +1026,7 @@ class ChatScreenTest {
      */
     @Test
     fun aRaisedRoundGoesWithTheScreen() {
-        val sent = SentReviewRef(reviewId = listOf(1), round = 1, inputId = listOf(7))
+        val sent = SentReviewRef(reviewId = ByteKey.of(1), round = 1u, inputId = ByteKey.of(7))
         var state by mutableStateOf(
             ChatScreenState(
                 subject = ChatSubject(name = "refactor-auth", host = "desk", directory = "/Users/ada/source/amux"),

@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.wire.ByteKey
+
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -24,12 +26,12 @@ import org.robolectric.annotation.Config
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
 import sh.amux.testsupport.DoorReading
-import sh.amux.values.HostGroup
-import sh.amux.values.HostView
-import sh.amux.values.PendingPair
-import sh.amux.values.Platform
-import sh.amux.values.Reach
-import sh.amux.values.RouteKind
+import sh.amux.uiview.HostGroup
+import sh.amux.appvalues.HostView
+import sh.amux.appvalues.PendingPair
+import sh.amux.wire.Platform
+import sh.amux.uiview.Reach
+import sh.amux.wire.RouteKind
 
 /**
  * The Android journeys find what they tap, and read what they check, in the
@@ -285,28 +287,28 @@ class JourneyTagsTest {
     @Test
     fun pairingConfirmTagsStandInTheMergedTree() {
         val desk = HostView(
-            hostId = List(16) { 4 },
-            link = 0L,
+            hostId = ByteKey(ByteArray(16) { 4 }),
+            link = 0uL,
             name = "desk",
             local = false,
             trusted = false,
             candidate = true,
-            reach = Reach.Online(RouteKind.Direct),
-            group = HostGroup.Local,
+            reach = Reach.Online(RouteKind.DIRECT),
+            group = HostGroup.LOCAL,
             addrs = listOf("192.168.1.4:4433"),
             relayOnly = false,
             pairingOpen = true,
             current = true,
             providers = emptyList(),
-            platform = Platform.Macos,
+            platform = Platform.MACOS,
         )
         val pending = PendingPair(
-            token = List(16) { 7 },
+            token = ByteKey(ByteArray(16) { 7 }),
             hostId = desk.hostId,
             name = "desk",
             fingerprint = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
             expiresAtMs = 1_750_000_240_000L,
-            via = RouteKind.Direct,
+            via = RouteKind.DIRECT,
         )
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
@@ -336,20 +338,20 @@ class JourneyTagsTest {
     @Test
     fun pinTagsStandInTheMergedTree() {
         val desk = HostView(
-            hostId = List(16) { 4 },
-            link = 0L,
+            hostId = ByteKey(ByteArray(16) { 4 }),
+            link = 0uL,
             name = "desk",
             local = false,
             trusted = false,
             candidate = true,
-            reach = Reach.Online(RouteKind.Direct),
-            group = HostGroup.Local,
+            reach = Reach.Online(RouteKind.DIRECT),
+            group = HostGroup.LOCAL,
             addrs = listOf("192.168.1.4:4433"),
             relayOnly = false,
             pairingOpen = true,
             current = true,
             providers = emptyList(),
-            platform = Platform.Macos,
+            platform = Platform.MACOS,
         )
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {

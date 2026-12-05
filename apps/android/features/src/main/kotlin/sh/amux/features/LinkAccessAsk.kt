@@ -24,12 +24,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
-import sh.amux.values.AskBody
-import sh.amux.values.AskCard
-import sh.amux.values.AskDraft
-import sh.amux.values.AskEvent
-import sh.amux.values.AskMode
-import sh.amux.values.AskViewState
+import sh.amux.uiview.AskBody
+import sh.amux.uiview.AskCard
+import sh.amux.uiview.AskDraft
+import sh.amux.uiview.AskEvent
+import sh.amux.uiview.AskMode
+import sh.amux.uiview.AskViewState
 import sh.amux.words.ChatWords
 import sh.amux.words.OpenableLink
 
@@ -43,7 +43,7 @@ internal fun LinkAskSection(
     onOpenUrl: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    if (view.mode == AskMode.DenyNote && view.denyNote != null) {
+    if (view.mode == AskMode.DENY_NOTE && view.denyNote != null) {
         NoteStepSection(
             card = card,
             denyView = view.denyNote!!,
@@ -92,22 +92,22 @@ internal fun LinkAskSection(
             primary = controls.done?.let { idx ->
                 {
                     AmuxActionButton(
-                        label = ChatWords.choice(card.choices[idx]),
+                        label = ChatWords.choice(card.choices[idx.toInt()]),
                         kind = if (controls.opened) ActionButtonKind.Primary else ActionButtonKind.Outline,
                         fillWidth = true,
                         onClick = { dispatch(AskEvent.Choose(idx)) },
-                        modifier = Modifier.testTag(AskReviewTags.askChoice(idx)),
+                        modifier = Modifier.testTag(AskReviewTags.askChoice(idx.toInt())),
                     )
                 }
             },
             secondary = controls.declines.firstOrNull()?.let { idx ->
                 {
                     AmuxActionButton(
-                        label = ChatWords.choice(card.choices[idx]),
+                        label = ChatWords.choice(card.choices[idx.toInt()]),
                         kind = ActionButtonKind.Outline,
                         fillWidth = true,
                         onClick = { dispatch(AskEvent.Choose(idx)) },
-                        modifier = Modifier.testTag(AskReviewTags.askChoice(idx)),
+                        modifier = Modifier.testTag(AskReviewTags.askChoice(idx.toInt())),
                     )
                 }
             },
@@ -205,11 +205,11 @@ internal fun AccessAskSection(
                 controls.denies.forEach { idx ->
                     add {
                         AmuxActionButton(
-                            label = ChatWords.choice(card.choices[idx]),
+                            label = ChatWords.choice(card.choices[idx.toInt()]),
                             kind = ActionButtonKind.Outline,
                             fillWidth = true,
                             onClick = { dispatch(AskEvent.Choose(idx)) },
-                            modifier = Modifier.testTag(AskReviewTags.askChoice(idx)),
+                            modifier = Modifier.testTag(AskReviewTags.askChoice(idx.toInt())),
                         )
                     }
                 }

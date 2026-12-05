@@ -13,9 +13,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import sh.amux.values.CodeRun
-import sh.amux.values.HighlightedCode
-import sh.amux.values.TokenKind
+import sh.amux.uiview.CodeRun
+import sh.amux.uiview.HighlightedCode
+import sh.amux.uiview.TokenKind
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -27,7 +27,7 @@ class CodeHighlightingTest {
 
     private val block = CodeHighlighting.Request.Block(code = "let x", info = "rust", streaming = false)
     private val coloured = HighlightedCode(
-        lines = listOf(listOf(0, 3, 1)),
+        lines = listOf(listOf(0u, 3u, 1u)),
         hashes = listOf(lineHash("let x")),
         settled = true,
     )
@@ -65,8 +65,8 @@ class CodeHighlightingTest {
     @Test
     fun aLineTheAnswerDoesNotMatchIsDrawnPlain() {
         val runs = coloured.runsFor(listOf("let x", "let y"))
-        assertEquals(listOf(CodeRun("let", TokenKind.Keyword), CodeRun(" x", TokenKind.Plain)), runs[0])
-        assertEquals(listOf(CodeRun("let y", TokenKind.Plain)), runs[1])
+        assertEquals(listOf(CodeRun("let", TokenKind.KEYWORD), CodeRun(" x", TokenKind.PLAIN)), runs[0])
+        assertEquals(listOf(CodeRun("let y", TokenKind.PLAIN)), runs[1])
         assertEquals(listOf(emptyList<CodeRun>()), null.runsFor(listOf("")))
     }
 
@@ -104,7 +104,7 @@ class CodeHighlightingTest {
         val first = CodeHighlighting.Request.Block(code = "let x", info = "rust", streaming = true)
         val second = CodeHighlighting.Request.Block(code = "let x\nlet", info = "rust", streaming = true)
         val grown = HighlightedCode(
-            lines = coloured.lines + listOf(listOf(0, 3, 1)),
+            lines = coloured.lines + listOf(listOf(0u, 3u, 1u)),
             hashes = coloured.hashes + listOf(lineHash("let")),
             settled = true,
         )

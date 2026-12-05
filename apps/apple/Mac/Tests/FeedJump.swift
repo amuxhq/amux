@@ -174,29 +174,56 @@ final class FeedJump: XCTestCase {
     private static func row(_ n: Int, words: Int) -> Row {
         let text = (0..<words).map { "word\($0 + n)" }.joined(separator: " ")
         return Row(
-            id: "m\(n)", order: UInt64(n), atMs: 0,
+            id: "m\(n)",
+            order: UInt64(n),
+            atMs: 0,
             kind: .prose(text: [.text(Markdown(words: text))], streaming: false, workingNote: false),
-            placement: .own, attention: false, closing: nil, decision: nil, group: nil, opens: nil, run: nil)
+            run: nil,
+            placement: .own,
+            decision: nil,
+            attention: false,
+            opens: nil,
+            group: nil,
+            closing: nil)
     }
 
     /// A finished turn's line.
     private static func turnLine(_ id: String, open: Bool = false, loading: Bool = false) -> Row {
         Row(
-            id: id, order: 41, atMs: 0,
+            id: id,
+            order: 41,
+            atMs: 0,
             kind: .turnLine(TurnLine(
-                turn: 1, outcome: .completed, open: open, loading: loading, unreachable: false,
-                failed: false, durationMs: 91_000)),
-            placement: .own, attention: false, closing: nil, decision: nil, group: nil, opens: nil,
-            run: nil)
+                turn: 1,
+                durationMs: 91_000,
+                outcome: .completed,
+                open: open,
+                loading: loading,
+                unreachable: false,
+                failed: false)),
+            run: nil,
+            placement: .own,
+            decision: nil,
+            attention: false,
+            opens: nil,
+            group: nil,
+            closing: nil)
     }
 
     /// A running turn's earlier work, folded to its row.
     private static func earlierWork(_ id: String, open: Bool = false, loading: Bool = false) -> Row {
         Row(
-            id: id, order: 41, atMs: 0,
+            id: id,
+            order: 41,
+            atMs: 0,
             kind: .earlierWork(turn: 1, open: open, loading: loading, unreachable: false, failed: false),
-            placement: .own, attention: false, closing: nil, decision: nil, group: nil, opens: nil,
-            run: nil)
+            run: nil,
+            placement: .own,
+            decision: nil,
+            attention: false,
+            opens: nil,
+            group: nil,
+            closing: nil)
     }
 
     /// The feed's rows changing in the middle: `rows` handed over, and
@@ -205,17 +232,31 @@ final class FeedJump: XCTestCase {
         _ rows: [Row], inserted: [Row] = [], removed: [String] = [], after: String?
     ) -> ChatDelta {
         ChatDelta(
-            chat: 1, rows: rows, agents: nil, ask: nil, frame: nil, keptDraft: nil,
-            keys: .splices([Splice(removed: removed, inserted: inserted.map(\.id), after: after)]), overview: nil,
-            review: nil, settings: nil)
+            chat: 1,
+            keys: .splices([Splice(after: after, removed: removed, inserted: inserted.map(\.id))]),
+            rows: rows,
+            frame: nil,
+            ask: nil,
+            overview: nil,
+            settings: nil,
+            agents: nil,
+            review: nil,
+            keptDraft: nil)
     }
 
     /// Rows arriving after the newest, `after`, as a feed's splice.
     private static func arrival(_ rows: [Row], after: String?) -> ChatDelta {
         ChatDelta(
-            chat: 1, rows: rows, agents: nil, ask: nil, frame: nil, keptDraft: nil,
-            keys: .splices([Splice(removed: [], inserted: rows.map(\.id), after: after)]), overview: nil,
-            review: nil, settings: nil)
+            chat: 1,
+            keys: .splices([Splice(after: after, removed: [], inserted: rows.map(\.id))]),
+            rows: rows,
+            frame: nil,
+            ask: nil,
+            overview: nil,
+            settings: nil,
+            agents: nil,
+            review: nil,
+            keptDraft: nil)
     }
 }
 
@@ -228,20 +269,42 @@ private final class Held: ChatSource, @unchecked Sendable {
 
     func opening() -> ChatDelta {
         ChatDelta(
-            chat: 1, rows: rows, agents: nil, ask: nil, frame: Held.frame, keptDraft: nil,
-            keys: .reload(rows.map(\.id)), overview: nil, review: nil, settings: nil)
+            chat: 1,
+            keys: .reload(rows.map(\.id)),
+            rows: rows,
+            frame: Held.frame,
+            ask: nil,
+            overview: nil,
+            settings: nil,
+            agents: nil,
+            review: nil,
+            keptDraft: nil)
     }
 
     static let frame = ChatFrame(
-        agent: AgentKey(host: [1], agent: [2]), name: "a",
+        agent: AgentKey(host: [1], agent: [2]),
+        name: "a",
         provider: ProviderLabel(provider: "claude", name: "Claude"),
         capabilities: Capabilities(
             stopsJob: true, resumable: true, sendsNow: true, images: true,
-            passesUnknownCommands: true), phase: .idle,
+            passesUnknownCommands: true),
+        phase: .idle,
+        exit: nil,
         composer: ComposerView(mode: .send, activity: nil),
-        controls: ControlsSummary(effort: nil, mode: nil, model: nil, permission: nil), connection: .live,
-        caughtUp: true, hasOlder: false, arrivalsHeld: false, queue: [], underway: [], refused: [], askInput: nil,
-        context: nil, ended: nil, exit: nil, git: nil, reviewChip: nil, signIn: nil)
+        controls: ControlsSummary(model: nil, effort: nil, permission: nil, mode: nil),
+        git: nil,
+        context: nil,
+        signIn: nil,
+        connection: .live,
+        caughtUp: true,
+        hasOlder: false,
+        arrivalsHeld: false,
+        queue: [],
+        underway: [],
+        refused: [],
+        askInput: nil,
+        ended: nil,
+        reviewChip: nil)
 
     func follow(_ following: Bool) {}
     func rows(for keys: [String]) -> [Row] { rows.filter { keys.contains($0.id) } }

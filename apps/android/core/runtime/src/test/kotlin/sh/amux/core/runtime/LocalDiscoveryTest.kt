@@ -14,7 +14,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowNetwork
 import android.content.Context
 import android.net.ConnectivityManager
-import sh.amux.values.Found
+import sh.amux.appvalues.Found
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])

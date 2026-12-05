@@ -1,57 +1,53 @@
-//! The language-neutral bridge over the embedded runtime.
+//! The UniFFI bridge over the embedded runtime.
 //!
 //! One [`AmuxRuntime`] hosts the embedded installation, with one profile
 //! per account. An [`AmuxProfile`] is the fleet and chats of one of its
 //! profiles, opened for as long as it is on screen; each open chat is an
-//! [`AmuxChat`]. View values cross as JSON whose Swift and Kotlin mirrors are
-//! generated from the Rust definitions, so every client shares one definition
-//! of every value.
+//! [`AmuxChat`]. View values cross directly as typed UniFFI records and
+//! enums (zero JSON on the bridge).
 //!
 //! A profile's fleet and each open chat open with the whole of what they
-//! show (`ProfileRequest::FleetOpening`, `ChatRequest::Opening`); after that a step hands over what moved
-//! in each as a delta, only what moved. Rows are handed out by an id that
-//! never changes, and a chat's id sequence moves by splices between the rows
-//! the host holds until a delta reloads it; there is no slot identity to keep
-//! in step.
+//! show (`AmuxProfile::fleet_opening`, `AmuxChat::opening`); after that a
+//! step hands over what moved in each as a delta, only what moved.
 //!
 //! Threads: the app owns the loop. The daemon cores step on whichever queue
 //! calls [`AmuxRuntime::step`]; links, channels and gRPC run on one confined
 //! Rust thread, which never calls into the app. Whenever something waits for
-//! a step, the descriptor [`AmuxRuntime::wake_fd`] answers becomes readable,
-//! and the app steps when it sees it. Reads return at once. An act that waits
-//! on the agent returns a ticket at once, and its JSON result comes back from
-//! a later step under that ticket, after the deltas of what it moved; a step
-//! also carries the fleets' and chats' deltas, and the profile list when it
-//! moved. The calls that block until the cores have done something (start,
-//! stop, a profile or chat opening, a lifecycle input) step the cores on the
-//! calling thread while they wait.
-//!
-//! Language bindings (`app-ffi` for C/Swift, `app-jni` for Kotlin/JNI) wrap
-//! these handles and methods without duplicating runtime or JSON logic.
+//! a step, the descriptor [`AmuxRuntime::wake_fd`] answers becomes readable
+//! (or [`AmuxRuntime::wait_wake`] returns `1`), and the app steps when it
+//! sees it. Reads return at once. An act that waits on the agent returns a
+//! ticket at once, and its typed [`ActResult`] comes back from a later step
+//! under that ticket, after the deltas of what it moved.
+
+uniffi::setup_scaffolding!("amux_bridge");
 
 mod account;
+#[cfg(unix)]
+mod unix;
 
 use std::collections::{BTreeSet, HashMap};
 use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, RwLock, Weak};
 
 pub use app_embedded::{EdgeOverrides, EmbeddedRuntime, ProfileId, StartConfig};
 use app_embedded::{PairRequest, Phone, ProfileView, UsageEvent};
-use app_runtime::values::{
-    AppUpdate, ChatAct, ChatDelta, ChatRequest, FleetDelta, Found, InstallOptions, Installed,
-    MachineSettings, OnboardingAnswer, OnboardingState, PairingStatusView, PairingWindowView,
-    ProfileAct, ProfileRequest, ReviewOutcome, RuntimeAct, RuntimeRequest, SettingsChange,
-    SignInAnswer, SignInCodeView, SignInOfferOutcome, SignInOfferView, StatelessRequest,
-    UpdateCheck,
-};
 use app_runtime::{AppRuntime, Chat, Wake};
+use app_values::{
+    AccountReply, AccountRequest, ActAnswer, ActResult, AgentAct, AppUpdate, AttachConfig,
+    BridgeError, ChatDelta, ChatMoved, Draft, FleetDelta, FleetMoved, Found, InstallOptions,
+    Installed, Lifecycle, MachineSettings, NewAgent, OnboardingAnswer, OnboardingMoved,
+    OnboardingState, PairingMoved, PairingStatusView, PairingWindowView, PurchaseSource,
+    ReviewChange, ReviewChoice, ReviewOutcome, SettingsChange, SignInAnswer, SignInCodeView,
+    SignInOfferOutcome, SignInOfferView, SignInOffersMoved, Stepped, UpdateCheck,
+};
 pub use client::Surface;
 use node::SourcePolicy;
-use serde::de::DeserializeOwned;
-use serde::{Deserialize, Serialize};
 use tokio::runtime::Handle;
 use ui_state::AgentKey;
+#[cfg(unix)]
+use unix::StopLatch;
+use wire::ByteKey;
 
 /// An in-flight device sign-in (`InstallationService.SignIn`), kept outside
 /// [`Shared`] so the task holds no strong reference to the transport owner and
@@ -62,11 +58,24 @@ struct ActiveSignIn {
     task: tokio::task::JoinHandle<()>,
 }
 
-/// The embedded installation and every profile it hosts.
-pub struct AmuxRuntime {
+struct RuntimeInner {
     shared: Arc<Shared>,
     watch: Option<tokio::task::JoinHandle<()>>,
     sign_in: Arc<Mutex<Option<ActiveSignIn>>>,
+}
+
+/// The embedded installation and every profile it hosts.
+#[derive(uniffi::Object)]
+pub struct AmuxRuntime {
+    inner: RwLock<Option<RuntimeInner>>,
+    #[cfg(unix)]
+    stop_latch: StopLatch,
+}
+
+impl Drop for AmuxRuntime {
+    fn drop(&mut self) {
+        self.stop();
+    }
 }
 
 /// What the runtime, its profiles and its chats share.
@@ -81,23 +90,26 @@ struct Shared {
 /// What a phone-only call answers on an app attached to a daemon.
 const ATTACHED: &str = "an app attached to amux does not host its profiles; ask the daemon";
 
-/// One profile's fleet and chats.
-pub struct AmuxProfile {
+/// What a stopped runtime answers.
+const STOPPED: &str = "the runtime has stopped";
+
+/// What a closed profile answers.
+const PROFILE_CLOSED: &str = "the profile is closed";
+
+/// What a closed chat answers.
+const CHAT_CLOSED: &str = "the chat is closed";
+
+struct ProfileInner {
     profile: ProfileId,
-    /// The number deltas name this fleet by.
     fleet: u64,
     shared: Arc<Shared>,
     app: Arc<AppRuntime>,
-    /// Hands the app the sign-in offers paired machines make this profile,
-    /// while the profile is open.
     offers: tokio::task::JoinHandle<()>,
-    /// Hands the app the profile's setting up, once it asked to follow it.
     onboarding: Mutex<Option<tokio::task::JoinHandle<()>>>,
-    /// Hands the app the pairing window's status while it holds one open.
     pairing: Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
 
-impl Drop for AmuxProfile {
+impl Drop for ProfileInner {
     fn drop(&mut self) {
         self.offers.abort();
         for watch in [&self.onboarding, &self.pairing] {
@@ -108,37 +120,36 @@ impl Drop for AmuxProfile {
     }
 }
 
-/// One open chat.
-pub struct AmuxChat {
+/// One profile's fleet and chats.
+#[derive(uniffi::Object)]
+pub struct AmuxProfile {
+    fleet: u64,
+    inner: RwLock<Option<ProfileInner>>,
+}
+
+impl Drop for AmuxProfile {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+struct ChatInner {
     chat: Arc<Chat>,
     fleet: u64,
     shared: Arc<Shared>,
 }
 
-/// What the app's life feeds the runtime.
-#[derive(Debug, Deserialize)]
-pub enum Lifecycle {
-    /// The app came to the front: counted at most once an hour, and every
-    /// profile suspended dials its hosts and the relay again.
-    Foreground,
-    /// The system woke the app in the background, for a push: every profile
-    /// suspended dials its hosts and the relay again, until the next
-    /// `Suspending`.
-    Woken,
-    /// The app is leaving the screen: the analytics waiting are sent.
-    Background,
-    /// The app is about to be suspended: every profile closes its links
-    /// and dials nothing until the app runs again, the analytics waiting
-    /// are sent, and every profile's core is checkpointed.
-    ///
-    /// The checkpoint makes the store whole on the drive should the system
-    /// end the app; a relaunch starts from that store, not the checkpoint,
-    /// whose links, calls, jobs and timers belong to the process that ended.
-    Suspending,
-    /// The phone's network changed: every profile's link socket is bound
-    /// afresh and every path machine probes its paths again, which the
-    /// link log's rebind line records.
-    NetworkChanged,
+/// One open chat.
+#[derive(uniffi::Object)]
+pub struct AmuxChat {
+    id: u64,
+    inner: RwLock<Option<ChatInner>>,
+}
+
+impl Drop for AmuxChat {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
 }
 
 impl Shared {
@@ -152,30 +163,19 @@ impl Shared {
 
     /// Starts `act` on the transport and answers the ticket its result
     /// comes back under, from a later step.
-    fn act<T, F>(&self, act: F) -> u64
+    fn act<F>(&self, act: F) -> u64
     where
-        T: Serialize,
-        F: Future<Output = T> + Send + 'static,
+        F: Future<Output = ActResult> + Send + 'static,
     {
         self.outbox.act(self.handle(), act)
-    }
-
-    /// As [`Self::act`], when the future already produces a serialized JSON
-    /// [`Reply`].
-    fn act_reply<F>(&self, act: F) -> u64
-    where
-        F: Future<Output = Reply> + Send + 'static,
-    {
-        self.outbox.act_reply(self.handle(), act)
     }
 
     /// Starts an act that changes the profile list. The list as the act
     /// left it is posted before the act's answer, so the app holds it by
     /// the time it hears the answer.
-    fn act_on_profiles<T, F>(&self, act: F) -> u64
+    fn act_on_profiles<F>(&self, act: F) -> u64
     where
-        T: Serialize + Send + 'static,
-        F: Future<Output = T> + Send + 'static,
+        F: Future<Output = ActResult> + Send + 'static,
     {
         let installation = self.installation.clone();
         let outbox = self.outbox.clone();
@@ -220,66 +220,7 @@ struct Waiting {
     pairing: std::collections::BTreeMap<u64, PairingStatusView>,
     /// The browser approval code emitted by an in-flight device sign-in.
     sign_in_code: Option<SignInCodeView>,
-    answers: Vec<Answer>,
-}
-
-/// What a step hands the app, as JSON.
-#[derive(Default, Serialize)]
-struct Stepped {
-    /// Every profile, oldest first, when the list moved since the last
-    /// step.
-    profiles: Option<Vec<ProfileView>>,
-    fleets: Vec<FleetMoved>,
-    chats: Vec<ChatMoved>,
-    /// The open profiles whose sign-in offers moved, each with every offer
-    /// it holds now: an offer gone is missing from its list.
-    sign_in_offers: Vec<SignInOffersMoved>,
-    /// The followed profiles whose setting up moved, each as it is now.
-    onboarding: Vec<OnboardingMoved>,
-    /// The profiles whose pairing window's status moved, each as it is now.
-    pairing: Vec<PairingMoved>,
-    /// The browser approval code emitted by an in-flight device sign-in.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    sign_in_code: Option<SignInCodeView>,
-    /// The acts that ended since the last step, after what they moved.
-    answers: Vec<Answer>,
-}
-
-#[derive(Serialize)]
-struct SignInOffersMoved {
-    fleet: u64,
-    offers: Vec<SignInOfferView>,
-}
-
-#[derive(Serialize)]
-struct OnboardingMoved {
-    fleet: u64,
-    onboarding: OnboardingState,
-}
-
-#[derive(Serialize)]
-struct PairingMoved {
-    fleet: u64,
-    status: PairingStatusView,
-}
-
-#[derive(Serialize)]
-struct FleetMoved {
-    fleet: u64,
-    delta: FleetDelta,
-}
-
-#[derive(Serialize)]
-struct ChatMoved {
-    fleet: u64,
-    delta: ChatDelta,
-}
-
-#[derive(Serialize)]
-struct Answer {
-    ticket: u64,
-    /// The act's result, as JSON text.
-    json: String,
+    answers: Vec<ActAnswer>,
 }
 
 impl Outbox {
@@ -350,35 +291,30 @@ impl Outbox {
         stepped
     }
 
-    /// Hands the app a profile's sign-in offers in the next step.
     fn post_offers(&self, fleet: u64, offers: Vec<SignInOfferView>) {
         self.post(|waiting| {
             waiting.offers.insert(fleet, offers);
         });
     }
 
-    /// Hands the app a profile's setting up in the next step.
     fn post_onboarding(&self, fleet: u64, onboarding: OnboardingState) {
         self.post(|waiting| {
             waiting.onboarding.insert(fleet, onboarding);
         });
     }
 
-    /// Hands the app a profile's pairing window status in the next step.
     fn post_pairing(&self, fleet: u64, status: PairingStatusView) {
         self.post(|waiting| {
             waiting.pairing.insert(fleet, status);
         });
     }
 
-    /// Hands the app a device sign-in's browser approval code in the next step.
     fn post_sign_in_code(&self, code: SignInCodeView) {
         self.post(|waiting| {
             waiting.sign_in_code = Some(code);
         });
     }
 
-    /// Names a fleet (chat 0) or chat in the next step.
     fn redraw(&self, fleet: u64, chat: u64) {
         self.post(|waiting| {
             waiting.moved.insert((fleet, chat));
@@ -400,10 +336,9 @@ impl Outbox {
             .retain(|(of, open), _| *of != fleet || chat.is_some_and(|chat| *open != chat));
     }
 
-    fn act<T, F>(self: &Arc<Self>, handle: &Handle, act: F) -> u64
+    fn act<F>(self: &Arc<Self>, handle: &Handle, act: F) -> u64
     where
-        T: Serialize,
-        F: Future<Output = T> + Send + 'static,
+        F: Future<Output = ActResult> + Send + 'static,
     {
         let ticket = self.tickets.fetch_add(1, Ordering::SeqCst) + 1;
         let owed = Owed {
@@ -413,24 +348,7 @@ impl Outbox {
         };
         handle.spawn(async move {
             let result = act.await;
-            owed.answer(serde_json::to_string(&result).unwrap_or_else(|_| "null".to_owned()));
-        });
-        ticket
-    }
-
-    fn act_reply<F>(self: &Arc<Self>, handle: &Handle, act: F) -> u64
-    where
-        F: Future<Output = Reply> + Send + 'static,
-    {
-        let ticket = self.tickets.fetch_add(1, Ordering::SeqCst) + 1;
-        let owed = Owed {
-            outbox: self.clone(),
-            ticket,
-            answered: false,
-        };
-        handle.spawn(async move {
-            let result = act.await;
-            owed.answer(result.0);
+            owed.answer(result);
         });
         ticket
     }
@@ -447,11 +365,11 @@ struct Owed {
 }
 
 impl Owed {
-    fn answer(mut self, json: String) {
+    fn answer(mut self, result: ActResult) {
         self.answered = true;
         let ticket = self.ticket;
         self.outbox
-            .post(|waiting| waiting.answers.push(Answer { ticket, json }));
+            .post(|waiting| waiting.answers.push(ActAnswer { ticket, result }));
     }
 }
 
@@ -460,60 +378,42 @@ impl Drop for Owed {
         if !self.answered {
             let ticket = self.ticket;
             self.outbox.post(|waiting| {
-                waiting.answers.push(Answer {
+                waiting.answers.push(ActAnswer {
                     ticket,
-                    json: STOPPED.to_owned(),
+                    result: ActResult::Err(STOPPED.to_owned()),
                 })
             });
         }
     }
 }
 
-/// What an act dropped unanswered answers: the error the app's own
-/// stopped-runtime path reports.
-const STOPPED: &str = "{\"Err\":\"the runtime has stopped\"}";
-
-#[derive(Serialize)]
-enum Answered<T> {
-    Ok(T),
-    Err(String),
-}
-
-impl<T, E: std::fmt::Display> From<Result<T, E>> for Answered<T> {
-    fn from(result: Result<T, E>) -> Self {
-        match result {
-            Ok(value) => Answered::Ok(value),
-            Err(error) => Answered::Err(error.to_string()),
-        }
-    }
-}
-
-fn parse<T: DeserializeOwned>(value: Option<&str>) -> Option<T> {
-    serde_json::from_str(value?).ok()
-}
-
-fn json<T: Serialize>(value: &T) -> Option<String> {
-    serde_json::to_string(value).ok()
-}
-
 fn profile_id(profile: Option<&str>) -> Option<ProfileId> {
     profile?.parse().ok()
 }
 
-/// A profile's description as the app holds it, from the installation's.
-fn view(profile: Result<wire::Profile, client::RpcError>) -> Answered<ProfileView> {
-    Answered::from(profile.map(|profile| ProfileView::from(&profile)))
+fn profile_result(profile: Result<wire::Profile, client::RpcError>) -> ActResult {
+    match profile {
+        Ok(profile) => ActResult::Profile(ProfileView::from(&profile)),
+        Err(error) => ActResult::Err(error.to_string()),
+    }
 }
 
-// --- requests ----------------------------------------------------------------
-//
-// Every handle kind takes its requests as one typed value per call: a
-// `<Handle>Request` answered at once, through `request`, and a
-// `<Handle>Act` answered by a later step under the ticket `act` returns.
-// Both answer `{"Ok": answer}` or `{"Err": reason}`, so a client decodes
-// every answer the same way, and the value's Swift and Kotlin mirrors are
-// generated with the rest, so a new case needs no new export, JNI function
-// or hand-written wrapper.
+fn unit_result<E: std::fmt::Display>(result: Result<(), E>) -> ActResult {
+    match result {
+        Ok(()) => ActResult::Unit,
+        Err(error) => ActResult::Err(error.to_string()),
+    }
+}
+
+fn map_result<T, E: std::fmt::Display>(
+    result: Result<T, E>,
+    wrap: impl FnOnce(T) -> ActResult,
+) -> ActResult {
+    match result {
+        Ok(value) => wrap(value),
+        Err(error) => ActResult::Err(error.to_string()),
+    }
+}
 
 /// Shared Tokio runtime for stateless blocking calls (account service,
 /// desktop install, desktop update check), avoiding per-call runtime
@@ -534,121 +434,11 @@ pub(crate) fn shared_runtime() -> Result<&'static tokio::runtime::Runtime, Strin
         .map_err(Clone::clone)
 }
 
-/// What a request or chat act answers, already serialized as JSON
-/// (`{"Ok": answer}` or `{"Err": reason}`), without allocating an
-/// intermediate `serde_json::Value` tree.
-struct Reply(String);
-
-const UNWRITABLE_ANSWER: &str = "{\"Err\":\"the answer could not be written\"}";
-
-/// Answers with `value`, serialized directly into JSON.
-fn ok(value: impl Serialize) -> Reply {
-    match serde_json::to_string(&Answered::Ok(value)) {
-        Ok(json) => Reply(json),
-        Err(error) => err(error.to_string()),
-    }
-}
-
-/// Answers with an error string, serialized directly into JSON.
-fn err(reason: impl Into<String>) -> Reply {
-    Reply(
-        serde_json::to_string(&Answered::<()>::Err(reason.into()))
-            .unwrap_or_else(|_| UNWRITABLE_ANSWER.to_owned()),
-    )
-}
-
-/// Answers with a result's value, or its error in words.
-fn answered<T: Serialize, E: std::fmt::Display>(result: Result<T, E>) -> Reply {
-    match result {
-        Ok(value) => ok(value),
-        Err(error) => err(error.to_string()),
-    }
-}
-
-/// Reads a request of type `R` from its JSON, or says why it is not one.
-fn read_request<R: DeserializeOwned>(request: Option<&str>) -> Result<R, String> {
-    let name = std::any::type_name::<R>()
-        .rsplit("::")
-        .next()
-        .unwrap_or("request");
-    let text = request.ok_or_else(|| format!("no {name} was given"))?;
-    serde_json::from_str(text).map_err(|error| format!("the request is not a {name}: {error}"))
-}
-
-/// Answers a request given as JSON, as JSON: `{"Ok": answer}`, or
-/// `{"Err": reason}` for a request that does not read or that failed.
-fn respond<R: DeserializeOwned>(request: Option<&str>, answer: impl FnOnce(R) -> Reply) -> String {
-    match read_request(request) {
-        Ok(request) => answer(request).0,
-        Err(reason) => err(reason).0,
-    }
-}
-
-/// Answers a request that needs no handle, a `StatelessRequest` as JSON.
-/// Callable from any thread; an install, an update check and a call on the
-/// account service block until they are done.
-pub fn request(request: Option<&str>) -> String {
-    respond(request, |request| match request {
-        StatelessRequest::AgentNameProblem(name) => ok(ui_view::agent_name_problem(&name)),
-        StatelessRequest::NewAgentSettings { catalogue, chosen } => {
-            ok(ui_view::new_agent_settings(&catalogue, &chosen))
-        }
-        StatelessRequest::NewAgentPick {
-            catalogue,
-            chosen,
-            pick,
-        } => ok(ui_view::new_agent_pick(&catalogue, &chosen, &pick)),
-        StatelessRequest::OnboardingNext {
-            onboarding,
-            after,
-            finishing,
-        } => ok(ui_view::next_step(
-            &wire::Onboarding::from(&onboarding),
-            after,
-            finishing,
-        )),
-        StatelessRequest::FormProblems { fields, values } => {
-            ok(ui_view::form_problems(&fields, &values))
-        }
-        StatelessRequest::AskInit {
-            spec,
-            kept,
-            preselect_recommended,
-        } => ok(ui_view::ask_draft_init(&spec, kept, preselect_recommended)),
-        StatelessRequest::AskReduce { spec, draft, event } => {
-            ok(ui_view::ask_reduce(&spec, &draft, event))
-        }
-        StatelessRequest::CommandMatches { commands, draft } => {
-            ok(ui_view::command_matches(&commands, &draft))
-        }
-        StatelessRequest::HighlightBlock {
-            code,
-            info,
-            streaming,
-        } => ok(ui_code::highlight_block(
-            ui_code::Highlighter::shared(),
-            &code,
-            &info,
-            streaming,
-        )),
-        StatelessRequest::HighlightPatch { path, hunks } => ok(ui_code::highlight_patch(
-            ui_code::Highlighter::shared(),
-            &path,
-            &hunks,
-        )),
-        StatelessRequest::PastesAsAttachment(pasted) => ok(ui_view::pastes_as_attachment(&pasted)),
-        StatelessRequest::AttachmentLimit => ok(ui_view::ATTACHMENT_SIZE_LIMIT as u64),
-        StatelessRequest::Install(options) => answered(install(options)),
-        StatelessRequest::CheckForUpdate(check) => answered(check_for_update(check)),
-        StatelessRequest::Account(request) => ok(account::answer(request)),
-        StatelessRequest::SubscriptionsPage(source) => ok(account::subscriptions_page(source)),
-    })
-}
-
-// --- startup and helpers ---------------------------------------------------
+// --- stateless free functions ----------------------------------------------
 
 /// This build's version string, carrying `+debug-tools` when the driving
 /// tools feature is enabled.
+#[uniffi::export]
 pub fn version() -> String {
     let mut version = node::version().to_owned();
     if cfg!(feature = "debug-tools") {
@@ -657,20 +447,122 @@ pub fn version() -> String {
     version
 }
 
-/// Every byte this process has received from the hosts it reaches: what
-/// its clients read from a node's socket (a desktop attached to its daemon)
-/// and what its links took off the network (the phone's own node). Read
-/// before and after something to say what it cost on the wire.
+/// Every byte this process has received from the hosts it reaches.
+#[uniffi::export]
 pub fn bytes_received() -> u64 {
     client::received_bytes() + node::socket::received_bytes()
 }
 
+#[uniffi::export]
+pub fn agent_name_problem(name: String) -> Option<wire::AgentNameProblem> {
+    ui_view::agent_name_problem(&name)
+}
+
+#[uniffi::export]
+pub fn new_agent_settings(
+    catalogue: wire::Catalogue,
+    chosen: ui_view::NewAgentChoices,
+) -> ui_view::SettingsView {
+    ui_view::new_agent_settings(&catalogue, &chosen)
+}
+
+#[uniffi::export]
+pub fn new_agent_pick(
+    catalogue: wire::Catalogue,
+    chosen: ui_view::NewAgentChoices,
+    pick: ui_view::NewAgentPick,
+) -> ui_view::NewAgentChoices {
+    ui_view::new_agent_pick(&catalogue, &chosen, &pick)
+}
+
+#[uniffi::export]
+pub fn onboarding_next(
+    onboarding: OnboardingState,
+    after: Option<ui_view::SetupStep>,
+    finishing: bool,
+) -> Option<ui_view::SetupStep> {
+    ui_view::next_step(&wire::Onboarding::from(&onboarding), after, finishing)
+}
+
+#[uniffi::export]
+pub fn form_problems(
+    fields: Vec<ui_view::FormField>,
+    values: Vec<ui_view::FormValue>,
+) -> Vec<ui_view::FormProblem> {
+    ui_view::form_problems(&fields, &values)
+}
+
+#[uniffi::export]
+pub fn ask_init(
+    spec: ui_view::AskSpec,
+    kept: Option<ui_view::AskDraft>,
+    preselect_recommended: bool,
+) -> ui_view::AskTransition {
+    ui_view::ask_draft_init(&spec, kept, preselect_recommended)
+}
+
+#[uniffi::export]
+pub fn ask_reduce(
+    spec: ui_view::AskSpec,
+    draft: ui_view::AskDraft,
+    event: ui_view::AskEvent,
+) -> ui_view::AskTransition {
+    ui_view::ask_reduce(&spec, &draft, event)
+}
+
+#[uniffi::export]
+pub fn command_matches(
+    commands: Vec<ui_view::CommandView>,
+    draft: String,
+) -> Vec<ui_view::CommandMatch> {
+    ui_view::command_matches(&commands, &draft)
+}
+
+#[uniffi::export]
+pub fn highlight_block(code: String, info: String, streaming: bool) -> ui_view::HighlightedCode {
+    ui_code::highlight_block(ui_code::Highlighter::shared(), &code, &info, streaming)
+}
+
+#[uniffi::export]
+pub fn highlight_patch(path: String, hunks: Vec<ui_view::PatchHunk>) -> ui_view::HighlightedCode {
+    ui_code::highlight_patch(ui_code::Highlighter::shared(), &path, &hunks)
+}
+
+#[uniffi::export]
+pub fn pastes_as_attachment(pasted: String) -> bool {
+    ui_view::pastes_as_attachment(&pasted)
+}
+
+#[uniffi::export]
+pub fn attachment_limit() -> u64 {
+    ui_view::ATTACHMENT_SIZE_LIMIT as u64
+}
+
+#[uniffi::export]
+pub fn install(options: InstallOptions) -> Result<Installed, BridgeError> {
+    install_impl(options).map_err(BridgeError::from)
+}
+
+#[uniffi::export]
+pub fn check_for_update(check: UpdateCheck) -> Result<Option<AppUpdate>, BridgeError> {
+    check_for_update_impl(check).map_err(BridgeError::from)
+}
+
+#[uniffi::export]
+pub fn account_request(request: AccountRequest) -> AccountReply {
+    account::answer(request)
+}
+
+#[uniffi::export]
+pub fn subscriptions_page(source: PurchaseSource) -> Option<String> {
+    account::subscriptions_page(source).map(str::to_owned)
+}
+
+// --- startup and helpers ---------------------------------------------------
+
 /// Starts the installation with its transport on a thread of its own and
 /// its cores on the calling thread's queue; blocks, stepping them, until
-/// every profile's store is open. The apps start from JSON
-/// ([`start_from_json`]); this form lets a test choose the overrides, such
-/// as serving links on loopback. `surface` is the app hosting it, which
-/// every call it makes names to the installation.
+/// every profile's store is open.
 #[doc(hidden)]
 pub fn start(
     config: &StartConfig,
@@ -686,48 +578,53 @@ pub fn start(
     serve(phone, installation)
 }
 
-/// Starts the installation from a `StartConfig` as JSON, hosted by the app
-/// `surface` names.
-pub fn start_from_json(config: Option<&str>, surface: Surface) -> Result<AmuxRuntime, String> {
-    let config: StartConfig =
-        parse(config).ok_or_else(|| "the start configuration is not a StartConfig".to_owned())?;
-    start(&config, overrides(&config), surface)
+/// Starts the installation from a [`StartConfig`], hosted by this app.
+#[uniffi::export]
+pub fn runtime_start(config: StartConfig) -> Result<Arc<AmuxRuntime>, BridgeError> {
+    let overrides = overrides(&config).map_err(BridgeError::from)?;
+    #[cfg(target_os = "android")]
+    let surface = Surface::Android;
+    #[cfg(not(target_os = "android"))]
+    let surface = Surface::Ios;
+    start(&config, overrides, surface)
+        .map(Arc::new)
+        .map_err(BridgeError::from)
 }
 
-/// Attaches to the daemon answering on `front_door` (`<root>/amux.sock`):
-/// the same runtime as [`start`], with the profiles and their agents the
-/// daemon's, reached over its sockets, and nothing hosted here.
-///
-/// Only the Mac app attaches, so the runtime names itself the Mac app to
-/// the daemon: on every profile socket it opens, which the daemon counts
-/// as the Mac app opening, and in what it answers of setting up.
+/// Attaches to the daemon answering on `front_door` (`<root>/amux.sock`).
 pub fn attach(front_door: &std::path::Path) -> Result<AmuxRuntime, String> {
     let phone = Phone::attached().map_err(|error| error.to_string())?;
     let door = front_door.to_owned();
     let installation = phone
         .wait(async move { client::Installation::connect(&door, Surface::Mac).await })
-        .ok_or("the runtime has stopped")?
+        .ok_or(STOPPED)?
         .map_err(|error| format!("amux is not answering on {}: {error}", front_door.display()))?;
     serve(phone, installation)
 }
 
-/// Attaches to amux on this machine from an `AttachConfig` as JSON.
+/// Attaches to amux on this machine from an [`AttachConfig`].
+#[uniffi::export]
+pub fn runtime_attach(config: AttachConfig) -> Result<Arc<AmuxRuntime>, BridgeError> {
+    attach_impl(config).map(Arc::new).map_err(BridgeError::from)
+}
+
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
-pub fn attach_from_json(config: Option<&str>) -> Result<AmuxRuntime, String> {
-    let config: app_runtime::values::AttachConfig = parse(config)
-        .ok_or_else(|| "the attach configuration is not an AttachConfig".to_owned())?;
-    let door =
-        installer::front_door(config.config.as_deref()).map_err(|error| error.to_string())?;
+fn attach_impl(config: AttachConfig) -> Result<AmuxRuntime, String> {
+    let path = config.config.as_deref().map(std::path::Path::new);
+    let door = installer::front_door(path).map_err(|error| error.to_string())?;
     attach(&door)
 }
 
-/// Ensures amux is installed and answering, as `StatelessRequest::Install`
-/// asks.
+#[cfg(any(target_os = "ios", target_os = "android"))]
+fn attach_impl(_: AttachConfig) -> Result<AmuxRuntime, String> {
+    Err("only a desktop app attaches to amux".to_owned())
+}
+
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
-fn install(options: InstallOptions) -> Result<Installed, String> {
+fn install_impl(options: InstallOptions) -> Result<Installed, String> {
     let runtime = shared_runtime()?;
     let options = installer::Options {
-        config: options.config,
+        config: options.config.map(std::path::PathBuf::from),
         ..installer::Options::default()
     };
     let outcome = runtime
@@ -740,47 +637,36 @@ fn install(options: InstallOptions) -> Result<Installed, String> {
     })
 }
 
-/// A phone hosts its installation; there is nothing to install.
 #[cfg(any(target_os = "ios", target_os = "android"))]
-fn install(_: InstallOptions) -> Result<Installed, String> {
+fn install_impl(_: InstallOptions) -> Result<Installed, String> {
     Err("only a desktop app installs amux".to_owned())
 }
 
-/// Checks for a newer version of the app, as `StatelessRequest::CheckForUpdate`
-/// asks. Built wherever the installer is, though only the Mac app asks.
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
-fn check_for_update(check: UpdateCheck) -> Result<Option<AppUpdate>, String> {
+fn check_for_update_impl(check: UpdateCheck) -> Result<Option<AppUpdate>, String> {
     let runtime = shared_runtime()?;
     let options = installer::update::Options {
-        config: check.config,
+        config: check.config.map(std::path::PathBuf::from),
         current: check.current,
-        dir: check.dir,
+        dir: std::path::PathBuf::from(check.dir),
     };
     let staged = runtime
         .block_on(installer::update::check(&options))
         .map_err(|error| error.to_string())?;
     Ok(staged.map(|staged| AppUpdate {
         version: staged.version,
-        app: staged.app,
+        app: staged.app.to_string_lossy().into_owned(),
     }))
 }
 
-/// A phone's app updates through its store.
 #[cfg(any(target_os = "ios", target_os = "android"))]
-fn check_for_update(_: UpdateCheck) -> Result<Option<AppUpdate>, String> {
+fn check_for_update_impl(_: UpdateCheck) -> Result<Option<AppUpdate>, String> {
     Err("only the Mac app updates itself".to_owned())
 }
 
-/// How soon a stream from the daemon is opened again after it ends,
-/// doubling up to the most while the daemon does not answer.
 const RESUBSCRIBE_FIRST: std::time::Duration = std::time::Duration::from_millis(250);
 const RESUBSCRIBE_MOST: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// Hands `each` every message of the stream `open` opens, for as long as
-/// the task runs. An attached daemon restarts under the app (an update, a
-/// stop and start), which ends the stream; it is opened again once the
-/// daemon answers, and every stream followed this way starts with the state
-/// now, so nothing that moved meanwhile is missed.
 async fn follow<T, Opened>(
     mut open: impl FnMut() -> Opened,
     mut each: impl FnMut(T),
@@ -802,9 +688,9 @@ where
     }
 }
 
-/// Serves the profile list to the app: posted now, for the first step, and
-/// again whenever the installation's profile stream says it moved.
 fn serve(phone: Phone, installation: client::Installation) -> Result<AmuxRuntime, String> {
+    #[cfg(unix)]
+    let stop_latch = StopLatch::new()?;
     let outbox = Arc::new(Outbox {
         tickets: AtomicU64::new(0),
         fleets: AtomicU64::new(0),
@@ -812,29 +698,21 @@ fn serve(phone: Phone, installation: client::Installation) -> Result<AmuxRuntime
         open: Mutex::new(HashMap::new()),
         ring: Box::new(phone.bell()),
     });
-    // The stream begins before the list is first read, so no move falls
-    // between them; its first message is the list as it stands.
     let watching = installation.clone();
     let mut moves = phone
         .wait(async move { watching.subscribe_profiles().await })
-        .ok_or("the runtime has stopped")?
+        .ok_or(STOPPED)?
         .map_err(|error| error.to_string())?;
-    // The list as the start left it waits for the first step, so the app
-    // has it before anything else the runtime hands over.
     let listing = installation.clone();
     let listed = phone
         .wait(async move { listing.list_profiles().await })
-        .ok_or("the runtime has stopped")?
+        .ok_or(STOPPED)?
         .map_err(|error| error.to_string())?;
     outbox.post_listed(&listed);
     let posting = outbox.clone();
     let resubscribing = installation.clone();
     let watch = phone.handle().spawn(async move {
         use futures_util::StreamExt as _;
-        // An attached daemon restarts under the app (an update, a stop and
-        // start), which ends the stream; it is opened again once the front
-        // door answers, and its first message is the whole list, so nothing
-        // that moved meanwhile is missed.
         let mut pause = RESUBSCRIBE_FIRST;
         loop {
             while let Some(Ok(moved)) = moves.next().await {
@@ -852,20 +730,22 @@ fn serve(phone: Phone, installation: client::Installation) -> Result<AmuxRuntime
         }
     });
     Ok(AmuxRuntime {
-        shared: Arc::new(Shared {
-            phone,
-            installation,
-            outbox,
-        }),
-        watch: Some(watch),
-        sign_in: Arc::new(Mutex::new(None)),
+        inner: RwLock::new(Some(RuntimeInner {
+            shared: Arc::new(Shared {
+                phone,
+                installation,
+                outbox,
+            }),
+            watch: Some(watch),
+            sign_in: Arc::new(Mutex::new(None)),
+        })),
+        #[cfg(unix)]
+        stop_latch,
     })
 }
 
-/// Opens a profile's fleet; blocks, stepping the cores, until it has
-/// caught up with the profile's store.
-fn open_profile(runtime: &AmuxRuntime, profile: ProfileId) -> Result<AmuxProfile, String> {
-    let shared = runtime.shared.clone();
+fn open_profile_inner(inner: &RuntimeInner, profile: ProfileId) -> Result<AmuxProfile, String> {
+    let shared = inner.shared.clone();
     let installation = shared.installation.clone();
     let clock: Arc<dyn client::Clock> = match shared.embedded() {
         Some(embedded) => embedded.clock(),
@@ -891,8 +771,6 @@ fn open_profile(runtime: &AmuxRuntime, profile: ProfileId) -> Result<AmuxProfile
                 .iter()
                 .find(|listed| listed.id == profile.as_bytes())
                 .ok_or_else(|| format!("the installation hosts no profile {profile}"))?;
-            // The phone's installation opens its hosted node in memory; the
-            // Mac's dials the profile's socket, as the Mac app.
             let client = installation
                 .open_profile(described)
                 .await
@@ -907,7 +785,7 @@ fn open_profile(runtime: &AmuxRuntime, profile: ProfileId) -> Result<AmuxProfile
                 .await
                 .map_err(|error| error.to_string())
         })
-        .ok_or("the runtime has stopped")??;
+        .ok_or(STOPPED)??;
     let app = Arc::new(app);
     shared
         .outbox
@@ -926,42 +804,38 @@ fn open_profile(runtime: &AmuxRuntime, profile: ProfileId) -> Result<AmuxProfile
         .await;
     });
     Ok(AmuxProfile {
-        profile,
         fleet,
-        shared,
-        app,
-        offers,
-        onboarding: Mutex::new(None),
-        pairing: Mutex::new(None),
+        inner: RwLock::new(Some(ProfileInner {
+            profile,
+            fleet,
+            shared,
+            app,
+            offers,
+            onboarding: Mutex::new(None),
+            pairing: Mutex::new(None),
+        })),
     })
 }
 
-fn overrides(config: &StartConfig) -> EdgeOverrides {
+fn overrides(config: &StartConfig) -> Result<EdgeOverrides, String> {
     let mut overrides = EdgeOverrides {
-        // Only the app as shipped sends analytics: the bridge built
-        // optimised and without the driving tools, which development,
-        // simulators and test runs always carry.
         published: !cfg!(debug_assertions) && !cfg!(feature = "debug-tools"),
         ..EdgeOverrides::default()
     };
-    // A driving build may keep direct links on loopback, so a simulator
-    // run never listens on the machine's network.
     if cfg!(feature = "debug-tools")
-        && let Some(bind) = config.lan_bind
+        && let Some(bind) = config.lan_bind_addr()?
     {
         overrides.lan_bind = bind;
     }
-    // And may dial a served test relay's carriers: TCP in plaintext, QUIC
-    // trusting the relay's own certificate.
     if cfg!(feature = "debug-tools") {
-        overrides.cloud.relay_tcp = config.relay_tcp;
-        if let (Some(addr), Some(root)) = (config.relay_quic, &config.relay_root)
+        overrides.cloud.relay_tcp = config.relay_tcp_addr()?;
+        if let (Some(addr), Some(root)) = (config.relay_quic_addr()?, &config.relay_root)
             && let Some(der) = from_hex(root)
         {
             overrides.cloud.relay_quic = node::RelayQuic::trusting(addr, der).ok();
         }
     }
-    overrides
+    Ok(overrides)
 }
 
 fn from_hex(hex: &str) -> Option<Vec<u8>> {
@@ -974,149 +848,174 @@ fn from_hex(hex: &str) -> Option<Vec<u8>> {
 // --- AmuxRuntime -----------------------------------------------------------
 
 impl AmuxRuntime {
-    /// The installation hosted in process; none when attached. For tests
-    /// that reach past the bridge into the installation.
-    #[doc(hidden)]
-    pub fn embedded(&self) -> Option<&Arc<EmbeddedRuntime>> {
-        self.shared.embedded()
+    fn with_inner<T>(&self, f: impl FnOnce(&RuntimeInner) -> T) -> Option<T> {
+        let guard = self.inner.read().unwrap_or_else(|p| p.into_inner());
+        guard.as_ref().map(f)
     }
 
-    /// The transport runtime handle. For tests that reach past the bridge
-    /// into the installation.
+    /// The installation hosted in process; none when attached. For tests.
     #[doc(hidden)]
-    pub fn handle(&self) -> &Handle {
-        self.shared.handle()
+    pub fn embedded(&self) -> Option<Arc<EmbeddedRuntime>> {
+        self.with_inner(|inner| inner.shared.embedded().cloned())
+            .flatten()
     }
 
-    /// Starts `act` on the transport and answers the ticket its result
-    /// comes back under.
-    fn start<T, F>(&self, act: F) -> u64
+    /// The transport runtime handle. For tests.
+    #[doc(hidden)]
+    pub fn handle(&self) -> Option<Handle> {
+        self.with_inner(|inner| inner.shared.handle().clone())
+    }
+
+    fn start_act<F>(&self, act: F) -> u64
     where
-        T: Serialize,
-        F: Future<Output = T> + Send + 'static,
+        F: Future<Output = ActResult> + Send + 'static,
     {
-        self.shared.act(act)
+        self.with_inner(|inner| inner.shared.act(act)).unwrap_or(0)
     }
 
-    /// Runs an act on the hosted installation that names a profile, answering a
-    /// profile id that does not parse without running it.
-    fn profile_act<T, F, Fut>(&self, profile: &str, act: F) -> u64
+    fn profile_act<F, Fut>(&self, profile: &str, act: F) -> u64
     where
-        T: Serialize + Send + 'static,
         F: FnOnce(Arc<EmbeddedRuntime>, ProfileId) -> Fut,
-        Fut: Future<Output = Answered<T>> + Send + 'static,
+        Fut: Future<Output = ActResult> + Send + 'static,
     {
-        match (profile_id(Some(profile)), self.embedded()) {
-            (Some(profile), Some(embedded)) => self.start(act(embedded.clone(), profile)),
-            (None, _) => {
-                self.start(async { Answered::<T>::Err("the profile is not a profile id".into()) })
-            }
-            (_, None) => self.start(async { Answered::<T>::Err(ATTACHED.into()) }),
-        }
+        self.with_inner(
+            |inner| match (profile_id(Some(profile)), inner.shared.embedded()) {
+                (Some(profile), Some(embedded)) => inner.shared.act(act(embedded.clone(), profile)),
+                (None, _) => inner
+                    .shared
+                    .act(async { ActResult::Err("the profile is not a profile id".into()) }),
+                (_, None) => inner.shared.act(async { ActResult::Err(ATTACHED.into()) }),
+            },
+        )
+        .unwrap_or(0)
     }
 
-    /// As [`Self::profile_act`], for an act on the installation's profiles,
-    /// through whichever installation the app has: the list it left is posted
-    /// before its answer.
-    fn profile_act_on_profiles<T, F, Fut>(&self, profile: &str, act: F) -> u64
+    fn profile_act_on_profiles<F, Fut>(&self, profile: &str, act: F) -> u64
     where
-        T: Serialize + Send + 'static,
         F: FnOnce(client::Installation, ProfileId) -> Fut,
-        Fut: Future<Output = Answered<T>> + Send + 'static,
+        Fut: Future<Output = ActResult> + Send + 'static,
     {
-        match profile_id(Some(profile)) {
-            Some(profile) => self
+        self.with_inner(|inner| match profile_id(Some(profile)) {
+            Some(profile) => inner
                 .shared
-                .act_on_profiles(act(self.shared.installation.clone(), profile)),
-            None => {
-                self.start(async { Answered::<T>::Err("the profile is not a profile id".into()) })
-            }
+                .act_on_profiles(act(inner.shared.installation.clone(), profile)),
+            None => inner
+                .shared
+                .act(async { ActResult::Err("the profile is not a profile id".into()) }),
+        })
+        .unwrap_or(0)
+    }
+}
+
+#[uniffi::export]
+impl AmuxRuntime {
+    /// A descriptor that becomes readable whenever something waits for [`Self::step`],
+    /// or `-1` once stopped.
+    pub fn wake_fd(&self) -> i32 {
+        self.with_inner(|inner| inner.shared.phone.wake_fd())
+            .unwrap_or(-1)
+    }
+
+    /// Waits for the wake descriptor or `timeout_ms` (`-1` forever):
+    /// `1` when readable, `0` on timeout/signal, `-1` once stopped or interrupted.
+    pub fn wait_wake(&self, timeout_ms: i32) -> i32 {
+        #[cfg(unix)]
+        {
+            self.with_inner(|inner| {
+                let fd = inner.shared.phone.wake_fd();
+                self.stop_latch.wait(fd, timeout_ms)
+            })
+            .unwrap_or(-1)
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = timeout_ms;
+            -1
         }
     }
 
-    /// A descriptor that becomes readable whenever something waits for
-    /// [`Self::step`].
-    pub fn wake_fd(&self) -> i32 {
-        self.shared.phone.wake_fd()
+    /// Wakes any thread blocked in [`Self::wait_wake`], returning `-1`.
+    pub fn interrupt_wake(&self) {
+        #[cfg(unix)]
+        self.stop_latch.set();
     }
 
-    /// Makes [`Self::wake_fd`] readable from any thread, so an app thread
-    /// waiting on it returns, to step or to see that the runtime stopped.
+    /// Makes [`Self::wake_fd`] readable from any thread.
     pub fn ring(&self) {
-        self.shared.phone.ring();
+        self.with_inner(|inner| inner.shared.phone.ring());
     }
 
     /// Steps every input waiting for the cores on the calling queue, then
-    /// answers what the app must do as JSON.
-    pub fn step(&self) -> Option<String> {
-        self.shared.phone.step();
-        let _entered = self.handle().enter();
-        json(&self.shared.outbox.take())
+    /// returns what moved. Returns `None` once stopped.
+    pub fn step(&self) -> Option<Stepped> {
+        self.with_inner(|inner| {
+            inner.shared.phone.step();
+            let _entered = inner.shared.handle().enter();
+            inner.shared.outbox.take()
+        })
     }
 
-    /// Feeds a [`Lifecycle`] input; blocks, stepping the cores, until carried
-    /// out.
-    pub fn feed(&self, input: Lifecycle) -> Result<(), String> {
-        // A daemon keeps its own links and analytics; an attached app's life
-        // is nothing to it.
-        let Some(embedded) = self.embedded().cloned() else {
+    /// Feeds a [`Lifecycle`] input; blocks, stepping the cores, until carried out.
+    pub fn feed(&self, input: Lifecycle) -> Result<(), BridgeError> {
+        let Some(shared) = self.with_inner(|inner| inner.shared.clone()) else {
+            return Err(BridgeError::from(STOPPED));
+        };
+        let Some(embedded) = shared.embedded().cloned() else {
             return Ok(());
         };
         match input {
             Lifecycle::Foreground => {
                 {
-                    let _entered = self.handle().enter();
+                    let _entered = shared.handle().enter();
                     embedded.client_opened();
                 }
-                self.resume(embedded)?;
+                shared
+                    .phone
+                    .wait(async move { embedded.resume().await })
+                    .ok_or_else(|| BridgeError::from(STOPPED))?;
             }
-            Lifecycle::Woken => self.resume(embedded)?,
+            Lifecycle::Woken => {
+                shared
+                    .phone
+                    .wait(async move { embedded.resume().await })
+                    .ok_or_else(|| BridgeError::from(STOPPED))?;
+            }
             Lifecycle::Background => {
-                self.shared
+                shared
                     .phone
                     .wait(async move { embedded.flush_analytics().await })
-                    .ok_or("the runtime has stopped")?;
+                    .ok_or_else(|| BridgeError::from(STOPPED))?;
             }
             Lifecycle::Suspending => {
-                self.shared
+                shared
                     .phone
                     .wait(async move {
                         embedded.suspend().await;
                         embedded.flush_analytics().await;
                         embedded.checkpoint().await
                     })
-                    .ok_or("the runtime has stopped")?
-                    .map_err(|error| error.to_string())?;
+                    .ok_or_else(|| BridgeError::from(STOPPED))?
+                    .map_err(|error| BridgeError::from(error.to_string()))?;
             }
             Lifecycle::NetworkChanged => {
-                self.shared
+                shared
                     .phone
                     .wait(async move { embedded.network_changed().await })
-                    .ok_or("the runtime has stopped")?
-                    .map_err(|error| error.to_string())?;
+                    .ok_or_else(|| BridgeError::from(STOPPED))?
+                    .map_err(|error| BridgeError::from(error.to_string()))?;
             }
         }
         Ok(())
     }
 
-    /// Feeds a [`Lifecycle`] input encoded as JSON.
-    pub fn feed_json(&self, input: Option<&str>) -> Result<(), String> {
-        let input: Lifecycle = parse(input).ok_or("the input is not a Lifecycle")?;
-        self.feed(input)
-    }
-
-    fn resume(&self, embedded: Arc<EmbeddedRuntime>) -> Result<(), String> {
-        self.shared
-            .phone
-            .wait(async move { embedded.resume().await })
-            .ok_or("the runtime has stopped")?;
-        Ok(())
-    }
-
-    /// Stops the installation: flushes every profile's store and ends its
-    /// transport. Close every chat and profile first.
-    pub fn stop(mut self) {
-        if let Some(active) = self
+    /// Stops the installation: flushes every profile's store and ends its transport.
+    pub fn stop(&self) {
+        #[cfg(unix)]
+        self.stop_latch.set();
+        let Some(mut inner) = self.inner.write().unwrap_or_else(|p| p.into_inner()).take() else {
+            return;
+        };
+        if let Some(active) = inner
             .sign_in
             .lock()
             .unwrap_or_else(|p| p.into_inner())
@@ -1124,95 +1023,119 @@ impl AmuxRuntime {
         {
             let _ = active.cancel.send(());
             active.task.abort();
-            let _ = self.shared.phone.wait(async move {
+            let _ = inner.shared.phone.wait(async move {
                 let _ = active.task.await;
             });
         }
-        // The watch holds the installation until its task is dropped on the
-        // transport, and the phone shuts down only an installation nothing
-        // else holds: wait for the abort to land.
-        if let Some(watch) = self.watch.take() {
+        if let Some(watch) = inner.watch.take() {
             watch.abort();
-            let _ = self.shared.phone.wait(async move {
+            let _ = inner.shared.phone.wait(async move {
                 let _ = watch.await;
             });
         }
-        // A profile or chat left open holds the installation; it stops
-        // once the last of them closes.
-        if let Some(shared) = Arc::into_inner(self.shared) {
+        if let Some(shared) = Arc::into_inner(inner.shared) {
             shared.phone.stop();
         }
     }
 
-    // --- requests -----------------------------------------------------------
+    /// Opens a profile's fleet by its id string.
+    pub fn open_profile(&self, profile: String) -> Result<Arc<AmuxProfile>, BridgeError> {
+        let profile = profile_id(Some(&profile))
+            .ok_or_else(|| BridgeError::from("the profile is not a profile id"))?;
+        self.with_inner(|inner| open_profile_inner(inner, profile))
+            .ok_or_else(|| BridgeError::from(STOPPED))?
+            .map(Arc::new)
+            .map_err(BridgeError::from)
+    }
 
-    /// Answers a `RuntimeRequest` as JSON at once, as `{"Ok": answer}` or
-    /// `{"Err": reason}`.
-    pub fn request(&self, request: Option<&str>) -> String {
-        respond(request, |request| {
-            match request {
-                RuntimeRequest::ListSources { profile } => self.list_sources(profile.as_deref()),
-                RuntimeRequest::SourcePolicyListed { profile } => {
-                    return ok(self.source_policy_listed(&profile));
-                }
-                RuntimeRequest::Discovered(found) => self.discovered(found),
-                RuntimeRequest::SetTelemetry(on) => self.set_telemetry(on),
-                RuntimeRequest::SetAutoReports(on) => self.set_auto_reports(on),
-                RuntimeRequest::Record { profile, event } => self.record(profile.as_deref(), event),
-                RuntimeRequest::CancelSignIn => self.cancel_sign_in(),
+    // --- synchronous runtime requests ---
+
+    pub fn list_sources(&self, profile: Option<String>) {
+        self.with_inner(|inner| {
+            let shown = profile_id(profile.as_deref());
+            let _entered = inner.shared.handle().enter();
+            if let Some(embedded) = inner.shared.embedded() {
+                embedded.list_sources(shown);
             }
-            ok(())
-        })
+        });
     }
 
-    /// Starts a `RuntimeAct` given as JSON and answers its ticket; a later
-    /// step hands over its `{"Ok": answer}` or `{"Err": reason}` under it,
-    /// after what it moved. An act that does not read is answered so too.
-    pub fn act(&self, act: Option<&str>) -> u64 {
-        let act = match read_request::<RuntimeAct>(act) {
-            Ok(act) => act,
-            Err(reason) => return self.start(async move { Answered::<()>::Err(reason) }),
-        };
-        match act {
-            RuntimeAct::CreateProfile => self.create_profile(),
-            RuntimeAct::DeleteProfile { profile } => self.delete_profile(&profile),
-            RuntimeAct::Bind {
-                profile,
-                cloud_url,
-                session_token,
-            } => self.bind(profile, cloud_url, session_token),
-            RuntimeAct::SignIn { profile, cloud_url } => self.sign_in(profile, cloud_url),
-            RuntimeAct::SignOut { profile } => self.sign_out(&profile),
-            RuntimeAct::TrustingProfiles { host_id } => self.trusting_profiles(host_id),
-            RuntimeAct::OfferPairing { profile } => self.offer_pairing(&profile),
-            RuntimeAct::AccessToken { profile } => self.access_token(&profile),
-            RuntimeAct::HostId { profile } => self.host_id(&profile),
-            RuntimeAct::WantNotifications { profile, key } => {
-                self.want_notifications(&profile, key)
+    pub fn source_policy_listed(&self, profile: String) -> bool {
+        self.with_inner(|inner| {
+            profile_id(Some(&profile)).is_some_and(|profile| {
+                inner.shared.embedded().is_some_and(|embedded| {
+                    embedded.source_policy(profile).ok() == Some(SourcePolicy::Listed)
+                })
+            })
+        })
+        .unwrap_or(false)
+    }
+
+    pub fn discovered(&self, found: Vec<Found>) {
+        self.with_inner(|inner| {
+            let _entered = inner.shared.handle().enter();
+            if let Some(embedded) = inner.shared.embedded() {
+                embedded.discovered(found);
             }
-            RuntimeAct::RefreshEntitlement { profile } => self.refresh_entitlement(&profile),
-            RuntimeAct::Settings => self.settings(),
-            RuntimeAct::UpdateSettings(change) => self.update_settings(change),
-            RuntimeAct::WebSignInLink { profile, path } => self.web_sign_in_link(&profile, path),
-        }
+        });
     }
 
-    // --- the profile registry ----------------------------------------------
+    pub fn set_telemetry(&self, on: bool) {
+        self.with_inner(|inner| {
+            if let Some(embedded) = inner.shared.embedded() {
+                embedded.set_telemetry(on);
+            }
+        });
+    }
 
-    fn create_profile(&self) -> u64 {
-        let installation = self.shared.installation.clone();
-        self.shared.act_on_profiles(async move {
-            view(
-                installation
-                    .create_profile(wire::CreateProfileRequest::default())
-                    .await,
-            )
+    pub fn set_auto_reports(&self, on: bool) {
+        self.with_inner(|inner| {
+            if let Some(embedded) = inner.shared.embedded() {
+                embedded.set_auto_reports(on);
+            }
+        });
+    }
+
+    pub fn record(&self, profile: Option<String>, event: UsageEvent) {
+        self.with_inner(|inner| {
+            if let Some(embedded) = inner.shared.embedded() {
+                embedded.record(profile_id(profile.as_deref()), event);
+            }
+        });
+    }
+
+    pub fn cancel_sign_in(&self) {
+        self.with_inner(|inner| {
+            if let Some(active) = inner
+                .sign_in
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .take()
+            {
+                let _ = active.cancel.send(());
+            }
+        });
+    }
+
+    // --- asynchronous runtime acts ---
+
+    pub fn create_profile(&self) -> u64 {
+        self.with_inner(|inner| {
+            let installation = inner.shared.installation.clone();
+            inner.shared.act_on_profiles(async move {
+                profile_result(
+                    installation
+                        .create_profile(wire::CreateProfileRequest::default())
+                        .await,
+                )
+            })
         })
+        .unwrap_or(0)
     }
 
-    fn delete_profile(&self, profile: &str) -> u64 {
-        self.profile_act_on_profiles(profile, |installation, profile| async move {
-            Answered::from(
+    pub fn delete_profile(&self, profile: String) -> u64 {
+        self.profile_act_on_profiles(&profile, |installation, profile| async move {
+            unit_result(
                 installation
                     .delete_profile(wire::DeleteProfileRequest {
                         profile_id: profile.as_bytes().to_vec(),
@@ -1222,159 +1145,148 @@ impl AmuxRuntime {
         })
     }
 
-    fn bind(&self, named: Option<String>, url: String, token: String) -> u64 {
-        let installation = self.shared.installation.clone();
-        self.shared.act_on_profiles(async move {
-            let profile = match named.map(|named| named.parse::<ProfileId>()) {
-                None => None,
-                Some(Ok(profile)) => Some(profile),
-                Some(Err(_)) => return Answered::Err("the profile is not a profile id".into()),
-            };
-            // A profile the person named is theirs to sign in, whatever it
-            // already holds.
-            view(
-                installation
-                    .bind_profile(wire::BindProfileRequest {
-                        profile_id: profile.map(|profile| profile.as_bytes().to_vec()),
-                        cloud_url: url,
-                        session_token: token,
-                        adopt_non_pristine: profile.is_some(),
-                    })
-                    .await,
-            )
+    pub fn bind(&self, profile: Option<String>, cloud_url: String, session_token: String) -> u64 {
+        self.with_inner(|inner| {
+            let installation = inner.shared.installation.clone();
+            inner.shared.act_on_profiles(async move {
+                let profile = match profile.map(|named| named.parse::<ProfileId>()) {
+                    None => None,
+                    Some(Ok(profile)) => Some(profile),
+                    Some(Err(_)) => {
+                        return ActResult::Err("the profile is not a profile id".into());
+                    }
+                };
+                profile_result(
+                    installation
+                        .bind_profile(wire::BindProfileRequest {
+                            profile_id: profile.map(|profile| profile.as_bytes().to_vec()),
+                            cloud_url,
+                            session_token,
+                            adopt_non_pristine: profile.is_some(),
+                        })
+                        .await,
+                )
+            })
         })
+        .unwrap_or(0)
     }
 
-    /// Starts a device-flow sign-in through the daemon's `InstallationService.SignIn`
-    /// RPC. When the daemon receives the device code, the next step delivers
-    /// `sign_in_code` carrying this act's ticket and `verification_uri_complete`
-    /// to open in the user's default browser. When the sign-in completes, the
-    /// ticket answers `{"Ok": ProfileView}` or `{"Err": ..}`.
-    ///
-    /// Starting a new sign-in cancels any previous in-flight sign-in.
-    fn sign_in(&self, named: Option<String>, cloud_url: Option<String>) -> u64 {
+    pub fn sign_in(&self, profile: Option<String>, cloud_url: Option<String>) -> u64 {
         use futures_util::{FutureExt as _, StreamExt as _};
         use wire::sign_in_event::Of;
 
         self.cancel_sign_in();
-        let url = cloud_url.unwrap_or_default();
-        let installation = self.shared.installation.clone();
-        let outbox = self.shared.outbox.clone();
-        let ticket = outbox.tickets.fetch_add(1, Ordering::SeqCst) + 1;
-        let (cancel_tx, mut cancel_rx) = tokio::sync::oneshot::channel();
+        self.with_inner(|inner| {
+            let url = cloud_url.unwrap_or_default();
+            let installation = inner.shared.installation.clone();
+            let outbox = inner.shared.outbox.clone();
+            let ticket = outbox.tickets.fetch_add(1, Ordering::SeqCst) + 1;
+            let (cancel_tx, mut cancel_rx) = tokio::sync::oneshot::channel();
 
-        let owed = Owed {
-            outbox: outbox.clone(),
-            ticket,
-            answered: false,
-        };
-        let sign_in_slot = self.sign_in.clone();
-        let task = self.handle().spawn(async move {
-            let result: Answered<ProfileView> = async {
-                let profile = match named.map(|named| named.parse::<ProfileId>()) {
-                    None => None,
-                    Some(Ok(profile)) => Some(profile),
-                    Some(Err(_)) => return Answered::Err("the profile is not a profile id".into()),
-                };
-                let request = wire::SignInRequest {
-                    profile_id: profile.map(|profile| profile.as_bytes().to_vec()),
-                    cloud_url: url,
-                    adopt_non_pristine: profile.is_some(),
-                };
-                let mut events = tokio::select! {
-                    biased;
-                    _ = &mut cancel_rx => return Answered::Err("cancelled".into()),
-                    started = installation.sign_in(request) => match started {
-                        Ok(events) => events,
-                        Err(error) => return Answered::Err(error.to_string()),
-                    },
-                };
-                loop {
-                    let next = tokio::select! {
-                        biased;
-                        _ = &mut cancel_rx => {
-                            if let Some(Some(Ok(wire::SignInEvent {
-                                of: Some(Of::SignedIn(bound)),
-                            }))) = events.next().now_or_never()
-                            {
-                                outbox.post_profiles(&installation).await;
-                                return Answered::Ok(ProfileView::from(&bound));
-                            }
-                            return Answered::Err("cancelled".into());
+            let owed = Owed {
+                outbox: outbox.clone(),
+                ticket,
+                answered: false,
+            };
+            let sign_in_slot = inner.sign_in.clone();
+            let task = inner.shared.handle().spawn(async move {
+                let result: ActResult = async {
+                    let profile = match profile.map(|named| named.parse::<ProfileId>()) {
+                        None => None,
+                        Some(Ok(profile)) => Some(profile),
+                        Some(Err(_)) => {
+                            return ActResult::Err("the profile is not a profile id".into());
                         }
-                        item = events.next() => item,
                     };
-                    match next {
-                        Some(Ok(wire::SignInEvent {
-                            of: Some(Of::Code(code)),
-                        })) => {
-                            outbox.post_sign_in_code(SignInCodeView {
-                                ticket,
-                                verification_uri: code.verification_uri,
-                                verification_uri_complete: code.verification_uri_complete,
-                                user_code: code.user_code,
-                                expires_at_ms: code.expires_at_ms,
-                            });
-                        }
-                        Some(Ok(wire::SignInEvent {
-                            of: Some(Of::Adopt(asked)),
-                        })) => {
-                            if let Err(error) = installation
-                                .answer_sign_in(wire::AnswerSignInRequest {
-                                    sign_in_id: asked.sign_in_id,
-                                    adopt: true,
-                                })
-                                .await
-                            {
-                                return Answered::Err(error.to_string());
+                    let request = wire::SignInRequest {
+                        profile_id: profile.map(|profile| profile.as_bytes().to_vec()),
+                        cloud_url: url,
+                        adopt_non_pristine: profile.is_some(),
+                    };
+                    let mut events = tokio::select! {
+                        biased;
+                        _ = &mut cancel_rx => return ActResult::Err("cancelled".into()),
+                        started = installation.sign_in(request) => match started {
+                            Ok(events) => events,
+                            Err(error) => return ActResult::Err(error.to_string()),
+                        },
+                    };
+                    loop {
+                        let next = tokio::select! {
+                            biased;
+                            _ = &mut cancel_rx => {
+                                if let Some(Some(Ok(wire::SignInEvent {
+                                    of: Some(Of::SignedIn(bound)),
+                                }))) = events.next().now_or_never()
+                                {
+                                    outbox.post_profiles(&installation).await;
+                                    return ActResult::Profile(ProfileView::from(&bound));
+                                }
+                                return ActResult::Err("cancelled".into());
                             }
-                        }
-                        Some(Ok(wire::SignInEvent {
-                            of: Some(Of::SignedIn(bound)),
-                        })) => {
-                            outbox.post_profiles(&installation).await;
-                            return Answered::Ok(ProfileView::from(&bound));
-                        }
-                        Some(Ok(_)) => {}
-                        Some(Err(error)) => return Answered::Err(error.to_string()),
-                        None => {
-                            return Answered::Err("the sign-in ended before it finished".into());
+                            item = events.next() => item,
+                        };
+                        match next {
+                            Some(Ok(wire::SignInEvent {
+                                of: Some(Of::Code(code)),
+                            })) => {
+                                outbox.post_sign_in_code(SignInCodeView {
+                                    ticket,
+                                    verification_uri: code.verification_uri,
+                                    verification_uri_complete: code.verification_uri_complete,
+                                    user_code: code.user_code,
+                                    expires_at_ms: code.expires_at_ms,
+                                });
+                            }
+                            Some(Ok(wire::SignInEvent {
+                                of: Some(Of::Adopt(asked)),
+                            })) => {
+                                if let Err(error) = installation
+                                    .answer_sign_in(wire::AnswerSignInRequest {
+                                        sign_in_id: asked.sign_in_id,
+                                        adopt: true,
+                                    })
+                                    .await
+                                {
+                                    return ActResult::Err(error.to_string());
+                                }
+                            }
+                            Some(Ok(wire::SignInEvent {
+                                of: Some(Of::SignedIn(bound)),
+                            })) => {
+                                outbox.post_profiles(&installation).await;
+                                return ActResult::Profile(ProfileView::from(&bound));
+                            }
+                            Some(Ok(_)) => {}
+                            Some(Err(error)) => return ActResult::Err(error.to_string()),
+                            None => {
+                                return ActResult::Err(
+                                    "the sign-in ended before it finished".into(),
+                                );
+                            }
                         }
                     }
                 }
-            }
-            .await;
-            let mut guard = sign_in_slot.lock().unwrap_or_else(|p| p.into_inner());
-            if guard.as_ref().is_some_and(|active| active.ticket == ticket) {
-                guard.take();
-            }
-            drop(guard);
-            owed.answer(serde_json::to_string(&result).unwrap_or_else(|_| "null".to_owned()));
-        });
-        *self.sign_in.lock().unwrap_or_else(|p| p.into_inner()) = Some(ActiveSignIn {
-            ticket,
-            cancel: cancel_tx,
-            task,
-        });
-        ticket
+                .await;
+                let mut guard = sign_in_slot.lock().unwrap_or_else(|p| p.into_inner());
+                if guard.as_ref().is_some_and(|active| active.ticket == ticket) {
+                    guard.take();
+                }
+                drop(guard);
+                owed.answer(result);
+            });
+            *inner.sign_in.lock().unwrap_or_else(|p| p.into_inner()) = Some(ActiveSignIn {
+                ticket,
+                cancel: cancel_tx,
+                task,
+            });
+            ticket
+        })
+        .unwrap_or(0)
     }
 
-    /// Cancels any in-flight device sign-in started with [`RuntimeAct::SignIn`],
-    /// closing the daemon stream so polling stops immediately.
-    fn cancel_sign_in(&self) {
-        if let Some(active) = self
-            .sign_in
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .take()
-        {
-            let _ = active.cancel.send(());
-        }
-    }
-
-    /// Signs a profile out of its account; it stays tied to the account.
-    fn sign_out(&self, profile: &str) -> u64 {
-        self.profile_act_on_profiles(profile, |installation, profile| async move {
+    pub fn sign_out(&self, profile: String) -> u64 {
+        self.profile_act_on_profiles(&profile, |installation, profile| async move {
             let signed_out = async {
                 let listed = installation.list_profiles().await?;
                 let described = listed
@@ -1403,379 +1315,372 @@ impl AmuxRuntime {
                         ))
                     })
             };
-            view(signed_out.await)
+            profile_result(signed_out.await)
         })
     }
 
-    /// Every profile whose trust store holds a host, by its id as a JSON byte
-    /// array, oldest first.
-    fn trusting_profiles(&self, host_id: Vec<u8>) -> u64 {
-        let Some(embedded) = self.embedded().cloned() else {
-            return self.start(async { Answered::<()>::Err(ATTACHED.into()) });
+    pub fn trusting_profiles(&self, host_id: ByteKey) -> u64 {
+        let Some(embedded) = self.embedded() else {
+            return self.start_act(async { ActResult::Err(ATTACHED.into()) });
         };
-        self.start(async move {
-            Answered::from(embedded.trusting(&host_id).map(|profiles| {
-                profiles
-                    .iter()
-                    .map(ProfileId::to_string)
-                    .collect::<Vec<_>>()
-            }))
+        self.start_act(async move {
+            map_result(
+                embedded.trusting(&host_id).map(|profiles| {
+                    profiles
+                        .iter()
+                        .map(ProfileId::to_string)
+                        .collect::<Vec<_>>()
+                }),
+                ActResult::Strings,
+            )
         })
     }
 
-    /// Opens pairing mode on a profile and answers the link its QR code would
-    /// carry; only a driving build offers one.
-    fn offer_pairing(&self, profile: &str) -> u64 {
-        self.profile_act(profile, |embedded, profile| async move {
+    pub fn offer_pairing(&self, profile: String) -> u64 {
+        self.profile_act(&profile, |embedded, profile| async move {
             if !cfg!(feature = "debug-tools") {
-                return Answered::Err("only a driving build offers pairing".into());
+                return ActResult::Err("only a driving build offers pairing".into());
             }
-            Answered::from(embedded.offer_pairing(profile).await)
+            map_result(embedded.offer_pairing(profile).await, ActResult::Text)
         })
     }
 
-    /// Keeps a source open for every listed agent of `profile`, and only for
-    /// open chats on every other profile (or none when `profile` is `None`).
-    fn list_sources(&self, profile: Option<&str>) {
-        let shown = profile_id(profile);
-        // Switching opens and closes sources, which run on the pool.
-        let _entered = self.handle().enter();
-        if let Some(embedded) = self.embedded() {
-            embedded.list_sources(shown);
-        }
+    pub fn access_token(&self, profile: String) -> u64 {
+        self.profile_act(&profile, |embedded, profile| async move {
+            map_result(embedded.access_token(profile).await, ActResult::Bearer)
+        })
     }
 
-    /// Whether every listed agent of a profile keeps a source open.
-    fn source_policy_listed(&self, profile: &str) -> bool {
-        profile_id(Some(profile)).is_some_and(|profile| {
-            self.embedded().is_some_and(|embedded| {
-                embedded.source_policy(profile).ok() == Some(SourcePolicy::Listed)
+    pub fn host_id(&self, profile: String) -> u64 {
+        self.profile_act(&profile, |embedded, profile| async move {
+            map_result(embedded.host_id(profile).map(ByteKey), ActResult::Bytes)
+        })
+    }
+
+    pub fn want_notifications(&self, profile: String, key: Option<ByteKey>) -> u64 {
+        self.profile_act(&profile, |embedded, profile| async move {
+            unit_result(embedded.want_notifications(profile, key.map(|k| k.0)))
+        })
+    }
+
+    pub fn refresh_entitlement(&self, profile: String) -> u64 {
+        self.profile_act(&profile, |embedded, profile| async move {
+            unit_result(embedded.refresh_entitlement(profile).await)
+        })
+    }
+
+    pub fn settings(&self) -> u64 {
+        self.with_inner(|inner| {
+            let installation = inner.shared.installation.clone();
+            inner.shared.act(async move {
+                map_result(
+                    installation
+                        .get_settings()
+                        .await
+                        .map(|settings| MachineSettings::from(&settings)),
+                    ActResult::Settings,
+                )
             })
         })
+        .unwrap_or(0)
     }
 
-    /// Hands over the whole set the phone's browser found, as `[Found]`, to
-    /// every profile.
-    fn discovered(&self, found: Vec<Found>) {
-        let _entered = self.handle().enter();
-        if let Some(embedded) = self.embedded() {
-            embedded.discovered(found);
-        }
-    }
-
-    /// A bearer for a profile's account: its stored session token.
-    fn access_token(&self, profile: &str) -> u64 {
-        self.profile_act(profile, |embedded, profile| async move {
-            Answered::from(embedded.access_token(profile).await)
+    pub fn update_settings(&self, change: SettingsChange) -> u64 {
+        self.with_inner(|inner| {
+            let installation = inner.shared.installation.clone();
+            inner.shared.act(async move {
+                map_result(
+                    installation
+                        .update_settings(change.into())
+                        .await
+                        .map(|settings| MachineSettings::from(&settings)),
+                    ActResult::Settings,
+                )
+            })
         })
+        .unwrap_or(0)
     }
 
-    /// A profile's host id, which notifications for it are addressed to.
-    fn host_id(&self, profile: &str) -> u64 {
-        self.profile_act(profile, |embedded, profile| async move {
-            Answered::from(embedded.host_id(profile))
+    pub fn web_sign_in_link(&self, profile: String, path: String) -> u64 {
+        let profile = profile_id(Some(&profile));
+        self.with_inner(|inner| {
+            let installation = inner.shared.installation.clone();
+            inner.shared.act(async move {
+                let Some(profile) = profile else {
+                    return ActResult::Err("the profile is not a profile id".into());
+                };
+                map_result(
+                    installation
+                        .web_sign_in_link(wire::WebSignInLinkRequest {
+                            profile_id: profile.as_bytes().to_vec(),
+                            path,
+                        })
+                        .await,
+                    ActResult::Text,
+                )
+            })
         })
-    }
-
-    /// Says whether a profile wants notifications: the key they are sealed
-    /// to, or none to take the wish back.
-    fn want_notifications(&self, profile: &str, key: Option<Vec<u8>>) -> u64 {
-        self.profile_act(profile, |embedded, profile| async move {
-            Answered::from(embedded.want_notifications(profile, key))
-        })
-    }
-
-    /// Asks the account service what a profile's account buys now, over its
-    /// relay link.
-    fn refresh_entitlement(&self, profile: &str) -> u64 {
-        self.profile_act(profile, |embedded, profile| async move {
-            Answered::from(embedded.refresh_entitlement(profile).await)
-        })
-    }
-
-    // --- analytics ---------------------------------------------------------
-
-    /// The app's telemetry setting changed.
-    fn set_telemetry(&self, on: bool) {
-        if let Some(embedded) = self.embedded() {
-            embedded.set_telemetry(on);
-        }
-    }
-
-    /// The app's automatic-reports setting changed.
-    fn set_auto_reports(&self, on: bool) {
-        if let Some(embedded) = self.embedded() {
-            embedded.set_auto_reports(on);
-        }
-    }
-
-    /// Records what only the app sees on `profile`, or on every profile
-    /// when `profile` is `None` or not hosted.
-    fn record(&self, profile: Option<&str>, event: UsageEvent) {
-        if let Some(embedded) = self.embedded() {
-            embedded.record(profile_id(profile), event);
-        }
-    }
-
-    // --- settings ----------------------------------------------------------
-
-    /// The installation's everyday settings.
-    fn settings(&self) -> u64 {
-        let installation = self.shared.installation.clone();
-        self.start(async move {
-            Answered::from(
-                installation
-                    .get_settings()
-                    .await
-                    .map(|settings| MachineSettings::from(&settings)),
-            )
-        })
-    }
-
-    /// Changes the installation's settings.
-    fn update_settings(&self, change: SettingsChange) -> u64 {
-        let installation = self.shared.installation.clone();
-        self.start(async move {
-            Answered::from(
-                installation
-                    .update_settings(change.into())
-                    .await
-                    .map(|settings| MachineSettings::from(&settings)),
-            )
-        })
-    }
-
-    /// A one-time link that signs the browser in to a profile's account and
-    /// opens `path` on its account service.
-    fn web_sign_in_link(&self, profile: &str, path: String) -> u64 {
-        let profile = profile_id(Some(profile));
-        let installation = self.shared.installation.clone();
-        self.start(async move {
-            let Some(profile) = profile else {
-                return Answered::Err("the profile is not a profile id".into());
-            };
-            Answered::from(
-                installation
-                    .web_sign_in_link(wire::WebSignInLinkRequest {
-                        profile_id: profile.as_bytes().to_vec(),
-                        path,
-                    })
-                    .await,
-            )
-        })
-    }
-
-    /// Opens a profile's fleet by its id string.
-    pub fn open_profile(&self, profile: Option<&str>) -> Result<AmuxProfile, String> {
-        let profile = profile_id(profile).ok_or("the profile is not a profile id")?;
-        open_profile(self, profile)
+        .unwrap_or(0)
     }
 }
 
 // --- AmuxProfile -----------------------------------------------------------
 
 impl AmuxProfile {
-    /// Starts an act on the profile; what it moved in the fleet is handed
-    /// over before its answer.
-    fn start<T, F>(&self, act: F) -> u64
+    fn with_inner<T>(&self, f: impl FnOnce(&ProfileInner) -> T) -> Option<T> {
+        let guard = self.inner.read().unwrap_or_else(|p| p.into_inner());
+        guard.as_ref().map(f)
+    }
+
+    fn start_act<F>(&self, act: F) -> u64
     where
-        T: Serialize + Send + 'static,
-        F: Future<Output = T> + Send + 'static,
+        F: Future<Output = ActResult> + Send + 'static,
     {
-        let outbox = self.shared.outbox.clone();
-        let fleet = self.fleet;
-        self.shared.act(async move {
-            let answer = act.await;
-            outbox.redraw(fleet, 0);
-            answer
+        self.with_inner(|inner| {
+            let outbox = inner.shared.outbox.clone();
+            let fleet = inner.fleet;
+            inner.shared.act(async move {
+                let answer = act.await;
+                outbox.redraw(fleet, 0);
+                answer
+            })
         })
+        .unwrap_or(0)
     }
+}
 
-    /// Closes the profile's fleet. Close its chats first.
-    pub fn close(self) {
-        self.shared.outbox.close(self.fleet, None);
-        let shared = self.shared.clone();
-        let _entered = shared.handle().enter();
-        drop(self);
-    }
-
+#[uniffi::export]
+impl AmuxProfile {
     /// The number deltas name this fleet by.
     pub fn fleet_id(&self) -> u64 {
         self.fleet
     }
 
-    // --- requests -----------------------------------------------------------
+    /// Closes the profile's fleet. Close its chats first.
+    pub fn shutdown(&self) {
+        let Some(inner) = self.inner.write().unwrap_or_else(|p| p.into_inner()).take() else {
+            return;
+        };
+        inner.shared.outbox.close(inner.fleet, None);
+        let shared = inner.shared.clone();
+        let _entered = shared.handle().enter();
+        drop(inner);
+    }
 
-    /// Answers a `ProfileRequest` as JSON at once, as `{"Ok": answer}` or
-    /// `{"Err": reason}`.
-    pub fn request(&self, request: Option<&str>) -> String {
-        respond(request, |request| {
-            match request {
-                ProfileRequest::FleetOpening => return ok(self.app.fleet_opening()),
-                ProfileRequest::Card(agent) => return ok(self.app.fleet_card(&agent)),
-                ProfileRequest::Family(agent) => return ok(self.app.family_header(&agent)),
-                ProfileRequest::SettleWarning(agent) => {
-                    return ok(self.app.settle_warning(&agent));
-                }
-                ProfileRequest::ToggleFamily(head) => self.toggle_family(&head),
-                ProfileRequest::Filter(filter) => self.filter(filter),
-                ProfileRequest::SetForeground(foreground) => self.set_foreground(foreground),
-                ProfileRequest::Dialling(hosts) => self.dialling(hosts),
-                ProfileRequest::WatchOnboarding => self.watch_onboarding(),
-            }
-            ok(())
+    /// Opens a chat on a fleet agent.
+    pub fn open_chat(&self, agent: AgentKey) -> Result<Arc<AmuxChat>, BridgeError> {
+        let Some((app, shared, fleet)) =
+            self.with_inner(|inner| (inner.app.clone(), inner.shared.clone(), inner.fleet))
+        else {
+            return Err(BridgeError::from(PROFILE_CLOSED));
+        };
+        let chat = shared
+            .phone
+            .wait(async move { app.open_chat(&agent).await })
+            .ok_or_else(|| BridgeError::from(STOPPED))?
+            .map_err(|error| BridgeError::from(error.to_string()))?;
+        let id = chat.id();
+        shared
+            .outbox
+            .opened(fleet, id, View::Chat(Arc::downgrade(&chat)));
+        Ok(Arc::new(AmuxChat {
+            id,
+            inner: RwLock::new(Some(ChatInner {
+                chat,
+                fleet,
+                shared,
+            })),
+        }))
+    }
+
+    /// Writes a person's report around the dump at `dump_path` and sends it.
+    pub fn submit_report(&self, dump_path: String, header: Vec<u8>, frame: Vec<u8>) -> u64 {
+        let Some(app) = self.with_inner(|inner| inner.app.clone()) else {
+            return 0;
+        };
+        self.start_act(async move {
+            map_result(
+                app.submit_report(dump_path, header, frame).await,
+                ActResult::ReportSent,
+            )
         })
     }
 
-    /// Starts a `ProfileAct` given as JSON and answers its ticket; a later
-    /// step hands over its `{"Ok": answer}` or `{"Err": reason}` under it,
-    /// after what it moved in the fleet. An act that does not read is
-    /// answered so too.
-    pub fn act(&self, act: Option<&str>) -> u64 {
-        let act = match read_request::<ProfileAct>(act) {
-            Ok(act) => act,
-            Err(reason) => return self.start(async move { Answered::<()>::Err(reason) }),
+    // --- synchronous profile requests ---
+
+    pub fn fleet_opening(&self) -> Result<FleetDelta, BridgeError> {
+        self.with_inner(|inner| inner.app.fleet_opening())
+            .ok_or_else(|| BridgeError::from(PROFILE_CLOSED))
+    }
+
+    pub fn card(&self, agent: AgentKey) -> Option<ui_view::FleetCard> {
+        self.with_inner(|inner| inner.app.fleet_card(&agent))
+            .flatten()
+    }
+
+    pub fn family(&self, agent: AgentKey) -> Option<ui_view::FamilyHeader> {
+        self.with_inner(|inner| inner.app.family_header(&agent))
+            .flatten()
+    }
+
+    pub fn settle_warning(&self, agent: AgentKey) -> Option<ui_view::SettleWarning> {
+        self.with_inner(|inner| inner.app.settle_warning(&agent))
+            .flatten()
+    }
+
+    pub fn toggle_family(&self, head: AgentKey) {
+        self.with_inner(|inner| {
+            inner.app.toggle_family(&head.agent);
+            inner.shared.outbox.redraw(inner.fleet, 0);
+        });
+    }
+
+    pub fn filter(&self, filter: ui_view::FleetFilter) {
+        self.with_inner(|inner| {
+            inner.app.set_filter(filter);
+            inner.shared.outbox.redraw(inner.fleet, 0);
+        });
+    }
+
+    pub fn set_foreground(&self, foreground: bool) {
+        self.with_inner(|inner| {
+            let _entered = inner.shared.handle().enter();
+            inner.app.set_foreground(foreground);
+        });
+    }
+
+    pub fn dialling(&self, hosts: Vec<ByteKey>) {
+        self.with_inner(|inner| {
+            inner
+                .app
+                .set_dialling(hosts.into_iter().map(|h| h.0).collect());
+            inner.shared.outbox.redraw(inner.fleet, 0);
+        });
+    }
+
+    pub fn watch_onboarding(&self) {
+        self.with_inner(|inner| {
+            let mut watch = inner.onboarding.lock().unwrap_or_else(|p| p.into_inner());
+            if watch.is_some() {
+                return;
+            }
+            let installation = inner.shared.installation.clone();
+            let outbox = inner.shared.outbox.clone();
+            let (fleet, id) = (inner.fleet, inner.profile);
+            *watch = Some(inner.shared.handle().spawn(async move {
+                follow(
+                    || {
+                        installation.subscribe_onboarding(wire::SubscribeOnboardingRequest {
+                            profile_id: id.as_bytes().to_vec(),
+                        })
+                    },
+                    |now: wire::Onboarding| {
+                        outbox.post_onboarding(fleet, OnboardingState::from(&now));
+                    },
+                )
+                .await;
+            }));
+        });
+    }
+
+    // --- asynchronous profile acts ---
+
+    pub fn dump(&self, reason: String) -> u64 {
+        let Some(app) = self.with_inner(|inner| inner.app.clone()) else {
+            return 0;
         };
-        match act {
-            ProfileAct::Dump { reason } => self.dump(reason),
-            ProfileAct::BeginPair(request) => self.begin_pair(request),
-            ProfileAct::ConfirmPair { token } => self.confirm_pair(token),
-            ProfileAct::AbandonPair { token } => self.abandon_pair(token),
-            ProfileAct::OfferSignIn { host_id } => self.offer_sign_in(host_id),
-            ProfileAct::AnswerSignInOffer(answer) => self.answer_sign_in_offer(answer),
-            ProfileAct::AnswerOnboarding(answer) => self.answer_onboarding(answer),
-            ProfileAct::OpenPairing { ttl_seconds } => self.open_pairing(ttl_seconds),
-            ProfileAct::ClosePairing => self.close_pairing(),
-            ProfileAct::Unpair { host_id } => self.unpair(host_id),
-            ProfileAct::Roster => self.roster(),
-            ProfileAct::CreateAgent(agent) => {
-                let app = self.app.clone();
-                self.start(async move { Answered::from(app.create_agent(&agent).await) })
-            }
-            ProfileAct::Directories {
-                host_id,
-                query,
-                limit,
-            } => {
-                let app = self.app.clone();
-                self.start(
-                    async move { Answered::from(app.directories(&host_id, &query, limit).await) },
-                )
-            }
-            ProfileAct::PinFolder {
-                host_id,
-                path,
-                pinned,
-            } => {
-                let app = self.app.clone();
-                self.start(
-                    async move { Answered::from(app.pin_folder(&host_id, &path, pinned).await) },
-                )
-            }
-            ProfileAct::AgentAct { agent, act } => {
-                let app = self.app.clone();
-                self.start(async move { Answered::from(app.agent_act(&agent, &act).await) })
-            }
-            ProfileAct::DeleteWarning(agent) => {
-                let app = self.app.clone();
-                self.start(async move { Answered::Ok(app.delete_warning(&agent).await) })
-            }
-            ProfileAct::HostCatalogue { host_id, provider } => {
-                let app = self.app.clone();
-                self.start(
-                    async move { Answered::from(app.host_catalogue(&host_id, &provider).await) },
-                )
-            }
-        }
+        self.start_act(async move {
+            map_result(
+                app.dump(&reason)
+                    .await
+                    .map(|p| p.to_string_lossy().into_owned()),
+                ActResult::Text,
+            )
+        })
     }
 
-    /// Writes a dump of the profile with the fleet's part and the record of
-    /// every chat on screen.
-    fn dump(&self, reason: String) -> u64 {
-        let app = self.app.clone();
-        self.start(async move { Answered::from(app.dump(&reason).await) })
-    }
-
-    /// Writes a person's report around the dump at `dump_path` and sends it
-    /// to the account the profile is signed in to. Not a `ProfileAct`: the
-    /// frame is a screenshot's PNG, which crosses as bytes, as attachments
-    /// do, rather than as JSON.
-    pub fn submit_report(&self, dump_path: &str, header: Vec<u8>, frame: Vec<u8>) -> u64 {
-        let dump_path = dump_path.to_owned();
-        let app = self.app.clone();
-        self.start(async move { Answered::from(app.submit_report(dump_path, header, frame).await) })
-    }
-
-    /// Reaches and authenticates a machine.
-    fn begin_pair(&self, request: PairRequest) -> u64 {
-        let Some(embedded) = self.shared.embedded().cloned() else {
-            return self.start(async { Answered::<()>::Err(ATTACHED.into()) });
+    pub fn begin_pair(&self, request: PairRequest) -> u64 {
+        let Some((embedded, id)) =
+            self.with_inner(|inner| (inner.shared.embedded().cloned(), inner.profile))
+        else {
+            return 0;
         };
-        let id = self.profile;
-        self.start(async move { Answered::from(embedded.begin_pair(id, &request).await) })
+        let Some(embedded) = embedded else {
+            return self.start_act(async { ActResult::Err(ATTACHED.into()) });
+        };
+        self.start_act(async move {
+            map_result(
+                embedded.begin_pair(id, &request).await,
+                ActResult::PendingPair,
+            )
+        })
     }
 
-    /// Offers the paired machine `host_id` names this profile's account.
-    fn offer_sign_in(&self, host_id: Vec<u8>) -> u64 {
-        let admin = self.app.client().admin();
-        self.start(async move { Answered::from(admin.offer_sign_in(host_id).await) })
+    pub fn confirm_pair(&self, token: ByteKey) -> u64 {
+        let Some((embedded, id)) =
+            self.with_inner(|inner| (inner.shared.embedded().cloned(), inner.profile))
+        else {
+            return 0;
+        };
+        let Some(embedded) = embedded else {
+            return self.start_act(async { ActResult::Err(ATTACHED.into()) });
+        };
+        self.start_act(
+            async move { unit_result(embedded.confirm_pair(id, &token).await.map(drop)) },
+        )
     }
 
-    /// Answers a paired machine's offer of its account.
-    fn answer_sign_in_offer(&self, answer: SignInAnswer) -> u64 {
-        let admin = self.app.client().admin();
-        self.start(async move {
+    pub fn abandon_pair(&self, token: ByteKey) -> u64 {
+        let Some((embedded, id)) =
+            self.with_inner(|inner| (inner.shared.embedded().cloned(), inner.profile))
+        else {
+            return 0;
+        };
+        let Some(embedded) = embedded else {
+            return self.start_act(async { ActResult::Err(ATTACHED.into()) });
+        };
+        self.start_act(async move { unit_result(embedded.abandon_pair(id, &token).await) })
+    }
+
+    pub fn offer_sign_in(&self, host_id: ByteKey) -> u64 {
+        let Some(admin) = self.with_inner(|inner| inner.app.client().admin()) else {
+            return 0;
+        };
+        self.start_act(async move { unit_result(admin.offer_sign_in(host_id.0).await) })
+    }
+
+    pub fn answer_sign_in_offer(&self, answer: SignInAnswer) -> u64 {
+        let Some(admin) = self.with_inner(|inner| inner.app.client().admin()) else {
+            return 0;
+        };
+        self.start_act(async move {
             let answered = admin
                 .answer_sign_in_offer(wire::AnswerSignInOfferRequest {
-                    host_id: answer.host_id,
+                    host_id: answer.host_id.0,
                     accept: answer.accept,
                 })
                 .await;
             match answered {
-                Ok(profile) if answer.accept => {
-                    Answered::Ok(SignInOfferOutcome::SignedIn(ProfileView::from(&profile)))
-                }
-                Ok(_) => Answered::Ok(SignInOfferOutcome::Declined),
-                // Said apart from every other refusal: the person's next
-                // step is on the other machine, not on this one.
+                Ok(profile) if answer.accept => ActResult::SignInOfferOutcome(
+                    SignInOfferOutcome::SignedIn(ProfileView::from(&profile)),
+                ),
+                Ok(_) => ActResult::SignInOfferOutcome(SignInOfferOutcome::Declined),
                 Err(error) if error.code() == Some(wire::ErrorCode::Unavailable) => {
-                    Answered::Ok(SignInOfferOutcome::Unreachable)
+                    ActResult::SignInOfferOutcome(SignInOfferOutcome::Unreachable)
                 }
-                Err(error) => Answered::Err(error.to_string()),
+                Err(error) => ActResult::Err(error.to_string()),
             }
         })
     }
 
-    /// Follows the profile's setting up until the profile closes.
-    fn watch_onboarding(&self) {
-        let mut watch = self.onboarding.lock().unwrap_or_else(|p| p.into_inner());
-        if watch.is_some() {
-            return;
-        }
-        let installation = self.shared.installation.clone();
-        let outbox = self.shared.outbox.clone();
-        let (fleet, id) = (self.fleet, self.profile);
-        *watch = Some(self.shared.handle().spawn(async move {
-            follow(
-                || {
-                    installation.subscribe_onboarding(wire::SubscribeOnboardingRequest {
-                        profile_id: id.as_bytes().to_vec(),
-                    })
-                },
-                |now: wire::Onboarding| {
-                    outbox.post_onboarding(fleet, OnboardingState::from(&now));
-                },
-            )
-            .await;
-        }));
-    }
-
-    /// Tells the daemon what the person did with setting up this profile.
-    fn answer_onboarding(&self, answer: OnboardingAnswer) -> u64 {
-        let installation = self.shared.installation.clone();
-        let id = self.profile;
-        self.start(async move {
-            Answered::from(
+    pub fn answer_onboarding(&self, answer: OnboardingAnswer) -> u64 {
+        let Some((installation, id)) =
+            self.with_inner(|inner| (inner.shared.installation.clone(), inner.profile))
+        else {
+            return 0;
+        };
+        self.start_act(async move {
+            map_result(
                 installation
                     .answer_onboarding(wire::AnswerOnboardingRequest {
                         profile_id: id.as_bytes().to_vec(),
@@ -1783,20 +1688,19 @@ impl AmuxProfile {
                     })
                     .await
                     .map(|now| OnboardingState::from(&now)),
+                ActResult::Onboarding,
             )
         })
     }
 
-    /// Opens a pairing window on the profile and follows its status until
-    /// [`ProfileAct::ClosePairing`].
-    fn open_pairing(&self, ttl_seconds: u64) -> u64 {
-        let admin = self.app.client().admin();
-        {
-            let mut watch = self.pairing.lock().unwrap_or_else(|p| p.into_inner());
+    pub fn open_pairing(&self, ttl_seconds: u64) -> u64 {
+        let Some(admin) = self.with_inner(|inner| {
+            let admin = inner.app.client().admin();
+            let mut watch = inner.pairing.lock().unwrap_or_else(|p| p.into_inner());
             if watch.is_none() {
                 let (watching, outbox, fleet) =
-                    (admin.clone(), self.shared.outbox.clone(), self.fleet);
-                *watch = Some(self.shared.handle().spawn(async move {
+                    (admin.clone(), inner.shared.outbox.clone(), inner.fleet);
+                *watch = Some(inner.shared.handle().spawn(async move {
                     follow(
                         || watching.subscribe_pairing(),
                         |status: wire::PairingStatus| {
@@ -1806,12 +1710,13 @@ impl AmuxProfile {
                     .await;
                 }));
             }
-        }
-        self.start(async move {
-            // One window is open at a time: a renewal replaces the one
-            // before, which may already have ended.
+            admin
+        }) else {
+            return 0;
+        };
+        self.start_act(async move {
             let _ = admin.cancel_pairing().await;
-            Answered::from(
+            map_result(
                 admin
                     .start_pairing(wire::StartPairingRequest {
                         method: Some(wire::start_pairing_request::Method::PinOrQr(wire::Empty {})),
@@ -1819,104 +1724,103 @@ impl AmuxProfile {
                     })
                     .await
                     .map(|window| PairingWindowView::from(&window)),
+                ActResult::PairingWindow,
             )
         })
     }
 
-    /// Closes the profile's pairing window and stops following it.
-    fn close_pairing(&self) -> u64 {
-        if let Some(watch) = self
-            .pairing
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .take()
-        {
-            watch.abort();
-        }
-        let admin = self.app.client().admin();
-        self.start(async move { Answered::from(admin.cancel_pairing().await) })
-    }
-
-    /// Trusts the machine a pending pairing reached, named by its token.
-    fn confirm_pair(&self, token: Vec<u8>) -> u64 {
-        let Some(embedded) = self.shared.embedded().cloned() else {
-            return self.start(async { Answered::<()>::Err(ATTACHED.into()) });
+    pub fn close_pairing(&self) -> u64 {
+        let Some(admin) = self.with_inner(|inner| {
+            if let Some(watch) = inner
+                .pairing
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .take()
+            {
+                watch.abort();
+            }
+            inner.app.client().admin()
+        }) else {
+            return 0;
         };
-        let id = self.profile;
-        self.start(async move { Answered::from(embedded.confirm_pair(id, &token).await.map(drop)) })
+        self.start_act(async move { unit_result(admin.cancel_pairing().await) })
     }
 
-    /// Turns away the machine a pending pairing reached.
-    fn abandon_pair(&self, token: Vec<u8>) -> u64 {
-        let Some(embedded) = self.shared.embedded().cloned() else {
-            return self.start(async { Answered::<()>::Err(ATTACHED.into()) });
+    pub fn unpair(&self, host_id: ByteKey) -> u64 {
+        let Some((embedded, id)) =
+            self.with_inner(|inner| (inner.shared.embedded().cloned(), inner.profile))
+        else {
+            return 0;
         };
-        let id = self.profile;
-        self.start(async move { Answered::from(embedded.abandon_pair(id, &token).await) })
-    }
-
-    /// Stops trusting a paired machine, by its host id.
-    fn unpair(&self, host_id: Vec<u8>) -> u64 {
-        let Some(embedded) = self.shared.embedded().cloned() else {
-            return self.start(async { Answered::<()>::Err(ATTACHED.into()) });
+        let Some(embedded) = embedded else {
+            return self.start_act(async { ActResult::Err(ATTACHED.into()) });
         };
-        let id = self.profile;
-        self.start(async move { Answered::from(embedded.unpair(id, &host_id).await) })
+        self.start_act(async move { unit_result(embedded.unpair(id, &host_id).await) })
     }
 
-    /// The profile's identity and the machines it trusts.
-    fn roster(&self) -> u64 {
-        let Some(embedded) = self.shared.embedded().cloned() else {
-            return self.start(async { Answered::<()>::Err(ATTACHED.into()) });
+    pub fn roster(&self) -> u64 {
+        let Some((embedded, id)) =
+            self.with_inner(|inner| (inner.shared.embedded().cloned(), inner.profile))
+        else {
+            return 0;
         };
-        let id = self.profile;
-        self.start(async move { Answered::from(embedded.roster(id)) })
+        let Some(embedded) = embedded else {
+            return self.start_act(async { ActResult::Err(ATTACHED.into()) });
+        };
+        self.start_act(async move { map_result(embedded.roster(id), ActResult::Roster) })
     }
 
-    /// The app leaving (`false`) or returning to (`true`) the foreground.
-    fn set_foreground(&self, foreground: bool) {
-        let _entered = self.shared.handle().enter();
-        self.app.set_foreground(foreground);
+    pub fn create_agent(&self, agent: NewAgent) -> u64 {
+        let Some(app) = self.with_inner(|inner| inner.app.clone()) else {
+            return 0;
+        };
+        self.start_act(
+            async move { map_result(app.create_agent(&agent).await, ActResult::AgentKey) },
+        )
     }
 
-    /// Lists a family's members under its head, or folds them away again.
-    fn toggle_family(&self, head: &AgentKey) {
-        self.app.toggle_family(&head.agent);
-        self.shared.outbox.redraw(self.fleet, 0);
+    pub fn directories(&self, host_id: ByteKey, query: String, limit: u32) -> u64 {
+        let Some(app) = self.with_inner(|inner| inner.app.clone()) else {
+            return 0;
+        };
+        self.start_act(async move {
+            map_result(
+                app.directories(&host_id, &query, limit).await,
+                ActResult::Directories,
+            )
+        })
     }
 
-    /// The hosts the app is still dialling since it last came forward.
-    fn dialling(&self, hosts: Vec<Vec<u8>>) {
-        self.app.set_dialling(hosts);
-        self.shared.outbox.redraw(self.fleet, 0);
+    pub fn pin_folder(&self, host_id: ByteKey, path: String, pinned: bool) -> u64 {
+        let Some(app) = self.with_inner(|inner| inner.app.clone()) else {
+            return 0;
+        };
+        self.start_act(async move { unit_result(app.pin_folder(&host_id, &path, pinned).await) })
     }
 
-    /// Narrows home's list to what `filter` keeps.
-    fn filter(&self, filter: ui_view::FleetFilter) {
-        self.app.set_filter(filter);
-        self.shared.outbox.redraw(self.fleet, 0);
+    pub fn agent_act(&self, agent: AgentKey, act: AgentAct) -> u64 {
+        let Some(app) = self.with_inner(|inner| inner.app.clone()) else {
+            return 0;
+        };
+        self.start_act(async move { unit_result(app.agent_act(&agent, &act).await) })
     }
 
-    /// Opens a chat on a fleet agent, named by its `AgentKey` as JSON: its
-    /// deltas hand over the shared feed, opened by outline entries. Returns
-    /// once the session is widened, with what this device holds; the rest
-    /// arrives in deltas.
-    pub fn open_chat(&self, agent: Option<&str>) -> Result<AmuxChat, String> {
-        let agent: AgentKey = parse(agent).ok_or("the agent is not an AgentKey")?;
-        let app = self.app.clone();
-        let chat = self
-            .shared
-            .phone
-            .wait(async move { app.open_chat(&agent).await })
-            .ok_or("the runtime has stopped")?
-            .map_err(|error| error.to_string())?;
-        self.shared
-            .outbox
-            .opened(self.fleet, chat.id(), View::Chat(Arc::downgrade(&chat)));
-        Ok(AmuxChat {
-            chat,
-            fleet: self.fleet,
-            shared: self.shared.clone(),
+    pub fn delete_warning(&self, agent: AgentKey) -> u64 {
+        let Some(app) = self.with_inner(|inner| inner.app.clone()) else {
+            return 0;
+        };
+        self.start_act(async move { ActResult::DeleteWarning(app.delete_warning(&agent).await) })
+    }
+
+    pub fn host_catalogue(&self, host_id: ByteKey, provider: String) -> u64 {
+        let Some(app) = self.with_inner(|inner| inner.app.clone()) else {
+            return 0;
+        };
+        self.start_act(async move {
+            map_result(
+                app.host_catalogue(&host_id, &provider).await,
+                ActResult::Catalogue,
+            )
         })
     }
 }
@@ -1924,181 +1828,284 @@ impl AmuxProfile {
 // --- AmuxChat --------------------------------------------------------------
 
 impl AmuxChat {
-    /// Runs a read on the chat inside its runtime, so a read that starts a
-    /// fetch can spawn it.
-    fn read<T>(&self, read: impl FnOnce(&Chat) -> T) -> T {
-        let _entered = self.shared.handle().enter();
-        read(&self.chat)
+    fn with_inner<T>(&self, f: impl FnOnce(&ChatInner) -> T) -> Option<T> {
+        let guard = self.inner.read().unwrap_or_else(|p| p.into_inner());
+        guard.as_ref().map(f)
     }
 
-    /// Starts an act on the chat and answers its ticket, after the step that
-    /// hands over what it moved.
-    fn start_act<T, F, Fut>(&self, act: F) -> u64
-    where
-        T: Serialize + Send + 'static,
-        F: FnOnce(Arc<Chat>) -> Fut,
-        Fut: Future<Output = T> + Send + 'static,
-    {
-        let acting = act(self.chat.clone());
-        let outbox = self.shared.outbox.clone();
-        let (fleet, id) = (self.fleet, self.chat.id());
-        self.shared.act(async move {
-            let answer = acting.await;
-            outbox.redraw(fleet, id);
-            answer
+    fn read<T>(&self, read: impl FnOnce(&Chat) -> T) -> Option<T> {
+        self.with_inner(|inner| {
+            let _entered = inner.shared.handle().enter();
+            read(&inner.chat)
         })
     }
 
-    /// As [`Self::start_act`], when the future produces a pre-serialized
-    /// [`Reply`].
-    fn start_act_reply<F, Fut>(&self, act: F) -> u64
+    fn start_act<F, Fut>(&self, act: F) -> u64
     where
         F: FnOnce(Arc<Chat>) -> Fut,
-        Fut: Future<Output = Reply> + Send + 'static,
+        Fut: Future<Output = ActResult> + Send + 'static,
     {
-        let acting = act(self.chat.clone());
-        let outbox = self.shared.outbox.clone();
-        let (fleet, id) = (self.fleet, self.chat.id());
-        self.shared.act_reply(async move {
-            let answer = acting.await;
-            outbox.redraw(fleet, id);
-            answer
+        self.with_inner(|inner| {
+            let acting = act(inner.chat.clone());
+            let outbox = inner.shared.outbox.clone();
+            let (fleet, id) = (inner.fleet, inner.chat.id());
+            inner.shared.act(async move {
+                let answer = acting.await;
+                outbox.redraw(fleet, id);
+                answer
+            })
         })
+        .unwrap_or(0)
     }
+}
 
+#[uniffi::export]
+impl AmuxChat {
     /// The number deltas name this chat by, within its fleet.
     pub fn id(&self) -> u64 {
-        self.chat.id()
+        self.id
     }
 
     /// Closes the chat.
-    pub fn close(self) {
-        self.shared.outbox.close(self.fleet, Some(self.chat.id()));
-        let shared = self.shared.clone();
+    pub fn shutdown(&self) {
+        let Some(inner) = self.inner.write().unwrap_or_else(|p| p.into_inner()).take() else {
+            return;
+        };
+        inner
+            .shared
+            .outbox
+            .close(inner.fleet, Some(inner.chat.id()));
+        let shared = inner.shared.clone();
         let _entered = shared.handle().enter();
-        drop(self);
+        drop(inner);
     }
 
-    // --- requests -----------------------------------------------------------
+    /// Stores bytes to attach to a prompt.
+    pub fn put_blob(&self, bytes: Vec<u8>, name: String, mime: String) -> u64 {
+        self.start_act(move |chat| async move {
+            map_result(chat.put_blob(&name, &mime, bytes).await, ActResult::BlobRef)
+        })
+    }
 
-    /// Answers a `ChatRequest` as JSON at once, as `{"Ok": answer}` or
-    /// `{"Err": reason}`. Reads run inside the runtime, so one that starts a
-    /// fetch can spawn it.
-    pub fn request(&self, request: Option<&str>) -> String {
-        respond(request, |request| {
-            self.read(|chat| {
-                match request {
-                    ChatRequest::Opening => return ok(chat.opening()),
-                    ChatRequest::KeptDraft => return ok(chat.kept_draft()),
-                    ChatRequest::RowsFor(keys) => return ok(chat.rows_for(&keys)),
-                    ChatRequest::DraftOf(input_id) => return ok(chat.draft_of(&input_id)),
-                    ChatRequest::AttachmentRefusal { name, mime, size } => {
-                        return ok(chat.attachment_refusal(&name, &mime, size));
-                    }
-                    ChatRequest::BlobFailed(hash) => return ok(chat.blob_failed(&hash)),
-                    ChatRequest::ReviewPage => {
-                        return ok(chat.review_page().map(|page| page.read()));
-                    }
-                    ChatRequest::ReviewAnchor { from, to } => {
-                        return ok(chat
-                            .review_page()
-                            .and_then(|page| page.anchor(from as usize, to as usize)));
-                    }
-                    ChatRequest::Follow(following) => chat.follow(following),
-                    ChatRequest::KeepDraft(draft) => chat.keep_draft(&draft),
-                    ChatRequest::ToggleRun(member) => chat.toggle_run(&member),
-                    ChatRequest::ToggleGroup(member) => chat.toggle_group(&member),
-                    ChatRequest::ToggleTurn(turn) => chat.toggle_turn_id(turn),
-                    ChatRequest::Discard(input_id) => chat.discard(&input_id),
-                    ChatRequest::FetchBlob(hash) => chat.fetch_blob(&hash),
-                    ChatRequest::ChooseInReview(choice) => {
-                        if let Some(page) = chat.review_page() {
-                            page.choose(choice);
-                        }
-                    }
-                    ChatRequest::CloseReview => chat.close_review(),
-                }
-                ok(())
+    /// An attachment's bytes once fetched; asking starts the fetch.
+    pub fn blob(&self, hash: ByteKey) -> Option<Vec<u8>> {
+        self.read(|chat| chat.blob(&hash).map(|bytes| bytes.to_vec()))
+            .flatten()
+    }
+
+    // --- synchronous chat requests ---
+
+    pub fn opening(&self) -> Result<ChatDelta, BridgeError> {
+        self.read(|chat| chat.opening())
+            .ok_or_else(|| BridgeError::from(CHAT_CLOSED))
+    }
+
+    pub fn follow(&self, following: bool) {
+        self.read(|chat| chat.follow(following));
+    }
+
+    pub fn kept_draft(&self) -> Option<Draft> {
+        self.read(|chat| chat.kept_draft()).flatten()
+    }
+
+    pub fn keep_draft(&self, draft: Draft) {
+        self.read(|chat| chat.keep_draft(&draft));
+    }
+
+    pub fn rows_for(&self, keys: Vec<String>) -> Vec<ui_view::Row> {
+        self.read(|chat| chat.rows_for(&keys)).unwrap_or_default()
+    }
+
+    pub fn toggle_run(&self, member: String) {
+        self.read(|chat| chat.toggle_run(&member));
+    }
+
+    pub fn toggle_group(&self, member: String) {
+        self.read(|chat| chat.toggle_group(&member));
+    }
+
+    pub fn toggle_turn(&self, turn: u64) {
+        self.read(|chat| chat.toggle_turn_id(turn));
+    }
+
+    pub fn draft_of(&self, input_id: ByteKey) -> Option<Draft> {
+        self.read(|chat| chat.draft_of(&input_id)).flatten()
+    }
+
+    pub fn discard(&self, input_id: ByteKey) {
+        self.read(|chat| chat.discard(&input_id));
+    }
+
+    pub fn attachment_refusal(&self, name: String, mime: String, size: u64) -> Option<String> {
+        self.read(|chat| chat.attachment_refusal(&name, &mime, size))
+            .flatten()
+    }
+
+    pub fn blob_failed(&self, hash: ByteKey) -> bool {
+        self.read(|chat| chat.blob_failed(&hash)).unwrap_or(false)
+    }
+
+    pub fn fetch_blob(&self, hash: ByteKey) {
+        self.read(|chat| chat.fetch_blob(&hash));
+    }
+
+    pub fn choose_in_review(&self, choice: ReviewChoice) {
+        self.read(|chat| {
+            if let Some(page) = chat.review_page() {
+                page.choose(choice);
+            }
+        });
+    }
+
+    pub fn review_page(&self) -> Option<ui_view::ReviewPage> {
+        self.read(|chat| chat.review_page().map(|page| page.read()))
+            .flatten()
+    }
+
+    pub fn review_anchor(&self, from: u32, to: u32) -> Option<ui_view::ReviewAnchor> {
+        self.read(|chat| {
+            chat.review_page()
+                .and_then(|page| page.anchor(from as usize, to as usize))
+        })
+        .flatten()
+    }
+
+    pub fn close_review(&self) {
+        self.read(|chat| chat.close_review());
+    }
+
+    // --- asynchronous chat acts ---
+
+    pub fn send(&self, draft: Draft) -> u64 {
+        self.start_act(move |chat| async move { ActResult::SendOutcome(chat.send(&draft).await) })
+    }
+
+    pub fn send_with_review(&self, draft: Draft) -> u64 {
+        self.start_act(move |chat| async move {
+            map_result(chat.send_with_review(&draft).await, ActResult::SendOutcome)
+        })
+    }
+
+    pub fn command(&self, draft: Draft) -> u64 {
+        self.start_act(
+            move |chat| async move { ActResult::CommandOutcome(chat.command(&draft).await) },
+        )
+    }
+
+    pub fn answer(&self, ask: String, choice: u32, note: String) -> u64 {
+        self.start_act(move |chat| async move {
+            ActResult::ActOutcome(chat.answer_choice(&ask, choice as usize, &note).await)
+        })
+    }
+
+    pub fn answer_form(&self, ask: String, values: Vec<ui_view::FormValue>) -> u64 {
+        self.start_act(move |chat| async move {
+            ActResult::ActOutcome(chat.answer_form(&ask, &values).await)
+        })
+    }
+
+    pub fn answer_questions(&self, ask: String, responses: Vec<ui_view::QuestionResponse>) -> u64 {
+        self.start_act(move |chat| async move {
+            ActResult::ActOutcome(chat.answer_questions(&ask, &responses).await)
+        })
+    }
+
+    pub fn reply_instead(
+        &self,
+        ask: String,
+        reply: String,
+        so_far: Vec<ui_view::QuestionResponse>,
+    ) -> u64 {
+        self.start_act(move |chat| async move {
+            ActResult::ActOutcome(chat.reply_instead(&ask, &reply, &so_far).await)
+        })
+    }
+
+    pub fn change_setting(&self, change: ui_view::SettingChange) -> u64 {
+        self.start_act(move |chat| async move {
+            ActResult::ActOutcome(chat.change_setting(&change).await)
+        })
+    }
+
+    pub fn withdraw(&self, input_id: ByteKey) -> u64 {
+        self.start_act(
+            move |chat| async move { ActResult::ActOutcome(chat.withdraw(&input_id).await) },
+        )
+    }
+
+    pub fn send_now(&self, input_id: ByteKey) -> u64 {
+        self.start_act(
+            move |chat| async move { ActResult::ActOutcome(chat.send_now(&input_id).await) },
+        )
+    }
+
+    pub fn resend(&self, input_id: ByteKey) -> u64 {
+        self.start_act(move |chat| async move {
+            ActResult::OptionalSendOutcome(chat.resend(&input_id).await)
+        })
+    }
+
+    pub fn interrupt(&self) -> u64 {
+        self.start_act(|chat| async move { ActResult::ActOutcome(chat.interrupt().await) })
+    }
+
+    pub fn stop_job(&self, key: String) -> u64 {
+        self.start_act(move |chat| async move { ActResult::ActOutcome(chat.stop_job(&key).await) })
+    }
+
+    pub fn resume(&self, draft: Draft) -> u64 {
+        self.start_act(
+            move |chat| async move { ActResult::ActOutcome(chat.resume_with(&draft).await) },
+        )
+    }
+
+    pub fn page_older(&self) -> u64 {
+        self.start_act(|chat| async move { ActResult::PageOutcome(chat.page_older().await) })
+    }
+
+    pub fn open_overview(&self, comparison: ui_view::Comparison) -> u64 {
+        self.start_act(move |chat| async move {
+            map_result(chat.open_overview(comparison).await, ActResult::Overview)
+        })
+    }
+
+    pub fn open_review(&self, base_branch: Option<String>, refresh: bool) -> u64 {
+        self.start_act(move |chat| async move {
+            ActResult::ReviewOutcome(chat.open_review(base_branch, refresh).await)
+        })
+    }
+
+    pub fn review_files(&self, paths: Vec<String>) -> u64 {
+        self.start_act(move |chat| async move {
+            ActResult::ReviewOutcome(match chat.review_page() {
+                Some(page) => page.files(paths).await,
+                None => no_review_page(),
             })
         })
     }
 
-    /// Starts a `ChatAct` given as JSON and answers its ticket; a later step
-    /// hands over its `{"Ok": answer}` or `{"Err": reason}` under it, after
-    /// what it moved in the chat. An act that does not read is answered so
-    /// too.
-    pub fn act(&self, act: Option<&str>) -> u64 {
-        let act = read_request::<ChatAct>(act);
-        self.start_act_reply(|chat| async move {
-            match act {
-                Ok(act) => acted(&chat, act).await,
-                Err(reason) => err(reason),
-            }
-        })
-    }
-
-    /// Stores bytes to attach to a prompt. Not a `ChatAct`: the bytes cross
-    /// as bytes rather than as a JSON array of numbers.
-    pub fn put_blob(&self, bytes: Vec<u8>, name: &str, mime: &str) -> u64 {
-        let name = name.to_owned();
-        let mime = mime.to_owned();
+    pub fn review_context(&self, ask: ui_view::ReviewContextAsk) -> u64 {
         self.start_act(move |chat| async move {
-            Answered::from(chat.put_blob(&name, &mime, bytes).await)
+            ActResult::ReviewOutcome(match chat.review_page() {
+                Some(page) => page.context(ask).await,
+                None => no_review_page(),
+            })
         })
     }
 
-    /// An attachment's bytes, by its hash as a JSON byte array, once
-    /// fetched; asking starts the fetch. Not a `ChatRequest`, for the same
-    /// reason as [`AmuxChat::put_blob`].
-    pub fn blob(&self, hash: Option<&str>) -> Option<Arc<[u8]>> {
-        let hash: Vec<u8> = parse(hash).unwrap_or_default();
-        self.read(|chat| chat.blob(&hash))
+    pub fn edit_review(&self, changes: Vec<ReviewChange>) -> u64 {
+        self.start_act(move |chat| async move {
+            ActResult::ReviewOutcome(chat.edit_review(changes).await)
+        })
+    }
+
+    pub fn review_round(&self, sent: ui_view::SentReviewRef) -> u64 {
+        self.start_act(move |chat| async move {
+            ActResult::ReviewPage(chat.review_round(&sent.review_id, &sent.input_id).await)
+        })
     }
 }
 
-/// Runs an act on the chat and answers it.
-async fn acted(chat: &Arc<Chat>, act: ChatAct) -> Reply {
-    match act {
-        ChatAct::Send(draft) => ok(chat.send(&draft).await),
-        ChatAct::SendWithReview(draft) => answered(chat.send_with_review(&draft).await),
-        ChatAct::Command(draft) => ok(chat.command(&draft).await),
-        ChatAct::Answer { ask, choice, note } => {
-            ok(chat.answer_choice(&ask, choice as usize, &note).await)
-        }
-        ChatAct::AnswerForm { ask, values } => ok(chat.answer_form(&ask, &values).await),
-        ChatAct::AnswerQuestions { ask, responses } => {
-            ok(chat.answer_questions(&ask, &responses).await)
-        }
-        ChatAct::ReplyInstead { ask, reply, so_far } => {
-            ok(chat.reply_instead(&ask, &reply, &so_far).await)
-        }
-        ChatAct::ChangeSetting(change) => ok(chat.change_setting(&change).await),
-        ChatAct::Withdraw(id) => ok(chat.withdraw(&id).await),
-        ChatAct::SendNow(id) => ok(chat.send_now(&id).await),
-        ChatAct::Resend(id) => ok(chat.resend(&id).await),
-        ChatAct::Interrupt => ok(chat.interrupt().await),
-        ChatAct::StopJob(key) => ok(chat.stop_job(&key).await),
-        ChatAct::Resume(draft) => ok(chat.resume_with(&draft).await),
-        ChatAct::PageOlder => ok(chat.page_older().await),
-        ChatAct::OpenOverview(comparison) => answered(chat.open_overview(comparison).await),
-        ChatAct::OpenReview {
-            base_branch,
-            refresh,
-        } => ok(chat.open_review(base_branch, refresh).await),
-        ChatAct::ReviewFiles(paths) => ok(match chat.review_page() {
-            Some(page) => page.files(paths).await,
-            None => no_review_page(),
-        }),
-        ChatAct::ReviewContext(ask) => ok(match chat.review_page() {
-            Some(page) => page.context(ask).await,
-            None => no_review_page(),
-        }),
-        ChatAct::EditReview(changes) => ok(chat.edit_review(changes).await),
-        ChatAct::ReviewRound(sent) => ok(chat.review_round(&sent.review_id, &sent.input_id).await),
-    }
-}
-
-/// What an act on the review page answers with none open on the chat.
 fn no_review_page() -> ReviewOutcome {
     ReviewOutcome::Failed("no review page is open on the chat".into())
 }
@@ -2107,9 +2114,8 @@ fn no_review_page() -> ReviewOutcome {
 mod tests {
     use std::time::{Duration, Instant};
 
-    use super::{request as request_of, *};
+    use super::*;
 
-    /// An outbox on its own, counting its rings.
     fn outbox() -> (Arc<Outbox>, Arc<AtomicU64>) {
         let rang = Arc::new(AtomicU64::new(0));
         let ringing = rang.clone();
@@ -2133,7 +2139,7 @@ mod tests {
             .build()
             .unwrap();
         let (outbox, rang) = outbox();
-        let ticket = outbox.act(transport.handle(), std::future::pending::<()>());
+        let ticket = outbox.act(transport.handle(), std::future::pending::<ActResult>());
         std::thread::sleep(Duration::from_millis(200));
         assert!(
             outbox.take().answers.is_empty(),
@@ -2145,7 +2151,7 @@ mod tests {
         let answers = outbox.take().answers;
         assert_eq!(answers.len(), 1, "answered once");
         assert_eq!(answers[0].ticket, ticket);
-        assert_eq!(answers[0].json, r#"{"Err":"the runtime has stopped"}"#);
+        assert_eq!(answers[0].result, ActResult::Err(STOPPED.to_owned()));
         assert_eq!(rang.load(Ordering::SeqCst), 1, "and rang for its step");
     }
 
@@ -2157,7 +2163,7 @@ mod tests {
             .build()
             .unwrap();
         let (outbox, rang) = outbox();
-        let ticket = outbox.act(transport.handle(), async { 7u8 });
+        let ticket = outbox.act(transport.handle(), async { ActResult::Text("ok".into()) });
         let deadline = Instant::now() + Duration::from_secs(5);
         while rang.load(Ordering::SeqCst) == 0 {
             assert!(Instant::now() < deadline, "the act never answered");
@@ -2166,62 +2172,29 @@ mod tests {
         transport.shutdown_timeout(Duration::from_secs(5));
         let answers = outbox.take().answers;
         assert_eq!(answers.len(), 1, "the drop does not answer again");
-        assert_eq!((answers[0].ticket, answers[0].json.as_str()), (ticket, "7"));
+        assert_eq!(answers[0].ticket, ticket);
+        assert_eq!(answers[0].result, ActResult::Text("ok".into()));
     }
 
     #[test]
-    fn version_and_stateless_requests_match_shared_rules() {
+    fn version_and_stateless_functions_match_shared_rules() {
         let v = version();
         assert!(v.starts_with(node::version()));
         assert_eq!(v.ends_with("+debug-tools"), cfg!(feature = "debug-tools"));
-        let asked =
-            |request: StatelessRequest| request_of(Some(&serde_json::to_string(&request).unwrap()));
+        assert_eq!(agent_name_problem("fix-login".into()), None);
         assert_eq!(
-            asked(StatelessRequest::AgentNameProblem("fix-login".into())),
-            r#"{"Ok":null}"#
+            agent_name_problem(String::new()),
+            Some(wire::AgentNameProblem::Empty)
         );
+        assert_eq!(attachment_limit(), wire::ATTACHMENT_SIZE_LIMIT as u64);
+        assert!(pastes_as_attachment("line\n".repeat(8)));
+        assert!(!pastes_as_attachment("two\nlines".into()));
         assert_eq!(
-            asked(StatelessRequest::AgentNameProblem(String::new())),
-            r#"{"Ok":"Empty"}"#
+            subscriptions_page(PurchaseSource::PlayStore).as_deref(),
+            Some("https://play.google.com/store/account/subscriptions?package=sh.amux.android")
         );
-        assert_eq!(
-            asked(StatelessRequest::AttachmentLimit),
-            format!(r#"{{"Ok":{}}}"#, wire::ATTACHMENT_SIZE_LIMIT)
-        );
-        assert_eq!(
-            asked(StatelessRequest::PastesAsAttachment("line\n".repeat(8))),
-            r#"{"Ok":true}"#
-        );
-        assert_eq!(
-            asked(StatelessRequest::PastesAsAttachment("two\nlines".into())),
-            r#"{"Ok":false}"#
-        );
-        assert_eq!(
-            asked(StatelessRequest::SubscriptionsPage(
-                app_runtime::values::PurchaseSource::PlayStore
-            )),
-            r#"{"Ok":"https://play.google.com/store/account/subscriptions?package=sh.amux.android"}"#
-        );
-        assert_eq!(
-            asked(StatelessRequest::SubscriptionsPage(
-                app_runtime::values::PurchaseSource::Web
-            )),
-            r#"{"Ok":null}"#
-        );
+        assert_eq!(subscriptions_page(PurchaseSource::Web), None);
         assert_eq!(from_hex("0a1bff"), Some(vec![0x0a, 0x1b, 0xff]));
         assert_eq!(from_hex("zz"), None);
-    }
-
-    #[test]
-    fn a_request_that_does_not_read_answers_why() {
-        let answered: serde_json::Value =
-            serde_json::from_str(&request_of(Some(r#"{"Nonsense":1}"#))).unwrap();
-        let reason = answered["Err"].as_str().expect("an error");
-        assert!(
-            reason.starts_with("the request is not a StatelessRequest"),
-            "{reason}"
-        );
-        let answered: serde_json::Value = serde_json::from_str(&request_of(None)).unwrap();
-        assert!(answered["Err"].is_string());
     }
 }

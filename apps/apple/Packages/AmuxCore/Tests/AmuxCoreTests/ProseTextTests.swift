@@ -58,14 +58,14 @@ final class ProseTextTests: XCTestCase {
     /// Numbers count up from the list's first, as CommonMark reads them; a
     /// task says whether it is done.
     func testAListsMarkersCountUpFromItsStart() {
-        let item = ProseItem(blocks: [], task: nil)
+        let item = ProseItem(task: nil, blocks: [])
         XCTAssertEqual(
             ProseText.markers(ordered: true, start: 9, items: [item, item]), ["9.", "10."])
         XCTAssertEqual(ProseText.markers(ordered: false, start: 1, items: [item]), ["\u{2022}"])
         XCTAssertEqual(
             ProseText.markers(
                 ordered: false, start: 1,
-                items: [ProseItem(blocks: [], task: true), ProseItem(blocks: [], task: false)]),
+                items: [ProseItem(task: true, blocks: []), ProseItem(task: false, blocks: [])]),
             ["\u{2713}", "\u{25CB}"])
     }
 }

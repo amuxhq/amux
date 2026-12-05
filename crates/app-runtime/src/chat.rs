@@ -453,7 +453,7 @@ impl Chat {
             state => state,
         };
         SendOutcome {
-            input_id: sent.id,
+            input_id: wire::ByteKey(sent.id),
             state,
         }
     }
@@ -476,7 +476,7 @@ impl Chat {
             .input_state(&sent.id)
             .unwrap_or_else(|| outcome_state(&sent.outcome));
         Ok(SendOutcome {
-            input_id: sent.id,
+            input_id: wire::ByteKey(sent.id),
             state,
         })
     }
@@ -733,7 +733,7 @@ impl Chat {
             .input_state(&sent.id)
             .unwrap_or_else(|| outcome_state(&sent.outcome));
         Some(SendOutcome {
-            input_id: sent.id,
+            input_id: wire::ByteKey(sent.id),
             state,
         })
     }
@@ -864,8 +864,11 @@ pub(crate) fn frame(state: &SessionState, ended: Option<String>) -> ChatFrame {
                 ..refused
             })
             .collect(),
-        ask_input: ui_view::ask_card(state)
-            .and_then(|card| state.answering(&card.key).map(|sent| sent.id.clone())),
+        ask_input: ui_view::ask_card(state).and_then(|card| {
+            state
+                .answering(&card.key)
+                .map(|sent| wire::ByteKey(sent.id.clone()))
+        }),
         ended,
         review_chip: ui_view::review_chip(agent),
     }

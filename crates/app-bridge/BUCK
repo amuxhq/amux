@@ -7,4 +7,5 @@ FEATURES = ["default"] + DEBUG_TOOLS
 amux_rust_library(
     deps = DEPS,
     features = FEATURES,
+    srcs = glob(["src/**", "Cargo.toml"]),
 )

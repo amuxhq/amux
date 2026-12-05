@@ -7,9 +7,14 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import sh.amux.values.StartConfig
+import sh.amux.appvalues.ActAnswer
+import sh.amux.appvalues.ActResult
+import sh.amux.appvalues.BridgeException
+import sh.amux.appvalues.StartConfig
+import sh.amux.appvalues.Stepped
 
 class CoreLoopTest {
     private val dummyConfig = StartConfig(
@@ -28,24 +33,24 @@ class CoreLoopTest {
         val reportedError = AtomicReference<Throwable?>(null)
 
         val bridge = object : CoreLoopBridge {
-            override fun runtimeStart(configJson: String): Long = 42L
+            override fun runtimeStart(config: StartConfig): Any = 42L
 
-            override fun runtimeStop(handle: Long) {
+            override fun runtimeStop(handle: Any) {
                 assertEquals(42L, handle)
                 stopCalls.incrementAndGet()
                 stoppedLatch.countDown()
             }
 
-            override fun runtimeWaitWake(handle: Long, timeoutMs: Int): Int {
+            override fun runtimeWaitWake(handle: Any, timeoutMs: Int): Int {
                 waitRelease.await(5, TimeUnit.SECONDS)
-                throw BridgeException("wake fd failed")
+                throw BridgeException.Message("wake fd failed")
             }
 
-            override fun runtimeInterruptWake(handle: Long) {
+            override fun runtimeInterruptWake(handle: Any) {
                 waitRelease.countDown()
             }
 
-            override fun runtimeStep(handle: Long): String? = null
+            override fun runtimeStep(handle: Any): Stepped? = null
         }
 
         val loop = CoreLoop(
@@ -55,16 +60,16 @@ class CoreLoopTest {
         assertEquals(42L, loop.start(dummyConfig))
         assertTrue(loop.isRunning())
 
-        val pendingAct = loop.submitAct { 99L }
+        val pendingAct = loop.submitAct { 99uL }
 
         waitRelease.countDown()
         assertTrue("fatal watcher exit must release native runtime", stoppedLatch.await(5, TimeUnit.SECONDS))
         loop.awaitWatcherExit(5_000L)
 
         val answer = pendingAct.get(5, TimeUnit.SECONDS)
-        assertEquals(CoreLoop.STOPPED_ANSWER, answer)
+        assertEquals(CoreLoop.STOPPED_RESULT, answer)
         assertTrue(reportedError.get() is BridgeException)
-        assertEquals(0L, loop.handle)
+        assertNull(loop.handle)
         assertFalse(loop.isRunning())
         assertTrue("executor must shut down on fatal watcher exit", loop.isExecutorShutdown)
         assertEquals(1, stopCalls.get())
@@ -72,7 +77,7 @@ class CoreLoopTest {
         // Subsequent stop() must be a clean idempotent no-op without double-stopping.
         loop.stop()
         assertEquals(1, stopCalls.get())
-        assertEquals(0L, loop.handle)
+        assertNull(loop.handle)
         assertFalse(loop.isRunning())
     }
 
@@ -85,26 +90,26 @@ class CoreLoopTest {
         val reportedError = AtomicReference<Throwable?>(null)
 
         val bridge = object : CoreLoopBridge {
-            override fun runtimeStart(configJson: String): Long = 77L
+            override fun runtimeStart(config: StartConfig): Any = 77L
 
-            override fun runtimeStop(handle: Long) {
+            override fun runtimeStop(handle: Any) {
                 assertEquals(77L, handle)
                 stopCalls.incrementAndGet()
                 stoppedLatch.countDown()
             }
 
-            override fun runtimeWaitWake(handle: Long, timeoutMs: Int): Int {
+            override fun runtimeWaitWake(handle: Any, timeoutMs: Int): Int {
                 return if (wakeCount.incrementAndGet() == 1) 1 else -1
             }
 
-            override fun runtimeInterruptWake(handle: Long) = Unit
+            override fun runtimeInterruptWake(handle: Any) = Unit
 
-            override fun runtimeStep(handle: Long): String? {
+            override fun runtimeStep(handle: Any): Stepped? {
                 // Initial step in start() succeeds; watcher-triggered step fails fatally.
                 if (stepCalls.incrementAndGet() == 1) {
                     return null
                 }
-                throw BridgeException("native runtime panicked")
+                throw BridgeException.Message("native runtime panicked")
             }
         }
 
@@ -120,7 +125,7 @@ class CoreLoopTest {
         assertEquals("native runtime panicked", stoppedBecause.get(5, TimeUnit.SECONDS))
         loop.awaitWatcherExit(5_000L)
         assertTrue(reportedError.get() is BridgeException)
-        assertEquals(0L, loop.handle)
+        assertNull(loop.handle)
         assertFalse(loop.isRunning())
         assertTrue(loop.isExecutorShutdown)
         assertEquals(1, stopCalls.get())
@@ -130,7 +135,7 @@ class CoreLoopTest {
     }
 
     @Test
-    fun aStepWhoseDeltasCannotBeReadStillAnswersItsTicketsAndTheLoopGoesOn() {
+    fun listenerErrorInStepStillAnswersTicketsAndKeepsLoopRunning() {
         val firstWake = CountDownLatch(1)
         val secondWake = CountDownLatch(1)
         val stopRang = CountDownLatch(1)
@@ -140,10 +145,10 @@ class CoreLoopTest {
         val stopped = AtomicReference<String?>(null)
 
         val bridge = object : CoreLoopBridge {
-            override fun runtimeStart(configJson: String): Long = 5L
-            override fun runtimeStop(handle: Long) = Unit
+            override fun runtimeStart(config: StartConfig): Any = 5L
+            override fun runtimeStop(handle: Any) = Unit
 
-            override fun runtimeWaitWake(handle: Long, timeoutMs: Int): Int {
+            override fun runtimeWaitWake(handle: Any, timeoutMs: Int): Int {
                 val gate = when (waits.incrementAndGet()) {
                     1 -> firstWake
                     2 -> secondWake
@@ -153,82 +158,53 @@ class CoreLoopTest {
                 return 1
             }
 
-            override fun runtimeInterruptWake(handle: Long) {
+            override fun runtimeInterruptWake(handle: Any) {
                 stopRang.countDown()
             }
 
-            override fun runtimeStep(handle: Long): String? = when (steps.incrementAndGet()) {
-                // The step start() takes.
+            override fun runtimeStep(handle: Any): Stepped? = when (steps.incrementAndGet()) {
                 1 -> null
-                // A fleet delta this build cannot read, beside an answer it can.
-                2 -> """{"fleets":[{"fleet":1,"delta":{"hosts":"not a list"}}],""" +
-                    """"answers":[{"ticket":99,"json":"{\"Ok\":null}"}]}"""
-                else -> """{"answers":[{"ticket":100,"json":"{\"Ok\":1}"}]}"""
+                2 -> Stepped(
+                    profiles = emptyList(),
+                    fleets = emptyList(),
+                    chats = emptyList(),
+                    signInOffers = emptyList(),
+                    onboarding = emptyList(),
+                    pairing = emptyList(),
+                    answers = listOf(ActAnswer(ticket = 99uL, result = ActResult.Unit)),
+                )
+                else -> Stepped(
+                    profiles = null,
+                    fleets = emptyList(),
+                    chats = emptyList(),
+                    signInOffers = emptyList(),
+                    onboarding = emptyList(),
+                    pairing = emptyList(),
+                    answers = listOf(ActAnswer(ticket = 100uL, result = ActResult.Text("ok"))),
+                )
             }
         }
 
         val loop = CoreLoop(
+            onProfilesMoved = { throw IllegalStateException("listener boom") },
             onError = { synchronized(errors) { errors.add(it) } },
             onStopped = { stopped.set(it) },
             bridge = bridge,
         )
         loop.start(dummyConfig)
 
-        val first = loop.submitAct { 99L }
+        val first = loop.submitAct { 99uL }
         firstWake.countDown()
-        assertEquals("""{"Ok":null}""", first.get(5, TimeUnit.SECONDS))
+        assertEquals(ActResult.Unit, first.get(5, TimeUnit.SECONDS))
         assertTrue(loop.isRunning())
-        assertTrue(synchronized(errors) { errors.single() } is CoreLoop.UnreadableStep)
+        assertTrue(synchronized(errors) { errors.single() } is IllegalStateException)
 
-        // The loop steps again after the step it skipped.
-        val second = loop.submitAct { 100L }
+        val second = loop.submitAct { 100uL }
         secondWake.countDown()
-        assertEquals("""{"Ok":1}""", second.get(5, TimeUnit.SECONDS))
+        assertEquals(ActResult.Text("ok"), second.get(5, TimeUnit.SECONDS))
 
         loop.stop()
         assertFalse(loop.isRunning())
         assertEquals("a stop asked for is not a stop by itself", null, stopped.get())
-    }
-
-    @Test
-    fun aStepThatCannotBeReadAtAllAnswersEveryWaitingAct() {
-        val wake = CountDownLatch(1)
-        val stopRang = CountDownLatch(1)
-        val waits = AtomicInteger(0)
-        val steps = AtomicInteger(0)
-
-        val bridge = object : CoreLoopBridge {
-            override fun runtimeStart(configJson: String): Long = 6L
-            override fun runtimeStop(handle: Long) = Unit
-
-            override fun runtimeWaitWake(handle: Long, timeoutMs: Int): Int {
-                val gate = if (waits.incrementAndGet() == 1) wake else stopRang
-                assertTrue(gate.await(5, TimeUnit.SECONDS))
-                return 1
-            }
-
-            override fun runtimeInterruptWake(handle: Long) {
-                stopRang.countDown()
-            }
-
-            override fun runtimeStep(handle: Long): String? = when (steps.incrementAndGet()) {
-                1 -> null
-                2 -> """{"answers":[{"ticket":7,"json":"""
-                else -> null
-            }
-        }
-
-        val loop = CoreLoop(onError = {}, bridge = bridge)
-        loop.start(dummyConfig)
-
-        val waiting = listOf(loop.submitAct { 7L }, loop.submitAct { 8L })
-        // Both tickets are taken on the core thread before the step runs.
-        loop.submitAct { 0L }.get(5, TimeUnit.SECONDS)
-        wake.countDown()
-        for (act in waiting) {
-            assertEquals(CoreLoop.UNREADABLE_ANSWER, act.get(5, TimeUnit.SECONDS))
-        }
-        assertTrue(loop.isRunning())
-        loop.stop()
     }
 }

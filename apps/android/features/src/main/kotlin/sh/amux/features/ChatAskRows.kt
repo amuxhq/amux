@@ -28,11 +28,11 @@ import sh.amux.design.AmuxHairline
 import sh.amux.design.AmuxPanel
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
-import sh.amux.values.AnswerView
-import sh.amux.values.AskRow
-import sh.amux.values.PlanVerdict
-import sh.amux.values.QuestionView
-import sh.amux.values.Resolution
+import sh.amux.uiview.AnswerView
+import sh.amux.uiview.AskRow
+import sh.amux.uiview.PlanVerdict
+import sh.amux.uiview.QuestionView
+import sh.amux.uiview.Resolution
 import sh.amux.words.ChatWords
 import sh.amux.words.OpenableLink
 import sh.amux.words.RailJoin
@@ -51,7 +51,7 @@ internal fun AskRowView(
             AskQuestionsRowView(
                 questions = ask.questions,
                 answers = ask.answers,
-                skipped = ask.skipped,
+                skipped = ask.skipped.toInt(),
                 resolution = ask.resolution,
                 reply = ask.reply,
                 rail = rail,
@@ -59,20 +59,20 @@ internal fun AskRowView(
             )
         }
         is AskRow.Plan -> {
-            val isOpen = ask.verdict == PlanVerdict.Open
-            val sentBackNote = if (ask.verdict == PlanVerdict.SentBack && !ask.note.isNullOrEmpty()) {
+            val isOpen = ask.verdict == PlanVerdict.OPEN
+            val sentBackNote = if (ask.verdict == PlanVerdict.SENT_BACK && !ask.note.isNullOrEmpty()) {
                 ChatWords.firstLine(ask.note!!)
             } else {
                 null
             }
             val verb = when (ask.verdict) {
-                PlanVerdict.Open -> stringResource(R.string.chat_row_ask_plan_proposed)
-                PlanVerdict.Approved, PlanVerdict.ApprovedSwitching -> stringResource(R.string.chat_row_ask_plan_approved)
-                PlanVerdict.SentBack -> stringResource(R.string.chat_row_ask_plan_sent_back)
-                PlanVerdict.Dismissed -> stringResource(R.string.chat_row_ask_plan_dismissed)
+                PlanVerdict.OPEN -> stringResource(R.string.chat_row_ask_plan_proposed)
+                PlanVerdict.APPROVED, PlanVerdict.APPROVED_SWITCHING -> stringResource(R.string.chat_row_ask_plan_approved)
+                PlanVerdict.SENT_BACK -> stringResource(R.string.chat_row_ask_plan_sent_back)
+                PlanVerdict.DISMISSED -> stringResource(R.string.chat_row_ask_plan_dismissed)
             }
             val switchedName = ask.modeName.ifEmpty { ask.mode }
-            val metaText = if (ask.verdict == PlanVerdict.ApprovedSwitching && switchedName.isNotEmpty()) {
+            val metaText = if (ask.verdict == PlanVerdict.APPROVED_SWITCHING && switchedName.isNotEmpty()) {
                 stringResource(R.string.chat_row_ask_plan_switched, switchedName)
             } else {
                 ""
@@ -115,12 +115,12 @@ internal fun AskRowView(
         }
         is AskRow.Form -> {
             val verb = when (ask.resolution) {
-                Resolution.Answered -> if (ask.fields.size == 1) {
+                Resolution.ANSWERED -> if (ask.fields.size == 1) {
                     stringResource(R.string.chat_row_ask_form_sent_one)
                 } else {
                     stringResource(R.string.chat_row_ask_form_sent_many, ask.fields.size)
                 }
-                Resolution.Open -> stringResource(R.string.chat_row_ask_form_needs_details, ask.server)
+                Resolution.OPEN -> stringResource(R.string.chat_row_ask_form_needs_details, ask.server)
                 else -> stringResource(
                     R.string.chat_row_ask_form_other,
                     ChatWords.resolution(ask.resolution, answered = ""),
@@ -131,10 +131,10 @@ internal fun AskRowView(
             GridRow(
                 kindTag = "form",
                 glyph = Icons.Outlined.Checklist,
-                accented = ask.resolution == Resolution.Open,
+                accented = ask.resolution == Resolution.OPEN,
                 rail = rail,
                 verb = verb,
-                subject = if (ask.resolution == Resolution.Answered) ask.server else "",
+                subject = if (ask.resolution == Resolution.ANSWERED) ask.server else "",
                 meta = if (fieldsSummary != null) RowMeta(fieldsSummary) else RowMeta(),
                 detail = if (expanded && ask.message.isNotEmpty()) ask.message else null,
                 detailMono = false,
@@ -145,15 +145,15 @@ internal fun AskRowView(
         }
         is AskRow.Link -> {
             val verb = when (ask.resolution) {
-                Resolution.Answered -> stringResource(R.string.chat_row_ask_link_opened)
-                Resolution.Open -> stringResource(R.string.chat_row_ask_link_from)
+                Resolution.ANSWERED -> stringResource(R.string.chat_row_ask_link_opened)
+                Resolution.OPEN -> stringResource(R.string.chat_row_ask_link_from)
                 else -> ChatWords.resolution(ask.resolution, answered = "")
             }
             val detail = listOf(ask.message, ask.url).filter { it.isNotEmpty() }.joinToString("\n")
             GridRow(
                 kindTag = "link",
                 glyph = Icons.Outlined.Link,
-                accented = ask.resolution == Resolution.Open,
+                accented = ask.resolution == Resolution.OPEN,
                 rail = rail,
                 verb = verb,
                 subject = ask.server,
@@ -166,9 +166,9 @@ internal fun AskRowView(
         is AskRow.Grant -> {
             val granted = ask.granted
             val verb = when {
-                ask.resolution == Resolution.Answered && granted != null ->
+                ask.resolution == Resolution.ANSWERED && granted != null ->
                     stringResource(R.string.chat_row_ask_grant_granted)
-                ask.resolution == Resolution.Open ->
+                ask.resolution == Resolution.OPEN ->
                     stringResource(R.string.chat_row_ask_grant_wants)
                 else -> ChatWords.resolution(
                     ask.resolution,
@@ -186,7 +186,7 @@ internal fun AskRowView(
             GridRow(
                 kindTag = "grant",
                 glyph = Icons.Outlined.Lock,
-                accented = ask.resolution == Resolution.Open,
+                accented = ask.resolution == Resolution.OPEN,
                 rail = rail,
                 verb = verb,
                 subject = accessSubject,
@@ -238,9 +238,9 @@ private fun AskQuestionsRowView(
 ) {
     val single = questions.size == 1
     val given = answers.size - skipped
-    val some = resolution == Resolution.Answered && skipped > 0
+    val some = resolution == Resolution.ANSWERED && skipped > 0
     val rawPairs = questions.zip(answers)
-    val pairs = if (resolution == Resolution.Replied) {
+    val pairs = if (resolution == Resolution.REPLIED) {
         rawPairs.filter { !it.second.skipped }
     } else {
         rawPairs
@@ -260,7 +260,7 @@ private fun AskQuestionsRowView(
     GridRow(
         kindTag = "question",
         glyph = Icons.AutoMirrored.Outlined.HelpOutline,
-        accented = resolution == Resolution.Open,
+        accented = resolution == Resolution.OPEN,
         rail = rail,
         verb = verb,
         subject = subject,

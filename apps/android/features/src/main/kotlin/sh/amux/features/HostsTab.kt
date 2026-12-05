@@ -44,11 +44,11 @@ import sh.amux.design.AmuxGround
 import sh.amux.design.AmuxHairline
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
-import sh.amux.values.HostGroup
-import sh.amux.values.HostView
-import sh.amux.values.Offline
-import sh.amux.values.Platform
-import sh.amux.values.Reach
+import sh.amux.uiview.HostGroup
+import sh.amux.appvalues.HostView
+import sh.amux.uiview.Offline
+import sh.amux.wire.Platform
+import sh.amux.uiview.Reach
 import sh.amux.words.Elapsed
 
 /**
@@ -105,9 +105,9 @@ private fun hostsSubtitle(state: HostsTabState): String? {
     // A computer still being dialled as the app comes forward counts as
     // reachable, as it was when the app was put away, rather than dropping
     // to offline for the moment the dial takes.
-    val reachable = state.hosts.count { it.isOnline || it.group == HostGroup.Connecting }
-    val away = state.hosts.count { it.group == HostGroup.Away }
-    val lost = state.hosts.count { it.group == HostGroup.Offline }
+    val reachable = state.hosts.count { it.isOnline || it.group == HostGroup.CONNECTING }
+    val away = state.hosts.count { it.group == HostGroup.AWAY }
+    val lost = state.hosts.count { it.group == HostGroup.OFFLINE }
     val parts = buildList {
         if (reachable > 0 || (away == 0 && lost == 0)) {
             add(stringResource(R.string.hosts_subtitle_reachable, reachable))
@@ -256,7 +256,7 @@ private fun HostRowItem(
     onClick: () -> Unit,
 ) {
     val colors = AmuxTheme.colors
-    val reachable = host.isOnline || host.group == HostGroup.Connecting
+    val reachable = host.isOnline || host.group == HostGroup.CONNECTING
     val spoken = hostSpoken(host = host, state = state, clock = clock)
     Row(
         modifier = Modifier
@@ -297,11 +297,11 @@ private fun HostRowItem(
 }
 
 private fun hostGlyph(platform: Platform?): ImageVector = when (platform) {
-    Platform.Linux -> Icons.Outlined.Dns
-    Platform.Ios -> Icons.Outlined.PhoneIphone
-    Platform.Android -> Icons.Outlined.PhoneAndroid
-    Platform.Windows -> Icons.Outlined.DesktopWindows
-    Platform.Macos, Platform.Unspecified, null -> Icons.Outlined.DesktopMac
+    Platform.LINUX -> Icons.Outlined.Dns
+    Platform.IOS -> Icons.Outlined.PhoneIphone
+    Platform.ANDROID -> Icons.Outlined.PhoneAndroid
+    Platform.WINDOWS -> Icons.Outlined.DesktopWindows
+    Platform.MACOS, Platform.UNSPECIFIED, null -> Icons.Outlined.DesktopMac
 }
 
 /**
@@ -313,22 +313,22 @@ private fun hostSpoken(host: HostView, state: HostsTabState, clock: ElapsedClock
     val parts = mutableListOf(host.name)
     host.platform?.label?.let { parts.add(it) }
     when (host.group) {
-        HostGroup.Local -> parts.add(stringResource(R.string.hosts_spoken_local))
-        HostGroup.Direct -> parts.add(stringResource(R.string.hosts_spoken_direct))
-        HostGroup.Ssh -> parts.add(stringResource(R.string.hosts_spoken_ssh))
-        HostGroup.Relayed -> parts.add(stringResource(R.string.hosts_spoken_relay))
-        HostGroup.ThisDevice, HostGroup.Online -> parts.add(stringResource(R.string.hosts_spoken_online))
-        HostGroup.Away -> {
+        HostGroup.LOCAL -> parts.add(stringResource(R.string.hosts_spoken_local))
+        HostGroup.DIRECT -> parts.add(stringResource(R.string.hosts_spoken_direct))
+        HostGroup.SSH -> parts.add(stringResource(R.string.hosts_spoken_ssh))
+        HostGroup.RELAYED -> parts.add(stringResource(R.string.hosts_spoken_relay))
+        HostGroup.THIS_DEVICE, HostGroup.ONLINE -> parts.add(stringResource(R.string.hosts_spoken_online))
+        HostGroup.AWAY -> {
             parts.add(stringResource(R.string.hosts_spoken_away))
             parts.add(stringResource(R.string.hosts_spoken_away_needs_pro))
         }
-        HostGroup.Connecting -> parts.add(stringResource(R.string.hosts_spoken_connecting))
-        HostGroup.Offline -> {
+        HostGroup.CONNECTING -> parts.add(stringResource(R.string.hosts_spoken_connecting))
+        HostGroup.OFFLINE -> {
             parts.add(
                 when {
-                    host.reach == Reach.Offline(Offline.Revoked) -> stringResource(R.string.hosts_spoken_revoked)
+                    host.reach == Reach.Offline(Offline.REVOKED) -> stringResource(R.string.hosts_spoken_revoked)
                     host.hostId in state.foundButUnreachableIds -> stringResource(R.string.hosts_spoken_not_answering)
-                    host.reach == Reach.Offline(Offline.SignedOut) -> stringResource(R.string.hosts_spoken_signed_out)
+                    host.reach == Reach.Offline(Offline.SIGNED_OUT) -> stringResource(R.string.hosts_spoken_signed_out)
                     else -> {
                         val goneAt = state.wentOfflineAtMs[host.hostId]
                         val nowMs = if (goneAt != null) clock.nowMs() else 0L
@@ -351,17 +351,17 @@ private fun hostStatusLine(host: HostView, state: HostsTabState, clock: ElapsedC
     val parts = mutableListOf<String>()
     host.platform?.label?.let { parts.add(it) }
     val status = when (host.group) {
-        HostGroup.Local -> stringResource(R.string.hosts_status_local)
-        HostGroup.Direct -> stringResource(R.string.hosts_status_direct)
-        HostGroup.Ssh -> stringResource(R.string.hosts_status_ssh)
-        HostGroup.Relayed -> stringResource(R.string.hosts_status_relay)
-        HostGroup.ThisDevice, HostGroup.Online -> stringResource(R.string.hosts_status_online)
-        HostGroup.Connecting -> stringResource(R.string.hosts_status_connecting)
-        HostGroup.Away -> stringResource(R.string.hosts_status_away)
-        HostGroup.Offline -> when {
-            host.reach == Reach.Offline(Offline.Revoked) -> stringResource(R.string.hosts_status_revoked)
+        HostGroup.LOCAL -> stringResource(R.string.hosts_status_local)
+        HostGroup.DIRECT -> stringResource(R.string.hosts_status_direct)
+        HostGroup.SSH -> stringResource(R.string.hosts_status_ssh)
+        HostGroup.RELAYED -> stringResource(R.string.hosts_status_relay)
+        HostGroup.THIS_DEVICE, HostGroup.ONLINE -> stringResource(R.string.hosts_status_online)
+        HostGroup.CONNECTING -> stringResource(R.string.hosts_status_connecting)
+        HostGroup.AWAY -> stringResource(R.string.hosts_status_away)
+        HostGroup.OFFLINE -> when {
+            host.reach == Reach.Offline(Offline.REVOKED) -> stringResource(R.string.hosts_status_revoked)
             host.hostId in state.foundButUnreachableIds -> stringResource(R.string.hosts_status_not_answering)
-            host.reach == Reach.Offline(Offline.SignedOut) -> stringResource(R.string.hosts_status_signed_out)
+            host.reach == Reach.Offline(Offline.SIGNED_OUT) -> stringResource(R.string.hosts_status_signed_out)
             else -> {
                 val goneAt = state.wentOfflineAtMs[host.hostId]
                 // Read here, in the row, so the clock's tick redraws this row only.

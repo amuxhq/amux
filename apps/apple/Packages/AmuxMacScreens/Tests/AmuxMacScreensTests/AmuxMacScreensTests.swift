@@ -179,18 +179,38 @@ final class AmuxMacScreensTests: XCTestCase {
         let fileA = ReviewRow(
             key: "f/a.rs",
             of: .file(ReviewFileHead(
-                path: "a.rs", status: .modified, added: 1, removed: 0, binary: false,
-                language: "rust", flags: [], folded: false, changedSinceLast: false,
-                inChange: true, comments: 0, outline: [], oldPath: nil)))
+                path: "a.rs",
+                oldPath: nil,
+                status: .modified,
+                added: 1,
+                removed: 0,
+                binary: false,
+                language: "rust",
+                flags: [],
+                folded: false,
+                changedSinceLast: false,
+                inChange: true,
+                comments: 0,
+                outline: [])))
         let hunkA = ReviewRow(
             key: "h/a.rs/1",
             of: .hunk(ReviewHunkHead(path: "a.rs", oldCommit: "main", oldStart: 1, newStart: 1, scope: [])))
         let fileB = ReviewRow(
             key: "f/b.rs",
             of: .file(ReviewFileHead(
-                path: "b.rs", status: .added, added: 2, removed: 0, binary: false,
-                language: "rust", flags: [], folded: false, changedSinceLast: false,
-                inChange: true, comments: 0, outline: [], oldPath: nil)))
+                path: "b.rs",
+                oldPath: nil,
+                status: .added,
+                added: 2,
+                removed: 0,
+                binary: false,
+                language: "rust",
+                flags: [],
+                folded: false,
+                changedSinceLast: false,
+                inChange: true,
+                comments: 0,
+                outline: [])))
 
         let rows = [fileA, hunkA, fileB]
         let sections = FileSection.of(rows)
@@ -223,7 +243,10 @@ final class AmuxMacScreensTests: XCTestCase {
             providerName: "Claude",
             attention: attention,
             state: state,
+            exitCause: nil,
+            branch: "main",
             cwd: "/src/amux",
+            repository: nil,
             phaseSinceMs: 1_000,
             host: "desk",
             hostReach: .online(.direct),
@@ -235,10 +258,7 @@ final class AmuxMacScreensTests: XCTestCase {
             closeHeld: false,
             filing: filing,
             topLevel: true,
-            native: false,
-            branch: "main",
-            exitCause: nil,
-            repository: nil)
+            native: false)
         return FleetRow(
             card: card,
             depth: 0,
@@ -257,15 +277,15 @@ final class AmuxMacScreensTests: XCTestCase {
             reach: reach,
             group: group,
             link: 0,
+            platform: platform,
+            version: "0.10.0",
+            lastDialError: nil,
             addrs: [],
+            through: nil,
             relayOnly: false,
             pairingOpen: false,
-            current: true,
-            providers: [],
-            lastDialError: nil,
-            platform: platform,
             signedIn: true,
-            through: nil,
-            version: "0.10.0")
+            current: true,
+            providers: [])
     }
 }

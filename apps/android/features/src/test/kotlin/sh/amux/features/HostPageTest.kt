@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.wire.ByteKey
+
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -17,13 +19,13 @@ import org.robolectric.annotation.Config
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
 import sh.amux.testsupport.standInGroup
-import sh.amux.values.HostView
-import sh.amux.values.Offline
-import sh.amux.values.Platform
-import sh.amux.values.Reach
-import sh.amux.values.RouteKind
+import sh.amux.appvalues.HostView
+import sh.amux.uiview.Offline
+import sh.amux.wire.Platform
+import sh.amux.uiview.Reach
+import sh.amux.wire.RouteKind
 import sh.amux.testsupport.FixtureProviders
-import sh.amux.values.HostProvider
+import sh.amux.appvalues.HostProvider
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w412dp-h915dp-xxhdpi")
@@ -32,7 +34,7 @@ class HostPageTest {
     val composeRule = createComposeRule()
 
     private fun host(
-        reach: Reach = Reach.Online(RouteKind.Direct),
+        reach: Reach = Reach.Online(RouteKind.DIRECT),
         addrs: List<String> = listOf("192.168.1.10:4433", "fe80::1:4433"),
         providers: List<HostProvider> = listOf(
             FixtureProviders.claude(true),
@@ -41,8 +43,8 @@ class HostPageTest {
         lastDialError: String? = null,
         sameNetwork: Boolean = false,
     ): HostView = HostView(
-        hostId = List(16) { 7 },
-        link = 0L,
+        hostId = ByteKey(ByteArray(16) { 7 }),
+        link = 0uL,
         name = "desk",
         local = false,
         trusted = true,
@@ -55,7 +57,7 @@ class HostPageTest {
         current = true,
         providers = providers,
         lastDialError = lastDialError,
-        platform = Platform.Macos,
+        platform = Platform.MACOS,
         version = "0.9.4",
     )
 
@@ -163,7 +165,7 @@ class HostPageTest {
                 HostPage(
                     state = HostPageState(
                         host = host(
-                            reach = Reach.Offline(Offline.Plain),
+                            reach = Reach.Offline(Offline.PLAIN),
                             addrs = emptyList(),
                             providers = emptyList(),
                             lastDialError = "connection refused",
@@ -184,7 +186,7 @@ class HostPageTest {
 
     @Test
     fun offersPairAgainFirstOnlyOnceTheDeviceUnpairedThisPhone() {
-        val revoked = host(reach = Reach.Offline(Offline.Revoked), addrs = emptyList(), providers = emptyList())
+        val revoked = host(reach = Reach.Offline(Offline.REVOKED), addrs = emptyList(), providers = emptyList())
         val actions = mutableListOf<HostPageAction>()
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {

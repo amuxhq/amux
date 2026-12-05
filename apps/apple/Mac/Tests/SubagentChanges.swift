@@ -35,11 +35,30 @@ final class SubagentChanges: XCTestCase {
     private func row(_ agent: AgentKey, _ name: String, native: Bool) -> FleetRow {
         FleetRow(
             card: FleetCard(
-                agent: agent, name: name, handle: name, kind: .claude, provider: "claude", providerName: "Claude", attention: .working, state: .working, cwd: "/src/amux",
-                phaseSinceMs: 0, host: "this Mac", hostReach: .online(.direct), children: native ? 0 : 1,
-                familyAttention: .working, members: native ? 1 : 2, descendants: native ? 0 : 1,
-                backgroundJobs: 0, closeHeld: false, filing: .open, topLevel: !native, native: native,
-                branch: nil, exitCause: nil, repository: nil),
+                agent: agent,
+                name: name,
+                handle: name,
+                kind: .claude,
+                provider: "claude",
+                providerName: "Claude",
+                attention: .working,
+                state: .working,
+                exitCause: nil,
+                branch: nil,
+                cwd: "/src/amux",
+                repository: nil,
+                phaseSinceMs: 0,
+                host: "this Mac",
+                hostReach: .online(.direct),
+                children: native ? 0 : 1,
+                familyAttention: .working,
+                members: native ? 1 : 2,
+                descendants: native ? 0 : 1,
+                backgroundJobs: 0,
+                closeHeld: false,
+                filing: .open,
+                topLevel: !native,
+                native: native),
             depth: native ? 1 : 0, expanded: true, secondLine: .blank, loud: nil)
     }
 }

@@ -1,8 +1,8 @@
 package sh.amux.words
 
-import sh.amux.values.ClientCommand
-import sh.amux.values.Refusal
-import sh.amux.values.RefusalReason
+import sh.amux.uiview.ClientCommand
+import sh.amux.uistate.Refusal
+import sh.amux.uistate.RefusalReason
 
 /** What a chat says when something it was asked to do did not happen, in the iPhone app's words. */
 object ChatNotices {
@@ -23,16 +23,16 @@ object ChatNotices {
     fun refusal(refused: Refusal): String {
         refused.detail?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
         return when (refused.reason) {
-            RefusalReason.Exited -> "it had exited"
-            RefusalReason.Exiting -> "it was exiting"
-            RefusalReason.AgentClosed -> "it is settled"
-            RefusalReason.Draining -> "its device is shutting down"
-            RefusalReason.HostUnreachable -> "its device is away"
-            RefusalReason.Unsupported -> "this agent can’t take it"
-            RefusalReason.ClosedAsk -> "the ask had already closed"
-            RefusalReason.NotQueued -> "it was no longer queued"
-            RefusalReason.TooLong -> "it is longer than the agent takes"
-            RefusalReason.Unspecified -> "it was refused"
+            RefusalReason.EXITED -> "it had exited"
+            RefusalReason.EXITING -> "it was exiting"
+            RefusalReason.AGENT_CLOSED -> "it is settled"
+            RefusalReason.DRAINING -> "its device is shutting down"
+            RefusalReason.HOST_UNREACHABLE -> "its device is away"
+            RefusalReason.UNSUPPORTED -> "this agent can’t take it"
+            RefusalReason.CLOSED_ASK -> "the ask had already closed"
+            RefusalReason.NOT_QUEUED -> "it was no longer queued"
+            RefusalReason.TOO_LONG -> "it is longer than the agent takes"
+            RefusalReason.UNSPECIFIED -> "it was refused"
         }
     }
 
@@ -66,13 +66,13 @@ object ChatNotices {
     ): String {
         val list = offered.joinToString(", ")
         return when (command) {
-            ClientCommand.Effort -> if (offered.isEmpty()) {
+            ClientCommand.EFFORT -> if (offered.isEmpty()) {
                 "No effort level named $value."
             } else {
                 "No effort level named $value. It offers $list."
             }
-            ClientCommand.Model,
-            ClientCommand.Rename,
+            ClientCommand.MODEL,
+            ClientCommand.RENAME,
             -> if (offered.isEmpty()) {
                 "No model named $value."
             } else {

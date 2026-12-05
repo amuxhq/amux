@@ -11,23 +11,17 @@ import java.util.logging.Logger
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.decodeFromJsonElement
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.longOrNull
-import sh.amux.values.ChatDelta
-import sh.amux.values.FleetDelta
-import sh.amux.values.OnboardingState
-import sh.amux.values.PairingStatusView
-import sh.amux.values.ProfileView
-import sh.amux.values.SignInOfferView
-import sh.amux.values.StartConfig
+import sh.amux.bridge.AmuxRuntime
+import sh.amux.bridge.runtimeStart as uniffiRuntimeStart
+import sh.amux.appvalues.ActResult
+import sh.amux.appvalues.ChatDelta
+import sh.amux.appvalues.FleetDelta
+import sh.amux.appvalues.OnboardingState
+import sh.amux.appvalues.PairingStatusView
+import sh.amux.appvalues.ProfileView
+import sh.amux.appvalues.SignInOfferView
+import sh.amux.appvalues.StartConfig
+import sh.amux.appvalues.Stepped
 
 /** What moved in an open profile during a runtime step. */
 sealed interface FleetEvent {
@@ -40,34 +34,39 @@ sealed interface FleetEvent {
 
 /** Internal bridge seam allowing unit tests to exercise watcher failures deterministically. */
 internal interface CoreLoopBridge {
-    fun runtimeStart(configJson: String): Long
-    fun runtimeStop(handle: Long)
-    fun runtimeWaitWake(handle: Long, timeoutMs: Int): Int
-    fun runtimeInterruptWake(handle: Long)
-    fun runtimeStep(handle: Long): String?
+    fun runtimeStart(config: StartConfig): Any
+    fun runtimeStop(handle: Any)
+    fun runtimeWaitWake(handle: Any, timeoutMs: Int): Int
+    fun runtimeInterruptWake(handle: Any)
+    fun runtimeStep(handle: Any): Stepped?
 }
 
 private object NativeCoreLoopBridge : CoreLoopBridge {
-    override fun runtimeStart(configJson: String): Long = NativeBridge.runtimeStart(configJson)
-    override fun runtimeStop(handle: Long) = NativeBridge.runtimeStop(handle)
-    override fun runtimeWaitWake(handle: Long, timeoutMs: Int): Int =
-        NativeBridge.runtimeWaitWake(handle, timeoutMs)
-    override fun runtimeInterruptWake(handle: Long) = NativeBridge.runtimeInterruptWake(handle)
-    override fun runtimeStep(handle: Long): String? = NativeBridge.runtimeStep(handle)
+    override fun runtimeStart(config: StartConfig): Any = uniffiRuntimeStart(config = config)
+    override fun runtimeStop(handle: Any) {
+        (handle as AmuxRuntime).stop()
+    }
+    override fun runtimeWaitWake(handle: Any, timeoutMs: Int): Int =
+        (handle as AmuxRuntime).waitWake(timeoutMs = timeoutMs)
+    override fun runtimeInterruptWake(handle: Any) {
+        (handle as AmuxRuntime).interruptWake()
+    }
+    override fun runtimeStep(handle: Any): Stepped? =
+        (handle as AmuxRuntime).step()
 }
 
 /**
  * Owns the dedicated core executor and wake-fd watcher thread for one
- * [NativeBridge] runtime instance.
+ * UniFFI [AmuxRuntime] instance.
  *
  * Every blocking or stepping bridge call (`runtimeStart`, `runtimeStop`,
- * `profileOpen`, `sessionOpen`, `runtimeFeed`, `runtimeStep`) runs on the
- * single core thread. A dedicated wake thread blocks in
- * [NativeBridge.runtimeWaitWake] and submits `step()` onto the core executor
- * whenever the wake descriptor becomes readable, waiting for each step to
- * drain the descriptor before polling again. Stepped UI deltas and act answers
- * are delivered together in one ordered [dispatch] call so continuations
- * awaiting an act always observe the post-delta UI state.
+ * `openProfile`, `openChat`, `feed`, `step`) runs on the single core thread.
+ * A dedicated wake thread blocks in `waitWake` and submits `step()` onto the
+ * core executor whenever the wake descriptor becomes readable, waiting for
+ * each step to drain the descriptor before polling again. Stepped UI deltas
+ * and typed [ActResult] answers are delivered together in one ordered
+ * [dispatch] call so continuations awaiting an act always observe the
+ * post-delta UI state.
  */
 class CoreLoop internal constructor(
     private val dispatch: (() -> Unit) -> Unit = { it() },
@@ -107,17 +106,20 @@ class CoreLoop internal constructor(
 
     private val stopping = AtomicBoolean(false)
     private val released = AtomicBoolean(false)
-    private val fleetListeners = ConcurrentHashMap<Long, (FleetEvent) -> Unit>()
-    private val waitingTickets = ConcurrentHashMap<Long, CompletableFuture<String>>()
+    private val fleetListeners = ConcurrentHashMap<ULong, (FleetEvent) -> Unit>()
+    private val waitingTickets = ConcurrentHashMap<ULong, CompletableFuture<ActResult>>()
 
     @Volatile
-    private var runtimeHandle: Long = 0L
+    private var runtimeHandle: Any? = null
 
     @Volatile
     private var watcherThread: Thread? = null
 
-    val handle: Long
+    internal val handle: Any?
         get() = runtimeHandle
+
+    internal val liveRuntime: AmuxRuntime?
+        get() = runtimeHandle as? AmuxRuntime
 
     internal val isExecutorShutdown: Boolean
         get() = executor.isShutdown
@@ -131,11 +133,10 @@ class CoreLoop internal constructor(
      * watcher, and performs the initial step so the initial profile list is
      * delivered immediately.
      */
-    fun start(config: StartConfig): Long {
-        val configJson = AmuxJson.json.encodeToString(config)
+    fun start(config: StartConfig): Any {
         return blocking {
-            check(runtimeHandle == 0L) { "CoreLoop has already been started" }
-            val started = bridge.runtimeStart(configJson)
+            check(runtimeHandle == null) { "CoreLoop has already been started" }
+            val started = bridge.runtimeStart(config)
             runtimeHandle = started
             startWatcher(started)
             stepOnCore()
@@ -180,8 +181,6 @@ class CoreLoop internal constructor(
                     if (dispose == null) {
                         if (cont.isActive) cont.resume(value)
                     } else {
-                        // Called when the caller was cancelled before or while
-                        // this resumes it, so nothing else will close the value.
                         cont.resume(value) { _, dropped, _ -> dispose(dropped) }
                     }
                 }
@@ -193,9 +192,9 @@ class CoreLoop internal constructor(
 
     /**
      * Starts an asynchronous bridge act on the core thread and suspends until
-     * its JSON answer is delivered after the step's deltas.
+     * its typed [ActResult] is delivered after the step's deltas.
      */
-    suspend fun awaitAct(start: (Long) -> Long): String {
+    suspend fun awaitAct(start: (Any) -> ULong): ActResult {
         val future = submitAct(start)
         return suspendCancellableCoroutine { cont ->
             future.whenComplete { value, error ->
@@ -204,29 +203,29 @@ class CoreLoop internal constructor(
                     val cause = (error as? java.util.concurrent.CompletionException)?.cause ?: error
                     cont.resumeWithException(cause)
                 } else {
-                    cont.resume(value ?: STOPPED_ANSWER)
+                    cont.resume(value ?: STOPPED_RESULT)
                 }
             }
         }
     }
 
-    fun isRunning(): Boolean = runtimeHandle != 0L && !stopping.get()
+    fun isRunning(): Boolean = runtimeHandle != null && !stopping.get()
 
     /**
      * Starts an asynchronous bridge act on the core thread and returns a
-     * future that resolves to the raw JSON answer once delivered by a step.
+     * future that resolves to the [ActResult] once delivered by a step.
      */
-    fun submitAct(start: (Long) -> Long): CompletableFuture<String> {
-        val future = CompletableFuture<String>()
+    fun submitAct(start: (Any) -> ULong): CompletableFuture<ActResult> {
+        val future = CompletableFuture<ActResult>()
         if (stopping.get()) {
-            future.complete(STOPPED_ANSWER)
+            future.complete(STOPPED_RESULT)
             return future
         }
         try {
             executor.execute {
                 val live = runtimeHandle
-                if (live == 0L || stopping.get()) {
-                    future.complete(STOPPED_ANSWER)
+                if (live == null || stopping.get()) {
+                    future.complete(STOPPED_RESULT)
                     return@execute
                 }
                 val ticket = try {
@@ -235,26 +234,26 @@ class CoreLoop internal constructor(
                     future.completeExceptionally(t)
                     return@execute
                 }
-                if (ticket == 0L) {
-                    future.complete(STOPPED_ANSWER)
+                if (ticket == 0UL) {
+                    future.complete(STOPPED_RESULT)
                     return@execute
                 }
                 waitingTickets[ticket] = future
                 if (stopping.get()) {
-                    waitingTickets.remove(ticket)?.complete(STOPPED_ANSWER)
+                    waitingTickets.remove(ticket)?.complete(STOPPED_RESULT)
                 }
             }
         } catch (_: RejectedExecutionException) {
-            future.complete(STOPPED_ANSWER)
+            future.complete(STOPPED_RESULT)
         }
         return future
     }
 
-    fun watchFleet(fleetId: Long, listener: (FleetEvent) -> Unit) {
+    fun watchFleet(fleetId: ULong, listener: (FleetEvent) -> Unit) {
         fleetListeners[fleetId] = listener
     }
 
-    fun unwatchFleet(fleetId: Long) {
+    fun unwatchFleet(fleetId: ULong) {
         fleetListeners.remove(fleetId)
     }
 
@@ -267,7 +266,7 @@ class CoreLoop internal constructor(
     fun stop() {
         val firstStopper = stopping.compareAndSet(false, true)
         val live = runtimeHandle
-        if (firstStopper && live != 0L) {
+        if (firstStopper && live != null) {
             runCatching { bridge.runtimeInterruptWake(live) }
         }
         val watcher = watcherThread
@@ -294,8 +293,8 @@ class CoreLoop internal constructor(
         try {
             blocking {
                 val handleToStop = runtimeHandle
-                runtimeHandle = 0L
-                if (handleToStop != 0L) {
+                runtimeHandle = null
+                if (handleToStop != null) {
                     bridge.runtimeStop(handleToStop)
                 }
                 failPendingTickets()
@@ -305,8 +304,8 @@ class CoreLoop internal constructor(
                 reportError(t)
             }
             val handleToStop = runtimeHandle
-            runtimeHandle = 0L
-            if (handleToStop != 0L) {
+            runtimeHandle = null
+            if (handleToStop != null) {
                 runCatching { bridge.runtimeStop(handleToStop) }
             }
         } finally {
@@ -316,22 +315,17 @@ class CoreLoop internal constructor(
         }
     }
 
-    private fun startWatcher(handle: Long) {
+    private fun startWatcher(handle: Any) {
         val thread = Thread(
             {
                 var cause: Throwable? = null
                 try {
                     while (!stopping.get()) {
                         val ready = bridge.runtimeWaitWake(handle, -1)
-                        // A stop rings the wake descriptor, so a wait that
-                        // returns while stopping is the stop, not work.
                         if (ready < 0 || stopping.get()) {
                             break
                         }
                         if (ready > 0) {
-                            // A step that cannot be read is skipped inside
-                            // stepOnCore; what reaches here is the bridge or
-                            // the runtime failing, after which no step can run.
                             try {
                                 executor.submit { stepOnCore() }.get()
                             } catch (e: ExecutionException) {
@@ -370,106 +364,44 @@ class CoreLoop internal constructor(
         }
     }
 
-    /**
-     * Steps the runtime once and hands what moved to [dispatch].
-     *
-     * The answers are read apart from the deltas: an answer is only a ticket
-     * and a string, so it reads whatever this build makes of the rest, and
-     * every act waiting on the step resumes. Deltas this build cannot read are
-     * skipped, as the iPhone app skips them; the next opening or delta brings
-     * the stores current again.
-     */
+    /** Steps the runtime once and hands what moved to [dispatch]. */
     private fun stepOnCore() {
-        val live = runtimeHandle
-        if (live == 0L) {
-            return
-        }
-        val raw = bridge.runtimeStep(live) ?: return
-        val whole = try {
-            AmuxJson.json.parseToJsonElement(raw).jsonObject
-        } catch (e: IllegalArgumentException) {
-            reportError(UnreadableStep(e))
-            // Any waiting act may have been answered in this step, and no
-            // later step answers it again, so each one is told now.
-            failTickets(waitingTickets.keys.toList())
-            return
-        }
-        val answers = readAnswers(whole["answers"])
-        val stepped = try {
-            AmuxJson.json.decodeFromJsonElement<Stepped>(whole)
-        } catch (e: IllegalArgumentException) {
-            reportError(UnreadableStep(e))
-            null
-        }
+        val live = runtimeHandle ?: return
+        val stepped = bridge.runtimeStep(live) ?: return
 
-        val hasWork = answers.isNotEmpty() || (
-            stepped != null && (
-                stepped.profiles != null ||
-                    stepped.fleets.isNotEmpty() ||
-                    stepped.chats.isNotEmpty() ||
-                    stepped.signInOffers.isNotEmpty() ||
-                    stepped.onboarding.isNotEmpty() ||
-                    stepped.pairing.isNotEmpty()
-                )
-            )
+        val hasWork = stepped.answers.isNotEmpty() ||
+            stepped.profiles != null ||
+            stepped.fleets.isNotEmpty() ||
+            stepped.chats.isNotEmpty() ||
+            stepped.signInOffers.isNotEmpty() ||
+            stepped.onboarding.isNotEmpty() ||
+            stepped.pairing.isNotEmpty()
 
         if (hasWork) {
             dispatch {
                 try {
-                    if (stepped != null) {
-                        for (moved in stepped.fleets) {
-                            fleetListeners[moved.fleet]?.invoke(FleetEvent.Fleet(moved.delta))
-                        }
-                        for (moved in stepped.chats) {
-                            fleetListeners[moved.fleet]?.invoke(FleetEvent.Chat(moved.delta))
-                        }
-                        for (moved in stepped.signInOffers) {
-                            fleetListeners[moved.fleet]?.invoke(FleetEvent.SignInOffers(moved.offers))
-                        }
-                        for (moved in stepped.onboarding) {
-                            fleetListeners[moved.fleet]?.invoke(FleetEvent.Onboarding(moved.onboarding))
-                        }
-                        for (moved in stepped.pairing) {
-                            fleetListeners[moved.fleet]?.invoke(FleetEvent.Pairing(moved.status))
-                        }
-                        stepped.profiles?.let(onProfilesMoved)
+                    for (moved in stepped.fleets) {
+                        fleetListeners[moved.fleet]?.invoke(FleetEvent.Fleet(moved.delta))
                     }
+                    for (moved in stepped.chats) {
+                        fleetListeners[moved.fleet]?.invoke(FleetEvent.Chat(moved.delta))
+                    }
+                    for (moved in stepped.signInOffers) {
+                        fleetListeners[moved.fleet]?.invoke(FleetEvent.SignInOffers(moved.offers))
+                    }
+                    for (moved in stepped.onboarding) {
+                        fleetListeners[moved.fleet]?.invoke(FleetEvent.Onboarding(moved.onboarding))
+                    }
+                    for (moved in stepped.pairing) {
+                        fleetListeners[moved.fleet]?.invoke(FleetEvent.Pairing(moved.status))
+                    }
+                    stepped.profiles?.let(onProfilesMoved)
                 } catch (t: Throwable) {
-                    for (answer in answers) {
-                        waitingTickets.remove(answer.ticket)?.completeExceptionally(t)
-                    }
-                    throw t
+                    reportError(t)
                 }
-                for (answer in answers) {
-                    waitingTickets.remove(answer.ticket)?.complete(answer.json)
+                for (answer in stepped.answers) {
+                    waitingTickets.remove(answer.ticket)?.complete(answer.result)
                 }
-            }
-        }
-    }
-
-    /**
-     * Reads each answer on its own, so one this build cannot read loses only
-     * itself; its act, when the ticket can still be read, is told so.
-     */
-    private fun readAnswers(element: JsonElement?): List<StepAnswer> {
-        val listed = element as? JsonArray ?: return emptyList()
-        return listed.mapNotNull { item ->
-            try {
-                AmuxJson.json.decodeFromJsonElement<StepAnswer>(item)
-            } catch (e: IllegalArgumentException) {
-                reportError(UnreadableStep(e))
-                val ticket = ((item as? JsonObject)?.get("ticket") as? JsonPrimitive)?.longOrNull
-                ticket?.let { StepAnswer(ticket = it, json = UNREADABLE_ANSWER) }
-            }
-        }
-    }
-
-    /** Answers [tickets] as unreadable, in order with the deltas around them. */
-    private fun failTickets(tickets: List<Long>) {
-        if (tickets.isEmpty()) return
-        dispatch {
-            for (ticket in tickets) {
-                waitingTickets.remove(ticket)?.complete(UNREADABLE_ANSWER)
             }
         }
     }
@@ -479,63 +411,12 @@ class CoreLoop internal constructor(
         while (iterator.hasNext()) {
             val entry = iterator.next()
             iterator.remove()
-            entry.value.complete(STOPPED_ANSWER)
+            entry.value.complete(STOPPED_RESULT)
         }
     }
 
-    @Serializable
-    private data class Stepped(
-        @SerialName("profiles") val profiles: List<ProfileView>? = null,
-        @SerialName("fleets") val fleets: List<FleetMoved> = emptyList(),
-        @SerialName("chats") val chats: List<ChatMoved> = emptyList(),
-        @SerialName("sign_in_offers") val signInOffers: List<SignInOffersMoved> = emptyList(),
-        @SerialName("onboarding") val onboarding: List<OnboardingMoved> = emptyList(),
-        @SerialName("pairing") val pairing: List<PairingMoved> = emptyList(),
-    )
-
-    @Serializable
-    private data class FleetMoved(
-        @SerialName("fleet") val fleet: Long,
-        @SerialName("delta") val delta: FleetDelta,
-    )
-
-    @Serializable
-    private data class ChatMoved(
-        @SerialName("fleet") val fleet: Long,
-        @SerialName("delta") val delta: ChatDelta,
-    )
-
-    @Serializable
-    private data class SignInOffersMoved(
-        @SerialName("fleet") val fleet: Long,
-        @SerialName("offers") val offers: List<SignInOfferView>,
-    )
-
-    @Serializable
-    private data class OnboardingMoved(
-        @SerialName("fleet") val fleet: Long,
-        @SerialName("onboarding") val onboarding: OnboardingState,
-    )
-
-    @Serializable
-    private data class PairingMoved(
-        @SerialName("fleet") val fleet: Long,
-        @SerialName("status") val status: PairingStatusView,
-    )
-
-    @Serializable
-    private data class StepAnswer(
-        @SerialName("ticket") val ticket: Long,
-        @SerialName("json") val json: String,
-    )
-
-    /** A step the runtime handed back that this build could not read. */
-    class UnreadableStep(cause: Throwable) : Exception("a runtime step could not be read: ${cause.message}", cause)
-
     companion object {
-        const val STOPPED_ANSWER: String = """{"Err":"the runtime has stopped"}"""
-        internal const val UNREADABLE_ANSWER: String =
-            """{"Err":"the runtime answered in a shape this app cannot read"}"""
+        val STOPPED_RESULT: ActResult = ActResult.Err(Bridge.STOPPED_REASON)
         private const val WATCHER_JOIN_MS: Long = 5_000L
     }
 }

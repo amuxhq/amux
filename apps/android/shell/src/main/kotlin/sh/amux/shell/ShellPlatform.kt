@@ -29,7 +29,6 @@ import sh.amux.core.runtime.Bridge
 import sh.amux.core.runtime.ChatModel
 import sh.amux.core.runtime.PickedAttachment
 import sh.amux.core.runtime.RuntimeFailure
-import sh.amux.values.StatelessRequest
 import sh.amux.words.OpenableLink
 
 /**
@@ -37,7 +36,7 @@ import sh.amux.words.OpenableLink
  */
 object ShellPlatform {
     /** The most an attachment may hold, in bytes, by the library's rule. */
-    private fun attachmentLimit(): Long = Bridge.request<Long>(StatelessRequest.AttachmentLimit).getOrThrow()
+    private fun attachmentLimit(): Long = Bridge.attachmentLimit
 
     internal const val MAX_TRANSCODE_DIMENSION: Int = 4096
     internal const val MAX_TRANSCODE_PIXELS: Long = 16_777_216L

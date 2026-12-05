@@ -1,5 +1,7 @@
 package sh.amux.core.runtime
 
+import sh.amux.wire.ByteKey
+
 import java.io.File
 import java.net.InetAddress
 import java.nio.charset.StandardCharsets
@@ -11,6 +13,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -20,8 +23,8 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import sh.amux.values.Found
-import sh.amux.values.ReportSent
+import sh.amux.appvalues.Found
+import sh.amux.appvalues.ReportSent
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ServicesAndReportingTest {
@@ -144,8 +147,8 @@ class ServicesAndReportingTest {
 
     @Test
     fun storeBundleCachesPartialFleetDeltasAndAbandonsLatePendingPair() = runTest {
-        val abandoned = mutableListOf<sh.amux.values.PendingPair>()
-        val pairDeferred = CompletableDeferred<Result<sh.amux.values.PendingPair>>()
+        val abandoned = mutableListOf<sh.amux.appvalues.PendingPair>()
+        val pairDeferred = CompletableDeferred<Result<sh.amux.appvalues.PendingPair>>()
         val bundle = StoreBundle(
             account = AccountId("signed-out"),
             scope = this,
@@ -156,30 +159,30 @@ class ServicesAndReportingTest {
             },
         )
 
-        val view = sh.amux.values.FleetView(sections = emptyList(), needYou = 0, working = 0)
-        val deskHost = sh.amux.values.HostView(
+        val view = sh.amux.uiview.FleetView(sections = emptyList(), needYou = 0u, working = 0u)
+        val deskHost = sh.amux.appvalues.HostView(
             hostId = hostId.bytes,
-            link = 0L,
+            link = 0uL,
             name = "desk",
             local = false,
             trusted = true,
             candidate = false,
-            reach = sh.amux.values.Reach.Online(sh.amux.values.RouteKind.Direct),
-            group = sh.amux.values.HostGroup.Direct,
+            reach = sh.amux.uiview.Reach.Online(sh.amux.wire.RouteKind.DIRECT),
+            group = sh.amux.uiview.HostGroup.DIRECT,
             addrs = emptyList(),
             relayOnly = false,
             pairingOpen = false,
             current = true,
             providers = emptyList(),
-            platform = sh.amux.values.Platform.Macos,
+            platform = sh.amux.wire.Platform.MACOS,
         )
 
         // Partial delta with only view is cached until hosts arrive.
-        bundle.moved(FleetEvent.Fleet(sh.amux.values.FleetDelta(view = view, hosts = null)))
+        bundle.moved(FleetEvent.Fleet(sh.amux.appvalues.FleetDelta(view = view, hosts = null)))
         assertEquals(0, bundle.applied.value)
 
         // Second partial delta with only hosts merges with the cached view!
-        bundle.moved(FleetEvent.Fleet(sh.amux.values.FleetDelta(view = null, hosts = listOf(deskHost))))
+        bundle.moved(FleetEvent.Fleet(sh.amux.appvalues.FleetDelta(view = null, hosts = listOf(deskHost))))
         assertEquals(1, bundle.applied.value)
         assertEquals(1, bundle.hosts.snapshot.hosts.size)
         assertEquals("desk", bundle.hosts.snapshot.hosts.single().name)
@@ -190,13 +193,13 @@ class ServicesAndReportingTest {
         bundle.cancelPairing()
         assertEquals(PairingStore.Phase.Entering, bundle.pairing.snapshot.phase)
 
-        val latePending = sh.amux.values.PendingPair(
-            token = listOf(9, 8, 7),
+        val latePending = sh.amux.appvalues.PendingPair(
+            token = ByteKey.of(9, 8, 7),
             hostId = hostId.bytes,
             name = "desk",
             fingerprint = "deadbeef",
             expiresAtMs = 999_999L,
-            via = sh.amux.values.RouteKind.Direct,
+            via = sh.amux.wire.RouteKind.DIRECT,
         )
         pairDeferred.complete(Result.success(latePending))
         advanceTimeBy(100L)
@@ -258,7 +261,7 @@ class ServicesAndReportingTest {
         assertEquals("/saved/report-1", uploads[1].path)
         assertTrue(uploads[0].header.contentEquals(uploads[1].header))
 
-        val headerJson = AmuxJson.json.parseToJsonElement(
+        val headerJson = Json.parseToJsonElement(
             uploads[0].header.toString(StandardCharsets.UTF_8),
         ).jsonObject
         assertEquals(1, headerJson["schema_version"]?.jsonPrimitive?.content?.toInt())

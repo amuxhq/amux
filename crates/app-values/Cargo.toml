@@ -1,0 +1,22 @@
+[package]
+name = "app-values"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Pure bridge value types shared by app-runtime, app-bridge, Apple (Swift), and Android (Kotlin) via UniFFI"
+publish = false
+
+[lib]
+crate-type = ["rlib", "staticlib"]
+
+[dependencies]
+serde = { workspace = true }
+thiserror = { workspace = true }
+ui-state = { workspace = true }
+ui-view = { workspace = true }
+uniffi = { workspace = true }
+wire = { workspace = true }
+
+
+[lints]
+workspace = true

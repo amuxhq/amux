@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.wire.ByteKey
+
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.layout.Layout
 import androidx.compose.runtime.derivedStateOf
@@ -53,34 +55,34 @@ import kotlinx.coroutines.flow.flowOf
 import sh.amux.design.AmuxGround
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
-import sh.amux.values.RowState
-import sh.amux.values.SentReviewRef
-import sh.amux.values.ReviewPage
-import sh.amux.values.ReviewChip
-import sh.amux.values.AgentKey
-import sh.amux.values.AgentNameProblem
-import sh.amux.values.AskCard
-import sh.amux.values.AskDraft
-import sh.amux.values.AttachmentView
-import sh.amux.values.BlobRef
-import sh.amux.values.ChangeTotals
-import sh.amux.values.ChatFrame
-import sh.amux.values.CommandMatch
-import sh.amux.values.Comparison
-import sh.amux.values.Composer
-import sh.amux.values.DeleteWarning
-import sh.amux.values.FamilyHeader
-import sh.amux.values.Filing
-import sh.amux.values.GroupState
-import sh.amux.values.OpenedAgent
-import sh.amux.values.Overview
-import sh.amux.values.QueuedRow
-import sh.amux.values.Reach
-import sh.amux.values.RouteKind
-import sh.amux.values.SentPrompt
-import sh.amux.values.SettingChange
-import sh.amux.values.SettingsView
-import sh.amux.values.Waiting
+import sh.amux.uiview.RowState
+import sh.amux.uiview.SentReviewRef
+import sh.amux.uiview.ReviewPage
+import sh.amux.uiview.ReviewChip
+import sh.amux.uistate.AgentKey
+import sh.amux.wire.AgentNameProblem
+import sh.amux.uiview.AskCard
+import sh.amux.uiview.AskDraft
+import sh.amux.uiview.AttachmentView
+import sh.amux.wire.BlobRef
+import sh.amux.wire.ChangeTotals
+import sh.amux.appvalues.ChatFrame
+import sh.amux.uiview.CommandMatch
+import sh.amux.uiview.Comparison
+import sh.amux.uistate.Composer
+import sh.amux.uistate.DeleteWarning
+import sh.amux.uiview.FamilyHeader
+import sh.amux.wire.Filing
+import sh.amux.uiview.GroupState
+import sh.amux.uiview.OpenedAgent
+import sh.amux.uiview.Overview
+import sh.amux.uiview.QueuedRow
+import sh.amux.uiview.Reach
+import sh.amux.wire.RouteKind
+import sh.amux.uiview.SentPrompt
+import sh.amux.uiview.SettingChange
+import sh.amux.uiview.SettingsView
+import sh.amux.uistate.Waiting
 import sh.amux.words.AskReducer
 import sh.amux.words.ChatWords
 import sh.amux.words.EMPTY_GROUP_STATE
@@ -146,12 +148,12 @@ data class ChatSubject(
     val host: String = "",
     val directory: String = "",
     val branch: String? = null,
-    val reach: Reach = Reach.Online(RouteKind.Direct),
+    val reach: Reach = Reach.Online(RouteKind.DIRECT),
     val connecting: Boolean = false,
     val descendants: Int = 0,
     val backgroundJobs: Int = 0,
     val closeHeld: Boolean = false,
-    val filing: Filing = Filing.Open,
+    val filing: Filing = Filing.OPEN,
     val topLevel: Boolean = true,
     val native: Boolean = false,
     val key: AgentKey? = null,
@@ -202,7 +204,7 @@ data class ChatScreenState(
     val overviewChangesLoading: Boolean = false,
     val overviewChangesError: String? = null,
     val settings: SettingsView? = null,
-    val openedAgents: Map<List<Int>, OpenedAgent> = emptyMap(),
+    val openedAgents: Map<ByteKey, OpenedAgent> = emptyMap(),
     val liveSubagents: GroupState = EMPTY_GROUP_STATE,
     val groupStates: Map<String, GroupState> = emptyMap(),
     val expanded: Set<String> = emptySet(),
@@ -219,8 +221,8 @@ data class ChatScreenState(
     val canSend: Boolean = false,
     val canResume: Boolean = false,
     val notice: String? = null,
-    val comparison: Comparison = Comparison.Uncommitted,
-    val comparisons: List<Comparison> = listOf(Comparison.Uncommitted),
+    val comparison: Comparison = Comparison.UNCOMMITTED,
+    val comparisons: List<Comparison> = listOf(Comparison.UNCOMMITTED),
     val changes: ChangeTotals? = null,
     val slashMatches: List<CommandMatch> = emptyList(),
     val activitySubject: String? = null,
@@ -250,24 +252,24 @@ data class ChatScreenState(
     val hasOverviewHighlights: Boolean
         get() {
             val ov = overview ?: return false
-            val hasTasks = ov.tasks?.let { it.total > 0 || it.entries.isNotEmpty() } == true
+            val hasTasks = ov.tasks?.let { it.total > 0u || it.entries.isNotEmpty() } == true
             return hasTasks ||
                 ov.jobs.isNotEmpty() ||
                 ov.failedServers.isNotEmpty() ||
                 ov.usageNearLimit != null ||
-                (ov.changes?.totals?.files ?: 0) > 0
+                (ov.changes?.totals?.files ?: 0u) > 0u
         }
 }
 
 /** Pure Kotlin agent-name validation matching the host rules for offline tests/previews. */
 fun defaultValidateAgentName(name: String): AgentNameProblem? {
     val trimmed = name.trim()
-    if (trimmed.isEmpty()) return AgentNameProblem.Empty
-    if (trimmed.length > 64) return AgentNameProblem.TooLong
+    if (trimmed.isEmpty()) return AgentNameProblem.EMPTY
+    if (trimmed.length > 64) return AgentNameProblem.TOO_LONG
     val first = trimmed.first()
-    if (!(first in 'a'..'z' || first in '0'..'9')) return AgentNameProblem.Characters
+    if (!(first in 'a'..'z' || first in '0'..'9')) return AgentNameProblem.CHARACTERS
     if (trimmed.any { ch -> !(ch in 'a'..'z' || ch in '0'..'9' || ch == '-') }) {
-        return AgentNameProblem.Characters
+        return AgentNameProblem.CHARACTERS
     }
     return null
 }
@@ -316,9 +318,9 @@ data class ChatScreenCallbacks(
     val onPickCommand: (CommandMatch) -> Unit = {},
     val onSendNow: (QueuedRow) -> Unit = {},
     val onWithdraw: (QueuedRow) -> Unit = {},
-    val onResend: (List<Int>) -> Unit = {},
-    val onDiscard: (List<Int>) -> Unit = {},
-    val onDismissRefused: (List<Int>) -> Unit = {},
+    val onResend: (ByteKey) -> Unit = {},
+    val onDiscard: (ByteKey) -> Unit = {},
+    val onDismissRefused: (ByteKey) -> Unit = {},
     val onStopJob: (String) -> Unit = {},
     val onToggleDictation: () -> Unit = {},
     val onOpenDictationSettings: () -> Unit = {},
@@ -459,15 +461,15 @@ private fun ChatScreenContent(
     }
 
     val descendants = remember(state.subject.descendants, state.family) {
-        val fromFamily = state.family?.children?.sumOf { it.members } ?: 0
-        maxOf(state.subject.descendants, fromFamily)
+        val fromFamily = state.family?.children?.sumOf { it.members.toInt() } ?: 0
+        maxOf(state.subject.descendants.toInt(), fromFamily)
     }
 
     val requestSettle: () -> Unit = {
         val cuts = ChatWords.closeCuts(
             name = state.subject.name,
             phase = state.frame?.phase,
-            jobs = maxOf(state.subject.backgroundJobs, state.overview?.jobs?.size ?: 0),
+            jobs = maxOf(state.subject.backgroundJobs.toInt(), state.overview?.jobs?.size ?: 0),
             subAgents = descendants,
         )
         if (cuts == null) {
@@ -665,7 +667,7 @@ private fun ChatScreenContent(
             onToggleTurn = callbacks.onToggleTurn,
             onOpenAgent = callbacks.onOpenAgent,
             onOpenImage = { hash, label ->
-                val blob = BlobRef(hash = hash, name = label, mime = "image/png", size = 0L)
+                val blob = BlobRef(hash = hash, name = label, mime = "image/png", size = 0uL)
                 val bytes = if (hash.isNotEmpty()) rowSource.imageBytes(blob) else null
                 if (bytes != null) {
                     localPreview = ChatOpenedAttachmentUi(name = label, bytes = bytes, isImage = true)
@@ -678,18 +680,18 @@ private fun ChatScreenContent(
             onOpenAttachment = { view ->
                 when (view) {
                     is AttachmentView.Image -> {
-                        val bytes = rowSource.imageBytes(view.value)
+                        val bytes = rowSource.imageBytes(view.v1)
                         if (bytes != null) {
                             localPreview = ChatOpenedAttachmentUi(
-                                name = view.value.name,
+                                name = view.v1.name,
                                 bytes = bytes,
                                 isImage = true,
                             )
                         } else {
-                            callbacks.onOpenAttachment(view.value)
+                            callbacks.onOpenAttachment(view.v1)
                         }
                     }
-                    is AttachmentView.File -> callbacks.onOpenAttachment(view.value)
+                    is AttachmentView.File -> callbacks.onOpenAttachment(view.v1)
                     is AttachmentView.SentReview -> callbacks.onOpenRound(view.review, view.text)
                     else -> Unit
                 }
@@ -699,7 +701,7 @@ private fun ChatScreenContent(
         )
     }
 
-    val detached = state.frame?.composer?.mode == Composer.Waiting(Waiting.Detached)
+    val detached = state.frame?.composer?.mode == Composer.Waiting(Waiting.DETACHED)
     val placeLine = chatPlaceLine(state.subject, state.frame, detached)
 
     AmuxGround(

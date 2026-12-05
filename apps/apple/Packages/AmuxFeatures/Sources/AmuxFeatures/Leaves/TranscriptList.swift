@@ -528,7 +528,7 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
                 }
             case let rule as IOSRuleCell:
                 switch row.kind {
-                case .compaction(let automatic, let idle, let after, let before):
+                case .compaction(let before, let after, let automatic, let idle):
                     rule.configure(
                         kind: "compaction",
                         text: ChatWords.compaction(before: before, after: after, automatic: automatic, idle: idle),

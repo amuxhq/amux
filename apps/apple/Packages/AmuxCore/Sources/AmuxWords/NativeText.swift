@@ -171,12 +171,12 @@ public enum NativeProseSegment: Equatable {
             if !lead.isEmpty {
                 let single = ProseBlock.list(
                     ordered: ordered, start: start + UInt64(index), depth: depth,
-                    items: [ProseItem(blocks: lead, task: item.task)])
+                    items: [ProseItem(task: item.task, blocks: lead)])
                 segments.append(.richText([single]))
             } else if !markers[index].isEmpty {
                 let single = ProseBlock.list(
                     ordered: ordered, start: start + UInt64(index), depth: depth,
-                    items: [ProseItem(blocks: [], task: item.task)])
+                    items: [ProseItem(task: item.task, blocks: [])])
                 segments.append(.richText([single]))
             }
             if !rest.isEmpty {

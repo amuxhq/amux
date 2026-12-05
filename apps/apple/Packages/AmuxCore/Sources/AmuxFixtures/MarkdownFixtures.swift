@@ -10,21 +10,138 @@ import Foundation
 /// `crates/ios-tools/src/markdown_fixtures.rs`. A text is found by its
 /// source, so a story keeps its words where it uses them.
 public enum MarkdownFixtures {
-    private struct File: Decodable {
-        let finished: [Markdown]
-        let streaming: [Markdown]
-        let labels: [Label]
+    private struct FileDTO: Decodable {
+        let finished: [MarkdownDTO]
+        let streaming: [MarkdownDTO]
+        let labels: [LabelDTO]
     }
 
-    private struct Label: Decodable {
+    private struct LabelDTO: Decodable {
         let source: String
-        let runs: [InlineRun]
+        let runs: [InlineRunDTO]
     }
 
-    private static let file: File = {
-        // A package bundles the file in its folder; the debug app, which
-        // compiles this source itself to keep it out of a release, copies
-        // it to the app's own resources.
+    private struct MarkdownDTO: Decodable {
+        let source: String
+        let blocks: [ProseBlockDTO]
+
+        func intoValue() -> Markdown {
+            Markdown(source: source, blocks: blocks.map { $0.intoValue() })
+        }
+    }
+
+    private struct InlineRunDTO: Decodable {
+        let text: String
+        let strong: Bool
+        let emphasis: Bool
+        let strikethrough: Bool
+        let code: Bool
+        let link: String?
+
+        func intoValue() -> InlineRun {
+            InlineRun(
+                text: text, strong: strong, emphasis: emphasis,
+                strikethrough: strikethrough, code: code, link: link)
+        }
+    }
+
+    private struct ProseItemDTO: Decodable {
+        let task: Bool?
+        let blocks: [ProseBlockDTO]
+
+        func intoValue() -> ProseItem {
+            ProseItem(task: task, blocks: blocks.map { $0.intoValue() })
+        }
+    }
+
+    private enum TableAlignDTO: String, Decodable {
+        case None, Left, Center, Right
+
+        func intoValue() -> TableAlign {
+            switch self {
+            case .None: .none
+            case .Left: .left
+            case .Center: .center
+            case .Right: .right
+            }
+        }
+    }
+
+    private enum ProseBlockDTO: Decodable {
+        case heading(level: UInt32, text: [InlineRunDTO])
+        case paragraph(text: [InlineRunDTO])
+        case list(ordered: Bool, start: UInt64, depth: UInt32, items: [ProseItemDTO])
+        case quote(blocks: [ProseBlockDTO])
+        case table(alignments: [TableAlignDTO], header: [[InlineRunDTO]], rows: [[[InlineRunDTO]]])
+        case rule
+        case code(language: String, code: String, closed: Bool)
+
+        private enum Tag: String, CodingKey {
+            case Heading, Paragraph, List, Quote, Table, Code
+        }
+
+        private struct HeadingPayload: Decodable { let level: UInt32; let text: [InlineRunDTO] }
+        private struct ParagraphPayload: Decodable { let text: [InlineRunDTO] }
+        private struct ListPayload: Decodable { let ordered: Bool; let start: UInt64; let depth: UInt32; let items: [ProseItemDTO] }
+        private struct QuotePayload: Decodable { let blocks: [ProseBlockDTO] }
+        private struct TablePayload: Decodable { let alignments: [TableAlignDTO]; let header: [[InlineRunDTO]]; let rows: [[[InlineRunDTO]]] }
+        private struct CodePayload: Decodable { let language: String; let code: String; let closed: Bool }
+
+        init(from decoder: any Decoder) throws {
+            if let single = try? decoder.singleValueContainer(),
+               let raw = try? single.decode(String.self), raw == "Rule" {
+                self = .rule
+                return
+            }
+            let c = try decoder.container(keyedBy: Tag.self)
+            if let p = try c.decodeIfPresent(HeadingPayload.self, forKey: .Heading) {
+                self = .heading(level: p.level, text: p.text)
+            } else if let p = try c.decodeIfPresent(ParagraphPayload.self, forKey: .Paragraph) {
+                self = .paragraph(text: p.text)
+            } else if let p = try c.decodeIfPresent(ListPayload.self, forKey: .List) {
+                self = .list(ordered: p.ordered, start: p.start, depth: p.depth, items: p.items)
+            } else if let p = try c.decodeIfPresent(QuotePayload.self, forKey: .Quote) {
+                self = .quote(blocks: p.blocks)
+            } else if let p = try c.decodeIfPresent(TablePayload.self, forKey: .Table) {
+                self = .table(alignments: p.alignments, header: p.header, rows: p.rows)
+            } else if let p = try c.decodeIfPresent(CodePayload.self, forKey: .Code) {
+                self = .code(language: p.language, code: p.code, closed: p.closed)
+            } else {
+                throw DecodingError.dataCorrupted(
+                    DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "unknown ProseBlock"))
+            }
+        }
+
+        func intoValue() -> ProseBlock {
+            switch self {
+            case .heading(let level, let text):
+                .heading(level: level, text: text.map { $0.intoValue() })
+            case .paragraph(let text):
+                .paragraph(text: text.map { $0.intoValue() })
+            case .list(let ordered, let start, let depth, let items):
+                .list(ordered: ordered, start: start, depth: depth, items: items.map { $0.intoValue() })
+            case .quote(let blocks):
+                .quote(blocks: blocks.map { $0.intoValue() })
+            case .table(let alignments, let header, let rows):
+                .table(
+                    alignments: alignments.map { $0.intoValue() },
+                    header: header.map { $0.map { $0.intoValue() } },
+                    rows: rows.map { $0.map { $0.map { $0.intoValue() } } })
+            case .rule:
+                .rule
+            case .code(let language, let code, let closed):
+                .code(language: language, code: code, closed: closed)
+            }
+        }
+    }
+
+    private struct Loaded: Sendable {
+        let finished: [String: Markdown]
+        let streaming: [String: Markdown]
+        let labels: [String: [InlineRun]]
+    }
+
+    private static let loaded: Loaded = {
         #if SWIFT_PACKAGE
         let bundle = Bundle.module
         #else
@@ -33,19 +150,18 @@ public enum MarkdownFixtures {
         guard let url = bundle.url(forResource: "markdown-fixtures", withExtension: "json", subdirectory: "Fixtures")
             ?? bundle.url(forResource: "markdown-fixtures", withExtension: "json"),
               let data = try? Data(contentsOf: url),
-              let file = try? JSONDecoder().decode(File.self, from: data)
+              let file = try? JSONDecoder().decode(FileDTO.self, from: data)
         else { fatalError("Fixtures/markdown-fixtures.json is missing or unreadable") }
-        return file
+        return Loaded(
+            finished: Dictionary(file.finished.map { ($0.source, $0.intoValue()) }, uniquingKeysWith: { a, _ in a }),
+            streaming: Dictionary(file.streaming.map { ($0.source, $0.intoValue()) }, uniquingKeysWith: { a, _ in a }),
+            labels: Dictionary(file.labels.map { ($0.source, $0.runs.map { $0.intoValue() }) }, uniquingKeysWith: { a, _ in a }))
     }()
-
-    private static let finished = Dictionary(file.finished.map { ($0.source, $0) }, uniquingKeysWith: { a, _ in a })
-    private static let streaming = Dictionary(file.streaming.map { ($0.source, $0) }, uniquingKeysWith: { a, _ in a })
-    private static let labels = Dictionary(file.labels.map { ($0.source, $0.runs) }, uniquingKeysWith: { a, _ in a })
 
     /// `source` parsed; `streaming` for text still being written. A text
     /// not listed stops the program, naming the list it belongs in.
     public static func parsed(_ source: String, streaming: Bool = false) -> Markdown {
-        guard let markdown = (streaming ? Self.streaming : finished)[source] else {
+        guard let markdown = (streaming ? loaded.streaming : loaded.finished)[source] else {
             fatalError(
                 "\(source.debugDescription) is not in the markdown fixtures: add it to "
                     + "crates/ios-tools/src/markdown_fixtures.rs and run "
@@ -57,7 +173,7 @@ public enum MarkdownFixtures {
     /// A label read for its inline markdown. One with no markup in it is
     /// its words; one with markup must be listed, as a text must.
     public static func runs(_ label: String) -> [InlineRun] {
-        if let runs = labels[label] { return runs }
+        if let runs = loaded.labels[label] { return runs }
         if label.isEmpty { return [] }
         guard !label.contains(where: { "`*~[]<>\\".contains($0) }) else {
             fatalError(
@@ -93,10 +209,10 @@ extension OptionView {
 
 extension AnswerView {
     /// An answer as a story writes it, its picks read from the fixtures.
-    public init(picked: [String], hidden: Bool, skipped: Bool, note: String?, other: String?) {
+    public init(picked: [String], other: String?, hidden: Bool, note: String?, skipped: Bool) {
         self.init(
-            picked: picked, pickedRuns: picked.map(MarkdownFixtures.runs), hidden: hidden, skipped: skipped,
-            note: note, other: other)
+            picked: picked, pickedRuns: picked.map(MarkdownFixtures.runs), other: other, hidden: hidden,
+            note: note, skipped: skipped)
     }
 }
 

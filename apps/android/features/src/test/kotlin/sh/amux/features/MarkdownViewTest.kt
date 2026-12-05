@@ -27,7 +27,7 @@ import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
 import sh.amux.testsupport.MarkdownFixtures
 import sh.amux.testsupport.plainMarkdown
-import sh.amux.values.Markdown
+import sh.amux.uiview.Markdown
 import sh.amux.words.OpenableLink
 
 @RunWith(RobolectricTestRunner::class)
@@ -165,7 +165,7 @@ class MarkdownViewTest {
         composeRule.onNodeWithText("See amux docs and ignored.").assertIsDisplayed()
 
         // Verify the built AnnotatedString carries only the openable https link and invokes onOpenLink.
-        val paragraph = parsed(md).blocks.single() as sh.amux.values.ProseBlock.Paragraph
+        val paragraph = parsed(md).blocks.single() as sh.amux.uiview.ProseBlock.Paragraph
         val annotated = buildInlineAnnotatedString(
             runs = paragraph.text,
             colors = sh.amux.design.AmuxDesign.App.colors(Appearance.Light),

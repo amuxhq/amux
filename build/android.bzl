@@ -41,6 +41,13 @@ LINUX_EXEC = ["prelude//os:linux"]
 COMPOSE_PLUGIN = "//third-party/android:kotlin-compose-compiler-plugin"
 SERIALIZATION_PLUGIN = "//third-party/android:kotlin-serialization-compiler-plugin"
 
+# System properties pointing every UniFFI Kotlin component at the host Linux
+# `libamux_app.so` when running JVM / Robolectric tests.
+HOST_UNIFFI_VM_ARGS = [
+    "-Duniffi.component.{}.libraryOverride=$(location //apps/android/core/runtime:host-jni)".format(c)
+    for c in ["amux_wire", "amux_ui_state", "amux_ui_view", "amux_values", "amux_bridge"]
+]
+
 # The Android framework Robolectric runs tests against, offline.
 ANDROID_ALL = "//third-party/android:org.robolectric_android-all-instrumented-file"
 
@@ -233,6 +240,7 @@ def amux_robolectric_test(
         srcs = srcs,
         language = "KOTLIN",
         deps = deps + [
+            "//apps/android/core/runtime:jna-host-natives",
             "//third-party/android:junit",
             "//third-party/android:robolectric",
         ],
@@ -302,7 +310,7 @@ _jni_library = rule(
 )
 
 def amux_jni_library(name, configuration, abi = None, visibility = ["PUBLIC"]):
-    """The Rust bridge (//crates/app-jni) as `libamux_app.so`, built in one
+    """The Rust UniFFI bridge (//crates/app-bridge) as `libamux_app.so`, built in one
     of `_JNI_PLATFORMS`: for the host JVM (`abi = None`, the file), or for
     an Android ABI (`abi = "arm64-v8a"`, a native library for the APK)."""
     lib = name + "-lib" if abi else name
@@ -311,7 +319,7 @@ def amux_jni_library(name, configuration, abi = None, visibility = ["PUBLIC"]):
         name = lib,
         configuration = configuration,
         abi = abi,
-        lib = "//crates/app-jni:app-jni[shared]",
+        lib = "//crates/app-bridge:app-bridge[shared]",
         strip = configuration.endswith("-release"),
         default_target_platform = PLATFORM,
         target_compatible_with = LINUX_WORKERS,
@@ -326,6 +334,53 @@ def amux_jni_library(name, configuration, abi = None, visibility = ["PUBLIC"]):
             labels = LINUX_ONLY,
             visibility = visibility,
         )
+
+def _uniffi_kotlin_bindings_impl(ctx: AnalysisContext) -> list[Provider]:
+    out = ctx.actions.declare_output("uniffi-kotlin", dir = True)
+    ctx.actions.run(
+        cmd_args(
+            ctx.attrs._bindgen[RunInfo],
+            "kotlin",
+            "--library",
+            ctx.attrs._library[DefaultInfo].default_outputs[0],
+            "--config",
+            ctx.attrs.config,
+            "--out",
+            out.as_output(),
+            "--reexport-values",
+            cmd_args(out.as_output(), format = "{}/sh/amux/values/Values.kt"),
+        ),
+        category = "uniffi_kotlin",
+    )
+    sub_targets = {
+        name: [DefaultInfo(default_output = out.project(rel))]
+        for name, rel in ctx.attrs.outs.items()
+    }
+    return [DefaultInfo(default_output = out, sub_targets = sub_targets)]
+
+_uniffi_kotlin_bindings = rule(
+    impl = _uniffi_kotlin_bindings_impl,
+    attrs = {
+        "config": attrs.source(),
+        "outs": attrs.dict(key = attrs.string(), value = attrs.string()),
+        "_bindgen": attrs.exec_dep(providers = [RunInfo], default = "//crates/uniffi-bindgen:uniffi-bindgen"),
+        "_library": attrs.exec_dep(default = "//crates/app-bridge:app-bridge[shared]"),
+    },
+)
+
+def amux_uniffi_kotlin_bindings(name, config, outs, visibility = ["PUBLIC"]):
+    """Generate UniFFI Kotlin bindings from `//crates/app-bridge` on the
+    Linux exec host so neither the bindgen tool nor the host `.so` it
+    inspects enters the shipping Android bundle's target graph."""
+    _uniffi_kotlin_bindings(
+        name = name,
+        config = config,
+        outs = outs,
+        default_target_platform = PLATFORM,
+        target_compatible_with = LINUX_WORKERS,
+        exec_compatible_with = LINUX_EXEC,
+        visibility = visibility,
+    )
 
 def _resources_jar_impl(ctx: AnalysisContext) -> list[Provider]:
     tree = ctx.actions.symlinked_dir("resources", ctx.attrs.srcs)

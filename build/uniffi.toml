@@ -1,0 +1,65 @@
+[defaults.bindings.swift]
+generate_immutable_records = false
+generate_codable_conformance = true
+generate_case_iterable_conformance = true
+ffi_module_name = "AmuxAppFFI"
+generate_module_map = false
+
+[defaults.bindings.kotlin]
+generate_immutable_records = true
+kotlin_target_version = "2.3"
+cdylib_name = "amux_app"
+
+[crates.wire.bindings.swift]
+module_name = "AmuxWire"
+ffi_module_filename = "AmuxWireFFI"
+
+[crates.wire.bindings.swift.custom_types.ByteKey]
+type_name = "[UInt8]"
+lift = "Array({})"
+lower = "Data({})"
+
+[crates.wire.bindings.swift.custom_types.Said]
+imports = ["AmuxPush"]
+type_name = "AmuxPush.Said"
+lift = "amuxLiftSaid({})"
+lower = "amuxLowerSaid({})"
+
+[crates.wire.bindings.kotlin]
+package_name = "sh.amux.wire"
+
+[crates.wire.bindings.kotlin.custom_types.ByteKey]
+lift = "ByteKey({})"
+lower = "{}.bytes"
+
+[crates.wire.bindings.kotlin.custom_types.Said]
+lift = "liftSaid({})"
+lower = "lowerSaid({})"
+
+[crates.ui_state.bindings.swift]
+module_name = "AmuxUiState"
+ffi_module_filename = "AmuxUiStateFFI"
+
+[crates.ui_state.bindings.kotlin]
+package_name = "sh.amux.uistate"
+
+[crates.ui_view.bindings.swift]
+module_name = "AmuxUiView"
+ffi_module_filename = "AmuxUiViewFFI"
+
+[crates.ui_view.bindings.kotlin]
+package_name = "sh.amux.uiview"
+
+[crates.app_values.bindings.swift]
+module_name = "AmuxAppValues"
+ffi_module_filename = "AmuxAppValuesFFI"
+
+[crates.app_values.bindings.kotlin]
+package_name = "sh.amux.appvalues"
+
+[crates.app_bridge.bindings.swift]
+module_name = "AmuxBridge"
+ffi_module_filename = "AmuxBridgeFFI"
+
+[crates.app_bridge.bindings.kotlin]
+package_name = "sh.amux.bridge"

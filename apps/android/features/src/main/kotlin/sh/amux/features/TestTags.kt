@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.wire.ByteKey
+
 /**
  * Semantic `Modifier.testTag(...)` identifiers shared across screens, Robolectric
  * UI tests, and the debug driving door.
@@ -124,18 +126,18 @@ object TestTags {
     // the id the topology handed out.
 
     /** An agent's row, on the Agents list and on the Settled page alike. */
-    fun homeRow(agent: List<Int>): String = "home.row.${uuidText(agent)}"
+    fun homeRow(agent: ByteKey): String = "home.row.${uuidText(agent)}"
     fun homeFamily(name: String): String = "home.family.$name"
     fun homeFilter(kind: String): String = "home.filter.$kind"
-    fun homeFound(host: List<Int>): String = "home.found.${uuidText(host)}"
-    fun homePair(host: List<Int>): String = "home.pair.${uuidText(host)}"
-    fun homeSubscribe(host: List<Int>): String = "home.subscribe.${uuidText(host)}"
+    fun homeFound(host: ByteKey): String = "home.found.${uuidText(host)}"
+    fun homePair(host: ByteKey): String = "home.pair.${uuidText(host)}"
+    fun homeSubscribe(host: ByteKey): String = "home.subscribe.${uuidText(host)}"
 
     /** An account in the switcher sheet, by its email as in Settings. */
     fun accountRow(email: String): String = "account.$email"
 
-    fun hostsRow(host: List<Int>): String = "hosts.row.${uuidText(host)}"
-    fun hostsFound(host: List<Int>): String = "hosts.found.${uuidText(host)}"
-    fun hostsPair(host: List<Int>): String = "hosts.pair.${uuidText(host)}"
-    fun hostsSubscribe(host: List<Int>): String = "hosts.subscribe.${uuidText(host)}"
+    fun hostsRow(host: ByteKey): String = "hosts.row.${uuidText(host)}"
+    fun hostsFound(host: ByteKey): String = "hosts.found.${uuidText(host)}"
+    fun hostsPair(host: ByteKey): String = "hosts.pair.${uuidText(host)}"
+    fun hostsSubscribe(host: ByteKey): String = "hosts.subscribe.${uuidText(host)}"
 }

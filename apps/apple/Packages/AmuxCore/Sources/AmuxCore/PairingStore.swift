@@ -70,7 +70,7 @@ public final class PairingStore {
     /// The request the six digits make, once there are six.
     public var request: PairRequest? {
         guard digits.count == Self.codeLength else { return nil }
-        return .pin(pin: digits, addrs: machine?.addrs ?? [], hostId: machine?.hostId)
+        return .pin(hostId: machine?.hostId ?? [], pin: digits, addrs: machine?.addrs ?? [])
     }
 
     /// Marks an attempt under way and answers its number.

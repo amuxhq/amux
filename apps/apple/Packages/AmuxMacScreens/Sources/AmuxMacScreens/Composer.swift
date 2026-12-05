@@ -576,7 +576,7 @@ private struct ComposerModelChip: View {
     let chat: any ChatSurface
     @Binding var pickingModel: Bool
 
-    private var empty: ControlsSummary { ControlsSummary(effort: nil, mode: nil, model: nil, permission: nil) }
+    private var empty: ControlsSummary { ControlsSummary(model: nil, effort: nil, permission: nil, mode: nil) }
 
     var body: some View {
         let settings = chat.settings

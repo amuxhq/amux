@@ -3,6 +3,11 @@
 //! and control frames, and the client, pairing, profile and installation
 //! services.
 
+uniffi::setup_scaffolding!("amux_wire");
+
+mod uniffi_bridge;
+pub use uniffi_bridge::{BlobRefView, ByteKey, GitView, SaidData, WantsData};
+
 /// A sized client and server constructor for each service that carries
 /// attachments: every message may be as large as the largest attachment.
 /// The generic form builds its client on any service from a request to a
@@ -767,8 +772,7 @@ pub const AGENTS_TOOL: &str = "list_agents";
 pub const HOSTS_TOOL: &str = "list_hosts";
 
 /// Why a name cannot name an agent. Each client words it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
 pub enum AgentNameProblem {
     Empty,
     /// Longer than [`AGENT_NAME_MOST`].

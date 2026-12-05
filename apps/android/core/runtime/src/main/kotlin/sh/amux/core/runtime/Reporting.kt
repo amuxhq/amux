@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.Serializable
-import sh.amux.values.ReportSent
+import sh.amux.appvalues.ReportSent
 import sh.amux.words.ReportWords
 
 /** Frozen picture of the screen a report is about, with logical dimensions. */

@@ -21,8 +21,6 @@
 
 use std::collections::{BTreeSet, HashSet};
 
-#[cfg(feature = "schema")]
-use schemars::JsonSchema;
 use serde::Serialize;
 use ui_state::{Fold, Held, ItemClass, Key, SessionState};
 
@@ -38,8 +36,7 @@ const RECENT_STEPS: u32 = 2;
 /// What a row's run says that a client draws: the line a folded run
 /// draws and the words of its counts. Where the row stands in the run is
 /// its [`Placement`].
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct Run {
     /// Its newest step, where a folded run draws its one line, and the
     /// step a client opens or folds it by.
@@ -57,6 +54,7 @@ pub struct Run {
     pub gap_below: bool,
     /// For one of the run's two newest steps, how many steps follow it
     /// (none for the newest); absent for the rest.
+    #[uniffi(default = None)]
     pub recent: Option<u32>,
 }
 
@@ -68,8 +66,7 @@ impl Run {
 }
 
 /// What a run's steps did.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct RunCounts {
     pub commands: u32,
     /// Files changed, each counted once however often it changed.
@@ -99,8 +96,7 @@ impl RunCounts {
 }
 
 /// How a run clause's count should be formatted by each client.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum RunCount {
     /// Exact count (`n >= 1`).
     Exact(u32),
@@ -111,8 +107,7 @@ pub enum RunCount {
 }
 
 /// What kind of work a run clause represents, in canonical display order.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum RunClauseKind {
     Reads,
     Edits,
@@ -128,8 +123,7 @@ pub enum RunClauseKind {
 }
 
 /// One ordered, localized-ready clause in a run summary (zero English strings).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct RunClause {
     pub kind: RunClauseKind,
     pub count: RunCount,

@@ -846,7 +846,7 @@ const BOX_WIDTH: usize = WIDTH as usize - 8;
 fn queue(width: usize, theme: Theme) -> Vec<Line<'static>> {
     let entries = [
         QueueEntry::Queued(QueuedRow {
-            input_id: vec![1],
+            input_id: wire::ByteKey(vec![1]),
             text: vec![Segment::Text("Then run the relay tests.".into())],
             from_agent: None,
             steered: false,
@@ -1320,7 +1320,7 @@ fn subagent_call(n: usize, description: &str, answer: Option<&str>) -> Row {
         answer: answer.unwrap_or_default().into(),
         duration_ms: answer.map(|_| 95_000),
     });
-    call.opens = Some(format!("sub-{n}").into_bytes());
+    call.opens = Some(wire::ByteKey(format!("sub-{n}").into_bytes()));
     call
 }
 
@@ -1329,7 +1329,9 @@ fn subagent_call(n: usize, description: &str, answer: Option<&str>) -> Row {
 fn group_of(open: bool) -> ui_view::SubagentGroup {
     ui_view::SubagentGroup {
         first: "call-1".into(),
-        agents: (1..=4).map(|n| format!("sub-{n}").into_bytes()).collect(),
+        agents: (1..=4)
+            .map(|n| wire::ByteKey(format!("sub-{n}").into_bytes()))
+            .collect(),
         open,
     }
 }
@@ -1537,9 +1539,9 @@ fn row_sets() -> Vec<RowSet> {
                             Segment::Attachment(AttachmentView::SentReview {
                                 comments: 2,
                                 review: ui_view::SentReviewRef {
-                                    review_id: vec![1; 16],
+                                    review_id: wire::ByteKey(vec![1; 16]),
                                     round: 1,
-                                    input_id: vec![7; 16],
+                                    input_id: wire::ByteKey(vec![7; 16]),
                                 },
                                 text: "Two comments on src/sum.rs.".into(),
                             }),

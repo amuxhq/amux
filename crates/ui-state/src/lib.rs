@@ -10,6 +10,8 @@
 //! from. The driver in ui-runtime owns the streams and forwards each event
 //! as a [`Msg`]; the views in ui-view read the state.
 
+uniffi::setup_scaffolding!("amux_ui_state");
+
 pub mod body;
 mod fleet;
 mod inputs;

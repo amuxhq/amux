@@ -43,6 +43,7 @@ package_tests(
         ":AmuxMacScreens",
         "//apps/apple/Packages/AmuxCore:AmuxFeed",
         "//apps/apple/Packages/AmuxCore:AmuxValues",
+        "//apps/apple/Packages/AmuxCore:AmuxValuesArchive",
         "//apps/apple/Packages/AmuxCore:AmuxWords",
     ],
     mac = True,

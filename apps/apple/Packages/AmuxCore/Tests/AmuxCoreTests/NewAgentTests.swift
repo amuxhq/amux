@@ -8,23 +8,32 @@ final class NewAgentTests: XCTestCase {
     /// What desk offers: Claude, Codex, and an ACP agent signed out there.
     private let offered = [
         HostProvider(
-            provider: "claude", name: "Claude", signInHint: "Run claude and sign in with /login.", version: "",
+            provider: "claude",
+            name: "Claude",
+            signInHint: "Run claude and sign in with /login.",
+            version: "",
+            signedIn: true,
             capabilities: Capabilities(
                 stopsJob: true, resumable: true, sendsNow: true,
-                images: true, passesUnknownCommands: true),
-            signedIn: true),
+                images: true, passesUnknownCommands: true)),
         HostProvider(
-            provider: "codex", name: "Codex", signInHint: "Run codex login.", version: "",
+            provider: "codex",
+            name: "Codex",
+            signInHint: "Run codex login.",
+            version: "",
+            signedIn: true,
             capabilities: Capabilities(
                 stopsJob: true, resumable: true, sendsNow: true,
-                images: true, passesUnknownCommands: false),
-            signedIn: true),
+                images: true, passesUnknownCommands: false)),
         HostProvider(
-            provider: "grok", name: "Grok", signInHint: "Sign in with Grok", version: "1.0.50",
+            provider: "grok",
+            name: "Grok",
+            signInHint: "Sign in with Grok",
+            version: "1.0.50",
+            signedIn: false,
             capabilities: Capabilities(
                 stopsJob: false, resumable: true, sendsNow: false,
-                images: false, passesUnknownCommands: true),
-            signedIn: false),
+                images: false, passesUnknownCommands: true)),
     ]
 
     /// A store opened on desk, which has listed what it offers.
@@ -52,8 +61,16 @@ final class NewAgentTests: XCTestCase {
         XCTAssertTrue(store.ready)
         XCTAssertEqual(
             store.request,
-            NewAgent(hostId: Cards.desk.bytes, provider: "claude", cwd: "/src/amux",
-                     name: "", effort: nil, mode: nil, model: nil, newWorktree: nil, permission: nil))
+            NewAgent(
+                     hostId: Cards.desk.bytes,
+                     provider: "claude",
+                     cwd: "/src/amux",
+                     name: "",
+                     model: nil,
+                     effort: nil,
+                     permission: nil,
+                     mode: nil,
+                     newWorktree: false))
     }
 
     func testAFolderPinnedMovesToTheRepositoriesAtOnceAndHistoryIsListedOnce() {
@@ -224,8 +241,8 @@ final class NewAgentTests: XCTestCase {
 
     private let codex = Catalogue(
         models: [
-            OfferedModel(value: "gpt-6-astra", displayName: "GPT-6-Astra", description: "", efforts: ["low", "high"], resolvedModel: "", defaultEffort: "low"),
-            OfferedModel(value: "gpt-6-sol", displayName: "GPT-6-Sol", description: "", efforts: ["low"], resolvedModel: "", defaultEffort: "low"),
+            OfferedModel(value: "gpt-6-astra", displayName: "GPT-6-Astra", description: "", efforts: ["low", "high"], defaultEffort: "low", resolvedModel: ""),
+            OfferedModel(value: "gpt-6-sol", displayName: "GPT-6-Sol", description: "", efforts: ["low"], defaultEffort: "low", resolvedModel: ""),
         ],
         commands: [],
         permissions: [
@@ -265,9 +282,16 @@ final class NewAgentTests: XCTestCase {
         store.newWorktree = true
         XCTAssertEqual(
             store.request,
-            NewAgent(hostId: Cards.desk.bytes, provider: "codex", cwd: "/src/x", name: "",
-                     effort: "high", mode: "plan", model: "gpt-6-astra", newWorktree: true,
-                     permission: "auto"))
+            NewAgent(
+                     hostId: Cards.desk.bytes,
+                     provider: "codex",
+                     cwd: "/src/x",
+                     name: "",
+                     model: "gpt-6-astra",
+                     effort: "high",
+                     permission: "auto",
+                     mode: "plan",
+                     newWorktree: true))
 
         // Another model starts at its own default effort and gives up a
         // permission it does not take for the normal one.
@@ -290,7 +314,7 @@ final class NewAgentTests: XCTestCase {
         XCTAssertNil(store.mode)
         XCTAssertNil(store.catalogue, "Claude's catalogue was not asked for")
         XCTAssertNil(store.request?.mode)
-        XCTAssertNil(store.request?.newWorktree, "the switch is off until turned on")
+        XCTAssertEqual(store.request?.newWorktree, false, "the switch is off until turned on")
     }
 
     /// An ACP agent's modes name no normal one: unpicked, no mode is sent

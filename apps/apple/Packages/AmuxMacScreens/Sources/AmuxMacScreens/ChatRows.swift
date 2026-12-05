@@ -202,8 +202,8 @@ struct ChatRow: View {
             }
         case .fileChange(let files, let state):
             fileChange(files, state)
-        case .command(let command, let description, let state, let trimmed, let tail, let lines, let durationMs,
-            let exitCode):
+        case .command(let command, let description, let state, let exitCode, let trimmed, let tail, let lines,
+            let durationMs):
             // As the terminal draws a step: no output in the list. Opened,
             // it shows how it ended: the output's last lines, the rest
             // counted above them.
@@ -255,7 +255,7 @@ struct ChatRow: View {
                     ? (running ? "running" : "finished")
                     : (running ? "in background · running" : "in background · finished"),
                 note: said == nil ? nil : ChatWords.commandLine(command), codeNote: true)
-        case .image(let path, let generated, let image):
+        case .image(let image, let path, let generated):
             VStack(alignment: .leading, spacing: 6) {
                 GridLine(
                     glyph: "image", rail: rail, verb: generated ? "Generated image" : "Image",
@@ -284,7 +284,7 @@ struct ChatRow: View {
             EarlierWorkRow(
                 open: open, loading: loading, unreachable: unreachable, failed: failed, host: host,
                 toggle: toggleTurn)
-        case .compaction(let automatic, let idle, let after, let before):
+        case .compaction(let before, let after, let automatic, let idle):
             Rule(
                 label: ChatWords.compaction(
                     before: before, after: after, automatic: automatic, idle: idle))
@@ -372,7 +372,7 @@ struct ChatRow: View {
 
     @ViewBuilder private func askRow(_ ask: AskRow) -> some View {
         switch ask {
-        case .plan(let body, let verdict, _, _, let writing, let note, let title):
+        case .plan(let title, let body, let verdict, _, _, let note, let writing):
             VStack(alignment: .leading, spacing: 8) {
                 GridLine(
                     glyph: "list-checks", accented: verdict == .open, rail: rail,
@@ -384,7 +384,7 @@ struct ChatRow: View {
                     .padding(.leading, GridLine.text)
                     .padding(.bottom, 12)
             }
-        case .questions(let questions, let answers, _, let resolution, let reply):
+        case .questions(let questions, let answers, _, let reply, let resolution):
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(questions.enumerated()), id: \.offset) { index, question in
                     let answered = index < answers.count ? ChatWords.answer(answers[index]) : ""
@@ -409,7 +409,7 @@ struct ChatRow: View {
             GridLine(
                 glyph: "link", accented: resolution == .open, rail: rail, verb: server, subject: message,
                 meta: ChatWords.resolution(resolution, answered: "Opened"), note: url)
-        case .grant(let reason, _, _, _, _, let resolution, _):
+        case .grant(let reason, _, _, _, _, _, let resolution):
             GridLine(
                 glyph: "lock-open", accented: resolution == .open, rail: rail, verb: "Asked for access",
                 subject: reason, meta: ChatWords.resolution(resolution, answered: "Granted"))

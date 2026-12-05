@@ -814,9 +814,7 @@ typed inputs and outputs, with no runtime, socket or lock in its graph.
 | [`launch`](../crates/launch/src/main.rs) | `amux-launch`, the program Windows' login item runs, built with no console: it starts the `amux` beside it with its own arguments and no window, and starts it again when the line dies. It shares only the lineage's pipe and two environment variables with amux, so a launcher of one release works with any release's amux ([the launcher](SUPERVISOR.md#the-launcher-windows)), and links `os` alone. |
 | [`app-runtime`](../crates/app-runtime/src/lib.rs) | The phone's chats and fleet over the local runtime, with changes gathered for the host's next turn. |
 | [`app-embedded`](../crates/app-embedded/src/lib.rs) | The daemon's profile runtime hosted in the phone's process. |
-| [`app-bridge`](../crates/app-bridge/src/lib.rs) | The language-neutral bridge over the embedded runtime, its chats and fleet, with view values as JSON; and the phone apps' one client for the account service ([the cloud page](CLOUD.md)). |
-| [`app-ffi`](../crates/app-ffi/README.md) | The C ABI facade over `app-bridge` that the iPhone and Mac apps call. See [embedding](EMBEDDED.md). |
-| [`app-jni`](../crates/app-jni/src/lib.rs) | The JNI facade over `app-bridge` that the Android app and JVM tests call. |
+| [`app-bridge`](../crates/app-bridge/src/lib.rs) | The UniFFI bridge over the embedded runtime, its chats and fleet, and the phone apps' one client for the account service ([embedding](EMBEDDED.md), [the cloud page](CLOUD.md)). Generates Swift bindings for iOS/macOS and Kotlin bindings for Android/JVM directly via [`uniffi-bindgen`](../crates/uniffi-bindgen/src/main.rs). |
 
 **Verification and tools** — never linked by production code.
 

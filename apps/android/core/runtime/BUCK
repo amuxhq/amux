@@ -1,8 +1,11 @@
-load("//build:android.bzl", "amux_android_library", "amux_jni_library")
+load("//build:android.bzl", "HOST_UNIFFI_VM_ARGS", "LINUX_EXEC", "LINUX_ONLY", "LINUX_WORKERS", "PLATFORM", "amux_android_library", "amux_jni_library")
 
 amux_android_library(
     name = "runtime",
     package = "sh.amux.core.runtime",
+    srcs = glob(["src/main/kotlin/**/*.kt"]) + [
+        "//apps/android/core/values:uniffi-kotlin[amux_bridge.kt]",
+    ],
     serialization = True,
     deps = [
         "//apps/android/core/values:values",
@@ -10,6 +13,7 @@ amux_android_library(
         "//apps/android/push:push",
         "//third-party/android:androidx-core-ktx",
         "//third-party/android:androidx-lifecycle-process",
+        "//third-party/android:jna",
         "//third-party/android:kotlinx-serialization-json",
         "//third-party/android:kotlinx-coroutines-android",
     ],
@@ -17,11 +21,38 @@ amux_android_library(
         "//third-party/android:kotlinx-coroutines-test",
     ],
     # The tests drive the real Rust runtime, built for the JVM they run on.
-    test_vm_args = ["-Damux.jni.lib=$(location :host-jni)"],
+    test_vm_args = HOST_UNIFFI_VM_ARGS,
 )
 
 # The Rust bridge for the host JVM the tests run on.
 amux_jni_library(
     name = "host-jni",
     configuration = "host-phone-dev",
+)
+
+# Linux `libjnidispatch.so` extracted from JNA's JVM jar (without duplicate
+# `.class` files) so Robolectric tests on Linux workers can load UniFFI while
+# the Android app ships JNA's AAR with 16 KB aligned `arm64-v8a/libjnidispatch.so`.
+genrule(
+    name = "jna-host-natives-jar",
+    out = "jna-host-natives.jar",
+    cmd = """python3 -c '
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1], "r") as zin, zipfile.ZipFile(sys.argv[2], "w") as zout:
+    for info in zin.infolist():
+        if info.filename.startswith("com/sun/jna/linux-") and info.filename.endswith(".so"):
+            zout.writestr(info, zin.read(info.filename))
+' $(location //third-party/android:net.java.dev.jna_jna-file) $OUT""",
+    default_target_platform = PLATFORM,
+    target_compatible_with = LINUX_WORKERS,
+    exec_compatible_with = LINUX_EXEC,
+)
+
+prebuilt_jar(
+    name = "jna-host-natives",
+    binary_jar = ":jna-host-natives-jar",
+    default_target_platform = PLATFORM,
+    target_compatible_with = LINUX_WORKERS,
+    labels = LINUX_ONLY,
+    visibility = ["PUBLIC"],
 )

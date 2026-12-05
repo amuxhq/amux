@@ -19,7 +19,7 @@ import sh.amux.core.runtime.ReportCapture
 import sh.amux.core.runtime.ReportMark
 import sh.amux.core.runtime.ReportStore
 import sh.amux.core.runtime.ReportUpload
-import sh.amux.values.ReportSent
+import sh.amux.appvalues.ReportSent
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])

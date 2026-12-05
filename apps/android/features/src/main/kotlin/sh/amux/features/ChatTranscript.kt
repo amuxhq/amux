@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.wire.ByteKey
+
 import sh.amux.design.IconSize
 import sh.amux.design.AmuxShapes
 import androidx.compose.foundation.clickable
@@ -46,14 +48,14 @@ import sh.amux.design.AmuxChrome
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
 import sh.amux.design.thumbTarget
-import sh.amux.values.BlobRef
-import sh.amux.values.GroupState
-import sh.amux.values.Offline
-import sh.amux.values.OpenedAgent
-import sh.amux.values.Placement
-import sh.amux.values.Reach
-import sh.amux.values.Row
-import sh.amux.values.RowKind
+import sh.amux.wire.BlobRef
+import sh.amux.uiview.GroupState
+import sh.amux.uiview.Offline
+import sh.amux.uiview.OpenedAgent
+import sh.amux.uiview.Placement
+import sh.amux.uiview.Reach
+import sh.amux.uiview.Row
+import sh.amux.uiview.RowKind
 import sh.amux.words.ChatWords
 import sh.amux.words.RailJoin
 
@@ -139,9 +141,9 @@ interface ChatRowSource {
  */
 class StaticChatRowSource(
     rows: List<Row>,
-    private val openedAgents: Map<List<Int>, OpenedAgent> = emptyMap(),
+    private val openedAgents: Map<ByteKey, OpenedAgent> = emptyMap(),
     private val groupStates: Map<String, GroupState> = emptyMap(),
-    private val images: Map<List<Int>, ByteArray> = emptyMap(),
+    private val images: Map<ByteKey, ByteArray> = emptyMap(),
 ) : ChatRowSource {
     private val ordered: List<Row> = rows
     private val byId: Map<String, Row> = rows.associateBy { it.id }
@@ -190,10 +192,10 @@ internal fun ChatTranscriptList(
     val emptyNotice: Pair<String, String>? = if (state.empty && state.frame?.caughtUp != true) {
         if (!state.subject.reachable && !state.subject.connecting) {
             val awayText = when (val reach = state.subject.reach) {
-                is Reach.Offline -> when (reach.value) {
-                    Offline.Revoked -> stringResource(R.string.chat_away_revoked, state.subject.host)
-                    Offline.SignedOut -> stringResource(R.string.chat_away_signed_out, state.subject.host)
-                    Offline.Plain -> stringResource(R.string.chat_away_plain, state.subject.host)
+                is Reach.Offline -> when (reach.v1) {
+                    Offline.REVOKED -> stringResource(R.string.chat_away_revoked, state.subject.host)
+                    Offline.SIGNED_OUT -> stringResource(R.string.chat_away_signed_out, state.subject.host)
+                    Offline.PLAIN -> stringResource(R.string.chat_away_plain, state.subject.host)
                 }
                 Reach.Away -> stringResource(R.string.chat_away_free, state.subject.host)
                 is Reach.Online -> stringResource(R.string.chat_away_plain, state.subject.host)
@@ -305,7 +307,7 @@ private fun ChatTranscriptRowItem(
     nextKey: String?,
     expanded: Boolean,
     host: String,
-    openedAgents: Map<List<Int>, OpenedAgent>,
+    openedAgents: Map<ByteKey, OpenedAgent>,
     groupStates: Map<String, GroupState>,
     rowSource: ChatRowSource,
     callbacks: ChatRowCallbacks,

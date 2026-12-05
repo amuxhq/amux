@@ -1,8 +1,6 @@
 //! Around the composer: context use, a sign-in problem, the composer's mode
 //! and tokens, the queued prompts and this client's unconfirmed inputs.
 
-#[cfg(feature = "schema")]
-use schemars::JsonSchema;
 use serde::Serialize;
 use ui_state::{Activity, Composer, InputState, InputWhat, Refusal, SessionState, Waiting};
 use wire::SignInState;
@@ -13,11 +11,12 @@ use crate::settings::CommandView;
 /// Context use from here on is near full, which a client may set apart.
 pub const CONTEXT_NEAR_FULL_PERCENT: u64 = 80;
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct ContextView {
     pub used_tokens: u64,
+    #[uniffi(default = None)]
     pub window_tokens: Option<u64>,
+    #[uniffi(default = None)]
     pub percent: Option<u64>,
     /// At or past [`CONTEXT_NEAR_FULL_PERCENT`] of the window.
     pub near_full: bool,
@@ -41,8 +40,7 @@ pub fn context(state: &SessionState) -> Option<ContextView> {
     })
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct SignInView {
     pub state: SignInState,
     pub account: String,
@@ -104,10 +102,10 @@ fn said_by_failed_turn(state: &SessionState, words: &str) -> bool {
 /// The composer as the chat draws it: Send, Resume for an exited agent,
 /// waiting while drafting continues, or no text box at all for a subagent
 /// its parent's provider runs; with the activity line inside it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct ComposerView {
     pub mode: Composer,
+    #[uniffi(default = None)]
     pub activity: Option<Activity>,
 }
 
@@ -125,12 +123,12 @@ pub fn composer(state: &SessionState) -> ComposerView {
 }
 
 /// A queued prompt under the composer.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, uniffi::Record)]
 pub struct QueuedRow {
-    pub input_id: Vec<u8>,
+    pub input_id: wire::ByteKey,
     pub text: Vec<Segment>,
     /// Who queued it: None for a person, the agent's name for an agent.
+    #[uniffi(default = None)]
     pub from_agent: Option<String>,
     /// Reads "steered" until its reflection lands.
     pub steered: bool,
@@ -158,7 +156,7 @@ pub fn queue_rows(state: &SessionState) -> Vec<QueuedRow> {
                 _ => None,
             };
             QueuedRow {
-                input_id: row.entry.input_id.clone(),
+                input_id: wire::ByteKey(row.entry.input_id.clone()),
                 text: segments(&row.entry.text, &row.entry.attachments, &row.entry.input_id),
                 from_agent,
                 steered: row.steered,
@@ -174,16 +172,14 @@ pub fn queue_rows(state: &SessionState) -> Vec<QueuedRow> {
 /// Where a prompt on its way is drawn: where it was sent to (see
 /// `SentInput::in_feed`), so a prompt does not jump as the agent starts
 /// work.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum Lands {
     Feed,
     Queue,
 }
 
 /// How a prompt of this client's is on its way.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum Underway {
     /// Sent; `waiting` while the link to the agent's host is down, which
     /// is what the prompt waits for.
@@ -197,10 +193,9 @@ pub enum Underway {
 /// A prompt of this client's on its way to the agent. Its words come
 /// parsed, as its row's will once it lands, so it reads the same before and
 /// after.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, uniffi::Record)]
 pub struct SentPrompt {
-    pub input_id: Vec<u8>,
+    pub input_id: wire::ByteKey,
     pub text: Vec<ProsePart>,
     pub lands: Lands,
     pub underway: Underway,
@@ -208,10 +203,9 @@ pub struct SentPrompt {
 
 /// A prompt the agent refused. Its words go back to the composer, with
 /// why, and it is forgotten.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct RefusedPrompt {
-    pub input_id: Vec<u8>,
+    pub input_id: wire::ByteKey,
     pub reason: Refusal,
 }
 
@@ -236,7 +230,7 @@ pub fn prompts_underway(state: &SessionState) -> Vec<SentPrompt> {
             continue;
         }
         let prompt = |lands, underway| SentPrompt {
-            input_id: sent.id.clone(),
+            input_id: wire::ByteKey(sent.id.clone()),
             text: prose_parts(segments(text, attachments, &sent.id), false),
             lands,
             underway,
@@ -271,7 +265,7 @@ pub fn refused_prompts(state: &SessionState) -> Vec<RefusedPrompt> {
         .iter()
         .filter_map(|sent| match (&sent.what, &sent.state) {
             (InputWhat::Prompt { .. }, InputState::Rejected(reason)) => Some(RefusedPrompt {
-                input_id: sent.id.clone(),
+                input_id: wire::ByteKey(sent.id.clone()),
                 reason: reason.clone(),
             }),
             _ => None,
@@ -282,7 +276,6 @@ pub fn refused_prompts(state: &SessionState) -> Vec<RefusedPrompt> {
 /// What an agent does not take in a prompt. Every agent takes files, as a
 /// reference in the prompt's words where it takes nothing else.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub enum Untaken {
     Images,
 }
@@ -337,8 +330,7 @@ pub fn pastes_as_attachment(text: &str) -> bool {
 }
 
 /// One of the agent's commands matching the word a draft ends in.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct CommandMatch {
     pub command: CommandView,
     /// The draft once the command is picked: a "/" command is the whole

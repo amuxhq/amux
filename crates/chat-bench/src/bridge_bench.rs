@@ -1,5 +1,6 @@
-//! Stateless FFI bridge micro-benchmarks: measures the exact JSON round-trip
-//! cost through `app_bridge::request` against direct Rust calls for the
+//! Stateless FFI bridge micro-benchmarks: measures the exact UniFFI binary
+//! FFI round-trip cost (`Lower` -> `RustBuffer` -> `Lift` -> `app_bridge::*`
+//! -> `Lower` -> `RustBuffer` -> `Lift`) against direct Rust calls for the
 //! per-keystroke and UI-update operations clients invoke (`AskReduce`,
 //! `CommandMatches`, `FormProblems`, `HighlightBlock`).
 
@@ -7,13 +8,27 @@ use std::hint::black_box;
 use std::time::Instant;
 
 use anyhow::Result;
-use app_runtime::values::StatelessRequest;
 use test_chats::bench::Recorder;
 use ui_view::{
     AskEvent, AskSpec, AskSpecBody, ChoiceOutcome, ChoiceSpec, CommandView, FormField,
     FormFieldKind, FormValue, QuestionOptionSpec, QuestionSpec, StepAdvance, ask_draft_init,
     ask_reduce, command_matches, form_problems,
 };
+use uniffi::{Lift, Lower, RustBuffer};
+
+type Tag = app_bridge::UniFfiTag;
+
+#[inline]
+fn lower_buf<T: Lower<Tag, FfiType = RustBuffer>>(value: T) -> (RustBuffer, usize) {
+    let buf = <T as Lower<Tag>>::lower(value);
+    let len = buf.len();
+    (buf, len)
+}
+
+#[inline]
+fn lift_buf<T: Lift<Tag, FfiType = RustBuffer>>(buf: RustBuffer) -> T {
+    <T as Lift<Tag>>::try_lift(buf).expect("uniffi lift")
+}
 
 const ITERS: usize = 2_000;
 const HIGHLIGHT_COLD_ITERS: usize = 50;
@@ -108,20 +123,18 @@ fn bench_ask_reduce(recorder: &mut Recorder) -> Result<()> {
     }
     let direct_us = direct_start.elapsed().as_secs_f64() * 1e6 / ITERS as f64;
 
-    // Full JSON bridge round-trip (serialize request -> app_bridge::request -> deserialize answer)
-    let req = StatelessRequest::AskReduce {
-        spec,
-        draft: init.draft,
-        event,
-    };
+    // Full UniFFI binary FFI round-trip
     let mut payload_bytes = 0usize;
     let bridge_start = Instant::now();
     for _ in 0..ITERS {
-        let encoded = serde_json::to_string(black_box(&req))?;
-        let reply = app_bridge::request(Some(&encoded));
-        let parsed: serde_json::Value = serde_json::from_str(&reply)?;
-        payload_bytes = encoded.len() + reply.len();
-        black_box(parsed);
+        let (b1, n1) = lower_buf(black_box(spec.clone()));
+        let (b2, n2) = lower_buf(black_box(init.draft.clone()));
+        let (b3, n3) = lower_buf(black_box(event.clone()));
+        let out = app_bridge::ask_reduce(lift_buf(b1), lift_buf(b2), lift_buf(b3));
+        let (bout, nout) = lower_buf(out);
+        let lifted: ui_view::AskTransition = lift_buf(bout);
+        payload_bytes = n1 + n2 + n3 + nout;
+        black_box(lifted);
     }
     let bridge_us = bridge_start.elapsed().as_secs_f64() * 1e6 / ITERS as f64;
 
@@ -155,15 +168,16 @@ fn bench_command_matches(recorder: &mut Recorder) -> Result<()> {
     }
     let direct_us = direct_start.elapsed().as_secs_f64() * 1e6 / ITERS as f64;
 
-    let req = StatelessRequest::CommandMatches { commands, draft };
     let mut payload_bytes = 0usize;
     let bridge_start = Instant::now();
     for _ in 0..ITERS {
-        let encoded = serde_json::to_string(black_box(&req))?;
-        let reply = app_bridge::request(Some(&encoded));
-        let parsed: serde_json::Value = serde_json::from_str(&reply)?;
-        payload_bytes = encoded.len() + reply.len();
-        black_box(parsed);
+        let (b1, n1) = lower_buf(black_box(commands.clone()));
+        let (b2, n2) = lower_buf(black_box(draft.clone()));
+        let out = app_bridge::command_matches(lift_buf(b1), lift_buf(b2));
+        let (bout, nout) = lower_buf(out);
+        let lifted: Vec<ui_view::CommandMatch> = lift_buf(bout);
+        payload_bytes = n1 + n2 + nout;
+        black_box(lifted);
     }
     let bridge_us = bridge_start.elapsed().as_secs_f64() * 1e6 / ITERS as f64;
 
@@ -244,15 +258,16 @@ fn bench_form_problems(recorder: &mut Recorder) -> Result<()> {
     }
     let direct_us = direct_start.elapsed().as_secs_f64() * 1e6 / ITERS as f64;
 
-    let req = StatelessRequest::FormProblems { fields, values };
     let mut payload_bytes = 0usize;
     let bridge_start = Instant::now();
     for _ in 0..ITERS {
-        let encoded = serde_json::to_string(black_box(&req))?;
-        let reply = app_bridge::request(Some(&encoded));
-        let parsed: serde_json::Value = serde_json::from_str(&reply)?;
-        payload_bytes = encoded.len() + reply.len();
-        black_box(parsed);
+        let (b1, n1) = lower_buf(black_box(fields.clone()));
+        let (b2, n2) = lower_buf(black_box(values.clone()));
+        let out = app_bridge::form_problems(lift_buf(b1), lift_buf(b2));
+        let (bout, nout) = lower_buf(out);
+        let lifted: Vec<ui_view::FormProblem> = lift_buf(bout);
+        payload_bytes = n1 + n2 + nout;
+        black_box(lifted);
     }
     let bridge_us = bridge_start.elapsed().as_secs_f64() * 1e6 / ITERS as f64;
 
@@ -276,33 +291,27 @@ fn bench_highlight_block(recorder: &mut Recorder) -> Result<()> {
     let cold_start = Instant::now();
     let mut cold_bytes = 0usize;
     for i in 0..HIGHLIGHT_COLD_ITERS {
-        let req = StatelessRequest::HighlightBlock {
-            code: format!("// iter {i}\n{base_code}"),
-            info: "rust".into(),
-            streaming: false,
-        };
-        let encoded = serde_json::to_string(&req)?;
-        let reply = app_bridge::request(Some(&encoded));
-        let parsed: serde_json::Value = serde_json::from_str(&reply)?;
-        cold_bytes = encoded.len() + reply.len();
-        black_box(parsed);
+        let code = format!("// iter {i}\n{base_code}");
+        let (b1, n1) = lower_buf(code);
+        let (b2, n2) = lower_buf("rust".to_owned());
+        let out = app_bridge::highlight_block(lift_buf(b1), lift_buf(b2), false);
+        let (bout, nout) = lower_buf(out);
+        let lifted: ui_view::HighlightedCode = lift_buf(bout);
+        cold_bytes = n1 + n2 + nout;
+        black_box(lifted);
     }
     let cold_us = cold_start.elapsed().as_secs_f64() * 1e6 / HIGHLIGHT_COLD_ITERS as f64;
 
     // Warm cached highlight
-    let warm_req = StatelessRequest::HighlightBlock {
-        code: base_code,
-        info: "rust".into(),
-        streaming: false,
-    };
-    let encoded_once = serde_json::to_string(&warm_req)?;
-    let _ = app_bridge::request(Some(&encoded_once));
+    let _ = app_bridge::highlight_block(base_code.clone(), "rust".into(), false);
     let warm_start = Instant::now();
     for _ in 0..ITERS {
-        let encoded = serde_json::to_string(black_box(&warm_req))?;
-        let reply = app_bridge::request(Some(&encoded));
-        let parsed: serde_json::Value = serde_json::from_str(&reply)?;
-        black_box(parsed);
+        let (b1, _) = lower_buf(black_box(base_code.clone()));
+        let (b2, _) = lower_buf(black_box("rust".to_owned()));
+        let out = app_bridge::highlight_block(lift_buf(b1), lift_buf(b2), false);
+        let (bout, _) = lower_buf(out);
+        let lifted: ui_view::HighlightedCode = lift_buf(bout);
+        black_box(lifted);
     }
     let warm_us = warm_start.elapsed().as_secs_f64() * 1e6 / ITERS as f64;
 

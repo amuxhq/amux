@@ -991,7 +991,7 @@ async fn a_new_agent_starts_from_the_hosts_catalogue_in_a_worktree_of_its_own() 
     assert!(committed.success());
     let created = runtime
         .create_agent(&NewAgent {
-            host_id: desk,
+            host_id: desk.into(),
             provider: "claude".into(),
             cwd: folder.display().to_string(),
             name: "fresh".into(),
@@ -1079,7 +1079,7 @@ async fn an_agent_the_host_offers_by_id_starts_and_is_named_as_the_host_names_it
 
     let created = runtime
         .create_agent(&NewAgent {
-            host_id: desk.clone(),
+            host_id: desk.clone().into(),
             provider: net_harness::FAKE_ACP_AGENT.into(),
             cwd: net.host("desk").unwrap().work.display().to_string(),
             name: "helper".into(),
@@ -1167,7 +1167,7 @@ async fn an_agent_the_host_offers_by_id_starts_and_is_named_as_the_host_names_it
     // asked of the host.
     let refused = runtime
         .create_agent(&NewAgent {
-            host_id: desk,
+            host_id: desk.into(),
             provider: "nobody".into(),
             cwd: "/".into(),
             name: String::new(),

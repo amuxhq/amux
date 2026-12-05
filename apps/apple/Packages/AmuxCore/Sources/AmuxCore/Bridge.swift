@@ -1,32 +1,98 @@
-import AmuxApp
 import AmuxValues
 import AmuxWords
 import Foundation
 
 extension Bridge {
-    /// The version of the Rust library this build linked. A library built
-    /// with the driving tools says so after a `+`; a release binary is
-    /// checked for not carrying that suffix, so it is spelled nowhere here.
+    /// The version of the Rust library this build linked.
     public static var version: String {
-        guard let version = amux_version() else { return "" }
-        return String(cString: version)
+        AmuxCore.version()
     }
 
-    /// Every byte this process has received from the hosts it reaches: what
-    /// a desktop read from its daemon's socket and what the phone's links
-    /// took off the network. Read before and after something to say what it
-    /// cost on the wire.
-    public static var bytesReceived: UInt64 { amux_bytes_received() }
+    /// Every byte this process has received from the hosts it reaches.
+    public static var bytesReceived: UInt64 {
+        AmuxCore.bytesReceived()
+    }
 
-    /// Asks the library something that needs no handle, a shared rule applied
-    /// to values the app holds or a desktop app's installer, and answers the
-    /// case's answer (`StatelessRequest` says each), or why there is none.
-    /// Callable from any thread; an install or an update check blocks until it
-    /// is done, so those are asked off the main thread.
-    public static func request<T: Decodable & Sendable>(
-        _ request: StatelessRequest, as type: T.Type
-    ) -> Result<T, RuntimeFailure> {
-        reply(T.self, json(request).withCString { amux_request($0) })
+    public static func agentNameProblem(_ name: String) -> AgentNameProblem? {
+        AmuxCore.agentNameProblem(name: name)
+    }
+
+    public static func newAgentSettings(catalogue: Catalogue, chosen: NewAgentChoices) -> SettingsView {
+        AmuxCore.newAgentSettings(catalogue: catalogue, chosen: chosen)
+    }
+
+    public static func newAgentPick(
+        catalogue: Catalogue, chosen: NewAgentChoices, pick: NewAgentPick
+    ) -> NewAgentChoices {
+        AmuxCore.newAgentPick(catalogue: catalogue, chosen: chosen, pick: pick)
+    }
+
+    public static func onboardingNext(
+        onboarding: OnboardingState, after: SetupStep?, finishing: Bool
+    ) -> SetupStep? {
+        AmuxCore.onboardingNext(onboarding: onboarding, after: after, finishing: finishing)
+    }
+
+    public static func formProblems(fields: [FormField], values: [FormValue]) -> [FormProblem] {
+        AmuxCore.formProblems(fields: fields, values: values)
+    }
+
+    public static func askInit(
+        spec: AskSpec, kept: AskDraft?, preselectRecommended: Bool = false
+    ) -> AskTransition {
+        AmuxCore.askInit(spec: spec, kept: kept, preselectRecommended: preselectRecommended)
+    }
+
+    public static func askReduce(
+        spec: AskSpec, draft: AskDraft, event: AskEvent
+    ) -> AskTransition {
+        AmuxCore.askReduce(spec: spec, draft: draft, event: event)
+    }
+
+    public static func commandMatches(commands: [CommandView], draft: String) -> [CommandMatch] {
+        AmuxCore.commandMatches(commands: commands, draft: draft)
+    }
+
+    public static func highlightBlock(
+        code: String, info: String, streaming: Bool
+    ) -> HighlightedCode {
+        AmuxCore.highlightBlock(code: code, info: info, streaming: streaming)
+    }
+
+    public static func highlightPatch(path: String, hunks: [PatchHunk]) -> HighlightedCode {
+        AmuxCore.highlightPatch(path: path, hunks: hunks)
+    }
+
+    public static func pastesAsAttachment(_ pasted: String) -> Bool {
+        AmuxCore.pastesAsAttachment(pasted: pasted)
+    }
+
+    public static var attachmentLimit: UInt64 {
+        AmuxCore.attachmentLimit()
+    }
+
+    public static func install(_ options: InstallOptions) -> Result<Installed, RuntimeFailure> {
+        do {
+            return .success(try AmuxCore.install(options: options))
+        } catch {
+            return .failure(Bridge.failure(error))
+        }
+    }
+
+    public static func checkForUpdate(_ check: UpdateCheck) -> Result<AppUpdate?, RuntimeFailure> {
+        do {
+            return .success(try AmuxCore.checkForUpdate(check: check))
+        } catch {
+            return .failure(Bridge.failure(error))
+        }
+    }
+
+    public static func account(_ request: AccountRequest) -> AccountReply {
+        AmuxCore.accountRequest(request: request)
+    }
+
+    public static func subscriptionsPage(_ source: PurchaseSource) -> String? {
+        AmuxCore.subscriptionsPage(source: source)
     }
 }
 
@@ -36,16 +102,13 @@ extension Result where Failure == RuntimeFailure {
 }
 
 extension CodeHighlighting {
-    /// Code coloured by the shared view, through the bridge: what the app
-    /// puts in every screen's environment.
+    /// Code coloured by the shared view, through the UniFFI bridge.
     public static let bridge = CodeHighlighting { request in
         switch request {
         case .block(let code, let info, let streaming):
-            Bridge.request(
-                .highlightBlock(code: code, info: info, streaming: streaming), as: HighlightedCode.self
-            ).answer
+            Bridge.highlightBlock(code: code, info: info, streaming: streaming)
         case .patch(let path, let hunks):
-            Bridge.request(.highlightPatch(path: path, hunks: hunks), as: HighlightedCode.self).answer
+            Bridge.highlightPatch(path: path, hunks: hunks)
         }
     }
 }

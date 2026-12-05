@@ -4,17 +4,17 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import sh.amux.values.AgentKey
-import sh.amux.values.DeleteWarning
-import sh.amux.values.FleetFilter
-import sh.amux.values.FleetOnly
-import sh.amux.values.FleetRow
-import sh.amux.values.FleetSection
-import sh.amux.values.FleetView
-import sh.amux.values.HostGroup
-import sh.amux.values.HostView
-import sh.amux.values.RelayLink
-import sh.amux.values.SectionKind
+import sh.amux.uistate.AgentKey
+import sh.amux.uistate.DeleteWarning
+import sh.amux.uiview.FleetFilter
+import sh.amux.uiview.FleetOnly
+import sh.amux.uiview.FleetRow
+import sh.amux.uiview.FleetSection
+import sh.amux.uiview.FleetView
+import sh.amux.uiview.HostGroup
+import sh.amux.appvalues.HostView
+import sh.amux.appvalues.RelayLink
+import sh.amux.uiview.SectionKind
 import sh.amux.words.FleetWords
 
 /** Delegate wired by [StoreBundle] so screens can invoke fleet actions through [FleetStore]. */
@@ -41,7 +41,7 @@ data class FleetState(
     val filter: FleetFilter = FleetFilter(words = "", only = null),
     val orderedAtMs: Long = 0L,
     val loaded: Boolean = false,
-    val relay: RelayLink = RelayLink.Off,
+    val relay: RelayLink = RelayLink.OFF,
     val heldAway: String? = null,
 ) {
     /** Trusted hosts other than this phone, in the order the runtime lists them. */
@@ -56,7 +56,7 @@ data class FleetState(
         get() {
             val agents = rows
                 .filter { !it.closed }
-                .sumOf { row -> if (row.expanded) 1 else row.card.members }
+                .sumOf { row -> if (row.expanded) 1 else row.card.members.toInt() }
             return FleetWords.subtitle(needYou = needYou, working = working, agents = agents)
         }
 
@@ -64,10 +64,10 @@ data class FleetState(
         get() = FleetWords.relayTrouble(relay)
 
     val awayHost: String?
-        get() = machines.firstOrNull { it.group == HostGroup.Away }?.name
+        get() = machines.firstOrNull { it.group == HostGroup.AWAY }?.name
 
     val closed: FleetSection?
-        get() = sections.firstOrNull { it.kind == SectionKind.Closed }
+        get() = sections.firstOrNull { it.kind == SectionKind.CLOSED }
 
     val unreachableHost: String?
         get() = machines.firstOrNull { !it.online }?.name
@@ -113,7 +113,7 @@ class FleetStore(
                 current.orderedAtMs
             }
             val machines = trustedHosts.values.filter { !it.local }
-            val away = machines.firstOrNull { it.group == HostGroup.Away }?.name
+            val away = machines.firstOrNull { it.group == HostGroup.AWAY }?.name
             val nextHeldAway = when {
                 away != null -> away
                 current.heldAway != null &&
@@ -125,8 +125,8 @@ class FleetStore(
                 hosts = trustedHosts,
                 sections = view.sections,
                 rows = allRows,
-                needYou = view.needYou,
-                working = view.working,
+                needYou = view.needYou.toInt(),
+                working = view.working.toInt(),
                 orderedAtMs = orderedAt,
                 heldAway = nextHeldAway,
             )

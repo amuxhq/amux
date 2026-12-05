@@ -593,7 +593,7 @@ public final class ChatFeedView: NSScrollView {
                 }
             case let rule as MacRuleCell:
                 switch row.kind {
-                case .compaction(let automatic, let idle, let after, let before):
+                case .compaction(let before, let after, let automatic, let idle):
                     rule.configure(label: ChatWords.compaction(
                         before: before, after: after, automatic: automatic, idle: idle))
                 case .boundary(let kind, let cause):

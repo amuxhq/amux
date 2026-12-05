@@ -1,4 +1,3 @@
-import AmuxApp
 import AmuxValues
 import Foundation
 
@@ -11,179 +10,189 @@ public struct RuntimeFailure: Error, Sendable, Equatable, CustomStringConvertibl
     }
 }
 
-/// A moment of the app's life the runtime is told of.
-public enum Lifecycle: String, Sendable {
-    /// Somebody brought the app to the front: counted at most once an hour,
-    /// and every profile suspended dials its hosts and the relay again.
-    case foreground = "Foreground"
-    /// The system woke the app in the background, for a push: every profile
-    /// suspended dials its hosts and the relay again, until the next
-    /// `suspending`.
-    case woken = "Woken"
-    /// The app is leaving the screen: the analytics waiting are sent.
-    case background = "Background"
-    /// The app is about to be suspended: every profile closes its links and
-    /// dials nothing until the app runs again, the analytics waiting are
-    /// sent, and every profile's store is made whole on the drive, should
-    /// the system end the app while it is suspended.
-    case suspending = "Suspending"
-    /// The phone's network changed: every profile's link socket is bound
-    /// afresh, so its links move to the new network with their
-    /// connections, and every path to every host is tried again.
-    case networkChanged = "NetworkChanged"
-}
-
 /// The shared Rust runtime: this phone's installation, hosted in the app's
 /// own process, with one profile per account exactly as a desktop has.
 ///
-/// Every value crosses as JSON whose Swift mirror is generated from the Rust
-/// definition, so nothing here interprets a row, a card or a host; it only
-/// hands them over.
-///
-/// The app owns the loop: the library's cores step on one serial queue,
-/// `CoreLoop`'s, and nothing in the library ever calls into Swift. Reads
-/// return at once, on any thread. The calls that block until the cores have
-/// done something (starting, stopping, opening a profile or a chat, a
-/// moment of the app's life) step the cores on the thread
-/// that makes them, so they are made on that queue, never on the main
-/// thread. Acts are `async`: each starts on the queue and is answered by a
-/// later step.
-///
-/// The profile list is handed to the main actor whenever it moved, before
-/// the answer of the act that moved it. A profile's fleet and chats are a
-/// `Profile` opened from here.
+/// Every value crosses as a typed UniFFI record or enum, so nothing here
+/// encodes JSON or interprets a row, a card or a host; it only hands them over.
 public final class Runtime: @unchecked Sendable {
-    private let handle: OpaquePointer
+    private let handle: AmuxRuntime
     private let loop: CoreLoop
-    /// Held across every read made off the queue, so a stop waits for the
-    /// reads in flight and none starts after it.
     private let lock = NSLock()
     private var running = true
 
-    private init(handle: OpaquePointer, loop: CoreLoop) {
+    private init(handle: AmuxRuntime, loop: CoreLoop) {
         self.handle = handle
         self.loop = loop
     }
 
     /// Starts the runtime; blocks, on the core queue, until every profile's
-    /// store is open. `profilesMoved` is handed the profile list on the main
-    /// actor whenever it moved, the first time once the registry is read.
+    /// store is open.
     public static func start(
         _ config: StartConfig, profilesMoved: @escaping @MainActor @Sendable ([ProfileView]) -> Void
     ) throws(RuntimeFailure) -> Runtime {
         let loop = CoreLoop(profilesMoved: profilesMoved)
-        let config = Bridge.json(config)
-        let started = loop.blocking { () -> Result<Live, RuntimeFailure> in
-            var error: UnsafeMutablePointer<CChar>?
-            guard let started = config.withCString({ amux_runtime_start($0, &error) }) else {
+        let started = loop.blocking { () -> Result<AmuxRuntime, RuntimeFailure> in
+            do {
+                let started = try runtimeStart(config: config)
+                loop.run(started)
+                return .success(started)
+            } catch {
                 return .failure(Bridge.failure(error, otherwise: "the runtime did not start"))
             }
-            loop.run(started)
-            return .success(Live(started))
         }
-        return Runtime(handle: try started.get().pointer, loop: loop)
+        return Runtime(handle: try started.get(), loop: loop)
     }
 
     #if os(macOS)
     /// Attaches to amux on this Mac: the same runtime `start` answers, with
     /// the daemon's profiles and their agents, reached over its sockets.
-    /// Install amux first (`StatelessRequest.install`). Blocks, on the core
-    /// queue, until the daemon's profile list is read.
     public static func attach(
         _ config: AttachConfig, profilesMoved: @escaping @MainActor @Sendable ([ProfileView]) -> Void
     ) throws(RuntimeFailure) -> Runtime {
         let loop = CoreLoop(profilesMoved: profilesMoved)
-        let config = Bridge.json(config)
-        let attached = loop.blocking { () -> Result<Live, RuntimeFailure> in
-            var error: UnsafeMutablePointer<CChar>?
-            guard let attached = config.withCString({ amux_runtime_attach($0, &error) }) else {
+        let attached = loop.blocking { () -> Result<AmuxRuntime, RuntimeFailure> in
+            do {
+                let attached = try runtimeAttach(config: config)
+                loop.run(attached)
+                return .success(attached)
+            } catch {
                 return .failure(Bridge.failure(error, otherwise: "the runtime did not attach"))
             }
-            loop.run(attached)
-            return .success(Live(attached))
         }
-        return Runtime(handle: try attached.get().pointer, loop: loop)
+        return Runtime(handle: try attached.get(), loop: loop)
     }
     #endif
 
     /// Stops the runtime and flushes every profile's store, closing every
-    /// profile opened from it first. Close their chats before that; any read
-    /// after this answers nothing, and any act answers that it stopped.
+    /// profile opened from it first.
     public func stop() {
         let wasRunning = lock.withLock {
             defer { running = false }
             return running
         }
         guard wasRunning else { return }
-        // Only the loop is captured: this runs from `deinit` too.
         let loop = loop
         loop.blocking { loop.stop() }
     }
 
-    /// Runs a read on the live runtime, or answers `stopped` once it is not.
-    private func call<T>(_ stopped: T, _ body: (OpaquePointer) -> T) -> T {
+    private func call<T>(_ stopped: T, _ body: (AmuxRuntime) -> T) -> T {
         lock.withLock { running ? body(handle) : stopped }
     }
 
     deinit { stop() }
 
-    // MARK: - Requests
+    // MARK: - Synchronous requests
 
-    /// Asks the runtime something it answers at once, as `RuntimeRequest`
-    /// says of each case, and answers whether it did.
-    @discardableResult
-    public func request(_ request: RuntimeRequest) -> Result<Nothing, RuntimeFailure> {
-        self.request(request, as: Nothing.self)
+    public func listSources(profile: String?) {
+        call(()) { $0.listSources(profile: profile) }
     }
 
-    /// Asks the runtime something it answers at once: the case's answer
-    /// (`RuntimeRequest` says each), or why there is none.
-    public func request<T: Decodable & Sendable>(
-        _ request: RuntimeRequest, as type: T.Type
-    ) -> Result<T, RuntimeFailure> {
-        let request = Bridge.json(request)
-        return call(.failure(RuntimeFailure(Bridge.stoppedReason))) { live in
-            Bridge.reply(T.self, request.withCString { amux_runtime_request(live, $0) })
-        }
+    public func sourcePolicyListed(profile: String) -> Bool {
+        call(false) { $0.sourcePolicyListed(profile: profile) }
     }
 
-    /// Starts an act on the runtime, on the core queue, and waits for the
-    /// step that answers it: the case's answer (`RuntimeAct` says each), or
-    /// why there is none. A sign-in's browser approval code goes to
-    /// `onSignInCode`, on the main actor, while it waits.
-    @discardableResult
-    public func act<T: Decodable & Sendable>(
-        _ act: RuntimeAct, as type: T.Type,
+    public func discovered(_ found: [Found]) {
+        call(()) { $0.discovered(found: found) }
+    }
+
+    public func setTelemetry(_ on: Bool) {
+        call(()) { $0.setTelemetry(on: on) }
+    }
+
+    public func setAutoReports(_ on: Bool) {
+        call(()) { $0.setAutoReports(on: on) }
+    }
+
+    public func record(event: UsageEvent, profile: String?) {
+        call(()) { $0.record(profile: profile, event: event) }
+    }
+
+    public func cancelSignIn() {
+        call(()) { $0.cancelSignIn() }
+    }
+
+    // MARK: - Asynchronous acts
+
+    public func createProfile() async -> Result<ProfileView, RuntimeFailure> {
+        Bridge.expectProfile(await loop.answer { $0.createProfile() })
+    }
+
+    public func deleteProfile(_ profile: String) async -> Result<Nothing, RuntimeFailure> {
+        Bridge.expectUnit(await loop.answer { $0.deleteProfile(profile: profile) })
+    }
+
+    public func bind(
+        profile: String?, cloudUrl: String, sessionToken: String
+    ) async -> Result<ProfileView, RuntimeFailure> {
+        Bridge.expectProfile(
+            await loop.answer { $0.bind(profile: profile, cloudUrl: cloudUrl, sessionToken: sessionToken) })
+    }
+
+    public func signIn(
+        profile: String?, cloudUrl: String? = nil,
         onSignInCode: (@MainActor @Sendable (SignInCodeView) -> Void)? = nil
-    ) async -> Result<T, RuntimeFailure> {
-        let act = Bridge.json(act)
-        let text = await loop.answer(
-            { live in act.withCString { amux_runtime_act(live, $0) } }, onSignInCode: onSignInCode)
-        return Bridge.answer(T.self, text)
+    ) async -> Result<ProfileView, RuntimeFailure> {
+        Bridge.expectProfile(
+            await loop.answer({ $0.signIn(profile: profile, cloudUrl: cloudUrl) }, onSignInCode: onSignInCode))
+    }
+
+    public func signOut(profile: String) async -> Result<ProfileView, RuntimeFailure> {
+        Bridge.expectProfile(await loop.answer { $0.signOut(profile: profile) })
+    }
+
+    public func trustingProfiles(hostId: [UInt8]) async -> Result<[String], RuntimeFailure> {
+        Bridge.expectStrings(await loop.answer { $0.trustingProfiles(hostId: hostId) })
+    }
+
+    public func offerPairing(profile: String) async -> Result<String, RuntimeFailure> {
+        Bridge.expectText(await loop.answer { $0.offerPairing(profile: profile) })
+    }
+
+    public func accessToken(profile: String) async -> Result<Bearer, RuntimeFailure> {
+        Bridge.expectBearer(await loop.answer { $0.accessToken(profile: profile) })
+    }
+
+    public func hostId(profile: String) async -> Result<[UInt8], RuntimeFailure> {
+        Bridge.expectBytes(await loop.answer { $0.hostId(profile: profile) })
+    }
+
+    public func wantNotifications(profile: String, key: [UInt8]?) async -> Result<Nothing, RuntimeFailure> {
+        Bridge.expectUnit(await loop.answer { $0.wantNotifications(profile: profile, key: key) })
+    }
+
+    public func refreshEntitlement(profile: String) async -> Result<Nothing, RuntimeFailure> {
+        Bridge.expectUnit(await loop.answer { $0.refreshEntitlement(profile: profile) })
+    }
+
+    public func settings() async -> Result<MachineSettings, RuntimeFailure> {
+        Bridge.expectSettings(await loop.answer { $0.settings() })
+    }
+
+    public func updateSettings(_ change: SettingsChange) async -> Result<MachineSettings, RuntimeFailure> {
+        Bridge.expectSettings(await loop.answer { $0.updateSettings(change: change) })
+    }
+
+    public func webSignInLink(profile: String, path: String) async -> Result<String, RuntimeFailure> {
+        Bridge.expectText(await loop.answer { $0.webSignInLink(profile: profile, path: path) })
     }
 
     // MARK: - The app's life
 
-    /// Tells the runtime of a moment of the app's life, on the core queue,
-    /// and waits until it is carried out: a suspending app's stores are
-    /// whole on the drive when this returns.
     @discardableResult
     public func feed(_ input: Lifecycle) async -> Result<Nothing, RuntimeFailure> {
-        let text = Bridge.json(input.rawValue)
-        return await loop.later { live -> Result<Nothing, RuntimeFailure> in
-            var error: UnsafeMutablePointer<CChar>?
-            let fed = text.withCString { amux_runtime_feed(live, $0, &error) }
-            guard fed else { return .failure(Bridge.failure(error, otherwise: Bridge.stoppedReason)) }
-            return .success(Nothing())
+        await loop.later { live -> Result<Nothing, RuntimeFailure> in
+            do {
+                try live.feed(input: input)
+                return .success(Nothing())
+            } catch {
+                return .failure(Bridge.failure(error, otherwise: Bridge.stoppedReason))
+            }
         } ?? .failure(RuntimeFailure(Bridge.stoppedReason))
     }
 
     // MARK: - Profiles
 
-    /// Opens a profile's fleet; blocks, on the core queue, until it has
-    /// caught up with the profile's store, so its opening draws what this
-    /// phone holds. `moved` is told on the main actor what moved in the
-    /// fleet or one of its chats, once each has opened.
     public func open(
         _ profile: String, moved: @escaping @MainActor @Sendable (Moved) -> Void
     ) throws(RuntimeFailure) -> Profile {
@@ -191,15 +200,14 @@ public final class Runtime: @unchecked Sendable {
             guard let live = loop.live else {
                 return .failure(RuntimeFailure(Bridge.stoppedReason))
             }
-            var error: UnsafeMutablePointer<CChar>?
-            guard let opened = profile.withCString({ amux_profile_open(live, $0, &error) }) else {
+            do {
+                let opened = try live.openProfile(profile: profile)
+                let open = Profile(id: profile, handle: opened, runtime: self, loop: loop)
+                loop.watch(open, moved: moved)
+                return .success(open)
+            } catch {
                 return .failure(Bridge.failure(error, otherwise: "the profile did not open"))
             }
-            let open = Profile(id: profile, handle: opened, runtime: self, loop: loop)
-            // Registered on the queue before the next step, so nothing that
-            // moved in the new fleet goes unheard.
-            loop.watch(open, moved: moved)
-            return .success(open)
         }
         return try opened.get()
     }
@@ -209,48 +217,33 @@ public final class Runtime: @unchecked Sendable {
 public enum Moved: Sendable {
     case fleet(FleetDelta)
     case chat(ChatDelta)
-    /// Every offer of an account the profile's paired machines make it now:
-    /// an offer gone is missing from the list.
     case signInOffers([SignInOfferView])
-    /// The profile's setting up, once it is followed
-    /// (`ProfileRequest.watchOnboarding`).
     case onboarding(OnboardingState)
-    /// The profile's pairing window, while one is held open
-    /// (`ProfileAct.openPairing`).
     case pairing(PairingStatusView)
 }
 
 /// One profile's fleet and chats, open while it is on screen.
 public final class Profile: @unchecked Sendable {
-    /// The profile's id in the installation's registry.
     public let id: String
-    private let handle: OpaquePointer
-    /// The number the library's deltas name this fleet by.
+    private let handle: AmuxProfile
     let fleet: UInt64
-    /// The runtime it was opened from, which outlives it.
     public let runtime: Runtime
     private let loop: CoreLoop
-    /// Held across every call into the library, so closing waits for the
-    /// calls in flight and none starts after it. Recursive, because a call
-    /// may be made from inside another on the same thread.
     private let lock = NSRecursiveLock()
     private var open = true
 
-    fileprivate init(id: String, handle: OpaquePointer, runtime: Runtime, loop: CoreLoop) {
+    fileprivate init(id: String, handle: AmuxProfile, runtime: Runtime, loop: CoreLoop) {
         self.id = id
         self.handle = handle
-        self.fleet = amux_profile_fleet_id(handle)
+        self.fleet = handle.fleetId()
         self.runtime = runtime
         self.loop = loop
     }
 
-    /// Closes the profile's fleet; its wake stops. Close its chats first.
-    /// The library keeps what an open profile needs alive however the
-    /// runtime is, so this is safe after a stop as well as before.
     public func close() {
         let wasOpen = lock.withLock {
             defer { open = false }
-            if open { amux_profile_close(handle) }
+            if open { handle.shutdown() }
             return open
         }
         if wasOpen { loop.forget(self) }
@@ -258,91 +251,154 @@ public final class Profile: @unchecked Sendable {
 
     deinit { close() }
 
-    /// Runs a call on the open profile, or answers `closed` once it is not.
-    private func call<T>(_ closed: T, _ body: (OpaquePointer) -> T) -> T {
+    private func call<T>(_ closed: T, _ body: (AmuxProfile) -> T) -> T {
         lock.withLock { open ? body(handle) : closed }
     }
 
-    // MARK: - Requests
+    // MARK: - Synchronous requests
 
-    /// Asks the profile something it answers at once, as `ProfileRequest`
-    /// says of each case, and answers whether it did.
-    @discardableResult
-    public func request(_ request: ProfileRequest) -> Result<Nothing, RuntimeFailure> {
-        self.request(request, as: Nothing.self)
-    }
-
-    /// Asks the profile or its fleet something it answers at once: the
-    /// case's answer (`ProfileRequest` says each), or why there is none, as
-    /// once the profile has closed.
-    public func request<T: Decodable & Sendable>(
-        _ request: ProfileRequest, as type: T.Type
-    ) -> Result<T, RuntimeFailure> {
-        let request = Bridge.json(request)
-        return call(.failure(RuntimeFailure(Bridge.stoppedReason))) { live in
-            Bridge.reply(T.self, request.withCString { amux_profile_request(live, $0) })
-        }
-    }
-
-    /// Starts an act on the profile, on the core queue, and waits for the
-    /// step that answers it, after what it moved in the fleet: the case's
-    /// answer (`ProfileAct` says each), or why there is none.
-    @discardableResult
-    public func act<T: Decodable & Sendable>(
-        _ act: ProfileAct, as type: T.Type
-    ) async -> Result<T, RuntimeFailure> {
-        let act = Bridge.json(act)
-        return await ticketed(T.self) { live in act.withCString { amux_profile_act(live, $0) } }
-    }
-
-    /// Writes a person's report around the dump `upload` names and sends it
-    /// to the profile's account; answers where it is kept, and the receipt
-    /// or why it was not sent. A call of its own, not a `ProfileAct`: the
-    /// frame crosses as bytes, as an attachment's do.
-    public func submitReport(_ upload: ReportUpload) async -> Result<ReportSent, RuntimeFailure> {
-        let header = String(decoding: upload.header, as: UTF8.self)
-        let (path, frame) = (upload.path, upload.frame)
-        return await ticketed(ReportSent.self) { live in
-            path.withCString { path in
-                header.withCString { header in
-                    frame.withUnsafeBytes { bytes in
-                        amux_profile_submit_report(
-                            live, path, header,
-                            bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count)
-                    }
-                }
+    public func fleetOpening() -> Result<FleetDelta, RuntimeFailure> {
+        call(.failure(RuntimeFailure(Bridge.stoppedReason))) { live in
+            do {
+                return .success(try live.fleetOpening())
+            } catch {
+                return .failure(Bridge.failure(error))
             }
         }
+    }
+
+    public func card(_ agent: AgentKey) -> FleetCard? {
+        call(nil) { $0.card(agent: agent) }
+    }
+
+    public func family(_ agent: AgentKey) -> FamilyHeader? {
+        call(nil) { $0.family(agent: agent) }
+    }
+
+    public func settleWarning(_ agent: AgentKey) -> SettleWarning? {
+        call(nil) { $0.settleWarning(agent: agent) }
+    }
+
+    public func toggleFamily(_ head: AgentKey) {
+        call(()) { $0.toggleFamily(head: head) }
+    }
+
+    public func filter(_ filter: FleetFilter) {
+        call(()) { $0.filter(filter: filter) }
+    }
+
+    public func setForeground(_ foreground: Bool) {
+        call(()) { $0.setForeground(foreground: foreground) }
+    }
+
+    public func dialling(_ hosts: [[UInt8]]) {
+        call(()) { $0.dialling(hosts: hosts) }
+    }
+
+    public func watchOnboarding() {
+        call(()) { $0.watchOnboarding() }
+    }
+
+    // MARK: - Asynchronous acts
+
+    public func dump(reason: String) async -> Result<String, RuntimeFailure> {
+        Bridge.expectText(await ticketed { $0.dump(reason: reason) })
+    }
+
+    public func beginPair(_ request: PairRequest) async -> Result<PendingPair, RuntimeFailure> {
+        Bridge.expectPendingPair(await ticketed { $0.beginPair(request: request) })
+    }
+
+    public func confirmPair(token: [UInt8]) async -> Result<Nothing, RuntimeFailure> {
+        Bridge.expectUnit(await ticketed { $0.confirmPair(token: token) })
+    }
+
+    public func abandonPair(token: [UInt8]) async -> Result<Nothing, RuntimeFailure> {
+        Bridge.expectUnit(await ticketed { $0.abandonPair(token: token) })
+    }
+
+    public func offerSignIn(hostId: [UInt8]) async -> Result<Nothing, RuntimeFailure> {
+        Bridge.expectUnit(await ticketed { $0.offerSignIn(hostId: hostId) })
+    }
+
+    public func answerSignInOffer(_ answer: SignInAnswer) async -> Result<SignInOfferOutcome, RuntimeFailure> {
+        Bridge.expectSignInOfferOutcome(await ticketed { $0.answerSignInOffer(answer: answer) })
+    }
+
+    public func answerOnboarding(_ answer: OnboardingAnswer) async -> Result<OnboardingState, RuntimeFailure> {
+        Bridge.expectOnboarding(await ticketed { $0.answerOnboarding(answer: answer) })
+    }
+
+    public func openPairing(ttlSeconds: UInt64) async -> Result<PairingWindowView, RuntimeFailure> {
+        Bridge.expectPairingWindow(await ticketed { $0.openPairing(ttlSeconds: ttlSeconds) })
+    }
+
+    public func closePairing() async -> Result<Nothing, RuntimeFailure> {
+        Bridge.expectUnit(await ticketed { $0.closePairing() })
+    }
+
+    public func unpair(hostId: [UInt8]) async -> Result<Nothing, RuntimeFailure> {
+        Bridge.expectUnit(await ticketed { $0.unpair(hostId: hostId) })
+    }
+
+    public func roster() async -> Result<Roster, RuntimeFailure> {
+        Bridge.expectRoster(await ticketed { $0.roster() })
+    }
+
+    public func createAgent(_ agent: NewAgent) async -> Result<AgentKey, RuntimeFailure> {
+        Bridge.expectAgentKey(await ticketed { $0.createAgent(agent: agent) })
+    }
+
+    public func directories(
+        hostId: [UInt8], query: String, limit: UInt32
+    ) async -> Result<Directories, RuntimeFailure> {
+        Bridge.expectDirectories(await ticketed { $0.directories(hostId: hostId, query: query, limit: limit) })
+    }
+
+    public func pinFolder(
+        hostId: [UInt8], path: String, pinned: Bool
+    ) async -> Result<Nothing, RuntimeFailure> {
+        Bridge.expectUnit(await ticketed { $0.pinFolder(hostId: hostId, path: path, pinned: pinned) })
+    }
+
+    public func agentAct(agent: AgentKey, act: AgentAct) async -> Result<Nothing, RuntimeFailure> {
+        Bridge.expectUnit(await ticketed { $0.agentAct(agent: agent, act: act) })
+    }
+
+    public func deleteWarning(_ agent: AgentKey) async -> Result<DeleteWarning?, RuntimeFailure> {
+        Bridge.expectDeleteWarning(await ticketed { $0.deleteWarning(agent: agent) })
+    }
+
+    public func hostCatalogue(
+        hostId: [UInt8], provider: String
+    ) async -> Result<Catalogue, RuntimeFailure> {
+        Bridge.expectCatalogue(await ticketed { $0.hostCatalogue(hostId: hostId, provider: provider) })
+    }
+
+    public func submitReport(_ upload: ReportUpload) async -> Result<ReportSent, RuntimeFailure> {
+        Bridge.expectReportSent(
+            await ticketed { $0.submitReport(dumpPath: upload.path, header: upload.header, frame: upload.frame) })
     }
 
     // MARK: - Chats
 
-    /// Opens an agent's chat as the shared feed: its newest outline entries,
-    /// each finished turn folded. Blocks, on the core queue, until the
-    /// session is widened with what this device holds, never on the agent's
-    /// host; call it off the main actor all the same. The rest of the tail,
-    /// and the draft kept for the agent, arrive in deltas.
     public func openChat(_ agent: AgentKey) throws(RuntimeFailure) -> Chat {
-        let agent = Bridge.json(agent)
-        let opened = Intervals.measure(.chatOpen) { loop.blocking { [self] () -> Result<Live, RuntimeFailure> in
-            var error: UnsafeMutablePointer<CChar>?
-            let opened = call(nil) { live in
-                agent.withCString { amux_session_open(live, $0, &error) }
+        let opened = Intervals.measure(.chatOpen) {
+            loop.blocking { [self] () -> Result<AmuxChat, RuntimeFailure> in
+                call(.failure(RuntimeFailure(Bridge.stoppedReason))) { live in
+                    do {
+                        return .success(try live.openChat(agent: agent))
+                    } catch {
+                        return .failure(Bridge.failure(error, otherwise: "the chat did not open"))
+                    }
+                }
             }
-            guard let opened else {
-                return .failure(Bridge.failure(error, otherwise: "the chat did not open"))
-            }
-            return .success(Live(opened))
-        } }
-        return Chat(handle: try opened.get().pointer, loop: loop)
+        }
+        return Chat(handle: try opened.get(), loop: loop)
     }
 
-    // MARK: - Acts
-
-    private func ticketed<T: Decodable & Sendable>(
-        _ type: T.Type, _ start: @escaping @Sendable (OpaquePointer) -> UInt64
-    ) async -> Result<T, RuntimeFailure> {
-        Bridge.answer(T.self, await loop.answer { [self] _ in call(nil) { start($0) } })
+    private func ticketed(_ start: @escaping @Sendable (AmuxProfile) -> UInt64) async -> ActResult {
+        await loop.answer { [self] _ in call(nil) { start($0) } }
     }
 }
 
@@ -352,47 +408,19 @@ public struct Nothing: Decodable, Sendable, Equatable {
     public init(from decoder: any Decoder) throws {}
 }
 
-/// A pointer the library handed back, carried from the core queue to the
-/// thread that asked for it.
-struct Live: @unchecked Sendable {
-    let pointer: OpaquePointer
-
-    init(_ pointer: OpaquePointer) {
-        self.pointer = pointer
-    }
-}
-
 /// The one serial queue the library's cores step on.
-///
-/// The library never calls into Swift. Whenever something waits for a step
-/// it makes a descriptor readable; a dispatch source watching that
-/// descriptor from this queue steps, and what the step hands back is
-/// carried out from here: each act's answer goes to whoever awaits its
-/// ticket, and what moved in the fleets and chats, and the profile list
-/// when it moved, go to the main actor ahead of the answers, so whoever
-/// awaits an act finds what it moved in place. The cores' timers sleep on the library's own
-/// thread and come back as ordinary inputs that make the descriptor
-/// readable, so nothing here arms one.
 final class CoreLoop: @unchecked Sendable {
     private let queue = DispatchQueue(label: "amux.core", qos: .userInitiated)
     private let onQueue = DispatchSpecificKey<Bool>()
     private let profilesMoved: @MainActor @Sendable ([ProfileView]) -> Void
 
-    // On the queue only.
-    /// The runtime, from its start until its stop.
-    private(set) var live: OpaquePointer?
+    private(set) var live: AmuxRuntime?
     private var source: DispatchSourceRead?
-    /// The acts started and not yet answered, by ticket.
-    private var waiting: [UInt64: CheckedContinuation<String, Never>] = [:]
-    /// Browser approval code handlers for in-flight device sign-ins, by ticket.
+    private var waiting: [UInt64: CheckedContinuation<ActResult, Never>] = [:]
     private var signInCodeHandlers: [UInt64: @MainActor @Sendable (SignInCodeView) -> Void] = [:]
 
-    // Under the lock: written on the queue and by a close, read on the main
-    // actor.
     private let lock = NSLock()
-    /// Where each open fleet's deltas go, by the number they name it by.
     private var moves: [UInt64: @MainActor @Sendable (Moved) -> Void] = [:]
-    /// The profiles opened, closed before the runtime stops.
     private let opened = NSHashTable<Profile>.weakObjects()
 
     init(profilesMoved: @escaping @MainActor @Sendable ([ProfileView]) -> Void) {
@@ -400,10 +428,6 @@ final class CoreLoop: @unchecked Sendable {
         queue.setSpecific(key: onQueue, value: true)
     }
 
-    /// Runs `body` on the queue and waits for it: how a library call that
-    /// blocks until the cores have done something is made, since it steps
-    /// them on the thread that makes it. Not `queue.sync`, which runs the
-    /// block on the calling thread where it can.
     func blocking<T>(_ body: @escaping @Sendable () -> T) -> T {
         if DispatchQueue.getSpecific(key: onQueue) == true { return body() }
         let done = Done<T>()
@@ -415,25 +439,20 @@ final class CoreLoop: @unchecked Sendable {
         return done.value!
     }
 
-    /// Runs `body` on the queue with the live runtime, and answers what it
-    /// did, or nil once the runtime has stopped.
-    func later<T: Sendable>(_ body: @escaping @Sendable (OpaquePointer) -> T) async -> T? {
+    func later<T: Sendable>(_ body: @escaping @Sendable (AmuxRuntime) -> T) async -> T? {
         await withCheckedContinuation { continuation in
             queue.async { [self] in continuation.resume(returning: live.map(body)) }
         }
     }
 
-    /// Starts an act on the queue and waits for the step that answers its
-    /// ticket. `start` answers the ticket, or nil when what it acts on is
-    /// closed; an act that cannot start answers that the runtime stopped.
     func answer(
-        _ start: @escaping @Sendable (OpaquePointer) -> UInt64?,
+        _ start: @escaping @Sendable (AmuxRuntime) -> UInt64?,
         onSignInCode: (@MainActor @Sendable (SignInCodeView) -> Void)? = nil
-    ) async -> String {
+    ) async -> ActResult {
         await withCheckedContinuation { continuation in
             queue.async { [self] in
                 guard let live, let ticket = start(live), ticket != 0 else {
-                    continuation.resume(returning: Bridge.stoppedAnswer)
+                    continuation.resume(returning: .err(Bridge.stoppedReason))
                     return
                 }
                 waiting[ticket] = continuation
@@ -444,33 +463,30 @@ final class CoreLoop: @unchecked Sendable {
         }
     }
 
-    /// Watches a started runtime's descriptor. On the queue. Steps once at
-    /// once, so what the start left, the profile list, reaches the main
-    /// actor ahead of whoever learns there that the runtime started.
-    func run(_ runtime: OpaquePointer) {
+    func run(_ runtime: AmuxRuntime) {
         dispatchPrecondition(condition: .onQueue(queue))
         live = runtime
         let source = DispatchSource.makeReadSource(
-            fileDescriptor: amux_runtime_wake_fd(runtime), queue: queue)
+            fileDescriptor: runtime.wakeFd(), queue: queue)
         source.setEventHandler { [weak self] in self?.step() }
         source.resume()
         self.source = source
         step()
     }
 
-    /// Closes every profile still open, stops the runtime, and answers every
-    /// act still waiting that it stopped. On the queue.
     func stop() {
         dispatchPrecondition(condition: .onQueue(queue))
         for profile in lock.withLock({ opened.allObjects }) { profile.close() }
         source?.cancel()
         source = nil
-        if let live { amux_runtime_stop(live) }
+        live?.stop()
         live = nil
         let unanswered = waiting
         waiting = [:]
         signInCodeHandlers = [:]
-        for continuation in unanswered.values { continuation.resume(returning: Bridge.stoppedAnswer) }
+        for continuation in unanswered.values {
+            continuation.resume(returning: .err(Bridge.stoppedReason))
+        }
     }
 
     func watch(_ profile: Profile, moved: @escaping @MainActor @Sendable (Moved) -> Void) {
@@ -489,22 +505,16 @@ final class CoreLoop: @unchecked Sendable {
 
     private func step() {
         dispatchPrecondition(condition: .onQueue(queue))
-        guard let live, let stepped = Bridge.read(Stepped.self, amux_runtime_step(live)) else {
-            return
-        }
+        guard let live, let stepped = live.step() else { return }
         let signInCode: (SignInCodeView, @MainActor @Sendable (SignInCodeView) -> Void)? =
             stepped.signInCode.flatMap { code in
                 signInCodeHandlers[code.ticket].map { (code, $0) }
             }
-        // Queued on the main actor before any answer resumes its waiter
-        // there, so an act is answered after what it moved is in place.
         if stepped.profiles != nil || !stepped.fleets.isEmpty || !stepped.chats.isEmpty
             || !stepped.signInOffers.isEmpty || !stepped.onboarding.isEmpty
             || !stepped.pairing.isEmpty || signInCode != nil {
             DispatchQueue.main.async { [self] in
                 MainActor.assumeIsolated {
-                    // Read here, not on the queue: a fleet closed since the
-                    // step hears nothing.
                     for moved in stepped.fleets {
                         lock.withLock { moves[moved.fleet] }?(.fleet(moved.delta))
                     }
@@ -527,55 +537,7 @@ final class CoreLoop: @unchecked Sendable {
         }
         for answer in stepped.answers {
             signInCodeHandlers.removeValue(forKey: answer.ticket)
-            waiting.removeValue(forKey: answer.ticket)?.resume(returning: answer.json)
-        }
-    }
-
-    /// What a step hands back.
-    private struct Stepped: Decodable, Sendable {
-        struct FleetMoved: Decodable, Sendable {
-            let fleet: UInt64
-            let delta: FleetDelta
-        }
-
-        struct ChatMoved: Decodable, Sendable {
-            let fleet: UInt64
-            let delta: ChatDelta
-        }
-
-        struct Answer: Decodable, Sendable {
-            let ticket: UInt64
-            let json: String
-        }
-
-        struct OffersMoved: Decodable, Sendable {
-            let fleet: UInt64
-            let offers: [SignInOfferView]
-        }
-
-        struct OnboardingMoved: Decodable, Sendable {
-            let fleet: UInt64
-            let onboarding: OnboardingState
-        }
-
-        struct PairingMoved: Decodable, Sendable {
-            let fleet: UInt64
-            let status: PairingStatusView
-        }
-
-        let profiles: [ProfileView]?
-        let fleets: [FleetMoved]
-        let chats: [ChatMoved]
-        let signInOffers: [OffersMoved]
-        let onboarding: [OnboardingMoved]
-        let pairing: [PairingMoved]
-        let signInCode: SignInCodeView?
-        let answers: [Answer]
-
-        private enum CodingKeys: String, CodingKey {
-            case profiles, fleets, chats, answers, onboarding, pairing
-            case signInOffers = "sign_in_offers"
-            case signInCode = "sign_in_code"
+            waiting.removeValue(forKey: answer.ticket)?.resume(returning: answer.result)
         }
     }
 
@@ -585,76 +547,226 @@ final class CoreLoop: @unchecked Sendable {
     }
 }
 
-/// The JSON the library hands back and takes.
+/// Bridge helpers and typed `ActResult` extractors.
 public enum Bridge {
-    /// The reason a call that returns null wrote, freed, or `otherwise`.
-    static func failure(
-        _ error: UnsafeMutablePointer<CChar>?, otherwise: String
-    ) -> RuntimeFailure {
-        let reason = error.map { String(cString: $0) } ?? otherwise
-        if let error { amux_string_free(error) }
-        return RuntimeFailure(reason)
-    }
-
-    static func json<T: Encodable>(_ value: T) -> String {
-        guard let data = try? JSONEncoder().encode(value) else { return "null" }
-        return String(decoding: data, as: UTF8.self)
-    }
-
-    /// Decodes a string the library returned, and frees it.
-    static func read<T: Decodable>(_ type: T.Type, _ text: UnsafeMutablePointer<CChar>?) -> T? {
-        guard let text else { return nil }
-        defer { amux_string_free(text) }
-        let data = Data(bytesNoCopy: text, count: strlen(text), deallocator: .none)
-        return try? JSONDecoder().decode(T.self, from: data)
-    }
-
-    /// A request's `{"Ok": T}` or `{"Err": reason}`, as the library returned
-    /// it, freed.
-    static func reply<T: Decodable & Sendable>(
-        _ type: T.Type, _ text: UnsafeMutablePointer<CChar>?
-    ) -> Result<T, RuntimeFailure> {
-        guard let text else { return .failure(RuntimeFailure("the library answered nothing")) }
-        defer { amux_string_free(text) }
-        return answer(T.self, String(cString: text))
-    }
-
-    /// What an act answers once the runtime has stopped, in the library's
-    /// own words for it.
     static let stoppedReason = "the runtime has stopped"
-    static let stoppedAnswer = #"{"Err":"the runtime has stopped"}"#
+    private static let unexpectedReason = "the runtime answered what this build cannot read"
 
-    /// An act's one `{"Ok": T}` or `{"Err": reason}`.
-    static func answer<T: Decodable & Sendable>(
-        _ type: T.Type, _ text: String
-    ) -> Result<T, RuntimeFailure> {
-        guard let answer = try? JSONDecoder().decode(Answer<T>.self, from: Data(text.utf8)) else {
-            return .failure(RuntimeFailure("the runtime answered what this build cannot read"))
+    static func failure(_ error: any Error, otherwise: String? = nil) -> RuntimeFailure {
+        if let bridgeError = error as? BridgeError {
+            switch bridgeError {
+            case .Message(let message):
+                return RuntimeFailure(message)
+            }
         }
-        switch answer {
-        case .ok(let value): return .success(value)
-        case .err(let reason): return .failure(RuntimeFailure(reason))
+        return RuntimeFailure(otherwise ?? String(describing: error))
+    }
+
+    static func expectUnit(_ result: ActResult) -> Result<Nothing, RuntimeFailure> {
+        switch result {
+        case .unit: .success(Nothing())
+        case .err(let reason): .failure(RuntimeFailure(reason))
+        default: .failure(RuntimeFailure(unexpectedReason))
         }
     }
 
-    private enum Answer<T: Decodable>: Decodable {
-        case ok(T)
-        case err(String)
-
-        private enum Key: String, CodingKey {
-            case ok = "Ok"
-            case err = "Err"
+    static func expectText(_ result: ActResult) -> Result<String, RuntimeFailure> {
+        switch result {
+        case .text(let value): .success(value)
+        case .err(let reason): .failure(RuntimeFailure(reason))
+        default: .failure(RuntimeFailure(unexpectedReason))
         }
+    }
 
-        init(from decoder: any Decoder) throws {
-            let container = try decoder.container(keyedBy: Key.self)
-            if let reason = try container.decodeIfPresent(String.self, forKey: .err) {
-                self = .err(reason)
-            } else if T.self == Nothing.self, try container.decodeNil(forKey: .ok) {
-                self = .ok(Nothing() as! T)
-            } else {
-                self = .ok(try container.decode(T.self, forKey: .ok))
-            }
+    static func expectBytes(_ result: ActResult) -> Result<[UInt8], RuntimeFailure> {
+        switch result {
+        case .bytes(let value): .success(value)
+        case .err(let reason): .failure(RuntimeFailure(reason))
+        default: .failure(RuntimeFailure(unexpectedReason))
+        }
+    }
+
+    static func expectStrings(_ result: ActResult) -> Result<[String], RuntimeFailure> {
+        switch result {
+        case .strings(let value): .success(value)
+        case .err(let reason): .failure(RuntimeFailure(reason))
+        default: .failure(RuntimeFailure(unexpectedReason))
+        }
+    }
+
+    static func expectProfile(_ result: ActResult) -> Result<ProfileView, RuntimeFailure> {
+        switch result {
+        case .profile(let value): .success(value)
+        case .err(let reason): .failure(RuntimeFailure(reason))
+        default: .failure(RuntimeFailure(unexpectedReason))
+        }
+    }
+
+    static func expectBearer(_ result: ActResult) -> Result<Bearer, RuntimeFailure> {
+        switch result {
+        case .bearer(let value): .success(value)
+        case .err(let reason): .failure(RuntimeFailure(reason))
+        default: .failure(RuntimeFailure(unexpectedReason))
+        }
+    }
+
+    static func expectSettings(_ result: ActResult) -> Result<MachineSettings, RuntimeFailure> {
+        switch result {
+        case .settings(let value): .success(value)
+        case .err(let reason): .failure(RuntimeFailure(reason))
+        default: .failure(RuntimeFailure(unexpectedReason))
+        }
+    }
+
+    static func expectPendingPair(_ result: ActResult) -> Result<PendingPair, RuntimeFailure> {
+        switch result {
+        case .pendingPair(let value): .success(value)
+        case .err(let reason): .failure(RuntimeFailure(reason))
+        default: .failure(RuntimeFailure(unexpectedReason))
+        }
+    }
+
+    static func expectSignInOfferOutcome(_ result: ActResult) -> Result<SignInOfferOutcome, RuntimeFailure> {
+        switch result {
+        case .signInOfferOutcome(let value): .success(value)
+        case .err(let reason): .failure(RuntimeFailure(reason))
+        default: .failure(RuntimeFailure(unexpectedReason))
+        }
+    }
+
+    static func expectOnboarding(_ result: ActResult) -> Result<OnboardingState, RuntimeFailure> {
+        switch result {
+        case .onboarding(let value): .success(value)
+        case .err(let reason): .failure(RuntimeFailure(reason))
+        default: .failure(RuntimeFailure(unexpectedReason))
+        }
+    }
+
+    static func expectPairingWindow(_ result: ActResult) -> Result<PairingWindowView, RuntimeFailure> {
+        switch result {
+        case .pairingWindow(let value): .success(value)
+        case .err(let reason): .failure(RuntimeFailure(reason))
+        default: .failure(RuntimeFailure(unexpectedReason))
+        }
+    }
+
+    static func expectRoster(_ result: ActResult) -> Result<Roster, RuntimeFailure> {
+        switch result {
+        case .roster(let value): .success(value)
+        case .err(let reason): .failure(RuntimeFailure(reason))
+        default: .failure(RuntimeFailure(unexpectedReason))
+        }
+    }
+
+    static func expectAgentKey(_ result: ActResult) -> Result<AgentKey, RuntimeFailure> {
+        switch result {
+        case .agentKey(let value): .success(value)
+        case .err(let reason): .failure(RuntimeFailure(reason))
+        default: .failure(RuntimeFailure(unexpectedReason))
+        }
+    }
+
+    static func expectDirectories(_ result: ActResult) -> Result<Directories, RuntimeFailure> {
+        switch result {
+        case .directories(let value): .success(value)
+        case .err(let reason): .failure(RuntimeFailure(reason))
+        default: .failure(RuntimeFailure(unexpectedReason))
+        }
+    }
+
+    static func expectDeleteWarning(_ result: ActResult) -> Result<DeleteWarning?, RuntimeFailure> {
+        switch result {
+        case .deleteWarning(let value): .success(value)
+        case .err(let reason): .failure(RuntimeFailure(reason))
+        default: .failure(RuntimeFailure(unexpectedReason))
+        }
+    }
+
+    static func expectCatalogue(_ result: ActResult) -> Result<Catalogue, RuntimeFailure> {
+        switch result {
+        case .catalogue(let value): .success(value)
+        case .err(let reason): .failure(RuntimeFailure(reason))
+        default: .failure(RuntimeFailure(unexpectedReason))
+        }
+    }
+
+    static func expectReportSent(_ result: ActResult) -> Result<ReportSent, RuntimeFailure> {
+        switch result {
+        case .reportSent(let value): .success(value)
+        case .err(let reason): .failure(RuntimeFailure(reason))
+        default: .failure(RuntimeFailure(unexpectedReason))
+        }
+    }
+
+    static func expectSendOutcome(_ result: ActResult) -> Result<SendOutcome, RuntimeFailure> {
+        switch result {
+        case .sendOutcome(let value): .success(value)
+        case .err(let reason): .failure(RuntimeFailure(reason))
+        default: .failure(RuntimeFailure(unexpectedReason))
+        }
+    }
+
+    static func expectOptionalSendOutcome(_ result: ActResult) -> Result<SendOutcome?, RuntimeFailure> {
+        switch result {
+        case .optionalSendOutcome(let value): .success(value)
+        case .err(let reason): .failure(RuntimeFailure(reason))
+        default: .failure(RuntimeFailure(unexpectedReason))
+        }
+    }
+
+    static func expectCommandOutcome(_ result: ActResult) -> Result<CommandOutcome, RuntimeFailure> {
+        switch result {
+        case .commandOutcome(let value): .success(value)
+        case .err(let reason): .failure(RuntimeFailure(reason))
+        default: .failure(RuntimeFailure(unexpectedReason))
+        }
+    }
+
+    static func expectActOutcome(_ result: ActResult) -> Result<ActOutcome, RuntimeFailure> {
+        switch result {
+        case .actOutcome(let value): .success(value)
+        case .err(let reason): .failure(RuntimeFailure(reason))
+        default: .failure(RuntimeFailure(unexpectedReason))
+        }
+    }
+
+    static func expectPageOutcome(_ result: ActResult) -> Result<PageOutcome, RuntimeFailure> {
+        switch result {
+        case .pageOutcome(let value): .success(value)
+        case .err(let reason): .failure(RuntimeFailure(reason))
+        default: .failure(RuntimeFailure(unexpectedReason))
+        }
+    }
+
+    static func expectOverview(_ result: ActResult) -> Result<Overview, RuntimeFailure> {
+        switch result {
+        case .overview(let value): .success(value)
+        case .err(let reason): .failure(RuntimeFailure(reason))
+        default: .failure(RuntimeFailure(unexpectedReason))
+        }
+    }
+
+    static func expectReviewOutcome(_ result: ActResult) -> Result<ReviewOutcome, RuntimeFailure> {
+        switch result {
+        case .reviewOutcome(let value): .success(value)
+        case .err(let reason): .failure(RuntimeFailure(reason))
+        default: .failure(RuntimeFailure(unexpectedReason))
+        }
+    }
+
+    static func expectReviewPage(_ result: ActResult) -> Result<ReviewPage?, RuntimeFailure> {
+        switch result {
+        case .reviewPage(let value): .success(value)
+        case .err(let reason): .failure(RuntimeFailure(reason))
+        default: .failure(RuntimeFailure(unexpectedReason))
+        }
+    }
+
+    static func expectBlobRef(_ result: ActResult) -> Result<BlobRef, RuntimeFailure> {
+        switch result {
+        case .blobRef(let value): .success(value)
+        case .err(let reason): .failure(RuntimeFailure(reason))
+        default: .failure(RuntimeFailure(unexpectedReason))
         }
     }
 }

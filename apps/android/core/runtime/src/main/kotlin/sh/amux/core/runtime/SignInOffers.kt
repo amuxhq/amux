@@ -4,11 +4,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import sh.amux.values.AccountBinding
-import sh.amux.values.HostView
-import sh.amux.values.OfferRole
-import sh.amux.values.SignInOfferOutcome
-import sh.amux.values.SignInOfferView
+import sh.amux.appvalues.AccountBinding
+import sh.amux.appvalues.HostView
+import sh.amux.appvalues.OfferRole
+import sh.amux.appvalues.SignInOfferOutcome
+import sh.amux.appvalues.SignInOfferView
+import sh.amux.wire.ByteKey
 
 /** One account offered across a pairing, either direction. */
 sealed interface SignInPrompt {
@@ -17,11 +18,11 @@ sealed interface SignInPrompt {
 
     val role: OfferRole
         get() = when (this) {
-            is Offered -> OfferRole.Receiver
-            is Offering -> OfferRole.Offerer
+            is Offered -> OfferRole.RECEIVER
+            is Offering -> OfferRole.OFFERER
         }
 
-    val hostBytes: List<Int>
+    val hostBytes: ByteKey
         get() = when (this) {
             is Offered -> offer.hostId
             is Offering -> host.hostId
@@ -30,7 +31,7 @@ sealed interface SignInPrompt {
 
 data class SignInOffersState(
     val received: List<SignInOfferView> = emptyList(),
-    val answering: List<Int>? = null,
+    val answering: ByteKey? = null,
     val failure: SignInOffers.Failure? = null,
     val revision: Int = 0,
 )
@@ -48,10 +49,10 @@ class SignInOffers {
     val snapshot: SignInOffersState
         get() = _state.value
 
-    private var failedFor: List<Int>? = null
+    private var failedFor: ByteKey? = null
     private val pairedHosts = mutableListOf<HostId>()
     private val settledHosts = mutableSetOf<HostId>()
-    private val reportedHosts = mutableSetOf<List<Int>>()
+    private val reportedHosts = mutableSetOf<ByteKey>()
 
     fun listed(offers: List<SignInOfferView>) {
         val clearFailure = failedFor != null && offers.none { it.hostId == failedFor }
@@ -76,7 +77,7 @@ class SignInOffers {
     fun prompt(hosts: HostsState): SignInPrompt? {
         _state.value.received.firstOrNull()?.let { return SignInPrompt.Offered(it) }
         val account = hosts.account
-        if (account == null || account.binding != AccountBinding.SignedIn || account.email.isEmpty()) {
+        if (account == null || account.binding != AccountBinding.SIGNED_IN || account.email.isEmpty()) {
             return null
         }
         for (id in pairedHosts) {
@@ -91,11 +92,11 @@ class SignInOffers {
 
     fun firstShown(prompt: SignInPrompt): Boolean = reportedHosts.add(prompt.hostBytes)
 
-    fun answers(hostId: List<Int>) {
+    fun answers(hostId: ByteKey) {
         _state.update { it.copy(answering = hostId, failure = null) }
     }
 
-    fun answered(outcome: Result<SignInOfferOutcome>, fromHostId: List<Int>) {
+    fun answered(outcome: Result<SignInOfferOutcome>, fromHostId: ByteKey) {
         outcome.fold(
             onSuccess = { value ->
                 when (value) {

@@ -108,7 +108,7 @@ final class AppModel {
             if Self.config == nil {
                 // Blocks for as long as a download takes, off the main actor.
                 let installed = try await Task.detached {
-                    Bridge.request(.install(InstallOptions(config: nil)), as: Installed.self)
+                    Bridge.install(InstallOptions(config: nil))
                 }.value.get()
                 Self.log.notice("amux: \(String(describing: installed), privacy: .public)")
             }
@@ -201,7 +201,7 @@ final class AppModel {
                 // The steps arrive with a later step; the screens they open
                 // name this Mac by its settings.
                 await loadSettings()
-                opened.request(.watchOnboarding)
+                opened.watchOnboarding()
             case .failure(let error):
                 Self.log.error("open failed: \(error.description, privacy: .public)")
                 problem = error.description
@@ -272,7 +272,7 @@ final class AppModel {
     /// The open agent's parent and children.
     func family(_ agent: AgentKey) -> FamilyHeader? {
         _ = stores?.applied
-        return profile?.request(.family(agent), as: FamilyHeader?.self).answer ?? nil
+        return profile?.family(agent)
     }
 
     /// An agent's row: the sidebar's, or for a family's member, which the
@@ -284,7 +284,7 @@ final class AppModel {
     /// A member of a family, as a row: the runtime lists only heads.
     func member(_ agent: AgentKey) -> FleetRow? {
         _ = stores?.applied
-        guard let card = profile?.request(.card(agent), as: FleetCard?.self).answer ?? nil else {
+        guard let card = profile?.card(agent) else {
             return nil
         }
         return FleetRow(card: card, depth: 1, expanded: false, secondLine: .blank, loud: nil)
@@ -425,7 +425,7 @@ final class AppModel {
     /// Reads the installation's settings again.
     func loadSettings() async {
         guard let runtime else { return }
-        switch await runtime.act(.settings, as: MachineSettings.self) {
+        switch await runtime.settings() {
         case .success(let settings): self.settings = settings
         case .failure(let error):
             Self.log.error("settings: \(error.description, privacy: .public)")
@@ -437,7 +437,7 @@ final class AppModel {
     @discardableResult
     func apply(_ change: SettingsChange) async -> String? {
         guard let runtime else { return "amux isn’t running" }
-        switch await runtime.act(.updateSettings(change), as: MachineSettings.self) {
+        switch await runtime.updateSettings(change) {
         case .success(let settings):
             self.settings = settings
             return nil
@@ -452,9 +452,7 @@ final class AppModel {
     /// this Mac's entry are on hand.
     func folders() async -> Directories? {
         guard let profile, let local = stores?.hosts.local?.hostId else { return nil }
-        return try? await profile.act(
-            .directories(hostId: local, query: "", limit: 200), as: Directories.self
-        ).get()
+        return try? await profile.directories(hostId: local, query: "", limit: 200).get()
     }
 
     /// Pins a folder among this Mac's repositories, or unpins it; answers
@@ -462,7 +460,7 @@ final class AppModel {
     @discardableResult
     func pin(_ path: String, pinned: Bool) async -> String? {
         guard let profile, let local = stores?.hosts.local?.hostId else { return "amux isn’t running" }
-        switch await profile.act(.pinFolder(hostId: local, path: path, pinned: pinned), as: Nothing.self) {
+        switch await profile.pinFolder(hostId: local, path: path, pinned: pinned) {
         case .success: return nil
         case .failure(let error):
             Self.log.error("pin: \(error.description, privacy: .public)")
@@ -474,7 +472,7 @@ final class AppModel {
     /// already signed in, so the browser needs no sign-in of its own.
     func openAccountPage(_ path: String, for profile: String) async {
         guard let runtime else { return }
-        switch await runtime.act(.webSignInLink(profile: profile, path: path), as: String.self) {
+        switch await runtime.webSignInLink(profile: profile, path: path) {
         case .success(let link):
             if let url = URL(string: link) { NSWorkspace.shared.open(url) }
         case .failure(let error):
@@ -505,8 +503,8 @@ final class AppModel {
             signingIn = false
             signInCode = nil
         }
-        let outcome = await runtime.act(
-            .signIn(cloudUrl: Self.cloudURL?.absoluteString, profile: selected), as: ProfileView.self
+        let outcome = await runtime.signIn(
+            profile: selected, cloudUrl: Self.cloudURL?.absoluteString
         ) { [weak self] code in
             self?.signInCode = code
             let link = code.verificationUriComplete.isEmpty
@@ -530,7 +528,7 @@ final class AppModel {
     /// so polling stops immediately.
     func cancelSignIn() {
         signInCode = nil
-        runtime?.request(.cancelSignIn)
+        runtime?.cancelSignIn()
     }
 
     /// Signs in from the main window or Settings, where a failure is said
@@ -549,14 +547,14 @@ final class AppModel {
     /// looks for none.
     private func checkForUpdates() {
         guard checking == nil, Self.replaceable else { return }
-        let check = UpdateCheck(current: Self.version, dir: Self.updates.path, config: Self.config)
+        let check = UpdateCheck(config: Self.config, current: Self.version, dir: Self.updates.path)
         checking = Task { [weak self] in
             while !Task.isCancelled {
                 do {
                     // Blocks for as long as a download takes, off the main
                     // actor.
                     let found = try await Task.detached {
-                        Bridge.request(.checkForUpdate(check), as: AppUpdate?.self)
+                        Bridge.checkForUpdate(check)
                     }.value.get()
                     if let found {
                         Self.log.notice("update staged: \(found.version, privacy: .public)")
@@ -637,7 +635,7 @@ final class AppModel {
     /// Signs the profile on screen out; it stays tied to its account.
     func signOut() async {
         guard let runtime, let selected else { return }
-        if case .failure(let error) = await runtime.act(.signOut(profile: selected), as: ProfileView.self) {
+        if case .failure(let error) = await runtime.signOut(profile: selected) {
             problem = error.description
         }
     }

@@ -1190,7 +1190,7 @@ impl App {
         // still on their way back to the draft.
         let taken: Vec<ui_state::InputId> = ui_view::refused_prompts(&chat.session.state())
             .into_iter()
-            .map(|refused| refused.input_id)
+            .map(|refused| refused.input_id.0)
             .filter(|id| chat.view.took_back(id))
             .collect();
         for id in taken {

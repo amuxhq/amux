@@ -8,7 +8,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** Observes system network handovers and triggers [Lifecycle.NetworkChanged]. */
+/** Observes system network handovers and triggers [Lifecycle.NETWORK_CHANGED]. */
 interface NetworkWatcher {
     fun start(onChange: () -> Unit)
     fun stop()

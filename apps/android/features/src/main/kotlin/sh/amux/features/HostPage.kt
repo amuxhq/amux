@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.wire.ByteKey
+
 import sh.amux.design.ThumbTarget
 import androidx.compose.foundation.layout.heightIn
 import sh.amux.design.IconSize
@@ -42,10 +44,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import sh.amux.design.AmuxGround
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
-import sh.amux.values.HostGroup
-import sh.amux.values.HostView
-import sh.amux.values.Offline
-import sh.amux.values.Reach
+import sh.amux.uiview.HostGroup
+import sh.amux.appvalues.HostView
+import sh.amux.uiview.Offline
+import sh.amux.uiview.Reach
 import sh.amux.words.Elapsed
 
 /** Semantic test tags for [HostPage]. */
@@ -94,10 +96,10 @@ data class HostPageState(
 /** Pure actions emitted by [HostPage]. */
 sealed interface HostPageAction {
     data object Back : HostPageAction
-    data class PairAgain(val hostId: List<Int>) : HostPageAction
-    data class Revoke(val hostId: List<Int>) : HostPageAction
+    data class PairAgain(val hostId: ByteKey) : HostPageAction
+    data class Revoke(val hostId: ByteKey) : HostPageAction
     data object Subscribe : HostPageAction
-    data class OfferSignIn(val hostId: List<Int>) : HostPageAction
+    data class OfferSignIn(val hostId: ByteKey) : HostPageAction
     data class CopyAddress(val address: String) : HostPageAction
     data class CopyFingerprint(val fingerprint: String) : HostPageAction
 }
@@ -178,7 +180,7 @@ fun HostPage(
                     // The way back for a computer that unpaired this phone,
                     // and so the first thing offered; a healthy computer has
                     // nothing to pair again.
-                    if (host.reach == Reach.Offline(Offline.Revoked)) {
+                    if (host.reach == Reach.Offline(Offline.REVOKED)) {
                         val pairAgainSpoken = stringResource(R.string.host_page_pair_again_spoken, host.name)
                         AmuxActionButton(
                             label = stringResource(R.string.host_page_pair_again),
@@ -192,7 +194,7 @@ fun HostPage(
                         )
                     }
 
-                    if (host.group == HostGroup.Away && state.accountPro != true) {
+                    if (host.group == HostGroup.AWAY && state.accountPro != true) {
                         val subscribeSpoken = stringResource(R.string.host_page_subscribe_spoken, host.name)
                         AmuxActionButton(
                             label = stringResource(R.string.host_page_subscribe),
@@ -263,7 +265,7 @@ fun HostPage(
                             )
                         }
                         if (!host.isOnline &&
-                            host.reach != Reach.Offline(Offline.Revoked) &&
+                            host.reach != Reach.Offline(Offline.REVOKED) &&
                             !host.lastDialError.isNullOrEmpty()
                         ) {
                             rule()
@@ -536,16 +538,16 @@ private fun CopyableMonoRow(
 
 @Composable
 private fun hostReachLine(host: HostView, state: HostPageState, clock: ElapsedClock): String = when (host.group) {
-    HostGroup.Local -> stringResource(R.string.host_page_reach_local)
-    HostGroup.Direct -> stringResource(R.string.host_page_reach_direct)
-    HostGroup.Ssh -> stringResource(R.string.host_page_reach_ssh)
-    HostGroup.Relayed -> stringResource(R.string.host_page_reach_relay)
-    HostGroup.ThisDevice, HostGroup.Online -> stringResource(R.string.host_page_reach_online)
-    HostGroup.Connecting -> stringResource(R.string.host_page_reach_connecting)
-    HostGroup.Away -> stringResource(R.string.host_page_reach_away)
-    HostGroup.Offline -> when {
-        host.reach == Reach.Offline(Offline.Revoked) -> stringResource(R.string.host_page_reach_revoked)
-        host.reach == Reach.Offline(Offline.SignedOut) -> stringResource(R.string.host_page_reach_signed_out)
+    HostGroup.LOCAL -> stringResource(R.string.host_page_reach_local)
+    HostGroup.DIRECT -> stringResource(R.string.host_page_reach_direct)
+    HostGroup.SSH -> stringResource(R.string.host_page_reach_ssh)
+    HostGroup.RELAYED -> stringResource(R.string.host_page_reach_relay)
+    HostGroup.THIS_DEVICE, HostGroup.ONLINE -> stringResource(R.string.host_page_reach_online)
+    HostGroup.CONNECTING -> stringResource(R.string.host_page_reach_connecting)
+    HostGroup.AWAY -> stringResource(R.string.host_page_reach_away)
+    HostGroup.OFFLINE -> when {
+        host.reach == Reach.Offline(Offline.REVOKED) -> stringResource(R.string.host_page_reach_revoked)
+        host.reach == Reach.Offline(Offline.SIGNED_OUT) -> stringResource(R.string.host_page_reach_signed_out)
         else -> {
             val goneAt = state.wentOfflineAtMs
             val nowMs = if (goneAt != null) clock.nowMs() else 0L
@@ -563,12 +565,12 @@ private fun hostReachLine(host: HostView, state: HostPageState, clock: ElapsedCl
 private fun hostReachMeaning(host: HostView, state: HostPageState): String? = when (host.group) {
     // Still being dialled, it most likely answers in a moment: nothing about
     // its agents is worth saying yet.
-    HostGroup.ThisDevice, HostGroup.Local, HostGroup.Direct, HostGroup.Ssh, HostGroup.Relayed, HostGroup.Online,
-    HostGroup.Connecting,
+    HostGroup.THIS_DEVICE, HostGroup.LOCAL, HostGroup.DIRECT, HostGroup.SSH, HostGroup.RELAYED, HostGroup.ONLINE,
+    HostGroup.CONNECTING,
     -> null
-    HostGroup.Away -> stringResource(R.string.host_page_meaning_away)
-    HostGroup.Offline -> when {
-        host.reach == Reach.Offline(Offline.Revoked) -> null
+    HostGroup.AWAY -> stringResource(R.string.host_page_meaning_away)
+    HostGroup.OFFLINE -> when {
+        host.reach == Reach.Offline(Offline.REVOKED) -> null
         state.foundButUnreachable -> stringResource(R.string.host_page_meaning_unreachable)
         else -> stringResource(R.string.host_page_meaning_offline)
     }

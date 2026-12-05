@@ -10,24 +10,24 @@ import sh.amux.core.runtime.ChatBridge
 import sh.amux.core.runtime.ChatModel
 import sh.amux.core.runtime.ChatPaging
 import sh.amux.core.runtime.text
-import sh.amux.values.AskBody
-import sh.amux.values.AskCard
-import sh.amux.values.CallPhase
-import sh.amux.values.CardState
-import sh.amux.values.CommandMatch
-import sh.amux.values.CommandView
-import sh.amux.values.Comparison
-import sh.amux.values.ExploreVerb
-import sh.amux.values.FormField
-import sh.amux.values.FormProblem
-import sh.amux.values.FormValue
-import sh.amux.values.Kind
-import sh.amux.values.PageOutcome
-import sh.amux.values.Placement
-import sh.amux.values.RowKind
-import sh.amux.values.Segment
-import sh.amux.values.SettingChange
-import sh.amux.values.ProsePart
+import sh.amux.uiview.AskBody
+import sh.amux.uiview.AskCard
+import sh.amux.uiview.CallPhase
+import sh.amux.uiview.CardState
+import sh.amux.uiview.CommandMatch
+import sh.amux.uiview.CommandView
+import sh.amux.uiview.Comparison
+import sh.amux.uiview.ExploreVerb
+import sh.amux.uiview.FormField
+import sh.amux.uiview.FormProblem
+import sh.amux.uiview.FormValue
+import sh.amux.wire.Kind
+import sh.amux.appvalues.PageOutcome
+import sh.amux.uiview.Placement
+import sh.amux.uiview.RowKind
+import sh.amux.uiview.Segment
+import sh.amux.uiview.SettingChange
+import sh.amux.uiview.ProsePart
 
 class ScriptedChatTest {
     private val noJniBridge = object : ChatBridge {
@@ -40,19 +40,19 @@ class ScriptedChatTest {
     fun scriptedChatDrivesChatModelWithoutNativeRuntime() = runBlocking {
         val runRows = ScriptedChat.run(
             listOf(
-                ScriptedChat.row("s1", 1, RowKind.Explore(ExploreVerb.Read, "A.kt", CallPhase.Succeeded, "")),
-                ScriptedChat.row("s2", 2, RowKind.Explore(ExploreVerb.Read, "B.kt", CallPhase.Succeeded, "")),
+                ScriptedChat.row("s1", 1, RowKind.Explore(ExploreVerb.READ, "A.kt", CallPhase.SUCCEEDED, "")),
+                ScriptedChat.row("s2", 2, RowKind.Explore(ExploreVerb.READ, "B.kt", CallPhase.SUCCEEDED, "")),
             ),
         )
         val scripted = ScriptedChat(
             rows = runRows,
             frame = ScriptedChat.frame(hasOlder = true),
             card = AskCard(
-                kind = Kind.Claude,
+                kind = Kind.CLAUDE,
                 key = "ask:1",
                 itemKey = "s2",
-                position = 1L,
-                count = 1L,
+                position = 1u,
+                count = 1u,
                 body = AskBody.Command("rm -rf /tmp/x", "/repo", "clean up", "Remove temp dir"),
                 choices = emptyList(),
                 replyInstead = false,
@@ -114,7 +114,7 @@ class ScriptedChatTest {
         model.change(SettingChange.Effort("high"))!!.join()
         assertEquals(listOf(SettingChange.Effort("high")), scripted.changed)
 
-        model.openOverview(Comparison.Uncommitted).await()
+        model.openOverview(Comparison.UNCOMMITTED).await()
         scripted.close()
         assertTrue(scripted.closed)
     }

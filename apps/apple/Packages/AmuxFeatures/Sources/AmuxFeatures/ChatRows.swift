@@ -235,8 +235,8 @@ public struct ChatRowView: View {
         case .fileChange(let files, let state):
             fileChange(files, state)
         case .command(
-            let command, let description, let state, let outputTrimmed, let outputTail, let outputLines,
-            let durationMs, let exitCode):
+            let command, let description, let state, let exitCode, let outputTrimmed, let outputTail,
+            let outputLines, let durationMs):
             // As the terminal draws a step: no output in the list. Opened,
             // it shows how it ended: the output's last lines, the rest
             // counted above them.
@@ -302,7 +302,7 @@ public struct ChatRowView: View {
                             : String(localized: "in background · finished"))),
                 note: said == nil ? nil : ChatWords.commandLine(command),
                 spokenNote: said == nil ? nil : ChatWords.firstLine(command))
-        case .image(let path, let generated, let image):
+        case .image(let image, let path, let generated):
             GridRow(
                 kind: "image", glyph: "photo", rail: rail,
                 verb: generated ? String(localized: "Generated image") : String(localized: "Image"),
@@ -328,7 +328,7 @@ public struct ChatRowView: View {
             EarlierWorkRow(
                 open: open, loading: loading, unreachable: unreachable, failed: failed, host: host,
                 toggle: toggleTurn)
-        case .compaction(let automatic, let idle, let after, let before):
+        case .compaction(let before, let after, let automatic, let idle):
             FeedRule(
                 kind: "compaction",
                 label: ChatWords.compaction(
@@ -1614,9 +1614,9 @@ private struct AskRowView: View {
 
     var body: some View {
         switch ask {
-        case .questions(let questions, let answers, let skipped, let resolution, let reply):
+        case .questions(let questions, let answers, let skipped, let reply, let resolution):
             questionsRow(questions, answers, skipped: Int(skipped), resolution, reply)
-        case .plan(let body, let verdict, let mode, let modeName, let writing, let note, let title):
+        case .plan(let title, let body, let verdict, let mode, let modeName, let note, let writing):
             // An open plan reads whole under its heading while the decision
             // stands in the composer's place; once decided it folds to its
             // heading and opens on a tap.
@@ -1648,7 +1648,7 @@ private struct AskRowView: View {
                         : ChatWords.resolution(resolution, answered: ""),
                 subject: server, detail: expanded ? "\(message)\n\(url)" : nil,
                 opens: true, open: expanded, toggle: toggle)
-        case .grant(let reason, let read, let write, let network, let hosts, let resolution, let granted):
+        case .grant(let reason, let read, let write, let network, let hosts, let granted, let resolution):
             let asked = access(read: read, write: write, network: network, hosts: hosts)
             GridRow(
                 kind: "grant", glyph: "lock", accented: resolution == .open, rail: rail,

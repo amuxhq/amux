@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.wire.ByteKey
+
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertContentDescriptionContains
@@ -18,11 +20,11 @@ import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
 import sh.amux.testsupport.DoorReading
 import sh.amux.testsupport.standInGroup
-import sh.amux.values.HostView
-import sh.amux.values.Offline
-import sh.amux.values.Platform
-import sh.amux.values.Reach
-import sh.amux.values.RouteKind
+import sh.amux.appvalues.HostView
+import sh.amux.uiview.Offline
+import sh.amux.wire.Platform
+import sh.amux.uiview.Reach
+import sh.amux.wire.RouteKind
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w412dp-h915dp-xxhdpi")
@@ -33,14 +35,14 @@ class HostsTabTest {
     private fun host(
         index: Int,
         name: String,
-        reach: Reach = Reach.Online(RouteKind.Direct),
+        reach: Reach = Reach.Online(RouteKind.DIRECT),
         trusted: Boolean = true,
         candidate: Boolean = false,
         pairingOpen: Boolean = false,
         sameNetwork: Boolean = false,
     ): HostView = HostView(
-        hostId = List(16) { index },
-        link = 0L,
+        hostId = ByteKey(ByteArray(16) { index.toByte() }),
+        link = 0uL,
         name = name,
         local = false,
         trusted = trusted,
@@ -52,7 +54,7 @@ class HostsTabTest {
         pairingOpen = pairingOpen,
         current = true,
         providers = emptyList(),
-        platform = Platform.Macos,
+        platform = Platform.MACOS,
     )
 
     @Test
@@ -68,10 +70,10 @@ class HostsTabTest {
 
     @Test
     fun rendersFoundCardsAboveReachGroupedPairedHosts() {
-        val desk = host(1, "desk", Reach.Online(RouteKind.Direct))
-        val studio = host(2, "studio", Reach.Online(RouteKind.Relay))
+        val desk = host(1, "desk", Reach.Online(RouteKind.DIRECT))
+        val studio = host(2, "studio", Reach.Online(RouteKind.RELAY))
         val away = host(3, "mini", Reach.Away)
-        val offline = host(4, "pi", Reach.Offline(Offline.Plain))
+        val offline = host(4, "pi", Reach.Offline(Offline.PLAIN))
         val foundOpen = host(5, "laptop", trusted = false, candidate = true, pairingOpen = true)
         val foundClosed = host(6, "imac", trusted = false, candidate = true, pairingOpen = false)
 
@@ -112,9 +114,9 @@ class HostsTabTest {
      */
     @Test
     fun pairedDeviceOnThisNetworkReadsLocal() {
-        val desk = host(1, "desk", Reach.Online(RouteKind.Direct), sameNetwork = true)
-        val studio = host(2, "studio", Reach.Online(RouteKind.Direct))
-        val build = host(3, "build", Reach.Online(RouteKind.Relay))
+        val desk = host(1, "desk", Reach.Online(RouteKind.DIRECT), sameNetwork = true)
+        val studio = host(2, "studio", Reach.Online(RouteKind.DIRECT))
+        val build = host(3, "build", Reach.Online(RouteKind.RELAY))
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
                 HostsTab(state = HostsTabState(hosts = listOf(desk, studio, build)), onAction = {})
@@ -139,7 +141,7 @@ class HostsTabTest {
      */
     @Test
     fun aDeviceRowIsHeardAndReadOnce() {
-        val desk = host(1, "desk", Reach.Online(RouteKind.Direct), sameNetwork = true)
+        val desk = host(1, "desk", Reach.Online(RouteKind.DIRECT), sameNetwork = true)
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
                 HostsTab(state = HostsTabState(hosts = listOf(desk)), onAction = {})

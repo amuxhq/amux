@@ -1,5 +1,7 @@
 package sh.amux.core.runtime
 
+import sh.amux.wire.ByteKey
+
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
@@ -12,36 +14,36 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import sh.amux.values.ActOutcome
-import sh.amux.values.BlobRef
-import sh.amux.values.ChatDelta
-import sh.amux.values.Comparison
-import sh.amux.values.Draft
-import sh.amux.values.FileStatus
-import sh.amux.values.FormValue
-import sh.amux.values.InputState
-import sh.amux.values.KeysMoved
-import sh.amux.values.LineKind
-import sh.amux.values.Overview
-import sh.amux.values.PageOutcome
-import sh.amux.values.QuestionResponse
-import sh.amux.values.ReviewAnchor
-import sh.amux.values.ReviewBanner
-import sh.amux.values.ReviewChange
-import sh.amux.values.ReviewChoice
-import sh.amux.values.ReviewCodeLine
-import sh.amux.values.ReviewContextAsk
-import sh.amux.values.ReviewFileHead
-import sh.amux.values.ReviewHeader
-import sh.amux.values.ReviewOutcome
-import sh.amux.values.ReviewPage
-import sh.amux.values.ReviewRow
-import sh.amux.values.ReviewRowOf
-import sh.amux.values.ReviewView
-import sh.amux.values.ReviewViewTab
-import sh.amux.values.Row
-import sh.amux.values.SendOutcome
-import sh.amux.values.SettingChange
+import sh.amux.appvalues.ActOutcome
+import sh.amux.wire.BlobRef
+import sh.amux.appvalues.ChatDelta
+import sh.amux.uiview.Comparison
+import sh.amux.appvalues.Draft
+import sh.amux.uiview.FileStatus
+import sh.amux.uiview.FormValue
+import sh.amux.uistate.InputState
+import sh.amux.appvalues.KeysMoved
+import sh.amux.uiview.LineKind
+import sh.amux.uiview.Overview
+import sh.amux.appvalues.PageOutcome
+import sh.amux.uiview.QuestionResponse
+import sh.amux.uiview.ReviewAnchor
+import sh.amux.uiview.ReviewBanner
+import sh.amux.appvalues.ReviewChange
+import sh.amux.appvalues.ReviewChoice
+import sh.amux.uiview.ReviewCodeLine
+import sh.amux.uiview.ReviewContextAsk
+import sh.amux.uiview.ReviewFileHead
+import sh.amux.uiview.ReviewHeader
+import sh.amux.appvalues.ReviewOutcome
+import sh.amux.uiview.ReviewPage
+import sh.amux.uiview.ReviewRow
+import sh.amux.uiview.ReviewRowOf
+import sh.amux.uiview.ReviewView
+import sh.amux.uiview.ReviewViewTab
+import sh.amux.uiview.Row
+import sh.amux.appvalues.SendOutcome
+import sh.amux.uiview.SettingChange
 
 /**
  * A chat whose agent has a review, as the runtime's review page answers:
@@ -106,11 +108,11 @@ internal class ReviewChat : ChatSource {
 
     // The chat around the review, which these tests do not read.
 
-    override fun opening(): ChatDelta = ChatDelta(chat = 0L, rows = emptyList(), keys = KeysMoved.Reload(emptyList()), review = open)
+    override fun opening(): ChatDelta = ChatDelta(chat = 0uL, rows = emptyList(), keys = KeysMoved.Reload(emptyList()), review = open)
     override fun follow(following: Boolean) {}
     override fun rowsFor(keys: List<String>): List<Row> = emptyList()
     override suspend fun send(draft: Draft): Result<SendOutcome> =
-        Result.success(SendOutcome(inputId = listOf(1), state = InputState.Sent))
+        Result.success(SendOutcome(inputId = ByteKey.of(1), state = InputState.Sent))
     override suspend fun answer(ask: String, choice: Int, note: String?): ActOutcome? = ActOutcome.Done
     override suspend fun answerQuestions(ask: String, responses: List<QuestionResponse>): ActOutcome? = ActOutcome.Done
     override suspend fun replyInstead(ask: String, text: String, soFar: List<QuestionResponse>): ActOutcome? =
@@ -118,20 +120,20 @@ internal class ReviewChat : ChatSource {
     override suspend fun answerForm(ask: String, values: List<FormValue>): ActOutcome? = ActOutcome.Done
     override fun toggleRun(member: String) {}
     override fun toggleGroup(member: String) {}
-    override fun toggleTurn(turn: Long) {}
-    override suspend fun withdraw(inputId: List<Int>): ActOutcome? = ActOutcome.Done
-    override fun draftOf(inputId: List<Int>): Draft? = null
-    override suspend fun sendNow(inputId: List<Int>): ActOutcome? = ActOutcome.Done
-    override suspend fun resend(inputId: List<Int>): SendOutcome? = null
-    override fun discard(inputId: List<Int>) {}
+    override fun toggleTurn(turn: ULong) {}
+    override suspend fun withdraw(inputId: ByteKey): ActOutcome? = ActOutcome.Done
+    override fun draftOf(inputId: ByteKey): Draft? = null
+    override suspend fun sendNow(inputId: ByteKey): ActOutcome? = ActOutcome.Done
+    override suspend fun resend(inputId: ByteKey): SendOutcome? = null
+    override fun discard(inputId: ByteKey) {}
     override suspend fun interrupt(): ActOutcome? = ActOutcome.Done
     override suspend fun stopJob(key: String): ActOutcome? = ActOutcome.Done
     override suspend fun changeSetting(setting: SettingChange): ActOutcome? = ActOutcome.Done
     override suspend fun resume(draft: Draft): ActOutcome? = ActOutcome.Done
-    override suspend fun pageOlder(): PageOutcome? = PageOutcome.Arrived(0)
+    override suspend fun pageOlder(): PageOutcome? = PageOutcome.Arrived(0u)
     override suspend fun putBlob(data: ByteArray, name: String, mime: String): Result<BlobRef> =
         Result.failure(RuntimeFailure("no blobs"))
-    override fun blob(hash: List<Int>): ByteArray? = null
+    override fun blob(hash: ByteKey): ByteArray? = null
     override suspend fun openOverview(comparison: Comparison): Result<Overview> =
         Result.failure(RuntimeFailure("no overview"))
 }
@@ -141,19 +143,19 @@ internal object ReviewPages {
     const val SNAPSHOT = "5555555555555555555555555555555555555555"
     const val BASE = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 
-    fun header(snapshot: String = SNAPSHOT, view: ReviewView = ReviewView.All, drafts: Int = 0): ReviewHeader =
+    fun header(snapshot: String = SNAPSHOT, view: ReviewView = ReviewView.ALL, drafts: Int = 0): ReviewHeader =
         ReviewHeader(
             baseBranch = "main", baseCommit = BASE, snapshot = snapshot, view = view, comparedWith = BASE,
-            comparedBase = "", views = listOf(ReviewViewTab(view = ReviewView.All, files = 2)), rounds = 0,
-            files = 2, added = 3, removed = 1, drafts = drafts, sent = 0, discardDrafts = drafts > 0, startOver = true,
+            comparedBase = "", views = listOf(ReviewViewTab(view = ReviewView.ALL, files = 2u)), rounds = 0u,
+            files = 2u, added = 3u, removed = 1u, drafts = drafts.toUInt(), sent = 0u, discardDrafts = drafts > 0, startOver = true,
         )
 
     fun file(path: String): ReviewRow = ReviewRow(
         key = "file:$path",
         of = ReviewRowOf.File(
             ReviewFileHead(
-                path = path, status = FileStatus.Modified, added = 2, removed = 1, binary = false, language = "rust",
-                flags = emptyList(), folded = false, changedSinceLast = false, inChange = true, comments = 0,
+                path = path, status = FileStatus.MODIFIED, added = 2u, removed = 1u, binary = false, language = "rust",
+                flags = emptyList(), folded = false, changedSinceLast = false, inChange = true, comments = 0u,
                 outline = emptyList(), oldPath = null,
             ),
         ),
@@ -163,8 +165,8 @@ internal object ReviewPages {
         key = "line:$path:$number",
         of = ReviewRowOf.Line(
             ReviewCodeLine(
-                path = path, kind = LineKind.Added, text = "let x = $number;", runs = emptyList(),
-                commented = false, extra = false, newLine = number, oldLine = null,
+                path = path, kind = LineKind.ADDED, text = "let x = $number;", runs = emptyList(),
+                commented = false, extra = false, newLine = number.toUInt(), oldLine = null,
             ),
         ),
     )
@@ -178,7 +180,7 @@ internal object ReviewPages {
         header: ReviewHeader? = header(),
     ): ReviewPage = ReviewPage(banners = banners, rows = rows, toFetch = toFetch, opening = false, empty = null, header = header)
 
-    val anchor = ReviewAnchor(commit = SNAPSHOT, path = "src/lib.rs", start = 11, end = 12)
+    val anchor = ReviewAnchor(commit = SNAPSHOT, path = "src/lib.rs", start = 11u, end = 12u)
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -269,7 +271,7 @@ class ReviewSessionTest {
         chat.filesAnswer = ReviewOutcome.Unreachable
         session.apply(p.page(listOf(p.file("a.rs")), toFetch = listOf("a.rs")))
         session.latest?.join()
-        session.apply(p.page(listOf(p.file("a.rs")), toFetch = listOf("a.rs"), header = p.header(view = ReviewView.SinceLast)))
+        session.apply(p.page(listOf(p.file("a.rs")), toFetch = listOf("a.rs"), header = p.header(view = ReviewView.SINCE_LAST)))
         session.latest?.join()
         session.apply(
             p.page(listOf(p.file("a.rs")), toFetch = listOf("a.rs"), header = p.header(snapshot = "6666666666666666666666666666666666666666")),
@@ -330,7 +332,7 @@ class ReviewSessionTest {
     fun moreContextAsksForTheGapsLines() = runTest {
         val chat = ReviewChat()
         val session = session(chat)
-        val ask = ReviewContextAsk(path = "a.rs", commit = p.SNAPSHOT, start = 4, end = 24, definition = "fn open")
+        val ask = ReviewContextAsk(path = "a.rs", commit = p.SNAPSHOT, start = 4u, end = 24u, definition = "fn open")
         session.moreContext(ask)?.join()
         assertEquals(listOf(ask), chat.contexts)
     }
@@ -339,14 +341,14 @@ class ReviewSessionTest {
     fun choicesGoToTheRuntimeWhichDrawsThem() = runTest {
         val chat = ReviewChat()
         val session = session(chat)
-        session.show(ReviewView.SinceLast)
+        session.show(ReviewView.SINCE_LAST)
         session.toggleFile("Cargo.lock")
-        session.toggleComment(listOf(7))
+        session.toggleComment(ByteKey.of(7))
         assertEquals(
             listOf(
-                ReviewChoice.View(ReviewView.SinceLast),
+                ReviewChoice.View(ReviewView.SINCE_LAST),
                 ReviewChoice.ToggleFile("Cargo.lock"),
-                ReviewChoice.ToggleComment(listOf(7)),
+                ReviewChoice.ToggleComment(ByteKey.of(7)),
             ),
             chat.choices,
         )
@@ -455,15 +457,15 @@ class ReviewSessionTest {
     fun rewordingDeletingDiscardingAndStartingOverChangeTheReview() = runTest {
         val chat = ReviewChat()
         val session = session(chat)
-        assertNull("blank words change nothing", session.reword(listOf(1), "  "))
-        session.reword(listOf(1), " Sharper words. ")?.join()
-        session.delete(listOf(2))?.join()
+        assertNull("blank words change nothing", session.reword(ByteKey.of(1), "  "))
+        session.reword(ByteKey.of(1), " Sharper words. ")?.join()
+        session.delete(ByteKey.of(2))?.join()
         session.discardDrafts()?.join()
         session.startOver()?.join()
         assertEquals(
             listOf(
-                listOf(ReviewChange.Reword(id = listOf(1), text = "Sharper words.")),
-                listOf(ReviewChange.Delete(listOf(2))),
+                listOf(ReviewChange.Reword(id = ByteKey.of(1), text = "Sharper words.")),
+                listOf(ReviewChange.Delete(ByteKey.of(2))),
                 listOf(ReviewChange.DiscardDrafts),
                 listOf(ReviewChange.StartOver),
             ),
@@ -486,7 +488,7 @@ class ReviewSessionTest {
         assertFalse(session.state.value.canComment)
         assertNull(session.open())
         assertNull(session.discardDrafts())
-        session.show(ReviewView.All)
+        session.show(ReviewView.ALL)
         session.apply(p.page(listOf(p.file("a.rs")), toFetch = listOf("a.rs")))
         runCurrent()
         assertTrue(chat.choices.isEmpty())

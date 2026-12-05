@@ -1,7 +1,7 @@
 package sh.amux.words
 
-import sh.amux.values.DeleteWarning
-import sh.amux.values.WorkspaceGoes
+import sh.amux.uistate.DeleteWarning
+import sh.amux.uistate.WorkspaceGoes
 
 /**
  * What deleting an agent says goes with it, in the words the delete
@@ -47,9 +47,9 @@ object DeleteWords {
     fun lines(warning: DeleteWarning?): Lines? = when (warning) {
         null -> null
         is DeleteWarning.Goes -> Lines(
-            workspace = workspace(warning.value),
-            branch = branch(warning.value),
-            branchKept = branchKept(warning.value),
+            workspace = workspace(warning.v1),
+            branch = branch(warning.v1),
+            branchKept = branchKept(warning.v1),
             settled = true,
         )
         DeleteWarning.Checking -> Lines(
@@ -72,8 +72,8 @@ object DeleteWords {
      */
     fun workspace(goes: WorkspaceGoes): String {
         val uncommitted = goes.uncommitted ?: return "Its worktree is removed too."
-        val files = uncommitted.files
-        val counts = ChatWords.counts(added = uncommitted.added, removed = uncommitted.removed)
+        val files = uncommitted.files.toInt()
+        val counts = ChatWords.counts(added = uncommitted.added.toInt(), removed = uncommitted.removed.toInt())
         return when {
             files == 1 && counts.isNotEmpty() -> "Its worktree is removed too, with 1 uncommitted file ($counts)."
             files == 1 -> "Its worktree is removed too, with 1 uncommitted file."
@@ -89,7 +89,7 @@ object DeleteWords {
      */
     fun branch(goes: WorkspaceGoes): String? {
         val branch = goes.branch ?: return null
-        return when (val commits = goes.branchCommits) {
+        return when (val commits = goes.branchCommits?.toInt()) {
             0 -> "The branch $branch goes too, since nothing was committed to it."
             1 -> "The branch $branch keeps its 1 commit."
             null -> "The branch $branch stays if anything was committed to it."
@@ -101,7 +101,7 @@ object DeleteWords {
      * Whether the branch is kept: unless the host counted no commits of its
      * own, which is when it goes with the workspace.
      */
-    fun branchKept(goes: WorkspaceGoes): Boolean = goes.branchCommits != 0
+    fun branchKept(goes: WorkspaceGoes): Boolean = goes.branchCommits != 0u
 
     /**
      * A dialog's words under `"Delete name?"`: the chat and its subagents,
@@ -128,5 +128,5 @@ object DeleteWords {
      * consent keeps such a workspace on disk.
      */
     fun discards(warning: DeleteWarning?): Boolean =
-        warning is DeleteWarning.Goes && warning.value.uncommitted != null
+        warning is DeleteWarning.Goes && warning.v1.uncommitted != null
 }

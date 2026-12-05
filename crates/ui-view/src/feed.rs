@@ -26,8 +26,6 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::RangeInclusive;
 
-#[cfg(feature = "schema")]
-use schemars::JsonSchema;
 use serde::Serialize;
 use ui_state::{Entry, Held, HeldTurn, Key, SessionState, Unread, Work};
 use wire::TurnOutcome;
@@ -130,8 +128,7 @@ pub fn settle_fold(state: &SessionState, fold: &mut FoldState) -> Vec<u64> {
 }
 
 /// The rows a chat draws, in order: only rows that draw.
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, uniffi::Record)]
 pub struct Feed {
     pub rows: Vec<Row>,
 }
@@ -535,9 +532,9 @@ fn closing(state: &SessionState, turn: &HeldTurn) -> Option<TurnClosing> {
 
 /// One change to a feed's sequence: after the row `after` (None: at the
 /// top), the rows `removed` go and the rows `inserted` take their place.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct Splice {
+    #[uniffi(default = None)]
     pub after: Option<Key>,
     pub removed: Vec<Key>,
     pub inserted: Vec<Key>,
@@ -545,8 +542,7 @@ pub struct Splice {
 
 /// How one feed became another: the splices that turn its sequence of ids
 /// into the other's, top first, and the rows in both whose content moved.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct FeedChanges {
     pub splices: Vec<Splice>,
     pub changed: Vec<Key>,

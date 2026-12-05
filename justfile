@@ -394,7 +394,7 @@ fuzz-smoke *ARGS:
 # its reason. Needs the nightly's miri and rust-src components. The nightly
 # workflow runs it.
 miri *ARGS:
-    {{bounded}} 1500 {{nightly_cargo}} miri test --locked -p app-ffi "$@"
+    {{bounded}} 1500 {{nightly_cargo}} miri test --locked -p app-bridge "$@"
 
 # Run the tests that reach unsafe code and C under the pinned nightly's
 # AddressSanitizer (`just sanitize address`) or ThreadSanitizer (`just

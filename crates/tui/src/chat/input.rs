@@ -427,7 +427,7 @@ impl ChatView {
     ) -> Option<ChatEffect> {
         match (entry, control) {
             (QueueEntry::Queued(queued), 0) if queued.can_send_now => Some(ChatEffect::SendNow {
-                id: queued.input_id.clone(),
+                id: queued.input_id.0.clone(),
             }),
             (QueueEntry::Queued(queued), 1) if queued.can_withdraw => {
                 withdraw_effect(state, &queued.input_id)

@@ -2,7 +2,7 @@ package sh.amux.features
 
 import androidx.compose.ui.graphics.Color
 import sh.amux.design.AmuxColors
-import sh.amux.values.TokenKind
+import sh.amux.uiview.TokenKind
 
 /**
  * The colour a kind of code token is drawn in: names and punctuation in the
@@ -13,13 +13,13 @@ import sh.amux.values.TokenKind
  * view, and the screens that draw code are what pair the two.
  */
 internal fun AmuxColors.ink(kind: TokenKind): Color = when (kind) {
-    TokenKind.Plain -> ink
-    TokenKind.Keyword -> syntax.keyword
-    TokenKind.String -> syntax.string
-    TokenKind.Number -> syntax.number
-    TokenKind.Type -> syntax.type
-    TokenKind.Function -> syntax.function
-    TokenKind.Comment -> syntax.comment
-    TokenKind.Inserted -> added
-    TokenKind.Deleted -> removed
+    TokenKind.PLAIN -> ink
+    TokenKind.KEYWORD -> syntax.keyword
+    TokenKind.STRING -> syntax.string
+    TokenKind.NUMBER -> syntax.number
+    TokenKind.TYPE -> syntax.type
+    TokenKind.FUNCTION -> syntax.function
+    TokenKind.COMMENT -> syntax.comment
+    TokenKind.INSERTED -> added
+    TokenKind.DELETED -> removed
 }

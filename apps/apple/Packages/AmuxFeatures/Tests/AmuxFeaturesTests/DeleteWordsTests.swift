@@ -21,18 +21,38 @@ final class DeleteWordsTests: XCTestCase {
     private func row(descendants: UInt32 = 0) -> FleetRow {
         FleetRow(
             card: FleetCard(
-                agent: AgentKey(host: machine, agent: UUID()), name: "fix-scroll", handle: "fix-scroll",
-                kind: .claude, provider: "claude", providerName: "Claude", attention: .exited, state: .settled, cwd: "~/src/amux", phaseSinceMs: 0,
-                host: "Studio.local", hostReach: .online(.direct), children: 0,
-                familyAttention: .exited, members: 1, descendants: descendants, backgroundJobs: 0, closeHeld: false,
-                filing: .closed, topLevel: true, native: false, branch: "fix-scroll", exitCause: .ended,
-                repository: nil),
+                agent: AgentKey(host: machine, agent: UUID()),
+                name: "fix-scroll",
+                handle: "fix-scroll",
+                kind: .claude,
+                provider: "claude",
+                providerName: "Claude",
+                attention: .exited,
+                state: .settled,
+                exitCause: .ended,
+                branch: "fix-scroll",
+                cwd: "~/src/amux",
+                repository: nil,
+                phaseSinceMs: 0,
+                host: "Studio.local",
+                hostReach: .online(.direct),
+                children: 0,
+                familyAttention: .exited,
+                members: 1,
+                descendants: descendants,
+                backgroundJobs: 0,
+                closeHeld: false,
+                filing: .closed,
+                topLevel: true,
+                native: false),
             depth: 0, expanded: false, secondLine: .blank, loud: nil)
     }
 
     private let dirty = WorkspaceGoes(
-        branch: "fix-scroll", branchCommits: nil, uncommitted: ChangeTotals(files: 3, added: 42, removed: 7))
-    private let clean = WorkspaceGoes(branch: "fix-scroll", branchCommits: nil, uncommitted: nil)
+        uncommitted: ChangeTotals(files: 3, added: 42, removed: 7),
+        branch: "fix-scroll",
+        branchCommits: nil)
+    private let clean = WorkspaceGoes(uncommitted: nil, branch: "fix-scroll", branchCommits: nil)
 
     /// The home's dialog once the host has said what goes.
     private func answered(_ row: FleetRow, _ answer: DeleteWarning?) -> Confirming {
@@ -62,7 +82,7 @@ final class DeleteWordsTests: XCTestCase {
     /// not count them, the words are true either way.
     func testTheBranchLineSaysWhatTheHostCounted() {
         let counted = { (commits: UInt32?) in
-            WorkspaceGoes(branch: "fix-scroll", branchCommits: commits, uncommitted: nil)
+            WorkspaceGoes(uncommitted: nil, branch: "fix-scroll", branchCommits: commits)
         }
         XCTAssertEqual(
             DeleteWords.branch(counted(0)), "The branch fix-scroll goes too, since nothing was committed to it.")
@@ -77,9 +97,9 @@ final class DeleteWordsTests: XCTestCase {
     }
 
     func testOneUncommittedFileIsSingular() {
-        let one = WorkspaceGoes(branch: nil, branchCommits: nil, uncommitted: ChangeTotals(files: 1, added: 0, removed: 4))
+        let one = WorkspaceGoes(uncommitted: ChangeTotals(files: 1, added: 0, removed: 4), branch: nil, branchCommits: nil)
         XCTAssertEqual(DeleteWords.workspace(one), "Its worktree is removed too, with 1 uncommitted file (\u{2212}4).")
-        let uncounted = WorkspaceGoes(branch: nil, branchCommits: nil, uncommitted: ChangeTotals(files: 2, added: 0, removed: 0))
+        let uncounted = WorkspaceGoes(uncommitted: ChangeTotals(files: 2, added: 0, removed: 0), branch: nil, branchCommits: nil)
         XCTAssertEqual(DeleteWords.workspace(uncounted), "Its worktree is removed too, with 2 uncommitted files.")
     }
 
@@ -92,7 +112,7 @@ final class DeleteWordsTests: XCTestCase {
     }
 
     func testADetachedHeadNamesNoBranch() {
-        let unbranched = WorkspaceGoes(branch: nil, branchCommits: nil, uncommitted: ChangeTotals(files: 3, added: 42, removed: 7))
+        let unbranched = WorkspaceGoes(uncommitted: ChangeTotals(files: 3, added: 42, removed: 7), branch: nil, branchCommits: nil)
         XCTAssertNil(DeleteWords.branch(unbranched))
         XCTAssertEqual(
             answered(row(), .goes(unbranched)).message,

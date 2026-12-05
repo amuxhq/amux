@@ -17,10 +17,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import sh.amux.design.AmuxColors
-import sh.amux.values.CodeRun
-import sh.amux.values.HighlightedCode
-import sh.amux.values.PatchHunk
-import sh.amux.values.TokenKind
+import sh.amux.uiview.CodeRun
+import sh.amux.uiview.HighlightedCode
+import sh.amux.uiview.PatchHunk
+import sh.amux.uiview.TokenKind
 import kotlin.coroutines.coroutineContext
 
 /**
@@ -162,24 +162,24 @@ private typealias Request = CodeHighlighting.Request
 internal fun codeLines(text: String): List<String> = text.split('\n')
 
 /** 31-bit FNV-1a hash of a line's UTF-8 bytes, matching `ui_view::line_hash`. */
-internal fun lineHash(line: String): Int {
-    var h = 0x811c9dc5.toInt()
+internal fun lineHash(line: String): UInt {
+    var h = 0x811c9dc5u
     for (b in line.encodeToByteArray()) {
-        h = (h xor (b.toInt() and 0xff)) * 0x01000193
+        h = (h xor (b.toUInt() and 0xffu)) * 0x01000193u
     }
-    return h and 0x7fffffff
+    return h and 0x7fffffffu
 }
 
-internal fun tokenKindFromTag(tag: Int): TokenKind = when (tag) {
-    1 -> TokenKind.Keyword
-    2 -> TokenKind.String
-    3 -> TokenKind.Number
-    4 -> TokenKind.Type
-    5 -> TokenKind.Function
-    6 -> TokenKind.Comment
-    7 -> TokenKind.Inserted
-    8 -> TokenKind.Deleted
-    else -> TokenKind.Plain
+internal fun tokenKindFromTag(tag: UInt): TokenKind = when (tag) {
+    1u -> TokenKind.KEYWORD
+    2u -> TokenKind.STRING
+    3u -> TokenKind.NUMBER
+    4u -> TokenKind.TYPE
+    5u -> TokenKind.FUNCTION
+    6u -> TokenKind.COMMENT
+    7u -> TokenKind.INSERTED
+    8u -> TokenKind.DELETED
+    else -> TokenKind.PLAIN
 }
 
 /**
@@ -200,25 +200,25 @@ internal fun HighlightedCode?.runsFor(lines: List<String>): List<List<CodeRun>> 
     var cursor = 0
     var i = 0
     while (i + 2 < spans.size) {
-        val start = spans[i]
-        val end = spans[i + 1]
+        val start = spans[i].toInt()
+        val end = spans[i + 1].toInt()
         val kind = tokenKindFromTag(spans[i + 2])
         i += 3
         if (start < cursor || end <= start || end > total) continue
         if (start > cursor) {
-            out.add(CodeRun(text = bytes.decodeToString(cursor, start), kind = TokenKind.Plain))
+            out.add(CodeRun(text = bytes.decodeToString(cursor, start), kind = TokenKind.PLAIN))
         }
         out.add(CodeRun(text = bytes.decodeToString(start, end), kind = kind))
         cursor = end
     }
     if (cursor < total) {
-        out.add(CodeRun(text = bytes.decodeToString(cursor, total), kind = TokenKind.Plain))
+        out.add(CodeRun(text = bytes.decodeToString(cursor, total), kind = TokenKind.PLAIN))
     }
     out
 }
 
 private fun plainRuns(line: String): List<CodeRun> =
-    if (line.isEmpty()) emptyList() else listOf(CodeRun(text = line, kind = TokenKind.Plain))
+    if (line.isEmpty()) emptyList() else listOf(CodeRun(text = line, kind = TokenKind.PLAIN))
 
 /** Runs as text, each in its kind's colour from this app's palette. */
 internal fun AmuxColors.codeText(runs: List<CodeRun>): AnnotatedString = buildAnnotatedString {
@@ -236,7 +236,7 @@ internal fun AmuxColors.codeText(lines: List<List<CodeRun>>, separator: String =
 
 private fun AnnotatedString.Builder.appendRuns(runs: List<CodeRun>, colors: AmuxColors) {
     for (run in runs) {
-        if (run.kind == TokenKind.Plain) {
+        if (run.kind == TokenKind.PLAIN) {
             append(run.text)
         } else {
             withStyle(SpanStyle(color = colors.ink(run.kind))) { append(run.text) }

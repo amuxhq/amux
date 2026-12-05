@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.wire.ByteKey
+
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -25,9 +27,9 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import sh.amux.values.TurnLine
-import sh.amux.values.TurnClosing
-import sh.amux.values.TurnEnding
+import sh.amux.uiview.TurnLine
+import sh.amux.uiview.TurnClosing
+import sh.amux.uiview.TurnEnding
 import androidx.compose.ui.test.assert
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -39,39 +41,39 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
-import sh.amux.values.AgentKey
-import sh.amux.values.AnswerView
-import sh.amux.values.AskRow
-import sh.amux.values.AttachmentView
-import sh.amux.values.BlobRef
-import sh.amux.values.BoundaryKind
-import sh.amux.values.CallPhase
-import sh.amux.values.ChildAction
-import sh.amux.values.Decision
-import sh.amux.values.DecisionView
-import sh.amux.values.EnvelopeKind
-import sh.amux.values.ExploreVerb
-import sh.amux.values.FileChangeView
-import sh.amux.values.FileRow
-import sh.amux.values.Granted
-import sh.amux.values.GroupState
-import sh.amux.values.Kind
-import sh.amux.values.OpenedAgent
-import sh.amux.values.PermissionGrant
-import sh.amux.values.PhaseView
-import sh.amux.values.Placement
-import sh.amux.values.PlanVerdict
-import sh.amux.values.QuestionView
-import sh.amux.values.Resolution
-import sh.amux.values.ReviewStatus
-import sh.amux.values.Row
-import sh.amux.values.RowKind
-import sh.amux.values.Run
-import sh.amux.values.RunCounts
-import sh.amux.values.Segment
-import sh.amux.values.SendState
-import sh.amux.values.SubagentGroup
-import sh.amux.values.ProsePart
+import sh.amux.uistate.AgentKey
+import sh.amux.uiview.AnswerView
+import sh.amux.uiview.AskRow
+import sh.amux.uiview.AttachmentView
+import sh.amux.wire.BlobRef
+import sh.amux.wire.BoundaryKind
+import sh.amux.uiview.CallPhase
+import sh.amux.uiview.ChildAction
+import sh.amux.uiview.Decision
+import sh.amux.uiview.DecisionView
+import sh.amux.wire.EnvelopeKind
+import sh.amux.uiview.ExploreVerb
+import sh.amux.uiview.FileChangeView
+import sh.amux.uiview.FileRow
+import sh.amux.uiview.Granted
+import sh.amux.uiview.GroupState
+import sh.amux.wire.Kind
+import sh.amux.uiview.OpenedAgent
+import sh.amux.uiview.PermissionGrant
+import sh.amux.uistate.PhaseView
+import sh.amux.uiview.Placement
+import sh.amux.uiview.PlanVerdict
+import sh.amux.uiview.QuestionView
+import sh.amux.uiview.Resolution
+import sh.amux.wire.ReviewStatus
+import sh.amux.uiview.Row
+import sh.amux.uiview.RowKind
+import sh.amux.uiview.Run
+import sh.amux.uiview.RunCounts
+import sh.amux.uiview.Segment
+import sh.amux.wire.SendState
+import sh.amux.uiview.SubagentGroup
+import sh.amux.uiview.ProsePart
 import sh.amux.testsupport.plainMarkdown
 import sh.amux.testsupport.OptionView
 import sh.amux.testsupport.QuestionView
@@ -92,11 +94,11 @@ class ChatRowsTest {
         attention: Boolean = false,
         decision: Decision? = null,
         group: SubagentGroup? = null,
-        opens: List<Int>? = null,
+        opens: ByteKey? = null,
         run: Run? = null,
     ): Row = Row(
         id = id,
-        order = 1L,
+        order = 1uL,
         atMs = 1_750_000_000_000L,
         kind = kind,
         placement = Placement.Own,
@@ -109,7 +111,7 @@ class ChatRowsTest {
 
     @Test
     fun rendersPromptWithAttachmentAndSteeredTag() {
-        val fileBlob = BlobRef(hash = listOf(1, 2, 3), name = "spec.md", mime = "text/markdown", size = 4_096L)
+        val fileBlob = BlobRef(hash = ByteKey.of(1, 2, 3), name = "spec.md", mime = "text/markdown", size = 4_096uL)
         val openedAttachments = mutableListOf<AttachmentView>()
         val promptRow = makeRow(
             id = "p1",
@@ -177,30 +179,30 @@ class ChatRowsTest {
     fun rendersFoldedAndExpandedExploreRunAndUnresolvedFailure() {
         val toggledRuns = mutableListOf<String>()
         val counts = RunCounts(
-            commands = 1,
-            edits = 0,
-            reads = 3,
-            searches = 0,
-            lists = 0,
-            fetches = 0,
-            subagents = 0,
-            other = 0,
-            denied = 0,
+            commands = 1u,
+            edits = 0u,
+            reads = 3u,
+            searches = 0u,
+            lists = 0u,
+            fetches = 0u,
+            subagents = 0u,
+            other = 0u,
+            denied = 0u,
         )
         val foldedRun = Run(
             last = "e4",
-            steps = 4,
+            steps = 4u,
             live = false,
             openBelow = false,
             gapBelow = false,
-            recent = 0,
+            recent = 0u,
         )
         val exploreFailure = makeRow(
             id = "e4",
             kind = RowKind.Explore(
-                verb = ExploreVerb.Read,
+                verb = ExploreVerb.READ,
                 subject = "src/main.rs",
-                state = CallPhase.Failed,
+                state = CallPhase.FAILED,
                 result = "permission denied",
             ),
             run = foldedRun,
@@ -228,15 +230,15 @@ class ChatRowsTest {
             kind = RowKind.Command(
                 command = "cargo test -p store",
                 description = "Run store unit tests",
-                state = CallPhase.Failed,
+                state = CallPhase.FAILED,
                 outputTrimmed = true,
                 outputTail = listOf("summary: 1 failed"),
-                outputLines = 15,
+                outputLines = 15u,
                 durationMs = 4_200L,
                 exitCode = 101,
             ),
             decision = Decision(
-                outcome = DecisionView.Allowed,
+                outcome = DecisionView.ALLOWED,
                 granted = PermissionGrant.Session,
             ),
         )
@@ -262,11 +264,11 @@ class ChatRowsTest {
 
     @Test
     fun rendersFileChangeRowsListedOnly() {
-        val edited = FileRow(path = "src/lib.rs", change = FileChangeView.Edited, added = 14, removed = 3)
-        val created = FileRow(path = "src/new.rs", change = FileChangeView.Created(lines = 42), added = 42, removed = 0)
+        val edited = FileRow(path = "src/lib.rs", change = FileChangeView.Edited, added = 14u, removed = 3u)
+        val created = FileRow(path = "src/new.rs", change = FileChangeView.Created(lines = 42u), added = 42u, removed = 0u)
         val row = makeRow(
             id = "fc1",
-            kind = RowKind.FileChange(files = listOf(edited, created), state = CallPhase.Succeeded),
+            kind = RowKind.FileChange(files = listOf(edited, created), state = CallPhase.SUCCEEDED),
         )
 
         composeRule.setContent {
@@ -290,14 +292,14 @@ class ChatRowsTest {
         val expandedRows = mutableListOf<String>()
         val toggledGroups = mutableListOf<String>()
 
-        val agentBytes = listOf(9, 8, 7)
-        val agentKey = AgentKey(host = listOf(1, 2), agent = agentBytes)
+        val agentBytes = ByteKey.of(9, 8, 7)
+        val agentKey = AgentKey(host = ByteKey.of(1, 2), agent = agentBytes)
         val opened = OpenedAgent(
             agent = agentKey,
             name = "audit-pass",
-            kind = Kind.Claude,
+            kind = Kind.CLAUDE,
             phase = PhaseView.NeedsYou,
-            standing = sh.amux.values.AgentStanding.NeedsYou,
+            standing = sh.amux.uiview.AgentStanding.NEEDS_YOU,
         )
 
         val subagentRow = makeRow(
@@ -306,7 +308,7 @@ class ChatRowsTest {
                 description = "Audit error handling",
                 continued = false,
                 background = false,
-                state = CallPhase.Succeeded,
+                state = CallPhase.SUCCEEDED,
                 answer = "Found two unchecked unwraps.",
                 durationMs = 15_000L,
             ),
@@ -319,32 +321,33 @@ class ChatRowsTest {
                 description = "Subagent A",
                 continued = false,
                 background = false,
-                state = CallPhase.Running,
+                state = CallPhase.RUNNING,
                 answer = "",
+                durationMs = null,
             ),
             group = SubagentGroup(
                 first = "sub-group-1",
-                agents = listOf(listOf(1), listOf(2), listOf(3), listOf(4)),
+                agents = listOf(ByteKey.of(1), ByteKey.of(2), ByteKey.of(3), ByteKey.of(4)),
                 open = false,
             ),
         )
         val groupState = GroupState(
-            agents = 4,
-            running = 2,
-            needsYou = 1,
-            idle = 0,
-            finished = 1,
-            ended = 0,
-            failed = 0,
-            unknown = 0,
-            summary = sh.amux.values.SubagentGroupSummary(
-                total = 4,
+            agents = 4u,
+            running = 2u,
+            needsYou = 1u,
+            idle = 0u,
+            finished = 1u,
+            ended = 0u,
+            failed = 0u,
+            unknown = 0u,
+            summary = sh.amux.uiview.SubagentGroupSummary(
+                total = 4u,
                 parts = listOf(
-                    sh.amux.values.StandingCount(sh.amux.values.AgentStanding.Running, 2),
-                    sh.amux.values.StandingCount(sh.amux.values.AgentStanding.NeedsYou, 1),
-                    sh.amux.values.StandingCount(sh.amux.values.AgentStanding.Done, 1),
+                    sh.amux.uiview.StandingCount(sh.amux.uiview.AgentStanding.RUNNING, 2u),
+                    sh.amux.uiview.StandingCount(sh.amux.uiview.AgentStanding.NEEDS_YOU, 1u),
+                    sh.amux.uiview.StandingCount(sh.amux.uiview.AgentStanding.DONE, 1u),
                 ),
-                standing = sh.amux.values.AgentStanding.NeedsYou,
+                standing = sh.amux.uiview.AgentStanding.NEEDS_YOU,
             ),
         )
 
@@ -391,7 +394,7 @@ class ChatRowsTest {
                 kind = RowKind.Ask(
                     AskRow.Plan(
                         body = MarkdownFixtures.parsed("1. Split the read path.\n2. Run the spec suite."),
-                        verdict = PlanVerdict.Open,
+                        verdict = PlanVerdict.OPEN,
                         mode = "",
                         modeName = "",
                         writing = false,
@@ -417,8 +420,9 @@ class ChatRowsTest {
                         answers = listOf(
                             AnswerView(picked = listOf("SQLite"), hidden = false, skipped = false, note = null),
                         ),
-                        skipped = 0,
-                        resolution = Resolution.Answered,
+                        skipped = 0u,
+                        resolution = Resolution.ANSWERED,
+                        reply = null,
                     ),
                 ),
             ),
@@ -446,16 +450,16 @@ class ChatRowsTest {
 
     @Test
     fun rendersAgentMessageAskRowsErrorCompactionTurnLineAndUnrecognized() {
-        val openedImages = mutableListOf<Pair<List<Int>, String>>()
+        val openedImages = mutableListOf<Pair<ByteKey, String>>()
         val rows = listOf(
             makeRow(
                 id = "am1",
                 kind = RowKind.AgentMessage(
                     from = "worker-1",
-                    kind = EnvelopeKind.Finished,
+                    kind = EnvelopeKind.FINISHED,
                     text = listOf(ProsePart.Text(plainMarkdown("Completed migration."))),
                     to = "",
-                    sent = SendState.Sent,
+                    sent = SendState.SENT,
                     rejection = "",
                 ),
             ),
@@ -481,8 +485,9 @@ class ChatRowsTest {
                                 note = "Keep bundled",
                             ),
                         ),
-                        skipped = 0,
-                        resolution = Resolution.Answered,
+                        skipped = 0u,
+                        resolution = Resolution.ANSWERED,
+                        reply = null,
                     ),
                 ),
             ),
@@ -495,7 +500,7 @@ class ChatRowsTest {
                         write = listOf("target/"),
                         network = false,
                         hosts = emptyList(),
-                        resolution = Resolution.Answered,
+                        resolution = Resolution.ANSWERED,
                         granted = Granted(read = emptyList(), write = listOf("target/"), network = false, forSession = false),
                     ),
                 ),
@@ -505,7 +510,7 @@ class ChatRowsTest {
                 kind = RowKind.Error(
                     errorKind = "Rate limit",
                     message = "Quota exhausted for this window.",
-                    attempts = 3,
+                    attempts = 3u,
                     gaveUp = true,
                 ),
                 attention = true,
@@ -515,16 +520,16 @@ class ChatRowsTest {
                 kind = RowKind.Compaction(
                     automatic = true,
                     idle = false,
-                    tokensBefore = 148_000L,
-                    tokensAfter = 22_000L,
+                    tokensBefore = 148_000uL,
+                    tokensAfter = 22_000uL,
                 ),
             ),
             makeRow(
                 id = "te1",
                 kind = RowKind.TurnLine(
                     TurnLine(
-                        turn = 3L,
-                        outcome = TurnEnding.Completed,
+                        turn = 3uL,
+                        outcome = TurnEnding.COMPLETED,
                         open = false,
                         loading = false,
                         unreachable = false,
@@ -542,7 +547,7 @@ class ChatRowsTest {
                 kind = RowKind.Image(
                     path = "diagram.png",
                     generated = true,
-                    image = BlobRef(hash = listOf(7, 7), name = "diagram.png", mime = "image/png", size = 1024L),
+                    image = BlobRef(hash = ByteKey.of(7, 7), name = "diagram.png", mime = "image/png", size = 1024uL),
                 ),
             ),
             makeRow(
@@ -551,25 +556,25 @@ class ChatRowsTest {
                     server = "github",
                     tool = "create_issue",
                     fact = "#42",
-                    state = CallPhase.Succeeded,
+                    state = CallPhase.SUCCEEDED,
                     result = "created",
                 ),
             ),
             makeRow(
                 id = "child1",
                 kind = RowKind.Child(
-                    action = ChildAction.Start,
+                    action = ChildAction.START,
                     name = "payment-tests",
                     host = "build",
                     kind = "Codex",
-                    state = CallPhase.Succeeded,
+                    state = CallPhase.SUCCEEDED,
                     result = "",
                 ),
             ),
             makeRow(
                 id = "ar1",
                 kind = RowKind.AutoReview(
-                    status = ReviewStatus.Approved,
+                    status = ReviewStatus.APPROVED,
                     statusWord = "approved",
                     risk = "low",
                     rationale = "Safe refactor",
@@ -578,7 +583,7 @@ class ChatRowsTest {
             ),
             makeRow(
                 id = "bnd1",
-                kind = RowKind.Boundary(kind = BoundaryKind.Cleared, cause = ""),
+                kind = RowKind.Boundary(kind = BoundaryKind.CLEARED, cause = ""),
             ),
         )
 
@@ -612,7 +617,7 @@ class ChatRowsTest {
         composeRule.onNodeWithText("Cleared").assertIsDisplayed()
 
         composeRule.onNodeWithTag(ChatRowTags.IMAGE_THUMBNAIL).performClick()
-        assertEquals(listOf(listOf(7, 7) to "diagram.png"), openedImages)
+        assertEquals(listOf(ByteKey.of(7, 7) to "diagram.png"), openedImages)
     }
 
     @Test
@@ -622,8 +627,8 @@ class ChatRowsTest {
             id = "turn-line:4",
             kind = RowKind.TurnLine(
                 TurnLine(
-                    turn = 4L,
-                    outcome = TurnEnding.Failed,
+                    turn = 4uL,
+                    outcome = TurnEnding.FAILED,
                     open = open,
                     loading = false,
                     unreachable = unreachable,
@@ -661,7 +666,7 @@ class ChatRowsTest {
         fun earlier(open: Boolean = false, loading: Boolean = false, unreachable: Boolean = false, failed: Boolean = false) =
             makeRow(
                 id = "earlier-work:6",
-                kind = RowKind.EarlierWork(turn = 6L, open = open, loading = loading, unreachable = unreachable, failed = failed),
+                kind = RowKind.EarlierWork(turn = 6uL, open = open, loading = loading, unreachable = unreachable, failed = failed),
             )
         var row by mutableStateOf(earlier())
         composeRule.setContent {
@@ -698,8 +703,9 @@ class ChatRowsTest {
             id = "task-1",
             kind = RowKind.Task(
                 description = "Run the nightly build\nwith every suite",
-                state = CallPhase.Succeeded,
+                state = CallPhase.SUCCEEDED,
                 result = "all 214 tests passed",
+                exitCode = null,
             ),
         )
         composeRule.setContent {
@@ -721,7 +727,7 @@ class ChatRowsTest {
     fun aBackgroundTasksEndWithNothingSaidNeitherOpensNorSaysItCould() {
         val row = makeRow(
             id = "task-2",
-            kind = RowKind.Task(description = "Run the nightly build", state = CallPhase.Succeeded, result = ""),
+            kind = RowKind.Task(description = "Run the nightly build", state = CallPhase.SUCCEEDED, result = "", exitCode = null),
         )
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
@@ -736,14 +742,14 @@ class ChatRowsTest {
     @Test
     fun aRunsLineLeadsWithItsGlyphAndTrailsItsDisclosure() {
         val counts = RunCounts(
-            commands = 0, edits = 0, reads = 5, searches = 0, lists = 0, fetches = 0, subagents = 0,
-            other = 0, denied = 0,
+            commands = 0u, edits = 0u, reads = 5u, searches = 0u, lists = 0u, fetches = 0u, subagents = 0u,
+            other = 0u, denied = 0u,
         )
-        val run = Run(last = "r5", steps = 5, live = false, openBelow = false, gapBelow = false, recent = 0)
+        val run = Run(last = "r5", steps = 5u, live = false, openBelow = false, gapBelow = false, recent = 0u)
         val row = makeRow(
             id = "r5",
             kind = RowKind.Explore(
-                verb = ExploreVerb.Read, subject = "crates/store/README.md", state = CallPhase.Succeeded, result = "",
+                verb = ExploreVerb.READ, subject = "crates/store/README.md", state = CallPhase.SUCCEEDED, result = "",
             ),
             run = run,
         ).copy(placement = Placement.Folded(counts = counts, clauses = emptyList(), kept = false))
@@ -775,7 +781,7 @@ class ChatRowsTest {
         val toggled = mutableListOf<String>()
         val row = makeRow(
             id = "task-3",
-            kind = RowKind.Task(description = "Run the nightly build", state = CallPhase.Succeeded, result = "done"),
+            kind = RowKind.Task(description = "Run the nightly build", state = CallPhase.SUCCEEDED, result = "done", exitCode = null),
         )
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
@@ -829,9 +835,9 @@ class ChatRowsTest {
         val childStep = makeRow(
             id = "legacy-child",
             kind = RowKind.Explore(
-                verb = ExploreVerb.Read,
+                verb = ExploreVerb.READ,
                 subject = "src/lib.rs",
-                state = CallPhase.Succeeded,
+                state = CallPhase.SUCCEEDED,
                 result = "",
             ),
         )
@@ -842,7 +848,7 @@ class ChatRowsTest {
                     server = "deploy",
                     message = "Release settings",
                     fields = listOf("version", "dry_run"),
-                    resolution = Resolution.Answered,
+                    resolution = Resolution.ANSWERED,
                 ),
             ),
         )

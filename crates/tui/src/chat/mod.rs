@@ -626,12 +626,12 @@ impl ChatView {
             }
             entries.push(match prompt.underway {
                 ui_view::Underway::Sending { waiting } => QueueEntry::Sending {
-                    input_id: prompt.input_id,
+                    input_id: prompt.input_id.0,
                     text: rows::segments_of(&prompt.text),
                     waiting: waiting.then(|| host.to_owned()),
                 },
                 ui_view::Underway::MayNotHaveArrived => QueueEntry::Unconfirmed {
-                    input_id: prompt.input_id,
+                    input_id: prompt.input_id.0,
                     text: rows::segments_of(&prompt.text),
                 },
             });
@@ -645,7 +645,7 @@ impl ChatView {
     /// box's edge.
     fn note_sent(&mut self, state: &SessionState, now_ms: i64) {
         for refused in ui_view::refused_prompts(state) {
-            if !self.rejected_seen.insert(refused.input_id.clone()) {
+            if !self.rejected_seen.insert(refused.input_id.0.clone()) {
                 continue;
             }
             if let Some(InputWhat::Prompt { text, attachments }) = state

@@ -104,9 +104,16 @@ private final class FakeChat: ChatSource, @unchecked Sendable {
         (sentFrame, sentCard, sentFacts, sentOffered) = (current, card, facts, offered)
         sentAgents = agents
         return ChatDelta(
-            chat: 0, rows: handsOverRows ? ordered : [], agents: agents, ask: AskMoved(card: card), frame: current,
-            keptDraft: nil,
-            keys: .reload(sentKeys), overview: facts, review: nil, settings: offered)
+            chat: 0,
+            keys: .reload(sentKeys),
+            rows: handsOverRows ? ordered : [],
+            frame: current,
+            ask: AskMoved(card: card),
+            overview: facts,
+            settings: offered,
+            agents: agents,
+            review: nil,
+            keptDraft: nil)
     }
 
     /// What moved since the last delta, or nil when nothing did.
@@ -143,8 +150,16 @@ private final class FakeChat: ChatSource, @unchecked Sendable {
             || settings != nil || agents != nil || review != nil
         else { return nil }
         return ChatDelta(
-            chat: 0, rows: rows, agents: agents, ask: ask, frame: frame, keptDraft: nil, keys: keys, overview: overview,
-            review: review, settings: settings)
+            chat: 0,
+            keys: keys,
+            rows: rows,
+            frame: frame,
+            ask: ask,
+            overview: overview,
+            settings: settings,
+            agents: agents,
+            review: review,
+            keptDraft: nil)
     }
 
     /// Hands the model what moved since the last delta, if anything did.
@@ -175,7 +190,7 @@ private final class FakeChat: ChatSource, @unchecked Sendable {
             while let id = old.first, !inAfter.contains(id) { removed.append(old.removeFirst()) }
             while let id = new.first, !inBefore.contains(id) { inserted.append(new.removeFirst()) }
             if !removed.isEmpty || !inserted.isEmpty {
-                splices.append(Splice(removed: removed, inserted: inserted, after: anchor))
+                splices.append(Splice(after: anchor, removed: removed, inserted: inserted))
             }
             guard let id = new.first, old.first == id else { break }
             anchor = id
@@ -375,7 +390,7 @@ private final class FakeChat: ChatSource, @unchecked Sendable {
 
     func openOverview(_ comparison: Comparison) async -> Result<Overview, RuntimeFailure> {
         listings.append(comparison)
-        var overview = facts ?? Overview(jobs: [], failedServers: [], changes: nil, tasks: nil, usageNearLimit: nil)
+        var overview = facts ?? Overview(tasks: nil, jobs: [], failedServers: [], usageNearLimit: nil, changes: nil)
         overview.changes = files
         facts = overview
         return .success(overview)
@@ -386,10 +401,17 @@ private final class FakeChat: ChatSource, @unchecked Sendable {
 /// folded away under its group's first call until the group opens.
 private func call(_ id: String, _ order: UInt64, opens agent: UInt8, group: SubagentGroup? = nil) -> Row {
     Row(
-        id: id, order: order, atMs: 0,
+        id: id,
+        order: order,
+        atMs: 0,
         kind: .subagent(description: "Survey \(id)", continued: false, background: false, state: .succeeded, answer: "", durationMs: nil),
-        placement: .own, attention: false, closing: nil, decision: nil,
-        group: group, opens: [agent], run: nil)
+        run: nil,
+        placement: .own,
+        decision: nil,
+        attention: false,
+        opens: [agent],
+        group: group,
+        closing: nil)
 }
 
 /// The fleet's word on each agent, by its id on host 1.
@@ -413,20 +435,40 @@ private func agents(_ standing: [(UInt8, PhaseView)]) -> ChatAgents {
 
 private func row(_ id: String, _ order: UInt64, _ text: String = "", run: Run? = nil) -> Row {
     Row(
-        id: id, order: order, atMs: 0,
+        id: id,
+        order: order,
+        atMs: 0,
         kind: .prose(text: [.text(Markdown(words: text.isEmpty ? id : text))], streaming: false, workingNote: false),
-        placement: .own, attention: false, closing: nil, decision: nil, group: nil, opens: nil, run: run)
+        run: run,
+        placement: .own,
+        decision: nil,
+        attention: false,
+        opens: nil,
+        group: nil,
+        closing: nil)
 }
 
 /// A finished turn's line, as the feed draws it.
 private func line(_ turn: UInt64, open: Bool) -> Row {
     Row(
-        id: "turn-line:\(turn)", order: 1, atMs: 0,
+        id: "turn-line:\(turn)",
+        order: 1,
+        atMs: 0,
         kind: .turnLine(TurnLine(
-            turn: turn, outcome: .completed, open: open, loading: false, unreachable: false,
-            failed: false, durationMs: 91_000)),
-        placement: .own, attention: false, closing: nil, decision: nil, group: nil, opens: nil,
-        run: nil)
+            turn: turn,
+            durationMs: 91_000,
+            outcome: .completed,
+            open: open,
+            loading: false,
+            unreachable: false,
+            failed: false)),
+        run: nil,
+        placement: .own,
+        decision: nil,
+        attention: false,
+        opens: nil,
+        group: nil,
+        closing: nil)
 }
 
 private func frame(
@@ -434,14 +476,29 @@ private func frame(
     phase: PhaseView = .idle, reviewChip: ReviewChip? = nil
 ) -> ChatFrame {
     ChatFrame(
-        agent: AgentKey(host: [1], agent: [2]), name: "a",
+        agent: AgentKey(host: [1], agent: [2]),
+        name: "a",
         provider: ProviderLabel(provider: "claude", name: "Claude"),
         capabilities: Capabilities(
             stopsJob: true, resumable: true, sendsNow: true, images: true,
-            passesUnknownCommands: true), phase: phase,
-        composer: ComposerView(mode: mode, activity: nil), controls: ControlsSummary(effort: nil, mode: nil, model: nil, permission: nil), connection: .live, caughtUp: caughtUp,
-        hasOlder: hasOlder, arrivalsHeld: false, queue: [], underway: [], refused: [], askInput: nil, context: nil, ended: nil, exit: nil, git: nil,
-        reviewChip: reviewChip, signIn: nil)
+            passesUnknownCommands: true),
+        phase: phase,
+        exit: nil,
+        composer: ComposerView(mode: mode, activity: nil),
+        controls: ControlsSummary(model: nil, effort: nil, permission: nil, mode: nil),
+        git: nil,
+        context: nil,
+        signIn: nil,
+        connection: .live,
+        caughtUp: caughtUp,
+        hasOlder: hasOlder,
+        arrivalsHeld: false,
+        queue: [],
+        underway: [],
+        refused: [],
+        askInput: nil,
+        ended: nil,
+        reviewChip: reviewChip)
 }
 
 /// Prose rows "m<first>" through "m<last>", in order.
@@ -853,8 +910,12 @@ final class ChatModelTests: XCTestCase {
         source.drafts[[7]] = Draft(words: "Then run the Windows check.", attachments: [])
         let model = ChatModel(source: source)
         let queued = QueuedRow(
-            inputId: [7], text: [.text("Then run the Windows check.")], steered: false,
-            canWithdraw: true, canSendNow: true, fromAgent: nil)
+            inputId: [7],
+            text: [.text("Then run the Windows check.")],
+            fromAgent: nil,
+            steered: false,
+            canWithdraw: true,
+            canSendNow: true)
         await model.withdraw(queued)?.value
         XCTAssertEqual(source.withdrawn, [[7]])
         XCTAssertEqual(model.draft, "Then run the Windows check.")
@@ -868,7 +929,7 @@ final class ChatModelTests: XCTestCase {
         let pasted = DraftAttachment.text(name: "Pasted text", text: "line one\nline two\nline three")
         let review = DraftAttachment.page(PageReview(
             url: "http://localhost:5173/", title: "Pricing",
-            comments: [PageComment(text: "Say annual pricing.", quote: "", element: nil, image: nil)]))
+            comments: [PageComment(text: "Say annual pricing.", element: nil, quote: "", image: nil)]))
         source.drafts[[7]] = Draft(words: "Look at these.", attachments: [pasted, review])
         let model = ChatModel(source: source)
         model.draft = "half written"
@@ -878,7 +939,10 @@ final class ChatModelTests: XCTestCase {
                 .text("Look at these."),
                 .attachment(.text(name: "Pasted text", lines: 3, text: "line one\nline two\nline three")),
             ],
-            steered: false, canWithdraw: true, canSendNow: true, fromAgent: nil)
+            fromAgent: nil,
+            steered: false,
+            canWithdraw: true,
+            canSendNow: true)
         await model.withdraw(queued)?.value
         XCTAssertEqual(source.withdrawn, [[7]])
         XCTAssertEqual(model.draft, "Look at these.\nhalf written")
@@ -918,8 +982,16 @@ final class ChatModelTests: XCTestCase {
         later.refused = [RefusedPrompt(inputId: [1], reason: Refusal(reason: .unsupported, detail: nil))]
         source.drafts[[1]] = Draft(words: "What is this?", attachments: [])
         model.apply(ChatDelta(
-            chat: 0, rows: [], agents: nil, ask: nil, frame: later, keptDraft: nil, keys: nil, overview: nil, review: nil,
-            settings: nil))
+            chat: 0,
+            keys: nil,
+            rows: [],
+            frame: later,
+            ask: nil,
+            overview: nil,
+            settings: nil,
+            agents: nil,
+            review: nil,
+            keptDraft: nil))
         XCTAssertEqual(model.draft, "What is this?", "the draft came back twice")
     }
 
@@ -928,8 +1000,16 @@ final class ChatModelTests: XCTestCase {
     /// A row's change, as the session reports an attachment landing.
     private func landing(on model: ChatModel) {
         model.apply(ChatDelta(
-            chat: 0, rows: [row("r1", 1, "words")], agents: nil, ask: nil, frame: nil, keptDraft: nil, keys: nil, overview: nil,
-            review: nil, settings: nil))
+            chat: 0,
+            keys: nil,
+            rows: [row("r1", 1, "words")],
+            frame: nil,
+            ask: nil,
+            overview: nil,
+            settings: nil,
+            agents: nil,
+            review: nil,
+            keptDraft: nil))
     }
 
     func testAnAttachmentHereOpensAsAFileUnderItsOwnName() throws {
@@ -964,7 +1044,16 @@ final class ChatModelTests: XCTestCase {
         let cell = model.cell(for: "r1")
         let before = cell.attachmentRevision
         model.apply(ChatDelta(
-            chat: 0, rows: [held], agents: nil, ask: nil, frame: nil, keptDraft: nil, keys: nil, overview: nil, review: nil, settings: nil))
+            chat: 0,
+            keys: nil,
+            rows: [held],
+            frame: nil,
+            ask: nil,
+            overview: nil,
+            settings: nil,
+            agents: nil,
+            review: nil,
+            keptDraft: nil))
         XCTAssertGreaterThan(cell.attachmentRevision, before)
     }
 
@@ -994,8 +1083,13 @@ final class ChatModelTests: XCTestCase {
         func offer(current: String) -> SettingsView {
             let models = ["opus", "sonnet"].map { value in
                 ModelChoice(
-                    value: value, displayName: value, description: "", efforts: [],
-                    current: value == current, unlisted: false, defaultEffort: nil)
+                    value: value,
+                    displayName: value,
+                    description: "",
+                    efforts: [],
+                    defaultEffort: nil,
+                    current: value == current,
+                    unlisted: false)
             }
             return SettingsView(
                 models: models, efforts: [], permissions: [], modes: [],
@@ -1411,8 +1505,8 @@ final class ChatModelTests: XCTestCase {
             stopsTurn: true, defaultToNo: false, state: .open)
         let model = ChatModel(source: source)
         let answers = [
-            QuestionResponse(note: "only on staging", other: nil, picked: [1]),
-            QuestionResponse(note: nil, other: nil, picked: []),
+            QuestionResponse(picked: [1], other: nil, note: "only on staging"),
+            QuestionResponse(picked: [], other: nil, note: ""),
         ]
         await model.answer(responses: answers)?.value
         XCTAssertEqual(source.responded, [answers], "a skip is an empty pick, and each note stays on its question")
@@ -1436,11 +1530,21 @@ final class ChatModelTests: XCTestCase {
             grantForSession: false, linkOpened: false, step: 1, reviewing: false,
             questions: [
                 QuestionDraftItem(
-                    picked: [2], skipped: false, confirmedEmpty: false, note: "", noteOpen: false,
-                    highlighted: 2, other: nil),
+                    picked: [2],
+                    other: nil,
+                    highlighted: 2,
+                    skipped: false,
+                    confirmedEmpty: false,
+                    note: "",
+                    noteOpen: false),
                 QuestionDraftItem(
-                    picked: [], skipped: false, confirmedEmpty: false, note: "and say when",
-                    noteOpen: true, highlighted: nil, other: "Only on staging"),
+                    picked: [],
+                    other: "Only on staging",
+                    highlighted: nil,
+                    skipped: false,
+                    confirmedEmpty: false,
+                    note: "and say when",
+                    noteOpen: true),
             ],
             formValues: [], formTouched: [], formSubmitAttempted: false)
         model.keep(picked, onAsk: "ask:1")
@@ -1495,7 +1599,7 @@ final class ChatModelTests: XCTestCase {
     }
 
     private func git(uncommitted: ChangeTotals?, onBranch: ChangeTotals?, base: String? = "main") -> Git {
-        Git(baseBranch: base, branch: "fix", checkout: nil, onBranch: onBranch, uncommitted: uncommitted)
+        Git(branch: "fix", baseBranch: base, uncommitted: uncommitted, onBranch: onBranch, checkout: nil)
     }
 
     func testTheHeaderCountsTheChosenComparisonFromTheFrame() async {
@@ -1529,11 +1633,17 @@ final class ChatModelTests: XCTestCase {
             onBranch: ChangeTotals(files: 2, added: 9, removed: 1))
         let source = FakeChat(rows: [row("a", 1)], frame: current)
         source.files = Changes(
+            base: nil,
             totals: ChangeTotals(files: 1, added: 2, removed: 0),
             folders: [Folder(path: "", files: [ChangedFile(
-                path: "README.md", name: "README.md", added: 2, removed: 0, status: .modified, binary: false,
-                language: "markdown", oldPath: nil)])],
-            base: nil)
+                path: "README.md",
+                oldPath: nil,
+                name: "README.md",
+                added: 2,
+                removed: 0,
+                status: .modified,
+                binary: false,
+                language: "markdown")])])
         let model = ChatModel(source: source)
         model.showOverview(true)
         await model.listing?.value
@@ -1633,7 +1743,10 @@ final class ChatModelTests: XCTestCase {
         let queued = QueuedRow(
             inputId: [7],
             text: [.text("Look at these. "), .attachment(.sentReview(comments: 2, review: sent, text: ""))],
-            steered: false, canWithdraw: true, canSendNow: true, fromAgent: nil)
+            fromAgent: nil,
+            steered: false,
+            canWithdraw: true,
+            canSendNow: true)
         await model.withdraw(queued)?.value
         XCTAssertEqual(source.withdrawn, [[7]])
         XCTAssertEqual(model.draft, "Look at these.")
@@ -1684,7 +1797,12 @@ final class ChatModelTests: XCTestCase {
     func testTheReviewPageFollowsTheChatsDeltasWhileOpen() async {
         let source = FakeChat(rows: [row("a", 1)], frame: frame())
         let page = ReviewPage(
-            banners: [.changedSince], rows: [], toFetch: [], opening: false, empty: .nothing, header: nil)
+            header: nil,
+            banners: [.changedSince],
+            rows: [],
+            empty: .nothing,
+            toFetch: [],
+            opening: false)
         source.reviewToShow = page
         let model = ChatModel(source: source)
         XCTAssertNil(model.reviewPage)

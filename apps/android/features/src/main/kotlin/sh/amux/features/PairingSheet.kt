@@ -54,12 +54,12 @@ import sh.amux.design.AmuxTheme
 import sh.amux.design.LocalAmuxPhotographed
 import sh.amux.design.Space
 import sh.amux.design.thumbTarget
-import sh.amux.values.HostGroup
-import sh.amux.values.HostView
-import sh.amux.values.PendingPair
-import sh.amux.values.Reach
-import sh.amux.values.RouteKind
-import sh.amux.values.RowState
+import sh.amux.uiview.HostGroup
+import sh.amux.appvalues.HostView
+import sh.amux.appvalues.PendingPair
+import sh.amux.uiview.Reach
+import sh.amux.wire.RouteKind
+import sh.amux.uiview.RowState
 import sh.amux.words.Elapsed
 
 /**
@@ -234,7 +234,7 @@ internal enum class PairingRoute { Local, Direct, Relayed, Ssh }
  * has no address here.
  */
 internal fun HostView.foundHere(): Boolean =
-    candidate && !relayOnly && reach != Reach.Online(RouteKind.Relay) && addrs.isNotEmpty()
+    candidate && !relayOnly && reach != Reach.Online(RouteKind.RELAY) && addrs.isNotEmpty()
 
 /**
  * The route under the machine's name in the sheet's header. Said because it
@@ -258,11 +258,11 @@ internal fun pairingRoute(state: PairingSheetState): PairingRoute? {
         return if (machine.through == null) PairingRoute.Relayed else null
     }
     return when (machine.group) {
-        HostGroup.Local -> PairingRoute.Local
-        HostGroup.Direct -> PairingRoute.Direct
-        HostGroup.Relayed -> PairingRoute.Relayed
-        HostGroup.Ssh -> PairingRoute.Ssh
-        HostGroup.ThisDevice, HostGroup.Online, HostGroup.Connecting, HostGroup.Away, HostGroup.Offline -> null
+        HostGroup.LOCAL -> PairingRoute.Local
+        HostGroup.DIRECT -> PairingRoute.Direct
+        HostGroup.RELAYED -> PairingRoute.Relayed
+        HostGroup.SSH -> PairingRoute.Ssh
+        HostGroup.THIS_DEVICE, HostGroup.ONLINE, HostGroup.CONNECTING, HostGroup.AWAY, HostGroup.OFFLINE -> null
     }
 }
 
@@ -272,15 +272,15 @@ internal fun pairingRoute(state: PairingSheetState): PairingRoute? {
  * code was entered.
  */
 internal fun confirmingRoute(pending: PendingPair, machine: HostView?): PairingRoute? = when (pending.via) {
-    RouteKind.Direct ->
+    RouteKind.DIRECT ->
         if (machine != null && machine.hostId == pending.hostId && machine.foundHere()) {
             PairingRoute.Local
         } else {
             PairingRoute.Direct
         }
-    RouteKind.Relay -> PairingRoute.Relayed
-    RouteKind.Ssh -> PairingRoute.Ssh
-    RouteKind.Unspecified -> null
+    RouteKind.RELAY -> PairingRoute.Relayed
+    RouteKind.SSH -> PairingRoute.Ssh
+    RouteKind.UNSPECIFIED -> null
 }
 
 @Composable

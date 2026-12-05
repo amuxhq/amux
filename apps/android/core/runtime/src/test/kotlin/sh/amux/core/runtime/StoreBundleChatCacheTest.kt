@@ -1,5 +1,7 @@
 package sh.amux.core.runtime
 
+import sh.amux.wire.ByteKey
+
 import java.util.UUID
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -12,40 +14,40 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import sh.amux.values.ActOutcome
-import sh.amux.values.AgentAct
-import sh.amux.values.AgentKey
-import sh.amux.values.ChatDelta
-import sh.amux.values.ChatFrame
-import sh.amux.values.Capabilities
-import sh.amux.values.ProviderLabel
-import sh.amux.values.Comparison
-import sh.amux.values.Composer
-import sh.amux.values.ComposerView
-import sh.amux.values.Connection
-import sh.amux.values.ControlsSummary
-import sh.amux.values.Draft
-import sh.amux.values.FormValue
-import sh.amux.values.InputState
-import sh.amux.values.KeysMoved
-import sh.amux.values.Splice
-import sh.amux.values.Kind
-import sh.amux.values.Overview
-import sh.amux.values.PageOutcome
-import sh.amux.values.PhaseView
-import sh.amux.values.QuestionResponse
-import sh.amux.values.Row
-import sh.amux.values.RowKind
-import sh.amux.values.Segment
-import sh.amux.values.SendOutcome
-import sh.amux.values.SettingChange
+import sh.amux.appvalues.ActOutcome
+import sh.amux.appvalues.AgentAct
+import sh.amux.uistate.AgentKey
+import sh.amux.appvalues.ChatDelta
+import sh.amux.appvalues.ChatFrame
+import sh.amux.appvalues.Capabilities
+import sh.amux.appvalues.ProviderLabel
+import sh.amux.uiview.Comparison
+import sh.amux.uistate.Composer
+import sh.amux.uiview.ComposerView
+import sh.amux.uistate.Connection
+import sh.amux.uiview.ControlsSummary
+import sh.amux.appvalues.Draft
+import sh.amux.uiview.FormValue
+import sh.amux.uistate.InputState
+import sh.amux.appvalues.KeysMoved
+import sh.amux.uiview.Splice
+import sh.amux.wire.Kind
+import sh.amux.uiview.Overview
+import sh.amux.appvalues.PageOutcome
+import sh.amux.uistate.PhaseView
+import sh.amux.uiview.QuestionResponse
+import sh.amux.uiview.Row
+import sh.amux.uiview.RowKind
+import sh.amux.uiview.Segment
+import sh.amux.appvalues.SendOutcome
+import sh.amux.uiview.SettingChange
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class StoreBundleChatCacheTest {
     private val host = HostId(UUID.fromString("11111111-1111-1111-1111-111111111111"))
 
     private inner class FakeOpenChat(
-        override val id: Long,
+        override val id: ULong,
         val agent: AgentKey,
         var caughtUp: Boolean = true,
         val initialDraft: Draft? = null,
@@ -67,29 +69,29 @@ class StoreBundleChatCacheTest {
         override fun follow(following: Boolean) {}
         override fun rowsFor(keys: List<String>): List<Row> = emptyList()
         override suspend fun send(draft: Draft): Result<SendOutcome> =
-            Result.success(SendOutcome(listOf(1), InputState.Sent))
+            Result.success(SendOutcome(ByteKey.of(1), InputState.Sent))
         override suspend fun answer(ask: String, choice: Int, note: String?): ActOutcome = ActOutcome.Done
         override suspend fun answerQuestions(ask: String, responses: List<QuestionResponse>): ActOutcome = ActOutcome.Done
         override suspend fun replyInstead(ask: String, text: String, soFar: List<QuestionResponse>): ActOutcome = ActOutcome.Done
         override suspend fun answerForm(ask: String, values: List<FormValue>): ActOutcome = ActOutcome.Done
         override fun toggleRun(member: String) {}
         override fun toggleGroup(member: String) {}
-        override fun toggleTurn(turn: Long) {}
-        override suspend fun withdraw(inputId: List<Int>): ActOutcome = ActOutcome.Done
-        override fun draftOf(inputId: List<Int>): Draft? = null
-        override suspend fun sendNow(inputId: List<Int>): ActOutcome = ActOutcome.Done
-        override suspend fun resend(inputId: List<Int>): SendOutcome? = null
-        override fun discard(inputId: List<Int>) {}
+        override fun toggleTurn(turn: ULong) {}
+        override suspend fun withdraw(inputId: ByteKey): ActOutcome = ActOutcome.Done
+        override fun draftOf(inputId: ByteKey): Draft? = null
+        override suspend fun sendNow(inputId: ByteKey): ActOutcome = ActOutcome.Done
+        override suspend fun resend(inputId: ByteKey): SendOutcome? = null
+        override fun discard(inputId: ByteKey) {}
         override suspend fun interrupt(): ActOutcome = ActOutcome.Done
         override suspend fun stopJob(key: String): ActOutcome = ActOutcome.Done
         override suspend fun changeSetting(setting: SettingChange): ActOutcome = ActOutcome.Done
         override suspend fun resume(draft: Draft): ActOutcome = ActOutcome.Done
-        override suspend fun pageOlder(): PageOutcome = PageOutcome.Arrived(0)
-        override suspend fun putBlob(data: ByteArray, name: String, mime: String): Result<sh.amux.values.BlobRef> =
+        override suspend fun pageOlder(): PageOutcome = PageOutcome.Arrived(0u)
+        override suspend fun putBlob(data: ByteArray, name: String, mime: String): Result<sh.amux.wire.BlobRef> =
             Result.failure(RuntimeFailure("unused"))
-        override fun blob(hash: List<Int>): ByteArray? = null
+        override fun blob(hash: ByteKey): ByteArray? = null
         override suspend fun openOverview(comparison: Comparison): Result<Overview> =
-            Result.success(Overview(emptyList(), emptyList()))
+            Result.success(Overview(jobs = emptyList(), failedServers = emptyList(), changes = null, tasks = null, usageNearLimit = null))
         override fun keptDraft(): Draft? = initialDraft
         override fun keep(draft: Draft) {
             keptDrafts.add(draft)
@@ -110,7 +112,7 @@ class StoreBundleChatCacheTest {
         phase = PhaseView.Idle,
         composer = ComposerView(mode = Composer.Send),
         controls = ControlsSummary(),
-        connection = Connection.Live,
+        connection = Connection.LIVE,
         caughtUp = caughtUp,
         hasOlder = false,
         arrivalsHeld = false,
@@ -122,7 +124,7 @@ class StoreBundleChatCacheTest {
     @Test
     fun cachesShownChatsRoutesDeltasRetainsForFiveMinutesAndEvictsAfterExpiry() = runTest(StandardTestDispatcher()) {
         var nowMs = 1_000L
-        var nextId = 1L
+        var nextId = 1uL
         val opened = mutableListOf<FakeOpenChat>()
 
         val bundle = StoreBundle(
@@ -199,7 +201,7 @@ class StoreBundleChatCacheTest {
     @Test
     fun deleteStopsDraftSavingAndClosesCachedChatAndWarmSurvivesUntilCaughtUp() = runTest(StandardTestDispatcher()) {
         var nowMs = 10_000L
-        var nextId = 1L
+        var nextId = 1uL
         val opened = mutableMapOf<AgentKey, FakeOpenChat>()
         val recordedActs = mutableListOf<Pair<AgentAct, AgentKey>>()
 
@@ -264,7 +266,7 @@ class StoreBundleChatCacheTest {
     fun overlappingRouteLeasesKeepChatShownAcrossTransitionAndEvictOnlyAfterLastLeaves() =
         runTest(StandardTestDispatcher()) {
             var nowMs = 5_000L
-            var nextId = 1L
+            var nextId = 1uL
             val opened = mutableListOf<FakeOpenChat>()
 
             val bundle = StoreBundle(

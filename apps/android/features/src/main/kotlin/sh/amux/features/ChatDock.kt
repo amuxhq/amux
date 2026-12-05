@@ -16,11 +16,11 @@ import androidx.compose.ui.unit.dp
 import java.time.Instant
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
-import sh.amux.values.CardState
-import sh.amux.values.Composer
-import sh.amux.values.ComposerView
-import sh.amux.values.Filing
-import sh.amux.values.PhaseView
+import sh.amux.uiview.CardState
+import sh.amux.uistate.Composer
+import sh.amux.uiview.ComposerView
+import sh.amux.wire.Filing
+import sh.amux.uistate.PhaseView
 import sh.amux.words.ChatWords
 
 /**
@@ -126,7 +126,7 @@ internal fun ChatBottomDock(
                 connecting = state.subject.connecting,
                 phase = frame?.phase ?: PhaseView.Idle,
                 provider = frame?.provider?.name,
-                settled = state.subject.filing == Filing.Closed,
+                settled = state.subject.filing == Filing.CLOSED,
                 canSend = state.canSend,
                 canResume = state.canResume,
                 activitySubject = state.activitySubject,

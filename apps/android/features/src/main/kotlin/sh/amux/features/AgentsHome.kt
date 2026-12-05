@@ -38,7 +38,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
-import sh.amux.values.RowState
+import sh.amux.uiview.RowState
 import sh.amux.words.workingDirectory
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Archive
@@ -95,17 +95,17 @@ import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.foundation.layout.heightIn
 import sh.amux.push.Said
 import sh.amux.push.Wants
-import sh.amux.values.ActivityKind
-import sh.amux.values.AgentKey
-import sh.amux.values.AgentNameProblem
-import sh.amux.values.DeleteWarning
-import sh.amux.values.FleetFilter
-import sh.amux.values.FleetOnly
-import sh.amux.values.FleetRow
-import sh.amux.values.HostView
-import sh.amux.values.RelayLink
-import sh.amux.values.SecondLine
-import sh.amux.values.SectionKind
+import sh.amux.uistate.ActivityKind
+import sh.amux.uistate.AgentKey
+import sh.amux.wire.AgentNameProblem
+import sh.amux.uistate.DeleteWarning
+import sh.amux.uiview.FleetFilter
+import sh.amux.uiview.FleetOnly
+import sh.amux.uiview.FleetRow
+import sh.amux.appvalues.HostView
+import sh.amux.appvalues.RelayLink
+import sh.amux.uiview.SecondLine
+import sh.amux.uiview.SectionKind
 import sh.amux.words.ChatWords
 import sh.amux.words.FleetWords
 import sh.amux.words.PlaceNames
@@ -182,8 +182,8 @@ fun AgentsHome(
                 val cuts = ChatWords.closeCuts(
                     name = row.name,
                     attention = row.card.attention,
-                    jobs = row.card.backgroundJobs,
-                    subAgents = row.card.descendants,
+                    jobs = row.card.backgroundJobs.toInt(),
+                    subAgents = row.card.descendants.toInt(),
                 )
                 if (cuts != null) {
                     confirming = RowConfirmation.Settle(row, cuts)
@@ -425,7 +425,7 @@ fun AgentsHome(
             key(dialog.row.id) {
                 DeleteAgentDialog(
                     agentName = dialog.row.name,
-                    descendants = dialog.row.card.descendants,
+                    descendants = dialog.row.card.descendants.toInt(),
                     onPreviewDelete = onPreviewDelete?.let { preview -> { preview(dialog.row.id) } },
                     onDismiss = { confirming = null },
                     onConfirm = { discardingChanges ->
@@ -705,10 +705,10 @@ private fun FleetListContent(
             // chats: within reach whatever the length of the list under it,
             // and never under the agents that are wanted.
             val closedSection = state.closedSection
-            if (!state.filtering && closedSection != null && closedSection.families > 0) {
+            if (!state.filtering && closedSection != null && closedSection.families > 0u) {
                 item(key = "settled-head-row") {
                     SettledHeadRow(
-                        count = closedSection.families,
+                        count = closedSection.families.toInt(),
                         onClick = { onAction(HomeAction.ShowSettled) },
                     )
                 }
@@ -734,7 +734,7 @@ private fun FleetListContent(
                 )
             }
 
-            if (state.filtering && closedSection != null && closedSection.families > 0) {
+            if (state.filtering && closedSection != null && closedSection.families > 0u) {
                 // Found by the search, under the rest, as a chat app finds
                 // archived chats.
                 item(key = "section-header-closed-search") {
@@ -789,8 +789,8 @@ private fun AgentListRow(
     val density = LocalDensity.current
     val rowState = row.card.state
     val isLargeText = density.fontScale >= 1.3f
-    val indent = AgentMarkColumn * row.depth
-    val hasFamilyToggle = row.depth == 0 && row.children > 0
+    val indent = AgentMarkColumn * row.depth.toInt()
+    val hasFamilyToggle = row.depth == 0u && row.children > 0
 
     val secondLine: FleetWords.Line? = if (row.card.closeHeld) {
         FleetWords.Line(
@@ -802,7 +802,7 @@ private fun AgentListRow(
             line = row.secondLine,
             provider = row.card.providerName,
             now = now,
-            backgroundJobs = row.card.backgroundJobs,
+            backgroundJobs = row.card.backgroundJobs.toInt(),
         ) ?: fallbackPreview(rowState, PlaceNames.host(row.hostName))
     }
 
@@ -1090,7 +1090,7 @@ private fun styledSecondLine(
 ): AnnotatedString {
     val codeFragment: String? = when (val second = row.secondLine) {
         is SecondLine.Said -> {
-            val ask = second.value as? Said.Ask
+            val ask = second.v1 as? Said.Ask
             when (val want = ask?.wants) {
                 is Wants.Run -> ChatWords.firstLine(want.command)
                 is Wants.Change -> if (want.files <= 1) want.path else null
@@ -1098,8 +1098,8 @@ private fun styledSecondLine(
             }
         }
         is SecondLine.Step -> {
-            val step = second.value.step
-            if (second.value.activity.kind is ActivityKind.Running && !step.isNullOrEmpty()) {
+            val step = second.v1.step
+            if (second.v1.activity.kind is ActivityKind.Running && !step.isNullOrEmpty()) {
                 ChatWords.firstLine(step)
             } else {
                 null
@@ -1188,7 +1188,7 @@ private fun rememberHomeCallouts(state: AgentsHomeState): List<HomeCallout> {
         )
     }
     if (state.signedIn && state.relayTrouble != null) {
-        val act = if (state.relay == RelayLink.SignInAgain) HomeAction.SignIn else HomeAction.OpenHosts
+        val act = if (state.relay == RelayLink.SIGN_IN_AGAIN) HomeAction.SignIn else HomeAction.OpenHosts
         items += HomeCallout(
             id = "relay-trouble",
             title = state.relayTrouble,

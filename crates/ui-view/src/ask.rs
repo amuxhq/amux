@@ -1,8 +1,6 @@
 //! The ask card: one anatomy for every kind. The head ask with its count,
 //! the subject verbatim, the body variant, and choices stated as outcomes.
 
-#[cfg(feature = "schema")]
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ui_state::{InputState, OpenAsk, Refusal, SessionState};
@@ -15,8 +13,7 @@ use crate::rows::{
 };
 use crate::text::within;
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, uniffi::Record)]
 pub struct AskCard {
     pub kind: wire::Kind,
     /// What an answer names.
@@ -25,8 +22,8 @@ pub struct AskCard {
     /// an ask that is the work.
     pub item_key: String,
     /// "1 of 3" when asks are queued.
-    pub position: usize,
-    pub count: usize,
+    pub position: u32,
+    pub count: u32,
     pub body: AskBody,
     /// The likely choice first. Only what this agent offers.
     pub choices: Vec<Choice>,
@@ -48,8 +45,7 @@ pub struct AskCard {
 
 /// Where the card is after the person acts. Stop is in the menu while a
 /// turn runs: it is the interrupt, and the agent stays.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum CardState {
     Open,
     /// Shrunk to one line until the agent confirms.
@@ -62,8 +58,7 @@ pub enum CardState {
     Dismissed,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, uniffi::Enum)]
 pub enum AskBody {
     Command {
         command: String,
@@ -132,8 +127,7 @@ pub enum AskBody {
     Unknown,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct QuestionView {
     pub header: String,
     pub question: String,
@@ -148,8 +142,7 @@ pub struct QuestionView {
     pub secret: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct OptionView {
     /// "(Recommended)" lifted out into `recommended`.
     pub label: String,
@@ -163,7 +156,6 @@ pub struct OptionView {
 
 /// One choice, stated as what happens, with the answer it sends.
 #[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub struct Choice {
     pub outcome: ChoiceOutcome,
     pub primary: bool,
@@ -175,6 +167,31 @@ pub struct Choice {
     #[serde(skip)]
     pub answer: Answer,
 }
+
+/// UniFFI record projection of [`Choice`] without the Rust-only `answer` payload.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ChoiceView {
+    pub outcome: ChoiceOutcome,
+    pub primary: bool,
+    pub takes_note: bool,
+    pub refuses: bool,
+}
+
+uniffi::custom_type!(Choice, ChoiceView, {
+    lower: |choice| ChoiceView {
+        outcome: choice.outcome,
+        primary: choice.primary,
+        takes_note: choice.takes_note,
+        refuses: choice.refuses,
+    },
+    try_lift: |view| Ok(Choice {
+        outcome: view.outcome,
+        primary: view.primary,
+        takes_note: view.takes_note,
+        refuses: view.refuses,
+        answer: Answer::Acp(wire::AcpAnswer::default()),
+    }),
+});
 
 impl Choice {
     /// A choice that is not the likely one and takes no note.
@@ -189,8 +206,7 @@ impl Choice {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
 pub enum ChoiceOutcome {
     AllowOnce,
     /// "Always allow cargo test in this project": what, and for how long.
@@ -260,8 +276,7 @@ impl ChoiceOutcome {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
 pub enum Scope {
     Session,
     /// This project, for this person.
@@ -320,7 +335,7 @@ pub fn ask_card(state: &SessionState) -> Option<AskCard> {
         key: head.key().to_owned(),
         item_key: head.item_key().to_owned(),
         position: 1,
-        count: asks.len(),
+        count: asks.len() as u32,
         body,
         choices,
         reply_instead,
@@ -1151,13 +1166,13 @@ fn acp_permission_body(
 /// words typed as "Something else", and a note. A multi-select carries
 /// picks and typed words together; nothing picked and nothing typed skips
 /// the question.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct QuestionResponse {
     #[serde(default)]
     pub picked: Vec<u32>,
     /// The words typed as "Something else"; None when nothing was typed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[uniffi(default = None)]
     pub other: Option<String>,
     /// Empty when there is none.
     #[serde(default, skip_serializing_if = "String::is_empty")]

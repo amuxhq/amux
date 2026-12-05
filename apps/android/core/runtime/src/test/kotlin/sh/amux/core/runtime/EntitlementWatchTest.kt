@@ -5,10 +5,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import sh.amux.values.AccountBinding
-import sh.amux.values.AccountView
-import sh.amux.values.ProfileView
-import sh.amux.values.RelayLink
+import sh.amux.appvalues.AccountBinding
+import sh.amux.appvalues.AccountView
+import sh.amux.appvalues.ProfileView
+import sh.amux.appvalues.RelayLink
 
 class EntitlementWatchTest {
     private fun profile(subject: String, pro: Boolean?): ProfileView = ProfileView(
@@ -16,11 +16,11 @@ class EntitlementWatchTest {
         label = subject,
         subject = subject,
         account = AccountView(
-            binding = AccountBinding.SignedIn,
+            binding = AccountBinding.SIGNED_IN,
             email = "$subject@example.com",
             name = subject,
             picture = "",
-            relay = RelayLink.Connected,
+            relay = RelayLink.CONNECTED,
             pro = pro,
         ),
     )

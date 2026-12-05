@@ -10,7 +10,7 @@ use client::{Surface, SystemClock};
 
 fn config(dir: &std::path::Path) -> StartConfig {
     StartConfig {
-        data_dir: dir.join("data"),
+        data_dir: dir.join("data").to_string_lossy().into_owned(),
         device_name: "phone".into(),
         log_path: None,
         discovery_scope: String::new(),
@@ -91,7 +91,7 @@ async fn a_phone_dump_carries_the_runtimes_log_redacted() {
     let log = dir.path().join("runtime.log");
     let embedded = EmbeddedRuntime::start_with(
         &StartConfig {
-            log_path: Some(log.clone()),
+            log_path: Some(log.to_string_lossy().into_owned()),
             ..config(dir.path())
         },
         loopback(),

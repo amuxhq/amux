@@ -55,7 +55,7 @@ public final class NewAgentStore {
     public private(set) var offers: [String: Offer] = [:]
     /// The chosen model, effort, permission and mode, by their values in
     /// the host's catalogue; nil leaves each to the host.
-    public private(set) var chosen = NewAgentChoices(effort: nil, mode: nil, model: nil, permission: nil)
+    public private(set) var chosen = NewAgentChoices(model: nil, effort: nil, permission: nil, mode: nil)
     public var model: String? { chosen.model }
     public var effort: String? { chosen.effort }
     public var permission: String? { chosen.permission }
@@ -212,10 +212,10 @@ public final class NewAgentStore {
             let chosen = Set(repositories.map(\.path))
             recent = lately.filter { !chosen.contains($0.path) }
             let shown = chosen.union(recent.map(\.path))
-            history = (directories.history ?? []).filter { !shown.contains($0.path) }
+            history = directories.history.filter { !shown.contains($0.path) }
             capped = UInt32(
                 directories.recent.count + directories.repositories.count
-                    + (directories.history?.count ?? 0)) >= Self.limit
+                    + directories.history.count) >= Self.limit
             listing = .ready
         case .failure:
             recent = fallback
@@ -274,7 +274,7 @@ public final class NewAgentStore {
     }
 
     private func startAfresh() {
-        chosen = NewAgentChoices(effort: nil, mode: nil, model: nil, permission: nil)
+        chosen = NewAgentChoices(model: nil, effort: nil, permission: nil, mode: nil)
     }
 
     // MARK: - What the host offers
@@ -320,19 +320,12 @@ public final class NewAgentStore {
     /// says.
     public var settings: SettingsView? {
         guard let catalogue else { return nil }
-        return Bridge.request(.newAgentSettings(catalogue: catalogue, chosen: chosen), as: SettingsView.self).answer
+        return Bridge.newAgentSettings(catalogue: catalogue, chosen: chosen)
     }
 
-    /// Takes a pick. The shared view applies it, with the rules it carries:
-    /// another model starts at its own default effort, and a permission it
-    /// does not take gives way to the normal one.
     public func choose(_ pick: NewAgentPick) {
         let offered = catalogue ?? Catalogue(models: [], commands: [], permissions: [], modes: [], skills: [], newAgent: nil)
-        if let next = Bridge.request(
-            .newAgentPick(catalogue: offered, chosen: chosen, pick: pick), as: NewAgentChoices.self
-        ).answer {
-            chosen = next
-        }
+        chosen = Bridge.newAgentPick(catalogue: offered, chosen: chosen, pick: pick)
     }
 
     /// Whether a search is typed: the chooser then lists what matches it
@@ -389,8 +382,8 @@ public final class NewAgentStore {
         return NewAgent(
             hostId: machine.bytes, provider: provider, cwd: directory,
             name: chosenName,
-            effort: effort, mode: mode, model: model,
-            newWorktree: newWorktree ? true : nil, permission: permission)
+            model: model, effort: effort, permission: permission, mode: mode,
+            newWorktree: newWorktree)
     }
 
     public func starts() {
@@ -409,6 +402,6 @@ public final class NewAgentStore {
     }
 }
 
-extension Directory: Identifiable {
+extension Directory: @retroactive Identifiable {
     public var id: String { path }
 }

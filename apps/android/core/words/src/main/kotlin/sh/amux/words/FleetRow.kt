@@ -1,11 +1,11 @@
 package sh.amux.words
 
-import sh.amux.values.AgentKey
-import sh.amux.values.Attention
-import sh.amux.values.Filing
-import sh.amux.values.FleetRow
-import sh.amux.values.Kind
-import sh.amux.values.Reach
+import sh.amux.uistate.AgentKey
+import sh.amux.uistate.Attention
+import sh.amux.wire.Filing
+import sh.amux.uiview.FleetRow
+import sh.amux.wire.Kind
+import sh.amux.uiview.Reach
 import java.time.Instant
 
 val FleetRow.id: AgentKey
@@ -18,7 +18,7 @@ val FleetRow.attention: Attention
     get() = card.attention
 
 val FleetRow.children: Int
-    get() = card.children
+    get() = card.children.toInt()
 
 val FleetRow.hostName: String
     get() = card.host
@@ -40,20 +40,20 @@ val FleetRow.lastActivity: Instant
 
 /** A kind this build knows how to open. */
 val FleetRow.readable: Boolean
-    get() = card.kind != Kind.Unspecified
+    get() = card.kind != Kind.UNSPECIFIED
 
 val FleetRow.needsYou: Boolean
-    get() = attention == Attention.NeedsYou
+    get() = attention == Attention.NEEDS_YOU
 
 /** How the person filed it, apart from its lifecycle. */
 val FleetRow.filing: Filing
     get() = card.filing
 
 val FleetRow.pinned: Boolean
-    get() = card.filing == Filing.Pinned
+    get() = card.filing == Filing.PINNED
 
 val FleetRow.closed: Boolean
-    get() = card.filing == Filing.Closed
+    get() = card.filing == Filing.CLOSED
 
 /** It has no parent, so it may be pinned. */
 val FleetRow.pinnable: Boolean

@@ -820,7 +820,7 @@ impl Page {
             under: format!("c/{}", hex(&comment.id)),
             whole_file: comment.at == ReviewCommentAt::File,
             anchor,
-            id: comment.id.clone(),
+            id: comment.id.0.clone(),
             editing: true,
             editor,
             saving: false,
@@ -837,7 +837,7 @@ impl Page {
         };
         ReviewAction::Edit {
             edits: vec![ReviewEdit {
-                of: Some(review_edit::Of::Delete(comment.id.clone())),
+                of: Some(review_edit::Of::Delete(comment.id.0.clone())),
             }],
             reopen: false,
         }

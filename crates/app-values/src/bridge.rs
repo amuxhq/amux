@@ -1,0 +1,173 @@
+//! Step outputs, lifecycle events, async act results, and errors crossing the UniFFI bridge.
+
+use ui_state::{AgentKey, DeleteWarning};
+use ui_view::{Overview, ReviewPage};
+use wire::{BlobRef, ByteKey, Catalogue};
+
+use crate::{
+    ActOutcome, Bearer, ChatDelta, CommandOutcome, Directories, FleetDelta, MachineSettings,
+    OnboardingState, PageOutcome, PairingStatusView, PairingWindowView, PendingPair, ProfileView,
+    ReportSent, ReviewOutcome, Roster, SendOutcome, SignInCodeView, SignInOfferOutcome,
+    SignInOfferView,
+};
+
+/// Error returned by fallible bridge operations.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error, uniffi::Error)]
+pub enum BridgeError {
+    #[error("{detail}")]
+    Message { detail: String },
+}
+
+impl BridgeError {
+    pub fn new(detail: impl Into<String>) -> Self {
+        Self::Message {
+            detail: detail.into(),
+        }
+    }
+}
+
+impl From<String> for BridgeError {
+    fn from(detail: String) -> Self {
+        Self::Message { detail }
+    }
+}
+
+impl From<&str> for BridgeError {
+    fn from(detail: &str) -> Self {
+        Self::Message {
+            detail: detail.to_owned(),
+        }
+    }
+}
+
+/// What the app's life feeds the runtime.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum Lifecycle {
+    /// The app came to the front: counted at most once an hour, and every
+    /// profile suspended dials its hosts and the relay again.
+    Foreground,
+    /// The system woke the app in the background, for a push: every profile
+    /// suspended dials its hosts and the relay again, until the next
+    /// `Suspending`.
+    Woken,
+    /// The app is leaving the screen: the analytics waiting are sent.
+    Background,
+    /// The app is about to be suspended: every profile closes its links
+    /// and dials nothing until the app runs again, the analytics waiting
+    /// are sent, and every profile's core is checkpointed.
+    Suspending,
+    /// The phone's network changed: every profile's link socket is bound
+    /// afresh and every path machine probes its paths again, which the
+    /// link log's rebind line records.
+    NetworkChanged,
+}
+
+/// What a step hands the app.
+#[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
+pub struct Stepped {
+    /// Every profile, oldest first, when the list moved since the last step.
+    #[uniffi(default = None)]
+    pub profiles: Option<Vec<ProfileView>>,
+    #[uniffi(default = [])]
+    pub fleets: Vec<FleetMoved>,
+    #[uniffi(default = [])]
+    pub chats: Vec<ChatMoved>,
+    /// The open profiles whose sign-in offers moved, each with every offer
+    /// it holds now: an offer gone is missing from its list.
+    #[uniffi(default = [])]
+    pub sign_in_offers: Vec<SignInOffersMoved>,
+    /// The followed profiles whose setting up moved, each as it is now.
+    #[uniffi(default = [])]
+    pub onboarding: Vec<OnboardingMoved>,
+    /// The profiles whose pairing window's status moved, each as it is now.
+    #[uniffi(default = [])]
+    pub pairing: Vec<PairingMoved>,
+    /// The browser approval code emitted by an in-flight device sign-in.
+    #[uniffi(default = None)]
+    pub sign_in_code: Option<SignInCodeView>,
+    /// The acts that ended since the last step, after what they moved.
+    #[uniffi(default = [])]
+    pub answers: Vec<ActAnswer>,
+}
+
+impl Stepped {
+    pub fn is_empty(&self) -> bool {
+        self.profiles.is_none()
+            && self.fleets.is_empty()
+            && self.chats.is_empty()
+            && self.sign_in_offers.is_empty()
+            && self.onboarding.is_empty()
+            && self.pairing.is_empty()
+            && self.sign_in_code.is_none()
+            && self.answers.is_empty()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct SignInOffersMoved {
+    pub fleet: u64,
+    pub offers: Vec<SignInOfferView>,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct OnboardingMoved {
+    pub fleet: u64,
+    pub onboarding: OnboardingState,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct PairingMoved {
+    pub fleet: u64,
+    pub status: PairingStatusView,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct FleetMoved {
+    pub fleet: u64,
+    pub delta: FleetDelta,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ChatMoved {
+    pub fleet: u64,
+    pub delta: ChatDelta,
+}
+
+/// One completed asynchronous act, keyed by the ticket its start returned.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ActAnswer {
+    pub ticket: u64,
+    pub result: ActResult,
+}
+
+/// Typed result of any asynchronous runtime, profile, or chat act.
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum ActResult {
+    Unit,
+    Text(String),
+    Bytes(ByteKey),
+    Strings(Vec<String>),
+    Profile(ProfileView),
+    Bearer(Bearer),
+    Settings(MachineSettings),
+    PendingPair(PendingPair),
+    SignInOfferOutcome(SignInOfferOutcome),
+    Onboarding(OnboardingState),
+    PairingWindow(PairingWindowView),
+    Roster(Roster),
+    AgentKey(AgentKey),
+    Directories(Directories),
+    DeleteWarning(Option<DeleteWarning>),
+    Catalogue(Catalogue),
+    ReportSent(ReportSent),
+    SendOutcome(SendOutcome),
+    OptionalSendOutcome(Option<SendOutcome>),
+    CommandOutcome(CommandOutcome),
+    ActOutcome(ActOutcome),
+    PageOutcome(PageOutcome),
+    Overview(Overview),
+    ReviewOutcome(ReviewOutcome),
+    ReviewPage(Option<ReviewPage>),
+    BlobRef(BlobRef),
+    Err(String),
+}

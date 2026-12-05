@@ -294,7 +294,7 @@ impl ChatView {
             let ui_view::Underway::Sending { waiting } = prompt.underway else {
                 continue;
             };
-            let Some(&at_ms) = self.sending.get(&prompt.input_id) else {
+            let Some(&at_ms) = self.sending.get(&prompt.input_id.0) else {
                 continue;
             };
             let when = if waiting {

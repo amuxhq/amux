@@ -19,8 +19,8 @@ import sh.amux.features.NetworkSight
 import sh.amux.features.AgentsHome
 import sh.amux.features.HomeAction
 import sh.amux.features.HomeScope
-import sh.amux.values.FleetFilter
-import sh.amux.values.RelayLink
+import sh.amux.uiview.FleetFilter
+import sh.amux.appvalues.RelayLink
 
 private val NO_FILTER = FleetFilter(words = "", only = null)
 
@@ -123,7 +123,7 @@ private fun homeActions(
         }
         HomeAction.SignIn -> {
             val selectedEntry = accounts.state.value.selectedAccount
-            val expired = stores.fleet.snapshot.relay == RelayLink.SignInAgain
+            val expired = stores.fleet.snapshot.relay == RelayLink.SIGN_IN_AGAIN
             if (selectedEntry != null && (!selectedEntry.signedIn || expired)) {
                 onAction(ShellAction.SignInAgain(selectedEntry.id))
             } else {

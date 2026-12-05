@@ -2,7 +2,7 @@ package sh.amux.shell
 
 import sh.amux.core.runtime.HostId
 import sh.amux.core.runtime.PairingInvitation
-import sh.amux.values.AgentKey
+import sh.amux.uistate.AgentKey
 
 /**
  * The two top-level bottom navigation destinations.

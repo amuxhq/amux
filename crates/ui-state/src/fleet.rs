@@ -3,8 +3,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-#[cfg(feature = "schema")]
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use wire::{Agent, ChangeTotals, HostEntry, InventoryEvent, inventory_event};
 
@@ -14,16 +12,18 @@ use crate::session::Connection;
 /// What a delete removes with the agent when its workspace goes too, as the
 /// agent's host answered: a client says so before confirming, and sends the
 /// delete with consent to discard the uncommitted changes it named.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct WorkspaceGoes {
     /// Its uncommitted changes, when it has any.
+    #[uniffi(default = None)]
     pub uncommitted: Option<ChangeTotals>,
     /// The workspace's branch; none on a detached head.
+    #[uniffi(default = None)]
     pub branch: Option<String>,
     /// The commits on the branch that no other branch, tag or remote holds:
     /// the branch keeps them, and with none it goes with the workspace.
     /// None when the host could not count them.
+    #[uniffi(default = None)]
     pub branch_commits: Option<u32>,
 }
 
@@ -33,8 +33,7 @@ pub struct WorkspaceGoes {
 /// so the confirmation asks it and says it is checking until it answers.
 /// A confirmation whose answer is that the workspace stays holds no
 /// warning at all.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
 pub enum DeleteWarning {
     /// Asking the agent's host what the delete takes with it.
     Checking,

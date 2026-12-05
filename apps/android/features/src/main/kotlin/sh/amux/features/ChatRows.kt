@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.wire.ByteKey
+
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.Color
 import sh.amux.design.ThumbTarget
@@ -81,23 +83,23 @@ import sh.amux.design.AmuxHairline
 import sh.amux.design.AmuxPanel
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
-import sh.amux.values.AgentKey
-import sh.amux.values.AttachmentView
-import sh.amux.values.BlobRef
-import sh.amux.values.CallPhase
-import sh.amux.values.DecisionView
-import sh.amux.values.EnvelopeKind
-import sh.amux.values.FileRow
-import sh.amux.values.GroupState
-import sh.amux.values.NoticeSeverity
-import sh.amux.values.OpenedAgent
-import sh.amux.values.Placement
-import sh.amux.values.Row
-import sh.amux.values.RowKind
-import sh.amux.values.Markdown
-import sh.amux.values.ProsePart
-import sh.amux.values.SendState
-import sh.amux.values.AgentStanding
+import sh.amux.uistate.AgentKey
+import sh.amux.uiview.AttachmentView
+import sh.amux.wire.BlobRef
+import sh.amux.uiview.CallPhase
+import sh.amux.uiview.DecisionView
+import sh.amux.wire.EnvelopeKind
+import sh.amux.uiview.FileRow
+import sh.amux.uiview.GroupState
+import sh.amux.uiview.NoticeSeverity
+import sh.amux.uiview.OpenedAgent
+import sh.amux.uiview.Placement
+import sh.amux.uiview.Row
+import sh.amux.uiview.RowKind
+import sh.amux.uiview.Markdown
+import sh.amux.uiview.ProsePart
+import sh.amux.wire.SendState
+import sh.amux.uiview.AgentStanding
 import sh.amux.words.words
 import sh.amux.words.ChatWords
 import sh.amux.words.OpenableLink
@@ -142,7 +144,7 @@ data class ChatRowCallbacks(
     val onToggleGroup: (rowId: String) -> Unit = {},
     val onToggleTurn: (turn: Long) -> Unit = {},
     val onOpenAgent: (AgentKey) -> Unit = {},
-    val onOpenImage: (hash: List<Int>, label: String) -> Unit = { _, _ -> },
+    val onOpenImage: (hash: ByteKey, label: String) -> Unit = { _, _ -> },
     val onOpenAttachment: (AttachmentView) -> Unit = {},
     val onOpenLink: (OpenableLink) -> Unit = {},
     val onCopyCode: (String) -> Unit = {},
@@ -176,7 +178,7 @@ fun ChatRowView(
     expanded: Boolean = false,
     rail: RailJoin = RailJoin.NONE,
     host: String = "",
-    openedAgents: Map<List<Int>, OpenedAgent> = emptyMap(),
+    openedAgents: Map<ByteKey, OpenedAgent> = emptyMap(),
     opened: OpenedAgent? = row.opens?.let { openedAgents[it] },
     groupState: GroupState? = null,
     imageBytes: (BlobRef) -> ByteArray? = { null },
@@ -353,7 +355,7 @@ private fun ChatRowKindView(
 ) {
     val denialNote = remember(row.decision) {
         val decision = row.decision
-        if (decision != null && decision.outcome == DecisionView.Denied && !decision.note.isNullOrEmpty()) {
+        if (decision != null && decision.outcome == DecisionView.DENIED && !decision.note.isNullOrEmpty()) {
             ChatWords.firstLine(decision.note!!)
         } else {
             null
@@ -404,7 +406,7 @@ private fun ChatRowKindView(
                 kindTag = "explore",
                 glyph = callGlyph(kind.state, Icons.Outlined.Search),
                 accented = isAccented(row, kind.state),
-                failed = kind.state == CallPhase.Failed,
+                failed = kind.state == CallPhase.FAILED,
                 unresolvedFailure = unresolvedFailure,
                 rail = rail,
                 verb = ChatWords.explore(kind.verb),
@@ -446,13 +448,13 @@ private fun ChatRowKindView(
                 doing = stringResource(R.string.chat_row_tool_using),
                 done = stringResource(R.string.chat_row_tool_used),
             )
-            val failedWord = if (kind.state == CallPhase.Failed) stringResource(R.string.chat_row_failed) else ""
+            val failedWord = if (kind.state == CallPhase.FAILED) stringResource(R.string.chat_row_failed) else ""
             val subject = if (kind.server.isEmpty()) kind.tool else "${kind.server} · ${kind.tool}"
             GridRow(
                 kindTag = "tool",
                 glyph = callGlyph(kind.state, Icons.Outlined.Build),
                 accented = isAccented(row, kind.state),
-                failed = kind.state == CallPhase.Failed,
+                failed = kind.state == CallPhase.FAILED,
                 unresolvedFailure = unresolvedFailure,
                 rail = rail,
                 verb = verb,
@@ -507,11 +509,11 @@ private fun ChatRowKindView(
             GridRow(
                 kindTag = "task",
                 glyph = Icons.Outlined.Settings,
-                failed = kind.state == CallPhase.Failed,
+                failed = kind.state == CallPhase.FAILED,
                 rail = rail,
                 verb = if (subject.isEmpty()) verb else "$verb: $subject",
                 meta = RowMeta(
-                    kind.exitCode?.takeIf { kind.state == CallPhase.Failed }
+                    kind.exitCode?.takeIf { kind.state == CallPhase.FAILED }
                         ?.let { stringResource(R.string.chat_row_command_exit, it) }
                         .orEmpty(),
                 ),
@@ -544,7 +546,7 @@ private fun ChatRowKindView(
                 if (kind.generated) R.string.chat_row_image_generated else R.string.chat_row_image_label,
             )
             val label = kind.path.ifEmpty { kind.image?.name.orEmpty() }
-            val metaText = kind.image?.let { ChatWords.bytes(it.size) }.orEmpty()
+            val metaText = kind.image?.let { ChatWords.bytes(it.size.toLong()) }.orEmpty()
             GridRow(
                 kindTag = "image",
                 glyph = Icons.Outlined.Image,
@@ -555,7 +557,7 @@ private fun ChatRowKindView(
                 below = {
                     val blob = kind.image
                     if (blob != null) {
-                        if (blob.size <= RowGridMetrics.THUMBNAIL_SIZE_LIMIT) {
+                        if (blob.size <= RowGridMetrics.THUMBNAIL_SIZE_LIMIT.toULong()) {
                             ImageThumbnailCard(
                                 blob = blob,
                                 label = label.ifEmpty { blob.name },
@@ -574,7 +576,7 @@ private fun ChatRowKindView(
                     } else if (label.isNotEmpty()) {
                         ImagePlaceholderCard(
                             label = label,
-                            onOpen = { callbacks.onOpenImage(emptyList(), label) },
+                            onOpen = { callbacks.onOpenImage(ByteKey.EMPTY, label) },
                             modifier = Modifier.padding(top = Space.xs),
                         )
                     }
@@ -599,10 +601,10 @@ private fun ChatRowKindView(
             val received = kind.to.isEmpty()
             val body = ChatWords.text(kind.text).trim()
             val meta = when {
-                kind.kind == EnvelopeKind.Finished -> stringResource(R.string.chat_row_finished)
-                kind.kind == EnvelopeKind.Failed -> stringResource(R.string.chat_row_failed)
-                kind.sent == SendState.Sending -> stringResource(R.string.chat_row_sending)
-                kind.sent == SendState.Rejected -> {
+                kind.kind == EnvelopeKind.FINISHED -> stringResource(R.string.chat_row_finished)
+                kind.kind == EnvelopeKind.FAILED -> stringResource(R.string.chat_row_failed)
+                kind.sent == SendState.SENDING -> stringResource(R.string.chat_row_sending)
+                kind.sent == SendState.REJECTED -> {
                     if (kind.rejection.isNotEmpty()) {
                         stringResource(R.string.chat_row_agent_not_delivered, kind.rejection)
                     } else {
@@ -614,7 +616,7 @@ private fun ChatRowKindView(
             GridRow(
                 kindTag = "agent-message",
                 glyph = if (received) Icons.AutoMirrored.Outlined.CallReceived else Icons.AutoMirrored.Outlined.CallMade,
-                failed = kind.sent == SendState.Rejected,
+                failed = kind.sent == SendState.REJECTED,
                 rail = rail,
                 verb = stringResource(if (received) R.string.chat_row_agent_from else R.string.chat_row_agent_to),
                 subject = if (received) kind.from else kind.to,
@@ -629,7 +631,7 @@ private fun ChatRowKindView(
         }
         is RowKind.Ask -> {
             AskRowView(
-                ask = kind.value,
+                ask = kind.v1,
                 rail = rail,
                 expanded = expanded,
                 onToggleExpand = { callbacks.onToggleExpand(row.id) },
@@ -638,16 +640,16 @@ private fun ChatRowKindView(
             )
         }
         is RowKind.TurnLine -> {
-            TurnLineView(line = kind.value, host = host, onToggle = { callbacks.onToggleTurn(kind.value.turn) })
+            TurnLineView(line = kind.v1, host = host, onToggle = { callbacks.onToggleTurn(kind.v1.turn.toLong()) })
         }
         is RowKind.EarlierWork -> {
-            EarlierWorkView(row = kind, host = host, onToggle = { callbacks.onToggleTurn(kind.turn) })
+            EarlierWorkView(row = kind, host = host, onToggle = { callbacks.onToggleTurn(kind.turn.toLong()) })
         }
         is RowKind.Compaction -> {
             FeedRuleRow(
                 label = ChatWords.compaction(
-                    before = kind.tokensBefore,
-                    after = kind.tokensAfter,
+                    before = kind.tokensBefore?.toLong(),
+                    after = kind.tokensAfter?.toLong(),
                     automatic = kind.automatic,
                     idle = kind.idle,
                 ),
@@ -700,11 +702,11 @@ private fun ChatRowKindView(
             GridRow(
                 kindTag = "notice",
                 glyph = when (kind.severity) {
-                    NoticeSeverity.Error -> Icons.Outlined.ErrorOutline
-                    NoticeSeverity.Warning -> Icons.Outlined.ReportProblem
-                    NoticeSeverity.Info -> Icons.Outlined.Info
+                    NoticeSeverity.ERROR -> Icons.Outlined.ErrorOutline
+                    NoticeSeverity.WARNING -> Icons.Outlined.ReportProblem
+                    NoticeSeverity.INFO -> Icons.Outlined.Info
                 },
-                failed = kind.severity == NoticeSeverity.Error,
+                failed = kind.severity == NoticeSeverity.ERROR,
                 rail = rail,
                 verb = said.first,
                 detail = said.second.ifEmpty { null },
@@ -736,7 +738,7 @@ internal fun PromptBubbleRow(
     parts: List<ProsePart>,
     steered: Boolean,
     imageBytes: (BlobRef) -> ByteArray?,
-    onOpenImage: (List<Int>, String) -> Unit,
+    onOpenImage: (ByteKey, String) -> Unit,
     onOpenAttachment: (AttachmentView) -> Unit,
     onOpenLink: (OpenableLink) -> Unit,
     onCopyCode: (String) -> Unit,
@@ -793,7 +795,7 @@ private fun ProseRowView(
     streaming: Boolean,
     workingNote: Boolean,
     imageBytes: (BlobRef) -> ByteArray?,
-    onOpenImage: (List<Int>, String) -> Unit,
+    onOpenImage: (ByteKey, String) -> Unit,
     onOpenAttachment: (AttachmentView) -> Unit,
     onOpenLink: (OpenableLink) -> Unit,
     onCopyCode: (String) -> Unit,
@@ -822,7 +824,7 @@ private fun ProsePartsColumn(
     workingNote: Boolean,
     streaming: Boolean,
     imageBytes: (BlobRef) -> ByteArray?,
-    onOpenImage: (List<Int>, String) -> Unit,
+    onOpenImage: (ByteKey, String) -> Unit,
     onOpenAttachment: (AttachmentView) -> Unit,
     onOpenLink: (OpenableLink) -> Unit,
     onCopyCode: (String) -> Unit,
@@ -837,9 +839,9 @@ private fun ProsePartsColumn(
             when (part) {
                 is ProsePart.Text -> {
                     val isStreamingThis = streaming && index == lastTextIndex
-                    if (part.value.blocks.isNotEmpty() || isStreamingThis) {
+                    if (part.v1.blocks.isNotEmpty() || isStreamingThis) {
                         MarkdownView(
-                            markdown = part.value,
+                            markdown = part.v1,
                             workingNote = workingNote,
                             streaming = isStreamingThis,
                             inBubble = inBubble,
@@ -850,7 +852,7 @@ private fun ProsePartsColumn(
                 }
                 is ProsePart.Attachment -> {
                     MessageAttachmentView(
-                        view = part.value,
+                        view = part.v1,
                         imageBytes = imageBytes,
                         onOpenImage = onOpenImage,
                         onOpenAttachment = onOpenAttachment,
@@ -883,9 +885,9 @@ private fun ErrorRowCard(
     val detailed = kind.errorKind.isNotEmpty() && kind.message.isNotEmpty()
     val title = kind.errorKind.ifEmpty { ChatWords.firstLine(kind.message) }
     val attemptsText = when {
-        kind.attempts <= 1 -> ""
-        kind.gaveUp -> stringResource(R.string.chat_row_error_gave_up, kind.attempts)
-        else -> stringResource(R.string.chat_row_error_tries, kind.attempts)
+        kind.attempts <= 1u -> ""
+        kind.gaveUp -> stringResource(R.string.chat_row_error_gave_up, kind.attempts.toInt())
+        else -> stringResource(R.string.chat_row_error_tries, kind.attempts.toInt())
     }
     val tint = if (row.attention) colors.accent else colors.removed
     val cardModifier = if (detailed) {
@@ -1057,21 +1059,21 @@ internal data class RowMeta(
         }
 
         private fun inkFor(standing: AgentStanding): Ink = when (standing) {
-            AgentStanding.NeedsYou -> Ink.Accent
-            AgentStanding.Failed -> Ink.Removed
-            AgentStanding.Running, AgentStanding.Idle, AgentStanding.Done, AgentStanding.Stopped -> Ink.Faint
+            AgentStanding.NEEDS_YOU -> Ink.Accent
+            AgentStanding.FAILED -> Ink.Removed
+            AgentStanding.RUNNING, AgentStanding.IDLE, AgentStanding.DONE, AgentStanding.STOPPED -> Ink.Faint
         }
     }
 }
 
 internal fun callGlyph(phase: CallPhase, defaultGlyph: ImageVector): ImageVector = when (phase) {
-    CallPhase.Denied, CallPhase.Asking -> Icons.Outlined.FrontHand
-    CallPhase.Cancelled -> Icons.Outlined.Block
-    CallPhase.Pending, CallPhase.Running, CallPhase.Succeeded, CallPhase.Failed -> defaultGlyph
+    CallPhase.DENIED, CallPhase.ASKING -> Icons.Outlined.FrontHand
+    CallPhase.CANCELLED -> Icons.Outlined.Block
+    CallPhase.PENDING, CallPhase.RUNNING, CallPhase.SUCCEEDED, CallPhase.FAILED -> defaultGlyph
 }
 
 internal fun isAccented(row: Row, phase: CallPhase): Boolean =
-    row.attention && phase == CallPhase.Asking
+    row.attention && phase == CallPhase.ASKING
 
 /**
  * Draws a run's rail: a hairline down the glyph column at the row's outer

@@ -265,11 +265,24 @@ final class TranscriptListTests: XCTestCase {
         // list made for the chat, which starts from the heights kept with
         // the chat.
         let line = Row(
-            id: "turn-line:1", order: 1, atMs: 0,
+            id: "turn-line:1",
+            order: 1,
+            atMs: 0,
             kind: .turnLine(TurnLine(
-                turn: 1, outcome: .exited, open: false, loading: false, unreachable: false, failed: false,
-                durationMs: 91_000)),
-            placement: .own, attention: false, closing: nil, decision: nil, group: nil, opens: nil, run: nil)
+                turn: 1,
+                durationMs: 91_000,
+                outcome: .exited,
+                open: false,
+                loading: false,
+                unreachable: false,
+                failed: false)),
+            run: nil,
+            placement: .own,
+            decision: nil,
+            attention: false,
+            opens: nil,
+            group: nil,
+            closing: nil)
         func answer(_ words: String) -> Row {
             var answer = row("a1", 2)
             answer.closing = TurnClosing(words: words, failed: false)
@@ -374,41 +387,87 @@ private func environment(
 
 private func row(_ id: String, _ order: UInt64) -> Row {
     Row(
-        id: id, order: order, atMs: 0,
+        id: id,
+        order: order,
+        atMs: 0,
         kind: .prose(text: [.text(Markdown(words: id))], streaming: false, workingNote: false),
-        placement: .own, attention: false, closing: nil, decision: nil, group: nil, opens: nil, run: nil)
+        run: nil,
+        placement: .own,
+        decision: nil,
+        attention: false,
+        opens: nil,
+        group: nil,
+        closing: nil)
 }
 
 private func prose(_ id: String, _ order: UInt64, _ text: String) -> Row {
     Row(
-        id: id, order: order, atMs: 0,
+        id: id,
+        order: order,
+        atMs: 0,
         kind: .prose(text: [.text(Markdown(words: text))], streaming: false, workingNote: false),
-        placement: .own, attention: false, closing: nil, decision: nil, group: nil, opens: nil, run: nil)
+        run: nil,
+        placement: .own,
+        decision: nil,
+        attention: false,
+        opens: nil,
+        group: nil,
+        closing: nil)
 }
 
 /// A finished turn's line.
 private func turnLine(_ id: String, open: Bool = false, loading: Bool = false) -> Row {
     Row(
-        id: id, order: 30, atMs: 0,
+        id: id,
+        order: 30,
+        atMs: 0,
         kind: .turnLine(TurnLine(
-            turn: 1, outcome: .completed, open: open, loading: loading, unreachable: false,
-            failed: false, durationMs: 91_000)),
-        placement: .own, attention: false, closing: nil, decision: nil, group: nil, opens: nil, run: nil)
+            turn: 1,
+            durationMs: 91_000,
+            outcome: .completed,
+            open: open,
+            loading: loading,
+            unreachable: false,
+            failed: false)),
+        run: nil,
+        placement: .own,
+        decision: nil,
+        attention: false,
+        opens: nil,
+        group: nil,
+        closing: nil)
 }
 
 /// A running turn's earlier work, folded to its row.
 private func earlierWork(_ id: String, open: Bool = false, loading: Bool = false) -> Row {
     Row(
-        id: id, order: 30, atMs: 0,
+        id: id,
+        order: 30,
+        atMs: 0,
         kind: .earlierWork(turn: 1, open: open, loading: loading, unreachable: false, failed: false),
-        placement: .own, attention: false, closing: nil, decision: nil, group: nil, opens: nil, run: nil)
+        run: nil,
+        placement: .own,
+        decision: nil,
+        attention: false,
+        opens: nil,
+        group: nil,
+        closing: nil)
 }
 
 /// A step on the rail: a finished background command.
 private func step(_ id: String, _ order: UInt64) -> Row {
     Row(
-        id: id, order: order, atMs: 0, kind: .background(command: id, description: "", running: false, durationMs: nil),
-        placement: .own, attention: false, closing: nil, decision: nil, group: nil, opens: nil, run: nil)
+        id: id,
+        order: order,
+        atMs: 0,
+        kind: .background(command: id, description: "", running: false, durationMs: nil),
+        run: nil,
+        placement: .own,
+        decision: nil,
+        attention: false,
+        opens: nil,
+        group: nil,
+        closing: nil)
 }
 
 /// A chat that holds its rows and answers nothing else.
@@ -426,9 +485,16 @@ private final class StubChat: ChatSource, @unchecked Sendable {
         let after = ordered.last?.id
         ordered.append(row)
         return ChatDelta(
-            chat: 0, rows: [row], agents: nil, ask: nil, frame: nil, keptDraft: nil,
-            keys: .splices([Splice(removed: [], inserted: [row.id], after: after)]),
-            overview: nil, review: nil, settings: nil)
+            chat: 0,
+            keys: .splices([Splice(after: after, removed: [], inserted: [row.id])]),
+            rows: [row],
+            frame: nil,
+            ask: nil,
+            overview: nil,
+            settings: nil,
+            agents: nil,
+            review: nil,
+            keptDraft: nil)
     }
 
     /// The feed's rows changing in the middle: `rows` handed over again,
@@ -441,15 +507,30 @@ private final class StubChat: ChatSource, @unchecked Sendable {
         let at = after.flatMap { id in ordered.firstIndex { $0.id == id } }.map { $0 + 1 } ?? 0
         ordered.insert(contentsOf: rows.filter { inserted.contains($0.id) }, at: at)
         return ChatDelta(
-            chat: 0, rows: rows, agents: nil, ask: nil, frame: nil, keptDraft: nil,
-            keys: .splices([Splice(removed: removed, inserted: inserted, after: after)]),
-            overview: nil, review: nil, settings: nil)
+            chat: 0,
+            keys: .splices([Splice(after: after, removed: removed, inserted: inserted)]),
+            rows: rows,
+            frame: nil,
+            ask: nil,
+            overview: nil,
+            settings: nil,
+            agents: nil,
+            review: nil,
+            keptDraft: nil)
     }
 
     func opening() -> ChatDelta {
         ChatDelta(
-            chat: 0, rows: [], agents: nil, ask: AskMoved(card: nil), frame: frame(), keptDraft: nil, keys: .reload(ordered.map(\.id)),
-            overview: nil, review: nil, settings: nil)
+            chat: 0,
+            keys: .reload(ordered.map(\.id)),
+            rows: [],
+            frame: frame(),
+            ask: AskMoved(card: nil),
+            overview: nil,
+            settings: nil,
+            agents: nil,
+            review: nil,
+            keptDraft: nil)
     }
 
     func follow(_ following: Bool) {}
@@ -459,14 +540,29 @@ private final class StubChat: ChatSource, @unchecked Sendable {
     }
     private func frame() -> ChatFrame {
         ChatFrame(
-            agent: AgentKey(host: [1], agent: [2]), name: "a",
+            agent: AgentKey(host: [1], agent: [2]),
+            name: "a",
             provider: ProviderLabel(provider: "claude", name: "Claude"),
             capabilities: Capabilities(
                 stopsJob: true, resumable: true, sendsNow: true, images: true,
-                passesUnknownCommands: true), phase: .idle,
-            composer: ComposerView(mode: .send, activity: nil), controls: ControlsSummary(effort: nil, mode: nil, model: nil, permission: nil), connection: .live, caughtUp: true,
-            hasOlder: hasOlder, arrivalsHeld: false, queue: [], underway: [], refused: [], askInput: nil,
-            context: nil, ended: nil, exit: nil, git: nil, reviewChip: nil, signIn: nil)
+                passesUnknownCommands: true),
+            phase: .idle,
+            exit: nil,
+            composer: ComposerView(mode: .send, activity: nil),
+            controls: ControlsSummary(model: nil, effort: nil, permission: nil, mode: nil),
+            git: nil,
+            context: nil,
+            signIn: nil,
+            connection: .live,
+            caughtUp: true,
+            hasOlder: hasOlder,
+            arrivalsHeld: false,
+            queue: [],
+            underway: [],
+            refused: [],
+            askInput: nil,
+            ended: nil,
+            reviewChip: nil)
     }
     func send(_ draft: Draft) async -> Result<SendOutcome, RuntimeFailure> { .failure(RuntimeFailure("stub")) }
     func answer(_ ask: String, choice: Int, note: String?) async -> ActOutcome? { nil }

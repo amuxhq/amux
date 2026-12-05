@@ -13,7 +13,7 @@ import sh.amux.core.runtime.StoreBundle
 import sh.amux.core.runtime.id
 import sh.amux.features.PairingAction
 import sh.amux.features.PairingModalSheet
-import sh.amux.values.FleetFilter
+import sh.amux.uiview.FleetFilter
 
 /** Raises the pairing sheet for [host]. */
 internal fun presentPairing(stores: StoreBundle, router: Router, host: HostId) {

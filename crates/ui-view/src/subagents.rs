@@ -21,8 +21,6 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-#[cfg(feature = "schema")]
-use schemars::JsonSchema;
 use serde::Serialize;
 use ui_state::{
     AgentKey, Attention, FleetState, Held, Key, PhaseView, SessionState, Transcript, agent_key,
@@ -38,8 +36,7 @@ use crate::status::Tone;
 ///
 /// Computed once in Rust so TUI, Apple, and Android share one canonical
 /// mapping and precedence order instead of duplicating it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum AgentStanding {
     Running,
     NeedsYou,
@@ -94,16 +91,14 @@ impl AgentStanding {
 }
 
 /// One non-zero standing bucket inside a [`SubagentGroupSummary`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct StandingCount {
     pub standing: AgentStanding,
     pub count: u32,
 }
 
 /// Canonical display breakdown and overall standing of a subagent group.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct SubagentGroupSummary {
     pub total: u32,
     /// Non-zero counts in canonical action order:
@@ -116,8 +111,7 @@ pub struct SubagentGroupSummary {
 
 /// The calls in one turn that opened more than one agent, stated on each
 /// of them.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct SubagentGroup {
     /// The group's oldest held call, where its one row draws, folded or
     /// open. It moves as the window's low edge does, so it names no group:
@@ -125,7 +119,7 @@ pub struct SubagentGroup {
     pub first: Key,
     /// Each agent its calls opened, once, in the order first opened: what
     /// [`group_state`] sums.
-    pub agents: Vec<Vec<u8>>,
+    pub agents: Vec<wire::ByteKey>,
     /// The reader opened it, so each call shows its own row. Always open
     /// for a view that folds nothing, or hides only tool steps: these calls
     /// are not steps.
@@ -133,8 +127,7 @@ pub struct SubagentGroup {
 }
 
 /// The agent a call opens, as its fleet row has it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct OpenedAgent {
     /// The chat a client opens from the row.
     pub agent: AgentKey,
@@ -150,8 +143,7 @@ pub struct OpenedAgent {
 
 /// What the agents of a group come to, by where each stands: "2 running ·
 /// 1 waiting on you".
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct GroupState {
     /// How many agents the group opened.
     pub agents: u32,
@@ -208,8 +200,7 @@ impl GroupState {
 /// The agents a chat's held rows open, with each group's combined state:
 /// what a client that keeps rows apart from the fleet redraws when the
 /// fleet moves, since no row changes then.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct ChatAgents {
     /// Each agent a held row opens and the fleet holds, once, oldest call
     /// first.
@@ -224,8 +215,7 @@ pub struct ChatAgents {
     pub live: GroupState,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct GroupView {
     pub first: Key,
     pub state: GroupState,
@@ -431,7 +421,7 @@ impl Groups {
         }
         Some(SubagentGroup {
             first: calls[0].0.clone(),
-            agents: agents.clone(),
+            agents: agents.iter().cloned().map(wire::ByteKey).collect(),
             open: calls.iter().any(|(key, _)| open.contains(key)),
         })
     }

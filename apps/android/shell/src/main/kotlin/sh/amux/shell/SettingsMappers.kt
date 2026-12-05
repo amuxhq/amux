@@ -28,7 +28,7 @@ import sh.amux.features.SettingsAppearance
 import sh.amux.features.SettingsEntitlementBadge
 import sh.amux.features.SettingsNotificationStatus
 import sh.amux.features.SettingsScreenState
-import sh.amux.values.RelayLink
+import sh.amux.appvalues.RelayLink
 import sh.amux.words.name
 
 /** Pure mappers from accounts, preferences and the paywall store to Settings and the paywall. */
@@ -63,7 +63,7 @@ object SettingsMappers {
         val returningId = (signIn.pending as? SignInIntent.Returning)?.account?.id
         val items = registry.accounts.map { entry ->
             val selected = entry.id == registry.selected
-            val expired = selected && relay == RelayLink.SignInAgain
+            val expired = selected && relay == RelayLink.SIGN_IN_AGAIN
             val badge = when (val ent = entry.entitlement) {
                 is Entitlement.Active -> when (ent.grant) {
                     Grant.Granted -> SettingsEntitlementBadge.Included

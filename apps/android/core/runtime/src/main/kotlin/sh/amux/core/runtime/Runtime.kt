@@ -3,11 +3,16 @@ package sh.amux.core.runtime
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import kotlinx.coroutines.CancellationException
-import kotlinx.serialization.encodeToString
-import sh.amux.values.ProfileView
-import sh.amux.values.RuntimeAct
-import sh.amux.values.RuntimeRequest
-import sh.amux.values.StartConfig
+import sh.amux.bridge.AmuxRuntime
+import sh.amux.appvalues.ActResult
+import sh.amux.appvalues.Bearer
+import sh.amux.wire.ByteKey
+import sh.amux.appvalues.Found
+import sh.amux.appvalues.MachineSettings
+import sh.amux.appvalues.ProfileView
+import sh.amux.appvalues.SettingsChange
+import sh.amux.appvalues.StartConfig
+import sh.amux.appvalues.UsageEvent
 
 /**
  * The shared embedded Rust runtime hosted in this app's process: one
@@ -19,7 +24,7 @@ import sh.amux.values.StartConfig
  * the step's deltas.
  */
 class Runtime private constructor(
-    private val handle: Long,
+    private val handle: Any,
     internal val loop: CoreLoop,
 ) : AutoCloseable {
     private val lock = ReentrantLock()
@@ -51,8 +56,9 @@ class Runtime private constructor(
         stop()
     }
 
-    private inline fun <T> withLive(stopped: T, body: (Long) -> T): T = lock.withLock {
-        if (running) body(handle) else stopped
+    private inline fun <T> withLive(stopped: T, body: (AmuxRuntime) -> T): T = lock.withLock {
+        val live = handle as? AmuxRuntime
+        if (running && live != null) body(live) else stopped
     }
 
     internal fun registerProfile(profile: Profile) {
@@ -69,56 +75,108 @@ class Runtime private constructor(
         }
     }
 
-    // --- Requests --------------------------------------------------------
+    // --- Synchronous requests ----------------------------------------------
 
-    /**
-     * Asks the runtime something it answers at once: the case's answer
-     * (`RuntimeRequest` says each, `Unit` for most), or why there is none,
-     * as once it has stopped.
-     */
-    inline fun <reified T> request(request: RuntimeRequest): Result<T> =
-        Bridge.reply(AmuxJson.json.encodeToString(request), ::requestRaw)
+    fun listSources(profile: String?) {
+        withLive(Unit) { it.listSources(profile = profile) }
+    }
 
-    /**
-     * Starts an act on the core thread and suspends until a later step hands
-     * over its answer, after what it moved: the case's answer (`RuntimeAct`
-     * says each), or why there is none.
-     */
-    suspend inline fun <reified T> act(act: RuntimeAct): Result<T> =
-        actRaw(AmuxJson.json.encodeToString(act)).fold({ Bridge.decodeAnswer(it) }, { Result.failure(it) })
+    fun sourcePolicyListed(profile: String): Boolean =
+        withLive(false) { it.sourcePolicyListed(profile = profile) }
 
-    @PublishedApi
-    internal fun requestRaw(json: String): String? =
-        withLive(CoreLoop.STOPPED_ANSWER) { live -> NativeBridge.runtimeRequest(live, json) }
+    fun discovered(found: List<Found>) {
+        withLive(Unit) { it.discovered(found = found) }
+    }
 
-    @PublishedApi
-    internal suspend fun actRaw(json: String): Result<String> = try {
-        Result.success(loop.awaitAct { live -> NativeBridge.runtimeAct(live, json) })
+    fun setTelemetry(on: Boolean) {
+        withLive(Unit) { it.setTelemetry(on = on) }
+    }
+
+    fun setAutoReports(on: Boolean) {
+        withLive(Unit) { it.setAutoReports(on = on) }
+    }
+
+    fun record(event: UsageEvent, profile: String?) {
+        withLive(Unit) { it.record(profile = profile, event = event) }
+    }
+
+    fun cancelSignIn() {
+        withLive(Unit) { it.cancelSignIn() }
+    }
+
+    // --- Asynchronous acts -------------------------------------------------
+
+    suspend fun createProfile(): Result<ProfileView> =
+        Bridge.expectProfile(awaitAct { it.createProfile() })
+
+    suspend fun deleteProfile(profile: String): Result<Unit> =
+        Bridge.expectUnit(awaitAct { it.deleteProfile(profile = profile) })
+
+    suspend fun bind(
+        profile: String?,
+        cloudUrl: String,
+        sessionToken: String,
+    ): Result<ProfileView> =
+        Bridge.expectProfile(
+            awaitAct { it.bind(profile = profile, cloudUrl = cloudUrl, sessionToken = sessionToken) },
+        )
+
+    suspend fun signOut(profile: String): Result<ProfileView> =
+        Bridge.expectProfile(awaitAct { it.signOut(profile = profile) })
+
+    suspend fun trustingProfiles(hostId: ByteKey): Result<List<String>> =
+        Bridge.expectStrings(awaitAct { it.trustingProfiles(hostId = hostId) })
+
+    suspend fun offerPairing(profile: String): Result<String> =
+        Bridge.expectText(awaitAct { it.offerPairing(profile = profile) })
+
+    suspend fun accessToken(profile: String): Result<Bearer> =
+        Bridge.expectBearer(awaitAct { it.accessToken(profile = profile) })
+
+    suspend fun hostId(profile: String): Result<ByteKey> =
+        Bridge.expectBytes(awaitAct { it.hostId(profile = profile) })
+
+    suspend fun wantNotifications(profile: String, key: ByteKey?): Result<Unit> =
+        Bridge.expectUnit(awaitAct { it.wantNotifications(profile = profile, key = key) })
+
+    suspend fun refreshEntitlement(profile: String): Result<Unit> =
+        Bridge.expectUnit(awaitAct { it.refreshEntitlement(profile = profile) })
+
+    suspend fun settings(): Result<MachineSettings> =
+        Bridge.expectSettings(awaitAct { it.settings() })
+
+    suspend fun updateSettings(change: SettingsChange): Result<MachineSettings> =
+        Bridge.expectSettings(awaitAct { it.updateSettings(change = change) })
+
+    private suspend fun awaitAct(start: (AmuxRuntime) -> ULong): ActResult = try {
+        loop.awaitAct { live ->
+            val rt = live as? AmuxRuntime ?: return@awaitAct 0UL
+            withLive(0UL) { start(rt) }
+        }
     } catch (c: CancellationException) {
         throw c
     } catch (t: Throwable) {
-        Result.failure(RuntimeFailure(t.failureDescription))
+        ActResult.Err(t.failureDescription)
     }
 
     // --- App lifecycle -----------------------------------------------------
 
     /**
      * Feeds a lifecycle input on the core thread and suspends until the runtime
-     * finishes carrying it out (including SQLite WAL checkpoints on [Lifecycle.Suspending]).
+     * finishes carrying it out (including SQLite WAL checkpoints on [Lifecycle.SUSPENDING]).
      */
     suspend fun feed(input: Lifecycle): Result<Unit> {
-        val lifecycleJson = AmuxJson.json.encodeToString(input.wireValue)
         return try {
             loop.runOnCore {
-                val live = withLive(0L) { it }
-                if (live == 0L) {
+                val live = lock.withLock { if (running) handle as? AmuxRuntime else null }
+                if (live == null) {
                     Result.failure(RuntimeFailure(Bridge.STOPPED_REASON))
                 } else {
                     try {
-                        NativeBridge.runtimeFeed(live, lifecycleJson)
+                        live.feed(input = input)
                         Result.success(Unit)
                     } catch (e: BridgeException) {
-                        Result.failure(RuntimeFailure(e.message ?: Bridge.STOPPED_REASON))
+                        Result.failure(RuntimeFailure(e.detail))
                     }
                 }
             }
@@ -127,7 +185,7 @@ class Runtime private constructor(
         } catch (f: RuntimeFailure) {
             Result.failure(f)
         } catch (t: Throwable) {
-            Result.failure(RuntimeFailure(t.message ?: Bridge.STOPPED_REASON))
+            Result.failure(RuntimeFailure(t.failureDescription))
         }
     }
 
@@ -142,17 +200,12 @@ class Runtime private constructor(
     suspend fun openProfile(profileId: String, onEvent: (FleetEvent) -> Unit): Profile {
         return try {
             loop.runOnCore(dispose = Profile::close) {
-                val live = withLive(0L) { it }
-                if (live == 0L) {
-                    throw RuntimeFailure(Bridge.STOPPED_REASON)
-                }
+                val live = lock.withLock { if (running) handle as? AmuxRuntime else null }
+                    ?: throw RuntimeFailure(Bridge.STOPPED_REASON)
                 val profileHandle = try {
-                    NativeBridge.profileOpen(live, profileId)
+                    live.openProfile(profile = profileId)
                 } catch (e: BridgeException) {
-                    throw RuntimeFailure(e.message ?: "the profile did not open")
-                }
-                if (profileHandle == 0L) {
-                    throw RuntimeFailure("the profile did not open")
+                    throw RuntimeFailure(e.detail)
                 }
                 val opened = Profile(
                     id = profileId,
@@ -169,7 +222,7 @@ class Runtime private constructor(
         } catch (f: RuntimeFailure) {
             throw f
         } catch (t: Throwable) {
-            throw RuntimeFailure(t.message ?: "the profile did not open")
+            throw RuntimeFailure(t.failureDescription)
         }
     }
 
@@ -177,9 +230,6 @@ class Runtime private constructor(
         /**
          * Starts the embedded runtime on [CoreLoop]'s core thread. Blocks until
          * every profile's store is open and the initial step has run.
-         *
-         * [onStopped] hears, on [dispatch], why the runtime stopped when it
-         * stops by itself rather than through [stop].
          */
         @Throws(RuntimeFailure::class)
         fun start(
@@ -201,20 +251,16 @@ class Runtime private constructor(
         internal fun start(config: StartConfig, loop: CoreLoop): Runtime {
             return try {
                 val handle = loop.start(config)
-                if (handle == 0L) {
-                    loop.stop()
-                    throw RuntimeFailure("the runtime did not start")
-                }
                 Runtime(handle = handle, loop = loop)
             } catch (f: RuntimeFailure) {
                 loop.stop()
                 throw f
             } catch (e: BridgeException) {
                 loop.stop()
-                throw RuntimeFailure(e.message ?: "the runtime did not start")
+                throw RuntimeFailure(e.detail)
             } catch (t: Throwable) {
                 loop.stop()
-                throw RuntimeFailure(t.message ?: "the runtime did not start")
+                throw RuntimeFailure(t.failureDescription)
             }
         }
     }

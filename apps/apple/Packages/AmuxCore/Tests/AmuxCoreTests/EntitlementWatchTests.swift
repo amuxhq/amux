@@ -19,7 +19,12 @@ final class EntitlementWatchTests: XCTestCase {
             ProfileView(
                 id: "p1", label: "ada", subject: "ada",
                 account: AccountView(
-                    binding: .signedIn, email: "ada@example.com", name: "Ada", picture: "", relay: .off, pro: nil)),
+                    binding: .signedIn,
+                    email: "ada@example.com",
+                    name: "Ada",
+                    picture: "",
+                    pro: nil,
+                    relay: .off)),
         ])
         registry.entitlement(entitlement, for: ada)
         return registry

@@ -57,20 +57,20 @@ import sh.amux.design.AmuxHairline
 import sh.amux.design.AmuxPanel
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
-import sh.amux.values.ChangeTotals
-import sh.amux.values.Changes
-import sh.amux.values.Comparison
-import sh.amux.values.ContextView
-import sh.amux.values.FileStatus
-import sh.amux.values.Folder
-import sh.amux.values.JobRow
-import sh.amux.values.JobStop
-import sh.amux.values.Overview
-import sh.amux.values.ServerView
-import sh.amux.values.TaskMark
-import sh.amux.values.TasksView
-import sh.amux.values.UsageState
-import sh.amux.values.UsageView
+import sh.amux.wire.ChangeTotals
+import sh.amux.uiview.Changes
+import sh.amux.uiview.Comparison
+import sh.amux.uiview.ContextView
+import sh.amux.uiview.FileStatus
+import sh.amux.uiview.Folder
+import sh.amux.uiview.JobRow
+import sh.amux.uistate.JobStop
+import sh.amux.uiview.Overview
+import sh.amux.uiview.ServerView
+import sh.amux.uiview.TaskMark
+import sh.amux.uiview.TasksView
+import sh.amux.wire.UsageState
+import sh.amux.uiview.UsageView
 import sh.amux.words.ChatWords
 import java.time.Instant
 
@@ -93,8 +93,8 @@ data class ChatOverviewState(
     val changesLoading: Boolean = false,
     val changesError: String? = null,
     val context: ContextView? = null,
-    val comparisons: List<Comparison> = listOf(Comparison.Uncommitted),
-    val comparison: Comparison = Comparison.Uncommitted,
+    val comparisons: List<Comparison> = listOf(Comparison.UNCOMMITTED),
+    val comparison: Comparison = Comparison.UNCOMMITTED,
     val baseBranch: String? = null,
     val changeTotals: ChangeTotals? = null,
     val nowMs: Long = 0L,
@@ -475,8 +475,8 @@ private fun OverviewUsageSection(
             // A reached limit is a failure and takes the accent; one near
             // its limit reads in ink; the rest stay muted.
             val rowColor = when (window.state) {
-                UsageState.Blocked -> colors.accent
-                UsageState.NearLimit -> colors.ink
+                UsageState.BLOCKED -> colors.accent
+                UsageState.NEAR_LIMIT -> colors.ink
                 else -> colors.inkMuted
             }
             Column(
@@ -557,7 +557,7 @@ internal fun ContextMeterBlock(
     modifier: Modifier = Modifier,
 ) {
     val colors = AmuxTheme.colors
-    val fraction = ((context.percent ?: 0L).coerceIn(0L, 100L)) / 100f
+    val fraction = ((context.percent?.toInt() ?: 0).coerceIn(0, 100)) / 100f
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -595,7 +595,7 @@ internal fun ContextMeterBlock(
             val percent = context.percent
             if (percent != null) {
                 Text(
-                    text = stringResource(R.string.overview_context_percent, percent),
+                    text = stringResource(R.string.overview_context_percent, percent.toInt()),
                     style = AmuxTheme.typography.monoSmall,
                     color = colors.inkMuted,
                 )
@@ -633,7 +633,7 @@ private fun OverviewChangesSection(
     ) {
         AmuxSectionHeader(
             title = stringResource(R.string.overview_section_changes),
-            trailing = displayTotals?.let { ChatWords.files(it.files) },
+            trailing = displayTotals?.let { ChatWords.files(it.files.toInt()) },
         )
 
         if (comparisons.size > 1) {
@@ -642,7 +642,14 @@ private fun OverviewChangesSection(
                 selected = comparison,
                 label = { option -> ChatWords.comparison(option, base = baseBranch) },
                 onSelect = onSelectComparison,
-                tag = { option -> AskReviewTags.overviewComparison(option.name.lowercase()) },
+                tag = { option ->
+                    AskReviewTags.overviewComparison(
+                        when (option) {
+                            Comparison.UNCOMMITTED -> "uncommitted"
+                            Comparison.ON_BRANCH -> "onbranch"
+                        },
+                    )
+                },
                 modifier = Modifier.padding(horizontal = Space.margin),
             )
         }
@@ -682,7 +689,7 @@ private fun OverviewChangesSection(
                     .padding(horizontal = Space.margin)
                     .testTag(AskReviewTags.OVERVIEW_CHANGES_LOADING),
             )
-        } else if (matchedChanges != null && matchedChanges.totals.files > 0) {
+        } else if (matchedChanges != null && matchedChanges.totals.files > 0u) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 matchedChanges.folders.forEach { folder ->
                     OverviewFolderGroup(folder = folder)
@@ -741,7 +748,7 @@ private fun OverviewFolderGroup(folder: Folder) {
             )
         }
         folder.files.forEach { file ->
-            val counts = ChatWords.counts(added = file.added, removed = file.removed)
+            val counts = ChatWords.counts(added = file.added.toInt(), removed = file.removed.toInt())
             val spokenFile = stringResource(R.string.chat_overview_file_spoken, file.path, counts)
             Row(
                 modifier = Modifier
@@ -761,18 +768,18 @@ private fun OverviewFolderGroup(folder: Folder) {
                 Text(
                     text = file.name,
                     style = AmuxTheme.typography.mono.copy(
-                        textDecoration = if (file.status == FileStatus.Deleted) {
+                        textDecoration = if (file.status == FileStatus.DELETED) {
                             TextDecoration.LineThrough
                         } else {
                             TextDecoration.None
                         },
                     ),
-                    color = if (file.status == FileStatus.Deleted) colors.inkFaint else colors.ink,
+                    color = if (file.status == FileStatus.DELETED) colors.inkFaint else colors.ink,
                     maxLines = 1,
                     overflow = TextOverflow.StartEllipsis,
                     modifier = Modifier.weight(1f),
                 )
-                DiffDeltaCounts(added = file.added, removed = file.removed)
+                DiffDeltaCounts(added = file.added.toInt(), removed = file.removed.toInt())
             }
         }
     }

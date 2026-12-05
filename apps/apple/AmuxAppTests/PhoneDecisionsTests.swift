@@ -109,7 +109,10 @@ final class PhoneDecisionsTests: XCTestCase {
 
     private var oneChild: FamilyHeader {
         FamilyHeader(
-            children: [CatalogFixtures.family.children[1]], attention: .working, needYou: 0, parent: nil)
+            parent: nil,
+            children: [CatalogFixtures.family.children[1]],
+            attention: .working,
+            needYou: 0)
     }
 
     // MARK: - Close, delete, interrupt
@@ -202,7 +205,7 @@ final class PhoneDecisionsTests: XCTestCase {
 
     /// The host's preview: the worktree goes, with what it holds.
     private let counted = DeleteWarning.goes(
-        WorkspaceGoes(branch: "ada/refactor-auth", branchCommits: nil, uncommitted: ChangeTotals(files: 3, added: 42, removed: 7)))
+        WorkspaceGoes(uncommitted: ChangeTotals(files: 3, added: 42, removed: 7), branch: "ada/refactor-auth", branchCommits: nil))
 
     /// What the delete card says of the worktree, once it says `words`.
     private func deleteCardSays(_ words: String) async throws {
@@ -340,7 +343,7 @@ final class PhoneDecisionsTests: XCTestCase {
         try activate("ask.next")
         await spin()
         XCTAssertEqual(
-            sent, [.respond([QuestionResponse(note: nil, other: "FreeBSD", picked: [0, 2])])],
+            sent, [.respond([QuestionResponse(picked: [0, 2], other: "FreeBSD", note: "")])],
             "the ticks and the typed words do not both reach the answer")
     }
 
@@ -376,7 +379,7 @@ final class PhoneDecisionsTests: XCTestCase {
     /// A switch on an ask card is drawn whole, its rounded right end inside
     /// the card: the list the card's choices scroll in cut it flat.
     func testAnAskCardsSwitchesAreDrawnWhole() async throws {
-        let plan = CatalogFixtures.card(.claude, .plan(body: CatalogFixtures.planBody, title: CatalogFixtures.planTitle), [
+        let plan = CatalogFixtures.card(.claude, .plan(title: CatalogFixtures.planTitle, body: CatalogFixtures.planBody), [
             Choice(outcome: .approvePlan(mode: "acceptEdits", modeName: "Accept edits"), primary: true, takesNote: false, refuses: false),
             Choice(outcome: .approvePlan(mode: "", modeName: ""), primary: false, takesNote: false, refuses: false),
             Choice(outcome: .sendBack, primary: false, takesNote: true, refuses: true),
@@ -419,7 +422,7 @@ final class PhoneDecisionsTests: XCTestCase {
     /// switch to offer, so the card says what Approve will do instead of
     /// changing the mode unannounced.
     func testAPlanApprovedOnlyWithASwitchSaysSoWhereTheSwitchWouldBe() async throws {
-        let plan = CatalogFixtures.card(.claude, .plan(body: CatalogFixtures.planBody, title: CatalogFixtures.planTitle), [
+        let plan = CatalogFixtures.card(.claude, .plan(title: CatalogFixtures.planTitle, body: CatalogFixtures.planBody), [
             Choice(outcome: .approvePlan(mode: "acceptEdits", modeName: "Accept edits"), primary: true, takesNote: false, refuses: false),
             Choice(outcome: .sendBack, primary: false, takesNote: true, refuses: true),
         ])
@@ -443,10 +446,24 @@ final class PhoneDecisionsTests: XCTestCase {
         let desk = HostId(UUID(uuidString: "00000000-0000-0000-0000-00000000de5c")!)
         let hosts = HostsStore()
         hosts.show([HostView(
-            hostId: desk.bytes, name: "desk", local: false, trusted: true, candidate: false,
-            reach: .offline(.revoked), group: .offline, link: 0, addrs: ["127.0.0.1:55186"], relayOnly: false, pairingOpen: false, current: false, providers: [],
+            hostId: desk.bytes,
+            name: "desk",
+            local: false,
+            trusted: true,
+            candidate: false,
+            reach: .offline(.revoked),
+            group: .offline,
+            link: 0,
+            platform: .macos,
+            version: nil,
             lastDialError: "127.0.0.1:55186: code: 'The service is currently unavailable', message: \"connection lost\"",
-            platform: .macos, signedIn: nil, through: nil, version: nil)])
+            addrs: ["127.0.0.1:55186"],
+            through: nil,
+            relayOnly: false,
+            pairingOpen: false,
+            signedIn: nil,
+            current: false,
+            providers: [])])
         var asked: [HostPageAction] = []
         try host(HostPage(model: hosts, host: desk) { asked.append($0) })
         await spin()
@@ -551,9 +568,29 @@ final class PhoneDecisionsTests: XCTestCase {
     func testAHomeRowCountsItsBackgroundJobs() async throws {
         let card = FleetCard(
             agent: AgentKey(host: Array(repeating: 1, count: 16), agent: Array(repeating: 9, count: 16)),
-            name: "cx", handle: "cx", kind: .codex, provider: "codex", providerName: "Codex", attention: .idle, state: .idle, cwd: "~/src", phaseSinceMs: 0,
-            host: "desk", hostReach: .online(.direct), children: 0, familyAttention: .idle,
-            members: 1, descendants: 0, backgroundJobs: 2, closeHeld: false, filing: .open, topLevel: true, native: false, branch: nil, exitCause: nil, repository: nil)
+            name: "cx",
+            handle: "cx",
+            kind: .codex,
+            provider: "codex",
+            providerName: "Codex",
+            attention: .idle,
+            state: .idle,
+            exitCause: nil,
+            branch: nil,
+            cwd: "~/src",
+            repository: nil,
+            phaseSinceMs: 0,
+            host: "desk",
+            hostReach: .online(.direct),
+            children: 0,
+            familyAttention: .idle,
+            members: 1,
+            descendants: 0,
+            backgroundJobs: 2,
+            closeHeld: false,
+            filing: .open,
+            topLevel: true,
+            native: false)
         let fleet = FleetStore()
         fleet.show(
             FleetView(
@@ -590,10 +627,24 @@ final class PhoneDecisionsTests: XCTestCase {
         let desk = HostId(UUID(uuidString: "00000000-0000-0000-0000-00000000de5c")!)
         func view(_ reach: Reach) -> HostView {
             HostView(
-                hostId: desk.bytes, name: "desk", local: false, trusted: true, candidate: false, reach: reach,
-                group: reach.online ? .direct : .offline, link: 0,
-                addrs: [], relayOnly: false, pairingOpen: false, current: true, providers: [], lastDialError: nil, platform: .macos,
-                signedIn: nil, through: nil, version: nil)
+                hostId: desk.bytes,
+                name: "desk",
+                local: false,
+                trusted: true,
+                candidate: false,
+                reach: reach,
+                group: reach.online ? .direct : .offline,
+                link: 0,
+                platform: .macos,
+                version: nil,
+                lastDialError: nil,
+                addrs: [],
+                through: nil,
+                relayOnly: false,
+                pairingOpen: false,
+                signedIn: nil,
+                current: true,
+                providers: [])
         }
         let hosts = HostsStore()
         hosts.show([view(.offline(.plain))])

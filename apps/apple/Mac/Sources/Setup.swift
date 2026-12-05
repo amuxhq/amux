@@ -138,8 +138,8 @@ final class Setup {
         if let step {
             let done = !open(step)
             switch step {
-            case .sign_in where done && !signingIn && !accepting: advance()
-            case .first_agent where done: fleetMoved()
+            case .signIn where done && !signingIn && !accepting: advance()
+            case .firstAgent where done: fleetMoved()
             default: break
             }
             return
@@ -175,16 +175,16 @@ final class Setup {
         busy = false
         answer(.shown(step))
         switch step {
-        case .pair_phone:
+        case .pairPhone:
             // The screen opens the window when it appears.
             break
-        case .keep_reachable:
+        case .keepReachable:
             // Both on until the person has answered; after that, what they
             // chose.
             let confirmed = !open(step)
             choices.startAtLogin = !confirmed || app.settings?.startAtLogin == true
             choices.keepAwake = !confirmed || app.settings?.keepAwake == true
-        case .sign_in:
+        case .signIn:
             also = paired.flatMap { phone in
                 let host = app.hosts.first { $0.hostId == phone.hostId }
                 return host?.signedIn == true ? nil : phone
@@ -195,15 +195,15 @@ final class Setup {
             if !repositoriesLoaded { suggest() }
         case .improve:
             choices.autoReports = app.settings?.autoReports ?? false
-        case .first_agent:
+        case .firstAgent:
             agentsBefore = Set(app.localAgents)
         }
     }
 
     /// What leaving the step on screen undoes.
     private func leave() {
-        if step == .pair_phone { closePairing() }
-        if step == .sign_in && signingIn { app.cancelSignIn() }
+        if step == .pairPhone { closePairing() }
+        if step == .signIn && signingIn { app.cancelSignIn() }
     }
 
     /// On to the step after the one on screen, or the main window after
@@ -213,8 +213,8 @@ final class Setup {
         // Pairing ends on the reachability questions, whatever the daemon
         // says of them: "Paired ✓" is where they make sense.
         let next: SetupStep? =
-            if step == .pair_phone && paired != nil {
-                .keep_reachable
+            if step == .pairPhone && paired != nil {
+                .keepReachable
             } else {
                 state.flatMap { Self.next(in: $0, after: step, finishing: finishing) }
             }
@@ -253,7 +253,7 @@ final class Setup {
     /// phone pair until it timed out.
     func closeForQuit() async {
         if signingIn { app.cancelSignIn() }
-        guard step == .pair_phone else { return }
+        guard step == .pairPhone else { return }
         closePairing()
         await pairingCalls?.value
     }
@@ -261,9 +261,7 @@ final class Setup {
     private func answer(_ answer: OnboardingAnswer) {
         let profile = profile
         Task {
-            if case .failure(let error) = await profile.act(
-                .answerOnboarding(answer), as: OnboardingState.self)
-            {
+            if case .failure(let error) = await profile.answerOnboarding(answer) {
                 Self.log.error("answer: \(error.description, privacy: .public)")
             }
         }
@@ -285,7 +283,7 @@ final class Setup {
                 return
             }
             if confirming {
-                switch await profile.act(.answerOnboarding(.done(step)), as: OnboardingState.self) {
+                switch await profile.answerOnboarding(.done(step)) {
                 case .success(let now): state = now
                 case .failure(let failed):
                     busy = false
@@ -314,14 +312,14 @@ final class Setup {
     /// The pairing screen is on screen: a window opens, or a fresh one
     /// replaces the last.
     func pairingShown() {
-        guard step == .pair_phone, pairing.window == nil else { return }
+        guard step == .pairPhone, pairing.window == nil else { return }
         openPairing()
     }
 
     /// The pairing screen left the screen without the step changing (the
     /// window closed): the window closes with it.
     func pairingHidden() {
-        if step == .pair_phone { closePairing() }
+        if step == .pairPhone { closePairing() }
     }
 
     /// Makes `call` once every pairing call before it has answered.
@@ -341,12 +339,11 @@ final class Setup {
         queuePairing { [weak self] in
             // Overtaken before its turn: the newer ask opens or closes it.
             guard let self, ask == self.pairingAsk else { return }
-            let opened = await profile.act(
-                .openPairing(ttlSeconds: Self.windowSeconds), as: PairingWindowView.self)
+            let opened = await profile.openPairing(ttlSeconds: Self.windowSeconds)
             guard ask == self.pairingAsk else { return }
             // Left meanwhile: the window is not wanted.
-            guard self.step == .pair_phone else {
-                if case .success = opened { _ = await profile.act(.closePairing, as: Nothing.self) }
+            guard self.step == .pairPhone else {
+                if case .success = opened { _ = await profile.closePairing() }
                 return
             }
             self.opened(opened)
@@ -374,12 +371,12 @@ final class Setup {
         pairing = Pairing()
         // Closed even when the window already ended with a pairing: the
         // watch on it stops too.
-        if held || step == .pair_phone {
+        if held || step == .pairPhone {
             // An open still on its way is not shown, and is closed here
             // once it has answered.
             pairingAsk += 1
             let profile = profile
-            queuePairing { _ = await profile.act(.closePairing, as: Nothing.self) }
+            queuePairing { _ = await profile.closePairing() }
         }
     }
 
@@ -394,7 +391,7 @@ final class Setup {
             while let self, !Task.isCancelled, self.pairing.joining {
                 try? await Task.sleep(for: .seconds(1))
             }
-            guard let self, !Task.isCancelled, self.step == .pair_phone else { return }
+            guard let self, !Task.isCancelled, self.step == .pairPhone else { return }
             self.pairing.renewing = true
             self.openPairing()
         }
@@ -409,7 +406,7 @@ final class Setup {
     /// The pairing window's status moved: a phone proving the code, then
     /// paired, which ends the step on "Paired ✓".
     func pairingMoved(_ status: PairingStatusView) {
-        guard step == .pair_phone else { return }
+        guard step == .pairPhone else { return }
         if status.active {
             pairing.seenOpen = true
         } else if !pairing.seenOpen {
@@ -441,7 +438,7 @@ final class Setup {
     /// The paired machines' offers of their account moved.
     func offersMoved(_ offers: [SignInOfferView]) {
         self.offers = offers
-        if step == .sign_in { countOffer() }
+        if step == .signIn { countOffer() }
     }
 
     /// The offer on screen, counted once as shown; or, with none, the
@@ -487,14 +484,12 @@ final class Setup {
         if choices.alsoTicked, let also {
             let profile = profile
             Task {
-                if case .failure(let failed) = await profile.act(
-                    .offerSignIn(hostId: also.hostId), as: Nothing.self)
-                {
+                if case .failure(let failed) = await profile.offerSignIn(hostId: also.hostId) {
                     Self.log.error("offer: \(failed.description, privacy: .public)")
                 }
             }
         }
-        if step == .sign_in { advance() }
+        if step == .signIn { advance() }
     }
 
     /// The account service's page after signing in: the trial, the plan.
@@ -506,14 +501,13 @@ final class Setup {
     private func accept(_ offer: SignInOfferView) {
         accepting = true
         Task {
-            let answered = await profile.act(
-                .answerSignInOffer(SignInAnswer(hostId: offer.hostId, accept: true)),
-                as: SignInOfferOutcome.self)
+            let answered = await profile.answerSignInOffer(
+                SignInAnswer(hostId: offer.hostId, accept: true))
             accepting = false
             switch answered {
             case .success(.signedIn):
                 openOfferPage()
-                if step == .sign_in { advance() }
+                if step == .signIn { advance() }
             case .success(.declined):
                 offers.removeAll { $0.hostId == offer.hostId }
             case .success(.unreachable):
@@ -531,9 +525,7 @@ final class Setup {
         offers.removeFirst()
         let profile = profile
         Task {
-            _ = await profile.act(
-                .answerSignInOffer(SignInAnswer(hostId: offer.hostId, accept: false)),
-                as: SignInOfferOutcome.self)
+            _ = await profile.answerSignInOffer(SignInAnswer(hostId: offer.hostId, accept: false))
         }
     }
 
@@ -585,7 +577,7 @@ final class Setup {
                 }
             }
             if confirming {
-                switch await profile.act(.answerOnboarding(.done(step)), as: OnboardingState.self) {
+                switch await profile.answerOnboarding(.done(step)) {
                 case .success(let now): state = now
                 case .failure(let failed):
                     busy = false
@@ -608,7 +600,7 @@ final class Setup {
             suggest()
             return
         }
-        guard step == .first_agent else { return }
+        guard step == .firstAgent else { return }
         if let new = app.localAgents.first(where: { !agentsBefore.contains($0) }) {
             home(new)
         }
@@ -617,8 +609,6 @@ final class Setup {
     /// The step a run shows after `after` (from the start when nil), by the
     /// shared rule; nil ends the run.
     private static func next(in state: OnboardingState, after: SetupStep?, finishing: Bool) -> SetupStep? {
-        Bridge.request(
-            .onboardingNext(onboarding: state, finishing: finishing, after: after), as: SetupStep?.self
-        ).answer ?? nil
+        Bridge.onboardingNext(onboarding: state, after: after, finishing: finishing)
     }
 }

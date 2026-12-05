@@ -242,7 +242,7 @@ final class CodeHighlightingTests: XCTestCase {
         XCTAssertEqual(code?.runs(["fn main() {}"]).first?.first, piece("fn", .keyword))
 
         let edit = CodeHighlighting.Request.patch(path: "src/pair.py", hunks: [
-            PatchHunk(lines: [PatchLine(kind: .added, text: "n = 1", number: 3)], start: HunkStart(old: 3, new: 3)),
+            PatchHunk(start: HunkStart(old: 3, new: 3), lines: [PatchLine(number: 3, kind: .added, text: "n = 1")]),
         ])
         var patches: [HighlightedCode?] = []
         await CodeHighlighting.bridge.follow(edit) { patches.append($0) }
@@ -258,11 +258,11 @@ final class CodeHighlightingTests: XCTestCase {
     /// does not reach the second, which is elsewhere in the file. Read as
     /// one hunk, the second would be comment.
     func testTheBridgeColoursAnEditsHunksApart() async throws {
-        let opened = PatchLine(kind: .added, text: "/* opened here", number: nil)
-        let far = PatchLine(kind: .added, text: "fn far() {}", number: nil)
+        let opened = PatchLine(number: nil, kind: .added, text: "/* opened here")
+        let far = PatchLine(number: nil, kind: .added, text: "fn far() {}")
         let apart = CodeHighlighting.Request.patch(path: "src/lib.rs", hunks: [
-            PatchHunk(lines: [opened], start: nil),
-            PatchHunk(lines: [far], start: nil),
+            PatchHunk(start: nil, lines: [opened]),
+            PatchHunk(start: nil, lines: [far]),
         ])
         var drawn: HighlightedCode?
         await CodeHighlighting.bridge.follow(apart) { drawn = $0 }
@@ -272,7 +272,7 @@ final class CodeHighlightingTests: XCTestCase {
         XCTAssertEqual(lines.last?.first, piece("fn", .keyword), "\(lines)")
 
         let joined = CodeHighlighting.Request.patch(path: "src/lib.rs", hunks: [
-            PatchHunk(lines: [opened, far], start: nil),
+            PatchHunk(start: nil, lines: [opened, far]),
         ])
         await CodeHighlighting.bridge.follow(joined) { drawn = $0 }
         XCTAssertNotEqual(

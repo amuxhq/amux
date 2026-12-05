@@ -1,5 +1,7 @@
 package sh.amux.testsupport
 
+import sh.amux.wire.ByteKey
+
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import kotlinx.coroutines.CompletableDeferred
@@ -7,73 +9,73 @@ import sh.amux.core.runtime.ChatModel
 import sh.amux.core.runtime.OpenChat
 import sh.amux.core.runtime.RuntimeFailure
 import sh.amux.core.runtime.passesThroughRuns
-import sh.amux.values.ActOutcome
-import sh.amux.values.Activity
-import sh.amux.values.AgentKey
-import sh.amux.values.AskCard
-import sh.amux.values.AskMoved
-import sh.amux.values.BackgroundKind
-import sh.amux.values.BlobRef
-import sh.amux.values.Changes
-import sh.amux.values.ChatAgents
-import sh.amux.values.ChatDelta
-import sh.amux.values.CallPhase
-import sh.amux.values.ChatFrame
-import sh.amux.values.CommandOutcome
-import sh.amux.values.Comparison
-import sh.amux.values.Composer
-import sh.amux.values.ComposerView
-import sh.amux.values.Connection
-import sh.amux.values.ContextView
-import sh.amux.values.ControlsSummary
-import sh.amux.values.Decision
-import sh.amux.values.Draft
-import sh.amux.values.DraftPart
-import sh.amux.values.ExploreVerb
-import sh.amux.values.FormValue
-import sh.amux.values.Git
-import sh.amux.values.GroupState
-import sh.amux.values.InputState
-import sh.amux.values.JobRow
-import sh.amux.values.JobStop
-import sh.amux.values.KeysMoved
-import sh.amux.values.Kind
-import sh.amux.values.Overview
-import sh.amux.values.PageOutcome
-import sh.amux.values.PermissionChoice
-import sh.amux.values.PhaseView
-import sh.amux.values.Placement
-import sh.amux.values.QuestionResponse
-import sh.amux.values.QueuedRow
-import sh.amux.values.RefusedPrompt
-import sh.amux.values.Row
-import sh.amux.values.RowKind
-import sh.amux.values.Run
-import sh.amux.values.RunCounts
-import sh.amux.values.ProsePart
-import sh.amux.values.Segment
-import sh.amux.values.SendOutcome
-import sh.amux.values.SentPrompt
-import sh.amux.values.ServerView
-import sh.amux.values.SettingChange
-import sh.amux.values.TurnClosing
-import sh.amux.values.TurnLine
-import sh.amux.values.TurnEnding
-import sh.amux.values.Splice
-import sh.amux.values.SettingsView
-import sh.amux.values.SignInView
-import sh.amux.values.SubagentGroup
-import sh.amux.values.TasksView
-import sh.amux.values.UsageView
+import sh.amux.appvalues.ActOutcome
+import sh.amux.uistate.Activity
+import sh.amux.uistate.AgentKey
+import sh.amux.uiview.AskCard
+import sh.amux.appvalues.AskMoved
+import sh.amux.wire.BackgroundKind
+import sh.amux.wire.BlobRef
+import sh.amux.uiview.Changes
+import sh.amux.uiview.ChatAgents
+import sh.amux.appvalues.ChatDelta
+import sh.amux.uiview.CallPhase
+import sh.amux.appvalues.ChatFrame
+import sh.amux.appvalues.CommandOutcome
+import sh.amux.uiview.Comparison
+import sh.amux.uistate.Composer
+import sh.amux.uiview.ComposerView
+import sh.amux.uistate.Connection
+import sh.amux.uiview.ContextView
+import sh.amux.uiview.ControlsSummary
+import sh.amux.uiview.Decision
+import sh.amux.appvalues.Draft
+import sh.amux.appvalues.DraftPart
+import sh.amux.uiview.ExploreVerb
+import sh.amux.uiview.FormValue
+import sh.amux.wire.Git
+import sh.amux.uiview.GroupState
+import sh.amux.uistate.InputState
+import sh.amux.uiview.JobRow
+import sh.amux.uistate.JobStop
+import sh.amux.appvalues.KeysMoved
+import sh.amux.wire.Kind
+import sh.amux.uiview.Overview
+import sh.amux.appvalues.PageOutcome
+import sh.amux.uiview.PermissionChoice
+import sh.amux.uistate.PhaseView
+import sh.amux.uiview.Placement
+import sh.amux.uiview.QuestionResponse
+import sh.amux.uiview.QueuedRow
+import sh.amux.uiview.RefusedPrompt
+import sh.amux.uiview.Row
+import sh.amux.uiview.RowKind
+import sh.amux.uiview.Run
+import sh.amux.uiview.RunCounts
+import sh.amux.uiview.ProsePart
+import sh.amux.uiview.Segment
+import sh.amux.appvalues.SendOutcome
+import sh.amux.uiview.SentPrompt
+import sh.amux.uiview.ServerView
+import sh.amux.uiview.SettingChange
+import sh.amux.uiview.TurnClosing
+import sh.amux.uiview.TurnLine
+import sh.amux.uiview.TurnEnding
+import sh.amux.uiview.Splice
+import sh.amux.uiview.SettingsView
+import sh.amux.uiview.SignInView
+import sh.amux.uiview.SubagentGroup
+import sh.amux.uiview.TasksView
+import sh.amux.uiview.UsageView
 import sh.amux.words.EMPTY_GROUP_STATE
-import sh.amux.values.SentReviewRef
-import sh.amux.values.ReviewPage
-import sh.amux.values.ReviewOutcome
-import sh.amux.values.ReviewContextAsk
-import sh.amux.values.ReviewChoice
-import sh.amux.values.ReviewChip
-import sh.amux.values.ReviewChange
-import sh.amux.values.ReviewAnchor
+import sh.amux.uiview.SentReviewRef
+import sh.amux.uiview.ReviewPage
+import sh.amux.appvalues.ReviewOutcome
+import sh.amux.uiview.ReviewContextAsk
+import sh.amux.appvalues.ReviewChoice
+import sh.amux.uiview.ReviewChip
+import sh.amux.appvalues.ReviewChange
+import sh.amux.uiview.ReviewAnchor
 
 /**
  * A chat with no native runtime behind it: scripted rows, frame, ask card,
@@ -98,8 +100,8 @@ class ScriptedChat(
         groups = emptyList(),
         live = EMPTY_GROUP_STATE,
     ),
-    images: Map<List<Int>, ByteArray> = emptyMap(),
-    override val id: Long = 0L,
+    images: Map<ByteKey, ByteArray> = emptyMap(),
+    override val id: ULong = 0uL,
     keptDraft: Draft? = null,
 ) : OpenChat {
 
@@ -149,14 +151,14 @@ class ScriptedChat(
     private var offered: SettingsView? = settings
     private var agents: ChatAgents = agents
     private val images = images.toMutableMap()
-    private val failed = mutableSetOf<List<Int>>()
-    private val retried = mutableListOf<List<Int>>()
+    private val failed = mutableSetOf<ByteKey>()
+    private val retried = mutableListOf<ByteKey>()
     private var pending = Pending()
     private var following = true
     private val held = mutableListOf<Row>()
     private val openRuns = mutableSetOf<String>()
     private val openGroups = mutableSetOf<String>()
-    private val openTurns = mutableSetOf<Long>()
+    private val openTurns = mutableSetOf<ULong>()
 
     /** The ids of the feed as last handed over. */
     private var handed: List<String> = emptyList()
@@ -167,15 +169,15 @@ class ScriptedChat(
     private val _stoppedJobs = mutableListOf<String>()
     private val _follows = mutableListOf<Boolean>()
     private val _answers = mutableListOf<RecordedAnswer>()
-    private val _withdrawn = mutableListOf<List<Int>>()
-    private val _sentNow = mutableListOf<List<Int>>()
-    private val _resent = mutableListOf<List<Int>>()
-    private val _discarded = mutableListOf<List<Int>>()
+    private val _withdrawn = mutableListOf<ByteKey>()
+    private val _sentNow = mutableListOf<ByteKey>()
+    private val _resent = mutableListOf<ByteKey>()
+    private val _discarded = mutableListOf<ByteKey>()
     private val _commands = mutableListOf<Draft>()
     private val _keptDrafts = mutableListOf<Draft>()
     private val _toggledRuns = mutableListOf<String>()
     private val _toggledGroups = mutableListOf<String>()
-    private val _toggledTurns = mutableListOf<Long>()
+    private val _toggledTurns = mutableListOf<ULong>()
     private val _storedBlobs = mutableListOf<String>()
 
     var closed: Boolean = false
@@ -190,32 +192,32 @@ class ScriptedChat(
     var pagesAsked: Int = 0
         private set
     val answers: List<RecordedAnswer> get() = lock.withLock { _answers.toList() }
-    val withdrawn: List<List<Int>> get() = lock.withLock { _withdrawn.toList() }
-    val sentNow: List<List<Int>> get() = lock.withLock { _sentNow.toList() }
-    val resent: List<List<Int>> get() = lock.withLock { _resent.toList() }
-    val discarded: List<List<Int>> get() = lock.withLock { _discarded.toList() }
+    val withdrawn: List<ByteKey> get() = lock.withLock { _withdrawn.toList() }
+    val sentNow: List<ByteKey> get() = lock.withLock { _sentNow.toList() }
+    val resent: List<ByteKey> get() = lock.withLock { _resent.toList() }
+    val discarded: List<ByteKey> get() = lock.withLock { _discarded.toList() }
     val commands: List<Draft> get() = lock.withLock { _commands.toList() }
     val keptDrafts: List<Draft> get() = lock.withLock { _keptDrafts.toList() }
     val toggledRuns: List<String> get() = lock.withLock { _toggledRuns.toList() }
     val toggledGroups: List<String> get() = lock.withLock { _toggledGroups.toList() }
-    val toggledTurns: List<Long> get() = lock.withLock { _toggledTurns.toList() }
+    val toggledTurns: List<ULong> get() = lock.withLock { _toggledTurns.toList() }
     val storedBlobs: List<String> get() = lock.withLock { _storedBlobs.toList() }
 
     var interrupts: Int = 0
         private set
 
-    var failedBlobs: Set<List<Int>>
+    var failedBlobs: Set<ByteKey>
         get() = lock.withLock { failed.toSet() }
         set(value) = lock.withLock {
             failed.clear()
             failed.addAll(value)
         }
 
-    val retriedBlobs: List<List<Int>>
+    val retriedBlobs: List<ByteKey>
         get() = lock.withLock { retried.toList() }
 
     var cap: Int = Int.MAX_VALUE
-    var pagedOutcome: PageOutcome? = PageOutcome.Arrived(0)
+    var pagedOutcome: PageOutcome? = PageOutcome.Arrived(0u)
     var holdsPage: Boolean = false
     private var heldPage: CompletableDeferred<Unit>? = null
 
@@ -227,8 +229,8 @@ class ScriptedChat(
     var actOutcome: ActOutcome? = ActOutcome.Done
     var sendFailure: RuntimeFailure? = null
     var blobFailure: RuntimeFailure? = null
-    val refusedWords: MutableMap<List<Int>, String> = mutableMapOf()
-    val drafts: MutableMap<List<Int>, Draft> = mutableMapOf()
+    val refusedWords: MutableMap<ByteKey, String> = mutableMapOf()
+    val drafts: MutableMap<ByteKey, Draft> = mutableMapOf()
 
     override fun close() {
         lock.withLock {
@@ -345,7 +347,7 @@ class ScriptedChat(
 
     /** The rows that draw, in order, as the reader has the chat folded. */
     private fun feed(): List<Row> =
-        feed(ordered, runs = openRuns, groups = openGroups, turns = openTurns)
+        feed(ordered, runs = openRuns, groups = openGroups, turns = openTurns.map { it.toLong() }.toSet())
 
     fun deliver(to: ChatModel) {
         delta()?.let { to.apply(it) }
@@ -406,7 +408,7 @@ class ScriptedChat(
     override suspend fun send(draft: Draft): Result<SendOutcome> = lock.withLock {
         _sent.add(draft)
         sendFailure?.let { return Result.failure(it) }
-        Result.success(SendOutcome(inputId = listOf(_sent.size), state = InputState.Sent))
+        Result.success(SendOutcome(inputId = ByteKey.of(_sent.size), state = InputState.Sent))
     }
 
     override suspend fun answer(ask: String, choice: Int, note: String?): ActOutcome? = lock.withLock {
@@ -454,44 +456,44 @@ class ScriptedChat(
         }
     }
 
-    override fun toggleTurn(turn: Long) {
+    override fun toggleTurn(turn: ULong) {
         lock.withLock {
             _toggledTurns.add(turn)
             if (!openTurns.remove(turn)) openTurns.add(turn)
-            pending.rows.add(turnLineId(turn))
+            pending.rows.add(turnLineId(turn.toLong()))
         }
     }
 
-    override suspend fun withdraw(inputId: List<Int>): ActOutcome? = lock.withLock {
+    override suspend fun withdraw(inputId: ByteKey): ActOutcome? = lock.withLock {
         _withdrawn.add(inputId)
         actOutcome
     }
 
-    override fun draftOf(inputId: List<Int>): Draft? = lock.withLock {
+    override fun draftOf(inputId: ByteKey): Draft? = lock.withLock {
         drafts[inputId]?.let { return it }
         refusedWords[inputId]?.let { return Draft(listOf(DraftPart.Text(it))) }
         // A queued prompt holds its words as typed; one on its way holds them
         // parsed, with their source beside the blocks.
         val words = current.queue.firstOrNull { it.inputId == inputId }?.text
-            ?.mapNotNull { (it as? Segment.Text)?.value }
+            ?.mapNotNull { (it as? Segment.Text)?.v1 }
             ?: current.underway.firstOrNull { it.inputId == inputId }?.text
-                ?.mapNotNull { (it as? ProsePart.Text)?.value?.source }
+                ?.mapNotNull { (it as? ProsePart.Text)?.v1?.source }
             ?: return null
         val joined = words.joinToString(separator = "")
         Draft(if (joined.isEmpty()) emptyList() else listOf(DraftPart.Text(joined)))
     }
 
-    override suspend fun sendNow(inputId: List<Int>): ActOutcome? = lock.withLock {
+    override suspend fun sendNow(inputId: ByteKey): ActOutcome? = lock.withLock {
         _sentNow.add(inputId)
         actOutcome
     }
 
-    override suspend fun resend(inputId: List<Int>): SendOutcome? = lock.withLock {
+    override suspend fun resend(inputId: ByteKey): SendOutcome? = lock.withLock {
         _resent.add(inputId)
         null
     }
 
-    override fun discard(inputId: List<Int>) {
+    override fun discard(inputId: ByteKey) {
         lock.withLock {
             _discarded.add(inputId)
             current = current.copy(
@@ -538,7 +540,7 @@ class ScriptedChat(
                 val page = earlier.subList(earlier.size - count, earlier.size).toList()
                 earlier.subList(earlier.size - count, earlier.size).clear()
                 ordered.addAll(0, page)
-                PageOutcome.Arrived(page.size)
+                PageOutcome.Arrived(page.size.toUInt())
             } else {
                 pagedOutcome
             }
@@ -549,20 +551,20 @@ class ScriptedChat(
         _storedBlobs.add(name)
         blobFailure?.let { return Result.failure(it) }
         val blob = BlobRef(
-            hash = name.encodeToByteArray().map { it.toInt() and 0xFF },
+            hash = ByteKey(name.encodeToByteArray()),
             name = name,
             mime = mime,
-            size = data.size.toLong(),
+            size = data.size.toULong(),
         )
         images[blob.hash] = data
         Result.success(blob)
     }
 
-    override fun blob(hash: List<Int>): ByteArray? = lock.withLock { images[hash] }
+    override fun blob(hash: ByteKey): ByteArray? = lock.withLock { images[hash] }
 
-    override fun blobFailed(hash: List<Int>): Boolean = lock.withLock { hash in failed }
+    override fun blobFailed(hash: ByteKey): Boolean = lock.withLock { hash in failed }
 
-    override fun fetchBlob(hash: List<Int>) {
+    override fun fetchBlob(hash: ByteKey) {
         lock.withLock { retried.add(hash) }
     }
 
@@ -665,7 +667,7 @@ class ScriptedChat(
     override suspend fun sendWithReview(draft: Draft): Result<SendOutcome> {
         lock.withLock { _sentWithReview.add(draft) }
         sendFailure?.let { return Result.failure(it) }
-        return Result.success(SendOutcome(inputId = listOf(1), state = InputState.Sent))
+        return Result.success(SendOutcome(inputId = ByteKey.of(1), state = InputState.Sent))
     }
 
     override suspend fun openReview(baseBranch: String?, refresh: Boolean): ReviewOutcome? {
@@ -721,13 +723,13 @@ class ScriptedChat(
 
     companion object {
         val agent: AgentKey = AgentKey(
-            host = List(16) { 1 },
-            agent = List(16) { 2 },
+            host = ByteKey(ByteArray(16) { 1 }),
+            agent = ByteKey(ByteArray(16) { 2 }),
         )
 
         fun frame(
             name: String = "refactor-auth",
-            kind: Kind = Kind.Claude,
+            kind: Kind = Kind.CLAUDE,
             phase: PhaseView = PhaseView.Idle,
             mode: Composer = Composer.Send,
             activity: Activity? = null,
@@ -754,7 +756,7 @@ class ScriptedChat(
                 model = null,
                 permission = null,
             ),
-            connection = Connection.Live,
+            connection = Connection.LIVE,
             caughtUp = caughtUp,
             hasOlder = hasOlder,
             arrivalsHeld = false,
@@ -786,7 +788,7 @@ class ScriptedChat(
                 JobRow(
                     command = "job ${index + 1}",
                     startedAtMs = 0L,
-                    kind = BackgroundKind.Shell,
+                    kind = BackgroundKind.SHELL,
                     stop = JobStop.Unavailable,
                     step = null,
                 )
@@ -841,11 +843,11 @@ class ScriptedChat(
             attention: Boolean = false,
             decision: Decision? = null,
             run: Run? = null,
-            opens: List<Int>? = null,
+            opens: ByteKey? = null,
             group: SubagentGroup? = null,
         ): Row = Row(
             id = id,
-            order = order,
+            order = order.toULong(),
             atMs = atMsOf(order),
             kind = kind,
             placement = Placement.Own,
@@ -894,7 +896,7 @@ class ScriptedChat(
         fun group(rows: List<Row>): List<Row> {
             val calls = rows.filter { it.opens != null }
             val first = calls.firstOrNull() ?: return rows
-            val agents = mutableListOf<List<Int>>()
+            val agents = mutableListOf<ByteKey>()
             for (call in calls) {
                 val target = call.opens!!
                 if (target !in agents) agents.add(target)
@@ -936,11 +938,11 @@ class ScriptedChat(
                 row.copy(
                     run = Run(
                         last = last.id,
-                        steps = total,
+                        steps = total.toUInt(),
                         live = live,
                         openBelow = openBelow,
                         gapBelow = false,
-                        recent = after?.takeIf { it < 2 },
+                        recent = after?.takeIf { it < 2 }?.toUInt(),
                     ),
                     placement = placement,
                 )
@@ -964,7 +966,7 @@ class ScriptedChat(
             turn: Long,
             order: Long,
             endedOrder: Long = order,
-            outcome: TurnEnding = TurnEnding.Completed,
+            outcome: TurnEnding = TurnEnding.COMPLETED,
             durationMs: Long? = 91_000L,
             closing: String? = null,
         ): Row = row(
@@ -972,7 +974,7 @@ class ScriptedChat(
             order = order,
             kind = RowKind.TurnLine(
                 TurnLine(
-                    turn = turn,
+                    turn = turn.toULong(),
                     outcome = outcome,
                     open = false,
                     loading = false,
@@ -981,14 +983,14 @@ class ScriptedChat(
                     durationMs = durationMs,
                 ),
             ),
-            attention = outcome == TurnEnding.Failed,
+            attention = outcome == TurnEnding.FAILED,
         ).copy(
             atMs = atMsOf(endedOrder),
-            closing = closing?.let { TurnClosing(words = it, failed = outcome == TurnEnding.Failed) },
+            closing = closing?.let { TurnClosing(words = it, failed = outcome == TurnEnding.FAILED) },
         )
 
         /** The rows each finished turn's work holds, by id and order. */
-        private val finishedWork = java.util.concurrent.ConcurrentHashMap<Pair<String, Long>, Long>()
+        private val finishedWork = java.util.concurrent.ConcurrentHashMap<Pair<String, ULong>, Long>()
 
         /**
          * Marks [work] as finished turn [turn]'s work: folded away under its
@@ -1029,7 +1031,7 @@ class ScriptedChat(
             val kind = row.kind
             if (kind is RowKind.Hidden) return null
             if (kind is RowKind.TurnLine) {
-                return row.copy(kind = RowKind.TurnLine(kind.value.copy(open = kind.value.turn in turns)))
+                return row.copy(kind = RowKind.TurnLine(kind.v1.copy(open = kind.v1.turn.toLong() in turns)))
             }
             val turn = finishedWork[row.id to row.order]
             if (turn != null && turn !in turns) return null
@@ -1046,17 +1048,17 @@ class ScriptedChat(
                 val all = (steps.last().placement as? Placement.Folded)?.counts ?: counted(emptyList())
                 return row.copy(placement = Placement.Under(counts = all, clauses = emptyList(), open = true))
             }
-            if (row.placement == Placement.Own && run.recent != 0) return null
+            if (row.placement == Placement.Own && run.recent != 0u) return null
             return row
         }
 
         private fun deniedStep(kind: RowKind): Boolean = when (kind) {
-            is RowKind.ToolCall -> kind.state == CallPhase.Denied
-            is RowKind.Child -> kind.state == CallPhase.Denied
-            is RowKind.Subagent -> kind.state == CallPhase.Denied
-            is RowKind.FileChange -> kind.state == CallPhase.Denied
-            is RowKind.Command -> kind.state == CallPhase.Denied
-            is RowKind.Explore -> kind.state == CallPhase.Denied
+            is RowKind.ToolCall -> kind.state == CallPhase.DENIED
+            is RowKind.Child -> kind.state == CallPhase.DENIED
+            is RowKind.Subagent -> kind.state == CallPhase.DENIED
+            is RowKind.FileChange -> kind.state == CallPhase.DENIED
+            is RowKind.Command -> kind.state == CallPhase.DENIED
+            is RowKind.Explore -> kind.state == CallPhase.DENIED
             else -> false
         }
 
@@ -1087,10 +1089,10 @@ class ScriptedChat(
                         }
                     }
                     is RowKind.Explore -> when (k.verb) {
-                        ExploreVerb.Read -> if (readSubjects.add(k.subject)) reads += 1
-                        ExploreVerb.Search, ExploreVerb.WebSearch -> searches += 1
-                        ExploreVerb.List -> lists += 1
-                        ExploreVerb.Fetch -> fetches += 1
+                        ExploreVerb.READ -> if (readSubjects.add(k.subject)) reads += 1
+                        ExploreVerb.SEARCH, ExploreVerb.WEB_SEARCH -> searches += 1
+                        ExploreVerb.LIST -> lists += 1
+                        ExploreVerb.FETCH -> fetches += 1
                     }
                     is RowKind.Subagent, is RowKind.Child -> subagents += 1
                     RowKind.Hidden -> Unit
@@ -1098,15 +1100,15 @@ class ScriptedChat(
                 }
             }
             return RunCounts(
-                commands = commands,
-                edits = edits,
-                reads = reads,
-                searches = searches,
-                lists = lists,
-                fetches = fetches,
-                subagents = subagents,
-                other = other,
-                denied = denied,
+                commands = commands.toUInt(),
+                edits = edits.toUInt(),
+                reads = reads.toUInt(),
+                searches = searches.toUInt(),
+                lists = lists.toUInt(),
+                fetches = fetches.toUInt(),
+                subagents = subagents.toUInt(),
+                other = other.toUInt(),
+                denied = denied.toUInt(),
             )
         }
     }

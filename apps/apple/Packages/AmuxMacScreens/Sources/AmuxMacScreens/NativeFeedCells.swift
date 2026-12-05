@@ -2404,7 +2404,7 @@ final class MacGridCell: MacFeedCell {
             addSubview(f)
             inlineFold = f
 
-        case .compaction(let automatic, let idle, let after, let before):
+        case .compaction(let before, let after, let automatic, let idle):
             let r = MacRuleCell()
             r.configure(label: ChatWords.compaction(before: before, after: after, automatic: automatic, idle: idle))
             addSubview(r)
@@ -2482,7 +2482,7 @@ final class MacGridCell: MacFeedCell {
                 }
             }
 
-        case .command(let command, let description, let state, let trimmed, let tail, let lineCount, let durationMs, let exitCode):
+        case .command(let command, let description, let state, let exitCode, let trimmed, let tail, let lineCount, let durationMs):
             var meta: [String] = []
             if let exitCode, exitCode != 0 { meta.append("exit \(exitCode)") }
             else if exitCode == nil, state == .failed { meta.append("failed") }
@@ -2557,7 +2557,7 @@ final class MacGridCell: MacFeedCell {
                     : (running ? "in background · running" : "in background · finished"),
                 note: said == nil ? nil : ChatWords.commandLine(command), codeNote: true, live: live))
 
-        case .image(let path, let generated, let image):
+        case .image(let image, let path, let generated):
             specs.append(MacGridLineSpec(
                 glyph: "image", rail: rail, verb: generated ? "Generated image" : "Image",
                 subject: path.isEmpty ? image?.name ?? "" : path,
@@ -2648,7 +2648,7 @@ final class MacGridCell: MacFeedCell {
         into specs: inout [MacGridLineSpec]
     ) {
         switch ask {
-        case .plan(let body, let verdict, _, _, let writing, let note, let title):
+        case .plan(let title, let body, let verdict, _, _, let note, let writing):
             let verb: String = switch verdict {
             case .open: "Plan proposed"
             case .approved, .approvedSwitching: "Plan approved"
@@ -2665,7 +2665,7 @@ final class MacGridCell: MacFeedCell {
             addSubview(well)
             inlineProseWell = well
             inlineProse = prose
-        case .questions(let questions, let answers, _, let resolution, let reply):
+        case .questions(let questions, let answers, _, let reply, let resolution):
             for (index, q) in questions.enumerated() {
                 let answered = index < answers.count ? ChatWords.answer(answers[index]) : ""
                 specs.append(MacGridLineSpec(
@@ -2688,7 +2688,7 @@ final class MacGridCell: MacFeedCell {
                 glyph: "link", accented: resolution == .open, rail: rail,
                 verb: server, subject: message,
                 meta: ChatWords.resolution(resolution, answered: "Opened"), note: url))
-        case .grant(let reason, _, _, _, _, let resolution, _):
+        case .grant(let reason, _, _, _, _, _, let resolution):
             specs.append(MacGridLineSpec(
                 glyph: "lock-open", accented: resolution == .open, rail: rail,
                 verb: "Asked for access", subject: reason,

@@ -19,7 +19,7 @@ final class PairingTests: XCTestCase {
         XCTAssertEqual(pairing.digits, "123456")
         XCTAssertEqual(
             pairing.request,
-            .pin(pin: "123456", addrs: ["10.0.0.2:4000"], hostId: Cards.desk.bytes))
+            .pin(hostId: Cards.desk.bytes, pin: "123456", addrs: ["10.0.0.2:4000"]))
     }
 
     /// A code copied where the host printed it, "418 207", pastes whole.

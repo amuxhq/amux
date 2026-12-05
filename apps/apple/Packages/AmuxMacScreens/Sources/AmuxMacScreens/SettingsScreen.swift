@@ -436,8 +436,8 @@ extension SettingsChange {
         telemetry: Bool? = nil, autoReports: Bool? = nil, experiments: [String]? = nil
     ) -> SettingsChange {
         SettingsChange(
-            autoReports: autoReports, experiments: experiments, hostName: hostName,
-            keepAwake: keepAwake, startAtLogin: startAtLogin, telemetry: telemetry)
+            hostName: hostName, startAtLogin: startAtLogin, keepAwake: keepAwake,
+            telemetry: telemetry, autoReports: autoReports, experiments: experiments)
     }
 }
 

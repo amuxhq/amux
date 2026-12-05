@@ -13,17 +13,17 @@ import sh.amux.features.ChatRequestedOverlay
 import sh.amux.features.ChatScreenState
 import sh.amux.features.ChatSubject
 import sh.amux.features.ComposerAttachmentUi
-import sh.amux.values.AgentKey
-import sh.amux.values.AskDraft
-import sh.amux.values.AttachmentView
-import sh.amux.values.ChatFrame
-import sh.amux.values.DraftAttachment
-import sh.amux.values.FamilyHeader
-import sh.amux.values.Filing
-import sh.amux.values.FleetRow
-import sh.amux.values.HostView
-import sh.amux.values.Reach
-import sh.amux.values.RouteKind
+import sh.amux.uistate.AgentKey
+import sh.amux.uiview.AskDraft
+import sh.amux.uiview.AttachmentView
+import sh.amux.appvalues.ChatFrame
+import sh.amux.appvalues.DraftAttachment
+import sh.amux.uiview.FamilyHeader
+import sh.amux.wire.Filing
+import sh.amux.uiview.FleetRow
+import sh.amux.appvalues.HostView
+import sh.amux.uiview.Reach
+import sh.amux.wire.RouteKind
 import sh.amux.words.name
 
 /** Pure mappers from a chat's model state and its fleet row to the chat screen's state. */
@@ -50,8 +50,8 @@ object ChatMappers {
                 branch = card.branch,
                 reach = card.hostReach,
                 connecting = connecting,
-                descendants = card.descendants,
-                backgroundJobs = card.backgroundJobs,
+                descendants = card.descendants.toInt(),
+                backgroundJobs = card.backgroundJobs.toInt(),
                 closeHeld = card.closeHeld,
                 filing = card.filing,
                 topLevel = card.topLevel,
@@ -65,9 +65,9 @@ object ChatMappers {
             host = hostView?.name.orEmpty(),
             directory = "",
             branch = null,
-            reach = hostView?.reach ?: Reach.Online(RouteKind.Direct),
+            reach = hostView?.reach ?: Reach.Online(RouteKind.DIRECT),
             connecting = connecting,
-            filing = Filing.Open,
+            filing = Filing.OPEN,
             key = agent,
         )
     }
@@ -83,28 +83,28 @@ object ChatMappers {
         val composerAttachments = chat.attachments.mapIndexed { index, attachment ->
             when (attachment) {
                 is DraftAttachment.Image -> ComposerAttachmentUi(
-                    id = "img:$index:${attachment.value.hash.hashCode()}",
-                    view = AttachmentView.Image(attachment.value),
-                    thumbnailBytes = chat.draftImages[attachment.value.hash],
+                    id = "img:$index:${attachment.v1.hash.hashCode()}",
+                    view = AttachmentView.Image(attachment.v1),
+                    thumbnailBytes = chat.draftImages[attachment.v1.hash],
                 )
                 is DraftAttachment.File -> ComposerAttachmentUi(
-                    id = "file:$index:${attachment.value.hash.hashCode()}",
-                    view = AttachmentView.File(attachment.value),
+                    id = "file:$index:${attachment.v1.hash.hashCode()}",
+                    view = AttachmentView.File(attachment.v1),
                 )
                 is DraftAttachment.Text -> ComposerAttachmentUi(
                     id = "text:$index:${attachment.name}",
                     view = AttachmentView.Text(
                         name = attachment.name,
-                        lines = ChatModel.lines(attachment.text),
+                        lines = ChatModel.lines(attachment.text).toUInt(),
                         text = attachment.text,
                     ),
                 )
                 is DraftAttachment.Page -> ComposerAttachmentUi(
-                    id = "page:$index:${attachment.value.title}",
+                    id = "page:$index:${attachment.v1.title}",
                     view = AttachmentView.Page(
-                        title = attachment.value.title,
-                        comments = attachment.value.comments.size,
-                        images = attachment.value.comments.mapNotNull { it.image },
+                        title = attachment.v1.title,
+                        comments = attachment.v1.comments.size.toUInt(),
+                        images = attachment.v1.comments.mapNotNull { it.image },
                     ),
                 )
             }

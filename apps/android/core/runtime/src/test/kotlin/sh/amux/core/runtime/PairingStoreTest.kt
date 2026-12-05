@@ -1,5 +1,7 @@
 package sh.amux.core.runtime
 
+import sh.amux.wire.ByteKey
+
 import java.util.Base64
 import java.util.UUID
 import org.junit.Assert.assertEquals
@@ -8,9 +10,9 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import sh.amux.values.PairRequest
-import sh.amux.values.PendingPair
-import sh.amux.values.RouteKind
+import sh.amux.appvalues.PairRequest
+import sh.amux.appvalues.PendingPair
+import sh.amux.wire.RouteKind
 
 class PairingStoreTest {
     private val hostId = HostId(UUID.fromString("01020304-0506-0708-090a-0b0c0d0e0f10"))
@@ -77,7 +79,7 @@ class PairingStoreTest {
         store.enter("418 20799")
         assertEquals("418207", store.snapshot.digits)
         assertEquals(
-            PairRequest.Pin(pin = "418207", addrs = emptyList(), hostId = null),
+            PairRequest.Pin(pin = "418207", addrs = emptyList(), hostId = ByteKey.EMPTY),
             store.snapshot.request,
         )
 
@@ -90,12 +92,12 @@ class PairingStoreTest {
         assertEquals("", store.snapshot.digits)
 
         val pending = PendingPair(
-            token = listOf(1, 2, 3),
+            token = ByteKey.of(1, 2, 3),
             hostId = hostId.bytes,
             name = "desk",
             fingerprint = "deadbeef",
             expiresAtMs = 999_999L,
-            via = RouteKind.Direct,
+            via = RouteKind.DIRECT,
         )
         store.reached(Result.success(pending), attempt = firstAttempt)
         assertEquals(PairingStore.Phase.Entering, store.snapshot.phase)
@@ -141,7 +143,7 @@ class PairingStoreTest {
         store.enter("٤١٨٢٠٧")
         assertEquals("418207", store.snapshot.digits)
         assertEquals(
-            PairRequest.Pin(pin = "418207", addrs = emptyList(), hostId = null),
+            PairRequest.Pin(pin = "418207", addrs = emptyList(), hostId = ByteKey.EMPTY),
             store.snapshot.request,
         )
 

@@ -19,13 +19,12 @@ mod delta;
 mod review;
 #[cfg(test)]
 mod schedules;
-pub mod values;
-
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
+pub use app_values as values;
 pub use chat::Chat;
 use client::{Client, RpcError};
 pub use coalesce::{Batch, Coalescer, WakeFn};
@@ -208,7 +207,7 @@ impl AppRuntime {
         ui_view::devices(&fleet, &self.local_host, &dialling)
             .into_iter()
             .map(|host| HostView {
-                host_id: host.host_id().to_vec(),
+                host_id: wire::ByteKey(host.host_id().to_vec()),
                 name: host.name().to_owned(),
                 local: host.host_id() == self.local_host,
                 trusted: host.trusted().is_some(),

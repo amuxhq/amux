@@ -10,16 +10,17 @@ import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
-import sh.amux.values.AgentKey
+import sh.amux.uistate.AgentKey
+import sh.amux.wire.ByteKey
 
 /**
- * A machine identifier: a UUID carried across the JNI bridge as sixteen
- * unsigned byte values (`0..255`).
+ * A machine identifier: a UUID carried across the UniFFI bridge as sixteen
+ * raw bytes in a [ByteKey].
  */
 @Serializable(with = HostIdSerializer::class)
 data class HostId(val uuid: UUID) {
-    val bytes: List<Int>
-        get() = byteArray.map { it.toInt() and 0xFF }
+    val bytes: ByteKey
+        get() = ByteKey(byteArray)
 
     val byteArray: ByteArray
         get() = ByteBuffer.allocate(16)
@@ -35,6 +36,8 @@ data class HostId(val uuid: UUID) {
         } catch (_: IllegalArgumentException) {
             null
         }
+
+        fun fromBytes(bytes: ByteKey): HostId? = fromByteArray(bytes.bytes)
 
         fun fromBytes(bytes: List<Int>): HostId? {
             if (bytes.size != 16) return null
@@ -87,7 +90,10 @@ object AccountIdSerializer : KSerializer<AccountId> {
     override fun deserialize(decoder: Decoder): AccountId = AccountId(decoder.decodeString())
 }
 
-/** Encodes a bridge byte list (`0..255`) as lowercase hexadecimal. */
+/** Encodes a [ByteKey] as lowercase hexadecimal. */
+fun hexEncode(bytes: ByteKey): String = hexEncode(bytes.bytes)
+
+/** Encodes a byte list (`0..255`) as lowercase hexadecimal. */
 fun hexEncode(bytes: List<Int>): String = buildString(bytes.size * 2) {
     for (b in bytes) {
         append(HEX_DIGITS[(b ushr 4) and 0x0F])

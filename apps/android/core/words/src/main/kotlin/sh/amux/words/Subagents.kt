@@ -1,59 +1,59 @@
 package sh.amux.words
 
-import sh.amux.values.AgentStanding
-import sh.amux.values.CallPhase
-import sh.amux.values.Composer
-import sh.amux.values.GroupState
-import sh.amux.values.JobStop
-import sh.amux.values.OpenedAgent
-import sh.amux.values.SubagentGroupSummary
+import sh.amux.uiview.AgentStanding
+import sh.amux.uiview.CallPhase
+import sh.amux.uistate.Composer
+import sh.amux.uiview.GroupState
+import sh.amux.uistate.JobStop
+import sh.amux.uiview.OpenedAgent
+import sh.amux.uiview.SubagentGroupSummary
 
 /** `"running"`, `"waiting on you"`, `"done"`, as the row's meta. */
 val AgentStanding.words: String
     get() = when (this) {
-        AgentStanding.Running -> "running"
-        AgentStanding.NeedsYou -> "waiting on you"
-        AgentStanding.Idle -> "idle"
-        AgentStanding.Done -> "done"
-        AgentStanding.Stopped -> "stopped"
-        AgentStanding.Failed -> "failed"
+        AgentStanding.RUNNING -> "running"
+        AgentStanding.NEEDS_YOU -> "waiting on you"
+        AgentStanding.IDLE -> "idle"
+        AgentStanding.DONE -> "done"
+        AgentStanding.STOPPED -> "stopped"
+        AgentStanding.FAILED -> "failed"
     }
 
 /** Whole localized phrase for one standing bucket in a group summary. */
 fun AgentStanding.countWords(count: Int): String = when (this) {
-    AgentStanding.Running -> "$count running"
-    AgentStanding.NeedsYou -> "$count waiting on you"
-    AgentStanding.Idle -> "$count idle"
-    AgentStanding.Done -> "$count done"
-    AgentStanding.Stopped -> "$count stopped"
-    AgentStanding.Failed -> "$count failed"
+    AgentStanding.RUNNING -> "$count running"
+    AgentStanding.NEEDS_YOU -> "$count waiting on you"
+    AgentStanding.IDLE -> "$count idle"
+    AgentStanding.DONE -> "$count done"
+    AgentStanding.STOPPED -> "$count stopped"
+    AgentStanding.FAILED -> "$count failed"
 }
 
 /** Still at work, so a row draws it bright. */
 val AgentStanding.live: Boolean
-    get() = this == AgentStanding.Running
+    get() = this == AgentStanding.RUNNING
 
 /** The agent [opened] when the fleet holds it, else the call's [call]. */
 fun agentStandingOf(opened: OpenedAgent?, call: CallPhase): AgentStanding =
     opened?.standing ?: when (call) {
-        CallPhase.Pending, CallPhase.Running -> AgentStanding.Running
-        CallPhase.Asking -> AgentStanding.NeedsYou
-        CallPhase.Succeeded -> AgentStanding.Done
-        CallPhase.Failed -> AgentStanding.Failed
-        CallPhase.Cancelled, CallPhase.Denied -> AgentStanding.Stopped
+        CallPhase.PENDING, CallPhase.RUNNING -> AgentStanding.RUNNING
+        CallPhase.ASKING -> AgentStanding.NEEDS_YOU
+        CallPhase.SUCCEEDED -> AgentStanding.DONE
+        CallPhase.FAILED -> AgentStanding.FAILED
+        CallPhase.CANCELLED, CallPhase.DENIED -> AgentStanding.STOPPED
     }
 
 /** No agents at all: what a chat whose rows open none comes to. */
 val EMPTY_GROUP_STATE: GroupState = GroupState(
-    agents = 0,
-    running = 0,
-    needsYou = 0,
-    idle = 0,
-    finished = 0,
-    ended = 0,
-    failed = 0,
-    unknown = 0,
-    summary = SubagentGroupSummary(total = 0, parts = emptyList(), standing = AgentStanding.Done),
+    agents = 0u,
+    running = 0u,
+    needsYou = 0u,
+    idle = 0u,
+    finished = 0u,
+    ended = 0u,
+    failed = 0u,
+    unknown = 0u,
+    summary = SubagentGroupSummary(total = 0u, parts = emptyList(), standing = AgentStanding.DONE),
 )
 
 data class SubagentGroupPart(
@@ -70,14 +70,14 @@ fun ChatWords.subagentGroup(count: Int): String =
  * by where each stands, in Rust's canonical action order.
  */
 fun ChatWords.subagentGroupState(state: GroupState): String =
-    state.summary.parts.joinToString(" · ") { it.standing.countWords(it.count) }
+    state.summary.parts.joinToString(" · ") { it.standing.countWords(it.count.toInt()) }
 
 /**
  * `"3 subagents · 2 running · 1 waiting on you"`: the activity line while the
  * agent waits on its subagents and one of them waits on the person.
  */
 fun ChatWords.subagentActivity(live: GroupState): String =
-    "${subagentGroup(live.agents)} · ${subagentGroupState(live)}"
+    "${subagentGroup(live.agents.toInt())} · ${subagentGroupState(live)}"
 
 /**
  * The counts [subagentGroupState] says, apart, so a client can ink each.
@@ -85,7 +85,7 @@ fun ChatWords.subagentActivity(live: GroupState): String =
  * guessed at.
  */
 fun ChatWords.subagentGroupParts(state: GroupState): List<SubagentGroupPart> =
-    state.summary.parts.map { SubagentGroupPart(count = it.count, standing = it.standing) }
+    state.summary.parts.map { SubagentGroupPart(count = it.count.toInt(), standing = it.standing) }
 
 /**
  * The one standing a group's mark takes, computed once in Rust.

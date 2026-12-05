@@ -1,9 +1,9 @@
 package sh.amux.testsupport
 
-import sh.amux.values.Capabilities
-import sh.amux.values.HostProvider
-import sh.amux.values.Kind
-import sh.amux.values.ProviderLabel
+import sh.amux.appvalues.Capabilities
+import sh.amux.appvalues.HostProvider
+import sh.amux.wire.Kind
+import sh.amux.appvalues.ProviderLabel
 
 /**
  * The agent programs the fixtures name, as a host would name them, and what
@@ -12,15 +12,15 @@ import sh.amux.values.ProviderLabel
 object FixtureProviders {
     /** A fixture agent's program and what an agent of its kind can do. */
     fun of(kind: Kind): Pair<ProviderLabel, Capabilities> = when (kind) {
-        Kind.Codex -> ProviderLabel(provider = "codex", name = "Codex") to Capabilities(
+        Kind.CODEX -> ProviderLabel(provider = "codex", name = "Codex") to Capabilities(
             stopsJob = true, resumable = true, sendsNow = true,
             images = true, passesUnknownCommands = false,
         )
-        Kind.Acp -> ProviderLabel(provider = "opencode", name = "OpenCode") to Capabilities(
+        Kind.ACP -> ProviderLabel(provider = "opencode", name = "OpenCode") to Capabilities(
             stopsJob = false, resumable = true, sendsNow = false,
             images = true, passesUnknownCommands = true,
         )
-        Kind.Claude, Kind.Unspecified -> ProviderLabel(provider = "claude", name = "Claude") to Capabilities(
+        Kind.CLAUDE, Kind.UNSPECIFIED -> ProviderLabel(provider = "claude", name = "Claude") to Capabilities(
             stopsJob = true, resumable = true, sendsNow = true,
             images = true, passesUnknownCommands = true,
         )

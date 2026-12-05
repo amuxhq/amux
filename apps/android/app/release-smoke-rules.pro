@@ -19,9 +19,9 @@
 -keep class sh.amux.core.runtime.Runtime$Companion {
     public *;
 }
--keep class sh.amux.values.StartConfig {
+-keep class sh.amux.appvalues.StartConfig {
     public <init>(...);
 }
--keep class sh.amux.values.ProfileView {
+-keep class sh.amux.appvalues.ProfileView {
     public java.lang.String getId();
 }

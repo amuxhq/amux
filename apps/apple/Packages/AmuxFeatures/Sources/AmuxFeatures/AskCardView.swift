@@ -53,13 +53,10 @@ public struct AskKeeping: Sendable {
     public static let none = AskKeeping(kept: nil) { _ in }
 }
 
-/// Runs `StatelessRequest.askInit` / `.askReduce` synchronously over the Rust bridge.
+/// Runs `Bridge.askInit` / `Bridge.askReduce` synchronously over the UniFFI bridge.
 private enum AskBridge {
     static func start(card: AskCard, kept: AskDraft?, preset: AskPreset?) -> AskTransition {
-        var transition = Bridge.request(
-            .askInit(spec: card.spec, kept: kept, preselectRecommended: false),
-            as: AskTransition.self
-        ).answer ?? empty(for: card, kept: kept)
+        var transition = Bridge.askInit(spec: card.spec, kept: kept, preselectRecommended: false)
         guard let preset else { return transition }
         switch preset {
         case .noting:
@@ -82,7 +79,7 @@ private enum AskBridge {
         case .reviewing(let answers):
             for (index, answer) in answers.enumerated() {
                 let q = UInt32(index)
-                let chosen = answer.picked ?? []
+                let chosen = answer.picked
                 let typed = answer.other.flatMap { $0.isEmpty ? nil : $0 }
                 if chosen.isEmpty && typed == nil {
                     transition = reduce(
@@ -98,8 +95,8 @@ private enum AskBridge {
                         transition = reduce(card: card, current: transition, event: .setOther(question: q, text: typed))
                     }
                 }
-                if let note = answer.note, !note.isEmpty {
-                    transition = reduce(card: card, current: transition, event: .setQuestionNote(question: q, text: note))
+                if !answer.note.isEmpty {
+                    transition = reduce(card: card, current: transition, event: .setQuestionNote(question: q, text: answer.note))
                 }
             }
             transition = reduce(card: card, current: transition, event: .goToReview)
@@ -108,9 +105,7 @@ private enum AskBridge {
     }
 
     static func reduce(card: AskCard, current: AskTransition, event: AskEvent) -> AskTransition {
-        Bridge.request(
-            .askReduce(spec: card.spec, draft: current.draft, event: event), as: AskTransition.self
-        ).answer ?? AskTransition(draft: current.draft, view: current.view, submit: nil)
+        Bridge.askReduce(spec: card.spec, draft: current.draft, event: event)
     }
 
     static func action(from submit: AskSubmit) -> AskAction {
@@ -120,19 +115,6 @@ private enum AskBridge {
         case .reply(let text, let soFar): .reply(text, soFar: soFar)
         case .form(let values): .submit(values)
         }
-    }
-
-    private static func empty(for card: AskCard, kept: AskDraft? = nil) -> AskTransition {
-        let draft = kept?.askKey == card.key ? kept! : AskDraft(
-            askKey: card.key, mode: .normal, note: "", reply: "", planAutoAccept: false,
-            grantForSession: false, linkOpened: false, step: 0, reviewing: false,
-            questions: [], formValues: [], formTouched: [], formSubmitAttempted: false)
-        return AskTransition(
-            draft: draft,
-            view: AskViewState(
-                mode: draft.mode, canSendReply: false, access: nil, denyNote: nil, form: nil,
-                link: nil, permission: nil, plan: nil, questions: nil),
-            submit: nil)
     }
 }
 
@@ -537,7 +519,7 @@ private struct AskBodyView: View {
                            cwd.isEmpty ? "" : String(localized: "in \(cwd)")]
                 .filter { !$0.isEmpty }.joined(separator: " · ")
             if !purpose.isEmpty { why(purpose) }
-        case .edit(let path, _, let added, let removed, let patch, let reason, _, _):
+        case .edit(let path, _, let added, let removed, let patch, _, let reason, _):
             SubjectBox(text: path, lines: 2, counts: (added, removed), truncation: .middle)
             let rows = DiffPreview.count(patch)
             if rows > 0 { DiffPreview(path: path, patch: patch, whole: wholeDiff) }

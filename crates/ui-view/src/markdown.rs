@@ -19,13 +19,10 @@ use std::ops::Range;
 use std::sync::{Arc, LazyLock, Mutex};
 
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, LinkType, Options, Parser, Tag, TagEnd};
-#[cfg(feature = "schema")]
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Text as written, and the blocks it reads as.
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub struct Markdown {
     /// The text as the agent or person wrote it, for copying and for
     /// reading aloud.
@@ -35,9 +32,26 @@ pub struct Markdown {
     pub blocks: Arc<Vec<ProseBlock>>,
 }
 
+/// UniFFI record projection of [`Markdown`] with plain `Vec<ProseBlock>`.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct MarkdownView {
+    pub source: String,
+    pub blocks: Vec<ProseBlock>,
+}
+
+uniffi::custom_type!(Markdown, MarkdownView, {
+    lower: |md| MarkdownView {
+        source: md.source,
+        blocks: (*md.blocks).clone(),
+    },
+    try_lift: |view| Ok(Markdown {
+        source: view.source,
+        blocks: Arc::new(view.blocks),
+    }),
+});
+
 /// One block of prose.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
 pub enum ProseBlock {
     /// Level 1 to 6.
     Heading {
@@ -83,16 +97,15 @@ pub enum ProseBlock {
 
 /// One list item: its blocks, the first drawn beside the marker; and for
 /// a task list's item, whether its task is done.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct ProseItem {
+    #[uniffi(default = None)]
     pub task: Option<bool>,
     pub blocks: Vec<ProseBlock>,
 }
 
 /// How a table column's cells sit.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
 pub enum TableAlign {
     /// As the column's text runs: the markdown named no alignment.
     None,
@@ -103,8 +116,7 @@ pub enum TableAlign {
 
 /// A stretch of inline text that is all one style. A line break is a
 /// `\n` in its text. Neighbouring runs differ in style.
-#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct InlineRun {
     pub text: String,
     pub strong: bool,
@@ -114,6 +126,7 @@ pub struct InlineRun {
     pub code: bool,
     /// The address the run links to, as written. Whether a client opens
     /// it is the client's to decide.
+    #[uniffi(default = None)]
     pub link: Option<String>,
 }
 

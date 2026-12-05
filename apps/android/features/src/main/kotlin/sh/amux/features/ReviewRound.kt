@@ -29,11 +29,11 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
-import sh.amux.values.ReviewBanner
-import sh.amux.values.ReviewCommentState
-import sh.amux.values.ReviewPage
-import sh.amux.values.ReviewRowOf
-import sh.amux.values.SentReviewRef
+import sh.amux.uiview.ReviewBanner
+import sh.amux.uiview.ReviewCommentState
+import sh.amux.uiview.ReviewPage
+import sh.amux.uiview.ReviewRowOf
+import sh.amux.uiview.SentReviewRef
 import sh.amux.words.ChatWords
 
 /** A sent review whose round is raised over the chat: the review as its chip names it, and the text the agent read. */
@@ -95,7 +95,7 @@ fun ReviewRoundContent(
 ) {
     val instead = if (asked) roundInstead(round) else null
     val number = round?.rows?.firstNotNullOfOrNull { row ->
-        ((row.of as? ReviewRowOf.Comment)?.value?.state as? ReviewCommentState.Sent)?.round
+        ((row.of as? ReviewRowOf.Comment)?.v1?.state as? ReviewCommentState.Sent)?.round
     } ?: sent.round
     Column(
         modifier = Modifier
@@ -111,7 +111,7 @@ fun ReviewRoundContent(
             .testTag(ReviewTags.ROUND),
     ) {
         AmuxSheetHeader(
-            title = ChatWords.reviewRound(number),
+            title = ChatWords.reviewRound(number.toInt()),
             trailing = {
                 TextButton(
                     onClick = onClose,
@@ -186,7 +186,7 @@ private fun RoundRows(page: ReviewPage) {
                     }
                 }
                 is ReviewEntries.Entry.Head -> stickyHeader(key = key) {
-                    val head = (page.rows[entry.row].of as ReviewRowOf.File).value
+                    val head = (page.rows[entry.row].of as ReviewRowOf.File).v1
                     ReviewFileHeadRow(
                         head = head,
                         tally = false,
@@ -196,15 +196,15 @@ private fun RoundRows(page: ReviewPage) {
                 is ReviewEntries.Entry.Body -> item(key = key) {
                     when (val of = page.rows[entry.row].of) {
                         is ReviewRowOf.Comment -> ReviewCommentCard(
-                            comment = of.value,
+                            comment = of.v1,
                             modifier = Modifier
                                 .semantics(mergeDescendants = true) {
-                                    stateDescription = commentValue(of.value, folded)
+                                    stateDescription = commentValue(of.v1, folded)
                                 }
                                 .testTag(ReviewTags.ROUND_COMMENT),
                         )
-                        is ReviewRowOf.Line -> ReviewCodeLineRow(line = of.value)
-                        is ReviewRowOf.Hunk -> ReviewHunkBand(hunk = of.value)
+                        is ReviewRowOf.Line -> ReviewCodeLineRow(line = of.v1)
+                        is ReviewRowOf.Hunk -> ReviewHunkBand(hunk = of.v1)
                         is ReviewRowOf.NoLines -> ReviewNote(text = ChatWords.reviewNoLines(of.why))
                         is ReviewRowOf.File, is ReviewRowOf.Gap, is ReviewRowOf.Loading -> Unit
                     }

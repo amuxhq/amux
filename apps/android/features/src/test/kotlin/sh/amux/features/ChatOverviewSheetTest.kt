@@ -17,25 +17,25 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
-import sh.amux.values.BackgroundKind
-import sh.amux.values.ChangeTotals
-import sh.amux.values.ChangedFile
-import sh.amux.values.Changes
-import sh.amux.values.Comparison
-import sh.amux.values.ContextView
-import sh.amux.values.FileStatus
-import sh.amux.values.Folder
-import sh.amux.values.JobRow
-import sh.amux.values.JobStop
-import sh.amux.values.Overview
-import sh.amux.values.ServerView
-import sh.amux.values.TaskLine
-import sh.amux.values.TaskMark
-import sh.amux.values.TasksView
-import sh.amux.values.UsageLabel
-import sh.amux.values.UsageState
-import sh.amux.values.UsageView
-import sh.amux.values.UsageWindowView
+import sh.amux.wire.BackgroundKind
+import sh.amux.wire.ChangeTotals
+import sh.amux.uiview.ChangedFile
+import sh.amux.uiview.Changes
+import sh.amux.uiview.Comparison
+import sh.amux.uiview.ContextView
+import sh.amux.uiview.FileStatus
+import sh.amux.uiview.Folder
+import sh.amux.uiview.JobRow
+import sh.amux.uistate.JobStop
+import sh.amux.uiview.Overview
+import sh.amux.uiview.ServerView
+import sh.amux.uiview.TaskLine
+import sh.amux.uiview.TaskMark
+import sh.amux.uiview.TasksView
+import sh.amux.uiview.UsageLabel
+import sh.amux.wire.UsageState
+import sh.amux.uiview.UsageView
+import sh.amux.uiview.UsageWindowView
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -56,26 +56,26 @@ class ChatOverviewSheetTest {
         ),
         overview = Overview(
             tasks = TasksView(
-                done = 3,
-                total = 7,
+                done = 3u,
+                total = 7u,
                 current = "Updating the pairing copy",
                 entries = listOf(
-                    TaskLine("Audit strings", TaskMark.Done),
-                    TaskLine("Updating the pairing copy", TaskMark.Current),
-                    TaskLine("Run tests", TaskMark.Todo),
+                    TaskLine("Audit strings", TaskMark.DONE),
+                    TaskLine("Updating the pairing copy", TaskMark.CURRENT),
+                    TaskLine("Run tests", TaskMark.TODO),
                 ),
             ),
             jobs = listOf(
                 JobRow(
                     command = "cargo test -p store",
                     startedAtMs = nowMs - 45_000L,
-                    kind = BackgroundKind.Shell,
+                    kind = BackgroundKind.SHELL,
                     stop = JobStop.Offered("job-1"),
                 ),
                 JobRow(
                     command = "npm run dev",
                     startedAtMs = nowMs - 120_000L,
-                    kind = BackgroundKind.Shell,
+                    kind = BackgroundKind.SHELL,
                     stop = JobStop.Stopping,
                 ),
             ),
@@ -87,7 +87,7 @@ class ChatOverviewSheetTest {
                 windows = listOf(
                     UsageWindowView(
                         label = UsageLabel.FiveHour,
-                        state = UsageState.NearLimit,
+                        state = UsageState.NEAR_LIMIT,
                         resetsAtMs = nowMs + 3_600_000L,
                         usedPercent = 88.0,
                     ),
@@ -95,31 +95,31 @@ class ChatOverviewSheetTest {
                 credits = "$4.20 left",
             ),
             changes = Changes(
-                totals = ChangeTotals(files = 2, added = 25, removed = 8),
+                totals = ChangeTotals(files = 2u, added = 25u, removed = 8u),
                 folders = listOf(
                     Folder(
                         path = "",
                         files = listOf(
-                            ChangedFile("README.md", "README.md", added = 5, removed = 1, status = FileStatus.Modified, binary = false, language = ""),
+                            ChangedFile(path = "README.md", name = "README.md", added = 5u, removed = 1u, status = FileStatus.MODIFIED, binary = false, language = ""),
                         ),
                     ),
                     Folder(
                         path = "src/auth/",
                         files = listOf(
-                            ChangedFile("src/auth/token.rs", "token.rs", added = 20, removed = 7, status = FileStatus.Modified, binary = false, language = ""),
+                            ChangedFile(path = "src/auth/token.rs", name = "token.rs", added = 20u, removed = 7u, status = FileStatus.MODIFIED, binary = false, language = ""),
                         ),
                     ),
                 ),
             ),
         ),
         context = ContextView(
-            usedTokens = 168_000L,
+            usedTokens = 168_000uL,
             nearFull = true,
-            percent = 84L,
-            windowTokens = 200_000L,
+            percent = 84uL,
+            windowTokens = 200_000uL,
         ),
-        comparisons = listOf(Comparison.Uncommitted, Comparison.OnBranch),
-        comparison = Comparison.Uncommitted,
+        comparisons = listOf(Comparison.UNCOMMITTED, Comparison.ON_BRANCH),
+        comparison = Comparison.UNCOMMITTED,
         baseBranch = "main",
         nowMs = nowMs,
     )
@@ -172,8 +172,8 @@ class ChatOverviewSheetTest {
     fun mismatchedComparisonHidesStaleFilesAndErrorOffersRetry() {
         val actions = mutableListOf<ChatOverviewAction>()
         val mismatched = sampleState().copy(
-            comparison = Comparison.OnBranch,
-            changesComparison = Comparison.Uncommitted,
+            comparison = Comparison.ON_BRANCH,
+            changesComparison = Comparison.UNCOMMITTED,
             changesLoading = true,
         )
 
@@ -194,8 +194,8 @@ class ChatOverviewSheetTest {
     fun failedFileListingShowsErrorAndEmitsRetry() {
         val actions = mutableListOf<ChatOverviewAction>()
         val failed = sampleState().copy(
-            comparison = Comparison.OnBranch,
-            changesComparison = Comparison.Uncommitted,
+            comparison = Comparison.ON_BRANCH,
+            changesComparison = Comparison.UNCOMMITTED,
             changesLoading = false,
             changesError = "host away",
         )

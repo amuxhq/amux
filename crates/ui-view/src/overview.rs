@@ -3,8 +3,6 @@
 //! usage limits it is near, and the changed files by folder. The
 //! composer's edge reads it folded; the overview reads it whole.
 
-#[cfg(feature = "schema")]
-use schemars::JsonSchema;
 use serde::Serialize;
 pub use ui_state::JobStop;
 use ui_state::{Key, SessionState, Usage};
@@ -15,22 +13,23 @@ use wire::{
 
 /// Everything the overview lists; each part is empty or None when there is
 /// nothing to show.
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, uniffi::Record)]
 pub struct Overview {
+    #[uniffi(default = None)]
     pub tasks: Option<TasksView>,
     /// Running background jobs, in the agent's order.
     pub jobs: Vec<JobRow>,
     /// Only tool servers that failed or need signing in.
     pub failed_servers: Vec<ServerView>,
     /// Only near or at a limit.
+    #[uniffi(default = None)]
     pub usage_near_limit: Option<UsageView>,
     /// None until the changed files are fetched.
+    #[uniffi(default = None)]
     pub changes: Option<Changes>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct TasksView {
     pub done: u32,
     pub total: u32,
@@ -41,15 +40,13 @@ pub struct TasksView {
 }
 
 /// One task of the list, by its subject.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct TaskLine {
     pub subject: String,
     pub mark: TaskMark,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum TaskMark {
     Done,
     Current,
@@ -57,10 +54,10 @@ pub enum TaskMark {
 }
 
 /// A background job the agent started that is still running.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct JobRow {
     /// The step that started it, when the provider said which.
+    #[uniffi(default = None)]
     pub step: Option<Key>,
     pub command: String,
     pub started_at_ms: i64,
@@ -71,8 +68,7 @@ pub struct JobRow {
     pub stop: JobStop,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct ServerView {
     pub name: String,
     pub error: String,
@@ -81,31 +77,32 @@ pub struct ServerView {
 
 use crate::status::{LimitNotice, limit_notice};
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, uniffi::Record)]
 pub struct UsageView {
     pub blocked: bool,
     pub windows: Vec<UsageWindowView>,
+    #[uniffi(default = None)]
     pub credits: Option<String>,
     /// The single reached limit window selected by canonical precedence when
     /// `blocked` is true (`None` when not blocked).
+    #[uniffi(default = None)]
     pub limit_notice: Option<LimitNotice>,
 }
 
 /// One rate-limit window: which limit it is, how much of it is used (none
 /// when the provider has not said), when it resets, and its own state.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, uniffi::Record)]
 pub struct UsageWindowView {
     pub label: UsageLabel,
+    #[uniffi(default = None)]
     pub used_percent: Option<f64>,
+    #[uniffi(default = None)]
     pub resets_at_ms: Option<i64>,
     pub state: UsageState,
 }
 
 /// Which limit a usage window is, for a client to word.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum UsageLabel {
     FiveHour,
     /// The weekly limit, or one model's weekly limit.
@@ -119,14 +116,14 @@ pub enum UsageLabel {
 }
 
 /// The changed files of one comparison, by folder.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct Changes {
     /// The branch the agent's host compared against, as it reported it:
     /// none for the uncommitted work alone, or when it found no base
     /// branch. It can differ from the base the agent's row names, as when
     /// an agent works on its base branch and the host counts from its
     /// upstream.
+    #[uniffi(default = None)]
     pub base: Option<String>,
     pub totals: ChangeTotals,
     /// Files at the root first, under the folder "", then each folder by
@@ -138,20 +135,19 @@ pub use wire::ChangeTotals;
 
 /// One folder's changed files, sorted by name. Shortening a long path is
 /// the client's.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct Folder {
     /// With its trailing slash; empty for the root.
     pub path: String,
     pub files: Vec<ChangedFile>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct ChangedFile {
     /// From the repository's root.
     pub path: String,
     /// Where a renamed file was at the base, from the repository's root.
+    #[uniffi(default = None)]
     pub old_path: Option<String>,
     /// Inside its folder.
     pub name: String,
@@ -165,8 +161,7 @@ pub struct ChangedFile {
     pub language: String,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum FileStatus {
     #[default]
     Modified,
@@ -177,8 +172,9 @@ pub enum FileStatus {
 }
 
 /// What the changed files are counted against.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, serde::Deserialize, uniffi::Enum,
+)]
 pub enum Comparison {
     /// The working tree against its last commit.
     #[default]

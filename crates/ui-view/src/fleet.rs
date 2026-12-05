@@ -4,8 +4,6 @@
 
 use std::collections::{HashMap, HashSet};
 
-#[cfg(feature = "schema")]
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 pub use ui_state::ExitCause;
 use ui_state::{
@@ -19,8 +17,7 @@ use crate::status::{SettleCuts, settle_cuts};
 use crate::subagents::GroupState;
 use crate::text::{within, without_direction_controls};
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct FleetCard {
     pub agent: AgentKey,
     /// What a person reads it as: its title, else its name.
@@ -37,12 +34,15 @@ pub struct FleetCard {
     /// What its row says about it, the one state every client draws.
     pub state: RowState,
     /// How it ended, once it has.
+    #[uniffi(default = None)]
     pub exit_cause: Option<ExitCause>,
     /// The branch of the folder the agent started in, as of its last turn
     /// end; None on a detached head or outside a repository.
+    #[uniffi(default = None)]
     pub branch: Option<String>,
     pub cwd: String,
     /// The repository it works in, by its remote, else its folder.
+    #[uniffi(default = None)]
     pub repository: Option<Repository>,
     pub phase_since_ms: i64,
     pub host: String,
@@ -78,8 +78,7 @@ pub struct FleetCard {
 /// filed, whether this build reads its kind and whether its host can be
 /// reached. Each client words and marks it; only `NeedsYou` asks for the
 /// person.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum RowState {
     /// Stopped, and cannot go on without the person.
     NeedsYou,
@@ -134,8 +133,7 @@ fn row_state(fleet: &FleetState, local_host: &[u8], agent: &Agent) -> RowState {
 
 /// Home's sections, computed once for every client. Empty sections are
 /// left out.
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, uniffi::Record)]
 pub struct FleetView {
     pub sections: Vec<FleetSection>,
     /// Agents across the whole fleet that need the person, and that are
@@ -147,8 +145,7 @@ pub struct FleetView {
     pub working: u32,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, uniffi::Record)]
 pub struct FleetSection {
     pub kind: SectionKind,
     /// How many families the section holds, folded or not.
@@ -164,8 +161,7 @@ pub struct FleetSection {
 /// else by its loudest member. Live holds the starting, working and idle,
 /// and those that ended without being closed: they read as ordinary
 /// agents, which a message resumes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, uniffi::Enum)]
 pub enum SectionKind {
     /// Kept at the top in the order pinned, newest pin first, whatever
     /// their members are doing.
@@ -176,8 +172,7 @@ pub enum SectionKind {
     Closed,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, uniffi::Record)]
 pub struct FleetRow {
     pub card: FleetCard,
     /// Zero for a family's head.
@@ -186,11 +181,11 @@ pub struct FleetRow {
     pub second_line: SecondLine,
     /// On a folded family's head that does not itself need the person: the
     /// member that does, which the row speaks for.
+    #[uniffi(default = None)]
     pub loud: Option<LoudMember>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, uniffi::Record)]
 pub struct LoudMember {
     pub agent: AgentKey,
     pub name: String,
@@ -199,8 +194,7 @@ pub struct LoudMember {
 
 /// What a row says under its name, by the agent's state. What the agent is
 /// working on is a fact for agents finding each other, not for this line.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, uniffi::Enum)]
 pub enum SecondLine {
     /// What it wants of the person: what it asks, or what stops it. The
     /// same words a push says.
@@ -220,10 +214,10 @@ pub enum SecondLine {
 
 /// The activity line, with the subject of the step it names when the step
 /// is a held row: the command, the file, the query.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct ActivityLine {
     pub activity: Activity,
+    #[uniffi(default = None)]
     pub step: Option<String>,
     /// While the agent waits on its subagents: how those its chat opened
     /// that are still at work or waiting on the person stand, by their
@@ -232,6 +226,7 @@ pub struct ActivityLine {
     /// the fleet's view fills it, not the session; while one of them waits
     /// on the person each client says this, in the group row's words,
     /// rather than that they all work.
+    #[uniffi(default = None)]
     pub subagents: Option<GroupState>,
 }
 
@@ -499,22 +494,21 @@ fn card(fleet: &FleetState, local_host: &[u8], agent: &Agent) -> FleetCard {
 
 /// Which agents home lists: those whose row says the words, narrowed to
 /// one state or one host. The default lists every agent.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct FleetFilter {
     /// Matched without regard to case against what a row says.
     pub words: String,
+    #[uniffi(default = None)]
     pub only: Option<FleetOnly>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
 pub enum FleetOnly {
     NeedsYou,
     /// Working or starting.
     Working,
     Host {
-        host: Vec<u8>,
+        host: wire::ByteKey,
     },
 }
 
@@ -726,8 +720,7 @@ fn push(
 
 /// How this machine reaches a host now: one answer every client words, for
 /// the host itself and for every agent on it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum Reach {
     /// A channel to it opened, over this route; this machine's own host
     /// has none.
@@ -748,8 +741,7 @@ impl Reach {
 /// Why a host is offline from here. A powered-off host and a signed-out
 /// machine look the same from here, so the cause is only ever a fact about
 /// this machine, never a claim about the host.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum Offline {
     /// No channel to it opens, or nothing reaches it at all.
     Plain,
@@ -800,8 +792,7 @@ pub fn reach(fleet: &FleetState, local_host: &[u8], host: &[u8]) -> Reach {
 /// How a device list says this machine reaches a host, in the words every
 /// client uses for a route (Local, Direct, ssh, Relayed), and where it lists
 /// the host: nearest first, in the order declared here.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, uniffi::Enum)]
 pub enum HostGroup {
     /// This machine itself.
     ThisDevice,
@@ -912,11 +903,11 @@ pub fn devices<'a>(
 /// What settling an agent costs, for the confirm a client shows first:
 /// the work it cuts short, and whether a message resumes the agent after.
 /// Every client words it; [`SettleWarning::asks`] is when to ask at all.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct SettleWarning {
     /// The turn under way, which settling ends: working, or holding an
     /// ask open, which settling leaves unanswered.
+    #[uniffi(default = None)]
     pub turn: Option<SettleTurn>,
     pub background_jobs: u32,
     /// Its live descendants: those its host counts, or those this fleet
@@ -931,11 +922,11 @@ pub struct SettleWarning {
     pub provider_subagent: bool,
     /// Structured combination of live work settling cuts short (zero fragment
     /// glue in clients).
+    #[uniffi(default = None)]
     pub cuts_summary: Option<SettleCuts>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum SettleTurn {
     Working,
     NeedsYou,
@@ -1007,9 +998,9 @@ pub fn fleet_card(fleet: &FleetState, local_host: &[u8], agent_id: &[u8]) -> Opt
 /// A chat's family: its parent, its children, how loud the whole family
 /// is, and how many of the family other than the chat's own agent need the
 /// person, the parent's side and grandchildren included.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct FamilyHeader {
+    #[uniffi(default = None)]
     pub parent: Option<FleetCard>,
     pub children: Vec<FleetCard>,
     pub attention: Attention,

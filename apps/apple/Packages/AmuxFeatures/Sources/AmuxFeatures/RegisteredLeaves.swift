@@ -53,4 +53,11 @@ public enum RegisteredLeaves: String, CaseIterable, Sendable {
     /// same curves as layer animations in the render server.
     /// `docs/IOS.md` has the numbers.
     case workingMotion
+    /// Built, and measured by `bench-phone` and `ios perf`: hosting every
+    /// transcript row in SwiftUI `UIHostingConfiguration` re-laid out the
+    /// growing streaming paragraph via SwiftUI + CoreText on every token
+    /// (~18% main-thread busy and 14-18 ms cold/warm opens). Native UIKit
+    /// cells drawing pre-built `NSAttributedString` from `AmuxWords` cut
+    /// streaming busy ~46% and cold/warm open latency ~60-66%.
+    case nativeTranscriptCells
 }

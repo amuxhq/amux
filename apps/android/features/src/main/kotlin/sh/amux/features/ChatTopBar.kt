@@ -75,18 +75,18 @@ import sh.amux.design.AmuxPanel
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
 import sh.amux.design.thumbTarget
-import sh.amux.values.AgentKey
-import sh.amux.values.Attention
-import sh.amux.values.ChangeTotals
-import sh.amux.values.ChatFrame
-import sh.amux.values.FamilyHeader
-import sh.amux.values.Filing
-import sh.amux.values.FleetCard
-import sh.amux.values.Offline
-import sh.amux.values.PhaseView
-import sh.amux.values.Reach
-import sh.amux.values.Row
-import sh.amux.values.RowState
+import sh.amux.uistate.AgentKey
+import sh.amux.uistate.Attention
+import sh.amux.wire.ChangeTotals
+import sh.amux.appvalues.ChatFrame
+import sh.amux.uiview.FamilyHeader
+import sh.amux.wire.Filing
+import sh.amux.uiview.FleetCard
+import sh.amux.uiview.Offline
+import sh.amux.uistate.PhaseView
+import sh.amux.uiview.Reach
+import sh.amux.uiview.Row
+import sh.amux.uiview.RowState
 import sh.amux.words.ChatWords
 import sh.amux.words.PlaceNames
 
@@ -101,7 +101,7 @@ internal fun chatPlaceLine(
     }
     val exited = frame?.phase as? PhaseView.Exited
     if (exited != null) {
-        return ChatWords.exited(exited.cause, settled = subject.filing == Filing.Closed)
+        return ChatWords.exited(exited.cause, settled = subject.filing == Filing.CLOSED)
     }
     if (subject.connecting) {
         return PlaceNames.place(host = subject.host.takeIf { it.isNotEmpty() }, directory = subject.directory)
@@ -112,10 +112,10 @@ internal fun chatPlaceLine(
             directory = subject.directory,
         )
         Reach.Away -> stringResource(R.string.chat_place_away_free, subject.host)
-        is Reach.Offline -> when (reach.value) {
-            Offline.Revoked -> stringResource(R.string.chat_place_unpaired, subject.host)
-            Offline.SignedOut -> stringResource(R.string.chat_place_signed_out, subject.host)
-            Offline.Plain -> stringResource(R.string.chat_place_away, subject.host)
+        is Reach.Offline -> when (reach.v1) {
+            Offline.REVOKED -> stringResource(R.string.chat_place_unpaired, subject.host)
+            Offline.SIGNED_OUT -> stringResource(R.string.chat_place_signed_out, subject.host)
+            Offline.PLAIN -> stringResource(R.string.chat_place_away, subject.host)
         }
     }
 }
@@ -247,9 +247,9 @@ internal fun ChatTopBar(
             actions = {
                 if (changes != null) {
                     val spokenChanges = ChatWords.changes(
-                        files = changes.files,
-                        added = changes.added,
-                        removed = changes.removed,
+                        files = changes.files.toInt(),
+                        added = changes.added.toInt(),
+                        removed = changes.removed.toInt(),
                     )
                     Box(
                         modifier = Modifier
@@ -270,7 +270,7 @@ internal fun ChatTopBar(
                                     modifier = Modifier.padding(horizontal = Space.m, vertical = Space.xs + Space.xxs),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    DiffDeltaCounts(added = changes.added, removed = changes.removed)
+                                    DiffDeltaCounts(added = changes.added.toInt(), removed = changes.removed.toInt())
                                 }
                             }
                         }
@@ -300,7 +300,7 @@ internal fun ChatTopBar(
                         )
                     }
 
-                    val closed = subject.filing == Filing.Closed
+                    val closed = subject.filing == Filing.CLOSED
                     DropdownMenu(
                         expanded = menuExpanded,
                         onDismissRequest = { menuExpanded = false },
@@ -356,7 +356,7 @@ internal fun ChatTopBar(
                             )
                         }
                         if (subject.topLevel && !closed) {
-                            if (subject.filing == Filing.Pinned) {
+                            if (subject.filing == Filing.PINNED) {
                                 DropdownMenuItem(
                                     text = { Text(text = stringResource(R.string.chat_menu_unpin), color = colors.ink) },
                                     leadingIcon = {
@@ -510,8 +510,8 @@ internal fun ChatFamilyBar(
 ) {
     val parent = family.parent ?: return
     val colors = AmuxTheme.colors
-    val parentNeedsYou = parent.familyAttention == Attention.NeedsYou ||
-        parent.attention == Attention.NeedsYou
+    val parentNeedsYou = parent.familyAttention == Attention.NEEDS_YOU ||
+        parent.attention == Attention.NEEDS_YOU
     val interaction = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier

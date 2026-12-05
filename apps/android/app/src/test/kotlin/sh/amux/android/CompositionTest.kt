@@ -34,10 +34,10 @@ import sh.amux.testsupport.CloudCall
 import sh.amux.testsupport.ScriptedCloudService
 import sh.amux.testsupport.ScriptedCloudState
 import sh.amux.testsupport.ScriptedWebAuth
-import sh.amux.values.AccountBinding
-import sh.amux.values.AccountView
-import sh.amux.values.ProfileView
-import sh.amux.values.RelayLink
+import sh.amux.appvalues.AccountBinding
+import sh.amux.appvalues.AccountView
+import sh.amux.appvalues.ProfileView
+import sh.amux.appvalues.RelayLink
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -95,12 +95,12 @@ class CompositionTest {
                     label = "Ada",
                     subject = "sub-a",
                     account = AccountView(
-                        binding = AccountBinding.SignedIn,
+                        binding = AccountBinding.SIGNED_IN,
                         email = "ada@example.com",
                         name = "Ada",
                         picture = "",
                         pro = true,
-                        relay = RelayLink.Connected,
+                        relay = RelayLink.CONNECTED,
                     ),
                 ),
                 ProfileView(
@@ -108,12 +108,12 @@ class CompositionTest {
                     label = "Grace",
                     subject = "sub-b",
                     account = AccountView(
-                        binding = AccountBinding.SignedIn,
+                        binding = AccountBinding.SIGNED_IN,
                         email = "grace@example.com",
                         name = "Grace",
                         picture = "",
                         pro = false,
-                        relay = RelayLink.Connected,
+                        relay = RelayLink.CONNECTED,
                     ),
                 ),
             ),
@@ -184,7 +184,7 @@ class CompositionTest {
         try {
             seedTwoAccounts(comp)
             comp.accounts.select(AccountId("sub-a"))
-            comp.runtime.stores.fleet.relay(RelayLink.SignInAgain)
+            comp.runtime.stores.fleet.relay(RelayLink.SIGN_IN_AGAIN)
 
             comp.handleShellAction(ShellAction.SignIn, app)
             shadowOf(app.mainLooper).idle()

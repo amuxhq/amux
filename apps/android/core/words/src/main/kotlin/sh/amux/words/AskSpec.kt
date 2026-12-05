@@ -1,15 +1,15 @@
 package sh.amux.words
 
-import sh.amux.values.AskBody
-import sh.amux.values.AskCard
-import sh.amux.values.AskDraft
-import sh.amux.values.AskEvent
-import sh.amux.values.AskSpec
-import sh.amux.values.AskSpecBody
-import sh.amux.values.AskTransition
-import sh.amux.values.ChoiceSpec
-import sh.amux.values.QuestionOptionSpec
-import sh.amux.values.QuestionSpec
+import sh.amux.uiview.AskBody
+import sh.amux.uiview.AskCard
+import sh.amux.uiview.AskDraft
+import sh.amux.uiview.AskEvent
+import sh.amux.uiview.AskSpec
+import sh.amux.uiview.AskSpecBody
+import sh.amux.uiview.AskTransition
+import sh.amux.uiview.ChoiceSpec
+import sh.amux.uiview.QuestionOptionSpec
+import sh.amux.uiview.QuestionSpec
 
 /**
  * Shared ask-card state reducer backed by Rust's `ui_view::ask_draft`
@@ -37,7 +37,7 @@ fun AskCard.toSpec(): AskSpec {
         is AskBody.Access -> AskSpecBody.Access
         is AskBody.Link -> AskSpecBody.Link(localPage = b.localPage)
         is AskBody.Question -> AskSpecBody.Question(
-            b.value.map { q ->
+            b.v1.map { q ->
                 QuestionSpec(
                     multiSelect = q.multiSelect,
                     allowOther = q.allowOther,

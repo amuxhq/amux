@@ -6,8 +6,6 @@
 //! notice fallback) lives once here with **zero English strings**. Each client
 //! maps these variants 1:1 to whole-sentence localized strings.
 
-#[cfg(feature = "schema")]
-use schemars::JsonSchema;
 use serde::Serialize;
 use ui_state::{
     Activity, ActivityKind, Composer, ExitCause, Key, PhaseView, Refusal, SessionState, Waiting,
@@ -21,8 +19,7 @@ use crate::settings::PermissionChoice;
 use crate::subagents::{GroupState, SubagentGroupSummary};
 
 /// Semantic emphasis / severity shared across TUI, Apple, and Android.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum Tone {
     /// Secondary / subdued (catching up, refreshing, finished, settled).
     Quiet,
@@ -38,8 +35,7 @@ pub enum Tone {
 
 /// How an exited agent ended, in strict precedence order:
 /// `Failed` > `Settled` > `Finished` > `Stopped`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum AgentExit {
     /// Process or provider failed with its own diagnostic (opaque, not localized).
     Failed { detail: String },
@@ -72,8 +68,7 @@ impl AgentExit {
 }
 
 /// Why a host cannot be reached, with zero English strings.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum AwayReason {
     /// Host is unreachable (plain offline).
     Offline,
@@ -99,8 +94,7 @@ impl AwayReason {
 
 /// What the chat header or status line reports when there is a problem or
 /// non-live standing (`None` when live and current).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum ChatProblem {
     /// Agent exited AND its host is away (whole-sentence variants per client).
     ExitedAway {
@@ -161,8 +155,7 @@ pub fn chat_problem(state: &SessionState, reach: Reach, host: Option<&str>) -> O
 }
 
 /// Why the composer is waiting for a link before sending.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum ComposerWait {
     HostAway {
         host: Option<String>,
@@ -193,12 +186,13 @@ pub fn composer_wait(
 
 /// The single reached usage window selected by strict precedence:
 /// first `UsageState::Blocked` window > highest `used_percent` window > generic.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct LimitNotice {
     /// `None` when no specific window is reported ("Usage limit reached").
+    #[uniffi(default = None)]
     pub label: Option<UsageLabel>,
     /// Epoch milliseconds when the window resets, if reported.
+    #[uniffi(default = None)]
     pub resets_at_ms: Option<i64>,
 }
 
@@ -232,8 +226,7 @@ pub fn limit_notice(blocked: bool, windows: &[UsageWindowView]) -> Option<LimitN
 
 /// What stands in the composer's field or top edge, in strict precedence order:
 /// `NotSent` > `Waiting` > `Resume` > `LimitReached` > `Ready` > `None`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum ComposerPrompt {
     NotSent(Refusal),
     Waiting(ComposerWait),
@@ -285,8 +278,7 @@ pub fn composer_prompt(
 /// Closed set of what settling an agent cuts short, with zero fragment glue
 /// (no `" and "` concatenation across locales). Each client maps each variant
 /// directly to one complete localized sentence.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum SettleCuts {
     Working,
     WorkingAndJobs { jobs: u32 },
@@ -336,8 +328,7 @@ impl SettleWarning {
 
 /// What an active agent is doing, with subagent escalation (`live.needs_you`),
 /// `max_attempts == 0` normalization, and elapsed-clock timestamp resolved.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum ActivityNotice {
     Working {
         since_ms: i64,
@@ -433,8 +424,7 @@ pub fn activity_notice(activity: &Activity, live: &GroupState) -> ActivityNotice
 
 /// Precedence for loading/failure state of an opened turn or earlier work:
 /// `Unreachable` > `Failed` > `Loading`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum ReadingState {
     Unreachable,
     Failed,
@@ -455,8 +445,7 @@ pub fn reading_state(unreachable: bool, failed: bool, loading: bool) -> Option<R
 
 /// Why a permission option carries explanatory detail, in strict precedence:
 /// `Unlisted` > `NeverAsks` > `NotSettable`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum PermissionDetail {
     Unlisted,
     NeverAsks,
@@ -477,8 +466,7 @@ pub fn permission_detail(choice: &PermissionChoice) -> Option<PermissionDetail> 
 
 /// How a notice row's headline & remaining body split:
 /// non-empty `title` > non-empty first line of `text` > `NoticeReason`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum NoticeDisplay {
     Title { title: String, rest: Option<String> },
     Text { head: String, rest: Option<String> },
@@ -513,8 +501,7 @@ pub fn notice_display(reason: NoticeReason, title: &str, text: &str) -> NoticeDi
 }
 
 /// Kind of context compaction, without `" · "` fragment gluing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum CompactionKind {
     Idle,
     Automatic,

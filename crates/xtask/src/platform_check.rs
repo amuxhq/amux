@@ -57,8 +57,7 @@ const HOMES: &[&str] = &[
     "crates/node/src/supervisor/keep_awake.rs",
     "crates/tui/src/platform/",
     "crates/tui/src/platform.rs",
-    "crates/app-ffi/",
-    "crates/app-jni/",
+    "crates/app-bridge/",
     "crates/launch/",
     "crates/qualification/src/platform/",
 ];
@@ -2810,7 +2809,7 @@ mod tests {
             "crates/node/src/supervisor/login.rs",
             "crates/node/src/supervisor/keep_awake/macos.rs",
             "crates/tui/src/platform/mod.rs",
-            "crates/app-jni/src/lib.rs",
+            "crates/app-bridge/src/lib.rs",
             "crates/launch/src/main.rs",
             "crates/os/tests/fs.rs",
             "crates/node/src/supervisor/mod.rs",

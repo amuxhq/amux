@@ -9,10 +9,44 @@
 //! where it uses them. A text a story uses must be listed here, word for
 //! word; the lookup fails loudly for one that is not.
 
+use std::path::PathBuf;
+
 use serde::Serialize;
 use ui_view::{InlineRun, Markdown, inline_runs};
 
-use crate::swift_types::write_or_check;
+fn repository() -> PathBuf {
+    source_tree::crate_dir!()
+        .parent()
+        .and_then(|p| p.parent())
+        .expect("ios-tools lives under crates/")
+        .to_path_buf()
+}
+
+fn write_or_check(
+    command: &str,
+    files: &[(&str, String)],
+    check: bool,
+) -> std::result::Result<(), Box<dyn std::error::Error>> {
+    let root = repository();
+    for (relative, generated) in files {
+        let path = root.join(relative);
+        if check {
+            let committed = std::fs::read_to_string(&path).unwrap_or_default();
+            if committed != *generated {
+                return Err(format!(
+                    "{relative} is out of date; run `cargo run -p ios-tools -- {command}`"
+                )
+                .into());
+            }
+        } else {
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            std::fs::write(&path, generated)?;
+        }
+    }
+    Ok(())
+}
 
 /// Where the fixtures live, from the repository root. The Swift package
 /// bundles the file as a resource and the Android storybook reads it from
@@ -166,7 +200,6 @@ mod tests {
     use std::collections::HashSet;
 
     use super::*;
-    use crate::swift_types::repository;
 
     #[test]
     fn the_committed_fixtures_match_the_parser() {

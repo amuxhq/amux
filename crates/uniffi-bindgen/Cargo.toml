@@ -1,0 +1,19 @@
+[package]
+name = "uniffi-bindgen"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Host-only CLI that generates Swift and Kotlin UniFFI bindings from compiled Rust bridge libraries"
+publish = false
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+camino = "1"
+uniffi_bindgen = { workspace = true }
+
+[lints]
+workspace = true

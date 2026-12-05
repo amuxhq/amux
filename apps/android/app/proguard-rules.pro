@@ -2,17 +2,32 @@
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
 
-# Rust JNI entry points looked up by exact class and method name from crates/app-jni.
--keep class sh.amux.core.runtime.NativeBridge {
-    native <methods>;
+# JNA native library loading, direct mapping, structures, and callbacks used by UniFFI.
+-keep class com.sun.jna.** { *; }
+-keep class * implements com.sun.jna.Library { *; }
+-keep class * implements com.sun.jna.Callback { *; }
+-keep class * extends com.sun.jna.Structure {
+    public *;
+    protected *;
 }
-
-# Exception thrown from crates/app-jni via JNIEnv::throw_new("sh/amux/core/runtime/BridgeException", ...).
--keep class sh.amux.core.runtime.BridgeException {
-    public <init>(java.lang.String);
+-keepclassmembers class * extends com.sun.jna.Structure {
+    public <fields>;
+    public <init>(...);
 }
+-dontwarn com.sun.jna.**
+-dontwarn java.awt.**
 
-# kotlinx.serialization ships its own R8 rules for the serializers its plugin
-# generates, and the default optimize rules keep enums' values() and valueOf(),
-# so the values crossing the bridge need nothing here. The release launch smoke
-# test (`just android release-smoke`) decodes them on the minified build.
+# UniFFI JNA direct-mapped native entry points and structs.
+-keep class sh.amux.wire.UniffiLib { *; }
+-keep class sh.amux.wire.IntegrityCheckingUniffiLib { *; }
+-keep class sh.amux.uistate.UniffiLib { *; }
+-keep class sh.amux.uistate.IntegrityCheckingUniffiLib { *; }
+-keep class sh.amux.uiview.UniffiLib { *; }
+-keep class sh.amux.uiview.IntegrityCheckingUniffiLib { *; }
+-keep class sh.amux.appvalues.UniffiLib { *; }
+-keep class sh.amux.appvalues.IntegrityCheckingUniffiLib { *; }
+-keep class sh.amux.bridge.UniffiLib { *; }
+-keep class sh.amux.bridge.IntegrityCheckingUniffiLib { *; }
+-keep class sh.amux.bridge.AmuxRuntime { *; }
+-keep class sh.amux.**$ByValue { *; }
+-keep class sh.amux.**$ByReference { *; }

@@ -8,19 +8,19 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
-import sh.amux.values.AccountAccess
-import sh.amux.values.AccountFailure
-import sh.amux.values.AccountGrant
-import sh.amux.values.AccountReply
-import sh.amux.values.AccountRequest
-import sh.amux.values.DeletionAnswer
-import sh.amux.values.IssuedSession
-import sh.amux.values.PurchaseSource
-import sh.amux.values.PushEnvironment
-import sh.amux.values.PushRegistration
-import sh.amux.values.PushTransport
-import sh.amux.values.SignInPage
-import sh.amux.values.StorePurchase
+import sh.amux.appvalues.AccountAccess
+import sh.amux.appvalues.AccountFailure
+import sh.amux.appvalues.AccountGrant
+import sh.amux.appvalues.AccountReply
+import sh.amux.appvalues.AccountRequest
+import sh.amux.appvalues.DeletionAnswer
+import sh.amux.appvalues.IssuedSession
+import sh.amux.appvalues.PurchaseSource
+import sh.amux.appvalues.PushEnvironment
+import sh.amux.appvalues.PushRegistration
+import sh.amux.appvalues.PushTransport
+import sh.amux.appvalues.SignInPage
+import sh.amux.appvalues.StorePurchase
 
 /**
  * The phone's own part of the account service: the sign-in hand-off, which
@@ -138,7 +138,7 @@ class AmuxCloudTest {
         cloud.removeDevice(account.id, host)
         script.rest = {
             AccountReply.Access(
-                AccountAccess.Active(grant = AccountGrant.Purchased(PurchaseSource.AppStore), renewsAtMs = 42),
+                AccountAccess.Active(grant = AccountGrant.Purchased(PurchaseSource.APP_STORE), renewsAtMs = 42),
             )
         }
         val entitlement = cloud.entitlement(account.id)
@@ -155,14 +155,14 @@ class AmuxCloudTest {
                     cloud = "https://amux.test",
                     token = "tok-1",
                     host = "6f1c2a52-6d1f-4a39-9d0e-2b1d3c4e5f60",
-                    device = PushRegistration(PushTransport.Fcm, PushEnvironment.Production, "fcm-token"),
+                    device = PushRegistration(PushTransport.FCM, PushEnvironment.PRODUCTION, "fcm-token"),
                 ),
                 AccountRequest.RemoveDevice(
                     cloud = "https://amux.test",
                     token = "tok-1",
                     host = "6f1c2a52-6d1f-4a39-9d0e-2b1d3c4e5f60",
                 ),
-                AccountRequest.Access(cloud = "https://amux.test", token = "tok-1", store = PurchaseSource.PlayStore),
+                AccountRequest.Access(cloud = "https://amux.test", token = "tok-1", store = PurchaseSource.PLAY_STORE),
             ),
             script.asked.drop(2),
         )
@@ -176,7 +176,7 @@ class AmuxCloudTest {
 
         assertEquals(Entitlement.None, cloud.entitlement(AccountId("ada")))
         assertEquals(
-            AccountRequest.Access(cloud = "https://amux.test", token = "lent-1", store = PurchaseSource.PlayStore),
+            AccountRequest.Access(cloud = "https://amux.test", token = "lent-1", store = PurchaseSource.PLAY_STORE),
             script.asked.single(),
         )
         // An empty bearer is no bearer, and nothing is asked without one.
@@ -187,7 +187,7 @@ class AmuxCloudTest {
     @Test
     fun deletionSendsWhatWasTypedAndReadsWhereToStopABlockingSubscription() = runTest {
         val script = script {
-            AccountReply.Deletion(DeletionAnswer.Blocked(source = PurchaseSource.Web, manageUrl = "https://billing.test/1"))
+            AccountReply.Deletion(DeletionAnswer.Blocked(source = PurchaseSource.WEB, manageUrl = "https://billing.test/1"))
         }
         val cloud = AmuxCloudService(endpoint, script)
         val account = cloud.signIn(SignInIntent.Adding, presenter)
@@ -199,7 +199,7 @@ class AmuxCloudTest {
                 cloud = "https://amux.test",
                 token = "tok-1",
                 typedAddress = " ada@example.com ",
-                store = PurchaseSource.PlayStore,
+                store = PurchaseSource.PLAY_STORE,
             ),
             script.asked.last(),
         )
@@ -255,7 +255,7 @@ class AmuxCloudTest {
     @Test
     fun theBridgedClientMakesASignInPage() = runTest {
         val reply = BridgedAccountCalls.call(AccountRequest.StartSignIn(cloud = "https://amux.test", loginHint = null))
-        val made = (reply.getOrThrow() as AccountReply.SignInPage).value
+        val made = (reply.getOrThrow() as AccountReply.SignInPage).v1
         assertTrue(made.url, made.url.startsWith("https://amux.test/sign-in/app?"))
         assertEquals("amux", made.callbackScheme)
         assertTrue(made.verifier.isNotEmpty())

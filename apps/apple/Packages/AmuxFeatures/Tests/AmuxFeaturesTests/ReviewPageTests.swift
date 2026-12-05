@@ -11,9 +11,19 @@ import XCTest
 final class ReviewPageTests: XCTestCase {
     private func head(_ path: String, added: UInt32 = 0, removed: UInt32 = 0, comments: UInt32 = 0) -> ReviewRow {
         ReviewRow(key: "f/\(path)", of: .file(ReviewFileHead(
-            path: path, status: .modified, added: added, removed: removed, binary: false, language: "",
-            flags: [], folded: false, changedSinceLast: false, inChange: true, comments: comments,
-            outline: [], oldPath: nil)))
+            path: path,
+            oldPath: nil,
+            status: .modified,
+            added: added,
+            removed: removed,
+            binary: false,
+            language: "",
+            flags: [],
+            folded: false,
+            changedSinceLast: false,
+            inChange: true,
+            comments: comments,
+            outline: [])))
     }
 
     private func note(_ key: String) -> ReviewRow {

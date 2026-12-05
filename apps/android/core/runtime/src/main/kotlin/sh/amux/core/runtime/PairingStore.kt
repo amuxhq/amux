@@ -6,9 +6,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import sh.amux.values.HostView
-import sh.amux.values.PairRequest
-import sh.amux.values.PendingPair
+import sh.amux.appvalues.HostView
+import sh.amux.appvalues.PairRequest
+import sh.amux.appvalues.PendingPair
+import sh.amux.wire.ByteKey
 
 /**
  * A validated QR pairing invitation (`https://<cloud>/p#<invitation>`).
@@ -99,7 +100,7 @@ data class PairingState(
             PairRequest.Pin(
                 pin = digits,
                 addrs = machine?.addrs.orEmpty(),
-                hostId = machine?.hostId,
+                hostId = machine?.hostId ?: ByteKey.EMPTY,
             )
         } else {
             null

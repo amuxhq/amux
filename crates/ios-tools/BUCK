@@ -17,12 +17,7 @@ amux_rust_library(
     },
     test_resources = [
         "//apps/apple/Packages/AmuxCore:mirrors",
-        "//apps/apple/Packages/AmuxPush:mirrors",
-        "//apps/android/push:mirrors",
         "//:scripts",
-        "//crates/app-runtime:files",
-        "//crates/ui-state:files",
-        "//crates/ui-view:files",
     ],
 )
 

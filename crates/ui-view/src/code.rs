@@ -5,13 +5,10 @@
 //! crate's, which holds the highlighter and its grammars; these values, and
 //! the review page that carries runs a host coloured, need neither.
 
-#[cfg(feature = "schema")]
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Which side of a change a line of a diff is on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
 pub enum LineKind {
     Context,
     Added,
@@ -19,8 +16,7 @@ pub enum LineKind {
 }
 
 /// What a run of code is, as far as colouring it goes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, uniffi::Enum)]
 pub enum TokenKind {
     /// Names, operators and punctuation: the reading ink.
     Plain,
@@ -79,8 +75,7 @@ pub fn line_hash(line: &str) -> u32 {
 }
 
 /// A stretch of one line's text that is all one kind.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, uniffi::Record)]
 pub struct CodeRun {
     pub text: String,
     pub kind: TokenKind,
@@ -94,8 +89,7 @@ pub struct CodeRun {
 /// [`TokenKind::tag`]); `TokenKind::Plain` runs are omitted. `hashes` holds
 /// [`line_hash`] for each highlighted line so a client holding an earlier
 /// streaming answer skips any line whose text moved on.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct HighlightedCode {
     pub lines: Vec<Vec<u32>>,
     pub hashes: Vec<u32>,

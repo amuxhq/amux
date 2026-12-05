@@ -198,7 +198,7 @@ public struct SetupScreen: View {
     private func column(_ step: SetupStep) -> some View {
         VStack(spacing: 0) {
             // The pairing step's code is its picture.
-            if step != .pair_phone {
+            if step != .pairPhone {
                 Icon(glyph(step), size: 28)
                     .foregroundStyle(Palette.textSecondary)
                     .frame(width: 56, height: 56)
@@ -231,35 +231,35 @@ public struct SetupScreen: View {
     @ViewBuilder
     private func stepContent(_ step: SetupStep) -> some View {
         switch step {
-        case .pair_phone: PairPhone(content: content, actions: actions)
-        case .keep_reachable: KeepReachable(content: content, choices: $choices)
-        case .sign_in: SignIn(content: content, choices: $choices)
+        case .pairPhone: PairPhone(content: content, actions: actions)
+        case .keepReachable: KeepReachable(content: content, choices: $choices)
+        case .signIn: SignIn(content: content, choices: $choices)
         case .repositories: Repositories(content: content, choices: $choices, actions: actions)
         case .improve: Improve(choices: $choices)
-        case .first_agent: FirstAgent()
+        case .firstAgent: FirstAgent()
         }
     }
 
     private func glyph(_ step: SetupStep) -> String {
         switch step {
-        case .pair_phone: "smartphone"
-        case .keep_reachable: "laptop"
-        case .sign_in: "globe"
+        case .pairPhone: "smartphone"
+        case .keepReachable: "laptop"
+        case .signIn: "globe"
         case .repositories: "folder-git-2"
         case .improve: "lightbulb"
-        case .first_agent: "smartphone"
+        case .firstAgent: "smartphone"
         }
     }
 
     /// What a step is called on its screen.
     private func title(_ step: SetupStep) -> String {
         switch step {
-        case .pair_phone: "Connect your iPhone"
-        case .keep_reachable: "Keep your Mac ready"
-        case .sign_in: "Reach your Mac through the relay"
+        case .pairPhone: "Connect your iPhone"
+        case .keepReachable: "Keep your Mac ready"
+        case .signIn: "Reach your Mac through the relay"
         case .repositories: "Where should agents work?"
         case .improve: "Help improve amux"
-        case .first_agent: "Start an agent from your phone"
+        case .firstAgent: "Start an agent from your phone"
         }
     }
 }
@@ -273,7 +273,7 @@ private struct Buttons: View {
         HStack(spacing: 8) {
             // The last step only waits on the phone: leaving it is skipping
             // the try, not putting a choice off.
-            Button(content.step == .first_agent ? "Skip" : "Not now") { actions.later() }
+            Button(content.step == .firstAgent ? "Skip" : "Not now") { actions.later() }
                 .buttonStyle(PillButtonStyle())
                 .keyboardShortcut(.cancelAction)
                 .disabled(content.busy)
@@ -292,14 +292,14 @@ private struct Buttons: View {
     @ViewBuilder
     private var primary: some View {
         switch content.step {
-        case .pair_phone, .first_agent:
+        case .pairPhone, .firstAgent:
             EmptyView()
-        case .keep_reachable:
+        case .keepReachable:
             Button("Continue") { actions.confirmReachable() }
                 .buttonStyle(PillButtonStyle(prominent: true))
                 .keyboardShortcut(.defaultAction)
                 .disabled(content.busy)
-        case .sign_in:
+        case .signIn:
             if content.signingIn {
                 Button("Cancel") { actions.cancelSignIn() }
                     .buttonStyle(PillButtonStyle())

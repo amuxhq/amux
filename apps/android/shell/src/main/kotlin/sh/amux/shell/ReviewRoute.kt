@@ -14,7 +14,7 @@ import sh.amux.features.ReviewAction
 import sh.amux.features.ReviewPlaceholderScreen
 import sh.amux.features.ReviewScreen
 import sh.amux.features.ReviewScreenState
-import sh.amux.values.AgentKey
+import sh.amux.uistate.AgentKey
 
 /**
  * An agent's review, pushed over its chat from the changes capsule, the

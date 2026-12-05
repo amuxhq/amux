@@ -1,6 +1,7 @@
 load(":version.bzl", "VERSION_CODE", "VERSION_NAME")
 load(
     "//build:android.bzl",
+    "HOST_UNIFFI_VM_ARGS",
     "LINUX_EXEC",
     "LINUX_WORKERS",
     "LINUX_ONLY",
@@ -56,6 +57,7 @@ DEPS = [
     "//third-party/android:androidx-activity-compose",
     "//third-party/android:androidx-core-ktx",
     "//third-party/android:androidx-lifecycle-process",
+    "//third-party/android:jna",
     "//third-party/android:kotlinx-coroutines-android",
     "//third-party/android:kotlinx-serialization-json",
     ":build-config",
@@ -325,7 +327,7 @@ amux_robolectric_test(
     manifest_skeleton = ":manifest-main",
     compose = True,
     serialization = True,
-    vm_args = ["-Damux.jni.lib=$(location //apps/android/core/runtime:host-jni)"],
+    vm_args = HOST_UNIFFI_VM_ARGS,
 )
 
 # The automated Compose accessibility audit across every registered story,
@@ -343,7 +345,7 @@ amux_robolectric_test(
     manifest_skeleton = ":manifest-main",
     compose = True,
     serialization = True,
-    vm_args = ["-Damux.jni.lib=$(location //apps/android/core/runtime:host-jni)"],
+    vm_args = HOST_UNIFFI_VM_ARGS,
     test_class_names = ["sh.amux.android.AccessibilityAuditTest"],
 )
 
@@ -364,7 +366,7 @@ amux_robolectric_test(
     manifest_skeleton = ":manifest-main",
     compose = True,
     serialization = True,
-    vm_args = ["-Damux.jni.lib=$(location //apps/android/core/runtime:host-jni)"],
+    vm_args = HOST_UNIFFI_VM_ARGS,
     test_class_names = ["sh.amux.android.StorybookCaptureTest"],
 )
 

@@ -6,17 +6,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import sh.amux.push.Said
 import sh.amux.push.Wants
-import sh.amux.values.Activity
-import sh.amux.values.ActivityKind
-import sh.amux.values.ActivityLine
-import sh.amux.values.Comparison
-import sh.amux.values.ExitCause
-import sh.amux.values.GroupState
-import sh.amux.values.Kind
-import sh.amux.values.SecondLine
-import sh.amux.values.UsageLabel
-import sh.amux.values.UsageState
-import sh.amux.values.UsageWindowView
+import sh.amux.uistate.Activity
+import sh.amux.uistate.ActivityKind
+import sh.amux.uiview.ActivityLine
+import sh.amux.uiview.Comparison
+import sh.amux.uistate.ExitCause
+import sh.amux.uiview.GroupState
+import sh.amux.wire.Kind
+import sh.amux.uiview.SecondLine
+import sh.amux.uiview.UsageLabel
+import sh.amux.wire.UsageState
+import sh.amux.uiview.UsageWindowView
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -78,23 +78,23 @@ class FleetWordsTest {
 
     @Test
     fun aParentSaysASubagentWaitsOnYouAsItsChatDoes() {
-        val waits = Activity(ActivityKind.Subagents(3), sinceMs = 0L, turnSinceMs = 0L)
+        val waits = Activity(ActivityKind.Subagents(3u), sinceMs = 0L, turnSinceMs = 0L)
         fun live(running: Int, needsYou: Int) = GroupState(
-            agents = running + needsYou,
-            running = running,
-            needsYou = needsYou,
-            idle = 0,
-            finished = 0,
-            ended = 0,
-            failed = 0,
-            unknown = 0,
-            summary = sh.amux.values.SubagentGroupSummary(
-                total = running + needsYou,
+            agents = (running + needsYou).toUInt(),
+            running = running.toUInt(),
+            needsYou = needsYou.toUInt(),
+            idle = 0u,
+            finished = 0u,
+            ended = 0u,
+            failed = 0u,
+            unknown = 0u,
+            summary = sh.amux.uiview.SubagentGroupSummary(
+                total = (running + needsYou).toUInt(),
                 parts = listOfNotNull(
-                    if (running > 0) sh.amux.values.StandingCount(sh.amux.values.AgentStanding.Running, running) else null,
-                    if (needsYou > 0) sh.amux.values.StandingCount(sh.amux.values.AgentStanding.NeedsYou, needsYou) else null,
+                    if (running > 0) sh.amux.uiview.StandingCount(sh.amux.uiview.AgentStanding.RUNNING, running.toUInt()) else null,
+                    if (needsYou > 0) sh.amux.uiview.StandingCount(sh.amux.uiview.AgentStanding.NEEDS_YOU, needsYou.toUInt()) else null,
                 ),
-                standing = if (needsYou > 0) sh.amux.values.AgentStanding.NeedsYou else sh.amux.values.AgentStanding.Running,
+                standing = if (needsYou > 0) sh.amux.uiview.AgentStanding.NEEDS_YOU else sh.amux.uiview.AgentStanding.RUNNING,
             ),
         )
         assertEquals(
@@ -142,7 +142,7 @@ class FleetWordsTest {
         val resetInstant = now.plusSeconds(4L * 86_400L)
         val near = UsageWindowView(
             label = UsageLabel.Weekly(model = "Fable"),
-            state = UsageState.NearLimit,
+            state = UsageState.NEAR_LIMIT,
             resetsAtMs = resetInstant.toEpochMilli(),
             usedPercent = 83.6,
         )
@@ -150,11 +150,11 @@ class FleetWordsTest {
         assertEquals("84% used", ChatWords.used(near))
         val weekday = DateTimeFormatter.ofPattern("EEE", locale).format(resetInstant.atZone(zone))
         assertEquals("near · resets $weekday", ChatWords.usageDetail(near, now = now, zone = zone, locale = locale))
-        val unknown = UsageWindowView(UsageLabel.FiveHour, UsageState.Unspecified, resetsAtMs = null, usedPercent = 10.0)
+        val unknown = UsageWindowView(label = UsageLabel.FiveHour, state = UsageState.UNSPECIFIED, resetsAtMs = null, usedPercent = 10.0)
         assertNull(ChatWords.usageDetail(unknown, now = now))
-        assertEquals("Uncommitted", ChatWords.comparison(Comparison.Uncommitted, base = "main"))
-        assertEquals("vs main", ChatWords.comparison(Comparison.OnBranch, base = "main"))
-        assertEquals("On branch", ChatWords.comparison(Comparison.OnBranch, base = null))
+        assertEquals("Uncommitted", ChatWords.comparison(Comparison.UNCOMMITTED, base = "main"))
+        assertEquals("vs main", ChatWords.comparison(Comparison.ON_BRANCH, base = "main"))
+        assertEquals("On branch", ChatWords.comparison(Comparison.ON_BRANCH, base = null))
         assertEquals("+25 \u22128", ChatWords.counts(added = 25, removed = 8))
         assertEquals("\u221212", ChatWords.counts(added = 0, removed = 12))
         assertEquals("14m", ChatWords.ran(sinceMs = nowMs - 14L * 60_000L, now = now))

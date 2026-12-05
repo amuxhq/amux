@@ -1,7 +1,7 @@
 package sh.amux.words
 
-import sh.amux.values.ExitCause
-import sh.amux.values.RowState
+import sh.amux.uistate.ExitCause
+import sh.amux.uiview.RowState
 
 /*
  * How the app words a fleet row's state. The state itself comes on the card
@@ -24,7 +24,7 @@ fun RowState.word(machine: String): String = when (this) {
     RowState.HostAway -> "$machine away"
     RowState.Unsupported -> "Unknown agent"
     // Nobody stopped one that failed: it ended, and the second line says why.
-    is RowState.Exited -> when (value) {
+    is RowState.Exited -> when (v1) {
         ExitCause.Finished -> "Finished"
         ExitCause.Ended -> "Stopped"
         is ExitCause.Failed -> "Ended"
@@ -59,7 +59,7 @@ fun RowState.spoken(machine: String): String? = when (this) {
     RowState.HostOffline -> "$machine is offline"
     RowState.HostAway -> "$machine is away, not live"
     RowState.Unsupported -> "Unknown agent, update amux to open it"
-    is RowState.Exited -> when (value) {
+    is RowState.Exited -> when (v1) {
         ExitCause.Finished -> "Finished"
         is ExitCause.Failed -> null // The second line says it, with why.
         ExitCause.Ended -> "Stopped"

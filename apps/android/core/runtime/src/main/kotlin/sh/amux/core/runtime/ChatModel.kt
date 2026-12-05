@@ -17,56 +17,56 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import sh.amux.values.AttachmentView
-import sh.amux.values.ActOutcome
-import sh.amux.values.ActivityKind
-import sh.amux.values.AskCard
-import sh.amux.values.AskDraft
-import sh.amux.values.AskEvent
-import sh.amux.values.AskSpec
-import sh.amux.values.AskTransition
-import sh.amux.values.BlobRef
-import sh.amux.values.CardState
-import sh.amux.values.ChangeTotals
-import sh.amux.values.ChatAgents
-import sh.amux.values.ChatDelta
-import sh.amux.values.ChatFrame
-import sh.amux.values.ClientCommand
-import sh.amux.values.CommandMatch
-import sh.amux.values.CommandOutcome
-import sh.amux.values.CommandView
-import sh.amux.values.Comparison
-import sh.amux.values.Composer
-import sh.amux.values.Draft
-import sh.amux.values.DraftAttachment
-import sh.amux.values.FormField
-import sh.amux.values.FormProblem
-import sh.amux.values.FormValue
-import sh.amux.values.GroupState
-import sh.amux.values.InputState
-import sh.amux.values.KeysMoved
-import sh.amux.values.Kind
-import sh.amux.values.Lands
-import sh.amux.values.OpenedAgent
-import sh.amux.values.Overview
-import sh.amux.values.PageOutcome
-import sh.amux.values.QuestionResponse
-import sh.amux.values.QueuedRow
-import sh.amux.values.RefusedPrompt
-import sh.amux.values.ReviewChange
-import sh.amux.values.ReviewChip
-import sh.amux.values.ReviewPage
-import sh.amux.values.Row
-import sh.amux.values.RowKind
-import sh.amux.values.Run
-import sh.amux.values.SentPrompt
-import sh.amux.values.SentReviewRef
-import sh.amux.values.Segment
-import sh.amux.values.SettingChange
-import sh.amux.values.SettingsView
-import sh.amux.values.Splice
-import sh.amux.values.StatelessRequest
-import sh.amux.values.SubagentGroup
+import sh.amux.uiview.AttachmentView
+import sh.amux.appvalues.ActOutcome
+import sh.amux.uistate.ActivityKind
+import sh.amux.uiview.AskCard
+import sh.amux.uiview.AskDraft
+import sh.amux.uiview.AskEvent
+import sh.amux.uiview.AskSpec
+import sh.amux.uiview.AskTransition
+import sh.amux.wire.BlobRef
+import sh.amux.wire.ByteKey
+import sh.amux.uiview.CardState
+import sh.amux.wire.ChangeTotals
+import sh.amux.uiview.ChatAgents
+import sh.amux.appvalues.ChatDelta
+import sh.amux.appvalues.ChatFrame
+import sh.amux.uiview.ClientCommand
+import sh.amux.uiview.CommandMatch
+import sh.amux.appvalues.CommandOutcome
+import sh.amux.uiview.CommandView
+import sh.amux.uiview.Comparison
+import sh.amux.uistate.Composer
+import sh.amux.appvalues.Draft
+import sh.amux.appvalues.DraftAttachment
+import sh.amux.uiview.FormField
+import sh.amux.uiview.FormProblem
+import sh.amux.uiview.FormValue
+import sh.amux.uiview.GroupState
+import sh.amux.uistate.InputState
+import sh.amux.appvalues.KeysMoved
+import sh.amux.wire.Kind
+import sh.amux.uiview.Lands
+import sh.amux.uiview.OpenedAgent
+import sh.amux.uiview.Overview
+import sh.amux.appvalues.PageOutcome
+import sh.amux.uiview.QuestionResponse
+import sh.amux.uiview.QueuedRow
+import sh.amux.uiview.RefusedPrompt
+import sh.amux.appvalues.ReviewChange
+import sh.amux.uiview.ReviewChip
+import sh.amux.uiview.ReviewPage
+import sh.amux.uiview.Row
+import sh.amux.uiview.RowKind
+import sh.amux.uiview.Run
+import sh.amux.uiview.SentPrompt
+import sh.amux.uiview.SentReviewRef
+import sh.amux.uiview.Segment
+import sh.amux.uiview.SettingChange
+import sh.amux.uiview.SettingsView
+import sh.amux.uiview.Splice
+import sh.amux.uiview.SubagentGroup
 import sh.amux.words.AskReducer
 import sh.amux.words.ChatWords
 import sh.amux.words.ChatNotices
@@ -93,22 +93,20 @@ interface ChatBridge : AskReducer {
         NativeChatBridge.reduce(spec, draft, event, fallback)
 }
 
-/** Production [ChatBridge] backed by [Bridge] / Rust JNI. */
+/** Production [ChatBridge] backed by [Bridge] / UniFFI. */
 object NativeChatBridge : ChatBridge {
     override fun commandMatches(commands: List<CommandView>, draft: String): List<CommandMatch> =
-        Bridge.request<List<CommandMatch>>(StatelessRequest.CommandMatches(commands = commands, draft = draft))
-            .getOrDefault(emptyList())
+        runCatching { Bridge.commandMatches(commands = commands, draft = draft) }.getOrDefault(emptyList())
 
     override fun pastesAsAttachment(text: String): Boolean =
-        Bridge.request<Boolean>(StatelessRequest.PastesAsAttachment(text)).getOrDefault(false)
+        runCatching { Bridge.pastesAsAttachment(text) }.getOrDefault(false)
 
     override fun formProblems(fields: List<FormField>, values: List<FormValue>): List<FormProblem>? =
-        Bridge.request<List<FormProblem>>(StatelessRequest.FormProblems(fields = fields, values = values)).getOrNull()
+        runCatching { Bridge.formProblems(fields = fields, values = values) }.getOrNull()
 
     override fun init(spec: AskSpec, kept: AskDraft?, fallback: AskTransition?): AskTransition =
-        Bridge.request<AskTransition>(
-            StatelessRequest.AskInit(spec = spec, kept = kept, preselectRecommended = false),
-        ).getOrElse { fallbackTransition(spec.key, kept, fallback) }
+        runCatching { Bridge.askInit(spec = spec, kept = kept, preselectRecommended = false) }
+            .getOrElse { fallbackTransition(spec.key, kept, fallback) }
 
     override fun reduce(
         spec: AskSpec,
@@ -116,7 +114,7 @@ object NativeChatBridge : ChatBridge {
         event: AskEvent,
         fallback: AskTransition?,
     ): AskTransition =
-        Bridge.request<AskTransition>(StatelessRequest.AskReduce(spec = spec, draft = draft, event = event))
+        runCatching { Bridge.askReduce(spec = spec, draft = draft, event = event) }
             .getOrElse { fallbackTransition(spec.key, draft, fallback) }
 
     private fun fallbackTransition(
@@ -129,13 +127,13 @@ object NativeChatBridge : ChatBridge {
         }
         val keptDraft = draft ?: AskDraft(
             askKey = askKey,
-            mode = sh.amux.values.AskMode.Normal,
+            mode = sh.amux.uiview.AskMode.NORMAL,
             note = "",
             reply = "",
             planAutoAccept = false,
             grantForSession = false,
             linkOpened = false,
-            step = 0,
+            step = 0u,
             reviewing = false,
             questions = emptyList(),
             formValues = emptyList(),
@@ -144,7 +142,7 @@ object NativeChatBridge : ChatBridge {
         )
         return AskTransition(
             draft = keptDraft,
-            view = sh.amux.values.AskViewState(
+            view = sh.amux.uiview.AskViewState(
                 mode = keptDraft.mode,
                 canSendReply = false,
                 access = null,
@@ -276,7 +274,7 @@ data class ChatUiState(
     val ask: AskCard? = null,
     val overview: Overview? = null,
     val settings: SettingsView? = null,
-    val openedAgents: Map<List<Int>, OpenedAgent> = emptyMap(),
+    val openedAgents: Map<ByteKey, OpenedAgent> = emptyMap(),
     val liveSubagents: GroupState = EMPTY_GROUP_STATE,
     val groupStates: Map<String, GroupState> = emptyMap(),
     val expanded: Set<String> = emptySet(),
@@ -289,7 +287,7 @@ data class ChatUiState(
     val uploading: Int = 0,
     val sending: Boolean = false,
     val notice: String? = null,
-    val comparison: Comparison = Comparison.Uncommitted,
+    val comparison: Comparison = Comparison.UNCOMMITTED,
     val overviewChangesComparison: Comparison? = null,
     val overviewChangesLoading: Boolean = false,
     val overviewChangesError: String? = null,
@@ -300,7 +298,7 @@ data class ChatUiState(
     /** What the running activity is working on, from its row, or null. */
     val activitySubject: String? = null,
     /** The bytes of the draft's images that this phone holds, by blob hash. */
-    val draftImages: Map<List<Int>, ByteArray> = emptyMap(),
+    val draftImages: Map<ByteKey, ByteArray> = emptyMap(),
     /**
      * How many edits [ChatModel.type] has taken from the composer. Each one
      * publishes, even when it leaves [draft] as it was (a paste that became a
@@ -345,28 +343,28 @@ data class ChatUiState(
             frame.composer.mode == Composer.Resume
 
     val landingInFeed: List<SentPrompt>
-        get() = frame?.underway.orEmpty().filter { it.lands == Lands.Feed }
+        get() = frame?.underway.orEmpty().filter { it.lands == Lands.FEED }
 
     val landingInQueue: List<SentPrompt>
-        get() = frame?.underway.orEmpty().filter { it.lands == Lands.Queue }
+        get() = frame?.underway.orEmpty().filter { it.lands == Lands.QUEUE }
 
     val base: String?
         get() = frame?.git?.baseBranch
 
     val comparisons: List<Comparison>
         get() = if (base == null) {
-            listOf(Comparison.Uncommitted)
+            listOf(Comparison.UNCOMMITTED)
         } else {
-            listOf(Comparison.Uncommitted, Comparison.OnBranch)
+            listOf(Comparison.UNCOMMITTED, Comparison.ON_BRANCH)
         }
 
     val changes: ChangeTotals?
         get() {
             val totals = when (comparison) {
-                Comparison.Uncommitted -> frame?.git?.uncommitted
-                Comparison.OnBranch -> frame?.git?.onBranch
+                Comparison.UNCOMMITTED -> frame?.git?.uncommitted
+                Comparison.ON_BRANCH -> frame?.git?.onBranch
             }
-            return totals?.takeIf { it.files > 0 || it.added + it.removed > 0 }
+            return totals?.takeIf { it.files > 0u || it.added + it.removed > 0u }
         }
 }
 
@@ -421,7 +419,7 @@ class ChatModel(
     private var overviewChangesLoading: Boolean = false
     private var overviewChangesError: String? = null
     private var settings: SettingsView? = null
-    private var openedAgents: Map<List<Int>, OpenedAgent> = emptyMap()
+    private var openedAgents: Map<ByteKey, OpenedAgent> = emptyMap()
     private var liveSubagents: GroupState = EMPTY_GROUP_STATE
     private var groupStates: Map<String, GroupState> = emptyMap()
     private val expanded = mutableSetOf<String>()
@@ -437,7 +435,7 @@ class ChatModel(
     private var uploading: Int = 0
     private var sending: Boolean = false
     private var notice: String? = null
-    private var comparison: Comparison = Comparison.Uncommitted
+    private var comparison: Comparison = Comparison.UNCOMMITTED
     private var asks: ChatAsk? = null
     private var openedAttachment: File? = null
     private var openingBlob: BlobRef? = null
@@ -546,7 +544,7 @@ class ChatModel(
         val opening = source.opening()
         val openingKeys = opening.keys
         if (openingKeys is KeysMoved.Reload) {
-            holdKeys(openingKeys.value)
+            holdKeys(openingKeys.v1)
         }
         fill(opening.rows)
         if (opening.frame?.ended == null) {
@@ -583,8 +581,8 @@ class ChatModel(
      */
     fun apply(delta: ChatDelta) {
         when (val moved = delta.keys) {
-            is KeysMoved.Reload -> swap(moved.value)
-            is KeysMoved.Splices -> splice(moved.value)
+            is KeysMoved.Reload -> swap(moved.v1)
+            is KeysMoved.Splices -> splice(moved.v1)
             null -> Unit
         }
         fill(delta.rows)
@@ -702,14 +700,14 @@ class ChatModel(
      */
     fun toggleTurn(turn: Long) {
         setFollowing(false)
-        source.toggleTurn(turn)
+        source.toggleTurn(turn.toULong())
         publish()
     }
 
     // --- Blobs & Attachment Preview ----------------------------------------
 
     /** Cached or runtime-held attachment bytes for [hash]. */
-    fun blob(hash: List<Int>): ByteArray? {
+    fun blob(hash: ByteKey): ByteArray? {
         blobCache.get(hash)?.let { return it }
         val loaded = source.blob(hash) ?: return null
         blobCache.put(hash, loaded)
@@ -720,7 +718,7 @@ class ChatModel(
 
     fun fetchFailed(blob: BlobRef): Boolean = source.blobFailed(blob.hash)
 
-    fun fetchBlob(hash: List<Int>) {
+    fun fetchBlob(hash: ByteKey) {
         source.fetchBlob(hash)
     }
 
@@ -764,7 +762,7 @@ class ChatModel(
     }
 
     private fun saveAttachmentFile(data: ByteArray, blob: BlobRef): File? {
-        val hex = blob.hash.joinToString(separator = "") { "%02x".format(it and 0xFF) }
+        val hex = blob.hash.toString()
         val folder = File(attachmentDir, hex)
         val lastComponent = blob.name.split('/', '\\').lastOrNull().orEmpty()
         val safeName = lastComponent.dropWhile { it == '.' }.ifEmpty { "attachment" }
@@ -928,7 +926,7 @@ class ChatModel(
         if (agents.live != liveSubagents) {
             liveSubagents = agents.live
         }
-        val nextOpened = LinkedHashMap<List<Int>, OpenedAgent>(agents.agents.size)
+        val nextOpened = LinkedHashMap<ByteKey, OpenedAgent>(agents.agents.size)
         for (entry in agents.agents) {
             nextOpened.putIfAbsent(entry.agent.agent, entry)
         }
@@ -1002,7 +1000,7 @@ class ChatModel(
             paging = when (outcome) {
                 is PageOutcome.Arrived -> ChatPaging.Idle
                 PageOutcome.OriginUnreachable -> ChatPaging.Unreachable
-                is PageOutcome.Failed -> ChatPaging.Failed(outcome.value)
+                is PageOutcome.Failed -> ChatPaging.Failed(outcome.v1)
                 null -> ChatPaging.Failed(ChatNotices.PAGING_CLOSED)
             }
             publish()
@@ -1012,8 +1010,8 @@ class ChatModel(
     // --- Changes & Overview ------------------------------------------------
 
     private fun totals(forComparison: Comparison): ChangeTotals? = when (forComparison) {
-        Comparison.Uncommitted -> frame?.git?.uncommitted
-        Comparison.OnBranch -> frame?.git?.onBranch
+        Comparison.UNCOMMITTED -> frame?.git?.uncommitted
+        Comparison.ON_BRANCH -> frame?.git?.onBranch
     }
 
     fun compare(comparison: Comparison) {
@@ -1561,17 +1559,17 @@ class ChatModel(
                 }
                 is CommandOutcome.Pick -> {
                     if (composed == typed) clearDraftInternal()
-                    asks = ChatAsk.Settings(command = outcome.value)
+                    asks = ChatAsk.Settings(command = outcome.v1)
                 }
                 CommandOutcome.AskName -> {
                     if (composed == typed) clearDraftInternal()
                     asks = ChatAsk.Rename
                 }
                 is CommandOutcome.Acted -> {
-                    when (val acted = outcome.value) {
+                    when (val acted = outcome.v1) {
                         ActOutcome.Done -> if (composed == typed) clearDraftInternal()
-                        is ActOutcome.Rejected -> notice = ChatNotices.notSent(acted.value)
-                        is ActOutcome.Failed -> notice = acted.value
+                        is ActOutcome.Rejected -> notice = ChatNotices.notSent(acted.v1)
+                        is ActOutcome.Failed -> notice = acted.v1
                         ActOutcome.NotConfirmed -> notice = ChatNotices.NOT_CONFIRMED
                     }
                 }
@@ -1652,8 +1650,8 @@ class ChatModel(
                     setFollowing(true)
                     toNewest += 1
                 }
-                is ActOutcome.Rejected -> notice = ChatNotices.notSent(outcome.value)
-                is ActOutcome.Failed -> notice = outcome.value
+                is ActOutcome.Rejected -> notice = ChatNotices.notSent(outcome.v1)
+                is ActOutcome.Failed -> notice = outcome.v1
                 ActOutcome.NotConfirmed -> notice = ChatNotices.NOT_CONFIRMED
                 null -> notice = ChatNotices.CLOSED
             }
@@ -1671,7 +1669,7 @@ class ChatModel(
     fun withdraw(queued: QueuedRow): Job? {
         val taken = source.draftOf(queued.inputId)
         val carriedReview = queued.text.any { segment ->
-            segment is Segment.Attachment && segment.value is AttachmentView.SentReview
+            segment is Segment.Attachment && segment.v1 is AttachmentView.SentReview
         }
         return act(
             body = { it.withdraw(queued.inputId) },
@@ -1686,7 +1684,7 @@ class ChatModel(
 
     fun sendNow(queued: QueuedRow): Job? = act(body = { it.sendNow(queued.inputId) })
 
-    fun resend(inputId: List<Int>): Job {
+    fun resend(inputId: ByteKey): Job {
         notice = null
         publish()
         return scope.launch {
@@ -1694,7 +1692,7 @@ class ChatModel(
         }
     }
 
-    fun discard(inputId: List<Int>) {
+    fun discard(inputId: ByteKey) {
         source.discard(inputId)
     }
 
@@ -1713,8 +1711,8 @@ class ChatModel(
         return scope.launch {
             when (val outcome = body(source)) {
                 ActOutcome.Done -> onDone?.invoke()
-                is ActOutcome.Rejected -> notice = ChatNotices.notSent(outcome.value)
-                is ActOutcome.Failed -> notice = outcome.value
+                is ActOutcome.Rejected -> notice = ChatNotices.notSent(outcome.v1)
+                is ActOutcome.Failed -> notice = outcome.v1
                 ActOutcome.NotConfirmed -> {
                     if (ask?.state != CardState.NotConfirmed) {
                         notice = ChatNotices.NOT_CONFIRMED
@@ -1850,12 +1848,12 @@ class ChatModel(
     }
 
     /** The draft's images this phone already holds, read from the cache and the session. */
-    private fun draftImages(): Map<List<Int>, ByteArray> {
+    private fun draftImages(): Map<ByteKey, ByteArray> {
         if (positionedAttachments.none { it.attachment is DraftAttachment.Image }) return emptyMap()
         return buildMap {
             for (entry in positionedAttachments) {
                 val image = entry.attachment as? DraftAttachment.Image ?: continue
-                blob(image.value.hash)?.let { put(image.value.hash, it) }
+                blob(image.v1.hash)?.let { put(image.v1.hash, it) }
             }
         }
     }
@@ -1902,13 +1900,13 @@ class ChatModel(
     }
 
     private class BlobLruCache(private val maxBytes: Long) {
-        private val entries = LinkedHashMap<List<Int>, ByteArray>(16, 0.75f, true)
+        private val entries = LinkedHashMap<ByteKey, ByteArray>(16, 0.75f, true)
         var totalBytes: Long = 0L
             private set
 
-        fun get(key: List<Int>): ByteArray? = entries[key]
+        fun get(key: ByteKey): ByteArray? = entries[key]
 
-        fun put(key: List<Int>, value: ByteArray) {
+        fun put(key: ByteKey, value: ByteArray) {
             val size = value.size.toLong()
             entries.remove(key)?.let { previous ->
                 totalBytes -= previous.size.toLong()

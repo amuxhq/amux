@@ -8,8 +8,17 @@ import XCTest
 final class ChatWordsTests: XCTestCase {
     private func row(_ kind: RowKind, attention: Bool = false, decision: Decision? = nil) -> Row {
         Row(
-            id: "k", order: 1, atMs: 0, kind: kind, placement: .own, attention: attention,
-            closing: nil, decision: decision, group: nil, opens: nil, run: nil)
+            id: "k",
+            order: 1,
+            atMs: 0,
+            kind: kind,
+            run: nil,
+            placement: .own,
+            decision: decision,
+            attention: attention,
+            opens: nil,
+            group: nil,
+            closing: nil)
     }
 
     func testDurationsAndCountsReadTheWayTheVocabularyWritesThem() {
@@ -66,8 +75,14 @@ final class ChatWordsTests: XCTestCase {
     func testTheActivityLineNamesADescribedCommandInProseAndABareOneAsCode() {
         let command = { (description: String) in
             self.row(.command(
-                command: "sleep 90\nmore", description: description, state: .running,
-                outputTrimmed: false, outputTail: [], outputLines: 0, durationMs: nil, exitCode: nil))
+                command: "sleep 90\nmore",
+                description: description,
+                state: .running,
+                exitCode: nil,
+                outputTrimmed: false,
+                outputTail: [],
+                outputLines: 0,
+                durationMs: nil))
         }
         XCTAssertEqual(
             ChatWords.subject(of: command("Sleep for 90 seconds")), ChatWords.Subject("Sleep for 90 seconds", code: false))
@@ -96,8 +111,12 @@ final class ChatWordsTests: XCTestCase {
             case (nil, false): nil
             }
             return SettleWarning(
-                backgroundJobs: jobs, subagents: 0, resumable: resumable, providerSubagent: native,
-                cutsSummary: cuts, turn: turn)
+                turn: turn,
+                backgroundJobs: jobs,
+                subagents: 0,
+                resumable: resumable,
+                providerSubagent: native,
+                cutsSummary: cuts)
         }
         let idle = warning(nil, 0, true, false)
         XCTAssertFalse(idle.asks, "a message undoes it")
@@ -186,8 +205,13 @@ final class ChatWordsTests: XCTestCase {
         failed: Bool = false
     ) -> TurnLine {
         TurnLine(
-            turn: 1, outcome: outcome, open: false, loading: loading, unreachable: unreachable,
-            failed: failed, durationMs: durationMs)
+            turn: 1,
+            durationMs: durationMs,
+            outcome: outcome,
+            open: false,
+            loading: loading,
+            unreachable: unreachable,
+            failed: failed)
     }
 
     /// A background job's end says how it went, as the terminal says it,
@@ -394,8 +418,8 @@ final class ChatWordsTests: XCTestCase {
         let usage = UsageView(
             blocked: true,
             windows: [
-                UsageWindowView(label: .fiveHour, state: .blocked, resetsAtMs: nowMs + 7_200_000, usedPercent: 100),
-                UsageWindowView(label: .weekly(model: nil), state: .ok, resetsAtMs: nowMs + 259_200_000, usedPercent: 64),
+                UsageWindowView(label: .fiveHour, usedPercent: 100, resetsAtMs: nowMs + 7_200_000, state: .blocked),
+                UsageWindowView(label: .weekly(model: nil), usedPercent: 64, resetsAtMs: nowMs + 259_200_000, state: .ok),
             ],
             credits: nil,
             limitNotice: LimitNotice(label: .fiveHour, resetsAtMs: nowMs + 7_200_000))
@@ -418,8 +442,8 @@ final class ChatWordsTests: XCTestCase {
 
     func testAWindowOfUnknownUseReadsADashAndIsNeverTheFullest() {
         let now = Date(milliseconds: 1_800_000_000_000)
-        let known = UsageWindowView(label: .fiveHour, state: .nearLimit, resetsAtMs: nil, usedPercent: 60)
-        let unknown = UsageWindowView(label: .named("overage"), state: .unspecified, resetsAtMs: nil, usedPercent: nil)
+        let known = UsageWindowView(label: .fiveHour, usedPercent: 60, resetsAtMs: nil, state: .nearLimit)
+        let unknown = UsageWindowView(label: .named("overage"), usedPercent: nil, resetsAtMs: nil, state: .unspecified)
         XCTAssertEqual(ChatWords.used(unknown), "—")
         XCTAssertEqual(
             ChatWords.limitReached(
@@ -485,8 +509,12 @@ final class ChatWordsTests: XCTestCase {
 
     func testAQueuedPromptSaysWhetherItWasSteered() {
         let queued = QueuedRow(
-            inputId: [1], text: [], steered: false, canWithdraw: true, canSendNow: true,
-            fromAgent: nil)
+            inputId: [1],
+            text: [],
+            fromAgent: nil,
+            steered: false,
+            canWithdraw: true,
+            canSendNow: true)
         XCTAssertEqual(ChatWords.queued(queued), "queued")
         var steered = queued
         steered.steered = true
@@ -496,13 +524,13 @@ final class ChatWordsTests: XCTestCase {
     }
 
     func testASecretAnswerIsNeverShown() {
-        XCTAssertEqual(ChatWords.answer(AnswerView(picked: [], hidden: true, skipped: false, note: nil, other: nil)), "answered (hidden)")
+        XCTAssertEqual(ChatWords.answer(AnswerView(picked: [], other: nil, hidden: true, note: nil, skipped: false)), "answered (hidden)")
         XCTAssertEqual(
-            ChatWords.answer(AnswerView(picked: ["macOS"], hidden: false, skipped: false, note: nil, other: "BSD")), "macOS, “BSD”")
+            ChatWords.answer(AnswerView(picked: ["macOS"], other: "BSD", hidden: false, note: nil, skipped: false)), "macOS, “BSD”")
     }
 
     func testAQuestionLeftUnansweredReadsSkipped() {
-        let left = AnswerView(picked: [], hidden: false, skipped: true, note: "later", other: nil)
+        let left = AnswerView(picked: [], other: nil, hidden: false, note: "later", skipped: true)
         XCTAssertEqual(ChatWords.answer(left), "Skipped")
     }
 
@@ -514,8 +542,8 @@ final class ChatWordsTests: XCTestCase {
 
     private var asked: [FormField] {
         [
-            field("repo", .text(maxLength: nil, minLength: nil), required: true),
-            field("count", .number(integer: true, maximum: nil, minimum: 1)),
+            field("repo", .text(minLength: nil, maxLength: nil), required: true),
+            field("count", .number(integer: true, minimum: 1, maximum: nil)),
             field("assign", .toggle, initial: .toggle(true)),
         ]
     }
@@ -538,7 +566,7 @@ final class ChatWordsTests: XCTestCase {
     }
 
     private func problems(_ values: [FormValue]) throws -> [FormProblem] {
-        try Bridge.request(.formProblems(fields: asked, values: values), as: [FormProblem].self).get()
+        Bridge.formProblems(fields: asked, values: values)
     }
 
     func testAFormDrawnAgainRestoresTheValuesItKept() {
@@ -596,7 +624,7 @@ final class ChatWordsTests: XCTestCase {
             unlisted: false, normal: false, neverAsks: false, settable: true)
         let plan = ModeChoice(
             value: "plan", displayName: "Plan", current: true, unlisted: false, normal: false)
-        let summary = ControlsSummary(effort: "high", mode: nil, model: "Sonnet 5", permission: nil)
+        let summary = ControlsSummary(model: "Sonnet 5", effort: "high", permission: nil, mode: nil)
         let chip = ChatWords.chip(summary)
         XCTAssertEqual(chip?.model, "Sonnet 5")
         XCTAssertEqual(chip?.detail, "high")
@@ -610,12 +638,12 @@ final class ChatWordsTests: XCTestCase {
         custom.value = ""
         custom.displayName = ""
         XCTAssertEqual(ChatWords.permission(custom), "Custom")
-        XCTAssertNil(ChatWords.chip(ControlsSummary(effort: nil, mode: nil, model: nil, permission: nil)))
+        XCTAssertNil(ChatWords.chip(ControlsSummary(model: nil, effort: nil, permission: nil, mode: nil)))
     }
 
     func testAContextNearItsEndIsSaidOnTheModelPillAndOnlyThen() {
-        let summary = ControlsSummary(effort: "high", mode: nil, model: "Sonnet 5", permission: nil)
-        let full = ContextView(usedTokens: 184_000, nearFull: true, percent: 92, windowTokens: 200_000)
+        let summary = ControlsSummary(model: "Sonnet 5", effort: "high", permission: nil, mode: nil)
+        let full = ContextView(usedTokens: 184_000, windowTokens: 200_000, percent: 92, nearFull: true)
         XCTAssertEqual(ChatWords.chip(summary, context: full)?.unusual, ["92% context"])
         var roomy = full
         roomy.nearFull = false
@@ -637,8 +665,14 @@ final class ChatWordsTests: XCTestCase {
             AskCard(
                 kind: .codex, key: "ask:1", itemKey: "", position: 1, count: 1,
                 body: .edit(
-                    path: "/work/notes.txt", files: 1, added: 1, removed: 0, patch: [], reason: "",
-                    created: created, line: 1),
+                    path: "/work/notes.txt",
+                    files: 1,
+                    added: 1,
+                    removed: 0,
+                    patch: [],
+                    line: 1,
+                    reason: "",
+                    created: created),
                 choices: [], replyInstead: false,
                 stopsTurn: false, defaultToNo: false, state: .open)
         }

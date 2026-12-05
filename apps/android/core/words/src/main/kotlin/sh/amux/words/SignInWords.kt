@@ -1,6 +1,6 @@
 package sh.amux.words
 
-import sh.amux.values.SignInView
+import sh.amux.uiview.SignInView
 
 /**
  * The sign-in notice's last line. Nothing in amux can sign the provider in,

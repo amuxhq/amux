@@ -3,14 +3,13 @@
 //! the daemon serves. Each client draws the steps in its own words; the
 //! order and what counts as left are decided here once.
 
-#[cfg(feature = "schema")]
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use wire::{OnboardingStepId, StepState};
 
 /// One step of onboarding, in the order clients show them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, uniffi::Enum,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum SetupStep {
     /// Connect a phone: the pairing window.
@@ -55,11 +54,11 @@ impl SetupStep {
 }
 
 /// What a desktop client does with onboarding as it stands.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct OnboardingView {
     /// Onboarding opens full-screen before home, at this step: the first
     /// one still needed. None once every step is done or skipped.
+    #[uniffi(default = None)]
     pub opens_at: Option<SetupStep>,
     /// How many steps home offers to finish: those still needed, and those
     /// skipped unless the person dismissed finishing them.

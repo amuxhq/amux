@@ -3,30 +3,30 @@ package sh.amux.core.runtime
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import kotlinx.coroutines.CancellationException
-import kotlinx.serialization.encodeToString
-import sh.amux.values.ActOutcome
-import sh.amux.values.BlobRef
-import sh.amux.values.ChatAct
-import sh.amux.values.ChatDelta
-import sh.amux.values.ChatRequest
-import sh.amux.values.CommandOutcome
-import sh.amux.values.Comparison
-import sh.amux.values.Draft
-import sh.amux.values.FormValue
-import sh.amux.values.KeysMoved
-import sh.amux.values.Overview
-import sh.amux.values.PageOutcome
-import sh.amux.values.QuestionResponse
-import sh.amux.values.ReviewAnchor
-import sh.amux.values.ReviewChange
-import sh.amux.values.ReviewChoice
-import sh.amux.values.ReviewContextAsk
-import sh.amux.values.ReviewOutcome
-import sh.amux.values.ReviewPage
-import sh.amux.values.Row
-import sh.amux.values.SendOutcome
-import sh.amux.values.SentReviewRef
-import sh.amux.values.SettingChange
+import sh.amux.bridge.AmuxChat
+import sh.amux.appvalues.ActOutcome
+import sh.amux.appvalues.ActResult
+import sh.amux.wire.BlobRef
+import sh.amux.wire.ByteKey
+import sh.amux.appvalues.ChatDelta
+import sh.amux.appvalues.CommandOutcome
+import sh.amux.uiview.Comparison
+import sh.amux.appvalues.Draft
+import sh.amux.uiview.FormValue
+import sh.amux.appvalues.KeysMoved
+import sh.amux.uiview.Overview
+import sh.amux.appvalues.PageOutcome
+import sh.amux.uiview.QuestionResponse
+import sh.amux.uiview.ReviewAnchor
+import sh.amux.appvalues.ReviewChange
+import sh.amux.appvalues.ReviewChoice
+import sh.amux.uiview.ReviewContextAsk
+import sh.amux.appvalues.ReviewOutcome
+import sh.amux.uiview.ReviewPage
+import sh.amux.uiview.Row
+import sh.amux.appvalues.SendOutcome
+import sh.amux.uiview.SentReviewRef
+import sh.amux.uiview.SettingChange
 
 /**
  * What a chat screen reads and acts on: either a live [Chat] on the embedded
@@ -45,98 +45,55 @@ interface ChatSource {
     fun toggleGroup(member: String)
 
     /** Opens or closes a finished turn by its id: its line reads open, its work draws under it. */
-    fun toggleTurn(turn: Long)
-    suspend fun withdraw(inputId: List<Int>): ActOutcome?
-    fun draftOf(inputId: List<Int>): Draft?
-    suspend fun sendNow(inputId: List<Int>): ActOutcome?
-    suspend fun resend(inputId: List<Int>): SendOutcome?
-    fun discard(inputId: List<Int>)
+    fun toggleTurn(turn: ULong)
+    suspend fun withdraw(inputId: ByteKey): ActOutcome?
+    fun draftOf(inputId: ByteKey): Draft?
+    suspend fun sendNow(inputId: ByteKey): ActOutcome?
+    suspend fun resend(inputId: ByteKey): SendOutcome?
+    fun discard(inputId: ByteKey)
     suspend fun interrupt(): ActOutcome?
     suspend fun stopJob(key: String): ActOutcome?
     suspend fun changeSetting(setting: SettingChange): ActOutcome?
     suspend fun resume(draft: Draft): ActOutcome?
-    
+
     /** Reads older history below the held window; how much is the runtime's to say. */
     suspend fun pageOlder(): PageOutcome?
     suspend fun putBlob(data: ByteArray, name: String, mime: String): Result<BlobRef>
-    fun blob(hash: List<Int>): ByteArray?
-    fun blobFailed(hash: List<Int>): Boolean = false
-    fun fetchBlob(hash: List<Int>) {}
+    fun blob(hash: ByteKey): ByteArray?
+    fun blobFailed(hash: ByteKey): Boolean = false
+    fun fetchBlob(hash: ByteKey) {}
     suspend fun openOverview(comparison: Comparison): Result<Overview>
     suspend fun command(draft: Draft): CommandOutcome? = CommandOutcome.Send
     fun keptDraft(): Draft? = null
 
-    /**
-     * Why the shared layer refuses an attachment of [size] bytes before
-     * anything of it is read or stored (too large, or a kind the agent takes
-     * none of), in words naming the file; null when it may go.
-     */
     fun attachmentRefusal(name: String, mime: String, size: Long): String? = null
     fun keep(draft: Draft) {}
 
-    // The agent's review, read and changed at the agent's host. The page
-    // open on the chat moves in the deltas' `review`. A source whose agent
-    // has no review (its host offers none) keeps these defaults: there is
-    // never a page, a chip or drafts to send.
-
-    /**
-     * Sends the draft with the review's drafts after its words, naming
-     * exactly those comments; nothing goes when the review holds none.
-     */
     suspend fun sendWithReview(draft: Draft): Result<SendOutcome> =
         Result.failure(RuntimeFailure("This agent has no review to send."))
 
-    /**
-     * Opens the review page on the chat, or opens the open one again:
-     * [baseBranch] picks the base anew, [refresh] takes a snapshot even with
-     * drafts, moving them onto it.
-     */
     suspend fun openReview(baseBranch: String?, refresh: Boolean): ReviewOutcome? = ReviewOutcome.Unavailable
-
-    /** Fetches these files' bodies for the view the page shows. */
     suspend fun reviewFiles(paths: List<String>): ReviewOutcome? = ReviewOutcome.Unavailable
-
-    /** Loads the lines one of a gap's asks names. */
     suspend fun reviewContext(ask: ReviewContextAsk): ReviewOutcome? = ReviewOutcome.Unavailable
-
-    /** Makes changes to the review, all or none; with no page open too. */
     suspend fun editReview(changes: List<ReviewChange>): ReviewOutcome? = ReviewOutcome.Unavailable
-
-    /** A choice made on the page; the next delta carries the page drawn so. */
     fun chooseInReview(choice: ReviewChoice) {}
-
-    /** The page open on the chat, as handed over from now; null with none. */
     fun reviewPage(): ReviewPage? = null
-
-    /**
-     * The lines a selection of the handed page's rows, from one index to
-     * another, would be commented on; null for a selection with no line or
-     * across files.
-     */
     fun reviewAnchor(from: Int, to: Int): ReviewAnchor? = null
-
-    /** Closes the page: no delta carries it again. */
     fun closeReview() {}
-
-    /**
-     * The page of the round a review sent into the chat closed, read from
-     * the agent's host apart from any page open on the chat; null once the
-     * host holds none of it, when the text the agent read is what shows.
-     */
     suspend fun reviewRound(sent: SentReviewRef): ReviewPage? = null
 }
 
 /** An open chat session tracked by [StoreBundle]. */
 interface OpenChat : ChatSource, AutoCloseable {
-    val id: Long
+    val id: ULong
 }
 
-/** One open chat session backed by the embedded Rust runtime. */
+/** One open chat session backed by the embedded Rust runtime via UniFFI. */
 class Chat internal constructor(
-    private val handle: Long,
+    private val handle: AmuxChat,
     private val loop: CoreLoop,
 ) : OpenChat {
-    override val id: Long = NativeBridge.sessionId(handle)
+    override val id: ULong = handle.id()
 
     private val lock = ReentrantLock()
     private var open = true
@@ -153,54 +110,26 @@ class Chat internal constructor(
      * never stalls the first frame.
      */
     internal fun prefetchOpening() {
-        val delta = request<ChatDelta>(ChatRequest.Opening).getOrNull() ?: return
+        val delta = withOpen(null) { runCatching { it.opening() }.getOrNull() } ?: return
         if (delta.frame?.ended == null) {
-            prefetchedDraft = request<Draft?>(ChatRequest.KeptDraft).getOrNull()
+            prefetchedDraft = withOpen(null) { it.keptDraft() }
             prefetchedDraftLoaded = true
         }
         prefetchedOpening = delta
     }
 
     override fun close() {
-        val shouldClose = lock.withLock {
+        lock.withLock {
             if (!open) return
             open = false
-            true
-        }
-        if (shouldClose) {
-            NativeBridge.sessionClose(handle)
+            handle.shutdown()
+            handle.close()
         }
     }
 
-    private inline fun <T> withOpen(closed: T, body: (Long) -> T): T = lock.withLock {
+    private inline fun <T> withOpen(closed: T, body: (AmuxChat) -> T): T = lock.withLock {
         if (open) body(handle) else closed
     }
-
-    // --- Requests ----------------------------------------------------------
-
-    /**
-     * Asks the chat something it answers at once: the case's answer
-     * (`ChatRequest` says each, `Unit` for many), or why there is none, as
-     * once the chat has closed.
-     */
-    inline fun <reified T> request(request: ChatRequest): Result<T> =
-        Bridge.reply(AmuxJson.json.encodeToString(request), ::requestRaw)
-
-    /**
-     * Starts an act on the core thread and suspends until a later step hands
-     * over its answer, after what it moved in the chat: the case's answer
-     * (`ChatAct` says each), or why there is none, as once the chat or the
-     * runtime has closed.
-     */
-    suspend inline fun <reified T> act(act: ChatAct): Result<T> =
-        actRaw(AmuxJson.json.encodeToString(act)).fold({ Bridge.decodeAnswer(it) }, { Result.failure(it) })
-
-    @PublishedApi
-    internal fun requestRaw(json: String): String? =
-        withOpen(CoreLoop.STOPPED_ANSWER) { live -> NativeBridge.sessionRequest(live, json) }
-
-    @PublishedApi
-    internal suspend fun actRaw(json: String): Result<String> = ticketed { live -> NativeBridge.sessionAct(live, json) }
 
     // --- The chat as a source ------------------------------------------------
 
@@ -211,19 +140,21 @@ class Chat internal constructor(
         }
         val empty = ChatDelta(
             chat = id,
-            rows = emptyList(),
-            agents = null,
-            ask = null,
-            frame = null,
             keys = KeysMoved.Reload(emptyList()),
+            rows = emptyList(),
+            frame = null,
+            ask = null,
             overview = null,
             settings = null,
+            agents = null,
+            review = null,
+            keptDraft = null,
         )
-        return request<ChatDelta>(ChatRequest.Opening).getOrNull() ?: empty
+        return withOpen(empty) { runCatching { it.opening() }.getOrDefault(empty) }
     }
 
     override fun follow(following: Boolean) {
-        request<Unit>(ChatRequest.Follow(following))
+        withOpen(Unit) { it.follow(following = following) }
     }
 
     override fun keptDraft(): Draft? {
@@ -233,139 +164,154 @@ class Chat internal constructor(
             prefetchedDraftLoaded = false
             return draft
         }
-        return request<Draft?>(ChatRequest.KeptDraft).getOrNull()
+        return withOpen(null) { it.keptDraft() }
     }
 
     override fun attachmentRefusal(name: String, mime: String, size: Long): String? =
-        request<String?>(ChatRequest.AttachmentRefusal(name = name, mime = mime, size = size)).getOrNull()
+        withOpen(null) { it.attachmentRefusal(name = name, mime = mime, size = size.coerceAtLeast(0L).toULong()) }
 
     override fun keep(draft: Draft) {
-        request<Unit>(ChatRequest.KeepDraft(draft))
+        withOpen(Unit) { it.keepDraft(draft = draft) }
     }
 
     override fun rowsFor(keys: List<String>): List<Row> =
-        request<List<Row>>(ChatRequest.RowsFor(keys)).getOrNull() ?: emptyList()
+        withOpen(emptyList()) { it.rowsFor(keys = keys) }
 
     override fun toggleRun(member: String) {
-        request<Unit>(ChatRequest.ToggleRun(member))
+        withOpen(Unit) { it.toggleRun(member = member) }
     }
 
     override fun toggleGroup(member: String) {
-        request<Unit>(ChatRequest.ToggleGroup(member))
+        withOpen(Unit) { it.toggleGroup(member = member) }
     }
 
-    override fun toggleTurn(turn: Long) {
-        request<Unit>(ChatRequest.ToggleTurn(turn))
+    override fun toggleTurn(turn: ULong) {
+        withOpen(Unit) { it.toggleTurn(turn = turn) }
     }
 
-    override suspend fun send(draft: Draft): Result<SendOutcome> = act(ChatAct.Send(draft))
+    override suspend fun send(draft: Draft): Result<SendOutcome> =
+        Bridge.expectSendOutcome(ticketed { it.send(draft = draft) })
 
     override suspend fun answer(ask: String, choice: Int, note: String?): ActOutcome? =
-        act<ActOutcome>(ChatAct.Answer(ask = ask, choice = choice, note = note.orEmpty())).getOrNull()
+        Bridge.expectActOutcome(
+            ticketed { it.answer(ask = ask, choice = choice.toUInt(), note = note.orEmpty()) },
+        ).getOrNull()
 
     override suspend fun answerQuestions(
         ask: String,
         responses: List<QuestionResponse>,
-    ): ActOutcome? = act<ActOutcome>(ChatAct.AnswerQuestions(ask = ask, responses = responses)).getOrNull()
+    ): ActOutcome? =
+        Bridge.expectActOutcome(
+            ticketed { it.answerQuestions(ask = ask, responses = responses) },
+        ).getOrNull()
 
     override suspend fun replyInstead(
         ask: String,
         text: String,
         soFar: List<QuestionResponse>,
-    ): ActOutcome? = act<ActOutcome>(ChatAct.ReplyInstead(ask = ask, reply = text, soFar = soFar)).getOrNull()
+    ): ActOutcome? =
+        Bridge.expectActOutcome(
+            ticketed { it.replyInstead(ask = ask, reply = text, soFar = soFar) },
+        ).getOrNull()
 
     override suspend fun answerForm(ask: String, values: List<FormValue>): ActOutcome? =
-        act<ActOutcome>(ChatAct.AnswerForm(ask = ask, values = values)).getOrNull()
+        Bridge.expectActOutcome(
+            ticketed { it.answerForm(ask = ask, values = values) },
+        ).getOrNull()
 
-    override suspend fun withdraw(inputId: List<Int>): ActOutcome? =
-        act<ActOutcome>(ChatAct.Withdraw(inputId)).getOrNull()
+    override suspend fun withdraw(inputId: ByteKey): ActOutcome? =
+        Bridge.expectActOutcome(ticketed { it.withdraw(inputId = inputId) }).getOrNull()
 
-    override suspend fun sendNow(inputId: List<Int>): ActOutcome? =
-        act<ActOutcome>(ChatAct.SendNow(inputId)).getOrNull()
+    override suspend fun sendNow(inputId: ByteKey): ActOutcome? =
+        Bridge.expectActOutcome(ticketed { it.sendNow(inputId = inputId) }).getOrNull()
 
-    override suspend fun resend(inputId: List<Int>): SendOutcome? =
-        act<SendOutcome?>(ChatAct.Resend(inputId)).getOrNull()
+    override suspend fun resend(inputId: ByteKey): SendOutcome? =
+        Bridge.expectOptionalSendOutcome(ticketed { it.resend(inputId = inputId) }).getOrNull()
 
-    override fun draftOf(inputId: List<Int>): Draft? = request<Draft?>(ChatRequest.DraftOf(inputId)).getOrNull()
+    override fun draftOf(inputId: ByteKey): Draft? =
+        withOpen(null) { it.draftOf(inputId = inputId) }
 
-    override fun discard(inputId: List<Int>) {
-        request<Unit>(ChatRequest.Discard(inputId))
+    override fun discard(inputId: ByteKey) {
+        withOpen(Unit) { it.discard(inputId = inputId) }
     }
 
-    override suspend fun interrupt(): ActOutcome? = act<ActOutcome>(ChatAct.Interrupt).getOrNull()
+    override suspend fun interrupt(): ActOutcome? =
+        Bridge.expectActOutcome(ticketed { it.interrupt() }).getOrNull()
 
-    override suspend fun stopJob(key: String): ActOutcome? = act<ActOutcome>(ChatAct.StopJob(key)).getOrNull()
+    override suspend fun stopJob(key: String): ActOutcome? =
+        Bridge.expectActOutcome(ticketed { it.stopJob(key = key) }).getOrNull()
 
     override suspend fun command(draft: Draft): CommandOutcome? =
-        act<CommandOutcome>(ChatAct.Command(draft)).getOrNull()
+        Bridge.expectCommandOutcome(ticketed { it.command(draft = draft) }).getOrNull()
 
     override suspend fun changeSetting(setting: SettingChange): ActOutcome? =
-        act<ActOutcome>(ChatAct.ChangeSetting(setting)).getOrNull()
+        Bridge.expectActOutcome(ticketed { it.changeSetting(change = setting) }).getOrNull()
 
-    override suspend fun resume(draft: Draft): ActOutcome? = act<ActOutcome>(ChatAct.Resume(draft)).getOrNull()
+    override suspend fun resume(draft: Draft): ActOutcome? =
+        Bridge.expectActOutcome(ticketed { it.resume(draft = draft) }).getOrNull()
 
-    override suspend fun pageOlder(): PageOutcome? = act<PageOutcome>(ChatAct.PageOlder).getOrNull()
+    override suspend fun pageOlder(): PageOutcome? =
+        Bridge.expectPageOutcome(ticketed { it.pageOlder() }).getOrNull()
 
     override suspend fun openOverview(comparison: Comparison): Result<Overview> =
-        act(ChatAct.OpenOverview(comparison))
+        Bridge.expectOverview(ticketed { it.openOverview(comparison = comparison) })
 
-    override fun blobFailed(hash: List<Int>): Boolean =
-        request<Boolean>(ChatRequest.BlobFailed(hash)).getOrNull() ?: false
+    override fun blobFailed(hash: ByteKey): Boolean =
+        withOpen(false) { it.blobFailed(hash = hash) }
 
-    override fun fetchBlob(hash: List<Int>) {
-        request<Unit>(ChatRequest.FetchBlob(hash))
+    override fun fetchBlob(hash: ByteKey) {
+        withOpen(Unit) { it.fetchBlob(hash = hash) }
     }
 
-    override suspend fun sendWithReview(draft: Draft): Result<SendOutcome> = act(ChatAct.SendWithReview(draft))
+    override suspend fun sendWithReview(draft: Draft): Result<SendOutcome> =
+        Bridge.expectSendOutcome(ticketed { it.sendWithReview(draft = draft) })
 
     override suspend fun openReview(baseBranch: String?, refresh: Boolean): ReviewOutcome? =
-        act<ReviewOutcome>(ChatAct.OpenReview(baseBranch = baseBranch, refresh = refresh)).getOrNull()
+        Bridge.expectReviewOutcome(
+            ticketed { it.openReview(baseBranch = baseBranch, refresh = refresh) },
+        ).getOrNull()
 
     override suspend fun reviewFiles(paths: List<String>): ReviewOutcome? =
-        act<ReviewOutcome>(ChatAct.ReviewFiles(paths)).getOrNull()
+        Bridge.expectReviewOutcome(ticketed { it.reviewFiles(paths = paths) }).getOrNull()
 
     override suspend fun reviewContext(ask: ReviewContextAsk): ReviewOutcome? =
-        act<ReviewOutcome>(ChatAct.ReviewContext(ask)).getOrNull()
+        Bridge.expectReviewOutcome(ticketed { it.reviewContext(ask = ask) }).getOrNull()
 
     override suspend fun editReview(changes: List<ReviewChange>): ReviewOutcome? =
-        act<ReviewOutcome>(ChatAct.EditReview(changes)).getOrNull()
+        Bridge.expectReviewOutcome(ticketed { it.editReview(changes = changes) }).getOrNull()
 
     override fun chooseInReview(choice: ReviewChoice) {
-        request<Unit>(ChatRequest.ChooseInReview(choice))
+        withOpen(Unit) { it.chooseInReview(choice = choice) }
     }
 
-    override fun reviewPage(): ReviewPage? = request<ReviewPage?>(ChatRequest.ReviewPage).getOrNull()
+    override fun reviewPage(): ReviewPage? =
+        withOpen(null) { it.reviewPage() }
 
     override fun reviewAnchor(from: Int, to: Int): ReviewAnchor? {
         if (from < 0 || to < 0) return null
-        return request<ReviewAnchor?>(ChatRequest.ReviewAnchor(from = from, to = to)).getOrNull()
+        return withOpen(null) { it.reviewAnchor(from = from.toUInt(), to = to.toUInt()) }
     }
 
     override fun closeReview() {
-        request<Unit>(ChatRequest.CloseReview)
+        withOpen(Unit) { it.closeReview() }
     }
 
     override suspend fun reviewRound(sent: SentReviewRef): ReviewPage? =
-        act<ReviewPage?>(ChatAct.ReviewRound(sent)).getOrNull()
+        Bridge.expectReviewPage(ticketed { it.reviewRound(sent = sent) }).getOrNull()
 
     // --- Attachment bytes ----------------------------------------------------
 
-    /** Stores an attachment's bytes; a call of its own, not a `ChatAct`, because the bytes cross as bytes. */
     override suspend fun putBlob(data: ByteArray, name: String, mime: String): Result<BlobRef> =
-        ticketed { live -> NativeBridge.sessionPutBlob(live, data, name, mime) }
-            .fold({ Bridge.decodeAnswer(it) }, { Result.failure(it) })
+        Bridge.expectBlobRef(ticketed { it.putBlob(bytes = data, name = name, mime = mime) })
 
-    /** An attachment's bytes once fetched; a call of its own, not a `ChatRequest`, because the bytes cross as bytes. */
-    override fun blob(hash: List<Int>): ByteArray? {
-        val hashJson = AmuxJson.json.encodeToString(hash)
-        return withOpen(null) { live -> NativeBridge.sessionBlob(live, hashJson) }
-    }
+    override fun blob(hash: ByteKey): ByteArray? =
+        withOpen(null) { it.blob(hash = hash) }
 
-    private suspend fun ticketed(start: (Long) -> Long): Result<String> = try {
-        Result.success(loop.awaitAct { withOpen(0L, start) })
+    private suspend fun ticketed(start: (AmuxChat) -> ULong): ActResult = try {
+        loop.awaitAct { withOpen(0UL, start) }
     } catch (c: CancellationException) {
         throw c
     } catch (t: Throwable) {
-        Result.failure(RuntimeFailure(t.failureDescription))
+        ActResult.Err(t.failureDescription)
     }
 }

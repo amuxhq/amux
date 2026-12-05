@@ -33,8 +33,8 @@ import androidx.compose.ui.unit.dp
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
 import sh.amux.design.thumbTarget
-import sh.amux.values.HostView
-import sh.amux.values.RowState
+import sh.amux.appvalues.HostView
+import sh.amux.uiview.RowState
 
 /**
  * Shared presentation of an unpaired computer discovered on this network,

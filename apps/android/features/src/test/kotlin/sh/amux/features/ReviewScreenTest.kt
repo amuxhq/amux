@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.wire.ByteKey
+
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -30,24 +32,24 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
-import sh.amux.values.FileStatus
-import sh.amux.values.LineKind
-import sh.amux.values.ReviewAnchor
-import sh.amux.values.ReviewBanner
-import sh.amux.values.ReviewCodeLine
-import sh.amux.values.ReviewCommentAt
-import sh.amux.values.ReviewCommentRow
-import sh.amux.values.ReviewCommentState
-import sh.amux.values.ReviewContextAsk
-import sh.amux.values.ReviewFileHead
-import sh.amux.values.ReviewGap
-import sh.amux.values.ReviewHeader
-import sh.amux.values.ReviewPage
-import sh.amux.values.ReviewRow
-import sh.amux.values.ReviewRowOf
-import sh.amux.values.ReviewView
-import sh.amux.values.ReviewViewTab
-import sh.amux.values.SentReviewRef
+import sh.amux.uiview.FileStatus
+import sh.amux.uiview.LineKind
+import sh.amux.uiview.ReviewAnchor
+import sh.amux.uiview.ReviewBanner
+import sh.amux.uiview.ReviewCodeLine
+import sh.amux.uiview.ReviewCommentAt
+import sh.amux.uiview.ReviewCommentRow
+import sh.amux.uiview.ReviewCommentState
+import sh.amux.uiview.ReviewContextAsk
+import sh.amux.uiview.ReviewFileHead
+import sh.amux.uiview.ReviewGap
+import sh.amux.uiview.ReviewHeader
+import sh.amux.uiview.ReviewPage
+import sh.amux.uiview.ReviewRow
+import sh.amux.uiview.ReviewRowOf
+import sh.amux.uiview.ReviewView
+import sh.amux.uiview.ReviewViewTab
+import sh.amux.uiview.SentReviewRef
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -57,29 +59,29 @@ class ReviewScreenTest {
     val composeRule = createComposeRule()
 
     private val path = "src/lib.rs"
-    private val ask = ReviewContextAsk(path = path, commit = "5555", start = 1, end = 9, definition = null)
-    private val anchor = ReviewAnchor(commit = "5555", path = path, start = 10, end = 11)
+    private val ask = ReviewContextAsk(path = path, commit = "5555", start = 1u, end = 9u, definition = null)
+    private val anchor = ReviewAnchor(commit = "5555", path = path, start = 10u, end = 11u)
     private val draft = ReviewCommentRow(
-        id = listOf(1), path = path, text = "Say why.", state = ReviewCommentState.Draft,
-        at = ReviewCommentAt.Lines(start = 11, end = 11), changedNear = false, scope = emptyList(),
+        id = ByteKey.of(1), path = path, text = "Say why.", state = ReviewCommentState.Draft,
+        at = ReviewCommentAt.Lines(start = 11u, end = 11u), changedNear = false, scope = emptyList(),
         snippet = emptyList(), folded = false,
     )
 
-    private fun line(number: Int, kind: LineKind = LineKind.Added): ReviewRow = ReviewRow(
+    private fun line(number: Int, kind: LineKind = LineKind.ADDED): ReviewRow = ReviewRow(
         key = "l/$path/0/$number",
         of = ReviewRowOf.Line(
             ReviewCodeLine(
                 path = path, kind = kind, text = "let x = $number;", runs = emptyList(), commented = false,
-                extra = false, newLine = number, oldLine = null,
+                extra = false, newLine = number.toUInt(), oldLine = null,
             ),
         ),
     )
 
-    private fun header(views: List<ReviewViewTab> = listOf(ReviewViewTab(ReviewView.All, 1)), drafts: Int = 1) =
+    private fun header(views: List<ReviewViewTab> = listOf(ReviewViewTab(ReviewView.ALL, 1u)), drafts: Int = 1) =
         ReviewHeader(
-            baseBranch = "main", baseCommit = "bbbb", snapshot = "5555", view = ReviewView.All, comparedWith = "bbbb",
-            comparedBase = "", views = views, rounds = views.size - 1, files = 1, added = 2, removed = 0,
-            drafts = drafts, sent = 0, discardDrafts = drafts > 0, startOver = true,
+            baseBranch = "main", baseCommit = "bbbb", snapshot = "5555", view = ReviewView.ALL, comparedWith = "bbbb",
+            comparedBase = "", views = views, rounds = (views.size - 1).toUInt(), files = 1u, added = 2u, removed = 0u,
+            drafts = drafts.toUInt(), sent = 0u, discardDrafts = drafts > 0, startOver = true,
         )
 
     private fun page(
@@ -92,13 +94,13 @@ class ReviewScreenTest {
                 key = "f/$path",
                 of = ReviewRowOf.File(
                     ReviewFileHead(
-                        path = path, status = FileStatus.Modified, added = 2, removed = 0, binary = false,
+                        path = path, status = FileStatus.MODIFIED, added = 2u, removed = 0u, binary = false,
                         language = "rust", flags = emptyList(), folded = false, changedSinceLast = false,
-                        inChange = true, comments = 1, outline = emptyList(), oldPath = null,
+                        inChange = true, comments = 1u, outline = emptyList(), oldPath = null,
                     ),
                 ),
             ),
-            ReviewRow(key = "g/$path/1", of = ReviewRowOf.Gap(ReviewGap(path = path, loading = false, down = null, hidden = 9, up = ask))),
+            ReviewRow(key = "g/$path/1", of = ReviewRowOf.Gap(ReviewGap(path = path, loading = false, down = null, hidden = 9u, up = ask))),
             line(10),
             line(11),
             ReviewRow(key = "c/01", of = ReviewRowOf.Comment(draft)),
@@ -129,7 +131,7 @@ class ReviewScreenTest {
         composeRule.onNodeWithTag(ReviewTags.line("l/$path/0/10")).performClick()
         assertEquals(ReviewAction.Select(2), actions.last())
 
-        state = state.copy(selected = 2..2, anchor = anchor.copy(end = 10))
+        state = state.copy(selected = 2..2, anchor = anchor.copy(end = 10u))
         composeRule.onNodeWithTag(ReviewTags.line("l/$path/0/11")).performClick()
         assertEquals(ReviewAction.Extend(3), actions.last())
 
@@ -169,11 +171,11 @@ class ReviewScreenTest {
         composeRule.onNodeWithTag(ReviewTags.SAVE).assertIsDisplayed()
         composeRule.onNodeWithTag(ReviewTags.NOTE).performTextInput(" More.")
         composeRule.onNodeWithTag(ReviewTags.SAVE).performClick()
-        assertEquals(ReviewAction.Reword(listOf(1), "Say why. More."), actions.last())
+        assertEquals(ReviewAction.Reword(ByteKey.of(1), "Say why. More."), actions.last())
 
         composeRule.onNodeWithTag(ReviewTags.COMMENT).performClick()
         composeRule.onNodeWithTag(ReviewTags.DELETE).performClick()
-        assertEquals(ReviewAction.Delete(listOf(1)), actions.last())
+        assertEquals(ReviewAction.Delete(ByteKey.of(1)), actions.last())
     }
 
     @Test
@@ -199,7 +201,7 @@ class ReviewScreenTest {
                     onAction = { action ->
                         actions += action
                         if (action is ReviewAction.Select) {
-                            state = state.copy(selected = action.row..action.row, anchor = anchor.copy(start = 0, end = 0))
+                            state = state.copy(selected = action.row..action.row, anchor = anchor.copy(start = 0u, end = 0u))
                         }
                     },
                 )
@@ -227,7 +229,7 @@ class ReviewScreenTest {
         composeRule.onNodeWithTag(ReviewTags.NOTE).performTextInput("Name it.")
 
         // A snapshot lands with a row above the selection: its rows move down one.
-        val moved = page().let { it.copy(rows = listOf(it.rows[0], line(9, LineKind.Context)) + it.rows.drop(1)) }
+        val moved = page().let { it.copy(rows = listOf(it.rows[0], line(9, LineKind.CONTEXT)) + it.rows.drop(1)) }
         state = state.copy(page = moved, selected = 3..4)
         composeRule.waitForIdle()
         composeRule.onNodeWithTag(ReviewTags.NOTE).assertTextContains("Name it.")
@@ -355,7 +357,7 @@ class ReviewScreenTest {
     @Test
     fun aStaleSnapshotOffersRefreshAndTheViewsSwitch() {
         val actions = mutableListOf<ReviewAction>()
-        val views = listOf(ReviewViewTab(ReviewView.All, 1), ReviewViewTab(ReviewView.SinceLast, 1))
+        val views = listOf(ReviewViewTab(ReviewView.ALL, 1u), ReviewViewTab(ReviewView.SINCE_LAST, 1u))
         show(
             ReviewScreenState(page = page(banners = listOf(ReviewBanner.ChangedSinceYouStarted), header = header(views = views))),
             actions,
@@ -363,7 +365,7 @@ class ReviewScreenTest {
         composeRule.onNodeWithTag(ReviewTags.BANNER_ACTION).performClick()
         assertEquals(ReviewAction.Refresh, actions.last())
         composeRule.onNodeWithTag("${ReviewTags.VIEWS}.SinceLast").performClick()
-        assertEquals(ReviewAction.Show(ReviewView.SinceLast), actions.last())
+        assertEquals(ReviewAction.Show(ReviewView.SINCE_LAST), actions.last())
     }
 
     /** A computer that runs no reviews has the page say so, with nothing of a review to act on. */
@@ -386,11 +388,11 @@ class ReviewScreenTest {
 
     @Test
     fun aSentRoundShowsItsCommentsOrTheTextTheAgentRead() {
-        val sent = SentReviewRef(reviewId = listOf(1), round = 2, inputId = listOf(7))
+        val sent = SentReviewRef(reviewId = ByteKey.of(1), round = 2u, inputId = ByteKey.of(7))
         var opened = false
         var round by mutableStateOf<ReviewPage?>(page().copy(rows = page().rows.map { row ->
             val of = row.of
-            if (of is ReviewRowOf.Comment) row.copy(of = ReviewRowOf.Comment(of.value.copy(state = ReviewCommentState.Sent(3)))) else row
+            if (of is ReviewRowOf.Comment) row.copy(of = ReviewRowOf.Comment(of.v1.copy(state = ReviewCommentState.Sent(3u)))) else row
         }))
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {

@@ -25,8 +25,7 @@ import sh.amux.features.PaywallScreen
 import sh.amux.features.SettingsAction
 import sh.amux.features.SettingsNotificationStatus
 import sh.amux.features.SettingsScreen
-import sh.amux.values.PurchaseSource
-import sh.amux.values.StatelessRequest
+import sh.amux.appvalues.PurchaseSource
 
 /** What Settings shows that the app, not a store, decides. */
 internal data class SettingsChoices(
@@ -172,7 +171,7 @@ internal fun PaywallRoute(
                 PaywallAction.Retry -> onAction(ShellAction.RetryPaywall)
                 is PaywallAction.ManageOnWeb -> ShellPlatform.openExternalUrl(context, action.url)
                 PaywallAction.ManageInStore -> {
-                    Bridge.request<String?>(StatelessRequest.SubscriptionsPage(PurchaseSource.PlayStore))
+                    runCatching { Bridge.subscriptionsPage(PurchaseSource.PLAY_STORE) }
                         .getOrNull()
                         ?.let { ShellPlatform.openExternalUrl(context, it) }
                 }

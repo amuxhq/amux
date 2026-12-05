@@ -36,27 +36,27 @@ import org.robolectric.annotation.GraphicsMode
 import sh.amux.core.runtime.NativeChatBridge
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
-import sh.amux.values.AskBody
-import sh.amux.values.AskCard
-import sh.amux.values.CardState
-import sh.amux.values.Choice
-import sh.amux.values.ChoiceOutcome
-import sh.amux.values.FilePatch
-import sh.amux.values.HunkStart
-import sh.amux.values.PatchHunk
-import sh.amux.values.FieldProblem
-import sh.amux.values.FormField
-import sh.amux.values.FormFieldKind
-import sh.amux.values.FormValue
-import sh.amux.values.Kind
-import sh.amux.values.LineKind
-import sh.amux.values.OptionView
-import sh.amux.values.PatchLine
-import sh.amux.values.QuestionResponse
-import sh.amux.values.QuestionView
-import sh.amux.values.Refusal
-import sh.amux.values.RefusalReason
-import sh.amux.values.Scope
+import sh.amux.uiview.AskBody
+import sh.amux.uiview.AskCard
+import sh.amux.uiview.CardState
+import sh.amux.uiview.Choice
+import sh.amux.uiview.ChoiceOutcome
+import sh.amux.uiview.FilePatch
+import sh.amux.uiview.HunkStart
+import sh.amux.uiview.PatchHunk
+import sh.amux.uiview.FieldProblem
+import sh.amux.uiview.FormField
+import sh.amux.uiview.FormFieldKind
+import sh.amux.uiview.FormValue
+import sh.amux.wire.Kind
+import sh.amux.uiview.LineKind
+import sh.amux.uiview.OptionView
+import sh.amux.uiview.PatchLine
+import sh.amux.uiview.QuestionResponse
+import sh.amux.uiview.QuestionView
+import sh.amux.uistate.Refusal
+import sh.amux.uistate.RefusalReason
+import sh.amux.uiview.Scope
 import sh.amux.testsupport.OptionView
 import sh.amux.testsupport.QuestionView
 import sh.amux.testsupport.AnswerView
@@ -79,11 +79,11 @@ class AskCardViewTest {
         count: Long = 1L,
         stopsTurn: Boolean = true,
     ): AskCard = AskCard(
-        kind = Kind.Claude,
+        kind = Kind.CLAUDE,
         key = "ask-1",
         itemKey = "item-1",
-        position = position,
-        count = count,
+        position = position.toUInt(),
+        count = count.toUInt(),
         body = body,
         choices = choices,
         replyInstead = false,
@@ -166,24 +166,26 @@ class AskCardViewTest {
         val askCard = card(
             body = AskBody.Edit(
                 path = "src/main.rs",
-                files = 1,
-                added = 2,
-                removed = 1,
+                files = 1u,
+                added = 2u,
+                removed = 1u,
                 patch = listOf(
                     FilePatch(
                         hunks = listOf(
                             PatchHunk(
-                                start = HunkStart(old = 10, new = 10),
+                                start = HunkStart(old = 10u, new = 10u),
                                 lines = listOf(
-                                    PatchLine(LineKind.Removed, "let old = 1;", number = 10),
-                                    PatchLine(LineKind.Added, "let next = 2;", number = 10),
-                                    PatchLine(LineKind.Added, "let more = 3;", number = 11),
+                                    PatchLine(kind = LineKind.REMOVED, text = "let old = 1;", number = 10u),
+                                    PatchLine(kind = LineKind.ADDED, text = "let next = 2;", number = 10u),
+                                    PatchLine(kind = LineKind.ADDED, text = "let more = 3;", number = 11u),
                                 ),
                             ),
                         ),
                     ),
                 ),
                 reason = "Update value",
+                created = null,
+                line = null,
             ),
             choices = listOf(
                 Choice(ChoiceOutcome.AllowOnce, primary = true, takesNote = false, refuses = false),
@@ -236,7 +238,7 @@ class AskCardViewTest {
         composeRule.onNodeWithText("RECOMMENDED").assertIsDisplayed()
         composeRule.onNodeWithTag(AskReviewTags.askOption(0)).performClick()
         assertEquals(
-            AskAction.Respond(listOf(QuestionResponse(note = null, other = null, picked = listOf(0))), askKey = "ask-1"),
+            AskAction.Respond(listOf(QuestionResponse(note = "", other = null, picked = listOf(0u))), askKey = "ask-1"),
             actions.last(),
         )
     }
@@ -277,7 +279,7 @@ class AskCardViewTest {
         composeRule.onNodeWithTag(AskReviewTags.ASK_NEXT).performClick()
 
         assertEquals(
-            AskAction.Respond(listOf(QuestionResponse(note = null, other = "Linux", picked = listOf(0))), askKey = "ask-1"),
+            AskAction.Respond(listOf(QuestionResponse(note = "", other = "Linux", picked = listOf(0u))), askKey = "ask-1"),
             actions.last(),
         )
     }
@@ -326,8 +328,8 @@ class AskCardViewTest {
         assertEquals(
             AskAction.Respond(
                 listOf(
-                    QuestionResponse(note = null, other = null, picked = listOf(0)),
-                    QuestionResponse(note = null, other = null, picked = emptyList()),
+                    QuestionResponse(note = "", other = null, picked = listOf(0u)),
+                    QuestionResponse(note = "", other = null, picked = emptyList()),
                 ),
                 askKey = "ask-1",
             ),
@@ -533,7 +535,7 @@ class AskCardViewTest {
         // Sending swaps the body out; the refusal brings it back as it was.
         currentCard = accessCard.copy(state = CardState.Sending)
         composeRule.waitForIdle()
-        currentCard = accessCard.copy(state = CardState.Rejected(Refusal(RefusalReason.HostUnreachable)))
+        currentCard = accessCard.copy(state = CardState.Rejected(Refusal(RefusalReason.HOST_UNREACHABLE)))
         composeRule.waitForIdle()
         composeRule.onNodeWithTag(AskReviewTags.ASK_GRANT).performClick()
         assertEquals(AskAction.Choose(1, null, askKey = "ask-1"), actions.last())
@@ -624,7 +626,7 @@ class AskCardViewTest {
         val rejected = card(
             body = AskBody.Tool("github", "create_issue", "{\"title\":\"bug\"}"),
             choices = listOf(Choice(ChoiceOutcome.AllowOnce, primary = true, takesNote = false, refuses = false)),
-            state = CardState.Rejected(Refusal(RefusalReason.HostUnreachable)),
+            state = CardState.Rejected(Refusal(RefusalReason.HOST_UNREACHABLE)),
         )
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
@@ -671,7 +673,7 @@ class AskCardViewTest {
         composeRule.onNodeWithTag(AskReviewTags.askOption(0)).performClick()
         composeRule.onNodeWithTag(AskReviewTags.ASK_NEXT).performClick()
         assertEquals(
-            AskAction.Respond(listOf(QuestionResponse(note = "Use staging key", other = null, picked = listOf(0))), askKey = "ask-1"),
+            AskAction.Respond(listOf(QuestionResponse(note = "Use staging key", other = null, picked = listOf(0u))), askKey = "ask-1"),
             actions.last(),
         )
 
@@ -763,7 +765,7 @@ class AskCardViewTest {
                 title = "Tags",
                 description = "",
                 required = false,
-                kind = FormFieldKind.Many(options = listOf("a", "b", "c"), minItems = 2, maxItems = 3),
+                kind = FormFieldKind.Many(options = listOf("a", "b", "c"), minItems = 2u, maxItems = 3u),
                 initial = FormValue.Many(emptyList()),
             ),
             FormField(
@@ -778,8 +780,8 @@ class AskCardViewTest {
         val problems = NativeChatBridge.formProblems(fields, listOf(FormValue.Many(emptyList()), FormValue.Text("-3.5")))!!
         assertTrue("optional empty Many and negative decimal must be valid: $problems", problems.isEmpty())
 
-        val tooFew = NativeChatBridge.formProblems(fields, listOf(FormValue.Many(listOf(0)), FormValue.Text("-3.5")))!!
-        assertEquals(listOf(FieldProblem.TooFew(2)), tooFew.map { it.problem })
+        val tooFew = NativeChatBridge.formProblems(fields, listOf(FormValue.Many(listOf(0u)), FormValue.Text("-3.5")))!!
+        assertEquals(listOf(FieldProblem.TooFew(2u)), tooFew.map { it.problem })
     }
 
     @Test
@@ -811,7 +813,7 @@ class AskCardViewTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag(AskReviewTags.ASK_SENDING).assertIsDisplayed()
 
-        currentCard = baseCard.copy(state = CardState.Rejected(Refusal(RefusalReason.HostUnreachable)))
+        currentCard = baseCard.copy(state = CardState.Rejected(Refusal(RefusalReason.HOST_UNREACHABLE)))
         composeRule.waitForIdle()
         composeRule.onNodeWithTag(AskReviewTags.ASK_NOTE).assertIsDisplayed()
         composeRule.onNodeWithText("Keep target cache").assertIsDisplayed()
@@ -925,7 +927,7 @@ class AskCardViewTest {
         composeRule.onNodeWithTag(AskReviewTags.ASK_NEXT).assertIsEnabled().performClick()
         assertEquals(
             AskAction.Respond(
-                responses = listOf(QuestionResponse(note = null, other = "  secret  ", picked = emptyList())),
+                responses = listOf(QuestionResponse(note = "", other = "  secret  ", picked = emptyList())),
                 askKey = "ask-1",
             ),
             actions.last(),

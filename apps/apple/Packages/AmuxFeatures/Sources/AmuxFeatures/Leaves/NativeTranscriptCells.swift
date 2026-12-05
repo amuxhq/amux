@@ -2916,7 +2916,7 @@ final class IOSGridCell: IOSFeedCell {
             bodyView.addSubview(f.bodyView)
             inlineFold = f
 
-        case .compaction(let automatic, let idle, let after, let before):
+        case .compaction(let before, let after, let automatic, let idle):
             let r = IOSRuleCell(frame: .zero)
             r.configure(
                 kind: "compaction",
@@ -3000,7 +3000,7 @@ final class IOSGridCell: IOSFeedCell {
                 }
             }
 
-        case .command(let command, let description, let state, let trimmed, let tail, let lineCount, let durationMs, let exitCode):
+        case .command(let command, let description, let state, let exitCode, let trimmed, let tail, let lineCount, let durationMs):
             var meta: [String] = []
             if let exitCode, exitCode != 0 { meta.append(String(localized: "exit \(exitCode)")) }
             else if exitCode == nil, state == .failed { meta.append(String(localized: "failed")) }
@@ -3077,7 +3077,7 @@ final class IOSGridCell: IOSFeedCell {
                 note: said == nil ? nil : ChatWords.commandLine(command),
                 spokenNote: said == nil ? nil : ChatWords.firstLine(command)), nil))
 
-        case .image(let path, let generated, let image):
+        case .image(let image, let path, let generated):
             let below: (view: UIView, height: (CGFloat) -> CGFloat)? = image.map { blob in
                 if blob.size <= Thumbnail.sizeLimit {
                     let card = IOSImageCardView()
@@ -3176,7 +3176,7 @@ final class IOSGridCell: IOSFeedCell {
         into out: inout [(spec: IOSGridLineSpec, below: (view: UIView, height: (CGFloat) -> CGFloat)?)]
     ) {
         switch ask {
-        case .questions(let questions, let answers, let skipped, let resolution, let reply):
+        case .questions(let questions, let answers, let skipped, let reply, let resolution):
             let single = questions.count == 1
             let given = answers.count - Int(skipped)
             let some = resolution == .answered && skipped > 0
@@ -3195,7 +3195,7 @@ final class IOSGridCell: IOSFeedCell {
                     : single ? "" : String(localized: "\(questions.count) questions"),
                 subjectFace: .text), below))
 
-        case .plan(let body, let verdict, let mode, let modeName, let writing, let note, let title):
+        case .plan(let title, let body, let verdict, let mode, let modeName, let note, let writing):
             let open = verdict == .open
             let sentBack = verdict == .sentBack && !(note ?? "").isEmpty
             let verb: String = switch verdict {
@@ -3238,7 +3238,7 @@ final class IOSGridCell: IOSFeedCell {
                 rail: rail, verb: verb, subject: server,
                 detail: expanded ? "\(message)\n\(url)" : nil, opens: true, open: expanded, toggle: toggle), nil))
 
-        case .grant(let reason, let read, let write, let network, let hosts, let resolution, let granted):
+        case .grant(let reason, let read, let write, let network, let hosts, let granted, let resolution):
             let asked = Self.access(read: read, write: write, network: network, hosts: hosts)
             let verb: String = resolution == .answered && granted != nil ? String(localized: "Granted")
                 : resolution == .open ? String(localized: "Wants access")

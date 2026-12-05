@@ -1,5 +1,7 @@
 package sh.amux.testsupport
 
+import sh.amux.wire.ByteKey
+
 import sh.amux.design.Backdrop
 import sh.amux.design.ProvideAmuxBackdrop
 import android.graphics.Bitmap
@@ -66,9 +68,9 @@ import sh.amux.features.PaywallScreen
 import sh.amux.features.PaywallScreenState
 import sh.amux.core.runtime.NativeChatBridge
 import sh.amux.features.ChatScreenCallbacks
-import sh.amux.values.AskDraft
-import sh.amux.values.AskMode
-import sh.amux.values.QuestionDraftItem
+import sh.amux.uiview.AskDraft
+import sh.amux.uiview.AskMode
+import sh.amux.uiview.QuestionDraftItem
 import sh.amux.features.RenameAgentCard
 import sh.amux.features.ReportDeliveryUi
 import sh.amux.features.ReportMarkUi
@@ -84,40 +86,40 @@ import sh.amux.features.StaticChatRowSource
 import sh.amux.features.StoreFailureScreen
 import sh.amux.shell.ShellFrame
 import sh.amux.shell.Tab
-import sh.amux.values.ActivityKind
-import sh.amux.values.AskBody
-import sh.amux.values.AskCard
-import sh.amux.values.CardState
-import sh.amux.values.ChatFrame
-import sh.amux.values.Choice
-import sh.amux.values.ChoiceOutcome
-import sh.amux.values.Comparison
-import sh.amux.values.Composer
-import sh.amux.values.ExitCause
-import sh.amux.values.FamilyHeader
-import sh.amux.values.FileStatus
-import sh.amux.values.Filing
-import sh.amux.values.GroupState
-import sh.amux.values.JobStop
-import sh.amux.values.Kind
-import sh.amux.values.LineKind
-import sh.amux.values.OpenedAgent
-import sh.amux.values.PhaseView
-import sh.amux.values.Reach
-import sh.amux.values.RouteKind
-import sh.amux.values.Row
-import sh.amux.values.Scope
-import sh.amux.values.SettingsView
-import sh.amux.values.Waiting
+import sh.amux.uistate.ActivityKind
+import sh.amux.uiview.AskBody
+import sh.amux.uiview.AskCard
+import sh.amux.uiview.CardState
+import sh.amux.appvalues.ChatFrame
+import sh.amux.uiview.Choice
+import sh.amux.uiview.ChoiceOutcome
+import sh.amux.uiview.Comparison
+import sh.amux.uistate.Composer
+import sh.amux.uistate.ExitCause
+import sh.amux.uiview.FamilyHeader
+import sh.amux.uiview.FileStatus
+import sh.amux.wire.Filing
+import sh.amux.uiview.GroupState
+import sh.amux.uistate.JobStop
+import sh.amux.wire.Kind
+import sh.amux.uiview.LineKind
+import sh.amux.uiview.OpenedAgent
+import sh.amux.uistate.PhaseView
+import sh.amux.uiview.Reach
+import sh.amux.wire.RouteKind
+import sh.amux.uiview.Row
+import sh.amux.uiview.Scope
+import sh.amux.uiview.SettingsView
+import sh.amux.uistate.Waiting
 import sh.amux.features.ReviewScreen
 import sh.amux.features.ReviewScreenState
 import sh.amux.features.ReviewCommentSheetContent
 import sh.amux.features.ReviewRoundContent
 import sh.amux.features.ReviewPlaceholderScreen
 import sh.amux.core.runtime.ReviewSession
-import sh.amux.values.ReviewBanner
-import sh.amux.values.ReviewChip
-import sh.amux.values.ReviewPage
+import sh.amux.uiview.ReviewBanner
+import sh.amux.uiview.ReviewChip
+import sh.amux.uiview.ReviewPage
 import sh.amux.words.ChatWords
 import sh.amux.words.EMPTY_GROUP_STATE
 
@@ -307,7 +309,7 @@ object Stories {
                 state = base.copy(
                     rows = emptyList(),
                     sections = emptyList(),
-                    filter = sh.amux.values.FleetFilter(words = "kubernetes", only = null),
+                    filter = sh.amux.uiview.FleetFilter(words = "kubernetes", only = null),
                 ),
                 searchExpanded = true,
                 onAction = {},
@@ -414,7 +416,7 @@ object Stories {
                 chat(
                     rows = F.conversation + F.askedCommand,
                     frame = ScriptedChat.frame(phase = PhaseView.NeedsYou),
-                    card = F.card(Kind.Claude, F.specSuite, F.claudePermissionChoices),
+                    card = F.card(Kind.CLAUDE, F.specSuite, F.claudePermissionChoices),
                 ),
             )
         },
@@ -458,8 +460,8 @@ object Stories {
             StoryChatScreen(
                 chat(
                     rows = F.planned,
-                    frame = ScriptedChat.frame(kind = Kind.Codex, phase = PhaseView.NeedsYou),
-                    card = F.card(Kind.Codex, F.plan, F.codexPlanChoices),
+                    frame = ScriptedChat.frame(kind = Kind.CODEX, phase = PhaseView.NeedsYou),
+                    card = F.card(Kind.CODEX, F.plan, F.codexPlanChoices),
                 ),
             )
         },
@@ -480,7 +482,7 @@ object Stories {
             StoryChatScreen(
                 chat(
                     rows = emptyList(),
-                    frame = ScriptedChat.frame(mode = Composer.Waiting(Waiting.Detached), caughtUp = false),
+                    frame = ScriptedChat.frame(mode = Composer.Waiting(Waiting.DETACHED), caughtUp = false),
                     subject = F.awaySubject,
                     draft = "Now run the Windows check.",
                 ),
@@ -523,7 +525,7 @@ object Stories {
         ) {
             val chat = chat(
                 rows = F.conversation,
-                frame = ScriptedChat.frame(kind = Kind.Claude),
+                frame = ScriptedChat.frame(kind = Kind.CLAUDE),
                 strip = ScriptedChat.strip(model = "claude-opus-5-5", effort = "low", mode = "plan"),
                 settings = F.claudeSettings(),
             )
@@ -549,7 +551,7 @@ object Stories {
             StoryChatScreen(
                 chat(
                     rows = emptyList(),
-                    frame = ScriptedChat.frame(mode = Composer.Waiting(Waiting.CatchingUp), caughtUp = false),
+                    frame = ScriptedChat.frame(mode = Composer.Waiting(Waiting.CATCHING_UP), caughtUp = false),
                     loadingHint = true,
                 ),
             )
@@ -654,12 +656,12 @@ object Stories {
         // --- Asks ----------------------------------------------------------
         // The iOS catalogue's ask examples, by its ids. iOS draws each card on
         // its own; here each is docked over a chat, where the app draws it.
-        askStory("permission-command", "Command permission", F.card(Kind.Claude, F.specSuite, F.claudePermissionChoices)),
+        askStory("permission-command", "Command permission", F.card(Kind.CLAUDE, F.specSuite, F.claudePermissionChoices)),
         askStory(
             "permission-deny-note",
             "Denying with a note",
             F.card(
-                Kind.Claude,
+                Kind.CLAUDE,
                 AskBody.Command(command = "rm -rf target", cwd = "~/src/amux", reason = "", description = "Clean the build"),
                 F.claudePermissionChoices,
             ),
@@ -669,16 +671,16 @@ object Stories {
             "permission-edit",
             "Edit permission",
             F.card(
-                Kind.Claude,
+                Kind.CLAUDE,
                 AskBody.Edit(
                     path = "crates/amux-ui/src/pairing.rs",
-                    files = 1,
-                    added = 1,
-                    removed = 2,
+                    files = 1u,
+                    added = 1u,
+                    removed = 2u,
                     patch = F.diff,
                     reason = "",
                     created = false,
-                    line = 13,
+                    line = 13u,
                 ),
                 listOf(
                     Choice(ChoiceOutcome.AllowOnce, primary = true, takesNote = false, refuses = false),
@@ -691,16 +693,16 @@ object Stories {
             "permission-create",
             "New file permission",
             F.card(
-                Kind.Claude,
+                Kind.CLAUDE,
                 AskBody.Edit(
                     path = "crates/amux-ui/src/pairing/refusals/every_reason_a_pairing_is_refused.rs",
-                    files = 1,
-                    added = 2,
-                    removed = 0,
+                    files = 1u,
+                    added = 2u,
+                    removed = 0u,
                     patch = F.created,
                     reason = "",
                     created = true,
-                    line = 1,
+                    line = 1u,
                 ),
                 F.allowOrDeny,
             ),
@@ -709,7 +711,7 @@ object Stories {
             "permission-tool",
             "Tool permission",
             F.card(
-                Kind.Claude,
+                Kind.CLAUDE,
                 AskBody.Tool(
                     server = "github",
                     tool = "create_issue",
@@ -718,19 +720,19 @@ object Stories {
                 F.allowOrDeny,
             ),
         ),
-        askStory("codex-command", "Codex command permission", F.card(Kind.Codex, F.curlHealth, F.codexCommandChoices, count = 2L)),
-        askStory("question-single", "Question", F.card(Kind.Claude, AskBody.Question(listOf(F.redactionQuestion)), emptyList())),
+        askStory("codex-command", "Codex command permission", F.card(Kind.CODEX, F.curlHealth, F.codexCommandChoices, count = 2L)),
+        askStory("question-single", "Question", F.card(Kind.CLAUDE, AskBody.Question(listOf(F.redactionQuestion)), emptyList())),
         askStory(
             "question-multi",
             "Multi-select question",
-            F.card(Kind.Claude, AskBody.Question(listOf(F.platformQuestion)), emptyList()),
+            F.card(Kind.CLAUDE, AskBody.Question(listOf(F.platformQuestion)), emptyList()),
             draft = questionDraft(1, highlighted = listOf(0)),
         ),
-        askStory("questions-step", "Stepped questions", F.card(Kind.Codex, AskBody.Question(F.threeQuestions), emptyList())),
+        askStory("questions-step", "Stepped questions", F.card(Kind.CODEX, AskBody.Question(F.threeQuestions), emptyList())),
         askStory(
             "questions-review",
             "Reviewing answers",
-            F.card(Kind.Codex, AskBody.Question(F.threeQuestions), emptyList()),
+            F.card(Kind.CODEX, AskBody.Question(F.threeQuestions), emptyList()),
             draft = questionDraft(
                 3,
                 picks = listOf(setOf(0, 1), setOf(1), emptySet()),
@@ -741,7 +743,7 @@ object Stories {
         askStory(
             "questions-skipped",
             "Reviewing with a question skipped",
-            F.card(Kind.Codex, AskBody.Question(F.threeQuestions), emptyList()),
+            F.card(Kind.CODEX, AskBody.Question(F.threeQuestions), emptyList()),
             draft = questionDraft(
                 3,
                 picks = listOf(setOf(0, 1), emptySet(), emptySet()),
@@ -753,46 +755,46 @@ object Stories {
         askStory(
             "question-note",
             "Question with a note",
-            F.card(Kind.Claude, AskBody.Question(listOf(F.redactionQuestion)), emptyList()),
+            F.card(Kind.CLAUDE, AskBody.Question(listOf(F.redactionQuestion)), emptyList()),
             draft = questionDraft(1, notes = listOf("Keep the old strings for one release"), noting = listOf(true)),
         ),
         askStory(
             "question-reply",
             "Replying instead",
-            F.card(Kind.Codex, AskBody.Question(F.threeQuestions), emptyList()),
+            F.card(Kind.CODEX, AskBody.Question(F.threeQuestions), emptyList()),
             draft = questionDraft(3, replying = true, replyText = "Hold off; I want to read the diff first."),
         ),
         askStory(
             "question-previews",
             "Question with previews",
-            F.card(Kind.Claude, AskBody.Question(listOf(F.previewQuestion)), emptyList()),
+            F.card(Kind.CLAUDE, AskBody.Question(listOf(F.previewQuestion)), emptyList()),
             draft = questionDraft(1, highlighted = listOf(0)),
         ),
         askStory(
             "question-other",
             "Something else typed",
-            F.card(Kind.Claude, AskBody.Question(listOf(F.redactionQuestion)), emptyList()),
+            F.card(Kind.CLAUDE, AskBody.Question(listOf(F.redactionQuestion)), emptyList()),
             draft = questionDraft(1, others = listOf("Put it in amux-wire next to the codes")),
         ),
         askStory(
             "question-secret",
             "Secret answer",
-            F.card(Kind.Codex, AskBody.Question(listOf(F.secretQuestion)), emptyList()),
+            F.card(Kind.CODEX, AskBody.Question(listOf(F.secretQuestion)), emptyList()),
             draft = questionDraft(1, others = listOf("hunter2")),
         ),
-        askStory("question-code", "Question naming code", F.card(Kind.Codex, AskBody.Question(listOf(F.codeQuestion)), emptyList())),
+        askStory("question-code", "Question naming code", F.card(Kind.CODEX, AskBody.Question(listOf(F.codeQuestion)), emptyList())),
         askStory(
             "plan",
             "Plan approval",
-            F.card(Kind.Claude, F.plan, F.claudePlanChoices),
+            F.card(Kind.CLAUDE, F.plan, F.claudePlanChoices),
             taps = listOf(AskReviewTags.ASK_PLAN_SWITCH),
         ),
-        askStory("plan-codex", "Codex plan approval", F.card(Kind.Codex, F.plan, F.codexPlanChoices)),
+        askStory("plan-codex", "Codex plan approval", F.card(Kind.CODEX, F.plan, F.codexPlanChoices)),
         askStory(
             "form",
             "Tool-server form",
             F.card(
-                Kind.Claude,
+                Kind.CLAUDE,
                 AskBody.Form(server = "github", message = "Create the issue in which repository?", fields = F.formFields),
                 listOf(
                     Choice(ChoiceOutcome.Submit, primary = true, takesNote = false, refuses = false),
@@ -804,7 +806,7 @@ object Stories {
             "link",
             "Sign-in link",
             F.card(
-                Kind.Codex,
+                Kind.CODEX,
                 AskBody.Link(server = "linear", message = "Sign in to Linear to continue.", url = "https://linear.app/login", localPage = false),
                 listOf(
                     Choice(ChoiceOutcome.OpenLink, primary = true, takesNote = false, refuses = false),
@@ -816,7 +818,7 @@ object Stories {
             "access",
             "Access beyond the sandbox",
             F.card(
-                Kind.Codex,
+                Kind.CODEX,
                 AskBody.Access(
                     reason = "To run the integration tests against a local server.",
                     read = emptyList(),
@@ -834,45 +836,45 @@ object Stories {
         askStory(
             "sending",
             "Answer sending",
-            F.card(Kind.Claude, AskBody.Command(command = "cargo test", cwd = "", reason = "", description = ""), emptyList(), state = CardState.Sending),
+            F.card(Kind.CLAUDE, AskBody.Command(command = "cargo test", cwd = "", reason = "", description = ""), emptyList(), state = CardState.Sending),
         ),
         askStory(
             "rejected",
             "Answer refused",
-            F.card(Kind.Claude, F.specSuite.copy(description = ""), F.claudePermissionChoices, state = F.closedAsk),
+            F.card(Kind.CLAUDE, F.specSuite.copy(description = ""), F.claudePermissionChoices, state = F.closedAsk),
         ),
-        askStory("not-confirmed", "Answer not confirmed", F.card(Kind.Claude, F.bareSpecSuite, F.claudePermissionChoices, state = CardState.NotConfirmed)),
-        askStory("dismissed", "Ask dismissed", F.card(Kind.Claude, F.bareSpecSuite, F.claudePermissionChoices, state = CardState.Dismissed)),
-        askStory("unknown", "Ask this build can't read", F.card(Kind.Claude, AskBody.Unknown, emptyList())),
+        askStory("not-confirmed", "Answer not confirmed", F.card(Kind.CLAUDE, F.bareSpecSuite, F.claudePermissionChoices, state = CardState.NotConfirmed)),
+        askStory("dismissed", "Ask dismissed", F.card(Kind.CLAUDE, F.bareSpecSuite, F.claudePermissionChoices, state = CardState.Dismissed)),
+        askStory("unknown", "Ask this build can't read", F.card(Kind.CLAUDE, AskBody.Unknown, emptyList())),
         askStory(
             "permission-command-large-text",
             "Command permission (large text)",
-            F.card(Kind.Claude, F.specSuite, F.claudePermissionChoices),
+            F.card(Kind.CLAUDE, F.specSuite, F.claudePermissionChoices),
             fontScale = LARGEST_FONT_SCALE,
         ),
         askStory(
             "codex-command-large-text",
             "Codex command permission (large text)",
-            F.card(Kind.Codex, F.curlHealth, F.codexCommandLargeTextChoices),
+            F.card(Kind.CODEX, F.curlHealth, F.codexCommandLargeTextChoices),
             fontScale = LARGEST_FONT_SCALE,
         ),
         askStory(
             "question-large-text",
             "Question (large text)",
-            F.card(Kind.Claude, AskBody.Question(listOf(F.redactionQuestion)), emptyList()),
+            F.card(Kind.CLAUDE, AskBody.Question(listOf(F.redactionQuestion)), emptyList()),
             fontScale = LARGEST_FONT_SCALE,
             description = "A question at Android's largest text size: the question, every option and Something else clear of each other.",
         ),
         askStory(
             "plan-large-text",
             "Plan approval (large text)",
-            F.card(Kind.Claude, F.plan, F.claudePlanChoices),
+            F.card(Kind.CLAUDE, F.plan, F.claudePlanChoices),
             fontScale = LARGEST_FONT_SCALE,
         ),
         askStory(
             "not-confirmed-large-text",
             "Answer not confirmed (large text)",
-            F.card(Kind.Claude, F.bareSpecSuite, F.claudePermissionChoices, state = CardState.NotConfirmed),
+            F.card(Kind.CLAUDE, F.bareSpecSuite, F.claudePermissionChoices, state = CardState.NotConfirmed),
             fontScale = LARGEST_FONT_SCALE,
         ),
 
@@ -1192,7 +1194,7 @@ object Stories {
             ReviewStoryScreen(R.page(banners = listOf(ReviewBanner.ChangedSinceYouStarted)))
         },
         reviewStory("moved-drafts", "Drafts moved", "A refresh moved two drafts onto the new snapshot.") {
-            ReviewStoryScreen(R.page(banners = listOf(ReviewBanner.MovedDrafts(count = 2))))
+            ReviewStoryScreen(R.page(banners = listOf(ReviewBanner.MovedDrafts(count = 2u))))
         },
         reviewStory("empty", "Nothing to review", "The review page with nothing left to review.") {
             ReviewStoryScreen(R.empty())
@@ -1231,7 +1233,7 @@ object Stories {
             StoryChatScreen(
                 chat(
                     rows = F.conversation,
-                    frame = ScriptedChat.frame(phase = PhaseView.Idle, reviewChip = ReviewChip(comments = 3, moved = false)),
+                    frame = ScriptedChat.frame(phase = PhaseView.Idle, reviewChip = ReviewChip(comments = 3u, moved = false)),
                     strip = opus,
                     draft = "These three, then run the suite.",
                     canSend = true,
@@ -1250,7 +1252,7 @@ object Stories {
                     frame = ScriptedChat.frame(
                         phase = PhaseView.Working,
                         activity = F.workingActivity,
-                        reviewChip = ReviewChip(comments = 1, moved = true),
+                        reviewChip = ReviewChip(comments = 1u, moved = true),
                     ),
                     strip = opus,
                     canSend = true,
@@ -1428,7 +1430,7 @@ object Stories {
         openRuns: Set<String> = emptySet(),
         openTurns: Set<Long> = emptySet(),
         groupStates: Map<String, GroupState> = emptyMap(),
-        openedAgents: Map<List<Int>, OpenedAgent> = emptyMap(),
+        openedAgents: Map<ByteKey, OpenedAgent> = emptyMap(),
         liveSubagents: GroupState = EMPTY_GROUP_STATE,
         draft: String = "",
         askDraft: AskDraft? = null,
@@ -1456,11 +1458,11 @@ object Stories {
             canResume = canResume,
             canSend = canSend,
             comparisons = if (git?.baseBranch == null) {
-                listOf(Comparison.Uncommitted)
+                listOf(Comparison.UNCOMMITTED)
             } else {
-                listOf(Comparison.Uncommitted, Comparison.OnBranch)
+                listOf(Comparison.UNCOMMITTED, Comparison.ON_BRANCH)
             },
-            changes = git?.uncommitted?.takeIf { it.files > 0 || it.added + it.removed > 0 },
+            changes = git?.uncommitted?.takeIf { it.files > 0u || it.added + it.removed > 0u },
             activitySubject = running?.let { key -> rows.firstOrNull { it.id == key } }?.let(ChatWords::subject),
             keptAskDraft = askDraft,
             dictationEnabled = true,
@@ -1600,22 +1602,22 @@ object Stories {
         replyText: String = "",
     ): AskDraft = AskDraft(
         askKey = "",
-        mode = if (replying) AskMode.ReplyInstead else AskMode.Normal,
+        mode = if (replying) AskMode.REPLY_INSTEAD else AskMode.NORMAL,
         note = "",
         reply = replyText,
         planAutoAccept = false,
         grantForSession = false,
         linkOpened = false,
-        step = if (reviewing) count - 1 else 0,
+        step = (if (reviewing) count - 1 else 0).toUInt(),
         reviewing = reviewing,
         questions = List(count) { index ->
             QuestionDraftItem(
-                picked = picks.getOrElse(index) { emptySet() }.sorted(),
+                picked = picks.getOrElse(index) { emptySet() }.sorted().map { it.toUInt() },
                 skipped = skipped.getOrElse(index) { false },
                 confirmedEmpty = false,
                 note = notes.getOrElse(index) { "" },
                 noteOpen = noting.getOrElse(index) { false },
-                highlighted = highlighted.getOrNull(index),
+                highlighted = highlighted.getOrNull(index)?.toUInt(),
                 other = others.getOrNull(index),
             )
         },
@@ -1632,17 +1634,17 @@ object Stories {
         val matching = setOf("auth-refactor", "flaky-e2e")
         val sections = base.sections.mapNotNull { section ->
             val kept = section.rows.filter { it.card.name in matching }
-            if (kept.isEmpty()) null else section.copy(rows = kept, families = kept.size)
+            if (kept.isEmpty()) null else section.copy(rows = kept, families = kept.size.toUInt())
         }
         return base.copy(
             rows = sections.flatMap { it.rows },
             sections = sections,
-            filter = sh.amux.values.FleetFilter(words = "test", only = null),
+            filter = sh.amux.uiview.FleetFilter(words = "test", only = null),
         )
     }
 
     /** The hosts tab over [machines], paired ones listed and the rest offered. */
-    private fun hostsTabState(machines: List<sh.amux.values.HostView>, pro: Boolean? = null): HostsTabState {
+    private fun hostsTabState(machines: List<sh.amux.appvalues.HostView>, pro: Boolean? = null): HostsTabState {
         val (found, paired) = machines.partition { it.candidate }
         return HostsTabState(
             hosts = paired,

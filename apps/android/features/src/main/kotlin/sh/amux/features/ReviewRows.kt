@@ -74,17 +74,17 @@ import sh.amux.design.IconSize
 import sh.amux.design.Space
 import sh.amux.design.ThumbTarget
 import sh.amux.design.thumbTarget
-import sh.amux.values.LineKind
-import sh.amux.values.ReviewBanner
-import sh.amux.values.ReviewCodeLine
-import sh.amux.values.ReviewCommentAt
-import sh.amux.values.ReviewCommentRow
-import sh.amux.values.ReviewCommentState
-import sh.amux.values.ReviewContextAsk
-import sh.amux.values.ReviewFileHead
-import sh.amux.values.ReviewGap
-import sh.amux.values.ReviewHunkHead
-import sh.amux.values.RowState
+import sh.amux.uiview.LineKind
+import sh.amux.uiview.ReviewBanner
+import sh.amux.uiview.ReviewCodeLine
+import sh.amux.uiview.ReviewCommentAt
+import sh.amux.uiview.ReviewCommentRow
+import sh.amux.uiview.ReviewCommentState
+import sh.amux.uiview.ReviewContextAsk
+import sh.amux.uiview.ReviewFileHead
+import sh.amux.uiview.ReviewGap
+import sh.amux.uiview.ReviewHunkHead
+import sh.amux.uiview.RowState
 import sh.amux.words.ChatWords
 
 // The review page's rows, each drawn from one of the shared page's rows as
@@ -249,7 +249,7 @@ internal fun ReviewFileHeadRow(
                     )
                 }
             }
-            if (head.comments > 0) {
+            if (head.comments > 0u) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(Space.xxs),
@@ -268,7 +268,7 @@ internal fun ReviewFileHeadRow(
                 }
             }
             if (tally) {
-                DiffDeltaCounts(added = head.added, removed = head.removed)
+                DiffDeltaCounts(added = head.added.toInt(), removed = head.removed.toInt())
             }
         }
         AmuxHairline(modifier = Modifier.align(Alignment.BottomStart))
@@ -333,7 +333,7 @@ private fun fileAbout(head: ReviewFileHead, tally: Boolean, marksSince: Boolean,
 internal fun ReviewHunkBand(hunk: ReviewHunkHead, modifier: Modifier = Modifier) {
     val colors = AmuxTheme.colors
     val scope = if (hunk.scope.isEmpty()) {
-        ChatWords.reviewLines(hunk.newStart, hunk.newStart)
+        ChatWords.reviewLines(hunk.newStart.toInt(), hunk.newStart.toInt())
     } else {
         hunk.scope.joinToString(" › ")
     }
@@ -390,8 +390,8 @@ internal fun ReviewCodeLineRow(
     val spoken = remember(line, added, removed) { spokenLine(line, added, removed) }
     val tint = when {
         selected -> colors.accent.copy(alpha = 0.18f)
-        line.kind == LineKind.Added -> colors.addedTint
-        line.kind == LineKind.Removed -> colors.removedTint
+        line.kind == LineKind.ADDED -> colors.addedTint
+        line.kind == LineKind.REMOVED -> colors.removedTint
         line.extra -> colors.sunken.copy(alpha = 0.5f)
         else -> Color.Transparent
     }
@@ -424,15 +424,15 @@ internal fun ReviewCodeLineRow(
         )
         Text(
             text = when (line.kind) {
-                LineKind.Added -> "+"
-                LineKind.Removed -> "−"
-                LineKind.Context -> ""
+                LineKind.ADDED -> "+"
+                LineKind.REMOVED -> "−"
+                LineKind.CONTEXT -> ""
             },
             style = AmuxTheme.typography.monoSmall,
             color = when (line.kind) {
-                LineKind.Added -> colors.added
-                LineKind.Removed -> colors.removed
-                LineKind.Context -> Color.Transparent
+                LineKind.ADDED -> colors.added
+                LineKind.REMOVED -> colors.removed
+                LineKind.CONTEXT -> Color.Transparent
             },
             modifier = Modifier.width(scaled(MarkColumn)),
         )
@@ -448,7 +448,7 @@ internal fun ReviewCodeLineRow(
 /** The runs in their token colours; a changed run sits on a stronger tint of its side's colour. */
 private fun codeWords(line: ReviewCodeLine, colors: AmuxColors): AnnotatedString {
     if (line.runs.isEmpty()) return AnnotatedString(line.text.ifEmpty { " " })
-    val side = if (line.kind == LineKind.Removed) colors.removed else colors.added
+    val side = if (line.kind == LineKind.REMOVED) colors.removed else colors.added
     return buildAnnotatedString {
         for (run in line.runs) {
             val style = SpanStyle(
@@ -462,11 +462,11 @@ private fun codeWords(line: ReviewCodeLine, colors: AmuxColors): AnnotatedString
 
 /** "Line 41, added: let a = 2;" */
 private fun spokenLine(line: ReviewCodeLine, added: String, removed: String): String {
-    val number = (line.newLine ?: line.oldLine)?.let { ChatWords.reviewLines(it, it) }
+    val number = (line.newLine ?: line.oldLine)?.let { ChatWords.reviewLines(it.toInt(), it.toInt()) }
     val kind = when (line.kind) {
-        LineKind.Added -> added
-        LineKind.Removed -> removed
-        LineKind.Context -> null
+        LineKind.ADDED -> added
+        LineKind.REMOVED -> removed
+        LineKind.CONTEXT -> null
     }
     val head = listOfNotNull(number, kind).joinToString(", ")
     return if (head.isEmpty()) line.text else "$head: ${line.text}"
@@ -676,7 +676,7 @@ internal fun commentHeading(comment: ReviewCommentRow): String {
     ChatWords.reviewCommentAt(comment.at)?.let { parts += it }
     val at = comment.at
     if (at is ReviewCommentAt.Lines && comment.snippet.isNotEmpty()) {
-        parts += ChatWords.reviewLines(at.start, at.end)
+        parts += ChatWords.reviewLines(at.start.toInt(), at.end.toInt())
     }
     return parts.joinToString(" · ")
 }

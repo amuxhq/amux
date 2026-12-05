@@ -1,11 +1,46 @@
 package sh.amux.core.runtime
 
-import kotlin.reflect.typeOf
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.decodeFromJsonElement
-import sh.amux.values.StatelessRequest
+import sh.amux.appvalues.AccountReply
+import sh.amux.appvalues.AccountRequest
+import sh.amux.appvalues.ActOutcome
+import sh.amux.appvalues.ActResult
+import sh.amux.uistate.AgentKey
+import sh.amux.wire.AgentNameProblem
+import sh.amux.uiview.AskDraft
+import sh.amux.uiview.AskEvent
+import sh.amux.uiview.AskSpec
+import sh.amux.uiview.AskTransition
+import sh.amux.appvalues.Bearer
+import sh.amux.wire.BlobRef
+import sh.amux.wire.ByteKey
+import sh.amux.wire.Catalogue
+import sh.amux.uiview.CommandMatch
+import sh.amux.appvalues.CommandOutcome
+import sh.amux.uiview.CommandView
+import sh.amux.uistate.DeleteWarning
+import sh.amux.appvalues.Directories
+import sh.amux.uiview.FormField
+import sh.amux.uiview.FormProblem
+import sh.amux.uiview.FormValue
+import sh.amux.uiview.HighlightedCode
+import sh.amux.appvalues.MachineSettings
+import sh.amux.uiview.NewAgentChoices
+import sh.amux.uiview.NewAgentPick
+import sh.amux.appvalues.OnboardingState
+import sh.amux.uiview.Overview
+import sh.amux.appvalues.PageOutcome
+import sh.amux.appvalues.PairingWindowView
+import sh.amux.uiview.PatchHunk
+import sh.amux.appvalues.PendingPair
+import sh.amux.appvalues.ProfileView
+import sh.amux.appvalues.PurchaseSource
+import sh.amux.appvalues.ReportSent
+import sh.amux.appvalues.ReviewOutcome
+import sh.amux.uiview.ReviewPage
+import sh.amux.appvalues.Roster
+import sh.amux.appvalues.SendOutcome
+import sh.amux.uiview.SettingsView
+import sh.amux.appvalues.SignInOfferOutcome
 
 /** Why the embedded Rust library did not do what it was asked, in its own words. */
 class RuntimeFailure(val description: String) : Exception(description) {
@@ -18,98 +53,241 @@ class RuntimeFailure(val description: String) : Exception(description) {
 }
 
 val Throwable.failureDescription: String
-    get() = (this as? RuntimeFailure)?.description ?: message ?: toString()
+    get() = when (this) {
+        is RuntimeFailure -> description
+        is BridgeException -> detail
+        else -> message ?: toString()
+    }
 
 /** A moment of the app's life the embedded runtime is told of. */
-enum class Lifecycle(val wireValue: String) {
-    Foreground("Foreground"),
-    Woken("Woken"),
-    Background("Background"),
-    Suspending("Suspending"),
-    NetworkChanged("NetworkChanged"),
-}
+typealias Lifecycle = sh.amux.appvalues.Lifecycle
 
 /**
- * Requests that need no handle, over [NativeBridge], plus the bridge's
- * shared JSON decoding.
+ * Typed UniFFI stateless calls and [ActResult] extractors.
  */
 object Bridge {
     const val STOPPED_REASON: String = "the runtime has stopped"
+    private const val UNEXPECTED_REASON: String = "the runtime answered what this build cannot read"
 
     val version: String
-        get() = NativeBridge.version()
+        get() = sh.amux.bridge.version()
 
-    /**
-     * Asks the library something that needs no handle, a shared rule applied
-     * to values the app holds, and answers the case's answer
-     * (`StatelessRequest` says each), or why there is none. Callable from
-     * any thread.
-     */
-    inline fun <reified T> request(request: StatelessRequest): Result<T> =
-        reply(AmuxJson.json.encodeToString(request)) { NativeBridge.request(it) }
+    val bytesReceived: ULong
+        get() = sh.amux.bridge.bytesReceived()
 
-    /**
-     * A request's `{"Ok": T}` or `{"Err": reason}`, as [ask] returned it for
-     * the request's JSON; a library that answered nothing, or refused the
-     * call, answers why.
-     */
-    @PublishedApi
-    internal inline fun <reified T> reply(requestJson: String, ask: (String) -> String?): Result<T> {
-        val raw = try {
-            ask(requestJson)
-        } catch (e: BridgeException) {
-            return Result.failure(RuntimeFailure(e.message ?: "the library refused the request"))
-        } ?: return Result.failure(RuntimeFailure("the library answered nothing"))
-        return decodeAnswer(raw)
+    val attachmentLimit: Long
+        get() = sh.amux.bridge.attachmentLimit().toLong()
+
+    fun agentNameProblem(name: String): AgentNameProblem? =
+        sh.amux.bridge.agentNameProblem(name = name)
+
+    fun newAgentSettings(catalogue: Catalogue, chosen: NewAgentChoices): SettingsView =
+        sh.amux.bridge.newAgentSettings(catalogue = catalogue, chosen = chosen)
+
+    fun newAgentPick(
+        catalogue: Catalogue,
+        chosen: NewAgentChoices,
+        pick: NewAgentPick,
+    ): NewAgentChoices =
+        sh.amux.bridge.newAgentPick(catalogue = catalogue, chosen = chosen, pick = pick)
+
+    fun formProblems(fields: List<FormField>, values: List<FormValue>): List<FormProblem> =
+        sh.amux.bridge.formProblems(fields = fields, values = values)
+
+    fun askInit(
+        spec: AskSpec,
+        kept: AskDraft?,
+        preselectRecommended: Boolean = false,
+    ): AskTransition =
+        sh.amux.bridge.askInit(
+            spec = spec,
+            kept = kept,
+            preselectRecommended = preselectRecommended,
+        )
+
+    fun askReduce(spec: AskSpec, draft: AskDraft, event: AskEvent): AskTransition =
+        sh.amux.bridge.askReduce(spec = spec, draft = draft, event = event)
+
+    fun commandMatches(commands: List<CommandView>, draft: String): List<CommandMatch> =
+        sh.amux.bridge.commandMatches(commands = commands, draft = draft)
+
+    fun highlightBlock(code: String, info: String, streaming: Boolean): HighlightedCode =
+        sh.amux.bridge.highlightBlock(code = code, info = info, streaming = streaming)
+
+    fun highlightPatch(path: String, hunks: List<PatchHunk>): HighlightedCode =
+        sh.amux.bridge.highlightPatch(path = path, hunks = hunks)
+
+    fun pastesAsAttachment(pasted: String): Boolean =
+        sh.amux.bridge.pastesAsAttachment(pasted = pasted)
+
+    fun account(request: AccountRequest): AccountReply =
+        sh.amux.bridge.accountRequest(request = request)
+
+    fun subscriptionsPage(source: PurchaseSource): String? =
+        sh.amux.bridge.subscriptionsPage(source = source)
+
+    // --- Typed ActResult extractors ----------------------------------------
+
+    internal fun failure(error: Throwable, otherwise: String? = null): RuntimeFailure =
+        when (error) {
+            is RuntimeFailure -> error
+            is BridgeException -> RuntimeFailure(error.detail)
+            else -> RuntimeFailure(otherwise ?: error.message ?: error.toString())
+        }
+
+    internal fun expectUnit(result: ActResult): Result<Unit> = when (result) {
+        is ActResult.Unit -> Result.success(Unit)
+        is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
+        else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
     }
 
-    /**
-     * An answer's `{"Ok": T}` or `{"Err": reason}`; for `Unit`, any `Ok`
-     * will do.
-     */
-    @PublishedApi
-    internal inline fun <reified T> decodeAnswer(raw: String): Result<T> {
-        if (typeOf<T>() == typeOf<Unit>()) {
-            @Suppress("UNCHECKED_CAST")
-            return decodeUnitAnswer(raw) as Result<T>
-        }
-        val obj = try {
-            AmuxJson.json.parseToJsonElement(raw) as? JsonObject
-        } catch (t: Throwable) {
-            return Result.failure(RuntimeFailure("unreadable bridge answer: ${t.message}"))
-        } ?: return Result.failure(RuntimeFailure("unreadable bridge answer"))
-
-        obj["Err"]?.let { errElement ->
-            val reason = (errElement as? JsonPrimitive)?.content ?: errElement.toString()
-            return Result.failure(RuntimeFailure(reason))
-        }
-        if ("Ok" !in obj) {
-            return Result.failure(RuntimeFailure("bridge answer carried neither Ok nor Err"))
-        }
-        val okElement = obj["Ok"]!!
-        return try {
-            Result.success(AmuxJson.json.decodeFromJsonElement<T>(okElement))
-        } catch (t: Throwable) {
-            Result.failure(RuntimeFailure("could not decode bridge answer: ${t.message}"))
-        }
+    internal fun expectText(result: ActResult): Result<String> = when (result) {
+        is ActResult.Text -> Result.success(result.v1)
+        is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
+        else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
     }
 
-    @PublishedApi
-    internal fun decodeUnitAnswer(raw: String): Result<Unit> {
-        val obj = try {
-            AmuxJson.json.parseToJsonElement(raw) as? JsonObject
-        } catch (t: Throwable) {
-            return Result.failure(RuntimeFailure("unreadable bridge answer: ${t.message}"))
-        } ?: return Result.failure(RuntimeFailure("unreadable bridge answer"))
+    internal fun expectBytes(result: ActResult): Result<ByteKey> = when (result) {
+        is ActResult.Bytes -> Result.success(result.v1)
+        is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
+        else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
+    }
 
-        obj["Err"]?.let { errElement ->
-            val reason = (errElement as? JsonPrimitive)?.content ?: errElement.toString()
-            return Result.failure(RuntimeFailure(reason))
-        }
-        return if ("Ok" in obj) {
-            Result.success(Unit)
-        } else {
-            Result.failure(RuntimeFailure("bridge answer carried neither Ok nor Err"))
-        }
+    internal fun expectStrings(result: ActResult): Result<List<String>> = when (result) {
+        is ActResult.Strings -> Result.success(result.v1)
+        is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
+        else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
+    }
+
+    internal fun expectProfile(result: ActResult): Result<ProfileView> = when (result) {
+        is ActResult.Profile -> Result.success(result.v1)
+        is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
+        else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
+    }
+
+    internal fun expectBearer(result: ActResult): Result<Bearer> = when (result) {
+        is ActResult.Bearer -> Result.success(result.v1)
+        is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
+        else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
+    }
+
+    internal fun expectSettings(result: ActResult): Result<MachineSettings> = when (result) {
+        is ActResult.Settings -> Result.success(result.v1)
+        is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
+        else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
+    }
+
+    internal fun expectPendingPair(result: ActResult): Result<PendingPair> = when (result) {
+        is ActResult.PendingPair -> Result.success(result.v1)
+        is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
+        else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
+    }
+
+    internal fun expectSignInOfferOutcome(result: ActResult): Result<SignInOfferOutcome> = when (result) {
+        is ActResult.SignInOfferOutcome -> Result.success(result.v1)
+        is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
+        else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
+    }
+
+    internal fun expectOnboarding(result: ActResult): Result<OnboardingState> = when (result) {
+        is ActResult.Onboarding -> Result.success(result.v1)
+        is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
+        else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
+    }
+
+    internal fun expectPairingWindow(result: ActResult): Result<PairingWindowView> = when (result) {
+        is ActResult.PairingWindow -> Result.success(result.v1)
+        is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
+        else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
+    }
+
+    internal fun expectRoster(result: ActResult): Result<Roster> = when (result) {
+        is ActResult.Roster -> Result.success(result.v1)
+        is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
+        else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
+    }
+
+    internal fun expectAgentKey(result: ActResult): Result<AgentKey> = when (result) {
+        is ActResult.AgentKey -> Result.success(result.v1)
+        is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
+        else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
+    }
+
+    internal fun expectDirectories(result: ActResult): Result<Directories> = when (result) {
+        is ActResult.Directories -> Result.success(result.v1)
+        is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
+        else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
+    }
+
+    internal fun expectDeleteWarning(result: ActResult): Result<DeleteWarning?> = when (result) {
+        is ActResult.DeleteWarning -> Result.success(result.v1)
+        is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
+        else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
+    }
+
+    internal fun expectCatalogue(result: ActResult): Result<Catalogue> = when (result) {
+        is ActResult.Catalogue -> Result.success(result.v1)
+        is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
+        else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
+    }
+
+    internal fun expectReportSent(result: ActResult): Result<ReportSent> = when (result) {
+        is ActResult.ReportSent -> Result.success(result.v1)
+        is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
+        else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
+    }
+
+    internal fun expectSendOutcome(result: ActResult): Result<SendOutcome> = when (result) {
+        is ActResult.SendOutcome -> Result.success(result.v1)
+        is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
+        else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
+    }
+
+    internal fun expectOptionalSendOutcome(result: ActResult): Result<SendOutcome?> = when (result) {
+        is ActResult.OptionalSendOutcome -> Result.success(result.v1)
+        is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
+        else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
+    }
+
+    internal fun expectCommandOutcome(result: ActResult): Result<CommandOutcome> = when (result) {
+        is ActResult.CommandOutcome -> Result.success(result.v1)
+        is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
+        else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
+    }
+
+    internal fun expectActOutcome(result: ActResult): Result<ActOutcome> = when (result) {
+        is ActResult.ActOutcome -> Result.success(result.v1)
+        is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
+        else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
+    }
+
+    internal fun expectPageOutcome(result: ActResult): Result<PageOutcome> = when (result) {
+        is ActResult.PageOutcome -> Result.success(result.v1)
+        is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
+        else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
+    }
+
+    internal fun expectOverview(result: ActResult): Result<Overview> = when (result) {
+        is ActResult.Overview -> Result.success(result.v1)
+        is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
+        else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
+    }
+
+    internal fun expectReviewOutcome(result: ActResult): Result<ReviewOutcome> = when (result) {
+        is ActResult.ReviewOutcome -> Result.success(result.v1)
+        is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
+        else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
+    }
+
+    internal fun expectReviewPage(result: ActResult): Result<ReviewPage?> = when (result) {
+        is ActResult.ReviewPage -> Result.success(result.v1)
+        is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
+        else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
+    }
+
+    internal fun expectBlobRef(result: ActResult): Result<BlobRef> = when (result) {
+        is ActResult.BlobRef -> Result.success(result.v1)
+        is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
+        else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
     }
 }

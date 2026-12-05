@@ -33,15 +33,31 @@ enum Cards {
     ) -> FleetRow {
         FleetRow(
             card: FleetCard(
-                agent: key(index, on: host), name: name, handle: name, kind: kind, provider: provider ?? (kind == .codex ? "codex" : "claude"),
+                agent: key(index, on: host),
+                name: name,
+                handle: name,
+                kind: kind,
+                provider: provider ?? (kind == .codex ? "codex" : "claude"),
                 providerName: provider ?? (kind == .codex ? "Codex" : "Claude"),
-                attention: attention, state: state ?? live(attention),
+                attention: attention,
+                state: state ?? live(attention),
+                exitCause: attention == .exited ? .ended : nil,
+                branch: nil,
                 cwd: "/Users/pat/source/\(name)",
+                repository: nil,
                 phaseSinceMs: Int64(now.addingTimeInterval(-60 * minutesAgo)
                     .timeIntervalSince1970 * 1000),
-                host: "desk", hostReach: reach, children: children,
-                familyAttention: family ?? attention, members: members, descendants: 0, backgroundJobs: 0, closeHeld: false, filing: filing, topLevel: true, native: false,
-                branch: nil, exitCause: attention == .exited ? .ended : nil, repository: nil),
+                host: "desk",
+                hostReach: reach,
+                children: children,
+                familyAttention: family ?? attention,
+                members: members,
+                descendants: 0,
+                backgroundJobs: 0,
+                closeHeld: false,
+                filing: filing,
+                topLevel: true,
+                native: false),
             depth: depth, expanded: expanded, secondLine: .blank, loud: loud)
     }
 
@@ -85,11 +101,24 @@ enum Cards {
         signedIn: Bool? = nil, group: HostGroup? = nil
     ) -> HostView {
         HostView(
-            hostId: id.bytes, name: name, local: local, trusted: trusted, candidate: candidate,
-            reach: reach, group: group ?? standInGroup(reach, candidate: candidate, nearby: !addrs.isEmpty),
-            link: link, addrs: addrs, relayOnly: relayOnly, pairingOpen: pairingOpen, current: true,
-            providers: [], lastDialError: nil, platform: nil,
-            signedIn: signedIn, through: through, version: nil)
+            hostId: id.bytes,
+            name: name,
+            local: local,
+            trusted: trusted,
+            candidate: candidate,
+            reach: reach,
+            group: group ?? standInGroup(reach, candidate: candidate, nearby: !addrs.isEmpty),
+            link: link,
+            platform: nil,
+            version: nil,
+            lastDialError: nil,
+            addrs: addrs,
+            through: through,
+            relayOnly: relayOnly,
+            pairingOpen: pairingOpen,
+            signedIn: signedIn,
+            current: true,
+            providers: [])
     }
 }
 

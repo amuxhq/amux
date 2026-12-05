@@ -19,10 +19,11 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeFalse
 import org.junit.Test
-import sh.amux.values.Found
-import sh.amux.values.ProfileView
-import sh.amux.values.RuntimeAct
-import sh.amux.values.RuntimeRequest
+import sh.amux.appvalues.BridgeException
+import sh.amux.appvalues.Found
+import sh.amux.appvalues.ProfileView
+import sh.amux.appvalues.StartConfig
+import sh.amux.appvalues.Stepped
 
 class RuntimeCoordinatorTest {
     private val isWindows: Boolean =
@@ -112,13 +113,13 @@ class RuntimeCoordinatorTest {
                 assertEquals(peerHostId, signedOut.hosts.snapshot.windowToOffer?.id)
 
                 // Create a second profile and confirm profile list updates.
-                val second = withTimeout(10_000L) { runtime.act<ProfileView>(RuntimeAct.CreateProfile) }
+                val second = withTimeout(10_000L) { runtime.createProfile() }
                 assertTrue("createProfile should succeed: $second", second.isSuccess)
                 val secondProfileId = second.getOrThrow().id
                 withTimeout(10_000L) {
                     coordinator.state.first { it.profiles.size == 2 }
                 }
-                assertTrue(withTimeout(10_000L) { runtime.act<Unit>(RuntimeAct.DeleteProfile(profile = secondProfileId)) }.isSuccess)
+                assertTrue(withTimeout(10_000L) { runtime.deleteProfile(secondProfileId) }.isSuccess)
                 withTimeout(10_000L) {
                     coordinator.state.first { it.profiles.size == 1 }
                 }
@@ -145,11 +146,11 @@ class RuntimeCoordinatorTest {
 
                 assertEquals(
                     listOf(
-                        Lifecycle.Foreground,
-                        Lifecycle.Background,
-                        Lifecycle.Suspending,
-                        Lifecycle.Foreground,
-                        Lifecycle.NetworkChanged,
+                        Lifecycle.FOREGROUND,
+                        Lifecycle.BACKGROUND,
+                        Lifecycle.SUSPENDING,
+                        Lifecycle.FOREGROUND,
+                        Lifecycle.NETWORK_CHANGED,
                     ),
                     coordinator.fedLifecycles,
                 )
@@ -273,7 +274,7 @@ class RuntimeCoordinatorTest {
                 val stopped = withTimeout(5_000L) {
                     while (true) {
                         val created = createdRef.get()
-                        if (created != null && created.act<ProfileView>(RuntimeAct.CreateProfile).isFailure) {
+                        if (created != null && created.createProfile().isFailure) {
                             return@withTimeout true
                         }
                         kotlinx.coroutines.yield()
@@ -307,16 +308,16 @@ class RuntimeCoordinatorTest {
         val die = java.util.concurrent.CountDownLatch(1)
         val stops = java.util.concurrent.atomic.AtomicInteger(0)
         val bridge = object : CoreLoopBridge {
-            override fun runtimeStart(configJson: String): Long = 4242L
-            override fun runtimeStop(handle: Long) {
+            override fun runtimeStart(config: StartConfig): Any = 4242L
+            override fun runtimeStop(handle: Any) {
                 stops.incrementAndGet()
             }
-            override fun runtimeWaitWake(handle: Long, timeoutMs: Int): Int {
+            override fun runtimeWaitWake(handle: Any, timeoutMs: Int): Int {
                 die.await(10, java.util.concurrent.TimeUnit.SECONDS)
-                throw BridgeException("the runtime went away")
+                throw BridgeException.Message("the runtime went away")
             }
-            override fun runtimeInterruptWake(handle: Long) = die.countDown()
-            override fun runtimeStep(handle: Long): String? = null
+            override fun runtimeInterruptWake(handle: Any) = die.countDown()
+            override fun runtimeStep(handle: Any): Stepped? = null
         }
 
         val registry = AccountRegistry(makeStores = { id -> StoreBundle(account = id, scope = scope) })
@@ -377,19 +378,19 @@ class RuntimeCoordinatorTest {
 
         val events = java.util.Collections.synchronizedList(mutableListOf<String>())
         val handles = java.util.concurrent.atomic.AtomicLong(0)
-        val stopRang = java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.CountDownLatch>()
-        fun rang(handle: Long) = stopRang.computeIfAbsent(handle) { java.util.concurrent.CountDownLatch(1) }
+        val stopRang = java.util.concurrent.ConcurrentHashMap<Any, java.util.concurrent.CountDownLatch>()
+        fun rang(handle: Any) = stopRang.computeIfAbsent(handle) { java.util.concurrent.CountDownLatch(1) }
         val bridge = object : CoreLoopBridge {
-            override fun runtimeStart(configJson: String): Long = handles.incrementAndGet()
-            override fun runtimeStop(handle: Long) {
+            override fun runtimeStart(config: StartConfig): Any = handles.incrementAndGet()
+            override fun runtimeStop(handle: Any) {
                 events.add("stopped $handle")
             }
-            override fun runtimeWaitWake(handle: Long, timeoutMs: Int): Int {
+            override fun runtimeWaitWake(handle: Any, timeoutMs: Int): Int {
                 rang(handle).await(10, java.util.concurrent.TimeUnit.SECONDS)
                 return -1
             }
-            override fun runtimeInterruptWake(handle: Long) = rang(handle).countDown()
-            override fun runtimeStep(handle: Long): String? = null
+            override fun runtimeInterruptWake(handle: Any) = rang(handle).countDown()
+            override fun runtimeStep(handle: Any): Stepped? = null
         }
 
         val firstEntered = CompletableDeferred<Unit>()
@@ -460,17 +461,17 @@ class RuntimeCoordinatorTest {
         val scope = CoroutineScope(SupervisorJob() + mainDispatcher)
         val dispatch: (() -> Unit) -> Unit = { block -> mainExecutor.execute(block) }
 
-        val stopped = java.util.Collections.synchronizedList(mutableListOf<Long>())
+        val stopped = java.util.Collections.synchronizedList(mutableListOf<Any>())
         val rang = java.util.concurrent.CountDownLatch(1)
         val bridge = object : CoreLoopBridge {
-            override fun runtimeStart(configJson: String): Long = 1
-            override fun runtimeStop(handle: Long) { stopped.add(handle) }
-            override fun runtimeWaitWake(handle: Long, timeoutMs: Int): Int {
+            override fun runtimeStart(config: StartConfig): Any = 1L
+            override fun runtimeStop(handle: Any) { stopped.add(handle) }
+            override fun runtimeWaitWake(handle: Any, timeoutMs: Int): Int {
                 rang.await(10, java.util.concurrent.TimeUnit.SECONDS)
                 return -1
             }
-            override fun runtimeInterruptWake(handle: Long) = rang.countDown()
-            override fun runtimeStep(handle: Long): String? = null
+            override fun runtimeInterruptWake(handle: Any) = rang.countDown()
+            override fun runtimeStep(handle: Any): Stepped? = null
         }
         val entered = java.util.concurrent.CountDownLatch(1)
         val release = java.util.concurrent.CountDownLatch(1)
@@ -519,4 +520,4 @@ class RuntimeCoordinatorTest {
 
 /** Whether every listed agent of [profile] keeps a source open now. */
 private fun listsSources(runtime: Runtime, profile: String): Boolean =
-    runtime.request<Boolean>(RuntimeRequest.SourcePolicyListed(profile = profile)).getOrThrow()
+    runtime.sourcePolicyListed(profile)

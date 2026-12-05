@@ -37,7 +37,7 @@ DEBUG_SYMBOLS = (
 )
 # What a person reports a problem with, which a Release build must carry: the
 # two entry points, the report screen and the call that sends the report.
-REPORT_SYMBOLS = ("ReportStore", "ReportScreen", "ReportFreeze", "amux_profile_submit_report")
+REPORT_SYMBOLS = ("ReportStore", "ReportScreen", "ReportFreeze", "uniffi_app_bridge_fn_method_amuxprofile_submit_report")
 REPORT_COPY = ("Report a Problem", "What went wrong?")
 FORBIDDEN_APIS = (
     # The app browses the local network through Network.framework and nothing
@@ -60,7 +60,7 @@ BONJOUR_SERVICES = ["_amux._udp"]
 # bridge alone would overrun, so nothing of the bridge may reach it.
 EXTENSION = "PlugIns/AmuxNotifications.appex"
 EXTENSION_POINT = "com.apple.usernotifications.service"
-BRIDGE_SYMBOL = "amux_runtime_"
+BRIDGE_SYMBOL = "uniffi_app_bridge_"
 # Where the app keeps push keys and the extension reads them. Named as the
 # entitlements files spell it, since the team's prefix is not committed; a
 # signed bundle carries it with the prefix filled in.

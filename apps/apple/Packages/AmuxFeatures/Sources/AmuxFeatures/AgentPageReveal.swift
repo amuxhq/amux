@@ -1,6 +1,5 @@
 import AmuxDesign
 import SwiftUI
-import UIKit
 
 /// How far the agent's page has come in over the chat, from the right: none
 /// while the chat is all there is, the screen's width once the page is open,
@@ -22,47 +21,6 @@ struct PageReveal: Equatable {
         if velocity > 600 { return true }
         if velocity < -600 { return false }
         return shown > width / 2
-    }
-}
-
-/// A screen edge a finger swipes in from: the right one brings the agent's
-/// page over the chat, the left one takes it away again, as every pushed
-/// page's way back does. The system's own edge recognizer: it wins over the
-/// feed's scroll at the edge only, so a swipe anywhere else still scrolls
-/// or selects.
-struct EdgeSwipe: UIGestureRecognizerRepresentable {
-    let edge: UIRectEdge
-    /// The finger's travel inward, in points, as it moves.
-    let moved: (CGFloat) -> Void
-    /// The finger lifted, with its travel and its speed inward, in points
-    /// a second.
-    let ended: (CGFloat, CGFloat) -> Void
-
-    func makeUIGestureRecognizer(context: Context) -> UIScreenEdgePanGestureRecognizer {
-        let recognizer = UIScreenEdgePanGestureRecognizer()
-        recognizer.edges = edge
-        return recognizer
-    }
-
-    /// The edge follows the page: the right one while it is shut, the left
-    /// one once it is open.
-    func updateUIGestureRecognizer(_ recognizer: UIScreenEdgePanGestureRecognizer, context: Context) {
-        recognizer.edges = edge
-    }
-
-    func handleUIGestureRecognizerAction(_ recognizer: UIScreenEdgePanGestureRecognizer, context: Context) {
-        let inward: CGFloat = edge == .right ? -1 : 1
-        let travel = inward * recognizer.translation(in: recognizer.view).x
-        switch recognizer.state {
-        case .began, .changed:
-            moved(travel)
-        case .ended:
-            ended(travel, inward * recognizer.velocity(in: recognizer.view).x)
-        case .cancelled, .failed:
-            ended(0, 0)
-        default:
-            break
-        }
     }
 }
 
@@ -104,9 +62,9 @@ struct PageGrip: View {
                     }
             )
             .accessibilityElement()
-            .accessibilityLabel(String(localized: "Agent info"))
+            .accessibilityLabel(String(localized: "Agent Info"))
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { open() }
-            .identified("chat.grip", label: String(localized: "Agent info"), value: running ? "running" : "changed")
+            .identified("chat.grip", label: String(localized: "Agent Info"), value: running ? "running" : "changed")
     }
 }

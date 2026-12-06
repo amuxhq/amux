@@ -107,8 +107,6 @@ enum Palette {
     static let textQuaternary = Color(nsColor: dynamic(light: 0xC4C4CA, dark: 0x4A4A4A))
     /// The agent's prose: a touch under the text, so the person's own
     /// words and the headings stand out of it.
-    /// Claude's own terracotta, for its mark only.
-    static let claude = Color(nsColor: dynamic(light: Int(ProviderMarks.brand("claude") ?? 0), dark: Int(ProviderMarks.brand("claude") ?? 0)))
     static let prose = Color(nsColor: dynamic(light: 0x18181B, dark: 0xF5F5F5, alpha: (0.9, 0.9)))
 
     // One hue carries attention: blue is the person's turn (send, the
@@ -640,6 +638,16 @@ struct Icon: View {
         self.optical = optical
     }
 
+    /// The colour a branded provider mark keeps, as 0xRRGGBB in sRGB.
+    private var brandColour: Color? {
+        guard brand, name.hasPrefix("provider-"),
+            let rgb = ProviderMarks.brand(String(name.dropFirst("provider-".count)))
+        else { return nil }
+        return Color(
+            .sRGB, red: Double((rgb >> 16) & 0xFF) / 255, green: Double((rgb >> 8) & 0xFF) / 255,
+            blue: Double(rgb & 0xFF) / 255)
+    }
+
     /// Half the distance from the capitals' middle to the lowercase
     /// middle at the text size an icon of `size` sits beside.
     private var drop: CGFloat {
@@ -660,15 +668,16 @@ struct Icon: View {
                 .offset(y: drop)
                 .accessibilityHidden(true)
         } else {
-            // Claude's mark keeps its own colour where it is branded, as the
-            // providers' pickers draw it; Codex's is drawn in ink.
+            // A mark keeps the colour people know it by where it is
+            // branded, as the providers' pickers draw it (Claude's
+            // terracotta); one without is drawn in ink.
             Image(nsImage: Icons.image(name, size: size))
                 .renderingMode(.template)
                 .resizable()
                 .interpolation(.high)
                 .frame(width: size, height: size)
                 .offset(y: drop)
-                .foregroundStyle(brand && name == "provider-claude" ? AnyShapeStyle(Palette.claude) : AnyShapeStyle(.foreground))
+                .foregroundStyle(brandColour.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.foreground))
                 .accessibilityHidden(true)
         }
     }

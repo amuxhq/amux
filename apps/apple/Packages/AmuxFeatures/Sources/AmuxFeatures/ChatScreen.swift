@@ -477,7 +477,7 @@ public struct ChatScreen: View {
             .frame(height: 36)
         }
         .accessibilityLabel("\(subject.name), \(placeLine)")
-        .accessibilityHint(page.open ? "Back to the chat" : "Opens the agent's info")
+        .accessibilityHint(page.open ? "Back to the chat" : "Opens Agent Info")
         .identified("chat.title", label: subject.name, value: subject.name)
         .identified(
             "chat.header", label: placeLine,

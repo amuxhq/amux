@@ -60,4 +60,11 @@ public enum RegisteredLeaves: String, CaseIterable, Sendable {
     /// cells drawing pre-built `NSAttributedString` from `AmuxWords` cut
     /// streaming busy ~46% and cold/warm open latency ~60-66%.
     case nativeTranscriptCells
+    /// Built, and checked by driving the chat in the simulator: SwiftUI has
+    /// no screen-edge gesture, and a drag attached over the chat contends
+    /// with every scroll and selection that starts near the edge. The leaf
+    /// is UIKit's screen-edge pan, the recognizer the back swipe uses, which
+    /// claims a touch only at the edge: the right edge brings the agent's
+    /// page in and the left edge takes it away while the feed still scrolls.
+    case edgeSwipe
 }

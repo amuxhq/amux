@@ -156,7 +156,10 @@ pub(crate) fn fold_turns(journey: &mut AndroidJourney) -> Proved {
         "the shell running past its turn",
     )?;
     reopen(journey, &tour, |drawn| labelled(drawn, BACKGROUND))?;
-    journey.screen("background-running", &["chat.row.turn-line", "chat.activity"])?;
+    journey.screen(
+        "background-running",
+        &["chat.row.turn-line", "chat.activity"],
+    )?;
     journey.request(open_gate("nightly-done"), None)?;
     reopen(journey, &tour, |drawn| {
         at_rest(drawn, &[NIGHTLY_DONE]) && !labelled(drawn, BACKGROUND)

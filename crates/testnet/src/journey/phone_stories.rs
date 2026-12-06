@@ -811,9 +811,7 @@ fn decide_plan_codex<D: Driver>(journey: &mut D) -> Proved {
     // The plan is in the chat while the turn still runs, with no decision;
     // opened again, it is read with the keyboard down.
     let streaming = |drawn: &Drawn| {
-        labelled(drawn, "Delete the old journal.")
-            && !drawn.has("ask")
-            && at_work(drawn)
+        labelled(drawn, "Delete the old journal.") && !drawn.has("ask") && at_work(drawn)
     };
     journey.wait(streaming, "the plan streaming")?;
     reopen(journey, &agent_id, streaming)?;
@@ -1139,11 +1137,7 @@ fn queue_and_steer<D: Driver>(journey: &mut D) -> Proved {
     photograph_running(journey, "steered")?;
     journey.request(open_gate("run-done"), None)?;
     journey.wait(
-        |drawn| {
-            queued(drawn).is_empty()
-                && labelled(drawn, "The run finished.")
-                && !at_work(drawn)
-        },
+        |drawn| queued(drawn).is_empty() && labelled(drawn, "The run finished.") && !at_work(drawn),
         "the turn's end",
     )?;
     let settled = journey.wait_chat("desk", "worker", |chat| phase(chat) == "IDLE", "settled")?;
@@ -3379,7 +3373,12 @@ fn line_says(drawn: &Drawn, words: &str) -> bool {
 /// the app goes back to light after. Durations and the activity's clock are
 /// masked, as every chat capture masks them.
 fn shoot<D: Driver>(journey: &mut D, label: &str) -> Result<(), String> {
-    let volatile = ["chat.row.turn-line", "chat.activity", "chat.live", "chat.row.command"];
+    let volatile = [
+        "chat.row.turn-line",
+        "chat.activity",
+        "chat.live",
+        "chat.row.command",
+    ];
     journey.reduce_motion(true)?;
     journey.screen(label, &volatile)?;
     journey.app(json!({"kind": "appearance", "appearance": "dark"}))?;
@@ -3512,9 +3511,7 @@ fn fold_turns<D: Driver>(journey: &mut D) -> Proved {
     )?;
     journey.request(open_gate("notes-steer"), None)?;
     let steered = |drawn: &Drawn| {
-        labelled(drawn, TOUR_NOTES_DONE)
-            && labelled(drawn, TOUR_STEER)
-            && !at_work(drawn)
+        labelled(drawn, TOUR_NOTES_DONE) && labelled(drawn, TOUR_STEER) && !at_work(drawn)
     };
     journey.wait(steered, "the steered turn folded")?;
     reopen(journey, &tour, steered)?;
@@ -3549,8 +3546,7 @@ fn fold_turns<D: Driver>(journey: &mut D) -> Proved {
     reopen(journey, &tour, counted)?;
     shoot(journey, "background-running")?;
     journey.request(open_gate("nightly-done"), None)?;
-    let notified =
-        |drawn: &Drawn| labelled(drawn, TOUR_NIGHTLY_DONE) && !at_work(drawn);
+    let notified = |drawn: &Drawn| labelled(drawn, TOUR_NIGHTLY_DONE) && !at_work(drawn);
     journey.wait(notified, "the notification's turn folded")?;
     reopen(journey, &tour, notified)?;
     shoot(journey, "background-turn")?;

@@ -66,7 +66,7 @@
     <string name="overview_section_agents">Agents</string>
     <string name="overview_started_this">Started this agent</string>
     <string name="overview_back">Back to the chat</string>
-    <string name="overview_grip">Agent info</string>
+    <string name="overview_grip">Agent Info</string>
     <string name="overview_section_background">Background</string>
     <string name="overview_section_servers">Tool servers</string>
     <string name="overview_section_usage">Usage</string>

@@ -805,6 +805,7 @@ impl Home {
             _ => None,
         };
         match key.code {
+            // Quit to the shell; the agents keep running.
             KeyCode::Char('q') => return vec![FleetEffect::Quit],
             KeyCode::Char('?') => return vec![FleetEffect::Help],
             KeyCode::Char('b') => return vec![FleetEffect::Report],
@@ -846,8 +847,6 @@ impl Home {
             }
             KeyCode::Char('h') => self.overlay = Some(Overlay::Hosts),
             KeyCode::Char(SETTINGS_KEY) => return vec![FleetEffect::Settings],
-            // Quit to the shell; the agents keep running.
-            KeyCode::Char('d') => return vec![FleetEffect::Quit],
             KeyCode::Char('r') => {
                 if let Some(agent) = agent
                     && let Some(entry) = fleet.agent(&agent)
@@ -2218,10 +2217,7 @@ pub fn help_rows() -> Vec<(&'static str, String)> {
             "b",
             "report a problem: mark the screen, write a note".into(),
         ),
-        (
-            "d, q",
-            "quit to the shell; agents keep running".into(),
-        ),
+        ("q", "quit to the shell; agents keep running".into()),
     ]
 }
 

@@ -9,13 +9,13 @@
       "theme": "light",
       "viewport": [
         100,
-        15
+        13
       ],
       "pixels": [
         1000,
-        330
+        286
       ],
-      "sha256": "444f7ba0467e1d56a30ce77b389a9e30a51d1d40c51732ce458b082a46d3ea11"
+      "sha256": "0d7c642c61edab17749a40ebdc0283ca4b4e7e6535ff3fea1ad62f6c0b9936fe"
     },
     {
       "fixture": "row_tool_call",

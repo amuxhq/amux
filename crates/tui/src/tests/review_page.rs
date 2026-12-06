@@ -188,8 +188,7 @@ mod agent_review {
         ));
     }
 
-    /// A lock file starts folded; Enter on a head folds or opens it, and
-    /// `f` folds the file the cursor is in from any of its lines.
+    /// A lock file starts folded; Enter on a head folds or opens it.
     #[test]
     fn files_fold_and_open() {
         let mut page = crate::vocabulary::review_drafts_stale();
@@ -207,20 +206,20 @@ mod agent_review {
             "an opened file is fetched"
         );
 
-        down_to(&mut page, "l/src/store.rs/0/42");
-        press(&mut page, KeyCode::Char('f'));
+        page.show_file("src/store.rs");
+        press(&mut page, KeyCode::Enter);
         assert!(folded(&page, "src/store.rs"));
         assert_eq!(
             row_key(&page),
             "f/src/store.rs",
-            "the cursor goes to its head"
+            "the cursor stays on its head"
         );
         assert!(
             !rows(&page)
                 .iter()
                 .any(|key| key.starts_with("l/src/store.rs"))
         );
-        press(&mut page, KeyCode::Char('f'));
+        press(&mut page, KeyCode::Enter);
         assert!(!folded(&page, "src/store.rs"));
     }
 

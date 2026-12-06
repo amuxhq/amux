@@ -21,9 +21,9 @@
   │   $ cargo test -p store
   │ Lint the store crate · <t>
   │   $ cargo clippy -p store -- -D warnings
-▌ │ Check the working tree · <t>
-▌ │   $ git status --short
-▌
+  │ Check the working tree · <t>
+  │   $ git status --short
+
     The store's 48 tests pass, the lint is clean and the working tree has no changes.
 
                                           ↓ Jump to Bottom  ctrl+end

@@ -462,13 +462,7 @@ fn pane_with_a_file() -> (SessionState, ChatView, (u16, u16)) {
     let state = chat_in_git(replies(1, 2), Some("main"));
     let mut view = ChatView::new(b"agent".to_vec(), 0);
     view.open_pane();
-    view.changes = Some(crate::chat::Fetched {
-        key: view
-            .wants_changes(&state)
-            .expect("the pane wants its files")
-            .0,
-        changes: working_tree_changes(),
-    });
+    view.changes = Some(working_tree_changes());
     let (buffer, _) = draw(&mut view, &state, 0, 110, TALL, theme());
     let drawn: Vec<String> = text(&buffer).lines().map(str::to_owned).collect();
     let at = find(&drawn, "notes.md");

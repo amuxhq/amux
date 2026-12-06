@@ -16,8 +16,8 @@
     Read every crate's README and check their links.                                                 hh:mm
 
 
-▌   Earlier work ⌄
-▌
+    Earlier work ⌄
+
     Starting with the journal and the store.
 
   ▸ Read 5 files

@@ -1,6 +1,6 @@
 //! Provider subagents in the terminal: the parent's call rows read how
 //! each subagent stands from the fleet, a turn's calls fold into one
-//! group, the leader's Enter opens a subagent's chat, and that chat's
+//! group, a click opens a subagent's chat, and that chat's
 //! composer takes no messages and offers Stop where the provider stops a
 //! subagent.
 
@@ -153,48 +153,6 @@ fn home_says_a_parents_subagent_waits_on_you_as_its_chat_does() {
         "{screen}"
     );
     assert!(!screen.contains("subagents working"), "{screen}");
-}
-
-/// The leader's `o` opens the group in place and closes it again; the
-/// leader's Enter on one of its calls opens that subagent's chat, a
-/// gesture apart. On the folded group, which stands for several agents,
-/// Enter opens the group to pick one from.
-#[test]
-fn the_leader_opens_a_group_in_place_and_enter_opens_a_subagents_chat() {
-    let family = running();
-    let mut view = parent_view(&family);
-    chat_screen(&mut view, &family.state, &family);
-    // Nothing focused: Enter falls on the newest group, which opens.
-    assert!(view.open_focused_agent(&family.state).is_empty());
-    let screen = chat_screen(&mut view, &family.state, &family);
-    assert!(screen.contains("▾ 3 subagents · 3 running"), "{screen}");
-    for colour in ["RED", "GREEN", "BLUE"] {
-        assert!(
-            screen.contains(&format!("● Running subagent Run sleep then echo {colour}")),
-            "{screen}"
-        );
-    }
-    // The newest call, focused: Enter opens its subagent's chat.
-    view.move_focus(&family.state, true, theme());
-    chat_screen(&mut view, &family.state, &family);
-    let blue = ui_state::agent_key(&family.sub(2).row);
-    assert_eq!(
-        view.open_focused_agent(&family.state),
-        vec![ChatEffect::OpenAgent(blue)]
-    );
-    // The first call carries the group's line: `o` there folds the group.
-    for _ in 0..2 {
-        view.move_focus(&family.state, true, theme());
-        chat_screen(&mut view, &family.state, &family);
-    }
-    view.toggle_expanded(&family.state);
-    let screen = chat_screen(&mut view, &family.state, &family);
-    assert!(screen.contains("▸ 3 subagents · 3 running"), "{screen}");
-    // With nothing focused, `o` falls on the newest group, as on a run.
-    view.focus = None;
-    view.toggle_expanded(&family.state);
-    let screen = chat_screen(&mut view, &family.state, &family);
-    assert!(screen.contains("▾ 3 subagents · 3 running"), "{screen}");
 }
 
 /// A lone call reads its subagent's state from the fleet: waiting on you
@@ -394,8 +352,9 @@ fn home_lists_subagents_under_their_host_without_a_delete() {
     assert!(!screen.contains("Delete"), "{screen}");
 }
 
-/// With the mouse, a click on the group's line opens it and a click on one
-/// subagent's line opens that subagent's chat, as a tap does on the phone.
+/// A click on the group's line opens it and another closes it; a click on
+/// one subagent's line opens that subagent's chat, as a tap does on the
+/// phone.
 #[test]
 fn a_click_opens_the_group_and_a_subagents_chat() {
     let family = running();
@@ -414,4 +373,7 @@ fn a_click_opens_the_group_and_a_subagents_chat() {
         ),
         vec![ChatEffect::OpenAgent(green)]
     );
+    assert!(click(&mut view, &family.state, &screen, "▾ 3 subagents").is_empty());
+    let screen = chat_screen(&mut view, &family.state, &family);
+    assert!(screen.contains("▸ 3 subagents"), "{screen}");
 }

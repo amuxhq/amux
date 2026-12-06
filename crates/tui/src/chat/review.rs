@@ -653,7 +653,6 @@ impl Page {
             KeyCode::Char('K') => self.jump(false, |row| matches!(row, ReviewRowOf::Hunk(_))),
             KeyCode::Char(']') => self.jump(true, |row| matches!(row, ReviewRowOf::File(_))),
             KeyCode::Char('[') => self.jump(false, |row| matches!(row, ReviewRowOf::File(_))),
-            KeyCode::Char('f') => self.fold_here(),
             KeyCode::Char('c') => return self.compose_new(),
             KeyCode::Char('e') => return self.expand(false),
             KeyCode::Char('d') => return self.delete(),
@@ -739,25 +738,6 @@ impl Page {
             Some(ReviewRowOf::Gap(_)) => self.expand(true),
             _ => self.compose_new(),
         }
-    }
-
-    /// `f`: folds the file the cursor is in, or opens it, the cursor on its
-    /// head.
-    fn fold_here(&mut self) {
-        let Some(head) = self.page.rows[..=self.cursor.min(self.page.rows.len().saturating_sub(1))]
-            .iter()
-            .rev()
-            .find_map(|row| match &row.of {
-                ReviewRowOf::File(head) => Some(head.path.clone()),
-                _ => None,
-            })
-        else {
-            return;
-        };
-        self.state.toggle_file(&head);
-        self.mark = None;
-        self.cursor_key = Some(format!("f/{head}"));
-        self.compose();
     }
 
     /// Loads more context from the gap under the cursor: upward from the

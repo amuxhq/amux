@@ -8,8 +8,7 @@ use ui_view::{AskBody, AskCard, ClientCommand, Slash};
 
 use super::ask::AskAction;
 use super::composer::QueueEntry;
-use super::feed::FeedHit;
-use super::layout::{Anchor, Toggle};
+use super::layout::Anchor;
 use super::{
     ASK_ARMS_MS, ChatEffect, ChatView, Hint, Selection, StopAsk, commands, composer, file,
     has_draft, keys, pane, refused_command_words, review, review_counter, unchangeable_words,
@@ -203,7 +202,7 @@ impl ChatView {
         // Enter sends nothing.
         if matches!(state.composer(), Composer::Native { .. } | Composer::Ended) {
             if key.code == KeyCode::Esc {
-                self.escape();
+                self.follow();
             }
             return vec![];
         }
@@ -261,7 +260,6 @@ impl ChatView {
     pub(super) fn fill_command(&mut self, found: &ui_view::CommandMatch) {
         let attachments = self.editor.attachments().to_vec();
         self.editor.set(&found.picked, attachments);
-        self.focus = None;
         self.not_sent = None;
     }
 
@@ -332,17 +330,8 @@ impl ChatView {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
             KeyCode::Esc => {
-                self.escape();
+                self.follow();
                 vec![]
-            }
-            // Enter on a focused turn's line (or the running turn's earlier
-            // work), with nothing to send, opens or folds it.
-            KeyCode::Enter
-                if !key.modifiers.contains(KeyModifiers::SHIFT)
-                    && self.editor.is_empty()
-                    && let Some(turn) = self.focused_turn() =>
-            {
-                self.feed_hit(state, FeedHit::Turn(turn))
             }
             KeyCode::Enter if !key.modifiers.contains(KeyModifiers::SHIFT) => self.submit(state),
             KeyCode::Char('v') if ctrl => vec![ChatEffect::Paste],
@@ -376,7 +365,6 @@ impl ChatView {
             }
             _ => {
                 if self.editor.key(key) {
-                    self.focus = None;
                     // Editing answers why the last one was not sent.
                     self.not_sent = None;
                 }
@@ -692,15 +680,8 @@ impl ChatView {
         event.row >= self.feed_origin.1 + self.feed.1 as u16
     }
 
-    /// Esc, view-only: clear focus, then follow the newest row. It never
-    /// answers and never interrupts.
-    fn escape(&mut self) {
-        if self.focus.take().is_some() {
-            return;
-        }
-        self.follow();
-    }
-
+    /// Esc, view-only: back to following the newest row. It never answers
+    /// and never interrupts.
     pub fn follow(&mut self) {
         self.anchor = Anchor::Bottom;
     }
@@ -847,19 +828,6 @@ impl ChatView {
             .is_some_and(|rect| rect.contains(Position::new(event.column, event.row)))
     }
 
-    /// The turn whose line, or whose earlier-work row, has the focus.
-    fn focused_turn(&self) -> Option<u64> {
-        let focus = self.focus.as_ref()?;
-        self.laid
-            .blocks
-            .iter()
-            .find(|block| &block.key == focus)
-            .and_then(|block| match block.toggle {
-                Toggle::Turn(turn) => Some(turn),
-                _ => None,
-            })
-    }
-
     /// Scrolls the chat to a step and opens it, the run it sits in, and
     /// the finished turn it belongs to.
     fn reveal_step(&mut self, state: &SessionState, key: &Key) -> Vec<ChatEffect> {
@@ -940,7 +908,6 @@ impl ChatView {
             KeyCode::Char('r') if plain && in_feed && has_draft(state) => {
                 let words = self.selected_words(state, theme);
                 self.editor.quote(&words);
-                self.focus = None;
                 self.clear_selection();
                 Some(vec![])
             }

@@ -202,10 +202,7 @@ Enter on a row opens its chat. From top to bottom:
 - **The header**: the agent's name, a faint `│`, then faintly the folder it works in (`~/source/amux`) and, when it
   runs on another machine, `· <host>`. At the right, split by the same faint `│`: how much of its context is used
   (`41K / 200K`, in the warning ink near the limit), `[Diff +42 −7]`, which opens the review page, and `[Home]`.
-  The change totals come from the agent's row, as of its last turn end, for the comparison the person chose: the
-  uncommitted changes (`[Diff +42 −7]`), or everything since the branch left its base, uncommitted work included
-  (`[Diff vs main +120 −30]`). The leader then `c` switches between the two; the choice is the terminal's, kept
-  with its layout, and the branch comparison needs a base branch to count against. The
+  The change totals come from the agent's row, as of its last turn end, and count the uncommitted changes. The
   header says where the chat stands only when that is a problem: `exited` with its cause, `catching up` before the
   first CaughtUp, `reconnecting`, `refreshing` while a rebuilt history is on its way, or why the host is away (not
   current, this device signed out, or the host unpaired this device).
@@ -217,7 +214,7 @@ Enter on a row opens its chat. From top to bottom:
   - a finished turn folds to what opened it, its steers as plain messages, its line and its final message. The line
     says how it ended and for how long (`Worked for 1m 31s ›`, `Stopped after 40s ›`, `Failed after 3s ›` in the
     failure ink, `Ended after 3m ›`); a failure's words, or `Claude exited: exit code 1`, sit under the final
-    message, or under the line when the turn left none, where the feed puts them. Clicking the line, or Enter on it focused with the message box empty (the leader then `o` too), opens the turn in place: its
+    message, or under the line when the turn left none, where the feed puts them. Clicking the line opens the turn in place: its
     intermediate messages and its runs, each folded to its line, between the line and the answer, the steers at
     their place with their mark. The line keeps its row on screen through the opening, each page of work landing
     and the close: the feed holds its top (or a short chat's blank lead) rather than following, so the work
@@ -535,7 +532,7 @@ to the shipped dark palette when the terminal does not answer; `dark` and `light
 
 Keys come in three layers. **amux** keys are about amux itself (home, a new agent, hosts, reporting, leaving): on
 home they are bare letters, and in a chat the leader then a letter, mostly the same one (`<leader> s` goes home,
-while `s` on home stops an agent). **This chat** keys act on the open chat (review, focus rows), also under
+while `s` on home stops an agent). **This chat** keys act on the open chat (review, settle), also under
 the leader. **Local** keys belong to whatever has focus (an ask, a panel, the overview, home's list, a window) and
 never leak out of it. Control chords are kept for speed and habit only: Ctrl+X stops the turn, Shift+Tab steps the mode or permission, Ctrl+C
 clears the field, Ctrl+O opens the overview, Ctrl+S opens the settings letters. Esc backs out one level and never
@@ -567,7 +564,7 @@ stops the agent or answers an ask; clearing a field and stopping the agent are n
 | `b` | Report a problem |
 | `,` | Settings |
 | `x` on `Finish setting up` | Dismiss it |
-| `d`, `q` | Leave for the shell; agents keep running |
+| `q` | Leave for the shell; agents keep running |
 | `?` | Every key |
 
 ### Setting up
@@ -595,7 +592,7 @@ stops the agent or answers an ask; clearing a field and stopping the agent are n
 | Ctrl+O | The overview |
 | Page Up, Page Down, mouse wheel | Scroll |
 | Ctrl+Home, Ctrl+End | The oldest held row; follow the newest |
-| Esc | Back out one level: a selection, a panel, a field, the overview's keys, focus |
+| Esc | Back out one level: a selection, a panel, a field, the overview's keys |
 | Mouse drag | Select text; then `r` to quote it in the draft, `c` to copy where copying on select is off |
 
 The draft editor takes readline keys: Ctrl+B and Ctrl+F move by character, Ctrl+Left and Ctrl+Right by word,
@@ -634,7 +631,6 @@ may not have arrived, resend or discard it. Esc or typing returns to the compose
 | `c` | Comment on the selected lines, or the line; on a file's head, the whole file |
 | Enter | On a file's head, fold or open it; on a draft, change its words; on a folded or outdated comment, open or fold it; on a gap, more lines up from the code below; elsewhere, comment |
 | `e` | On a gap, more lines down from the code above |
-| `f` | Fold or open the file the cursor is in |
 | `d` | Delete the comment under the cursor |
 | Tab | All changes or Since your last review |
 | `r` | Refresh to a new snapshot, moving drafts onto it |
@@ -662,10 +658,11 @@ clicked.
 | `<leader> d` | Leave for the shell; agents keep running |
 | `<leader> ?` | Every key |
 | `<leader> r` | Review the agent's changes |
-| `<leader> k`, `<leader> j` | Focus an older or newer row |
-| `<leader> o` | Open or close the focused row, run, turn or group of subagents |
-| `<leader> enter` | Open the chat of the agent the focused row started; on a folded group, open the group |
-| `<leader> y` | Copy the focused row |
+| `<leader> x` | Settle the agent and go home |
+
+The feed has no focused row and no keys that act on one. It is scrolled, clicked and selected with the mouse: a click
+opens a turn, a run, a step, a file, an attachment or a subagent's chat, and a drag copies. The keyboard is for
+writing, answering, and moving between screens.
 
 ## Command-line verbs
 

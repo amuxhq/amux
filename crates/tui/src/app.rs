@@ -73,9 +73,6 @@ pub struct Layout {
     /// Text dragged over in a chat stays off the clipboard until `c`.
     #[serde(default)]
     pub no_copy_on_select: bool,
-    /// What a chat's changes are counted against.
-    #[serde(default)]
-    pub comparison: crate::chat::Comparison,
     /// Each chat that differs from the defaults, by agent id in hex. Only
     /// the [`CHATS_KEPT`] most recently changed are kept: an agent deleted
     /// elsewhere, or on a host this client cannot see now, is never named
@@ -374,10 +371,9 @@ pub enum AppEvent {
         link: ui_view::FileLink,
         read: Result<ui_view::FilePage, String>,
     },
-    /// The changed files of one comparison, for the chat's overview.
+    /// The uncommitted changes, for the chat's overview.
     Changes {
         agent_id: Vec<u8>,
-        key: crate::chat::FetchKey,
         changes: wire::GetChangesResponse,
     },
     /// What deleting an agent takes with it, as its host previewed it
@@ -861,7 +857,6 @@ impl App {
                         // composer has the keys either way.
                         view.pane_open = self.layout.overview;
                         view.pane_folds = self.layout.folds_of(&agent.agent);
-                        view.comparison = self.layout.comparison;
                         view.copy_on_select = !self.layout.no_copy_on_select;
                         self.home.select(agent.clone());
                         self.chat = Some(OpenChat {
@@ -1059,17 +1054,13 @@ impl App {
                     file.read(&link, read);
                 }
             }
-            AppEvent::Changes {
-                agent_id,
-                key,
-                changes,
-            } => {
+            AppEvent::Changes { agent_id, changes } => {
                 if let Some(chat) = self
                     .chat
                     .as_mut()
                     .filter(|chat| chat.view.agent_id == agent_id)
                 {
-                    chat.view.changes_fetched(key, changes);
+                    chat.view.changes = Some(changes);
                 }
             }
             AppEvent::HostOffer {
@@ -1144,7 +1135,6 @@ impl App {
                 view.local = agent.host == self.config.local_host;
                 view.pane_open = self.layout.overview;
                 view.pane_folds = self.layout.folds_of(&agent.agent);
-                view.comparison = self.layout.comparison;
                 view.copy_on_select = !self.layout.no_copy_on_select;
                 self.home.select(agent.clone());
                 self.chat = Some(OpenChat {
@@ -1436,7 +1426,6 @@ impl App {
             self.report_asked = true;
             return Flow::Continue;
         }
-        let theme = self.theme();
         let Some(chat) = &mut self.chat else {
             return Flow::Continue;
         };
@@ -1457,41 +1446,8 @@ impl App {
                 self.open_settings();
             }
             KeyCode::Char('d') => return Flow::Quit,
-            KeyCode::Char('k') => chat.view.move_focus(&state, true, theme),
-            KeyCode::Char('j') => chat.view.move_focus(&state, false, theme),
             KeyCode::Char('o') if ctrl_held(&key) => chat.view.pane_toggle_key(),
-            KeyCode::Char('o') => match chat.view.focused_attachment() {
-                Some(effect) => {
-                    drop(state);
-                    self.chat_effect(effect);
-                }
-                None => {
-                    let effects = chat.view.toggle_expanded(&state);
-                    drop(state);
-                    for effect in effects {
-                        self.chat_effect(effect);
-                    }
-                }
-            },
             KeyCode::Char(PANE_CHORD) => chat.view.pane_toggle_key(),
-            // Enter opens a chat on home; under the leader it opens the
-            // chat of the agent the focused row started. The panel's click
-            // comes as its character.
-            KeyCode::Enter | KeyCode::Char(OPEN_AGENT_CHORD) => {
-                let effects = chat.view.open_focused_agent(&state);
-                drop(state);
-                for effect in effects {
-                    if let Some(flow) = self.chat_effect(effect) {
-                        return flow;
-                    }
-                }
-            }
-            KeyCode::Char('y') => {
-                if let Some(text) = chat.view.copy_text() {
-                    drop(state);
-                    self.copy(&text, true);
-                }
-            }
             KeyCode::Char('n') => {
                 let setup = sibling_setup(
                     &state,
@@ -1506,12 +1462,6 @@ impl App {
             KeyCode::Char('r') => {
                 drop(state);
                 self.review(None);
-            }
-            KeyCode::Char('c') => {
-                if !chat.view.switch_comparison(&state) {
-                    drop(state);
-                    self.notice("no base branch to compare with", Tone::Info);
-                }
             }
             // Bare `x` only: Ctrl+X interrupts in a chat, and Ctrl held
             // through the leader must not turn an interrupt into a settle.
@@ -2228,7 +2178,7 @@ impl App {
                 }
             }
             ChatEffect::Notice(words) => self.notice(words, Tone::Info),
-            ChatEffect::Copy(text) => self.copy(&text, false),
+            ChatEffect::Copy(text) => self.copy(&text),
         }
         None
     }
@@ -2236,13 +2186,12 @@ impl App {
     /// Text onto the clipboard: this machine's directly when it is the one
     /// the person sits at, since a terminal may refuse the sequence that
     /// reaches it from over ssh. `announce` says so in the notice line.
-    fn copy(&mut self, text: &str, announce: bool) {
+    fn copy(&mut self, text: &str) {
         if self.config.system_clipboard {
             crate::clipboard::write_text(text);
         }
         match crate::terminal::write_osc52(&mut std::io::stdout(), text) {
             Ok(Some(notice)) => self.notice(notice, Tone::Info),
-            Ok(None) if announce => self.notice("copied", Tone::Info),
             Ok(None) => {}
             Err(error) => self.notice(format!("could not copy: {error}"), Tone::Warn),
         }
@@ -2321,16 +2270,13 @@ impl App {
         if let Some(words) = news {
             self.notice = Some((words, Tone::Warn, Instant::now()));
         }
-        if let Some((key, base)) = wanted {
+        if wanted {
             let session = chat.session.clone();
             let agent_id = chat.view.agent_id.clone();
             self.spawn(async move {
+                let base = ui_view::Comparison::Uncommitted.base();
                 let changes = session.changes(base).await.ok()?;
-                Some(AppEvent::Changes {
-                    agent_id,
-                    key,
-                    changes,
-                })
+                Some(AppEvent::Changes { agent_id, changes })
             });
         }
         self.feed_review_page();
@@ -2669,20 +2615,14 @@ fn sibling_setup(
 /// own; the leader's flyover leaves it out.
 const PANE_CHORD: char = '\u{f}';
 
-/// The leader's Enter as the panel hands it back when clicked: a chord is
-/// a character, and Enter's is the carriage return.
-const OPEN_AGENT_CHORD: char = '\r';
-
 impl App {
     /// Takes in a layout change the open chat made, and keeps it.
     fn keep_layout(&mut self) {
         let Some(chat) = &self.chat else {
             return;
         };
-        let mut changed = chat.view.pane_open != self.layout.overview
-            || chat.view.comparison != self.layout.comparison;
+        let mut changed = chat.view.pane_open != self.layout.overview;
         self.layout.overview = chat.view.pane_open;
-        self.layout.comparison = chat.view.comparison;
         changed |= self
             .layout
             .set_folds(&chat.view.agent_id, &chat.view.pane_folds);
@@ -2711,23 +2651,7 @@ pub(crate) fn panel_entries() -> Vec<crate::chat::PanelEntry> {
         entry("amux", "b", "bug report", 'b'),
         entry("amux", "?", "all keys", '?'),
         entry("this chat", "r", "review changes", 'r'),
-        entry(
-            "this chat",
-            "c",
-            "count changes: uncommitted or on this branch",
-            'c',
-        ),
         entry("this chat", "x", "settle: done with this agent", 'x'),
-        entry("this chat", "k", "focus an older row", 'k'),
-        entry("this chat", "j", "focus a newer row", 'j'),
-        entry("this chat", "o", "open the focused row", 'o'),
-        entry(
-            "this chat",
-            "enter",
-            "open the agent the focused row started",
-            OPEN_AGENT_CHORD,
-        ),
-        entry("this chat", "y", "copy the focused row", 'y'),
     ]
 }
 
@@ -2770,7 +2694,7 @@ pub(crate) fn help_lines(leader: char, width: usize, theme: Theme) -> Vec<Line<'
         ),
         (
             "click",
-            "hints, [Diff], [Home], the permission, a pinned message, a folded line".into(),
+            "hints, [Diff], [Home], the permission, a pinned message, a folded line, a subagent, a file or attachment".into(),
         ),
         (
             "shift+drag",
@@ -2799,7 +2723,7 @@ pub(crate) fn help_lines(leader: char, width: usize, theme: Theme) -> Vec<Line<'
         ("Leader", String::new()),
     ]);
     // The leader's chords, by their whole keys.
-    let chords: [(&str, &str); 14] = [
+    let chords: [(&str, &str); 9] = [
         ("s", "home"),
         ("n", "new agent, starting from this chat's settings"),
         ("h", "devices"),
@@ -2807,18 +2731,10 @@ pub(crate) fn help_lines(leader: char, width: usize, theme: Theme) -> Vec<Line<'
         ("d", "quit to the shell; agents keep running"),
         ("b", "report a problem: mark the screen, write a note"),
         ("r", "review changes; comments go in the draft"),
-        ("c", "count changes: uncommitted or on this branch"),
         (
             "x",
             "settle the agent; asks before cutting work short or ending it for good",
         ),
-        ("k / j", "focus an older or newer row"),
-        ("o", "open the focused row, turn, run or group of subagents"),
-        (
-            "enter",
-            "open the chat of the agent the focused row started",
-        ),
-        ("y", "copy the focused row"),
         ("?", "these keys"),
     ];
     let mut rows: Vec<(String, String)> = rows

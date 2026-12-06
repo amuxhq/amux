@@ -166,8 +166,7 @@ named. It works for an agent on another of your devices too. Press `r` to read
 the file again after the agent changes it, `m` to switch a markdown file
 between the page and its source, and Esc to close it.
 
-Attachments in the chat are underlined: click one to open it, or focus its
-message with the leader and `j` or `k` and press the leader then `o`. Pictures,
+Attachments in the chat are underlined: click one to open it. Pictures,
 PDFs and plain text open in their usual app, and anything else is shown in its
 folder so you can decide what to do with it. In a terminal that can draw images,
 such as Ghostty, kitty or iTerm2, an image also shows a thumbnail, including
@@ -178,8 +177,7 @@ worked, one line saying how it went, and the agent's last reply. The line reads
 `Worked for 1m 31s ›` for a turn that ran to its end, `Stopped after 40s ›` for
 one you stopped, `Failed after 3s ›` in red for one that failed, with why under
 the reply, and `Ended after 3m ›` for one cut short when the agent's program
-exited. Click the line, or focus it with the leader and `k` or `j` and press
-Enter (with nothing typed in the message box), to open the turn: what the agent said along the way and the steps it
+exited. Click the line to open the turn: what the agent said along the way and the steps it
 took appear between the line and the reply, which moves down to make room
 while the line stays where it is. Click it again to fold it. A turn that
 finishes while you're scrolled up reading stays open, so nothing folds away
@@ -190,7 +188,7 @@ line says so.
 
 Open a chat while the agent is partway through a long turn and it starts at
 your message and the agent's latest work, with `Earlier work ›` between them
-standing for everything it did before. Click it, or focus it and press Enter,
+standing for everything it did before. Click it
 to read that work in place under it; nothing else on screen moves. Click it
 again to fold it away.
 
@@ -214,11 +212,10 @@ call that started it is one line saying how the subagent is doing right now:
 `● Running subagent Survey the redraw paths`, `waiting on you` in blue when it
 has a question for you, or `Ran subagent … · 1m 35s` once it's done.
 Subagents started together share one line, such as
-`▸ 4 subagents · 2 running · 1 waiting on you · 1 done`. Click it, or focus it
-and press Ctrl+A then `o`, to list each one.
+`▸ 4 subagents · 2 running · 1 waiting on you · 1 done`. Click it
+to list each one.
 
-Click a subagent's line, or focus it with Ctrl+A then `j` or `k` and press
-Ctrl+A then Enter, to open its chat. There you can read everything it did and
+Click a subagent's line to open its chat. There you can read everything it did and
 answer its questions, which show up there and under **Needs you** on home.
 You can't message a subagent: Claude or Codex talks to it for you, and the
 box where you'd type says so. To stop it, press **Ctrl+X**, then Enter to
@@ -243,8 +240,6 @@ and pause, and the keys it offers appear above the key line.
 | Ctrl+A, then `n` | A new agent in the same folder, on the same device |
 | Ctrl+A, then `r` | Review the agent's changes |
 | Ctrl+A, then `x` | Settle the agent and go home, asking first if that would cut work short or end a conversation that can't be resumed |
-| Ctrl+A, then `o` | Open or close the focused line: a step, a run of steps, or a group of subagents |
-| Ctrl+A, then Enter | Open the chat of the subagent the focused line started |
 | Ctrl+A, then `d` | Leave for the shell |
 | Ctrl+A, then `?` | Every key |
 
@@ -293,7 +288,7 @@ the page says so and `r` refreshes it.
 | `v`, or Shift+↓ ↑ | Select several lines, then `c` to comment on all of them |
 | Enter on a draft | Change its words; empty them to delete it |
 | `d` | Delete the comment under the cursor |
-| Enter on a file's heading, or `f` | Fold or open the file |
+| Enter on a file's heading | Fold or open the file |
 | Enter or `e` on hidden lines | Show more lines above or below |
 | Tab | Switch between All changes and Since your last review |
 | `r` | Refresh to the code as it is now |
@@ -307,16 +302,12 @@ summary. Click the ✕ to discard them instead. When the agent has changed
 code since you wrote them, the chip adds `written on older code`
 ([what that means](reviews.md#written-on-older-code)).
 
-A review you sent shows in the chat as `[review · 3 comments]`. Click it, or
-focus its message and press Ctrl+A then `o`, to see that round again
+A review you sent shows in the chat as `[review · 3 comments]`. Click it
+to see that round again
 ([Look back at a round](reviews.md#look-back-at-a-round)); Enter on a file
 folds it, and `q` goes back to the chat.
 
-The header can count either your uncommitted changes, or everything since the
-branch left its base. Ctrl+A then `c` switches between the two. For an agent
-working on the base branch itself, everything on the branch is what isn't
-pushed yet: its commits since the upstream, and its uncommitted changes. The
-count is of the agent's whole folder, so agents sharing one checkout count
+The header counts your uncommitted changes. The count is of the agent's whole folder, so agents sharing one checkout count
 the same changes: it updates when any of them finishes a turn.
 
 ## Settings

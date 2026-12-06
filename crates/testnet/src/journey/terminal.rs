@@ -651,6 +651,49 @@ impl TerminalJourney {
         Ok(())
     }
 
+    /// A click on the newest line reading `words`, the lowest on screen.
+    pub(crate) fn click(&mut self, pane: &str, words: &str) -> Result<(), String> {
+        self.click_line(pane, words, |lines| lines.last().copied())
+    }
+
+    /// A click on the `nth` line reading `words`, counted from the top.
+    pub(crate) fn click_nth(&mut self, pane: &str, words: &str, nth: usize) -> Result<(), String> {
+        self.click_line(pane, words, |lines| lines.get(nth).copied())
+    }
+
+    /// Presses and lets go on one of the lines reading `words`, as the
+    /// terminal reports a mouse: in cells counted from one.
+    fn click_line(
+        &mut self,
+        pane: &str,
+        words: &str,
+        pick: impl Fn(&[(usize, usize)]) -> Option<(usize, usize)>,
+    ) -> Result<(), String> {
+        let frame = self.capture(pane)?;
+        let lines: Vec<(usize, usize)> = frame
+            .lines()
+            .enumerate()
+            .filter_map(|(row, line)| {
+                let at = line.find(words)?;
+                Some((row + 1, line[..at].chars().count() + 1))
+            })
+            .collect();
+        let (row, col) =
+            pick(&lines).ok_or_else(|| format!("no line reads {words:?} to click:\n{frame}"))?;
+        for end in ['M', 'm'] {
+            self.tmux(&[
+                "send-keys",
+                "-t",
+                pane,
+                "-l",
+                &format!("\x1b[<0;{col};{row}{end}"),
+            ])?;
+            std::thread::sleep(Duration::from_millis(150));
+        }
+        self.record.actions.push(format!("{pane}: click {words:?}"));
+        Ok(())
+    }
+
     /// A bracketed paste, as a terminal delivers one.
     pub(crate) fn paste(&mut self, pane: &str, value: &str) -> Result<(), String> {
         self.tmux(&["set-buffer", "-b", "journey", value])?;

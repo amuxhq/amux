@@ -7,9 +7,7 @@ use ratatui::layout::{Position, Rect};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use ui_state::{Composer, Key, PhaseView, SessionState, Waiting};
-use ui_view::{
-    AskBody, CardState, Comparison, FamilyHeader, Reach, RowKind, composer as composer_view,
-};
+use ui_view::{AskBody, CardState, FamilyHeader, Reach, RowKind, composer as composer_view};
 
 use super::composer::{COMPOSER_LINES, edge_row, editor_lines};
 use super::layout::{Anchor, Laid};
@@ -44,7 +42,6 @@ impl ChatView {
             // and reading the feed again reads their work.
             self.epoch = state.epoch();
             self.follow();
-            self.focus = None;
             self.page_asked = None;
         }
         let shown = match &mut self.round {
@@ -1363,18 +1360,8 @@ impl ChatView {
         let mut controls = Vec::new();
         // A provider subagent works in its parent's folder, so its changes
         // are the parent's to review: it has no [Diff] of its own.
-        let diff = (!state.native()).then(|| {
-            (
-                diff_spans(
-                    state,
-                    self.comparison,
-                    self.compared_with(state),
-                    diff_hovered,
-                    theme,
-                ),
-                HeaderControl::Diff,
-            )
-        });
+        let diff = (!state.native())
+            .then(|| (diff_spans(state, diff_hovered, theme), HeaderControl::Diff));
         for (spans, control) in diff.into_iter().chain([(
             vec![Span::styled("[Home]", home_style)],
             HeaderControl::Home,
@@ -1440,30 +1427,16 @@ impl ChatView {
     }
 }
 
-/// The row's change totals for `comparison`, as of the last turn end.
-pub(super) fn change_totals(
-    state: &SessionState,
-    comparison: Comparison,
-) -> Option<wire::ChangeTotals> {
-    let git = state.agent().git()?;
-    match comparison {
-        Comparison::Uncommitted => git.uncommitted,
-        Comparison::OnBranch => git.on_branch,
-    }
+/// The totals of the agent's uncommitted changes, as of the last turn end.
+pub(super) fn change_totals(state: &SessionState) -> Option<wire::ChangeTotals> {
+    state.agent().git()?.uncommitted
 }
 
-/// The header's way to the review page, with the change totals of the
-/// comparison shown: "[Diff +42 −7]" for uncommitted changes, "[Diff vs
-/// main +120 −30]" for everything on the branch, a bare "[Diff]" with
-/// nothing to count. Each count wears what it counts, unless hovered, when
-/// the whole control lights as one.
-fn diff_spans(
-    state: &SessionState,
-    comparison: Comparison,
-    against: Option<&str>,
-    hovered: bool,
-    theme: Theme,
-) -> Vec<Span<'static>> {
+/// The header's way to the review page, with the totals of the uncommitted
+/// changes: "[Diff +42 −7]", or a bare "[Diff]" with nothing to count. Each
+/// count wears what it counts, unless hovered, when the whole control lights
+/// as one.
+fn diff_spans(state: &SessionState, hovered: bool, theme: Theme) -> Vec<Span<'static>> {
     let control = if hovered {
         theme.emphasis()
     } else {
@@ -1471,11 +1444,8 @@ fn diff_spans(
     };
     let mut spans = Vec::new();
     let mut words = "[Diff".to_owned();
-    if let Some(base) = against {
-        words.push_str(&format!(" vs {base}"));
-    }
-    if let Some(totals) = change_totals(state, comparison)
-        .filter(|totals| totals.added + totals.removed > 0 || totals.files > 0)
+    if let Some(totals) =
+        change_totals(state).filter(|totals| totals.added + totals.removed > 0 || totals.files > 0)
     {
         let count = |words: String, changed: u64, ink: ratatui::style::Style| {
             let ink = if hovered {

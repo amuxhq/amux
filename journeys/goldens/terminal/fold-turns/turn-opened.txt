@@ -5,8 +5,8 @@
     How does the journal rotate its files?                                                           hh:mm
 
 
-▌   Worked for <t> ⌄
-▌
+    Worked for <t> ⌄
+
     I'll start at the journal crate's entry point.
 
   ▸ Read 1 file, searched once

@@ -1268,7 +1268,7 @@ fn answer_questions(journey: &mut TerminalJourney) -> Proved {
         "the reply, its turn folded",
     )?;
     // Opened, the turn shows the answers among its work.
-    journey.keys(&pane, &["C-a", "o"])?;
+    journey.click(&pane, "Worked for")?;
     journey.wait_terms(&pane, &["Answered 2 of 3 questions"])?;
     journey.frame(&pane, "answered")?;
     // A second ask, replied to instead: Esc points at Reply instead.
@@ -1297,7 +1297,7 @@ fn answer_questions(journey: &mut TerminalJourney) -> Proved {
     )?;
     // Opened, its line holds its place and its work runs below the
     // screen, where the reader goes to read it.
-    journey.keys(&pane, &["C-a", "o"])?;
+    journey.click(&pane, "Worked for")?;
     journey.wait_terms(&pane, &["Replied instead of a question"])?;
     journey.keys(&pane, &["C-End"])?;
     journey.wait_terms(&pane, &[QUESTION_REPLY])?;
@@ -2376,32 +2376,13 @@ const RETENTION: &str = "Check the journal's retention";
 const MIGRATIONS: &str = "Read the store's migrations";
 const FIXTURES: &str = "Look for stale fixtures";
 
-/// Back in the lead's chat with its turn's subagents listed, focusing the
-/// call `back` rows up from the newest: the leader then `o` opens the
-/// group, the leader then `k` walks up its calls.
-fn lead_with_call_focused(
-    journey: &mut TerminalJourney,
-    pane: &str,
-    call: &str,
-    back: usize,
-) -> Result<String, String> {
+/// Back in the lead's chat with its turn's subagents listed, one line each.
+fn lead_with_calls_listed(journey: &mut TerminalJourney, pane: &str) -> Result<String, String> {
     journey.home(pane)?;
     journey.open_chat(pane, "lead")?;
     journey.wait_terms(pane, &["▸ 4 subagents"])?;
-    journey.keys(pane, &["C-a", "o"])?;
-    journey.wait_terms(pane, &["▾ 4 subagents", MIGRATIONS])?;
-    for _ in 0..back {
-        journey.keys(pane, &["C-a", "k"])?;
-    }
-    journey.wait(
-        pane,
-        |frame| {
-            frame
-                .lines()
-                .any(|line| line.starts_with('▌') && line.contains(call))
-        },
-        &format!("{call}'s call focused"),
-    )
+    journey.click(pane, "▸ 4 subagents")?;
+    journey.wait_terms(pane, &["▾ 4 subagents", MIGRATIONS])
 }
 
 /// The provider's own id for the subagent the lead's call `title` started,
@@ -2466,7 +2447,7 @@ fn provider_subagents(journey: &mut TerminalJourney) -> Proved {
         ],
     )?;
     journey.frame(&pane, "grouped")?;
-    journey.keys(&pane, &["C-a", "o"])?;
+    journey.click(&pane, "▸ 4 subagents")?;
     journey.wait_terms(
         &pane,
         &[
@@ -2480,19 +2461,7 @@ fn provider_subagents(journey: &mut TerminalJourney) -> Proved {
     journey.frame(&pane, "group-open")?;
 
     // The finished subagent's own chat: its prompt, steps and answer.
-    for _ in 0..4 {
-        journey.keys(&pane, &["C-a", "k"])?;
-    }
-    journey.wait(
-        &pane,
-        |frame| {
-            frame
-                .lines()
-                .any(|line| line.starts_with('▌') && line.contains(SURVEY))
-        },
-        "the finished call focused",
-    )?;
-    journey.keys(&pane, &["C-a", "Enter"])?;
+    journey.click(&pane, SURVEY)?;
     journey.wait_terms(
         &pane,
         &[
@@ -2524,9 +2493,9 @@ fn provider_subagents(journey: &mut TerminalJourney) -> Proved {
 
     // The asking subagent, reached from its call, which reads waiting on
     // you; its permission is answered in its own chat.
-    lead_with_call_focused(journey, &pane, RETENTION, 2)?;
+    lead_with_calls_listed(journey, &pane)?;
     journey.frame(&pane, "parent-waiting")?;
-    journey.keys(&pane, &["C-a", "Enter"])?;
+    journey.click(&pane, RETENTION)?;
     journey.read_ask(&pane, &["Wants to run", MEASURE, "ctrl+x stop"])?;
     journey.frame(&pane, "subagent-ask")?;
     journey.keys(&pane, &["1"])?;
@@ -2537,8 +2506,8 @@ fn provider_subagents(journey: &mut TerminalJourney) -> Proved {
     )?;
 
     // Another subagent, stopped from its chat once it is at its command.
-    lead_with_call_focused(journey, &pane, MIGRATIONS, 1)?;
-    journey.keys(&pane, &["C-a", "Enter"])?;
+    lead_with_calls_listed(journey, &pane)?;
+    journey.click(&pane, MIGRATIONS)?;
     journey.wait_terms(
         &pane,
         &[
@@ -2571,7 +2540,7 @@ fn provider_subagents(journey: &mut TerminalJourney) -> Proved {
         "the lead's reply, its turn folded",
     )?;
     // Opened, the turn shows the group saying how its subagents ended.
-    journey.keys(&pane, &["C-a", "o"])?;
+    journey.click(&pane, "Worked for")?;
     journey.wait_terms(&pane, &["▸ 4 subagents · 3 done · 1 stopped"])?;
     journey.frame(&pane, "lead-done")?;
 
@@ -2595,7 +2564,7 @@ fn provider_subagents(journey: &mut TerminalJourney) -> Proved {
     let mut proved = lines(&[
         "the lead's earlier turn stayed in view while four subagents worked",
         "the four calls folded into one row reading 1 running, 1 waiting on you and 2 done, and opened to each call's own state",
-        "the leader then Enter on a call opened its subagent's chat, with its own prompt, steps and answer and a composer taking no messages",
+        "a click on a call opened its subagent's chat, with its own prompt, steps and answer and a composer taking no messages",
         "home listed the live subagents under the lead by their titles, counting no job of their own",
         "the asking subagent's call read waiting on you, and its permission answered in its own chat reached Claude once, allowing its command",
         "Stop in another subagent's chat asked first, then reached Claude as a stop of that subagent's task alone, and its group row ended reading 1 stopped",

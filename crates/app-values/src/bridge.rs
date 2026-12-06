@@ -1,7 +1,7 @@
 //! Step outputs, lifecycle events, async act results, and errors crossing the UniFFI bridge.
 
 use ui_state::{AgentKey, DeleteWarning};
-use ui_view::{Overview, ReviewPage};
+use ui_view::{FilePage, Overview, ReviewPage};
 use wire::{BlobRef, ByteKey, Catalogue};
 
 use crate::{
@@ -166,6 +166,7 @@ pub enum ActResult {
     ActOutcome(ActOutcome),
     PageOutcome(PageOutcome),
     Overview(Overview),
+    File(FilePage),
     ReviewOutcome(ReviewOutcome),
     ReviewPage(Option<ReviewPage>),
     BlobRef(BlobRef),

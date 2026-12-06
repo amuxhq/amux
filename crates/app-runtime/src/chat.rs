@@ -9,7 +9,7 @@ use tokio::task::JoinHandle;
 use ui_runtime::{Fleet, InputError, PageError, Session};
 use ui_state::{AgentKey, InputOutcome, InputState, InputWhat, Key, Refusal, SessionState};
 use ui_view::{
-    AskCard, Comparison, Feed, FoldState, FormValue, Overview, QuestionResponse, Row,
+    AskCard, Comparison, Feed, FilePage, FoldState, FormValue, Overview, QuestionResponse, Row,
     SettingChange, SettingsView,
 };
 use wire::{BlobRef, GetChangesResponse, send_input_response};
@@ -343,6 +343,11 @@ impl Chat {
         };
         *self.changed_files.lock().unwrap() = files;
         Ok(self.overview())
+    }
+
+    /// The file `link` names in this chat, read off the agent's host now.
+    pub async fn file(&self, link: &ui_view::FileLink) -> Result<FilePage, client::RpcError> {
+        self.session.file(link).await
     }
 
     /// What the agent offers to change, with the current values marked.

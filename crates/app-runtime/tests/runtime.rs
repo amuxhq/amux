@@ -815,6 +815,18 @@ async fn opening_the_overview_lists_the_changed_files_by_folder() {
         changes.base, None,
         "the uncommitted work has no base branch"
     );
+    // A file the agent names is read off its host, a relative path from the
+    // agent's folder.
+    let link = ui_view::FileLink::whole("notes/plan.md");
+    let page = chat.file(&link).await.unwrap();
+    assert_eq!(page.name, "plan.md");
+    assert!(
+        matches!(&page.body, ui_view::FileBody::Prose { markdown } if markdown.source == "one\ntwo\n"),
+        "{page:?}"
+    );
+    let missing = chat.file(&ui_view::FileLink::whole("notes/none.md")).await;
+    let missing = missing.unwrap_err().to_string();
+    assert!(missing.contains("there is no file at"), "{missing}");
     let on_branch = chat
         .open_overview(Comparison::OnBranch)
         .await

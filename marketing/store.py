@@ -5,9 +5,9 @@
 """Compose the App Store's screenshots from the scene's phone shots.
 
 Seven portrait frames at 1320x2868, the 6.9-inch iPhone's size, which the
-App Store shrinks for every smaller phone. The first three are one panorama:
-search results show them side by side, so they share one stage and one
-flight trail, and read as a single wide picture. Each frame puts the phone's
+App Store shrinks for every smaller phone. All seven are cut from one wide
+stage with one flight trail, so they read as a single picture wherever they
+sit side by side: search results show the first three. Each frame puts the phone's
 real screen in a device outline and lifts the one part that matters out of
 it, larger, so it still reads at the size of a search result.
 
@@ -19,7 +19,6 @@ system's SF Pro, so this runs on a Mac.
 
 from __future__ import annotations
 
-import math
 import sys
 from pathlib import Path
 
@@ -27,6 +26,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from compose import INK, MUTED, ROOT, SHOTS, STAGE, fleet_window, phone, rounded, sans  # noqa: E402
+from ribbon import THERE_AND_BACK, through_frames, trail  # noqa: E402
 
 OUT = Path.home() / ".local/state/amux-marketing" / ROOT.name / "store"
 W, H = 1320, 2868
@@ -36,21 +36,19 @@ PHONE_H = 1900
 PHONE_TOP = 840
 # A lifted part is drawn this much larger than it is inside the phone.
 LIFT = 1.32
-# The logo's colours, for the trail and the glow.
-TRAIL = [(44, 135, 255), (151, 71, 255), (255, 115, 116), (255, 173, 96)]
 SF = "/System/Library/Fonts/SFNS.ttf"
 # The fleet's rows lifted on the first frame: checkout-redesign and the
-# subagents it started, on studio and build.
-FLEET_LIFT = (24, 1060, 1182, 1650)
+# subagent at work for it, on studio and build.
+FLEET_LIFT = (24, 1166, 1182, 1674)
 # The request card, opened from the notification.
 # The two subagents checkout-redesign started, on build in Codex and here
-# in Claude.
-CHAT_LIFT = (36, 1330, 1176, 1530)
+# in Gemini.
+CHAT_LIFT = (36, 1313, 1176, 1582)
 # Frames 4 to 6: the comment on the review page, where the new agent runs,
 # and what a paired machine's page says about the connection.
-REVIEW_LIFT = (0, 960, 1206, 1300)
-NEW_LIFT = (24, 500, 1182, 1010)
-HOST_LIFT = (24, 860, 1182, 1100)
+REVIEW_LIFT = (0, 953, 1206, 1338)
+NEW_LIFT = (24, 512, 1182, 1186)
+HOST_LIFT = (24, 1311, 1182, 1505)
 ASK_LIFT = (37, 1660, 1169, 2485)
 
 
@@ -103,41 +101,7 @@ def ground(width: int, glows: list[tuple[int, int, int, tuple]]) -> Image.Image:
     return canvas
 
 
-def colour_at(t: float) -> tuple[int, int, int]:
-    t = min(max(t, 0.0), 1.0) * (len(TRAIL) - 1)
-    i = min(int(t), len(TRAIL) - 2)
-    f = t - i
-    return tuple(round(a + (b - a) * f) for a, b in zip(TRAIL[i], TRAIL[i + 1]))
-
-
-def trail(canvas: Image.Image, points: list[tuple[float, float]], width: float) -> None:
-    """The logo's flight trail: a ribbon through `points` (a Catmull-Rom
-    curve), swelling in the middle and tapering at both ends, coloured
-    along its length from the logo's blue to its amber, over a soft glow."""
-    path = []
-    for i in range(len(points) - 1):
-        p0 = points[max(i - 1, 0)]
-        p1, p2 = points[i], points[i + 1]
-        p3 = points[min(i + 2, len(points) - 1)]
-        for s in range(60):
-            t = s / 60
-            path.append(tuple(
-                0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (-a + 3 * b - 3 * c + d) * t ** 3)
-                for a, b, c, d in zip(p0, p1, p2, p3)))
-    path.append(points[-1])
-    layer = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
-    draw = ImageDraw.Draw(layer)
-    for i, (x, y) in enumerate(path):
-        t = i / (len(path) - 1)
-        r = width / 2 * (0.25 + 0.75 * math.sin(math.pi * t))
-        draw.ellipse([x - r, y - r, x + r, y + r], fill=colour_at(t) + (255,))
-    glow = layer.filter(ImageFilter.GaussianBlur(70))
-    glow.putalpha(glow.getchannel("A").point(lambda a: a * 3 // 5))
-    canvas.alpha_composite(glow)
-    canvas.alpha_composite(layer)
-
-
-def headline(canvas: Image.Image, centre: int, lines: list[str], sub: str | list[str] | None) -> None:
+def headline(canvas: Image.Image, lines: list[str], sub: str | list[str] | None) -> None:
     draw = ImageDraw.Draw(canvas)
     # One size for every frame, so the set reads as one voice; a headline
     # is written short enough to fit it.
@@ -146,10 +110,10 @@ def headline(canvas: Image.Image, centre: int, lines: list[str], sub: str | list
         assert draw.textlength(line, font=font) <= W - 140, f"too long for a frame: {line!r}"
     y = 330
     for line in lines:
-        draw.text((centre, y), line, font=font, fill=INK, anchor="ms")
+        draw.text((W // 2, y), line, font=font, fill=INK, anchor="ms")
         y += 122
     for i, words in enumerate([sub] if isinstance(sub, str) else sub or []):
-        draw.text((centre, y + 14 + i * 64), words, font=sans(52, 470), fill=MUTED, anchor="ms")
+        draw.text((W // 2, y + 14 + i * 64), words, font=sans(52, 470), fill=MUTED, anchor="ms")
 
 
 def lock_screen(size: tuple[int, int], status: Image.Image) -> Image.Image:
@@ -192,14 +156,13 @@ def lock_screen(size: tuple[int, int], status: Image.Image) -> Image.Image:
     return screen
 
 
-def held(canvas: Image.Image, frame: int, screen: Image.Image, lift: tuple[int, int, int, int] | None = None,
+def held(canvas: Image.Image, screen: Image.Image, lift: tuple[int, int, int, int] | None = None,
          lift_from: Image.Image | None = None, radius: int = 54, nudge: tuple[int, int] = (0, 0),
          larger: float = LIFT) -> None:
-    """The phone showing `screen`, centred on frame number `frame`, and the
-    part of `lift_from` (the same screen unless another is named) at `lift`
+    """The phone showing `screen`, centred on the frame, and the part of `lift_from` (the same screen unless another is named) at `lift`
     grown out of where it sits on the phone, kept inside the frame."""
     framed, scale = device(screen)
-    x = frame * W + (W - framed.width) // 2
+    x = (W - framed.width) // 2
     lay(canvas, framed, (x, PHONE_TOP))
     if lift is None:
         return
@@ -209,56 +172,31 @@ def held(canvas: Image.Image, frame: int, screen: Image.Image, lift: tuple[int, 
     cx = x + (40 + (lift[0] + lift[2]) / 2) * scale
     cy = PHONE_TOP + (40 + (lift[1] + lift[3]) / 2) * scale
     left = round(cx - part.width / 2) + nudge[0]
-    left = min(max(left, frame * W + 48), (frame + 1) * W - 48 - part.width)
+    left = min(max(left, 48), W - 48 - part.width)
     lay(canvas, part, (left, round(cy - part.height / 2) + nudge[1]))
 
 
-def panorama(shots: Path) -> list[Image.Image]:
-    canvas = ground(3 * W, [
-        (300, 2300, 700, (44, 135, 255, 70)),
-        (W + 700, 1500, 800, (151, 71, 255, 60)),
-        (2 * W + 900, 900, 800, (255, 115, 116, 55)),
+def stages() -> list[Image.Image]:
+    """The seven frames' grounds: one wide stage under one trail, cut up."""
+    blue, violet, coral = (44, 135, 255), (151, 71, 255), (255, 115, 116)
+    canvas = ground(7 * W, [
+        (300, 2300, 700, blue + (70,)),
+        (W + 700, 1500, 800, violet + (60,)),
+        (2 * W + 900, 900, 800, coral + (55,)),
+        (3 * W + 900, 1500, 800, coral + (45,)),
+        (4 * W + 700, 1900, 800, violet + (50,)),
+        (5 * W + 600, 1500, 800, violet + (55,)),
+        (6 * W + 700, 1700, 900, blue + (60,)),
     ])
-    trail(canvas, [(-120, 2500), (500, 1900), (1320, 1650), (2100, 2150), (2700, 1500), (3400, 900), (4100, 500)], 74)
-
-    fleet = shot(shots, "fleet")
-    ask = shot(shots, "ask")
-    chat = shot(shots, "chat")
-
-    # 1: every agent on every machine.
-    held(canvas, 0, fleet, FLEET_LIFT, lift_from=fleet, radius=44)
-    headline(canvas, W // 2, ["Every agent.", "Every machine."], "Claude Code and Codex, in your pocket.")
-    # 2: never leave an agent waiting, from the lock screen to the request.
-    held(canvas, 1, lock_screen(fleet.size, fleet), ASK_LIFT, lift_from=ask, nudge=(0, 150))
-    headline(canvas, W + W // 2, ["Never leave an", "agent waiting."], None)
-    # 3: Claude and Codex, working together.
-    # Two short rows: lifted further than the others, so they read at the
-    # size of a search result.
-    held(canvas, 2, chat, CHAT_LIFT, radius=36, larger=1.5)
-    headline(canvas, 2 * W + W // 2, ["Claude and Codex,", "working together."], None)
-
-    return [canvas.crop((i * W, 0, (i + 1) * W, H)).convert("RGB") for i in range(3)]
+    trail(canvas, through_frames(W, H), 74, THERE_AND_BACK, body=3)
+    return [canvas.crop((i * W, 0, (i + 1) * W, H)) for i in range(7)]
 
 
-def single(screen: Image.Image, lines: list[str], sub: str | None, glow: tuple, path: list,
-           lift: tuple[int, int, int, int] | None = None, radius: int = 54,
-           nudge: tuple[int, int] = (0, 0)) -> Image.Image:
-    """One frame of its own: the panorama's stage, a stretch of the trail,
-    the headline and the phone."""
-    canvas = ground(W, [glow])
-    trail(canvas, path, 64)
-    held(canvas, 0, screen, lift, radius=radius, nudge=nudge)
-    headline(canvas, W // 2, lines, sub)
-    return canvas.convert("RGB")
-
-
-def install(shots: Path) -> Image.Image:
+def install(canvas: Image.Image, shots: Path) -> None:
     """The last frame: amux runs on your computer, and the phone is its
     client. The terminal app's fleet behind the phone's, and the one line
     that installs it."""
-    canvas = ground(W, [(W // 2, 1700, 900, (44, 135, 255, 60))])
-    trail(canvas, [(-200, 2000), (500, 1500), (1500, 1100)], 64)
-    headline(canvas, W // 2, ["Free. Works with", "amux on your Mac", "or Linux machine."], None)
+    headline(canvas, ["Set up with", "one command."], "Free to start. Runs on Mac and Linux.")
     draw = ImageDraw.Draw(canvas)
     command = "curl -fsSL https://amux.sh/install | sh"
     mono = ImageFont.truetype(str(ROOT / "crates/shot/assets/JetBrainsMono-Regular.ttf"), 40)
@@ -275,31 +213,38 @@ def install(shots: Path) -> Image.Image:
     framed, _ = device(shot(shots, "fleet"))
     framed = framed.resize((framed.width * 3 // 4, framed.height * 3 // 4), Image.LANCZOS)
     lay(canvas, framed, (W - framed.width - 70, 1300))
-    return canvas.convert("RGB")
 
 
 def main(arguments: list[str]) -> int:
     shots = Path(arguments[0]) if arguments else SHOTS
     OUT.mkdir(parents=True, exist_ok=True)
-    frames = panorama(shots)
-    frames.append(single(shot(shots, "review"), ["Review the diff.", "Comment on the line."], None,
-                         (W // 2, 1600, 800, (44, 135, 255, 60)), [(-200, 1300), (600, 1700), (1500, 1400)],
-                         REVIEW_LIFT, radius=36))
-    frames.append(single(shot(shots, "new"), ["Start an agent", "anywhere."], None,
-                         (W // 2, 1500, 800, (151, 71, 255, 55)), [(-200, 2200), (700, 1800), (1500, 2100)],
-                         NEW_LIFT, radius=36))
-    frames.append(single(shot(shots, "host"), ["Private by design."],
-                         ["Your code stays on your machines.", "End-to-end encrypted."],
-                         (W // 2, 1500, 800, (255, 115, 116, 45)), [(-200, 1000), (800, 1500), (1500, 1300)],
-                         HOST_LIFT, radius=36))
-    frames.append(install(shots))
+    frames = stages()
+    fleet, ask, chat = (shot(shots, name) for name in ("fleet", "ask", "chat"))
+    # 1: every agent on every machine.
+    held(frames[0], fleet, FLEET_LIFT, radius=44)
+    headline(frames[0], ["Every agent.", "Every machine."], "Claude, Codex and Gemini, in your pocket.")
+    # 2: never leave an agent waiting, from the lock screen to the request.
+    held(frames[1], lock_screen(fleet.size, fleet), ASK_LIFT, lift_from=ask, nudge=(0, 150))
+    headline(frames[1], ["Never leave an", "agent waiting."], None)
+    # 3: Claude and Codex, working together. Two short rows: lifted further
+    # than the others, so they read at the size of a search result.
+    held(frames[2], chat, CHAT_LIFT, radius=36, larger=1.5)
+    headline(frames[2], ["One team: Claude,", "Codex and Gemini."], None)
+    held(frames[3], shot(shots, "review"), REVIEW_LIFT, radius=36)
+    headline(frames[3], ["Spot the bug.", "Send it back."], ["Comment on any line.", "Your agent takes it from there."])
+    held(frames[4], shot(shots, "new"), NEW_LIFT, radius=36)
+    headline(frames[4], ["Away from your desk?", "Start anyway."], "Any machine, any folder, any model.")
+    held(frames[5], shot(shots, "host"), HOST_LIFT, radius=36)
+    headline(frames[5], ["We can’t read", "your code."], ["End-to-end encrypted between", "your phone and your machines."])
+    install(frames[6], shots)
+    frames = [frame.convert("RGB") for frame in frames]
     for i, frame in enumerate(frames, 1):
         frame.save(OUT / f"{i}.png", optimize=True)
         print(f"store: {OUT / f'{i}.png'}")
-    strip = Image.new("RGB", (3 * W + 2 * 60, H), (255, 255, 255))
+    strip = Image.new("RGB", (7 * W + 6 * 60, H), (255, 255, 255))
     for i, frame in enumerate(frames):
         strip.paste(frame, (i * (W + 60), 0))
-    strip.resize((strip.width // 4, strip.height // 4), Image.LANCZOS).save(OUT / "panorama-preview.png")
+    strip.resize((strip.width // 4, strip.height // 4), Image.LANCZOS).save(OUT / "preview.png")
     return 0
 
 

@@ -9,9 +9,9 @@ the App Store set (`marketing/store.py`):
 
 - Seven portrait phone screenshots (`1.png` .. `7.png`) at 1260x2240 (exact 9:16
   aspect ratio, 24-bit RGB PNG with no alpha, well within Play's 320-3840 px and
-  2:1 ratio limits and above the 1080 px featuring bar). Frames 1-3 share one
-  continuous dark stage and glowing flight trail as a 3-panel panorama.
-- `panorama-preview.png` and `rest-preview.png` contact sheets for review.
+  2:1 ratio limits and above the 1080 px featuring bar), all cut from one dark
+  stage with one flight trail.
+- `preview.png`, the seven side by side, to look them over.
 - `feature-graphic.png` at 1024x500 (24-bit RGB PNG, no alpha).
 - `app-icon-512.png` at 512x512 (32-bit PNG, vector mark at 80% on black).
 
@@ -20,17 +20,15 @@ the App Store set (`marketing/store.py`):
 
 from __future__ import annotations
 
-from io import BytesIO
 import json
-import math
 import sys
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
-import resvg_py
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from compose import INK, MUTED, ROOT, SHOTS, STAGE, fleet_window, mark, rounded, sans  # noqa: E402
+from ribbon import THERE_AND_BACK, through_frames, trail  # noqa: E402
 
 OUT = Path.home() / ".local/state/amux-marketing" / ROOT.name / "play-store"
 # Exact 9:16 portrait (2240 / 1260 = 16 / 9 = 1.778 <= 2.0), matching Play's
@@ -42,17 +40,16 @@ PHONE_TOP = 670
 BEZEL = 34
 OUTER_RADIUS = 136
 LIFT = 1.30
-TRAIL = [(44, 135, 255), (151, 71, 255), (255, 115, 116), (255, 173, 96)]
 
 # Calibrated lift boxes in Pixel 9 pixels (1080x2424) matching the Compose
 # element bounds from `android-store-elements.json`.
 DEFAULT_LIFTS: dict[str, tuple[int, int, int, int]] = {
-    "fleet": (20, 715, 1060, 1095),
+    "fleet": (20, 832, 1060, 1288),
     "ask": (32, 1606, 1048, 2335),
-    "chat": (24, 1148, 1056, 1334),
-    "review": (0, 868, 1080, 1184),
-    "new": (36, 428, 1044, 976),
-    "host": (42, 696, 1038, 916),
+    "chat": (24, 1162, 1056, 1398),
+    "review": (0, 876, 1080, 1178),
+    "new": (36, 428, 1044, 1094),
+    "host": (42, 934, 1038, 1154),
 }
 
 
@@ -144,83 +141,17 @@ def ground(width: int, height: int, glows: list[tuple[int, int, int, tuple]]) ->
     return canvas
 
 
-def trail(canvas: Image.Image, points: list[tuple[float, float]], width: float) -> None:
-    """Render the tapered amux flight trail as an analytically anti-aliased SVG
-    ribbon via resvg so its edges stay crisp with zero stair-stepping."""
-    path: list[tuple[float, float]] = []
-    steps_per_seg = 120
-    for i in range(len(points) - 1):
-        p0 = points[max(i - 1, 0)]
-        p1, p2 = points[i], points[i + 1]
-        p3 = points[min(i + 2, len(points) - 1)]
-        for s in range(steps_per_seg):
-            t = s / steps_per_seg
-            path.append(tuple(
-                0.5 * (
-                    2 * b
-                    + (-a + c) * t
-                    + (2 * a - 5 * b + 4 * c - d) * t * t
-                    + (-a + 3 * b - 3 * c + d) * t ** 3
-                )
-                for a, b, c, d in zip(p0, p1, p2, p3)
-            ))
-    path.append(points[-1])
-
-    # Parameterise by cumulative arc length so the taper and gradient stay even.
-    lengths = [0.0]
-    for (x0, y0), (x1, y1) in zip(path, path[1:]):
-        lengths.append(lengths[-1] + math.hypot(x1 - x0, y1 - y0))
-    total = max(lengths[-1], 1.0)
-
-    left_edge: list[tuple[float, float]] = []
-    right_edge: list[tuple[float, float]] = []
-    n = len(path)
-    for i, (x, y) in enumerate(path):
-        x_prev, y_prev = path[max(i - 1, 0)]
-        x_next, y_next = path[min(i + 1, n - 1)]
-        dx, dy = x_next - x_prev, y_next - y_prev
-        mag = math.hypot(dx, dy) or 1.0
-        nx, ny = -dy / mag, dx / mag
-        t = lengths[i] / total
-        r = width / 2.0 * (0.25 + 0.75 * math.sin(math.pi * t))
-        left_edge.append((x + nx * r, y + ny * r))
-        right_edge.append((x - nx * r, y - ny * r))
-
-    outline = left_edge + list(reversed(right_edge))
-    d = "M " + " L ".join(f"{x:.2f} {y:.2f}" for x, y in outline) + " Z"
-    x_start, y_start = path[0]
-    x_end, y_end = path[-1]
-    stops = "\n".join(
-        f'<stop offset="{idx * 100 / (len(TRAIL) - 1):.2f}%" stop-color="#{r:02x}{g:02x}{b:02x}"/>'
-        for idx, (r, g, b) in enumerate(TRAIL)
-    )
-    cw, ch = canvas.size
-    svg = (
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{cw}" height="{ch}" viewBox="0 0 {cw} {ch}">'
-        f'<defs><linearGradient id="g" gradientUnits="userSpaceOnUse" '
-        f'x1="{x_start:.2f}" y1="{y_start:.2f}" x2="{x_end:.2f}" y2="{y_end:.2f}">'
-        f'{stops}</linearGradient></defs>'
-        f'<path d="{d}" fill="url(#g)"/>'
-        f'</svg>'
-    )
-    layer = Image.open(BytesIO(resvg_py.svg_to_bytes(svg_string=svg, width=cw, height=ch))).convert("RGBA")
-    glow = layer.filter(ImageFilter.GaussianBlur(max(18, round(width))))
-    glow.putalpha(glow.getchannel("A").point(lambda a: a * 3 // 5))
-    canvas.alpha_composite(glow)
-    canvas.alpha_composite(layer)
-
-
-def headline(canvas: Image.Image, centre: int, lines: list[str], sub: str | list[str] | None) -> None:
+def headline(canvas: Image.Image, lines: list[str], sub: str | list[str] | None) -> None:
     draw = ImageDraw.Draw(canvas)
     font = sans(100, 640)
     for line in lines:
         assert draw.textlength(line, font=font) <= W - 120, f"too long for a frame: {line!r}"
     y = 260
     for line in lines:
-        draw.text((centre, y), line, font=font, fill=INK, anchor="ms")
+        draw.text((W // 2, y), line, font=font, fill=INK, anchor="ms")
         y += 112
     for i, words in enumerate([sub] if isinstance(sub, str) else sub or []):
-        draw.text((centre, y + 12 + i * 58), words, font=sans(46, 470), fill=MUTED, anchor="ms")
+        draw.text((W // 2, y + 12 + i * 58), words, font=sans(46, 470), fill=MUTED, anchor="ms")
 
 
 def android_lock_screen(size: tuple[int, int], status: Image.Image) -> Image.Image:
@@ -279,7 +210,6 @@ def android_lock_screen(size: tuple[int, int], status: Image.Image) -> Image.Ima
 
 def held(
     canvas: Image.Image,
-    frame: int,
     screen: Image.Image,
     lift: tuple[int, int, int, int] | None = None,
     lift_from: Image.Image | None = None,
@@ -288,7 +218,7 @@ def held(
     larger: float = LIFT,
 ) -> None:
     framed, scale = device(screen)
-    x = frame * W + (W - framed.width) // 2
+    x = (W - framed.width) // 2
     lay(canvas, framed, (x, PHONE_TOP))
     if lift is None:
         return
@@ -296,7 +226,7 @@ def held(
     cx = x + (BEZEL + (lift[0] + lift[2]) / 2) * scale
     cy = PHONE_TOP + (BEZEL + (lift[1] + lift[3]) / 2) * scale
     left = round(cx - part.width / 2) + nudge[0]
-    left = min(max(left, frame * W + 44), (frame + 1) * W - 44 - part.width)
+    left = min(max(left, 44), W - 44 - part.width)
     top = round(cy - part.height / 2) + nudge[1]
     top = min(max(top, PHONE_TOP - 80), H - 36 - part.height)
     lay(canvas, part, (left, top))
@@ -313,56 +243,24 @@ def load_lifts(shots: Path) -> dict[str, tuple[int, int, int, int]]:
     return lifts
 
 
-def panorama(shots: Path, lifts: dict[str, tuple[int, int, int, int]]) -> list[Image.Image]:
-    canvas = ground(3 * W, H, [
-        (280, 1800, 620, (44, 135, 255, 70)),
-        (W + 640, 1180, 720, (151, 71, 255, 60)),
-        (2 * W + 860, 760, 720, (255, 115, 116, 55)),
+def stages() -> list[Image.Image]:
+    """The seven frames' grounds: one wide stage under one trail, cut up."""
+    blue, violet, coral = (44, 135, 255), (151, 71, 255), (255, 115, 116)
+    canvas = ground(7 * W, H, [
+        (280, 1800, 620, blue + (70,)),
+        (W + 640, 1180, 720, violet + (60,)),
+        (2 * W + 860, 760, 720, coral + (55,)),
+        (3 * W + 860, 1180, 720, coral + (45,)),
+        (4 * W + 640, 1480, 720, violet + (50,)),
+        (5 * W + 560, 1180, 720, violet + (55,)),
+        (6 * W + 640, 1340, 800, blue + (60,)),
     ])
-    trail(
-        canvas,
-        [(-120, 1960), (480, 1480), (1260, 1280), (2000, 1680), (2580, 1180), (3240, 720), (3920, 400)],
-        64,
-    )
-
-    fleet = shot(shots, "fleet")
-    ask = shot(shots, "ask")
-    chat = shot(shots, "chat")
-
-    held(canvas, 0, fleet, lifts["fleet"], lift_from=fleet, radius=40)
-    headline(canvas, W // 2, ["Every agent.", "Every machine."], "Claude Code and Codex, in your pocket.")
-
-    held(canvas, 1, android_lock_screen(fleet.size, fleet), lifts["ask"], lift_from=ask, radius=56, nudge=(0, 24), larger=1.24)
-    headline(canvas, W + W // 2, ["Never leave an", "agent waiting."], None)
-
-    held(canvas, 2, chat, lifts["chat"], radius=34, larger=1.42)
-    headline(canvas, 2 * W + W // 2, ["Claude and Codex,", "working together."], None)
-
-    return [canvas.crop((i * W, 0, (i + 1) * W, H)).convert("RGB") for i in range(3)]
+    trail(canvas, through_frames(W, H), 64, THERE_AND_BACK, body=3)
+    return [canvas.crop((i * W, 0, (i + 1) * W, H)) for i in range(7)]
 
 
-def single(
-    screen: Image.Image,
-    lines: list[str],
-    sub: str | list[str] | None,
-    glow: tuple,
-    path: list,
-    lift: tuple[int, int, int, int] | None = None,
-    radius: int = 44,
-    nudge: tuple[int, int] = (0, 0),
-    larger: float = LIFT,
-) -> Image.Image:
-    canvas = ground(W, H, [glow])
-    trail(canvas, path, 56)
-    held(canvas, 0, screen, lift, radius=radius, nudge=nudge, larger=larger)
-    headline(canvas, W // 2, lines, sub)
-    return canvas.convert("RGB")
-
-
-def install(shots: Path) -> Image.Image:
-    canvas = ground(W, H, [(W // 2, 1340, 800, (44, 135, 255, 60))])
-    trail(canvas, [(-180, 1580), (480, 1180), (1440, 860)], 56)
-    headline(canvas, W // 2, ["Free. Works with", "amux on your Mac", "or Linux machine."], None)
+def install(canvas: Image.Image, shots: Path) -> None:
+    headline(canvas, ["Set up with", "one command."], "Free to start. Runs on Mac and Linux.")
 
     draw = ImageDraw.Draw(canvas)
     command = "curl -fsSL https://amux.sh/install | sh"
@@ -387,7 +285,6 @@ def install(shots: Path) -> Image.Image:
 
     framed, _ = device(shot(shots, "fleet"), height=1160)
     lay(canvas, framed, (W - framed.width - 64, 1020))
-    return canvas.convert("RGB")
 
 
 def feature_graphic(shots: Path) -> Image.Image:
@@ -430,52 +327,34 @@ def main(arguments: list[str]) -> int:
     OUT.mkdir(parents=True, exist_ok=True)
     lifts = load_lifts(shots)
 
-    frames = panorama(shots, lifts)
-    frames.append(single(
-        shot(shots, "review"),
-        ["Review the diff.", "Comment on the line."],
-        None,
-        (W // 2, 1280, 720, (44, 135, 255, 60)),
-        [(-180, 1020), (580, 1340), (1440, 1100)],
-        lifts["review"],
-        radius=34,
-    ))
-    frames.append(single(
-        shot(shots, "new"),
-        ["Start an agent", "anywhere."],
-        None,
-        (W // 2, 1200, 720, (151, 71, 255, 55)),
-        [(-180, 1720), (660, 1400), (1440, 1660)],
-        lifts["new"],
-        radius=34,
-    ))
-    frames.append(single(
-        shot(shots, "host"),
-        ["Private by design."],
-        ["Your code stays on your machines.", "End-to-end encrypted."],
-        (W // 2, 1200, 720, (255, 115, 116, 45)),
-        [(-180, 820), (740, 1200), (1440, 1040)],
-        lifts["host"],
-        radius=34,
-    ))
-    frames.append(install(shots))
+    frames = stages()
+    fleet, ask, chat = (shot(shots, name) for name in ("fleet", "ask", "chat"))
+    held(frames[0], fleet, lifts["fleet"], radius=40)
+    headline(frames[0], ["Every agent.", "Every machine."], "Claude, Codex and Gemini, in your pocket.")
+    held(frames[1], android_lock_screen(fleet.size, fleet), lifts["ask"], lift_from=ask, radius=56,
+         nudge=(0, 24), larger=1.24)
+    headline(frames[1], ["Never leave an", "agent waiting."], None)
+    held(frames[2], chat, lifts["chat"], radius=34, larger=1.42)
+    headline(frames[2], ["One team: Claude,", "Codex and Gemini."], None)
+    held(frames[3], shot(shots, "review"), lifts["review"], radius=34)
+    headline(frames[3], ["Spot the bug.", "Send it back."], ["Comment on any line.", "Your agent takes it from there."])
+    held(frames[4], shot(shots, "new"), lifts["new"], radius=34)
+    headline(frames[4], ["Away from your desk?", "Start anyway."], "Any machine, any folder, any model.")
+    held(frames[5], shot(shots, "host"), lifts["host"], radius=34)
+    headline(frames[5], ["We can’t read", "your code."], ["End-to-end encrypted between", "your phone and your machines."])
+    install(frames[6], shots)
+    frames = [frame.convert("RGB") for frame in frames]
 
     for i, frame in enumerate(frames, 1):
         out = OUT / f"{i}.png"
         frame.save(out, optimize=True)
         print(f"play-store: {out} {frame.width}x{frame.height}")
 
-    # Review contact sheets (matching iOS store.py).
     gap = 48
-    pano = Image.new("RGB", (3 * W + 2 * gap, H), (255, 255, 255))
-    for i in range(3):
-        pano.paste(frames[i], (i * (W + gap), 0))
-    pano.resize((pano.width // 4, pano.height // 4), Image.LANCZOS).save(OUT / "panorama-preview.png")
-
-    rest = Image.new("RGB", (4 * W + 3 * gap, H), (255, 255, 255))
-    for i in range(4):
-        rest.paste(frames[3 + i], (i * (W + gap), 0))
-    rest.resize((rest.width // 4, rest.height // 4), Image.LANCZOS).save(OUT / "rest-preview.png")
+    strip = Image.new("RGB", (7 * W + 6 * gap, H), (255, 255, 255))
+    for i, frame in enumerate(frames):
+        strip.paste(frame, (i * (W + gap), 0))
+    strip.resize((strip.width // 4, strip.height // 4), Image.LANCZOS).save(OUT / "preview.png")
 
     fg = feature_graphic(shots)
     fg.save(OUT / "feature-graphic.png", optimize=True)

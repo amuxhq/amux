@@ -661,6 +661,18 @@ highest `android-v<version>-b<build>` tag (or `--build N`) to a Play track:
 `stable` (`production`, the default), `preview` (`beta`), `closed` (`alpha`),
 `internal` (`internal`), or any custom closed-testing track via `--track NAME`.
 
+The listing's pictures belong to the app and not to a version, so they go up
+at any time:
+
+```sh
+just play-store                       # compose the frames and the feature graphic (marketing/README.md)
+just android screenshots --dry-run    # check them and say what would change
+just android screenshots              # replace the en-US listing's, and send them for Google's review
+```
+
+The frames and the feature graphic are replaced in one edit, so a run that
+fails partway leaves the listing as it was. Its words and icon are left alone.
+
 ### One-time Android operator setup
 
 None of these credentials are ever committed. Keep the upload keystore backed

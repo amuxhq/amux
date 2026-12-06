@@ -35,6 +35,7 @@
     <string name="new_agent_permission_label">Permission</string>
     <string name="new_agent_mode_label">Mode</string>
     <string name="new_agent_unnamed_value">…</string>
+    <string name="new_agent_own_mode">Agent’s default</string>
     <string name="new_agent_worktree_title">New worktree</string>
     <string name="new_agent_worktree_detail">A worktree of its own, made from the directory’s repository</string>
     <string name="new_agent_name_placeholder">Optional</string>

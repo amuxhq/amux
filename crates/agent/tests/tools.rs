@@ -739,6 +739,11 @@ async fn the_server_says_at_initialize_what_each_tool_is_for() {
             "{name} is not said: {instructions}"
         );
     }
+    let folder = mcp.cwd.display();
+    assert!(
+        instructions.contains(&format!("relative to {folder}, where you started")),
+        "{instructions}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

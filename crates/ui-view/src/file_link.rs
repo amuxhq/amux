@@ -336,6 +336,7 @@ mod tests {
     fn a_links_target_is_a_file_unless_it_is_an_address() {
         for (target, path, line) in [
             ("README.md", "README.md", None),
+            ("/app/src/calc.py:2", "/app/src/calc.py", Some(2)),
             ("docs/My%20notes.md#L4", "docs/My notes.md", Some(4)),
             ("docs/WIRE.md#changes", "docs/WIRE.md", None),
             ("file:///tmp/a.txt", "/tmp/a.txt", None),

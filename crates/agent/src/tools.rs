@@ -82,8 +82,8 @@ const PROTOCOL_VERSION: &str = "2025-06-18";
 ///
 /// Claude defers a tool server's tools behind its tool search, so a model
 /// knows a deferred tool by its name alone until it searches. Four are
-/// always loaded: an agent that never loads attach_file writes a path in
-/// prose, which no phone can open, and starting, messaging and finding
+/// always loaded: an agent that never loads attach_file names a picture
+/// or a document where it should show it, and starting, messaging and finding
 /// agents is what the server is for. stop_subagent is wanted only after a
 /// start, when the agent already has the tools; set_working_on has the
 /// provider's own title to fall back on; list_hosts is named in
@@ -164,9 +164,9 @@ message_agent from you starts it again.";
 const STATUS: &str = "Set what you are working on, so people and other agents can find the \
 right collaborator. Until you set it, the fleet shows your conversation's title. Null clears \
 it.";
-const ATTACH: &str = "Attach a file from this host to your reply, so every viewer, the phone \
-included, can open it: a path written in prose cannot be opened there. Returns an amux \
-attachment element; put that element in your reply exactly as returned.";
+const ATTACH: &str = "Attach a file from this host to your reply, to show it there: a picture, \
+a document, or a file that may be gone or changed later. To point at a file in the code, write \
+its path instead. Returns an amux attachment element; put that element in your reply exactly as returned.";
 
 /// What the server tells the model at initialize. Claude defers some MCP
 /// tools behind its tool search, naming them only, but always shows a
@@ -179,6 +179,17 @@ agent, or reply to one that messaged you (message_agent); stop a subagent (stop_
 list the agents in the fleet (list_agents) and the hosts they run on with what each offers \
 (list_hosts); set what you are working on (set_working_on); and attach a file to your reply \
 (attach_file).";
+
+/// How a person gets to open the files the agent names: their client reads a
+/// relative path from the folder the agent started in, whatever folder its
+/// shell is in when it writes one.
+fn paths_rule(folder: &str) -> String {
+    format!(
+        "The person reading can open the files you mention. Write each as `path` or \
+         `path:line` in backticks: relative to {folder}, where you started, or absolute for a \
+         file anywhere else, such as another worktree."
+    )
+}
 
 /// What the answer to a start tells the parent to do next: a subagent's
 /// report arrives as a new message, so a parent that polls only burns its
@@ -297,7 +308,7 @@ impl Server {
                         .unwrap_or(PROTOCOL_VERSION),
                     "capabilities": { "tools": { "listChanged": false } },
                     "serverInfo": { "name": interpret::AMUX_TOOL_SERVER, "version": crate::VERSION },
-                    "instructions": INSTRUCTIONS,
+                    "instructions": format!("{INSTRUCTIONS}\n\n{}", paths_rule(&self.folder)),
                 }),
             ),
             "ping" => rpc_result(id, json!({})),

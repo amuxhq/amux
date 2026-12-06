@@ -773,6 +773,11 @@ impl Net {
                     .filter(|program| offered_from_config(program, &declared)),
             );
         }
+        if own.decl.no_acp {
+            launch
+                .agents
+                .retain(|program| program.id != providers::FAKE_ACP_AGENT);
+        }
         if own.decl.provider == Provider::Real {
             // A real host's `acp` command has no real agent behind it, so
             // it offers the machine's own in the fake one's place.

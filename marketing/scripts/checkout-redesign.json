@@ -71,9 +71,9 @@
           "I'll split this up. Code",
           "x on **build** writes th",
           "e payment tests while I ",
-          "rework the page, and a s",
-          "ubagent rewrites the err",
-          "or copy."
+          "rework the page, and Gem",
+          "ini rewrites the error c",
+          "opy."
         ]
       }
     },
@@ -103,7 +103,7 @@
         "name": "mcp__amux__start_subagent",
         "class": "consequential",
         "input": {
-          "agent": "claude",
+          "agent": "antigravity",
           "name": "copy-pass",
           "task": "Rewrite the checkout error messages in web/src/checkout/messages.ts: short, specific, and say what to do next."
         },

@@ -1,7 +1,7 @@
 {
   "chunk_ms": 25,
   "edit_files": true,
-  "model": "claude-opus-5-5",
+  "model": "gemini-4-neon",
   "steps": [
     {
       "pause": {
@@ -9,25 +9,31 @@
       }
     },
     {
-      "tool": {
-        "name": "Read",
-        "class": "exploration",
+      "call": {
+        "kind": "read",
+        "title": "Read invoices.md",
         "input": {
-          "file_path": "docs/api/invoices.md"
+          "path": "docs/api/invoices.md"
         },
+        "locations": [
+          "docs/api/invoices.md"
+        ],
         "outcome": {
           "output": ""
         }
       }
     },
     {
-      "tool": {
-        "name": "Edit",
-        "class": "consequential",
-        "input": {
-          "file_path": "docs/api/invoices.md",
-          "old_string": "## GET /invoices/:id\n\nReturns one invoice.\n",
-          "new_string": "## GET /invoices/:id\n\nReturns one invoice with its line items and payment status.\n\n## POST /invoices/:id/checkout\n\nPays an invoice. Send `saved_card_id` to charge one of the client's saved\ncards, or `card_token` for a new card.\n\n| Error | Meaning |\n|---|---|\n| `card_declined` | The bank declined the card |\n| `authentication_required` | The bank needs the payer to confirm |\n"
+      "call": {
+        "kind": "edit",
+        "title": "Edit invoices.md",
+        "locations": [
+          "docs/api/invoices.md"
+        ],
+        "diff": {
+          "path": "docs/api/invoices.md",
+          "old_text": "# Invoices\n\n## GET /invoices/:id\n\nReturns one invoice.\n",
+          "new_text": "# Invoices\n\n## GET /invoices/:id\n\nReturns one invoice with its line items and payment status.\n\n## POST /invoices/:id/checkout\n\nPays an invoice. Send `saved_card_id` to charge one of the client's saved\ncards, or `card_token` for a new card.\n\n| Error | Meaning |\n|---|---|\n| `card_declined` | The bank declined the card |\n| `authentication_required` | The bank needs the payer to confirm |\n"
         },
         "outcome": {
           "output": ""
@@ -49,18 +55,19 @@
   ],
   "models": [
     {
-      "value": "claude-opus-5-5",
-      "display_name": "Opus 5.5",
-      "description": "Most capable",
+      "value": "gemini-4-neon",
+      "display_name": "Gemini 4 Neon",
+      "description": "",
       "efforts": [
         "low",
         "medium",
         "high",
-        "xhigh",
-        "max"
+        "xhigh"
       ],
       "default_effort": "high"
     }
   ],
-  "turn_ms": 95000
+  "acp": {
+    "name": "Antigravity"
+  }
 }

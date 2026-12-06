@@ -29,7 +29,7 @@ the device the agent runs on.
 amux restarts itself to apply the switch, a few seconds later; your agents
 keep running. Your phone has no switch of its own: it reviews agents on any
 device that has reviews on. Where an agent's device doesn't, its review
-says reviews aren't offered there, and the agent's overview still lists the
+says reviews aren't offered there, and the agent's page still lists the
 files it changed.
 
 As with every experiment, how reviews work may change in any release. If you
@@ -46,8 +46,9 @@ From the agent's chat:
 - **Mac:** open the tool window with the button at the far right of the title
   bar (⌥⌘I); **Review** is its first tab. The review chip in the message box
   opens it too.
-- **iPhone:** tap the changes count at the top of the chat, **Review
-  changes** in the overview, or the review chip in the message box.
+- **iPhone and Android:** tap the changes count at the top of the chat,
+  **Review changes** on the agent's page (**Agent Info**), or the review
+  chip in the message box.
 
 The review shows everything on the agent's branch since it left its base
 branch, committed or not, new files included. For an agent working on the

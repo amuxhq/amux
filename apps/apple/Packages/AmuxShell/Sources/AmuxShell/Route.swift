@@ -35,6 +35,9 @@ public enum Route: Hashable, Sendable {
     case conversation(AgentKey)
     /// The changes one agent has made, opened from its conversation.
     case changes(AgentKey)
+    /// A file on one agent's computer, opened from where the agent named
+    /// it or from another file.
+    case file(AgentKey, FileLink)
     case host(HostId)
     /// The agents the person has closed, behind the row at the foot of
     /// the list.
@@ -49,7 +52,7 @@ public enum Route: Hashable, Sendable {
     /// its tab with it, so the tab bar always agrees with what is on screen.
     public var tab: Tab {
         switch self {
-        case .conversation, .changes, .closed: .agents
+        case .conversation, .changes, .file, .closed: .agents
         case .host: .hosts
         case .paywall(let from): from
         }
@@ -61,6 +64,7 @@ public enum Route: Hashable, Sendable {
         switch self {
         case .conversation: "conversation"
         case .changes: "changes"
+        case .file: "file"
         case .host: "host"
         case .closed: "settled"
         case .paywall: "paywall"

@@ -268,6 +268,20 @@ final class StillChat: ChatSurface {
     /// The agent's review page a story shows, and the chip its drafts put
     /// in the composer.
     var page: StillReviewPage?
+    /// The files a story's host has, by the path a link names.
+    var hostFiles: [String: FilePage] = [:]
+    private(set) var file: OpenFile?
+    func open(file link: FileLink) {
+        let files = hostFiles
+        file = OpenFile(link) { link in
+            guard var page = files[link.path] else { return .failed("there is no file at \(link.path)") }
+            page.line = link.line
+            page.lastLine = link.lastLine
+            return .page(page)
+        }
+    }
+    func closeFile() { file = nil }
+
     var reviewPage: (any ReviewPageSurface)? { page }
     func openReviewPage() {}
     func closeReviewPage() {}

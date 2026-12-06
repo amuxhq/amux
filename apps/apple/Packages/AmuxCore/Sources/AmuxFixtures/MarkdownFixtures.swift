@@ -37,12 +37,20 @@ public enum MarkdownFixtures {
         let strikethrough: Bool
         let code: Bool
         let link: String?
+        let file: FileLinkDTO?
 
         func intoValue() -> InlineRun {
             InlineRun(
                 text: text, strong: strong, emphasis: emphasis,
-                strikethrough: strikethrough, code: code, link: link)
+                strikethrough: strikethrough, code: code, link: link,
+                file: file.map { FileLink(path: $0.path, line: $0.line, lastLine: $0.last_line) })
         }
+    }
+
+    private struct FileLinkDTO: Decodable {
+        let path: String
+        let line: UInt32?
+        let last_line: UInt32?
     }
 
     private struct ProseItemDTO: Decodable {

@@ -388,6 +388,14 @@ private final class FakeChat: ChatSource, @unchecked Sendable {
         reviewOpen = nil
     }
 
+    var fileAnswer: Result<FilePage, RuntimeFailure> = .failure(RuntimeFailure("there is no file there"))
+    private(set) var filesRead: [FileLink] = []
+
+    func readFile(_ link: FileLink) async -> Result<FilePage, RuntimeFailure> {
+        filesRead.append(link)
+        return fileAnswer
+    }
+
     func openOverview(_ comparison: Comparison) async -> Result<Overview, RuntimeFailure> {
         listings.append(comparison)
         var overview = facts ?? Overview(tasks: nil, jobs: [], failedServers: [], usageNearLimit: nil, changes: nil)

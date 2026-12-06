@@ -115,6 +115,7 @@ private final class Silent: ChatSource {
         .failure(RuntimeFailure("silent"))
     }
     func blob(_ hash: [UInt8]) -> Data? { nil }
+    func readFile(_ link: FileLink) async -> Result<FilePage, RuntimeFailure> { .failure(RuntimeFailure("no")) }
     func openOverview(_ comparison: Comparison) async -> Result<Overview, RuntimeFailure> {
         .failure(RuntimeFailure("silent"))
     }

@@ -3,26 +3,29 @@ import SwiftUI
 
 /// A tab in the tool column's strip.
 struct ToolTabItem {
+    let tool: Tool
     let symbol: String
     let title: String
     /// Counts the tab carries beside its name: a review's +n −n.
     let counts: ChangeTotals?
+    /// Closes the tool; nil where the tab has no close button.
+    let close: (@MainActor () -> Void)?
 }
 
 /// The tool column's tabs on the title row above it, then whatever goes at
 /// the strip's end. Tabs share the strip evenly up to their widest. There is
-/// no + to open another tool until there is another tool: Review opens from
-/// the tools toggle.
+/// no + to open another tool: Review opens from the tools toggle and a file
+/// from where the agent named it.
 struct ToolStrip<End: View>: View {
     let tabs: [ToolTabItem]
     let selected: Int
-    let close: @MainActor () -> Void
+    let select: @MainActor (Tool) -> Void
     @ViewBuilder let end: End
 
     var body: some View {
         HStack(spacing: 4) {
             ForEach(Array(tabs.enumerated()), id: \.offset) { index, tab in
-                ToolTab(item: tab, selected: index == selected, close: close)
+                ToolTab(item: tab, selected: index == selected) { select(tab.tool) }
                     .frame(maxWidth: 220)
             }
             Spacer(minLength: 4)
@@ -38,7 +41,7 @@ struct ToolStrip<End: View>: View {
 struct ToolTab: View {
     let item: ToolTabItem
     let selected: Bool
-    var close: @MainActor () -> Void = {}
+    var select: @MainActor () -> Void = {}
     @State private var hovering = false
 
     var body: some View {
@@ -53,15 +56,17 @@ struct ToolTab: View {
                 ChangeCounts(changes: counts).font(.ui(.meta))
             }
             Spacer(minLength: 0)
-            Button(action: close) {
-                Icon("x", size: 12, optical: false)
-                    .foregroundStyle(Palette.textSecondary)
-                    .frame(width: 18, height: 18)
-                    .contentShape(Rectangle())
+            if let close = item.close {
+                Button(action: close) {
+                    Icon("x", size: 12, optical: false)
+                        .foregroundStyle(Palette.textSecondary)
+                        .frame(width: 18, height: 18)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(HoverButtonStyle())
+                .opacity(selected || hovering ? 1 : 0)
+                .help("Close tab")
             }
-            .buttonStyle(HoverButtonStyle())
-            .opacity(selected || hovering ? 1 : 0)
-            .help("Close tab")
         }
         .padding(.leading, 10)
         .padding(.trailing, 5)
@@ -75,9 +80,9 @@ struct ToolTab: View {
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .accessibilityElement(children: .combine)
-        // Only its close button acts: with one tool there is nothing to
-        // switch to.
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .onTapGesture(perform: select)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction(.default, select)
     }
 }
 

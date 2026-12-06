@@ -128,6 +128,25 @@ private final class MenuClosure: NSObject {
     @objc func run() { action() }
 }
 
+/// A view a file link in the text below it opens through: the chat's feed,
+/// and the File tab.
+@MainActor
+protocol MacFileOpening: AnyObject {
+    func open(file: FileLink)
+}
+
+extension NSView {
+    /// The nearest view above this one that opens files.
+    var fileOpening: (any MacFileOpening)? {
+        var view = superview
+        while let current = view {
+            if let opening = current as? any MacFileOpening { return opening }
+            view = current.superview
+        }
+        return nil
+    }
+}
+
 /// Lightweight TextKit 1 `NSTextView` sized directly via `NSLayoutManager.usedRect`
 /// with zero SwiftUI hosting and link clicking via `NSWorkspace`.
 @MainActor
@@ -307,7 +326,9 @@ final class MacSelectableTextView: NSTextView {
     }
 
     override func clicked(onLink link: Any, at charIndex: Int) {
-        if let url = link as? URL {
+        if let url = link as? URL, let file = FileLink(url: url) {
+            fileOpening?.open(file: file)
+        } else if let url = link as? URL {
             NSWorkspace.shared.open(url)
         } else if let str = link as? String, let url = OpenableLink(string: str)?.url {
             NSWorkspace.shared.open(url)
@@ -1827,6 +1848,8 @@ private struct MacGridLineSpec {
     var verb = ""
     var subject = ""
     var proseSubject = false
+    /// The file the subject names, which a click on it opens.
+    var file: FileLink?
     var meta = ""
     var metaAttributed: NSAttributedString?
     var change: (UInt32, UInt32)?
@@ -1864,6 +1887,8 @@ private final class MacGridLineView: NSView {
     private var liveTask: Task<Void, Never>?
     private var spec: MacGridLineSpec?
     private var cachedHeaderWidth: CGFloat = 0
+    /// Where the subject is along the header, before any of it is cut.
+    private var subjectSpan: ClosedRange<CGFloat> = 0...0
     private var hovering = false
     private var tracking: NSTrackingArea?
 
@@ -2104,15 +2129,20 @@ private final class MacGridLineView: NSView {
             liveTask = nil
         }
 
-        setAccessibilityElement(spec.opens)
-        if spec.opens {
+        setAccessibilityElement(spec.opens || spec.file != nil)
+        if spec.opens || spec.file != nil {
             setAccessibilityRole(.button)
             setAccessibilityLabel(headerLabel.attributedStringValue.string)
         }
+        setAccessibilityCustomActions(spec.opens && spec.file != nil
+            ? [NSAccessibilityCustomAction(name: "Open File") { [weak self] in self?.openFile() ?? false }]
+            : nil)
+        window?.invalidateCursorRects(for: self)
     }
 
     private func buildHeaderAttributed(_ spec: MacGridLineSpec) {
         let out = NSMutableAttributedString()
+        subjectSpan = 0...0
         func gap() {
             if out.length > 0 {
                 out.append(NSAttributedString(string: "  ", attributes: [.font: MacFeedTypography.proseFont]))
@@ -2126,10 +2156,17 @@ private final class MacGridLineView: NSView {
         }
         if !spec.subject.isEmpty {
             gap()
-            out.append(NSAttributedString(string: spec.subject, attributes: [
+            var attributes: [NSAttributedString.Key: Any] = [
                 .font: spec.proseSubject ? MacFeedTypography.proseFont : MacFeedTypography.calloutMono,
                 .foregroundColor: spec.live != nil ? Palette.nsText : Palette.nsTextSecondary,
-            ]))
+            ]
+            if spec.file != nil {
+                attributes[.underlineStyle] = NSUnderlineStyle([.single, .patternDot]).rawValue
+                attributes[.underlineColor] = Palette.nsTextTertiary
+            }
+            let start = out.size().width
+            out.append(NSAttributedString(string: spec.subject, attributes: attributes))
+            subjectSpan = start...max(start, out.size().width)
         }
         if let change = spec.change {
             gap()
@@ -2305,9 +2342,29 @@ private final class MacGridLineView: NSView {
         updateChevron()
     }
 
+    /// The file's name on the header line, where a click opens it. A header
+    /// cut at its head has slid left by what was cut.
+    var fileRect: CGRect? {
+        guard spec?.file != nil, !headerLabel.isHidden else { return nil }
+        let cut = min(0, headerLabel.frame.width - cachedHeaderWidth)
+        let left = max(0, subjectSpan.lowerBound + cut)
+        let right = min(headerLabel.frame.width, subjectSpan.upperBound + cut)
+        guard right > left else { return nil }
+        return CGRect(x: headerLabel.frame.minX + left, y: 0, width: right - left, height: headerLabel.frame.height)
+    }
+
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        if let fileRect { addCursorRect(fileRect, cursor: .pointingHand) }
+    }
+
     override func mouseUp(with event: NSEvent) {
-        guard let spec, spec.opens else { return }
         let pt = convert(event.locationInWindow, from: nil)
+        if let file = spec?.file, fileRect?.contains(pt) == true {
+            fileOpening?.open(file: file)
+            return
+        }
+        guard let spec, spec.opens else { return }
         // Let clicks inside selectable detail/tail text views select text instead of toggling.
         if let well = detailWell, well.frame.contains(pt), detailTextView != nil { return }
         if let well = tailWell, well.frame.contains(pt) { return }
@@ -2315,8 +2372,18 @@ private final class MacGridLineView: NSView {
     }
 
     override func accessibilityPerformPress() -> Bool {
-        guard let spec, spec.opens else { return false }
-        spec.toggle?()
+        guard let spec else { return false }
+        if spec.opens {
+            spec.toggle?()
+            return true
+        }
+        return openFile()
+    }
+
+    @discardableResult
+    private func openFile() -> Bool {
+        guard let file = spec?.file, let opening = fileOpening else { return false }
+        opening.open(file: file)
         return true
     }
 }
@@ -2632,7 +2699,8 @@ final class MacGridCell: MacFeedCell {
                     specs.append(MacGridLineSpec(
                         glyph: glyph(state, words.glyph), accented: accented(state), failed: state == .failed,
                         rail: index == files.count - 1 ? rail : RailJoin(continues: true),
-                        verb: words.verb, subject: file.path, meta: index == 0 ? tail : "",
+                        verb: words.verb, subject: file.path,
+                        file: state == .succeeded ? fileRowLink(file: file) : nil, meta: index == 0 ? tail : "",
                         change: words.change, headTruncation: true, quote: index == 0 ? denial : nil,
                         live: index == 0 ? live : nil))
                 }
@@ -2665,6 +2733,7 @@ final class MacGridCell: MacFeedCell {
             specs.append(MacGridLineSpec(
                 glyph: glyph(state, verb.symbol), accented: accented(state), failed: state == .failed,
                 rail: rail, verb: ChatWords.explore(verb), subject: subject,
+                file: exploredFile(verb: verb, subject: subject),
                 meta: ChatWords.meta([ChatWords.state(state, decided: row.decision != nil) ?? ""], row, note: false),
                 headTruncation: true, quote: denial, detail: expanded && !result.isEmpty ? result : nil,
                 live: live, opens: !result.isEmpty, open: expanded, toggle: toggle))

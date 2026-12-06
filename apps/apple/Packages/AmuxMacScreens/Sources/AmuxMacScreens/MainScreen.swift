@@ -297,7 +297,7 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
             toggleSidebar: { binding.wrappedValue.toggleSidebar(shown: shown) })
     }
 
-    private var inspecting: Bool { content.showsChanges(place) }
+    private var inspecting: Bool { content.showsTools(place) }
 
     private func exists(_ agent: AgentKey) -> Bool { content.row(agent) != nil }
 
@@ -341,13 +341,13 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
             if inspecting {
                 Rectangle().fill(Palette.line).frame(width: 1, height: 16)
                 ToolStrip(
-                    tabs: [ToolTabItem(symbol: "file-diff", title: "Review", counts: nil)],
-                    selected: 0, close: { place.changes = false }
+                    tabs: toolTabs, selected: toolTabs.firstIndex { $0.tool == shownTool } ?? 0,
+                    select: { if $0 == .review { place.showReview() } else { place.tool = $0 } }
                 ) {
                     toolToggle
                 }
                 .frame(width: layout.inspector - 1)
-            } else if ownAgent != nil {
+            } else {
                 toolToggle
             }
         }
@@ -360,13 +360,36 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
         // frame under it, which drags the window.
     }
 
+    private var shownTool: Tool {
+        place.shownTool(native: ownAgent == nil, file: content.opened?.file != nil)
+    }
+
+    /// The tools the open agent has: its review, unless it has no folder to
+    /// review, and the file opened from its chat. While both stand, the
+    /// review's tab has no close of its own: the tools toggle shuts both.
+    private var toolTabs: [ToolTabItem] {
+        let file = content.opened?.file
+        var tabs: [ToolTabItem] = []
+        if ownAgent != nil {
+            let close: @MainActor () -> Void = { place.changes = false }
+            tabs.append(ToolTabItem(
+                tool: .review, symbol: "file-diff", title: "Review", counts: nil, close: file == nil ? close : nil))
+        }
+        if let file {
+            tabs.append(ToolTabItem(
+                tool: .file, symbol: "file-text", title: file, counts: nil,
+                close: { content.opened?.actions.closeFile() }))
+        }
+        return tabs
+    }
+
     /// The room the window's buttons, the sidebar toggle and history take.
     private static var leftCluster: CGFloat { Metrics.windowButtons + 3 * 28 + 2 * 6 + 8 }
 
     /// Shows or hides the tool window; while it is hidden, the open agent's
     /// change counts ride on it, so what the window would show is in view.
     @ViewBuilder private var toolToggle: some View {
-        if ownAgent != nil {
+        if ownAgent != nil || content.opened?.file != nil {
             Button {
                 place.changes.toggle()
             } label: {
@@ -735,9 +758,16 @@ public struct AgentCommandItems: View {
 }
 
 extension MainContent {
-    /// Whether the window shows the changes pane at `place`: the open
-    /// agent's own folder, which a provider subagent does not have.
-    @MainActor public func showsChanges(_ place: Place) -> Bool {
-        place.showsChanges(native: place.agent.flatMap { row($0) }?.native == true)
+    /// Whether the window shows the tools at `place`: the changes in the
+    /// open agent's own folder, which a provider subagent does not have, or
+    /// a file opened from its chat.
+    @MainActor public func showsTools(_ place: Place) -> Bool {
+        place.showsTools(native: native(place), file: opened?.file != nil)
     }
+
+    @MainActor public func shownTool(_ place: Place) -> Tool {
+        place.shownTool(native: native(place), file: opened?.file != nil)
+    }
+
+    @MainActor private func native(_ place: Place) -> Bool { place.agent.flatMap { row($0) }?.native == true }
 }

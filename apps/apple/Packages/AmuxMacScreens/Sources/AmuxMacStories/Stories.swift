@@ -1488,6 +1488,39 @@ public enum Stories {
         return runs
     }
 
+    // MARK: - A file
+
+    /// The chat with the file its step changed open on the line it changed.
+    @MainActor private static func readingAFile() -> StillChat {
+        let chat = StillChat(
+            rows: conversationRows, work: [1: conversationWork], openTurns: [1], frame: frame(flaky.card, .idle),
+            changes: ChangeTotals(files: 1, added: 3, removed: 2), settings: claude)
+        let path = "crates/relay/tests/reconnect.rs"
+        let text = """
+            use std::time::Duration;
+
+            use relay::{Link, Relay};
+
+            /// A dropped link comes back within the backoff's first step, so a
+            /// person who closed their laptop finds their agents where they were.
+            #[tokio::test(start_paused = true)]
+            async fn a_dropped_link_reconnects() {
+                let relay = Relay::start().await;
+                let mut link = Link::dial(relay.address()).await.unwrap();
+                relay.drop_links().await;
+                tokio::time::advance(Duration::from_secs(1)).await;
+                link.until_open().await;
+                assert_eq!(relay.links().await, 1);
+            }
+
+            """
+        chat.hostFiles[path] = FilePage(
+            path: home("/src/amux/\(path)"), name: "reconnect.rs", size: UInt64(text.utf8.count), cut: false,
+            body: .text(text: text))
+        chat.open(file: FileLink(path: path, line: 12))
+        return chat
+    }
+
     // MARK: - Settings
 
     private static let pinnedFolders = [home("/src/amux"), home("/src/website")]
@@ -1539,6 +1572,15 @@ public enum Stories {
             ReviewRoundSheet(
                 round: 1, text: sentText, page: sentRound, read: { sentRound }, openReview: {}, close: {})
         },
+        Story("file.page") {
+            MainStory(
+                MainContent(profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac),
+                place: {
+                    var place = Place(agent: flaky.card.agent)
+                    place.showFile()
+                    return place
+                }(), chat: readingAFile())
+        },
         Story("settings.machine", window: .settings) {
             SettingsScreen(
                 state: .ready(machineSettings), account: SettingsAccount(profile: signedIn),
@@ -1580,13 +1622,23 @@ private struct MainStory: View {
         var opened = content
         if place.surface == .agents, place.agent != nil {
             opened.opened = OpenAgentBar(
-                branch: chat?.frame?.git?.branch, changes: chat?.changes, family: family, actions: actions)
+                branch: chat?.frame?.git?.branch, changes: chat?.changes, family: family, file: chat?.file?.name,
+                actions: actions)
         }
         return opened
     }
 
     private var actions: AgentActions {
-        AgentActions(openChanges: { place.changes = true })
+        AgentActions(
+            openChanges: { place.showReview() },
+            openFile: { link in
+                chat?.open(file: link)
+                place.showFile()
+            },
+            closeFile: {
+                chat?.closeFile()
+                place.closedFile()
+            })
     }
 
     let content: MainContent
@@ -1619,8 +1671,12 @@ private struct MainStory: View {
                 EmptyCentre(surface: place.surface)
             }
         } inspector: {
-            if let chat, content.showsChanges(place) {
-                ChangesPane(chat: chat)
+            if let chat, opened.showsTools(place) {
+                if opened.shownTool(place) == .file, let file = chat.file {
+                    FilePane(file: file, open: actions.openFile, here: .init(edit: { _ in }, reveal: { _ in }))
+                } else {
+                    ChangesPane(chat: chat)
+                }
             }
         }
     }

@@ -67,4 +67,11 @@ public enum RegisteredLeaves: String, CaseIterable, Sendable {
     /// claims a touch only at the edge: the right edge brings the agent's
     /// page in and the left edge takes it away while the feed still scrolls.
     case edgeSwipe
+    /// Built on an argument rather than a measurement: a file of megabytes
+    /// has to open at a line far down it, with words that can be selected
+    /// and searched across lines. SwiftUI selects text only within one
+    /// `Text`, and a lazy stack of them has to guess the height of every
+    /// wrapped line above the one it opens on. The leaf is one text view
+    /// that lays out what it shows and draws its own line numbers.
+    case fileLines
 }

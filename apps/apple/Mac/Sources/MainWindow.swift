@@ -23,7 +23,7 @@ struct AppWindow: View {
                 MainScreen(content: main, place: $model.place, actions: actions) {
                     detail
                 } inspector: {
-                    changes
+                    tools
                 }
                 .onChange(of: model.stores?.newAgent.created) { _, created in
                     if let created, model.starting != nil { model.started(created) }
@@ -88,9 +88,16 @@ struct AppWindow: View {
         .id(id)
     }
 
-    @ViewBuilder private var changes: some View {
-        if let chat = model.chat, model.changesShown {
-            ChangesPane(chat: chat)
+    @ViewBuilder private var tools: some View {
+        if let chat = model.chat, let agent = model.place.agent, model.toolsShown {
+            if model.shownTool == .file, let file = chat.file {
+                FilePane(
+                    file: file, open: agentActions(agent).openFile,
+                    here: model.isLocal(agent)
+                        ? .init(edit: { model.openInEditor($0) }, reveal: { model.reveal($0) }) : nil)
+            } else {
+                ChangesPane(chat: chat)
+            }
         }
     }
 
@@ -100,8 +107,16 @@ struct AppWindow: View {
         // A provider subagent has no folder, so no changes pane to open:
         // the choice would only carry over to the next agent opened.
         return AgentActions(
-            openChanges: { if model.row(agent)?.native != true { model.place.changes = true } },
-            openAgent: { model.openChat($0) })
+            openChanges: { if model.row(agent)?.native != true { model.place.showReview() } },
+            openAgent: { model.openChat($0) },
+            openFile: { link in
+                model.chat?.open(file: link)
+                model.place.showFile()
+            },
+            closeFile: {
+                model.chat?.closeFile()
+                model.place.closedFile()
+            })
     }
 
     /// A host on the hosts surface, this Mac among them.
@@ -137,7 +152,7 @@ struct AppWindow: View {
         guard model.place.surface == .agents, let agent = model.place.agent else { return nil }
         return OpenAgentBar(
             branch: model.chat?.frame?.git?.branch, changes: model.chat?.changes, family: model.family(agent),
-            actions: agentActions(agent))
+            file: model.chat?.file?.name, actions: agentActions(agent))
     }
 
     private var actions: MainActions {

@@ -43,6 +43,8 @@ public struct CodeHighlighting: Sendable, Equatable {
         /// each coloured apart from the others. The answer has a line for
         /// each of the hunks' lines, hunk after hunk.
         case patch(path: String, hunks: [PatchHunk])
+        /// A whole file, coloured as the file at `path` reads.
+        case file(path: String, text: String)
     }
 
     /// How long to wait before asking again for an unsettled answer: under

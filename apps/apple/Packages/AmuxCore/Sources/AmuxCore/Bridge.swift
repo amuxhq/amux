@@ -63,6 +63,10 @@ extension Bridge {
         AmuxCore.highlightPatch(path: path, hunks: hunks)
     }
 
+    public static func highlightFile(path: String, text: String) -> HighlightedCode {
+        AmuxCore.highlightFile(path: path, text: text)
+    }
+
     public static func pastesAsAttachment(_ pasted: String) -> Bool {
         AmuxCore.pastesAsAttachment(pasted: pasted)
     }
@@ -115,6 +119,8 @@ extension CodeHighlighting {
             Bridge.highlightBlock(code: code, info: info, streaming: streaming)
         case .patch(let path, let hunks):
             Bridge.highlightPatch(path: path, hunks: hunks)
+        case .file(let path, let text):
+            Bridge.highlightFile(path: path, text: text)
         }
     }
 }

@@ -142,6 +142,15 @@ public protocol ChatSurface: AnyObject {
     var comparisons: [Comparison] { get }
     func compare(_ comparison: Comparison)
 
+    // MARK: A file the agent named
+
+    /// The file open in the tool window's File tab, kept while the person
+    /// looks at other chats; nil when none is.
+    var file: OpenFile? { get }
+    /// Opens a file in the File tab, in place of any open there.
+    func open(file: FileLink)
+    func closeFile()
+
     // MARK: The agent's review
 
     /// The agent's review page, read and written at the agent's host, while

@@ -57,7 +57,7 @@ struct ComponentExample: Identifiable {
 /// row kind, every ask card, the composer's states and the chat's own.
 @MainActor
 enum ComponentCatalog {
-    static let examples: [ComponentExample] = rows + asks + composer + chat + overview + review + newAgent + fleet + hosts + pairing + settings + report
+    static let examples: [ComponentExample] = rows + asks + composer + chat + overview + review + file + newAgent + fleet + hosts + pairing + settings + report
 
     static func example(id: String) -> ComponentExample? {
         examples.first { $0.id == id }
@@ -924,6 +924,42 @@ extension ComponentCatalog {
             }
         }
     }
+}
+
+extension ComponentCatalog {
+    // MARK: - A file
+
+    /// A file the agent named, pushed over its chat.
+    private static func file(_ id: String, _ link: FileLink, _ answer: OpenFile.Answer) -> ComponentExample {
+        ComponentExample(id: "file.\(id)", family: .chat, canvas: CGSize(width: 390, height: 844)) {
+            Pushed { FileScreen(file: OpenFile(link) { _ in answer }) { _ in } }
+        }
+    }
+
+    fileprivate static let file: [ComponentExample] = {
+        let code = (1...60).map { n in
+            n % 9 == 0 ? "" : "    let step_\(n) = dial(address, Duration::from_millis(\(n * 50))).await?; // attempt \(n)"
+        }.joined(separator: "\n")
+        func page(_ path: String, _ body: FileBody, line: UInt32? = nil, last: UInt32? = nil, size: UInt64 = 4_096)
+            -> OpenFile.Answer
+        {
+            .page(FilePage(
+                path: path, name: (path as NSString).lastPathComponent, size: size, cut: false, line: line,
+                lastLine: last, body: body))
+        }
+        return [
+            file(
+                "code", FileLink(path: "src/dial.rs", line: 30, lastLine: 32),
+                page("/Users/sam/src/amux/crates/relay/src/dial.rs", .text(text: code), line: 30, last: 32)),
+            file(
+                "prose", FileLink(path: "docs/plan.md"),
+                page("/Users/sam/src/amux/docs/plan.md", .prose(markdown: Markdown(words: "Retry with a cap.")))),
+            file(
+                "other", FileLink(path: "target/amux.zip"),
+                page("/Users/sam/src/amux/target/amux.zip", .other, size: 18_400_000)),
+            file("missing", FileLink(path: "src/gone.rs"), .failed("there is no file at /Users/sam/src/amux/src/gone.rs")),
+        ]
+    }()
 }
 
 extension ComponentCatalog {

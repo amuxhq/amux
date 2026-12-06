@@ -132,6 +132,12 @@ thread. A chat is a `ChatModel` over an open `Chat`:
   drafts with it. The daemon forgets a deleted agent's draft, wherever it
   was deleted, and nothing typed into its chat while the page leaves is
   kept.
+- A file the agent named is a link inside the app only: the run carries a
+  private `amux-open-file` address that `NativeText` writes and
+  `OpenableLink` refuses, so an agent cannot write one itself. A tap pushes
+  `Route.file` over the chat, or over a file that links to it, and the page
+  reads the file through the chat when it opens and when asked; nothing is
+  kept. Ask cards link no files, since a tap there picks an answer.
 - An attachment is checked against the stated limit, 64 MB of content
   (`wire::ATTACHMENT_SIZE_LIMIT`, which the phone asks the library for),
   before anything is read or uploaded, and one over it is refused in words
@@ -901,7 +907,8 @@ package may contain UIKit. A leaf is one file under `Leaves/`, wrapped in one
 representable, named there and justified by a written measurement or
 argument; `feature-lint.sh` refuses UIKit anywhere else. A name with no file
 behind it is a candidate: the question was asked and answered without a
-leaf. There are five names and four leaves.
+leaf. Every name but
+`tokenTextField` is a leaf.
 
 | Name | Status | Why |
 | --- | --- | --- |
@@ -910,6 +917,7 @@ leaf. There are five names and four leaves.
 | `diffSelection` | Leaf, `Leaves/DiffSelection.swift` | SwiftUI's hold-then-drag on the review's lines kept a swipe that began on a line from scrolling the page |
 | `menuButton` | Leaf, `Leaves/MenuButton.swift` | SwiftUI's `Menu` does not pass its name or identifier to the button VoiceOver reaches |
 | `workingMotion` | Leaf, `Leaves/WorkingMotion.swift` | The activity line's rule and the working marks, animated by SwiftUI, kept a phone's main thread about 16% busy with nothing arriving and froze while it was busy |
+| `fileLines` | Leaf, `Leaves/FileLines.swift` | A file of megabytes opens at a line far down it, with words selected and searched across lines. SwiftUI selects only within one `Text`, and a lazy stack guesses the height of every wrapped line above. Argued, not measured |
 
 A leaf costs a file outside the platform-neutral package, a representable to
 wrap it, a second layout system to keep in step with the design tokens, and a

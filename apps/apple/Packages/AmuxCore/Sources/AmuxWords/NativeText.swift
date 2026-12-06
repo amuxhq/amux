@@ -190,6 +190,11 @@ public enum NativeProseSegment: Equatable {
 /// syntax-highlighted code blocks.
 public enum NativeText {
     /// Builds an `NSMutableAttributedString` for inline markdown runs.
+    ///
+    /// A file the agent named carries its ``FileLink/url`` and a dotted
+    /// underline, in the ink of the words around it: prose names many, and a
+    /// page of coloured links is hard to read. `files` is false where a tap
+    /// means something else, such as picking an answer.
     public static func inline(
         _ runs: [InlineRun],
         font: NativeFont,
@@ -198,7 +203,8 @@ public enum NativeText {
         boldItalicFont: NativeFont? = nil,
         ink: NativeColor,
         theme: NativeProseTheme,
-        paragraphStyle: NSParagraphStyle
+        paragraphStyle: NSParagraphStyle,
+        files: Bool = true
     ) -> NSMutableAttributedString {
         if runs.isEmpty {
             return NSMutableAttributedString()
@@ -209,7 +215,7 @@ public enum NativeText {
             .paragraphStyle: paragraphStyle,
         ]
         if runs.count == 1, let only = runs.first,
-            !only.strong, !only.emphasis, !only.strikethrough, !only.code, only.link == nil
+            !only.strong, !only.emphasis, !only.strikethrough, !only.code, only.link == nil, only.file == nil
         {
             return NSMutableAttributedString(string: only.text, attributes: baseAttrs)
         }
@@ -243,6 +249,11 @@ public enum NativeText {
                 if let linkColor = theme.linkColor {
                     attrs[.foregroundColor] = linkColor
                 }
+            }
+            if files, let url = run.file?.url {
+                attrs[.link] = url
+                attrs[.underlineStyle] = NSUnderlineStyle([.single, .patternDot]).rawValue
+                attrs[.underlineColor] = theme.tertiaryInk
             }
             result.append(NSAttributedString(string: run.text, attributes: attrs))
         }
@@ -474,10 +485,12 @@ public enum NativeText {
         font: NativeFont,
         baseInk: NativeColor,
         lineSpacing: CGFloat,
+        paragraphStyle: NSParagraphStyle? = nil,
         colour: (TokenKind) -> NativeColor?
     ) -> NSAttributedString {
-        let style = NSMutableParagraphStyle()
-        style.lineSpacing = lineSpacing
+        let spaced = NSMutableParagraphStyle()
+        spaced.lineSpacing = lineSpacing
+        let style = paragraphStyle ?? spaced
         let baseAttrs: [NSAttributedString.Key: Any] = [
             .font: font,
             .foregroundColor: baseInk,

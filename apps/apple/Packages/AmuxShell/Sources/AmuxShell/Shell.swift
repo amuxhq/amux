@@ -380,6 +380,8 @@ public struct Shell: View {
             ChatPage(agent: agent, router: router, stores: stores)
         case .changes(let agent):
             ChangesPage(agent: agent, router: router, stores: stores)
+        case .file(let agent, let link):
+            FilePageHost(agent: agent, link: link, router: router, stores: stores)
         case .paywall(let from):
             PaywallPage(from: from, router: router, model: paywall, actions: actions)
         case .closed:
@@ -439,6 +441,30 @@ private struct ChangesPage: View {
             session = model.openReviewPage()
         }
         .onDisappear { if session != nil { chat?.closeReviewPage() } }
+    }
+}
+
+/// A file on an agent's computer, pushed over its chat or over the file
+/// that named it. It is read through the chat, which stays open under it.
+private struct FilePageHost: View {
+    let agent: AgentKey
+    let link: FileLink
+    let router: Router
+    let stores: StoreBundle
+    @State private var file: OpenFile?
+
+    var body: some View {
+        Group {
+            if let file {
+                FileScreen(file: file) { router.open(.file(agent, $0)) }
+            } else {
+                PagePlaceholder(.waiting(String(localized: "Reading the file")), identifier: "file")
+            }
+        }
+        .task {
+            guard file == nil, let model = try? stores.chat(agent) else { return }
+            file = model.file(link)
+        }
     }
 }
 
@@ -599,6 +625,7 @@ private struct ChatPage: View {
             }
         case .copyAddress: copy(subject.address)
         case .open(let other): router.open(.conversation(other))
+        case .openFile(let link): router.open(.file(agent, link))
         case .review: router.open(.changes(agent))
         case .dictate:
             if let model { speech.toggle(model) }

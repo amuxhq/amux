@@ -197,7 +197,7 @@ fun PageGrip(reveal: PageReveal, widthPx: Float, modifier: Modifier = Modifier) 
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            Canvas(Modifier.size(5.dp, 12.dp)) {
+            Canvas(Modifier.size(3.5.dp, 9.dp)) {
                 val path = Path().apply {
                     moveTo(size.width, 0f)
                     lineTo(0f, size.height / 2)
@@ -206,7 +206,7 @@ fun PageGrip(reveal: PageReveal, widthPx: Float, modifier: Modifier = Modifier) 
                 drawPath(
                     path,
                     chevron,
-                    style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    style = Stroke(width = 1.75.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
                 )
             }
         }

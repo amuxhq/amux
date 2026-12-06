@@ -59,6 +59,7 @@ operator can read, removed when the tool is done
 | `googleplay/store-password` | Its store password | `just android release` |
 | `googleplay/key-password` | Its key password | `just android release` |
 | `googleplay/service-account` | The Google Play service account's JSON key | `just android` |
+| `firebase/android-config` | Firebase's `google-services.json` for the Android app, used when the checkout has none | `just android release` |
 | `chromewebstore/service-account` | The Chrome Web Store service account's JSON key | `just browser` |
 | `amuxcloud-qa/<address>` | A QA account's password ([CLOUD](CLOUD.md)) | the QA recipes |
 

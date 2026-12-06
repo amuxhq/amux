@@ -97,7 +97,11 @@ def dsym(common: list[str], env: dict[str, str], binary: Path) -> None:
     if uuid(bundle) != uuid(binary):
         sys.exit(f"release-build: {bundle} is not the symbols of {binary}")
     target = binary.with_name(binary.name + ".dSYM")
-    shutil.rmtree(target, ignore_errors=True)
+    # A link here, which rmtree won't remove, is another build's.
+    if target.is_symlink():
+        target.unlink()
+    elif target.exists():
+        shutil.rmtree(target)
     shutil.copytree(bundle, target, symlinks=True)
 
 

@@ -103,6 +103,8 @@ public struct FieldRow: View {
     private let glyph: String?
     private let chevron: Bool
     private let tint: Color?
+    /// The provider whose mark leads the value, where the value names one.
+    private let mark: String?
 
     public init(
         label: String,
@@ -110,7 +112,8 @@ public struct FieldRow: View {
         mono: Bool = false,
         glyph: String? = nil,
         chevron: Bool = true,
-        tint: Color? = nil
+        tint: Color? = nil,
+        mark: String? = nil
     ) {
         self.label = label
         self.value = value
@@ -118,6 +121,14 @@ public struct FieldRow: View {
         self.glyph = glyph
         self.chevron = chevron
         self.tint = tint
+        self.mark = mark
+    }
+
+    @ViewBuilder private var leadingMark: some View {
+        if let mark, ProviderMarks.has(mark) {
+            ProviderMarkView(provider: mark, name: value ?? mark, size: 15, ink: design.inkMuted.color)
+                .accessibilityHidden(true)
+        }
     }
 
     public var body: some View {
@@ -135,10 +146,13 @@ public struct FieldRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     labelText
                     if let value {
-                        Text(value)
-                            .designFont(mono ? .mono : .body, design)
-                            .foregroundStyle(design.inkMuted.color)
-                            .fixedSize(horizontal: false, vertical: true)
+                        HStack(spacing: 6) {
+                            leadingMark
+                            Text(value)
+                                .designFont(mono ? .mono : .body, design)
+                                .foregroundStyle(design.inkMuted.color)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -146,11 +160,14 @@ public struct FieldRow: View {
                 labelText
                 Spacer(minLength: 10)
                 if let value {
-                    Text(value)
-                        .designFont(mono ? .mono : .body, design)
-                        .foregroundStyle(design.inkMuted.color)
-                        .lineLimit(1)
-                        .truncationMode(.head)
+                    HStack(spacing: 6) {
+                        leadingMark
+                        Text(value)
+                            .designFont(mono ? .mono : .body, design)
+                            .foregroundStyle(design.inkMuted.color)
+                            .lineLimit(1)
+                            .truncationMode(.head)
+                    }
                 }
             }
             if chevron {

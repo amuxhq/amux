@@ -1,4 +1,5 @@
 import AmuxValues
+import AmuxWords
 import AppKit
 import SwiftUI
 
@@ -107,7 +108,7 @@ enum Palette {
     /// The agent's prose: a touch under the text, so the person's own
     /// words and the headings stand out of it.
     /// Claude's own terracotta, for its mark only.
-    static let claude = Color(nsColor: dynamic(light: 0xD97757, dark: 0xD97757))
+    static let claude = Color(nsColor: dynamic(light: Int(ProviderMarks.brand("claude") ?? 0), dark: Int(ProviderMarks.brand("claude") ?? 0)))
     static let prose = Color(nsColor: dynamic(light: 0x18181B, dark: 0xF5F5F5, alpha: (0.9, 0.9)))
 
     // One hue carries attention: blue is the person's turn (send, the
@@ -673,17 +674,14 @@ struct Icon: View {
     }
 }
 
-/// The marks of the agent programs the app carries one for, each a drawing
-/// in `Icons/` named `provider-<id>` after the id its host lists it by. Only
-/// a mark whose owner's terms let the app carry it is there (`Icons/NOTICE`
-/// says where each came from); any other agent, a person's own among them,
-/// is named in its mark's place, never given one made up for it.
+/// The marks of the agent programs the apps carry one for, by the id its
+/// host lists it by (`ProviderMarks`, shared with the phone). Any other
+/// agent, a person's own among them, is named in its mark's place.
 @MainActor
 enum ProviderMark {
-    /// The icon name of `provider`'s mark; nil when the app carries none.
+    /// The icon name of `provider`'s mark; nil when the apps carry none.
     static func glyph(_ provider: String) -> String? {
-        let name = "provider-\(provider)"
-        return Icons.has(name) ? name : nil
+        ProviderMarks.has(provider) ? "provider-\(provider)" : nil
     }
 }
 
@@ -712,8 +710,7 @@ enum Icons {
     }
 
     /// The SF Symbol drawn for each of the app's icon names. A name not
-    /// here is one of the app's own drawings in `Icons/`: the providers'
-    /// marks.
+    /// here is a provider's mark (`ProviderMark`).
     static let symbols: [String: String] = [
         "agents": "sparkles.rectangle.stack",
         "archive-restore": "tray.and.arrow.up",
@@ -817,31 +814,25 @@ enum Icons {
     ]
 
     private static var loaded: [String: NSImage] = [:]
-    /// Each drawing's source by name; empty for a name with none.
-    private static var sources: [String: String] = [:]
 
-    /// One of the app's own drawings, as a template image.
+    /// A provider's mark, `provider-<id>`, as a template image drawn from
+    /// its path at whatever size and scale it is shown; empty for a name
+    /// with none. Kept once made, so a row asks after its mark for free.
     static func image(_ name: String, size: CGFloat) -> NSImage {
         if let image = loaded[name] { return image }
-        let image = source(name).flatMap { NSImage(data: Data($0.utf8)) } ?? NSImage()
+        let provider = name.hasPrefix("provider-") ? String(name.dropFirst("provider-".count)) : name
+        let image = ProviderMarks.path(provider).map { mark in
+            NSImage(size: NSSize(width: ProviderMarks.side, height: ProviderMarks.side), flipped: true) { _ in
+                guard let context = NSGraphicsContext.current?.cgContext else { return false }
+                context.addPath(mark.path)
+                context.setFillColor(NSColor.black.cgColor)
+                context.fillPath(using: mark.evenOdd ? .evenOdd : .winding)
+                return true
+            }
+        } ?? NSImage()
         image.isTemplate = true
         loaded[name] = image
         return image
-    }
-
-    /// Whether the app carries a drawing by this name.
-    static func has(_ name: String) -> Bool {
-        source(name) != nil
-    }
-
-    private static func source(_ name: String) -> String? {
-        // A name looked for and not found is remembered too: a fleet row
-        // asks after its agent's mark each time it draws.
-        if let svg = sources[name] { return svg.isEmpty ? nil : svg }
-        let url = Bundle.module.url(forResource: name, withExtension: "svg", subdirectory: "Icons")
-        let svg = url.flatMap { try? String(contentsOf: $0, encoding: .utf8) }
-        sources[name] = svg ?? ""
-        return svg
     }
 }
 

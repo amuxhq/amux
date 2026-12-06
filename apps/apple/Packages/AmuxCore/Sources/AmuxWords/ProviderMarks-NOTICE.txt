@@ -1,6 +1,10 @@
-provider-claude.svg is the Claude mark from Simple Icons (https://simpleicons.org),
-released under CC0 1.0. provider-codex.svg is the OpenAI mark from Lobe Icons
-(https://github.com/lobehub/lobe-icons), released under the MIT licence:
+The provider marks in ProviderMarks.swift, and Android's ic_provider_*
+drawables drawn from the same path data:
+
+- "claude" is the Claude mark from Simple Icons (https://simpleicons.org),
+  released under CC0 1.0.
+- "codex" is the OpenAI mark from Lobe Icons
+  (https://github.com/lobehub/lobe-icons), released under the MIT licence:
 
   MIT License, Copyright (c) 2023 LobeHub
 

@@ -59,6 +59,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import sh.amux.design.AmuxGround
 import sh.amux.design.AmuxHairline
 import sh.amux.design.AmuxPanel
@@ -404,6 +405,7 @@ fun NewAgentScreen(
                             showChevron = true,
                             enabled = true,
                             onClick = { activePicker = ActiveNewAgentPicker.Provider },
+                            mark = state.chosenAgent?.provider,
                             // The provider's id, as the other clients report it.
                             modifier = Modifier
                                 .semantics { reportedValue = state.provider.orEmpty() }
@@ -794,8 +796,11 @@ private fun NewAgentFieldRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     warnValue: Boolean = false,
+    /** The provider whose mark leads the value, where the value names one. */
+    mark: String? = null,
 ) {
     val colors = AmuxTheme.colors
+    val shownMark = mark?.takeIf(ProviderMarks::has)
     val valueStyle = if (monoValue) AmuxTheme.typography.monoSmall else AmuxTheme.typography.body
     val valueColor = when {
         warnValue -> colors.removed
@@ -825,13 +830,19 @@ private fun NewAgentFieldRow(
                     style = AmuxTheme.typography.body,
                     color = if (enabled) colors.ink else colors.inkMuted,
                 )
-                Text(
-                    text = value,
-                    style = valueStyle,
-                    color = valueColor,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (shownMark != null) ProviderMark(shownMark, value, size = 15.dp, ink = colors.inkMuted)
+                    Text(
+                        text = value,
+                        style = valueStyle,
+                        color = valueColor,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             if (showChevron) {
                 AmuxDisclosureChevron()
@@ -849,15 +860,22 @@ private fun NewAgentFieldRow(
                 color = if (enabled) colors.ink else colors.inkMuted,
                 maxLines = 1,
             )
-            Text(
-                text = value,
-                style = valueStyle,
-                color = valueColor,
-                textAlign = TextAlign.End,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            Row(
                 modifier = Modifier.weight(1f),
-            )
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+            ) {
+                if (shownMark != null) ProviderMark(shownMark, value, size = 15.dp, ink = colors.inkMuted)
+                Text(
+                    text = value,
+                    style = valueStyle,
+                    color = valueColor,
+                    textAlign = TextAlign.End,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+            }
             if (showChevron) {
                 AmuxDisclosureChevron()
             }

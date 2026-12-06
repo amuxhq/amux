@@ -1247,6 +1247,23 @@ object Stories {
             ReviewPlaceholderScreen(failure = null, onBack = {})
         },
         Story(
+            id = "composer.reply",
+            area = "Chat",
+            title = "A reply under a quote",
+            description = "A reply under a quote, its markdown shown as it will read: the quote muted with its marks receding, bold, code and italic.",
+        ) {
+            StoryChatScreen(
+                chat(
+                    rows = F.conversation,
+                    frame = ScriptedChat.frame(phase = PhaseView.Idle),
+                    strip = opus,
+                    draft = "> The pairing errors all come from one table in the\n> wire crate, so they can share one string.\n\n" +
+                        "Yes, but keep **each code** distinct, and rename `PairError` to *match*.",
+                    canSend = true,
+                ),
+            )
+        },
+        Story(
             id = "composer.review-chip",
             area = "Review",
             title = "Review chip in the composer",

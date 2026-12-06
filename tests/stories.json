@@ -339,6 +339,12 @@
       "clients": ["phone", "terminal", "mac"]
     },
     {
+      "name": "chat.reply",
+      "shows": "A reply typed under a quote: the draft's markdown shown as it will read, the quote muted with its marks receding, bold, code and italic.",
+      "clients": ["mac"],
+      "why": "The phones draw a draft's markdown as a composer example, composer.reply, and the terminal in its composer examples: one piece of a screen, not a screen."
+    },
+    {
       "name": "chat.formatted",
       "shows": "A reply using every markdown form, on an agent with full access.",
       "clients": ["terminal"],

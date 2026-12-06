@@ -46,10 +46,6 @@ struct ComposerBox: View {
     var focused: FocusState<Bool>.Binding
     /// The chip's ✕ asks before the drafts go.
     @State private var discarding = false
-    /// The field's selection, read for where the caret stands after each
-    /// edit: a paste's chip moves by the edit the person made, which the
-    /// texts alone cannot tell among repeated characters.
-    @State private var selection: TextSelection?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -59,25 +55,7 @@ struct ComposerBox: View {
             }
             // No clear button: chat apps keep none, and one beside the words
             // wipes a long draft on a stray tap.
-            TextField(
-                placeholder,
-                text: Binding(get: { model.draft }, set: { model.type($0, caret: Self.caret(selection, in: $0)) }),
-                selection: $selection, axis: .vertical)
-                .lineLimit(1...8)
-                // A selection quoted by Reply: the caret goes after the
-                // quote, where the reply is typed.
-                .onChange(of: model.replied) { selection = TextSelection(insertionPoint: model.draft.endIndex) }
-                .designFont(.body, design)
-                .foregroundStyle(design.ink.color)
-                .textInputAutocapitalization(.sentences)
-                .focused(focused)
-                // The field takes the row's whole width from its first
-                // layout. Left to size itself, it wrapped a draft at a
-                // narrower width it had measured earlier, and kept that wrap
-                // until some later layout happened to come.
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 2)
-                .identified("chat.field", label: placeholder, value: model.draft)
+            DraftField(model: model, placeholder: placeholder, focused: focused)
             // At an accessibility text size the model's words get a line of
             // their own: beside the buttons there is room for a few letters.
             if typeSize.isAccessibilitySize {
@@ -775,17 +753,6 @@ struct FootCard: View {
 }
 
 extension ComposerBox {
-    /// The caret's place among `text`'s characters, when the selection is a
-    /// caret that falls within it. The field may tell the text before the
-    /// caret has moved with it; the model checks the caret against the edit
-    /// and reads the texts alone when it does not fit.
-    static func caret(_ selection: TextSelection?, in text: String) -> Int? {
-        guard case .selection(let range)? = selection?.indices, range.isEmpty,
-              range.lowerBound <= text.endIndex,
-              let at = String.Index(range.lowerBound, within: text)
-        else { return nil }
-        return text.distance(from: text.startIndex, to: at)
-    }
 }
 
 /// Isolated model-and-context pill leaf so `model.context` updates do not
@@ -889,5 +856,121 @@ private struct ComposerModelChip: View {
             led = true
         }
         return words.truncationMode(.tail)
+    }
+}
+
+/// The draft's field: the words as typed, their markdown shown as it will
+/// read (`DraftMarkdown`), growing to eight lines and then scrolling. The
+/// draft lives in the model; the field holds the styled copy it edits and
+/// the selection, and hands every edit to the model with where the caret
+/// stands after it, since a paste's chip moves by the edit the person made,
+/// which the texts alone cannot tell among repeated characters.
+private struct DraftField: View {
+    @Environment(\.design) private var design
+    @Bindable var model: ChatModel
+    let placeholder: String
+    var focused: FocusState<Bool>.Binding
+    @State private var text = AttributedString()
+    @State private var selection = AttributedTextSelection()
+    /// Where the editor draws its text inside itself: the text view's own
+    /// inset and line padding. The copy that sizes the field and the
+    /// placeholder stand where the text does.
+    private static let inset = EdgeInsets(top: 8, leading: 5, bottom: 8, trailing: 5)
+
+    var body: some View {
+        // The editor does not size to what it holds: the same words
+        // laid out as a label, one to eight lines of them, give the
+        // field its height; past eight the editor scrolls.
+        Text(sizing)
+            .designFont(.body, design)
+            .lineLimit(1...8)
+            .padding(Self.inset)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .hidden()
+            .accessibilityHidden(true)
+            .overlay(alignment: .topLeading) {
+                ZStack(alignment: .topLeading) {
+                    if text.characters.isEmpty {
+                        Text(placeholder)
+                            .designFont(.body, design)
+                            .foregroundStyle(design.inkFaint.color)
+                            .padding(Self.inset)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                    TextEditor(text: $text, selection: $selection)
+                        .designFont(.body, design)
+                        .foregroundStyle(design.ink.color)
+                        .scrollContentBackground(.hidden)
+                        .textInputAutocapitalization(.sentences)
+                        .focused(focused)
+                        .identified("chat.field", label: placeholder, value: model.draft)
+                }
+            }
+        // The field takes the row's whole width from its first layout, and
+        // its text stands where a plain field's would.
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, -Self.inset.leading)
+        .padding(.vertical, 2 - Self.inset.top)
+        .onChange(of: model.draft, initial: true) { _, draft in
+            // Words that reached the draft from elsewhere: sent, quoted
+            // by Reply, dictated. The caret goes after them.
+            guard String(text.characters) != draft else { return }
+            text = styled(draft)
+            selection = AttributedTextSelection(insertionPoint: text.endIndex)
+        }
+        .onChange(of: text) { _, now in
+            let typed = String(now.characters)
+            if typed != model.draft { model.type(typed, caret: caret) }
+            // What was typed takes the styles of what it was typed
+            // beside; the draft's own reading puts them right.
+            var restyled = text
+            DraftMarkdown.restyle(&restyled, plain: plain, style: style)
+            if restyled != text {
+                text.transform(updating: &selection) { DraftMarkdown.restyle(&$0, plain: plain, style: style) }
+            }
+        }
+        .onChange(of: model.replied) { selection = AttributedTextSelection(insertionPoint: text.endIndex) }
+}
+
+    /// The draft as the sizing label lays it out: an empty draft and a last
+    /// empty line are still a line.
+    private var sizing: AttributedString {
+        text.characters.isEmpty || text.characters.last == "\n" ? text + AttributedString(" ") : text
+    }
+
+    /// The caret's place among the draft's characters, when the selection is
+    /// a caret.
+    private var caret: Int? {
+        guard case .insertionPoint(let at) = selection.indices(in: text) else { return nil }
+        return text.characters.distance(from: text.startIndex, to: at)
+    }
+
+    private var plain: AttributeContainer {
+        var plain = AttributeContainer()
+        plain.font = design.font(.body)
+        plain.foregroundColor = design.ink.color
+        return plain
+    }
+
+    private func style(_ ink: DraftInk) -> AttributeContainer {
+        var out = AttributeContainer()
+        if ink.mark || ink.rail {
+            out.foregroundColor = design.inkFaint.color
+        } else if ink.code || ink.quote {
+            out.foregroundColor = design.inkMuted.color
+        }
+        // Code in the words' own size, as the chat draws inline code.
+        let body = design.spec(.body)
+        var font =
+            ink.code ? Font.custom(design.spec(.mono).family, size: body.size, relativeTo: body.relativeTo) : design.font(.body)
+        if ink.bold { font = font.weight(.semibold) }
+        if ink.italic { font = font.italic() }
+        if ink.code || ink.bold || ink.italic { out.font = font }
+        return out
+    }
+
+    private func styled(_ draft: String) -> AttributedString {
+        DraftMarkdown.styled(draft, plain: plain, style: style)
     }
 }

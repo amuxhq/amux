@@ -763,6 +763,15 @@ public enum Stories {
                 rows: conversationRows, work: [1: conversationWork], frame: frame(flaky.card, .idle),
                 changes: ChangeTotals(files: 1, added: 3, removed: 2), settings: claude)
         },
+        chatStory("chat.reply", flaky) {
+            let chat = StillChat(
+                rows: conversationRows, work: [1: conversationWork], frame: frame(flaky.card, .idle),
+                changes: ChangeTotals(files: 1, added: 3, removed: 2), settings: claude)
+            chat.draft =
+                "> The pairing errors all come from one table in the\n> wire crate, so they can share one string.\n\n"
+                + "Yes, but keep **each code** distinct, and rename `PairError` to *match*."
+            return chat
+        },
         chatStory("chat.asking", flaky) {
             StillChat(
                 rows: askRows, frame: frame(flaky.card, .needsYou),

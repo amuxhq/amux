@@ -63,6 +63,12 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldBuffer
+import androidx.compose.ui.graphics.Color
+import sh.amux.uiview.draftRuns
+import sh.amux.design.AmuxFonts
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
@@ -845,9 +851,11 @@ private fun StandardComposerCard(
                 field.state.edit { selection = TextRange(length) }
                 focus.requestFocus()
             }
+            val markdown = remember(colors) { DraftMarkdown(faint = colors.inkFaint, muted = colors.inkMuted) }
             BasicTextField(
                 state = field.state,
                 inputTransformation = field.typing,
+                outputTransformation = markdown,
                 textStyle = typography.body.copy(color = colors.ink),
                 cursorBrush = SolidColor(colors.accent),
                 lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 8),
@@ -1543,5 +1551,39 @@ private fun ReviewChipView(
                 }
             },
         )
+    }
+}
+
+/**
+ * The draft's markdown shown as it will read, as the terminal shows it: a
+ * quote's lines muted with their `>` receding, bold, italic and code in
+ * their styles with the marks that ask for them kept and receding, styled as
+ * the chat draws the same markdown. Only styles: the text, the caret and the
+ * draft's length are the typed ones. The runs are the shared reading every
+ * client styles its draft from.
+ */
+private class DraftMarkdown(private val faint: Color, private val muted: Color) : OutputTransformation {
+    override fun TextFieldBuffer.transformOutput() {
+        val length = this.length
+        for (run in draftRuns(asCharSequence().toString())) {
+            val start = run.start.toInt()
+            val end = minOf(run.end.toInt(), length)
+            if (start >= end) continue
+            val ink = run.ink
+            addStyle(
+                SpanStyle(
+                    color = when {
+                        ink.mark || ink.rail -> faint
+                        ink.code || ink.quote -> muted
+                        else -> Color.Unspecified
+                    },
+                    fontFamily = if (ink.code) AmuxFonts.Mono else null,
+                    fontWeight = if (ink.bold) FontWeight.SemiBold else null,
+                    fontStyle = if (ink.italic) FontStyle.Italic else null,
+                ),
+                start,
+                end,
+            )
+        }
     }
 }

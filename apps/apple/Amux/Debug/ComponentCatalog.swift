@@ -526,6 +526,10 @@ enum ComponentCatalog {
             // The model's words on a line of their own, whole.
             composer("chip-large-text", height: 420, frame: ScriptedChat.frame(kind: .claude, phase: .idle),
                      strip: ScriptedChat.strip(model: "claude-fennel-v1", effort: "high"), size: .accessibility3),
+            // A reply under a quote, its markdown shown as it will read: the
+            // quote muted with its marks receding, bold, code and italic.
+            composer("reply", height: 300, frame: ScriptedChat.frame(phase: .idle),
+                     draft: "> The pairing errors all come from one table in the\n> wire crate, so they can share one string.\n\nYes, but keep **each code** distinct, and rename `PairError` to *match*."),
             composer("draft", height: 220, frame: ScriptedChat.frame(phase: .idle),
                      draft: "Please tighten the retry path and keep the error visible.") {
                 $0.attach(F.photoData, name: "screen.jpg", mime: "image/jpeg", image: true)

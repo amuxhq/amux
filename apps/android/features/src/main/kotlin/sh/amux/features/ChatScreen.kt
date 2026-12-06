@@ -6,6 +6,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.layout.Layout
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
@@ -531,6 +532,7 @@ private fun ChatScreenContent(
     // row in view. The revision is read here, in the effect, rather than in
     // composition, so a streamed token re-pins the list without recomposing
     // the screen.
+    var jumpedTo by remember { mutableIntStateOf(state.toNewest) }
     LaunchedEffect(
         state.following,
         state.toNewest,
@@ -538,6 +540,14 @@ private fun ChatScreenContent(
         lastLandingId,
         totalTailAnchor,
     ) {
+        if (state.toNewest != jumpedTo) {
+            jumpedTo = state.toNewest
+            // A jump asked for mid-flick stops the flick first, at a
+            // priority above the reader's own: left running, the fling
+            // carried the list on from the bottom and following turned off
+            // again.
+            listState.stopScroll(MutatePriority.PreventUserInput)
+        }
         if (state.following && totalTailAnchor > 0) {
             val tail = lastKey?.let(rowSource::revisions) ?: flowOf(0)
             tail.distinctUntilChanged().collect {

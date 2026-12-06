@@ -896,10 +896,16 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
     }
 
     /// A send, a reset or the reader asking: the model follows again, and
-    /// the list is at the bottom now, from the middle of a flick too. Going
-    /// there is the same move that keeps the bottom, so asking while
-    /// already there is nothing.
+    /// the list is at the bottom now. Going there is the same move that
+    /// keeps the bottom, so asking while already there is nothing.
+    ///
+    /// A flick still decelerating is stopped first. Setting the offset
+    /// alone leaves UIKit's deceleration running: it carried the list on
+    /// from the bottom by the flick's remaining speed, the reader left the
+    /// bottom again by that motion, and following turned off a frame after
+    /// the jump turned it on.
     private func scrollToNewest() {
+        if view.isDecelerating { view.setContentOffset(view.contentOffset, animated: false) }
         view.layoutIfNeeded()
         move(to: view.bottomOffset)
     }

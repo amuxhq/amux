@@ -23,7 +23,7 @@
     Redesign the landing page.                                                                       hh:mm
 
 
-    Worked for <t> ›
+    Worked for <t>
 
     Working in the new worktree.
 

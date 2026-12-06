@@ -7,7 +7,7 @@
     Tidy the pairing section.                                                                        hh:mm
 
 
-    Worked for <t> ›
+    Worked for <t>
 
     Tidied.
 
@@ -23,7 +23,7 @@
     Try them again.                                                                                  hh:mm
 
 
-    Worked for <t> ›
+    Worked for <t>
 
     Links checked.
 

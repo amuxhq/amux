@@ -34,7 +34,7 @@ use ui_view::{
     AskBody, AskCard, ChoiceOutcome, CommandView, FieldProblem, FleetView, FormField,
     FormFieldKind, FormProblem, FormValue, HunkStart, LineKind, NewAgentChoices, NewAgentPick,
     Overview, PatchHunk, PatchLine, QuestionResponse, ReviewBanner, ReviewPage, ReviewView, Row,
-    SentReviewRef, SetupStep,
+    SentReviewRef, SetupRun, SetupStep,
 };
 use wire::{
     AgentNameProblem, ByteKey, Catalogue, Empty, OfferedModel, RouteKind, StartPairingRequest,
@@ -1839,13 +1839,17 @@ fn an_attached_mac_app_sets_up_through_the_bridge() {
     // The shared rules say what follows a step.
     // Keeping the desk reachable is not needed without a supervisor.
     assert_eq!(
-        onboarding_next(first.clone(), Some(SetupStep::PairPhone), false),
+        onboarding_next(
+            first.clone(),
+            Some(SetupStep::PairPhone),
+            SetupRun::default()
+        ),
         Some(SetupStep::SignIn),
         "{first:?}"
     );
     // None starts from the beginning.
     assert_eq!(
-        onboarding_next(first, None, false),
+        onboarding_next(first, None, SetupRun::default()),
         Some(SetupStep::PairPhone)
     );
 

@@ -94,6 +94,30 @@ final class SetupWalk: XCTestCase {
             "\(setup.state?.steps.map { "\($0.step):\($0.state)" } ?? [])")
         setup.finishSettingUp()
         XCTAssertEqual(setup.step, .pairPhone, "finishing starts at the first step skipped")
+        setup.later()
+        while setup.step != nil { setup.later() }
+
+        // Set up and signed in but for the phone, paired later: nothing
+        // answered before is asked again, and the phone is offered the
+        // account. The steps are the daemon's as it would serve them then,
+        // walked in one go so its own do not come between.
+        var settled = try XCTUnwrap(setup.state)
+        for at in settled.steps.indices {
+            settled.steps[at].state = settled.steps[at].step == .pairPhone ? .skipped : .done
+        }
+        settled.open = [.pairPhone]
+        setup.stepsMoved(settled)
+        setup.finishSettingUp()
+        XCTAssertEqual(setup.step, .pairPhone)
+        setup.pairingMoved(PairingStatusView(active: true, joining: true, lockedOut: false, paired: nil))
+        setup.pairingMoved(PairingStatusView(active: false, joining: false, lockedOut: false, paired: phone))
+        XCTAssertEqual(setup.step, .pairPhone, "until the phone says whether it is signed in")
+        XCTAssertEqual(setup.content?.pairing.joining, true)
+        setup.later()
+        XCTAssertEqual(setup.step, .signIn, "keeping it connected is not asked again")
+        XCTAssertNotNil(setup.content?.offering, "the phone is offered this Mac's account")
+        setup.later()
+        XCTAssertNil(setup.step, "and nothing else is left")
         setup.close()
         XCTAssertFalse(
             FileManager.default.fileExists(atPath: daemon.home.appending(path: "Library/LaunchAgents").path),

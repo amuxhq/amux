@@ -530,6 +530,7 @@ class ChatRowsTest {
                     TurnLine(
                         turn = 3uL,
                         outcome = TurnEnding.COMPLETED,
+                        work = true,
                         open = false,
                         loading = false,
                         unreachable = false,
@@ -629,6 +630,7 @@ class ChatRowsTest {
                 TurnLine(
                     turn = 4uL,
                     outcome = TurnEnding.FAILED,
+                    work = true,
                     open = open,
                     loading = false,
                     unreachable = unreachable,

@@ -4,7 +4,7 @@
      2 turn-line:1 ── Worked for 26s ›
      7 msg_0fe6f22fbb8eaa10016ae5dc464bc8819181f13012abdc926c Prose { text: [Text("DONE BANANA")], streaming: false, working_note: false }
      8 prompt:674c0af2204b4353bc571b69672d7249 Prompt { text: [Text("Then reply with exactly LATER.")], steered: false }
-     8 turn-line:2 ── Worked for 3s ›
+     8 turn-line:2 ── Worked for 3s
      9 msg_0fe6f22fbb8eaa10016ae5dc493fb4819191dc2647aefa46f0 Prose { text: [Text("LATER")], streaming: false, working_note: false }
 == feed, every turn open
      2 prompt:8a3ec88a8bbe4cab8c21d0678a4d08d6 Prompt { text: [Text("Run the shell command `sleep 15; echo S1`, then the shell command `sleep 5; echo S2`, then reply exactly DONE plus any extra words the user asked for.")], steered: false }
@@ -15,5 +15,5 @@
      6 exec-dfdc7ad2-264d-4fa9-a172-957b82d3f8db Command { command: "sleep 5; echo S2", description: "", state: Succeeded, exit_code: Some(0), output_trimmed: false, output_tail: ["S2"], output_lines: 1, duration_ms: Some(4914) } run[..exec-dfdc7ad2-264d-4fa9-a172-957b82d3f8db x1 recent=0] folded[1 commands]
      7 msg_0fe6f22fbb8eaa10016ae5dc464bc8819181f13012abdc926c Prose { text: [Text("DONE BANANA")], streaming: false, working_note: false }
      8 prompt:674c0af2204b4353bc571b69672d7249 Prompt { text: [Text("Then reply with exactly LATER.")], steered: false }
-     8 turn-line:2 ── Worked for 3s ⌄
+     8 turn-line:2 ── Worked for 3s
      9 msg_0fe6f22fbb8eaa10016ae5dc493fb4819191dc2647aefa46f0 Prose { text: [Text("LATER")], streaming: false, working_note: false }

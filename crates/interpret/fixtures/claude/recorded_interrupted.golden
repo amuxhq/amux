@@ -20,8 +20,6 @@ turn 1 open at=1793424943749 opened_by=[a2aa07cb-349f-4b1b-8c05-60b020327e48]
 item boundary:1 boundary final at=1793424943774 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1793424943774 conversation=49e8a3ea-97db-40a6-82cc-43040746fd33 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
-## 14 recorded 13: fact Stream type=system subtype=status uuid=d662e63d-b773-4b32-bbe9-3646a4f17497
-item d662e63d-b773-4b32-bbe9-3646a4f17497 status final at=1793424943776 text="" CLAUDE_STATUS_KIND_UNSPECIFIED requesting turn=1
 ## 17 recorded 16: fact Stream type=stream_event uuid=473073c9-1124-44fd-ba86-8dad859e1110
 snapshot WORKING queue=[] working_on=- at=1793424944838 conversation=49e8a3ea-97db-40a6-82cc-43040746fd33 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20368/? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 18 recorded 17: fact Stream type=stream_event uuid=33a3ecff-3b91-4793-bf76-8fa2a235c3ec

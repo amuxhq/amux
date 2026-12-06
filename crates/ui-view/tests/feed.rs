@@ -304,6 +304,28 @@ fn a_finished_turn_folds_to_opener_steers_line_and_answer() {
     assert!(!line.open && !line.loading && !line.unreachable && !line.failed);
 }
 
+/// A turn that did nothing but answer has nothing to open: its line says
+/// so, and stays folded even for a reader who asks.
+#[test]
+fn a_turn_with_nothing_folded_under_it_has_no_work_to_open() {
+    let mut chat = Chat::new();
+    chat.open();
+    chat.add(It::Prompt("hello"));
+    chat.add(It::Say("hi"));
+    chat.end(TurnOutcome::Completed, "", &["k1"], &[], &["k2"]);
+    chat.open();
+    chat.add(It::Prompt("read it"));
+    chat.add(It::Read("a.rs"));
+    chat.add(It::Say("read"));
+    chat.end(TurnOutcome::Completed, "", &["k3"], &[], &["k5"]);
+    let folded = chat.feed(&FoldState::default());
+    assert!(!line(&folded, 1).work);
+    assert!(line(&folded, 2).work);
+    let opened = chat.feed(&opening(&[1, 2]));
+    assert!(!line(&opened, 1).open);
+    assert!(line(&opened, 2).open && line(&opened, 2).work);
+}
+
 /// Where the provider measured the turn, its line says so rather than the
 /// interval between the record's times, which runs long when the
 /// provider's rows reach the interpreter late.

@@ -207,11 +207,11 @@ private fun annotatedRuns(
         val spanStyle = SpanStyle(
             color = when {
                 link != null -> colors.accent
-                run.code -> colors.inkMuted
+                run.code -> colors.syntax.function
                 else -> ink
             },
-            // Inline code is plain mono text in the size of the words around
-            // it, with no box: a box butts against the letters beside it and
+            // Inline code is mono text in its own ink and the size of the words
+            // around it, with no box: a box butts against the letters beside it and
             // breaks into slabs where a span wraps.
             fontFamily = if (run.code) AmuxFonts.Mono else null,
             fontWeight = if (run.strong) FontWeight.SemiBold else null,

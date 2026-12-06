@@ -1,14 +1,14 @@
 == feed, folded
      2 prompt:70312d32 Prompt { text: [Text("Reply with exactly the word: one")], steered: false }
-     2 turn-line:1 ── Worked for 1s ›
+     2 turn-line:1 ── Worked for 1s
      3 message:1 Prose { text: [Text("one")], streaming: false, working_note: false }
      4 prompt:70312d33 Prompt { text: [Text("Reply with exactly the word: two")], steered: false }
-     4 turn-line:2 ── Worked for 1s ›
+     4 turn-line:2 ── Worked for 1s
      5 message:2 Prose { text: [Text("two")], streaming: false, working_note: false }
 == feed, every turn open
      2 prompt:70312d32 Prompt { text: [Text("Reply with exactly the word: one")], steered: false }
-     2 turn-line:1 ── Worked for 1s ⌄
+     2 turn-line:1 ── Worked for 1s
      3 message:1 Prose { text: [Text("one")], streaming: false, working_note: false }
      4 prompt:70312d33 Prompt { text: [Text("Reply with exactly the word: two")], steered: false }
-     4 turn-line:2 ── Worked for 1s ⌄
+     4 turn-line:2 ── Worked for 1s
      5 message:2 Prose { text: [Text("two")], streaming: false, working_note: false }

@@ -20,8 +20,6 @@ turn 1 open at=1793424138190 opened_by=[b179bed0-8ba8-4918-856e-1378bec65f8f]
 item boundary:1 boundary final at=1793424138239 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1793424138239 conversation=3919fa1c-34fc-474b-bd44-eecfa8c9ef6d model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
-## 14 recorded 13: fact Stream type=system subtype=status uuid=a1f7b629-c0a9-4483-b5e3-344b6b970d3c
-item a1f7b629-c0a9-4483-b5e3-344b6b970d3c status final at=1793424138242 text="" CLAUDE_STATUS_KIND_UNSPECIFIED requesting turn=1
 ## 17 recorded 16: fact Stream type=stream_event uuid=e109f348-d10e-4495-80db-0f376c37302a
 snapshot WORKING queue=[] working_on=- at=1793424139046 conversation=3919fa1c-34fc-474b-bd44-eecfa8c9ef6d model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20385/? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 30 recorded 29: fact Stream type=stream_event uuid=7a101af3-282a-4e69-8d7c-0f78201f5489
@@ -39,8 +37,6 @@ item toolu_01AZBDo9L68r63wnDdnnMogS tool final at=1793424139399 text="" Bash TOO
 snapshot WORKING queue=[] working_on=- at=1793424139425 conversation=3919fa1c-34fc-474b-bd44-eecfa8c9ef6d model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20385/? tasks=? active=[] usage=ok 5h:20%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 47 recorded 46: fact Stream type=user uuid=2e15f01a-21fd-40b6-a42b-2f6ecd637b08
 item toolu_01AZBDo9L68r63wnDdnnMogS tool final at=1793424139399 text="" Bash TOOL_STATE_SUCCEEDED decision=DECISION_OUTCOME_ALLOWED started=1793424139425 ended=1793424139556 input=shell:"touch decided.txt" out="(Bash completed with no output)" turn=1
-## 49 recorded 48: fact Stream type=system subtype=status uuid=9114c68e-922f-4b94-be66-e569d7467698
-item 9114c68e-922f-4b94-be66-e569d7467698 status final at=1793424139558 text="" CLAUDE_STATUS_KIND_UNSPECIFIED requesting turn=1
 ## 51 recorded 50: fact Stream type=stream_event uuid=83a5b0d2-9dd1-4307-9d92-89442642831b
 snapshot WORKING queue=[] working_on=- at=1793424140295 conversation=3919fa1c-34fc-474b-bd44-eecfa8c9ef6d model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20511/? tasks=? active=[] usage=ok 5h:20%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 52 recorded 51: fact Stream type=stream_event uuid=6bdce40b-33eb-4bec-b45f-79c87f764cf3

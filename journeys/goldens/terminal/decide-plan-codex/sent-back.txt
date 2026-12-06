@@ -1,7 +1,7 @@
 
   planner-codex │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                   2 / 258k │ [Diff] │ [Home]
 
-    Worked for <t> ›
+    Worked for <t>
 
     Moving the journal as planned.
 
@@ -9,7 +9,7 @@
     Rotate the logs.                                                                                 hh:mm
 
 
-    Worked for <t> ›
+    Worked for <t>
 
   ▸ Plan · Rotate the logs · sent back ─────────────────────────────────────────────────────────────────────
     “Keep a month of logs, compressed.”

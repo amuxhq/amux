@@ -28,7 +28,10 @@ public struct NativeProseTheme {
     public var headingInk: NativeColor
     public var secondaryInk: NativeColor
     public var tertiaryInk: NativeColor
-    public var codePillBackground: NativeColor?
+    /// Inline code's ink, the one thing but its face that sets it apart: a
+    /// ground behind it butts against the letters beside it and breaks into
+    /// slabs where a span wraps.
+    public var codeInk: NativeColor
     public var linkColor: NativeColor?
     public var lineSpacing: CGFloat
     public var blockSpacing: CGFloat
@@ -49,7 +52,7 @@ public struct NativeProseTheme {
         headingInk: NativeColor,
         secondaryInk: NativeColor,
         tertiaryInk: NativeColor,
-        codePillBackground: NativeColor? = nil,
+        codeInk: NativeColor,
         linkColor: NativeColor? = nil,
         lineSpacing: CGFloat = 6,
         blockSpacing: CGFloat = 10,
@@ -69,7 +72,7 @@ public struct NativeProseTheme {
         self.headingInk = headingInk
         self.secondaryInk = secondaryInk
         self.tertiaryInk = tertiaryInk
-        self.codePillBackground = codePillBackground
+        self.codeInk = codeInk
         self.linkColor = linkColor
         self.lineSpacing = lineSpacing
         self.blockSpacing = blockSpacing
@@ -222,9 +225,7 @@ public enum NativeText {
             var attrs = baseAttrs
             if run.code {
                 attrs[.font] = theme.monoFont
-                if let bg = theme.codePillBackground {
-                    attrs[.backgroundColor] = bg
-                }
+                attrs[.foregroundColor] = theme.codeInk
             } else if run.strong && run.emphasis {
                 attrs[.font] = resolvedBoldItalic
             } else if run.strong {

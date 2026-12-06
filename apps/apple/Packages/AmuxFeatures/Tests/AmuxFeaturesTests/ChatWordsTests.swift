@@ -208,6 +208,7 @@ final class ChatWordsTests: XCTestCase {
             turn: 1,
             durationMs: durationMs,
             outcome: outcome,
+            work: true,
             open: false,
             loading: loading,
             unreachable: unreachable,

@@ -10,7 +10,7 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 prompt:7c326acd6d5a4d748120b107ffb07bbe Prompt { text: [Text("Start the shell command `read LINE; echo GOT $LINE` with a yield time of 1000 ms, so the call returns while it waits for input. Then write the text hello followed by a newline to that same running session, read its output, and reply DONE.")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(11277), outcome: Completed, open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(11277), outcome: Completed, work: true, open: true, loading: false, unreachable: false, failed: false })
      3 msg_07d8571370403e2a016ae5d67ec9c88191a31bc12b713f662e Prose { text: [Text("I’ll start the command, send `hello` to the running session, and read its output.")], streaming: false, working_note: true }
      4 exec-03a9d162-b411-4cce-a779-a8a64d6a503d Command { command: "read LINE; echo GOT $LINE", description: "", state: Succeeded, exit_code: Some(0), output_trimmed: false, output_tail: ["hello", "GOT hello"], output_lines: 2, duration_ms: Some(2991) } run[..exec-03a9d162-b411-4cce-a779-a8a64d6a503d x1 recent=0]
      5 msg_07d8571370403e2a016ae5d6851a5881919d3b585cf0dac286 Prose { text: [Text("DONE")], streaming: false, working_note: false }

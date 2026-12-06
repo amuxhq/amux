@@ -75,7 +75,7 @@ pub use inputs::{Act, act_input, create_request};
 pub use markdown::{
     InlineRun, Markdown, ProseBlock, ProseItem, TableAlign, inline_runs, runs_text,
 };
-pub use onboarding::{OnboardingView, SetupStep, next_step, onboarding_view, step_open};
+pub use onboarding::{OnboardingView, SetupRun, SetupStep, next_step, onboarding_view, step_open};
 pub use overview::{
     ChangeTotals, ChangedFile, Changes, Comparison, FileStatus, Folder, JobRow, JobStop, Overview,
     ServerView, TaskLine, TaskMark, TasksView, UsageLabel, UsageView, UsageWindowView, changes,

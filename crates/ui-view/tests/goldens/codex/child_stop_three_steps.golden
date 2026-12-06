@@ -24,7 +24,7 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 prompt:7031 Prompt { text: [Text("Start one agent that runs sleep 97, then wait for it.")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(0), outcome: Completed, open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(0), outcome: Completed, work: true, open: true, loading: false, unreachable: false, failed: false })
      3 call-spawn [opens=sub-4453d686] Subagent { description: "", continued: false, background: false, state: Succeeded, answer: "", duration_ms: None }
      5 um-1 Prompt { text: [Text("I stopped the agent Lovelace you started; it will not answer. Stop waiting for it and go on without it.")], steered: true }
      6 msg-1 Prose { text: [Text("Stopped waiting.")], streaming: false, working_note: false }
@@ -39,7 +39,7 @@
 == agent sub-4453d686 "Lovelace" started by host/call-spawn
   composer Native { stop: Unavailable } phase=Exited { cause: Ended }
 == chat
-     1 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(0), outcome: Stopped, open: true, loading: false, unreachable: false, failed: false })
+     1 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(0), outcome: Stopped, work: true, open: true, loading: false, unreachable: false, failed: false })
      1 exec-1 Background { command: "sleep 97; echo LATE", description: "", running: false, duration_ms: None } run[..exec-1 x1 recent=0]
      2 ended:exec-1 Task { description: "sleep 97; echo LATE", state: Failed, result: "", exit_code: Some(-1) } attention
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }

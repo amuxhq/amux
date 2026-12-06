@@ -12,7 +12,7 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 prompt:70312d33 Prompt { text: [Text("Write a 500-word story about a lighthouse keeper. Do not use any tools.")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(11722), outcome: Completed, open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(11722), outcome: Completed, work: true, open: true, loading: false, unreachable: false, failed: false })
      3 message:1 Prose { text: [Text("The spiral staircase was seventy-four steps of cold cast iron, and Arthur climbed them three")], streaming: false, working_note: false }
      4 prompt:70312d34 Prompt { text: [Text("Stop the story now and reply with exactly the word: steered")], steered: true }
      5 message:2 Prose { text: [Text(" times every night. His boots made no sound against the metal; after thirty years on the ragged spit called Crow’s Tooth, he moved with the hush of an owl.\n\nAt the summit, inside the lantern room, the world opened into blackness and salt spray. The wind shrieked against the curved storm panes, rattling the bronze frames with the frantic energy of something des…

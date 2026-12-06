@@ -23,7 +23,7 @@
     Prune the old snapshots.                                                                         hh:mm
 
 
-    Worked for <t> ›
+    Worked for <t>
 
     Last night's backup finished with no errors.
 

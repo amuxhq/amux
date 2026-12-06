@@ -23,7 +23,7 @@
     Start the long job.                                                                              hh:mm
 
 
-    Stopped after <t> ›
+    Stopped after <t>
 
     Starting the long job.
 

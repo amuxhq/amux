@@ -94,18 +94,42 @@ pub fn onboarding_view(onboarding: &wire::Onboarding) -> OnboardingView {
     }
 }
 
+/// One run through onboarding's screens, as far as it decides which come
+/// next.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, uniffi::Record)]
+pub struct SetupRun {
+    /// The person came back to finish: the steps they skipped are shown
+    /// again.
+    pub finishing: bool,
+    /// The run paired a phone.
+    pub paired: bool,
+    /// The phone it paired is not signed in, as far as this machine knows.
+    pub phone_signed_out: bool,
+}
+
 /// The step a run of onboarding shows after `after` (from the start when
-/// none): the next one still needed and, when the person came back to
-/// finish, the next one skipped too. None ends the run.
+/// none). None ends the run.
+///
+/// A step already done is not shown again, with one exception: a run that
+/// paired a signed-out phone shows signing in on a machine that is signed
+/// in, to offer the phone its account. A first run that paired a phone asks
+/// about staying reachable even where the install has nothing to start at
+/// login, since keeping awake is still a choice there.
 pub fn next_step(
     onboarding: &wire::Onboarding,
     after: Option<SetupStep>,
-    finishing: bool,
+    run: SetupRun,
 ) -> Option<SetupStep> {
     steps(onboarding)
         .filter(|(step, _)| after.is_none_or(|after| *step > after))
-        .find(|(_, state)| {
-            *state == StepState::Needed || (finishing && *state == StepState::Skipped)
+        .find(|(step, state)| match state {
+            StepState::Needed => true,
+            StepState::Skipped => run.finishing,
+            StepState::Done => *step == SetupStep::SignIn && run.paired && run.phone_signed_out,
+            StepState::NotNeeded => {
+                *step == SetupStep::KeepReachable && run.paired && !run.finishing
+            }
+            StepState::Unspecified => false,
         })
         .map(|(step, _)| step)
 }
@@ -145,6 +169,50 @@ mod tests {
 
     use StepState::{Done, Needed, NotNeeded, Skipped};
 
+    const FINISHING: SetupRun = SetupRun {
+        finishing: true,
+        paired: false,
+        phone_signed_out: false,
+    };
+
+    /// The person set everything up but the phone, then came back to pair
+    /// it: nothing they answered is asked again.
+    #[test]
+    fn pairing_later_shows_no_step_already_done() {
+        let now = onboarding([Done, Done, Done, Done, Done, Skipped], false);
+        let paired = SetupRun {
+            finishing: true,
+            paired: true,
+            phone_signed_out: false,
+        };
+        let after = Some(SetupStep::PairPhone);
+        assert_eq!(next_step(&now, after, paired), Some(SetupStep::FirstAgent));
+        let offering = SetupRun {
+            phone_signed_out: true,
+            ..paired
+        };
+        assert_eq!(
+            next_step(&now, after, offering),
+            Some(SetupStep::SignIn),
+            "the phone is offered this machine's account"
+        );
+        assert_eq!(
+            next_step(&now, Some(SetupStep::SignIn), offering),
+            Some(SetupStep::FirstAgent)
+        );
+        // No supervisor: staying reachable is asked on the first run alone.
+        let unsupervised = onboarding([Done, NotNeeded, Done, Done, Done, Done], false);
+        assert_eq!(next_step(&unsupervised, after, paired), None);
+        let first = SetupRun {
+            finishing: false,
+            ..paired
+        };
+        assert_eq!(
+            next_step(&unsupervised, after, first),
+            Some(SetupStep::KeepReachable)
+        );
+    }
+
     #[test]
     fn it_opens_at_the_first_needed_step_and_walks_the_rest() {
         let now = onboarding([Done, NotNeeded, Needed, Skipped, Needed, Needed], false);
@@ -152,16 +220,19 @@ mod tests {
         assert_eq!(view.opens_at, Some(SetupStep::SignIn));
         assert_eq!(view.to_finish, 4);
         assert_eq!(
-            next_step(&now, Some(SetupStep::SignIn), false),
+            next_step(&now, Some(SetupStep::SignIn), SetupRun::default()),
             Some(SetupStep::Improve),
             "a step skipped before is not shown again on a resume"
         );
         assert_eq!(
-            next_step(&now, Some(SetupStep::SignIn), true),
+            next_step(&now, Some(SetupStep::SignIn), FINISHING),
             Some(SetupStep::Repositories),
             "finishing walks the skipped steps too"
         );
-        assert_eq!(next_step(&now, Some(SetupStep::FirstAgent), true), None);
+        assert_eq!(
+            next_step(&now, Some(SetupStep::FirstAgent), FINISHING),
+            None
+        );
     }
 
     #[test]
@@ -170,7 +241,10 @@ mod tests {
         let view = onboarding_view(&skipped);
         assert_eq!(view.opens_at, None);
         assert_eq!(view.to_finish, 3);
-        assert_eq!(next_step(&skipped, None, true), Some(SetupStep::PairPhone));
+        assert_eq!(
+            next_step(&skipped, None, FINISHING),
+            Some(SetupStep::PairPhone)
+        );
         let dismissed = onboarding([Skipped, NotNeeded, Done, Skipped, Done, Skipped], true);
         assert_eq!(onboarding_view(&dismissed).to_finish, 0);
         let done = onboarding([Done, NotNeeded, Done, Done, Done, Done], false);

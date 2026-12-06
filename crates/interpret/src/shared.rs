@@ -323,7 +323,6 @@ fn claude_breaks_reply(body: &[u8]) -> bool {
     };
     match item.kind {
         Some(Kind::Message(_) | Kind::Thinking(_)) => false,
-        Some(Kind::Status(status)) => status.status() == wire::ClaudeStatusKind::Compacting,
         Some(Kind::Tool(tool)) => !matches!(
             tool.input.as_ref().and_then(|input| input.of.as_ref()),
             Some(Of::TaskList(_))

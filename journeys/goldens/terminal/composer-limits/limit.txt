@@ -23,7 +23,7 @@
     Rewrite the pricing page's FAQ.                                                                  hh:mm
 
 
-    Worked for <t> ›
+    Worked for <t>
 
     The FAQ is rewritten.
 

@@ -20,8 +20,6 @@ turn 1 open at=1794787493162 opened_by=[a513d113-b62e-414a-8eb4-0dd417b39e26]
 item boundary:1 boundary final at=1794787493194 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=medium permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1794787493194 conversation=78a136bc-7130-4e82-a3d7-5b5baf68c8b1 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
-## 14 recorded 13: fact Stream type=system subtype=status uuid=738ca777-7bb3-42af-9993-5a4dbba0cd36
-item 738ca777-7bb3-42af-9993-5a4dbba0cd36 status final at=1794787493196 text="" CLAUDE_STATUS_KIND_UNSPECIFIED requesting turn=1
 ## 18 recorded 17: fact Stream type=stream_event uuid=322f7eb8-a3d1-4cc7-a145-7143154c7cd9
 snapshot WORKING queue=[] working_on=- at=1794787494904 conversation=78a136bc-7130-4e82-a3d7-5b5baf68c8b1 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20695/? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 19 recorded 18: fact Stream type=stream_event uuid=c95b9289-e8d3-4f73-b054-ce0b1b0578b2
@@ -110,8 +108,6 @@ agent sub-9d12cfeb turn 1 ended completed at=1794787504751 started=1794787496223
 agent sub-9d12cfeb end FINISHED
 ## 187 recorded 186: fact Stream type=user uuid=b6a6eacd-66fc-4efd-95ce-f6a2d16fbd9c
 item toolu_01X8WTkZ9fKYbN6Ltm9mtS2s tool final at=1794787495796 text="" Agent TOOL_STATE_SUCCEEDED opens=sub-9d12cfeb ended=1794787504752 input=subagent:"Run sleep then echo BLUE" out="The command printed `BLUE`." turn=1
-## 189 recorded 188: fact Stream type=system subtype=status uuid=fa22dcf0-b30b-4f2f-bbe4-48d09729b519
-item fa22dcf0-b30b-4f2f-bbe4-48d09729b519 status final at=1794787504753 text="" CLAUDE_STATUS_KIND_UNSPECIFIED requesting turn=1
 ## 191 recorded 190: fact Stream type=stream_event uuid=2a635281-6fb1-4d77-bcbd-ab036caa6406
 snapshot WORKING queue=[] working_on=- at=1794787505995 conversation=78a136bc-7130-4e82-a3d7-5b5baf68c8b1 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=22162/? tasks=? active=[] usage=ok 7d:17%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 192 recorded 191: fact Stream type=stream_event uuid=521c2d17-88fe-4bf4-b999-e947a6b87acc

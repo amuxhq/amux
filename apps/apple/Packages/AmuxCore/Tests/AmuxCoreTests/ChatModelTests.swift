@@ -458,6 +458,7 @@ private func line(_ turn: UInt64, open: Bool) -> Row {
             turn: turn,
             durationMs: 91_000,
             outcome: .completed,
+            work: true,
             open: open,
             loading: false,
             unreachable: false,

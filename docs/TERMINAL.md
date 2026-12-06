@@ -92,13 +92,17 @@ right; Esc on every step is `later`, which skips it, and the last one goes home.
   iPhone is pairing…`; five wrong PINs close the window and `n` opens a new one.
 - **Keep it connected.** `Paired with Jordan's iPhone ✓`, then `Start amux when you log in` (only where a supervisor
   can) and `Keep this Mac awake while it's plugged in` (`device` off a Mac), both ticked; Space changes one,
-  Enter applies them. It follows a pairing made on this screen.
+  Enter applies them. It is asked once: pairing a phone after it was answered goes on to the next step still to do, or
+  home, which says `paired with Jordan's iPhone`.
 - **Reach it through the relay.** Signing in, so the phone reaches this machine off the local network. When the phone
   just paired is signed out, `Also sign in Jordan's iPhone` is ticked and, once signed in, the phone is offered
   the account. Enter opens the browser at the approval page (`$BROWSER` when set, else the system's handler) and
   shows the code to check; when no browser opens it shows the link. When a paired host already signed in offers
   its account, the step asks `Sign in as jordan@example.com (from Jordan's iPhone)?` instead: Enter accepts and
-  opens the account's offer page, `n` declines and the browser sign-in is offered.
+  opens the account's offer page, `n` declines and the browser sign-in is offered. On a machine already signed in, the
+  step shows only after pairing a phone that is signed out, as `Sign in your phone too`: Enter offers the phone the
+  account, and the phone asks to confirm. The pairing screen waits up to three seconds for the phone to say whether it
+  is signed in.
 - **Repositories.** The folders Claude Code and Codex ran in lately, ticked, and `+ Add a folder…` for a typed path,
   which the daemon checks as it saves. Enter adds the ticked ones to the repositories already chosen.
 - **Help improve amux.** `Send a report automatically when something goes wrong`, unticked, with `Never your
@@ -217,7 +221,8 @@ Enter on a row opens its chat. From top to bottom:
   - a finished turn folds to what opened it, its steers as plain messages, its line and its final message. The line
     says how it ended and for how long (`Worked for 1m 31s ›`, `Stopped after 40s ›`, `Failed after 3s ›` in the
     failure ink, `Ended after 3m ›`); a failure's words, or `Claude exited: exit code 1`, sit under the final
-    message, or under the line when the turn left none, where the feed puts them. Clicking the line, or Enter on it focused with the message box empty (the leader then `o` too), opens the turn in place: its
+    message, or under the line when the turn left none, where the feed puts them. A turn with nothing folded under its
+    line has no `›` and opens nothing. Clicking the line, or Enter on it focused with the message box empty (the leader then `o` too), opens the turn in place: its
     intermediate messages and its runs, each folded to its line, between the line and the answer, the steers at
     their place with their mark. The line keeps its row on screen through the opening, each page of work landing
     and the close: the feed holds its top (or a short chat's blank lead) rather than following, so the work

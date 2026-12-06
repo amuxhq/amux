@@ -46,7 +46,7 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 prompt:297c5848d158446dbd3a9f68f2dee642 Prompt { text: [Text("Call the ask_the_operator tool from the spec tool server twice, one call at a time: first with word BLUE, then with word LINK. Then reply with what each call returned.")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(10868), outcome: Completed, open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(10868), outcome: Completed, work: true, open: true, loading: false, unreachable: false, failed: false })
      3 msg_007f767faa1544dd016ae5d78adbec8191a6733ca6c50717b0 Prose { text: [Text("I’ll find the spec server’s `ask_the_operator` tool, then call it with BLUE followed by LINK.")], streaming: false, working_note: true }
      4 exec-d0bc90d4-d37d-4483-805e-c99964f83982 ToolCall { server: "spec", tool: "ask_the_operator", fact: "BLUE", state: Succeeded, result: "{\"_meta\":null,\"content\":[{\"text\":\"BLUE\",\"type\":\"text\"}],\"structuredContent\":null}" } run[..exec-d0bc90d4-d37d-4483-805e-c99964f83982 x1 recent=0] decision=Decision { outcome: Allowed, granted: None, note: None }
      5 ask:1 Ask(Form { server: "<REDACTED_IDENTIFIER>", message: "Confirm the word BLUE.", fields: ["confirmed"], resolution: Answered })

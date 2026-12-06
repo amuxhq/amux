@@ -15,12 +15,12 @@
      7 call_c04993f0ef26447c952c324c829e0c31 [opens=sub-f89f892e] Subagent { description: "", continued: true, background: false, state: Succeeded, answer: "", duration_ms: None }
      9 msg_04b698f95a7d32de016afa48f80d0887d2893321df0268fe1b Prose { text: [Text("SECOND_ANSWER")], streaming: false, working_note: false }
 == feed of sub-f89f892e, folded
-     1 turn-line:1 ── Worked for 61ms ›
+     1 turn-line:1 ── Worked for 61ms
      1 msg_0e066d487713d71a016afa48ed123487d2af31b96c5527cdc9 Prose { text: [Text("FIRST_ANSWER")], streaming: false, working_note: false }
-     2 turn-line:2 ── Worked for 1s ›
+     2 turn-line:2 ── Worked for 1s
      2 msg_0e066d487713d71a016afa48f59f1087d2ada7907e62f7476d Prose { text: [Text("SECOND_ANSWER")], streaming: false, working_note: false }
 == feed of sub-f89f892e, every turn open
-     1 turn-line:1 ── Worked for 61ms ⌄
+     1 turn-line:1 ── Worked for 61ms
      1 msg_0e066d487713d71a016afa48ed123487d2af31b96c5527cdc9 Prose { text: [Text("FIRST_ANSWER")], streaming: false, working_note: false }
-     2 turn-line:2 ── Worked for 1s ⌄
+     2 turn-line:2 ── Worked for 1s
      2 msg_0e066d487713d71a016afa48f59f1087d2ada7907e62f7476d Prose { text: [Text("SECOND_ANSWER")], streaming: false, working_note: false }

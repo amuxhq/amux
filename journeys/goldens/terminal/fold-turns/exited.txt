@@ -14,7 +14,7 @@
 
   │ Background task finished: Run the nightly build
 
-    Worked for <t> ›
+    Worked for <t>
 
     The nightly build finished: all 214 tests passed.
 

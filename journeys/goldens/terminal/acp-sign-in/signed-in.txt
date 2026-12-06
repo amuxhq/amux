@@ -15,7 +15,7 @@
     Are you there?                                                                                   hh:mm
 
 
-    Worked for <t> ›
+    Worked for <t>
 
     Signed in and ready.
 
@@ -23,7 +23,7 @@
     Now read this too.                                                                               hh:mm
 
 
-    Worked for <t> ›
+    Worked for <t>
 
     Read the second message too.
 

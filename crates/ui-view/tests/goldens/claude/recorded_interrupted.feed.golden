@@ -4,4 +4,4 @@
 == feed, every turn open
      2 a2aa07cb-349f-4b1b-8c05-60b020327e48 Prompt { text: [Text("Count from 1 to 1000, one number per line, in plain text.")], steered: false }
      2 turn-line:1 ── Stopped after 1s ⌄
-     4 msg_011CgZmkagb7rZ4MepkBHZSx:0 Thinking { text: "", open: false, duration_ms: Some(1089) }
+     3 msg_011CgZmkagb7rZ4MepkBHZSx:0 Thinking { text: "", open: false, duration_ms: Some(1089) }

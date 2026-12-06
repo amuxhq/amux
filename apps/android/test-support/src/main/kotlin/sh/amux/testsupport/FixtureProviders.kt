@@ -42,6 +42,11 @@ object FixtureProviders {
         capabilities = capabilities(acp = false), signedIn = signedIn,
     )
 
+    fun antigravity(signedIn: Boolean?): HostProvider = HostProvider(
+        provider = "antigravity", name = "Antigravity", signInHint = "Log in with your Google account",
+        version = "1.0.0", capabilities = capabilities(acp = true), signedIn = signedIn,
+    )
+
     fun opencode(signedIn: Boolean?): HostProvider = HostProvider(
         provider = "opencode", name = "OpenCode", signInHint = "Run opencode auth login in the terminal",
         version = "1.18.33", capabilities = capabilities(acp = true), signedIn = signedIn,

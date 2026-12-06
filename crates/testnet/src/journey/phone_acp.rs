@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 use super::common::*;
 use super::driver::{Driver, Tab};
-use super::phone::{Drawn, Launch, PhoneJourney, labelled};
+use super::phone::{Drawn, Launch, PhoneJourney, at_work, labelled};
 use super::phone_stories::{
     choice, open_settled, pair_by_code, photograph_running, queued, reopen, replies, send,
 };
@@ -254,7 +254,7 @@ pub(super) fn interrupt_and_queue(journey: &mut PhoneJourney) -> Proved {
     )?;
     journey.tap("chat.stop")?;
     journey.wait(
-        |drawn| labelled(drawn, "Stopped after") && !drawn.has("chat.activity"),
+        |drawn| labelled(drawn, "Stopped after") && !at_work(drawn),
         "the turn stopped",
     )?;
     let stopped = journey.wait_chat("cabin", &id, |chat| phase(chat) == "IDLE", "stopped")?;
@@ -271,7 +271,7 @@ pub(super) fn interrupt_and_queue(journey: &mut PhoneJourney) -> Proved {
     // cannot take a prompt into a running turn.
     send(journey, SOAK)?;
     journey.wait(
-        |drawn| labelled(drawn, SOAK_RUNNING) && drawn.has("chat.activity"),
+        |drawn| labelled(drawn, SOAK_RUNNING) && at_work(drawn),
         "the soak under way",
     )?;
     send(journey, CHECK_LOGS)?;
@@ -314,7 +314,7 @@ pub(super) fn interrupt_and_queue(journey: &mut PhoneJourney) -> Proved {
             queued(drawn).is_empty()
                 && labelled(drawn, SOAK_DONE)
                 && labelled(drawn, NOTED)
-                && !drawn.has("chat.activity")
+                && !at_work(drawn)
         },
         "both turns' ends",
     )?;
@@ -408,8 +408,8 @@ pub(super) fn unresumable(journey: &mut PhoneJourney) -> Proved {
             drawn.label("chat.ended")
         ));
     }
-    if drawn.has("chat.field") || drawn.has("chat.resume") {
-        return Err("the ended chat still offers a composer or Resume".to_owned());
+    if drawn.has("chat.field") || drawn.has("chat.send") {
+        return Err("the ended chat still offers a composer".to_owned());
     }
     let kept = journey.chat("shed", &id, "history-kept")?;
     reflected_once(&kept, ONE_THING)?;

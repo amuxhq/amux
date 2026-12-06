@@ -84,6 +84,7 @@ public final class ChatFeedView: NSScrollView {
     /// The standalone activity line's last rendered inputs so streaming tokens
     /// do not tear down or reconfigure `.activity` unnecessarily.
     private var shownActivity: Activity?
+    private var shownFailure: String?
     private var shownBackgroundJobs: Int = 0
     private var shownSubagents: GroupState?
     /// The column width the heights were measured at.
@@ -192,7 +193,8 @@ public final class ChatFeedView: NSScrollView {
         items.reserveCapacity(ids.count + 4)
         for id in ids where id != asked { items.append(.row(id)) }
         for index in chat.landing.indices { items.append(.landing(index)) }
-        if let activity, !activity.kind.isRunningStep { items.append(.activity) }
+        // What the agent is doing at the end, or why it failed.
+        if activity.map({ !$0.kind.isRunningStep }) ?? (chat.failedExit != nil) { items.append(.activity) }
         return items
     }
 
@@ -261,7 +263,11 @@ public final class ChatFeedView: NSScrollView {
         let standaloneActivity: Activity? = (activity != nil && !activity!.kind.isRunningStep) ? activity : nil
         let bgJobs = chat.backgroundJobs
         let subagents = chat.liveSubagents
-        if standaloneActivity != shownActivity || bgJobs != shownBackgroundJobs || subagents != shownSubagents {
+        let failed = chat.failedExit
+        if standaloneActivity != shownActivity || bgJobs != shownBackgroundJobs || subagents != shownSubagents
+            || failed != shownFailure
+        {
+            shownFailure = failed
             shownActivity = standaloneActivity
             shownBackgroundJobs = bgJobs
             shownSubagents = subagents
@@ -577,6 +583,10 @@ public final class ChatFeedView: NSScrollView {
         case .row(let id):
             guard let row = chat.row(id) else { return }
             let rowLive: Activity? = (live?.row == id) ? live?.activity : nil
+            if cell is MacProseCell || cell is MacPromptCell {
+                cell.reply = { [weak chat] words in chat?.reply(quoting: words) }
+                cell.takesReplies = { [weak chat] in chat?.takesReplies ?? false }
+            }
             switch cell {
             case let prose as MacProseCell:
                 prose.configure(row: row, highlighting: context.highlighting)

@@ -75,6 +75,10 @@ final class MacChat: ChatSurface {
 
     // MARK: The composer
 
+    var takesReplies: Bool { model.takesReplies }
+    var replied: Int { model.replied }
+    func reply(quoting words: String) { model.reply(quoting: words) }
+
     var draft: String {
         get { model.draft }
         // Through the model's typing, so a long paste becomes an attachment

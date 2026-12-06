@@ -1,6 +1,7 @@
 package sh.amux.words
 
 import sh.amux.push.PushWords
+import sh.amux.uistate.Activity
 import sh.amux.uistate.ActivityKind
 import sh.amux.uiview.AgentExit
 import sh.amux.wire.AgentNameProblem
@@ -627,6 +628,23 @@ object ChatWords {
      * The activity line in its three drawn parts: the words, the subject a
      * Running line names (set in mono), and the elapsed time at the end.
      */
+    /**
+     * What an activity at the feed's end says, with its subject and time:
+     * the words every client shows beside the working dot. [nowMs] of zero
+     * (a still frame with no clock) shows no time.
+     */
+    fun activityRow(activity: Activity, nowMs: Long, subagents: GroupState?): ActivityParts {
+        val elapsed = if (nowMs > 0L && activity.sinceMs > 0L) maxOf(0L, nowMs - activity.sinceMs) else 0L
+        val parts = activityParts(activity.kind, elapsed, subject = null, sinceMs = activity.sinceMs, subagents = subagents)
+        if (activity.kind !is ActivityKind.Subagents) return parts
+        val waiting = (subagents?.needsYou ?: 0u) > 0u
+        return ActivityParts(
+            words = if (waiting) parts.words else "Waiting on subagents",
+            subject = null,
+            time = if (elapsed > 0L) duration((elapsed / 1_000L) * 1_000L) else null,
+        )
+    }
+
     fun activityParts(
         kind: ActivityKind,
         elapsedMs: Long,

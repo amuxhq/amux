@@ -483,7 +483,7 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
         HStack(spacing: 6) {
             RepositoryTile(repository: row.card.repository, size: 16, native: row.native)
             if repository {
-                Text(row.card.repository?.name ?? PlacesWords.place(row))
+                Text(row.card.repository?.name ?? FleetCardFace.folder(row))
                     .foregroundStyle(Palette.textSecondary)
                     .lineLimit(1)
                     .fixedSize()
@@ -585,16 +585,6 @@ private struct Notice: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .background(Palette.hover)
-    }
-}
-
-/// How a row's place is written in one short line.
-enum PlacesWords {
-    /// The folder's own name, which is how a person knows a repository;
-    /// the host's when there is no folder.
-    static func place(_ row: FleetRow) -> String {
-        let folder = (row.workingDirectory as NSString).lastPathComponent
-        return folder.isEmpty ? row.hostName : folder
     }
 }
 

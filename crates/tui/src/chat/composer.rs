@@ -1,7 +1,6 @@
 //! The bottom of the chat: the queued and unconfirmed prompts, and the
 //! composer.
 
-use pulldown_cmark::{Event, Options, Parser, Tag};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ui_view::{Overview, QueuedRow, Segment, segments};
@@ -336,62 +335,21 @@ impl Cell {
     }
 }
 
-/// The ink of every character of the draft. Character by character, so no
-/// mark is hidden and the cursor and wrapping never depend on the styling;
-/// the parser is the chat's, so `2 * 3 * 4` stays plain, and an unclosed
-/// `**` until it closes.
+/// The ink of every character of the draft, as every client reads it
+/// ([`ui_view::draft_inks`]).
 fn inks(text: &str) -> Vec<Ink> {
-    let mut chars_at = vec![0usize; text.len() + 1];
-    let mut count = 0;
-    for (byte, c) in text.char_indices() {
-        chars_at[byte..byte + c.len_utf8()].fill(count);
-        count += 1;
-    }
-    chars_at[text.len()] = count;
-    let mut out = vec![Ink::default(); count];
-
-    let mut start = 0;
-    for line in text.split('\n') {
-        let chars = line.chars().count();
-        if line.starts_with('>') {
-            for ink in &mut out[start..start + chars] {
-                ink.quote = true;
-            }
-            out[start].rail = true;
-        }
-        start += chars + 1;
-    }
-
-    let mut styled = |range: std::ops::Range<usize>, marks: usize, set: fn(&mut Ink)| {
-        let (from, to) = (chars_at[range.start], chars_at[range.end]);
-        if to < from + 2 * marks {
-            return;
-        }
-        for ink in &mut out[from..from + marks] {
-            ink.mark = true;
-        }
-        for ink in &mut out[to - marks..to] {
-            ink.mark = true;
-        }
-        for ink in &mut out[from + marks..to - marks] {
-            set(ink);
-        }
-    };
-    for (event, range) in Parser::new_ext(text, Options::empty()).into_offset_iter() {
-        match event {
-            Event::Start(Tag::Strong) => styled(range, 2, |ink| ink.bold = true),
-            Event::Start(Tag::Emphasis) => styled(range, 1, |ink| ink.italic = true),
-            Event::Code(_) => {
-                let ticks = text[range.clone()]
-                    .chars()
-                    .take_while(|c| *c == '`')
-                    .count();
-                styled(range, ticks, |ink| ink.code = true);
-            }
-            _ => {}
-        }
-    }
-    out
+    ui_view::draft_inks(text)
+        .into_iter()
+        .map(|ink| Ink {
+            bold: ink.bold,
+            italic: ink.italic,
+            code: ink.code,
+            mark: ink.mark,
+            quote: ink.quote,
+            rail: ink.rail,
+            ..Ink::default()
+        })
+        .collect()
 }
 
 /// The draft's quotes, each a run of lines starting `>`, as the characters

@@ -31,7 +31,7 @@ struct Composer: View {
     var body: some View {
         ComposerShell(
             placeholder: placeholder, text: draft, lines: 2...12, focused: $focused, highlighted: dropping,
-            resetKey: ObjectIdentifier(chat), submit: submit, key: commandKey
+            resetKey: ObjectIdentifier(chat), caretToEnd: chat.replied, submit: submit, key: commandKey
         ) {
             if !chat.slashMatches.isEmpty {
                 commands
@@ -100,6 +100,8 @@ struct Composer: View {
         }
         .onChange(of: chat.slashMatches.map(\.picked)) { highlighted = 0 }
         .onChange(of: focused, initial: true) { _, now in paste.focused = now }
+        // A selection quoted into the draft: the reply is typed next.
+        .onChange(of: chat.replied) { focused = true }
         .onAppear {
             paste.attach = { [chat] in chat.attach(files: $0) }
             paste.start()
@@ -270,6 +272,9 @@ struct ComposerShell<Above: View, Controls: View, Action: View>: View {
     /// When set, changing this identity clears the text selection without
     /// tearing down the underlying `NSTextField`.
     var resetKey: ObjectIdentifier? = nil
+    /// Bumped when words land in the draft from outside the field (a
+    /// selection quoted by Reply): the caret goes to the end, after them.
+    var caretToEnd = 0
     let submit: () -> Void
     /// The up and down arrows and Tab, for what is listed over the field
     /// to take before the field moves its caret or the focus.
@@ -278,30 +283,85 @@ struct ComposerShell<Above: View, Controls: View, Action: View>: View {
     @ViewBuilder let controls: Controls
     @ViewBuilder let action: Action
     @Environment(\.colorScheme) private var scheme
-    @State private var selection: TextSelection?
+    /// The draft as the field edits it: the words, their markdown shown as
+    /// it will read (`DraftMarkdown`). `text` stays the draft.
+    @State private var styled = AttributedString()
+    @State private var selection = AttributedTextSelection()
+    /// Where the editor draws its text inside itself: the text view's line
+    /// padding. The copy that sizes the field and the placeholder stand
+    /// where the text does.
+    private static var inset: EdgeInsets { EdgeInsets(top: 0, leading: 5, bottom: 0, trailing: 5) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             above
-            TextField(placeholder, text: $text, selection: $selection, axis: .vertical)
-                .textFieldStyle(.plain)
+            // The editor does not size to what it holds: the same words
+            // laid out as a label, `lines` of them at most, give the
+            // field its height; past those the editor scrolls.
+            Text(sizing)
                 .font(.ui(.prose))
                 .lineSpacing(6)
                 .lineLimit(lines)
-                .focused(focused)
-                .padding(.horizontal, 16)
+                .padding(Self.inset)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .hidden()
+                .accessibilityHidden(true)
+                .overlay(alignment: .topLeading) {
+                    ZStack(alignment: .topLeading) {
+                        if styled.characters.isEmpty {
+                            Text(placeholder)
+                                .font(.ui(.prose))
+                                .foregroundStyle(Palette.textTertiary)
+                                .padding(Self.inset)
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                        }
+                        TextEditor(text: $styled, selection: $selection)
+                            .font(.ui(.prose))
+                            .lineSpacing(6)
+                            .scrollContentBackground(.hidden)
+                            .scrollIndicators(.never)
+                            .focused(focused)
+                            .accessibilityLabel(placeholder)
+                    }
+                }
+                .padding(.horizontal, 16 - Self.inset.leading)
                 .padding(.top, 14)
                 .padding(.bottom, 10)
                 .onKeyPress(.return, phases: .down) { press in
                     if press.modifiers.contains(.shift) || press.modifiers.contains(.option) {
-                        text.insertLine(at: &selection)
+                        styled.replaceSelection(&selection, withCharacters: "\n")
                         return .handled
                     }
                     submit()
                     return .handled
                 }
-                .onKeyPress(keys: [.upArrow, .downArrow, .tab], phases: [.down, .repeat], action: key)
-                .onChange(of: resetKey) { _, _ in selection = nil }
+                .onKeyPress(keys: [.upArrow, .downArrow, .tab], phases: [.down, .repeat]) { press in
+                    // A tab typed into a prompt is never wanted: what is
+                    // listed over the field takes Tab, or nothing does.
+                    let taken = key(press)
+                    return press.key == .tab ? .handled : taken
+                }
+                .onChange(of: text, initial: true) { _, draft in
+                    // Words that reached the draft from elsewhere: sent,
+                    // quoted by Reply, a command picked.
+                    guard String(styled.characters) != draft else { return }
+                    styled = DraftMarkdown.styled(draft, plain: plain, style: style)
+                    selection = AttributedTextSelection(insertionPoint: styled.endIndex)
+                }
+                .onChange(of: styled) { _, now in
+                    let typed = String(now.characters)
+                    if typed != text { text = typed }
+                    // What was typed takes the styles of what it was typed
+                    // beside; the draft's own reading puts them right.
+                    var restyled = styled
+                    DraftMarkdown.restyle(&restyled, plain: plain, style: style)
+                    if restyled != styled {
+                        styled.transform(updating: &selection) { DraftMarkdown.restyle(&$0, plain: plain, style: style) }
+                    }
+                }
+                .onChange(of: resetKey) { _, _ in selection = AttributedTextSelection() }
+                .onChange(of: caretToEnd) { selection = AttributedTextSelection(insertionPoint: styled.endIndex) }
             HStack(spacing: 2) {
                 controls
                 action.padding(.leading, 4)
@@ -317,6 +377,37 @@ struct ComposerShell<Above: View, Controls: View, Action: View>: View {
         // On white a hairline alone leaves it flat; on black a shadow
         // would not show.
         .shadow(color: .black.opacity(scheme == .light ? 0.06 : 0), radius: 10, y: 3)
+    }
+}
+
+extension ComposerShell {
+    /// The draft as the sizing label lays it out: an empty draft and a last
+    /// empty line are still a line.
+    private var sizing: AttributedString {
+        styled.characters.isEmpty || styled.characters.last == "\n" ? styled + AttributedString(" ") : styled
+    }
+
+    private var plain: AttributeContainer {
+        var plain = AttributeContainer()
+        plain.font = .ui(.prose)
+        plain.foregroundColor = Palette.text
+        return plain
+    }
+
+    private func style(_ ink: DraftInk) -> AttributeContainer {
+        var out = AttributeContainer()
+        if ink.mark || ink.rail {
+            out.foregroundColor = Palette.textTertiary
+        } else if ink.code || ink.quote {
+            out.foregroundColor = Palette.textSecondary
+        }
+        // Code in the words' own size, as the chat draws inline code.
+        if ink.code || ink.bold || ink.italic {
+            var font: Font = ink.code ? .mono(.prose, weight: ink.bold ? .semibold : .regular) : .ui(.prose, weight: ink.bold ? .semibold : .regular)
+            if ink.italic { font = font.italic() }
+            out.font = font
+        }
+        return out
     }
 }
 

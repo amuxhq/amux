@@ -89,7 +89,11 @@ sealed interface ShellAction {
     data object LookOnNetworkAgain : ShellAction
     data object TurnOnNotifications : ShellAction
     data object OpenNotificationSettings : ShellAction
-    data object DismissNotifications : ShellAction
+    /** Put a card above the fleet away, by its name. */
+    data class Dismiss(val key: String) : ShellAction
+
+    /** Forget statuses put away whose cards are gone. */
+    data class Forget(val keys: Set<String>) : ShellAction
     data class SetAppearance(val mode: AppearanceMode) : ShellAction
     data class SetShareUsage(val enabled: Boolean) : ShellAction
     data class SetAutoReports(val enabled: Boolean) : ShellAction
@@ -118,6 +122,7 @@ fun Shell(
     stores: StoreBundle,
     deviceName: String,
     offerNotifications: Boolean = false,
+    dismissed: Set<String> = emptySet(),
     signingIn: Boolean = false,
     networkSight: NetworkSight = NetworkSight.Looking,
     onAction: (ShellAction) -> Unit = {},
@@ -198,6 +203,7 @@ fun Shell(
                             accounts = accounts,
                             router = router,
                             offerNotifications = offerNotifications,
+                            dismissed = dismissed,
                             signingIn = effectiveSigningIn,
                             networkSight = networkSight,
                             backEnabled = !overlayOpen,

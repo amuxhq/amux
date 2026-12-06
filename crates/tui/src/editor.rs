@@ -195,25 +195,7 @@ impl Editor {
     /// Quotes `words` at the cursor as markdown `> ` lines of their own, a
     /// blank line either side, leaving the cursor where the reply goes.
     pub fn quote(&mut self, words: &str) {
-        let before = &self.text[..self.cursor];
-        let mut block = String::new();
-        if !before.is_empty() {
-            if !before.ends_with('\n') {
-                block.push('\n');
-            }
-            if !before.ends_with("\n\n") {
-                block.push('\n');
-            }
-        }
-        for line in words.lines() {
-            block.push('>');
-            if !line.is_empty() {
-                block.push(' ');
-                block.push_str(line);
-            }
-            block.push('\n');
-        }
-        block.push('\n');
+        let block = ui_view::quote_block(&self.text[..self.cursor], words);
         self.insert_str(&block);
     }
 

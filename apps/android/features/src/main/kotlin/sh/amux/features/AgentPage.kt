@@ -1,6 +1,17 @@
 package sh.amux.features
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.stateDescription
+import sh.amux.uistate.AgentKey
+import sh.amux.uistate.Attention
+import sh.amux.uiview.FamilyHeader
+import sh.amux.uiview.FleetCard
 import sh.amux.design.backdrop
 import sh.amux.design.ThumbTarget
 import androidx.compose.foundation.layout.heightIn
@@ -74,7 +85,7 @@ import sh.amux.uiview.UsageView
 import sh.amux.words.ChatWords
 import java.time.Instant
 
-/** Where an agent runs, shown at the top of its overview sheet. */
+/** Where an agent runs, shown at the top of its page. */
 @Immutable
 data class ChatSubjectUi(
     val name: String,
@@ -84,7 +95,7 @@ data class ChatSubjectUi(
     val address: String = "",
 )
 
-/** Pure UI state rendered by [ChatOverviewSheetContent] and [ChatOverviewModalSheet]. */
+/** Pure UI state rendered by [AgentPageContent]. */
 @Immutable
 data class ChatOverviewState(
     val subject: ChatSubjectUi,
@@ -97,11 +108,14 @@ data class ChatOverviewState(
     val comparison: Comparison = Comparison.UNCOMMITTED,
     val baseBranch: String? = null,
     val changeTotals: ChangeTotals? = null,
+    /** The agent that started this one, and the ones it started. */
+    val family: FamilyHeader? = null,
     val nowMs: Long = 0L,
 )
 
-/** Actions emitted by the chat overview sheet. */
+/** Actions emitted by the agent's page. */
 sealed interface ChatOverviewAction {
+    data class OpenAgent(val agent: AgentKey) : ChatOverviewAction
     data class StopJob(val key: String) : ChatOverviewAction
     data class SelectComparison(val comparison: Comparison) : ChatOverviewAction
     data object RetryChanges : ChatOverviewAction
@@ -110,41 +124,19 @@ sealed interface ChatOverviewAction {
 }
 
 /**
- * M3 [ModalBottomSheet] displaying the chat overview: tasks, background jobs
- * with stop confirmation, failed tool servers, usage near limit, context usage,
- * and changed files grouped by folder.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun ChatOverviewModalSheet(
-    state: ChatOverviewState,
-    onAction: (ChatOverviewAction) -> Unit,
-    clock: ElapsedClock = ElapsedClock.Still,
-) {
-    AmuxSheet(
-        onDismissRequest = { onAction(ChatOverviewAction.Dismiss) },
-    ) {
-        // The open sheet counts its jobs' and limits' times with the chat's
-        // clock; read here, a tick redraws the sheet and not the chat.
-        ChatOverviewSheetContent(
-            state = state.copy(nowMs = clock.nowMs()),
-            onAction = onAction,
-        )
-    }
-}
-
-/**
- * Pure Compose body of the chat overview sheet. Exposed directly so headless
- * storybook and Robolectric tests can exercise every section cleanly.
+ * The agent's own page, the phone's version of the Mac's tool column: a bar
+ * with the way back to the chat and the agent's name, its place, then
+ * everything around the chat, each in a section of its own: its task list,
+ * the agents it started (each opening its chat) and the one that started
+ * it, the background jobs, the changed files for the chosen comparison, the
+ * tool servers that failed, the usage windows near a limit and the context
+ * near its end. A section is one more entry here.
  *
- * The agent's own page: its name and where it runs, then what runs around
- * the chat, in iOS's order: the background jobs, the changed files for the
- * chosen comparison, the tool servers that failed, the usage windows near a
- * limit and the context near its end. Sections are flat rows under their
- * heads. The task list is not repeated here; it docks above the composer.
+ * Exposed directly so headless storybook and Robolectric tests can exercise
+ * every section.
  */
 @Composable
-fun ChatOverviewSheetContent(
+fun AgentPageContent(
     state: ChatOverviewState,
     onAction: (ChatOverviewAction) -> Unit,
     modifier: Modifier = Modifier,
@@ -153,19 +145,43 @@ fun ChatOverviewSheetContent(
     val now = Instant.ofEpochMilli(state.nowMs)
     var pendingStop by remember { mutableStateOf<Pair<JobRow, String>?>(null) }
 
+    val scroll = rememberScrollState()
     Column(
         modifier = modifier
-            .fillMaxWidth()
-            .background(AmuxTheme.backdrop)
-            .verticalScroll(rememberScrollState())
-            .padding(bottom = Space.xl)
+            .fillMaxSize()
+            .background(AmuxTheme.colors.ground)
             .testTag(AskReviewTags.OVERVIEW_SHEET),
+    ) {
+    AmuxTopBar(
+        title = state.subject.name,
+        scrolled = scroll.value > 0,
+        onNavigate = { onAction(ChatOverviewAction.Dismiss) },
+        navigationLabel = stringResource(R.string.overview_back),
+        navigationModifier = Modifier.testTag(AskReviewTags.OVERVIEW_CLOSE),
+    )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .weight(1f)
+            .verticalScroll(scroll)
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(top = Space.s, bottom = Space.xl),
         verticalArrangement = Arrangement.spacedBy(OverviewSectionGap),
     ) {
-        OverviewPlaceHeader(
-            subject = state.subject,
-            onClose = { onAction(ChatOverviewAction.Dismiss) },
-        )
+        OverviewPlace(subject = state.subject)
+
+        val tasks = overview?.tasks
+        if (tasks != null && tasks.entries.isNotEmpty()) {
+            OverviewTasksSection(tasks)
+        }
+
+        val family = state.family
+        if (family != null && (family.parent != null || family.children.isNotEmpty())) {
+            OverviewAgentsSection(
+                family = family,
+                onOpen = { onAction(ChatOverviewAction.OpenAgent(it)) },
+            )
+        }
 
         if (overview != null && overview.jobs.isNotEmpty()) {
             OverviewJobsSection(
@@ -206,6 +222,7 @@ fun ChatOverviewSheetContent(
             OverviewContextSection(context = context, left = left)
         }
     }
+    }
 
     val confirmStop = pendingStop
     if (confirmStop != null) {
@@ -225,32 +242,149 @@ fun ChatOverviewSheetContent(
 private val OverviewSectionGap = 22.dp
 
 @Composable
-private fun OverviewPlaceHeader(
-    subject: ChatSubjectUi,
-    onClose: () -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag(AskReviewTags.OVERVIEW_PLACE),
-        verticalArrangement = Arrangement.spacedBy(Space.s),
-    ) {
-        AmuxSheetHeader(
-            title = subject.name,
-            onClose = onClose,
-            closeModifier = Modifier.testTag(AskReviewTags.OVERVIEW_CLOSE),
-        )
-        val facts = buildList {
-            if (subject.host.isNotEmpty()) add(PlaceFact(stringResource(R.string.overview_label_host), subject.host))
-            if (subject.directory.isNotEmpty()) {
-                add(PlaceFact(stringResource(R.string.overview_label_directory), subject.directory))
-            }
-            if (!subject.branch.isNullOrEmpty()) {
-                add(PlaceFact(stringResource(R.string.overview_label_branch), subject.branch, AskReviewTags.OVERVIEW_BRANCH))
-            }
-            if (subject.address.isNotEmpty()) add(PlaceFact(stringResource(R.string.overview_label_address), subject.address))
+private fun OverviewPlace(subject: ChatSubjectUi) {
+    val facts = buildList {
+        if (subject.host.isNotEmpty()) add(PlaceFact(stringResource(R.string.overview_label_host), subject.host))
+        if (subject.directory.isNotEmpty()) {
+            add(PlaceFact(stringResource(R.string.overview_label_directory), subject.directory))
         }
-        PlaceFacts(facts = facts, modifier = Modifier.padding(horizontal = Space.margin))
+        if (!subject.branch.isNullOrEmpty()) {
+            add(PlaceFact(stringResource(R.string.overview_label_branch), subject.branch, AskReviewTags.OVERVIEW_BRANCH))
+        }
+        if (subject.address.isNotEmpty()) add(PlaceFact(stringResource(R.string.overview_label_address), subject.address))
+    }
+    PlaceFacts(
+        facts = facts,
+        modifier = Modifier
+            .padding(horizontal = Space.margin)
+            .testTag(AskReviewTags.OVERVIEW_PLACE),
+    )
+}
+
+/** The agent's task list, done ones faint, the current one bold. */
+@Composable
+private fun OverviewTasksSection(tasks: TasksView) {
+    val colors = AmuxTheme.colors
+    val typography = AmuxTheme.typography
+    Column(modifier = Modifier.fillMaxWidth()) {
+        AmuxSectionHeader(
+            title = stringResource(R.string.overview_section_tasks),
+            trailing = "${tasks.done}/${tasks.total}",
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Space.margin, vertical = Space.s),
+            verticalArrangement = Arrangement.spacedBy(Space.m),
+        ) {
+            tasks.entries.forEachIndexed { index, entry ->
+                val markWord = when (entry.mark) {
+                    TaskMark.DONE -> stringResource(R.string.task_done)
+                    TaskMark.CURRENT -> stringResource(R.string.task_current)
+                    TaskMark.TODO -> stringResource(R.string.task_todo)
+                }
+                Row(
+                    modifier = Modifier
+                        .testTag(ChatComposerTags.task(index))
+                        .fillMaxWidth()
+                        .clearAndSetSemantics {
+                            contentDescription = entry.subject
+                            stateDescription = markWord
+                        },
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(Space.m),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(18.dp)
+                            .heightIn(min = with(LocalDensity.current) { typography.body.lineHeight.toDp() }),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = when (entry.mark) {
+                                TaskMark.DONE -> Icons.Outlined.Check
+                                TaskMark.CURRENT -> Icons.Outlined.RadioButtonChecked
+                                TaskMark.TODO -> Icons.Outlined.RadioButtonUnchecked
+                            },
+                            contentDescription = null,
+                            tint = if (entry.mark == TaskMark.TODO) colors.inkMuted else colors.inkFaint,
+                            modifier = Modifier.size(IconSize.Small),
+                        )
+                    }
+                    Text(
+                        text = entry.subject,
+                        style = if (entry.mark == TaskMark.CURRENT) typography.bodyEmphasis else typography.body,
+                        color = if (entry.mark == TaskMark.DONE) colors.inkFaint else colors.ink,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** The agent that started this one, then the ones it started, each a row that opens its chat. */
+@Composable
+private fun OverviewAgentsSection(family: FamilyHeader, onOpen: (AgentKey) -> Unit) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        AmuxSectionHeader(
+            title = stringResource(R.string.overview_section_agents),
+            trailing = family.children.size.takeIf { it > 0 }?.toString(),
+        )
+        family.parent?.let { parent ->
+            OverviewAgentRow(
+                card = parent,
+                words = stringResource(R.string.overview_started_this),
+                tag = ChatScreenTags.FAMILY_PARENT,
+                onOpen = onOpen,
+            )
+        }
+        family.children.forEach { child ->
+            OverviewAgentRow(
+                card = child,
+                words = remember(child) { ChatWords.childState(child) },
+                tag = ChatScreenTags.familyChild(child.name),
+                onOpen = onOpen,
+            )
+        }
+    }
+}
+
+@Composable
+private fun OverviewAgentRow(card: FleetCard, words: String, tag: String, onOpen: (AgentKey) -> Unit) {
+    val colors = AmuxTheme.colors
+    val typography = AmuxTheme.typography
+    val waiting = card.attention == Attention.NEEDS_YOU || card.familyAttention == Attention.NEEDS_YOU
+    Row(
+        modifier = Modifier
+            .testTag(tag)
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .clickable(role = Role.Button) { onOpen(card.agent) }
+            .semantics(mergeDescendants = true) {}
+            .padding(horizontal = Space.margin),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.s + Space.xxs),
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(Space.xxs),
+        ) {
+            Text(
+                text = card.name,
+                style = typography.identifier,
+                color = colors.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = words,
+                style = typography.monoSmall,
+                color = if (waiting) colors.accent else colors.inkFaint,
+                maxLines = 1,
+            )
+        }
+        AmuxDisclosureChevron()
     }
 }
 

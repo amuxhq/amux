@@ -1180,7 +1180,6 @@ CRATES = {
             "//third-party/rust:jiff",
             "//third-party/rust:png",
             "//third-party/rust:prost",
-            "//third-party/rust:pulldown-cmark",
             "//third-party/rust:qrcode",
             "//third-party/rust:ratatui",
             "//third-party/rust:ratatui-image",

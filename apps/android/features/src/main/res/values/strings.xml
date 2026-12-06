@@ -17,6 +17,9 @@
     <string name="home_subtitle_needs_you">%1$d need you</string>
     <string name="home_new_agent">New Agent</string>
     <string name="home_search_button">Search</string>
+    <string name="home_working_chip">Working %1$d</string>
+    <string name="home_working_show">Show %1$d agents at work</string>
+    <string name="home_working_hide">Hide agents at work</string>
     <string name="home_search_placeholder">Search</string>
     <string name="home_search_close">Close Search</string>
     <string name="fold_state_open">Open</string>

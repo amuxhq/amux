@@ -1029,6 +1029,8 @@ internal object CatalogFixtures {
             providers = listOf(
                 FixtureProviders.claude(true),
                 FixtureProviders.codex(true),
+                FixtureProviders.antigravity(true),
+                FixtureProviders.opencode(true),
             ),
             platform = Platform.MACOS,
         ),

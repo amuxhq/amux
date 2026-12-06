@@ -61,7 +61,7 @@ class MainActivity : ComponentActivity() {
             val activeStores by appComposition.runtime.storesFlow.collectAsState()
             val signInState by appComposition.signIn.state.collectAsState()
             val notificationStatus by appComposition.notificationStatus.collectAsState()
-            val notificationsDismissed by appComposition.notificationsDismissed.collectAsState()
+            val dismissed by appComposition.dismissed.collectAsState()
             val diagnosticsExport by appComposition.diagnosticsExport.collectAsState()
             val localNetwork by appComposition.localNetwork.collectAsState()
 
@@ -100,8 +100,8 @@ class MainActivity : ComponentActivity() {
                                 stores = activeStores,
                                 deviceName = appComposition.deviceName,
                                 offerNotifications = appComposition.pushDeliveryEnabled &&
-                                    !notificationsDismissed &&
                                     notificationStatus != SettingsNotificationStatus.Enabled,
+                                dismissed = dismissed,
                                 signingIn = signInState.working,
                                 networkSight = when (localNetwork) {
                                     LocalNetworkSight.Looking -> NetworkSight.Looking

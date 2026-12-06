@@ -13,6 +13,8 @@ import sh.amux.uiview.Reach
 import sh.amux.appvalues.RelayLink
 import sh.amux.wire.RouteKind
 import sh.amux.uiview.SectionKind
+import sh.amux.words.atWork
+import sh.amux.words.hiddenAtWork
 
 /** Which agents [AgentsHome] displays: the live fleet or the settled archive page. */
 enum class HomeScope {
@@ -86,9 +88,14 @@ data class AgentsHomeState(
     val heldAwayHost: String? = null,
     val unreachableHost: String? = null,
     val offerNotifications: Boolean = false,
+    /** The cards above the list the person put away, by name ([sh.amux.words.CalloutKey]). */
+    val dismissed: Set<String> = emptySet(),
     val signingIn: Boolean = false,
     val scope: HomeScope = HomeScope.Fleet,
     val networkSight: NetworkSight = NetworkSight.Looking,
+    /** Whether the agents at work are listed; they are not news until they stop. */
+    val showsWorking: Boolean = false,
+    /** How the bar offers showing them: the shipped look, or the other for a catalogue to compare. */
 ) {
     val signedIn: Boolean
         get() = accounts.any { it.signedIn }
@@ -104,6 +111,20 @@ data class AgentsHomeState(
 
     val offersNewAgent: Boolean
         get() = scope == HomeScope.Fleet && machines.isNotEmpty()
+
+    /** The heads at work the list can leave out, counted for the bar. */
+    val atWork: Int
+        get() = liveSections.sumOf { section -> section.rows.count { it.atWork } }
+
+    /** The live rows as listed: the heads at work left out, with their members, unless shown or searched for. */
+    val listedLive: List<FleetRow>
+        get() {
+            var hiding = false
+            return liveSections.flatMap { it.rows }.filter { row ->
+                if (row.depth == 0u) hiding = row.hiddenAtWork(showsWorking, filtering, null)
+                !hiding
+            }
+        }
 }
 
 /**
@@ -145,7 +166,12 @@ sealed interface HomeAction {
     data object OpenWifiSettings : HomeAction
     data object LookAgain : HomeAction
     data object TurnOnNotifications : HomeAction
-    data object DismissNotifications : HomeAction
+    /** Put a card above the list away, by its name: an offer stays away, a status while it lasts. */
+    data class Dismiss(val key: String) : HomeAction
+
+    /** Forget statuses put away whose cards are gone, so they come back if their conditions do. */
+    data class Forget(val keys: Set<String>) : HomeAction
+    data class ShowWorking(val shown: Boolean) : HomeAction
     data object OpenHosts : HomeAction
     data object Refresh : HomeAction
     data object Back : HomeAction

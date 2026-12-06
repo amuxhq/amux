@@ -379,7 +379,7 @@ private fun MarkdownParagraphBlock(
     val colors = AmuxTheme.colors
     val typography = AmuxTheme.typography
     val annotated = remember(text, colors, ink, onOpenLink) { annotatedRuns(text, colors, ink, onOpenLink) }
-    SelectionContainer(modifier = modifier) {
+    MessageSelectionContainer(modifier = modifier) {
         Text(
             text = annotated,
             style = typography.body,
@@ -535,7 +535,7 @@ private fun MarkdownCodeBlockView(
                 }
             }
             AmuxHairline(color = colors.hairline.copy(alpha = 0.6f))
-            SelectionContainer {
+            MessageSelectionContainer {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()

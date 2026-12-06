@@ -206,9 +206,10 @@ class AgentsHomeTest {
         composeRule.onNodeWithTag(TestTags.homeRow(askRow.card.agent.agent)).performClick()
         assertEquals(HomeAction.Open(askRow.card.agent), actions.last())
 
-        // Tap family toggle
-        composeRule.onNodeWithTag(TestTags.homeFamily("migration")).performClick()
-        assertEquals(HomeAction.ToggleFamily(workingRow.card.agent), actions.last())
+        // The agent at work is left out until asked for, and the chip asks.
+        composeRule.onNodeWithTag(TestTags.homeRow(workingRow.card.agent.agent)).assertDoesNotExist()
+        composeRule.onNodeWithTag(TestTags.HOME_WORKING).performClick()
+        assertEquals(HomeAction.ShowWorking(true), actions.last())
 
         // Tap filter chip
         composeRule.onNodeWithTag(TestTags.homeFilter("needs-you")).performClick()
@@ -252,11 +253,14 @@ class AgentsHomeTest {
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
                 AgentsHome(
-                    state = state,
+                    state = state.copy(showsWorking = true),
                     onAction = { actions += it },
                 )
             }
         }
+
+        composeRule.onNodeWithTag(TestTags.homeFamily("migration")).performClick()
+        assertEquals(HomeAction.ToggleFamily(workingRow.card.agent), actions.last())
 
         composeRule.onNodeWithTag(TestTags.homeRow(workingRow.card.agent.agent)).performTouchInput { longClick() }
         composeRule.onNodeWithTag(TestTags.HOME_ACTION_SETTLE).performClick()

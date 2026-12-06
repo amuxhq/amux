@@ -6,10 +6,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -38,15 +34,11 @@ internal fun ChatBottomDock(
     state: ChatScreenState,
     callbacks: ChatScreenCallbacks,
     clock: ElapsedClock,
-    onOpenOverview: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     val colors = AmuxTheme.colors
     val activeAsk = state.ask
     val frame = state.frame
-    // Kept here rather than in the dock, which leaves the screen while an
-    // ask is docked: an ask coming and going leaves the dock as it was.
-    var dockOpen by rememberSaveable(state.subject.key) { mutableStateOf(state.dockOpen) }
 
     Column(
         modifier = Modifier
@@ -114,13 +106,13 @@ internal fun ChatBottomDock(
             mode = Composer.Send,
             activity = null,
         )
-        val nativeMode = composerView.mode is Composer.Native
 
         ChatComposer(
             state = ChatComposerState(
                 composer = composerView,
                 draft = state.draft,
                 draftEdits = state.draftEdits,
+                replied = state.replied,
                 host = state.subject.host,
                 reach = state.subject.reach,
                 connecting = state.subject.connecting,
@@ -135,12 +127,6 @@ internal fun ChatBottomDock(
                 queued = frame?.queue.orEmpty(),
                 underway = state.landingInQueue,
                 refused = frame?.refused.orEmpty(),
-                // A provider subagent's chat has no dock: its parent's model
-                // runs it, and the parent's chat holds what it started.
-                tasks = if (nativeMode) null else state.overview?.tasks,
-                children = if (nativeMode) emptyList() else state.family?.children.orEmpty(),
-                backgroundJobs = if (nativeMode) 0 else state.overview?.jobs?.size ?: 0,
-                dockOpen = dockOpen,
                 slashMatches = state.slashMatches,
                 attachments = state.attachments,
                 uploadingCount = state.uploadingCount,
@@ -171,13 +157,9 @@ internal fun ChatBottomDock(
                 onDismissRefused = callbacks.onDismissRefused,
                 onStopNative = callbacks.onStopJob,
                 onOpenSettings = onOpenSettings,
-                onOpenOverview = onOpenOverview,
-                onOpenAgent = callbacks.onOpenAgent,
-                onDockOpenChange = { dockOpen = it },
                 onToggleDictation = callbacks.onToggleDictation,
                 onOpenDictationSettings = callbacks.onOpenDictationSettings,
             ),
-            clock = clock,
         )
     }
 }

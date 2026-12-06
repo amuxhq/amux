@@ -74,8 +74,10 @@ public enum ShellAction: Equatable, Sendable {
     case autoReports(Bool)
     /// Ask iOS to show a notification when an agent needs you.
     case turnOnNotifications
-    /// Put the home's offer of notifications away for good.
-    case notNowNotifications
+    /// Put a card above the fleet away, by its name (`CalloutKey`).
+    case dismiss(String)
+    /// Forget statuses put away whose cards are gone.
+    case forget(Set<String>)
     /// The Notifications row in Settings was pressed.
     case notificationSettings
     /// Write this phone's diagnostic dump and offer it to share.
@@ -148,6 +150,8 @@ public struct Shell: View {
     private let notifications: NotificationsSetting?
     /// Whether the home offers notifications above its list.
     private let offerNotifications: Bool
+    /// The cards above the fleet the person put away, by name.
+    private let dismissed: Set<String>
     /// Freezes the screen and opens a report on it, from Help. The app owns
     /// the capture; the shell only knows where the row that asks for it is.
     private let report: @MainActor () -> Void
@@ -167,6 +171,7 @@ public struct Shell: View {
         autoReports: Bool = false,
         notifications: NotificationsSetting? = nil,
         offerNotifications: Bool = false,
+        dismissed: Set<String> = [],
         report: @escaping @MainActor () -> Void = {},
         actions: @escaping @MainActor (ShellAction) -> Void
     ) {
@@ -176,6 +181,7 @@ public struct Shell: View {
         self.autoReports = autoReports
         self.notifications = notifications
         self.offerNotifications = offerNotifications
+        self.dismissed = dismissed
         self.deletion = deletion
         self.removal = removal
         self.router = router
@@ -205,8 +211,8 @@ public struct Shell: View {
                 NavigationStack(path: $router.agentsPath) {
                     AgentsTab(
                         router: self.router, accounts: accounts, stores: stores,
-                        offerNotifications: offerNotifications, signingIn: signIn.working,
-                        actions: actions)
+                        offerNotifications: offerNotifications, dismissed: dismissed,
+                        signingIn: signIn.working, actions: actions)
                         .barUnderSheet(coveredByASheet)
                         .navigationDestination(for: Route.self) { page($0).toolbar(.hidden, for: .tabBar) }
                 }
@@ -629,6 +635,7 @@ private struct AgentsTab: View {
     let accounts: AccountRegistry
     let stores: StoreBundle
     let offerNotifications: Bool
+    var dismissed: Set<String> = []
     let signingIn: Bool
     var scope: HomeScope = .fleet
     let actions: @MainActor (ShellAction) -> Void
@@ -636,7 +643,7 @@ private struct AgentsTab: View {
     var body: some View {
         AgentsHome(
             model: stores.fleet, accounts: accounts, hosts: stores.hosts,
-            offerNotifications: offerNotifications, signingIn: signingIn, scope: scope,
+            offerNotifications: offerNotifications, dismissed: dismissed, signingIn: signingIn, scope: scope,
             deleteWarning: { [stores] in await stores.deleteWarning($0) },
             settleWarning: { [stores] in stores.settleWarning($0) }
         ) { action in
@@ -662,7 +669,8 @@ private struct AgentsTab: View {
             case .pair(let host): router.pairing = .code(host)
             case .openSystemSettings: openSystemSettings()
             case .turnOnNotifications: actions(.turnOnNotifications)
-            case .notNowNotifications: actions(.notNowNotifications)
+            case .dismiss(let key): actions(.dismiss(key))
+            case .forget(let keys): actions(.forget(keys))
             // The one place the list is allowed to regroup. Data arriving
             // never reorders what a thumb is already travelling towards.
             case .refresh: stores.fleet.refreshOrder(now: stores.now())

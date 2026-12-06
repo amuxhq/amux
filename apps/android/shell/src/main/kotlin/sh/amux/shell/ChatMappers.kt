@@ -145,6 +145,8 @@ object ChatMappers {
             toNewest = chat.toNewest,
             draft = chat.draft,
             draftEdits = chat.typedEdits,
+            replied = chat.replied,
+            takesReplies = chat.takesReplies,
             attachments = composerAttachments,
             uploadingCount = chat.uploading,
             sending = chat.sending,

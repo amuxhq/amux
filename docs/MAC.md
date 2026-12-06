@@ -316,16 +316,17 @@ maps each to its symbol, so swapping a symbol is one line. An icon beside
 words is set a little low (`Icon`'s `optical`), halfway from the
 capitals' middle to the lowercase middle, because centring puts it on
 the capitals and it reads high beside lowercase words. An icon alone in
-a button is centred. The providers' marks are the only drawings, in
-`AmuxMacScreens/Icons` with their licences in `NOTICE`: Claude's, in its
-terracotta where the provider is being chosen or named (the picker, the
-model chip and each agent's row in the sidebar) and in the text's colour
-elsewhere, and OpenAI's for
-Codex. A mark is found by the provider's id (`provider-<id>.svg`), and an
-agent with none is named in its mark's place. The built-in agents that
-speak ACP have no mark here: none of Antigravity's, OpenCode's or Grok's
-owners grants one to a client like this (`NOTICE` says why), and an agent a
-person added gets its name, never a mark made up for it.
+a button is centred. The providers' marks are the only drawings: paths in
+`AmuxWords/ProviderMarks.swift`, shared with the iPhone and drawn from the
+same path data on Android, with their licences in
+`ProviderMarks-NOTICE.txt` beside it. Claude's is drawn in its terracotta
+where the provider is being chosen or named (the picker, the model chip and
+each agent's row in the sidebar) and in the text's colour elsewhere, and
+OpenAI's for Codex. A mark is found by the provider's id, and an agent with
+none is named in its mark's place. The built-in agents that speak ACP have
+no mark here: none of Antigravity's, OpenCode's or Grok's owners grants one
+to a client like this (the notice says why), and an agent a person added
+gets its name, never a mark made up for it.
 
 The window is one `Place`: the surface, the agent or host open, whether the
 sidebar shows the settled agents, whether the tool window is open, and the

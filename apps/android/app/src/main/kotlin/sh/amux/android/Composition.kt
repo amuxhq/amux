@@ -200,8 +200,8 @@ class Composition(
     val notificationStatus: StateFlow<SettingsNotificationStatus>
         get() = actions.notificationStatus
 
-    val notificationsDismissed: StateFlow<Boolean>
-        get() = actions.notificationsDismissed
+    val dismissed: StateFlow<Set<String>>
+        get() = actions.dismissed
 
     val diagnosticsExport: StateFlow<DiagnosticsExportState>
         get() = actions.diagnosticsExport

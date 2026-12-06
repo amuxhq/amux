@@ -63,6 +63,10 @@
     <string name="overview_label_branch">Branch</string>
     <string name="overview_label_address">Address</string>
     <string name="overview_section_tasks">Tasks</string>
+    <string name="overview_section_agents">Agents</string>
+    <string name="overview_started_this">Started this agent</string>
+    <string name="overview_back">Back to the chat</string>
+    <string name="overview_grip">Agent Info</string>
     <string name="overview_section_background">Background</string>
     <string name="overview_section_servers">Tool servers</string>
     <string name="overview_section_usage">Usage</string>
@@ -74,7 +78,7 @@
     <string name="overview_usage_near_limit">near a limit</string>
     <string name="overview_usage_credits">Credits %1$s</string>
     <string name="overview_context_percent">%1$d%%</string>
-    <string name="overview_review_changes">Review Changes</string>
+    <string name="overview_review_changes">Review changes</string>
     <string name="overview_changes_listing">Listing the changed files…</string>
     <string name="overview_changes_failed">Could not list changed files: %1$s</string>
     <string name="overview_changes_none">Nothing changed</string>

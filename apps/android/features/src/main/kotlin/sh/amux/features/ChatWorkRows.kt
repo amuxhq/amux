@@ -71,6 +71,7 @@ internal fun RunHeaderLine(
     open: Boolean,
     rail: RailJoin,
     onToggleRun: () -> Unit,
+    stepHidden: Boolean = false,
 ) {
     // Laid out as every step is, glyph leading and disclosure trailing, so
     // the column of glyphs down a turn stays one column, as on the Mac and
@@ -84,6 +85,7 @@ internal fun RunHeaderLine(
         opens = true,
         open = open,
         onClick = onToggleRun,
+        stepHidden = stepHidden,
         modifier = Modifier.testTag(ChatRowTags.RUN_HEADER),
     )
 }
@@ -95,6 +97,7 @@ internal fun SubagentGroupLine(
     groupState: GroupState?,
     rail: RailJoin,
     onToggleGroup: () -> Unit,
+    stepHidden: Boolean = false,
 ) {
     val standing = groupState?.let(ChatWords::subagentGroupStanding)
     val count = groupState?.agents?.toInt() ?: group.agents.size
@@ -109,6 +112,7 @@ internal fun SubagentGroupLine(
         opens = true,
         open = group.open,
         onClick = onToggleGroup,
+        stepHidden = stepHidden,
         modifier = Modifier.testTag(ChatRowTags.SUBAGENT_GROUP),
     )
 }
@@ -327,6 +331,7 @@ internal fun ChildRowView(
             subject = subject,
             meta = RowMeta(ChatWords.meta(listOf(kind.kind), row, verbPhase = kind.state, note = false))
                 .then(standing.words),
+            working = standing.live,
             quote = denialNote,
             opens = true,
             pushes = true,
@@ -392,6 +397,7 @@ internal fun SubagentRowView(
                 subject = subject,
                 subjectMono = false,
                 meta = RowMeta.standing(standing),
+                working = standing.live,
                 opens = openAction != null,
                 pushes = true,
                 actionDescription = stringResource(R.string.chat_row_open_agent),
@@ -419,6 +425,7 @@ internal fun SubagentRowView(
             subject = ChatWords.firstLine(kind.description),
             subjectMono = false,
             meta = RowMeta.standing(standing).then(durationPart),
+            working = standing.live,
             detail = if (hasAnswer) kind.answer else null,
             detailMono = false,
             detailMaxLines = if (expanded) Int.MAX_VALUE else 2,

@@ -1,5 +1,7 @@
 package sh.amux.android
 
+import sh.amux.words.CalloutKey
+
 import android.app.Activity
 import java.io.File
 import java.nio.file.Files
@@ -213,9 +215,9 @@ class CompositionTest {
             seedTwoAccounts(comp)
             comp.accounts.select(AccountId("sub-a"))
 
-            assertFalse(comp.notificationsDismissed.value)
-            comp.handleShellAction(ShellAction.DismissNotifications, app)
-            assertTrue(comp.notificationsDismissed.value)
+            assertFalse(CalloutKey.NOTIFICATIONS_OFFER in comp.dismissed.value)
+            comp.handleShellAction(ShellAction.Dismiss(CalloutKey.NOTIFICATIONS_OFFER), app)
+            assertTrue(CalloutKey.NOTIFICATIONS_OFFER in comp.dismissed.value)
 
             // Offer captured under sub-a must be dismissed when switching to sub-b.
             val capture = ReportCapture(

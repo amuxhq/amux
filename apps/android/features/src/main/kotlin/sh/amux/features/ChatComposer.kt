@@ -1,5 +1,9 @@
 package sh.amux.features
 
+import androidx.compose.ui.focus.focusRequester
+
+import androidx.compose.ui.focus.FocusRequester
+
 import sh.amux.wire.ByteKey
 
 import androidx.compose.foundation.layout.width
@@ -59,6 +63,12 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldBuffer
+import androidx.compose.ui.graphics.Color
+import sh.amux.uiview.draftRuns
+import sh.amux.design.AmuxFonts
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
@@ -200,8 +210,6 @@ object ChatComposerTags {
     const val SIGN_IN_NOTICE: String = "chat.foot.sign-in"
     const val NOTICE: String = "chat.notice"
     const val DOCK: String = "chat.dock"
-    const val TASKS: String = "chat.tasks"
-    const val BACKGROUND: String = "chat.background"
     const val SLASH_POPUP: String = "chat.slash.popup"
     const val ATTACHMENTS_ROW: String = "chat.attachments"
     const val ATTACHING: String = "chat.attaching"
@@ -216,7 +224,6 @@ object ChatComposerTags {
     const val DICTATE_BUTTON: String = "chat.dictate"
     const val INTERRUPT_BUTTON: String = "chat.stop"
     const val SEND_BUTTON: String = "chat.send"
-    const val RESUME_BUTTON: String = "chat.resume"
     const val NATIVE_COMPOSER: String = "chat.native"
     const val NATIVE_STOP: String = "chat.native.stop"
     const val NATIVE_STOPPING: String = "chat.native.stopping"
@@ -243,6 +250,8 @@ data class ChatComposerState(
     val draft: String = "",
     /** How many of the composer's edits the model had taken when it wrote [draft]. */
     val draftEdits: Int = 0,
+    /** Bumped each time a reply quoting the chat lands in the draft: the field takes the keyboard, caret at the end. */
+    val replied: Int = 0,
     val host: String = "",
     val reach: Reach = Reach.Online(RouteKind.DIRECT),
     val connecting: Boolean = false,
@@ -258,14 +267,6 @@ data class ChatComposerState(
     val queued: List<QueuedRow> = emptyList(),
     val underway: List<SentPrompt> = emptyList(),
     val refused: List<RefusedPrompt> = emptyList(),
-    /** The agent's task list, which heads the dock above the composer. */
-    val tasks: TasksView? = null,
-    /** The agents this one started, listed when the dock's head opens. */
-    val children: List<FleetCard> = emptyList(),
-    /** How many of the agent's jobs still run in the background. */
-    val backgroundJobs: Int = 0,
-    /** Whether the dock's head starts open. */
-    val dockOpen: Boolean = false,
     val slashMatches: List<CommandMatch> = emptyList(),
     val attachments: List<ComposerAttachmentUi> = emptyList(),
     val uploadingCount: Int = 0,
@@ -317,15 +318,6 @@ data class ChatComposerCallbacks(
     val onDismissRefused: (inputId: ByteKey) -> Unit = {},
     val onStopNative: (key: String) -> Unit = {},
     val onOpenSettings: () -> Unit = {},
-    val onOpenOverview: () -> Unit = {},
-    val onOpenAgent: (AgentKey) -> Unit = {},
-    /**
-     * Where the dock's unfolded state is kept, when the caller keeps it:
-     * then [ChatComposerState.dockOpen] is the state, and it outlives the
-     * composer leaving the screen while an ask is docked. Without it the
-     * dock keeps its own, starting from [ChatComposerState.dockOpen].
-     */
-    val onDockOpenChange: ((Boolean) -> Unit)? = null,
     val onToggleDictation: () -> Unit = {},
     val onOpenDictationSettings: () -> Unit = {},
 )
@@ -341,7 +333,6 @@ fun ChatComposer(
     state: ChatComposerState,
     callbacks: ChatComposerCallbacks = ChatComposerCallbacks(),
     modifier: Modifier = Modifier,
-    clock: ElapsedClock = ElapsedClock.Still,
 ) {
     val nativeMode = state.composer.mode as? Composer.Native
     val ended = state.composer.mode == Composer.Ended
@@ -375,12 +366,8 @@ fun ChatComposer(
         if (nativeMode != null) {
             NativeSubagentComposerCard(
                 stop = nativeMode.stop,
-                activity = state.composer.activity,
-                activitySubject = state.activitySubject,
-                liveSubagents = state.liveSubagents,
                 provider = state.provider,
                 phase = state.phase,
-                clock = clock,
                 onStop = callbacks.onStopNative,
             )
         } else if (ended) {
@@ -400,7 +387,6 @@ fun ChatComposer(
             StandardComposerCard(
                 state = state,
                 callbacks = callbacks,
-                clock = clock,
             )
         }
     }
@@ -465,28 +451,17 @@ private fun SignInNoticeCard(
 
 /**
  * What docks above the composer, in one card with hairlines between its
- * parts: the agent's task list as one row that opens in place to the list
- * and the agents this one started, what still runs in the background, then
- * the queued prompts, this phone's prompts not yet in the chat, and the ones
- * refused. The card goes when every part is empty.
+ * parts: the queued prompts, this phone's prompts not yet in the chat, and
+ * the ones refused, each acted on where it was typed. Everything else around
+ * the chat is on the agent's page. The card goes when every part is empty.
  */
 @Composable
 private fun ChatDockCard(
     state: ChatComposerState,
     callbacks: ChatComposerCallbacks,
 ) {
-    val tasks = state.tasks?.takeIf { it.total > 0u || it.entries.isNotEmpty() }
-    val children = state.children
-    val head = tasks != null || children.isNotEmpty()
-    val jobs = state.backgroundJobs
-    if (!head && jobs == 0 && state.queued.isEmpty() && state.underway.isEmpty() && state.refused.isEmpty()) {
+    if (state.queued.isEmpty() && state.underway.isEmpty() && state.refused.isEmpty()) {
         return
-    }
-    var ownExpanded by rememberSaveable { mutableStateOf(state.dockOpen) }
-    val hoisted = callbacks.onDockOpenChange
-    val expanded = if (hoisted != null) state.dockOpen else ownExpanded
-    val toggleExpanded = {
-        if (hoisted != null) hoisted(!state.dockOpen) else ownExpanded = !ownExpanded
     }
 
     AmuxChrome(
@@ -500,33 +475,6 @@ private fun ChatDockCard(
                 val draw = shownAny
                 shownAny = true
                 return draw
-            }
-
-            if (head) {
-                if (expanded) {
-                    if (tasks != null && tasks.entries.isNotEmpty()) {
-                        rule()
-                        DockTaskList(tasks)
-                        AmuxHairline()
-                    }
-                    if (children.isNotEmpty()) {
-                        rule()
-                        DockStarted(children = children, onOpen = callbacks.onOpenAgent)
-                        AmuxHairline()
-                    }
-                }
-                rule()
-                DockHead(
-                    tasks = tasks,
-                    started = children.size,
-                    expanded = expanded,
-                    onToggle = toggleExpanded,
-                )
-            }
-
-            if (jobs > 0) {
-                if (rule()) AmuxHairline()
-                DockBackground(count = jobs, onOpen = callbacks.onOpenOverview)
             }
 
             state.queued.forEachIndexed { index, row ->
@@ -626,232 +574,6 @@ private fun ChatDockCard(
     }
 }
 
-/** The dock's head: the task in hand and how far the list has got, or how many agents it started. */
-@Composable
-private fun DockHead(
-    tasks: TasksView?,
-    started: Int,
-    expanded: Boolean,
-    onToggle: () -> Unit,
-) {
-    val colors = AmuxTheme.colors
-    val typography = AmuxTheme.typography
-    val title = remember(tasks, started) { tasks?.let(ChatWords::headTask) ?: ChatWords.started(started) }
-    val progress = tasks?.let { stringResource(R.string.chat_dock_progress, it.done.toInt(), it.total.toInt()) }
-    val label = progress?.let { "$it $title" } ?: title
-    val spoken = if (started > 0) "$label, ${ChatWords.started(started)}" else label
-    val expandedWord = stringResource(R.string.state_expanded)
-    val collapsedWord = stringResource(R.string.state_collapsed)
-    Row(
-        modifier = Modifier
-            .testTag(ChatComposerTags.TASKS)
-            .fillMaxWidth()
-            .heightIn(min = DockHeadHeight)
-            .clickable(role = Role.Button, onClick = onToggle)
-            .clearAndSetSemantics {
-                role = Role.Button
-                contentDescription = spoken
-                stateDescription = if (expanded) expandedWord else collapsedWord
-                onClick { onToggle(); true }
-            }
-            .padding(horizontal = Space.l),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Space.s + Space.xxs),
-    ) {
-        if (tasks != null) {
-            Text(
-                text = progress.orEmpty(),
-                style = typography.monoSmall,
-                color = colors.inkMuted,
-            )
-        }
-        Text(
-            text = title,
-            style = typography.body,
-            color = colors.ink,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        if (started > 0) {
-            Row(
-                modifier = Modifier
-                    .height(26.dp)
-                    .background(colors.sunken, AmuxShapes.Pill)
-                    .padding(horizontal = Space.s + Space.xxs),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Space.xs),
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.CallSplit,
-                    contentDescription = null,
-                    tint = colors.ink,
-                    modifier = Modifier.size(IconSize.Small),
-                )
-                Text(
-                    text = started.toString(),
-                    style = typography.monoSmall,
-                    color = colors.ink,
-                )
-            }
-        }
-        Icon(
-            imageVector = if (expanded) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess,
-            contentDescription = null,
-            tint = colors.inkMuted,
-            modifier = Modifier.size(IconSize.Row),
-        )
-    }
-}
-
-@Composable
-private fun DockTaskList(tasks: TasksView) {
-    val colors = AmuxTheme.colors
-    val typography = AmuxTheme.typography
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = Space.l, vertical = Space.m + Space.xxs),
-        verticalArrangement = Arrangement.spacedBy(Space.m),
-    ) {
-        tasks.entries.forEachIndexed { index, entry ->
-            val markWord = when (entry.mark) {
-                TaskMark.DONE -> stringResource(R.string.task_done)
-                TaskMark.CURRENT -> stringResource(R.string.task_current)
-                TaskMark.TODO -> stringResource(R.string.task_todo)
-            }
-            Row(
-                modifier = Modifier
-                    .testTag(ChatComposerTags.task(index))
-                    .fillMaxWidth()
-                    .clearAndSetSemantics {
-                        contentDescription = entry.subject
-                        stateDescription = markWord
-                    },
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(Space.m),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .width(DockGlyph)
-                        .heightIn(min = with(LocalDensity.current) { typography.body.lineHeight.toDp() }),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = when (entry.mark) {
-                            TaskMark.DONE -> Icons.Outlined.Check
-                            TaskMark.CURRENT -> Icons.Outlined.RadioButtonChecked
-                            TaskMark.TODO -> Icons.Outlined.RadioButtonUnchecked
-                        },
-                        contentDescription = null,
-                        tint = if (entry.mark == TaskMark.TODO) colors.inkMuted else colors.inkFaint,
-                        modifier = Modifier.size(IconSize.Small),
-                    )
-                }
-                Text(
-                    text = entry.subject,
-                    style = if (entry.mark == TaskMark.CURRENT) typography.bodyEmphasis else typography.body,
-                    color = if (entry.mark == TaskMark.DONE) colors.inkFaint else colors.ink,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-    }
-}
-
-/** The agents this one started, each one tap from its own chat. */
-@Composable
-private fun DockStarted(
-    children: List<FleetCard>,
-    onOpen: (AgentKey) -> Unit,
-) {
-    val colors = AmuxTheme.colors
-    val typography = AmuxTheme.typography
-    Column(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
-        Text(
-            text = stringResource(R.string.chat_dock_started).uppercase(),
-            style = typography.sectionTitle,
-            color = colors.inkFaint,
-            modifier = Modifier
-                .padding(start = Space.l, end = Space.l, top = Space.m + Space.xxs, bottom = Space.xs)
-                .semantics { heading() },
-        )
-        children.forEach { child ->
-            val needsYou = child.attention == Attention.NEEDS_YOU || child.familyAttention == Attention.NEEDS_YOU
-            val stateText = remember(child) { ChatWords.childState(child) }
-            Row(
-                modifier = Modifier
-                    .testTag(ChatScreenTags.familyChild(child.name))
-                    .fillMaxWidth()
-                    .heightIn(min = 54.dp)
-                    .clickable(role = Role.Button) { onOpen(child.agent) }
-                    .semantics(mergeDescendants = true) {}
-                    .padding(horizontal = Space.l),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Space.s + Space.xxs),
-            ) {
-                Box(modifier = Modifier.width(DockGlyph), contentAlignment = Alignment.Center) {
-                    if (needsYou) AmuxAttentionDot(size = 8.dp)
-                }
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(Space.xxs),
-                ) {
-                    Text(
-                        text = child.name,
-                        style = typography.identifier,
-                        color = colors.ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = stateText,
-                        style = typography.monoSmall,
-                        color = if (child.attention == Attention.NEEDS_YOU) colors.accent else colors.inkFaint,
-                        maxLines = 1,
-                    )
-                }
-                AmuxDisclosureChevron()
-            }
-        }
-    }
-}
-
-/** What runs on after a turn, counted; the overview names each one. */
-@Composable
-private fun DockBackground(count: Int, onOpen: () -> Unit) {
-    val colors = AmuxTheme.colors
-    val words = ChatWords.inBackground(count)
-    val hint = stringResource(R.string.chat_dock_background_hint)
-    Row(
-        modifier = Modifier
-            .testTag(ChatComposerTags.BACKGROUND)
-            .fillMaxWidth()
-            .heightIn(min = DockHeadHeight)
-            .clickable(role = Role.Button, onClickLabel = hint, onClick = onOpen)
-            .semantics(mergeDescendants = true) {}
-            .padding(horizontal = Space.l),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Space.s + Space.xxs),
-    ) {
-        Icon(
-            imageVector = Icons.Outlined.Settings,
-            contentDescription = null,
-            tint = colors.inkMuted,
-            modifier = Modifier.size(DockGlyph),
-        )
-        Text(
-            text = words,
-            style = AmuxTheme.typography.body,
-            color = colors.ink,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        AmuxDisclosureChevron()
-    }
-}
-
 /** A prompt on one line after its glyph, its state under it, and its acts as glyphs at the row's end. */
 @Composable
 private fun DockTrayRow(
@@ -915,7 +637,6 @@ private fun DockTrayRow(
 }
 
 /** The dock's rows: a head or background row, and a prompt row with its state under it. */
-private val DockHeadHeight = 50.dp
 private val DockRowHeight = 52.dp
 
 /** The column the dock's leading glyphs sit in. */
@@ -999,7 +720,6 @@ private fun SlashMatchesPopup(
 private fun StandardComposerCard(
     state: ChatComposerState,
     callbacks: ChatComposerCallbacks,
-    clock: ElapsedClock,
 ) {
     val colors = AmuxTheme.colors
     val typography = AmuxTheme.typography
@@ -1038,23 +758,6 @@ private fun StandardComposerCard(
                 .padding(start = Space.l, end = Space.l, top = Space.m + Space.xxs, bottom = Space.m),
             verticalArrangement = Arrangement.spacedBy(Space.s + Space.xxs),
         ) {
-            val activity = state.composer.activity
-            val exitedCause = (state.phase as? PhaseView.Exited)?.cause
-            if (activity != null) {
-                ActivityLineView(
-                    activity = activity,
-                    subject = state.activitySubject,
-                    subagents = state.liveSubagents,
-                    clock = clock,
-                )
-            } else if (exitedCause != null) {
-                ExitedHeadLine(
-                    cause = exitedCause,
-                    settled = state.settled,
-                    host = state.host,
-                )
-            }
-
             if (!state.dictationSentence.isNullOrEmpty()) {
                 // The message field's touch area grows up from its text, so
                 // the Settings button keeps clear of it and grows up instead.
@@ -1140,9 +843,19 @@ private fun StandardComposerCard(
                 draftEdits = state.draftEdits,
                 onDraftChange = callbacks.onDraftChange,
             )
+            val focus = remember { FocusRequester() }
+            val seenReplies = remember { intArrayOf(state.replied) }
+            LaunchedEffect(state.replied) {
+                if (state.replied == seenReplies[0]) return@LaunchedEffect
+                seenReplies[0] = state.replied
+                field.state.edit { selection = TextRange(length) }
+                focus.requestFocus()
+            }
+            val markdown = remember(colors) { DraftMarkdown(faint = colors.inkFaint, muted = colors.inkMuted) }
             BasicTextField(
                 state = field.state,
                 inputTransformation = field.typing,
+                outputTransformation = markdown,
                 textStyle = typography.body.copy(color = colors.ink),
                 cursorBrush = SolidColor(colors.accent),
                 lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 8),
@@ -1154,6 +867,7 @@ private fun StandardComposerCard(
                     .fillMaxWidth()
                     .padding(vertical = Space.xxs)
                     .spillTarget(spill = Alignment.Bottom)
+                    .focusRequester(focus)
                     .semantics { contentDescription = placeholder }
                     .testTag(ChatComposerTags.INPUT_FIELD),
                 decorator = { innerTextField ->
@@ -1188,12 +902,15 @@ private fun StandardComposerCard(
                 )
             }
 
-            // Wide enough apart that the plus disc's target, which spills
-            // past its drawn edge, stops short of the chip's.
+            // Laid out by what is drawn: every control the same height, one
+            // gap between their edges, each one's target reaching out past
+            // its shape to 48 dp. The gap is what two targets need side by
+            // side without overlapping, so a press between two discs is
+            // never shared.
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Space.s),
+                horizontalArrangement = Arrangement.spacedBy(ComposerGap),
             ) {
                 Box {
                     val attachLabel = stringResource(R.string.chat_composer_attach)
@@ -1280,19 +997,27 @@ private fun StandardComposerCard(
                             R.string.chat_composer_dictate
                         },
                     )
-                    // Drawn by its glyph so the controls row stays the
-                    // disc's height; the gap keeps its 48 dp target clear of
-                    // the send disc's.
-                    AmuxEdgeIconButton(
-                        icon = if (state.dictationActive) Icons.Outlined.StopCircle else Icons.Outlined.Mic,
-                        contentDescription = dictateLabel,
+                    AmuxEdgeTarget(
+                        footprint = ComposerDisc,
                         onClick = callbacks.onToggleDictation,
-                        tint = if (state.dictationActive) colors.accent else colors.inkMuted,
+                        contentDescription = dictateLabel,
                         modifier = Modifier.testTag(ChatComposerTags.DICTATE_BUTTON),
-                    )
-                    // Enough room that the glyph's 48 dp target and the
-                    // disc's meet without overlapping, as iOS spaces them.
-                    Spacer(modifier = Modifier.width(Space.m + Space.xxs))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(ComposerDisc)
+                                .clip(CircleShape)
+                                .background(colors.sunken),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = if (state.dictationActive) Icons.Filled.Stop else Icons.Outlined.Mic,
+                                contentDescription = null,
+                                tint = if (state.dictationActive) colors.accent else colors.ink,
+                                modifier = Modifier.size(IconSize.Control),
+                            )
+                        }
+                    }
                 }
 
                 ComposerPrimaryControl(
@@ -1357,7 +1082,7 @@ private fun ModelChip(
             .joinToString(" · ")
     }
     val settingsDescription = stringResource(R.string.chat_composer_settings_named, spoken)
-    val shape = if (wraps) RoundedCornerShape(15.dp) else AmuxShapes.Pill
+    val shape = if (wraps) RoundedCornerShape(17.dp) else AmuxShapes.Pill
     ComposerTapTarget(
         onClick = onClick,
         enabled = enabled,
@@ -1369,7 +1094,7 @@ private fun ModelChip(
             modifier = Modifier
                 .heightIn(min = ModelChipHeight)
                 .background(colors.sunken, shape)
-                .padding(horizontal = 11.dp, vertical = if (wraps) 6.dp else 0.dp),
+                .padding(horizontal = 12.dp, vertical = if (wraps) 6.dp else 0.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
@@ -1435,14 +1160,17 @@ private fun ComposerTapTarget(
     }
 }
 
-/** The model chip's drawn height, as iOS draws it. */
-private val ModelChipHeight = 30.dp
+/** The model chip's drawn height: the discs' beside it. */
+private val ModelChipHeight = 34.dp
 
 /** The font scale from which the model chip takes its own row. */
 internal const val LARGE_TEXT_SCALE = 1.3f
 
 /** The composer's round attach, send and stop controls, as iOS draws them. */
 private val ComposerDisc = 34.dp
+
+/** The one gap between the footer's drawn controls: a 48 dp target's spill on each side. */
+private val ComposerGap = ThumbTarget.MinSize - ComposerDisc
 
 @Composable
 private fun ComposerPrimaryControl(
@@ -1453,34 +1181,6 @@ private fun ComposerPrimaryControl(
     val typography = AmuxTheme.typography
 
     when {
-        state.composer.mode is Composer.Resume -> {
-            // Resume carries the draft as the agent's first prompt, so there
-            // is nothing to resume with until something is written.
-            val enabled = state.canResume && state.hasDraft
-            val resumeLabel = stringResource(R.string.chat_composer_resume)
-            ComposerTapTarget(
-                onClick = callbacks.onResume,
-                enabled = enabled,
-                contentDescription = null,
-                shape = AmuxShapes.Pill,
-                modifier = Modifier.testTag(ChatComposerTags.RESUME_BUTTON),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .height(ComposerDisc)
-                        .background(if (enabled) colors.ink else colors.sunken, AmuxShapes.Pill)
-                        .padding(horizontal = Space.l),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = resumeLabel,
-                        style = typography.bodyEmphasis,
-                        color = if (enabled) colors.ground else colors.inkFaint,
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
         !state.hasMessage && state.isWorking -> {
             val interruptLabel = stringResource(R.string.chat_composer_interrupt)
             AmuxEdgeTarget(
@@ -1506,14 +1206,21 @@ private fun ComposerPrimaryControl(
             }
         }
         else -> {
+            // A stopped agent that can be resumed takes the message as any
+            // other does: sending it starts the agent again with it.
+            val resuming = state.composer.mode is Composer.Resume
             val waiting = state.composer.mode is Composer.Waiting
-            val enabled = state.canSend && state.hasMessage && !waiting
+            val enabled = if (resuming) {
+                state.canResume && state.hasDraft
+            } else {
+                state.canSend && state.hasMessage && !waiting
+            }
             val sendLabel = stringResource(
                 if (state.isWorking) R.string.chat_composer_queue else R.string.chat_composer_send,
             )
             AmuxEdgeTarget(
                 footprint = ComposerDisc,
-                onClick = callbacks.onSend,
+                onClick = if (resuming) callbacks.onResume else callbacks.onSend,
                 contentDescription = sendLabel,
                 enabled = enabled,
                 modifier = Modifier.testTag(ChatComposerTags.SEND_BUTTON),
@@ -1540,12 +1247,8 @@ private fun ComposerPrimaryControl(
 @Composable
 private fun NativeSubagentComposerCard(
     stop: JobStop,
-    activity: Activity?,
-    activitySubject: String?,
-    liveSubagents: GroupState,
     provider: String?,
     phase: PhaseView,
-    clock: ElapsedClock,
     onStop: (key: String) -> Unit,
 ) {
     val colors = AmuxTheme.colors
@@ -1567,14 +1270,6 @@ private fun NativeSubagentComposerCard(
                 .padding(horizontal = Space.l, vertical = Space.m + Space.xxs),
             verticalArrangement = Arrangement.spacedBy(Space.s + Space.xxs),
         ) {
-            if (activity != null) {
-                ActivityLineView(
-                    activity = activity,
-                    subject = activitySubject,
-                    subagents = liveSubagents,
-                    clock = clock,
-                )
-            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1640,188 +1335,6 @@ private fun NativeSubagentComposerCard(
         }
     }
 }
-
-@Composable
-private fun ExitedHeadLine(
-    cause: ExitCause,
-    settled: Boolean,
-    host: String,
-) {
-    val colors = AmuxTheme.colors
-    val typography = AmuxTheme.typography
-    val title = remember(cause, settled) { ChatWords.exited(cause, settled = settled) }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            // What stopped it, read apart from the machine it ran on.
-            .semantics {
-                reportedLabel = title
-                reportedValue = host
-            }
-            .testTag(ChatComposerTags.EXITED_HEAD),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Space.s),
-    ) {
-        Icon(
-            imageVector = Icons.Outlined.StopCircle,
-            contentDescription = null,
-            tint = colors.inkMuted,
-            modifier = Modifier.size(IconSize.Inline),
-        )
-        Text(
-            text = title,
-            style = typography.bodyEmphasis,
-            color = colors.ink,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        if (host.isNotEmpty()) {
-            Text(
-                text = host,
-                style = typography.caption,
-                color = colors.inkFaint,
-                maxLines = 1,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ActivityLineView(
-    activity: Activity,
-    subject: String?,
-    subagents: GroupState,
-    clock: ElapsedClock,
-) {
-    val colors = AmuxTheme.colors
-    val typography = AmuxTheme.typography
-    // The one place the activity line reads the clock, so a tick redraws
-    // this line and not the composer around it. The activity carries only
-    // when it began; with no clock or no start there is no time to show.
-    val nowMs = clock.nowMs()
-    val elapsedMs = remember(activity, nowMs) {
-        if (nowMs > 0L && activity.sinceMs > 0L) maxOf(0L, nowMs - activity.sinceMs) else 0L
-    }
-    val parts = remember(activity, elapsedMs, subject, subagents) {
-        ChatWords.activityParts(
-            kind = activity.kind,
-            elapsedMs = elapsedMs,
-            subject = subject,
-            sinceMs = activity.sinceMs,
-            subagents = subagents,
-        )
-    }
-    val spoken = remember(activity, elapsedMs, subject, subagents) {
-        ChatWords.activity(
-            kind = activity.kind,
-            elapsedMs = elapsedMs,
-            subject = subject,
-            sinceMs = activity.sinceMs,
-            subagents = subagents,
-        )
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .semantics(mergeDescendants = true) { contentDescription = spoken }
-            .testTag(ChatComposerTags.ACTIVITY),
-        verticalArrangement = Arrangement.spacedBy(7.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Space.s),
-        ) {
-            Text(
-                text = parts.words,
-                style = typography.detail,
-                color = colors.inkMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            // The subject takes all the room the words and the clock leave,
-            // and is cut in its middle, where a command or a path matters
-            // least.
-            val subject = parts.subject
-            if (!subject.isNullOrEmpty()) {
-                Text(
-                    text = subject,
-                    style = typography.monoSmall,
-                    color = colors.inkMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.MiddleEllipsis,
-                    modifier = Modifier.weight(1f),
-                )
-            } else {
-                Spacer(modifier = Modifier.weight(1f))
-            }
-            if (!parts.time.isNullOrEmpty()) {
-                Text(
-                    text = parts.time!!,
-                    style = typography.monoSmall,
-                    color = colors.inkMuted,
-                    maxLines = 1,
-                )
-            }
-        }
-        ActivityHairlineRule()
-    }
-}
-
-@Composable
-private fun ActivityHairlineRule() {
-    val colors = AmuxTheme.colors
-    val reduced = Motion.isReducedMotion()
-    // The animated value is read only inside the draw block, so each frame
-    // redraws the rule without recomposing the composer around it.
-    val progress: State<Float>? = if (reduced) {
-        null
-    } else {
-        val transition = rememberInfiniteTransition(label = "activityHairline")
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1650, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "activityLeg",
-        )
-    }
-
-    val ink = colors.inkMuted.copy(alpha = 0.7f)
-    Canvas(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(AmuxTheme.metrics.hairline),
-    ) {
-        val startFrac: Float
-        val endFrac: Float
-        if (progress == null) {
-            startFrac = 0.29f
-            endFrac = 0.71f
-        } else {
-            val now = progress.value
-            val leading = smootherstep(((now - 0.04f) / 0.74f).coerceIn(0f, 1f))
-            val trailing = smootherstep(((now - 0.22f) / 0.74f).coerceIn(0f, 1f))
-            startFrac = 0.87f * trailing
-            endFrac = 0.13f + 0.87f * leading
-        }
-        val x = size.width * startFrac
-        val width = (size.width * (endFrac - startFrac)).coerceAtLeast(size.height)
-        drawRoundRect(
-            color = ink,
-            topLeft = Offset(x, 0f),
-            size = Size(width, size.height),
-            cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
-        )
-    }
-}
-
-private fun smootherstep(t: Float): Float =
-    t * t * t * (t * (t * 6f - 15f) + 10f)
 
 /** The composer's text field: its text, and the hook that hands each typed edit to the model. */
 @Stable
@@ -2038,5 +1551,39 @@ private fun ReviewChipView(
                 }
             },
         )
+    }
+}
+
+/**
+ * The draft's markdown shown as it will read, as the terminal shows it: a
+ * quote's lines muted with their `>` receding, bold, italic and code in
+ * their styles with the marks that ask for them kept and receding, styled as
+ * the chat draws the same markdown. Only styles: the text, the caret and the
+ * draft's length are the typed ones. The runs are the shared reading every
+ * client styles its draft from.
+ */
+private class DraftMarkdown(private val faint: Color, private val muted: Color) : OutputTransformation {
+    override fun TextFieldBuffer.transformOutput() {
+        val length = this.length
+        for (run in draftRuns(asCharSequence().toString())) {
+            val start = run.start.toInt()
+            val end = minOf(run.end.toInt(), length)
+            if (start >= end) continue
+            val ink = run.ink
+            addStyle(
+                SpanStyle(
+                    color = when {
+                        ink.mark || ink.rail -> faint
+                        ink.code || ink.quote -> muted
+                        else -> Color.Unspecified
+                    },
+                    fontFamily = if (ink.code) AmuxFonts.Mono else null,
+                    fontWeight = if (ink.bold) FontWeight.SemiBold else null,
+                    fontStyle = if (ink.italic) FontStyle.Italic else null,
+                ),
+                start,
+                end,
+            )
+        }
     }
 }

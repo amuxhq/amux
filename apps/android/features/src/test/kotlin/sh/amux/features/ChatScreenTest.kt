@@ -392,7 +392,7 @@ class ChatScreenTest {
     }
 
     @Test
-    fun dockHeadUnfoldsStartedAgentsAndOpensOne() {
+    fun agentPageListsStartedAgentsAndOpensOne() {
         val opened = mutableListOf<AgentKey>()
         val state = ChatScreenState(
             subject = ChatSubject(name = "head-agent", host = "desk"),
@@ -415,11 +415,12 @@ class ChatScreenTest {
             }
         }
 
-        // The agents this one started sit in the dock, folded under its head.
+        // The agents this one started are on its page, which the title opens.
         composeRule.onNodeWithTag(ChatScreenTags.familyChild("worker-a")).assertDoesNotExist()
-        composeRule.onNodeWithTag(ChatComposerTags.TASKS).assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag(ChatScreenTags.TITLE).performClick()
         composeRule.onNodeWithTag(ChatScreenTags.familyChild("worker-a")).assertIsDisplayed().performClick()
         assertEquals(listOf(childKey), opened)
+        composeRule.onNodeWithTag(AskReviewTags.OVERVIEW_SHEET).assertDoesNotExist()
     }
 
     @Test
@@ -522,50 +523,29 @@ class ChatScreenTest {
     }
 
     @Test
-    fun dockStaysUnfoldedWhileAnAskComesAndGoes() {
-        val ask = accessAsk(paths = 1)
-        var state by mutableStateOf(
-            ChatScreenState(
-                subject = ChatSubject(name = "refactor-auth", host = "desk", key = agentKey),
-                frame = baseFrame(),
-                overview = Overview(
-                    jobs = emptyList(),
-                    failedServers = emptyList(),
-                    changes = null,
-                    tasks = TasksView(
-                        done = 1u,
-                        total = 2u,
-                        current = "Split the lexer",
-                        entries = listOf(
-                            TaskLine("Read the parser", TaskMark.DONE),
-                            TaskLine("Split the lexer", TaskMark.CURRENT),
-                        ),
-                    ),
-                    usageNearLimit = null,
-                ),
-            ),
+    fun gripShowsWhileThereAreChangesAndOpensThePage() {
+        val state = ChatScreenState(
+            subject = ChatSubject(name = "refactor-auth", host = "desk", key = agentKey),
+            frame = baseFrame(),
         )
-
+        var shown by mutableStateOf(state)
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
                 ChatScreen(
-                    state = state,
+                    state = shown,
                     rowSource = StaticChatRowSource(emptyList()),
-                    callbacks = ChatScreenCallbacks(askReducer = sh.amux.core.runtime.NativeChatBridge),
+                    callbacks = ChatScreenCallbacks(),
                 )
             }
         }
 
-        composeRule.onNodeWithTag(ChatComposerTags.TASKS).performClick()
-        composeRule.onNodeWithTag(ChatComposerTags.task(1)).assertIsDisplayed()
-
-        state = state.copy(ask = ask)
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag(ChatComposerTags.DOCK).assertDoesNotExist()
-
-        state = state.copy(ask = null)
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag(ChatComposerTags.task(1)).assertIsDisplayed()
+        // Nothing live, no grip; changes bring it, and a tap opens the page.
+        composeRule.onNodeWithTag(ChatScreenTags.GRIP).assertDoesNotExist()
+        shown = state.copy(changes = ChangeTotals(files = 2u, added = 18u, removed = 4u))
+        composeRule.onNodeWithTag(ChatScreenTags.GRIP).assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag(AskReviewTags.OVERVIEW_SHEET).assertIsDisplayed()
+        composeRule.onNodeWithTag(AskReviewTags.OVERVIEW_CLOSE).performClick()
+        composeRule.onNodeWithTag(AskReviewTags.OVERVIEW_SHEET).assertDoesNotExist()
     }
 
     @Test

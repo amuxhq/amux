@@ -12,6 +12,7 @@ use super::{
     ChatEffect, ChatView, HeaderControl, Press, Pressed, Selection, composer, line_places, pane,
     review, wheel_lines,
 };
+use crate::markdown::LinkTo;
 use crate::theme::Theme;
 use crate::wheel::Direction;
 
@@ -122,6 +123,10 @@ impl ChatView {
             // leaves the keys where they are.
             MouseEventKind::ScrollUp if self.over_pane(event) => {
                 self.selection = None;
+                if let Some(file) = &mut self.file {
+                    file.scroll_by(-wheel_lines(Direction::Up));
+                    return vec![];
+                }
                 self.pane_scroll = self
                     .pane_scroll
                     .saturating_sub(crate::wheel::lines(Direction::Up));
@@ -129,6 +134,10 @@ impl ChatView {
             }
             MouseEventKind::ScrollDown if self.over_pane(event) => {
                 self.selection = None;
+                if let Some(file) = &mut self.file {
+                    file.scroll_by(wheel_lines(Direction::Down));
+                    return vec![];
+                }
                 self.pane_scroll += crate::wheel::lines(Direction::Down);
                 self.pane_hover = None;
             }
@@ -207,6 +216,19 @@ impl ChatView {
                     }
                     return vec![];
                 }
+                if self.file.is_some() && self.over_pane(event) {
+                    let spot = self
+                        .file_spots
+                        .iter()
+                        .find(|(row, cols, _)| on(*row, *cols))
+                        .map(|(_, _, link)| link.clone());
+                    if let Some(None) = spot {
+                        self.file = None;
+                        return vec![];
+                    }
+                    self.press = Some(Press::new(event, Pressed::File(spot.flatten())));
+                    return vec![];
+                }
                 // A click anywhere else in the pane gives it the keys.
                 if self
                     .pane_rect
@@ -275,6 +297,9 @@ impl ChatView {
                     && x >= spot.x.saturating_sub(2)
                 {
                     self.pane_keys = false;
+                    if let Some(file) = &mut self.file {
+                        file.keys = false;
+                    }
                     let row = usize::from(y - spot.y) + spot.skip;
                     let col = usize::from(x.saturating_sub(spot.x));
                     let at = composer::cursor_at(&self.editor, spot.wrap, row, col);
@@ -366,7 +391,7 @@ impl ChatView {
                     self.selection = Some(Selection::Feed(FeedSelection { anchor, head }));
                 }
             }
-            Pressed::Pane(_) | Pressed::Stream(_) => {
+            Pressed::Pane(_) | Pressed::File(_) | Pressed::Stream(_) => {
                 let rect = match &press.pressed {
                     Pressed::Stream(rect) => Some(*rect),
                     _ => self.pane_body,
@@ -402,6 +427,14 @@ impl ChatView {
                 }
                 Pressed::Pane(None) => {
                     self.focus_pane();
+                    vec![]
+                }
+                Pressed::File(Some(LinkTo::Url(url))) => vec![ChatEffect::OpenUrl(url)],
+                Pressed::File(Some(LinkTo::File(link))) => self.open_file(link),
+                Pressed::File(None) => {
+                    if let Some(file) = &mut self.file {
+                        file.keys = true;
+                    }
                     vec![]
                 }
                 Pressed::Feed { .. } | Pressed::Stream(_) => vec![],
@@ -499,6 +532,7 @@ impl ChatView {
         }
         match hit {
             FeedHit::Link(url) => return vec![ChatEffect::OpenUrl(url)],
+            FeedHit::File(file) => return self.open_file(file),
             FeedHit::Attachment(blob) => return vec![ChatEffect::OpenAttachment(blob)],
             FeedHit::Round { review, text } => {
                 return vec![ChatEffect::ReviewRound { review, text }];

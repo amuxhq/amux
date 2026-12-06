@@ -92,6 +92,13 @@ pub fn highlight_patch(
     out
 }
 
+/// A whole file, coloured as the file at `path` is: one result line for
+/// each of its lines, as `str::lines` splits them.
+pub fn highlight_file(highlighter: &Highlighter, path: &str, text: &str) -> HighlightedCode {
+    let first = text.lines().next().unwrap_or_default();
+    packed(highlighter.highlight(text, Language::from_file(path, first)))
+}
+
 /// `streaming` carries the time a streaming block is asked at, which a
 /// test fixes.
 fn block(
@@ -105,6 +112,10 @@ fn block(
         Some(now) => highlighter.highlight_streaming(code, language, now),
         None => highlighter.highlight(code, language),
     };
+    packed(highlighted)
+}
+
+fn packed(highlighted: Highlighted) -> HighlightedCode {
     let mut lines = Vec::with_capacity(highlighted.lines.len());
     let mut hashes = Vec::with_capacity(highlighted.lines.len());
     for line in highlighted.lines.iter() {
@@ -419,5 +430,26 @@ mod tests {
             kinds(&code, &src),
             vec![vec![("func main() {}".into(), TokenKind::Plain)]]
         );
+    }
+
+    #[test]
+    fn a_file_is_coloured_by_its_name_or_its_first_line() {
+        let highlighter = Highlighter::shared();
+        highlighter.preload();
+        for (path, text) in [
+            ("/app/main.rs", "// hi\nfn main() {}\n"),
+            ("/app/run", "#!/bin/sh\n# hi\n"),
+        ] {
+            let code = highlight_file(highlighter, path, text);
+            let source: Vec<&str> = text.lines().collect();
+            assert_eq!(code.lines.len(), source.len(), "{path}");
+            assert!(
+                kinds(&code, &source)
+                    .iter()
+                    .flatten()
+                    .any(|(_, kind)| *kind == TokenKind::Comment),
+                "{path}"
+            );
+        }
     }
 }

@@ -603,7 +603,7 @@ fn a_drag_over_an_opened_edit_copies_its_code_and_not_its_gutter() {
     .encode_to_vec();
     let state = chat(vec![write]);
     let mut view = ChatView::new(b"agent".to_vec(), 0);
-    let heading = find(&rows(&mut view, &state), "a.rs");
+    let heading = find(&rows(&mut view, &state), "Write");
     let left = MouseButton::Left;
     view.mouse(&state, mouse(MouseEventKind::Down(left), heading), theme());
     view.mouse(&state, mouse(MouseEventKind::Up(left), heading), theme());

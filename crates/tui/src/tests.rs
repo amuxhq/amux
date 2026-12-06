@@ -27,6 +27,7 @@ mod commands;
 mod composer;
 mod feed;
 mod feed_turns;
+mod files;
 mod home;
 mod layout;
 mod narrow;

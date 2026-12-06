@@ -67,7 +67,11 @@ pub(crate) fn block(code: &str, info: &str, streaming: bool, theme: Theme) -> (V
     let highlighted = ui_code::highlight_block(&highlighter(), code, info, streaming);
     let settled = highlighted.settled;
     let source: Vec<&str> = code.lines().collect();
-    let lines = noted(highlighted, &source)
+    (styled(noted(highlighted, &source), theme), settled)
+}
+
+fn styled(lines: Vec<Vec<CodeRun>>, theme: Theme) -> Vec<Runs> {
+    lines
         .into_iter()
         .map(|line| {
             line.into_iter()
@@ -77,8 +81,16 @@ pub(crate) fn block(code: &str, info: &str, streaming: bool, theme: Theme) -> (V
                 })
                 .collect()
         })
-        .collect();
-    (lines, settled)
+        .collect()
+}
+
+/// A whole file's lines as styled runs, and whether they are settled; see
+/// [`ui_code::highlight_file`].
+pub(crate) fn file(path: &str, text: &str, theme: Theme) -> (Vec<Runs>, bool) {
+    let highlighted = ui_code::highlight_file(&highlighter(), path, text);
+    let settled = highlighted.settled;
+    let source: Vec<&str> = text.lines().collect();
+    (styled(noted(highlighted, &source), theme), settled)
 }
 
 /// A file's change's code, for an edit card or a landed edit's head: one

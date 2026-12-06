@@ -3342,6 +3342,8 @@ fn around_a_chat() -> (Vec<(&'static str, &'static str, ChatScene)>, ChatScene) 
         ),
     );
     let overview = scene(&everything, Comparison::Uncommitted, Some(&uncommitted));
+    let mut reading = scene(&changes, Comparison::Uncommitted, None);
+    reading.view.file = Some(opened_file());
     let goldens = vec![
         (
             "chat_changes_uncommitted",
@@ -3363,8 +3365,47 @@ fn around_a_chat() -> (Vec<(&'static str, &'static str, ChatScene)>, ChatScene) 
             "A Codex chat near a usage limit, the overview listing its 5-hour limit near and its weekly limit fine, each with its fullness and reset time, and the credits left.",
             scene(&codex, Comparison::Uncommitted, None),
         ),
+        (
+            "chat_file",
+            "A file the agent named open beside the chat, in the overview's place: its name and whole path, then its code coloured and numbered, a long line wrapped past the numbers, and the numbers of the two lines the agent named in the bright ink, their lines tinted where the terminal's ground is known. The file has the keys, so the line under the composer lists its own.",
+            reading,
+        ),
     ];
     (goldens, overview)
+}
+
+/// A source file opened on two of its lines.
+fn opened_file() -> crate::chat::file::FilePane {
+    const CODE: &str = "\
+//! Where an agent's changed files are listed.
+
+use std::path::Path;
+
+/// The files under `folder`, root files first, each with its counts.
+pub fn by_folder(folder: &Path, files: &[ChangedFile]) -> Vec<Group> {
+    let mut groups: Vec<Group> = Vec::new();
+    for file in files {
+        match groups.last_mut() {
+            Some(group) if group.folder == file.folder() => group.files.push(file.clone()),
+            _ => groups.push(Group::new(file)),
+        }
+    }
+    groups
+}
+";
+    let link = ui_view::FileLink {
+        path: "src/changes.rs".into(),
+        line: Some(8),
+        last_line: Some(9),
+    };
+    let read = wire::ReadFileResponse {
+        path: "/srv/amux/src/changes.rs".into(),
+        bytes: CODE.into(),
+        size: CODE.len() as u64,
+    };
+    let mut pane = crate::chat::file::FilePane::open(link.clone());
+    pane.read(&link, Ok(ui_view::file_page(&link, read)));
+    pane
 }
 
 /// The permission and mode controls on a chat's composer, each agent with

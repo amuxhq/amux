@@ -11,8 +11,9 @@ use super::composer::QueueEntry;
 use super::feed::FeedHit;
 use super::layout::{Anchor, Toggle};
 use super::{
-    ASK_ARMS_MS, ChatEffect, ChatView, Hint, Selection, StopAsk, commands, composer, has_draft,
-    keys, pane, refused_command_words, review, review_counter, unchangeable_words, withdraw_effect,
+    ASK_ARMS_MS, ChatEffect, ChatView, Hint, Selection, StopAsk, commands, composer, file,
+    has_draft, keys, pane, refused_command_words, review, review_counter, unchangeable_words,
+    withdraw_effect,
 };
 use crate::text;
 use crate::theme::Theme;
@@ -106,6 +107,19 @@ impl ChatView {
         if let Some(effects) = self.setting_key(state, key) {
             return effects;
         }
+        if !ctrl && let Some(open) = self.file.as_mut().filter(|open| open.keys) {
+            return match open.key(key) {
+                file::FileAction::None => vec![],
+                file::FileAction::Close => {
+                    self.file = None;
+                    vec![]
+                }
+                file::FileAction::Read(link) => vec![ChatEffect::ReadFile(link)],
+                file::FileAction::Open { name, bytes } => {
+                    vec![ChatEffect::OpenBytes { name, bytes }]
+                }
+            };
+        }
         match key.code {
             // A provider subagent has no turn of its own to interrupt: its
             // one stop ends it, so the Stop window asks first, as for a job.
@@ -165,7 +179,7 @@ impl ChatView {
         }
         // The pane has the keys: it takes the ones it uses and ignores the
         // rest; Esc hands the keys back to the composer.
-        if self.pane_open && self.pane_keys {
+        if self.file.is_none() && self.pane_open && self.pane_keys {
             return self.pane_key(state, key);
         }
         if let Some(card) = self.card_takes_keys(state) {
@@ -693,9 +707,9 @@ impl ChatView {
 
     /// Ctrl+O: closed, the pane opens with the keys; open with the
     /// composer holding the keys, the pane takes them; holding them, it
-    /// closes.
+    /// closes. A file in its place gives way to it.
     pub fn pane_toggle_key(&mut self) {
-        if !self.pane_open {
+        if self.file.take().is_some() || !self.pane_open {
             self.open_pane();
         } else if !self.pane_keys {
             self.focus_pane();
@@ -895,6 +909,7 @@ impl ChatView {
             && self.picker.is_none()
             && !self.setting_prefix
             && self.tray.is_none()
+            && !self.file_has_keys()
             && !(self.pane_open && self.pane_keys)
             && self.card_takes_keys(state).is_none()
     }

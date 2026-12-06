@@ -67,7 +67,7 @@ you look up (ages, folders, hosts, counts). Colour marks meaning only: the atten
 what needs you, red for failure, a soft violet mixed from the terminal's blue and magenta for code and paths inside
 the agent's text (the terminal's cyan in sixteen colours), green and red for lines added and removed wherever you
 read a diff or its counts, and the terminal's yellow for what is worth noticing, like a usage limit near. Headings
-and links in the agent's text keep the reading inks: a heading bright and bold, a link underlined. Your own messages sit on a plain grey
+and links in the agent's text keep the reading inks: a heading bright and bold, a link underlined, a file that opens underlined with dots. Your own messages sit on a plain grey
 surface, a shade of the terminal's ground; a wash of the terminal's blue was tried and dropped because it clashed
 with the violet of code. An agent that acts without asking has a heavy yellow composer box, heavy so that it
 shows in a scheme whose yellow is pale. Anything that looks like a control can be clicked, and every
@@ -424,6 +424,22 @@ unknown is never the one the composer names as nearest the limit or reached. The
 overview shows, again when the row's totals move or the comparison changes. It stays open across chats until
 closed, and remembers its folds per agent.
 
+### A file the agent named
+
+A file named in the agent's words, or in a step that read or changed it, has a dotted underline, and clicking it
+opens the file beside the chat, in the overview's place. ui-view finds them: a markdown link to a file, and inline
+code that names one with a folder or a line (`src/main.rs`, `main.rs:12`). A terminal without dotted underlines
+draws a plain one. In an edit's step the name opens the file and the rest of the line opens the diff. The leader
+then `f` opens the first file named in the focused row, or on screen when none is focused, and the next one when
+pressed again.
+
+The file is read off the agent's host when it opens (`FileService.ReadFile`), and only then: `r` reads it again. It
+takes half the terminal, or covers the feed when the chat would be left under 60 columns. Its name and whole path
+stay at the top; code is coloured and numbered, its long lines wrapped, and opens on the line the agent named.
+Markdown opens as a page, or as its source when a line was named, and `m` switches. A picture opens in its usual
+app with `o`. The file has the keys until you click in the message box; Esc closes it. A drag over it copies its
+words without the line numbers.
+
 ### The review page
 
 The leader then `r`, or `[Diff]` in the header, opens the agent's review, and a changed file in the overview opens it
@@ -650,6 +666,7 @@ clicked.
 | `<leader> k`, `<leader> j` | Focus an older or newer row |
 | `<leader> o` | Open or close the focused row, run, turn or group of subagents |
 | `<leader> enter` | Open the chat of the agent the focused row started; on a folded group, open the group |
+| `<leader> f` | Open a file named in the focused row, or on screen; again for the next one |
 | `<leader> y` | Copy the focused row |
 
 ## Command-line verbs

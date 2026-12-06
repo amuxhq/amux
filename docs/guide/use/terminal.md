@@ -160,6 +160,13 @@ CSS, JSON, YAML, TOML and Markdown. Code in any other language shows in one
 colour. In a terminal limited to 16 colours, a diff's added and removed lines
 stay in the diff's own green and red, so they still read as changes.
 
+When the agent names a file, such as `src/main.rs:12`, it has a dotted
+underline: click it to read the file beside the chat, on the line the agent
+named. It works for an agent on another of your devices too. Press `r` to read
+the file again after the agent changes it, `m` to switch a markdown file
+between the page and its source, and Esc to close it. Without a mouse, press
+the leader then `f` to open a file named on screen, and again for the next one.
+
 Attachments in the chat are underlined: click one to open it, or focus its
 message with the leader and `j` or `k` and press the leader then `o`. Pictures,
 PDFs and plain text open in their usual app, and anything else is shown in its
@@ -191,7 +198,7 @@ again to fold it away.
 The agent's tool steps fold into one line between its replies, such as
 `▸ Read 4 files, edited 2 files, ran 3 commands`. Click it to see each step,
 and click a step to see how it ended: the last lines of a command's output, or
-an edit's diff. While the agent works, you see the step it's on now under a
+an edit's diff. Clicking the file's name in a step opens the file itself. While the agent works, you see the step it's on now under a
 line of what it has done so far. When Claude says what a command is for, the
 step reads as Claude's words, with the command itself faint underneath.
 
@@ -238,6 +245,7 @@ and pause, and the keys it offers appear above the key line.
 | Ctrl+A, then `r` | Review the agent's changes |
 | Ctrl+A, then `x` | Settle the agent and go home, asking first if that would cut work short or end a conversation that can't be resumed |
 | Ctrl+A, then `o` | Open or close the focused line: a step, a run of steps, or a group of subagents |
+| Ctrl+A, then `f` | Open a file the agent named; again for the next one |
 | Ctrl+A, then Enter | Open the chat of the subagent the focused line started |
 | Ctrl+A, then `d` | Leave for the shell |
 | Ctrl+A, then `?` | Every key |

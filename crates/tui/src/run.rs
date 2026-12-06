@@ -9,11 +9,12 @@ use client::{Client, SystemClock};
 use crossterm::event::EventStream;
 use futures_util::StreamExt as _;
 use ratatui::Terminal;
-use ratatui::backend::{Backend as _, ClearType, CrosstermBackend};
+use ratatui::backend::{Backend as _, ClearType};
 use tokio::sync::watch;
 use ui_runtime::Fleet;
 
 use crate::app::{App, Flow, TuiConfig};
+use crate::dotted::DottedBackend;
 use crate::terminal::TerminalGuard;
 
 /// Runs the terminal client on `client`'s node until the person quits.
@@ -49,7 +50,7 @@ pub async fn ready(events: &mut EventStream) -> Option<io::Result<crossterm::eve
 /// The client on the alternate screen, until the person quits.
 async fn session(app: &mut App) -> Result<()> {
     let guard = TerminalGuard::enter()?;
-    let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
+    let mut terminal = Terminal::new(DottedBackend::new(io::stdout()))?;
     // A fresh terminal's buffers are blank, so a blank screen matches them.
     // `Terminal::clear` would also ask the terminal where its cursor is and
     // fail if no reply comes in time.

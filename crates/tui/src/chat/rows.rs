@@ -11,6 +11,7 @@ use ui_view::{
 use wire::{BoundaryKind, EnvelopeKind, SendState};
 
 use super::selection::Join;
+use crate::markdown::LinkTo;
 use crate::text::{self, first_line, push};
 use crate::theme::Theme;
 
@@ -189,7 +190,7 @@ pub(crate) fn detail(
 }
 
 /// A link on a drawn line: its columns and where it goes.
-pub(crate) type Link = (usize, usize, String);
+pub(crate) type Link = (usize, usize, LinkTo);
 
 /// A drawn markdown line, its links, and where its copied words start,
 /// A drawn line of markdown: its spans, the links on it, and where its words

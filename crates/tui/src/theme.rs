@@ -646,6 +646,9 @@ impl Theme {
         // wearing one colour — not a surface.
         let plain_bg = bg.is_none() || bg == Some(self.color(self.tokens.background));
 
+        if style.add_modifier.contains(crate::dotted::DOTTED) {
+            return 'l';
+        }
         if style.add_modifier.contains(Modifier::BOLD)
             && fg == Some(self.color(self.tokens.emphasis))
         {

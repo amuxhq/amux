@@ -21,6 +21,8 @@ use std::sync::{Arc, LazyLock, Mutex};
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, LinkType, Options, Parser, Tag, TagEnd};
 use serde::{Deserialize, Serialize};
 
+use crate::FileLink;
+
 /// Text as written, and the blocks it reads as.
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Markdown {
@@ -128,6 +130,10 @@ pub struct InlineRun {
     /// it is the client's to decide.
     #[uniffi(default = None)]
     pub link: Option<String>,
+    /// The file the run opens: one it links to, or one named in inline
+    /// code. Never beside `link`.
+    #[uniffi(default = None)]
+    pub file: Option<FileLink>,
 }
 
 /// Its text, after its styles when it has any (`strong code "x"`), so a
@@ -146,6 +152,13 @@ impl std::fmt::Debug for InlineRun {
         }
         if let Some(link) = &self.link {
             write!(f, "link({link:?}) ")?;
+        }
+        if let Some(file) = &self.file {
+            write!(f, "file({:?}", file.path)?;
+            for line in [file.line, file.last_line].into_iter().flatten() {
+                write!(f, ":{line}")?;
+            }
+            write!(f, ") ")?;
         }
         self.text.fmt(f)
     }
@@ -166,6 +179,7 @@ impl InlineRun {
             && self.strikethrough == other.strikethrough
             && self.code == other.code
             && self.link == other.link
+            && self.file == other.file
     }
 }
 
@@ -686,6 +700,12 @@ impl Builder {
     }
 
     fn run(&mut self, text: &str, code: bool, link: Option<String>) {
+        let file = link.as_deref().and_then(FileLink::target);
+        let link = link.filter(|_| file.is_none());
+        self.styled(text, code, link, file);
+    }
+
+    fn styled(&mut self, text: &str, code: bool, link: Option<String>, file: Option<FileLink>) {
         if text.is_empty() {
             return;
         }
@@ -696,6 +716,7 @@ impl Builder {
             strikethrough: self.strikethrough > 0,
             code,
             link,
+            file,
         });
     }
 
@@ -737,7 +758,10 @@ impl Builder {
             Event::Start(tag) => self.start(tag),
             Event::End(tag) => self.end(tag),
             Event::Text(text) => self.run(&text, false, self.link()),
-            Event::Code(code) => self.run(&code, true, self.link()),
+            Event::Code(code) => match self.link() {
+                Some(link) => self.run(&code, true, Some(link)),
+                None => self.styled(&code, true, None, FileLink::code(&code)),
+            },
             Event::SoftBreak | Event::HardBreak => self.runs.push(InlineRun::plain("\n")),
             // Markup amux does not draw is kept as its words.
             Event::Html(html) | Event::InlineHtml(html) => self.html(&html),

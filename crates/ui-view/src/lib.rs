@@ -18,6 +18,8 @@ mod changed_words;
 mod code;
 mod composer;
 mod feed;
+mod file_link;
+mod file_page;
 mod fleet;
 mod form;
 mod inputs;
@@ -61,6 +63,8 @@ pub use feed::{
     Feed, FeedCache, FeedChanges, FoldState, Splice, TurnToggle, earlier_work_id, feed,
     feed_changes, feed_with, settle_fold, toggle_turn, turn_line_id,
 };
+pub use file_link::{FileLink, file_path, link_in_file};
+pub use file_page::{FileBody, FilePage, file_page};
 pub use fleet::{
     ActivityLine, ExitCause, FamilyHeader, FleetCard, FleetFilter, FleetOnly, FleetRow,
     FleetSection, FleetView, HostGroup, LoudMember, Offline, Reach, RowState, SecondLine,
@@ -87,7 +91,8 @@ pub use rows::{
     AnswerView, AskRow, CONTINUED_WORDS, CallPhase, ChildAction, Decision, DecisionView,
     ExploreVerb, FileChangeView, FilePatch, FileRow, Granted, HunkStart, NoticeReason,
     NoticeSeverity, PatchHead, PatchHunk, PatchLine, PermissionGrant, Placement, PlanVerdict,
-    Resolution, Row, RowKind, TurnClosing, TurnEnding, TurnLine, patch_head,
+    Resolution, Row, RowKind, TurnClosing, TurnEnding, TurnLine, explored_file, file_row_link,
+    patch_head,
 };
 pub use run::{
     Run, RunClause, RunClauseKind, RunCount, RunCounts, run_clauses, run_is_open, toggle_run,

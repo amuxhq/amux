@@ -11,6 +11,7 @@ pub mod changes;
 pub mod commands;
 pub mod composer;
 pub mod feed;
+pub mod file;
 pub mod layout;
 pub mod pane;
 pub mod review;
@@ -52,6 +53,7 @@ use self::layout::{Anchor, Frame, Laid, Toggle};
 use self::selection::{FeedSelection, Point, ScreenCells, ScreenSelection};
 use crate::clipboard::{Clip, ClipboardContent};
 use crate::editor::Editor;
+use crate::markdown::LinkTo;
 use crate::theme::Theme;
 use crate::wheel::Direction;
 
@@ -59,6 +61,9 @@ use crate::wheel::Direction;
 /// within these widths.
 const PANE_MIN: usize = 36;
 const PANE_MAX: usize = 56;
+/// The narrowest a file opens beside the chat: its line numbers and eighty
+/// columns would be best, and half of a common terminal has to do.
+const FILE_MIN: usize = 50;
 /// The narrowest the chat gets beside the pane; narrower, the pane lies
 /// over the feed instead.
 const CHAT_MIN: usize = 60;
@@ -153,6 +158,14 @@ pub enum ChatEffect {
     },
     /// Open a link from the agent's text in the person's browser.
     OpenUrl(String),
+    /// Read a file off the agent's host, for the pane beside the chat.
+    ReadFile(ui_view::FileLink),
+    /// Open a picture read off the agent's host in the app the system picks
+    /// for it.
+    OpenBytes {
+        name: String,
+        bytes: Vec<u8>,
+    },
     /// Open an attachment in the app the system picks for it.
     OpenAttachment(wire::BlobRef),
     /// Show the round a sent review in the chat closed, read from the
@@ -198,6 +211,8 @@ enum Pressed {
     },
     /// The side pane, on this item if on one.
     Pane(Option<pane::PaneItem>),
+    /// The file beside the chat, on this link in it if on one.
+    File(Option<LinkTo>),
     /// The review page's stream.
     Stream(Rect),
 }
@@ -376,6 +391,11 @@ pub struct ChatView {
     /// A page down moved the feed: the next frame keeps the lines the pin
     /// would cover below it, so paging skips none.
     paged: bool,
+    /// The file open beside the chat, in the overview's place while it is.
+    pub file: Option<file::FilePane>,
+    /// The file's links and its close control, where they were drawn: a
+    /// link, or none for the control.
+    file_spots: Vec<(u16, (u16, u16), Option<LinkTo>)>,
     /// The overview pane: the row above the composer, unfolded. Whether it
     /// shows is the client's layout, kept across chats by the app.
     pub pane_open: bool,
@@ -519,6 +539,8 @@ impl ChatView {
             panel_spots: Vec::new(),
             pin_spot: None,
             paged: false,
+            file: None,
+            file_spots: Vec::new(),
             pane_open: false,
             pane_keys: false,
             pane_focus: None,
@@ -691,7 +713,7 @@ impl ChatView {
         if self.review_page_open {
             return self.review_page.as_ref().is_some_and(review::Page::editing);
         }
-        if self.pane_open && self.pane_keys {
+        if self.file_has_keys() || (self.pane_open && self.pane_keys) {
             return false;
         }
         if let Some(card) = self.card_takes_keys(state) {
@@ -709,6 +731,7 @@ impl ChatView {
             && !self.review_page_open
             && self.live_card(state).is_none()
             && self.tray.is_none()
+            && !self.file_has_keys()
             && self.editor.is_empty()
     }
 
@@ -793,6 +816,7 @@ impl ChatView {
         state: &SessionState,
     ) -> Option<(FetchKey, Option<get_changes_request::Base>)> {
         if !self.pane_open
+            || self.file.is_some()
             || !matches!(state.composer(), Composer::Send | Composer::Resume)
             || !ui_view::lists_changes(state)
         {
@@ -913,6 +937,51 @@ impl ChatView {
             }),
             _ => None,
         })
+    }
+
+    /// `<leader> f`: a file named in the focused row, or with none focused,
+    /// on screen; again, the next one. A file open without the keys takes
+    /// them first.
+    pub fn next_file(&mut self) -> Vec<ChatEffect> {
+        if let Some(open) = self.file.as_mut().filter(|open| !open.keys) {
+            open.keys = true;
+            return vec![];
+        }
+        let focused = self
+            .focus
+            .as_ref()
+            .and_then(|focus| self.laid.blocks.iter().find(|block| &block.key == focus));
+        let hits = match focused {
+            Some(block) => &block.hits,
+            None => &self.laid.hits,
+        };
+        let mut files: Vec<&ui_view::FileLink> = Vec::new();
+        for (_, hit) in hits.iter().flatten() {
+            if let FeedHit::File(file) = hit
+                && !files.contains(&file)
+            {
+                files.push(file);
+            }
+        }
+        let after = self
+            .file
+            .as_ref()
+            .and_then(|open| files.iter().position(|file| *file == open.link()))
+            .map_or(0, |at| at + 1);
+        match files.get(after).or(files.first()) {
+            Some(file) => self.open_file((*file).clone()),
+            None => vec![ChatEffect::Notice("no file is named here".into())],
+        }
+    }
+
+    /// Opens a file beside the chat with the keys.
+    pub(super) fn open_file(&mut self, link: ui_view::FileLink) -> Vec<ChatEffect> {
+        self.file = Some(file::FilePane::open(link.clone()));
+        vec![ChatEffect::ReadFile(link)]
+    }
+
+    fn file_has_keys(&self) -> bool {
+        self.file.as_ref().is_some_and(|file| file.keys)
     }
 
     /// `<leader> o`: a folded turn, run or group of subagents opens, an

@@ -11,6 +11,7 @@ pub mod app;
 pub mod chat;
 pub mod clipboard;
 pub(crate) mod code;
+pub mod dotted;
 pub mod editor;
 pub mod home;
 mod hosts;

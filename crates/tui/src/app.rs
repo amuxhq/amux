@@ -368,6 +368,12 @@ pub enum AppEvent {
         agent_id: Vec<u8>,
         result: Result<Followed, ReviewError>,
     },
+    /// A file read off the agent's host, or why it was not.
+    File {
+        agent_id: Vec<u8>,
+        link: ui_view::FileLink,
+        read: Result<ui_view::FilePage, String>,
+    },
     /// The changed files of one comparison, for the chat's overview.
     Changes {
         agent_id: Vec<u8>,
@@ -1039,6 +1045,20 @@ impl App {
                     }
                 }
             }
+            AppEvent::File {
+                agent_id,
+                link,
+                read,
+            } => {
+                if let Some(chat) = self
+                    .chat
+                    .as_mut()
+                    .filter(|chat| chat.view.agent_id == agent_id)
+                    && let Some(file) = &mut chat.view.file
+                {
+                    file.read(&link, read);
+                }
+            }
             AppEvent::Changes {
                 agent_id,
                 key,
@@ -1454,6 +1474,13 @@ impl App {
                 }
             },
             KeyCode::Char(PANE_CHORD) => chat.view.pane_toggle_key(),
+            KeyCode::Char('f') => {
+                let effects = chat.view.next_file();
+                drop(state);
+                for effect in effects {
+                    self.chat_effect(effect);
+                }
+            }
             // Enter opens a chat on home; under the leader it opens the
             // chat of the agent the focused row started. The panel's click
             // comes as its character.
@@ -2139,6 +2166,28 @@ impl App {
                     })
                 });
             }
+            ChatEffect::ReadFile(link) => {
+                self.spawn(async move {
+                    let read = session.file(&link).await.map_err(|error| error.to_string());
+                    Some(AppEvent::File {
+                        agent_id,
+                        link,
+                        read,
+                    })
+                });
+            }
+            ChatEffect::OpenBytes { name, bytes } => {
+                self.spawn(async move {
+                    let opening = name.clone();
+                    let opened =
+                        tokio::task::spawn_blocking(move || open_attachment(&opening, &bytes))
+                            .await
+                            .unwrap_or_else(|error| Err(std::io::Error::other(error)));
+                    opened.err().map(|error| {
+                        AppEvent::Notice(format!("could not open {name}: {error}"), Tone::Warn)
+                    })
+                });
+            }
             ChatEffect::OpenAttachment(blob) => {
                 self.notice(format!("opening {}…", blob.name), Tone::Info);
                 self.spawn(async move {
@@ -2685,6 +2734,7 @@ pub(crate) fn panel_entries() -> Vec<crate::chat::PanelEntry> {
             "open the agent the focused row started",
             OPEN_AGENT_CHORD,
         ),
+        entry("this chat", "f", "open a file the agent named", 'f'),
         entry("this chat", "y", "copy the focused row", 'y'),
     ]
 }

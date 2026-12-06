@@ -699,7 +699,7 @@ fn the_blocks_cross_as_json() {
     let json = serde_json::to_string(&parsed).unwrap();
     assert_eq!(
         json,
-        r##"{"source":"# Hi\n\n- [x] `a`","blocks":[{"Heading":{"level":1,"text":[{"text":"Hi","strong":false,"emphasis":false,"strikethrough":false,"code":false,"link":null}]}},{"List":{"ordered":false,"start":1,"depth":0,"items":[{"task":true,"blocks":[{"Paragraph":{"text":[{"text":"a","strong":false,"emphasis":false,"strikethrough":false,"code":true,"link":null}]}}]}]}}]}"##
+        r##"{"source":"# Hi\n\n- [x] `a`","blocks":[{"Heading":{"level":1,"text":[{"text":"Hi","strong":false,"emphasis":false,"strikethrough":false,"code":false,"link":null,"file":null}]}},{"List":{"ordered":false,"start":1,"depth":0,"items":[{"task":true,"blocks":[{"Paragraph":{"text":[{"text":"a","strong":false,"emphasis":false,"strikethrough":false,"code":true,"link":null,"file":null}]}}]}]}}]}"##
     );
     assert_eq!(serde_json::from_str::<Markdown>(&json).unwrap(), parsed);
 }
@@ -872,4 +872,43 @@ fn a_streaming_table_waits_for_its_whole_delimiter_row() {
 fn a_label_that_looks_like_a_table_keeps_its_words() {
     assert_eq!(runs_text(&inline_runs("a | b\n--|--")), "a | b\n--|--");
     assert_eq!(runs_text(&inline_runs("| a |\n|---|")), "| a |\n|---|");
+}
+
+/// A file is one the run opens, not an address: whether a link leads to it
+/// or inline code names it.
+#[test]
+fn a_file_a_link_or_code_names_is_the_runs_file() {
+    let parsed = blocks("[the `wire`](docs/WIRE.md#L4) and `src/main.rs:12`, not `main.rs`");
+    let runs = paragraph(&parsed[0]);
+    let file = |path: &str, line| {
+        Some(FileLink {
+            line: Some(line),
+            ..FileLink::whole(path)
+        })
+    };
+    let files: Vec<_> = runs
+        .iter()
+        .map(|run| (&*run.text, run.file.clone()))
+        .collect();
+    assert_eq!(
+        files,
+        [
+            ("the ", file("docs/WIRE.md", 4)),
+            ("wire", file("docs/WIRE.md", 4)),
+            (" and ", None),
+            ("src/main.rs:12", file("src/main.rs", 12)),
+            (", not ", None),
+            ("main.rs", None),
+        ]
+    );
+    assert!(runs.iter().all(|run| run.link.is_none()));
+}
+
+/// A link around code says where it goes, whatever the code names.
+#[test]
+fn code_in_a_link_opens_what_the_link_does() {
+    let parsed = blocks("[`src/main.rs`](https://example.com)");
+    let runs = paragraph(&parsed[0]);
+    assert_eq!(runs[0].link.as_deref(), Some("https://example.com"));
+    assert_eq!(runs[0].file, None);
 }

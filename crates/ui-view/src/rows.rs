@@ -15,6 +15,7 @@ pub(crate) mod acp;
 
 use crate::ask::{QuestionView, Scope, lift_rule, lifted, question, scope_of};
 use crate::code::LineKind;
+use crate::file_link::FileLink;
 use crate::markdown::{InlineRun, Markdown};
 use crate::run::{InRun, Run, RunClause, RunCounts};
 use crate::segments::{ProsePart, prose_parts, segments};
@@ -563,6 +564,36 @@ pub struct FileRow {
     /// The line the edit's first change landed on, once it landed.
     #[uniffi(default = None)]
     pub line: Option<u32>,
+}
+
+impl FileRow {
+    /// The file as it is after the change, for a client to open: where a
+    /// move took it, and none once deleted.
+    pub fn link(&self) -> Option<FileLink> {
+        let path = match &self.change {
+            FileChangeView::Deleted => return None,
+            FileChangeView::Moved { to } => to,
+            _ => &self.path,
+        };
+        Some(FileLink {
+            line: self.line,
+            ..FileLink::whole(path)
+        })
+    }
+}
+
+/// [`FileRow::link`], for the apps.
+#[uniffi::export]
+pub fn file_row_link(file: &FileRow) -> Option<FileLink> {
+    file.link()
+}
+
+/// The file an explore step read, for a client to open.
+#[uniffi::export]
+pub fn explored_file(verb: ExploreVerb, subject: &str) -> Option<FileLink> {
+    (verb == ExploreVerb::Read)
+        .then(|| FileLink::read(subject))
+        .flatten()
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]

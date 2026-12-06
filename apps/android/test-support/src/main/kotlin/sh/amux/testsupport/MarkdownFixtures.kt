@@ -1,5 +1,6 @@
 package sh.amux.testsupport
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -14,6 +15,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import sh.amux.uiview.AnswerView
+import sh.amux.uiview.FileLink
 import sh.amux.uiview.InlineRun
 import sh.amux.uiview.Markdown
 import sh.amux.uiview.OptionView
@@ -32,6 +34,15 @@ import sh.amux.uiview.TableAlign
  */
 object MarkdownFixtures {
     @Serializable
+    private data class FileLinkDto(
+        val path: String,
+        val line: UInt? = null,
+        @SerialName("last_line") val lastLine: UInt? = null,
+    ) {
+        fun toValue(): FileLink = FileLink(path = path, line = line, lastLine = lastLine)
+    }
+
+    @Serializable
     private data class InlineRunDto(
         val text: String,
         val strong: Boolean = false,
@@ -39,6 +50,7 @@ object MarkdownFixtures {
         val strikethrough: Boolean = false,
         val code: Boolean = false,
         val link: String? = null,
+        val file: FileLinkDto? = null,
     ) {
         fun toValue(): InlineRun = InlineRun(
             text = text,
@@ -47,6 +59,7 @@ object MarkdownFixtures {
             strikethrough = strikethrough,
             code = code,
             link = link,
+            file = file?.toValue(),
         )
     }
 

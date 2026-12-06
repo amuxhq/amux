@@ -118,6 +118,15 @@ Tap an agent to open its chat.
   the end of the chat says so. Work left running in the background is
   counted there too, such as **1 background job running**, and when it
   finishes the agent usually starts a turn of its own to report on it.
+- **Files:** when the agent names a file, such as `src/main.rs:12`, it has a
+  dotted underline: tap it to read the file, on the line the agent named. The
+  file's name in a step that read or changed it opens it too. It works
+  wherever the agent runs, as long as its device is in reach. Code is numbered
+  and coloured, Markdown shows as a page with a button at the top for its
+  source, and pictures show as pictures. **Read Again** in the **⋮** menu
+  reads the file afresh after the agent changes it, and **Share** sends it to
+  another app. Only the start of a very long file is shown. Back returns to
+  where you were in the chat.
 - **Reading back:** scroll up and a button above the message box takes you back
   to the newest message. It says **New activity** once something has arrived.
 - **Agent Info:** tap the chat's title, choose **Agent Info** in the **⋮** menu,
@@ -192,8 +201,8 @@ says the device doesn't offer reviews. On the phone:
 A review you sent shows in the chat as a chip. Tap it to see that round
 again ([Look back at a round](reviews.md#look-back-at-a-round)).
 
-Code in the agent's replies and in the edits it asks to make is coloured by
-kind, the same way on every app.
+Code in the agent's replies, in the edits it asks to make and in the files you
+open is coloured by kind, the same way on every app.
 
 ## Devices
 

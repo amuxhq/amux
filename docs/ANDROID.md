@@ -62,10 +62,10 @@ Retrofit), with OkHttp and `kotlinx.serialization` behind plain interfaces.
 | `:core:values` | Pure JVM | UniFFI-generated Kotlin value types mirroring `wire`, `ui-state`, `ui-view` and `app-values` (`uniffi-bindgen`), written by the build and never committed; zero Android imports |
 | `:core:words` | Pure JVM | Wording (`ChatWords`, `FleetWords`, `FleetRow`, `DeleteWords`, `SignInWords`, `PlaceNames`, `Elapsed`, `OpenableLink`, `RowState`, `RailJoin`, `Subagents`); zero Android imports, runs on the JVM. It parses no markdown: prose arrives parsed from the shared view layer as `Markdown` blocks and inline runs, which `:features`' `MarkdownView` draws |
 | `:push` | Pure JVM | `Said.kt`, `OpenedPush`, `PushWords`, `PushAlert`, the HPKE opener (`Hpke`, `SealedPush`: `X25519` + `HKDF-SHA256` + `ChaCha20-Poly1305`, info `amux push 1`) and `PushKeyStore`; its tests open the sealed pushes the daemon's tests write (`apps/apple/Packages/AmuxPush/Tests/AmuxPushTests/Fixtures/sealed-pushes.json`, shared with the iPhone's); zero Rust and zero Android UI |
-| `:core:runtime` | Android library | Generated UniFFI bridge bindings (`amux_bridge.kt`), `CoreLoop`, `Runtime`, `Profile`, `Chat`, `RuntimeCoordinator`, `StoreBundle`, `ChatModel`, `ReviewSession`, `FleetStore`, `HostsStore`, `PairingStore`, `NewAgentStore`, `AccountRegistry`, `SignInStore`, `SignInOffers`, `RemovalStore`, `DeletionStore`, `EntitlementWatch`, `AndroidLocalDiscovery`, `AndroidNetworkWatch`, `AppLifecycleObserver`, `AmuxCloudService`, `ReportStore` / `ReportAssembly`, and the `PushRegistrar` and `BillingStoreFront` seams |
+| `:core:runtime` | Android library | Generated UniFFI bridge bindings (`amux_bridge.kt`), `CoreLoop`, `Runtime`, `Profile`, `Chat`, `RuntimeCoordinator`, `StoreBundle`, `ChatModel`, `ReviewSession`, `FileSession`, `FleetStore`, `HostsStore`, `PairingStore`, `NewAgentStore`, `AccountRegistry`, `SignInStore`, `SignInOffers`, `RemovalStore`, `DeletionStore`, `EntitlementWatch`, `AndroidLocalDiscovery`, `AndroidNetworkWatch`, `AppLifecycleObserver`, `AmuxCloudService`, `ReportStore` / `ReportAssembly`, and the `PushRegistrar` and `BillingStoreFront` seams |
 | `:design` | Android library (Compose) | Light and dark neutral grey ramp (`ground`, `raised`, `sunken`, `hairline`, `ink`, `inkMuted`, `inkFaint`), single chromatic accent, muted diff tones, bundled `InstrumentSans` and `GeistMono` fonts, tonal surfaces with `1.dp` hairlines (Material You Dynamic Color explicitly disabled), spacing, motion and 48 dp touch-target helpers (`thumbTarget`, `edgeTarget`, `spillTarget`) |
-| `:features` | Android library (Compose) | Pure `@Composable` screens and components (`AgentsHome`, `FirstRun`, `HostsTab`, `HostPage`, `PairingSheet`, `ChatScreen`, `ChatRows`, `ChatComposer`, `AskCardView`, `ChatOverviewSheet`, `ChatSettingsSheet`, `ReviewScreen`, `ReviewRows`, `ReviewRoundSheet`, `NewAgentScreen`, `AgentDialogs`, `SettingsScreen`, `PaywallScreen`, `AccountSheets`, `ReportSheet`, `StoreFailureScreen`) taking immutable state and action callbacks, and `CodeHighlighting`, the shared view's code colours fetched off the main thread and kept by content |
-| `:shell` | Android library (Compose) | `Router`, `Route`, `Shell` (2-tab Material 3 `NavigationBar`, left-aligned `TopAppBar`, top-right account avatar menu, full-screen Settings route, Extended FAB, predictive back), `DeepLink`, `OAuthBrowser`, `AndroidSpeechDictation`, `ShellPlatform`, `NotificationChannels`, one route composable per screen (`AgentsRoute`, `HostsRoute`, `ChatRoute`, `ReviewRoute`, `SettingsRoute`, `NewAgentRoute`) that collects its own stores, and pure per-screen mappers (`ChatMappers`, `AgentsMappers`, `HostsMappers` and the rest) |
+| `:features` | Android library (Compose) | Pure `@Composable` screens and components (`AgentsHome`, `FirstRun`, `HostsTab`, `HostPage`, `PairingSheet`, `ChatScreen`, `ChatRows`, `ChatComposer`, `AskCardView`, `ChatOverviewSheet`, `ChatSettingsSheet`, `ReviewScreen`, `ReviewRows`, `ReviewRoundSheet`, `FileScreen`, `NewAgentScreen`, `AgentDialogs`, `SettingsScreen`, `PaywallScreen`, `AccountSheets`, `ReportSheet`, `StoreFailureScreen`) taking immutable state and action callbacks, and `CodeHighlighting`, the shared view's code colours fetched off the main thread and kept by content |
+| `:shell` | Android library (Compose) | `Router`, `Route`, `Shell` (2-tab Material 3 `NavigationBar`, left-aligned `TopAppBar`, top-right account avatar menu, full-screen Settings route, Extended FAB, predictive back), `DeepLink`, `OAuthBrowser`, `AndroidSpeechDictation`, `ShellPlatform`, `NotificationChannels`, one route composable per screen (`AgentsRoute`, `HostsRoute`, `ChatRoute`, `ReviewRoute`, `FileRoute`, `SettingsRoute`, `NewAgentRoute`) that collects its own stores, and pure per-screen mappers (`ChatMappers`, `AgentsMappers`, `HostsMappers` and the rest) |
 | `:test-support` | Android library (debug/test only) | `Door` NDJSON protocol, `ScriptedChat`, `ScriptedCloudService`, `ScriptedBillingStoreFront` and `Stories` aligned with `tests/stories.json`; never linked into `release` |
 | `:app` | Android application | `AmuxApplication`, edge-to-edge portrait `MainActivity`, `Composition.kt`, `ReportFreezer`, `FileProvider`; under `src/debug/`: `DoorServer`, `DoorHost`, `StorybookActivity` and debug hooks; under `src/release/`: no-op hooks |
 
@@ -203,6 +203,23 @@ Platform chrome follows Android conventions:
   route leaves composition; `ReviewRoute` takes its own lease on the chat, so
   the chat stays open and its deltas keep carrying the page, and closes the
   page when it leaves.
+- **A file the agent named:** an inline run with `file` set has a dotted
+  underline, which `FileMarkedText` draws from the text's layout because
+  Compose's `TextDecoration` has no dots. A tap goes to `LocalOpenFile`; where
+  nothing provides one, the run is plain words. In a Read step, or an edit
+  that landed, the name opens the file and the rest of the row does what it
+  did; TalkBack has an **Open File** action on the row. Ask cards link no
+  files, since a tap there picks an answer.
+- **The page of a file:** `Route.File` is pushed over the chat, or over
+  another file that links to it, and `FileRoute` takes its own lease on the
+  chat, as the review does. `FileSession` reads the file off the agent's host
+  when the page opens, when the reader comes back to it from a file it links
+  to, and when asked; nothing is kept once the page is left. The host sends up to 8 MiB, so both ways of drawing a file are
+  lazy: prose is a markdown block to a row, and source is a line to a row,
+  found by its offset in the text (`FileLines`). A line over 2,000 characters
+  runs over several rows and is drawn plain, and a text over 1,000,000
+  characters is not coloured, since the colours cross the bridge as several
+  boxed numbers a word.
 
 ## Accounts, lifecycle and backup exclusion
 

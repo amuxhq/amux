@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The page of a file an agent named -->
+    <string name="file_reading">Reading the file</string>
+    <string name="file_reading_again">Reading it again</string>
+    <string name="file_try_again">Try Again</string>
+    <string name="file_read_again">Read Again</string>
+    <string name="file_not_read_again">Couldn’t read it again: %1$s</string>
+    <string name="file_share">Share</string>
+    <string name="file_share_start">Share the Start</string>
+    <string name="file_show_source">Show Source</string>
+    <string name="file_show_page">Show as a Page</string>
+    <string name="file_cut">Only the start of this %1$s file is shown.</string>
+    <string name="file_empty">The file is empty.</string>
+    <string name="file_no_preview">No preview for this file (%1$s).</string>
+    <string name="file_line_spoken">Line %1$d: %2$s</string>
+</resources>

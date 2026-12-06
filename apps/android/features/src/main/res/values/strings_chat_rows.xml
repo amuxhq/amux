@@ -31,6 +31,7 @@
     <string name="chat_row_quoted">“%1$s”</string>
     <string name="chat_row_image_label">Image</string>
     <string name="chat_row_image_generated">Generated image</string>
+    <string name="chat_row_open_file">Open File</string>
     <string name="chat_row_image_no_preview">No preview</string>
 
     <!-- ChatRows: tool, command, child, subagent, file -->

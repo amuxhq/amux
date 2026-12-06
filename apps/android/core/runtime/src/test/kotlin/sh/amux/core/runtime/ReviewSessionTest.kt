@@ -2,6 +2,7 @@ package sh.amux.core.runtime
 
 import sh.amux.wire.ByteKey
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
@@ -19,6 +20,8 @@ import sh.amux.wire.BlobRef
 import sh.amux.appvalues.ChatDelta
 import sh.amux.uiview.Comparison
 import sh.amux.appvalues.Draft
+import sh.amux.uiview.FileLink
+import sh.amux.uiview.FilePage
 import sh.amux.uiview.FileStatus
 import sh.amux.uiview.FormValue
 import sh.amux.uistate.InputState
@@ -136,6 +139,14 @@ internal class ReviewChat : ChatSource {
     override fun blob(hash: ByteKey): ByteArray? = null
     override suspend fun openOverview(comparison: Comparison): Result<Overview> =
         Result.failure(RuntimeFailure("no overview"))
+    /** What reading a file answers; held back while it is not complete. */
+    var file: CompletableDeferred<Result<FilePage>> = CompletableDeferred(Result.failure(RuntimeFailure("no files")))
+    val filesRead = mutableListOf<FileLink>()
+
+    override suspend fun readFile(link: FileLink): Result<FilePage> {
+        filesRead += link
+        return file.await()
+    }
 }
 
 /** Review pages as the shared view composes them. */

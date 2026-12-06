@@ -63,6 +63,7 @@ import sh.amux.design.AmuxHairline
 import sh.amux.design.AmuxTheme
 import sh.amux.design.IconSize
 import sh.amux.design.Space
+import sh.amux.uiview.FileLink
 import sh.amux.uiview.InlineRun
 import sh.amux.uiview.Markdown
 import sh.amux.uiview.ProseBlock
@@ -90,8 +91,8 @@ object MarkdownViewTags {
  * arrive with their words already in blocks, so nothing here reads
  * markdown syntax.
  *
- * Draws headings (levels 1–6), paragraphs with inline styling and clickable
- * [OpenableLink]s, ordered, bulleted and task lists whose items hold blocks,
+ * Draws headings (levels 1–6), paragraphs with inline styling, clickable
+ * [OpenableLink]s and files that open through [LocalOpenFile], ordered, bulleted and task lists whose items hold blocks,
  * horizontally scrollable fenced code blocks with a copy action and diff line
  * colouring, quotes holding blocks, horizontally scrollable tables,
  * horizontal rules and Codex [workingNote] ink.
@@ -162,7 +163,8 @@ fun List<InlineRun>.plainText(): String = joinToString("") { it.text }
 
 /**
  * Inline runs as a Compose [AnnotatedString] in amux's bundled faces, with
- * clickable [OpenableLink] annotations.
+ * clickable [OpenableLink] annotations and, where [LocalOpenFile] opens
+ * them, files; [FileMarkedText] draws it.
  */
 @Composable
 fun rememberInlineRuns(
@@ -171,28 +173,43 @@ fun rememberInlineRuns(
     onOpenLink: (OpenableLink) -> Unit = {},
 ): AnnotatedString {
     val colors = AmuxTheme.colors
-    return remember(runs, colors, workingNote, onOpenLink) {
-        buildInlineAnnotatedString(runs = runs, colors = colors, workingNote = workingNote, onOpenLink = onOpenLink)
-    }
+    return rememberAnnotated(runs, if (workingNote) colors.inkMuted else colors.ink, onOpenLink)
 }
 
 /**
  * Converts inline runs into a Compose [AnnotatedString]. A link is
- * underlined and coloured only when the phone will open it; any other
- * target stays as its words.
+ * underlined and coloured only when the phone will open it, and a file
+ * marked only with an [onOpenFile] to open it; any other target stays as its
+ * words.
  */
 fun buildInlineAnnotatedString(
     runs: List<InlineRun>,
     colors: AmuxColors,
     workingNote: Boolean = false,
+    onOpenFile: ((FileLink) -> Unit)? = null,
     onOpenLink: (OpenableLink) -> Unit = {},
-): AnnotatedString = annotatedRuns(runs, colors, if (workingNote) colors.inkMuted else colors.ink, onOpenLink)
+): AnnotatedString =
+    annotatedRuns(runs, colors, if (workingNote) colors.inkMuted else colors.ink, onOpenLink, onOpenFile)
+
+@Composable
+private fun rememberAnnotated(
+    runs: List<InlineRun>,
+    ink: Color,
+    onOpenLink: (OpenableLink) -> Unit,
+): AnnotatedString {
+    val colors = AmuxTheme.colors
+    val onOpenFile = LocalOpenFile.current
+    return remember(runs, colors, ink, onOpenLink, onOpenFile) {
+        annotatedRuns(runs, colors, ink, onOpenLink, onOpenFile)
+    }
+}
 
 private fun annotatedRuns(
     runs: List<InlineRun>,
     colors: AmuxColors,
     ink: Color,
     onOpenLink: (OpenableLink) -> Unit,
+    onOpenFile: ((FileLink) -> Unit)?,
 ): AnnotatedString = buildAnnotatedString {
     for (run in runs) {
         val start = length
@@ -231,6 +248,20 @@ private fun annotatedRuns(
                         ),
                     ),
                     linkInteractionListener = { onOpenLink(link) },
+                ),
+                start = start,
+                end = end,
+            )
+        }
+        val file = run.file
+        if (file != null && onOpenFile != null) {
+            markFile(start, end)
+            addLink(
+                clickable = LinkAnnotation.Clickable(
+                    tag = file.path,
+                    // Said as nothing, or Material draws it as a web address.
+                    styles = TextLinkStyles(style = SpanStyle()),
+                    linkInteractionListener = { onOpenFile(file) },
                 ),
                 start = start,
                 end = end,
@@ -324,9 +355,8 @@ private fun MarkdownHeadingBlock(
     ink: Color,
     onOpenLink: (OpenableLink) -> Unit,
 ) {
-    val colors = AmuxTheme.colors
-    val annotated = remember(text, colors, ink, onOpenLink) { annotatedRuns(text, colors, ink, onOpenLink) }
-    Text(
+    val annotated = rememberAnnotated(text, ink, onOpenLink)
+    FileMarkedText(
         text = annotated,
         style = headingStyle(level),
         color = ink,
@@ -376,11 +406,10 @@ private fun MarkdownParagraphBlock(
     onOpenLink: (OpenableLink) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = AmuxTheme.colors
     val typography = AmuxTheme.typography
-    val annotated = remember(text, colors, ink, onOpenLink) { annotatedRuns(text, colors, ink, onOpenLink) }
+    val annotated = rememberAnnotated(text, ink, onOpenLink)
     MessageSelectionContainer(modifier = modifier) {
-        Text(
+        FileMarkedText(
             text = annotated,
             style = typography.body,
             color = ink,
@@ -685,8 +714,8 @@ private fun MarkdownTableRow(
     val ink = if (isHeader) colors.inkMuted else colors.ink
     Row(verticalAlignment = Alignment.Top) {
         cells.forEachIndexed { index, cell ->
-            val annotated = remember(cell, colors, ink, onOpenLink) { annotatedRuns(cell, colors, ink, onOpenLink) }
-            Text(
+            val annotated = rememberAnnotated(cell, ink, onOpenLink)
+            FileMarkedText(
                 text = annotated,
                 style = if (isHeader) typography.caption.copy(fontWeight = FontWeight.SemiBold) else typography.monoSmall,
                 color = ink,

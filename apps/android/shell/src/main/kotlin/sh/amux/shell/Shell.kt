@@ -222,6 +222,12 @@ fun Shell(
                         stores = stores,
                         router = router,
                     )
+                    is Route.File -> FileRoute(
+                        agent = route.agent,
+                        link = route.link,
+                        stores = stores,
+                        router = router,
+                    )
                     is Route.Host -> HostRoute(
                         host = route.host,
                         stores = stores,

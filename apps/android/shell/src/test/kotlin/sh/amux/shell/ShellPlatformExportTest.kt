@@ -102,4 +102,19 @@ class ShellPlatformExportTest {
         val result = ShellPlatform.shareFile(app, unconfiguredFile)
         assertTrue("missing FileProvider authority in library test must return failure", result.isFailure)
     }
+
+    @Test
+    fun aSharedPageIsTheFileUnderItsNameInPlaceOfTheLastOne() {
+        val app = RuntimeEnvironment.getApplication()
+        ShellPlatform.writeSharedPage(app.cacheDir, "old.rs", "old".encodeToByteArray())
+        val file = ShellPlatform.writeSharedPage(app.cacheDir, "app.ts", "let x".encodeToByteArray())
+        assertEquals("let x", file.readText())
+        assertEquals(listOf("app.ts"), file.parentFile!!.list()!!.toList())
+        assertEquals(File(app.cacheDir, "exports"), file.parentFile!!.parentFile)
+
+        // Text goes out as text whatever its name would be taken for.
+        val uri = Uri.parse("content://sh.amux.android.fileprovider/exports/file/app.ts")
+        val chooser = ShellPlatform.buildShareIntent(app, file, uri, mime = "text/plain")
+        assertEquals("text/plain", chooser.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)!!.type)
+    }
 }

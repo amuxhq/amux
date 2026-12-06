@@ -54,6 +54,8 @@ import sh.amux.uistate.ExitCause
 import sh.amux.uiview.FieldProblem
 import sh.amux.uiview.FileStatus
 import sh.amux.uiview.Folder
+import sh.amux.uiview.FileLink
+import sh.amux.uiview.FilePage
 import sh.amux.uiview.FormField
 import sh.amux.uiview.FormFieldKind
 import sh.amux.uiview.FormValue
@@ -431,6 +433,9 @@ class ChatModelTest {
         override fun blob(hash: ByteKey): ByteArray? = landed[hash]
         override fun blobFailed(hash: ByteKey): Boolean = hash in failedFetches
         override fun fetchBlob(hash: ByteKey) { fetchedAgain.add(hash) }
+
+        override suspend fun readFile(link: FileLink): Result<FilePage> =
+            Result.failure(RuntimeFailure("no files"))
 
         override suspend fun openOverview(comparison: Comparison): Result<Overview> {
             listings.add(comparison)

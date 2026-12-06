@@ -28,6 +28,7 @@ import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,6 +58,7 @@ import sh.amux.uiview.SubagentGroup
 import sh.amux.uiview.TurnClosing
 import sh.amux.uiview.TurnEnding
 import sh.amux.uiview.TurnLine
+import sh.amux.uiview.fileRowLink
 import sh.amux.words.ChatWords
 import sh.amux.words.RailJoin
 import sh.amux.words.agentStandingOf
@@ -234,6 +236,7 @@ internal fun FileChangeRowView(
                 verb = verb,
                 subject = subject,
                 subjectEmphasis = verb.isEmpty(),
+                subjectFile = if (state == CallPhase.SUCCEEDED) remember(file) { fileRowLink(file) } else null,
                 meta = baseMeta.then(extra),
                 quote = if (index == 0) denialNote else null,
                 modifier = Modifier.testTag(ChatRowTags.FILE_CHANGE_ITEM),

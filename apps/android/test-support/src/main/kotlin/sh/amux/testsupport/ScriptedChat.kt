@@ -32,6 +32,8 @@ import sh.amux.uiview.Decision
 import sh.amux.appvalues.Draft
 import sh.amux.appvalues.DraftPart
 import sh.amux.uiview.ExploreVerb
+import sh.amux.uiview.FileLink
+import sh.amux.uiview.FilePage
 import sh.amux.uiview.FormValue
 import sh.amux.wire.Git
 import sh.amux.uiview.GroupState
@@ -571,6 +573,34 @@ class ScriptedChat(
     override suspend fun openOverview(comparison: Comparison): Result<Overview> = lock.withLock {
         facts = facts.copy(changes = files)
         Result.success(facts)
+    }
+
+    // --- The files ---------------------------------------------------------
+
+    /** What reading a file answers, by its path as the agent wrote it; one not here is no file. */
+    var filePages: Map<String, FilePage> = emptyMap()
+        get() = lock.withLock { field }
+        set(value) = lock.withLock { field = value }
+
+    /** Holds every read until [answerFile], for a test that watches one on its way. */
+    var holdsFile: Boolean = false
+    private var heldFile: CompletableDeferred<Unit>? = null
+    private val _filesRead = mutableListOf<FileLink>()
+    val filesRead: List<FileLink> get() = lock.withLock { _filesRead.toList() }
+
+    override suspend fun readFile(link: FileLink): Result<FilePage> {
+        val hold = lock.withLock {
+            _filesRead.add(link)
+            if (holdsFile) CompletableDeferred<Unit>().also { heldFile = it } else null
+        }
+        hold?.await()
+        val page = filePages[link.path] ?: return Result.failure(RuntimeFailure("there is no file at ${link.path}"))
+        return Result.success(page.copy(line = link.line, lastLine = link.lastLine))
+    }
+
+    /** Lets the held read through. */
+    fun answerFile() {
+        lock.withLock { heldFile.also { heldFile = null } }?.complete(Unit)
     }
 
     override suspend fun command(draft: Draft): CommandOutcome? = lock.withLock {

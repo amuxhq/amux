@@ -40,18 +40,38 @@ impl Sent {
             }
         };
         let changes = ui_view::feed_changes(&held, &feed);
-        let wanted: HashSet<&Key> = changes
-            .splices
-            .iter()
-            .flat_map(|splice| &splice.inserted)
-            .chain(&changes.changed)
-            .collect();
-        let rows = feed
-            .rows
-            .iter()
-            .filter(|row| wanted.contains(&row.id))
-            .cloned()
-            .collect();
+        let rows = if changes.splices.is_empty() {
+            match changes.changed.as_slice() {
+                [] => Vec::new(),
+                [only] => feed
+                    .rows
+                    .iter()
+                    .find(|row| row.id == *only)
+                    .cloned()
+                    .into_iter()
+                    .collect(),
+                changed => {
+                    let wanted: HashSet<&Key> = changed.iter().collect();
+                    feed.rows
+                        .iter()
+                        .filter(|row| wanted.contains(&row.id))
+                        .cloned()
+                        .collect()
+                }
+            }
+        } else {
+            let wanted: HashSet<&Key> = changes
+                .splices
+                .iter()
+                .flat_map(|splice| &splice.inserted)
+                .chain(&changes.changed)
+                .collect();
+            feed.rows
+                .iter()
+                .filter(|row| wanted.contains(&row.id))
+                .cloned()
+                .collect()
+        };
         let moved = (!changes.splices.is_empty()).then_some(KeysMoved::Splices(changes.splices));
         self.feed = Some(feed);
         (moved, rows)

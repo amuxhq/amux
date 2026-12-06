@@ -96,35 +96,35 @@ public enum Stories {
 
     private static let setup = [
         Story("onboarding.pair") {
-            SetupStory(SetupContent(step: .pair_phone, machineName: machine, pairing: PairingContent(window: window)))
+            SetupStory(SetupContent(step: .pairPhone, machineName: machine, pairing: PairingContent(window: window)))
         },
         Story("onboarding.pair-rename") {
             SetupStory(
                 SetupContent(
-                    step: .pair_phone, machineName: machine, pairing: PairingContent(window: window),
+                    step: .pairPhone, machineName: machine, pairing: PairingContent(window: window),
                     renaming: machine))
         },
         Story("onboarding.pairing") {
             SetupStory(
                 SetupContent(
-                    step: .pair_phone, machineName: machine,
+                    step: .pairPhone, machineName: machine,
                     pairing: PairingContent(window: window, joining: true)))
         },
         Story("onboarding.paired") {
-            SetupStory(SetupContent(step: .keep_reachable, machineName: machine, paired: phone))
+            SetupStory(SetupContent(step: .keepReachable, machineName: machine, paired: phone))
         },
         Story("onboarding.sign-in") {
             SetupStory(
-                SetupContent(step: .sign_in, machineName: machine, also: phone),
+                SetupContent(step: .signIn, machineName: machine, also: phone),
                 choices: SetupChoices(alsoTicked: true))
         },
         Story("onboarding.sign-in-waiting") {
-            SetupStory(SetupContent(step: .sign_in, machineName: machine, signingIn: true))
+            SetupStory(SetupContent(step: .signIn, machineName: machine, signingIn: true))
         },
         Story("onboarding.sign-in-offer") {
             SetupStory(
                 SetupContent(
-                    step: .sign_in, machineName: machine,
+                    step: .signIn, machineName: machine,
                     offer: SignInOfferView(
                         hostId: phone.hostId, hostName: phone.name, email: "ada@example.com",
                         accountName: "Ada")))
@@ -139,16 +139,19 @@ public enum Stories {
                 ]))
         },
         Story("onboarding.improve") { SetupStory(SetupContent(step: .improve, machineName: machine)) },
-        Story("onboarding.first-agent") { SetupStory(SetupContent(step: .first_agent, machineName: machine)) },
+        Story("onboarding.first-agent") { SetupStory(SetupContent(step: .firstAgent, machineName: machine)) },
     ]
 
     // MARK: - The agent list
 
     private static func account(_ binding: AccountBinding) -> AccountView {
         AccountView(
-            binding: binding, email: binding == .unbound ? "" : "ada@example.com",
-            name: binding == .signedIn ? "Ada Lovelace" : "", picture: "",
-            relay: binding == .signedIn ? .connected : .off, pro: binding == .signedIn ? true : nil)
+            binding: binding,
+            email: binding == .unbound ? "" : "ada@example.com",
+            name: binding == .signedIn ? "Ada Lovelace" : "",
+            picture: "",
+            pro: binding == .signedIn ? true : nil,
+            relay: binding == .signedIn ? .connected : .off)
     }
 
     private static let signedIn = ProfileView(id: "personal", label: "Personal", subject: "ada", account: account(.signedIn))
@@ -164,13 +167,29 @@ public enum Stories {
     ) -> FleetCard {
         FleetCard(
             agent: AgentKey(host: host == machine ? Array(repeating: 1, count: 16) : elsewhere, agent: Array(repeating: number, count: 16)),
-            name: name, handle: name, kind: (["claude": .claude, "codex": .codex] as [String: Kind])[agent.provider] ?? .acp,
-            provider: agent.provider, providerName: agent.name,
-            attention: attention, state: state ?? live(attention, exit: exit, filing: filing), cwd: home(cwd),
+            name: name,
+            handle: name,
+            kind: (["claude": .claude, "codex": .codex] as [String: Kind])[agent.provider] ?? .acp,
+            provider: agent.provider,
+            providerName: agent.name,
+            attention: attention,
+            state: state ?? live(attention, exit: exit, filing: filing),
+            exitCause: exit,
+            branch: branch,
+            cwd: home(cwd),
+            repository: repository(cwd),
             phaseSinceMs: Int64(Date.now.timeIntervalSince1970 * 1000) - ago * 1000,
-            host: host, hostReach: reach, children: children, familyAttention: attention,
-            members: children + 1, descendants: children, backgroundJobs: 0, closeHeld: false, filing: filing,
-            topLevel: true, native: false, branch: branch, exitCause: exit, repository: repository(cwd))
+            host: host,
+            hostReach: reach,
+            children: children,
+            familyAttention: attention,
+            members: children + 1,
+            descendants: children,
+            backgroundJobs: 0,
+            closeHeld: false,
+            filing: filing,
+            topLevel: true,
+            native: false)
     }
 
     /// The state the runtime gives an agent on a reachable host.
@@ -278,10 +297,12 @@ public enum Stories {
         Story("fleet.busy") { MainStory(MainContent(profiles: [signedIn, work], fleet: busy, thisMac: thisMac)) },
         Story("fleet.delete-changes", window: .sheet) {
             deleting(answer: .goes(WorkspaceGoes(
-                branch: "fix-scroll", branchCommits: 3, uncommitted: ChangeTotals(files: 3, added: 42, removed: 7))))
+                uncommitted: ChangeTotals(files: 3, added: 42, removed: 7),
+                branch: "fix-scroll",
+                branchCommits: 3)))
         },
         Story("fleet.delete-clean", window: .sheet) {
-            deleting(answer: .goes(WorkspaceGoes(branch: "fix-scroll", branchCommits: 0, uncommitted: nil)))
+            deleting(answer: .goes(WorkspaceGoes(uncommitted: nil, branch: "fix-scroll", branchCommits: 0)))
         },
         Story("fleet.delete-checking", window: .sheet) { deleting(answer: nil) },
         Story("fleet.finish-setup") {
@@ -306,11 +327,24 @@ public enum Stories {
         _ number: UInt8, _ name: String, _ reach: Reach, platform: Platform = .macos, local: Bool = false
     ) -> HostView {
         HostView(
-            hostId: Array(repeating: number, count: 16), name: name, local: local, trusted: true, candidate: false,
-            reach: reach, group: local ? .thisDevice : standInGroup(reach),
-            link: 0, addrs: [], relayOnly: false, pairingOpen: false, current: true, providers: agents,
-            lastDialError: nil, platform: platform, signedIn: true, through: nil,
-            version: "0.9.0")
+            hostId: Array(repeating: number, count: 16),
+            name: name,
+            local: local,
+            trusted: true,
+            candidate: false,
+            reach: reach,
+            group: local ? .thisDevice : standInGroup(reach),
+            link: 0,
+            platform: platform,
+            version: "0.9.0",
+            lastDialError: nil,
+            addrs: [],
+            through: nil,
+            relayOnly: false,
+            pairingOpen: false,
+            signedIn: true,
+            current: true,
+            providers: agents)
     }
 
     /// What a host offers: Claude and Codex, two of the built-in agents
@@ -328,7 +362,12 @@ public enum Stories {
         _ id: String, _ name: String, hint: String, signedIn: Bool = true, can: Capabilities
     ) -> HostProvider {
         HostProvider(
-            provider: id, name: name, signInHint: hint, version: "", capabilities: can, signedIn: signedIn)
+            provider: id,
+            name: name,
+            signInHint: hint,
+            version: "",
+            signedIn: signedIn,
+            capabilities: can)
     }
 
     private static let thisMac = host(1, machine, .online(.direct), local: true)
@@ -412,9 +451,17 @@ public enum Stories {
     ) -> Row {
         let order = UInt64(id.drop { !$0.isNumber }) ?? 0
         return Row(
-            id: id, order: order, atMs: at ?? stamp(Int64(order) * 1_000), kind: kind,
-            placement: run?.placement ?? .own, attention: attention, closing: closing, decision: nil, group: nil,
-            opens: nil, run: run?.run)
+            id: id,
+            order: order,
+            atMs: at ?? stamp(Int64(order) * 1_000),
+            kind: kind,
+            run: run?.run,
+            placement: run?.placement ?? .own,
+            decision: nil,
+            attention: attention,
+            opens: nil,
+            group: nil,
+            closing: closing)
     }
 
     /// A step's run, and where the feed places the step while the run is
@@ -431,8 +478,13 @@ public enum Stories {
         _ turn: UInt64, _ outcome: TurnEnding = .completed, ms: Int64 = 194_000, closing: String? = nil
     ) -> Row {
         r("turn-line:\(turn)", .turnLine(TurnLine(
-            turn: turn, outcome: outcome, open: false, loading: false, unreachable: false, failed: false,
-            durationMs: ms)), attention: outcome == .failed, at: stamp(Int64(turn * 10 + 9) * 1_000 + 500),
+            turn: turn,
+            durationMs: ms,
+            outcome: outcome,
+            open: false,
+            loading: false,
+            unreachable: false,
+            failed: false)), attention: outcome == .failed, at: stamp(Int64(turn * 10 + 9) * 1_000 + 500),
           closing: closing.map { TurnClosing(words: $0, failed: outcome == .failed) })
     }
 
@@ -441,9 +493,14 @@ public enum Stories {
         exit: Int32? = 0, description: String = ""
     ) -> RowKind {
         .command(
-            command: text, description: description, state: state,
-            outputTrimmed: false, outputTail: output, outputLines: max(lines, UInt32(output.count)),
-            durationMs: state == .running ? nil : ms, exitCode: state == .running ? nil : exit)
+            command: text,
+            description: description,
+            state: state,
+            exitCode: state == .running ? nil : exit,
+            outputTrimmed: false,
+            outputTail: output,
+            outputLines: max(lines, UInt32(output.count)),
+            durationMs: state == .running ? nil : ms)
     }
 
     private static func text(_ words: String) -> [ProsePart] { [.fixture(words)] }
@@ -453,9 +510,12 @@ public enum Stories {
         chip: ReviewChip? = nil
     ) -> ChatFrame {
         ChatFrame(
-            agent: card.agent, name: card.name,
+            agent: card.agent,
+            name: card.name,
             provider: ProviderLabel(provider: card.provider, name: card.providerName),
-            capabilities: agents.first { $0.provider == card.provider }?.capabilities ?? .claude, phase: phase,
+            capabilities: agents.first { $0.provider == card.provider }?.capabilities ?? .claude,
+            phase: phase,
+            exit: nil,
             composer: ComposerView(
                 mode: mode,
                 // The turn started when the agent went to work, so the chat's
@@ -464,15 +524,24 @@ public enum Stories {
                     let now = Int64(Date.now.timeIntervalSince1970 * 1000)
                     return Activity(kind: $0, sinceMs: now - 4_000, turnSinceMs: card.phaseSinceMs)
                 }),
-            controls: ControlsSummary(effort: "High", mode: nil, model: "Opus 5.5", permission: nil),
-            connection: .live, caughtUp: true, hasOlder: false, arrivalsHeld: false, queue: [], underway: [],
-            refused: [], askInput: nil, context: nil, ended: nil, exit: nil,
+            controls: ControlsSummary(model: "Opus 5.5", effort: "High", permission: nil, mode: nil),
             git: Git(
-                baseBranch: "main", branch: card.branch ?? "main",
-                checkout: Checkout(root: card.cwd, main: nil, remote: "github.com/amuxhq/amux"),
+                branch: card.branch ?? "main", baseBranch: "main",
+                uncommitted: ChangeTotals(files: 2, added: 30, removed: 4),
                 onBranch: ChangeTotals(files: 3, added: 48, removed: 12),
-                uncommitted: ChangeTotals(files: 2, added: 30, removed: 4)),
-            reviewChip: chip, signIn: nil)
+                checkout: Checkout(root: card.cwd, main: nil, remote: "github.com/amuxhq/amux")),
+            context: nil,
+            signIn: nil,
+            connection: .live,
+            caughtUp: true,
+            hasOlder: false,
+            arrivalsHeld: false,
+            queue: [],
+            underway: [],
+            refused: [],
+            askInput: nil,
+            ended: nil,
+            reviewChip: chip)
     }
 
     /// The relay investigation, folded: the prompt, the turn's line and
@@ -595,10 +664,17 @@ public enum Stories {
 
     private static func call(_ id: String, _ title: String, _ agent: UInt8, group: SubagentGroup?) -> Row {
         Row(
-            id: id, order: UInt64(id.dropFirst()) ?? 0, atMs: nowMs,
+            id: id,
+            order: UInt64(id.dropFirst()) ?? 0,
+            atMs: nowMs,
             kind: .subagent(description: title, continued: false, background: false, state: .running, answer: "", durationMs: nil),
-            placement: .own, attention: false, closing: nil, decision: nil, group: group,
-            opens: Array(repeating: agent, count: 16), run: nil)
+            run: nil,
+            placement: .own,
+            decision: nil,
+            attention: false,
+            opens: Array(repeating: agent, count: 16),
+            group: group,
+            closing: nil)
     }
 
     /// The turn that started them: its calls fold into one group, which a
@@ -722,10 +798,10 @@ public enum Stories {
                         subagents[0].card, .working, activity: .running(key: "u7"),
                         mode: .native(stop: .offered(key: "toolu_02")))
                     native.git = nil
-                    native.controls = ControlsSummary(effort: nil, mode: nil, model: nil, permission: nil)
+                    native.controls = ControlsSummary(model: nil, effort: nil, permission: nil, mode: nil)
                     return StillChat(rows: subagentRows, frame: native)
                 }(),
-                family: FamilyHeader(children: [], attention: .working, needYou: 0, parent: auditor.card))
+                family: FamilyHeader(parent: auditor.card, children: [], attention: .working, needYou: 0))
         },
         Story("chat.overview") {
             MainStory(
@@ -1042,6 +1118,7 @@ public enum Stories {
     /// draft on the line that waits for the link to settle.
     private static func firstLook(banners: [ReviewBanner] = []) -> ReviewPage {
         ReviewPage(
+            header: header(view: .all, files: 3, added: 18, removed: 6, drafts: 1, sent: 0),
             banners: banners,
             rows: [
                 fileHead("Cargo.lock", added: 12, removed: 4, flags: [.lockfile], folded: true),
@@ -1072,8 +1149,9 @@ public enum Stories {
                 kept(test, 44, 45, "    let back = link.reconnected().await?;"),
                 gap(test, "end", hidden: nil, down: (46, 65, "async fn reconnect_after_cut")),
             ],
-            toFetch: [], opening: false, empty: nil,
-            header: header(view: .all, files: 3, added: 18, removed: 6, drafts: 1, sent: 0))
+            empty: nil,
+            toFetch: [],
+            opening: false)
     }
 
     /// The row the second comment on the first look is being written under:
@@ -1087,6 +1165,8 @@ public enum Stories {
     /// outdated and folded, the one sent on the dial sits with its code as
     /// it was, its code nearby changed, and a new draft is on the new line.
     private static let sinceLast = ReviewPage(
+        header: header(
+            view: .sinceLast, files: 1, added: 1, removed: 1, drafts: 1, sent: 2, rounds: 1, sinceFiles: 1),
         banners: [],
         rows: [
             fileHead(test, added: 1, removed: 1, changedSinceLast: true, comments: 3),
@@ -1122,14 +1202,16 @@ public enum Stories {
             kept(test, 45, 45, "    let back = link.reconnected().await?;"),
             gap(test, "end", hidden: nil, down: (46, 65, "async fn reconnect_after_cut")),
         ],
-        toFetch: [], opening: false, empty: nil,
-        header: header(
-            view: .sinceLast, files: 1, added: 1, removed: 1, drafts: 1, sent: 2, rounds: 1, sinceFiles: 1))
+        empty: nil,
+        toFetch: [],
+        opening: false)
 
     /// The first round as its chip in the chat opens it: its whole diff,
     /// from main to the round's snapshot, with the two comments it sent on
     /// the lines they were written on.
     private static let sentRound = ReviewPage(
+        header: header(
+            view: .all, files: 3, added: 18, removed: 6, drafts: 0, sent: 2, at: lastRound),
         banners: [],
         rows: [
             fileHead("Cargo.lock", added: 12, removed: 4, flags: [.lockfile], folded: true),
@@ -1160,19 +1242,28 @@ public enum Stories {
             kept(test, 43, 44, ""),
             kept(test, 44, 45, "    let back = link.reconnected().await?;"),
         ],
-        toFetch: [], opening: false, empty: nil,
-        header: header(
-            view: .all, files: 3, added: 18, removed: 6, drafts: 0, sent: 2, at: lastRound))
+        empty: nil,
+        toFetch: [],
+        opening: false)
 
     /// A review with nothing changed and no comments.
     private static let nothingToReview = ReviewPage(
-        banners: [], rows: [], toFetch: [], opening: false, empty: .nothing,
-        header: header(view: .all, files: 0, added: 0, removed: 0, drafts: 0, sent: 0, allFiles: 0))
+        header: header(view: .all, files: 0, added: 0, removed: 0, drafts: 0, sent: 0, allFiles: 0),
+        banners: [],
+        rows: [],
+        empty: .nothing,
+        toFetch: [],
+        opening: false)
 
     /// The page for an agent whose computer runs no reviews: what the
     /// runtime hands over once the host answers that it offers none.
     private static let notOffered = ReviewPage(
-        banners: [.notOffered], rows: [], toFetch: [], opening: false, empty: nil, header: nil)
+        header: nil,
+        banners: [.notOffered],
+        rows: [],
+        empty: nil,
+        toFetch: [],
+        opening: false)
 
     private static func header(
         view: ReviewView, files: UInt32, added: UInt32, removed: UInt32, drafts: UInt32, sent: UInt32,
@@ -1248,9 +1339,19 @@ public enum Stories {
         ReviewRow(
             key: "f/\(path)",
             of: .file(ReviewFileHead(
-                path: path, status: .modified, added: added, removed: removed, binary: false,
-                language: path.hasSuffix(".rs") ? "rust" : "", flags: flags, folded: folded,
-                changedSinceLast: changedSinceLast, inChange: true, comments: comments, outline: [], oldPath: nil)))
+                path: path,
+                oldPath: nil,
+                status: .modified,
+                added: added,
+                removed: removed,
+                binary: false,
+                language: path.hasSuffix(".rs") ? "rust" : "",
+                flags: flags,
+                folded: folded,
+                changedSinceLast: changedSinceLast,
+                inChange: true,
+                comments: comments,
+                outline: [])))
     }
 
     private static func hunkHead(_ path: String, old: UInt32, new: UInt32, against: String, scope: [String]) -> ReviewRow {
@@ -1271,7 +1372,7 @@ public enum Stories {
         }
         return ReviewRow(
             key: "g/\(path)/\(at)",
-            of: .gap(ReviewGap(path: path, loading: false, down: down.map(ask), hidden: hidden, up: up.map(ask))))
+            of: .gap(ReviewGap(path: path, hidden: hidden, up: up.map(ask), down: down.map(ask), loading: false)))
     }
 
     private static func comment(
@@ -1310,8 +1411,14 @@ public enum Stories {
         changed: [String] = [], commented: Bool = false
     ) -> ReviewCodeLine {
         ReviewCodeLine(
-            path: path, kind: kind, text: code, runs: rust(code, changed: changed), commented: commented,
-            extra: false, newLine: new, oldLine: old)
+            path: path,
+            kind: kind,
+            oldLine: old,
+            newLine: new,
+            text: code,
+            runs: rust(code, changed: changed),
+            commented: commented,
+            extra: false)
     }
 
     private static let keywords: Set<String> = [
@@ -1376,7 +1483,12 @@ public enum Stories {
     private static let pinnedFolders = [home("/src/amux"), home("/src/website")]
 
     private static let machineSettings = MachineSettings(
-        hostName: machine, keepAwake: true, telemetry: true, autoReports: false, repositories: pinnedFolders,
+        hostName: machine,
+        startAtLogin: true,
+        keepAwake: true,
+        telemetry: true,
+        autoReports: false,
+        repositories: pinnedFolders,
         experiments: [
             ExperimentView(
                 name: "workspaces", version: "workspaces/1",
@@ -1386,8 +1498,7 @@ public enum Stories {
                 name: "suspension", version: "suspension/1",
                 description: "Suspend idle agents and resume them when a message arrives.",
                 enabled: false, applying: false),
-        ],
-        startAtLogin: true)
+        ])
 
     /// Suspension just switched on, while amux restarts to run it.
     private static var applyingSettings: MachineSettings {

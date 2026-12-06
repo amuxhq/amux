@@ -24,12 +24,18 @@ pub enum Join {
 
 /// Display width in terminal cells: CJK and emoji two, combining marks zero.
 pub(crate) fn str_width(text: &str) -> usize {
+    if text.is_ascii() && text.bytes().all(|b| (0x20..=0x7E).contains(&b)) {
+        return text.len();
+    }
     unicode_width::UnicodeWidthStr::width(text)
 }
 
 /// The longest prefix of `text` fitting `max` cells, cut at a grapheme
 /// boundary so a wide grapheme never straddles the cut.
 pub(crate) fn clip_to_width(text: &str, max: usize) -> &str {
+    if text.is_ascii() && text.bytes().all(|b| (0x20..=0x7E).contains(&b)) {
+        return &text[..max.min(text.len())];
+    }
     let mut used = 0usize;
     let mut end = 0usize;
     for (offset, grapheme) in text.grapheme_indices(true) {
@@ -730,5 +736,16 @@ mod tests {
         assert_eq!(line_width(&line), 4);
         push_right(&mut line, "meta", Style::default(), 12);
         assert_eq!(line_width(&line), 12);
+    }
+
+    #[test]
+    fn str_width_matches_unicode_width_for_ascii_control_chars() {
+        for sample in ["hello", "\t", "a\tb", "\r", "a\r\nb", "\x07bell", "日本語"] {
+            assert_eq!(
+                str_width(sample),
+                unicode_width::UnicodeWidthStr::width(sample),
+                "mismatch for {sample:?}"
+            );
+        }
     }
 }

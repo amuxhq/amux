@@ -233,6 +233,33 @@ fn measure(
         ));
     }
 
+    // Idle: five seconds with the long chat open at rest.
+    open_quietly(journey, "long", &long_mark)?;
+    bench(journey, json!({"op": "start"}), 30)?;
+    std::thread::sleep(Duration::from_secs(5));
+    let idled = bench(journey, json!({"op": "stop"}), 30)?;
+    let idle_case = "idle open long";
+    let idle_elapsed = (number(&idled["elapsed_ms"]) / 1_000.0).max(0.001);
+    recorder.add(
+        idle_case,
+        "main-thread CPU",
+        number(&idled["main_cpu_ms"]) / (idle_elapsed * 10.0),
+        "%",
+    );
+    recorder.add(
+        idle_case,
+        "main-thread busy",
+        number(&idled["main_busy_ms"]) / idle_elapsed,
+        "ms/s",
+    );
+    recorder.add(idle_case, "frames drawn", number(&idled["frames"]), "count");
+    recorder.add(
+        idle_case,
+        "frames over budget",
+        number(&idled["frames_over_budget"]),
+        "count",
+    );
+
     // Streaming: the long chat open at its newest row while the streaming
     // turn arrives.
     open_quietly(journey, "long", &long_mark)?;
@@ -267,7 +294,13 @@ fn measure(
     }
     let stopped = bench(journey, json!({"op": "stop"}), 30)?;
     let case = "stream into long";
-    let elapsed = number(&stopped["elapsed_ms"]) / 1_000.0;
+    let elapsed = (number(&stopped["elapsed_ms"]) / 1_000.0).max(0.001);
+    recorder.add(
+        case,
+        "main-thread CPU",
+        number(&stopped["main_cpu_ms"]) / (elapsed * 10.0),
+        "%",
+    );
     recorder.add(
         case,
         "main-thread busy",
@@ -297,6 +330,12 @@ fn measure(
         case,
         "memory growth",
         number(&stopped["pss_growth_kb"]) / 1_024.0,
+        "MiB",
+    );
+    recorder.add(
+        case,
+        "memory footprint",
+        number(&stopped["pss_kb"]) / 1_024.0,
         "MiB",
     );
     recorder.add(case, "stream duration", elapsed, "s");
@@ -364,6 +403,14 @@ fn open(
         number(&stopped["rx_bytes"]),
         "bytes",
     );
+    if case == "open cold long" {
+        recorder.add(
+            case,
+            "memory footprint",
+            number(&stopped["pss_kb"]) / 1_024.0,
+            "MiB",
+        );
+    }
     Ok(())
 }
 

@@ -44,9 +44,9 @@ RUNTIME_FREE = [*CORES_ALLOWED_LOCAL, "core-ring"]
 # The UI library and the clients built on it reach the daemon only through
 # the client seam: none of them may link, directly or through another crate,
 # the daemon, its store, the interpreters or a provider. The phone bridge
-# (app-bridge, app-ffi, app-jni, app-embedded) hosts the runtime in process
+# (app-bridge, app-embedded) hosts the runtime in process
 # and is not one of them.
-UI_CRATES = {"client", "ui-state", "ui-view", "ui-code", "ui-runtime", "tui", "app-runtime"}
+UI_CRATES = {"client", "ui-state", "ui-view", "ui-code", "ui-runtime", "tui", "app-runtime", "app-values"}
 FORBIDDEN_FOR_UI = {
     "node", "store", "interpret", "agent", "acp-protocol", "claude-protocol", "codex-protocol",
 }
@@ -87,8 +87,7 @@ FORBIDDEN_FOR_FAKES = {"agent", "agent-core", "interpret", "node", "daemon-core"
 OS_FFI_CRATES = {"libc", "windows-sys"}
 OS_FFI_HOMES = {
     "agent-dir",
-    "app-ffi",
-    "app-jni",
+    "app-bridge",
     "dev-only",
     "link-layer",
     "node",

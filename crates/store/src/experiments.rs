@@ -32,9 +32,13 @@ pub struct ExperimentTables {
     /// The version whose tables these are, as the settings' registry names
     /// it: `workspaces/1`.
     pub version: &'static str,
+    /// Table and index names declared by `schema`, used to skip DDL and write
+    /// transactions on open when every table already exists.
+    pub names: &'static [&'static str],
     /// The SQL that makes them: `CREATE ... IF NOT EXISTS` statements, each
     /// table and index named with the version's prefix, every table
-    /// `STRICT`. Run each time a store opens with the experiment on.
+    /// `STRICT`. Run when a store opens with the experiment on and any
+    /// declared table or index is missing.
     pub schema: &'static str,
 }
 
@@ -58,6 +62,7 @@ pub const SUSPENSION_1_RUNS: &str = "exp_suspension_1_runs";
 /// other resume starts a new one.
 pub const SUSPENSION_1: ExperimentTables = ExperimentTables {
     version: wire::experimental::SUSPENSION.version(),
+    names: &[SUSPENSION_1_RUNS],
     schema: r#"
 CREATE TABLE IF NOT EXISTS exp_suspension_1_runs (
   agent_id    BLOB    NOT NULL PRIMARY KEY, -- one of this host's own agents
@@ -69,6 +74,14 @@ CREATE TABLE IF NOT EXISTS exp_suspension_1_runs (
 /// Each own agent's review: its snapshots, rounds and comments.
 pub const REVIEWS_1: ExperimentTables = ExperimentTables {
     version: wire::experimental::REVIEW_ROW.version(),
+    names: &[
+        "exp_reviews_1_reviews",
+        "exp_reviews_1_snapshots",
+        "exp_reviews_1_bases",
+        "exp_reviews_1_rounds",
+        "exp_reviews_1_comments",
+        "exp_reviews_1_comments_by_review",
+    ],
     schema: crate::reviews::SCHEMA,
 };
 
@@ -80,8 +93,11 @@ pub const EXPERIMENT_TABLES: &[&ExperimentTables] = &[&SUSPENSION_1, &REVIEWS_1]
 /// experimental entries of the versions in `on`, in one transaction. A
 /// version in `on` with no tables declared has nothing to make.
 pub(crate) fn settle(conn: &mut Connection, own_host: &[u8], on: &[&str]) -> rusqlite::Result<()> {
-    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let kept: Vec<String> = on.iter().map(|version| prefix(version)).collect();
+    if settled(conn, own_host, on, &kept)? {
+        return Ok(());
+    }
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     drop_tables(&tx, &kept)?;
     for tables in EXPERIMENT_TABLES {
         if on.contains(&tables.version) {
@@ -90,6 +106,53 @@ pub(crate) fn settle(conn: &mut Connection, own_host: &[u8], on: &[&str]) -> rus
     }
     keep_own_entries(&tx, own_host, on)?;
     tx.commit()
+}
+
+/// Read-only check that every enabled experiment's tables/indexes exist, no
+/// disabled `exp_` table remains, and no own-host row carries stale
+/// experimental entries. Avoids taking an `IMMEDIATE` write transaction or
+/// parsing DDL on already-settled cold opens.
+fn settled(
+    conn: &Connection,
+    own_host: &[u8],
+    on: &[&str],
+    kept: &[String],
+) -> rusqlite::Result<bool> {
+    let existing: Vec<(String, String)> = conn
+        .prepare(
+            "SELECT type, name FROM sqlite_master \
+             WHERE type IN ('table', 'index') AND substr(name, 1, 4) = 'exp_'",
+        )?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<Vec<_>, _>>()?;
+    for (kind, name) in &existing {
+        if kind == "table" && !kept.iter().any(|prefix| name.starts_with(prefix.as_str())) {
+            return Ok(false);
+        }
+    }
+    for tables in EXPERIMENT_TABLES {
+        if on.contains(&tables.version)
+            && !tables
+                .names
+                .iter()
+                .all(|wanted| existing.iter().any(|(_, name)| name == wanted))
+        {
+            return Ok(false);
+        }
+    }
+    let mut stmt = conn.prepare(
+        "SELECT experimental FROM agents \
+         WHERE origin_host = ?1 AND experimental IS NOT NULL",
+    )?;
+    let mut rows = stmt.query([own_host])?;
+    while let Some(row) = rows.next()? {
+        let column: Vec<u8> = row.get(0)?;
+        match crate::rows::decode_experimental(Some(column.as_slice())) {
+            Ok(map) if map.keys().all(|version| on.contains(&version.as_str())) => {}
+            _ => return Ok(false),
+        }
+    }
+    Ok(true)
 }
 
 /// Drops from each of `own_host`'s rows the experimental entries of every

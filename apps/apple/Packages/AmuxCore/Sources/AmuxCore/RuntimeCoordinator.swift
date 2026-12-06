@@ -100,12 +100,12 @@ public final class RuntimeCoordinator {
     /// Whether the published app sends product analytics, as the person
     /// set it; a running installation follows a change at once.
     public var shareUsage = true {
-        didSet { if shareUsage != oldValue { runtime?.request(.setTelemetry(shareUsage)) } }
+        didSet { if shareUsage != oldValue { runtime?.setTelemetry(shareUsage) } }
     }
     /// Whether the dumps amux's own checks take are sent to the account, as
     /// the person set it; off unless they turned it on.
     public var autoReports = false {
-        didSet { if autoReports != oldValue { runtime?.request(.setAutoReports(autoReports)) } }
+        didSet { if autoReports != oldValue { runtime?.setAutoReports(autoReports) } }
     }
     /// Whether the person has been told why amux looks at the network this
     /// phone is on. iOS asks for local network access the first time the
@@ -197,11 +197,11 @@ public final class RuntimeCoordinator {
         guard runtime == nil, starting == nil else { return }
         let directory = directory
         let config = StartConfig(
-            dataDir: directory.path, deviceName: deviceName, autoReports: autoReports,
-            discoveryScope: options.discoveryScope, lan: true, lanBind: options.lanBind,
+            dataDir: directory.path, deviceName: deviceName,
             logPath: directory.appendingPathComponent("runtime.log").path,
-            relayQuic: options.relayQUIC, relayRoot: options.relayRoot,
-            relayTcp: options.relayTCP, telemetry: shareUsage)
+            discoveryScope: options.discoveryScope, lan: true, lanBind: options.lanBind,
+            relayTcp: options.relayTCP, relayQuic: options.relayQUIC, relayRoot: options.relayRoot,
+            telemetry: shareUsage, autoReports: autoReports)
         let starter = starter
         launch += 1
         let expected = launch
@@ -237,13 +237,13 @@ public final class RuntimeCoordinator {
             failure = nil
             storeFailure = nil
             // The setting may have moved while the runtime was starting.
-            runtime.request(.setTelemetry(shareUsage))
-            runtime.request(.setAutoReports(autoReports))
+            runtime.setTelemetry(shareUsage)
+            runtime.setAutoReports(autoReports)
             if active { feed(runtime, .foreground) }
             networkWatch.start { [weak self] in
                 Task { @MainActor in self?.networkChanged() }
             }
-            if !found.isEmpty { runtime.request(.discovered(found)) }
+            if !found.isEmpty { runtime.discovered(found) }
             if !profiles.isEmpty {
                 registry.show(profiles)
                 place()
@@ -312,7 +312,7 @@ public final class RuntimeCoordinator {
         guard let runtime else { return }
         // A profile made since the browser last reported has not been told
         // what is on the network.
-        if !added.isEmpty, !found.isEmpty { runtime.request(.discovered(found)) }
+        if !added.isEmpty, !found.isEmpty { runtime.discovered(found) }
         registry.show(listed)
         place()
     }
@@ -357,8 +357,8 @@ public final class RuntimeCoordinator {
     /// sessions drop their streams, except a chat that opens.
     private func listSources() {
         guard let runtime else { return }
-        runtime.request(.listSources(profile: active ? registry.profile : nil))
-        profile?.request(.setForeground(active))
+        runtime.listSources(profile: active ? registry.profile : nil)
+        profile?.setForeground(active)
     }
 
     /// Makes sure an account whose profile trusts `host` is on screen, as a
@@ -382,8 +382,7 @@ public final class RuntimeCoordinator {
     /// Every profile whose trust store holds `host`, oldest first.
     private func trusting(_ host: HostId) async -> [String] {
         guard let runtime = await started(),
-              case .success(let trusting) = await runtime.act(
-                  .trustingProfiles(hostId: host.bytes), as: [String].self)
+              case .success(let trusting) = await runtime.trustingProfiles(hostId: host.bytes)
         else { return [] }
         return trusting
     }
@@ -411,9 +410,8 @@ public final class RuntimeCoordinator {
         }
         let known = registry.accounts.first { $0.id == account }?.profile
         let target = known ?? (registry.selected == nil ? registry.unbound : nil)
-        let bound = await runtime.act(
-            .bind(cloudUrl: cloud.absoluteString, sessionToken: sessionToken, profile: target),
-            as: ProfileView.self)
+        let bound = await runtime.bind(
+            profile: target, cloudUrl: cloud.absoluteString, sessionToken: sessionToken)
         guard case .success(let view) = bound else {
             return bound.map { _ in Nothing() }
         }
@@ -426,7 +424,7 @@ public final class RuntimeCoordinator {
     public func signOut(_ account: AccountId) async {
         guard let runtime = await started(),
               let entry = registry.accounts.first(where: { $0.id == account }) else { return }
-        await runtime.act(.signOut(profile: entry.profile), as: ProfileView.self)
+        _ = await runtime.signOut(profile: entry.profile)
     }
 
     /// Takes an account off this phone: its profile — its key, the machines
@@ -437,10 +435,10 @@ public final class RuntimeCoordinator {
         guard let runtime = await started(),
               let entry = registry.accounts.first(where: { $0.id == account }) else { return }
         if profiles.count == 1 {
-            await runtime.act(.createProfile, as: ProfileView.self)
+            _ = await runtime.createProfile()
         }
         registry.leave(account)
-        await runtime.act(.deleteProfile(profile: entry.profile), as: Nothing.self)
+        _ = await runtime.deleteProfile(entry.profile)
     }
 
     /// Stops the installation, closing the fleet and every chat on it first.
@@ -505,7 +503,7 @@ public final class RuntimeCoordinator {
 
     /// Records what only the app sees, on the account on screen.
     public func record(_ event: UsageEvent) {
-        runtime?.request(.record(event: event, profile: registry.profile))
+        runtime?.record(event: event, profile: registry.profile)
     }
 
     /// Starts the phone's browser while somebody is in front of the app, once
@@ -560,7 +558,7 @@ public final class RuntimeCoordinator {
     /// any runtime started later.
     public func discovered(_ hosts: [Found]) {
         found = hosts
-        runtime?.request(.discovered(hosts))
+        runtime?.discovered(hosts)
     }
 
     /// A bearer for an account, borrowed from its profile's stored opaque
@@ -568,8 +566,7 @@ public final class RuntimeCoordinator {
     public func bearer(for account: AccountId) async -> String? {
         guard let runtime,
               let entry = registry.accounts.first(where: { $0.id == account }),
-              case .success(let bearer) = await runtime.act(
-                  .accessToken(profile: entry.profile), as: Bearer.self)
+              case .success(let bearer) = await runtime.accessToken(profile: entry.profile)
         else { return nil }
         return bearer.bearer
     }
@@ -590,7 +587,7 @@ public final class RuntimeCoordinator {
     /// The id a profile's notifications are addressed to.
     public func pushHost(of profile: String) async -> HostId? {
         guard let runtime,
-              case .success(let bytes) = await runtime.act(.hostId(profile: profile), as: [UInt8].self)
+              case .success(let bytes) = await runtime.hostId(profile: profile)
         else {
             return nil
         }
@@ -600,8 +597,7 @@ public final class RuntimeCoordinator {
     /// Says a profile's public push key, or that it wants none.
     public func wantNotifications(_ profile: String, key: [UInt8]?) async -> Bool {
         guard let runtime,
-              case .success = await runtime.act(
-                  .wantNotifications(profile: profile, key: key), as: Nothing.self)
+              case .success = await runtime.wantNotifications(profile: profile, key: key)
         else { return false }
         return true
     }
@@ -612,8 +608,7 @@ public final class RuntimeCoordinator {
     public func refreshEntitlement(for account: AccountId) async -> Bool {
         guard let runtime,
               let entry = registry.accounts.first(where: { $0.id == account }),
-              case .success = await runtime.act(
-                  .refreshEntitlement(profile: entry.profile), as: Nothing.self)
+              case .success = await runtime.refreshEntitlement(profile: entry.profile)
         else { return false }
         return true
     }

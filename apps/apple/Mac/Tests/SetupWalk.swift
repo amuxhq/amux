@@ -35,7 +35,7 @@ final class SetupWalk: XCTestCase {
         await model.start()
         XCTAssertEqual(model.phase, .attached)
         try await until("setting up opens at pairing") {
-            model.setup?.step == .pair_phone && model.settings != nil
+            model.setup?.step == .pairPhone && model.settings != nil
         }
         let setup = try XCTUnwrap(model.setup)
         XCTAssertNotNil(model.settings?.startAtLogin, "a supervised install can start at login")
@@ -54,13 +54,13 @@ final class SetupWalk: XCTestCase {
         setup.pairingMoved(PairingStatusView(active: true, joining: true, lockedOut: false, paired: nil))
         let phone = PairedDevice(hostId: Array(repeating: 7, count: 16), name: "Jordan’s iPhone")
         setup.pairingMoved(PairingStatusView(active: false, joining: false, lockedOut: false, paired: phone))
-        XCTAssertEqual(setup.step, .keep_reachable, "pairing ends on keeping it connected")
+        XCTAssertEqual(setup.step, .keepReachable, "pairing ends on keeping it connected")
         XCTAssertTrue(setup.choices.startAtLogin && setup.choices.keepAwake, "both are on until the person answers")
 
         // Later on each, which keeps every setting as it is: nothing here
         // writes a login item.
         setup.later()
-        XCTAssertEqual(setup.step, .sign_in)
+        XCTAssertEqual(setup.step, .signIn)
         XCTAssertEqual(setup.also, phone, "the phone just paired, signed out, is offered the account")
         setup.offersMoved([
             SignInOfferView(
@@ -79,13 +79,13 @@ final class SetupWalk: XCTestCase {
         setup.later()
         XCTAssertEqual(setup.step, .improve)
         setup.later()
-        XCTAssertEqual(setup.step, .first_agent)
+        XCTAssertEqual(setup.step, .firstAgent)
         setup.later()
         XCTAssertNil(setup.step)
 
         // Everything skipped is offered again on the main window.
         try await until("the last skip kept") {
-            setup.state?.steps.contains { $0.step == .first_agent && $0.state == .skipped } ?? false
+            setup.state?.steps.contains { $0.step == .firstAgent && $0.state == .skipped } ?? false
         }
         // No phone really paired, so the daemon still counts pairing as
         // needed beside the five skipped.
@@ -93,7 +93,7 @@ final class SetupWalk: XCTestCase {
             setup.toFinish, 6,
             "\(setup.state?.steps.map { "\($0.step):\($0.state)" } ?? [])")
         setup.finishSettingUp()
-        XCTAssertEqual(setup.step, .pair_phone, "finishing starts at the first step skipped")
+        XCTAssertEqual(setup.step, .pairPhone, "finishing starts at the first step skipped")
         setup.close()
         XCTAssertFalse(
             FileManager.default.fileExists(atPath: daemon.home.appending(path: "Library/LaunchAgents").path),

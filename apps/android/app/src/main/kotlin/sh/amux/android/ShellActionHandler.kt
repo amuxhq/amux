@@ -38,7 +38,7 @@ import sh.amux.shell.DeepLink
 import sh.amux.shell.NotificationChannels
 import sh.amux.shell.ShellAction
 import sh.amux.shell.ShellPlatform
-import sh.amux.values.RelayLink
+import sh.amux.appvalues.RelayLink
 
 /**
  * What the app does when the shell asks: accounts, sign-in, the paywall,
@@ -96,7 +96,7 @@ class ShellActionHandler(
             ShellAction.AddAccount -> startSignIn(SignInIntent.Adding)
             ShellAction.SignIn -> {
                 val entry = accounts.selectedAccount?.takeIf {
-                    !it.signedIn || runtime.stores.fleet.snapshot.relay == RelayLink.SignInAgain
+                    !it.signedIn || runtime.stores.fleet.snapshot.relay == RelayLink.SIGN_IN_AGAIN
                 }
                 if (entry != null) {
                     startSignIn(SignInIntent.Returning(entry.account))

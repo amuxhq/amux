@@ -2,11 +2,11 @@ package sh.amux.words
 
 import sh.amux.push.PushWords
 import sh.amux.push.Said
-import sh.amux.values.ActivityKind
-import sh.amux.values.ActivityLine
-import sh.amux.values.ExitCause
-import sh.amux.values.RelayLink
-import sh.amux.values.SecondLine
+import sh.amux.uistate.ActivityKind
+import sh.amux.uiview.ActivityLine
+import sh.amux.uistate.ExitCause
+import sh.amux.appvalues.RelayLink
+import sh.amux.uiview.SecondLine
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
@@ -57,22 +57,22 @@ object FleetWords {
             }
             when (line) {
                 is SecondLine.LastSaid ->
-                    return if (line.value.isNotEmpty()) {
-                        Line("$count · ${line.value}", Ink.Quiet)
+                    return if (line.v1.isNotEmpty()) {
+                        Line("$count · ${line.v1}", Ink.Quiet)
                     } else {
                         Line("$count running", Ink.Quiet)
                     }
-                is SecondLine.Step -> return Line("$count · ${step(line.value)}", Ink.Quiet)
+                is SecondLine.Step -> return Line("$count · ${step(line.v1)}", Ink.Quiet)
                 SecondLine.Blank -> return Line("$count running", Ink.Quiet)
                 else -> Unit
             }
         }
         return when (line) {
             is SecondLine.Said -> {
-                val ink = if (line.value is Said.Ask) Ink.Ask else Ink.Warning
+                val ink = if (line.v1 is Said.Ask) Ink.Ask else Ink.Warning
                 Line(
                     PushWords.body(
-                        line.value,
+                        line.v1,
                         provider = provider,
                         now = now,
                         zone = zone,
@@ -81,9 +81,9 @@ object FleetWords {
                     ink,
                 )
             }
-            is SecondLine.Step -> Line(step(line.value), Ink.Quiet)
-            is SecondLine.LastSaid -> if (line.value.isEmpty()) null else Line(line.value, Ink.Quiet)
-            is SecondLine.Exited -> when (val cause = line.value) {
+            is SecondLine.Step -> Line(step(line.v1), Ink.Quiet)
+            is SecondLine.LastSaid -> if (line.v1.isEmpty()) null else Line(line.v1, Ink.Quiet)
+            is SecondLine.Exited -> when (val cause = line.v1) {
                 is ExitCause.Failed -> Line(ChatWords.exited(cause), Ink.Error)
                 ExitCause.Finished, ExitCause.Ended -> null
             }
@@ -119,12 +119,12 @@ object FleetWords {
 
     /** Why the relay cannot reach this account's computers, when the person can fix it. */
     fun relayTrouble(relay: RelayLink): String? = when (relay) {
-        RelayLink.SignInAgain -> "Sign in again for relayed connections"
-        RelayLink.VersionMismatch -> "Update amux for relayed connections"
-        RelayLink.Off,
-        RelayLink.Connecting,
-        RelayLink.Retrying,
-        RelayLink.Connected,
+        RelayLink.SIGN_IN_AGAIN -> "Sign in again for relayed connections"
+        RelayLink.VERSION_MISMATCH -> "Update amux for relayed connections"
+        RelayLink.OFF,
+        RelayLink.CONNECTING,
+        RelayLink.RETRYING,
+        RelayLink.CONNECTED,
         -> null
     }
 }

@@ -1,0 +1,9 @@
+load("//build:rust.bzl", "amux_rust_binary", "cargo_deps")
+
+amux_rust_binary(
+    name = "uniffi-bindgen",
+    crate_root = "src/main.rs",
+    deps = cargo_deps(),
+    tool = True,
+    link_library = False,
+)

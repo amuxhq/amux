@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.wire.ByteKey
+
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -16,12 +18,12 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
-import sh.amux.values.HostGroup
-import sh.amux.values.HostView
-import sh.amux.values.PendingPair
-import sh.amux.values.Platform
-import sh.amux.values.Reach
-import sh.amux.values.RouteKind
+import sh.amux.uiview.HostGroup
+import sh.amux.appvalues.HostView
+import sh.amux.appvalues.PendingPair
+import sh.amux.wire.Platform
+import sh.amux.uiview.Reach
+import sh.amux.wire.RouteKind
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -30,20 +32,20 @@ class PairingSheetTest {
     val composeRule = createComposeRule()
 
     private val laptop = HostView(
-        hostId = List(16) { 4 },
-        link = 0L,
+        hostId = ByteKey(ByteArray(16) { 4 }),
+        link = 0uL,
         name = "laptop",
         local = false,
         trusted = false,
         candidate = true,
-        reach = Reach.Online(RouteKind.Direct),
-        group = HostGroup.Local,
+        reach = Reach.Online(RouteKind.DIRECT),
+        group = HostGroup.LOCAL,
         addrs = listOf("192.168.1.4:4433"),
         relayOnly = false,
         pairingOpen = true,
         current = true,
         providers = emptyList(),
-        platform = Platform.Macos,
+        platform = Platform.MACOS,
     )
 
     @Test
@@ -70,12 +72,12 @@ class PairingSheetTest {
     fun confirmingDisplaysFullGroupedFingerprintAndConfirmCancelActions() {
         val fingerprint = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
         val pending = PendingPair(
-            token = List(16) { 7 },
+            token = ByteKey(ByteArray(16) { 7 }),
             hostId = laptop.hostId,
             name = "laptop",
             fingerprint = fingerprint,
             expiresAtMs = 1_750_000_240_000L,
-            via = RouteKind.Direct,
+            via = RouteKind.DIRECT,
         )
         val actions = mutableListOf<PairingAction>()
         composeRule.setContent {
@@ -148,32 +150,32 @@ class PairingSheetTest {
             pairingRoute(PairingSheetState(phase = phase, machine = machine))
 
         assertEquals(PairingRoute.Local, route(laptop))
-        val announced = laptop.copy(addrs = emptyList(), reach = Reach.Online(RouteKind.Unspecified))
+        val announced = laptop.copy(addrs = emptyList(), reach = Reach.Online(RouteKind.UNSPECIFIED))
         assertEquals(PairingRoute.Relayed, route(announced))
         assertNull(route(announced.copy(through = "desk")))
         assertEquals(PairingRoute.Relayed, route(laptop.copy(relayOnly = true, addrs = emptyList())))
-        assertEquals(PairingRoute.Relayed, route(laptop.copy(reach = Reach.Online(RouteKind.Relay))))
+        assertEquals(PairingRoute.Relayed, route(laptop.copy(reach = Reach.Online(RouteKind.RELAY))))
         assertEquals(PairingRoute.Relayed, route(laptop, PairingPhaseUi.NeedsSubscription))
 
         // A paired device's route is the group the runtime gave it.
-        val paired = laptop.copy(candidate = false, trusted = true, addrs = emptyList(), group = HostGroup.Direct)
+        val paired = laptop.copy(candidate = false, trusted = true, addrs = emptyList(), group = HostGroup.DIRECT)
         assertEquals(PairingRoute.Direct, route(paired))
-        assertEquals(PairingRoute.Local, route(paired.copy(group = HostGroup.Local)))
-        assertEquals(PairingRoute.Ssh, route(paired.copy(group = HostGroup.Ssh)))
-        assertEquals(PairingRoute.Relayed, route(paired.copy(group = HostGroup.Relayed)))
-        assertNull(route(paired.copy(reach = Reach.Away, group = HostGroup.Away)))
+        assertEquals(PairingRoute.Local, route(paired.copy(group = HostGroup.LOCAL)))
+        assertEquals(PairingRoute.Ssh, route(paired.copy(group = HostGroup.SSH)))
+        assertEquals(PairingRoute.Relayed, route(paired.copy(group = HostGroup.RELAYED)))
+        assertNull(route(paired.copy(reach = Reach.Away, group = HostGroup.AWAY)))
 
         val pending = PendingPair(
-            token = List(16) { 7 },
+            token = ByteKey(ByteArray(16) { 7 }),
             hostId = laptop.hostId,
             name = "laptop",
             fingerprint = "00",
             expiresAtMs = 0L,
-            via = RouteKind.Direct,
+            via = RouteKind.DIRECT,
         )
         assertEquals(PairingRoute.Local, confirmingRoute(pending, laptop))
         assertEquals(PairingRoute.Direct, confirmingRoute(pending, null))
-        assertEquals(PairingRoute.Direct, confirmingRoute(pending, laptop.copy(hostId = List(16) { 9 })))
-        assertEquals(PairingRoute.Relayed, confirmingRoute(pending.copy(via = RouteKind.Relay), laptop))
+        assertEquals(PairingRoute.Direct, confirmingRoute(pending, laptop.copy(hostId = ByteKey(ByteArray(16) { 9 }))))
+        assertEquals(PairingRoute.Relayed, confirmingRoute(pending.copy(via = RouteKind.RELAY), laptop))
     }
 }

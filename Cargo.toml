@@ -7,9 +7,8 @@ members = [
     "crates/analytics",
     "crates/app-bridge",
     "crates/app-embedded",
-    "crates/app-ffi",
-    "crates/app-jni",
     "crates/app-runtime",
+    "crates/app-values",
     "crates/agent-dir",
     "crates/amux",
     "crates/attachments",
@@ -58,6 +57,7 @@ members = [
     "crates/ui-code",
     "crates/ui-state",
     "crates/ui-view",
+    "crates/uniffi-bindgen",
     "crates/release",
     "crates/wire",
     "crates/xtask",
@@ -93,6 +93,7 @@ analytics = { path = "crates/analytics" }
 app-bridge = { path = "crates/app-bridge" }
 app-embedded = { path = "crates/app-embedded" }
 app-runtime = { path = "crates/app-runtime" }
+app-values = { path = "crates/app-values" }
 node = { path = "crates/node" }
 link-layer = { path = "crates/link-layer" }
 patience = { path = "crates/patience" }
@@ -162,13 +163,15 @@ windows-sys = { version = "0.61.2", features = [
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
-jni = { version = "0.21", default-features = false }
 signal-hook = "0.3"
 clap = { version = "4", features = ["derive", "env"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# The Swift mirrors of the shared values are generated from their schemas.
-schemars = "1"
+# UniFFI binary FFI bindings for Apple (Swift) and Android (Kotlin).
+# Runtime crates enable only `macro-scaffolding` so build-time bindgen deps
+# never enter mobile binaries; `crates/uniffi-bindgen` is the host-only CLI.
+uniffi = { version = "0.33", default-features = false, features = ["macro-scaffolding"] }
+uniffi_bindgen = { version = "0.33", default-features = false }
 postcard = { version = "1", default-features = false, features = ["alloc"] }
 toml = "0.9.12"
 serde_ignored = "0.1"

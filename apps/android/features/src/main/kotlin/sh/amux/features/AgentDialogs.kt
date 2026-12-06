@@ -44,9 +44,9 @@ import androidx.compose.ui.unit.dp
 import sh.amux.design.AmuxTheme
 import sh.amux.design.LocalAmuxPhotographed
 import sh.amux.design.Space
-import sh.amux.values.AgentNameProblem
-import sh.amux.values.DeleteWarning
-import sh.amux.values.JobRow
+import sh.amux.wire.AgentNameProblem
+import sh.amux.uistate.DeleteWarning
+import sh.amux.uiview.JobRow
 import sh.amux.words.ChatWords
 import sh.amux.words.DeleteWords
 

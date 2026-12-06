@@ -76,11 +76,21 @@ final class StillNewAgent: NewAgentSurface {
         return SettingsView(
             models: [
                 ModelChoice(
-                    value: "opus", displayName: "Opus 5.5", description: "", efforts: ["low", "medium", "high"],
-                    current: model == "opus", unlisted: false, defaultEffort: "high"),
+                    value: "opus",
+                    displayName: "Opus 5.5",
+                    description: "",
+                    efforts: ["low", "medium", "high"],
+                    defaultEffort: "high",
+                    current: model == "opus",
+                    unlisted: false),
                 ModelChoice(
-                    value: "sonnet", displayName: "Sonnet 5.5", description: "", efforts: ["low", "medium", "high"],
-                    current: model == "sonnet", unlisted: false, defaultEffort: "medium"),
+                    value: "sonnet",
+                    displayName: "Sonnet 5.5",
+                    description: "",
+                    efforts: ["low", "medium", "high"],
+                    defaultEffort: "medium",
+                    current: model == "sonnet",
+                    unlisted: false),
             ],
             efforts: ["low", "medium", "high"].map {
                 EffortChoice(value: $0, current: $0 == effort, default: $0 == "high", unlisted: false)
@@ -109,11 +119,21 @@ final class StillNewAgent: NewAgentSurface {
         return SettingsView(
             models: [
                 ModelChoice(
-                    value: "anthropic/claude-sonnet-5", displayName: "Claude Sonnet 5", description: "", efforts: [],
-                    current: model == "anthropic/claude-sonnet-5", unlisted: false, defaultEffort: nil),
+                    value: "anthropic/claude-sonnet-5",
+                    displayName: "Claude Sonnet 5",
+                    description: "",
+                    efforts: [],
+                    defaultEffort: nil,
+                    current: model == "anthropic/claude-sonnet-5",
+                    unlisted: false),
                 ModelChoice(
-                    value: "openai/gpt-6", displayName: "GPT-6", description: "", efforts: [],
-                    current: model == "openai/gpt-6", unlisted: false, defaultEffort: nil),
+                    value: "openai/gpt-6",
+                    displayName: "GPT-6",
+                    description: "",
+                    efforts: [],
+                    defaultEffort: nil,
+                    current: model == "openai/gpt-6",
+                    unlisted: false),
             ],
             efforts: [],
             permissions: [],

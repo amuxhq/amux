@@ -1,8 +1,6 @@
 //! Text with attachments at their positions, for rows and the composer.
 
 use attachments::{PLACEHOLDER, sent_review};
-#[cfg(feature = "schema")]
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use wire::{Attachment, BlobRef};
 
@@ -11,8 +9,7 @@ use crate::text::without_direction_controls;
 
 /// A run of text or one attachment, in reading order. Each placeholder in
 /// the text is the next attachment, so attachments keep their positions.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, uniffi::Enum)]
 pub enum Segment {
     Text(String),
     Attachment(AttachmentView),
@@ -20,8 +17,7 @@ pub enum Segment {
 
 /// A row's words read as markdown, or one attachment, in reading order:
 /// [`Segment`]s as a chat row carries them, parsed once for every client.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, uniffi::Enum)]
 pub enum ProsePart {
     Text(Markdown),
     Attachment(AttachmentView),
@@ -53,8 +49,7 @@ pub fn prose_parts(segments: Vec<Segment>, streaming: bool) -> Vec<ProsePart> {
 
 /// What a chip or placeholder shows before any bytes arrive: the
 /// reference's name, type and size.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, uniffi::Enum)]
 pub enum AttachmentView {
     Image(BlobRef),
     File(BlobRef),
@@ -102,9 +97,9 @@ impl AttachmentView {
                 AttachmentView::SentReview {
                     comments: sent.comments.len() as u32,
                     review: SentReviewRef {
-                        review_id: sent.review_id,
+                        review_id: wire::ByteKey(sent.review_id),
                         round: sent.round,
-                        input_id: input_id.to_vec(),
+                        input_id: wire::ByteKey(input_id.to_vec()),
                     },
                     text: text.text.clone(),
                 }
@@ -133,10 +128,9 @@ impl AttachmentView {
 }
 
 /// The review a sent review's attachment names, for opening its round.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct SentReviewRef {
-    pub review_id: Vec<u8>,
+    pub review_id: wire::ByteKey,
     /// The round the sending client expected it to be, shown while the
     /// round is read; the agent's host numbers rounds as the agent takes
     /// the messages.
@@ -144,7 +138,7 @@ pub struct SentReviewRef {
     /// The input the message holding it was: the round this message closed
     /// is the one the host recorded with this input, and a message that
     /// closed none names none.
-    pub input_id: Vec<u8>,
+    pub input_id: wire::ByteKey,
 }
 
 /// The largest image a client downloads by itself to draw its thumbnail. A

@@ -21,7 +21,7 @@ export PYTHONUTF8 := if os_family() == "windows" { "1" } else { env("PYTHONUTF8"
 bounded := "scripts/bounded"
 # The pinned Buck2, which builds and tests through NativeLink (docs/BUILD.md).
 buck2 := "scripts/buck2"
-# The pinned nightly's cargo, for formatting and Miri. rustup's `+toolchain`
+# The pinned nightly's cargo, for formatting and sanitizers. rustup's `+toolchain`
 # selects it; the Nix dev shell has no rustup and provides `cargo-nightly`
 # instead (nix/toolchain.nix), at the same date.
 nightly_cargo := `command -v cargo-nightly >/dev/null && echo cargo-nightly || echo cargo +nightly-2026-08-30`
@@ -388,14 +388,6 @@ env NAME:
 fuzz-smoke *ARGS:
     {{bounded}} 1500 scripts/py scripts/fuzz-smoke.py --cargo "{{nightly_cargo}}" "$@"
 
-# Run the phone's C ABI tests under the pinned nightly's Miri, which checks
-# every pointer handed across the boundary, read and freed again. Tests that
-# start an installation or a tokio runtime are ignored under Miri, each with
-# its reason. Needs the nightly's miri and rust-src components. The nightly
-# workflow runs it.
-miri *ARGS:
-    {{bounded}} 1500 {{nightly_cargo}} miri test --locked -p app-ffi "$@"
-
 # Run the tests that reach unsafe code and C under the pinned nightly's
 # AddressSanitizer (`just sanitize address`) or ThreadSanitizer (`just
 # sanitize thread`, Linux only), with the standard library rebuilt under it;
@@ -646,13 +638,22 @@ bench-wire *ARGS:
     export TESTNET_BINARIES CHAT_BENCH_TESTNET
     exec {{bounded}} 3600 "$bench" wire "$@"
 
+# Benchmark the stateless FFI bridge (JSON round-trip vs direct Rust).
+bench-bridge *ARGS:
+    #!/usr/bin/env sh
+    set -eu
+    if [ "${1-}" = -- ]; then shift; fi
+    release=--target-platforms=root//build/platforms:{{host_platform}}-testing-release
+    bench=$({{bounded}} 3600 scripts/built //crates/chat-bench:chat-bench "$release")
+    exec {{bounded}} 1800 "$bench" bridge "$@"
+
 # Benchmark the Android app's chat on the pinned emulator, as `bench-tui` does the terminal's.
 bench-android *ARGS:
     #!/usr/bin/env sh
     set -eu
     if [ "${1-}" = -- ]; then shift; fi
     release=--target-platforms=root//build/platforms:{{host_platform}}-testing-release
-    AMUX_ANDROID_APK=$({{bounded}} 3000 scripts/built //apps/android/app:debug)
+    AMUX_ANDROID_APK=$({{bounded}} 3000 scripts/built //apps/android/app:measured)
     TESTNET_BINARIES=$({{bounded}} 3600 scripts/built //crates/provider-fakes:binaries "$release")
     testnet=$({{bounded}} 3600 scripts/built //crates/testnet:testnet-bin "$release")
     export AMUX_ANDROID_APK TESTNET_BINARIES

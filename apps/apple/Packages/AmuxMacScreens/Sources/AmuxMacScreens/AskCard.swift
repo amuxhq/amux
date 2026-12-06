@@ -97,7 +97,7 @@ struct AskCardView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Mono(text: command, folder: cwd.isEmpty ? nil : PlaceNames.path(cwd))
-        case .edit(let path, _, let added, let removed, let patch, let reason, _, _):
+        case .edit(let path, _, let added, let removed, let patch, _, let reason, _):
             if !reason.isEmpty { Text(reason).foregroundStyle(Palette.textSecondary) }
             HStack(spacing: 6) {
                 Text(path).font(.mono(.meta)).lineLimit(1).truncationMode(.head)
@@ -123,7 +123,7 @@ struct AskCardView: View {
                             advance: .sequential))
                     })
             }
-        case .plan(let body, let title):
+        case .plan(let title, let body):
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     if let title { Text(title).font(.ui(.title, weight: .semibold)) }

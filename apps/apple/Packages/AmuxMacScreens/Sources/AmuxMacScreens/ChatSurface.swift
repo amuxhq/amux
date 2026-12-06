@@ -20,6 +20,7 @@ public protocol ChatSurface: AnyObject {
     /// again; one never drawn has none.
     var revision: Int { get }
     func revision(of id: String) -> Int
+    func attachmentRevision(of id: String) -> Int
     func isExpanded(_ id: String) -> Bool
     func toggle(_ id: String)
     func toggleRun(_ run: Run)
@@ -51,6 +52,11 @@ public protocol ChatSurface: AnyObject {
     // MARK: Around the rows
 
     var frame: ChatFrame? { get }
+    /// What the agent is doing now, tracked separately from `frame` so
+    /// streaming activity changes do not invalidate static frame observers.
+    var activity: Activity? { get }
+    /// Context-window usage, tracked separately from `frame`.
+    var context: ContextView? { get }
     /// The ask at the head of the queue, while one is open.
     var ask: AskCard? { get }
     /// How many jobs the agent runs in the background: the agent's, said
@@ -149,6 +155,12 @@ public protocol ChatSurface: AnyObject {
     /// host apart from the page open on the chat; nil once the host holds
     /// none of it, when the text the agent read stands in.
     func reviewRound(_ sent: SentReviewRef) async -> ReviewPage?
+}
+
+public extension ChatSurface {
+    var activity: Activity? { frame?.composer.activity }
+    var context: ContextView? { frame?.context }
+    func attachmentRevision(of id: String) -> Int { 0 }
 }
 
 /// The agent's review page as the runtime composed it, and what the person

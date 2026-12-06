@@ -68,18 +68,18 @@ import androidx.compose.ui.unit.dp
 import sh.amux.design.AmuxPanel
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
-import sh.amux.values.AskBody
-import sh.amux.values.AskCard
-import sh.amux.values.AskDraft
-import sh.amux.values.AskEvent
-import sh.amux.values.AskMode
-import sh.amux.values.AskSubmit
-import sh.amux.values.AskViewState
-import sh.amux.values.CardState
-import sh.amux.values.DenyNoteView
-import sh.amux.values.FormValue
-import sh.amux.values.QuestionResponse
-import sh.amux.values.Refusal
+import sh.amux.uiview.AskBody
+import sh.amux.uiview.AskCard
+import sh.amux.uiview.AskDraft
+import sh.amux.uiview.AskEvent
+import sh.amux.uiview.AskMode
+import sh.amux.uiview.AskSubmit
+import sh.amux.uiview.AskViewState
+import sh.amux.uiview.CardState
+import sh.amux.uiview.DenyNoteView
+import sh.amux.uiview.FormValue
+import sh.amux.uiview.QuestionResponse
+import sh.amux.uistate.Refusal
 import sh.amux.words.AskReducer
 import sh.amux.words.ChatNotices
 import sh.amux.words.ChatWords
@@ -172,7 +172,7 @@ fun AskCardView(
         when (val intent = next.submit) {
             is AskSubmit.Choice -> onAction(
                 AskAction.Choose(
-                    index = intent.choice,
+                    index = intent.choice.toInt(),
                     note = intent.note.takeIf { it.isNotEmpty() },
                     askKey = card.key,
                 ),
@@ -379,7 +379,7 @@ private fun AskStateBanner(
     val colors = AmuxTheme.colors
     when (state) {
         is CardState.Rejected -> {
-            val reason = refusalMessage(state.value)
+            val reason = refusalMessage(state.v1)
             Text(
                 text = stringResource(R.string.ask_rejected, reason),
                 style = AmuxTheme.typography.detail,
@@ -461,7 +461,7 @@ private fun AskCardBody(
         is AskBody.Question -> {
             QuestionAskSection(
                 cardKey = card.key,
-                questions = body.value,
+                questions = body.v1,
                 draft = draft,
                 view = view,
                 dispatch = dispatch,
@@ -502,8 +502,8 @@ private fun AskCardBody(
                 // file's name stays. Compose cuts a middle on one line only.
                 AskSubjectBox(
                     text = body.path,
-                    added = body.added,
-                    removed = body.removed,
+                    added = body.added.toInt(),
+                    removed = body.removed.toInt(),
                     maxLines = 1,
                     overflow = TextOverflow.MiddleEllipsis,
                 )
@@ -681,7 +681,7 @@ internal fun NoteStepSection(
         AskButtonPair(
             buttons = denyView.choices.map { item ->
                 @Composable {
-                    val choice = card.choices[item.index]
+                    val choice = card.choices[item.index.toInt()]
                     val buttonLabel = ChatWords.choice(choice.copy(takesNote = false))
                     AmuxActionButton(
                         label = buttonLabel,
@@ -689,7 +689,7 @@ internal fun NoteStepSection(
                         fillWidth = true,
                         enabled = item.canSubmit,
                         onClick = { dispatch(AskEvent.ConfirmDeny(item.index)) },
-                        modifier = Modifier.testTag(AskReviewTags.askChoice(item.index)),
+                        modifier = Modifier.testTag(AskReviewTags.askChoice(item.index.toInt())),
                     )
                 }
             },

@@ -106,12 +106,27 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
     ) -> ChatFrame {
         let (provider, capabilities) = provider(of: kind)
         return ChatFrame(
-            agent: agent, name: name, provider: provider, capabilities: capabilities, phase: phase,
-            composer: ComposerView(mode: mode, activity: activity), controls: ControlsSummary(effort: nil, mode: nil, model: nil, permission: nil), connection: .live,
-            caughtUp: caughtUp, hasOlder: hasOlder, arrivalsHeld: false, queue: queue,
-            underway: underway, refused: refused, askInput: nil, context: nil,
-            ended: nil, exit: nil,
-            git: nil, reviewChip: reviewChip, signIn: nil)
+            agent: agent,
+            name: name,
+            provider: provider,
+            capabilities: capabilities,
+            phase: phase,
+            exit: nil,
+            composer: ComposerView(mode: mode, activity: activity),
+            controls: ControlsSummary(model: nil, effort: nil, permission: nil, mode: nil),
+            git: nil,
+            context: nil,
+            signIn: nil,
+            connection: .live,
+            caughtUp: caughtUp,
+            hasOlder: hasOlder,
+            arrivalsHeld: false,
+            queue: queue,
+            underway: underway,
+            refused: refused,
+            askInput: nil,
+            ended: nil,
+            reviewChip: reviewChip)
     }
 
     /// The facts around a chat's rows: what the frame reports of the agent,
@@ -143,14 +158,20 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
         git: Git? = nil, changes: Changes? = nil
     ) -> Surroundings {
         let jobs = (0..<(background ?? 0)).map {
-            JobRow(command: "job \($0 + 1)", startedAtMs: 0, kind: .shell, stop: .unavailable, step: nil)
+            JobRow(step: nil, command: "job \($0 + 1)", startedAtMs: 0, kind: .shell, stop: .unavailable)
         }
         return Surroundings(
             overview: Overview(
-                jobs: jobs, failedServers: failedServers, changes: nil, tasks: tasks,
-                usageNearLimit: usage),
+                tasks: tasks,
+                jobs: jobs,
+                failedServers: failedServers,
+                usageNearLimit: usage,
+                changes: nil),
             controls: ControlsSummary(
-                effort: effort, mode: nil, model: model, permission: mode.flatMap(Self.unusual)),
+                model: model,
+                effort: effort,
+                permission: mode.flatMap(Self.unusual),
+                mode: nil),
             context: context, signIn: signIn, git: git, changes: changes)
     }
 
@@ -175,9 +196,17 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
         group: SubagentGroup? = nil
     ) -> Row {
         Row(
-            id: id, order: order, atMs: 1_790_000_000_000 + Int64(order) * 1_000, kind: kind,
-            placement: .own, attention: attention, closing: nil, decision: decision,
-            group: group, opens: opens, run: run)
+            id: id,
+            order: order,
+            atMs: 1_790_000_000_000 + Int64(order) * 1_000,
+            kind: kind,
+            run: run,
+            placement: .own,
+            decision: decision,
+            attention: attention,
+            opens: opens,
+            group: group,
+            closing: nil)
     }
 
     /// A finished turn's line, as the feed draws it between what opened the
@@ -191,8 +220,13 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
         var line = row(
             "turn-line:\(turn)", order,
             .turnLine(TurnLine(
-                turn: turn, outcome: outcome, open: open, loading: loading,
-                unreachable: unreachable, failed: failed, durationMs: durationMs)),
+                turn: turn,
+                durationMs: durationMs,
+                outcome: outcome,
+                open: open,
+                loading: loading,
+                unreachable: unreachable,
+                failed: failed)),
             attention: outcome == .failed)
         line.closing = closing.map { TurnClosing(words: $0, failed: outcome == .failed) }
         return line
@@ -285,9 +319,16 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
             guard keys != nil || !rows.isEmpty || pending.session || review != nil else { return nil }
             let session = pending.session
             return ChatDelta(
-                chat: 0, rows: rows, agents: session ? agents : nil, ask: session ? AskMoved(card: card) : nil,
-                frame: session ? current : nil, keptDraft: nil, keys: keys, overview: session ? facts : nil,
-                review: review, settings: session ? offered : nil)
+                chat: 0,
+                keys: keys,
+                rows: rows,
+                frame: session ? current : nil,
+                ask: session ? AskMoved(card: card) : nil,
+                overview: session ? facts : nil,
+                settings: session ? offered : nil,
+                agents: session ? agents : nil,
+                review: review,
+                keptDraft: nil)
         }
     }
 
@@ -322,9 +363,16 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
             pending = Pending()
             handed = feed().map(\.id)
             return ChatDelta(
-                chat: 0, rows: [], agents: agents, ask: AskMoved(card: card), frame: current,
-                keptDraft: nil, keys: .reload(handed), overview: facts, review: reviewShown,
-                settings: offered)
+                chat: 0,
+                keys: .reload(handed),
+                rows: [],
+                frame: current,
+                ask: AskMoved(card: card),
+                overview: facts,
+                settings: offered,
+                agents: agents,
+                review: reviewShown,
+                keptDraft: nil)
         }
     }
 
@@ -423,13 +471,13 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
                 new.removeFirst()
             }
             if !removed.isEmpty || !inserted.isEmpty {
-                splices.append(Splice(removed: removed, inserted: inserted, after: anchor))
+                splices.append(Splice(after: anchor, removed: removed, inserted: inserted))
             }
             guard let was = old.first, let id = new.first else { break }
             // A script never moves a row past another; were it to, the
             // change is one splice of everything.
             guard was == id else {
-                return [Splice(removed: before, inserted: after, after: nil)]
+                return [Splice(after: nil, removed: before, inserted: after)]
             }
             anchor = id
             old.removeFirst()

@@ -127,8 +127,11 @@ paths = [
     "build/nativelink/macos.json5",
     "scripts/ci-sample-system.sh",
     "scripts/rerun-on-cache-timeout.sh",
-    # The C ABI the app calls, and the tools that write its Swift mirrors.
-    "crates/app-ffi/**",
+    # The UniFFI bridge and its tools.
+    "build/uniffi.toml",
+    "crates/app-bridge/**",
+    "crates/app-values/**",
+    "crates/uniffi-bindgen/**",
     "crates/ios-tools/**",
 ]
 # Code only an iOS build compiles. `any(target_os = "ios", target_os =
@@ -155,7 +158,10 @@ paths = [
     "build/nativelink/macos.json5",
     "scripts/ci-sample-system.sh",
     "scripts/rerun-on-cache-timeout.sh",
-    "crates/app-ffi/**",
+    "build/uniffi.toml",
+    "crates/app-bridge/**",
+    "crates/app-values/**",
+    "crates/uniffi-bindgen/**",
     "crates/ios-tools/**",
     # The stories the Mac app's storybook draws.
     "tests/stories.json",

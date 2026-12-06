@@ -1,17 +1,18 @@
 package sh.amux.features
 
 import androidx.compose.runtime.Immutable
-import sh.amux.values.AgentKey
-import sh.amux.values.FleetFilter
-import sh.amux.values.FleetRow
-import sh.amux.values.FleetSection
-import sh.amux.values.HostView
-import sh.amux.values.PendingPair
-import sh.amux.values.Platform
-import sh.amux.values.Reach
-import sh.amux.values.RelayLink
-import sh.amux.values.RouteKind
-import sh.amux.values.SectionKind
+import sh.amux.uistate.AgentKey
+import sh.amux.uiview.FleetFilter
+import sh.amux.uiview.FleetRow
+import sh.amux.uiview.FleetSection
+import sh.amux.appvalues.HostView
+import sh.amux.appvalues.PendingPair
+import sh.amux.wire.ByteKey
+import sh.amux.wire.Platform
+import sh.amux.uiview.Reach
+import sh.amux.appvalues.RelayLink
+import sh.amux.wire.RouteKind
+import sh.amux.uiview.SectionKind
 
 /** Which agents [AgentsHome] displays: the live fleet or the settled archive page. */
 enum class HomeScope {
@@ -30,12 +31,12 @@ val HostView.hasClosedWindow: Boolean
 
 val Platform.label: String?
     get() = when (this) {
-        Platform.Macos -> "macOS"
-        Platform.Linux -> "Linux"
-        Platform.Windows -> "Windows"
-        Platform.Ios -> "iOS"
-        Platform.Android -> "Android"
-        Platform.Unspecified -> null
+        Platform.MACOS -> "macOS"
+        Platform.LINUX -> "Linux"
+        Platform.WINDOWS -> "Windows"
+        Platform.IOS -> "iOS"
+        Platform.ANDROID -> "Android"
+        Platform.UNSPECIFIED -> null
     }
 
 /** One account entry rendered in the top-bar avatar and account switcher sheet. */
@@ -80,7 +81,7 @@ data class AgentsHomeState(
     val accounts: List<AccountUi> = emptyList(),
     val selectedAccount: AccountUi? = null,
     val accountPro: Boolean? = null,
-    val relay: RelayLink = RelayLink.Off,
+    val relay: RelayLink = RelayLink.OFF,
     val relayTrouble: String? = null,
     val heldAwayHost: String? = null,
     val unreachableHost: String? = null,
@@ -96,10 +97,10 @@ data class AgentsHomeState(
         get() = filter.words.trim().isNotEmpty() || filter.only != null
 
     val closedSection: FleetSection?
-        get() = sections.firstOrNull { it.kind == SectionKind.Closed }
+        get() = sections.firstOrNull { it.kind == SectionKind.CLOSED }
 
     val liveSections: List<FleetSection>
-        get() = sections.filter { it.kind != SectionKind.Closed && it.rows.isNotEmpty() }
+        get() = sections.filter { it.kind != SectionKind.CLOSED && it.rows.isNotEmpty() }
 
     val offersNewAgent: Boolean
         get() = scope == HomeScope.Fleet && machines.isNotEmpty()
@@ -139,7 +140,7 @@ sealed interface HomeAction {
     data class SignInAgain(val accountId: String) : HomeAction
     data object Subscribe : HomeAction
     data object OpenSettings : HomeAction
-    data class Pair(val hostId: List<Int>) : HomeAction
+    data class Pair(val hostId: ByteKey) : HomeAction
     data object SendInstallLink : HomeAction
     data object OpenWifiSettings : HomeAction
     data object LookAgain : HomeAction
@@ -157,15 +158,15 @@ data class HostsTabState(
     val discovered: List<HostView> = emptyList(),
     val accountPro: Boolean? = null,
     val awayHostName: String? = null,
-    val foundButUnreachableIds: Set<List<Int>> = emptySet(),
-    val wentOfflineAtMs: Map<List<Int>, Long> = emptyMap(),
+    val foundButUnreachableIds: Set<ByteKey> = emptySet(),
+    val wentOfflineAtMs: Map<ByteKey, Long> = emptyMap(),
     val nowMs: Long = 0L,
 )
 
 /** Actions emitted by [HostsTab]. */
 sealed interface HostsAction {
-    data class Open(val hostId: List<Int>) : HostsAction
-    data class Pair(val hostId: List<Int>) : HostsAction
+    data class Open(val hostId: ByteKey) : HostsAction
+    data class Pair(val hostId: ByteKey) : HostsAction
     data object Subscribe : HostsAction
 }
 

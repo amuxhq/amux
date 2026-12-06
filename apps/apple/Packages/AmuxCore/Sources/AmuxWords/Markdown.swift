@@ -20,20 +20,44 @@ public enum ProseText {
     /// own blue is not a colour this app owns. A link this device will not
     /// open stays as its words.
     public static func attributed(_ runs: [InlineRun]) -> AttributedString {
-        var text = AttributedString()
+        if runs.isEmpty { return AttributedString() }
+        var totalBytes = 0
+        for run in runs { totalBytes += run.text.utf8.count }
+        var raw = String()
+        raw.reserveCapacity(totalBytes)
+        var spans: [(start: Int, end: Int, intent: InlinePresentationIntent, link: URL?)] = []
         for run in runs {
-            var piece = AttributedString(run.text)
+            let start = raw.utf8.count
+            raw.append(run.text)
+            let end = raw.utf8.count
+            guard end > start else { continue }
             var intent: InlinePresentationIntent = []
             if run.strong { intent.insert(.stronglyEmphasized) }
             if run.emphasis { intent.insert(.emphasized) }
             if run.code { intent.insert(.code) }
             if run.strikethrough { intent.insert(.strikethrough) }
-            if !intent.isEmpty { piece.inlinePresentationIntent = intent }
-            if let target = run.link, let link = OpenableLink(string: target) {
-                piece.link = link.url
-                piece.underlineStyle = .single
+            let url = run.link.flatMap { OpenableLink(string: $0)?.url }
+            if !intent.isEmpty || url != nil {
+                spans.append((start, end, intent, url))
             }
-            text.append(piece)
+        }
+        var text = AttributedString(raw)
+        guard !spans.isEmpty else { return text }
+        var cursor = text.startIndex
+        var offset = 0
+        for span in spans {
+            if span.start > offset {
+                cursor = text.utf8.index(cursor, offsetBy: span.start - offset)
+                offset = span.start
+            }
+            let end = text.utf8.index(cursor, offsetBy: span.end - offset)
+            if !span.intent.isEmpty { text[cursor..<end].inlinePresentationIntent = span.intent }
+            if let url = span.link {
+                text[cursor..<end].link = url
+                text[cursor..<end].underlineStyle = .single
+            }
+            cursor = end
+            offset = span.end
         }
         return text
     }

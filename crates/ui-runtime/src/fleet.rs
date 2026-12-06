@@ -90,10 +90,16 @@ pub enum OpenError {
     Rpc(#[from] RpcError),
 }
 
-/// One agent's session, or the open on its way, and how many chats show it.
+/// One agent's session, or the open on its way, and how many chats show it
+/// or keep its widened window warm off screen.
 struct Slot {
     session: Arc<OnceCell<Arc<Session>>>,
     viewers: usize,
+    /// Parked warm handles: not on screen (no change gathering, excluded from
+    /// `on_screen_records()`), yet retaining their widened tail in memory so
+    /// reopening avoids a backfill RPC.
+    warm: usize,
+    warm_window: Option<Window>,
     /// The fleet's own open of an off-screen session, stopped with the slot.
     opening: Option<JoinHandle<()>>,
 }
@@ -103,6 +109,8 @@ impl Slot {
         Slot {
             session: Arc::new(OnceCell::new()),
             viewers: 0,
+            warm: 0,
+            warm_window: None,
             opening: None,
         }
     }
@@ -245,7 +253,10 @@ impl Inner {
                         }
                     }
                     _ => {
-                        if sessions.get(&key).is_some_and(|slot| slot.viewers == 0) {
+                        if sessions
+                            .get(&key)
+                            .is_some_and(|slot| slot.viewers == 0 && slot.warm == 0)
+                        {
                             sessions.remove(&key);
                         }
                     }
@@ -264,9 +275,9 @@ impl Inner {
                 if made.is_err() {
                     // The agent's next row, or a chat opening it, tries again.
                     let mut sessions = inner.sessions();
-                    let same = sessions
-                        .get(&key)
-                        .is_some_and(|slot| slot.viewers == 0 && Arc::ptr_eq(&slot.session, &cell));
+                    let same = sessions.get(&key).is_some_and(|slot| {
+                        slot.viewers == 0 && slot.warm == 0 && Arc::ptr_eq(&slot.session, &cell)
+                    });
                     if same {
                         sessions.remove(&key);
                     }
@@ -633,8 +644,8 @@ impl Fleet {
     }
 
     /// A chat on the agent closed: the last one to close narrows its
-    /// session to the fleet's few rows, or drops it if the agent is not
-    /// live.
+    /// session to the fleet's few rows (or keeps its warm window if parked),
+    /// or drops it if the agent is not live.
     pub fn close(&self, agent: &AgentKey) {
         let live = self
             .state()
@@ -647,6 +658,94 @@ impl Fleet {
             };
             slot.viewers = slot.viewers.saturating_sub(1);
             if slot.viewers > 0 {
+                return;
+            }
+            if slot.warm > 0 {
+                let window = slot.warm_window.unwrap_or(HELD);
+                slot.session.get().cloned().map(|s| (s, window))
+            } else {
+                if !live {
+                    sessions.remove(agent);
+                    return;
+                }
+                slot.session.get().cloned().map(|s| (s, HELD))
+            }
+        };
+        if let Some((session, window)) = narrow {
+            session.set_window(window.tail, window.cap, false);
+            if !self.inner.foreground.load(Ordering::Acquire) {
+                session.set_foreground(false);
+            }
+        }
+    }
+
+    /// Moves an open viewer off screen into the warm pool: stops change
+    /// gathering, excludes the chat from [`Self::on_screen_records`], and
+    /// switches it back to following while retaining `window` in memory so
+    /// [`Self::reopen_warm`] restores it without a backfill RPC. Every `park`
+    /// is paired with [`Self::reopen_warm`] or [`Self::unpark`].
+    pub fn park(&self, agent: &AgentKey, window: Window) {
+        let session = {
+            let mut sessions = self.inner.sessions();
+            let Some(slot) = sessions.get_mut(agent) else {
+                return;
+            };
+            slot.viewers = slot.viewers.saturating_sub(1);
+            slot.warm += 1;
+            slot.warm_window = Some(window);
+            if slot.viewers > 0 {
+                return;
+            }
+            slot.session.get().cloned()
+        };
+        if let Some(session) = session {
+            session.set_window(window.tail, window.cap, false);
+            if !self.inner.foreground.load(Ordering::Acquire) {
+                session.set_foreground(false);
+            }
+        }
+    }
+
+    /// Restores a parked warm chat back on screen synchronously without any
+    /// RPC: resumes change gathering, catalogue checks, and foreground stream.
+    pub fn reopen_warm(&self, agent: &AgentKey, window: Window) {
+        let session = {
+            let mut sessions = self.inner.sessions();
+            let Some(slot) = sessions.get_mut(agent) else {
+                return;
+            };
+            slot.warm = slot.warm.saturating_sub(1);
+            if slot.warm == 0 {
+                slot.warm_window = None;
+            }
+            slot.viewers += 1;
+            slot.session.get().cloned()
+        };
+        if let Some(session) = session {
+            session.set_window(window.tail, window.cap, true);
+            if !self.inner.foreground.load(Ordering::Acquire) {
+                session.set_foreground(true);
+            }
+        }
+    }
+
+    /// Evicts a parked warm chat: once no on-screen or warm holders remain,
+    /// narrows a live session back to `HELD` or drops a non-live session.
+    pub fn unpark(&self, agent: &AgentKey) {
+        let live = self
+            .state()
+            .agent(agent)
+            .is_some_and(|entry| entry.lifecycle() == Lifecycle::Live);
+        let narrow = {
+            let mut sessions = self.inner.sessions();
+            let Some(slot) = sessions.get_mut(agent) else {
+                return;
+            };
+            slot.warm = slot.warm.saturating_sub(1);
+            if slot.warm == 0 {
+                slot.warm_window = None;
+            }
+            if slot.viewers > 0 || slot.warm > 0 {
                 return;
             }
             if !live {

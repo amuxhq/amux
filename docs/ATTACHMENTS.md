@@ -166,7 +166,7 @@ draft at the cursor, and the prompt goes out through `SendInput` with the
 reference in its attachments. The terminal attaches a clipboard image or a
 copied file path with Ctrl+V, and both clients turn a paste of eight lines or
 1000 characters into a `text` attachment (`ui_view::pastes_as_attachment`);
-the phone stores bytes with `amux_session_put_blob`. `PutBlob` for another host's agent is addressed to
+the phone stores bytes with `AmuxChat::put_blob`. `PutBlob` for another host's agent is addressed to
 that host and carried there, since only the agent's own host writes its directory; that host holds the
 attachment limit.
 
@@ -235,7 +235,7 @@ runtime, `ui_runtime::Session::blob(hash)` answers with the bytes if this open
 chat has fetched them, and otherwise starts a `GetBlob` and answers nothing;
 the rows that show the attachment draw a placeholder from the reference and
 change when the fetch lands. Fetched bytes are held in memory for as long as
-the chat is open. The phone reads them through `amux_session_blob`.
+the chat is open. The phone reads them through `AmuxChat::blob`.
 
 An image at or under `ui_view::THUMBNAIL_SIZE_LIMIT` is fetched when it is drawn
 and shown in a box of a fixed size, the same before and after it lands, because

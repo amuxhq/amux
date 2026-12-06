@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.wire.ByteKey
+
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -21,11 +23,11 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.stateDescription
-import sh.amux.values.AgentKey
-import sh.amux.values.Attention
-import sh.amux.values.FleetCard
-import sh.amux.values.TaskMark
-import sh.amux.values.TasksView
+import sh.amux.uistate.AgentKey
+import sh.amux.uistate.Attention
+import sh.amux.uiview.FleetCard
+import sh.amux.uiview.TaskMark
+import sh.amux.uiview.TasksView
 import sh.amux.design.IconSize
 import sh.amux.design.AmuxShapes
 import androidx.compose.animation.core.LinearEasing
@@ -123,33 +125,33 @@ import sh.amux.design.ThumbTarget
 import sh.amux.design.spillTarget
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.foundation.layout.heightIn
-import sh.amux.values.Activity
-import sh.amux.values.AttachmentView
-import sh.amux.values.CommandMatch
-import sh.amux.values.Composer
-import sh.amux.values.ComposerView
-import sh.amux.values.ContextView
-import sh.amux.values.ControlsSummary
-import sh.amux.values.ExitCause
-import sh.amux.values.GroupState
-import sh.amux.values.JobStop
-import sh.amux.values.PhaseView
-import sh.amux.values.QueuedRow
-import sh.amux.values.Reach
-import sh.amux.values.Refusal
-import sh.amux.values.RefusalReason
-import sh.amux.values.RefusedPrompt
-import sh.amux.values.RouteKind
-import sh.amux.values.SentPrompt
-import sh.amux.values.SignInView
-import sh.amux.values.Underway
+import sh.amux.uistate.Activity
+import sh.amux.uiview.AttachmentView
+import sh.amux.uiview.CommandMatch
+import sh.amux.uistate.Composer
+import sh.amux.uiview.ComposerView
+import sh.amux.uiview.ContextView
+import sh.amux.uiview.ControlsSummary
+import sh.amux.uistate.ExitCause
+import sh.amux.uiview.GroupState
+import sh.amux.uistate.JobStop
+import sh.amux.uistate.PhaseView
+import sh.amux.uiview.QueuedRow
+import sh.amux.uiview.Reach
+import sh.amux.uistate.Refusal
+import sh.amux.uistate.RefusalReason
+import sh.amux.uiview.RefusedPrompt
+import sh.amux.wire.RouteKind
+import sh.amux.uiview.SentPrompt
+import sh.amux.uiview.SignInView
+import sh.amux.uiview.Underway
 import sh.amux.words.ChatNotices
 import sh.amux.words.ChatWords
 import sh.amux.words.EMPTY_GROUP_STATE
 import sh.amux.words.nativeRunner
 import sh.amux.words.nativeTakesNoMessages
 import sh.amux.words.signInDetail
-import sh.amux.values.ReviewChip
+import sh.amux.uiview.ReviewChip
 import androidx.compose.material.icons.outlined.RateReview
 import androidx.compose.foundation.border
 import androidx.compose.material3.TextButton
@@ -242,7 +244,7 @@ data class ChatComposerState(
     /** How many of the composer's edits the model had taken when it wrote [draft]. */
     val draftEdits: Int = 0,
     val host: String = "",
-    val reach: Reach = Reach.Online(RouteKind.Direct),
+    val reach: Reach = Reach.Online(RouteKind.DIRECT),
     val connecting: Boolean = false,
     val phase: PhaseView = PhaseView.Idle,
     /** The agent's program as its host names it ("Claude", "OpenCode"); null when not known. */
@@ -310,9 +312,9 @@ data class ChatComposerCallbacks(
     val onPickCommand: (CommandMatch) -> Unit = {},
     val onSendNow: (QueuedRow) -> Unit = {},
     val onWithdraw: (QueuedRow) -> Unit = {},
-    val onResend: (inputId: List<Int>) -> Unit = {},
-    val onDiscard: (inputId: List<Int>) -> Unit = {},
-    val onDismissRefused: (inputId: List<Int>) -> Unit = {},
+    val onResend: (inputId: ByteKey) -> Unit = {},
+    val onDiscard: (inputId: ByteKey) -> Unit = {},
+    val onDismissRefused: (inputId: ByteKey) -> Unit = {},
     val onStopNative: (key: String) -> Unit = {},
     val onOpenSettings: () -> Unit = {},
     val onOpenOverview: () -> Unit = {},
@@ -473,7 +475,7 @@ private fun ChatDockCard(
     state: ChatComposerState,
     callbacks: ChatComposerCallbacks,
 ) {
-    val tasks = state.tasks?.takeIf { it.total > 0 || it.entries.isNotEmpty() }
+    val tasks = state.tasks?.takeIf { it.total > 0u || it.entries.isNotEmpty() }
     val children = state.children
     val head = tasks != null || children.isNotEmpty()
     val jobs = state.backgroundJobs
@@ -635,7 +637,7 @@ private fun DockHead(
     val colors = AmuxTheme.colors
     val typography = AmuxTheme.typography
     val title = remember(tasks, started) { tasks?.let(ChatWords::headTask) ?: ChatWords.started(started) }
-    val progress = tasks?.let { stringResource(R.string.chat_dock_progress, it.done, it.total) }
+    val progress = tasks?.let { stringResource(R.string.chat_dock_progress, it.done.toInt(), it.total.toInt()) }
     val label = progress?.let { "$it $title" } ?: title
     val spoken = if (started > 0) "$label, ${ChatWords.started(started)}" else label
     val expandedWord = stringResource(R.string.state_expanded)
@@ -714,9 +716,9 @@ private fun DockTaskList(tasks: TasksView) {
     ) {
         tasks.entries.forEachIndexed { index, entry ->
             val markWord = when (entry.mark) {
-                TaskMark.Done -> stringResource(R.string.task_done)
-                TaskMark.Current -> stringResource(R.string.task_current)
-                TaskMark.Todo -> stringResource(R.string.task_todo)
+                TaskMark.DONE -> stringResource(R.string.task_done)
+                TaskMark.CURRENT -> stringResource(R.string.task_current)
+                TaskMark.TODO -> stringResource(R.string.task_todo)
             }
             Row(
                 modifier = Modifier
@@ -737,19 +739,19 @@ private fun DockTaskList(tasks: TasksView) {
                 ) {
                     Icon(
                         imageVector = when (entry.mark) {
-                            TaskMark.Done -> Icons.Outlined.Check
-                            TaskMark.Current -> Icons.Outlined.RadioButtonChecked
-                            TaskMark.Todo -> Icons.Outlined.RadioButtonUnchecked
+                            TaskMark.DONE -> Icons.Outlined.Check
+                            TaskMark.CURRENT -> Icons.Outlined.RadioButtonChecked
+                            TaskMark.TODO -> Icons.Outlined.RadioButtonUnchecked
                         },
                         contentDescription = null,
-                        tint = if (entry.mark == TaskMark.Todo) colors.inkMuted else colors.inkFaint,
+                        tint = if (entry.mark == TaskMark.TODO) colors.inkMuted else colors.inkFaint,
                         modifier = Modifier.size(IconSize.Small),
                     )
                 }
                 Text(
                     text = entry.subject,
-                    style = if (entry.mark == TaskMark.Current) typography.bodyEmphasis else typography.body,
-                    color = if (entry.mark == TaskMark.Done) colors.inkFaint else colors.ink,
+                    style = if (entry.mark == TaskMark.CURRENT) typography.bodyEmphasis else typography.body,
+                    color = if (entry.mark == TaskMark.DONE) colors.inkFaint else colors.ink,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -775,7 +777,7 @@ private fun DockStarted(
                 .semantics { heading() },
         )
         children.forEach { child ->
-            val needsYou = child.attention == Attention.NeedsYou || child.familyAttention == Attention.NeedsYou
+            val needsYou = child.attention == Attention.NEEDS_YOU || child.familyAttention == Attention.NEEDS_YOU
             val stateText = remember(child) { ChatWords.childState(child) }
             Row(
                 modifier = Modifier
@@ -805,7 +807,7 @@ private fun DockStarted(
                     Text(
                         text = stateText,
                         style = typography.monoSmall,
-                        color = if (child.attention == Attention.NeedsYou) colors.accent else colors.inkFaint,
+                        color = if (child.attention == Attention.NEEDS_YOU) colors.accent else colors.inkFaint,
                         maxLines = 1,
                     )
                 }
@@ -2017,7 +2019,7 @@ private fun ReviewChipView(
             containerColor = colors.raised,
             titleContentColor = colors.ink,
             textContentColor = colors.inkMuted,
-            title = { Text(text = ChatWords.discardDrafts(chip.comments), style = typography.bodyEmphasis) },
+            title = { Text(text = ChatWords.discardDrafts(chip.comments.toInt()), style = typography.bodyEmphasis) },
             text = { Text(text = ChatWords.DISCARD_DRAFTS_DETAIL, style = typography.detail) },
             confirmButton = {
                 TextButton(

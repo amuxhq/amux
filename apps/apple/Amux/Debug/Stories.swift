@@ -216,10 +216,10 @@ enum StoryFleet {
         let profiles = [
             ProfileView(
                 id: "p1", label: "", subject: "ada",
-                account: AccountView(binding: .signedIn, email: "ada@example.com", name: "Ada", picture: picture ? avatar : "", relay: .connected, pro: true)),
+                account: AccountView(binding: .signedIn, email: "ada@example.com", name: "Ada", picture: picture ? avatar : "", pro: true, relay: .connected)),
             ProfileView(
                 id: "p2", label: "", subject: "ada-work",
-                account: AccountView(binding: .signedIn, email: "ada@lovelace.dev", name: "Lovelace Labs", picture: "", relay: .connected, pro: true)),
+                account: AccountView(binding: .signedIn, email: "ada@lovelace.dev", name: "Lovelace Labs", picture: "", pro: true, relay: .connected)),
         ]
         accounts.show(Array(profiles.prefix(count)))
         return Stores(fleet: fleet, hosts: hostsStore, accounts: accounts, hostViews: hosts)
@@ -236,12 +236,24 @@ enum StoryFleet {
         relayOnly: Bool = false, pairingOpen: Bool = false
     ) -> HostView {
         HostView(
-            hostId: Array(repeating: index, count: 16), name: name, local: false, trusted: trusted,
-            candidate: candidate, reach: .online(.direct),
-            group: candidate ? (relayOnly ? .relayed : .local) : .direct, link: 0,
-            addrs: candidate && !relayOnly ? ["192.168.1.\(index):4433"] : [], relayOnly: relayOnly, pairingOpen: pairingOpen, current: true,
-            providers: CatalogFixtures.agents(claudeSignedIn: true),
-            lastDialError: nil, platform: platform, signedIn: nil, through: nil, version: nil)
+            hostId: Array(repeating: index, count: 16),
+            name: name,
+            local: false,
+            trusted: trusted,
+            candidate: candidate,
+            reach: .online(.direct),
+            group: candidate ? (relayOnly ? .relayed : .local) : .direct,
+            link: 0,
+            platform: platform,
+            version: nil,
+            lastDialError: nil,
+            addrs: candidate && !relayOnly ? ["192.168.1.\(index):4433"] : [],
+            through: nil,
+            relayOnly: relayOnly,
+            pairingOpen: pairingOpen,
+            signedIn: nil,
+            current: true,
+            providers: CatalogFixtures.agents(claudeSignedIn: true))
     }
 
     static func key(_ index: UInt8, on host: HostView) -> AgentKey {
@@ -275,13 +287,30 @@ enum StoryFleet {
     ) -> FleetRow {
         FleetRow(
             card: FleetCard(
-                agent: key(index, on: host), name: name, handle: handle ?? name, kind: kind, provider: kind == .codex ? "codex" : "claude", providerName: kind == .codex ? "Codex" : "Claude",
-                attention: attention, state: state ?? live(attention),
-                cwd: native ? "" : "/Users/ada/src/\(name)", phaseSinceMs: ms(minutesAgo: minutes),
-                host: host.name, hostReach: reach, children: children, familyAttention: attention,
-                members: children + 1, descendants: children, backgroundJobs: 0, closeHeld: false, filing: filing,
-                topLevel: !native, native: native,
-                branch: branch, exitCause: exit, repository: nil),
+                agent: key(index, on: host),
+                name: name,
+                handle: handle ?? name,
+                kind: kind,
+                provider: kind == .codex ? "codex" : "claude",
+                providerName: kind == .codex ? "Codex" : "Claude",
+                attention: attention,
+                state: state ?? live(attention),
+                exitCause: exit,
+                branch: branch,
+                cwd: native ? "" : "/Users/ada/src/\(name)",
+                repository: nil,
+                phaseSinceMs: ms(minutesAgo: minutes),
+                host: host.name,
+                hostReach: reach,
+                children: children,
+                familyAttention: attention,
+                members: children + 1,
+                descendants: children,
+                backgroundJobs: 0,
+                closeHeld: false,
+                filing: filing,
+                topLevel: !native,
+                native: native),
             depth: native ? 1 : 0, expanded: expanded, secondLine: second, loud: nil)
     }
 }

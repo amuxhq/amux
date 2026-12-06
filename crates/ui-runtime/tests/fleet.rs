@@ -898,3 +898,65 @@ async fn a_chat_widening_a_warm_session_reads_only_what_its_tail_lacks() {
     );
     calls.none().await;
 }
+
+#[tokio::test]
+async fn a_parked_chat_stays_off_screen_without_narrowing_its_window() {
+    let (fleet, mut calls, inventory) = fleet_of(vec![]).await;
+    inventory.send(inventory_agent(named(b"a")));
+    let mut streams = Streams::default();
+    let (_, tail) = streams.answer(&mut calls).await;
+    serve(streams.feed(b"a"), 100, tail);
+    let _held = session_of(&fleet, &key(b"a")).await;
+
+    let window = Window {
+        tail: ui_runtime::OPEN_TAIL_ENTRIES,
+        cap: 200,
+    };
+    let fleet = Arc::new(fleet);
+    let opening = tokio::spawn({
+        let fleet = fleet.clone();
+        async move { fleet.open(&key(b"a"), window).await }
+    });
+    let (_req, reply) = calls.list_entries().await;
+    let entries = (77..=92)
+        .rev()
+        .map(|order| item_entry(undrawn(order, 0)))
+        .collect();
+    reply
+        .send(Ok(wire::ListEntriesResponse {
+            entries,
+            exhausted: false,
+        }))
+        .ok();
+    let chat = opening.await.unwrap().expect("chat opens");
+    assert_eq!(fleet.on_screen_records().len(), 1);
+    assert_eq!(
+        chat.state().transcript().entries_len(),
+        ui_runtime::OPEN_TAIL_ENTRIES as usize
+    );
+
+    // Parking removes the chat from on-screen records and stops gathering,
+    // while keeping its widened tail in RAM.
+    fleet.park(&key(b"a"), window);
+    assert!(
+        fleet.on_screen_records().is_empty(),
+        "parked chats must not appear as on screen"
+    );
+    assert_eq!(
+        chat.state().transcript().entries_len(),
+        ui_runtime::OPEN_TAIL_ENTRIES as usize
+    );
+    // Reopening from the warm pool restores on-screen state with zero RPCs.
+    fleet.reopen_warm(&key(b"a"), window);
+    assert_eq!(fleet.on_screen_records().len(), 1);
+    calls.none().await;
+
+    // Parking then evicting narrows back down to HELD_ENTRIES.
+    fleet.park(&key(b"a"), window);
+    fleet.unpark(&key(b"a"));
+    assert!(fleet.on_screen_records().is_empty());
+    assert_eq!(
+        chat.state().transcript().entries_len(),
+        ui_runtime::HELD_ENTRIES as usize
+    );
+}

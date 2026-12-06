@@ -3,8 +3,6 @@
 
 use std::collections::HashSet;
 
-#[cfg(feature = "schema")]
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ui_state::{Held, ItemBody, Key, PhaseView, SessionState};
@@ -26,19 +24,20 @@ use crate::text::{terminal_text, within, without_direction_controls};
 /// The output's last lines a command row carries.
 pub const OUTPUT_TAIL_LINES: usize = 12;
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, uniffi::Record)]
 pub struct Row {
     pub id: Key,
     pub order: u64,
     pub at_ms: i64,
     pub kind: RowKind,
+    #[uniffi(default = None)]
     pub run: Option<Run>,
     /// Where it stands in its run, as every client draws it: on its own,
     /// under the run's line, as the folded run's one line, or kept in view
     /// by a folded run.
     pub placement: Placement,
     /// A permission decision, meta on the tool call's own row.
+    #[uniffi(default = None)]
     pub decision: Option<Decision>,
     /// Drawn in the attention ink: an open ask points at it, or it failed.
     pub attention: bool,
@@ -47,13 +46,16 @@ pub struct Row {
     /// agent's chat from the row, a gesture apart from expanding it, and
     /// reads how the agent stands from its fleet row
     /// ([`crate::opened_agent`]), never from the call.
-    pub opens: Option<Vec<u8>>,
+    #[uniffi(default = None)]
+    pub opens: Option<wire::ByteKey>,
     /// The calls that opened agents in this row's turn, when they opened
     /// more than one: they fold into one row (see [`SubagentGroup`]).
+    #[uniffi(default = None)]
     pub group: Option<SubagentGroup>,
     /// A finished turn's closing words, drawn under this row: on the row
     /// of the turn's final message, or on its line when the turn left
     /// none.
+    #[uniffi(default = None)]
     pub closing: Option<TurnClosing>,
 }
 
@@ -61,16 +63,14 @@ pub struct Row {
 /// carries them: why it failed, in the provider's or the daemon's words, or
 /// that the provider exited ("Claude exited: exit code 1"). A turn that
 /// ended otherwise closes with none.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct TurnClosing {
     pub words: String,
     /// The turn failed: the words are drawn in the failure ink.
     pub failed: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, uniffi::Enum)]
 pub enum RowKind {
     Prompt {
         text: Vec<ProsePart>,
@@ -290,11 +290,11 @@ pub enum RowKind {
 }
 
 /// A finished turn's line.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct TurnLine {
     pub turn: u64,
     /// How long it ran: its end less its start.
+    #[uniffi(default = None)]
     pub duration_ms: Option<i64>,
     pub outcome: TurnEnding,
     /// The reader opened it: its work draws between the line and the
@@ -313,8 +313,7 @@ pub struct TurnLine {
 }
 
 /// How a finished turn ended, as its line says it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum TurnEnding {
     /// "Worked for": it ended as it meant to, an ask the agent stopped on
     /// and a reply sent instead of an answer included.
@@ -332,8 +331,7 @@ pub enum TurnEnding {
 }
 
 /// Where a row stands in its run of tool steps.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum Placement {
     /// Outside a run, or a step of an opened run below its first: drawn as
     /// itself.
@@ -361,8 +359,7 @@ pub enum Placement {
 }
 
 /// What a notice is about.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum NoticeReason {
     /// The agent's own words.
     Agent,
@@ -375,16 +372,14 @@ pub enum NoticeReason {
 }
 
 /// How much a notice matters, as its agent marks it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum NoticeSeverity {
     Info,
     Warning,
     Error,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, uniffi::Enum)]
 pub enum AskRow {
     /// A plan the agent proposed, and what the person decided: its title,
     /// lifted from an opening heading that names it, and the rest as its
@@ -447,8 +442,7 @@ pub enum AskRow {
 }
 
 /// How an ask that is the work closed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum Resolution {
     Open,
     /// Answered, sent, opened or granted.
@@ -464,23 +458,23 @@ pub enum Resolution {
 
 /// One question's answer: the picked options, a typed answer, or a secret
 /// answer that reads "answered (hidden)"; skipped when it is none of them.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct AnswerView {
     /// "(Recommended)" lifted off, as on the card.
     pub picked: Vec<String>,
     /// Each picked label as its inline markdown reads.
     pub picked_runs: Vec<Vec<InlineRun>>,
+    #[uniffi(default = None)]
     pub other: Option<String>,
     pub hidden: bool,
     /// The person's note on this question.
+    #[uniffi(default = None)]
     pub note: Option<String>,
     pub skipped: bool,
 }
 
 /// What an access grant granted, and for how long.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct Granted {
     pub read: Vec<String>,
     pub write: Vec<String>,
@@ -488,8 +482,7 @@ pub struct Granted {
     pub for_session: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum PlanVerdict {
     Open,
     Approved,
@@ -505,8 +498,7 @@ pub enum PlanVerdict {
 /// started, and asking nobody. Denied: refused, by the person or by the
 /// agent's own rules, whatever the call reports after. The rest are the
 /// call's own state.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum CallPhase {
     Asking,
     Pending,
@@ -547,15 +539,13 @@ pub(crate) fn phase_of(kind: &RowKind) -> Option<CallPhase> {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum ChildAction {
     Start,
     Stop,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum ExploreVerb {
     Read,
     Search,
@@ -564,19 +554,18 @@ pub enum ExploreVerb {
     WebSearch,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct FileRow {
     pub path: String,
     pub change: FileChangeView,
     pub added: u32,
     pub removed: u32,
     /// The line the edit's first change landed on, once it landed.
+    #[uniffi(default = None)]
     pub line: Option<u32>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
 pub enum FileChangeView {
     Edited,
     Created {
@@ -595,18 +584,18 @@ pub enum FileChangeView {
 
 /// A permission decision: allowed or denied, with what it granted and a
 /// note when the provider says them.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct Decision {
     pub outcome: DecisionView,
     /// What an allowance granted beyond this one call.
+    #[uniffi(default = None)]
     pub granted: Option<PermissionGrant>,
+    #[uniffi(default = None)]
     pub note: Option<String>,
 }
 
 /// What a permission allowed from then on.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum PermissionGrant {
     /// Claude's standing permission: what it allows ("cargo test", as on
     /// the card), folders added, the permission it switched to, and the
@@ -632,8 +621,7 @@ pub enum PermissionGrant {
     NetworkHosts { hosts: Vec<String> },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum DecisionView {
     Allowed,
     Denied,
@@ -687,7 +675,7 @@ pub(crate) fn row(
         placement,
         decision,
         attention: asked || failed,
-        opens,
+        opens: opens.map(wire::ByteKey),
         group,
         closing: None,
     })
@@ -807,6 +795,188 @@ fn duration(started: i64, ended: Option<i64>) -> Option<i64> {
 /// approval, where the provider says, else when its item was written.
 fn claude_started(held: &Held, tool: &ClaudeToolCall) -> i64 {
     tool.started_at_ms.unwrap_or(held.item.at_ms)
+}
+
+/// What a run's summary tally needs from a single step, without building the
+/// full row (avoiding command output ANSI stripping, tail slicing, diff hunk
+/// counting, and JSON parsing for folded steps). Returns `None` for item
+/// variants that should fall back to [`kind_of`].
+pub(crate) enum StepTally {
+    Denied,
+    Command,
+    Edits(Vec<String>),
+    Read(String),
+    Search,
+    List,
+    Fetch,
+    Subagent,
+    Hidden,
+    Other,
+}
+
+fn step_denied(state: i32, decision: Option<&wire::ToolDecision>) -> bool {
+    decision.is_some_and(|d| d.outcome == DecisionOutcome::Denied as i32)
+        || ToolState::try_from(state) == Ok(ToolState::Denied)
+}
+
+fn amux_call_tally(server: &str, tool: &str, denied: bool) -> Option<StepTally> {
+    if server != wire::AMUX_TOOL_SERVER {
+        return None;
+    }
+    match tool {
+        wire::AGENTS_TOOL | wire::HOSTS_TOOL => Some(StepTally::Hidden),
+        wire::START_TOOL | wire::STOP_TOOL => Some(if denied {
+            StepTally::Denied
+        } else {
+            StepTally::Subagent
+        }),
+        _ => None,
+    }
+}
+
+fn explore_tally(verb: ExploreVerb, subject: impl FnOnce() -> String, denied: bool) -> StepTally {
+    if denied {
+        return StepTally::Denied;
+    }
+    match verb {
+        ExploreVerb::Read => StepTally::Read(subject()),
+        ExploreVerb::Search | ExploreVerb::WebSearch => StepTally::Search,
+        ExploreVerb::List => StepTally::List,
+        ExploreVerb::Fetch => StepTally::Fetch,
+    }
+}
+
+/// Fast classification of a tool step for [`crate::run::tally`], matching
+/// `Counting::count(&kind_of(state, held).0)` without formatting outputs or
+/// parsing patches.
+pub(crate) fn tally_step(state: &SessionState, held: &Held) -> Option<StepTally> {
+    match &held.body {
+        ItemBody::Claude(wire::claude_item::Kind::Tool(tool)) => {
+            let denied = step_denied(tool.state, tool.decision.as_ref());
+            let (named, of) = read_input(tool);
+            if !tool.server.is_empty() {
+                if let Some(tally) = amux_call_tally(&tool.server, &tool.name, denied) {
+                    return Some(tally);
+                }
+                return Some(if denied {
+                    StepTally::Denied
+                } else {
+                    StepTally::Other
+                });
+            }
+            if let Some(verb) = explore_verb(tool.class) {
+                return Some(explore_tally(
+                    verb,
+                    || within(&state.agent().cwd, named),
+                    denied,
+                ));
+            }
+            Some(match of {
+                Some(claude_tool_input::Of::Shell(_)) if tool.background => StepTally::Command,
+                Some(claude_tool_input::Of::Shell(_)) => {
+                    if denied {
+                        StepTally::Denied
+                    } else {
+                        StepTally::Command
+                    }
+                }
+                Some(claude_tool_input::Of::Edit(_)) => {
+                    if denied {
+                        StepTally::Denied
+                    } else {
+                        StepTally::Edits(vec![within(&state.agent().cwd, named)])
+                    }
+                }
+                Some(claude_tool_input::Of::Subagent(_)) => {
+                    if denied {
+                        StepTally::Denied
+                    } else {
+                        StepTally::Subagent
+                    }
+                }
+                Some(claude_tool_input::Of::TaskList(_)) => StepTally::Hidden,
+                _ if !tool.child_agent_id.is_empty() => {
+                    if denied {
+                        StepTally::Denied
+                    } else {
+                        StepTally::Subagent
+                    }
+                }
+                _ => {
+                    if denied {
+                        StepTally::Denied
+                    } else {
+                        StepTally::Other
+                    }
+                }
+            })
+        }
+        ItemBody::Codex(wire::codex_item::Kind::Work(work)) => {
+            use wire::work::Of;
+            let denied = step_denied(work.state, work.decision.as_ref());
+            match (&work.of, explore_verb(work.class)) {
+                (Some(Of::Command(command)), Some(verb)) => {
+                    Some(explore_tally(verb, || command.command.clone(), denied))
+                }
+                (Some(Of::Command(_)), _)
+                    if ui_state::body::background_end(&held.item, &held.body) =>
+                {
+                    Some(StepTally::Other)
+                }
+                (Some(Of::Command(command)), _) if command.background => Some(StepTally::Command),
+                (Some(Of::Command(_)), _) => Some(if denied {
+                    StepTally::Denied
+                } else {
+                    StepTally::Command
+                }),
+                (Some(Of::FileChange(change)), _) => Some(if denied {
+                    StepTally::Denied
+                } else {
+                    let cwd = &state.agent().cwd;
+                    StepTally::Edits(
+                        change
+                            .changes
+                            .iter()
+                            .map(|c| within(cwd, &c.path))
+                            .collect(),
+                    )
+                }),
+                (Some(Of::Mcp(call)), _) => {
+                    if let Some(tally) = amux_call_tally(&call.server, &call.tool, denied) {
+                        return Some(tally);
+                    }
+                    Some(if denied {
+                        StepTally::Denied
+                    } else {
+                        StepTally::Other
+                    })
+                }
+                (Some(Of::WebSearch(search)), _) => {
+                    let verb = match search.action() {
+                        wire::WebAction::OpenPage => ExploreVerb::Fetch,
+                        wire::WebAction::FindInPage => ExploreVerb::Search,
+                        wire::WebAction::Search | wire::WebAction::Unspecified => {
+                            ExploreVerb::WebSearch
+                        }
+                    };
+                    Some(explore_tally(verb, String::new, denied))
+                }
+                (Some(Of::Image(_)), _) => Some(StepTally::Other),
+                (Some(Of::Collab(collab)), _)
+                    if ui_state::opens(&held.body).is_some() || collab.tool == "spawnAgent" =>
+                {
+                    Some(if denied {
+                        StepTally::Denied
+                    } else {
+                        StepTally::Subagent
+                    })
+                }
+                (Some(Of::Collab(_)), _) => Some(StepTally::Hidden),
+                (None, _) => Some(StepTally::Other),
+            }
+        }
+        _ => None,
+    }
 }
 
 /// The row kind, the decision meta, and whether it failed, settled when
@@ -1808,9 +1978,9 @@ pub(crate) fn counts<'a>(hunks: impl IntoIterator<Item = &'a PatchHunk>) -> (u32
 /// One line of a patch, numbered on the side it belongs to (the new file
 /// for context and added lines, the old for removed ones) when the provider
 /// said where its hunk starts.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct PatchLine {
+    #[uniffi(default = None)]
     pub number: Option<u32>,
     pub kind: LineKind,
     pub text: String,
@@ -1825,18 +1995,17 @@ pub struct PatchLine {
 /// lines as code (the highlighting, which a comment or string one hunk
 /// leaves open would otherwise run into the next) can join them, whether
 /// or not a client draws where each starts.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct PatchHunk {
     /// Where the hunk starts, when the provider said: a diff's hunk header
     /// does, a Claude edit's replacement is only text and does not.
+    #[uniffi(default = None)]
     pub start: Option<HunkStart>,
     pub lines: Vec<PatchLine>,
 }
 
 /// A hunk's first line in the old file and in the new.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct HunkStart {
     pub old: u32,
     pub new: u32,
@@ -1845,14 +2014,14 @@ pub struct HunkStart {
 /// One file's part of an edit ask's patch, as hunks. A file's own header
 /// lines are not carried. Each client decides whether to draw a hunk's
 /// start.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct FilePatch {
     /// In a patch of several files, the file these hunks are in, named
     /// from the agent's folder, and what happens to it (added, deleted,
     /// moved or edited), with its counts, for the client to draw where its
     /// lines start. None in an edit of one file, which the card names
     /// already.
+    #[uniffi(default = None)]
     pub file: Option<FileRow>,
     pub hunks: Vec<PatchHunk>,
 }
@@ -1860,7 +2029,6 @@ pub struct FilePatch {
 /// The head of a landed file change: its first file's first lines, hunk
 /// by hunk, and how many lines of that file's patch follow them.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub struct PatchHead {
     pub hunks: Vec<PatchHunk>,
     pub more: usize,

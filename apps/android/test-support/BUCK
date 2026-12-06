@@ -1,4 +1,4 @@
-load("//build:android.bzl", "amux_android_library", "resource_jar")
+load("//build:android.bzl", "HOST_UNIFFI_VM_ARGS", "amux_android_library", "resource_jar")
 
 # Debug and test builds only: the release app never links it (scope-audit
 # checks that it doesn't).
@@ -26,8 +26,7 @@ amux_android_library(
     # snapshots drive AskCardView through the real Rust reducer via host JNI.
     test_vm_args = [
         "-Damux.stories=$(location //:tests/stories.json)",
-        "-Damux.jni.lib=$(location //apps/android/core/runtime:host-jni)",
-    ],
+    ] + HOST_UNIFFI_VM_ARGS,
     test_deps = [
         "//third-party/android:androidx-compose-ui-test-junit4",
         "//third-party/android:roborazzi",

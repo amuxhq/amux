@@ -1,10 +1,12 @@
 package sh.amux.features
 
+import sh.amux.wire.ByteKey
 
 
-import sh.amux.values.TaskMark
-import sh.amux.values.TaskLine
-import sh.amux.values.TasksView
+
+import sh.amux.uiview.TaskMark
+import sh.amux.uiview.TaskLine
+import sh.amux.uiview.TasksView
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -35,35 +37,35 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
-import sh.amux.values.Activity
-import sh.amux.values.ActivityKind
-import sh.amux.values.AttachmentView
-import sh.amux.values.BlobRef
-import sh.amux.values.CommandMatch
-import sh.amux.values.CommandView
-import sh.amux.values.Composer
-import sh.amux.values.ComposerView
-import sh.amux.values.ControlsSummary
-import sh.amux.values.ExitCause
-import sh.amux.values.GroupState
-import sh.amux.values.JobStop
-import sh.amux.values.Kind
-import sh.amux.values.Lands
-import sh.amux.values.Offline
-import sh.amux.values.PhaseView
-import sh.amux.values.QueuedRow
-import sh.amux.values.Reach
-import sh.amux.values.Refusal
-import sh.amux.values.RefusalReason
-import sh.amux.values.RefusedPrompt
-import sh.amux.values.Segment
+import sh.amux.uistate.Activity
+import sh.amux.uistate.ActivityKind
+import sh.amux.uiview.AttachmentView
+import sh.amux.wire.BlobRef
+import sh.amux.uiview.CommandMatch
+import sh.amux.uiview.CommandView
+import sh.amux.uistate.Composer
+import sh.amux.uiview.ComposerView
+import sh.amux.uiview.ControlsSummary
+import sh.amux.uistate.ExitCause
+import sh.amux.uiview.GroupState
+import sh.amux.uistate.JobStop
+import sh.amux.wire.Kind
+import sh.amux.uiview.Lands
+import sh.amux.uiview.Offline
+import sh.amux.uistate.PhaseView
+import sh.amux.uiview.QueuedRow
+import sh.amux.uiview.Reach
+import sh.amux.uistate.Refusal
+import sh.amux.uistate.RefusalReason
+import sh.amux.uiview.RefusedPrompt
+import sh.amux.uiview.Segment
 import sh.amux.testsupport.plainMarkdown
-import sh.amux.values.ProsePart
-import sh.amux.values.SentPrompt
-import sh.amux.values.SignInState
-import sh.amux.values.SignInView
-import sh.amux.values.Underway
-import sh.amux.values.Waiting
+import sh.amux.uiview.ProsePart
+import sh.amux.uiview.SentPrompt
+import sh.amux.wire.SignInState
+import sh.amux.uiview.SignInView
+import sh.amux.uiview.Underway
+import sh.amux.uistate.Waiting
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -145,7 +147,7 @@ class ChatComposerTest {
             composer = ComposerView(
                 mode = Composer.Send,
                 activity = Activity(
-                    kind = ActivityKind.Subagents(count = 3),
+                    kind = ActivityKind.Subagents(count = 3u),
                     sinceMs = 1_000L,
                     turnSinceMs = 1_000L,
                 ),
@@ -153,21 +155,21 @@ class ChatComposerTest {
             phase = PhaseView.Working,
             draft = "",
             liveSubagents = GroupState(
-                agents = 3,
-                running = 2,
-                needsYou = 1,
-                idle = 0,
-                finished = 0,
-                ended = 0,
-                failed = 0,
-                unknown = 0,
-                summary = sh.amux.values.SubagentGroupSummary(
-                    total = 3,
+                agents = 3u,
+                running = 2u,
+                needsYou = 1u,
+                idle = 0u,
+                finished = 0u,
+                ended = 0u,
+                failed = 0u,
+                unknown = 0u,
+                summary = sh.amux.uiview.SubagentGroupSummary(
+                    total = 3u,
                     parts = listOf(
-                        sh.amux.values.StandingCount(sh.amux.values.AgentStanding.Running, 2),
-                        sh.amux.values.StandingCount(sh.amux.values.AgentStanding.NeedsYou, 1),
+                        sh.amux.uiview.StandingCount(sh.amux.uiview.AgentStanding.RUNNING, 2u),
+                        sh.amux.uiview.StandingCount(sh.amux.uiview.AgentStanding.NEEDS_YOU, 1u),
                     ),
-                    standing = sh.amux.values.AgentStanding.NeedsYou,
+                    standing = sh.amux.uiview.AgentStanding.NEEDS_YOU,
                 ),
             ),
         )
@@ -240,10 +242,10 @@ class ChatComposerTest {
     @Test
     fun waitingModeDisablesSendAndShowsKeptDraftPlaceholder() {
         val state = ChatComposerState(
-            composer = ComposerView(mode = Composer.Waiting(Waiting.Detached)),
+            composer = ComposerView(mode = Composer.Waiting(Waiting.DETACHED)),
             draft = "",
             host = "desk",
-            reach = Reach.Offline(Offline.Plain),
+            reach = Reach.Offline(Offline.PLAIN),
             canSend = true,
         )
 
@@ -292,26 +294,26 @@ class ChatComposerTest {
     fun queuedUnderwayAndRefusedPromptsDispatchActions() {
         val sentNow = mutableListOf<QueuedRow>()
         val withdrawn = mutableListOf<QueuedRow>()
-        val resent = mutableListOf<List<Int>>()
-        val discarded = mutableListOf<List<Int>>()
-        val dismissedRefused = mutableListOf<List<Int>>()
+        val resent = mutableListOf<ByteKey>()
+        val discarded = mutableListOf<ByteKey>()
+        val dismissedRefused = mutableListOf<ByteKey>()
 
         val queuedRow = QueuedRow(
-            inputId = listOf(1),
+            inputId = ByteKey.of(1),
             text = listOf(Segment.Text("Check lint too")),
             steered = true,
             canWithdraw = true,
             canSendNow = true,
         )
         val underwayRow = SentPrompt(
-            inputId = listOf(2),
+            inputId = ByteKey.of(2),
             text = listOf(ProsePart.Text(plainMarkdown("Uncertain message"))),
-            lands = Lands.Queue,
+            lands = Lands.QUEUE,
             underway = Underway.MayNotHaveArrived,
         )
         val refusedRow = RefusedPrompt(
-            inputId = listOf(3),
-            reason = Refusal(reason = RefusalReason.HostUnreachable, detail = null),
+            inputId = ByteKey.of(3),
+            reason = Refusal(reason = RefusalReason.HOST_UNREACHABLE, detail = null),
         )
 
         val state = ChatComposerState(
@@ -346,9 +348,9 @@ class ChatComposerTest {
 
         assertEquals(listOf(queuedRow), sentNow)
         assertEquals(listOf(queuedRow), withdrawn)
-        assertEquals(listOf(listOf(2)), resent)
-        assertEquals(listOf(listOf(2)), discarded)
-        assertEquals(listOf(listOf(3)), dismissedRefused)
+        assertEquals(listOf(ByteKey.of(2)), resent)
+        assertEquals(listOf(ByteKey.of(2)), discarded)
+        assertEquals(listOf(ByteKey.of(3)), dismissedRefused)
     }
 
     @Test
@@ -396,21 +398,21 @@ class ChatComposerTest {
         val removed = mutableListOf<Int>()
         val attached = mutableListOf<AttachChoice>()
 
-        val blob = BlobRef(hash = listOf(4, 5), name = "screenshot.png", mime = "image/png", size = 512_000L)
+        val blob = BlobRef(hash = ByteKey.of(4, 5), name = "screenshot.png", mime = "image/png", size = 512_000uL)
         val state = ChatComposerState(
             composer = ComposerView(mode = Composer.Send),
             host = "studio",
             provider = "Claude",
-            signIn = SignInView(state = SignInState.SignedOut, account = "ada@example.com", message = "Session expired.", providerName = "Claude", hint = "Run claude and sign in with /login."),
+            signIn = SignInView(state = SignInState.SIGNED_OUT, account = "ada@example.com", message = "Session expired.", providerName = "Claude", hint = "Run claude and sign in with /login."),
             attachments = listOf(ComposerAttachmentUi(id = "att-1", view = AttachmentView.Image(blob))),
             controls = ControlsSummary(model = "Sonnet 4.6", effort = "high"),
             tasks = TasksView(
-                done = 1,
-                total = 2,
+                done = 1u,
+                total = 2u,
                 current = "Split the lexer",
                 entries = listOf(
-                    TaskLine("Read the parser", TaskMark.Done),
-                    TaskLine("Split the lexer", TaskMark.Current),
+                    TaskLine("Read the parser", TaskMark.DONE),
+                    TaskLine("Split the lexer", TaskMark.CURRENT),
                 ),
             ),
             backgroundJobs = 2,

@@ -48,7 +48,7 @@ FORBIDDEN_CLASS_PATTERNS: tuple[str, ...] = (
 # rather than passes.
 REQUIRED_CLASSES: tuple[str, ...] = (
     "sh.amux.android.MainActivity",
-    "sh.amux.core.runtime.NativeBridge",
+    "sh.amux.bridge.UniffiLib",
 )
 
 FORBIDDEN_NATIVE_SYMBOL_PATTERNS: tuple[str, ...] = (

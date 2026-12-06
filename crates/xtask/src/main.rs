@@ -21,6 +21,38 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 }
 
+/// Wire structs exported directly as UniFFI records across the phone bridge.
+/// (`BlobRef` and `Git` use custom UniFFI projections in `wire/src/uniffi_bridge.rs`.)
+const UNIFFI_RECORDS: &[&str] = &[
+    "amux.v1.AgentSettings",
+    "amux.v1.Catalogue",
+    "amux.v1.ChangeTotals",
+    "amux.v1.Checkout",
+    "amux.v1.OfferedCommand",
+    "amux.v1.OfferedMode",
+    "amux.v1.OfferedModel",
+    "amux.v1.OfferedPermission",
+    "amux.v1.OfferedSkill",
+    "amux.v1.PageComment",
+    "amux.v1.PageElement",
+    "amux.v1.PageReview",
+];
+
+/// Wire prost enums exported directly as UniFFI enums across the phone bridge.
+const UNIFFI_ENUMS: &[&str] = &[
+    "amux.v1.BackgroundKind",
+    "amux.v1.BoundaryKind",
+    "amux.v1.EnvelopeKind",
+    "amux.v1.Filing",
+    "amux.v1.Kind",
+    "amux.v1.Platform",
+    "amux.v1.ReviewStatus",
+    "amux.v1.RouteKind",
+    "amux.v1.SendState",
+    "amux.v1.SignInState",
+    "amux.v1.UsageState",
+];
+
 /// Wire types a view value holds.
 const VIEW_VALUES: &[&str] = &[
     "amux.v1.BackgroundKind",
@@ -167,10 +199,13 @@ fn codegen(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     // schemas behind the `schema` feature, so the Swift mirrors are generated
     // from these definitions without compiling schemars for every wire user.
     for path in VIEW_VALUES {
-        config.type_attribute(
-            path,
-            "#[derive(serde::Serialize, serde::Deserialize)]\n#[cfg_attr(feature = \"schema\", derive(schemars::JsonSchema))]",
-        );
+        config.type_attribute(path, "#[derive(serde::Serialize, serde::Deserialize)]");
+    }
+    for path in UNIFFI_RECORDS {
+        config.type_attribute(path, "#[derive(uniffi::Record)]");
+    }
+    for path in UNIFFI_ENUMS {
+        config.type_attribute(path, "#[derive(uniffi::Enum)]");
     }
     // A notice is rare and a snapshot is moved through every step, so the
     // notice's room is taken only when there is one.

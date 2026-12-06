@@ -44,27 +44,28 @@ import androidx.compose.ui.unit.dp
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
 import sh.amux.design.thumbTarget
-import sh.amux.values.AttachmentView
-import sh.amux.values.BlobRef
-import sh.amux.values.Row
+import sh.amux.uiview.AttachmentView
+import sh.amux.wire.BlobRef
+import sh.amux.wire.ByteKey
+import sh.amux.uiview.Row
 import sh.amux.words.ChatWords
 
 @Composable
 internal fun MessageAttachmentView(
     view: AttachmentView,
     imageBytes: (BlobRef) -> ByteArray?,
-    onOpenImage: (List<Int>, String) -> Unit,
+    onOpenImage: (ByteKey, String) -> Unit,
     onOpenAttachment: (AttachmentView) -> Unit,
 ) {
     when (view) {
         is AttachmentView.Image -> {
-            if (view.value.size <= RowGridMetrics.THUMBNAIL_SIZE_LIMIT) {
+            if (view.v1.size <= RowGridMetrics.THUMBNAIL_SIZE_LIMIT.toULong()) {
                 ImageThumbnailCard(
-                    blob = view.value,
-                    label = view.value.name,
+                    blob = view.v1,
+                    label = view.v1.name,
                     imageBytes = imageBytes,
                     named = true,
-                    onOpen = { onOpenImage(view.value.hash, view.value.name) },
+                    onOpen = { onOpenImage(view.v1.hash, view.v1.name) },
                 )
             } else {
                 AttachmentChip(
@@ -107,7 +108,7 @@ fun AttachmentChip(
     val bitmap = rememberDecodedImage(
         bytes = thumbnailBytes,
         maxPx = rememberPx(24.dp),
-        key = (view as? AttachmentView.Image)?.value?.hash,
+        key = (view as? AttachmentView.Image)?.v1?.hash,
         crop = true,
     ).bitmapOrNull
     val openDescription = stringResource(R.string.chat_row_attachment_open_named, chipLabel)

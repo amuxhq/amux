@@ -15,6 +15,7 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 
+mod bridge_bench;
 mod proxy;
 mod screen;
 mod served;
@@ -52,6 +53,15 @@ enum Command {
         #[arg(long, default_value = "target/bench/wire.json")]
         out: PathBuf,
     },
+    /// Stateless FFI bridge micro-benchmarks: JSON round-trip vs direct Rust
+    /// for per-keystroke requests (`AskReduce`, `CommandMatches`,
+    /// `FormProblems`, `HighlightBlock`) and delta payloads.
+    Bridge {
+        #[arg(long, default_value_t = 5)]
+        runs: usize,
+        #[arg(long, default_value = "target/bench/bridge.json")]
+        out: PathBuf,
+    },
     /// Print a benchmark's file as its table.
     Table { file: PathBuf },
 }
@@ -79,6 +89,9 @@ fn run(command: Command) -> anyhow::Result<()> {
         }),
         Command::Wire { runs, out } => bench("wire", runs, &out, |recorder| {
             Box::pin(wire_bench::run(recorder))
+        }),
+        Command::Bridge { runs, out } => bench("bridge", runs, &out, |recorder| {
+            Box::pin(bridge_bench::run(recorder))
         }),
     }
 }

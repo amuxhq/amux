@@ -17,7 +17,7 @@ import java.util.concurrent.Executors
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import sh.amux.values.Found
+import sh.amux.appvalues.Found
 
 /** Local-network discovery seam for [RuntimeCoordinator]. */
 interface DiscoverySource {

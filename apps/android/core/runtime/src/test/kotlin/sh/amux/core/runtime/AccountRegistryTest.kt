@@ -11,16 +11,16 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import sh.amux.values.AccountBinding
-import sh.amux.values.AccountView
-import sh.amux.values.HostGroup
-import sh.amux.values.HostView
-import sh.amux.values.ProfileView
-import sh.amux.values.Reach
-import sh.amux.values.RelayLink
-import sh.amux.values.RouteKind
-import sh.amux.values.SignInOfferOutcome
-import sh.amux.values.SignInOfferView
+import sh.amux.appvalues.AccountBinding
+import sh.amux.appvalues.AccountView
+import sh.amux.uiview.HostGroup
+import sh.amux.appvalues.HostView
+import sh.amux.appvalues.ProfileView
+import sh.amux.uiview.Reach
+import sh.amux.appvalues.RelayLink
+import sh.amux.wire.RouteKind
+import sh.amux.appvalues.SignInOfferOutcome
+import sh.amux.appvalues.SignInOfferView
 
 class AccountRegistryTest {
     // Writes land before the next line, so a reload reads them.
@@ -36,7 +36,7 @@ class AccountRegistryTest {
         subject: String = "",
         email: String = "",
         name: String = "",
-        binding: AccountBinding = if (subject.isEmpty()) AccountBinding.Unbound else AccountBinding.SignedIn,
+        binding: AccountBinding = if (subject.isEmpty()) AccountBinding.UNBOUND else AccountBinding.SIGNED_IN,
         pro: Boolean? = null,
     ): ProfileView = ProfileView(
         id = id,
@@ -47,7 +47,7 @@ class AccountRegistryTest {
             email = email,
             name = name,
             picture = "",
-            relay = RelayLink.Connected,
+            relay = RelayLink.CONNECTED,
             pro = pro,
         ),
     )
@@ -66,7 +66,7 @@ class AccountRegistryTest {
                 subject = "grace",
                 email = "grace@example.com",
                 name = "Grace",
-                binding = AccountBinding.SignedOut,
+                binding = AccountBinding.SIGNED_OUT,
             )
 
             // Starts on unbound profile.
@@ -172,13 +172,13 @@ class AccountRegistryTest {
         val deskId = HostId(UUID.fromString("12345678-1234-1234-1234-123456789abc"))
         val host = HostView(
             hostId = deskId.bytes,
-            link = 0L,
+            link = 0uL,
             name = "desk",
             local = false,
             trusted = true,
             candidate = false,
-            reach = Reach.Online(RouteKind.Direct),
-            group = HostGroup.Direct,
+            reach = Reach.Online(RouteKind.DIRECT),
+            group = HostGroup.DIRECT,
             addrs = emptyList(),
             relayOnly = false,
             pairingOpen = false,
@@ -189,11 +189,11 @@ class AccountRegistryTest {
         val hostsState = HostsState(
             hosts = listOf(host),
             account = AccountView(
-                binding = AccountBinding.SignedIn,
+                binding = AccountBinding.SIGNED_IN,
                 email = "ada@example.com",
                 name = "Ada",
                 picture = "",
-                relay = RelayLink.Connected,
+                relay = RelayLink.CONNECTED,
             ),
         )
         offers.paired(deskId)

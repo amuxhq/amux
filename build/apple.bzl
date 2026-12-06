@@ -383,6 +383,57 @@ _header_module = rule(
 def header_module(name, **kwargs):
     _header_module(name = name, exec_compatible_with = MACOS_EXEC, **kwargs)
 
+def _c_headers_impl(ctx: AnalysisContext) -> list[Provider]:
+    include = ctx.attrs.include_dir[DefaultInfo].default_outputs[0]
+    return [
+        DefaultInfo(default_outputs = [include]),
+        _merge([], {"include_dirs": [include]}),
+    ]
+
+_c_headers = rule(
+    impl = _c_headers_impl,
+    attrs = {
+        "include_dir": attrs.dep(),
+    } | _PLATFORM_ATTRS,
+)
+
+def c_headers(name, **kwargs):
+    """A header-only Clang module directory (headers + module.modulemap) with no linked archive."""
+    _c_headers(name = name, exec_compatible_with = MACOS_EXEC, **kwargs)
+
+def _rust_archive_impl(ctx: AnalysisContext) -> list[Provider]:
+    archive = ctx.attrs.archive[DefaultInfo].default_outputs[0]
+    link = unpack_link_args(get_link_args_for_strategy(
+        ctx.actions,
+        ctx.label,
+        ctx.attrs._cxx_toolchain[CxxToolchainInfo].linker_info,
+        [ctx.attrs.library[MergedLinkInfo]],
+        LinkStrategy("static_pic"),
+        False,
+        None,
+    ))
+    return [
+        DefaultInfo(default_outputs = [archive]),
+        _merge([], {
+            "force_load": [archive] if ctx.attrs.force_load else [],
+            "link_args": {str(ctx.label.raw_target()): link},
+        }),
+    ]
+
+_rust_archive = rule(
+    impl = _rust_archive_impl,
+    attrs = {
+        "library": attrs.configured_dep(providers = [MergedLinkInfo]),
+        "archive": attrs.configured_dep(),
+        "force_load": attrs.bool(default = False),
+        "_cxx_toolchain": toolchains_common.cxx(),
+    } | _PLATFORM_ATTRS,
+)
+
+def rust_archive(name, **kwargs):
+    """A Rust staticlib and its transitive C link args, without headers (paired with c_headers)."""
+    _rust_archive(name = name, exec_compatible_with = MACOS_EXEC, **kwargs)
+
 def _team_values():
     return {"AppIdentifierPrefix": _TEAM + ".", "TeamIdentifierPrefix": _TEAM + "."}
 

@@ -77,16 +77,33 @@ final class ReviewDrag: XCTestCase {
         ReviewRow(
             key: "f/\(path)",
             of: .file(ReviewFileHead(
-                path: path, status: .modified, added: 3, removed: 0, binary: false, language: "rust", flags: [],
-                folded: false, changedSinceLast: false, inChange: true, comments: 0, outline: [], oldPath: nil)))
+                path: path,
+                oldPath: nil,
+                status: .modified,
+                added: 3,
+                removed: 0,
+                binary: false,
+                language: "rust",
+                flags: [],
+                folded: false,
+                changedSinceLast: false,
+                inChange: true,
+                comments: 0,
+                outline: [])))
     }
 
     private static func line(_ path: String, _ number: UInt32) -> ReviewRow {
         ReviewRow(
             key: "l/\(path)/\(number)",
             of: .line(ReviewCodeLine(
-                path: path, kind: .added, text: "let x = \(number);", runs: [], commented: false, extra: false,
-                newLine: number, oldLine: nil)))
+                path: path,
+                kind: .added,
+                oldLine: nil,
+                newLine: number,
+                text: "let x = \(number);",
+                runs: [],
+                commented: false,
+                extra: false)))
     }
 
     private static func comment() -> ReviewRow {

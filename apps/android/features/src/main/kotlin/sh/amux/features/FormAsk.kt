@@ -54,16 +54,16 @@ import androidx.compose.ui.text.input.KeyboardType
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
 import sh.amux.design.thumbTarget
-import sh.amux.values.AskBody
-import sh.amux.values.AskCard
-import sh.amux.values.AskDraft
-import sh.amux.values.AskEvent
-import sh.amux.values.AskMode
-import sh.amux.values.AskViewState
-import sh.amux.values.FieldProblem
-import sh.amux.values.FormField
-import sh.amux.values.FormFieldKind
-import sh.amux.values.FormValue
+import sh.amux.uiview.AskBody
+import sh.amux.uiview.AskCard
+import sh.amux.uiview.AskDraft
+import sh.amux.uiview.AskEvent
+import sh.amux.uiview.AskMode
+import sh.amux.uiview.AskViewState
+import sh.amux.uiview.FieldProblem
+import sh.amux.uiview.FormField
+import sh.amux.uiview.FormFieldKind
+import sh.amux.uiview.FormValue
 import sh.amux.words.ChatWords
 
 @Composable
@@ -75,7 +75,7 @@ internal fun FormAskSection(
     dispatch: (AskEvent) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    if (view.mode == AskMode.DenyNote && view.denyNote != null) {
+    if (view.mode == AskMode.DENY_NOTE && view.denyNote != null) {
         NoteStepSection(
             card = card,
             denyView = view.denyNote!!,
@@ -103,13 +103,13 @@ internal fun FormAskSection(
             }
             form.fields.forEachIndexed { index, field ->
                 val currentValue = draft.formValues.getOrElse(index) { field.initial }
-                val shownProblem = shownByField[index]?.problem
+                val shownProblem = shownByField[index.toUInt()]?.problem
                 FormFieldControl(
                     field = field,
                     value = currentValue,
                     problem = shownProblem,
                     onValueChange = { updated ->
-                        dispatch(AskEvent.SetFormValue(field = index, value = updated))
+                        dispatch(AskEvent.SetFormValue(field = index.toUInt(), value = updated))
                     },
                 )
             }
@@ -134,11 +134,11 @@ internal fun FormAskSection(
             secondary = declineIndex?.let { idx ->
                 {
                     AmuxActionButton(
-                        label = ChatWords.choice(card.choices[idx]),
+                        label = ChatWords.choice(card.choices[idx.toInt()]),
                         kind = ActionButtonKind.Outline,
                         fillWidth = true,
                         onClick = { dispatch(AskEvent.Choose(idx)) },
-                        modifier = Modifier.testTag(AskReviewTags.askChoice(idx)),
+                        modifier = Modifier.testTag(AskReviewTags.askChoice(idx.toInt())),
                     )
                 }
             },
@@ -179,7 +179,7 @@ private fun FormFieldControl(
                         color = colors.inkFaint,
                     )
                 }
-                val text = (value as? FormValue.Text)?.value.orEmpty()
+                val text = (value as? FormValue.Text)?.v1.orEmpty()
                 AmuxField(
                     value = text,
                     onValueChange = { onValueChange(FormValue.Text(it)) },
@@ -199,7 +199,7 @@ private fun FormFieldControl(
                 )
             }
             FormFieldKind.Toggle -> {
-                val checked = (value as? FormValue.Toggle)?.value ?: false
+                val checked = (value as? FormValue.Toggle)?.v1 ?: false
                 AmuxSwitchRow(
                     checked = checked,
                     onCheckedChange = { onValueChange(FormValue.Toggle(it)) },
@@ -232,8 +232,8 @@ private fun FormFieldControl(
             }
             is FormFieldKind.Choice -> {
                 var expanded by remember(field.name) { mutableStateOf(false) }
-                val chosenIndex = (value as? FormValue.Choice)?.value
-                val chosenLabel = chosenIndex?.let { kind.options.getOrNull(it) }
+                val chosenIndex = (value as? FormValue.Choice)?.v1
+                val chosenLabel = chosenIndex?.let { kind.options.getOrNull(it.toInt()) }
                     ?: stringResource(R.string.ask_form_choose)
 
                 Text(
@@ -271,7 +271,7 @@ private fun FormFieldControl(
                                 contentDescription = fieldLabel
                                 stateDescription = chosenLabel
                                 // Unchosen reads empty, not the prompt to choose.
-                                reportedValue = chosenIndex?.let { kind.options.getOrNull(it) }.orEmpty()
+                                reportedValue = chosenIndex?.let { kind.options.getOrNull(it.toInt()) }.orEmpty()
                             }
                             .padding(horizontal = Space.l, vertical = Space.s)
                             .testTag(AskReviewTags.askField(field.name)),
@@ -306,7 +306,7 @@ private fun FormFieldControl(
                                 },
                                 onClick = {
                                     expanded = false
-                                    onValueChange(FormValue.Choice(optionIndex))
+                                    onValueChange(FormValue.Choice(optionIndex.toUInt()))
                                 },
                                 contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
                                 modifier = Modifier.testTag(AskReviewTags.askFieldChoice(field.name, optionIndex)),
@@ -316,7 +316,7 @@ private fun FormFieldControl(
                 }
             }
             is FormFieldKind.Many -> {
-                val picked = (value as? FormValue.Many)?.value.orEmpty().toSet()
+                val picked = (value as? FormValue.Many)?.v1.orEmpty().toSet()
                 Text(
                     text = fieldLabel,
                     style = AmuxTheme.typography.detail,
@@ -336,14 +336,14 @@ private fun FormFieldControl(
                         // clients report them; each checkbox speaks its own.
                         .semantics {
                             reportedValue = kind.options
-                                .filterIndexed { optionIndex, _ -> optionIndex in picked }
+                                .filterIndexed { optionIndex, _ -> optionIndex.toUInt() in picked }
                                 .joinToString("\n")
                         }
                         .testTag(AskReviewTags.askField(field.name)),
                     verticalArrangement = Arrangement.spacedBy(Space.xs),
                 ) {
                     kind.options.forEachIndexed { optionIndex, option ->
-                        val isChecked = optionIndex in picked
+                        val isChecked = optionIndex.toUInt() in picked
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -351,7 +351,8 @@ private fun FormFieldControl(
                                 // The row is the one control, so TalkBack
                                 // reads the option and its state as one stop.
                                 .toggleable(value = isChecked, role = Role.Checkbox) { checked ->
-                                    val next = if (checked) picked + optionIndex else picked - optionIndex
+                                    val optU = optionIndex.toUInt()
+                                    val next = if (checked) picked + optU else picked - optU
                                     onValueChange(FormValue.Many(next.sorted()))
                                 }
                                 .heightIn(min = ThumbTarget.MinSize)

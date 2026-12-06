@@ -5,8 +5,6 @@
 //! client and in a notification extension with no protobuf in it, whose
 //! mirror is generated from this definition.
 
-#[cfg(feature = "schema")]
-use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::{ExitCause, IncarnationEnd, Notice, ask_notice, blocked_notice, notice};
@@ -77,7 +75,6 @@ impl IncarnationEnd {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub enum Said {
     /// The head ask.
     Ask {
@@ -102,7 +99,6 @@ pub enum Said {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub enum Wants {
     Run {
         command: String,

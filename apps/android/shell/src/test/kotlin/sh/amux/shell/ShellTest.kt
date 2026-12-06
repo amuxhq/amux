@@ -1,5 +1,7 @@
 package sh.amux.shell
 
+import sh.amux.wire.ByteKey
+
 import androidx.compose.runtime.Recomposer
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
@@ -76,82 +78,82 @@ import sh.amux.features.PaywallTags
 import sh.amux.features.ReportTags
 import sh.amux.features.SettingsTags
 import sh.amux.features.TestTags
-import sh.amux.values.Offline
-import sh.amux.values.AccountBinding
-import sh.amux.values.AccountView
-import sh.amux.values.ActOutcome
-import sh.amux.values.AgentAct
-import sh.amux.values.AgentKey
-import sh.amux.values.AgentNameProblem
-import sh.amux.values.AskBody
-import sh.amux.values.AskCard
-import sh.amux.values.AskMoved
-import sh.amux.values.Attention
-import sh.amux.values.BlobRef
-import sh.amux.values.Catalogue
-import sh.amux.values.ChangeTotals
-import sh.amux.values.Changeability
-import sh.amux.values.ChatAgents
-import sh.amux.values.ChatDelta
-import sh.amux.values.ChatFrame
-import sh.amux.values.Choice
-import sh.amux.values.ChoiceOutcome
-import sh.amux.values.CommandMatch
-import sh.amux.values.CommandView
-import sh.amux.values.Comparison
-import sh.amux.values.Composer
-import sh.amux.values.ComposerView
-import sh.amux.values.Connection
-import sh.amux.values.ControlsSummary
-import sh.amux.values.Directories
-import sh.amux.values.Directory
-import sh.amux.values.Draft
-import sh.amux.values.DraftAttachment
-import sh.amux.values.Filing
-import sh.amux.values.FleetCard
-import sh.amux.values.FleetRow
-import sh.amux.values.FleetSection
-import sh.amux.values.FleetView
-import sh.amux.values.FormField
-import sh.amux.values.FormProblem
-import sh.amux.values.FormValue
-import sh.amux.values.Git
-import sh.amux.values.HostGroup
-import sh.amux.values.HostView
-import sh.amux.values.Identity
-import sh.amux.values.InputState
-import sh.amux.values.KeysMoved
-import sh.amux.values.Kind
-import sh.amux.values.ModelChoice
-import sh.amux.values.NewAgent
-import sh.amux.values.NewAgentChoices
-import sh.amux.values.NewAgentPick
-import sh.amux.values.Overview
-import sh.amux.values.PageOutcome
-import sh.amux.values.PairedPeer
-import sh.amux.values.PhaseView
-import sh.amux.values.Placement
-import sh.amux.values.Platform
-import sh.amux.values.ProfileView
-import sh.amux.values.QuestionResponse
-import sh.amux.values.Reach
-import sh.amux.values.RelayLink
-import sh.amux.values.Roster
-import sh.amux.values.RouteKind
-import sh.amux.values.Row
-import sh.amux.values.RowKind
-import sh.amux.values.RowState
-import sh.amux.values.SecondLine
-import sh.amux.values.SectionKind
-import sh.amux.values.Segment
-import sh.amux.values.SendOutcome
-import sh.amux.values.SettingChange
-import sh.amux.values.SettingsView
-import sh.amux.values.SignInOfferOutcome
-import sh.amux.values.SignInOfferView
-import sh.amux.values.ReviewOutcome
+import sh.amux.uiview.Offline
+import sh.amux.appvalues.AccountBinding
+import sh.amux.appvalues.AccountView
+import sh.amux.appvalues.ActOutcome
+import sh.amux.appvalues.AgentAct
+import sh.amux.uistate.AgentKey
+import sh.amux.wire.AgentNameProblem
+import sh.amux.uiview.AskBody
+import sh.amux.uiview.AskCard
+import sh.amux.appvalues.AskMoved
+import sh.amux.uistate.Attention
+import sh.amux.wire.BlobRef
+import sh.amux.wire.Catalogue
+import sh.amux.wire.ChangeTotals
+import sh.amux.uiview.Changeability
+import sh.amux.uiview.ChatAgents
+import sh.amux.appvalues.ChatDelta
+import sh.amux.appvalues.ChatFrame
+import sh.amux.uiview.Choice
+import sh.amux.uiview.ChoiceOutcome
+import sh.amux.uiview.CommandMatch
+import sh.amux.uiview.CommandView
+import sh.amux.uiview.Comparison
+import sh.amux.uistate.Composer
+import sh.amux.uiview.ComposerView
+import sh.amux.uistate.Connection
+import sh.amux.uiview.ControlsSummary
+import sh.amux.appvalues.Directories
+import sh.amux.appvalues.Directory
+import sh.amux.appvalues.Draft
+import sh.amux.appvalues.DraftAttachment
+import sh.amux.wire.Filing
+import sh.amux.uiview.FleetCard
+import sh.amux.uiview.FleetRow
+import sh.amux.uiview.FleetSection
+import sh.amux.uiview.FleetView
+import sh.amux.uiview.FormField
+import sh.amux.uiview.FormProblem
+import sh.amux.uiview.FormValue
+import sh.amux.wire.Git
+import sh.amux.uiview.HostGroup
+import sh.amux.appvalues.HostView
+import sh.amux.appvalues.Identity
+import sh.amux.uistate.InputState
+import sh.amux.appvalues.KeysMoved
+import sh.amux.wire.Kind
+import sh.amux.uiview.ModelChoice
+import sh.amux.appvalues.NewAgent
+import sh.amux.uiview.NewAgentChoices
+import sh.amux.uiview.NewAgentPick
+import sh.amux.uiview.Overview
+import sh.amux.appvalues.PageOutcome
+import sh.amux.appvalues.PairedPeer
+import sh.amux.uistate.PhaseView
+import sh.amux.uiview.Placement
+import sh.amux.wire.Platform
+import sh.amux.appvalues.ProfileView
+import sh.amux.uiview.QuestionResponse
+import sh.amux.uiview.Reach
+import sh.amux.appvalues.RelayLink
+import sh.amux.appvalues.Roster
+import sh.amux.wire.RouteKind
+import sh.amux.uiview.Row
+import sh.amux.uiview.RowKind
+import sh.amux.uiview.RowState
+import sh.amux.uiview.SecondLine
+import sh.amux.uiview.SectionKind
+import sh.amux.uiview.Segment
+import sh.amux.appvalues.SendOutcome
+import sh.amux.uiview.SettingChange
+import sh.amux.uiview.SettingsView
+import sh.amux.appvalues.SignInOfferOutcome
+import sh.amux.appvalues.SignInOfferView
+import sh.amux.appvalues.ReviewOutcome
 import sh.amux.words.EMPTY_GROUP_STATE
-import sh.amux.values.ProsePart
+import sh.amux.uiview.ProsePart
 import sh.amux.testsupport.plainMarkdown
 import sh.amux.testsupport.FixtureProviders
 
@@ -169,7 +171,7 @@ class ShellTest {
         val router = Router()
         val accounts = AccountRegistry(makeStores = { StoreBundle(account = it, scope = shellScope) })
         val stores = StoreBundle(account = AccountId("signed-out"), scope = shellScope)
-        stores.fleet.show(FleetView(sections = emptyList(), needYou = 0, working = 0), hosts = emptyList())
+        stores.fleet.show(FleetView(sections = emptyList(), needYou = 0u, working = 0u), hosts = emptyList())
 
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
@@ -215,22 +217,22 @@ class ShellTest {
         val laptopId = HostId(UUID.fromString("44444444-4444-4444-4444-444444444444"))
         val laptop = HostView(
             hostId = laptopId.bytes,
-            link = 0L,
+            link = 0uL,
             name = "laptop",
             local = false,
             trusted = false,
             candidate = true,
-            reach = Reach.Online(RouteKind.Direct),
-            group = HostGroup.Local,
+            reach = Reach.Online(RouteKind.DIRECT),
+            group = HostGroup.LOCAL,
             addrs = listOf("192.168.1.4:4433"),
             relayOnly = false,
             pairingOpen = true,
             current = true,
             providers = emptyList(),
-            platform = Platform.Macos,
+            platform = Platform.MACOS,
         )
         stores.hosts.show(listOf(laptop))
-        stores.fleet.show(FleetView(sections = emptyList(), needYou = 0, working = 0), hosts = listOf(laptop))
+        stores.fleet.show(FleetView(sections = emptyList(), needYou = 0u, working = 0u), hosts = listOf(laptop))
 
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
@@ -279,19 +281,19 @@ class ShellTest {
         // Once local discovery finds that host (e.g. IPv6-only LAN), no account is needed.
         val discoveredHost = HostView(
             hostId = hostId.bytes,
-            link = 0L,
+            link = 0uL,
             name = "ipv6-desk",
             local = false,
             trusted = false,
             candidate = true,
-            reach = Reach.Online(RouteKind.Direct),
-            group = HostGroup.Local,
+            reach = Reach.Online(RouteKind.DIRECT),
+            group = HostGroup.LOCAL,
             addrs = listOf("[2001:db8::1]:4433"),
             relayOnly = false,
             pairingOpen = true,
             current = true,
             providers = emptyList(),
-            platform = Platform.Linux,
+            platform = Platform.LINUX,
         )
         val afterDiscovery = HostsMappers.toPairingSheetState(
             pairing = pairing,
@@ -308,7 +310,7 @@ class ShellTest {
     fun closingConfirmingPairingSheetAbandonsPendingPair() {
         val router = Router()
         val accounts = AccountRegistry(makeStores = { StoreBundle(account = it, scope = shellScope) })
-        val abandoned = java.util.concurrent.CopyOnWriteArrayList<sh.amux.values.PendingPair>()
+        val abandoned = java.util.concurrent.CopyOnWriteArrayList<sh.amux.appvalues.PendingPair>()
         val stores = StoreBundle(
             account = AccountId("signed-out"),
             scope = shellScope,
@@ -317,32 +319,32 @@ class ShellTest {
                 Result.success(Unit)
             },
         )
-        stores.fleet.show(FleetView(sections = emptyList(), needYou = 0, working = 0), hosts = emptyList())
+        stores.fleet.show(FleetView(sections = emptyList(), needYou = 0u, working = 0u), hosts = emptyList())
 
         val hostId = HostId(UUID.fromString("66666666-6666-6666-6666-666666666666"))
         val desk = HostView(
             hostId = hostId.bytes,
-            link = 0L,
+            link = 0uL,
             name = "desk",
             local = false,
             trusted = false,
             candidate = true,
-            reach = Reach.Online(RouteKind.Direct),
-            group = HostGroup.Local,
+            reach = Reach.Online(RouteKind.DIRECT),
+            group = HostGroup.LOCAL,
             addrs = listOf("192.168.1.9:4433"),
             relayOnly = false,
             pairingOpen = true,
             current = true,
             providers = emptyList(),
-            platform = Platform.Macos,
+            platform = Platform.MACOS,
         )
-        val pending = sh.amux.values.PendingPair(
-            token = listOf(1, 2, 3, 4),
+        val pending = sh.amux.appvalues.PendingPair(
+            token = ByteKey.of(1, 2, 3, 4),
             hostId = hostId.bytes,
             name = "desk",
             fingerprint = "abcd 1234",
             expiresAtMs = 999_999L,
-            via = RouteKind.Direct,
+            via = RouteKind.DIRECT,
         )
         stores.pairing.open(machine = desk)
         val attempt = stores.pairing.checking()
@@ -372,48 +374,48 @@ class ShellTest {
     @Test
     fun opensConversationSendsPromptAnswersAskOpensSheetsAndReviewsDiff() {
         val hostId = HostId(UUID.fromString("77777777-7777-7777-7777-777777777777"))
-        val agentKey = AgentKey(host = hostId.bytes, agent = List(16) { 9 })
+        val agentKey = AgentKey(host = hostId.bytes, agent = ByteKey(ByteArray(16) { 9 }))
         val desk = HostView(
             hostId = hostId.bytes,
-            link = 0L,
+            link = 0uL,
             name = "desk",
             local = false,
             trusted = true,
             candidate = false,
-            reach = Reach.Online(RouteKind.Direct),
-            group = HostGroup.Direct,
+            reach = Reach.Online(RouteKind.DIRECT),
+            group = HostGroup.DIRECT,
             addrs = listOf("192.168.1.9:4433"),
             relayOnly = false,
             pairingOpen = false,
             current = true,
             providers = emptyList(),
-            platform = Platform.Macos,
+            platform = Platform.MACOS,
         )
         val agentRow = FleetRow(
             card = FleetCard(
                 agent = agentKey,
                 name = "desk-work",
                 handle = "desk-work",
-                kind = Kind.Claude,
+                kind = Kind.CLAUDE,
                 provider = "claude",
                 providerName = "Claude",
-                attention = Attention.Idle,
+                attention = Attention.IDLE,
                 state = RowState.Idle,
                 cwd = "/Users/ada/source/amux",
                 phaseSinceMs = 1_000L,
                 host = "desk",
-                hostReach = Reach.Online(RouteKind.Direct),
-                children = 0,
-                familyAttention = Attention.Idle,
-                members = 1,
-                descendants = 0,
-                backgroundJobs = 0,
+                hostReach = Reach.Online(RouteKind.DIRECT),
+                children = 0u,
+                familyAttention = Attention.IDLE,
+                members = 1u,
+                descendants = 0u,
+                backgroundJobs = 0u,
                 closeHeld = false,
-                filing = Filing.Open,
+                filing = Filing.OPEN,
                 topLevel = true,
                 native = false,
             ),
-            depth = 0,
+            depth = 0u,
             expanded = false,
             secondLine = SecondLine.LastSaid("Ready for the next step."),
         )
@@ -433,14 +435,14 @@ class ShellTest {
             FleetView(
                 sections = listOf(
                     FleetSection(
-                        kind = SectionKind.Live,
-                        families = 1,
+                        kind = SectionKind.LIVE,
+                        families = 1u,
                         foldedByDefault = false,
                         rows = listOf(agentRow),
                     ),
                 ),
-                needYou = 0,
-                working = 0,
+                needYou = 0u,
+                working = 0u,
             ),
             hosts = listOf(desk),
         )
@@ -487,11 +489,11 @@ class ShellTest {
 
         // Deliver an AskCard via runtime event stream and answer it
         val ask = AskCard(
-            kind = Kind.Claude,
+            kind = Kind.CLAUDE,
             key = "ask-shell-1",
             itemKey = "item-1",
-            position = 1L,
-            count = 1L,
+            position = 1u,
+            count = 1u,
             body = AskBody.Command("cargo test", "", "Verify build", ""),
             choices = listOf(
                 Choice(ChoiceOutcome.AllowOnce, primary = true, takesNote = false, refuses = false),
@@ -500,7 +502,7 @@ class ShellTest {
             replyInstead = false,
             stopsTurn = true,
             defaultToNo = false,
-            state = sh.amux.values.CardState.Open,
+            state = sh.amux.uiview.CardState.Open,
         )
         composeRule.runOnIdle {
             stores.moved(
@@ -528,19 +530,19 @@ class ShellTest {
         val hostId = HostId(UUID.fromString(uuid))
         val desk = HostView(
             hostId = hostId.bytes,
-            link = 0L,
+            link = 0uL,
             name = "desk",
             local = false,
             trusted = true,
             candidate = false,
-            reach = Reach.Online(RouteKind.Direct),
-            group = HostGroup.Direct,
+            reach = Reach.Online(RouteKind.DIRECT),
+            group = HostGroup.DIRECT,
             addrs = listOf("192.168.1.9:4433"),
             relayOnly = false,
             pairingOpen = false,
             current = true,
             providers = listOf(FixtureProviders.claude(true), FixtureProviders.codex(true)),
-            platform = Platform.Macos,
+            platform = Platform.MACOS,
         )
         return hostId to desk
     }
@@ -550,26 +552,26 @@ class ShellTest {
             agent = agentKey,
             name = name,
             handle = name,
-            kind = Kind.Claude,
+            kind = Kind.CLAUDE,
             provider = "claude",
             providerName = "Claude",
-            attention = Attention.Idle,
+            attention = Attention.IDLE,
             state = RowState.Idle,
             cwd = "/Users/ada/source/amux",
             phaseSinceMs = 1_000L,
             host = "desk",
-            hostReach = Reach.Online(RouteKind.Direct),
-            children = 0,
-            familyAttention = Attention.Idle,
-            members = 1,
-            descendants = 0,
-            backgroundJobs = 0,
+            hostReach = Reach.Online(RouteKind.DIRECT),
+            children = 0u,
+            familyAttention = Attention.IDLE,
+            members = 1u,
+            descendants = 0u,
+            backgroundJobs = 0u,
             closeHeld = false,
-            filing = Filing.Open,
+            filing = Filing.OPEN,
             topLevel = true,
             native = false,
         ),
-        depth = 0,
+        depth = 0u,
         expanded = false,
         secondLine = SecondLine.LastSaid("Ready for the next step."),
     )
@@ -585,7 +587,7 @@ class ShellTest {
         val router = Router()
         val accounts = AccountRegistry(makeStores = { StoreBundle(account = it, scope = shellScope) })
         val (hostId, desk) = sampleDeskHost("88888888-8888-8888-8888-888888888888")
-        val agentKey = AgentKey(host = hostId.bytes, agent = List(16) { 8 })
+        val agentKey = AgentKey(host = hostId.bytes, agent = ByteKey(ByteArray(16) { 8 }))
         val agentRow = sampleFleetRow(agentKey, "desk-review")
 
         var nowMs = 1_000L
@@ -607,10 +609,10 @@ class ShellTest {
         stores.fleet.show(
             FleetView(
                 sections = listOf(
-                    FleetSection(kind = SectionKind.Live, families = 1, foldedByDefault = false, rows = listOf(agentRow)),
+                    FleetSection(kind = SectionKind.LIVE, families = 1u, foldedByDefault = false, rows = listOf(agentRow)),
                 ),
-                needYou = 0,
-                working = 0,
+                needYou = 0u,
+                working = 0u,
             ),
             hosts = listOf(desk),
         )
@@ -665,7 +667,7 @@ class ShellTest {
         val router = Router()
         val accounts = AccountRegistry(makeStores = { StoreBundle(account = it, scope = shellScope) })
         val (hostId, _) = sampleDeskHost("99999999-9999-9999-9999-999999999999")
-        val agentKey = AgentKey(host = hostId.bytes, agent = List(16) { 9 })
+        val agentKey = AgentKey(host = hostId.bytes, agent = ByteKey(ByteArray(16) { 9 }))
         var ready = false
         val fakeChat = FakeShellChat(agentKey)
         val stores = StoreBundle(
@@ -710,7 +712,7 @@ class ShellTest {
         val accounts = AccountRegistry(makeStores = { StoreBundle(account = it, scope = shellScope) })
         val (hostId, desk) = sampleDeskHost("bbbbbbbb-1111-2222-3333-444444444444")
         val rows = List(40) { index ->
-            sampleFleetRow(AgentKey(hostId.bytes, List(16) { index }), "agent-%02d".format(index))
+            sampleFleetRow(AgentKey(hostId.bytes, ByteKey(ByteArray(16) { index.toByte() })), "agent-%02d".format(index))
         }
         val fakeChat = FakeShellChat(rows[30].card.agent)
         val stores = StoreBundle(
@@ -722,9 +724,9 @@ class ShellTest {
         stores.hosts.show(listOf(desk))
         stores.fleet.show(
             FleetView(
-                sections = listOf(FleetSection(SectionKind.Live, rows.size, false, rows)),
-                needYou = 0,
-                working = 0,
+                sections = listOf(FleetSection(SectionKind.LIVE, rows.size.toUInt(), false, rows)),
+                needYou = 0u,
+                working = 0u,
             ),
             hosts = listOf(desk),
         )
@@ -754,8 +756,8 @@ class ShellTest {
         val router = Router()
         val accounts = AccountRegistry(makeStores = { StoreBundle(account = it, scope = shellScope) })
         val (hostId, desk) = sampleDeskHost("cccccccc-1111-2222-3333-444444444444")
-        val openKey = AgentKey(hostId.bytes, List(16) { 51 })
-        val otherKey = AgentKey(hostId.bytes, List(16) { 52 })
+        val openKey = AgentKey(hostId.bytes, ByteKey(ByteArray(16) { 51 }))
+        val otherKey = AgentKey(hostId.bytes, ByteKey(ByteArray(16) { 52 }))
         val openRow = sampleFleetRow(openKey, "open-agent")
         val otherRow = sampleFleetRow(otherKey, "other-agent")
         val stores = StoreBundle(
@@ -766,9 +768,9 @@ class ShellTest {
         )
         fun showFleet(open: FleetRow, other: FleetRow) = stores.fleet.show(
             FleetView(
-                sections = listOf(FleetSection(SectionKind.Live, 2, false, listOf(open, other))),
-                needYou = 0,
-                working = 0,
+                sections = listOf(FleetSection(SectionKind.LIVE, 2u, false, listOf(open, other))),
+                needYou = 0u,
+                working = 0u,
             ),
             hosts = listOf(desk),
         )
@@ -808,7 +810,7 @@ class ShellTest {
         val router = Router()
         val accounts = AccountRegistry(makeStores = { StoreBundle(account = it, scope = shellScope) })
         val (hostId, _) = sampleDeskHost("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
-        val agentKey = AgentKey(host = hostId.bytes, agent = List(16) { 10 })
+        val agentKey = AgentKey(host = hostId.bytes, agent = ByteKey(ByteArray(16) { 10 }))
         val fakeChat = FakeShellChat(agentKey)
         val stores = StoreBundle(
             account = AccountId("signed-out"),
@@ -830,17 +832,17 @@ class ShellTest {
         }
 
         val askOne = AskCard(
-            kind = Kind.Claude,
+            kind = Kind.CLAUDE,
             key = "ask-one",
             itemKey = "item-1",
-            position = 1L,
-            count = 1L,
+            position = 1u,
+            count = 1u,
             body = AskBody.Command("echo first", "", "First ask", ""),
             choices = listOf(Choice(ChoiceOutcome.AllowOnce, primary = true, takesNote = false, refuses = false)),
             replyInstead = false,
             stopsTurn = true,
             defaultToNo = false,
-            state = sh.amux.values.CardState.Open,
+            state = sh.amux.uiview.CardState.Open,
         )
         val askTwo = askOne.copy(
             key = "ask-two",
@@ -866,7 +868,7 @@ class ShellTest {
     @Test
     fun newAgentRouteCreatesAgentPopsAndOpensConversation() {
         val (hostId, desk) = sampleDeskHost("cccccccc-cccc-cccc-cccc-cccccccccccc")
-        val createdKey = AgentKey(host = hostId.bytes, agent = List(16) { 21 })
+        val createdKey = AgentKey(host = hostId.bytes, agent = ByteKey(ByteArray(16) { 21 }))
         val router = Router()
         val accounts = AccountRegistry(makeStores = { StoreBundle(account = it, scope = shellScope) })
         val createdRequests = mutableListOf<NewAgent>()
@@ -882,14 +884,14 @@ class ShellTest {
             FleetView(
                 sections = listOf(
                     FleetSection(
-                        kind = SectionKind.Live,
-                        families = 1,
+                        kind = SectionKind.LIVE,
+                        families = 1u,
                         foldedByDefault = false,
-                        rows = listOf(sampleFleetRow(AgentKey(hostId.bytes, List(16) { 3 }), "existing")),
+                        rows = listOf(sampleFleetRow(AgentKey(hostId.bytes, ByteKey(ByteArray(16) { 3 })), "existing")),
                     ),
                 ),
-                needYou = 0,
-                working = 0,
+                needYou = 0u,
+                working = 0u,
             ),
             hosts = listOf(desk),
         )
@@ -951,18 +953,18 @@ class ShellTest {
     fun hostPageShowsRosterFingerprintPairsAgainAndRevokes() {
         val (hostId, paired) = sampleDeskHost("dddddddd-dddd-dddd-dddd-dddddddddddd")
         // Unpaired from its side: the page then offers to pair again.
-        val desk = paired.copy(reach = Reach.Offline(Offline.Revoked))
+        val desk = paired.copy(reach = Reach.Offline(Offline.REVOKED))
         val router = Router()
         val accounts = AccountRegistry(makeStores = { StoreBundle(account = it, scope = shellScope) })
         val stores = StoreBundle(account = AccountId("signed-out"), scope = shellScope)
         stores.hosts.show(listOf(desk))
         stores.hosts.showRoster(
             Roster(
-                identity = Identity(List(16) { 1 }, "Pixel 9", "1111222233334444"),
+                identity = Identity(ByteKey(ByteArray(16) { 1 }), "Pixel 9", "1111222233334444"),
                 peers = listOf(PairedPeer(hostId.bytes, "desk", "abcdef1234567890")),
             ),
         )
-        stores.fleet.show(FleetView(emptyList(), 0, 0), hosts = listOf(desk))
+        stores.fleet.show(FleetView(emptyList(), 0u, 0u), hosts = listOf(desk))
         router.selectTab(Tab.Hosts)
         router.push(Route.Host(hostId))
 
@@ -999,11 +1001,11 @@ class ShellTest {
     @Test
     fun settledRouteUnsettlesAndOpensSettledAgents() {
         val (hostId, desk) = sampleDeskHost("eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee")
-        val settledKey = AgentKey(hostId.bytes, List(16) { 33 })
+        val settledKey = AgentKey(hostId.bytes, ByteKey(ByteArray(16) { 33 }))
         val settledRow = sampleFleetRow(settledKey, "old-migration").copy(
-            card = sampleFleetRow(settledKey, "old-migration").card.copy(filing = Filing.Closed),
+            card = sampleFleetRow(settledKey, "old-migration").card.copy(filing = Filing.CLOSED),
         )
-        val liveRow = sampleFleetRow(AgentKey(hostId.bytes, List(16) { 34 }), "active-job")
+        val liveRow = sampleFleetRow(AgentKey(hostId.bytes, ByteKey(ByteArray(16) { 34 })), "active-job")
         val acts = mutableListOf<Pair<AgentAct, AgentKey>>()
         val router = Router()
         val accounts = AccountRegistry(makeStores = { StoreBundle(account = it, scope = shellScope) })
@@ -1019,11 +1021,11 @@ class ShellTest {
         stores.fleet.show(
             FleetView(
                 sections = listOf(
-                    FleetSection(SectionKind.Live, 1, false, listOf(liveRow)),
-                    FleetSection(SectionKind.Closed, 1, true, listOf(settledRow)),
+                    FleetSection(SectionKind.LIVE, 1u, false, listOf(liveRow)),
+                    FleetSection(SectionKind.CLOSED, 1u, true, listOf(settledRow)),
                 ),
-                needYou = 0,
-                working = 0,
+                needYou = 0u,
+                working = 0u,
             ),
             hosts = listOf(desk),
         )
@@ -1061,21 +1063,21 @@ class ShellTest {
                     label = "Ada",
                     subject = "sub-ada",
                     account = AccountView(
-                        binding = AccountBinding.SignedIn,
+                        binding = AccountBinding.SIGNED_IN,
                         email = "ada@example.com",
                         name = "Ada",
                         picture = "",
                         pro = false,
-                        relay = RelayLink.Connected,
+                        relay = RelayLink.CONNECTED,
                     ),
                 ),
             ),
         )
         val stores = StoreBundle(account = AccountId("sub-ada"), scope = shellScope)
-        stores.fleet.show(FleetView(emptyList(), 0, 0), hosts = emptyList())
+        stores.fleet.show(FleetView(emptyList(), 0u, 0u), hosts = emptyList())
         stores.hosts.showRoster(
             Roster(
-                identity = Identity(List(16) { 1 }, "Pixel 9", "deadbeefcafebabe"),
+                identity = Identity(ByteKey(ByteArray(16) { 1 }), "Pixel 9", "deadbeefcafebabe"),
                 peers = emptyList(),
             ),
         )
@@ -1172,12 +1174,12 @@ class ShellTest {
                 Result.success(SignInOfferOutcome.Declined)
             },
         )
-        stores.fleet.show(FleetView(emptyList(), 0, 0), hosts = emptyList())
+        stores.fleet.show(FleetView(emptyList(), 0u, 0u), hosts = emptyList())
         stores.moved(
             FleetEvent.SignInOffers(
                 listOf(
                     SignInOfferView(
-                        hostId = List(16) { 5 },
+                        hostId = ByteKey(ByteArray(16) { 5 }),
                         hostName = "studio",
                         email = "ada@example.com",
                         accountName = "Ada",
@@ -1208,7 +1210,7 @@ class ShellTest {
                 FleetEvent.SignInOffers(
                     listOf(
                         SignInOfferView(
-                            hostId = List(16) { 6 },
+                            hostId = ByteKey(ByteArray(16) { 6 }),
                             hostName = "desk",
                             email = "grace@example.com",
                             accountName = "Grace",
@@ -1227,7 +1229,7 @@ class ShellTest {
         val router = Router()
         val accounts = AccountRegistry(makeStores = { StoreBundle(account = it, scope = shellScope) })
         val stores = StoreBundle(account = AccountId("signed-out"), scope = shellScope)
-        stores.fleet.show(FleetView(emptyList(), 0, 0), hosts = emptyList())
+        stores.fleet.show(FleetView(emptyList(), 0u, 0u), hosts = emptyList())
         val signIn = SignInStore(
             initialPhase = SignInStore.Phase.Mismatched(
                 wanted = SignedInAccount(AccountId("sub-1"), "ada@example.com"),
@@ -1265,12 +1267,12 @@ class ShellTest {
                     label = "Ada",
                     subject = "sub-ada",
                     account = AccountView(
-                        binding = AccountBinding.SignedIn,
+                        binding = AccountBinding.SIGNED_IN,
                         email = "ada@example.com",
                         name = "Ada",
                         picture = "",
                         pro = true,
-                        relay = RelayLink.Connected,
+                        relay = RelayLink.CONNECTED,
                     ),
                 ),
             ),
@@ -1317,12 +1319,12 @@ class ShellTest {
                     label = "Ada",
                     subject = "sub-out",
                     account = AccountView(
-                        binding = AccountBinding.SignedOut,
+                        binding = AccountBinding.SIGNED_OUT,
                         email = "ada@example.com",
                         name = "Ada",
                         picture = "",
                         pro = false,
-                        relay = RelayLink.Off,
+                        relay = RelayLink.OFF,
                     ),
                 ),
                 ProfileView(
@@ -1330,12 +1332,12 @@ class ShellTest {
                     label = "Grace",
                     subject = "sub-in",
                     account = AccountView(
-                        binding = AccountBinding.SignedIn,
+                        binding = AccountBinding.SIGNED_IN,
                         email = "grace@example.com",
                         name = "Grace",
                         picture = "",
                         pro = true,
-                        relay = RelayLink.Connected,
+                        relay = RelayLink.CONNECTED,
                     ),
                 ),
             ),
@@ -1399,7 +1401,7 @@ class ShellTest {
     }
 
     private class FakeShellChat(private val agent: AgentKey) : OpenChat {
-        override val id: Long = 42L
+        override val id: ULong = 42uL
         var closed: Boolean = false
         val sent = mutableListOf<Draft>()
         val answeredChoices = mutableListOf<Pair<String, Int>>()
@@ -1418,7 +1420,7 @@ class ShellTest {
         private val initialRows = listOf(
             Row(
                 id = "m1",
-                order = 1L,
+                order = 1uL,
                 atMs = 1_000L,
                 kind = RowKind.Prose(
                     text = listOf(ProsePart.Text(plainMarkdown("Ready for the next step."))),
@@ -1430,16 +1432,16 @@ class ShellTest {
             ),
         )
 
-        private val changes = ChangeTotals(files = 1, added = 1, removed = 1)
+        private val changes = ChangeTotals(files = 1u, added = 1u, removed = 1u)
         private val initialFrame = ChatFrame(
             agent = agent,
             name = "desk-work",
-            provider = FixtureProviders.of(Kind.Claude).first,
-            capabilities = FixtureProviders.of(Kind.Claude).second,
+            provider = FixtureProviders.of(Kind.CLAUDE).first,
+            capabilities = FixtureProviders.of(Kind.CLAUDE).second,
             phase = PhaseView.Idle,
             composer = ComposerView(mode = Composer.Send, activity = null),
             controls = ControlsSummary(effort = null, mode = null, model = "Opus 4.6", permission = null),
-            connection = Connection.Live,
+            connection = Connection.LIVE,
             caughtUp = true,
             hasOlder = false,
             arrivalsHeld = false,
@@ -1479,14 +1481,14 @@ class ShellTest {
             ask = AskMoved(card = null),
             frame = initialFrame,
             keys = KeysMoved.Reload(initialRows.map { it.id }),
-            overview = Overview(emptyList(), emptyList(), null, null, null),
+            overview = Overview(jobs = emptyList(), failedServers = emptyList(), changes = null, tasks = null, usageNearLimit = null),
             settings = initialSettings,
         )
         override fun follow(following: Boolean) {}
         override fun rowsFor(keys: List<String>): List<Row> = initialRows.filter { it.id in keys }
         override suspend fun send(draft: Draft): Result<SendOutcome> {
             sent += draft
-            return Result.success(SendOutcome(listOf(sent.size), InputState.Sent))
+            return Result.success(SendOutcome(ByteKey.of(sent.size), InputState.Sent))
         }
         override suspend fun answer(ask: String, choice: Int, note: String?): ActOutcome {
             answeredChoices += ask to choice
@@ -1497,21 +1499,21 @@ class ShellTest {
         override suspend fun answerForm(ask: String, values: List<FormValue>): ActOutcome = ActOutcome.Done
         override fun toggleRun(member: String) {}
         override fun toggleGroup(member: String) {}
-        override fun toggleTurn(turn: Long) {}
-        override suspend fun withdraw(inputId: List<Int>): ActOutcome = ActOutcome.Done
-        override fun draftOf(inputId: List<Int>): Draft? = null
-        override suspend fun sendNow(inputId: List<Int>): ActOutcome = ActOutcome.Done
-        override suspend fun resend(inputId: List<Int>): SendOutcome? = null
-        override fun discard(inputId: List<Int>) {}
+        override fun toggleTurn(turn: ULong) {}
+        override suspend fun withdraw(inputId: ByteKey): ActOutcome = ActOutcome.Done
+        override fun draftOf(inputId: ByteKey): Draft? = null
+        override suspend fun sendNow(inputId: ByteKey): ActOutcome = ActOutcome.Done
+        override suspend fun resend(inputId: ByteKey): SendOutcome? = null
+        override fun discard(inputId: ByteKey) {}
         override suspend fun interrupt(): ActOutcome = ActOutcome.Done
         override suspend fun stopJob(key: String): ActOutcome = ActOutcome.Done
         override suspend fun changeSetting(setting: SettingChange): ActOutcome = ActOutcome.Done
         override suspend fun resume(draft: Draft): ActOutcome = ActOutcome.Done
-        override suspend fun pageOlder(): PageOutcome = PageOutcome.Arrived(0)
+        override suspend fun pageOlder(): PageOutcome = PageOutcome.Arrived(0u)
         override suspend fun putBlob(data: ByteArray, name: String, mime: String): Result<BlobRef> =
-            Result.success(BlobRef(listOf(1), name, mime, data.size.toLong()))
-        override fun blob(hash: List<Int>): ByteArray? = null
+            Result.success(BlobRef(ByteKey.of(1), name, mime, data.size.toULong()))
+        override fun blob(hash: ByteKey): ByteArray? = null
         override suspend fun openOverview(comparison: Comparison): Result<Overview> =
-            Result.success(Overview(emptyList(), emptyList(), null, null, null))
+            Result.success(Overview(jobs = emptyList(), failedServers = emptyList(), changes = null, tasks = null, usageNearLimit = null))
     }
 }

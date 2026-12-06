@@ -39,21 +39,38 @@ final class ReviewPageChoice: XCTestCase {
 
     private func delta(review: ReviewPage) -> ChatDelta {
         ChatDelta(
-            chat: 1, rows: [], agents: nil, ask: nil, frame: nil, keptDraft: nil, keys: nil, overview: nil, review: review,
-            settings: nil)
+            chat: 1,
+            keys: nil,
+            rows: [],
+            frame: nil,
+            ask: nil,
+            overview: nil,
+            settings: nil,
+            agents: nil,
+            review: review,
+            keptDraft: nil)
     }
 
     private static let notOffered = ReviewPage(
-        banners: [.notOffered], rows: [], toFetch: [], opening: false, empty: nil, header: nil)
+        header: nil,
+        banners: [.notOffered],
+        rows: [],
+        empty: nil,
+        toFetch: [],
+        opening: false)
 
     /// A review read from the host, saying `banners` above it.
     private static func summarised(banners: [ReviewBanner]) -> ReviewPage {
         ReviewPage(
-            banners: banners, rows: [], toFetch: [], opening: false, empty: .nothing,
             header: ReviewHeader(
                 baseBranch: "main", baseCommit: "a41f2b7", snapshot: "5e1d0c9", view: .all,
                 comparedWith: "a41f2b7", comparedBase: "", views: [ReviewViewTab(view: .all, files: 0)], rounds: 0, files: 0,
-                added: 0, removed: 0, drafts: 0, sent: 0, discardDrafts: false, startOver: true))
+                added: 0, removed: 0, drafts: 0, sent: 0, discardDrafts: false, startOver: true),
+            banners: banners,
+            rows: [],
+            empty: .nothing,
+            toFetch: [],
+            opening: false)
     }
 }
 
@@ -62,8 +79,16 @@ final class ReviewPageChoice: XCTestCase {
 private final class Silent: ChatSource {
     func opening() -> ChatDelta {
         ChatDelta(
-            chat: 1, rows: [], agents: nil, ask: nil, frame: nil, keptDraft: nil, keys: .reload([]), overview: nil, review: nil,
-            settings: nil)
+            chat: 1,
+            keys: .reload([]),
+            rows: [],
+            frame: nil,
+            ask: nil,
+            overview: nil,
+            settings: nil,
+            agents: nil,
+            review: nil,
+            keptDraft: nil)
     }
     func follow(_ following: Bool) {}
     func rows(for keys: [String]) -> [Row] { [] }

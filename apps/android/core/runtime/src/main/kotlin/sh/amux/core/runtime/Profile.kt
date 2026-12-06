@@ -3,11 +3,29 @@ package sh.amux.core.runtime
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import kotlinx.coroutines.CancellationException
-import kotlinx.serialization.encodeToString
-import sh.amux.values.AgentKey
-import sh.amux.values.ProfileAct
-import sh.amux.values.ProfileRequest
-import sh.amux.values.ReportSent
+import sh.amux.bridge.AmuxProfile
+import sh.amux.appvalues.ActResult
+import sh.amux.appvalues.AgentAct
+import sh.amux.uistate.AgentKey
+import sh.amux.wire.ByteKey
+import sh.amux.wire.Catalogue
+import sh.amux.uistate.DeleteWarning
+import sh.amux.appvalues.Directories
+import sh.amux.uiview.FamilyHeader
+import sh.amux.uiview.FleetCard
+import sh.amux.appvalues.FleetDelta
+import sh.amux.uiview.FleetFilter
+import sh.amux.appvalues.NewAgent
+import sh.amux.appvalues.OnboardingAnswer
+import sh.amux.appvalues.OnboardingState
+import sh.amux.appvalues.PairRequest
+import sh.amux.appvalues.PairingWindowView
+import sh.amux.appvalues.PendingPair
+import sh.amux.appvalues.ReportSent
+import sh.amux.appvalues.Roster
+import sh.amux.uiview.SettleWarning
+import sh.amux.appvalues.SignInAnswer
+import sh.amux.appvalues.SignInOfferOutcome
 
 /**
  * One open profile's fleet and chats on [Runtime].
@@ -17,11 +35,11 @@ import sh.amux.values.ReportSent
  */
 class Profile internal constructor(
     val id: String,
-    private val handle: Long,
+    private val handle: AmuxProfile,
     val runtime: Runtime,
     private val loop: CoreLoop,
 ) : ReportSubmitting, AutoCloseable {
-    val fleetId: Long = NativeBridge.profileFleetId(handle)
+    val fleetId: ULong = handle.fleetId()
 
     private val lock = ReentrantLock()
     private var open = true
@@ -30,7 +48,8 @@ class Profile internal constructor(
         val wasOpen = lock.withLock {
             if (!open) return
             open = false
-            NativeBridge.profileClose(handle)
+            handle.shutdown()
+            handle.close()
             true
         }
         if (wasOpen) {
@@ -39,87 +58,142 @@ class Profile internal constructor(
         }
     }
 
-    private inline fun <T> withOpen(closed: T, body: (Long) -> T): T = lock.withLock {
+    private inline fun <T> withOpen(closed: T, body: (AmuxProfile) -> T): T = lock.withLock {
         if (open) body(handle) else closed
     }
 
-    // --- Requests ----------------------------------------------------------
+    // --- Synchronous requests ----------------------------------------------
 
-    /**
-     * Asks the profile or its fleet something it answers at once: the
-     * case's answer (`ProfileRequest` says each, `Unit` for most), or why
-     * there is none, as once the profile has closed.
-     */
-    inline fun <reified T> request(request: ProfileRequest): Result<T> =
-        Bridge.reply(AmuxJson.json.encodeToString(request), ::requestRaw)
+    fun fleetOpening(): Result<FleetDelta> = withOpen(Result.failure(RuntimeFailure(Bridge.STOPPED_REASON))) { live ->
+        try {
+            Result.success(live.fleetOpening())
+        } catch (e: BridgeException) {
+            Result.failure(RuntimeFailure(e.detail))
+        } catch (t: Throwable) {
+            Result.failure(RuntimeFailure(t.failureDescription))
+        }
+    }
 
-    /**
-     * Starts an act on the core thread and suspends until a later step hands
-     * over its answer, after what it moved in the fleet: the case's answer
-     * (`ProfileAct` says each), or why there is none.
-     */
-    suspend inline fun <reified T> act(act: ProfileAct): Result<T> =
-        actRaw(AmuxJson.json.encodeToString(act)).fold({ Bridge.decodeAnswer(it) }, { Result.failure(it) })
+    fun card(agent: AgentKey): FleetCard? =
+        withOpen(null) { it.card(agent = agent) }
 
-    @PublishedApi
-    internal fun requestRaw(json: String): String? =
-        withOpen(CoreLoop.STOPPED_ANSWER) { live -> NativeBridge.profileRequest(live, json) }
+    fun family(agent: AgentKey): FamilyHeader? =
+        withOpen(null) { it.family(agent = agent) }
 
-    @PublishedApi
-    internal suspend fun actRaw(json: String): Result<String> = ticketed { live -> NativeBridge.profileAct(live, json) }
+    fun settleWarning(agent: AgentKey): SettleWarning? =
+        withOpen(null) { it.settleWarning(agent = agent) }
 
-    /**
-     * Writes a person's report around the dump [upload] names and sends it
-     * to the profile's account. A call of its own, not a `ProfileAct`: the
-     * frame crosses as bytes, as an attachment's do.
-     */
+    fun toggleFamily(head: AgentKey) {
+        withOpen(Unit) { it.toggleFamily(head = head) }
+    }
+
+    fun filter(filter: FleetFilter) {
+        withOpen(Unit) { it.filter(filter = filter) }
+    }
+
+    fun setForeground(foreground: Boolean) {
+        withOpen(Unit) { it.setForeground(foreground = foreground) }
+    }
+
+    fun dialling(hosts: List<ByteKey>) {
+        withOpen(Unit) { it.dialling(hosts = hosts) }
+    }
+
+    fun watchOnboarding() {
+        withOpen(Unit) { it.watchOnboarding() }
+    }
+
+    // --- Asynchronous acts -------------------------------------------------
+
+    suspend fun dump(reason: String): Result<String> =
+        Bridge.expectText(ticketed { it.dump(reason = reason) })
+
+    suspend fun beginPair(request: PairRequest): Result<PendingPair> =
+        Bridge.expectPendingPair(ticketed { it.beginPair(request = request) })
+
+    suspend fun confirmPair(token: ByteKey): Result<Unit> =
+        Bridge.expectUnit(ticketed { it.confirmPair(token = token) })
+
+    suspend fun abandonPair(token: ByteKey): Result<Unit> =
+        Bridge.expectUnit(ticketed { it.abandonPair(token = token) })
+
+    suspend fun offerSignIn(hostId: ByteKey): Result<Unit> =
+        Bridge.expectUnit(ticketed { it.offerSignIn(hostId = hostId) })
+
+    suspend fun answerSignInOffer(answer: SignInAnswer): Result<SignInOfferOutcome> =
+        Bridge.expectSignInOfferOutcome(ticketed { it.answerSignInOffer(answer = answer) })
+
+    suspend fun answerOnboarding(answer: OnboardingAnswer): Result<OnboardingState> =
+        Bridge.expectOnboarding(ticketed { it.answerOnboarding(answer = answer) })
+
+    suspend fun openPairing(ttlSeconds: ULong): Result<PairingWindowView> =
+        Bridge.expectPairingWindow(ticketed { it.openPairing(ttlSeconds = ttlSeconds) })
+
+    suspend fun closePairing(): Result<Unit> =
+        Bridge.expectUnit(ticketed { it.closePairing() })
+
+    suspend fun unpair(hostId: ByteKey): Result<Unit> =
+        Bridge.expectUnit(ticketed { it.unpair(hostId = hostId) })
+
+    suspend fun roster(): Result<Roster> =
+        Bridge.expectRoster(ticketed { it.roster() })
+
+    suspend fun createAgent(agent: NewAgent): Result<AgentKey> =
+        Bridge.expectAgentKey(ticketed { it.createAgent(agent = agent) })
+
+    suspend fun directories(hostId: ByteKey, query: String, limit: UInt): Result<Directories> =
+        Bridge.expectDirectories(ticketed { it.directories(hostId = hostId, query = query, limit = limit) })
+
+    suspend fun pinFolder(hostId: ByteKey, path: String, pinned: Boolean): Result<Unit> =
+        Bridge.expectUnit(ticketed { it.pinFolder(hostId = hostId, path = path, pinned = pinned) })
+
+    suspend fun agentAct(agent: AgentKey, act: AgentAct): Result<Unit> =
+        Bridge.expectUnit(ticketed { it.agentAct(agent = agent, act = act) })
+
+    suspend fun deleteWarning(agent: AgentKey): Result<DeleteWarning?> =
+        Bridge.expectDeleteWarning(ticketed { it.deleteWarning(agent = agent) })
+
+    suspend fun hostCatalogue(hostId: ByteKey, provider: String): Result<Catalogue> =
+        Bridge.expectCatalogue(ticketed { it.hostCatalogue(hostId = hostId, provider = provider) })
+
     override suspend fun submitReport(upload: ReportUpload): Result<ReportSent> =
-        ticketed { live ->
-            NativeBridge.profileSubmitReport(live, upload.path, upload.header, upload.frame)
-        }.fold({ Bridge.decodeAnswer(it) }, { Result.failure(it) })
+        Bridge.expectReportSent(
+            ticketed { it.submitReport(dumpPath = upload.path, header = upload.header, frame = upload.frame) },
+        )
 
     // --- Chats -------------------------------------------------------------
 
-    /**
-     * Opens [agent]'s chat on the core thread without holding the caller's
-     * thread. A caller cancelled meanwhile has the chat closed.
-     */
     @Throws(RuntimeFailure::class)
     suspend fun openChat(agent: AgentKey): Chat {
-        val agentJson = AmuxJson.json.encodeToString(agent)
         return try {
             loop.runOnCore(dispose = Chat::close) {
-                // Opening a chat can take a while, and the main thread takes
-                // this lock on every fleet delta, so the open runs outside it.
-                // A profile closed meanwhile is safe to call: the native side
-                // refuses a closed handle, and closes a chat that opened as
-                // its profile closed.
-                val live = lock.withLock { if (open) handle else 0L }
-                if (live == 0L) {
-                    throw RuntimeFailure("the chat did not open")
+                val live = lock.withLock { if (open) handle else null }
+                    ?: throw RuntimeFailure("the chat did not open")
+                val chatHandle = try {
+                    live.openChat(agent = agent)
+                } catch (e: BridgeException) {
+                    throw RuntimeFailure(e.detail)
                 }
-                val chatHandle = NativeBridge.sessionOpen(live, agentJson)
-                if (chatHandle == 0L) {
-                    throw RuntimeFailure("the chat did not open")
-                }
-                Chat(handle = chatHandle, loop = loop)
+                val chat = Chat(handle = chatHandle, loop = loop)
+                chat.prefetchOpening()
+                chat
             }
         } catch (c: CancellationException) {
             throw c
         } catch (f: RuntimeFailure) {
             throw f
         } catch (t: Throwable) {
-            throw RuntimeFailure(t.message ?: "the chat did not open")
+            throw RuntimeFailure(t.failureDescription)
         }
     }
 
     // --- Internal act helpers ----------------------------------------------
 
-    private suspend fun ticketed(start: (Long) -> Long): Result<String> = try {
-        Result.success(loop.awaitAct { withOpen(0L, start) })
+    private suspend fun ticketed(start: (AmuxProfile) -> ULong): ActResult = try {
+        loop.awaitAct { withOpen(0UL, start) }
     } catch (c: CancellationException) {
         throw c
     } catch (t: Throwable) {
-        Result.failure(RuntimeFailure(t.failureDescription))
+        ActResult.Err(t.failureDescription)
     }
 }

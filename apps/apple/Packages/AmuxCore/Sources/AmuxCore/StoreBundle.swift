@@ -91,7 +91,7 @@ public final class StoreBundle {
         self.newAgent = NewAgentStore()
         self.offers = SignInOffers()
         hosts.dialling = { [weak self] connecting in
-            self?.profile?.request(.dialling(connecting.map(\.bytes)))
+            self?.profile?.dialling(connecting.map(\.bytes))
         }
         // Applied after the refresh that put the frame up, not inside it.
         fleet.presented = { [weak self] in
@@ -111,9 +111,9 @@ public final class StoreBundle {
         guard let profile else { return }
         // A profile opened afresh holds no machines as being dialled.
         if !hosts.connecting.isEmpty {
-            profile.request(.dialling(hosts.connecting.map(\.bytes)))
+            profile.dialling(hosts.connecting.map(\.bytes))
         }
-        guard case .success(let opening) = profile.request(.fleetOpening, as: FleetDelta.self)
+        guard case .success(let opening) = profile.fleetOpening()
         else { return }
         apply(opening)
     }
@@ -139,7 +139,7 @@ public final class StoreBundle {
                     self?.fleet.finishPresenting()
                 }
             }
-            held = FleetDelta(hosts: delta.hosts ?? held?.hosts, view: delta.view ?? held?.view)
+            held = FleetDelta(view: delta.view ?? held?.view, hosts: delta.hosts ?? held?.hosts)
         case .chat(let delta):
             chats[delta.chat]?.moved(delta)
         case .signInOffers(let listed):
@@ -190,7 +190,7 @@ public final class StoreBundle {
 
     /// Reads this phone's identity and the machines it trusts again.
     public func refreshRoster() async {
-        guard let profile, case .success(let roster) = await profile.act(.roster, as: Roster.self)
+        guard let profile, case .success(let roster) = await profile.roster()
         else { return }
         hosts.show(roster)
     }
@@ -198,12 +198,12 @@ public final class StoreBundle {
     /// Narrows the list to what `filter` keeps.
     public func filterFleet(_ filter: FleetFilter) {
         fleet.filter = filter
-        profile?.request(.filter(filter))
+        profile?.filter(filter)
     }
 
     /// Lists or folds a family's members.
     public func toggleFamily(_ head: AgentKey) {
-        profile?.request(.toggleFamily(head))
+        profile?.toggleFamily(head)
     }
 
     // MARK: - Chats
@@ -380,7 +380,7 @@ public final class StoreBundle {
         // does not buy the relay; said as such rather than as a wrong code.
         let unsubscribed = relayOnly && hosts.account?.pro == false
         Task {
-            let reached = await profile.act(.beginPair(request), as: PendingPair.self)
+            let reached = await profile.beginPair(request)
             pairing.reached(reached, attempt: attempt, relayOnly: unsubscribed)
         }
     }
@@ -389,7 +389,7 @@ public final class StoreBundle {
         guard let profile else { return }
         let attempt = pairing.checking()
         Task {
-            let paired = await profile.act(.confirmPair(token: pending.token), as: Nothing.self)
+            let paired = await profile.confirmPair(token: pending.token)
             if case .success = paired, let host = HostId(bytes: pending.hostId) {
                 offers.paired(host)
             }
@@ -401,7 +401,7 @@ public final class StoreBundle {
     public func abandonPairing(_ pending: PendingPair) {
         pairing.abandoned()
         guard let profile else { return }
-        Task { _ = await profile.act(.abandonPair(token: pending.token), as: Nothing.self) }
+        Task { _ = await profile.abandonPair(token: pending.token) }
     }
 
     // MARK: - Offering the account across a pairing
@@ -413,9 +413,8 @@ public final class StoreBundle {
         guard let profile, offers.answering == nil else { return }
         offers.answers(offer.hostId)
         Task {
-            let outcome = await profile.act(
-                .answerSignInOffer(SignInAnswer(hostId: offer.hostId, accept: accept)),
-                as: SignInOfferOutcome.self)
+            let outcome = await profile.answerSignInOffer(
+                SignInAnswer(hostId: offer.hostId, accept: accept))
             offers.answered(outcome, from: offer.hostId)
         }
     }
@@ -426,7 +425,7 @@ public final class StoreBundle {
         guard let profile, let id = host.id, offers.answering == nil else { return }
         offers.answers(host.hostId)
         Task {
-            offers.offered(await profile.act(.offerSignIn(hostId: id.bytes), as: Nothing.self), to: id)
+            offers.offered(await profile.offerSignIn(hostId: id.bytes), to: id)
         }
     }
 
@@ -435,7 +434,7 @@ public final class StoreBundle {
     public func revoke(_ host: HostId) {
         guard let profile else { return }
         Task {
-            _ = await profile.act(.unpair(hostId: host.bytes), as: Nothing.self)
+            _ = await profile.unpair(hostId: host.bytes)
             await refreshRoster()
         }
     }
@@ -471,8 +470,7 @@ public final class StoreBundle {
                 continue
             }
             Task {
-                let offered = await profile.act(
-                    .hostCatalogue(hostId: host.bytes, provider: provider), as: Catalogue.self)
+                let offered = await profile.hostCatalogue(hostId: host.bytes, provider: provider)
                 newAgent.offered(offered, for: provider, asked: asked)
             }
         }
@@ -483,8 +481,8 @@ public final class StoreBundle {
         guard let host = newAgent.machine, let profile else { return }
         newAgent.pinned(directory, on)
         Task {
-            if case .failure(let failure) = await profile.act(
-                .pinFolder(hostId: host.bytes, path: directory.path, pinned: on), as: Nothing.self)
+            if case .failure(let failure) = await profile.pinFolder(
+                hostId: host.bytes, path: directory.path, pinned: on)
             {
                 newAgent.pinRefused(failure.description)
                 listDirectories(on: host, matching: "")
@@ -506,9 +504,8 @@ public final class StoreBundle {
             return
         }
         Task {
-            let listed = await profile.act(
-                .directories(hostId: host.bytes, query: query, limit: NewAgentStore.limit),
-                as: Directories.self)
+            let listed = await profile.directories(
+                hostId: host.bytes, query: query, limit: NewAgentStore.limit)
             newAgent.listed(listed, asked: asked)
         }
     }
@@ -517,7 +514,7 @@ public final class StoreBundle {
     public func startAgent() -> Bool {
         guard let request = newAgent.request, let profile else { return false }
         newAgent.starts()
-        Task { newAgent.started(await profile.act(.createAgent(request), as: AgentKey.self)) }
+        Task { newAgent.started(await profile.createAgent(request)) }
         return true
     }
 
@@ -528,7 +525,7 @@ public final class StoreBundle {
         guard !trimmed.isEmpty, let profile else {
             return .failure(RuntimeFailure("a name cannot be empty"))
         }
-        return await profile.act(.agentAct(agent: agent, act: .rename(trimmed)), as: Nothing.self)
+        return await profile.agentAct(agent: agent, act: .rename(trimmed))
     }
 
     /// Files an agent as done with, stopping it when live. One whose host
@@ -570,7 +567,7 @@ public final class StoreBundle {
     /// What settling an agent costs, by the fleet's shared rule; nil when
     /// nothing is running or the fleet does not hold it.
     public func settleWarning(_ agent: AgentKey) -> SettleWarning? {
-        profile?.request(.settleWarning(agent), as: SettleWarning?.self).answer ?? nil
+        profile?.settleWarning(agent)
     }
 
     /// What deleting an agent does to its workspace, for its confirmation
@@ -580,13 +577,13 @@ public final class StoreBundle {
     public func deleteWarning(_ agent: AgentKey) async -> Result<DeleteWarning?, RuntimeFailure> {
         if let warning { return await warning(agent) }
         guard let profile else { return .failure(RuntimeFailure("nothing is running")) }
-        return await profile.act(.deleteWarning(agent), as: DeleteWarning?.self)
+        return await profile.deleteWarning(agent)
     }
 
     private func act(_ act: AgentAct, on agent: AgentKey) async -> Result<Nothing, RuntimeFailure> {
         if let acting { return await acting(act, agent) }
         guard let profile else { return .failure(RuntimeFailure("nothing is running")) }
-        return await profile.act(.agentAct(agent: agent, act: act), as: Nothing.self)
+        return await profile.agentAct(agent: agent, act: act)
     }
 
     // MARK: - Diagnostics
@@ -594,6 +591,6 @@ public final class StoreBundle {
     /// Writes a dump of this account's profile and answers its directory.
     public func dump(reason: String) async -> Result<URL, RuntimeFailure> {
         guard let profile else { return .failure(RuntimeFailure("nothing is running")) }
-        return await profile.act(.dump(reason: reason), as: String.self).map { URL(fileURLWithPath: $0) }
+        return await profile.dump(reason: reason).map { URL(fileURLWithPath: $0) }
     }
 }

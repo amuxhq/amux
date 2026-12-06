@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.wire.ByteKey
+
 import sh.amux.design.IconSize
 import sh.amux.design.AmuxShapes
 import androidx.compose.foundation.clickable
@@ -46,13 +48,14 @@ import sh.amux.design.AmuxChrome
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
 import sh.amux.design.thumbTarget
-import sh.amux.values.BlobRef
-import sh.amux.values.GroupState
-import sh.amux.values.Offline
-import sh.amux.values.OpenedAgent
-import sh.amux.values.Reach
-import sh.amux.values.Row
-import sh.amux.values.RowKind
+import sh.amux.wire.BlobRef
+import sh.amux.uiview.GroupState
+import sh.amux.uiview.Offline
+import sh.amux.uiview.OpenedAgent
+import sh.amux.uiview.Placement
+import sh.amux.uiview.Reach
+import sh.amux.uiview.Row
+import sh.amux.uiview.RowKind
 import sh.amux.words.ChatWords
 import sh.amux.words.RailJoin
 
@@ -68,6 +71,41 @@ data class ChatRowCellUi(
 )
 
 /**
+ * Composable shape key for [LazyColumn] slot recycling so scrolling reuses
+ * matching subcompositions (`Prompt`, `Folded`, `Prose`, etc.) instead of
+ * tearing down incompatible trees.
+ */
+enum class ChatRowContentType {
+    GroupOpen,
+    GroupClosed,
+    Folded,
+    FoldedKept,
+    Under,
+    Prompt,
+    Prose,
+    ProseClosing,
+    Other,
+}
+
+internal fun chatRowContentType(row: Row?): ChatRowContentType? {
+    row ?: return null
+    val group = row.group
+    if (group != null && row.id == group.first) {
+        return if (group.open) ChatRowContentType.GroupOpen else ChatRowContentType.GroupClosed
+    }
+    return when (val placement = row.placement) {
+        is Placement.Folded -> if (placement.kept) ChatRowContentType.FoldedKept else ChatRowContentType.Folded
+        is Placement.Under -> ChatRowContentType.Under
+        Placement.Kept -> ChatRowContentType.Other
+        Placement.Own -> when (row.kind) {
+            is RowKind.Prompt -> ChatRowContentType.Prompt
+            is RowKind.Prose -> if (row.closing != null) ChatRowContentType.ProseClosing else ChatRowContentType.Prose
+            else -> ChatRowContentType.Other
+        }
+    }
+}
+
+/**
  * Per-row data source read lazily by [ChatScreen]'s transcript `LazyColumn`.
  *
  * Implementations backed by a live `ChatModel` observe only that row's cell
@@ -77,6 +115,12 @@ data class ChatRowCellUi(
 interface ChatRowSource {
     @Composable
     fun observeCell(id: String): ChatRowCellUi
+
+    /** Cached row for [id], used for `LazyColumn` `contentType` reuse. */
+    fun peekRow(id: String): Row? = null
+
+    /** The row drawn above [id], for inter-row spacing without observing it. */
+    fun rowAbove(id: String): Row? = null
 
     /** The row drawn below [id], for whether the rail runs on. */
     fun rowBelow(id: String): Row?
@@ -97,9 +141,9 @@ interface ChatRowSource {
  */
 class StaticChatRowSource(
     rows: List<Row>,
-    private val openedAgents: Map<List<Int>, OpenedAgent> = emptyMap(),
+    private val openedAgents: Map<ByteKey, OpenedAgent> = emptyMap(),
     private val groupStates: Map<String, GroupState> = emptyMap(),
-    private val images: Map<List<Int>, ByteArray> = emptyMap(),
+    private val images: Map<ByteKey, ByteArray> = emptyMap(),
 ) : ChatRowSource {
     private val ordered: List<Row> = rows
     private val byId: Map<String, Row> = rows.associateBy { it.id }
@@ -115,6 +159,10 @@ class StaticChatRowSource(
             groupState = row?.group?.let { groupStates[it.first] },
         )
     }
+
+    override fun peekRow(id: String): Row? = byId[id]
+
+    override fun rowAbove(id: String): Row? = indexById[id]?.let { ordered.getOrNull(it - 1) }
 
     override fun rowBelow(id: String): Row? = indexById[id]?.let { ordered.getOrNull(it + 1) }
 
@@ -144,10 +192,10 @@ internal fun ChatTranscriptList(
     val emptyNotice: Pair<String, String>? = if (state.empty && state.frame?.caughtUp != true) {
         if (!state.subject.reachable && !state.subject.connecting) {
             val awayText = when (val reach = state.subject.reach) {
-                is Reach.Offline -> when (reach.value) {
-                    Offline.Revoked -> stringResource(R.string.chat_away_revoked, state.subject.host)
-                    Offline.SignedOut -> stringResource(R.string.chat_away_signed_out, state.subject.host)
-                    Offline.Plain -> stringResource(R.string.chat_away_plain, state.subject.host)
+                is Reach.Offline -> when (reach.v1) {
+                    Offline.REVOKED -> stringResource(R.string.chat_away_revoked, state.subject.host)
+                    Offline.SIGNED_OUT -> stringResource(R.string.chat_away_signed_out, state.subject.host)
+                    Offline.PLAIN -> stringResource(R.string.chat_away_plain, state.subject.host)
                 }
                 Reach.Away -> stringResource(R.string.chat_away_free, state.subject.host)
                 is Reach.Online -> stringResource(R.string.chat_away_plain, state.subject.host)
@@ -201,6 +249,7 @@ internal fun ChatTranscriptList(
         itemsIndexed(
             items = state.keys,
             key = { _, id -> id },
+            contentType = { _, id -> chatRowContentType(rowSource.peekRow(id)) },
         ) { index, rowId ->
             ChatTranscriptRowItem(
                 rowId = rowId,
@@ -258,7 +307,7 @@ private fun ChatTranscriptRowItem(
     nextKey: String?,
     expanded: Boolean,
     host: String,
-    openedAgents: Map<List<Int>, OpenedAgent>,
+    openedAgents: Map<ByteKey, OpenedAgent>,
     groupStates: Map<String, GroupState>,
     rowSource: ChatRowSource,
     callbacks: ChatRowCallbacks,
@@ -272,7 +321,7 @@ private fun ChatTranscriptRowItem(
     }
     // Under a message or a prompt, the gap that ends it answers no tap, so
     // a short row's target may reach up into it rather than push it apart.
-    val above = previousKey?.let { rowSource.observeCell(it).row }
+    val above = if (previousKey != null) rowSource.rowAbove(row.id) else null
     val roomAbove = when (above?.kind) {
         is RowKind.Prose, is RowKind.Prompt -> RowGridMetrics.ProseBottom
         else -> 0.dp

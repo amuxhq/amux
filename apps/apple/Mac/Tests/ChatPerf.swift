@@ -463,12 +463,14 @@ final class ChatPerf: XCTestCase {
 final class MainThreadMeter {
     /// Each stretch of work since `start`: when it began, how long it ran.
     private(set) var stretches: [(at: TimeInterval, seconds: TimeInterval)] = []
+    private var allBusy: TimeInterval = 0
+    private var cpuStart: TimeInterval = 0
     private var woke: TimeInterval?
     private var lastWork: TimeInterval = 0
     private var began: TimeInterval = 0
     private var observer: CFRunLoopObserver?
     /// Shorter stretches are the run loop's own housekeeping and the
-    /// test's polling, not the app's work.
+    /// test's polling, not counted toward `quietFor` / `settled`.
     static let work: TimeInterval = 0.004
 
     init() {
@@ -484,12 +486,28 @@ final class MainThreadMeter {
 
     static var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
+    static func threadCpuSeconds() -> TimeInterval {
+        var info = thread_basic_info()
+        var count = mach_msg_type_number_t(
+            MemoryLayout<thread_basic_info_data_t>.size / MemoryLayout<integer_t>.size)
+        let read = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                thread_info(mach_thread_self(), thread_flavor_t(THREAD_BASIC_INFO), $0, &count)
+            }
+        }
+        guard read == KERN_SUCCESS else { return 0 }
+        let user = Double(info.user_time.seconds) + Double(info.user_time.microseconds) / 1e6
+        let system = Double(info.system_time.seconds) + Double(info.system_time.microseconds) / 1e6
+        return user + system
+    }
+
     private func observe(_ activity: CFRunLoopActivity) {
         let now = Self.now
         if activity == .afterWaiting {
             woke = now
         } else if let woke {
             let seconds = now - woke
+            allBusy += seconds
             if seconds >= Self.work {
                 lastWork = now
                 stretches.append((woke - began, seconds))
@@ -503,15 +521,20 @@ final class MainThreadMeter {
 
     func start() {
         stretches = []
+        allBusy = 0
+        cpuStart = Self.threadCpuSeconds()
         began = Self.now
     }
 
     func stop() -> Span {
         let stretches = self.stretches
         let settled = stretches.last.map { $0.at + $0.seconds } ?? 0
+        let cpu = max(0, Self.threadCpuSeconds() - cpuStart)
         return Span(
             settled: settled, longest: stretches.map(\.seconds).max() ?? 0,
             busy: stretches.reduce(0) { $0 + $1.seconds },
+            allBusy: allBusy,
+            cpuSeconds: cpu,
             missed: stretches.reduce(0) { $0 + max(0, $1.seconds - 1.0 / 60) },
             hitches: stretches.filter { $0.seconds > 0.05 }.count,
             over: stretches.filter { $0.seconds > 1.0 / 60 }.count)
@@ -522,8 +545,12 @@ final class MainThreadMeter {
         var settled: TimeInterval
         /// The longest the main thread was away from its run loop.
         var longest: TimeInterval
-        /// All the work, together.
+        /// Work stretches >= 4 ms together.
         var busy: TimeInterval
+        /// Every run-loop pass summed without the 4 ms floor.
+        var allBusy: TimeInterval
+        /// True main-thread user+system CPU seconds (`THREAD_BASIC_INFO`).
+        var cpuSeconds: TimeInterval
         /// Frame time missed: each stretch's time past one 60 Hz frame.
         var missed: TimeInterval
         /// Stretches longer than 50 ms.

@@ -70,8 +70,8 @@ OFF_THE_PHONE = {
     "interpret",
     "supervisor-core",
 }
-# Third-party crates the same holds for: the schema generator.
-OFF_THE_PHONE_THIRD_PARTY = ("schemars",)
+# Third-party crates the same holds for: host-only bindgen tools.
+OFF_THE_PHONE_THIRD_PARTY = ("uniffi_bindgen",)
 
 
 class Product:
@@ -93,13 +93,13 @@ class Product:
 
 PRODUCTS = {
     "the desktop binary": Product("//crates/amux:amux", "macos-shipping-release"),
-    "the iPhone app's bridge": Product("//crates/app-ffi:app-ffi", "ios-shipping-release", phone=True),
+    "the iPhone app's bridge": Product("//crates/app-bridge:app-bridge", "ios-shipping-release", phone=True),
     "the iPhone app's bridge in a driven build": Product(
-        "//crates/app-ffi:app-ffi", "ios-sim-shipping-phone-dev", phone=True, allowed={"debug-tools"}
+        "//crates/app-bridge:app-bridge", "ios-sim-shipping-phone-dev", phone=True, allowed={"debug-tools"}
     ),
-    "the Android app's bridge": Product("//crates/app-jni:app-jni", "android-arm64-shipping-release", phone=True),
+    "the Android app's bridge": Product("//crates/app-bridge:app-bridge", "android-arm64-shipping-release", phone=True),
     "the Android app's bridge in a driven build": Product(
-        "//crates/app-jni:app-jni", "android-arm64-shipping-phone-dev", phone=True, allowed={"debug-tools"}
+        "//crates/app-bridge:app-bridge", "android-arm64-shipping-phone-dev", phone=True, allowed={"debug-tools"}
     ),
     # The Kotlin the Play bundle is made of: the release library and the
     # release bridge, never the door, the storybook or the scripted doubles.

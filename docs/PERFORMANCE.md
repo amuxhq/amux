@@ -72,6 +72,7 @@ One run measures, in order:
 | `flood chat caught up`: one chat's tail of K entries and snapshot while the rest catch up beside it | worst | 2,000 ms | budget |
 | `flood ingest lag`: a journal write to its commit in the store | p99 | 250 ms | budget |
 | `flood agent process memory`: each agent process's footprint | peak | 48 MiB | budget and drift |
+| `flood host process memory`: the in-process host+viewer daemon footprint during the flood | peak | 256 MiB | budget |
 | `flood catch-up under K`: the viewer cut off for K/2 records, then restored, to CaughtUp | worst | 2,000 ms | budget |
 | `flood catch-up over K`: the same for 5K records, answered with a reset and a tail | worst | 2,000 ms | budget |
 | `flood backlog growth with the daemon killed`: journal growth while the host's daemon is dead | worst | 1,200 MiB/min | budget |
@@ -453,8 +454,8 @@ just bench-chats             # the benchmark chats as JSON, in target/bench/chat
 Each benchmark writes `target/bench/<client>.json` and prints a table. Every row of the JSON is one metric of one
 case (`case`, `client`, `metric`, `value`, `unit`, `git_sha`, `date`): its median over the runs, with every run's
 sample beside it. `notes` says what a run could not measure and why. `$(scripts/built //crates/chat-bench:chat-bench)
-table <file>` prints a file's table again. The recipes build through Buck2: the terminal, wire and Android
-benchmarks run release builds of the binaries they start, and the Apple ones the development daemon.
+table <file>` prints a file's table again. The recipes build through Buck2 and start release builds of the served
+daemon and fakes, alongside optimised client builds (`Measured` on Apple and Android, release on TUI).
 
 ### The chats
 
@@ -546,6 +547,6 @@ its links. The stream adds `revisions` (the chat's changes taken); the phone add
 missed frames, a proxy on the simulator; see [The phone](#the-phone)) and `following` (1 if the reader was still at
 the bottom).
 
-The served host's daemon is the checkout's debug build, so a cold open includes a debug daemon reading the chat.
+The served host's daemon is built in release, so cold opens reflect production daemon latency.
 Warm opens and switches are medians of five within a run before the median over runs; cold opens and the stream are
 one sample a run.

@@ -7,29 +7,29 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import sh.amux.values.AgentAct
-import sh.amux.values.AgentKey
-import sh.amux.values.Attention
-import sh.amux.values.ChangeTotals
-import sh.amux.values.DeleteWarning
-import sh.amux.values.Filing
-import sh.amux.values.FleetCard
-import sh.amux.values.FleetFilter
-import sh.amux.values.FleetOnly
-import sh.amux.values.FleetRow
-import sh.amux.values.FleetSection
-import sh.amux.values.FleetView
-import sh.amux.values.HostGroup
-import sh.amux.values.HostView
-import sh.amux.values.Kind
-import sh.amux.values.Offline
-import sh.amux.values.Reach
-import sh.amux.values.RelayLink
-import sh.amux.values.RouteKind
-import sh.amux.values.RowState
-import sh.amux.values.SecondLine
-import sh.amux.values.SectionKind
-import sh.amux.values.WorkspaceGoes
+import sh.amux.appvalues.AgentAct
+import sh.amux.uistate.AgentKey
+import sh.amux.uistate.Attention
+import sh.amux.wire.ChangeTotals
+import sh.amux.uistate.DeleteWarning
+import sh.amux.wire.Filing
+import sh.amux.uiview.FleetCard
+import sh.amux.uiview.FleetFilter
+import sh.amux.uiview.FleetOnly
+import sh.amux.uiview.FleetRow
+import sh.amux.uiview.FleetSection
+import sh.amux.uiview.FleetView
+import sh.amux.uiview.HostGroup
+import sh.amux.appvalues.HostView
+import sh.amux.wire.Kind
+import sh.amux.uiview.Offline
+import sh.amux.uiview.Reach
+import sh.amux.appvalues.RelayLink
+import sh.amux.wire.RouteKind
+import sh.amux.uiview.RowState
+import sh.amux.uiview.SecondLine
+import sh.amux.uiview.SectionKind
+import sh.amux.uistate.WorkspaceGoes
 
 class FleetStoreTest {
     private val hostA = HostId(UUID.fromString("11111111-1111-1111-1111-111111111111"))
@@ -41,16 +41,16 @@ class FleetStoreTest {
         name: String,
         local: Boolean = false,
         trusted: Boolean = true,
-        reach: Reach = Reach.Online(RouteKind.Direct),
+        reach: Reach = Reach.Online(RouteKind.DIRECT),
     ): HostView = HostView(
         hostId = id.bytes,
-        link = 0L,
+        link = 0uL,
         name = name,
         local = local,
         trusted = trusted,
         candidate = !trusted,
         reach = reach,
-        group = if (local) HostGroup.ThisDevice else standInGroup(reach, candidate = !trusted),
+        group = if (local) HostGroup.THIS_DEVICE else standInGroup(reach, candidate = !trusted),
         addrs = emptyList(),
         relayOnly = false,
         pairingOpen = false,
@@ -61,7 +61,7 @@ class FleetStoreTest {
     private fun makeRow(
         host: HostId,
         name: String,
-        filing: Filing = Filing.Open,
+        filing: Filing = Filing.OPEN,
         expanded: Boolean = false,
         members: Int = 1,
         phaseSinceMs: Long = 1_000L,
@@ -70,26 +70,26 @@ class FleetStoreTest {
             agent = AgentKey(host, UUID.nameUUIDFromBytes(name.toByteArray())),
             name = name,
             handle = name,
-            kind = Kind.Claude,
+            kind = Kind.CLAUDE,
             provider = "claude",
             providerName = "Claude",
-            attention = Attention.Working,
+            attention = Attention.WORKING,
             state = RowState.Working,
             cwd = "/repo",
             phaseSinceMs = phaseSinceMs,
             host = "desk",
-            hostReach = Reach.Online(RouteKind.Direct),
-            children = members - 1,
-            familyAttention = Attention.Working,
-            members = members,
-            descendants = 0,
-            backgroundJobs = 0,
+            hostReach = Reach.Online(RouteKind.DIRECT),
+            children = (members - 1).toUInt(),
+            familyAttention = Attention.WORKING,
+            members = members.toUInt(),
+            descendants = 0u,
+            backgroundJobs = 0u,
             closeHeld = false,
             filing = filing,
             topLevel = true,
             native = false,
         ),
-        depth = 0,
+        depth = 0u,
         expanded = expanded,
         secondLine = SecondLine.Blank,
     )
@@ -102,23 +102,23 @@ class FleetStoreTest {
         val head = makeRow(hostA, "parent", expanded = true, members = 3, phaseSinceMs = 8_000L)
         val child = makeRow(hostA, "child", expanded = false, members = 1, phaseSinceMs = 6_000L)
         val folded = makeRow(hostA, "folded-family", expanded = false, members = 4, phaseSinceMs = 4_000L)
-        val settled = makeRow(hostA, "done", filing = Filing.Closed, phaseSinceMs = 2_000L)
+        val settled = makeRow(hostA, "done", filing = Filing.CLOSED, phaseSinceMs = 2_000L)
 
         val liveSection = FleetSection(
-            kind = SectionKind.Live,
-            families = 2,
+            kind = SectionKind.LIVE,
+            families = 2u,
             foldedByDefault = false,
             rows = listOf(head, child, folded),
         )
         val closedSection = FleetSection(
-            kind = SectionKind.Closed,
-            families = 1,
+            kind = SectionKind.CLOSED,
+            families = 1u,
             foldedByDefault = true,
             rows = listOf(settled),
         )
 
         store.show(
-            view = FleetView(sections = listOf(liveSection, closedSection), needYou = 2, working = 3),
+            view = FleetView(sections = listOf(liveSection, closedSection), needYou = 2u, working = 3u),
             hosts = listOf(
                 makeHost(localHost, "Pixel", local = true),
                 makeHost(hostA, "desk"),
@@ -140,7 +140,7 @@ class FleetStoreTest {
         assertTrue(state.folded(closedSection))
         assertFalse(state.folded(liveSection))
 
-        store.toggleSection(SectionKind.Closed)
+        store.toggleSection(SectionKind.CLOSED)
         assertFalse(store.snapshot.folded(closedSection))
 
         // Clock never goes backwards, advances forward.
@@ -154,18 +154,18 @@ class FleetStoreTest {
     @Test
     fun heldAwayPersistsWhileOfflineAndClearsWhenOnline() {
         val store = FleetStore()
-        val emptyView = FleetView(sections = emptyList(), needYou = 0, working = 1)
+        val emptyView = FleetView(sections = emptyList(), needYou = 0u, working = 1u)
 
         store.show(emptyView, listOf(makeHost(hostA, "desk", reach = Reach.Away)))
         assertEquals("desk", store.snapshot.heldAway)
         assertEquals("Nothing needs you · 1 working", store.snapshot.subtitle)
 
         // App returns from background: host temporarily reads Offline before relay confirms Away again.
-        store.show(emptyView, listOf(makeHost(hostA, "desk", reach = Reach.Offline(Offline.Plain))))
+        store.show(emptyView, listOf(makeHost(hostA, "desk", reach = Reach.Offline(Offline.PLAIN))))
         assertEquals("desk", store.snapshot.heldAway)
 
         // Host comes online: heldAway clears.
-        store.show(emptyView, listOf(makeHost(hostA, "desk", reach = Reach.Online(RouteKind.Direct))))
+        store.show(emptyView, listOf(makeHost(hostA, "desk", reach = Reach.Online(RouteKind.DIRECT))))
         assertNull(store.snapshot.heldAway)
     }
 
@@ -175,7 +175,7 @@ class FleetStoreTest {
         val warningResult: DeleteWarning = DeleteWarning.Goes(
             WorkspaceGoes(
                 branch = "feat",
-                uncommitted = ChangeTotals(files = 2, added = 10, removed = 3),
+                uncommitted = ChangeTotals(files = 2u, added = 10u, removed = 3u),
             ),
         )
         val bundle = StoreBundle(
@@ -189,17 +189,17 @@ class FleetStoreTest {
         )
         val agent = AgentKey(hostA, UUID.randomUUID())
 
-        bundle.fleet.relay(RelayLink.SignInAgain)
+        bundle.fleet.relay(RelayLink.SIGN_IN_AGAIN)
         assertEquals(
             "Sign in again for relayed connections",
             bundle.fleet.snapshot.relayTrouble,
         )
-        bundle.fleet.relay(RelayLink.VersionMismatch)
+        bundle.fleet.relay(RelayLink.VERSION_MISMATCH)
         assertEquals(
             "Update amux for relayed connections",
             bundle.fleet.snapshot.relayTrouble,
         )
-        bundle.fleet.relay(RelayLink.Connected)
+        bundle.fleet.relay(RelayLink.CONNECTED)
         assertNull(bundle.fleet.snapshot.relayTrouble)
 
         bundle.fleet.setSearchWords("fix")

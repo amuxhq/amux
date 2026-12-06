@@ -187,6 +187,7 @@ CRATES = {
         "deps": [
             "//crates/app-embedded:app-embedded",
             "//crates/app-runtime:app-runtime",
+            "//crates/app-values:app-values",
             "//crates/client:client",
             "//crates/node:node",
             "//crates/ui-code:ui-code",
@@ -200,15 +201,24 @@ CRATES = {
             "//third-party/rust:ring",
             "//third-party/rust:serde",
             "//third-party/rust:serde_json",
-            "//third-party/rust:tokio"
+            "//third-party/rust:tokio",
+            "//third-party/rust:uniffi"
         ],
         "when": {
             "cfg(not(any(target_os = \"ios\", target_os = \"android\")))": [
                 "//crates/installer:installer"
+            ],
+            "cfg(unix)": [
+                "//third-party/rust:libc"
             ]
         },
         "optional": {},
-        "dev": []
+        "dev": [
+            "//crates/analytics:analytics",
+            "//crates/net-harness:net-harness",
+            "//crates/provider-fakes:provider-fakes",
+            "//third-party/rust:tempfile"
+        ]
     },
     "app-embedded": {
         "version": "0.2.0",
@@ -241,58 +251,20 @@ CRATES = {
             "//third-party/rust:tracing"
         ]
     },
-    "app-ffi": {
-        "version": "0.2.0",
-        "deps": [
-            "//crates/app-bridge:app-bridge"
-        ],
-        "when": {},
-        "optional": {},
-        "dev": [
-            "//crates/analytics:analytics",
-            "//crates/app-runtime:app-runtime",
-            "//crates/client:client",
-            "//crates/net-harness:net-harness",
-            "//crates/node:node",
-            "//crates/provider-fakes:provider-fakes",
-            "//crates/ui-code:ui-code",
-            "//crates/wire:wire",
-            "//third-party/rust:libc",
-            "//third-party/rust:serde",
-            "//third-party/rust:serde_json",
-            "//third-party/rust:tempfile",
-            "//third-party/rust:tokio"
-        ]
-    },
-    "app-jni": {
-        "version": "0.2.0",
-        "deps": [
-            "//crates/app-bridge:app-bridge",
-            "//third-party/rust:jni",
-            "//third-party/rust:libc"
-        ],
-        "when": {},
-        "optional": {},
-        "dev": []
-    },
     "app-runtime": {
         "version": "0.2.0",
         "deps": [
+            "//crates/app-values:app-values",
             "//crates/client:client",
             "//crates/ui-runtime:ui-runtime",
             "//crates/ui-state:ui-state",
             "//crates/ui-view:ui-view",
             "//crates/wire:wire",
             "//third-party/rust:prost",
-            "//third-party/rust:serde",
             "//third-party/rust:tokio"
         ],
         "when": {},
-        "optional": {
-            "schema": [
-                "//third-party/rust:schemars"
-            ]
-        },
+        "optional": {},
         "dev": [
             "//crates/models:models",
             "//crates/net-harness:net-harness",
@@ -300,6 +272,20 @@ CRATES = {
             "//third-party/rust:serde_json",
             "//third-party/rust:tonic"
         ]
+    },
+    "app-values": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/ui-state:ui-state",
+            "//crates/ui-view:ui-view",
+            "//crates/wire:wire",
+            "//third-party/rust:serde",
+            "//third-party/rust:thiserror",
+            "//third-party/rust:uniffi"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
     },
     "attachments": {
         "version": "0.1.0",
@@ -314,12 +300,14 @@ CRATES = {
         "version": "0.1.0",
         "deps": [
             "//crates/agent-dir:agent-dir",
+            "//crates/app-bridge:app-bridge",
             "//crates/client:client",
             "//crates/net-harness:net-harness",
             "//crates/os:os",
             "//crates/test-chats:test-chats",
             "//crates/tui:tui",
             "//crates/ui-runtime:ui-runtime",
+            "//crates/ui-view:ui-view",
             "//crates/wire:wire",
             "//third-party/rust:anyhow",
             "//third-party/rust:clap",
@@ -327,7 +315,8 @@ CRATES = {
             "//third-party/rust:ratatui",
             "//third-party/rust:serde_json",
             "//third-party/rust:tempfile",
-            "//third-party/rust:tokio"
+            "//third-party/rust:tokio",
+            "//third-party/rust:uniffi"
         ],
         "when": {},
         "optional": {},
@@ -539,13 +528,8 @@ CRATES = {
     "ios-tools": {
         "version": "0.1.0",
         "deps": [
-            "//crates/app-runtime:app-runtime",
             "//crates/source-tree:source-tree",
-            "//crates/ui-state:ui-state",
             "//crates/ui-view:ui-view",
-            "//crates/wire:wire",
-            "//third-party/rust:cbindgen",
-            "//third-party/rust:schemars",
             "//third-party/rust:serde",
             "//third-party/rust:serde_json"
         ],
@@ -1267,14 +1251,11 @@ CRATES = {
         "deps": [
             "//crates/wire:wire",
             "//third-party/rust:prost",
-            "//third-party/rust:serde"
+            "//third-party/rust:serde",
+            "//third-party/rust:uniffi"
         ],
         "when": {},
-        "optional": {
-            "schema": [
-                "//third-party/rust:schemars"
-            ]
-        },
+        "optional": {},
         "dev": [
             "//third-party/rust:proptest",
             "//third-party/rust:serde_json"
@@ -1289,20 +1270,28 @@ CRATES = {
             "//crates/wire:wire",
             "//third-party/rust:pulldown-cmark",
             "//third-party/rust:serde",
-            "//third-party/rust:serde_json"
+            "//third-party/rust:serde_json",
+            "//third-party/rust:uniffi"
         ],
         "when": {},
-        "optional": {
-            "schema": [
-                "//third-party/rust:schemars"
-            ]
-        },
+        "optional": {},
         "dev": [
             "//crates/interpret:interpret",
             "//crates/source-tree:source-tree",
             "//third-party/rust:proptest",
             "//third-party/rust:prost"
         ]
+    },
+    "uniffi-bindgen": {
+        "version": "0.1.0",
+        "deps": [
+            "//third-party/rust:anyhow",
+            "//third-party/rust:camino",
+            "//third-party/rust:uniffi_bindgen"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
     },
     "wire": {
         "version": "0.1.0",
@@ -1312,6 +1301,7 @@ CRATES = {
             "//third-party/rust:prost-types",
             "//third-party/rust:serde",
             "//third-party/rust:tracing",
+            "//third-party/rust:uniffi",
             "//third-party/rust:uuid"
         ],
         "when": {},
@@ -1323,9 +1313,6 @@ CRATES = {
             "grpc": [
                 "//third-party/rust:tonic",
                 "//third-party/rust:tonic-prost"
-            ],
-            "schema": [
-                "//third-party/rust:schemars"
             ]
         },
         "dev": []

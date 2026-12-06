@@ -3,7 +3,7 @@ import Foundation
 
 /// One agent as the home screen lists it: the runtime's card and where it
 /// sits in its family.
-extension FleetRow: Identifiable {
+extension FleetRow: @retroactive Identifiable {
     public var id: AgentKey { card.agent }
     public var name: String { card.name.isEmpty ? "agent" : card.name }
     public var attention: Attention { card.attention }

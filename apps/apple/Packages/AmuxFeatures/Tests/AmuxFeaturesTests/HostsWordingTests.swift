@@ -13,11 +13,24 @@ final class HostsWordingTests: XCTestCase {
         platform: Platform? = .macos, group: HostGroup? = nil
     ) -> HostView {
         HostView(
-            hostId: studio.bytes, name: "studio", local: false, trusted: true, candidate: false,
+            hostId: studio.bytes,
+            name: "studio",
+            local: false,
+            trusted: true,
+            candidate: false,
             reach: reach,
             group: group ?? (sameNetwork && reach == .online(.direct) ? .local : standInGroup(reach)),
-            link: 0, addrs: addrs, relayOnly: false, pairingOpen: false, current: true, providers: [], lastDialError: nil,
-            platform: platform, signedIn: nil, through: nil, version: nil)
+            link: 0,
+            platform: platform,
+            version: nil,
+            lastDialError: nil,
+            addrs: addrs,
+            through: nil,
+            relayOnly: false,
+            pairingOpen: false,
+            signedIn: nil,
+            current: true,
+            providers: [])
     }
 
     /// The tab listing `hosts` as the runtime hands them over.
@@ -130,11 +143,24 @@ final class HostsWordingTests: XCTestCase {
         addrs: [String] = [], relayOnly: Bool = false, through: String? = nil, open: Bool = false
     ) -> HostView {
         HostView(
-            hostId: studio.bytes, name: "nova", local: false, trusted: false, candidate: true,
-            reach: .online(.unspecified), group: addrs.isEmpty ? .relayed : .local, link: 0, addrs: addrs,
-            relayOnly: relayOnly, pairingOpen: open, current: false,
-            providers: [], lastDialError: nil, platform: .linux, signedIn: nil, through: through,
-            version: nil)
+            hostId: studio.bytes,
+            name: "nova",
+            local: false,
+            trusted: false,
+            candidate: true,
+            reach: .online(.unspecified),
+            group: addrs.isEmpty ? .relayed : .local,
+            link: 0,
+            platform: .linux,
+            version: nil,
+            lastDialError: nil,
+            addrs: addrs,
+            through: through,
+            relayOnly: relayOnly,
+            pairingOpen: open,
+            signedIn: nil,
+            current: false,
+            providers: [])
     }
 
     /// The pairing sheet says Local only for a machine discovery found on

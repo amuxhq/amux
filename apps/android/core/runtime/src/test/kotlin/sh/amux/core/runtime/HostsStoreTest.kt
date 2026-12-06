@@ -9,15 +9,15 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import sh.amux.values.HostGroup
-import sh.amux.values.HostView
-import sh.amux.values.Identity
-import sh.amux.values.Offline
-import sh.amux.values.PairedPeer
-import sh.amux.values.PairingWindowView
-import sh.amux.values.Reach
-import sh.amux.values.Roster
-import sh.amux.values.RouteKind
+import sh.amux.uiview.HostGroup
+import sh.amux.appvalues.HostView
+import sh.amux.appvalues.Identity
+import sh.amux.uiview.Offline
+import sh.amux.appvalues.PairedPeer
+import sh.amux.appvalues.PairingWindowView
+import sh.amux.uiview.Reach
+import sh.amux.appvalues.Roster
+import sh.amux.wire.RouteKind
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class HostsStoreTest {
@@ -33,20 +33,20 @@ class HostsStoreTest {
         local: Boolean = false,
         trusted: Boolean = true,
         candidate: Boolean = false,
-        reach: Reach = Reach.Online(RouteKind.Direct),
+        reach: Reach = Reach.Online(RouteKind.DIRECT),
         addrs: List<String> = emptyList(),
         pairingOpen: Boolean = false,
         lastDialError: String? = null,
         link: Long = 0L,
     ): HostView = HostView(
         hostId = id.bytes,
-        link = link,
+        link = link.toULong(),
         name = name,
         local = local,
         trusted = trusted,
         candidate = candidate,
         reach = reach,
-        group = if (local) HostGroup.ThisDevice else standInGroup(reach, candidate, nearby = addrs.isNotEmpty()),
+        group = if (local) HostGroup.THIS_DEVICE else standInGroup(reach, candidate, nearby = addrs.isNotEmpty()),
         addrs = addrs,
         relayOnly = false,
         pairingOpen = pairingOpen,
@@ -64,14 +64,14 @@ class HostsStoreTest {
 
         val views = listOf(
             hostView(phone, "Pixel", local = true, trusted = true),
-            hostView(host2, "zebra", reach = Reach.Offline(Offline.Plain)),
-            hostView(host1, "alpha", reach = Reach.Online(RouteKind.Relay)),
+            hostView(host2, "zebra", reach = Reach.Offline(Offline.PLAIN)),
+            hostView(host1, "alpha", reach = Reach.Online(RouteKind.RELAY)),
             hostView(
                 cand1,
                 "nearby-mac",
                 trusted = false,
                 candidate = true,
-                reach = Reach.Offline(Offline.Plain),
+                reach = Reach.Offline(Offline.PLAIN),
                 addrs = listOf("192.168.1.5:4100"),
                 pairingOpen = true,
             ),
@@ -80,7 +80,7 @@ class HostsStoreTest {
                 "relay-box",
                 trusted = false,
                 candidate = true,
-                reach = Reach.Offline(Offline.Plain),
+                reach = Reach.Offline(Offline.PLAIN),
                 addrs = emptyList(),
                 pairingOpen = false,
             ),
@@ -91,10 +91,10 @@ class HostsStoreTest {
         assertEquals("Pixel", s.local?.name)
         // The runtime orders the list; the store keeps that order.
         assertEquals(listOf("zebra", "alpha"), s.hosts.map { it.name })
-        assertEquals(listOf("alpha"), s.hosts(HostGroup.Relayed).map { it.name })
-        assertEquals(listOf("zebra"), s.hosts(HostGroup.Offline).map { it.name })
-        assertEquals(listOf("nearby-mac"), s.candidates(HostGroup.Local).map { it.name })
-        assertEquals(listOf("relay-box"), s.candidates(HostGroup.Relayed).map { it.name })
+        assertEquals(listOf("alpha"), s.hosts(HostGroup.RELAYED).map { it.name })
+        assertEquals(listOf("zebra"), s.hosts(HostGroup.OFFLINE).map { it.name })
+        assertEquals(listOf("nearby-mac"), s.candidates(HostGroup.LOCAL).map { it.name })
+        assertEquals(listOf("relay-box"), s.candidates(HostGroup.RELAYED).map { it.name })
 
         // Host2 is offline without a dial error right after foreground ->
         // connecting, and the runtime is told so.
@@ -106,7 +106,7 @@ class HostsStoreTest {
         store.show(
             listOf(
                 hostView(phone, "Pixel", local = true),
-                hostView(host1, "alpha", reach = Reach.Offline(Offline.Plain), lastDialError = "refused"),
+                hostView(host1, "alpha", reach = Reach.Offline(Offline.PLAIN), lastDialError = "refused"),
             ),
         )
         assertEquals(25_000L, store.wentOfflineAtMs(host1))
@@ -126,7 +126,7 @@ class HostsStoreTest {
             "laptop",
             trusted = false,
             candidate = true,
-            reach = Reach.Offline(Offline.Plain),
+            reach = Reach.Offline(Offline.PLAIN),
             addrs = listOf("10.0.0.4:5000"),
             pairingOpen = true,
         )
@@ -156,7 +156,7 @@ class HostsStoreTest {
                 hostView(
                     host1,
                     "desk",
-                    reach = Reach.Offline(Offline.Plain),
+                    reach = Reach.Offline(Offline.PLAIN),
                     addrs = listOf("10.0.0.9:5000"),
                 ),
             ),
@@ -183,9 +183,9 @@ class HostsStoreTest {
     fun comingForwardWaitsOnTheMachinesListedLast() {
         val hosts = HostsStore()
         val listed = listOf(
-            hostView(host1, "studio", reach = Reach.Offline(Offline.Plain)),
-            hostView(host2, "mini", reach = Reach.Offline(Offline.Plain), lastDialError = "connection refused"),
-            hostView(cand1, "nova", reach = Reach.Online(RouteKind.Direct)),
+            hostView(host1, "studio", reach = Reach.Offline(Offline.PLAIN)),
+            hostView(host2, "mini", reach = Reach.Offline(Offline.PLAIN), lastDialError = "connection refused"),
+            hostView(cand1, "nova", reach = Reach.Online(RouteKind.DIRECT)),
         )
         hosts.show(listed)
         hosts.stopWaiting()
@@ -205,8 +205,8 @@ class HostsStoreTest {
      */
     @Test
     fun aLinkFromBeforeComingForwardSettlesNothing() {
-        val linked = listOf(hostView(host1, "studio", reach = Reach.Online(RouteKind.Direct)))
-        val unlinked = listOf(hostView(host1, "studio", reach = Reach.Offline(Offline.Plain)))
+        val linked = listOf(hostView(host1, "studio", reach = Reach.Online(RouteKind.DIRECT)))
+        val unlinked = listOf(hostView(host1, "studio", reach = Reach.Offline(Offline.PLAIN)))
 
         val first = HostsStore()
         first.show(linked)
@@ -237,14 +237,14 @@ class HostsStoreTest {
     @Test
     fun aNewerLinkSettlesAMachineWhoseUnlinkedReadWasSkipped() {
         val hosts = HostsStore()
-        hosts.show(listOf(hostView(host1, "studio", reach = Reach.Online(RouteKind.Direct), link = 1L)))
+        hosts.show(listOf(hostView(host1, "studio", reach = Reach.Online(RouteKind.DIRECT), link = 1L)))
         hosts.cameForward()
-        hosts.show(listOf(hostView(host1, "studio", reach = Reach.Online(RouteKind.Direct), link = 1L)))
+        hosts.show(listOf(hostView(host1, "studio", reach = Reach.Online(RouteKind.DIRECT), link = 1L)))
         assertEquals("drawn linked while it is read so", emptySet<HostId>(), hosts.snapshot.connecting)
 
-        hosts.show(listOf(hostView(host1, "studio", reach = Reach.Online(RouteKind.Direct), link = 2L)))
+        hosts.show(listOf(hostView(host1, "studio", reach = Reach.Online(RouteKind.DIRECT), link = 2L)))
         assertEquals(emptySet<HostId>(), hosts.snapshot.connecting)
-        hosts.show(listOf(hostView(host1, "studio", reach = Reach.Offline(Offline.Plain), link = 2L)))
+        hosts.show(listOf(hostView(host1, "studio", reach = Reach.Offline(Offline.PLAIN), link = 2L)))
         assertEquals("a machine that answered since and went is gone", emptySet<HostId>(), hosts.snapshot.connecting)
     }
 }
@@ -254,16 +254,16 @@ class HostsStoreTest {
  * one: the runtime decides it, and its own tests pin how.
  */
 internal fun standInGroup(reach: Reach, candidate: Boolean = false, nearby: Boolean = false): HostGroup = when {
-    candidate -> if (nearby) HostGroup.Local else HostGroup.Relayed
+    candidate -> if (nearby) HostGroup.LOCAL else HostGroup.RELAYED
     else -> when (reach) {
-        is Reach.Online -> when (reach.value) {
-            RouteKind.Direct -> HostGroup.Direct
-            RouteKind.Relay -> HostGroup.Relayed
-            RouteKind.Ssh -> HostGroup.Ssh
-            RouteKind.Unspecified -> HostGroup.Online
+        is Reach.Online -> when (reach.v1) {
+            RouteKind.DIRECT -> HostGroup.DIRECT
+            RouteKind.RELAY -> HostGroup.RELAYED
+            RouteKind.SSH -> HostGroup.SSH
+            RouteKind.UNSPECIFIED -> HostGroup.ONLINE
         }
-        Reach.Away -> HostGroup.Away
-        is Reach.Offline -> HostGroup.Offline
+        Reach.Away -> HostGroup.AWAY
+        is Reach.Offline -> HostGroup.OFFLINE
     }
 }
 

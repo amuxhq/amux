@@ -63,11 +63,11 @@ import sh.amux.design.AmuxHairline
 import sh.amux.design.AmuxTheme
 import sh.amux.design.IconSize
 import sh.amux.design.Space
-import sh.amux.values.InlineRun
-import sh.amux.values.Markdown
-import sh.amux.values.ProseBlock
-import sh.amux.values.ProseItem
-import sh.amux.values.TableAlign
+import sh.amux.uiview.InlineRun
+import sh.amux.uiview.Markdown
+import sh.amux.uiview.ProseBlock
+import sh.amux.uiview.ProseItem
+import sh.amux.uiview.TableAlign
 import sh.amux.words.OpenableLink
 
 /**
@@ -269,7 +269,7 @@ private fun MarkdownBlockView(
 ) {
     when (block) {
         is ProseBlock.Heading -> MarkdownHeadingBlock(
-            level = block.level,
+            level = block.level.toInt(),
             text = block.text,
             ink = ink,
             onOpenLink = onOpenLink,
@@ -281,8 +281,8 @@ private fun MarkdownBlockView(
         )
         is ProseBlock.List -> MarkdownListBlockView(
             ordered = block.ordered,
-            depth = block.depth,
-            start = block.start,
+            depth = block.depth.toInt(),
+            start = block.start.toLong(),
             items = block.items,
             ink = ink,
             streaming = streaming,
@@ -691,8 +691,8 @@ private fun MarkdownTableRow(
                 style = if (isHeader) typography.caption.copy(fontWeight = FontWeight.SemiBold) else typography.monoSmall,
                 color = ink,
                 textAlign = when (alignments.getOrNull(index)) {
-                    TableAlign.Right -> TextAlign.End
-                    TableAlign.Center -> TextAlign.Center
+                    TableAlign.RIGHT -> TextAlign.End
+                    TableAlign.CENTER -> TextAlign.Center
                     else -> TextAlign.Start
                 },
                 modifier = Modifier

@@ -1,5 +1,7 @@
 package sh.amux.core.runtime
 
+import sh.amux.wire.ByteKey
+
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -15,30 +17,30 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import sh.amux.values.AgentKey
-import sh.amux.values.AgentNameProblem
-import sh.amux.values.Attention
-import sh.amux.values.Catalogue
-import sh.amux.values.Directories
-import sh.amux.values.Directory
-import sh.amux.values.Filing
-import sh.amux.values.FleetCard
-import sh.amux.values.FleetRow
-import sh.amux.values.Capabilities
-import sh.amux.values.HostProvider
-import sh.amux.values.HostView
-import sh.amux.values.Kind
-import sh.amux.values.NewAgent
-import sh.amux.values.NewAgentPick
-import sh.amux.values.OfferedMode
-import sh.amux.values.OfferedModel
-import sh.amux.values.OfferedPermission
-import sh.amux.values.Offline
-import sh.amux.values.Platform
-import sh.amux.values.Reach
-import sh.amux.values.RouteKind
-import sh.amux.values.RowState
-import sh.amux.values.SecondLine
+import sh.amux.uistate.AgentKey
+import sh.amux.wire.AgentNameProblem
+import sh.amux.uistate.Attention
+import sh.amux.wire.Catalogue
+import sh.amux.appvalues.Directories
+import sh.amux.appvalues.Directory
+import sh.amux.wire.Filing
+import sh.amux.uiview.FleetCard
+import sh.amux.uiview.FleetRow
+import sh.amux.appvalues.Capabilities
+import sh.amux.appvalues.HostProvider
+import sh.amux.appvalues.HostView
+import sh.amux.wire.Kind
+import sh.amux.appvalues.NewAgent
+import sh.amux.uiview.NewAgentPick
+import sh.amux.wire.OfferedMode
+import sh.amux.wire.OfferedModel
+import sh.amux.wire.OfferedPermission
+import sh.amux.uiview.Offline
+import sh.amux.wire.Platform
+import sh.amux.uiview.Reach
+import sh.amux.wire.RouteKind
+import sh.amux.uiview.RowState
+import sh.amux.uiview.SecondLine
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class NewAgentStoreTest {
@@ -151,11 +153,11 @@ class NewAgentStoreTest {
     private fun hostView(
         id: HostId,
         name: String,
-        reach: Reach = Reach.Online(RouteKind.Direct),
+        reach: Reach = Reach.Online(RouteKind.DIRECT),
         providers: List<HostProvider> = listOf(offered("claude", "Claude"), offered("codex", "Codex")),
     ): HostView = HostView(
         hostId = id.bytes,
-        link = 0L,
+        link = 0uL,
         name = name,
         local = false,
         trusted = true,
@@ -167,7 +169,7 @@ class NewAgentStoreTest {
         pairingOpen = false,
         current = true,
         providers = providers,
-        platform = Platform.Macos,
+        platform = Platform.MACOS,
     )
 
     /** An agent a host lists, by its id and the name the host gives it. */
@@ -190,33 +192,33 @@ class NewAgentStoreTest {
         host: HostId,
         name: String,
         cwd: String,
-        kind: Kind = Kind.Claude,
+        kind: Kind = Kind.CLAUDE,
         phaseSinceMs: Long = 1000L,
     ): FleetRow = FleetRow(
         card = FleetCard(
-            agent = AgentKey(host = host.bytes, agent = List(16) { 5 }),
+            agent = AgentKey(host = host.bytes, agent = ByteKey(ByteArray(16) { 5 })),
             name = name,
             handle = name,
             kind = kind,
-            provider = if (kind == Kind.Codex) "codex" else "claude",
-            providerName = if (kind == Kind.Codex) "Codex" else "Claude",
-            attention = Attention.Idle,
+            provider = if (kind == Kind.CODEX) "codex" else "claude",
+            providerName = if (kind == Kind.CODEX) "Codex" else "Claude",
+            attention = Attention.IDLE,
             state = RowState.Idle,
             cwd = cwd,
             phaseSinceMs = phaseSinceMs,
             host = "desk",
-            hostReach = Reach.Online(RouteKind.Direct),
-            children = 0,
-            familyAttention = Attention.Idle,
-            members = 1,
-            descendants = 0,
-            backgroundJobs = 0,
+            hostReach = Reach.Online(RouteKind.DIRECT),
+            children = 0u,
+            familyAttention = Attention.IDLE,
+            members = 1u,
+            descendants = 0u,
+            backgroundJobs = 0u,
             closeHeld = false,
-            filing = Filing.Open,
+            filing = Filing.OPEN,
             topLevel = true,
             native = false,
         ),
-        depth = 0,
+        depth = 0u,
         expanded = false,
         secondLine = SecondLine.Blank,
     )
@@ -296,7 +298,7 @@ class NewAgentStoreTest {
                 effort = null,
                 mode = null,
                 model = null,
-                newWorktree = null,
+                newWorktree = false,
                 permission = null,
             ),
             s.request,
@@ -395,13 +397,13 @@ class NewAgentStoreTest {
 
         // Uppercase or spaces trigger Characters problem and block submission.
         store.updateName("Bad Name")
-        assertEquals(AgentNameProblem.Characters, store.snapshot.nameProblem)
+        assertEquals(AgentNameProblem.CHARACTERS, store.snapshot.nameProblem)
         assertFalse(store.snapshot.ready)
         assertNull(store.snapshot.request)
 
         // Over 64 characters triggers TooLong.
         store.updateName("a".repeat(65))
-        assertEquals(AgentNameProblem.TooLong, store.snapshot.nameProblem)
+        assertEquals(AgentNameProblem.TOO_LONG, store.snapshot.nameProblem)
         assertFalse(store.snapshot.ready)
 
         // Clearing recovers readiness.
@@ -614,7 +616,7 @@ class NewAgentStoreTest {
         val fallbackStore = NewAgentStore(source = failingSource, scope = this)
         fallbackStore.open(
             hosts = listOf(hostView(deskId, "desk")),
-            rows = listOf(fleetRow(deskId, "agent-1", "/Users/ada/work/api", kind = Kind.Codex, phaseSinceMs = 5000L)),
+            rows = listOf(fleetRow(deskId, "agent-1", "/Users/ada/work/api", kind = Kind.CODEX, phaseSinceMs = 5000L)),
         )
         advanceUntilIdle()
         assertEquals(ListingState.Unavailable, fallbackStore.snapshot.listing)
@@ -661,9 +663,9 @@ class NewAgentStoreTest {
         assertEquals("host is away", store.snapshot.failure)
 
         // Host goes offline then back online -> stale offline failure clears.
-        store.syncHosts(listOf(hostView(deskId, "desk", reach = Reach.Offline(Offline.Plain))))
+        store.syncHosts(listOf(hostView(deskId, "desk", reach = Reach.Offline(Offline.PLAIN))))
         assertFalse(store.snapshot.ready)
-        store.syncHosts(listOf(hostView(deskId, "desk", reach = Reach.Online(RouteKind.Direct))))
+        store.syncHosts(listOf(hostView(deskId, "desk", reach = Reach.Online(RouteKind.DIRECT))))
         assertNull(store.snapshot.failure)
         assertTrue(store.snapshot.ready)
 
@@ -747,7 +749,7 @@ class NewAgentStoreTest {
 
         // Open explicitly targeting an offline host: no initial fetches succeed.
         store.open(
-            hosts = listOf(hostView(deskId, "desk", reach = Reach.Offline(Offline.Plain))),
+            hosts = listOf(hostView(deskId, "desk", reach = Reach.Offline(Offline.PLAIN))),
             initialHost = deskId,
         )
         advanceUntilIdle()
@@ -756,7 +758,7 @@ class NewAgentStoreTest {
 
         // Host comes online -> store automatically fetches directories and catalogues.
         online = true
-        store.syncHosts(listOf(hostView(deskId, "desk", reach = Reach.Online(RouteKind.Direct))))
+        store.syncHosts(listOf(hostView(deskId, "desk", reach = Reach.Online(RouteKind.DIRECT))))
         advanceUntilIdle()
         assertEquals(ListingState.Ready, store.snapshot.listing)
         assertEquals("/src/relay", store.snapshot.directory)
@@ -784,7 +786,7 @@ class NewAgentStoreTest {
 
         // A newer Codex fleet row must not hijack the draft mid-edit.
         store.remember(
-            listOf(fleetRow(deskId, "codex-1", "/src/codex", kind = Kind.Codex, phaseSinceMs = 99_999L)),
+            listOf(fleetRow(deskId, "codex-1", "/src/codex", kind = Kind.CODEX, phaseSinceMs = 99_999L)),
         )
         assertEquals("claude", store.snapshot.provider)
         assertEquals("claude-sonnet", store.snapshot.model)

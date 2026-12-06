@@ -32,6 +32,7 @@ final class MacChat: ChatSurface {
     func row(below id: String) -> Row? { model.row(below: id) }
     var revision: Int { model.revision }
     func revision(of id: String) -> Int { model.revision(of: id) }
+    func attachmentRevision(of id: String) -> Int { model.cell(for: id).attachmentRevision }
     func isExpanded(_ id: String) -> Bool { model.isExpanded(id) }
     func toggle(_ id: String) { model.toggle(id) }
     func toggleRun(_ run: Run) { model.toggleRun(run) }
@@ -47,6 +48,8 @@ final class MacChat: ChatSurface {
     // MARK: Around the rows
 
     var frame: ChatFrame? { model.frame }
+    var activity: Activity? { model.activity }
+    var context: ContextView? { model.context }
     var ask: AskCard? { model.ask }
     var backgroundJobs: Int { model.overview?.jobs.count ?? 0 }
     var empty: Bool { model.empty }

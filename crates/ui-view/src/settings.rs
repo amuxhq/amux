@@ -8,14 +8,11 @@
 //! Everything offered comes from a catalogue; a client never supplies a
 //! list of its own, and every value here is a typed fact each client words.
 
-#[cfg(feature = "schema")]
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ui_state::SessionState;
 use wire::Kind;
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, uniffi::Record)]
 pub struct SettingsView {
     /// The offered models, then a current model the catalogue does not
     /// list.
@@ -40,8 +37,7 @@ pub struct SettingsView {
 /// there is nothing to pick from, as the agent offers none yet, or none of
 /// that setting at all, and for a provider subagent, which runs on its
 /// parent's settings.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct Changeability {
     pub model: bool,
     pub effort: bool,
@@ -49,8 +45,7 @@ pub struct Changeability {
     pub mode: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, uniffi::Record)]
 pub struct ModelChoice {
     /// What a model input names.
     pub value: String,
@@ -60,6 +55,7 @@ pub struct ModelChoice {
     pub description: String,
     /// The efforts it takes, in the provider's order.
     pub efforts: Vec<String>,
+    #[uniffi(default = None)]
     pub default_effort: Option<String>,
     pub current: bool,
     /// Current, but the catalogue does not list it: the agent reports it,
@@ -68,8 +64,7 @@ pub struct ModelChoice {
     pub unlisted: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct EffortChoice {
     pub value: String,
     pub current: bool,
@@ -79,8 +74,7 @@ pub struct EffortChoice {
 }
 
 /// A permission: how much the agent may do without asking.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct PermissionChoice {
     /// What a permission input names. Empty when `custom`.
     pub value: String,
@@ -101,8 +95,7 @@ pub struct PermissionChoice {
 
 /// A mode: how the agent works (whether it plans first, and an ACP
 /// agent's other modes).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct ModeChoice {
     /// What a mode input names.
     pub value: String,
@@ -120,19 +113,21 @@ pub struct ModeChoice {
 /// which one is normal, except plan, which is never an agent's normal
 /// mode; once it does, a reported mode the catalogue does not list is said
 /// as it is.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct ControlsSummary {
     /// None until the agent says which model runs.
+    #[uniffi(default = None)]
     pub model: Option<String>,
+    #[uniffi(default = None)]
     pub effort: Option<String>,
+    #[uniffi(default = None)]
     pub permission: Option<PermissionChoice>,
+    #[uniffi(default = None)]
     pub mode: Option<ModeChoice>,
 }
 
 /// A person's pick on the settings view.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
 pub enum SettingChange {
     Model(String),
     Effort(String),
@@ -142,8 +137,7 @@ pub enum SettingChange {
     Mode(String),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct CommandView {
     pub name: String,
     pub description: String,
@@ -160,8 +154,7 @@ pub struct CommandView {
 
 /// A command the client runs itself, on every kind, and never sends to the
 /// agent: amux's model and effort pickers and amux's rename.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
 pub enum ClientCommand {
     Model,
     Effort,
@@ -345,18 +338,20 @@ pub fn slash(state: &SessionState, text: &str) -> Slash {
 /// What a new agent will start with, by catalogue values. None leaves the
 /// model, effort and permission to the host's defaults, and starts in the
 /// agent's normal mode.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct NewAgentChoices {
+    #[uniffi(default = None)]
     pub model: Option<String>,
+    #[uniffi(default = None)]
     pub effort: Option<String>,
+    #[uniffi(default = None)]
     pub permission: Option<String>,
+    #[uniffi(default = None)]
     pub mode: Option<String>,
 }
 
 /// A person's pick for a new agent; None goes back to the host's default.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
 pub enum NewAgentPick {
     Model(Option<String>),
     Effort(Option<String>),

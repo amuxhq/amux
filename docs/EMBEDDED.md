@@ -4,19 +4,19 @@
 
 A rich client needs three things from Rust: the chats and fleet it draws, a
 runtime to read them from, and a way to call both from its own language. The
-app layer splits those across five crates:
+app layer splits those across four crates (plus `uniffi-bindgen` at build time):
 
 | Crate | Owns |
 | --- | --- |
-| `app-runtime` | The chats and fleet over a local runtime: session and fleet drivers, views asked for by row key, changes gathered until the host's next main-thread turn, and the values a host passes in and gets back |
+| `app-values` | UniFFI value definitions for every app-layer request, reply, delta and settings type shared across Swift and Kotlin (alongside `wire`, `ui-state` and `ui-view`) |
+| `app-runtime` | The chats and fleet over a local runtime: session and fleet drivers, views asked for by row key, changes gathered until the host's next main-thread turn, and the runtime values a host passes in and gets back |
 | `app-embedded` | The daemon hosted in the client's own process: one installation with one profile per account, each with its identity, trust, store of replica rows, pairing, direct links and relay link; and `Phone`, the driver that steps its cores on the client's queue and confines its transport to one thread |
-| `app-bridge` | The language-neutral bridge over both: `AmuxRuntime`, `AmuxProfile`, `AmuxChat`, JSON in and out, the wake descriptor and step, and ticketed acts |
-| `app-ffi` | The C ABI facade over `app-bridge` for Apple clients: exported `amux_*` functions, opaque handles, the `staticlib`, and the header `cbindgen` generates |
-| `app-jni` | The JNI facade over `app-bridge` for the Android app and host JVM tests: monotonic 64-bit handle tables, a poll over the wake descriptor and a stop latch, `BridgeException` translation, and the `cdylib` (`libamux_app.so`) |
+| `app-bridge` | The UniFFI bridge over both: `AmuxRuntime`, `AmuxProfile`, `AmuxChat`, typed methods and top-level stateless calls, `wake_fd` / `wait_wake` / `step`, ticketed acts, and the compiled library (`libamux_app.a` on Apple, `libamux_app.so` on Android and host JVM) |
 
-The [iPhone app](IOS.md) and the [Android app](ANDROID.md) both build on this
-same embedded daemon (`app-embedded`) and session runtime (`app-runtime`),
-differing only in their thin language facade (`app-ffi` vs `app-jni`).
+The [iPhone app](IOS.md), the [Mac app](MAC.md) and the [Android app](ANDROID.md)
+all build on this same embedded daemon (`app-embedded`), session runtime
+(`app-runtime`) and UniFFI bridge (`app-bridge`), with `uniffi-bindgen`
+generating typed Swift and Kotlin bindings from the same Rust API.
 
 ## The dependency rule
 
@@ -28,11 +28,11 @@ carries a call addressed to another host to it just as the daemon behind a
 socket does. Profiles are managed through the library's `Installation` the
 same way: over the daemon's front door socket, or over the embedded front
 door's service called in memory. A desktop app
-attaches to the daemon on its machine (`amux_runtime_attach`): the same
+attaches to the daemon on its machine (`runtime_attach`): the same
 library, with `Phone` started without an installation (`Phone::attached`),
 so there are no cores to step and the step only hands over what the
-transport left. The phone hosts the installation (`amux_runtime_start`);
-either way the C library reaches profiles only through the installation
+transport left. The phone hosts the installation (`runtime_start`);
+either way the bridge reaches profiles only through the installation
 seam.
 
 `scripts/check-dependency-policy.py` (`just dependency-policy`) holds every
@@ -40,26 +40,26 @@ local edge to a fixed list:
 
 | Crate | May depend on |
 | --- | --- |
-| `app-runtime` | `client`, `ui-runtime`, `ui-state`, `ui-view`, `wire` |
-| `app-embedded` | `analytics`, `app-runtime`, `client`, `log-file`, `node`, `wire` |
-| `app-bridge` | `app-embedded`, `app-runtime`, `client`, `installer` (not on iOS or Android), `node`, `ui-state`, `ui-view`, `wire` |
-| `app-ffi` | `app-bridge` |
-| `app-jni` | `app-bridge` |
+| `app-values` | `ui-state`, `ui-view`, `wire` |
+| `app-runtime` | `app-values`, `client`, `ui-runtime`, `ui-state`, `ui-view`, `wire` |
+| `app-embedded` | `analytics`, `app-runtime`, `client`, `log-file`, `node`, `os`, `wire` |
+| `app-bridge` | `app-embedded`, `app-runtime`, `app-values`, `client`, `installer` (desktop only), `node`, `ui-code`, `ui-state`, `ui-view`, `wire` |
 
-`app-runtime` is also one of the UI crates, which may not reach `node`,
+`app-values` and `app-runtime` are also UI crates, which may not reach `node`,
 `store`, `interpret` or `agent` directly or through anything
 else, and no production crate may depend on test support.
-`app-embedded`, `app-bridge`, `app-ffi` and `app-jni` host the runtime in
+`app-embedded` and `app-bridge` host the runtime in
 process and are the deliberate exception to "no UI crate links the daemon".
 
 What ships on a phone is checked from the other end too. `just
-shipping-check` asks Buck2 for the graph of `app-ffi` and of `app-jni`, as
+shipping-check` asks Buck2 for the graph of `app-bridge` on iOS and Android, as
 each ships and as a driven build carries it, and fails if
-`agent`, `interpret`, `claude-protocol`, `codex-protocol`, `schemars` or a
+`agent`, `interpret`, `acp-protocol`, `claude-protocol`, `codex-protocol`,
+`installer`, `supervisor-core`, `uniffi_bindgen` or a
 crate that exists for tests appears. `just mobile-check`
 checks `node`, `client`, `ui-state`, `ui-runtime`, `app-runtime`,
 `app-embedded` and `app-bridge` for the iOS device and simulator targets, and
-`just android check` checks the same graph plus `app-jni` for Android.
+`just android check` checks the same graph for Android.
 
 ## What a client reuses
 
@@ -75,7 +75,8 @@ checks `node`, `client`, `ui-state`, `ui-runtime`, `app-runtime`,
   process set to run no agents, so it hosts none and serves replicas of
   the agents on the machines it pairs with.
 - **The values.** Everything a host passes in or gets back is a plain Rust
-  value serialized as JSON, with a generated mirror in the client's language.
+  value exported with UniFFI, with generated Swift and Kotlin bindings written
+  at build time.
 
 How a chat is opened and kept current against the local runtime is on
 [the client page](CLIENT.md).
@@ -134,11 +135,11 @@ and come back as inputs.
 A call that waits for the cores to do something (starting, stopping, a
 profile or chat opening) runs its work on the transport thread and steps the
 cores on the calling thread meanwhile, so it never waits on a queue the
-calling thread holds. Through both `app-ffi` and `app-jni`, a step answers JSON
+calling thread holds. `AmuxRuntime::step` answers a typed `Stepped` value
 with what moved in each open fleet and chat as a delta, the profile list when
 it moved, and the results of acts, each under the ticket its act returned when
-it started and after the deltas of what it moved. On Android, `app-jni` exposes
-`runtimeWaitWake`, which calls `libc::poll` over `wake_fd` and a per-runtime
+it started and after the deltas of what it moved. On Android (and host JVM),
+`AmuxRuntime::wait_wake` calls `libc::poll` over `wake_fd` and a per-runtime
 stop latch that nothing reads, so Kotlin's wake watcher wakes on both updates
 and shutdown without busy-polling, even when a step has just read the wake
 descriptor empty.
@@ -191,128 +192,95 @@ injection point:
 - `EmbeddedRuntime::start_with` takes `EdgeOverrides` (where the relay link
   dials, local-network discovery, where direct links listen) and a clock.
   `start`, which the phone uses, passes the defaults and the system clock.
-- `app-bridge`'s `debug-tools` feature (forwarded by `app-ffi` and `app-jni`,
-  never a default) is what a driving build links. It lets `StartConfig.lan_bind`
-  keep direct links on loopback, lets `StartConfig.relay_tcp` dial a served
-  test relay's plaintext carrier, and enables `offer_pairing`, which puts a
-  profile into pairing mode so tests can pair two profiles. A shipping build
-  ignores the two fields and refuses the call; `amux_version` /
-  `NativeBridge.version` reports `+debug-tools` when the feature is on, and the
+- `app-bridge`'s `debug-tools` feature (never a default) is what a driving
+  build links. It lets `StartConfig.lan_bind` keep direct links on loopback,
+  lets `StartConfig.relay_tcp` dial a served test relay's plaintext carrier,
+  and enables `offer_pairing`, which puts a profile into pairing mode so tests
+  can pair two profiles. A shipping build ignores the two fields and refuses
+  the call; `version()` reports `+debug-tools` when the feature is on, and the
   apps' scope audits and measured runs check it.
 
 The machines on the other side of every test are the `net-harness` crate: real
 daemons, one relay and a stand-in account service, driven in process by Rust
 specs or out of process by `testnet serve`. See [the testnet page](TESTNET.md).
 
-## Generated Swift and Kotlin types
+## Generated Swift and Kotlin bindings
 
-Every value the bridge carries has Swift mirrors in `Values.swift` (which
-the Apple build writes, `ios-tools swift-types --values`, rather than
-committing it) and
-`apps/apple/Packages/AmuxPush/Sources/AmuxPush/Said.swift`, and Kotlin
-mirrors in `Values.kt` (which the Android build writes, `ios-tools
-kotlin-types --values`, rather than committing it) and
-`apps/android/push/src/main/kotlin/sh/amux/push/Said.kt`, generated from the
-same Rust definitions:
+Every value and object the bridge carries is derived with UniFFI across
+`wire`, `ui-state`, `ui-view`, `app-values` and `app-bridge`. At build time,
+`crates/uniffi-bindgen` reads `build/uniffi.toml` and generates the Swift and
+Kotlin sources directly as Buck2 build outputs — neither generated binding set
+is committed:
 
-```sh
-cargo run -p ios-tools -- swift-types          # regenerate the committed Swift mirrors
-cargo run -p ios-tools -- swift-types --check  # fail when they differ
-cargo run -p ios-tools -- kotlin-types         # regenerate the committed Kotlin mirrors
-cargo run -p ios-tools -- kotlin-types --check # fail when they differ
-```
+- **Apple (`//apps/apple/Packages/AmuxCore:uniffi-swift`):** splits the
+  generated bindings into value types (`AmuxValues`, usable by storybooks and
+  wording tests without linking Rust) and bridge wrappers (`AmuxBridge`, linked
+  against `libamux_app.a`).
+- **Android (`//apps/android/core/values:uniffi-kotlin`):** generates the
+  pure-JVM value types in `:core:values` and the JNA bridge bindings
+  (`amux_bridge.kt`) in `:core:runtime`, loaded against `libamux_app.so`.
 
-`crates/ios-tools/src/swift_types.rs` lists the root types, from `ui-state`'s
-shared values, `ui-view` and `app-runtime::values`; `kotlin_types.rs` reads
-the same list, and everything they hold comes along. The schemas come
-from `schemars`. A struct becomes a Swift struct or `@Serializable` Kotlin
-`data class` with the Rust field names as coding keys; a string-only enum
-becomes a raw-value or `@Serializable` enum; any other enum is serde's
-externally tagged form with its `Codable` or custom `KSerializer` written out;
-a variant holding an optional value writes `null` for none, so the variant is
-still named. A schema shape outside those fails the generation rather than
-producing a mirror that decodes wrongly. Byte strings, such as agent and input
-ids, are JSON arrays of numbers.
-
-Tests in `ios-tools` keep both mirrors honest: the committed Swift and Kotlin
-files must match what the generators produce, round-trip JSON identically to
-Rust, and every public struct and enum in `ui-state`'s `model.rs`, `ui-view`
-and `app-runtime::values` must have a mirror, apart from a short list that
-never crosses (the answer body a choice sends, and borrowed option types).
+Push notifications decode small JSON payloads inside the standalone
+notification extension (`apps/apple/Packages/AmuxPush/Sources/AmuxPush/Said.swift`)
+and Android `:push` (`apps/android/push/src/main/kotlin/sh/amux/push/Said.kt`)
+without linking Rust; both are verified against the daemon's sealed-push
+fixtures (`apps/apple/Packages/AmuxPush/Tests/AmuxPushTests/Fixtures/sealed-pushes.json`).
 
 Some view values hold wire types. Those protobuf types are generated with
-serde and schema derives so they can be mirrored too: `VIEW_VALUES` in
+UniFFI derives so they cross directly: `VIEW_VALUES` in
 `crates/xtask/src/main.rs` names them, and `just protobuf` (`xtask codegen`)
 regenerates the committed wire code with those derives. Adding a wire type to
 a view value means adding it there.
 
-## The C ABI in outline
+## The UniFFI bridge in outline
 
-Everything crosses as JSON; every returned string is the caller's to free with
-`amux_string_free`, and every `AmuxBytes` with `amux_bytes_free`. A null
-return means the call failed. A panic aborts the app: every library built
-for an app has `panic = "abort"`, so the boundary's `catch_unwind` only turns
-a panic into a failure under `cargo test`, whose tests count them. Reads
-return at once. An act that waits returns a ticket at once, and its JSON
-result comes back from a later `amux_runtime_step` under that ticket; nothing
-in the library calls into the client.
+Everything crosses in UniFFI's binary wire format rather than JSON strings,
+with generated Swift and Kotlin classes and typed `Result` / `BridgeError`
+error propagation. A panic aborts the app: every library built for an app has
+`panic = "abort"`. Reads return at once. An act that waits returns a `u64`
+ticket at once, and its typed `ActAnswer` comes back from a later
+`AmuxRuntime::step` under that ticket (with `ActAnswer::Err` on failure);
+nothing in the library calls into the client.
 
-What a handle is asked is a typed value, not a function of its own. A handle
-kind has a request call, `amux_<handle>_request(handle, request_json)`, which
-takes a case of its `<Handle>Request` enum and answers at once, and an act
-call, `amux_<handle>_act(handle, act_json)`, which takes a case of its
-`<Handle>Act` enum and returns the ticket. What needs no handle goes through
-`amux_request(request_json)` as a `StatelessRequest`. Every answer, at once
-or under a ticket, is `{"Ok": answer}` or `{"Err": reason}`, and each case's
-documentation says what its answer holds. A request the library cannot read
-answers `Err` with why (under its ticket, for an act); a request on a handle
-that is gone answers `{"Err":"the runtime has stopped"}`, and an act on one
-answers ticket 0. The enums live in `app-runtime::values` and are mirrored into
-Swift and Kotlin like every other value, so an app builds a case, sends it
-through its one call and decodes the answer as the type the case names:
-`request(_:as:)` and `act(_:as:)` in Swift, `request<T>` and `act<T>` in
-Kotlin. A new operation is a new case and its arm in `app-bridge`; the C
-exports, the JNI functions and the apps' bridge code stay as they are. Every
-handle is asked this way: the runtime (`RuntimeRequest`, `RuntimeAct`), an
-open profile and its fleet (`ProfileRequest`, `ProfileAct`), an open chat and
-the review page open on it (`ChatRequest`, `ChatAct`), and what needs no
-handle. What is not a question and its answer keeps a call of its own:
-starting, attaching and stopping, the wake descriptor and the step, opening
-and closing a handle and the ids deltas name it by, bytes in and out (an
-attachment's, and a report's frozen frame), the version and the byte count,
-and freeing what the library handed out.
+Every handle is a UniFFI `Object` (`Arc<AmuxRuntime>`, `Arc<AmuxProfile>`,
+`Arc<AmuxChat>`) with typed methods directly on the object, and stateless
+helpers are top-level UniFFI functions in `app-bridge`. Adding an operation
+means adding a method or function to `crates/app-bridge/src/lib.rs`, and
+`uniffi-bindgen` regenerates the Swift and Kotlin entry points on the next
+build.
 
-| Family | Handle | What it covers |
+| Surface | Handle | What it covers |
 | --- | --- | --- |
-| `amux_request` | none | `StatelessRequest`: the shared rules applied to values the app holds (an agent's name, a new agent's pickers, a form's problems, matching commands, what a paste becomes, the attachment limit, coloured code, the next setup step), and a desktop app's first request, which finds amux, installs the app's copy or a checked download when it is missing, and starts it ([the installer](../crates/installer/src/lib.rs)), the Mac app's update check, and the phone apps' calls on the account service (`Account`: sign-in, the entitlement, purchases, devices for notifications, deleting the account; [the cloud page](CLOUD.md)); those three block |
-| `amux_runtime_*` | `AmuxRuntime` | The installation: start (hosted) or attach (a daemon on this machine) and stop, the wake descriptor and the step, lifecycle inputs (foreground, background, suspending, network changed), the profile list; `amux_runtime_request` takes a `RuntimeRequest` (source policy, discovered machines, product analytics: the setting and the app's own events, cancelling a sign-in) and `amux_runtime_act` a `RuntimeAct` (the registry: create, delete, bind, sign in and out; bearers, the host id, notifications, entitlement refresh, which profiles trust a host, the installation's settings, a web sign-in link) |
-| `amux_profile_*` | `AmuxProfile` | One profile open on screen and its fleet: open, close and the number its deltas name it by; `amux_profile_request` takes a `ProfileRequest` (the fleet whole, cards, family headers and what settling costs, the filter and folded families, the foreground, following setting up) and `amux_profile_act` a `ProfileAct` (pairing and the pairing window, the roster, sign-in offers, setting up, creating agents, where a host offers to start one and pinning its folders, a host's catalogue, renaming, settling and deleting agents and the host's delete warning, the dump); `amux_profile_submit_report` sends a report with its frozen frame as bytes |
-| `amux_session_*` | `AmuxChat` | One open chat: open, close and the number its deltas name it by; `amux_session_request` takes a `ChatRequest` (the chat whole, rows by key, folding runs, groups and turns, where the reader is, the kept draft and a prompt's draft, forgetting an input, an attachment's refusal, a failed fetch and fetching again, and on the review page open on the chat: a choice, the page as it is now, the anchor a selection of rows comments on, closing it) and `amux_session_act` a `ChatAct` (sending, commands, answering asks, settings, withdrawing, steering and resending, interrupting, stopping a job, resuming, paging, the overview's files, and the review page: opening it, fetching file bodies, more context, edits made all or none, a sent review's round); `amux_session_put_blob` and `amux_session_blob` carry an attachment's bytes. The page itself moves in the chat's deltas, and the composer's review chip comes with the frame |
+| Top-level functions | none | Shared rules applied to values the app holds (`agent_name_problem`, `new_agent_settings`, `new_agent_pick`, `form_problems`, `ask_init`, `ask_reduce`, `command_matches`, `pastes_as_attachment`, `attachment_limit`, `highlight_block`, `highlight_patch`, `onboarding_next`, `version`, `bytes_received`), a desktop app's first call (`install`, [the installer](../crates/installer/src/lib.rs)), the Mac app's `check_for_update`, and the phone apps' calls on the account service (`account_request`, `subscriptions_page`; [the cloud page](CLOUD.md)); those three block |
+| `AmuxRuntime` | `Arc<AmuxRuntime>` | The installation: `runtime_start` (hosted) or `runtime_attach` (a daemon on this machine) and `stop`, `wake_fd` / `wait_wake` / `interrupt_wake` / `step`, `feed` (lifecycle: foreground, background, suspending, network changed), `open_profile`, source policy, discovered machines, product analytics, cancelling sign-in, and ticketed registry acts (`create_profile`, `delete_profile`, `bind`, `sign_in`, `sign_out`, bearers, host id, notifications, entitlement refresh, `trusting_profiles`, installation settings, web sign-in link) |
+| `AmuxProfile` | `Arc<AmuxProfile>` | One profile open on screen and its fleet: `open_chat`, `close`, `id`, fleet snapshots/cards/headers/filters/folds/foreground/onboarding, and ticketed profile acts (pairing and the pairing window, roster, sign-in offers, setting up, creating agents, pinning folders, catalogue, renaming, settling and deleting agents, dumps, and `submit_report` with its frozen frame bytes) |
+| `AmuxChat` | `Arc<AmuxChat>` | One open chat and its open review page: `close`, `id`, chat snapshots, rows by key, folding runs/groups/turns, `follow`, kept drafts, forgetting inputs, attachment refusals and retries, review choices/anchors/pages, ticketed chat acts (sending, commands, answering asks, settings, withdrawing, steering, resending, interrupting, stopping jobs, resuming, paging, overview files, review page edits and rounds), and raw attachment bytes (`put_blob`, `blob`). Review page changes arrive in chat deltas, and the composer's review chip comes with the frame |
 
-The lifecycle nests: start the runtime, open a profile, open chats on it;
-close every chat before its profile and every profile before stopping the
+The lifecycle nests: start or attach the runtime, open a profile, open chats on
+it; close every chat before its profile and every profile before stopping the
 runtime.
 
-```c
-AmuxRuntime *rt = amux_runtime_start(config_json, &error);
-/* or, on a desktop: amux_request("{\"Install\":{...}}"), then
-   rt = amux_runtime_attach(attach_json, &error) */
-/* watch amux_runtime_wake_fd(rt); call amux_runtime_step(rt) when readable */
-AmuxProfile *p = amux_profile_open(rt, profile_id, &error);
-AmuxChat *chat = amux_session_open(p, agent_key_json, &error);
-/* ... */
-amux_session_close(chat);
-amux_profile_close(p);
-amux_runtime_stop(rt);
+```rust
+let rt = runtime_start(config)?;
+// or, on a desktop: install(options)?, then let rt = runtime_attach(attach)?;
+// watch rt.wake_fd() (Apple) or block in rt.wait_wake(timeout_ms) (Android);
+// call rt.step() when readable
+let profile = rt.open_profile(profile_id)?;
+let chat = profile.open_chat(agent_key)?;
+// ...
+chat.close();
+profile.close();
+rt.stop();
 ```
 
-Every call, its arguments and its threading are in
-[the bridge contract](../crates/app-ffi/README.md).
+Every call, its arguments and its threading are exported by
+[`app-bridge`](../crates/app-bridge/src/lib.rs) via UniFFI.
 
 ## Building the bridge
 
-The bridge is `app-ffi` built as `libamux_app.a`, with the header
-`amux_app.h`, whose Swift module is `AmuxApp`. On the Apple platforms Buck2
+The bridge is `app-bridge` built as `libamux_app.a` (Apple) or `libamux_app.so`
+(Android/JVM), with Swift and Kotlin bindings generated by `uniffi-bindgen`. On
+the Apple platforms Buck2
 builds it in the configuration each app build needs, and the Swift that
 imports it links the static library and its link arguments (ring's C
 among them) directly, so no XCFramework is assembled
@@ -332,11 +300,11 @@ among them) directly, so no XCFramework is assembled
 A simulator build and a device build are different configurations of the
 same targets, so neither invalidates the other.
 
-On Android, Buck2 builds `app-jni` as `libamux_app.so` in the
+On Android, Buck2 builds `app-bridge` as `libamux_app.so` in the
 configuration each build needs, on a Linux worker: with `debug-tools` under
 `phone-dev` for the debug APK, without them under `release` for the release
 builds and the bundle, and for the Linux host for the JVM unit tests (see
-[the Android page](ANDROID.md#rust-core-and-jni-bridge), and `just android
+[the Android page](ANDROID.md#rust-core-and-uniffi-bridge), and `just android
 scope-audit` for what the shipping library must not carry).
 
 ## Tests
@@ -345,6 +313,5 @@ scope-audit` for what the shipping library must not carry).
 | --- | --- |
 | `just test-crate app-runtime` | The phone's report carries the records and no word of the chat on screen; the host is woken once however many updates land and hears them as one delta; a host's keys moved only by deltas follow the window through every seeded schedule of the client model, and through a trim to the cap; new rows arrive above the newest held and older ones below the oldest, each handed over with its row; folded runs and the chat frame read as the views say; a settings pick reaches the agent |
 | `just test-crate app-embedded` | A phone pairs by PIN and reads a machine's agents from its own rows; relinks when its browser finds the machine again; each account is a profile and only the resumed one holds a relay link; a signed-in phone reaches its hosts over the relay; a pairing lockout is told in words from its typed reason; a report carries the runtime's log, masked |
-| `just test-crate app-bridge` | Language-neutral bridge handle lifecycle, JSON dispatch, and `debug-tools` gating |
-| `just test-crate app-ffi` | Through the C functions, with the phone's state held only from openings and deltas: pairing by PIN, the fleet, a chat's rows by key, a permission answered by position and a question by picks, paging (handed over before its answer) and a dump; and nothing closed is handed over while its acts are in flight |
-| `just android unit` | Through `app-jni` on the host JVM (`NativeBridgeJvmTest`): starting `EmbeddedRuntime`, watching `wake_fd` via `CoreLoop`, opening a profile, receiving initial deltas and resolving async tickets, alongside all Kotlin JVM and Robolectric suites |
+| `just test-crate app-bridge` | Bridge handle lifecycle, `debug-tools` gating, and end-to-end flows over the UniFFI API (`tests/bridge.rs`): pairing by PIN, fleet and chat deltas, answering asks, paging, review page deltas, stop clean-mark, suspend checkpoint, network-change recovery, attached-mode reconnects, device-flow sign-in cancel, syntax-highlighted code rows, and core confinement |
+| `just android unit` | Through `app-bridge` on the host JVM (`NativeBridgeJvmTest`): starting `EmbeddedRuntime`, watching `wake_fd` via `CoreLoop`, opening a profile, receiving initial deltas and resolving async tickets, alongside all Kotlin JVM and Robolectric suites |

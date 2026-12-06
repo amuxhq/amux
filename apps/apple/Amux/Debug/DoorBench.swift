@@ -47,6 +47,8 @@ extension DoorHost {
             return await expand(count: count ?? 5, stores: stores, meter: meter)
         case "scroll":
             return await scroll(pages: count ?? 20, stores: stores, meter: meter)
+        case "idle":
+            return await idle(seconds: seconds ?? 5, meter: meter)
         case "watch":
             return await watch(seconds: seconds ?? 30, stores: stores, meter: meter)
         default:
@@ -103,6 +105,7 @@ extension DoorHost {
             "longest main-thread stretch": span.longest * 1000,
             "settled": span.settled * 1000,
             "bytes received": Double(Bridge.bytesReceived - bytes),
+            "memory footprint": Footprint.megabytes(),
         ])
     }
 
@@ -184,8 +187,10 @@ extension DoorHost {
         guard let (_, model) = shown(stores) else { return .error("no chat on show") }
         guard let feed = BenchMeter.feeds().first(where: { $0.window != nil && !$0.visibleCells.isEmpty })
         else { return .error("no list on show") }
+        let bytesBefore = Bridge.bytesReceived
         var times: [Double] = []
         var longest: Double = 0
+        var overBudget = 0
         while times.count < pages, model.frame?.hasOlder == true {
             await meter.quiet()
             let held = model.ids.count
@@ -210,13 +215,36 @@ extension DoorHost {
             let span = meter.stop()
             times.append(((drawn.at ?? began) - began) * 1000)
             longest = max(longest, span.longest)
+            overBudget += span.over
         }
         return .benchmark([
             "pages": Double(times.count),
             "time per page": BenchMeter.median(times),
             "slowest page": times.max() ?? 0,
             "longest main-thread stretch": longest * 1000,
+            "frames over budget": Double(overBudget),
+            "bytes received": Double(Bridge.bytesReceived - bytesBefore),
             "reached the start": model.frame?.hasOlder == true ? 0 : 1,
+        ])
+    }
+
+    /// Five seconds with the chat on show at rest: measures idle main-thread
+    /// CPU, run-loop work, and display hitches when nothing is arriving.
+    private func idle(seconds: Double, meter: BenchMeter) async -> DoorReply {
+        await meter.quiet()
+        let frames = FrameWatch()
+        meter.start()
+        frames.start()
+        let began = BenchMeter.now
+        try? await Task.sleep(for: .seconds(seconds))
+        let hitch = frames.stop()
+        let span = meter.stop()
+        let elapsed = max(BenchMeter.now - began, 0.001)
+        return .benchmark([
+            "main-thread CPU": span.cpuSeconds / elapsed * 100,
+            "main-thread busy": span.allBusy / elapsed * 1000,
+            "frames over budget": Double(span.over),
+            "hitch time": hitch,
         ])
     }
 
@@ -235,13 +263,16 @@ extension DoorHost {
         try? await Task.sleep(for: .seconds(seconds))
         let hitch = frames.stop()
         let span = meter.stop()
-        let elapsed = BenchMeter.now - began
+        let elapsed = max(BenchMeter.now - began, 0.001)
+        let afterMemory = Footprint.megabytes()
         return .benchmark([
-            "main-thread busy": span.busy / elapsed * 1000,
+            "main-thread CPU": span.cpuSeconds / elapsed * 100,
+            "main-thread busy": span.allBusy / elapsed * 1000,
             "frames over budget": Double(span.over),
             "longest main-thread stretch": span.longest * 1000,
             "hitch time": hitch,
-            "memory growth": Footprint.megabytes() - memory,
+            "memory growth": afterMemory - memory,
+            "memory footprint": afterMemory,
             "bytes received": Double(Bridge.bytesReceived - bytes),
             "revisions": Double(model.revision - revision),
             "following": model.following ? 1 : 0,
@@ -255,17 +286,34 @@ extension DoorHost {
 final class BenchMeter {
     static let shared = BenchMeter()
     /// Shorter stretches are the run loop's own housekeeping and the
-    /// door's polling, not the app's work.
+    /// door's polling, not counted toward `quiet()` / `settled`.
     static let work: TimeInterval = 0.004
 
     private var stretches: [TimeInterval] = []
     private var ends: [TimeInterval] = []
+    private var allBusy: TimeInterval = 0
+    private var cpuStart: TimeInterval = 0
     private var woke: TimeInterval?
     private var lastWork: TimeInterval = 0
     private var began: TimeInterval = 0
     private var observer: CFRunLoopObserver?
 
     static var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
+
+    private static func threadCpuSeconds() -> TimeInterval {
+        var info = thread_basic_info()
+        var count = mach_msg_type_number_t(
+            MemoryLayout<thread_basic_info_data_t>.size / MemoryLayout<integer_t>.size)
+        let read = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                thread_info(mach_thread_self(), thread_flavor_t(THREAD_BASIC_INFO), $0, &count)
+            }
+        }
+        guard read == KERN_SUCCESS else { return 0 }
+        let user = Double(info.user_time.seconds) + Double(info.user_time.microseconds) / 1e6
+        let system = Double(info.system_time.seconds) + Double(info.system_time.microseconds) / 1e6
+        return user + system
+    }
 
     private init() {
         let observer = CFRunLoopObserverCreateWithHandler(
@@ -284,6 +332,7 @@ final class BenchMeter {
             woke = now
         } else if let woke {
             let seconds = now - woke
+            allBusy += seconds
             if seconds >= Self.work {
                 lastWork = now
                 stretches.append(seconds)
@@ -296,12 +345,19 @@ final class BenchMeter {
     func start() {
         stretches = []
         ends = []
+        allBusy = 0
+        cpuStart = Self.threadCpuSeconds()
         began = Self.now
     }
 
-    func stop() -> (settled: TimeInterval, longest: TimeInterval, busy: TimeInterval, over: Int) {
-        (ends.last ?? 0, stretches.max() ?? 0, stretches.reduce(0, +),
-         stretches.filter { $0 > 1.0 / 60 }.count)
+    func stop() -> (
+        settled: TimeInterval, longest: TimeInterval, busy: TimeInterval,
+        allBusy: TimeInterval, cpuSeconds: TimeInterval, over: Int
+    ) {
+        let cpu = max(0, Self.threadCpuSeconds() - cpuStart)
+        return (
+            ends.last ?? 0, stretches.max() ?? 0, stretches.reduce(0, +),
+            allBusy, cpu, stretches.filter { $0 > 1.0 / 60 }.count)
     }
 
     /// Until the main thread has gone a third of a second without a stretch

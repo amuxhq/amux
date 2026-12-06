@@ -62,8 +62,16 @@ private final class ReviewChat: ChatSource, @unchecked Sendable {
 
     func opening() -> ChatDelta {
         ChatDelta(
-            chat: 0, rows: [], agents: nil, ask: nil, frame: nil, keptDraft: nil, keys: .reload([]), overview: nil,
-            review: open, settings: nil)
+            chat: 0,
+            keys: .reload([]),
+            rows: [],
+            frame: nil,
+            ask: nil,
+            overview: nil,
+            settings: nil,
+            agents: nil,
+            review: open,
+            keptDraft: nil)
     }
     func follow(_ following: Bool) {}
     func rows(for keys: [String]) -> [Row] { [] }
@@ -115,17 +123,33 @@ enum ReviewPages {
         ReviewRow(
             key: "file:\(path)",
             of: .file(ReviewFileHead(
-                path: path, status: .modified, added: 2, removed: 1, binary: false, language: "rust",
-                flags: [], folded: false, changedSinceLast: false, inChange: true, comments: 0,
-                outline: [], oldPath: nil)))
+                path: path,
+                oldPath: nil,
+                status: .modified,
+                added: 2,
+                removed: 1,
+                binary: false,
+                language: "rust",
+                flags: [],
+                folded: false,
+                changedSinceLast: false,
+                inChange: true,
+                comments: 0,
+                outline: [])))
     }
 
     static func line(_ path: String, _ number: UInt32) -> ReviewRow {
         ReviewRow(
             key: "line:\(path):\(number)",
             of: .line(ReviewCodeLine(
-                path: path, kind: .added, text: "let x = \(number);", runs: [], commented: false,
-                extra: false, newLine: number, oldLine: nil)))
+                path: path,
+                kind: .added,
+                oldLine: nil,
+                newLine: number,
+                text: "let x = \(number);",
+                runs: [],
+                commented: false,
+                extra: false)))
     }
 
     static func loading(_ path: String) -> ReviewRow {
@@ -136,7 +160,7 @@ enum ReviewPages {
         _ rows: [ReviewRow], toFetch: [String] = [], banners: [ReviewBanner] = [],
         header: ReviewHeader? = header()
     ) -> ReviewPage {
-        ReviewPage(banners: banners, rows: rows, toFetch: toFetch, opening: false, empty: nil, header: header)
+        ReviewPage(header: header, banners: banners, rows: rows, empty: nil, toFetch: toFetch, opening: false)
     }
 
     static let anchor = ReviewAnchor(commit: snapshot, path: "src/lib.rs", start: 11, end: 12)
@@ -439,10 +463,10 @@ final class ReviewSessionTests: XCTestCase {
         XCTAssertEqual(ChatWords.reviewLines(start: 41, end: 41), "Line 41")
         XCTAssertEqual(ChatWords.reviewLines(start: 41, end: 42), "Lines 41–42")
         XCTAssertEqual(
-            ChatWords.reviewGap(ReviewGap(path: "a.rs", loading: false, down: nil, hidden: 12, up: nil)),
+            ChatWords.reviewGap(ReviewGap(path: "a.rs", hidden: 12, up: nil, down: nil, loading: false)),
             "12 hidden lines")
         XCTAssertEqual(
-            ChatWords.reviewGap(ReviewGap(path: "a.rs", loading: false, down: nil, hidden: nil, up: nil)),
+            ChatWords.reviewGap(ReviewGap(path: "a.rs", hidden: nil, up: nil, down: nil, loading: false)),
             "The rest of the file")
         let step = ReviewContextAsk(path: "a.rs", commit: P.snapshot, start: 5, end: 24, definition: nil)
         XCTAssertEqual(ChatWords.reviewMore(step, up: true), "20 lines up")
@@ -461,8 +485,16 @@ private final class ReviewChatClosing: ChatSource, @unchecked Sendable {
     func editReview(_ changes: [ReviewChange]) async -> ReviewOutcome? { nil }
     func opening() -> ChatDelta {
         ChatDelta(
-            chat: 0, rows: [], agents: nil, ask: nil, frame: nil, keptDraft: nil, keys: .reload([]), overview: nil,
-            review: nil, settings: nil)
+            chat: 0,
+            keys: .reload([]),
+            rows: [],
+            frame: nil,
+            ask: nil,
+            overview: nil,
+            settings: nil,
+            agents: nil,
+            review: nil,
+            keptDraft: nil)
     }
     func follow(_ following: Bool) {}
     func rows(for keys: [String]) -> [Row] { [] }

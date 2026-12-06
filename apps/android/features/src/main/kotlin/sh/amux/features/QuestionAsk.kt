@@ -53,15 +53,15 @@ import sh.amux.design.Space
 import sh.amux.design.ThumbTarget
 import sh.amux.design.backdrop
 import sh.amux.design.thumbTarget
-import sh.amux.values.AskDraft
-import sh.amux.values.AskEvent
-import sh.amux.values.AskMode
-import sh.amux.values.AskViewState
-import sh.amux.values.InlineRun
-import sh.amux.values.OptionView
-import sh.amux.values.QuestionAnswerSummary
-import sh.amux.values.QuestionView
-import sh.amux.values.StepAdvance
+import sh.amux.uiview.AskDraft
+import sh.amux.uiview.AskEvent
+import sh.amux.uiview.AskMode
+import sh.amux.uiview.AskViewState
+import sh.amux.uiview.InlineRun
+import sh.amux.uiview.OptionView
+import sh.amux.uiview.QuestionAnswerSummary
+import sh.amux.uiview.QuestionView
+import sh.amux.uiview.StepAdvance
 
 @Composable
 internal fun QuestionAskSection(
@@ -74,11 +74,11 @@ internal fun QuestionAskSection(
 ) {
     val qView = view.questions ?: return
     val count = questions.size
-    val replying = view.mode == AskMode.ReplyInstead
+    val replying = view.mode == AskMode.REPLY_INSTEAD
     val reviewing = qView.reviewing
     val step = qView.step
 
-    BackHandler(enabled = replying || reviewing || step > 0) {
+    BackHandler(enabled = replying || reviewing || step > 0u) {
         dispatch(AskEvent.StepBack)
     }
 
@@ -144,9 +144,9 @@ internal fun QuestionAskSection(
                         val stepState = qView.steps.getOrNull(index)
                         QuestionStepChip(
                             title = title,
-                            current = !reviewing && step == index,
+                            current = !reviewing && step == index.toUInt(),
                             done = stepState?.decided == true,
-                            onClick = { dispatch(AskEvent.GoToStep(index)) },
+                            onClick = { dispatch(AskEvent.GoToStep(index.toUInt())) },
                             modifier = Modifier.testTag(AskReviewTags.askStep(index)),
                         )
                     }
@@ -185,7 +185,7 @@ internal fun QuestionAskSection(
                                 .clip(RoundedCornerShape(AmuxTheme.metrics.controlRadius))
                                 .background(colors.sunken)
                                 .clickable(role = Role.Button) {
-                                    dispatch(AskEvent.GoToStep(index))
+                                    dispatch(AskEvent.GoToStep(index.toUInt()))
                                 }
                                 .heightIn(min = ThumbTarget.MinSize)
                                 .padding(horizontal = Space.m, vertical = Space.s)
@@ -234,11 +234,12 @@ internal fun QuestionAskSection(
                     onClick = { dispatch(AskEvent.SubmitQuestions) },
                     modifier = Modifier.testTag(AskReviewTags.ASK_SEND),
                 )
-            } else if (step in questions.indices) {
+            } else if (step.toInt() in questions.indices) {
                 val index = step
-                val currentQuestion = questions[index]
-                val stepState = qView.steps.getOrNull(index)
-                val item = draft.questions.getOrNull(index)
+                val indexInt = index.toInt()
+                val currentQuestion = questions[indexInt]
+                val stepState = qView.steps.getOrNull(indexInt)
+                val item = draft.questions.getOrNull(indexInt)
                 val pickedSet = item?.picked?.toSet().orEmpty()
                 val bodyScrollState = key(cardKey, index) { rememberScrollState() }
 
@@ -256,7 +257,7 @@ internal fun QuestionAskSection(
                         modifier = Modifier.testTag(AskReviewTags.ASK_QUESTION),
                     )
 
-                    val previewOptionIndex = stepState?.previewOption
+                    val previewOptionIndex = stepState?.previewOption?.toInt()
                     if (previewOptionIndex != null && previewOptionIndex in currentQuestion.options.indices) {
                         val option = currentQuestion.options[previewOptionIndex]
                         Column(
@@ -279,7 +280,7 @@ internal fun QuestionAskSection(
                         verticalArrangement = Arrangement.spacedBy(Space.s),
                     ) {
                         currentQuestion.options.forEachIndexed { position, option ->
-                            val isSelected = position in pickedSet
+                            val isSelected = position.toUInt() in pickedSet
                             QuestionOptionRow(
                                 option = option,
                                 multi = currentQuestion.multiSelect,
@@ -288,9 +289,9 @@ internal fun QuestionAskSection(
                                     dispatch(
                                         AskEvent.ToggleOption(
                                             question = index,
-                                            option = position,
+                                            option = position.toUInt(),
                                             autoAdvance = true,
-                                            advance = StepAdvance.Sequential,
+                                            advance = StepAdvance.SEQUENTIAL,
                                         ),
                                     )
                                 },
@@ -363,7 +364,7 @@ internal fun QuestionAskSection(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .semantics { contentDescription = notePlaceholder }
-                                .testTag(AskReviewTags.askQuestionNote(index)),
+                                .testTag(AskReviewTags.askQuestionNote(indexInt)),
                         )
                     } else {
                         TextButton(
@@ -372,7 +373,7 @@ internal fun QuestionAskSection(
                             // targets don't overlap.
                             modifier = Modifier
                                 .padding(bottom = Space.s)
-                                .testTag(AskReviewTags.askAddNote(index)),
+                                .testTag(AskReviewTags.askAddNote(indexInt)),
                             contentPadding = PaddingValues(horizontal = Space.xs, vertical = Space.xs),
                         ) {
                             Text(
@@ -409,7 +410,7 @@ internal fun QuestionAskSection(
                                         AskEvent.AdvanceQuestion(
                                             question = index,
                                             allowEmptyMulti = false,
-                                            advance = StepAdvance.Sequential,
+                                            advance = StepAdvance.SEQUENTIAL,
                                         ),
                                     )
                                 },
@@ -428,7 +429,7 @@ internal fun QuestionAskSection(
                                 dispatch(
                                     AskEvent.SkipQuestion(
                                         question = index,
-                                        advance = StepAdvance.Sequential,
+                                        advance = StepAdvance.SEQUENTIAL,
                                     ),
                                 )
                             },

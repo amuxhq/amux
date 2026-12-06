@@ -16,11 +16,30 @@ final class RowStateTests: XCTestCase {
     ) -> FleetRow {
         FleetRow(
             card: FleetCard(
-                agent: AgentKey(host: machine, agent: UUID()), name: "refactor-auth", handle: "refactor-auth",
-                kind: .claude, provider: "claude", providerName: "Claude",
-                attention: attention, state: state, cwd: "~/src/amux", phaseSinceMs: 0,
-                host: "Studio.local", hostReach: .online(.direct), children: 0,
-                familyAttention: attention, members: 1, descendants: 0, backgroundJobs: 0, closeHeld: false, filing: filing, topLevel: true, native: false, branch: nil, exitCause: exitCause, repository: nil),
+                agent: AgentKey(host: machine, agent: UUID()),
+                name: "refactor-auth",
+                handle: "refactor-auth",
+                kind: .claude,
+                provider: "claude",
+                providerName: "Claude",
+                attention: attention,
+                state: state,
+                exitCause: exitCause,
+                branch: nil,
+                cwd: "~/src/amux",
+                repository: nil,
+                phaseSinceMs: 0,
+                host: "Studio.local",
+                hostReach: .online(.direct),
+                children: 0,
+                familyAttention: attention,
+                members: 1,
+                descendants: 0,
+                backgroundJobs: 0,
+                closeHeld: false,
+                filing: filing,
+                topLevel: true,
+                native: false),
             depth: 0, expanded: false, secondLine: .blank, loud: nil)
     }
 

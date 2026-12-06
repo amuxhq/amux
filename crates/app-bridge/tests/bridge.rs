@@ -1,0 +1,1997 @@
+//! The UniFFI bridge as the phone and desktop apps call it, against a desk
+//! served in process: the test holds the typed handles, watches the wake
+//! descriptor, steps on its own thread the way the app's queue does, and
+//! mirrors every delta it hands over.
+
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use app_bridge::{
+    AmuxChat, AmuxProfile, AmuxRuntime, EdgeOverrides, ProfileId, StartConfig, Surface,
+    agent_name_problem, attachment_limit, command_matches, form_problems, highlight_block,
+    highlight_patch, new_agent_pick, new_agent_settings, onboarding_next, pastes_as_attachment,
+    runtime_start, version,
+};
+use app_values::{
+    AccountBinding, ActOutcome, ActResult, AgentAct, BridgeError, ChatDelta, ChatFrame,
+    CommandOutcome, Draft, Found, HostView, KeysMoved, Lifecycle, OnboardingAnswer,
+    OnboardingState, PageOutcome, PairRequest, PairingStatusView, ProfileView, ReviewChange,
+    ReviewChoice, ReviewOutcome, SettingsChange, SignInAnswer, SignInCodeView, StepState, Stepped,
+};
+use net_harness::{AgentDecl, FakeKind, HostDecl, Net, Topology};
+use node::SourcePolicy;
+use node::link_log::LinkTransition;
+use provider_fakes::script::{Ask, Question, Step, Tool, ToolClass};
+use serde_json::{Value, json};
+use ui_state::{AgentKey, Attention};
+use ui_view::{
+    AskBody, AskCard, ChoiceOutcome, CommandView, FieldProblem, FleetView, FormField,
+    FormFieldKind, FormProblem, FormValue, HunkStart, LineKind, NewAgentChoices, NewAgentPick,
+    Overview, PatchHunk, PatchLine, QuestionResponse, ReviewBanner, ReviewPage, ReviewView, Row,
+    SentReviewRef, SetupStep,
+};
+use wire::{
+    AgentNameProblem, ByteKey, Catalogue, Empty, OfferedModel, RouteKind, StartPairingRequest,
+    start_pairing_request,
+};
+
+const PATIENCE: Duration = Duration::from_secs(30);
+
+/// Starts the installation as `runtime_start` does, with the overrides a test
+/// chooses, such as serving links on loopback.
+fn start(config: &StartConfig, overrides: EdgeOverrides) -> Result<Arc<AmuxRuntime>, String> {
+    app_bridge::start(config, overrides, Surface::Ios).map(Arc::new)
+}
+
+/// Attaches as `runtime_attach` does, to the daemon answering on a front door
+/// the test chooses.
+fn attach(front_door: &Path) -> Result<Arc<AmuxRuntime>, String> {
+    app_bridge::attach(front_door).map(Arc::new)
+}
+
+fn text_step(text: &str) -> Step {
+    Step::Text {
+        chunks: vec![text.to_owned()],
+    }
+}
+
+fn topology() -> Topology {
+    let steps = vec![
+        text_step("turn one"),
+        Step::TurnEnd,
+        Step::Ask(Ask::Permission(Tool {
+            name: None,
+            class: ToolClass::Consequential,
+            input: None,
+            outcome: Default::default(),
+            wait_for: None,
+        })),
+        text_step("ran it"),
+        Step::TurnEnd,
+        Step::Ask(Ask::Question {
+            questions: vec![Question {
+                question: "Which suite?".into(),
+                header: "Suite".into(),
+                options: vec!["unit".into(), "full".into()],
+                multi_select: false,
+                other: false,
+                secret: false,
+            }],
+        }),
+        text_step("answered"),
+        Step::TurnEnd,
+    ];
+    Topology::new()
+        .host_decl(HostDecl {
+            name: "desk".into(),
+            lan: true,
+            ..HostDecl::default()
+        })
+        .agent(
+            AgentDecl::new("worker", "desk")
+                .kind(FakeKind::Claude)
+                .steps(steps)
+                .prompt("go"),
+        )
+}
+
+/// A chat as the phone's model holds it: opened whole, then moved only by
+/// the deltas the steps hand over.
+struct Mirror {
+    keys: Vec<String>,
+    /// Each row the deltas handed over, by id, as the latest one left it.
+    rows: HashMap<String, Row>,
+    frame: Option<ChatFrame>,
+    ask: Option<AskCard>,
+    overview: Option<Overview>,
+    /// The review page open on the chat, as the deltas last carried it.
+    review: Option<ReviewPage>,
+}
+
+impl Mirror {
+    fn opened(opening: &ChatDelta) -> Mirror {
+        let mut mirror = Mirror {
+            keys: Vec::new(),
+            rows: HashMap::new(),
+            frame: None,
+            ask: None,
+            overview: None,
+            review: None,
+        };
+        assert!(
+            matches!(opening.keys, Some(KeysMoved::Reload(_))),
+            "{opening:?}"
+        );
+        mirror.apply(opening);
+        mirror
+    }
+
+    fn apply(&mut self, delta: &ChatDelta) {
+        match &delta.keys {
+            Some(KeysMoved::Reload(keys)) => {
+                self.keys = keys.clone();
+            }
+            Some(KeysMoved::Splices(splices)) => {
+                for splice in splices {
+                    let at = splice.after.as_deref().map_or(0, |after| {
+                        self.keys
+                            .iter()
+                            .position(|key| key == after)
+                            .expect("after a held row")
+                            + 1
+                    });
+                    assert_eq!(
+                        self.keys[at..at + splice.removed.len()],
+                        splice.removed[..],
+                        "a splice removes the rows after its anchor"
+                    );
+                    self.keys
+                        .splice(at..at + splice.removed.len(), splice.inserted.clone());
+                }
+            }
+            None => {}
+        }
+        for row in &delta.rows {
+            self.rows.insert(row.id.clone(), row.clone());
+        }
+        if let Some(frame) = &delta.frame {
+            self.frame = Some(frame.clone());
+        }
+        if let Some(ask) = &delta.ask {
+            self.ask = ask.card.clone();
+        }
+        if let Some(overview) = &delta.overview {
+            self.overview = Some(overview.clone());
+        }
+        if let Some(review) = &delta.review {
+            self.review = Some(review.clone());
+        }
+    }
+}
+
+/// What the steps handed the app and it has not dealt with yet.
+#[derive(Default)]
+struct Seen {
+    /// The fleets (chat 0) and chats that moved, by their numbers, in the
+    /// order the steps handed them over.
+    moved: VecDeque<(u64, u64)>,
+    /// Each open fleet's view and hosts, as the deltas left them.
+    fleets: HashMap<u64, (FleetView, Vec<HostView>)>,
+    /// Each open chat, by its fleet's number and its own.
+    chats: HashMap<(u64, u64), Mirror>,
+    /// The acts' answers, in the order they came.
+    answers: VecDeque<(u64, ActResult)>,
+    /// The profile list the latest step that carried one handed over.
+    profiles: Option<Vec<ProfileView>>,
+}
+
+/// The app's queue: a thread that watches the wake descriptor and steps
+/// whenever it is readable, handing each step's [`Stepped`] to the test.
+struct Queue {
+    stop: Arc<AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+    stepped: std::sync::mpsc::Receiver<Stepped>,
+}
+
+impl Queue {
+    fn start(runtime: Arc<AmuxRuntime>) -> Queue {
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopping = stop.clone();
+        let (steps, stepped) = std::sync::mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            while !stopping.load(Ordering::SeqCst) {
+                match runtime.wait_wake(50) {
+                    1 => {
+                        if let Some(step) = runtime.step() {
+                            let _ = steps.send(step);
+                        }
+                    }
+                    0 => continue,
+                    _ => break,
+                }
+            }
+        });
+        Queue {
+            stop,
+            thread: Some(thread),
+            stepped,
+        }
+    }
+}
+
+impl Drop for Queue {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// The phone's side: the handles, and the queue its loop steps on.
+struct Phone {
+    runtime: Arc<AmuxRuntime>,
+    /// The one profile a fresh installation has, opened.
+    profile: Arc<AmuxProfile>,
+    fleet: u64,
+    id: String,
+    seen: RefCell<Seen>,
+    queue: Option<Queue>,
+    /// The tickets of the acts started and not yet answered.
+    tickets: RefCell<HashSet<u64>>,
+    dir: tempfile::TempDir,
+}
+
+impl Phone {
+    fn start() -> Phone {
+        let dir = tempfile::tempdir().unwrap();
+        let config = StartConfig {
+            data_dir: dir.path().join("data").to_string_lossy().into_owned(),
+            device_name: "phone".into(),
+            log_path: None,
+            discovery_scope: String::new(),
+            lan: true,
+            lan_bind: None,
+            relay_tcp: None,
+            relay_quic: None,
+            relay_root: None,
+            telemetry: true,
+            auto_reports: false,
+        };
+        let overrides = EdgeOverrides {
+            lan_bind: ([127, 0, 0, 1], 0).into(),
+            ..EdgeOverrides::default()
+        };
+        let runtime = start(&config, overrides).unwrap();
+        let queue = Queue::start(Arc::clone(&runtime));
+        // The list comes with a step once the registry's watch has caught up.
+        let profiles = loop {
+            let stepped = queue
+                .stepped
+                .recv_timeout(PATIENCE)
+                .expect("a step hands over the profile list");
+            if let Some(profiles) = stepped.profiles {
+                break profiles;
+            }
+        };
+        assert_eq!(profiles.len(), 1, "{profiles:?}");
+        let id = profiles[0].id.clone();
+        let profile = runtime.open_profile(id.clone()).unwrap();
+        let fleet = profile.fleet_id();
+        let opening = profile.fleet_opening().unwrap();
+        let mut seen = Seen::default();
+        seen.fleets.insert(
+            fleet,
+            (
+                opening.view.unwrap_or_default(),
+                opening.hosts.unwrap_or_default(),
+            ),
+        );
+        Phone {
+            runtime,
+            profile,
+            fleet,
+            id,
+            seen: RefCell::new(seen),
+            queue: Some(queue),
+            tickets: RefCell::default(),
+            dir,
+        }
+    }
+
+    /// Opens a profile's fleet as the app does: its opening whole, then
+    /// moved by the deltas the steps hand over.
+    fn open_profile(&self, id: &str) -> (Arc<AmuxProfile>, u64) {
+        let profile = self.runtime.open_profile(id.to_owned()).unwrap();
+        let fleet = profile.fleet_id();
+        let opening = profile.fleet_opening().unwrap();
+        self.seen.borrow_mut().fleets.insert(
+            fleet,
+            (
+                opening.view.unwrap_or_default(),
+                opening.hosts.unwrap_or_default(),
+            ),
+        );
+        (profile, fleet)
+    }
+
+    /// Opens a chat as the app's model does.
+    fn open_chat(
+        &self,
+        profile: &AmuxProfile,
+        agent: AgentKey,
+    ) -> Result<Arc<AmuxChat>, BridgeError> {
+        let chat = profile.open_chat(agent)?;
+        let fleet = profile.fleet_id();
+        let id = chat.id();
+        let opening = chat.opening()?;
+        self.seen
+            .borrow_mut()
+            .chats
+            .insert((fleet, id), Mirror::opened(&opening));
+        Ok(chat)
+    }
+
+    /// Home's sections as the phone's own fleet's deltas left them.
+    fn view(&self) -> FleetView {
+        self.seen.borrow().fleets[&self.fleet].0.clone()
+    }
+
+    fn hosts(&self, fleet: u64) -> Vec<HostView> {
+        self.seen.borrow().fleets[&fleet].1.clone()
+    }
+
+    /// An open chat of the phone's own fleet, as the deltas left it.
+    fn chat<T>(&self, chat: &AmuxChat, read: impl FnOnce(&Mirror) -> T) -> T {
+        read(&self.seen.borrow().chats[&(self.fleet, chat.id())])
+    }
+
+    /// Keeps what the queue's steps handed back, waiting up to `within`
+    /// for the first.
+    fn pump(&self, within: Duration) {
+        let queue = self.queue.as_ref().expect("stepping");
+        let Ok(first) = queue.stepped.recv_timeout(within) else {
+            return;
+        };
+        for stepped in std::iter::once(first).chain(queue.stepped.try_iter()) {
+            self.keep(stepped);
+        }
+    }
+
+    fn keep(&self, stepped: Stepped) {
+        let mut seen = self.seen.borrow_mut();
+        if let Some(profiles) = stepped.profiles {
+            seen.profiles = Some(profiles);
+        }
+        for moved in stepped.fleets {
+            let held = seen
+                .fleets
+                .get_mut(&moved.fleet)
+                .expect("an open fleet moved");
+            if let Some(view) = moved.delta.view {
+                held.0 = view;
+            }
+            if let Some(hosts) = moved.delta.hosts {
+                held.1 = hosts;
+            }
+            seen.moved.push_back((moved.fleet, 0));
+        }
+        for moved in stepped.chats {
+            let chat = moved.delta.chat;
+            if let Some(mirror) = seen.chats.get_mut(&(moved.fleet, chat)) {
+                mirror.apply(&moved.delta);
+            }
+            seen.moved.push_back((moved.fleet, chat));
+        }
+        for answer in stepped.answers {
+            seen.answers.push_back((answer.ticket, answer.result));
+        }
+    }
+
+    /// Holds on to an act's ticket for [`Phone::result`].
+    fn started(&self, ticket: u64) {
+        assert_ne!(ticket, 0, "the act did not start");
+        assert!(self.tickets.borrow_mut().insert(ticket), "a ticket twice");
+    }
+
+    /// The next answer to come of the acts started, whichever ends first.
+    fn result(&self) -> ActResult {
+        let deadline = Instant::now() + PATIENCE;
+        loop {
+            let next = self.seen.borrow_mut().answers.pop_front();
+            if let Some((ticket, answer)) = next {
+                assert!(
+                    self.tickets.borrow_mut().remove(&ticket),
+                    "an act nobody started"
+                );
+                return answer;
+            }
+            assert!(Instant::now() < deadline, "the act never answered");
+            self.pump(Duration::from_millis(100));
+        }
+    }
+
+    /// The next view of `fleet` that moved (0 for the fleet itself),
+    /// within `within`.
+    fn redrawn(&self, fleet: u64, within: Duration) -> Option<u64> {
+        let deadline = Instant::now() + within;
+        loop {
+            {
+                let mut seen = self.seen.borrow_mut();
+                if let Some(at) = seen.moved.iter().position(|(of, _)| *of == fleet) {
+                    return seen.moved.remove(at).map(|(_, chat)| chat);
+                }
+            }
+            if Instant::now() >= deadline {
+                return None;
+            }
+            self.pump(Duration::from_millis(50));
+        }
+    }
+
+    /// Keeps what the steps hand over until `check` holds.
+    fn until(&self, what: &str, check: impl Fn() -> bool) {
+        let deadline = Instant::now() + PATIENCE;
+        while !check() {
+            assert!(Instant::now() < deadline, "never saw {what}");
+            self.pump(Duration::from_millis(50));
+        }
+    }
+
+    /// The profile list the steps handed over since it was last taken,
+    /// waiting for one.
+    fn profiles_after_a_wake(&self) -> Vec<ProfileView> {
+        let deadline = Instant::now() + PATIENCE;
+        loop {
+            if let Some(profiles) = self.seen.borrow_mut().profiles.take() {
+                return profiles;
+            }
+            assert!(Instant::now() < deadline, "the profile list never moved");
+            self.pump(Duration::from_millis(100));
+        }
+    }
+}
+
+impl Drop for Phone {
+    fn drop(&mut self) {
+        drop(self.queue.take());
+        self.profile.shutdown();
+        self.runtime.stop();
+    }
+}
+
+fn pin(net: &Net, tokio: &tokio::runtime::Runtime) -> (String, Vec<String>) {
+    let started = tokio.block_on(async {
+        net.admin("desk")
+            .await
+            .unwrap()
+            .start_pairing(StartPairingRequest {
+                method: Some(start_pairing_request::Method::Pin(Empty {})),
+                ttl_seconds: None,
+            })
+            .await
+            .unwrap()
+            .into_inner()
+            .window
+            .unwrap()
+    });
+    let Some(pin) = started.pin else {
+        panic!("the desk shows a PIN");
+    };
+    (pin, started.addrs)
+}
+
+/// Pairs the phone with the desk by the PIN it shows; returns the desk's
+/// fingerprint.
+fn pair_desk(phone: &Phone, net: &Net, tokio: &tokio::runtime::Runtime) -> String {
+    let (pin, addrs) = pin(net, tokio);
+    let desk = net.host("desk").unwrap();
+    phone.started(phone.profile.begin_pair(PairRequest::Pin {
+        host_id: ByteKey(desk.host_id.as_bytes().to_vec()),
+        pin,
+        addrs,
+    }));
+    let pending = match phone.result() {
+        ActResult::PendingPair(pending) => pending,
+        other => panic!("expected PendingPair, got {other:?}"),
+    };
+    assert_eq!(pending.name, "desk", "{pending:?}");
+    assert_eq!(pending.via, RouteKind::Direct, "{pending:?}");
+    let fingerprint = pending.fingerprint.clone();
+    assert_eq!(fingerprint.len(), 64, "{pending:?}");
+    phone.started(phone.profile.confirm_pair(pending.token));
+    let paired = phone.result();
+    assert_eq!(paired, ActResult::Unit, "{paired:?}");
+    fingerprint
+}
+
+/// Whether the rows the phone holds say `wanted`; the deltas handed over a
+/// row for every id it holds, so it reads none.
+fn says(phone: &Phone, chat: &AmuxChat, wanted: &str) -> bool {
+    phone.chat(chat, |mirror| {
+        mirror.keys.iter().any(|key| {
+            let row = mirror
+                .rows
+                .get(key)
+                .unwrap_or_else(|| panic!("no row handed over for {key}"));
+            serde_json::to_string(row)
+                .expect("row serializes")
+                .contains(wanted)
+        })
+    })
+}
+
+fn card(phone: &Phone, chat: &AmuxChat) -> Option<AskCard> {
+    phone.chat(chat, |mirror| mirror.ask.clone())
+}
+
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "starts an installation: SQLite's C code, files and sockets, which Miri cannot run"
+)]
+fn the_phone_pairs_opens_a_chat_answers_its_asks_and_pages_through_the_bridge() {
+    let tokio = tokio::runtime::Runtime::new().unwrap();
+    let net = tokio.block_on(Net::start(topology())).unwrap();
+    let phone = Phone::start();
+    assert!(version().starts_with(node::version()));
+
+    let fingerprint = pair_desk(&phone, &net, &tokio);
+    let desk = net.host("desk").unwrap();
+
+    // The profile that paired it is the one that trusts it.
+    phone.started(
+        phone
+            .runtime
+            .trusting_profiles(ByteKey(desk.host_id.as_bytes().to_vec())),
+    );
+    assert_eq!(phone.result(), ActResult::Strings(vec![phone.id.clone()]));
+
+    // The roster names this phone and the desk by the same fingerprint.
+    phone.started(phone.profile.roster());
+    let roster = match phone.result() {
+        ActResult::Roster(roster) => roster,
+        other => panic!("expected Roster, got {other:?}"),
+    };
+    assert_eq!(roster.identity.name, "phone", "{roster:?}");
+    assert_eq!(roster.peers[0].name, "desk", "{roster:?}");
+    assert_eq!(roster.peers[0].fingerprint, fingerprint);
+
+    // Never signed in: the profile lends no bearer.
+    let profile = phone.id.clone();
+    phone.started(phone.runtime.access_token(profile.clone()));
+    assert!(matches!(phone.result(), ActResult::Err(_)));
+    // Nor can it ask what an account buys.
+    phone.started(phone.runtime.refresh_entitlement(profile.clone()));
+    assert!(matches!(phone.result(), ActResult::Err(_)));
+
+    // The profile's host id is the one the desk pinned, and a key said to
+    // it reaches the desk, which keeps it for when the phone's links are
+    // closed; taking the wish back takes the key.
+    phone.started(phone.runtime.host_id(profile.clone()));
+    let phone_host = match phone.result() {
+        ActResult::Bytes(bytes) => bytes.0,
+        other => panic!("expected Bytes, got {other:?}"),
+    };
+    let kept_on_the_desk = || {
+        tokio
+            .block_on(
+                net.runtime("desk")
+                    .unwrap()
+                    .read_store(|store| store.trusted_hosts().unwrap()),
+            )
+            .unwrap()
+            .into_iter()
+            .find(|row| row.host_id == phone_host)
+            .and_then(|row| row.push_key)
+    };
+    phone.started(
+        phone
+            .runtime
+            .want_notifications(profile.clone(), Some(ByteKey(vec![5; 32]))),
+    );
+    assert_eq!(phone.result(), ActResult::Unit);
+    phone.until("the desk to keep the key", || {
+        kept_on_the_desk() == Some(vec![5; 32])
+    });
+    phone.started(phone.runtime.want_notifications(profile.clone(), None));
+    assert_eq!(phone.result(), ActResult::Unit);
+    phone.until("the desk to forget the key", || {
+        kept_on_the_desk().is_none()
+    });
+
+    // What the phone's own browser found is handed over whole; one this
+    // runtime cannot read is left out.
+    phone.runtime.discovered(vec![Found {
+        host_id: ByteKey(vec![1, 2, 3]),
+        name: "unreadable".into(),
+        addrs: vec!["127.0.0.1:1".into()],
+        scope: String::new(),
+        pairing_open: false,
+    }]);
+
+    // The desk's agent reaches the fleet from this device's own rows.
+    let worker = net.agent("worker").unwrap();
+    let agent = AgentKey {
+        host: worker.host_id.as_bytes().to_vec(),
+        agent: worker.id.as_bytes().to_vec(),
+    };
+    phone.until("the desk's agent", || {
+        phone
+            .view()
+            .sections
+            .first()
+            .is_some_and(|section| section.rows.len() == 1)
+    });
+    let card_view = phone.profile.card(agent.clone()).expect("worker card");
+    assert_eq!(card_view.name, "worker");
+    assert_eq!(card_view.host, "desk");
+    let warning = phone
+        .profile
+        .settle_warning(agent.clone())
+        .expect("settle warning");
+    assert_eq!(warning.background_jobs, 0, "{warning:?}");
+    let hosts = phone.hosts(phone.fleet);
+    assert!(hosts[0].local, "{hosts:?}");
+    assert!(hosts.iter().any(|host| host.name == "desk"), "{hosts:?}");
+    phone.started(phone.profile.directories(
+        ByteKey(desk.host_id.as_bytes().to_vec()),
+        String::new(),
+        20,
+    ));
+    // Answered either way; the desk may not list its repositories.
+    let directories = phone.result();
+    assert!(
+        matches!(directories, ActResult::Directories(_) | ActResult::Err(_)),
+        "{directories:?}"
+    );
+
+    // Renamed from outside its chat, the card follows.
+    let named = |name: &str| {
+        phone
+            .profile
+            .card(agent.clone())
+            .is_some_and(|card| card.name == name)
+    };
+    phone.started(
+        phone
+            .profile
+            .agent_act(agent.clone(), AgentAct::Rename("builder".into())),
+    );
+    assert_eq!(phone.result(), ActResult::Unit);
+    phone.until("the new name", || named("builder"));
+    phone.started(
+        phone
+            .profile
+            .agent_act(agent.clone(), AgentAct::Rename("worker".into())),
+    );
+    assert_eq!(phone.result(), ActResult::Unit);
+    phone.until("the name back", || named("worker"));
+
+    // Called from a thread outside the pool, as the app's main thread is.
+    phone.runtime.list_sources(None);
+    let embedded = phone.runtime.embedded().expect("hosted");
+    let id: ProfileId = phone.id.parse().unwrap();
+    assert_eq!(embedded.source_policy(id).unwrap(), SourcePolicy::OnDemand);
+    assert!(!phone.runtime.source_policy_listed(profile.clone()));
+    phone.runtime.list_sources(Some(profile.clone()));
+    assert_eq!(embedded.source_policy(id).unwrap(), SourcePolicy::Listed);
+    assert!(phone.runtime.source_policy_listed(profile.clone()));
+
+    // A chat: rows by key, a prompt, a permission answered by position.
+    let chat = phone.open_chat(&phone.profile, agent.clone()).unwrap();
+    // The rows can be on screen before the chat is caught up: the switch to
+    // on-demand above may have closed the replica's source, and the one
+    // reopened for listed agents serves the held rows as detached until its
+    // catch-up lands.
+    phone.until("the first turn, caught up", || {
+        says(&phone, &chat, "turn one")
+            && phone.chat(&chat, |held| {
+                held.frame.as_ref().is_some_and(|frame| frame.caught_up)
+            })
+    });
+    let frame = phone.chat(&chat, |held| held.frame.clone().unwrap());
+    assert_eq!(frame.name, "worker", "{frame:?}");
+    let overview = phone.chat(&chat, |held| held.overview.clone());
+    assert!(overview.is_some(), "{overview:?}");
+    let before = phone.chat(&chat, |held| held.keys.clone());
+
+    phone.started(chat.send(Draft::words("please run it")));
+    let sent = match phone.result() {
+        ActResult::SendOutcome(sent) => sent,
+        other => panic!("expected SendOutcome, got {other:?}"),
+    };
+    assert!(!sent.input_id.0.is_empty(), "{sent:?}");
+    phone.until("the permission ask", || card(&phone, &chat).is_some());
+    let ask = card(&phone, &chat).unwrap();
+    let allow = ask
+        .choices
+        .iter()
+        .position(|choice| choice.outcome == ChoiceOutcome::AllowOnce)
+        .expect("allow once is offered");
+    phone.started(chat.answer(ask.key, allow as u32, String::new()));
+    assert_eq!(phone.result(), ActResult::ActOutcome(ActOutcome::Done));
+    phone.until("the call to run", || {
+        card(&phone, &chat).is_none() && says(&phone, &chat, "ran it")
+    });
+    // The new rows arrived above the newest the phone held.
+    let after = phone.chat(&chat, |held| held.keys.clone());
+    assert!(
+        after.len() > before.len() && after.starts_with(&before),
+        "{before:?} then {after:?}"
+    );
+
+    // A question, answered with picks.
+    phone.started(chat.send(Draft::words("ask me")));
+    let _ = phone.result();
+    phone.until("the question", || card(&phone, &chat).is_some());
+    let ask = card(&phone, &chat).unwrap();
+    assert!(matches!(ask.body, AskBody::Question(_)), "{ask:?}");
+    let responses = vec![QuestionResponse {
+        picked: vec![1],
+        other: None,
+        note: String::new(),
+    }];
+    phone.started(chat.answer_questions(ask.key, responses));
+    assert_eq!(phone.result(), ActResult::ActOutcome(ActOutcome::Done));
+    phone.until("the answer", || says(&phone, &chat, "answered"));
+
+    // A draft naming one of the client's own commands answers with the
+    // command's outcome itself, which is what the phone decodes.
+    phone.started(chat.command(Draft::words("/rename")));
+    assert_eq!(
+        phone.result(),
+        ActResult::CommandOutcome(CommandOutcome::AskName)
+    );
+    chat.shutdown();
+
+    // The same chat as a feed: finished turns folded to their lines, and a
+    // turn opened by its id splices its work in under its line.
+    let feed = phone.open_chat(&phone.profile, agent.clone()).unwrap();
+    let line = "turn-line:2";
+    phone.until("the second turn's line", || {
+        phone.chat(&feed, |held| held.keys.iter().any(|key| key == line))
+    });
+    let folded = phone.chat(&feed, |held| held.keys.clone());
+    feed.toggle_turn(2);
+    phone.until("the turn's work under its line", || {
+        phone.chat(&feed, |held| held.keys.len() > folded.len())
+    });
+    let opened = phone.chat(&feed, |held| held.keys.clone());
+    let at = opened.iter().position(|key| key == line).unwrap();
+    assert_eq!(opened[..=at], folded[..=at], "nothing above the line moved");
+    assert_eq!(
+        opened[opened.len() - (folded.len() - at - 1)..],
+        folded[at + 1..],
+        "the answer and what follows stay below"
+    );
+    feed.shutdown();
+
+    // A live agent's session stays with the fleet once its chat closes; an
+    // exited one's goes, and a chat opened on it again holds its history
+    // whole: nothing older is left to page in.
+    phone.started(phone.profile.agent_act(agent.clone(), AgentAct::Close));
+    assert_eq!(phone.result(), ActResult::Unit);
+    phone.until("the agent exited", || {
+        phone
+            .profile
+            .card(agent.clone())
+            .is_some_and(|card| card.attention == Attention::Exited)
+    });
+    let chat = phone.open_chat(&phone.profile, agent.clone()).unwrap();
+    // The opening holds only what was buffered when it was taken: the rows
+    // can still be on their way, in a delta after it.
+    phone.until("the history, caught up", || {
+        says(&phone, &chat, "turn one")
+            && phone.chat(&chat, |held| {
+                held.frame.as_ref().is_some_and(|frame| frame.caught_up)
+            })
+    });
+    assert!(!phone.chat(&chat, |held| held.frame.as_ref().unwrap().has_older));
+    phone.started(chat.page_older());
+    assert_eq!(
+        phone.result(),
+        ActResult::PageOutcome(PageOutcome::Arrived(0))
+    );
+
+    // A dump carries the fleet and the open chat.
+    phone.started(phone.profile.dump("asked for in a test".into()));
+    let bundle = match phone.result() {
+        ActResult::Text(path) => std::path::PathBuf::from(path),
+        other => panic!("expected dump path, got {other:?}"),
+    };
+    assert!(bundle.join("client/fleet/state.txt").is_file());
+    assert!(bundle.join("client/sessions").is_dir());
+
+    chat.shutdown();
+    drop(phone);
+    tokio.block_on(net.shutdown()).unwrap();
+}
+
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "starts an installation: SQLite's C code, files and sockets, which Miri cannot run"
+)]
+fn nothing_closed_is_handed_over_while_its_acts_are_in_flight() {
+    let tokio = tokio::runtime::Runtime::new().unwrap();
+    let net = tokio.block_on(Net::start(topology())).unwrap();
+    let phone = Phone::start();
+    pair_desk(&phone, &net, &tokio);
+    let worker = net.agent("worker").unwrap();
+    let agent = AgentKey {
+        host: worker.host_id.as_bytes().to_vec(),
+        agent: worker.id.as_bytes().to_vec(),
+    };
+    phone.until("the desk's agent", || {
+        phone
+            .view()
+            .sections
+            .first()
+            .is_some_and(|section| section.rows.len() == 1)
+    });
+
+    // A second handle on the same profile, the one to close, redrawn under
+    // a number of its own; the phone's first handle watches the same moves.
+    let (closing, closing_fleet) = phone.open_profile(&phone.id);
+    assert_ne!(closing_fleet, phone.fleet);
+    let chat = phone.open_chat(&closing, agent.clone()).unwrap();
+    let watching = phone.open_chat(&phone.profile, agent.clone()).unwrap();
+
+    // With the agent frozen, a send waits on it for seconds, holding the
+    // chat past its close.
+    net.freeze("worker").unwrap();
+    phone.started(chat.send(Draft::words("are you there")));
+    settle(&phone, closing_fleet);
+    chat.shutdown();
+    rename(&phone, &agent, &watching, "renamed");
+    // The fleet moved too, and may be handed over; the chat may not.
+    while let Some(moved) = phone.redrawn(closing_fleet, Duration::from_secs(1)) {
+        assert_eq!(moved, 0, "a closed chat was handed over");
+    }
+
+    // And a stop waits on it too, holding the fleet past its close.
+    phone.started(closing.agent_act(agent.clone(), AgentAct::Close));
+    settle(&phone, closing_fleet);
+    closing.shutdown();
+    assert!(
+        phone.seen.borrow().answers.is_empty(),
+        "the acts are still in flight"
+    );
+    rename(&phone, &agent, &watching, "worker");
+    assert_eq!(
+        phone.redrawn(closing_fleet, Duration::from_secs(1)),
+        None,
+        "a closed profile was handed over"
+    );
+
+    // The acts are still answered once the agent answers.
+    net.thaw("worker").unwrap();
+    let _ = phone.result();
+    let _ = phone.result();
+    watching.shutdown();
+    drop(phone);
+    tokio.block_on(net.shutdown()).unwrap();
+}
+
+/// Keeps what moved in a fleet until nothing has for half a second.
+fn settle(phone: &Phone, fleet: u64) {
+    while phone.redrawn(fleet, Duration::from_millis(500)).is_some() {}
+}
+
+/// Renames the agent from the phone's own handle and waits until its fleet
+/// and its open chat both show the name.
+fn rename(phone: &Phone, agent: &AgentKey, chat: &AmuxChat, name: &str) {
+    phone.started(
+        phone
+            .profile
+            .agent_act(agent.clone(), AgentAct::Rename(name.to_owned())),
+    );
+    assert_eq!(phone.result(), ActResult::Unit);
+    phone.until("the chat renamed", || {
+        phone.chat(chat, |held| {
+            held.frame.as_ref().is_some_and(|frame| frame.name == name)
+        })
+    });
+    phone.until("the fleet renamed", || {
+        phone
+            .profile
+            .card(agent.clone())
+            .is_some_and(|card| card.name == name)
+    });
+}
+
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "starts an installation: SQLite's C code, files and sockets, which Miri cannot run"
+)]
+fn the_profile_registry_through_the_bridge() {
+    let phone = Phone::start();
+    let my_id = phone.id.clone();
+    phone.started(phone.runtime.create_profile());
+    let created = match phone.result() {
+        ActResult::Profile(profile) => profile,
+        other => panic!("expected Profile, got {other:?}"),
+    };
+    assert!(
+        phone.seen.borrow().profiles.is_some(),
+        "the list the act left comes no later than its answer"
+    );
+    let other_id = created.id.clone();
+    assert_eq!(
+        created.account.binding,
+        AccountBinding::Unbound,
+        "{created:?}"
+    );
+    assert_eq!(created.subject, "", "{created:?}");
+    let profiles = phone.profiles_after_a_wake();
+    assert_eq!(profiles.len(), 2, "{profiles:?}");
+    assert_eq!(profiles[0].id, phone.id, "oldest first");
+
+    // Each profile has its own identity and its own source policy.
+    let (opened, theirs_fleet) = phone.open_profile(&other_id);
+    let (mine, theirs) = (phone.hosts(phone.fleet), phone.hosts(theirs_fleet));
+    assert_ne!(mine[0].host_id, theirs[0].host_id, "{mine:?} {theirs:?}");
+    phone.runtime.list_sources(Some(my_id.clone()));
+    assert!(!phone.runtime.source_policy_listed(other_id.clone()));
+    assert!(phone.runtime.source_policy_listed(my_id.clone()));
+    opened.shutdown();
+
+    // Only a driving build offers pairing from the phone.
+    phone.started(phone.runtime.offer_pairing(other_id.clone()));
+    let offered = phone.result();
+    assert_eq!(
+        matches!(offered, ActResult::Text(_)),
+        cfg!(feature = "debug-tools"),
+        "{offered:?}"
+    );
+
+    phone.started(phone.runtime.delete_profile(other_id));
+    assert_eq!(phone.result(), ActResult::Unit);
+    let profiles = phone.profiles_after_a_wake();
+    assert_eq!(profiles.len(), 1, "{profiles:?}");
+    // The installation keeps at least one.
+    phone.started(phone.runtime.delete_profile(my_id));
+    assert!(matches!(phone.result(), ActResult::Err(_)));
+    // Nobody trusts a host nobody paired.
+    phone.started(phone.runtime.trusting_profiles(ByteKey(vec![7; 16])));
+    assert_eq!(phone.result(), ActResult::Strings(Vec::new()));
+    // A profile id that does not parse is refused.
+    phone.started(phone.runtime.sign_out("not a profile".into()));
+    assert!(matches!(phone.result(), ActResult::Err(_)));
+}
+
+/// Answering an offer of an account no machine made is a refusal, not a
+/// machine out of reach: only an offerer that cannot be reached is said
+/// apart, since the person's next step is on that machine.
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "starts an installation: SQLite's C code, files and sockets, which Miri cannot run"
+)]
+fn answering_an_offer_nobody_made_is_refused_through_the_bridge() {
+    let phone = Phone::start();
+    for accept in [true, false] {
+        phone.started(phone.profile.answer_sign_in_offer(SignInAnswer {
+            host_id: ByteKey(vec![7u8; 16]),
+            accept,
+        }));
+        let answered = phone.result();
+        assert!(
+            matches!(answered, ActResult::Err(_)),
+            "accept {accept}: {answered:?}"
+        );
+    }
+}
+
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "starts an installation: SQLite's C code, files and sockets, which Miri cannot run"
+)]
+fn a_suspending_input_checkpoints_every_profile_before_it_returns() {
+    let phone = Phone::start();
+    let ring = phone
+        .dir
+        .path()
+        .join("data")
+        .join(node::PROFILES)
+        .join(&phone.id)
+        .join(node::CORE_RING);
+    // Each ring segment is headed by the checkpoint it starts at; the
+    // start wrote the first.
+    let checkpoints = |ring: &Path| {
+        std::fs::read_dir(ring)
+            .map(|entries| {
+                entries
+                    .flatten()
+                    .filter(|entry| entry.file_name().to_string_lossy().ends_with(".checkpoint"))
+                    .count()
+            })
+            .unwrap_or(0)
+    };
+    let before = checkpoints(&ring);
+    phone.runtime.feed(Lifecycle::Suspending).unwrap();
+    assert!(
+        checkpoints(&ring) > before,
+        "no new segment headed by a checkpoint in {}",
+        ring.display()
+    );
+    phone.runtime.feed(Lifecycle::Foreground).unwrap();
+    phone.runtime.feed(Lifecycle::Suspending).unwrap();
+    phone.runtime.feed(Lifecycle::Woken).unwrap();
+}
+
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "starts an installation: SQLite's C code, files and sockets, which Miri cannot run"
+)]
+fn network_changed_rebinds_the_link_socket_and_tells_every_path_machine() {
+    let tokio = tokio::runtime::Runtime::new().unwrap();
+    let net = tokio.block_on(Net::start(topology())).unwrap();
+    let phone = Phone::start();
+    pair_desk(&phone, &net, &tokio);
+    let profile: ProfileId = phone.id.parse().unwrap();
+    let embedded = phone.runtime.embedded().expect("hosted");
+    let host = node::HostId::from_slice(&embedded.host_id(profile).unwrap()).unwrap();
+    assert_eq!(net_harness::link_log::rebinds(host), vec![]);
+    // The pairing's link to the desk is up at the phone.
+    let desk = net.host("desk").unwrap().host_id;
+    let deadline = Instant::now() + PATIENCE;
+    while !net_harness::link_log::captured(host)
+        .iter()
+        .any(|event| event.peer == desk && event.event == LinkTransition::Up)
+    {
+        assert!(
+            Instant::now() < deadline,
+            "the phone's link to the desk never came up"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    phone.runtime.feed(Lifecycle::NetworkChanged).unwrap();
+
+    // The feed returns once every profile was told, and the link log says
+    // what it did: the phone's own socket bound afresh, and the desk's
+    // path machine told.
+    let rebinds = net_harness::link_log::rebinds(host);
+    println!("the phone's link log after the change: {rebinds:?}");
+    let [rebind] = rebinds[..] else {
+        panic!("one rebind line, not {rebinds:?}");
+    };
+    assert!(rebind.rebound, "{rebind:?}");
+    assert!(rebind.machines_told >= 1, "{rebind:?}");
+    // Put away, the phone lets go of its link; back at the front, it binds
+    // its socket afresh and dials the desk again.
+    let ups = || {
+        net_harness::link_log::captured(host)
+            .iter()
+            .filter(|event| event.peer == desk && event.event == LinkTransition::Up)
+            .count()
+    };
+    let before = ups();
+    phone.runtime.feed(Lifecycle::Suspending).unwrap();
+    phone.runtime.feed(Lifecycle::Foreground).unwrap();
+    assert_eq!(net_harness::link_log::rebinds(host).len(), 2);
+    let deadline = Instant::now() + PATIENCE;
+    while ups() == before {
+        assert!(
+            Instant::now() < deadline,
+            "the phone never linked the desk again"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// What the loop's shape promises: the cores step on the app's queue and
+/// nowhere else.
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "starts an installation: SQLite's C code, files and sockets, which Miri cannot run"
+)]
+fn the_cores_step_only_on_the_queue_that_steps() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = StartConfig {
+        data_dir: dir.path().join("data").to_string_lossy().into_owned(),
+        device_name: "phone".into(),
+        log_path: None,
+        discovery_scope: String::new(),
+        lan: false,
+        lan_bind: None,
+        relay_tcp: None,
+        relay_quic: None,
+        relay_root: None,
+        telemetry: false,
+        auto_reports: false,
+    };
+    let runtime = runtime_start(config).expect("start runtime");
+    let queue = std::thread::current().id();
+    // Stepped until the profile list came and nothing waits, the descriptor
+    // reads quiet.
+    let deadline = Instant::now() + PATIENCE;
+    let mut profiles: Option<Vec<ProfileView>> = None;
+    loop {
+        let stepped = runtime.step().expect("live");
+        if stepped.profiles.is_some() {
+            profiles = stepped.profiles;
+        }
+        let quiet = runtime.wait_wake(200) == 0;
+        if quiet && profiles.is_some() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the runtime never went quiet");
+    }
+    let profile: ProfileId = profiles.unwrap()[0].id.parse().unwrap();
+
+    // Another thread posts work onto the profile's core and waits on it.
+    let (stepped_on, stepped) = std::sync::mpsc::channel();
+    let embedded = runtime.embedded().expect("hosted");
+    let handle = runtime.handle().expect("live handle");
+    let poster = std::thread::spawn(move || {
+        handle.spawn(async move {
+            let ran_on = embedded
+                .between_steps(profile, || std::thread::current().id())
+                .await;
+            let _ = stepped_on.send(ran_on);
+        });
+    });
+    // With nobody stepping, the core does nothing, and the descriptor says
+    // something waits for it.
+    assert_eq!(runtime.wait_wake(5_000), 1, "nothing woke");
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(stepped.try_recv().is_err(), "the core stepped by itself");
+    // A step on this thread drains it, and the work ran here.
+    let deadline = Instant::now() + PATIENCE;
+    let ran_on = loop {
+        let _ = runtime.step();
+        if let Ok(ran_on) = stepped.recv_timeout(Duration::from_millis(100)) {
+            break ran_on;
+        }
+        assert!(Instant::now() < deadline, "the step never drained it");
+    };
+    assert_eq!(ran_on.unwrap(), queue);
+    poster.join().unwrap();
+    runtime.stop();
+}
+
+/// A stop is a clean shutdown every time, not only when the profile-list
+/// watch happens to have let go of the installation first: the generation
+/// file says so, and the next start would otherwise read a crash.
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "starts an installation: SQLite's C code, files and sockets, which Miri cannot run"
+)]
+fn every_stop_leaves_the_installation_marked_clean() {
+    let dir = tempfile::tempdir().unwrap();
+    let data_dir = dir.path().join("data");
+    let config = StartConfig {
+        data_dir: data_dir.to_string_lossy().into_owned(),
+        device_name: "phone".into(),
+        log_path: None,
+        discovery_scope: String::new(),
+        lan: false,
+        lan_bind: None,
+        relay_tcp: None,
+        relay_quic: None,
+        relay_root: None,
+        telemetry: false,
+        auto_reports: false,
+    };
+    for run in 1..=10 {
+        let runtime =
+            runtime_start(config.clone()).unwrap_or_else(|error| panic!("run {run}: {error}"));
+        runtime.stop();
+        let generation: Value =
+            serde_json::from_slice(&std::fs::read(data_dir.join("generation")).unwrap()).unwrap();
+        assert_eq!(
+            generation["clean"],
+            json!(true),
+            "run {run} left {generation}"
+        );
+    }
+}
+
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "starts an installation: SQLite's C code, files and sockets, which Miri cannot run"
+)]
+fn the_review_page_moves_with_the_chats_deltas_through_the_bridge() {
+    let tokio = tokio::runtime::Runtime::new().unwrap();
+    let net = tokio.block_on(Net::start(topology())).unwrap();
+    let phone = Phone::start();
+    pair_desk(&phone, &net, &tokio);
+    let worker = net.agent("worker").unwrap();
+    let agent = AgentKey {
+        host: worker.host_id.as_bytes().to_vec(),
+        agent: worker.id.as_bytes().to_vec(),
+    };
+    phone.until("the desk's agent", || {
+        phone
+            .view()
+            .sections
+            .first()
+            .is_some_and(|section| section.rows.len() == 1)
+    });
+
+    // Opening a chat for an unknown agent is refused cleanly.
+    let nobody = AgentKey {
+        host: vec![1],
+        agent: vec![2],
+    };
+    let error = phone
+        .open_chat(&phone.profile, nobody)
+        .err()
+        .expect("unknown agent refused");
+    assert!(error.to_string().contains("no agent"), "{error}");
+
+    let chat = phone.open_chat(&phone.profile, agent).unwrap();
+    phone.until("the chat's frame", || {
+        phone.chat(&chat, |mirror| mirror.frame.is_some())
+    });
+    assert!(
+        phone.chat(&chat, |mirror| mirror
+            .frame
+            .as_ref()
+            .unwrap()
+            .review_chip
+            .is_none()),
+        "the row has no review"
+    );
+    assert_eq!(chat.review_page(), None);
+    // With no page open there is nothing to fetch or to draw.
+    phone.started(chat.review_files(Vec::new()));
+    assert!(matches!(
+        phone.result(),
+        ActResult::ReviewOutcome(ReviewOutcome::Failed(_))
+    ));
+    assert_eq!(chat.review_anchor(0, 0), None);
+
+    // The desk runs no reviews: the page says so, from the chat's deltas,
+    // and before the open's answer.
+    phone.started(chat.open_review(None, false));
+    assert_eq!(
+        phone.result(),
+        ActResult::ReviewOutcome(ReviewOutcome::Unavailable)
+    );
+    let page = phone.chat(&chat, |mirror| mirror.review.clone().unwrap());
+    assert_eq!(page.banners, vec![ReviewBanner::NotOffered], "{page:?}");
+    assert!(!page.opening);
+    assert_eq!(chat.review_page().as_ref(), Some(&page));
+    assert_eq!(chat.review_anchor(0, 3), None);
+    chat.choose_in_review(ReviewChoice::View(ReviewView::All));
+    phone.started(chat.edit_review(vec![ReviewChange::DiscardDrafts]));
+    assert_eq!(
+        phone.result(),
+        ActResult::ReviewOutcome(ReviewOutcome::Unavailable)
+    );
+
+    // A sent review's round opens apart from the page; a host with no
+    // reviews holds no round, so the chip shows its text.
+    phone.started(chat.review_round(SentReviewRef {
+        review_id: ByteKey(vec![1, 2]),
+        round: 1,
+        input_id: ByteKey(vec![3]),
+    }));
+    assert_eq!(phone.result(), ActResult::ReviewPage(None));
+    assert_eq!(
+        phone.chat(&chat, |mirror| mirror.review.clone()),
+        Some(page),
+        "the open page did not move"
+    );
+
+    // A send with the review sends nothing when there is none to read.
+    phone.started(chat.send_with_review(Draft::words("see the review")));
+    assert!(matches!(phone.result(), ActResult::Err(_)));
+    assert!(phone.chat(&chat, |mirror| {
+        mirror.frame.as_ref().unwrap().underway.is_empty()
+    }));
+
+    chat.close_review();
+    assert_eq!(chat.review_page(), None);
+    chat.shutdown();
+    drop(phone);
+    tokio.block_on(net.shutdown()).unwrap();
+}
+
+#[test]
+fn a_name_field_hears_the_hosts_rule_while_it_is_typed() {
+    assert_eq!(agent_name_problem("fix-login".into()), None);
+    assert_eq!(
+        agent_name_problem("fix login".into()),
+        Some(AgentNameProblem::Characters)
+    );
+    assert_eq!(
+        agent_name_problem(String::new()),
+        Some(AgentNameProblem::Empty)
+    );
+}
+
+#[test]
+fn a_new_agents_settings_and_picks_come_from_the_shared_view() {
+    let catalogue = Catalogue {
+        models: vec![
+            OfferedModel {
+                value: "astra".into(),
+                display_name: "Astra".into(),
+                description: String::new(),
+                efforts: vec!["low".into(), "high".into()],
+                default_effort: Some("low".into()),
+                ..Default::default()
+            },
+            OfferedModel {
+                value: "sol".into(),
+                display_name: String::new(),
+                description: String::new(),
+                efforts: vec!["low".into(), "medium".into()],
+                default_effort: Some("medium".into()),
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+    let chosen = NewAgentChoices {
+        model: Some("astra".into()),
+        effort: Some("high".into()),
+        permission: None,
+        mode: None,
+    };
+    let view = new_agent_settings(catalogue.clone(), chosen.clone());
+    assert_eq!(view.models[1].display_name, "sol");
+    assert!(view.changeable.effort);
+    let next = new_agent_pick(catalogue, chosen, NewAgentPick::Model(Some("sol".into())));
+    assert_eq!(next.model.as_deref(), Some("sol"));
+    assert_eq!(
+        next.effort, None,
+        "another model: its effort is not the person's pick"
+    );
+}
+
+#[test]
+fn a_forms_problems_come_from_the_shared_view() {
+    let fields = vec![
+        FormField {
+            name: "title".into(),
+            title: "Title".into(),
+            description: String::new(),
+            required: true,
+            kind: FormFieldKind::Text {
+                min_length: None,
+                max_length: None,
+            },
+            initial: FormValue::Text(String::new()),
+        },
+        FormField {
+            name: "estimate".into(),
+            title: "Estimate".into(),
+            description: String::new(),
+            required: false,
+            kind: FormFieldKind::Number {
+                integer: true,
+                minimum: Some(1.0),
+                maximum: None,
+            },
+            initial: FormValue::Text(String::new()),
+        },
+        FormField {
+            name: "urgent".into(),
+            title: "Urgent".into(),
+            description: String::new(),
+            required: true,
+            kind: FormFieldKind::Toggle,
+            initial: FormValue::Toggle(false),
+        },
+    ];
+    assert_eq!(
+        form_problems(
+            fields.clone(),
+            vec![FormValue::Text(" ".into()), FormValue::Text("2.5".into())],
+        ),
+        vec![
+            FormProblem {
+                field: 0,
+                problem: FieldProblem::Required,
+            },
+            FormProblem {
+                field: 1,
+                problem: FieldProblem::NotWholeNumber,
+            },
+        ],
+        "an untouched required toggle is answered, off"
+    );
+    assert_eq!(
+        form_problems(
+            fields,
+            vec![
+                FormValue::Text("Flake".into()),
+                FormValue::Text("3".into()),
+                FormValue::Toggle(true),
+            ],
+        ),
+        Vec::new()
+    );
+}
+
+#[test]
+fn the_composers_rules_come_from_the_shared_view() {
+    let commands = vec![
+        CommandView {
+            name: "compact".into(),
+            description: String::new(),
+            argument_hint: String::new(),
+            source: String::new(),
+            sigil: "/".into(),
+            anywhere: false,
+        },
+        CommandView {
+            name: "autopilot".into(),
+            description: String::new(),
+            argument_hint: String::new(),
+            source: String::new(),
+            sigil: "$".into(),
+            anywhere: true,
+        },
+    ];
+    let matches = command_matches(commands, "please use $auto".into());
+    assert_eq!(matches[0].command.name, "autopilot");
+    assert_eq!(matches[0].picked, "please use $autopilot ");
+    assert!(pastes_as_attachment("line\n".repeat(8)));
+    assert!(!pastes_as_attachment("two\nlines".into()));
+    assert_eq!(attachment_limit(), wire::ATTACHMENT_SIZE_LIMIT as u64);
+}
+
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "colours through tree-sitter's grammars, which are C code Miri cannot run"
+)]
+fn code_is_coloured_by_the_shared_view() {
+    // Grammars build in the background on first use; built here, every
+    // answer is settled and coloured.
+    ui_code::Highlighter::shared().preload();
+    let block = highlight_block(
+        "fn main() {}\n// done\n".into(),
+        "rust title=main.rs".into(),
+        false,
+    );
+    assert!(block.settled);
+    assert_eq!(block.lines.len(), 2);
+    assert_eq!(block.hashes.len(), 2);
+    // Line 0 starts with `fn` (bytes 0..2, Keyword tag 1); line 1 is `// done` (bytes 0..7, Comment tag 6).
+    assert_eq!(&block.lines[0][0..3], &[0, 2, 1]);
+    assert_eq!(block.lines[1], vec![0, 7, 6]);
+
+    // No language is plain, and settled: nothing will colour it.
+    let plain = highlight_block("fn main() {}\n// done\n".into(), String::new(), true);
+    assert!(plain.settled);
+    assert!(plain.lines[0].is_empty());
+
+    let hunks = vec![
+        PatchHunk {
+            start: Some(HunkStart { old: 3, new: 3 }),
+            lines: vec![
+                PatchLine {
+                    number: Some(3),
+                    kind: LineKind::Removed,
+                    text: "    s = \"\"\"".into(),
+                },
+                PatchLine {
+                    number: Some(3),
+                    kind: LineKind::Added,
+                    text: "    n = 1".into(),
+                },
+                PatchLine {
+                    number: Some(4),
+                    kind: LineKind::Added,
+                    text: "    t = \"\"\"".into(),
+                },
+            ],
+        },
+        PatchHunk {
+            start: Some(HunkStart { old: 40, new: 40 }),
+            lines: vec![PatchLine {
+                number: Some(40),
+                kind: LineKind::Added,
+                text: "    m = 2".into(),
+            }],
+        },
+    ];
+    let patch = highlight_patch("src/pair.py".into(), hunks);
+    assert!(patch.settled);
+    assert_eq!(
+        patch.lines.len(),
+        4,
+        "a line for each of the hunks' lines, hunk after hunk"
+    );
+    let has = |line: usize, start: u32, end: u32, tag: u32| {
+        patch.lines[line]
+            .as_chunks::<3>()
+            .0
+            .contains(&[start, end, tag])
+    };
+    // The added line is read as the new file reads, outside the string the
+    // removed line opened (`1` at bytes 8..9, Number tag 3).
+    assert!(has(1, 8, 9, 3), "{patch:?}");
+    // The string the first hunk leaves open does not reach the second,
+    // which is elsewhere in the file (`2` at bytes 8..9, Number tag 3).
+    assert!(has(3, 8, 9, 3), "{patch:?}");
+}
+
+/// An attached daemon restarts under the app (an update, a stop and a
+/// start); the profile list keeps following it afterwards.
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "starts an installation: SQLite's C code, files and sockets, which Miri cannot run"
+)]
+fn an_attached_app_hears_the_profile_list_again_after_the_daemon_restarts() {
+    let tokio = tokio::runtime::Runtime::new().unwrap();
+    // A real daemon process, whose exit drops the app's connection as an
+    // update or a stop does.
+    let topology = Topology::new().host_decl(HostDecl {
+        name: "desk".into(),
+        process: true,
+        ..HostDecl::default()
+    });
+    let mut net = tokio
+        .block_on(Net::start_with(
+            topology,
+            net_harness::NetOptions {
+                clock: net_harness::ClockMode::Wall,
+                ..net_harness::NetOptions::default()
+            },
+        ))
+        .unwrap();
+    let door = net.host("desk").unwrap().front_door.clone();
+    let runtime = attach(&door).unwrap();
+    let queue = Queue::start(Arc::clone(&runtime));
+    let listed = |queue: &Queue, count: usize| {
+        let deadline = Instant::now() + PATIENCE;
+        loop {
+            assert!(
+                Instant::now() < deadline,
+                "the app never heard {count} profiles"
+            );
+            if let Ok(stepped) = queue.stepped.recv_timeout(Duration::from_millis(200))
+                && stepped
+                    .profiles
+                    .as_ref()
+                    .is_some_and(|listed| listed.len() == count)
+            {
+                return;
+            }
+        }
+    };
+    listed(&queue, 1);
+
+    tokio.block_on(net.stop_daemon("desk")).unwrap();
+    tokio.block_on(net.restart_daemon("desk")).unwrap();
+    // Made by another client once the daemon is back, so only a stream
+    // opened again after the restart can tell the app.
+    tokio.block_on(async {
+        let other = client::Installation::connect(&door, Surface::Terminal)
+            .await
+            .unwrap();
+        other
+            .create_profile(wire::CreateProfileRequest { label: None })
+            .await
+            .unwrap();
+    });
+    listed(&queue, 2);
+
+    drop(queue);
+    runtime.stop();
+    tokio.block_on(net.shutdown()).unwrap();
+}
+
+/// The profile's pairing window is followed across a daemon restart: a
+/// window opened again afterwards is handed over as open, as the Mac app
+/// needs to say when a phone pairs with it.
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "starts an installation: SQLite's C code, files and sockets, which Miri cannot run"
+)]
+fn an_attached_app_follows_its_pairing_window_after_the_daemon_restarts() {
+    let tokio = tokio::runtime::Runtime::new().unwrap();
+    let topology = Topology::new().host_decl(HostDecl {
+        name: "desk".into(),
+        process: true,
+        ..HostDecl::default()
+    });
+    let mut net = tokio
+        .block_on(Net::start_with(
+            topology,
+            net_harness::NetOptions {
+                clock: net_harness::ClockMode::Wall,
+                ..net_harness::NetOptions::default()
+            },
+        ))
+        .unwrap();
+    let door = net.host("desk").unwrap().front_door.clone();
+    let runtime = attach(&door).unwrap();
+    let queue = Queue::start(Arc::clone(&runtime));
+    let id = net.host("desk").unwrap().profile.to_string();
+    let profile = runtime.open_profile(id).unwrap();
+    let fleet = profile.fleet_id();
+    let mut kept = Kept::default();
+    let open = |kept: &mut Kept| {
+        kept.until(&queue, fleet, "the window open", |kept| {
+            kept.pairing
+                .iter()
+                .any(|status| status.active)
+                .then_some(())
+        });
+    };
+    let window = kept.answer(&queue, fleet, profile.open_pairing(60));
+    assert!(
+        matches!(&window, ActResult::PairingWindow(w) if !w.pin.is_empty()),
+        "{window:?}"
+    );
+    open(&mut kept);
+
+    tokio.block_on(net.stop_daemon("desk")).unwrap();
+    tokio.block_on(net.restart_daemon("desk")).unwrap();
+    kept.pairing.clear();
+    // The window went with the daemon; the app renews it.
+    let renewed = loop {
+        let answered = kept.answer(&queue, fleet, profile.open_pairing(60));
+        if matches!(answered, ActResult::PairingWindow(_)) {
+            break answered;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert!(
+        matches!(&renewed, ActResult::PairingWindow(w) if !w.pin.is_empty()),
+        "{renewed:?}"
+    );
+    open(&mut kept);
+
+    drop(queue);
+    profile.shutdown();
+    runtime.stop();
+    tokio.block_on(net.shutdown()).unwrap();
+}
+
+/// A desktop app attaches to the daemon on its machine instead of hosting
+/// an installation: the daemon's profiles arrive with the first step, a
+/// profile's fleet opens with the daemon's agents, and a call only an
+/// installation hosted here could answer says so instead of failing
+/// silently.
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "starts an installation: SQLite's C code, files and sockets, which Miri cannot run"
+)]
+fn an_attached_app_lists_the_daemons_profiles_and_the_agents_of_one() {
+    let tokio = tokio::runtime::Runtime::new().unwrap();
+    let net = tokio.block_on(Net::start(topology())).unwrap();
+    let door = net.host("desk").unwrap().front_door.clone();
+    let runtime = attach(&door).unwrap();
+    let queue = Queue::start(Arc::clone(&runtime));
+    let profiles = loop {
+        let stepped = queue
+            .stepped
+            .recv_timeout(PATIENCE)
+            .expect("a step hands over the profile list");
+        if let Some(profiles) = stepped.profiles {
+            break profiles;
+        }
+    };
+    assert_eq!(profiles.len(), 1, "{profiles:?}");
+    let desk_profile = net.host("desk").unwrap().profile.to_string();
+    assert_eq!(profiles[0].id, desk_profile);
+    assert_eq!(profiles[0].account.binding, AccountBinding::Unbound);
+
+    let profile = runtime.open_profile(desk_profile).unwrap();
+    let fleet = profile.fleet_id();
+    let mut shown = serde_json::to_string(&profile.fleet_opening().unwrap()).unwrap();
+    let deadline = Instant::now() + PATIENCE;
+    while !shown.contains("worker") {
+        assert!(
+            Instant::now() < deadline,
+            "the fleet never showed the worker: {shown}"
+        );
+        if let Ok(stepped) = queue.stepped.recv_timeout(Duration::from_millis(200)) {
+            for moved in stepped.fleets {
+                if moved.fleet == fleet {
+                    shown = serde_json::to_string(&moved.delta).unwrap();
+                }
+            }
+        }
+    }
+
+    // The roster is the hosted installation's own, which a daemon keeps.
+    let ticket = profile.roster();
+    let answer = loop {
+        let stepped = queue
+            .stepped
+            .recv_timeout(PATIENCE)
+            .expect("the roster's answer comes with a step");
+        if let Some(answer) = stepped
+            .answers
+            .into_iter()
+            .find(|answer| answer.ticket == ticket)
+        {
+            break answer.result;
+        }
+    };
+    assert!(
+        matches!(&answer, ActResult::Err(msg) if msg.contains("attached to amux")),
+        "{answer:?}"
+    );
+
+    drop(queue);
+    profile.shutdown();
+    runtime.stop();
+    tokio.block_on(net.shutdown()).unwrap();
+}
+
+/// What an attached app's queue handed back, kept until a test reads it.
+#[derive(Default)]
+struct Kept {
+    answers: HashMap<u64, ActResult>,
+    onboarding: Vec<OnboardingState>,
+    pairing: Vec<PairingStatusView>,
+    sign_in_codes: Vec<SignInCodeView>,
+}
+
+impl Kept {
+    fn keep(&mut self, stepped: Stepped, fleet: u64) {
+        for answer in stepped.answers {
+            self.answers.insert(answer.ticket, answer.result);
+        }
+        for moved in stepped.onboarding {
+            assert_eq!(moved.fleet, fleet, "only the open profile is followed");
+            self.onboarding.push(moved.onboarding);
+        }
+        for moved in stepped.pairing {
+            assert_eq!(moved.fleet, fleet);
+            self.pairing.push(moved.status);
+        }
+        if let Some(code) = stepped.sign_in_code {
+            self.sign_in_codes.push(code);
+        }
+    }
+
+    /// Keeps what the queue hands back until `check` finds what it wants.
+    fn until<T>(
+        &mut self,
+        queue: &Queue,
+        fleet: u64,
+        what: &str,
+        mut check: impl FnMut(&mut Kept) -> Option<T>,
+    ) -> T {
+        let deadline = Instant::now() + PATIENCE;
+        loop {
+            if let Some(found) = check(self) {
+                return found;
+            }
+            assert!(Instant::now() < deadline, "never saw {what}");
+            if let Ok(stepped) = queue.stepped.recv_timeout(Duration::from_millis(100)) {
+                self.keep(stepped, fleet);
+            }
+        }
+    }
+
+    fn answer(&mut self, queue: &Queue, fleet: u64, ticket: u64) -> ActResult {
+        assert_ne!(ticket, 0, "the act did not start");
+        self.until(queue, fleet, "the act's answer", |kept| {
+            kept.answers.remove(&ticket)
+        })
+    }
+}
+
+/// The Mac app sets the Mac up through the attached runtime: it is counted
+/// as the Mac app opening, follows the daemon's steps and answers them as
+/// the Mac app, reads and changes the settings, and holds a pairing window
+/// that takes the PIN or the QR code's link while it follows its status.
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "starts an installation: SQLite's C code, files and sockets, which Miri cannot run"
+)]
+fn an_attached_mac_app_sets_up_through_the_bridge() {
+    let tokio = tokio::runtime::Runtime::new().unwrap();
+    let recording = analytics::Recording::new();
+    let net = tokio
+        .block_on(Net::start_with(
+            topology(),
+            net_harness::NetOptions {
+                analytics: Some(node::Telemetry::Record(recording.clone())),
+                ..net_harness::NetOptions::default()
+            },
+        ))
+        .unwrap();
+    let door = net.host("desk").unwrap().front_door.clone();
+    let runtime = attach(&door).unwrap();
+    let queue = Queue::start(Arc::clone(&runtime));
+    let id = net.host("desk").unwrap().profile.to_string();
+    let profile = runtime.open_profile(id.clone()).unwrap();
+    let fleet = profile.fleet_id();
+    let mut kept = Kept::default();
+
+    // Opening the fleet counts the Mac app opening, by the header the
+    // attached runtime sends.
+    kept.until(&queue, fleet, "the Mac app counted as opened", |_| {
+        recording
+            .named("client_opened")
+            .contains(&analytics::Event::ClientOpened {
+                client: analytics::Client::Mac,
+            })
+            .then_some(())
+    });
+
+    // The steps as the daemon keeps them, with where onboarding opens.
+    profile.watch_onboarding();
+    let first = kept.until(&queue, fleet, "the steps", |kept| kept.onboarding.pop());
+    assert_eq!(first.view.opens_at, Some(SetupStep::PairPhone), "{first:?}");
+    assert!(first.open.contains(&SetupStep::PairPhone));
+    // The shared rules say what follows a step.
+    // Keeping the desk reachable is not needed without a supervisor.
+    assert_eq!(
+        onboarding_next(first.clone(), Some(SetupStep::PairPhone), false),
+        Some(SetupStep::SignIn),
+        "{first:?}"
+    );
+    // None starts from the beginning.
+    assert_eq!(
+        onboarding_next(first, None, false),
+        Some(SetupStep::PairPhone)
+    );
+
+    // Answers are counted as the Mac app's, and the steps after each come
+    // back with it and with the next step.
+    for answer in [
+        OnboardingAnswer::Shown(SetupStep::PairPhone),
+        OnboardingAnswer::Skip(SetupStep::Repositories),
+    ] {
+        let ticket = profile.answer_onboarding(answer);
+        let answered = kept.answer(&queue, fleet, ticket);
+        assert!(
+            matches!(&answered, ActResult::Onboarding(state) if !state.steps.is_empty()),
+            "{answered:?}"
+        );
+    }
+    kept.until(&queue, fleet, "the repositories skipped", |kept| {
+        kept.onboarding
+            .iter()
+            .flat_map(|state| &state.steps)
+            .any(|step| step.step == SetupStep::Repositories && step.state == StepState::Skipped)
+            .then_some(())
+    });
+    assert!(
+        recording
+            .named("onboarding_step")
+            .iter()
+            .any(|event| matches!(
+                event,
+                analytics::Event::OnboardingStep {
+                    surface: analytics::Client::Mac,
+                    ..
+                }
+            )),
+        "{:?}",
+        recording.named("onboarding_step")
+    );
+
+    // The settings, read and changed at once.
+    let settings = match kept.answer(&queue, fleet, runtime.settings()) {
+        ActResult::Settings(settings) => settings,
+        other => panic!("expected Settings, got {other:?}"),
+    };
+    assert!(!settings.host_name.is_empty(), "{settings:?}");
+    let changed = match kept.answer(
+        &queue,
+        fleet,
+        runtime.update_settings(SettingsChange {
+            keep_awake: Some(false),
+            ..SettingsChange::default()
+        }),
+    ) {
+        ActResult::Settings(settings) => settings,
+        other => panic!("expected Settings, got {other:?}"),
+    };
+    assert!(!changed.keep_awake, "{changed:?}");
+
+    // One window takes the PIN or the QR code's link, and its status is
+    // handed over while it is open.
+    let window = match kept.answer(&queue, fleet, profile.open_pairing(60)) {
+        ActResult::PairingWindow(window) => window,
+        other => panic!("expected PairingWindow, got {other:?}"),
+    };
+    assert_eq!(window.pin.len(), 6, "{window:?}");
+    assert!(window.qr_link.contains("/p#"), "{window:?}");
+    kept.until(&queue, fleet, "the window open", |kept| {
+        kept.pairing
+            .iter()
+            .any(|status| status.active)
+            .then_some(())
+    });
+    let closed = kept.answer(&queue, fleet, profile.close_pairing());
+    assert_eq!(closed, ActResult::Unit, "{closed:?}");
+
+    // The browser's sign-in link needs an account.
+    let link = kept.answer(&queue, fleet, runtime.web_sign_in_link(id, "/offer".into()));
+    assert!(
+        matches!(link, ActResult::Err(_)),
+        "a signed-out profile: {link:?}"
+    );
+
+    drop(queue);
+    profile.shutdown();
+    runtime.stop();
+    tokio.block_on(net.shutdown()).unwrap();
+}
+
+/// The Mac app signs in through the daemon's `InstallationService.SignIn`
+/// device flow (`AmuxRuntime::sign_in`), receives the browser approval URL
+/// in `step().sign_in_code`, can cancel an in-flight sign-in, and completes
+/// sign-in when the user approves the code in their default browser.
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "starts an installation: SQLite's C code, files and sockets, which Miri cannot run"
+)]
+fn an_attached_mac_app_signs_in_through_device_flow_and_can_cancel() {
+    let tokio = tokio::runtime::Runtime::new().unwrap();
+    let net = tokio
+        .block_on(Net::start(Topology::new().relay(&["ada"]).host("desk")))
+        .unwrap();
+    let relay = net.relay().unwrap();
+    let door = net.host("desk").unwrap().front_door.clone();
+    let runtime = attach(&door).unwrap();
+    let queue = Queue::start(Arc::clone(&runtime));
+    let profile = Some(net.host("desk").unwrap().profile.to_string());
+    let cloud_url = Some(relay.url().to_owned());
+    let mut kept = Kept::default();
+
+    // First attempt: receives a browser approval code, then cancels cleanly.
+    let cancelled_ticket = runtime.sign_in(profile.clone(), cloud_url.clone());
+    assert_ne!(cancelled_ticket, 0);
+    let code = kept.until(&queue, 0, "first device code", |kept| {
+        kept.sign_in_codes.pop()
+    });
+    assert_eq!(code.ticket, cancelled_ticket);
+    assert!(
+        code.verification_uri_complete.contains("userCode="),
+        "{code:?}"
+    );
+    runtime.cancel_sign_in();
+    let cancelled = kept.answer(&queue, 0, cancelled_ticket);
+    assert_eq!(
+        cancelled,
+        ActResult::Err("cancelled".into()),
+        "{cancelled:?}"
+    );
+
+    // Second attempt: approved in the browser, signs the profile in.
+    let ticket = runtime.sign_in(profile, cloud_url);
+    assert_ne!(ticket, 0);
+    let code = kept.until(&queue, 0, "second device code", |kept| {
+        kept.sign_in_codes.pop()
+    });
+    assert_eq!(code.ticket, ticket);
+    relay.approve_device(&code.user_code, "ada");
+    let signed_in = match kept.answer(&queue, 0, ticket) {
+        ActResult::Profile(profile) => profile,
+        other => panic!("expected Profile, got {other:?}"),
+    };
+    assert_eq!(
+        signed_in.account.binding,
+        AccountBinding::SignedIn,
+        "{signed_in:?}"
+    );
+    assert_eq!(signed_in.account.email, "ada@example.com", "{signed_in:?}");
+
+    drop(queue);
+    runtime.stop();
+    tokio.block_on(net.shutdown()).unwrap();
+}

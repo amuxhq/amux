@@ -45,7 +45,7 @@ import sh.amux.design.AmuxHairline
 import sh.amux.design.AmuxPanel
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
-import sh.amux.values.RowState
+import sh.amux.uiview.RowState
 
 /** Semantic test tags for [PaywallScreen] and its interactive controls. */
 object PaywallTags {

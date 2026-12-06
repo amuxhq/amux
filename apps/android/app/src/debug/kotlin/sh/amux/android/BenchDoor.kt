@@ -450,8 +450,10 @@ internal object BenchDoor {
                 put("frames_over_budget", counted.count { it.second > FRAME_BUDGET_NS })
                 put("frames_over_budget_total", counted.count { it.first > FRAME_BUDGET_NS })
                 put("longest_frame_ms", (counted.maxOfOrNull { it.second } ?: 0L) / 1e6)
+                val pssNow = Debug.getPss()
                 put("main_cpu_ms", mainThreadCpuMs() - cpuStart)
-                put("pss_growth_kb", Debug.getPss() - pssStart)
+                put("pss_kb", pssNow)
+                put("pss_growth_kb", pssNow - pssStart)
                 put("rx_bytes", received())
             }
         }

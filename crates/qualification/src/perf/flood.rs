@@ -198,6 +198,10 @@ mod budgets {
     /// (1 MiB each) and the interpreter's state, with room for the
     /// runtime.
     pub const AGENT_MEMORY_MIB: f64 = 48.0;
+    /// The host+viewer daemon process running twenty flooding agents and one
+    /// viewer runtime in process: SQLite cache, fan-out rings, QUIC buffers,
+    /// and core state.
+    pub const HOST_MEMORY_MIB: f64 = 256.0;
     /// Ingest's cost per committed frame draining a backlog. Tens of
     /// microseconds a frame is what `INGEST_BATCH` is sized by; at 100 µs
     /// one host still commits ten thousand frames a second, ten times the
@@ -550,6 +554,13 @@ async fn measure(net: &mut Net, options: &FloodOptions) -> Result<Vec<MetricRun>
         budgets::AGENT_MEMORY_MIB,
         Unit::Megabytes,
     ));
+    let mut host_memory_run = Recording::start(metric(
+        "flood host process memory",
+        Statistic::Peak,
+        budgets::HOST_MEMORY_MIB,
+        Unit::Megabytes,
+    ));
+    let host_pid = std::process::id();
     let pids = agent_pids(net, &names)?;
     let until = Instant::now() + options.sampling;
     let mut at = 0;
@@ -557,6 +568,9 @@ async fn measure(net: &mut Net, options: &FloodOptions) -> Result<Vec<MetricRun>
         let name = &names[at % names.len()];
         lag_run.add(ms(ingest_lag(net, name).await?));
         if at % names.len() == 0 {
+            let host_sample = sample_memory(host_pid)
+                .with_context(|| format!("sample host daemon process {host_pid}"))?;
+            host_memory_run.add(host_sample.bytes as f64 / (1024.0 * 1024.0));
             for pid in &pids {
                 let sample =
                     sample_memory(*pid).with_context(|| format!("sample agent process {pid}"))?;
@@ -618,6 +632,7 @@ async fn measure(net: &mut Net, options: &FloodOptions) -> Result<Vec<MetricRun>
         chat_run.finish(),
         lag_run.finish(),
         memory_run.finish(),
+        host_memory_run.finish(),
         under,
         over,
         growth_run.finish(),

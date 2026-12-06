@@ -684,7 +684,7 @@ fn a_fleet_filter_keeps_what_a_row_says_narrowed_to_a_state_or_a_host() {
     assert_eq!(names(only(FleetOnly::Working)), ["flaky-e2e"]);
     assert_eq!(
         names(only(FleetOnly::Host {
-            host: b"b".to_vec()
+            host: b"b".to_vec().into()
         })),
         ["sensor-logger"]
     );
@@ -2892,13 +2892,13 @@ fn prompts_on_their_way_follow_the_sending_rules() {
     assert!(
         !prompts_underway(&state)
             .iter()
-            .any(|prompt| prompt.input_id == b"p3"),
+            .any(|prompt| prompt.input_id.as_slice() == b"p3"),
         "one its host could not take is not on its way"
     );
     assert_eq!(
         refused_prompts(&state),
         vec![RefusedPrompt {
-            input_id: b"p3".to_vec(),
+            input_id: b"p3".to_vec().into(),
             reason: ui_state::Refusal::of(ui_state::RefusalReason::HostUnreachable),
         }],
         "one its host could not take is refused"

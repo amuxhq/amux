@@ -217,8 +217,13 @@ final class StillChat: ChatSurface {
         case .question(let qs):
             questions = qs.map { _ in
                 QuestionDraftItem(
-                    picked: [], skipped: false, confirmedEmpty: false,
-                    note: "", noteOpen: false, highlighted: nil, other: nil)
+                    picked: [],
+                    other: nil,
+                    highlighted: nil,
+                    skipped: false,
+                    confirmedEmpty: false,
+                    note: "",
+                    noteOpen: false)
             }
             formValues = []
         case .form(_, _, let fields):
@@ -233,8 +238,15 @@ final class StillChat: ChatSurface {
             grantForSession: false, linkOpened: false, step: 0, reviewing: false,
             questions: questions, formValues: formValues, formTouched: [], formSubmitAttempted: false)
         let view = AskViewState(
-            mode: .normal, canSendReply: false, access: nil, denyNote: nil, form: nil, link: nil,
-            permission: nil, plan: nil, questions: nil)
+            mode: .normal,
+            canSendReply: false,
+            permission: nil,
+            plan: nil,
+            access: nil,
+            link: nil,
+            denyNote: nil,
+            questions: nil,
+            form: nil)
         return AskTransition(draft: draft, view: view, submit: nil)
     }
 

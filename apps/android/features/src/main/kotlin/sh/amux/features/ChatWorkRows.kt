@@ -43,20 +43,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
-import sh.amux.values.AgentKey
-import sh.amux.values.CallPhase
-import sh.amux.values.ChildAction
-import sh.amux.values.FileChangeView
-import sh.amux.values.AgentStanding
-import sh.amux.values.FileRow
-import sh.amux.values.GroupState
-import sh.amux.values.OpenedAgent
-import sh.amux.values.Row
-import sh.amux.values.RowKind
-import sh.amux.values.SubagentGroup
-import sh.amux.values.TurnClosing
-import sh.amux.values.TurnEnding
-import sh.amux.values.TurnLine
+import sh.amux.uistate.AgentKey
+import sh.amux.uiview.CallPhase
+import sh.amux.uiview.ChildAction
+import sh.amux.uiview.FileChangeView
+import sh.amux.uiview.AgentStanding
+import sh.amux.uiview.FileRow
+import sh.amux.uiview.GroupState
+import sh.amux.uiview.OpenedAgent
+import sh.amux.uiview.Row
+import sh.amux.uiview.RowKind
+import sh.amux.uiview.SubagentGroup
+import sh.amux.uiview.TurnClosing
+import sh.amux.uiview.TurnEnding
+import sh.amux.uiview.TurnLine
 import sh.amux.words.ChatWords
 import sh.amux.words.RailJoin
 import sh.amux.words.agentStandingOf
@@ -97,12 +97,12 @@ internal fun SubagentGroupLine(
     onToggleGroup: () -> Unit,
 ) {
     val standing = groupState?.let(ChatWords::subagentGroupStanding)
-    val count = groupState?.agents ?: group.agents.size
+    val count = groupState?.agents?.toInt() ?: group.agents.size
     GridRow(
         kindTag = "subagent-group",
-        glyph = if (standing == AgentStanding.NeedsYou) Icons.Outlined.FrontHand else Icons.Outlined.AccountTree,
-        accented = standing == AgentStanding.NeedsYou || row.attention,
-        failed = standing == AgentStanding.Failed,
+        glyph = if (standing == AgentStanding.NEEDS_YOU) Icons.Outlined.FrontHand else Icons.Outlined.AccountTree,
+        accented = standing == AgentStanding.NEEDS_YOU || row.attention,
+        failed = standing == AgentStanding.FAILED,
         rail = rail,
         verb = ChatWords.subagentGroup(count),
         meta = groupState?.let(RowMeta::group) ?: RowMeta(),
@@ -127,7 +127,7 @@ internal fun CommandRowView(
         val code = kind.exitCode
         if (code != null && code != 0) {
             add(stringResource(R.string.chat_row_command_exit, code))
-        } else if (code == null && kind.state == CallPhase.Failed) {
+        } else if (code == null && kind.state == CallPhase.FAILED) {
             add(stringResource(R.string.chat_row_failed))
         }
         kind.durationMs?.let { add(ChatWords.duration(it)) }
@@ -136,9 +136,9 @@ internal fun CommandRowView(
     // A step's row draws none of its output, as the terminal's does; opened,
     // it shows how the command ended: the output's last lines, the rest
     // counted above them.
-    val hasOutput = kind.outputLines > 0 || kind.outputTrimmed
+    val hasOutput = kind.outputLines > 0u || kind.outputTrimmed
     val shownOutput = if (expanded) kind.outputTail else emptyList()
-    val earlierLines = if (expanded) (kind.outputLines - kind.outputTail.size).coerceAtLeast(0) else 0
+    val earlierLines = if (expanded) (kind.outputLines.toInt() - kind.outputTail.size).coerceAtLeast(0) else 0
     val trimmed = expanded && kind.outputTrimmed
 
     if (said != null) {
@@ -147,7 +147,7 @@ internal fun CommandRowView(
             kindTag = "command",
             glyph = callGlyph(kind.state, Icons.Outlined.Code),
             accented = isAccented(row, kind.state),
-            failed = kind.state == CallPhase.Failed,
+            failed = kind.state == CallPhase.FAILED,
             unresolvedFailure = unresolvedFailure,
             rail = rail,
             verb = said,
@@ -173,7 +173,7 @@ internal fun CommandRowView(
             kindTag = "command",
             glyph = callGlyph(kind.state, Icons.Outlined.Code),
             accented = isAccented(row, kind.state),
-            failed = kind.state == CallPhase.Failed,
+            failed = kind.state == CallPhase.FAILED,
             unresolvedFailure = unresolvedFailure,
             rail = rail,
             verb = verb,
@@ -205,7 +205,7 @@ internal fun FileChangeRowView(
             kindTag = "file-change",
             glyph = callGlyph(state, Icons.Outlined.Edit),
             accented = isAccented(row, state),
-            failed = state == CallPhase.Failed,
+            failed = state == CallPhase.FAILED,
             unresolvedFailure = unresolvedFailure,
             rail = rail,
             verb = stringResource(R.string.chat_row_file_editing),
@@ -224,7 +224,7 @@ internal fun FileChangeRowView(
                 kindTag = "file-change",
                 glyph = callGlyph(state, glyph),
                 accented = isAccented(row, state),
-                failed = state == CallPhase.Failed,
+                failed = state == CallPhase.FAILED,
                 unresolvedFailure = unresolvedFailure,
                 rail = if (isLast) rail else RailJoin(continues = true),
                 verb = verb,
@@ -251,13 +251,13 @@ private fun fileChangePresentation(file: FileRow): FilePresentation = when (val 
         glyph = Icons.Outlined.Edit,
         verb = "",
         subject = file.path,
-        meta = RowMeta.change(added = file.added, removed = file.removed),
+        meta = RowMeta.change(added = file.added.toInt(), removed = file.removed.toInt()),
     )
     is FileChangeView.Created -> FilePresentation(
         glyph = Icons.Outlined.Edit,
         verb = stringResource(R.string.chat_row_file_created),
         subject = file.path,
-        meta = RowMeta(ChatWords.lines(change.lines)),
+        meta = RowMeta(ChatWords.lines(change.lines.toInt())),
     )
     FileChangeView.Deleted -> FilePresentation(
         glyph = Icons.Outlined.DeleteOutline,
@@ -275,7 +275,7 @@ private fun fileChangePresentation(file: FileRow): FilePresentation = when (val 
         glyph = Icons.Outlined.Edit,
         verb = stringResource(R.string.chat_row_file_writing),
         subject = file.path,
-        meta = RowMeta(ChatWords.lines(change.lines)),
+        meta = RowMeta(ChatWords.lines(change.lines.toInt())),
     )
 }
 
@@ -292,11 +292,11 @@ internal fun ChildRowView(
     onOpenAgent: (AgentKey) -> Unit,
 ) {
     val verb = when {
-        kind.action == ChildAction.Start && kind.state == CallPhase.Failed ->
+        kind.action == ChildAction.START && kind.state == CallPhase.FAILED ->
             stringResource(R.string.chat_row_child_could_not_start)
-        kind.action == ChildAction.Stop && kind.state == CallPhase.Failed ->
+        kind.action == ChildAction.STOP && kind.state == CallPhase.FAILED ->
             stringResource(R.string.chat_row_child_could_not_stop)
-        kind.action == ChildAction.Start -> ChatWords.verb(
+        kind.action == ChildAction.START -> ChatWords.verb(
             phase = kind.state,
             row = row,
             wants = stringResource(R.string.chat_row_child_wants_start),
@@ -318,9 +318,9 @@ internal fun ChildRowView(
         val standing = opened.standing
         GridRow(
             kindTag = "child",
-            glyph = if (standing == AgentStanding.NeedsYou) Icons.Outlined.FrontHand else callGlyph(kind.state, Icons.Outlined.PersonAdd),
-            accented = standing == AgentStanding.NeedsYou || isAccented(row, kind.state),
-            failed = kind.state == CallPhase.Failed || standing == AgentStanding.Failed,
+            glyph = if (standing == AgentStanding.NEEDS_YOU) Icons.Outlined.FrontHand else callGlyph(kind.state, Icons.Outlined.PersonAdd),
+            accented = standing == AgentStanding.NEEDS_YOU || isAccented(row, kind.state),
+            failed = kind.state == CallPhase.FAILED || standing == AgentStanding.FAILED,
             unresolvedFailure = unresolvedFailure,
             rail = rail,
             verb = verb,
@@ -335,12 +335,12 @@ internal fun ChildRowView(
             modifier = Modifier.testTag(ChatRowTags.CHILD_OPEN_AGENT),
         )
     } else {
-        val defaultGlyph = if (kind.action == ChildAction.Start) Icons.Outlined.PersonAdd else Icons.Outlined.PersonRemove
+        val defaultGlyph = if (kind.action == ChildAction.START) Icons.Outlined.PersonAdd else Icons.Outlined.PersonRemove
         GridRow(
             kindTag = "child",
             glyph = callGlyph(kind.state, defaultGlyph),
             accented = isAccented(row, kind.state),
-            failed = kind.state == CallPhase.Failed,
+            failed = kind.state == CallPhase.FAILED,
             unresolvedFailure = unresolvedFailure,
             rail = rail,
             verb = verb,
@@ -384,9 +384,9 @@ internal fun SubagentRowView(
         Column(modifier = Modifier.fillMaxWidth()) {
             GridRow(
                 kindTag = "subagent",
-                glyph = if (standing == AgentStanding.NeedsYou) Icons.Outlined.FrontHand else Icons.Outlined.AccountTree,
-                accented = standing == AgentStanding.NeedsYou || row.attention,
-                failed = standing == AgentStanding.Failed,
+                glyph = if (standing == AgentStanding.NEEDS_YOU) Icons.Outlined.FrontHand else Icons.Outlined.AccountTree,
+                accented = standing == AgentStanding.NEEDS_YOU || row.attention,
+                failed = standing == AgentStanding.FAILED,
                 rail = rail,
                 verb = verb,
                 subject = subject,
@@ -412,8 +412,8 @@ internal fun SubagentRowView(
         GridRow(
             kindTag = "subagent",
             glyph = Icons.Outlined.AccountTree,
-            accented = standing == AgentStanding.NeedsYou || row.attention,
-            failed = standing == AgentStanding.Failed,
+            accented = standing == AgentStanding.NEEDS_YOU || row.attention,
+            failed = standing == AgentStanding.FAILED,
             rail = rail,
             verb = verb,
             subject = ChatWords.firstLine(kind.description),
@@ -497,7 +497,7 @@ internal fun TurnLineView(
     val colors = AmuxTheme.colors
     TurnDisclosure(
         words = ChatWords.turnLine(line),
-        ink = if (line.outcome == TurnEnding.Failed) colors.removed else colors.inkMuted,
+        ink = if (line.outcome == TurnEnding.FAILED) colors.removed else colors.inkMuted,
         open = line.open,
         state = ChatWords.turnLineState(line, host),
         tag = ChatRowTags.TURN_LINE,

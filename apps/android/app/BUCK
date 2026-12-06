@@ -1,6 +1,7 @@
 load(":version.bzl", "VERSION_CODE", "VERSION_NAME")
 load(
     "//build:android.bzl",
+    "HOST_UNIFFI_VM_ARGS",
     "LINUX_EXEC",
     "LINUX_WORKERS",
     "LINUX_ONLY",
@@ -56,6 +57,7 @@ DEPS = [
     "//third-party/android:androidx-activity-compose",
     "//third-party/android:androidx-core-ktx",
     "//third-party/android:androidx-lifecycle-process",
+    "//third-party/android:jna",
     "//third-party/android:kotlinx-coroutines-android",
     "//third-party/android:kotlinx-serialization-json",
     ":build-config",
@@ -192,6 +194,20 @@ genrule(
     exec_compatible_with = LINUX_EXEC,
 )
 
+genrule(
+    name = "measured-rules",
+    srcs = [
+        "//build/android:proguard-android-optimize.txt",
+        "proguard-rules.pro",
+        "measured-rules.pro",
+    ],
+    out = "proguard-rules.pro",
+    cmd = "cat $SRCS > $OUT",
+    default_target_platform = PLATFORM,
+    target_compatible_with = LINUX_WORKERS,
+    exec_compatible_with = LINUX_EXEC,
+)
+
 _RELEASE = {
     "android_sdk_proguard_config": "optimized",
     "manifest_entries": _MANIFEST_ENTRIES | {"debug_mode": False},
@@ -214,6 +230,16 @@ amux_apk(
     deps = [":release-lib", ":jni-release"],
     proguard_config = ":release-smoke-rules",
     **_RELEASE
+)
+
+# R8-optimised APK with the driving door and `-O3` debug-tools Rust bridge
+# (`just bench-android`), mirroring iOS's `Measured` configuration so Android
+# benchmarks measure optimised Kotlin/Compose rather than debug ART overhead.
+amux_apk(
+    name = "measured",
+    deps = [":debug-lib", ":jni-debug"],
+    proguard_config = ":measured-rules",
+    **(_RELEASE | {"android_sdk_proguard_config": "none"})
 )
 
 # The launch smoke test (src/androidTest), as an APK that instruments
@@ -301,7 +327,7 @@ amux_robolectric_test(
     manifest_skeleton = ":manifest-main",
     compose = True,
     serialization = True,
-    vm_args = ["-Damux.jni.lib=$(location //apps/android/core/runtime:host-jni)"],
+    vm_args = HOST_UNIFFI_VM_ARGS,
 )
 
 # The automated Compose accessibility audit across every registered story,
@@ -319,7 +345,7 @@ amux_robolectric_test(
     manifest_skeleton = ":manifest-main",
     compose = True,
     serialization = True,
-    vm_args = ["-Damux.jni.lib=$(location //apps/android/core/runtime:host-jni)"],
+    vm_args = HOST_UNIFFI_VM_ARGS,
     test_class_names = ["sh.amux.android.AccessibilityAuditTest"],
 )
 
@@ -340,7 +366,7 @@ amux_robolectric_test(
     manifest_skeleton = ":manifest-main",
     compose = True,
     serialization = True,
-    vm_args = ["-Damux.jni.lib=$(location //apps/android/core/runtime:host-jni)"],
+    vm_args = HOST_UNIFFI_VM_ARGS,
     test_class_names = ["sh.amux.android.StorybookCaptureTest"],
 )
 

@@ -39,15 +39,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
-import sh.amux.values.AskCard
-import sh.amux.values.AskDraft
-import sh.amux.values.AskEvent
-import sh.amux.values.AskMode
-import sh.amux.values.AskViewState
-import sh.amux.values.FilePatch
-import sh.amux.values.FileRow
-import sh.amux.values.PatchLine
-import sh.amux.values.LineKind
+import sh.amux.uiview.AskCard
+import sh.amux.uiview.AskDraft
+import sh.amux.uiview.AskEvent
+import sh.amux.uiview.AskMode
+import sh.amux.uiview.AskViewState
+import sh.amux.uiview.FilePatch
+import sh.amux.uiview.FileRow
+import sh.amux.uiview.PatchLine
+import sh.amux.uiview.LineKind
 import sh.amux.words.ChatWords
 import androidx.compose.runtime.remember
 import androidx.compose.ui.text.AnnotatedString
@@ -62,7 +62,7 @@ internal fun PermissionAskSection(
     subject: @Composable () -> Unit,
 ) {
     val controls = view.permission ?: return
-    val noting = view.mode == AskMode.DenyNote
+    val noting = view.mode == AskMode.DENY_NOTE
     BackHandler(enabled = noting) {
         dispatch(AskEvent.CloseDenyNote)
     }
@@ -86,12 +86,12 @@ internal fun PermissionAskSection(
                     verticalArrangement = Arrangement.spacedBy(Space.s),
                 ) {
                     controls.scopes.forEach { index ->
-                        val row = ChatWords.scopeRow(card.choices[index])
+                        val row = ChatWords.scopeRow(card.choices[index.toInt()])
                         AskScopeChoiceRow(
                             title = row.title,
                             detail = row.detail,
                             onClick = { dispatch(AskEvent.Choose(index)) },
-                            modifier = Modifier.testTag(AskReviewTags.askChoice(index)),
+                            modifier = Modifier.testTag(AskReviewTags.askChoice(index.toInt())),
                         )
                     }
                 }
@@ -112,11 +112,11 @@ internal fun PermissionAskSection(
                 primary = controls.primary?.let { idx ->
                     {
                         AmuxActionButton(
-                            label = ChatWords.button(card.choices[idx]),
+                            label = ChatWords.button(card.choices[idx.toInt()]),
                             kind = ActionButtonKind.Primary,
                             fillWidth = true,
                             onClick = { dispatch(AskEvent.Choose(idx)) },
-                            modifier = Modifier.testTag(AskReviewTags.askChoice(idx)),
+                            modifier = Modifier.testTag(AskReviewTags.askChoice(idx.toInt())),
                         )
                     }
                 },
@@ -124,11 +124,11 @@ internal fun PermissionAskSection(
                     if (!controls.denyOpensStep) {
                         {
                             AmuxActionButton(
-                                label = ChatWords.button(card.choices[idx]),
+                                label = ChatWords.button(card.choices[idx.toInt()]),
                                 kind = ActionButtonKind.Outline,
                                 fillWidth = true,
                                 onClick = { dispatch(AskEvent.Choose(idx)) },
-                                modifier = Modifier.testTag(AskReviewTags.askChoice(idx)),
+                                modifier = Modifier.testTag(AskReviewTags.askChoice(idx.toInt())),
                             )
                         }
                     } else {
@@ -214,7 +214,7 @@ internal fun editLines(patch: List<FilePatch>): List<EditLine> = patch.flatMapIn
     var index = 0
     listOfNotNull(file.file?.let { EditLine.File(it) }) +
         file.hunks.flatMap { hunk ->
-            listOfNotNull(hunk.start?.let { EditLine.Hunk(it.new) }) +
+            listOfNotNull(hunk.start?.let { EditLine.Hunk(it.new.toInt()) }) +
                 hunk.lines.map { EditLine.Line(it, file = fileIndex, index = index++) }
         }
 }
@@ -289,9 +289,9 @@ internal fun EditDiffPreview(
                                 ?.let { colors.codeText(it) }
                                 ?: AnnotatedString(line.text)
                             when (line.kind) {
-                                LineKind.Added -> Triple(AnnotatedString("+") + code, colors.ink, addedTint)
-                                LineKind.Removed -> Triple(AnnotatedString("-") + code, colors.ink, removedTint)
-                                LineKind.Context -> Triple(AnnotatedString(" ") + code, colors.ink, Color.Transparent)
+                                LineKind.ADDED -> Triple(AnnotatedString("+") + code, colors.ink, addedTint)
+                                LineKind.REMOVED -> Triple(AnnotatedString("-") + code, colors.ink, removedTint)
+                                LineKind.CONTEXT -> Triple(AnnotatedString(" ") + code, colors.ink, Color.Transparent)
                             }
                         }
                     }

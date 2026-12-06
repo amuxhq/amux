@@ -16,16 +16,16 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
-import sh.amux.values.Changeability
-import sh.amux.values.CommandView
-import sh.amux.values.ContextView
-import sh.amux.values.EffortChoice
-import sh.amux.values.Kind
-import sh.amux.values.ModeChoice
-import sh.amux.values.ModelChoice
-import sh.amux.values.PermissionChoice
-import sh.amux.values.SettingChange
-import sh.amux.values.SettingsView
+import sh.amux.uiview.Changeability
+import sh.amux.uiview.CommandView
+import sh.amux.uiview.ContextView
+import sh.amux.uiview.EffortChoice
+import sh.amux.wire.Kind
+import sh.amux.uiview.ModeChoice
+import sh.amux.uiview.ModelChoice
+import sh.amux.uiview.PermissionChoice
+import sh.amux.uiview.SettingChange
+import sh.amux.uiview.SettingsView
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -72,7 +72,7 @@ class ChatSettingsSheetTest {
                     state = ChatSettingsState(
                         settings = settings,
                         provider = "Codex",
-                        context = ContextView(usedTokens = 90_000L, nearFull = false, percent = 45L, windowTokens = 200_000L),
+                        context = ContextView(usedTokens = 90_000uL, nearFull = false, percent = 45uL, windowTokens = 200_000uL),
                     ),
                     onChange = { changes += it },
                     onDismiss = {},

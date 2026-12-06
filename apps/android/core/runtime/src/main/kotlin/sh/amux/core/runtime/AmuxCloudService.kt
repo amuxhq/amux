@@ -5,18 +5,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import sh.amux.values.AccountAccess
-import sh.amux.values.AccountFailure
-import sh.amux.values.AccountGrant
-import sh.amux.values.AccountReply
-import sh.amux.values.AccountRequest
-import sh.amux.values.DeletionAnswer
-import sh.amux.values.PurchaseSource
-import sh.amux.values.PushEnvironment
-import sh.amux.values.PushRegistration
-import sh.amux.values.PushTransport
-import sh.amux.values.StatelessRequest
-import sh.amux.values.StorePurchase
+import sh.amux.appvalues.AccountAccess
+import sh.amux.appvalues.AccountFailure
+import sh.amux.appvalues.AccountGrant
+import sh.amux.appvalues.AccountReply
+import sh.amux.appvalues.AccountRequest
+import sh.amux.appvalues.DeletionAnswer
+import sh.amux.appvalues.PurchaseSource
+import sh.amux.appvalues.PushEnvironment
+import sh.amux.appvalues.PushRegistration
+import sh.amux.appvalues.PushTransport
+import sh.amux.appvalues.StorePurchase
 
 /** Where the account service lives, and the pages of it this app opens. */
 data class CloudEndpoint(
@@ -51,7 +50,7 @@ fun interface AccountCalls {
  */
 object BridgedAccountCalls : AccountCalls {
     override suspend fun call(request: AccountRequest): Result<AccountReply> =
-        withContext(Dispatchers.IO) { Bridge.request<AccountReply>(StatelessRequest.Account(request)) }
+        withContext(Dispatchers.IO) { runCatching { Bridge.account(request) } }
 }
 
 /**
@@ -102,13 +101,13 @@ class AmuxCloudService(
     ): SignedInAccount {
         val hint = (intent as? SignInIntent.Returning)?.account?.email
         val page = (ask(AccountRequest.StartSignIn(cloud = cloud, loginHint = hint)) as? AccountReply.SignInPage)
-            ?.value
+            ?.v1
             ?: throw failure(AccountFailure.Unreadable)
         val callback = presenter.present(page.url, page.callbackScheme)
         val issued = (
             ask(AccountRequest.FinishSignIn(cloud = cloud, page = page, callback = callback))
                 as? AccountReply.SignedIn
-            )?.value
+            )?.v1
             ?: throw failure(AccountFailure.Unreadable)
         val id = AccountId(issued.account)
         mutex.withLock { sessions[id] = Session(token = issued.token) }
@@ -121,8 +120,8 @@ class AmuxCloudService(
     }
 
     override suspend fun entitlement(id: AccountId): Entitlement {
-        val reply = ask(id) { AccountRequest.Access(cloud = cloud, token = it, store = PurchaseSource.PlayStore) }
-        val access = (reply as? AccountReply.Access)?.value ?: throw failure(AccountFailure.Unreadable)
+        val reply = ask(id) { AccountRequest.Access(cloud = cloud, token = it, store = PurchaseSource.PLAY_STORE) }
+        val access = (reply as? AccountReply.Access)?.v1 ?: throw failure(AccountFailure.Unreadable)
         return entitlementOf(access)
     }
 
@@ -133,10 +132,10 @@ class AmuxCloudService(
 
     override suspend fun registerDevice(id: AccountId, host: HostId, device: PushDevice) {
         val registration = PushRegistration(
-            transport = PushTransport.Fcm,
+            transport = PushTransport.FCM,
             environment = when (device.environment) {
-                PushDevice.Environment.Sandbox -> PushEnvironment.Sandbox
-                PushDevice.Environment.Production -> PushEnvironment.Production
+                PushDevice.Environment.Sandbox -> PushEnvironment.SANDBOX
+                PushDevice.Environment.Production -> PushEnvironment.PRODUCTION
             },
             token = device.token,
         )
@@ -158,10 +157,10 @@ class AmuxCloudService(
                 cloud = cloud,
                 token = it,
                 typedAddress = confirmedEmail,
-                store = PurchaseSource.PlayStore,
+                store = PurchaseSource.PLAY_STORE,
             )
         }
-        return when (val answer = (reply as? AccountReply.Deletion)?.value) {
+        return when (val answer = (reply as? AccountReply.Deletion)?.v1) {
             DeletionAnswer.Deleted -> {
                 mutex.withLock { sessions.remove(id) }
                 DeletionOutcome.Deleted
@@ -212,7 +211,7 @@ class AmuxCloudService(
         val reply = calls.call(request).getOrElse {
             throw CloudException(CloudError.Refused(it.message ?: it.toString()))
         }
-        if (reply is AccountReply.Failed) throw failure(reply.value)
+        if (reply is AccountReply.Failed) throw failure(reply.v1)
         return reply
     }
 
@@ -243,14 +242,14 @@ class AmuxCloudService(
         }
 
         private fun grantOf(grant: AccountGrant): Grant = when (grant) {
-            is AccountGrant.Purchased -> Grant.Purchased(sourceOf(grant.value))
+            is AccountGrant.Purchased -> Grant.Purchased(sourceOf(grant.v1))
             AccountGrant.Granted -> Grant.Granted
         }
 
         private fun sourceOf(source: PurchaseSource): EntitlementSource = when (source) {
-            PurchaseSource.AppStore -> EntitlementSource.AppStore
-            PurchaseSource.PlayStore -> EntitlementSource.PlayStore
-            PurchaseSource.Web -> EntitlementSource.Web
+            PurchaseSource.APP_STORE -> EntitlementSource.AppStore
+            PurchaseSource.PLAY_STORE -> EntitlementSource.PlayStore
+            PurchaseSource.WEB -> EntitlementSource.Web
         }
     }
 }

@@ -31,14 +31,14 @@ import sh.amux.design.AmuxHairline
 import sh.amux.design.AmuxPanel
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
-import sh.amux.values.CommandView
-import sh.amux.values.ContextView
-import sh.amux.values.EffortChoice
-import sh.amux.values.ModeChoice
-import sh.amux.values.ModelChoice
-import sh.amux.values.PermissionChoice
-import sh.amux.values.SettingChange
-import sh.amux.values.SettingsView
+import sh.amux.uiview.CommandView
+import sh.amux.uiview.ContextView
+import sh.amux.uiview.EffortChoice
+import sh.amux.uiview.ModeChoice
+import sh.amux.uiview.ModelChoice
+import sh.amux.uiview.PermissionChoice
+import sh.amux.uiview.SettingChange
+import sh.amux.uiview.SettingsView
 import sh.amux.words.ChatWords
 
 /** Pure UI state rendered by [ChatSettingsSheetContent] and [ChatSettingsModalSheet]. */

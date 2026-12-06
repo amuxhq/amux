@@ -12,8 +12,8 @@ import sh.amux.features.HostsTabState
 import sh.amux.features.PairingPhaseUi
 import sh.amux.features.PairingSheetState
 import sh.amux.features.label
-import sh.amux.values.AccountBinding
-import sh.amux.values.HostView
+import sh.amux.appvalues.AccountBinding
+import sh.amux.appvalues.HostView
 import sh.amux.words.name
 
 /** Pure mappers from the hosts and pairing stores to the Computers tab, a computer's page and the pairing sheet. */
@@ -49,7 +49,7 @@ object HostsMappers {
     ): HostPageState {
         val host = hosts.host(hostId)
         val fingerprint = hosts.roster?.peers?.firstOrNull { it.hostId == hostId.bytes }?.fingerprint
-        val canOffer = hosts.account?.binding == AccountBinding.SignedIn &&
+        val canOffer = hosts.account?.binding == AccountBinding.SIGNED_IN &&
             host != null &&
             host.signedIn == false &&
             host.online

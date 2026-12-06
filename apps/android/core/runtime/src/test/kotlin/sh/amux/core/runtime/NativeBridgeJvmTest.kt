@@ -9,9 +9,6 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.decodeFromJsonElement
-import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -20,28 +17,24 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Assume.assumeFalse
 import org.junit.Test
-import sh.amux.push.Said
-import sh.amux.push.Wants
-import sh.amux.values.AccountBinding
-import sh.amux.values.AgentAct
-import sh.amux.values.AgentNameProblem
-import sh.amux.values.Catalogue
-import sh.amux.values.ChatDelta
-import sh.amux.values.FleetDelta
-import sh.amux.values.Found
-import sh.amux.values.NewAgentChoices
-import sh.amux.values.NewAgentPick
-import sh.amux.values.OfferedModel
-import sh.amux.values.ProfileAct
-import sh.amux.values.ProfileRequest
-import sh.amux.values.ProfileView
-import sh.amux.values.Roster
-import sh.amux.values.RuntimeAct
-import sh.amux.values.StartConfig
-import sh.amux.values.StatelessRequest
-
-/** The fleet whole, as the app asks an open profile for it. */
-private val FLEET_OPENING: String = AmuxJson.json.encodeToString<ProfileRequest>(ProfileRequest.FleetOpening)
+import sh.amux.appvalues.AccountBinding
+import sh.amux.appvalues.ActResult
+import sh.amux.appvalues.FleetDelta
+import sh.amux.appvalues.Found
+import sh.amux.appvalues.ProfileView
+import sh.amux.appvalues.StartConfig
+import sh.amux.bridge.AmuxRuntime
+import sh.amux.bridge.agentNameProblem
+import sh.amux.bridge.attachmentLimit
+import sh.amux.bridge.version as bridgeVersion
+import sh.amux.bridge.newAgentPick
+import sh.amux.bridge.pastesAsAttachment
+import sh.amux.uiview.NewAgentChoices
+import sh.amux.uiview.NewAgentPick
+import sh.amux.wire.AgentNameProblem
+import sh.amux.wire.ByteKey
+import sh.amux.wire.Catalogue
+import sh.amux.wire.OfferedModel
 
 class NativeBridgeJvmTest {
     private val isWindows: Boolean =
@@ -49,34 +42,23 @@ class NativeBridgeJvmTest {
 
     @Test
     fun versionIncludesDebugTools() {
-        val version = NativeBridge.version()
+        val version = bridgeVersion()
         assertTrue("expected non-empty version with +debug-tools, got '$version'", version.endsWith("+debug-tools"))
     }
 
     @Test
     fun attachmentLimitMatchesWireContract() {
-        assertEquals(64L * 1024L * 1024L, Bridge.request<Long>(StatelessRequest.AttachmentLimit).getOrThrow())
+        assertEquals(64uL * 1024uL * 1024uL, attachmentLimit())
     }
 
     @Test
-    fun statelessHelpersAndSerdeRoundTripsMatchRustBridge() {
-        assertEquals(
-            Result.success(null),
-            Bridge.request<AgentNameProblem?>(StatelessRequest.AgentNameProblem("fix-login")),
-        )
-        assertEquals(
-            AgentNameProblem.Empty,
-            Bridge.request<AgentNameProblem?>(StatelessRequest.AgentNameProblem("")).getOrThrow(),
-        )
+    fun statelessHelpersMatchRustBridge() {
+        assertNull(agentNameProblem("fix-login"))
+        assertEquals(AgentNameProblem.EMPTY, agentNameProblem(""))
 
-        assertTrue(Bridge.request<Boolean>(StatelessRequest.PastesAsAttachment("line\n".repeat(8))).getOrThrow())
-        assertFalse(Bridge.request<Boolean>(StatelessRequest.PastesAsAttachment("two\nlines")).getOrThrow())
+        assertTrue(pastesAsAttachment("line\n".repeat(8)))
+        assertFalse(pastesAsAttachment("two\nlines"))
 
-        // A request that does not read answers why rather than nothing.
-        val unread = NativeBridge.request("{\"NoSuchRequest\":1}")
-        assertTrue("expected an Err, got $unread", unread.orEmpty().startsWith("{\"Err\":"))
-
-        // Round-trip NewAgentPick.Model(null) against the Rust rule for a pick.
         val catalogue = Catalogue(
             models = listOf(
                 OfferedModel(
@@ -92,53 +74,11 @@ class NativeBridgeJvmTest {
             permissions = emptyList(),
             modes = emptyList(),
             skills = emptyList(),
+            newAgent = null,
         )
         val chosen = NewAgentChoices(model = "claude-sonnet", effort = "high")
-        val pick = NewAgentPick.Model(null)
-        val pickJson = AmuxJson.json.encodeToString<NewAgentPick>(pick)
-        assertEquals("""{"Model":null}""", pickJson)
-        assertEquals(pick, AmuxJson.json.decodeFromString<NewAgentPick>(pickJson))
-
-        val updated = Bridge.request<NewAgentChoices>(
-            StatelessRequest.NewAgentPick(catalogue = catalogue, chosen = chosen, pick = pick),
-        ).getOrThrow()
+        val updated = newAgentPick(catalogue = catalogue, chosen = chosen, pick = NewAgentPick.Model(null))
         assertNull(updated.model)
-
-        // Round-trip AgentAct, ChatDelta, FleetDelta, StartConfig, and Said.
-        val acts: List<AgentAct> = listOf(AgentAct.Close, AgentAct.Rename("renamed"))
-        for (act in acts) {
-            val encoded = AmuxJson.json.encodeToString(act)
-            assertEquals(act, AmuxJson.json.decodeFromString<AgentAct>(encoded))
-        }
-
-        val chatDelta = ChatDelta(chat = 7L, rows = emptyList())
-        assertEquals(chatDelta, AmuxJson.json.decodeFromString<ChatDelta>(AmuxJson.json.encodeToString(chatDelta)))
-
-        val fleetDelta = FleetDelta(hosts = emptyList(), view = null)
-        assertEquals(fleetDelta, AmuxJson.json.decodeFromString<FleetDelta>(AmuxJson.json.encodeToString(fleetDelta)))
-
-        val startConfig = StartConfig(dataDir = "/tmp/amux", deviceName = "Pixel Test", lan = false)
-        assertEquals(startConfig, AmuxJson.json.decodeFromString<StartConfig>(AmuxJson.json.encodeToString(startConfig)))
-
-        val saidValues: List<Said> = listOf(
-            Said.SignedOut,
-            Said.UsageLimit(resetsAtMs = 1_700_000_000_000L),
-            Said.Ask(key = "ask-1", wants = Wants.Run(command = "cargo test"), why = "run tests", more = 0),
-        )
-        for (said in saidValues) {
-            val encoded = AmuxJson.json.encodeToString(said)
-            assertEquals(said, AmuxJson.json.decodeFromString<Said>(encoded))
-        }
-    }
-
-    @Test
-    fun invalidStartConfigThrowsBridgeException() {
-        try {
-            NativeBridge.runtimeStart("not valid json")
-            fail("expected BridgeException")
-        } catch (expected: BridgeException) {
-            assertTrue(expected.message.orEmpty().isNotBlank())
-        }
     }
 
     @Test
@@ -161,26 +101,20 @@ class NativeBridgeJvmTest {
                     telemetry = false,
                     autoReports = false,
                 )
-                val runtimeHandle = loop.start(config)
-                assertTrue("expected positive runtime handle", runtimeHandle > 0L)
+                val runtime = loop.start(config) as AmuxRuntime
 
                 val profiles = initialProfiles.get(10, TimeUnit.SECONDS)
                 assertEquals("fresh installation should host one default profile", 1, profiles.size)
                 val defaultProfile = profiles.single()
                 assertTrue(defaultProfile.id.isNotBlank())
-                assertEquals(AccountBinding.Unbound, defaultProfile.account.binding)
+                assertEquals(AccountBinding.UNBOUND, defaultProfile.account.binding)
 
-                val profileHandle = loop.blocking {
-                    NativeBridge.profileOpen(runtimeHandle, defaultProfile.id)
-                }
-                assertTrue("expected positive profile handle", profileHandle > 0L)
+                val profile = loop.blocking { runtime.openProfile(defaultProfile.id) }
                 try {
-                    val fleetId = NativeBridge.profileFleetId(profileHandle)
-                    assertTrue("expected positive fleet id", fleetId > 0L)
+                    val fleetId = profile.fleetId()
+                    assertTrue("expected positive fleet id", fleetId > 0uL)
 
-                    val openingJson = NativeBridge.profileRequest(profileHandle, FLEET_OPENING)
-                    assertNotNull("fleetOpening should return JSON", openingJson)
-                    val fleetDelta = Bridge.decodeAnswer<FleetDelta>(openingJson!!).getOrThrow()
+                    val fleetDelta = profile.fleetOpening()
                     val hosts = fleetDelta.hosts
                     assertNotNull("fleetOpening should include hosts", hosts)
                     assertTrue(
@@ -189,22 +123,16 @@ class NativeBridgeJvmTest {
                     )
                     assertNotNull("fleetOpening should include FleetView", fleetDelta.view)
 
-                    // Exercise an async act routed through wake_fd + CoreLoop watcher.
-                    val rosterJson = AmuxJson.json.encodeToString<ProfileAct>(ProfileAct.Roster)
-                    val rosterAnswerJson = loop.submitAct {
-                        NativeBridge.profileAct(profileHandle, rosterJson)
-                    }.get(10, TimeUnit.SECONDS)
-                    val rosterEnvelope = AmuxJson.json.parseToJsonElement(rosterAnswerJson).jsonObject
-                    val ok = rosterEnvelope["Ok"]
-                    assertNotNull("expected Ok roster answer, got $rosterAnswerJson", ok)
-                    val roster = AmuxJson.json.decodeFromJsonElement<Roster>(ok!!)
+                    val rosterAnswer = loop.submitAct { profile.roster() }.get(10, TimeUnit.SECONDS)
+                    val roster = Bridge.expectRoster(rosterAnswer).getOrThrow()
                     assertEquals("Android JVM Test", roster.identity.name)
                     assertTrue("expected non-empty host id", roster.identity.hostId.isNotEmpty())
                     assertTrue("expected non-empty fingerprint", roster.identity.fingerprint.isNotBlank())
                     assertTrue("fresh profile should have no paired peers", roster.peers.isEmpty())
                 } finally {
                     loop.blocking {
-                        NativeBridge.profileClose(profileHandle)
+                        profile.shutdown()
+                        profile.close()
                     }
                 }
             }
@@ -226,7 +154,7 @@ class NativeBridgeJvmTest {
                     }
                 },
             ).use { loop ->
-                val runtimeHandle = loop.start(
+                val runtime = loop.start(
                     StartConfig(
                         dataDir = tempDir.absolutePath,
                         deviceName = "Fleet Delta Test",
@@ -234,50 +162,50 @@ class NativeBridgeJvmTest {
                         telemetry = false,
                         autoReports = false,
                     ),
-                )
+                ) as AmuxRuntime
                 val defaultProfile = initialProfiles.get(10, TimeUnit.SECONDS).single()
-                val profileHandle = loop.blocking {
-                    NativeBridge.profileOpen(runtimeHandle, defaultProfile.id)
-                }
-                val fleetId = NativeBridge.profileFleetId(profileHandle)
-                assertNotNull(
-                    "fleetOpening establishes delta baseline",
-                    NativeBridge.profileRequest(profileHandle, FLEET_OPENING),
-                )
-                val received = CompletableFuture<FleetDelta>()
-                loop.watchFleet(fleetId) { event ->
-                    if (
-                        event is FleetEvent.Fleet &&
-                        !received.isDone &&
-                        event.delta.hosts?.any { it.name == "Desk Mac" && it.candidate && it.pairingOpen } == true
-                    ) {
-                        received.complete(event.delta)
+                val profile = loop.blocking { runtime.openProfile(defaultProfile.id) }
+                try {
+                    val fleetId = profile.fleetId()
+                    profile.fleetOpening()
+                    val received = CompletableFuture<FleetDelta>()
+                    loop.watchFleet(fleetId) { event ->
+                        if (
+                            event is FleetEvent.Fleet &&
+                            !received.isDone &&
+                            event.delta.hosts?.any { it.name == "Desk Mac" && it.candidate && it.pairingOpen } == true
+                        ) {
+                            received.complete(event.delta)
+                        }
+                    }
+
+                    loop.blocking {
+                        runtime.discovered(
+                            listOf(
+                                Found(
+                                    hostId = ByteKey(ByteArray(16) { 7 }),
+                                    name = "Desk Mac",
+                                    addrs = listOf("127.0.0.1:41999"),
+                                    scope = "",
+                                    pairingOpen = true,
+                                ),
+                            ),
+                        )
+                    }
+
+                    val delta = received.get(10, TimeUnit.SECONDS)
+                    val hosts = delta.hosts
+                    assertNotNull("wake-driven FleetEvent.Fleet should carry updated hosts", hosts)
+                    assertTrue(
+                        "discovered host should appear in FleetEvent.Fleet delta",
+                        hosts!!.any { it.name == "Desk Mac" && it.candidate && it.pairingOpen },
+                    )
+                } finally {
+                    loop.blocking {
+                        profile.shutdown()
+                        profile.close()
                     }
                 }
-
-                // Feed a discovered LAN peer and prove the wake-fd watcher delivers a FleetEvent.Fleet delta.
-                val foundJson = AmuxJson.json.encodeToString(
-                    listOf(
-                        Found(
-                            hostId = List(16) { 7 },
-                            name = "Desk Mac",
-                            addrs = listOf("127.0.0.1:41999"),
-                            scope = "",
-                            pairingOpen = true,
-                        ),
-                    ),
-                )
-                loop.blocking {
-                    NativeBridge.runtimeRequest(runtimeHandle, """{"Discovered":$foundJson}""")
-                }
-
-                val delta = received.get(10, TimeUnit.SECONDS)
-                val hosts = delta.hosts
-                assertNotNull("wake-driven FleetEvent.Fleet should carry updated hosts", hosts)
-                assertTrue(
-                    "discovered host should appear in FleetEvent.Fleet delta",
-                    hosts!!.any { it.name == "Desk Mac" && it.candidate && it.pairingOpen },
-                )
             }
         } finally {
             tempDir.deleteRecursively()
@@ -316,9 +244,8 @@ class NativeBridgeJvmTest {
                 }
             }
 
-            // After stop(), submitAct must resolve immediately with STOPPED_ANSWER instead of throwing RejectedExecutionException.
-            val afterStop = loop.submitAct { 42L }.get(5, TimeUnit.SECONDS)
-            assertEquals(CoreLoop.STOPPED_ANSWER, afterStop)
+            val afterStop = loop.submitAct { 42uL }.get(5, TimeUnit.SECONDS)
+            assertEquals(CoreLoop.STOPPED_RESULT, afterStop)
         } finally {
             tempDir.deleteRecursively()
         }
@@ -359,7 +286,7 @@ class NativeBridgeJvmTest {
                     }
                 },
             ).use { loop ->
-                loop.start(
+                val runtime = loop.start(
                     StartConfig(
                         dataDir = tempDir.absolutePath,
                         deviceName = "Delta Order Test",
@@ -367,20 +294,16 @@ class NativeBridgeJvmTest {
                         telemetry = false,
                         autoReports = false,
                     ),
-                )
+                ) as AmuxRuntime
                 assertEquals(1, initialProfiles.get(10, TimeUnit.SECONDS).size)
 
                 gateActive.set(true)
-                val createFuture = loop.submitAct { handle ->
-                    NativeBridge.runtimeAct(handle, AmuxJson.json.encodeToString<RuntimeAct>(RuntimeAct.CreateProfile))
-                }
-                val observedOrder = createFuture.thenApply { json ->
+                val createFuture = loop.submitAct { runtime.createProfile() }
+                val observedOrder = createFuture.thenApply { result ->
                     events.add("answer")
-                    latestProfiles.get().size to json
+                    latestProfiles.get().size to result
                 }
 
-                // Once the async UI dispatcher receives the step block (and pauses at the gate),
-                // the act future MUST NOT have completed yet.
                 assertTrue("expected step dispatch to arrive on UI thread", dispatchQueued.await(10, TimeUnit.SECONDS))
                 assertFalse(
                     "act future must not complete before queued UI dispatch applies deltas",
@@ -388,9 +311,9 @@ class NativeBridgeJvmTest {
                 )
 
                 releaseDispatch.countDown()
-                val (profileCountAtAnswer, answerJson) = observedOrder.get(10, TimeUnit.SECONDS)
+                val (profileCountAtAnswer, answer) = observedOrder.get(10, TimeUnit.SECONDS)
                 assertEquals(2, profileCountAtAnswer)
-                assertTrue("expected Ok answer for createProfile, got $answerJson", answerJson.contains("\"Ok\""))
+                assertTrue("expected Profile answer for createProfile, got $answer", answer is ActResult.Profile)
                 val firstProfiles2 = events.indexOf("profiles:2")
                 val answerIndex = events.indexOf("answer")
                 assertTrue("expected profiles:2 before answer, got $events", firstProfiles2 in 0 until answerIndex)
@@ -419,7 +342,7 @@ class NativeBridgeJvmTest {
             )
             loopRef.set(loop)
             loop.use {
-                val runtimeHandle = it.start(
+                val runtime = it.start(
                     StartConfig(
                         dataDir = tempDir.absolutePath,
                         deviceName = "Core Stop Test",
@@ -427,43 +350,45 @@ class NativeBridgeJvmTest {
                         telemetry = false,
                         autoReports = false,
                     ),
-                )
+                ) as AmuxRuntime
                 val defaultProfile = initialProfiles.get(10, TimeUnit.SECONDS).single()
-                val profileHandle = it.blocking {
-                    NativeBridge.profileOpen(runtimeHandle, defaultProfile.id)
-                }
-                val fleetId = NativeBridge.profileFleetId(profileHandle)
-                assertNotNull(NativeBridge.profileRequest(profileHandle, FLEET_OPENING))
+                val profile = it.blocking { runtime.openProfile(defaultProfile.id) }
+                try {
+                    val fleetId = profile.fleetId()
+                    profile.fleetOpening()
 
-                it.watchFleet(fleetId) { event ->
-                    if (event is FleetEvent.Fleet && !stopDurationMs.isDone) {
-                        val startedAt = System.nanoTime()
-                        loopRef.get().stop()
-                        val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt)
-                        stopDurationMs.complete(elapsedMs)
+                    it.watchFleet(fleetId) { event ->
+                        if (event is FleetEvent.Fleet && !stopDurationMs.isDone) {
+                            val startedAt = System.nanoTime()
+                            loopRef.get().stop()
+                            val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt)
+                            stopDurationMs.complete(elapsedMs)
+                        }
                     }
-                }
 
-                val foundJson = AmuxJson.json.encodeToString(
-                    listOf(
-                        Found(
-                            hostId = List(16) { 9 },
-                            name = "Stop Trigger Host",
-                            addrs = listOf("127.0.0.1:41998"),
-                            scope = "",
-                            pairingOpen = true,
-                        ),
-                    ),
-                )
-                it.blocking {
-                    NativeBridge.runtimeRequest(runtimeHandle, """{"Discovered":$foundJson}""")
-                }
+                    it.blocking {
+                        runtime.discovered(
+                            listOf(
+                                Found(
+                                    hostId = ByteKey(ByteArray(16) { 9 }),
+                                    name = "Stop Trigger Host",
+                                    addrs = listOf("127.0.0.1:41998"),
+                                    scope = "",
+                                    pairingOpen = true,
+                                ),
+                            ),
+                        )
+                    }
 
-                val elapsedMs = stopDurationMs.get(10, TimeUnit.SECONDS)
-                assertTrue(
-                    "stop() from inside a watcher-driven core callback should not hit the 5s watcher join timeout (took ${elapsedMs}ms)",
-                    elapsedMs < 2_000L,
-                )
+                    val elapsedMs = stopDurationMs.get(10, TimeUnit.SECONDS)
+                    assertTrue(
+                        "stop() from inside a watcher-driven core callback should not hit the 5s watcher join timeout (took ${elapsedMs}ms)",
+                        elapsedMs < 2_000L,
+                    )
+                } finally {
+                    profile.shutdown()
+                    profile.close()
+                }
             }
         } finally {
             tempDir.deleteRecursively()
@@ -489,7 +414,7 @@ class NativeBridgeJvmTest {
                     }
                 },
             ).use { loop ->
-                val runtimeHandle = loop.start(
+                val runtime = loop.start(
                     StartConfig(
                         dataDir = tempDir.absolutePath,
                         deviceName = "Watcher Error Test",
@@ -497,37 +422,41 @@ class NativeBridgeJvmTest {
                         telemetry = false,
                         autoReports = false,
                     ),
-                )
+                ) as AmuxRuntime
                 val defaultProfile = initialProfiles.get(10, TimeUnit.SECONDS).single()
-                val profileHandle = loop.blocking {
-                    NativeBridge.profileOpen(runtimeHandle, defaultProfile.id)
-                }
-                val fleetId = NativeBridge.profileFleetId(profileHandle)
-                assertNotNull(NativeBridge.profileRequest(profileHandle, FLEET_OPENING))
-                loop.watchFleet(fleetId) { event ->
-                    if (event is FleetEvent.Fleet) {
-                        throw IllegalStateException("listener failed")
+                val profile = loop.blocking { runtime.openProfile(defaultProfile.id) }
+                try {
+                    val fleetId = profile.fleetId()
+                    profile.fleetOpening()
+                    loop.watchFleet(fleetId) { event ->
+                        if (event is FleetEvent.Fleet) {
+                            throw IllegalStateException("listener failed")
+                        }
+                    }
+
+                    loop.blocking {
+                        runtime.discovered(
+                            listOf(
+                                Found(
+                                    hostId = ByteKey(ByteArray(16) { 11 }),
+                                    name = "Error Trigger Host",
+                                    addrs = listOf("127.0.0.1:41997"),
+                                    scope = "",
+                                    pairingOpen = true,
+                                ),
+                            ),
+                        )
+                    }
+
+                    val error = reportedError.get(10, TimeUnit.SECONDS)
+                    assertTrue("expected IllegalStateException, got $error", error is IllegalStateException)
+                    assertEquals("listener failed", error.message)
+                } finally {
+                    loop.blocking {
+                        profile.shutdown()
+                        profile.close()
                     }
                 }
-
-                val foundJson = AmuxJson.json.encodeToString(
-                    listOf(
-                        Found(
-                            hostId = List(16) { 11 },
-                            name = "Error Trigger Host",
-                            addrs = listOf("127.0.0.1:41997"),
-                            scope = "",
-                            pairingOpen = true,
-                        ),
-                    ),
-                )
-                loop.blocking {
-                    NativeBridge.runtimeRequest(runtimeHandle, """{"Discovered":$foundJson}""")
-                }
-
-                val error = reportedError.get(10, TimeUnit.SECONDS)
-                assertTrue("expected IllegalStateException, got $error", error is IllegalStateException)
-                assertEquals("listener failed", error.message)
             }
         } finally {
             tempDir.deleteRecursively()

@@ -24,28 +24,60 @@ final class CaughtUpSession: OpenChat, @unchecked Sendable {
     func close() { closed = true }
     func opening() -> ChatDelta {
         ChatDelta(
-            chat: id, rows: [], agents: nil, ask: AskMoved(card: nil), frame: frame(), keptDraft: nil, keys: .reload(["a"]),
-            overview: nil, review: nil, settings: nil)
+            chat: id,
+            keys: .reload(["a"]),
+            rows: [],
+            frame: frame(),
+            ask: AskMoved(card: nil),
+            overview: nil,
+            settings: nil,
+            agents: nil,
+            review: nil,
+            keptDraft: nil)
     }
 
     /// The frame as it now stands, as the delta that hands it over.
     func moved() -> ChatDelta {
         ChatDelta(
-            chat: id, rows: [], agents: nil, ask: nil, frame: frame(), keptDraft: nil, keys: nil, overview: nil, review: nil, settings: nil)
+            chat: id,
+            keys: nil,
+            rows: [],
+            frame: frame(),
+            ask: nil,
+            overview: nil,
+            settings: nil,
+            agents: nil,
+            review: nil,
+            keptDraft: nil)
     }
 
     func follow(_ following: Bool) {}
     func rows(for keys: [String]) -> [Row] { [] }
     private func frame() -> ChatFrame {
         ChatFrame(
-            agent: agent, name: "a",
+            agent: agent,
+            name: "a",
             provider: ProviderLabel(provider: "claude", name: "Claude"),
             capabilities: Capabilities(
                 stopsJob: true, resumable: true, sendsNow: true, images: true,
-                passesUnknownCommands: true), phase: .needsYou,
-            composer: ComposerView(mode: .send, activity: nil), controls: ControlsSummary(effort: nil, mode: nil, model: nil, permission: nil), connection: .live, caughtUp: current,
-            hasOlder: false, arrivalsHeld: false, queue: [], underway: [], refused: [], askInput: nil, context: nil, ended: nil, exit: nil, git: nil,
-            reviewChip: nil, signIn: nil)
+                passesUnknownCommands: true),
+            phase: .needsYou,
+            exit: nil,
+            composer: ComposerView(mode: .send, activity: nil),
+            controls: ControlsSummary(model: nil, effort: nil, permission: nil, mode: nil),
+            git: nil,
+            context: nil,
+            signIn: nil,
+            connection: .live,
+            caughtUp: current,
+            hasOlder: false,
+            arrivalsHeld: false,
+            queue: [],
+            underway: [],
+            refused: [],
+            askInput: nil,
+            ended: nil,
+            reviewChip: nil)
     }
     func send(_ draft: Draft) async -> Result<SendOutcome, RuntimeFailure> { .failure(RuntimeFailure("no")) }
     func answer(_ ask: String, choice: Int, note: String?) async -> ActOutcome? { nil }
@@ -112,7 +144,7 @@ final class StoreBundleSessionTests: XCTestCase {
     func testAFleetMoveAfterTheFirstFrameIsNotOverwrittenByTheOneHeldForIt() async {
         let stores = bundle()
         let fleet = { (name: String) in
-            Moved.fleet(FleetDelta(hosts: [Cards.host()], view: Cards.view([Cards.row(1, name)])))
+            Moved.fleet(FleetDelta(view: Cards.view([Cards.row(1, name)]), hosts: [Cards.host()]))
         }
         stores.moved(fleet("first"))
         XCTAssertTrue(stores.fleet.presenting, "the first frame is going up")
@@ -275,7 +307,7 @@ final class StoreBundleSessionTests: XCTestCase {
     func testADeleteWarningIsAskedForTheAgentNamed() async {
         let agent = Cards.key(2)
         let counted = DeleteWarning.goes(
-            WorkspaceGoes(branch: "fix-scroll", branchCommits: nil, uncommitted: ChangeTotals(files: 3, added: 42, removed: 7)))
+            WorkspaceGoes(uncommitted: ChangeTotals(files: 3, added: 42, removed: 7), branch: "fix-scroll", branchCommits: nil))
         var asked: [AgentKey] = []
         let stores = bundle(account: "warning-\(UUID().uuidString)", warning: { agent in
             asked.append(agent)

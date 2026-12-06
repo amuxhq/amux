@@ -13,12 +13,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
-import sh.amux.values.AskCard
-import sh.amux.values.AskDraft
-import sh.amux.values.AskEvent
-import sh.amux.values.AskMode
-import sh.amux.values.AskViewState
-import sh.amux.values.ChoiceOutcome
+import sh.amux.uiview.AskCard
+import sh.amux.uiview.AskDraft
+import sh.amux.uiview.AskEvent
+import sh.amux.uiview.AskMode
+import sh.amux.uiview.AskViewState
+import sh.amux.uiview.ChoiceOutcome
 import sh.amux.words.ChatWords
 
 @Composable
@@ -31,7 +31,7 @@ internal fun PlanAskSection(
 ) {
     val colors = AmuxTheme.colors
     val controls = view.plan ?: return
-    val noting = view.mode == AskMode.DenyNote
+    val noting = view.mode == AskMode.DENY_NOTE
     BackHandler(enabled = noting) {
         dispatch(AskEvent.CloseDenyNote)
     }
@@ -51,7 +51,7 @@ internal fun PlanAskSection(
         } else {
             val switchedIndex = controls.switched
             if (controls.showSwitch && switchedIndex != null) {
-                val switchedChoice = card.choices[switchedIndex]
+                val switchedChoice = card.choices[switchedIndex.toInt()]
                 val switchTitle = ChatWords.planSwitch(switchedChoice)
                 // One stop for TalkBack: the switch's words and its state.
                 AmuxSwitchRow(
@@ -82,7 +82,7 @@ internal fun PlanAskSection(
             // The only way to approve also changes the permission mode: no
             // switch to offer, so say what Approve will do in its place.
             if (!controls.showSwitch && switchedIndex != null) {
-                val outcome = card.choices[switchedIndex].outcome as? ChoiceOutcome.ApprovePlan
+                val outcome = card.choices[switchedIndex.toInt()].outcome as? ChoiceOutcome.ApprovePlan
                 if (outcome != null) {
                     Text(
                         text = stringResource(R.string.ask_plan_switches, outcome.modeName.ifEmpty { outcome.mode }),
@@ -113,13 +113,13 @@ internal fun PlanAskSection(
                 },
                 secondary = firstOther?.let { idx ->
                     {
-                        val choice = card.choices[idx]
+                        val choice = card.choices[idx.toInt()]
                         AmuxActionButton(
                             label = ChatWords.choice(choice),
                             kind = ActionButtonKind.Outline,
                             fillWidth = true,
                             onClick = { dispatch(AskEvent.Choose(idx)) },
-                            modifier = Modifier.testTag(AskReviewTags.askChoice(idx)),
+                            modifier = Modifier.testTag(AskReviewTags.askChoice(idx.toInt())),
                         )
                     }
                 },

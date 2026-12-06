@@ -9,20 +9,18 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import sh.amux.values.AgentKey
-import sh.amux.values.AgentNameProblem
-import sh.amux.values.Catalogue
-import sh.amux.values.Directories
-import sh.amux.values.Directory
-import sh.amux.values.FleetRow
-import sh.amux.values.HostProvider
-import sh.amux.values.HostView
-import sh.amux.values.NewAgent
-import sh.amux.values.NewAgentChoices
-import sh.amux.values.NewAgentPick
-import sh.amux.values.ProfileAct
-import sh.amux.values.SettingsView
-import sh.amux.values.StatelessRequest
+import sh.amux.uistate.AgentKey
+import sh.amux.wire.AgentNameProblem
+import sh.amux.wire.Catalogue
+import sh.amux.appvalues.Directories
+import sh.amux.appvalues.Directory
+import sh.amux.uiview.FleetRow
+import sh.amux.appvalues.HostProvider
+import sh.amux.appvalues.HostView
+import sh.amux.appvalues.NewAgent
+import sh.amux.uiview.NewAgentChoices
+import sh.amux.uiview.NewAgentPick
+import sh.amux.uiview.SettingsView
 
 /**
  * Runtime seam consumed by [NewAgentStore] so the store can be tested without
@@ -39,16 +37,16 @@ interface NewAgentSource {
 /** Wraps a live [Profile] as a [NewAgentSource]. */
 fun Profile.asNewAgentSource(): NewAgentSource = object : NewAgentSource {
     override suspend fun hostCatalogue(host: HostId, provider: String): Result<Catalogue> =
-        act(ProfileAct.HostCatalogue(hostId = host.bytes, provider = provider))
+        hostCatalogue(hostId = host.bytes, provider = provider)
 
     override suspend fun directories(host: HostId, query: String, limit: Int): Result<Directories> =
-        act(ProfileAct.Directories(hostId = host.bytes, query = query, limit = limit))
+        directories(hostId = host.bytes, query = query, limit = limit.toUInt())
 
     override suspend fun pinFolder(host: HostId, path: String, pinned: Boolean): Result<Unit> =
-        act(ProfileAct.PinFolder(hostId = host.bytes, path = path, pinned = pinned))
+        pinFolder(hostId = host.bytes, path = path, pinned = pinned)
 
     override suspend fun createAgent(agent: NewAgent): Result<AgentKey> =
-        act(ProfileAct.CreateAgent(agent))
+        createAgent(agent)
 }
 
 /**
@@ -64,19 +62,17 @@ interface NewAgentBridge {
 
 object NativeNewAgentBridge : NewAgentBridge {
     override fun newAgentSettings(catalogue: Catalogue, chosen: NewAgentChoices): SettingsView? =
-        Bridge.request<SettingsView>(StatelessRequest.NewAgentSettings(catalogue = catalogue, chosen = chosen))
-            .getOrNull()
+        runCatching { Bridge.newAgentSettings(catalogue = catalogue, chosen = chosen) }.getOrNull()
 
     override fun newAgentPick(
         catalogue: Catalogue,
         chosen: NewAgentChoices,
         pick: NewAgentPick,
-    ): NewAgentChoices? = Bridge.request<NewAgentChoices>(
-        StatelessRequest.NewAgentPick(catalogue = catalogue, chosen = chosen, pick = pick),
-    ).getOrNull()
+    ): NewAgentChoices? =
+        runCatching { Bridge.newAgentPick(catalogue = catalogue, chosen = chosen, pick = pick) }.getOrNull()
 
     override fun agentNameProblem(name: String): AgentNameProblem? =
-        Bridge.request<AgentNameProblem?>(StatelessRequest.AgentNameProblem(name)).getOrNull()
+        runCatching { Bridge.agentNameProblem(name) }.getOrNull()
 }
 
 /** What the chosen host said a provider offers. */
@@ -204,11 +200,11 @@ data class NewAgentState(
                 provider = provider,
                 cwd = directory,
                 name = chosenName,
-                effort = effort,
-                mode = mode,
                 model = model,
-                newWorktree = if (newWorktree) true else null,
+                effort = effort,
                 permission = permission,
+                mode = mode,
+                newWorktree = newWorktree,
             )
         }
 }

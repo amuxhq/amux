@@ -77,9 +77,10 @@ enum ComponentCatalog {
         ) {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                    ChatRowView(
-                        row: row, expanded: expanded,
-                        rail: RailJoin.of(row, next: index + 1 < rows.count ? rows[index + 1] : nil))
+                    NativeRowPreview(
+                        row: row,
+                        nextRow: index + 1 < rows.count ? rows[index + 1] : nil,
+                        expanded: expanded)
                 }
             }
             .environment(\.attachmentAccess, CatalogFixtures.access)
@@ -92,7 +93,7 @@ enum ComponentCatalog {
         _ id: String, height: CGFloat = 110, _ row: Row, opened: OpenedAgent? = nil, group: GroupState? = nil
     ) -> ComponentExample {
         ComponentExample(id: "row.\(id)", family: .rows, canvas: CGSize(width: 390, height: height)) {
-            ChatRowView(row: row, expanded: false, opened: opened, groupState: group)
+            NativeRowPreview(row: row, expanded: false, opened: opened, groupState: group)
                 .environment(\.attachmentAccess, CatalogFixtures.access)
         }
     }
@@ -152,46 +153,93 @@ enum ComponentCatalog {
                 FileRow(path: "crates/amux-ui/src/unused.rs", change: .deleted, added: 0, removed: 12, line: nil),
             ], state: .succeeded))),
             row("command", r("x1", 11, .command(
-                command: "cargo test -p amux-ui", description: "", state: .succeeded,
+                command: "cargo test -p amux-ui",
+                description: "",
+                state: .succeeded,
+                exitCode: 0,
                 outputTrimmed: false,
-                outputTail: ["test pairing::copy ok", "test result: ok. 42 passed"], outputLines: 121,
-                durationMs: 4_200, exitCode: 0))),
+                outputTail: ["test pairing::copy ok", "test result: ok. 42 passed"],
+                outputLines: 121,
+                durationMs: 4_200))),
             // Opened, a step shows how it ended: the output's last lines,
             // the rest counted above them.
             row("command-opened", height: 170, expanded: true, r("x1", 11, .command(
-                command: "cargo test -p amux-ui", description: "", state: .succeeded,
+                command: "cargo test -p amux-ui",
+                description: "",
+                state: .succeeded,
+                exitCode: 0,
                 outputTrimmed: false,
-                outputTail: ["test pairing::copy ok", "test result: ok. 42 passed"], outputLines: 121,
-                durationMs: 4_200, exitCode: 0))),
+                outputTail: ["test pairing::copy ok", "test result: ok. 42 passed"],
+                outputLines: 121,
+                durationMs: 4_200))),
             row("command-described", r("x7", 11, .command(
-                command: "cargo test -p store --lib", description: "Run the store’s unit tests", state: .succeeded,
-                outputTrimmed: false, outputTail: ["test result: ok."], outputLines: 40,
-                durationMs: 9_000, exitCode: 0))),
-            row("command-failed", height: 150, expanded: true, r("x2", 12, .command(
-                command: "cargo check -p amux-ui", description: "", state: .failed,
+                command: "cargo test -p store --lib",
+                description: "Run the store’s unit tests",
+                state: .succeeded,
+                exitCode: 0,
                 outputTrimmed: false,
-                outputTail: ["error[E0308]: mismatched types", "error: could not compile `amux-ui`"], outputLines: 216,
-                durationMs: 4_200, exitCode: 101))),
+                outputTail: ["test result: ok."],
+                outputLines: 40,
+                durationMs: 9_000))),
+            row("command-failed", height: 150, expanded: true, r("x2", 12, .command(
+                command: "cargo check -p amux-ui",
+                description: "",
+                state: .failed,
+                exitCode: 101,
+                outputTrimmed: false,
+                outputTail: ["error[E0308]: mismatched types", "error: could not compile `amux-ui`"],
+                outputLines: 216,
+                durationMs: 4_200))),
             row("command-denied", r("x3", 13, .command(
-                command: "rm -rf target", description: "", state: .denied, outputTrimmed: false, outputTail: [], outputLines: 0, durationMs: nil,
-                exitCode: nil),
+                command: "rm -rf target",
+                description: "",
+                state: .denied,
+                exitCode: nil,
+                outputTrimmed: false,
+                outputTail: [],
+                outputLines: 0,
+                durationMs: nil),
                 decision: Decision(outcome: .denied, granted: nil, note: "Use cargo clean instead"))),
             row("command-allowed", r("x4", 14, .command(
-                command: "cargo test -p amux-ui", description: "", state: .succeeded, outputTrimmed: false, outputTail: [], outputLines: 0,
-                durationMs: 12_000, exitCode: 0),
+                command: "cargo test -p amux-ui",
+                description: "",
+                state: .succeeded,
+                exitCode: 0,
+                outputTrimmed: false,
+                outputTail: [],
+                outputLines: 0,
+                durationMs: 12_000),
                 decision: Decision(outcome: .allowed, granted: .session, note: nil))),
             row("command-allowed-always", r("x8", 14, .command(
-                command: "cargo test -p amux-ui", description: "", state: .succeeded, outputTrimmed: false, outputTail: [], outputLines: 0,
-                durationMs: 12_000, exitCode: 0),
+                command: "cargo test -p amux-ui",
+                description: "",
+                state: .succeeded,
+                exitCode: 0,
+                outputTrimmed: false,
+                outputTail: [],
+                outputLines: 0,
+                durationMs: 12_000),
                 decision: Decision(outcome: .allowed, granted: .claude(
                     subjects: ["cargo test"], directories: [], mode: "", modeName: "", destination: .project), note: nil))),
             row("command-allowed-prefix", r("x9", 14, .command(
-                command: "curl -s localhost:8080/health", description: "", state: .succeeded, outputTrimmed: false, outputTail: [], outputLines: 0,
-                durationMs: 300, exitCode: 0),
+                command: "curl -s localhost:8080/health",
+                description: "",
+                state: .succeeded,
+                exitCode: 0,
+                outputTrimmed: false,
+                outputTail: [],
+                outputLines: 0,
+                durationMs: 300),
                 decision: Decision(outcome: .allowed, granted: .commandPrefix(words: ["curl", "-s"]), note: nil))),
             row("command-asking", r("x6", 16, .command(
-                command: "cargo test -p amux-ui", description: "", state: .asking, outputTrimmed: false, outputTail: [], outputLines: 0,
-                durationMs: nil, exitCode: nil), attention: true)),
+                command: "cargo test -p amux-ui",
+                description: "",
+                state: .asking,
+                exitCode: nil,
+                outputTrimmed: false,
+                outputTail: [],
+                outputLines: 0,
+                durationMs: nil), attention: true)),
             row("explore", r("e1", 17, .explore(verb: .read, subject: "crates/wire/src/codes.rs", state: .succeeded, result: ""))),
             row("run", r("e2", 18, .explore(verb: .search, subject: "INVALID_PIN", state: .succeeded, result: ""),
                 run: Run(last: "e2", steps: 6, live: false, openBelow: false, gapBelow: false, recent: 0),
@@ -220,7 +268,7 @@ enum ComponentCatalog {
                     opened: F.opened(23, "Find every INVALID_PIN reader", .exited(cause: .finished))),
             opening("subagent-group", F.delegating.first { $0.id == "d04" }!, group: F.delegatedState),
             row("background", r("b1", 22, .background(command: "npm run dev", description: "", running: true, durationMs: nil))),
-            row("image", height: 230, r("i1", 23, .image(path: "host-list-mock.png", generated: true, image: F.photo))),
+            row("image", height: 230, r("i1", 23, .image(image: F.photo, path: "host-list-mock.png", generated: true))),
             row("slash-output", height: 150, r("o1", 24, .slashOutput(
                 command: "/cost", args: "", output: "Total cost: $0.42\nTotal duration: 18m 3s"))),
             row("turn-line", ScriptedChat.turnLine(1, 25)),
@@ -233,7 +281,7 @@ enum ComponentCatalog {
             row("turn-line-loading", ScriptedChat.turnLine(5, 26, open: true, loading: true)),
             row("turn-line-unreachable", ScriptedChat.turnLine(6, 26, open: true, unreachable: true)),
             row("turn-line-failed-read", ScriptedChat.turnLine(7, 26, failed: true)),
-            row("compaction", r("z3", 27, .compaction(automatic: true, idle: false, tokensAfter: 22_000, tokensBefore: 148_000))),
+            row("compaction", r("z3", 27, .compaction(tokensBefore: 148_000, tokensAfter: 22_000, automatic: true, idle: false))),
             row("error", height: 140, expanded: false, r("z4", 28, .error(
                 errorKind: "Provider overloaded", message: "The API returned 529 ten times in a row.",
                 attempts: 10, gaveUp: true))),
@@ -250,36 +298,53 @@ enum ComponentCatalog {
                 subject: "x9"))),
             row("unrecognized", r("u1", 34, .unrecognized(what: "rate_limit_event", summary: "an event this build cannot read"))),
             row("ask-question", height: 130, r("q1", 38, .ask(.questions(
-                questions: [F.redactionQuestion], answers: [AnswerView(picked: ["amux-core"], hidden: false, skipped: false, note: nil, other: nil)],
-                skipped: 0, resolution: .answered, reply: nil)))),
+                questions: [F.redactionQuestion],
+                answers: [AnswerView(picked: ["amux-core"], other: nil, hidden: false, note: nil, skipped: false)],
+                skipped: 0,
+                reply: nil,
+                resolution: .answered)))),
             row("ask-questions", height: 280, r("q2", 39, .ask(.questions(
                 questions: F.threeQuestions,
-                answers: [AnswerView(picked: ["macOS", "Linux"], hidden: false, skipped: false, note: nil, other: nil),
-                          AnswerView(picked: ["All at once"], hidden: false, skipped: false, note: nil, other: nil),
+                answers: [AnswerView(picked: ["macOS", "Linux"], other: nil, hidden: false, note: nil, skipped: false),
+                          AnswerView(picked: ["All at once"], other: nil, hidden: false, note: nil, skipped: false),
                           AnswerView(
-                            picked: [], hidden: false, skipped: false, note: "keep the old strings for one release",
-                            other: "Only failures, with the host id")],
-                skipped: 0, resolution: .answered, reply: nil)))),
+                            picked: [],
+                            other: "Only failures, with the host id",
+                            hidden: false,
+                            note: "keep the old strings for one release",
+                            skipped: false)],
+                skipped: 0,
+                reply: nil,
+                resolution: .answered)))),
             row("ask-secret", height: 130, r("q3", 40, .ask(.questions(
-                questions: [F.secretQuestion], answers: [AnswerView(picked: [], hidden: true, skipped: false, note: nil, other: nil)],
-                skipped: 0, resolution: .answered, reply: nil)))),
-            row("ask-plan-approved", r("l1", 41, .ask(.plan(body: F.planBody, verdict: .approved, mode: "", modeName: "", writing: false, note: nil, title: F.planTitle)))),
-            row("ask-plan-sent-back", r("l2", 42, .ask(.plan(body: F.planBody, verdict: .sentBack, mode: "", modeName: "", writing: false, note: "Don’t touch the wire codes yet", title: F.planTitle)))),
-            row("ask-plan-accepting-edits", r("l4", 42, .ask(.plan(body: F.planBody, verdict: .approvedSwitching, mode: "acceptEdits", modeName: "Accept edits", writing: false, note: nil, title: F.planTitle)))),
+                questions: [F.secretQuestion],
+                answers: [AnswerView(picked: [], other: nil, hidden: true, note: nil, skipped: false)],
+                skipped: 0,
+                reply: nil,
+                resolution: .answered)))),
+            row("ask-plan-approved", r("l1", 41, .ask(.plan(title: F.planTitle, body: F.planBody, verdict: .approved, mode: "", modeName: "", note: nil, writing: false)))),
+            row("ask-plan-sent-back", r("l2", 42, .ask(.plan(title: F.planTitle, body: F.planBody, verdict: .sentBack, mode: "", modeName: "", note: "Don’t touch the wire codes yet", writing: false)))),
+            row("ask-plan-accepting-edits", r("l4", 42, .ask(.plan(title: F.planTitle, body: F.planBody, verdict: .approvedSwitching, mode: "acceptEdits", modeName: "Accept edits", note: nil, writing: false)))),
             row("ask-questions-replied", height: 280, r("q4", 39, .ask(.questions(
                 questions: F.threeQuestions,
-                answers: [AnswerView(picked: ["macOS"], hidden: false, skipped: false, note: "Linux comes later", other: nil),
-                          AnswerView(picked: [], hidden: false, skipped: true, note: nil, other: nil),
-                          AnswerView(picked: [], hidden: false, skipped: true, note: nil, other: nil)],
-                skipped: 2, resolution: .replied, reply: "Hold off on the rollout; ask me again after the release.")))),
+                answers: [AnswerView(picked: ["macOS"], other: nil, hidden: false, note: "Linux comes later", skipped: false),
+                          AnswerView(picked: [], other: nil, hidden: false, note: nil, skipped: true),
+                          AnswerView(picked: [], other: nil, hidden: false, note: nil, skipped: true)],
+                skipped: 2,
+                reply: "Hold off on the rollout; ask me again after the release.",
+                resolution: .replied)))),
             row("ask-plan-open", height: 330, expanded: true, readiness: true,
-                r("l3", 43, .ask(.plan(body: F.planBody, verdict: .open, mode: "", modeName: "", writing: false, note: nil, title: F.planTitle)))),
+                r("l3", 43, .ask(.plan(title: F.planTitle, body: F.planBody, verdict: .open, mode: "", modeName: "", note: nil, writing: false)))),
             row("ask-form", r("g1", 44, .ask(.form(server: "github", message: "Create the issue", fields: ["repository", "labels", "assignee"], resolution: .answered)))),
             row("ask-link", r("g2", 45, .ask(.link(server: "linear", message: "Sign in to Linear", url: "https://linear.app/login", resolution: .answered)))),
             row("ask-grant", r("g3", 46, .ask(.grant(
-                reason: "To run the integration tests against a local server.", read: [],
-                write: ["~/src/amux/target"], network: false, hosts: [], resolution: .answered,
-                granted: Granted(read: [], write: ["~/src/amux/target"], network: false, forSession: false))))),
+                reason: "To run the integration tests against a local server.",
+                read: [],
+                write: ["~/src/amux/target"],
+                network: false,
+                hosts: [],
+                granted: Granted(read: [], write: ["~/src/amux/target"], network: false, forSession: false),
+                resolution: .answered)))),
         ]
     }()
 
@@ -308,16 +373,27 @@ enum ComponentCatalog {
                 command: "rm -rf target", cwd: "~/src/amux", reason: "", description: "Clean the build"),
                 F.claudePermissionChoices)),
             ask("permission-edit", height: 560, F.card(.claude, .edit(
-                path: "crates/amux-ui/src/pairing.rs", files: 1, added: 1, removed: 2, patch: F.diff,
-                reason: "", created: false, line: 13), [
+                path: "crates/amux-ui/src/pairing.rs",
+                files: 1,
+                added: 1,
+                removed: 2,
+                patch: F.diff,
+                line: 13,
+                reason: "",
+                created: false), [
                     Choice(outcome: .allowOnce, primary: true, takesNote: false, refuses: false),
                     Choice(outcome: .allowAlways(subjects: [], directories: [], mode: "acceptEdits", modeName: "Accept edits", scope: .session), primary: false, takesNote: false, refuses: false),
                     Choice(outcome: .deny, primary: false, takesNote: true, refuses: true),
                 ])),
             ask("permission-create", height: 420, F.card(.claude, .edit(
                 path: "crates/amux-ui/src/pairing/refusals/every_reason_a_pairing_is_refused.rs",
-                files: 1, added: 2, removed: 0, patch: F.created,
-                reason: "", created: true, line: 1), [
+                files: 1,
+                added: 2,
+                removed: 0,
+                patch: F.created,
+                line: 1,
+                reason: "",
+                created: true), [
                     Choice(outcome: .allowOnce, primary: true, takesNote: false, refuses: false),
                     Choice(outcome: .deny, primary: false, takesNote: true, refuses: true),
                 ])),
@@ -353,12 +429,12 @@ enum ComponentCatalog {
                 F.card(.claude, .question([F.redactionQuestion]), [])),
             ask("question-secret", height: 420, preset: .other("hunter2"), F.card(.codex, .question([F.secretQuestion]), [])),
             ask("question-code", height: 460, F.card(.codex, .question([F.codeQuestion]), [])),
-            ask("plan", height: 260, preset: .autoAccept, F.card(.claude, .plan(body: F.planBody, title: F.planTitle), [
+            ask("plan", height: 260, preset: .autoAccept, F.card(.claude, .plan(title: F.planTitle, body: F.planBody), [
                 Choice(outcome: .approvePlan(mode: "auto", modeName: "Auto"), primary: true, takesNote: false, refuses: false),
                 Choice(outcome: .approvePlan(mode: "", modeName: ""), primary: false, takesNote: false, refuses: false),
                 Choice(outcome: .sendBack, primary: false, takesNote: true, refuses: true),
             ])),
-            ask("plan-codex", height: 220, F.card(.codex, .plan(body: F.planBody, title: F.planTitle), F.codexPlanChoices)),
+            ask("plan-codex", height: 220, F.card(.codex, .plan(title: F.planTitle, body: F.planBody), F.codexPlanChoices)),
             ask("form", height: 520, F.card(.claude, .form(
                 server: "github", message: "Create the issue in which repository?", fields: F.formFields), [
                     Choice(outcome: .submit, primary: true, takesNote: false, refuses: false),
@@ -405,7 +481,7 @@ enum ComponentCatalog {
                 ])),
             ask("question-large-text", height: 2600, size: .accessibility5,
                 F.card(.claude, .question([F.redactionQuestion]), [])),
-            ask("plan-large-text", height: 900, size: .accessibility3, F.card(.claude, .plan(body: F.planBody, title: F.planTitle), [
+            ask("plan-large-text", height: 900, size: .accessibility3, F.card(.claude, .plan(title: F.planTitle, body: F.planBody), [
                 Choice(outcome: .approvePlan(mode: "auto", modeName: "Auto"), primary: true, takesNote: false, refuses: false),
                 Choice(outcome: .approvePlan(mode: "", modeName: ""), primary: false, takesNote: false, refuses: false),
                 Choice(outcome: .sendBack, primary: false, takesNote: true, refuses: true),
@@ -511,15 +587,15 @@ enum ComponentCatalog {
             composer("strip", height: 280, frame: ScriptedChat.frame(phase: .working, activity: CatalogFixtures.activity(.working, for: 94_000)),
                      strip: ScriptedChat.strip(
                         tasks: F.pairingTasks,
-                        context: ContextView(usedTokens: 168_000, nearFull: true, percent: 84, windowTokens: 200_000),
+                        context: ContextView(usedTokens: 168_000, windowTokens: 200_000, percent: 84, nearFull: true),
                         model: "opus 4.6", effort: "high", mode: "plan", background: 2)),
             // The strip once per provider kind, carrying the facts that
             // kind's interpreter reports: the renderer never sees the kind,
             // so these differ only in which facts are present.
             composer("strip-claude", height: 220, frame: ScriptedChat.frame(), strip: ScriptedChat.strip(
-                context: ContextView(usedTokens: 30_513, nearFull: false, percent: 16, windowTokens: 200_000),
+                context: ContextView(usedTokens: 30_513, windowTokens: 200_000, percent: 16, nearFull: false),
                 model: "claude-opus-5-5", effort: "low", mode: "plan",
-                usage: UsageView(blocked: false, windows: [UsageWindowView(label: .fiveHour, state: .nearLimit, resetsAtMs: nil, usedPercent: 83)], credits: nil, limitNotice: nil),
+                usage: UsageView(blocked: false, windows: [UsageWindowView(label: .fiveHour, usedPercent: 83, resetsAtMs: nil, state: .nearLimit)], credits: nil, limitNotice: nil),
                 failedServers: [ServerView(name: "claude.ai Google Drive", error: "", needsAuth: true)],
                 background: 3)),
             composer("strip-codex", height: 220, frame: ScriptedChat.frame(), strip: ScriptedChat.strip(
@@ -528,7 +604,7 @@ enum ComponentCatalog {
                     TaskLine(subject: "Split the lexer", mark: .current),
                     TaskLine(subject: "Run the parser tests", mark: .todo),
                 ]),
-                context: ContextView(usedTokens: 16_447, nearFull: false, percent: 6, windowTokens: 258_400),
+                context: ContextView(usedTokens: 16_447, windowTokens: 258_400, percent: 6, nearFull: false),
                 model: "gpt-5.6-luna", effort: "high", mode: "on-request",
                 failedServers: [ServerView(name: "docs", error: "connection refused", needsAuth: false)])),
             // The dock opened: the task list, the agents this one started,
@@ -536,7 +612,7 @@ enum ComponentCatalog {
             composer("strip-expanded", height: 1000, frame: ScriptedChat.frame(
                 phase: .working, activity: CatalogFixtures.activity(.working, for: 8_000),
                 queue: [
-                    QueuedRow(inputId: [1], text: [.text("Once the suite is green, squash it into one commit.")], steered: false, canWithdraw: true, canSendNow: true, fromAgent: nil),
+                    QueuedRow(inputId: [1], text: [.text("Once the suite is green, squash it into one commit.")], fromAgent: nil, steered: false, canWithdraw: true, canSendNow: true),
                 ]),
                      strip: ScriptedChat.strip(tasks: F.pairingTasks, model: "opus 4.6", effort: "high"),
                      children: F.family.children + [F.docsSweep], dockExpanded: true),
@@ -562,7 +638,7 @@ enum ComponentCatalog {
                 phase: .working, activity: CatalogFixtures.activity(.working, for: 8_000),
                 reviewChip: ReviewChip(comments: 1, moved: true))),
             composer("strip-trouble", height: 220, frame: ScriptedChat.frame(), strip: ScriptedChat.strip(
-                model: "gpt-5", usage: UsageView(blocked: false, windows: [UsageWindowView(label: .fiveHour, state: .nearLimit, resetsAtMs: nil, usedPercent: 91)], credits: nil, limitNotice: nil),
+                model: "gpt-5", usage: UsageView(blocked: false, windows: [UsageWindowView(label: .fiveHour, usedPercent: 91, resetsAtMs: nil, state: .nearLimit)], credits: nil, limitNotice: nil),
                 failedServers: [ServerView(name: "github", error: "exited", needsAuth: false)])),
             composer("sign-in", height: 240, frame: ScriptedChat.frame(), strip: ScriptedChat.strip(signIn: F.failedSignIn)),
             // The settings card once per provider kind, from the settings
@@ -583,7 +659,7 @@ enum ComponentCatalog {
                 model.type("Why does this fail? " + (1...14).map { "error[E0308]: mismatched types at line \($0)" }.joined(separator: "\n"))
             },
             composer("usage-blocked", height: 200, frame: ScriptedChat.frame(), strip: ScriptedChat.strip(
-                usage: UsageView(blocked: true, windows: [UsageWindowView(label: .weekly(model: nil), state: .blocked, resetsAtMs: nil, usedPercent: 100)], credits: nil, limitNotice: LimitNotice(label: .weekly(model: nil), resetsAtMs: nil)))),
+                usage: UsageView(blocked: true, windows: [UsageWindowView(label: .weekly(model: nil), usedPercent: 100, resetsAtMs: nil, state: .blocked)], credits: nil, limitNotice: LimitNotice(label: .weekly(model: nil), resetsAtMs: nil)))),
         ]
     }()
 
@@ -757,7 +833,7 @@ enum ComponentCatalog {
             chat("plan", chat: {
                 ScriptedChat(
                     rows: F.planned, frame: ScriptedChat.frame(kind: .codex, phase: .needsYou),
-                    card: F.card(.codex, .plan(body: F.planBody, title: F.planTitle), F.codexPlanChoices))
+                    card: F.card(.codex, .plan(title: F.planTitle, body: F.planBody), F.codexPlanChoices))
             }),
             chat("landing", chat: {
                 ScriptedChat(
@@ -991,8 +1067,12 @@ enum ReviewStory {
         }
         rows.append(head(lock, added: 4, removed: 1, flags: [.lockfile], folded: true))
         return ReviewPage(
-            banners: banners, rows: rows, toFetch: [], opening: false, empty: nil,
-            header: header(view: .all, files: 3, added: 9, removed: 2, drafts: 2, sent: 0, rounds: 0))
+            header: header(view: .all, files: 3, added: 9, removed: 2, drafts: 2, sent: 0, rounds: 0),
+            banners: banners,
+            rows: rows,
+            empty: nil,
+            toFetch: [],
+            opening: false)
     }
 
     /// The next look, since the last round: one file changed since, an
@@ -1019,33 +1099,45 @@ enum ReviewStory {
         rows.append(code(open, .context, old: 43, new: 43, "        migrate(&conn)?;"))
         rows.append(gap(open, hidden: nil, up: nil, down: ask(open, 44, 63, nil)))
         return ReviewPage(
-            banners: [], rows: rows, toFetch: [], opening: false, empty: nil,
-            header: header(view: .sinceLast, files: 1, added: 1, removed: 1, drafts: 1, sent: 2, rounds: 1))
+            header: header(view: .sinceLast, files: 1, added: 1, removed: 1, drafts: 1, sent: 2, rounds: 1),
+            banners: [],
+            rows: rows,
+            empty: nil,
+            toFetch: [],
+            opening: false)
     }
 
     /// Nothing left to review.
     static func empty() -> ReviewPage {
         ReviewPage(
-            banners: [], rows: [], toFetch: [], opening: false, empty: .nothing,
-            header: header(view: .all, files: 0, added: 0, removed: 0, drafts: 0, sent: 0, rounds: 0))
+            header: header(view: .all, files: 0, added: 0, removed: 0, drafts: 0, sent: 0, rounds: 0),
+            banners: [],
+            rows: [],
+            empty: .nothing,
+            toFetch: [],
+            opening: false)
     }
 
     /// Nothing changed since the last round, which still lists the comment
     /// sent in it.
     static func nothingSince() -> ReviewPage {
         ReviewPage(
-            banners: [], rows: [
+            header: header(view: .sinceLast, files: 0, added: 0, removed: 0, drafts: 0, sent: 1, rounds: 1),
+            banners: [],
+            rows: [
                 head(open, added: 0, removed: 0, comments: 1),
                 comment(
                     [0x0b], open, "Name it for what it waits on.", .sent(round: 1), .lines(start: 42, end: 42),
                     snippet: [snip(open, .added, new: 42, "        conn.busy_timeout(BUSY)?;")]),
-            ], toFetch: [], opening: false, empty: .nothingSince,
-            header: header(view: .sinceLast, files: 0, added: 0, removed: 0, drafts: 0, sent: 1, rounds: 1))
+            ],
+            empty: .nothingSince,
+            toFetch: [],
+            opening: false)
     }
 
     /// An agent whose computer runs no reviews.
     static func notOffered() -> ReviewPage {
-        ReviewPage(banners: [.notOffered], rows: [], toFetch: [], opening: false, empty: nil, header: nil)
+        ReviewPage(header: nil, banners: [.notOffered], rows: [], empty: nil, toFetch: [], opening: false)
     }
 
     /// The first round, as its chip opens it: each comment it sent on its
@@ -1055,7 +1147,12 @@ enum ReviewStory {
     static func round() -> ReviewPage {
         let scope = ["impl Store", "pub fn open"]
         return ReviewPage(
-            banners: [], rows: [
+            header: ReviewHeader(
+                baseBranch: "main", baseCommit: base, snapshot: lastRound, view: .all, comparedWith: base,
+                comparedBase: "", views: [ReviewViewTab(view: .all, files: 2)], rounds: 0, files: 2, added: 5, removed: 0,
+                drafts: 0, sent: 2, discardDrafts: false, startOver: true),
+            banners: [],
+            rows: [
                 head(open, added: 2, removed: 0, comments: 2),
                 hunk(open, old: 40, new: 40, scope),
                 code(open, .context, old: 40, new: 40, "    pub fn open(path: &Path) -> Result<Store, StoreError> {"),
@@ -1071,11 +1168,10 @@ enum ReviewStory {
                 code(open, .context, old: 42, new: 44, "        Ok(Store { conn })"),
                 code(open, .context, old: 43, new: 45, "    }"),
                 head(lib, status: .modified, added: 3, removed: 0),
-            ] + libBody(), toFetch: [], opening: false, empty: nil,
-            header: ReviewHeader(
-                baseBranch: "main", baseCommit: base, snapshot: lastRound, view: .all, comparedWith: base,
-                comparedBase: "", views: [ReviewViewTab(view: .all, files: 2)], rounds: 0, files: 2, added: 5, removed: 0,
-                drafts: 0, sent: 2, discardDrafts: false, startOver: true))
+            ] + libBody(),
+            empty: nil,
+            toFetch: [],
+            opening: false)
     }
 
     // MARK: - Pieces
@@ -1132,9 +1228,19 @@ enum ReviewStory {
         flags: [ReviewFileFlag] = [], folded: Bool = false, changedSinceLast: Bool = false, scope: Bool = false
     ) -> ReviewRow {
         ReviewRow(key: "f/\(path)", of: .file(ReviewFileHead(
-            path: path, status: status, added: added, removed: removed, binary: false, language: "rust",
-            flags: flags, folded: folded || !flags.isEmpty, changedSinceLast: changedSinceLast, inChange: true,
-            comments: comments, outline: [], oldPath: nil)))
+            path: path,
+            oldPath: nil,
+            status: status,
+            added: added,
+            removed: removed,
+            binary: false,
+            language: "rust",
+            flags: flags,
+            folded: folded || !flags.isEmpty,
+            changedSinceLast: changedSinceLast,
+            inChange: true,
+            comments: comments,
+            outline: [])))
     }
 
     private static func hunk(_ path: String, old: UInt32, new: UInt32, _ scope: [String]) -> ReviewRow {
@@ -1145,7 +1251,7 @@ enum ReviewStory {
     private static func gap(_ path: String, hidden: UInt32?, up: ReviewContextAsk?, down: ReviewContextAsk?) -> ReviewRow {
         ReviewRow(
             key: "g/\(path)/\(up?.start ?? down?.start ?? 0)",
-            of: .gap(ReviewGap(path: path, loading: false, down: down, hidden: hidden, up: up)))
+            of: .gap(ReviewGap(path: path, hidden: hidden, up: up, down: down, loading: false)))
     }
 
     private static func ask(_ path: String, _ start: UInt32, _ end: UInt32, _ definition: String?) -> ReviewContextAsk {
@@ -1182,8 +1288,14 @@ enum ReviewStory {
         commented: Bool
     ) -> ReviewCodeLine {
         ReviewCodeLine(
-            path: path, kind: kind, text: text, runs: runs(text, changed: changed), commented: commented,
-            extra: false, newLine: new, oldLine: old)
+            path: path,
+            kind: kind,
+            oldLine: old,
+            newLine: new,
+            text: text,
+            runs: runs(text, changed: changed),
+            commented: commented,
+            extra: false)
     }
 
     /// A line as the host would colour it: Rust's keywords, types, strings,
@@ -1239,9 +1351,9 @@ enum CatalogFixtures {
     /// Prompts behind a running turn: one that can be withdrawn or sent now,
     /// one steering, one from another agent.
     static let queue = [
-        QueuedRow(inputId: [1], text: [.text("Then run the Windows check.")], steered: false, canWithdraw: true, canSendNow: true, fromAgent: nil),
-        QueuedRow(inputId: [2], text: [.text("Use the new error table instead.")], steered: true, canWithdraw: false, canSendNow: false, fromAgent: nil),
-        QueuedRow(inputId: [3], text: [.text("worker-2 finished the specs.")], steered: false, canWithdraw: false, canSendNow: true, fromAgent: "worker-2"),
+        QueuedRow(inputId: [1], text: [.text("Then run the Windows check.")], fromAgent: nil, steered: false, canWithdraw: true, canSendNow: true),
+        QueuedRow(inputId: [2], text: [.text("Use the new error table instead.")], fromAgent: nil, steered: true, canWithdraw: false, canSendNow: false),
+        QueuedRow(inputId: [3], text: [.text("worker-2 finished the specs.")], fromAgent: "worker-2", steered: false, canWithdraw: false, canSendNow: true),
     ]
 
     static let failedSignIn = SignInView(
@@ -1260,9 +1372,9 @@ enum CatalogFixtures {
         let efforts = ["low", "medium", "high", "xhigh", "max"]
         return SettingsView(
             models: [
-                ModelChoice(value: "default", displayName: "Default (recommended)", description: "Opus 5.5 · Most capable for complex work", efforts: efforts, current: true, unlisted: false, defaultEffort: "high"),
-                ModelChoice(value: "sonnet", displayName: "Sonnet", description: "Sonnet 5 · Best for everyday tasks", efforts: efforts, current: false, unlisted: false, defaultEffort: "high"),
-                ModelChoice(value: "haiku", displayName: "Haiku", description: "Haiku 4.5 · Fastest for quick answers", efforts: [], current: false, unlisted: false, defaultEffort: nil),
+                ModelChoice(value: "default", displayName: "Default (recommended)", description: "Opus 5.5 · Most capable for complex work", efforts: efforts, defaultEffort: "high", current: true, unlisted: false),
+                ModelChoice(value: "sonnet", displayName: "Sonnet", description: "Sonnet 5 · Best for everyday tasks", efforts: efforts, defaultEffort: "high", current: false, unlisted: false),
+                ModelChoice(value: "haiku", displayName: "Haiku", description: "Haiku 4.5 · Fastest for quick answers", efforts: [], defaultEffort: nil, current: false, unlisted: false),
             ],
             efforts: efforts.map { EffortChoice(value: $0, current: $0 == "high", default: $0 == "high", unlisted: false) },
             permissions: claudeModes.map {
@@ -1296,8 +1408,8 @@ enum CatalogFixtures {
         ]
         return SettingsView(
             models: [
-                ModelChoice(value: "gpt-6-astra", displayName: "GPT-6-Astra", description: "Frontier agentic coding model.", efforts: efforts, current: true, unlisted: false, defaultEffort: "medium"),
-                ModelChoice(value: "gpt-6-sol", displayName: "GPT-6-Sol", description: "Smaller, faster and cheaper.", efforts: efforts, current: false, unlisted: false, defaultEffort: "medium"),
+                ModelChoice(value: "gpt-6-astra", displayName: "GPT-6-Astra", description: "Frontier agentic coding model.", efforts: efforts, defaultEffort: "medium", current: true, unlisted: false),
+                ModelChoice(value: "gpt-6-sol", displayName: "GPT-6-Sol", description: "Smaller, faster and cheaper.", efforts: efforts, defaultEffort: "medium", current: false, unlisted: false),
             ],
             efforts: efforts.map { EffortChoice(value: $0, current: $0 == "medium", default: $0 == "medium", unlisted: false) },
             permissions: presets.map { value, name in
@@ -1333,27 +1445,27 @@ enum CatalogFixtures {
     }
 
     static let git = Git(
-        baseBranch: "main", branch: "refactor-auth",
-        checkout: nil,
+        branch: "refactor-auth", baseBranch: "main",
+        uncommitted: ChangeTotals(files: 5, added: 56, removed: 20),
         onBranch: ChangeTotals(files: 6, added: 120, removed: 30),
-        uncommitted: ChangeTotals(files: 5, added: 56, removed: 20))
+        checkout: nil)
 
     static let changes = Changes(
+        base: nil,
         totals: ChangeTotals(files: 5, added: 56, removed: 20),
         folders: [
             Folder(path: "", files: [
-                ChangedFile(path: "README.md", name: "README.md", added: 2, removed: 0, status: .modified, binary: false, language: "", oldPath: nil),
+                ChangedFile(path: "README.md", oldPath: nil, name: "README.md", added: 2, removed: 0, status: .modified, binary: false, language: ""),
             ]),
             Folder(path: "crates/amux-ui/src/", files: [
-                ChangedFile(path: "crates/amux-ui/src/errors.rs", name: "errors.rs", added: 20, removed: 0, status: .added, binary: false, language: "", oldPath: nil),
-                ChangedFile(path: "crates/amux-ui/src/pairing.rs", name: "pairing.rs", added: 25, removed: 8, status: .modified, binary: false, language: "", oldPath: nil),
-                ChangedFile(path: "crates/amux-ui/src/strip.rs", name: "strip.rs", added: 0, removed: 12, status: .deleted, binary: false, language: "", oldPath: nil),
+                ChangedFile(path: "crates/amux-ui/src/errors.rs", oldPath: nil, name: "errors.rs", added: 20, removed: 0, status: .added, binary: false, language: ""),
+                ChangedFile(path: "crates/amux-ui/src/pairing.rs", oldPath: nil, name: "pairing.rs", added: 25, removed: 8, status: .modified, binary: false, language: ""),
+                ChangedFile(path: "crates/amux-ui/src/strip.rs", oldPath: nil, name: "strip.rs", added: 0, removed: 12, status: .deleted, binary: false, language: ""),
             ]),
             Folder(path: "docs/", files: [
-                ChangedFile(path: "docs/PAIRING.md", name: "PAIRING.md", added: 9, removed: 0, status: .added, binary: false, language: "", oldPath: nil),
+                ChangedFile(path: "docs/PAIRING.md", oldPath: nil, name: "PAIRING.md", added: 9, removed: 0, status: .added, binary: false, language: ""),
             ]),
-        ],
-        base: nil)
+        ])
 
     /// A busy chat's surroundings: two jobs, five changed files, a tool
     /// server that needs signing in and three usage windows.
@@ -1361,15 +1473,15 @@ enum CatalogFixtures {
         let ms = Int64(now.timeIntervalSince1970 * 1_000)
         var strip = ScriptedChat.strip(
             usage: UsageView(blocked: false, windows: [
-                UsageWindowView(label: .fiveHour, state: .nearLimit, resetsAtMs: nil, usedPercent: 91),
-                UsageWindowView(label: .weekly(model: nil), state: .ok, resetsAtMs: ms + 4 * 86_400_000, usedPercent: 40),
-                UsageWindowView(label: .weekly(model: "Fable"), state: .nearLimit, resetsAtMs: ms + 4 * 86_400_000, usedPercent: 84),
+                UsageWindowView(label: .fiveHour, usedPercent: 91, resetsAtMs: nil, state: .nearLimit),
+                UsageWindowView(label: .weekly(model: nil), usedPercent: 40, resetsAtMs: ms + 4 * 86_400_000, state: .ok),
+                UsageWindowView(label: .weekly(model: "Fable"), usedPercent: 84, resetsAtMs: ms + 4 * 86_400_000, state: .nearLimit),
             ], credits: nil, limitNotice: nil),
             failedServers: [ServerView(name: "github", error: "The token expired.", needsAuth: true)],
             git: git, changes: changes)
         strip.overview.jobs = [
-            JobRow(command: "npm run dev -- --port 5173", startedAtMs: ms - 14 * 60_000, kind: .shell, stop: .offered(key: "b1"), step: nil),
-            JobRow(command: "cargo watch -x 'test -p amux-ui'", startedAtMs: ms - 40_000, kind: .shell, stop: .stopping, step: nil),
+            JobRow(step: nil, command: "npm run dev -- --port 5173", startedAtMs: ms - 14 * 60_000, kind: .shell, stop: .offered(key: "b1")),
+            JobRow(step: nil, command: "cargo watch -x 'test -p amux-ui'", startedAtMs: ms - 40_000, kind: .shell, stop: .stopping),
         ]
         return strip
     }
@@ -1394,7 +1506,7 @@ enum CatalogFixtures {
     static let workingSubject = ChatSubject(
         name: subject.name, host: subject.host, directory: subject.directory, branch: subject.branch,
         reach: subject.reach,
-        settle: SettleWarning(backgroundJobs: 2, subagents: 1, resumable: true, providerSubagent: false, cutsSummary: .workingAndBoth(jobs: 2, subagents: 1), turn: .working))
+        settle: SettleWarning(turn: .working, backgroundJobs: 2, subagents: 1, resumable: true, providerSubagent: false, cutsSummary: .workingAndBoth(jobs: 2, subagents: 1)))
     static let closedSubject = ChatSubject(
         name: "refactor-auth", host: "Studio", directory: "/Users/ada/src/amux", branch: "ada/refactor-auth",
         reach: .online(.direct), filing: .closed)
@@ -1405,7 +1517,7 @@ enum CatalogFixtures {
         reach: .online(.direct), filing: .closed)
     /// The host's preview of what deleting it takes with it.
     static let counted = DeleteWarning.goes(
-        WorkspaceGoes(branch: closedSubject.branch, branchCommits: nil, uncommitted: ChangeTotals(files: 3, added: 42, removed: 7)))
+        WorkspaceGoes(uncommitted: ChangeTotals(files: 3, added: 42, removed: 7), branch: closedSubject.branch, branchCommits: nil))
     /// A host asked what a delete takes that has not answered yet.
     static func unanswered() async -> Result<DeleteWarning?, RuntimeFailure> {
         try? await Task.sleep(for: .seconds(86_400))
@@ -1475,26 +1587,34 @@ enum CatalogFixtures {
 
     /// An edit's patch as the shared view hands it: one file, its one hunk
     /// with where it starts.
-    static let diff: [FilePatch] = [FilePatch(hunks: [PatchHunk(lines: [
-        PatchLine(kind: .context, text: "  match status {", number: 12),
-        PatchLine(kind: .removed, text: "      Code::NotFound => \"no such host\",", number: 13),
-        PatchLine(kind: .removed, text: "      Code::InvalidPin => \"wrong PIN\",", number: 14),
-        PatchLine(kind: .added, text: "      _ => \"could not pair, check the code\",", number: 13),
-        PatchLine(kind: .context, text: "  }", number: 14),
-    ], start: HunkStart(old: 12, new: 12))], file: nil)]
+    static let diff: [FilePatch] = [FilePatch(
+        file: nil,
+        hunks: [PatchHunk(
+        start: HunkStart(old: 12, new: 12),
+        lines: [
+        PatchLine(number: 12, kind: .context, text: "  match status {"),
+        PatchLine(number: 13, kind: .removed, text: "      Code::NotFound => \"no such host\","),
+        PatchLine(number: 14, kind: .removed, text: "      Code::InvalidPin => \"wrong PIN\","),
+        PatchLine(number: 13, kind: .added, text: "      _ => \"could not pair, check the code\","),
+        PatchLine(number: 14, kind: .context, text: "  }"),
+    ])])]
 
     /// A new file's whole body, every line added.
-    static let created: [FilePatch] = [FilePatch(hunks: [PatchHunk(lines: [
-        PatchLine(kind: .added, text: "//! Every reason a pairing is refused.", number: 1),
-        PatchLine(kind: .added, text: "pub use super::Code;", number: 2),
-    ], start: HunkStart(old: 0, new: 1))], file: nil)]
+    static let created: [FilePatch] = [FilePatch(
+        file: nil,
+        hunks: [PatchHunk(
+        start: HunkStart(old: 0, new: 1),
+        lines: [
+        PatchLine(number: 1, kind: .added, text: "//! Every reason a pairing is refused."),
+        PatchLine(number: 2, kind: .added, text: "pub use super::Code;"),
+    ])])]
 
     /// As the shared view reads a schema with a defaulted repository, a
     /// choice of labels and a defaulted toggle.
     static let formFields = [
         FormField(
             name: "repository", title: "Repository", description: "", required: true,
-            kind: .text(maxLength: nil, minLength: nil), initial: .text("jlw/amux")),
+            kind: .text(minLength: nil, maxLength: nil), initial: .text("jlw/amux")),
         FormField(
             name: "labels", title: "Labels", description: "", required: false,
             kind: .choice(options: ["bug", "ios", "docs"]), initial: .choice(0)),
@@ -1585,11 +1705,11 @@ enum CatalogFixtures {
         ScriptedChat.row("p1", 1, .prompt(text: [.fixture("Plan how to collapse the pairing errors.")], steered: false)),
         ScriptedChat.row("e1", 2, .explore(verb: .search, subject: "INVALID_PIN", state: .succeeded, result: "")),
         ScriptedChat.row("e2", 3, .explore(verb: .read, subject: "wire/src/codes.rs", state: .succeeded, result: "")),
-        ScriptedChat.row("l1", 4, .ask(.plan(body: planBody, verdict: .open, mode: "", modeName: "", writing: false, note: nil, title: planTitle))),
+        ScriptedChat.row("l1", 4, .ask(.plan(title: planTitle, body: planBody, verdict: .open, mode: "", modeName: "", note: nil, writing: false))),
     ]
 
     static func card(
-        _ kind: Kind, _ body: AskBody, _ choices: [Choice], state: CardState = .open, count: UInt = 1
+        _ kind: Kind, _ body: AskBody, _ choices: [Choice], state: CardState = .open, count: UInt32 = 1
     ) -> AskCard {
         AskCard(
             kind: kind, key: "ask-1", itemKey: "x6", position: 1, count: count, body: body,
@@ -1597,12 +1717,24 @@ enum CatalogFixtures {
     }
 
     static let runningCommand = ScriptedChat.row("rc", 50, .command(
-        command: "cargo test -p amux-ui", description: "", state: .running, outputTrimmed: false, outputTail: [], outputLines: 0,
-        durationMs: nil, exitCode: nil))
+        command: "cargo test -p amux-ui",
+        description: "",
+        state: .running,
+        exitCode: nil,
+        outputTrimmed: false,
+        outputTail: [],
+        outputLines: 0,
+        durationMs: nil))
 
     static let askedCommand = ScriptedChat.row("x6", 60, .command(
-        command: "cargo test -p amux-ui", description: "", state: .asking, outputTrimmed: false, outputTail: [], outputLines: 0,
-        durationMs: nil, exitCode: nil), attention: true)
+        command: "cargo test -p amux-ui",
+        description: "",
+        state: .asking,
+        exitCode: nil,
+        outputTrimmed: false,
+        outputTail: [],
+        outputLines: 0,
+        durationMs: nil), attention: true)
 
     /// A finished turn, opened under its line: the prompt, the line, one
     /// run of steps the agent took (a failed check it fixed, a lint it left
@@ -1615,7 +1747,7 @@ enum CatalogFixtures {
             ScriptedChat.row(id, order, kind, attention: attention, decision: decision)
         }
         func command(_ command: String, _ state: CallPhase, exit: Int32? = 0, ms: Int64? = nil, output: [String] = [], lines: UInt32 = 0) -> RowKind {
-            .command(command: command, description: "", state: state, outputTrimmed: false, outputTail: output, outputLines: max(lines, UInt32(output.count)), durationMs: ms, exitCode: exit)
+            .command(command: command, description: "", state: state, exitCode: exit, outputTrimmed: false, outputTail: output, outputLines: max(lines, UInt32(output.count)), durationMs: ms)
         }
         func edit(_ path: String, _ added: UInt32, _ removed: UInt32) -> RowKind {
             .fileChange(files: [FileRow(path: path, change: .edited, added: added, removed: removed, line: nil)], state: .succeeded)
@@ -1654,9 +1786,9 @@ enum CatalogFixtures {
         ] + ScriptedChat.run([
             r("w02", 21, .explore(verb: .read, subject: "crates/amux-ui/src/pairing.rs", state: .succeeded, result: "")),
             r("w03", 22, .fileChange(files: [FileRow(path: "crates/amux-ui/src/pairing.rs", change: .edited, added: 0, removed: 1, line: nil)], state: .succeeded)),
-            r("w04", 23, .command(command: "cargo clippy -p amux-ui", description: "", state: .succeeded, outputTrimmed: false, outputTail: [], outputLines: 0, durationMs: 5_800, exitCode: 0)),
+            r("w04", 23, .command(command: "cargo clippy -p amux-ui", description: "", state: .succeeded, exitCode: 0, outputTrimmed: false, outputTail: [], outputLines: 0, durationMs: 5_800)),
             r("w05", 24, .explore(verb: .search, subject: "pairing_copy", state: .succeeded, result: "")),
-            r("w06", 25, .command(command: "cargo test --workspace", description: "Run the whole suite", state: .running, outputTrimmed: false, outputTail: [], outputLines: 0, durationMs: nil, exitCode: nil)),
+            r("w06", 25, .command(command: "cargo test --workspace", description: "Run the whole suite", state: .running, exitCode: nil, outputTrimmed: false, outputTail: [], outputLines: 0, durationMs: nil)),
         ], live: true)
     }()
 
@@ -1674,22 +1806,86 @@ enum CatalogFixtures {
 
     static let docsSweep = FleetCard(
         agent: AgentKey(host: Array(repeating: 1, count: 16), agent: Array(repeating: 5, count: 16)),
-        name: "docs-sweep", handle: "docs-sweep", kind: .claude, provider: "claude", providerName: "Claude", attention: .exited, state: .exited(.finished), cwd: "", phaseSinceMs: 0,
-        host: "Studio", hostReach: .online(.direct), children: 0, familyAttention: .exited,
-        members: 1, descendants: 0, backgroundJobs: 0, closeHeld: false, filing: .open, topLevel: true, native: false, branch: nil, exitCause: .finished, repository: nil)
+        name: "docs-sweep",
+        handle: "docs-sweep",
+        kind: .claude,
+        provider: "claude",
+        providerName: "Claude",
+        attention: .exited,
+        state: .exited(.finished),
+        exitCause: .finished,
+        branch: nil,
+        cwd: "",
+        repository: nil,
+        phaseSinceMs: 0,
+        host: "Studio",
+        hostReach: .online(.direct),
+        children: 0,
+        familyAttention: .exited,
+        members: 1,
+        descendants: 0,
+        backgroundJobs: 0,
+        closeHeld: false,
+        filing: .open,
+        topLevel: true,
+        native: false)
 
     static let family = FamilyHeader(
+        parent: nil,
         children: [
-            FleetCard(agent: AgentKey(host: Array(repeating: 1, count: 16), agent: Array(repeating: 3, count: 16)),
-                      name: "worker-2", handle: "worker-2", kind: .claude, provider: "claude", providerName: "Claude", attention: .needsYou, state: .needsYou, cwd: "", phaseSinceMs: 0,
-                      host: "Laptop", hostReach: .online(.direct), children: 0, familyAttention: .needsYou,
-                      members: 1, descendants: 0, backgroundJobs: 0, closeHeld: false, filing: .open, topLevel: true, native: false, branch: nil, exitCause: nil, repository: nil),
-            FleetCard(agent: AgentKey(host: Array(repeating: 1, count: 16), agent: Array(repeating: 4, count: 16)),
-                      name: "worker-3", handle: "worker-3", kind: .codex, provider: "codex", providerName: "Codex", attention: .working, state: .working, cwd: "", phaseSinceMs: 0,
-                      host: "Studio", hostReach: .online(.direct), children: 0, familyAttention: .working,
-                      members: 1, descendants: 0, backgroundJobs: 0, closeHeld: false, filing: .open, topLevel: true, native: false, branch: nil, exitCause: nil, repository: nil),
+            FleetCard(
+                      agent: AgentKey(host: Array(repeating: 1, count: 16), agent: Array(repeating: 3, count: 16)),
+                      name: "worker-2",
+                      handle: "worker-2",
+                      kind: .claude,
+                      provider: "claude",
+                      providerName: "Claude",
+                      attention: .needsYou,
+                      state: .needsYou,
+                      exitCause: nil,
+                      branch: nil,
+                      cwd: "",
+                      repository: nil,
+                      phaseSinceMs: 0,
+                      host: "Laptop",
+                      hostReach: .online(.direct),
+                      children: 0,
+                      familyAttention: .needsYou,
+                      members: 1,
+                      descendants: 0,
+                      backgroundJobs: 0,
+                      closeHeld: false,
+                      filing: .open,
+                      topLevel: true,
+                      native: false),
+            FleetCard(
+                      agent: AgentKey(host: Array(repeating: 1, count: 16), agent: Array(repeating: 4, count: 16)),
+                      name: "worker-3",
+                      handle: "worker-3",
+                      kind: .codex,
+                      provider: "codex",
+                      providerName: "Codex",
+                      attention: .working,
+                      state: .working,
+                      exitCause: nil,
+                      branch: nil,
+                      cwd: "",
+                      repository: nil,
+                      phaseSinceMs: 0,
+                      host: "Studio",
+                      hostReach: .online(.direct),
+                      children: 0,
+                      familyAttention: .working,
+                      members: 1,
+                      descendants: 0,
+                      backgroundJobs: 0,
+                      closeHeld: false,
+                      filing: .open,
+                      topLevel: true,
+                      native: false),
         ],
-        attention: .needsYou, needYou: 1, parent: nil)
+        attention: .needsYou,
+        needYou: 1)
 }
 
 /// A component on a fixed, production-coloured canvas.
@@ -1824,20 +2020,40 @@ extension CatalogFixtures {
     static func agents(claudeSignedIn: Bool) -> [HostProvider] {
         [
             HostProvider(
-                provider: "claude", name: "Claude", signInHint: "Run claude and sign in with /login.", version: "",
-                capabilities: capabilities(acp: false), signedIn: claudeSignedIn),
+                provider: "claude",
+                name: "Claude",
+                signInHint: "Run claude and sign in with /login.",
+                version: "",
+                signedIn: claudeSignedIn,
+                capabilities: capabilities(acp: false)),
             HostProvider(
-                provider: "codex", name: "Codex", signInHint: "Run codex login.", version: "",
-                capabilities: capabilities(acp: false), signedIn: true),
+                provider: "codex",
+                name: "Codex",
+                signInHint: "Run codex login.",
+                version: "",
+                signedIn: true,
+                capabilities: capabilities(acp: false)),
             HostProvider(
-                provider: "opencode", name: "OpenCode", signInHint: "Run opencode auth login in the terminal",
-                version: "1.18.33", capabilities: capabilities(acp: true), signedIn: true),
+                provider: "opencode",
+                name: "OpenCode",
+                signInHint: "Run opencode auth login in the terminal",
+                version: "1.18.33",
+                signedIn: true,
+                capabilities: capabilities(acp: true)),
             HostProvider(
-                provider: "grok", name: "Grok", signInHint: "Sign in with Grok", version: "1.0.50",
-                capabilities: capabilities(acp: true, images: false), signedIn: false),
+                provider: "grok",
+                name: "Grok",
+                signInHint: "Sign in with Grok",
+                version: "1.0.50",
+                signedIn: false,
+                capabilities: capabilities(acp: true, images: false)),
             HostProvider(
-                provider: "local-llama", name: "Local Llama", signInHint: "", version: "",
-                capabilities: capabilities(acp: true), signedIn: true),
+                provider: "local-llama",
+                name: "Local Llama",
+                signInHint: "",
+                version: "",
+                signedIn: true,
+                capabilities: capabilities(acp: true)),
         ]
     }
 
@@ -1848,14 +2064,43 @@ extension CatalogFixtures {
         hosts.stopWaiting()
         let offered = agents(claudeSignedIn: signedIn)
         hosts.show([HostView(
-            hostId: desk.bytes, name: "desk", local: false, trusted: true, candidate: false,
-            reach: .online(.direct), group: .direct, link: 0, addrs: [], relayOnly: false, pairingOpen: false, current: true,
-            providers: offered,
-            lastDialError: nil, platform: .macos, signedIn: nil, through: nil, version: nil),
+            hostId: desk.bytes,
+            name: "desk",
+            local: false,
+            trusted: true,
+            candidate: false,
+            reach: .online(.direct),
+            group: .direct,
+            link: 0,
+            platform: .macos,
+            version: nil,
+            lastDialError: nil,
+            addrs: [],
+            through: nil,
+            relayOnly: false,
+            pairingOpen: false,
+            signedIn: nil,
+            current: true,
+            providers: offered),
         HostView(
-            hostId: Array(repeating: 8, count: 16), name: "laptop", local: false, trusted: true,
-            candidate: false, reach: .away, group: .away, link: 0, addrs: [], relayOnly: false, pairingOpen: false, current: false, providers: [],
-            lastDialError: nil, platform: .macos, signedIn: nil, through: nil, version: nil)])
+            hostId: Array(repeating: 8, count: 16),
+            name: "laptop",
+            local: false,
+            trusted: true,
+            candidate: false,
+            reach: .away,
+            group: .away,
+            link: 0,
+            platform: .macos,
+            version: nil,
+            lastDialError: nil,
+            addrs: [],
+            through: nil,
+            relayOnly: false,
+            pairingOpen: false,
+            signedIn: nil,
+            current: false,
+            providers: [])])
         let store = NewAgentStore()
         store.open(on: desk)
         store.machineOffers(offered)
@@ -1897,8 +2142,8 @@ extension CatalogFixtures {
 
     static let acpCatalogue = Catalogue(
         models: [
-            OfferedModel(value: "anthropic/claude-sonnet-5", displayName: "Anthropic/Claude Sonnet 5", description: "", efforts: [], resolvedModel: "", defaultEffort: nil),
-            OfferedModel(value: "openai/gpt-6", displayName: "OpenAI/GPT-6", description: "", efforts: [], resolvedModel: "", defaultEffort: nil),
+            OfferedModel(value: "anthropic/claude-sonnet-5", displayName: "Anthropic/Claude Sonnet 5", description: "", efforts: [], defaultEffort: nil, resolvedModel: ""),
+            OfferedModel(value: "openai/gpt-6", displayName: "OpenAI/GPT-6", description: "", efforts: [], defaultEffort: nil, resolvedModel: ""),
         ],
         commands: [], permissions: [],
         modes: [
@@ -1909,8 +2154,8 @@ extension CatalogFixtures {
 
     static let codexCatalogue = Catalogue(
         models: [
-            OfferedModel(value: "gpt-6-astra", displayName: "GPT-6-Astra", description: "Frontier agentic coding model.", efforts: ["low", "medium", "high"], resolvedModel: "", defaultEffort: "medium"),
-            OfferedModel(value: "gpt-6-sol", displayName: "GPT-6-Sol", description: "Smaller, faster and cheaper.", efforts: ["low", "medium"], resolvedModel: "", defaultEffort: "low"),
+            OfferedModel(value: "gpt-6-astra", displayName: "GPT-6-Astra", description: "Frontier agentic coding model.", efforts: ["low", "medium", "high"], defaultEffort: "medium", resolvedModel: ""),
+            OfferedModel(value: "gpt-6-sol", displayName: "GPT-6-Sol", description: "Smaller, faster and cheaper.", efforts: ["low", "medium"], defaultEffort: "low", resolvedModel: ""),
         ],
         commands: [],
         permissions: [
@@ -1926,8 +2171,8 @@ extension CatalogFixtures {
 
     static let claudeCatalogue = Catalogue(
         models: [
-            OfferedModel(value: "default", displayName: "Default (recommended)", description: "Opus 5.5 · Most capable for complex work", efforts: ["low", "medium", "high"], resolvedModel: "", defaultEffort: "high"),
-            OfferedModel(value: "sonnet", displayName: "Sonnet", description: "Sonnet 5 · Best for everyday tasks", efforts: ["low", "medium", "high"], resolvedModel: "", defaultEffort: "high"),
+            OfferedModel(value: "default", displayName: "Default (recommended)", description: "Opus 5.5 · Most capable for complex work", efforts: ["low", "medium", "high"], defaultEffort: "high", resolvedModel: ""),
+            OfferedModel(value: "sonnet", displayName: "Sonnet", description: "Sonnet 5 · Best for everyday tasks", efforts: ["low", "medium", "high"], defaultEffort: "high", resolvedModel: ""),
         ],
         commands: [],
         permissions: [
@@ -1942,11 +2187,11 @@ extension CatalogFixtures {
 
 private extension QuestionResponse {
     static func picked(_ positions: [UInt32]) -> QuestionResponse {
-        QuestionResponse(note: nil, other: nil, picked: positions)
+        QuestionResponse(picked: positions, other: nil, note: "")
     }
 
     static func typed(_ words: String) -> QuestionResponse {
-        QuestionResponse(note: nil, other: words, picked: [])
+        QuestionResponse(picked: [], other: words, note: "")
     }
 }
 
@@ -2323,10 +2568,24 @@ extension CatalogFixtures {
         }
     ) -> HostView {
         HostView(
-            hostId: Array(repeating: index, count: 16), name: name, local: false, trusted: trusted,
-            candidate: candidate, reach: reach, group: standInGroup(reach, candidate: candidate, nearby: !addrs.isEmpty),
-            link: 0, addrs: addrs, relayOnly: relayOnly, pairingOpen: pairingOpen, current: false, providers: providers,
-            lastDialError: nil, platform: platform, signedIn: nil, through: nil, version: version)
+            hostId: Array(repeating: index, count: 16),
+            name: name,
+            local: false,
+            trusted: trusted,
+            candidate: candidate,
+            reach: reach,
+            group: standInGroup(reach, candidate: candidate, nearby: !addrs.isEmpty),
+            link: 0,
+            platform: platform,
+            version: version,
+            lastDialError: nil,
+            addrs: addrs,
+            through: nil,
+            relayOnly: relayOnly,
+            pairingOpen: pairingOpen,
+            signedIn: nil,
+            current: false,
+            providers: providers)
     }
 
     static let deskHost = machine(1, "desk", platform: .macos, reach: .online(.direct), addrs: ["192.168.1.20:4433", "[fe80::1c2b:9aff:fe31:7d10]:4433"])
@@ -2342,7 +2601,12 @@ extension CatalogFixtures {
 
     static func account(pro: Bool) -> AccountView {
         AccountView(
-            binding: .signedIn, email: "ada@example.com", name: "Ada", picture: "", relay: .connected, pro: pro)
+            binding: .signedIn,
+            email: "ada@example.com",
+            name: "Ada",
+            picture: "",
+            pro: pro,
+            relay: .connected)
     }
 
     static func hostsStore(_ hosts: [HostView]) -> HostsStore {
@@ -2460,7 +2724,7 @@ extension CatalogFixtures {
         ] + ScriptedChat.run([
             r("s03", 3, .explore(verb: .search, subject: "retry_after", state: .succeeded, result: "")),
             r("s04", 4, .explore(verb: .read, subject: "crates/relay-core/src/dial.rs", state: .succeeded, result: "")),
-            r("s05", 5, .command(command: "cargo test -p relay-core retry", description: "", state: .succeeded, outputTrimmed: false, outputTail: [], outputLines: 0, durationMs: 6_100, exitCode: 0)),
+            r("s05", 5, .command(command: "cargo test -p relay-core retry", description: "", state: .succeeded, exitCode: 0, outputTrimmed: false, outputTail: [], outputLines: 0, durationMs: 6_100)),
         ]) + [
             r("s06", 6, .prose(text: [.fixture("The dialler retries a dropped link with backoff capped at 30 s, and gives up after the link’s deadline. The cap is `MAX_BACKOFF` in dial.rs.")], streaming: false, workingNote: false)),
             r("s07", 7, .explore(verb: .read, subject: "crates/relay-core/src/link.rs", state: .running, result: "")),
@@ -2481,14 +2745,34 @@ extension CatalogFixtures {
 
     /// The parent the subagent's chat leads back to.
     static let nativeFamily = FamilyHeader(
-        children: [], attention: .working, needYou: 0,
         parent: FleetCard(
             agent: AgentKey(host: Array(repeating: 1, count: 16), agent: Array(repeating: 2, count: 16)),
-            name: "pairing-audit", handle: "pairing-audit", kind: .claude, provider: "claude", providerName: "Claude", attention: .working,
-            state: .working, cwd: "/Users/ada/src/amux", phaseSinceMs: 0, host: "Studio", hostReach: .online(.direct),
-            children: 4, familyAttention: .needsYou, members: 5, descendants: 4, backgroundJobs: 0,
-            closeHeld: false, filing: .open, topLevel: true, native: false, branch: nil, exitCause: nil,
-            repository: nil))
+            name: "pairing-audit",
+            handle: "pairing-audit",
+            kind: .claude,
+            provider: "claude",
+            providerName: "Claude",
+            attention: .working,
+            state: .working,
+            exitCause: nil,
+            branch: nil,
+            cwd: "/Users/ada/src/amux",
+            repository: nil,
+            phaseSinceMs: 0,
+            host: "Studio",
+            hostReach: .online(.direct),
+            children: 4,
+            familyAttention: .needsYou,
+            members: 5,
+            descendants: 4,
+            backgroundJobs: 0,
+            closeHeld: false,
+            filing: .open,
+            topLevel: true,
+            native: false),
+        children: [],
+        attention: .working,
+        needYou: 0)
 }
 
 /// The group the runtime gives a host reached as `reach`, for fixtures: a

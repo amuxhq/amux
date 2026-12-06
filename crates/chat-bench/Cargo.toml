@@ -13,6 +13,7 @@ path = "src/main.rs"
 [dependencies]
 agent-dir = { workspace = true }
 anyhow = { workspace = true }
+app-bridge = { workspace = true }
 clap = { workspace = true }
 client = { workspace = true }
 crossterm = { workspace = true }
@@ -25,6 +26,8 @@ test-chats = { workspace = true }
 tokio = { workspace = true }
 tui = { workspace = true }
 ui-runtime = { workspace = true }
+ui-view = { workspace = true }
+uniffi = { workspace = true }
 wire = { workspace = true, features = ["grpc"] }
 
 [lints]

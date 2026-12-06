@@ -1,5 +1,7 @@
 package sh.amux.core.runtime
 
+import sh.amux.wire.ByteKey
+
 import java.nio.file.Files
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -18,89 +20,89 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import sh.amux.values.ActOutcome
-import sh.amux.values.AgentKey
-import sh.amux.values.AskBody
-import sh.amux.values.AskCard
-import sh.amux.values.AskMoved
-import sh.amux.values.AttachmentView
-import sh.amux.values.BlobRef
-import sh.amux.values.CallPhase
-import sh.amux.values.CardState
-import sh.amux.values.ChangeTotals
-import sh.amux.values.Changeability
-import sh.amux.values.ChangedFile
-import sh.amux.values.Changes
-import sh.amux.values.ChatAgents
-import sh.amux.values.ChatDelta
-import sh.amux.values.ChatFrame
-import sh.amux.values.Capabilities
-import sh.amux.values.Placement
-import sh.amux.values.ProviderLabel
-import sh.amux.values.ClientCommand
-import sh.amux.values.CommandOutcome
-import sh.amux.values.CommandView
-import sh.amux.values.Comparison
-import sh.amux.values.Composer
-import sh.amux.values.ComposerView
-import sh.amux.values.Connection
-import sh.amux.values.ControlsSummary
-import sh.amux.values.Draft
-import sh.amux.values.DraftAttachment
-import sh.amux.values.DraftPart
-import sh.amux.values.ExitCause
-import sh.amux.values.FieldProblem
-import sh.amux.values.FileStatus
-import sh.amux.values.Folder
-import sh.amux.values.FormField
-import sh.amux.values.FormFieldKind
-import sh.amux.values.FormValue
-import sh.amux.values.Git
-import sh.amux.values.GroupState
-import sh.amux.values.GroupView
-import sh.amux.values.InputState
-import sh.amux.values.JobStop
-import sh.amux.values.KeysMoved
-import sh.amux.values.Kind
-import sh.amux.values.Lands
-import sh.amux.values.ModelChoice
-import sh.amux.values.OpenedAgent
-import sh.amux.values.Overview
-import sh.amux.values.PageOutcome
-import sh.amux.values.PhaseView
-import sh.amux.values.QuestionResponse
-import sh.amux.values.QueuedRow
-import sh.amux.values.Refusal
-import sh.amux.values.RefusalReason
-import sh.amux.values.RefusedPrompt
-import sh.amux.values.Row
-import sh.amux.values.RowKind
-import sh.amux.values.Run
-import sh.amux.values.RunCounts
-import sh.amux.values.Markdown
-import sh.amux.values.ProsePart
-import sh.amux.values.Segment
-import sh.amux.values.SendOutcome
-import sh.amux.values.SentPrompt
-import sh.amux.values.SettingChange
-import sh.amux.values.Splice
-import sh.amux.values.TurnEnding
-import sh.amux.values.TurnLine
-import sh.amux.values.SettingsView
-import sh.amux.values.SubagentGroup
-import sh.amux.values.Underway
-import sh.amux.values.Waiting
-import sh.amux.values.AgentStanding
-import sh.amux.values.AskDraft
-import sh.amux.values.AskEvent
-import sh.amux.values.AskMode
-import sh.amux.values.AskSpec
-import sh.amux.values.AskSpecBody
-import sh.amux.values.AskSubmit
-import sh.amux.values.QuestionDraftItem
-import sh.amux.values.QuestionSpec
-import sh.amux.values.StandingCount
-import sh.amux.values.SubagentGroupSummary
+import sh.amux.appvalues.ActOutcome
+import sh.amux.uistate.AgentKey
+import sh.amux.uiview.AskBody
+import sh.amux.uiview.AskCard
+import sh.amux.appvalues.AskMoved
+import sh.amux.uiview.AttachmentView
+import sh.amux.wire.BlobRef
+import sh.amux.uiview.CallPhase
+import sh.amux.uiview.CardState
+import sh.amux.wire.ChangeTotals
+import sh.amux.uiview.Changeability
+import sh.amux.uiview.ChangedFile
+import sh.amux.uiview.Changes
+import sh.amux.uiview.ChatAgents
+import sh.amux.appvalues.ChatDelta
+import sh.amux.appvalues.ChatFrame
+import sh.amux.appvalues.Capabilities
+import sh.amux.uiview.Placement
+import sh.amux.appvalues.ProviderLabel
+import sh.amux.uiview.ClientCommand
+import sh.amux.appvalues.CommandOutcome
+import sh.amux.uiview.CommandView
+import sh.amux.uiview.Comparison
+import sh.amux.uistate.Composer
+import sh.amux.uiview.ComposerView
+import sh.amux.uistate.Connection
+import sh.amux.uiview.ControlsSummary
+import sh.amux.appvalues.Draft
+import sh.amux.appvalues.DraftAttachment
+import sh.amux.appvalues.DraftPart
+import sh.amux.uistate.ExitCause
+import sh.amux.uiview.FieldProblem
+import sh.amux.uiview.FileStatus
+import sh.amux.uiview.Folder
+import sh.amux.uiview.FormField
+import sh.amux.uiview.FormFieldKind
+import sh.amux.uiview.FormValue
+import sh.amux.wire.Git
+import sh.amux.uiview.GroupState
+import sh.amux.uiview.GroupView
+import sh.amux.uistate.InputState
+import sh.amux.uistate.JobStop
+import sh.amux.appvalues.KeysMoved
+import sh.amux.wire.Kind
+import sh.amux.uiview.Lands
+import sh.amux.uiview.ModelChoice
+import sh.amux.uiview.OpenedAgent
+import sh.amux.uiview.Overview
+import sh.amux.appvalues.PageOutcome
+import sh.amux.uistate.PhaseView
+import sh.amux.uiview.QuestionResponse
+import sh.amux.uiview.QueuedRow
+import sh.amux.uistate.Refusal
+import sh.amux.uistate.RefusalReason
+import sh.amux.uiview.RefusedPrompt
+import sh.amux.uiview.Row
+import sh.amux.uiview.RowKind
+import sh.amux.uiview.Run
+import sh.amux.uiview.RunCounts
+import sh.amux.uiview.Markdown
+import sh.amux.uiview.ProsePart
+import sh.amux.uiview.Segment
+import sh.amux.appvalues.SendOutcome
+import sh.amux.uiview.SentPrompt
+import sh.amux.uiview.SettingChange
+import sh.amux.uiview.Splice
+import sh.amux.uiview.TurnEnding
+import sh.amux.uiview.TurnLine
+import sh.amux.uiview.SettingsView
+import sh.amux.uiview.SubagentGroup
+import sh.amux.uiview.Underway
+import sh.amux.uistate.Waiting
+import sh.amux.uiview.AgentStanding
+import sh.amux.uiview.AskDraft
+import sh.amux.uiview.AskEvent
+import sh.amux.uiview.AskMode
+import sh.amux.uiview.AskSpec
+import sh.amux.uiview.AskSpecBody
+import sh.amux.uiview.AskSubmit
+import sh.amux.uiview.QuestionDraftItem
+import sh.amux.uiview.QuestionSpec
+import sh.amux.uiview.StandingCount
+import sh.amux.uiview.SubagentGroupSummary
 import sh.amux.words.ChatWords
 import sh.amux.words.EMPTY_GROUP_STATE
 import sh.amux.words.agentStandingOf
@@ -108,13 +110,13 @@ import sh.amux.words.nativeStop
 import sh.amux.words.subagentGroupStanding
 import sh.amux.words.subagentGroupState
 import org.junit.Assert.assertNotSame
-import sh.amux.values.SentReviewRef
-import sh.amux.values.ReviewEmpty
-import sh.amux.values.ReviewBanner
-import sh.amux.values.ReviewOutcome
-import sh.amux.values.ReviewChange
-import sh.amux.values.ReviewPage
-import sh.amux.values.ReviewChip
+import sh.amux.uiview.SentReviewRef
+import sh.amux.uiview.ReviewEmpty
+import sh.amux.uiview.ReviewBanner
+import sh.amux.appvalues.ReviewOutcome
+import sh.amux.appvalues.ReviewChange
+import sh.amux.uiview.ReviewPage
+import sh.amux.uiview.ReviewChip
 
 @OptIn(ExperimentalCoroutinesApi::class)
 /** The rows the fake hands over for each page older. */
@@ -142,16 +144,16 @@ class ChatModelTest {
         val earlier = mutableListOf<Row>()
         val sent = mutableListOf<Draft>()
         val resumed = mutableListOf<Draft>()
-        val withdrawn = mutableListOf<List<Int>>()
-        val sentNow = mutableListOf<List<Int>>()
-        val discarded = mutableListOf<List<Int>>()
+        val withdrawn = mutableListOf<ByteKey>()
+        val sentNow = mutableListOf<ByteKey>()
+        val discarded = mutableListOf<ByteKey>()
         val toggled = mutableListOf<String>()
         val groupsToggled = mutableListOf<String>()
         val answeredChoices = mutableListOf<Triple<String, Int, String?>>()
         val responded = mutableListOf<List<QuestionResponse>>()
         val replied = mutableListOf<String>()
         val submittedForms = mutableListOf<List<FormValue>>()
-        val drafts = mutableMapOf<List<Int>, Draft>()
+        val drafts = mutableMapOf<ByteKey, Draft>()
         var interrupts = 0
 
         /** When set, an interrupt waits for this before it answers. */
@@ -175,9 +177,9 @@ class ChatModelTest {
         /** What the shared layer would say refusing an attachment, by its name. */
         val refusals = mutableMapOf<String, String>()
         val stored = mutableListOf<String>()
-        val landed = mutableMapOf<List<Int>, ByteArray>()
-        val failedFetches = mutableSetOf<List<Int>>()
-        val fetchedAgain = mutableListOf<List<Int>>()
+        val landed = mutableMapOf<ByteKey, ByteArray>()
+        val failedFetches = mutableSetOf<ByteKey>()
+        val fetchedAgain = mutableListOf<ByteKey>()
         var initialKeptDraft: Draft? = null
         val keptDrafts = mutableListOf<Draft>()
         val commands = mutableListOf<Draft>()
@@ -205,7 +207,7 @@ class ChatModelTest {
             sentOffered = offered
             sentAgents = agents
             return ChatDelta(
-                chat = 0L,
+                chat = 0uL,
                 rows = emptyList(),
                 agents = agents,
                 ask = AskMoved(card = card),
@@ -253,7 +255,7 @@ class ChatModelTest {
                 return null
             }
             return ChatDelta(
-                chat = 0L,
+                chat = 0uL,
                 rows = rows,
                 agents = nextAgents,
                 ask = nextAsk,
@@ -314,7 +316,7 @@ class ChatModelTest {
 
         override suspend fun send(draft: Draft): Result<SendOutcome> {
             sent.add(draft)
-            return Result.success(SendOutcome(inputId = listOf(sent.size), state = InputState.Sent))
+            return Result.success(SendOutcome(inputId = ByteKey.of(sent.size), state = InputState.Sent))
         }
 
         override suspend fun answer(ask: String, choice: Int, note: String?): ActOutcome {
@@ -356,25 +358,25 @@ class ChatModelTest {
         }
 
         val turnsToggled = mutableListOf<Long>()
-        override fun toggleTurn(turn: Long) {
-            turnsToggled.add(turn)
+        override fun toggleTurn(turn: ULong) {
+            turnsToggled.add(turn.toLong())
         }
 
-        override suspend fun withdraw(inputId: List<Int>): ActOutcome {
+        override suspend fun withdraw(inputId: ByteKey): ActOutcome {
             withdrawn.add(inputId)
             return ActOutcome.Done
         }
 
-        override fun draftOf(inputId: List<Int>): Draft? = drafts[inputId]
+        override fun draftOf(inputId: ByteKey): Draft? = drafts[inputId]
 
-        override suspend fun sendNow(inputId: List<Int>): ActOutcome {
+        override suspend fun sendNow(inputId: ByteKey): ActOutcome {
             sentNow.add(inputId)
             return ActOutcome.Done
         }
 
-        override suspend fun resend(inputId: List<Int>): SendOutcome? = null
+        override suspend fun resend(inputId: ByteKey): SendOutcome? = null
 
-        override fun discard(inputId: List<Int>) {
+        override fun discard(inputId: ByteKey) {
             draftEvents.add("discard")
             discarded.add(inputId)
             current = current.copy(
@@ -417,24 +419,24 @@ class ChatModelTest {
             earlier.subList(earlier.size - count, earlier.size).clear()
             ordered.addAll(0, page)
             pending.keys.addAll(page.map { it.id })
-            return PageOutcome.Arrived(page.size)
+            return PageOutcome.Arrived(page.size.toUInt())
         }
 
         override suspend fun putBlob(data: ByteArray, name: String, mime: String): Result<BlobRef> {
             stored.add(name)
             blobFailure?.let { return Result.failure(it) }
-            return Result.success(BlobRef(hash = listOf(9), name = name, mime = mime, size = data.size.toLong()))
+            return Result.success(BlobRef(hash = ByteKey.of(9), name = name, mime = mime, size = data.size.toULong()))
         }
 
-        override fun blob(hash: List<Int>): ByteArray? = landed[hash]
-        override fun blobFailed(hash: List<Int>): Boolean = hash in failedFetches
-        override fun fetchBlob(hash: List<Int>) { fetchedAgain.add(hash) }
+        override fun blob(hash: ByteKey): ByteArray? = landed[hash]
+        override fun blobFailed(hash: ByteKey): Boolean = hash in failedFetches
+        override fun fetchBlob(hash: ByteKey) { fetchedAgain.add(hash) }
 
         override suspend fun openOverview(comparison: Comparison): Result<Overview> {
             listings.add(comparison)
             overviewGate?.await()
             overviewFailure?.let { return Result.failure(it) }
-            val updated = (facts ?: Overview(emptyList(), emptyList(), null, null, null)).copy(changes = files)
+            val updated = (facts ?: Overview(jobs = emptyList(), failedServers = emptyList(), changes = null, tasks = null, usageNearLimit = null)).copy(changes = files)
             facts = updated
             return Result.success(updated)
         }
@@ -462,7 +464,7 @@ class ChatModelTest {
 
         override suspend fun sendWithReview(draft: Draft): Result<SendOutcome> {
             sentWithReview.add(draft)
-            return withReview ?: Result.success(SendOutcome(inputId = listOf(100 + sentWithReview.size), state = InputState.Sent))
+            return withReview ?: Result.success(SendOutcome(inputId = ByteKey.of(100 + sentWithReview.size), state = InputState.Sent))
         }
 
         override suspend fun openReview(baseBranch: String?, refresh: Boolean): ReviewOutcome? {
@@ -515,8 +517,8 @@ class ChatModelTest {
             atMs = atMs,
             kind = RowKind.TurnLine(
                 TurnLine(
-                    turn = turn,
-                    outcome = TurnEnding.Completed,
+                    turn = turn.toULong(),
+                    outcome = TurnEnding.COMPLETED,
                     open = false,
                     loading = false,
                     unreachable = false,
@@ -554,7 +556,7 @@ class ChatModelTest {
 
     private fun proseRow(id: String, order: Long, text: String = "", run: Run? = null): Row = Row(
         id = id,
-        order = order,
+        order = order.toULong(),
         atMs = 0L,
         kind = RowKind.Prose(
             text = listOf(ProsePart.Text(Markdown(text.ifEmpty { id }, emptyList()))),
@@ -576,13 +578,13 @@ class ChatModelTest {
         group: SubagentGroup? = null,
     ): Row = Row(
         id = id,
-        order = order,
+        order = order.toULong(),
         atMs = 0L,
         kind = RowKind.Subagent(
             description = "Survey $id",
             continued = false,
             background = false,
-            state = CallPhase.Succeeded,
+            state = CallPhase.SUCCEEDED,
             answer = "",
             durationMs = null,
         ),
@@ -590,27 +592,27 @@ class ChatModelTest {
         attention = false,
         decision = null,
         group = group,
-        opens = listOf(opensAgent),
+        opens = ByteKey.of(opensAgent),
         run = null,
     )
 
     private fun standingOf(phase: PhaseView): AgentStanding = when (phase) {
-        PhaseView.Starting, PhaseView.Working -> AgentStanding.Running
-        PhaseView.NeedsYou -> AgentStanding.NeedsYou
-        PhaseView.Idle -> AgentStanding.Idle
+        PhaseView.Starting, PhaseView.Working -> AgentStanding.RUNNING
+        PhaseView.NeedsYou -> AgentStanding.NEEDS_YOU
+        PhaseView.Idle -> AgentStanding.IDLE
         is PhaseView.Exited -> when (phase.cause) {
-            ExitCause.Finished -> AgentStanding.Done
-            ExitCause.Ended -> AgentStanding.Stopped
-            is ExitCause.Failed -> AgentStanding.Failed
+            ExitCause.Finished -> AgentStanding.DONE
+            ExitCause.Ended -> AgentStanding.STOPPED
+            is ExitCause.Failed -> AgentStanding.FAILED
         }
     }
 
     private fun chatAgents(vararg standing: Pair<Int, PhaseView>): ChatAgents = ChatAgents(
         agents = standing.map { (id, phase) ->
             OpenedAgent(
-                agent = AgentKey(host = listOf(1), agent = listOf(id)),
+                agent = AgentKey(host = ByteKey.of(1), agent = ByteKey.of(id)),
                 name = "sub-$id",
-                kind = Kind.Claude,
+                kind = Kind.CLAUDE,
                 phase = phase,
                 standing = standingOf(phase),
             )
@@ -624,24 +626,24 @@ class ChatModelTest {
         caughtUp: Boolean = true,
         hasOlder: Boolean = false,
         phase: PhaseView = PhaseView.Idle,
-        kind: Kind = Kind.Claude,
+        kind: Kind = Kind.CLAUDE,
         ended: String? = null,
         reviewChip: ReviewChip? = null,
     ): ChatFrame = ChatFrame(
-        agent = AgentKey(host = listOf(1), agent = listOf(2)),
+        agent = AgentKey(host = ByteKey.of(1), agent = ByteKey.of(2)),
         name = "a",
-        provider = if (kind == Kind.Codex) ProviderLabel("codex", "Codex") else ProviderLabel("claude", "Claude"),
+        provider = if (kind == Kind.CODEX) ProviderLabel("codex", "Codex") else ProviderLabel("claude", "Claude"),
         capabilities = Capabilities(
             stopsJob = true,
             resumable = true,
             sendsNow = true,
             images = true,
-            passesUnknownCommands = kind != Kind.Codex,
+            passesUnknownCommands = kind != Kind.CODEX,
         ),
         phase = phase,
         composer = ComposerView(mode = mode, activity = null),
         controls = ControlsSummary(),
-        connection = Connection.Live,
+        connection = Connection.LIVE,
         caughtUp = caughtUp,
         hasOlder = hasOlder,
         arrivalsHeld = false,
@@ -738,7 +740,7 @@ class ChatModelTest {
 
         assertEquals(listOf("b", "x", "y"), model.keys)
         assertSame("kept key preserves its cell", cellB, model.cell("b"))
-        assertEquals(20L, cellB.row?.order)
+        assertEquals(20uL, cellB.row?.order)
         assertTrue(model.isFollowing)
         assertFalse(model.newActivity)
         assertEquals(beforeToNewest + 1, model.snapshot.toNewest)
@@ -967,10 +969,10 @@ class ChatModelTest {
         assertTrue(model.snapshot.slashMatches.isEmpty())
 
         // Client command Pick opens settings and clears draft.
-        source.commandOutcome = CommandOutcome.Pick(ClientCommand.Model)
+        source.commandOutcome = CommandOutcome.Pick(ClientCommand.MODEL)
         model.setDraft("/model")
         model.send()!!.join()
-        assertEquals(ChatAsk.Settings(ClientCommand.Model), model.snapshot.asks)
+        assertEquals(ChatAsk.Settings(ClientCommand.MODEL), model.snapshot.asks)
         assertEquals("", model.draft)
         model.clearAsk()
         assertNull(model.snapshot.asks)
@@ -983,7 +985,7 @@ class ChatModelTest {
         assertEquals("", model.draft)
 
         // Client command Refused with skill hint keeps draft and shows notice.
-        source.current = chatFrame(kind = Kind.Codex)
+        source.current = chatFrame(kind = Kind.CODEX)
         source.pending.session = true
         source.deliver(model)
         source.commandOutcome = CommandOutcome.Refused(command = "/lint", offered = listOf("compact"), hint = "\$lint")
@@ -1008,16 +1010,16 @@ class ChatModelTest {
                 title = "Title",
                 description = "",
                 required = true,
-                kind = FormFieldKind.Text(maxLength = 50, minLength = 3),
+                kind = FormFieldKind.Text(maxLength = 50u, minLength = 3u),
                 initial = FormValue.Text(""),
             ),
         )
         source.card = AskCard(
-            kind = Kind.Claude,
+            kind = Kind.CLAUDE,
             key = "ask:1",
             itemKey = "item:1",
-            position = 1L,
-            count = 1L,
+            position = 1u,
+            count = 1u,
             body = AskBody.Question(emptyList()),
             choices = emptyList(),
             replyInstead = false,
@@ -1034,22 +1036,22 @@ class ChatModelTest {
         // Ask draft persists per ask key and clears when head ask changes.
         val keptDraft = AskDraft(
             askKey = "ask:1",
-            mode = AskMode.Normal,
+            mode = AskMode.NORMAL,
             note = "",
             reply = "",
             planAutoAccept = false,
             grantForSession = false,
             linkOpened = false,
-            step = 1,
+            step = 1u,
             reviewing = false,
             questions = listOf(
                 QuestionDraftItem(
-                    picked = listOf(0, 2),
+                    picked = listOf(0u, 2u),
                     skipped = false,
                     confirmedEmpty = false,
                     note = "staging only",
                     noteOpen = true,
-                    highlighted = 2,
+                    highlighted = 2u,
                     other = "custom option",
                 ),
                 QuestionDraftItem(
@@ -1072,8 +1074,8 @@ class ChatModelTest {
         assertNull(model.askDraft("ask:other"))
 
         val encoded = listOf(
-            QuestionResponse(note = "staging only", other = "custom option", picked = listOf(0, 2)),
-            QuestionResponse(note = null, other = null, picked = emptyList()),
+            QuestionResponse(note = "staging only", other = "custom option", picked = listOf(0u, 2u)),
+            QuestionResponse(note = "", other = null, picked = emptyList()),
         )
         model.answerQuestions(encoded)!!.join()
         assertEquals(listOf(encoded), source.responded)
@@ -1100,7 +1102,7 @@ class ChatModelTest {
 
     @Test
     fun subagentStandingAndGroupsRestampOnlyAffectedCells() {
-        val group = SubagentGroup(first = "c1", agents = listOf(listOf(9), listOf(10)), open = false)
+        val group = SubagentGroup(first = "c1", agents = listOf(ByteKey.of(9), ByteKey.of(10)), open = false)
         val rows = listOf(
             proseRow("p1", 1, "hello"),
             subagentCallRow("c1", 2, opensAgent = 9, group = group),
@@ -1108,24 +1110,24 @@ class ChatModelTest {
         )
         val source = FakeChat(rows, chatFrame())
         val initialStanding = GroupState(
-            agents = 2,
-            running = 2,
-            needsYou = 0,
-            idle = 0,
-            finished = 0,
-            ended = 0,
-            failed = 0,
-            unknown = 0,
+            agents = 2u,
+            running = 2u,
+            needsYou = 0u,
+            idle = 0u,
+            finished = 0u,
+            ended = 0u,
+            failed = 0u,
+            unknown = 0u,
             summary = SubagentGroupSummary(
-                total = 2,
-                parts = listOf(StandingCount(AgentStanding.Running, 2)),
-                standing = AgentStanding.Running,
+                total = 2u,
+                parts = listOf(StandingCount(AgentStanding.RUNNING, 2u)),
+                standing = AgentStanding.RUNNING,
             ),
         )
         source.agents = ChatAgents(
             agents = listOf(
-                OpenedAgent(AgentKey(listOf(1), listOf(9)), "sub-9", Kind.Claude, PhaseView.Working, AgentStanding.Running),
-                OpenedAgent(AgentKey(listOf(1), listOf(10)), "sub-10", Kind.Claude, PhaseView.Working, AgentStanding.Running),
+                OpenedAgent(AgentKey(ByteKey.of(1), ByteKey.of(9)), "sub-9", Kind.CLAUDE, PhaseView.Working, AgentStanding.RUNNING),
+                OpenedAgent(AgentKey(ByteKey.of(1), ByteKey.of(10)), "sub-10", Kind.CLAUDE, PhaseView.Working, AgentStanding.RUNNING),
             ),
             groups = listOf(GroupView(first = "c1", state = initialStanding)),
             live = initialStanding,
@@ -1136,7 +1138,7 @@ class ChatModelTest {
         val callCell = model.cell("c1")
         val beforeProseRev = proseCell.revision
         val beforeCallRev = callCell.revision
-        assertEquals(AgentStanding.Running, agentStandingOf(callCell.openedAgent, CallPhase.Succeeded))
+        assertEquals(AgentStanding.RUNNING, agentStandingOf(callCell.openedAgent, CallPhase.SUCCEEDED))
         // A folded group draws at its first call alone.
         fun drawn(id: String): Boolean = model.cell(id).row!!.let { row ->
             row.group?.let { it.open || it.first == row.id } ?: true
@@ -1145,27 +1147,27 @@ class ChatModelTest {
 
         // Fleet reports sub-9 now needs you -> only call/group cells restamp, prose cell untouched.
         val nextStanding = GroupState(
-            agents = 2,
-            running = 1,
-            needsYou = 1,
-            idle = 0,
-            finished = 0,
-            ended = 0,
-            failed = 0,
-            unknown = 0,
+            agents = 2u,
+            running = 1u,
+            needsYou = 1u,
+            idle = 0u,
+            finished = 0u,
+            ended = 0u,
+            failed = 0u,
+            unknown = 0u,
             summary = SubagentGroupSummary(
-                total = 2,
+                total = 2u,
                 parts = listOf(
-                    StandingCount(AgentStanding.Running, 1),
-                    StandingCount(AgentStanding.NeedsYou, 1),
+                    StandingCount(AgentStanding.RUNNING, 1u),
+                    StandingCount(AgentStanding.NEEDS_YOU, 1u),
                 ),
-                standing = AgentStanding.NeedsYou,
+                standing = AgentStanding.NEEDS_YOU,
             ),
         )
         source.agents = ChatAgents(
             agents = listOf(
-                OpenedAgent(AgentKey(listOf(1), listOf(9)), "sub-9", Kind.Claude, PhaseView.NeedsYou, AgentStanding.NeedsYou),
-                OpenedAgent(AgentKey(listOf(1), listOf(10)), "sub-10", Kind.Claude, PhaseView.Working, AgentStanding.Running),
+                OpenedAgent(AgentKey(ByteKey.of(1), ByteKey.of(9)), "sub-9", Kind.CLAUDE, PhaseView.NeedsYou, AgentStanding.NEEDS_YOU),
+                OpenedAgent(AgentKey(ByteKey.of(1), ByteKey.of(10)), "sub-10", Kind.CLAUDE, PhaseView.Working, AgentStanding.RUNNING),
             ),
             groups = listOf(GroupView(first = "c1", state = nextStanding)),
             live = nextStanding,
@@ -1174,9 +1176,9 @@ class ChatModelTest {
 
         assertEquals(beforeProseRev, proseCell.revision)
         assertTrue(callCell.revision > beforeCallRev)
-        assertEquals(AgentStanding.NeedsYou, agentStandingOf(callCell.openedAgent, CallPhase.Succeeded))
+        assertEquals(AgentStanding.NEEDS_YOU, agentStandingOf(callCell.openedAgent, CallPhase.SUCCEEDED))
         assertEquals("1 running · 1 waiting on you", ChatWords.subagentGroupState(callCell.groupState!!))
-        assertEquals(AgentStanding.NeedsYou, ChatWords.subagentGroupStanding(callCell.groupState!!))
+        assertEquals(AgentStanding.NEEDS_YOU, ChatWords.subagentGroupStanding(callCell.groupState!!))
         assertEquals(nextStanding, model.snapshot.liveSubagents)
 
         // Toggling group expands all group calls.
@@ -1201,28 +1203,28 @@ class ChatModelTest {
         assertEquals(listOf("task-7"), nativeSource.stopped)
 
         // Withdraw restores words + attachments; refused prompt auto-restores with reason and discards.
-        val photo = BlobRef(hash = listOf(5), name = "shot.png", mime = "image/png", size = 100L)
+        val photo = BlobRef(hash = ByteKey.of(5), name = "shot.png", mime = "image/png", size = 100uL)
         val refusingFrame = chatFrame().copy(
             refused = listOf(
                 RefusedPrompt(
-                    inputId = listOf(8),
-                    reason = Refusal(reason = RefusalReason.HostUnreachable, detail = null),
+                    inputId = ByteKey.of(8),
+                    reason = Refusal(reason = RefusalReason.HOST_UNREACHABLE, detail = null),
                 ),
             ),
         )
         val source = FakeChat(emptyList(), refusingFrame)
-        source.drafts[listOf(8)] = draftOf("retry me", listOf(DraftAttachment.Image(photo)))
-        source.drafts[listOf(7)] = draftOf("queued prompt")
+        source.drafts[ByteKey.of(8)] = draftOf("retry me", listOf(DraftAttachment.Image(photo)))
+        source.drafts[ByteKey.of(7)] = draftOf("queued prompt")
         val model = ChatModel(source = source, scope = this, loadingHintAfterMs = -1L)
 
         assertEquals("retry me", model.draft)
         assertEquals(listOf(DraftAttachment.Image(photo)), model.attachments)
         assertEquals("Not sent: its device is away", model.snapshot.notice)
-        assertEquals(listOf(listOf(8)), source.discarded)
+        assertEquals(listOf(ByteKey.of(8)), source.discarded)
         assertTrue(model.currentFrame!!.refused.isEmpty())
 
         val queued = QueuedRow(
-            inputId = listOf(7),
+            inputId = ByteKey.of(7),
             text = listOf(Segment.Text("queued prompt")),
             steered = false,
             canWithdraw = true,
@@ -1231,7 +1233,7 @@ class ChatModelTest {
         model.withdraw(queued)!!.join()
         assertEquals("queued prompt\nretry me", model.draft)
         model.sendNow(queued)!!.join()
-        assertEquals(listOf(listOf(7)), source.sentNow)
+        assertEquals(listOf(ByteKey.of(7)), source.sentNow)
 
         // Settings change sends SettingChange and waits for agent delta.
         model.change(SettingChange.Model("sonnet"))!!.join()
@@ -1240,7 +1242,7 @@ class ChatModelTest {
         assertEquals(1, source.interrupts)
 
         // Catching up disables send without dropping draft.
-        source.current = chatFrame(mode = Composer.Waiting(Waiting.CatchingUp), caughtUp = false)
+        source.current = chatFrame(mode = Composer.Waiting(Waiting.CATCHING_UP), caughtUp = false)
         source.pending.session = true
         source.deliver(model)
         assertFalse(model.canSend)
@@ -1262,10 +1264,10 @@ class ChatModelTest {
     fun blobCacheAttachmentPreviewOverviewAndLoadingHintWork() = runTest {
         val tempDir = Files.createTempDirectory("amux-chat-attachments").toFile()
         try {
-            val shot = BlobRef(hash = listOf(5, 6), name = "../shots/screen.png", mime = "image/png", size = 4L)
+            val shot = BlobRef(hash = ByteKey.of(5, 6), name = "../shots/screen.png", mime = "image/png", size = 4uL)
             val imageRow = Row(
                 id = "r1",
-                order = 1L,
+                order = 1uL,
                 atMs = 0L,
                 kind = RowKind.Prose(
                     text = listOf(ProsePart.Attachment(AttachmentView.Image(shot))),
@@ -1278,13 +1280,13 @@ class ChatModelTest {
             val git = Git(
                 baseBranch = "main",
                 branch = "fix",
-                uncommitted = ChangeTotals(files = 1, added = 2, removed = 0),
-                onBranch = ChangeTotals(files = 2, added = 9, removed = 1),
+                uncommitted = ChangeTotals(files = 1u, added = 2u, removed = 0u),
+                onBranch = ChangeTotals(files = 2u, added = 9u, removed = 1u),
             )
             val source = FakeChat(listOf(imageRow), chatFrame().copy(git = git))
             source.files = Changes(
-                totals = ChangeTotals(1, 2, 0),
-                folders = listOf(Folder("", listOf(ChangedFile("README.md", "README.md", 2, 0, FileStatus.Modified, false, language = "")))),
+                totals = ChangeTotals(1u, 2u, 0u),
+                folders = listOf(Folder("", listOf(ChangedFile(path = "README.md", name = "README.md", added = 2u, removed = 0u, status = FileStatus.MODIFIED, binary = false, language = "")))),
             )
             val model = ChatModel(
                 source = source,
@@ -1311,20 +1313,20 @@ class ChatModelTest {
             assertNotNull(opened)
             assertEquals("screen.png", opened!!.name)
             assertEquals("png!", opened.readText())
-            model.apply(ChatDelta(chat = 0L, rows = listOf(imageRow)))
+            model.apply(ChatDelta(chat = 0uL, rows = listOf(imageRow)))
             assertEquals(beforeAttRev + 1, cell.attachmentRevision)
 
             // Overview changed files fetch when shown and on comparison switch.
             model.showOverview(true)
             model.listingJob?.join()
-            assertEquals(listOf(Comparison.Uncommitted), source.listings)
+            assertEquals(listOf(Comparison.UNCOMMITTED), source.listings)
             assertEquals(source.files, model.currentOverview?.changes)
 
-            model.compare(Comparison.OnBranch)
+            model.compare(Comparison.ON_BRANCH)
             model.listingJob?.join()
-            assertEquals(listOf(Comparison.Uncommitted, Comparison.OnBranch), source.listings)
+            assertEquals(listOf(Comparison.UNCOMMITTED, Comparison.ON_BRANCH), source.listings)
 
-            val explicit = model.openOverview(Comparison.OnBranch).await()
+            val explicit = model.openOverview(Comparison.ON_BRANCH).await()
             assertTrue(explicit.isSuccess)
         } finally {
             tempDir.deleteRecursively()
@@ -1351,11 +1353,11 @@ class ChatModelTest {
     fun askAnswersRejectStaleExpectedKeyAndDispatchMatchingKey() = runTest {
         val source = FakeChat(listOf(proseRow("a", 1)), chatFrame())
         source.card = AskCard(
-            kind = Kind.Claude,
+            kind = Kind.CLAUDE,
             key = "ask:new",
             itemKey = "item:2",
-            position = 1L,
-            count = 1L,
+            position = 1u,
+            count = 1u,
             body = AskBody.Question(emptyList()),
             choices = emptyList(),
             replyInstead = false,
@@ -1385,21 +1387,21 @@ class ChatModelTest {
         val refusingFrame = chatFrame().copy(
             refused = listOf(
                 RefusedPrompt(
-                    inputId = listOf(42),
-                    reason = Refusal(reason = RefusalReason.HostUnreachable, detail = null),
+                    inputId = ByteKey.of(42),
+                    reason = Refusal(reason = RefusalReason.HOST_UNREACHABLE, detail = null),
                 ),
             ),
         )
         val source = FakeChat(emptyList(), refusingFrame)
         source.initialKeptDraft = draftOf("already typed")
-        source.drafts[listOf(42)] = draftOf("refused prompt")
+        source.drafts[ByteKey.of(42)] = draftOf("refused prompt")
 
         val model = ChatModel(source = source, scope = idle, loadingHintAfterMs = -1L)
 
         assertEquals("refused prompt\nalready typed", model.draft)
         assertEquals(listOf("keep:refused prompt\nalready typed", "discard"), source.draftEvents)
         assertEquals(1, source.keptDrafts.size)
-        assertEquals(listOf(listOf(42)), source.discarded)
+        assertEquals(listOf(ByteKey.of(42)), source.discarded)
     }
 
     @Test
@@ -1539,13 +1541,13 @@ class ChatModelTest {
             val git = Git(
                 baseBranch = "main",
                 branch = "fix",
-                uncommitted = ChangeTotals(files = 1, added = 2, removed = 0),
-                onBranch = ChangeTotals(files = 2, added = 9, removed = 1),
+                uncommitted = ChangeTotals(files = 1u, added = 2u, removed = 0u),
+                onBranch = ChangeTotals(files = 2u, added = 9u, removed = 1u),
             )
             val source = FakeChat(emptyList(), chatFrame().copy(git = git))
             source.files = Changes(
-                totals = ChangeTotals(1, 2, 0),
-                folders = listOf(Folder("", listOf(ChangedFile("a.kt", "a.kt", 2, 0, FileStatus.Modified, false, language = "")))),
+                totals = ChangeTotals(1u, 2u, 0u),
+                folders = listOf(Folder("", listOf(ChangedFile(path = "a.kt", name = "a.kt", added = 2u, removed = 0u, status = FileStatus.MODIFIED, binary = false, language = "")))),
             )
             source.overviewGate = kotlinx.coroutines.CompletableDeferred()
             val model = ChatModel(source = source, scope = this, loadingHintAfterMs = -1L)
@@ -1556,9 +1558,9 @@ class ChatModelTest {
             assertTrue(model.snapshot.overviewChangesLoading)
 
             // Switching comparison cancels the prior in-flight listing job immediately.
-            model.compare(Comparison.OnBranch)
+            model.compare(Comparison.ON_BRANCH)
             assertTrue(firstJob!!.isCancelled)
-            assertEquals(Comparison.OnBranch, model.snapshot.comparison)
+            assertEquals(Comparison.ON_BRANCH, model.snapshot.comparison)
             assertNull(model.snapshot.overviewChangesComparison)
 
             // Simulate failure on OnBranch -> error exposed and listed cleared for retry.
@@ -1576,17 +1578,17 @@ class ChatModelTest {
             runCurrent()
             assertFalse(model.snapshot.overviewChangesLoading)
             assertNull(model.snapshot.overviewChangesError)
-            assertEquals(Comparison.OnBranch, model.snapshot.overviewChangesComparison)
+            assertEquals(Comparison.ON_BRANCH, model.snapshot.overviewChangesComparison)
             assertEquals(source.files, model.currentOverview?.changes)
         }
 
     @Test
     fun blobCacheEvictsLeastRecentlyUsedWithinByteBudget() {
         val source = FakeChat(emptyList(), chatFrame())
-        source.landed[listOf(1)] = ByteArray(6) { 1 }
-        source.landed[listOf(2)] = ByteArray(4) { 2 }
-        source.landed[listOf(3)] = ByteArray(5) { 3 }
-        source.landed[listOf(4)] = ByteArray(12) { 4 }
+        source.landed[ByteKey.of(1)] = ByteArray(6) { 1 }
+        source.landed[ByteKey.of(2)] = ByteArray(4) { 2 }
+        source.landed[ByteKey.of(3)] = ByteArray(5) { 3 }
+        source.landed[ByteKey.of(4)] = ByteArray(12) { 4 }
         val model = ChatModel(
             source = source,
             scope = idle,
@@ -1594,18 +1596,18 @@ class ChatModelTest {
             blobCacheMaxBytes = 10L,
         )
 
-        assertNotNull(model.blob(listOf(1)))
-        assertNotNull(model.blob(listOf(2)))
+        assertNotNull(model.blob(ByteKey.of(1)))
+        assertNotNull(model.blob(ByteKey.of(2)))
         assertEquals(10L, model.blobCacheBytes)
 
         // Touch key 1 so key 2 becomes least recently used.
-        assertNotNull(model.blob(listOf(1)))
+        assertNotNull(model.blob(ByteKey.of(1)))
         // Adding key 3 (5B) evicts key 2 (4B), leaving 1 (6B) + 3 (5B) -> also evicts 1 -> 5B.
-        assertNotNull(model.blob(listOf(3)))
+        assertNotNull(model.blob(ByteKey.of(3)))
         assertTrue(model.blobCacheBytes <= 10L)
 
         // Oversized blob (> budget) is returned without exceeding budget.
-        assertNotNull(model.blob(listOf(4)))
+        assertNotNull(model.blob(ByteKey.of(4)))
         assertTrue(model.blobCacheBytes <= 10L)
     }
 
@@ -1714,16 +1716,16 @@ class ChatModelTest {
             val git = Git(
                 baseBranch = "main",
                 branch = "fix",
-                uncommitted = ChangeTotals(files = 1, added = 2, removed = 0),
-                onBranch = ChangeTotals(files = 2, added = 9, removed = 1),
+                uncommitted = ChangeTotals(files = 1u, added = 2u, removed = 0u),
+                onBranch = ChangeTotals(files = 2u, added = 9u, removed = 1u),
             )
             val uncommittedChanges = Changes(
-                totals = ChangeTotals(1, 2, 0),
-                folders = listOf(Folder("", listOf(ChangedFile("dirty.kt", "dirty.kt", 2, 0, FileStatus.Modified, false, language = "")))),
+                totals = ChangeTotals(1u, 2u, 0u),
+                folders = listOf(Folder("", listOf(ChangedFile(path = "dirty.kt", name = "dirty.kt", added = 2u, removed = 0u, status = FileStatus.MODIFIED, binary = false, language = "")))),
             )
             val onBranchChanges = Changes(
-                totals = ChangeTotals(2, 9, 1),
-                folders = listOf(Folder("", listOf(ChangedFile("branch.kt", "branch.kt", 9, 1, FileStatus.Modified, false, language = "")))),
+                totals = ChangeTotals(2u, 9u, 1u),
+                folders = listOf(Folder("", listOf(ChangedFile(path = "branch.kt", name = "branch.kt", added = 9u, removed = 1u, status = FileStatus.MODIFIED, binary = false, language = "")))),
             )
             val source = FakeChat(emptyList(), chatFrame().copy(git = git))
             source.files = uncommittedChanges
@@ -1734,14 +1736,14 @@ class ChatModelTest {
             assertTrue(model.snapshot.overviewChangesLoading)
 
             // Switch to OnBranch while Uncommitted is in flight.
-            model.compare(Comparison.OnBranch)
+            model.compare(Comparison.ON_BRANCH)
             assertTrue(model.snapshot.overviewChangesLoading)
             assertNull(model.snapshot.overviewChangesComparison)
 
             // Late untagged delta from the cancelled Uncommitted request arrives while OnBranch is loading.
             model.apply(
                 ChatDelta(
-                    chat = 0L,
+                    chat = 0uL,
                     rows = emptyList(),
                     overview = Overview(jobs = emptyList(), failedServers = emptyList(), changes = uncommittedChanges),
                 ),
@@ -1759,7 +1761,7 @@ class ChatModelTest {
 
             model.apply(
                 ChatDelta(
-                    chat = 0L,
+                    chat = 0uL,
                     rows = emptyList(),
                     overview = Overview(jobs = emptyList(), failedServers = emptyList(), changes = uncommittedChanges),
                 ),
@@ -1774,17 +1776,17 @@ class ChatModelTest {
             source.files = onBranchChanges
             model.retryChangedFiles()
             runCurrent()
-            assertEquals(Comparison.OnBranch, model.snapshot.overviewChangesComparison)
+            assertEquals(Comparison.ON_BRANCH, model.snapshot.overviewChangesComparison)
             assertEquals(onBranchChanges, model.currentOverview?.changes)
 
             model.apply(
                 ChatDelta(
-                    chat = 0L,
+                    chat = 0uL,
                     rows = emptyList(),
                     overview = Overview(jobs = emptyList(), failedServers = emptyList(), changes = uncommittedChanges),
                 ),
             )
-            assertEquals(Comparison.OnBranch, model.snapshot.overviewChangesComparison)
+            assertEquals(Comparison.ON_BRANCH, model.snapshot.overviewChangesComparison)
             assertEquals(onBranchChanges, model.currentOverview?.changes)
         }
 
@@ -1801,9 +1803,9 @@ class ChatModelTest {
 
         // A refused prompt ended with trailing file A.
         val fileA = DraftAttachment.File(
-            BlobRef(hash = listOf(1, 2, 3), name = "report.pdf", mime = "application/pdf", size = 128L),
+            BlobRef(hash = ByteKey.of(1, 2, 3), name = "report.pdf", mime = "application/pdf", size = 128uL),
         )
-        source.drafts[listOf(99)] = Draft(
+        source.drafts[ByteKey.of(99)] = Draft(
             parts = listOf(
                 DraftPart.Text("First"),
                 DraftPart.Attachment(fileA),
@@ -1811,13 +1813,13 @@ class ChatModelTest {
         )
         model.apply(
             ChatDelta(
-                chat = 0L,
+                chat = 0uL,
                 rows = emptyList(),
                 frame = chatFrame().copy(
                     refused = listOf(
                         RefusedPrompt(
-                            inputId = listOf(99),
-                            reason = Refusal(reason = RefusalReason.HostUnreachable, detail = null),
+                            inputId = ByteKey.of(99),
+                            reason = Refusal(reason = RefusalReason.HOST_UNREACHABLE, detail = null),
                         ),
                     ),
                 ),
@@ -1856,9 +1858,9 @@ class ChatModelTest {
             defaultToNo = false,
         )
         var t = NativeChatBridge.init(spec, null)
-        t = NativeChatBridge.reduce(spec, t.draft, AskEvent.SetOther(question = 0, text = "  secret  "))
-        t = NativeChatBridge.reduce(spec, t.draft, AskEvent.SetOther(question = 1, text = "   "))
-        t = NativeChatBridge.reduce(spec, t.draft, AskEvent.SkipQuestion(question = 1, advance = sh.amux.values.StepAdvance.Sequential))
+        t = NativeChatBridge.reduce(spec, t.draft, AskEvent.SetOther(question = 0u, text = "  secret  "))
+        t = NativeChatBridge.reduce(spec, t.draft, AskEvent.SetOther(question = 1u, text = "   "))
+        t = NativeChatBridge.reduce(spec, t.draft, AskEvent.SkipQuestion(question = 1u, advance = sh.amux.uiview.StepAdvance.SEQUENTIAL))
         t = NativeChatBridge.reduce(spec, t.draft, AskEvent.SubmitQuestions)
         val submit = t.submit as AskSubmit.Questions
         assertEquals("  secret  ", submit.responses[0].other)
@@ -1889,7 +1891,7 @@ class ChatModelTest {
 
     @Test
     fun theChipFromTheRowSendsTheReviewsDrafts() = runTest {
-        val chip = ReviewChip(comments = 2, moved = false)
+        val chip = ReviewChip(comments = 2u, moved = false)
         val source = FakeChat(listOf(proseRow("a", 1)), chatFrame(reviewChip = chip))
         val model = ChatModel(source = source, scope = this, loadingHintAfterMs = -1L)
         assertEquals(chip, model.reviewChip)
@@ -1920,9 +1922,9 @@ class ChatModelTest {
         // The chip alone sends.
         model.send()!!.join()
         assertEquals(2, source.sentWithReview.size)
-        source.current = source.current.copy(reviewChip = ReviewChip(comments = 3, moved = true))
+        source.current = source.current.copy(reviewChip = ReviewChip(comments = 3u, moved = true))
         source.deliver(model)
-        assertEquals(ReviewChip(comments = 3, moved = true), model.reviewChip)
+        assertEquals(ReviewChip(comments = 3u, moved = true), model.reviewChip)
     }
 
     /** While the agent works the chip is a message, so the round button sends rather than interrupts. */
@@ -1930,7 +1932,7 @@ class ChatModelTest {
     fun theChipAloneIsAMessageWhileTheAgentWorks() {
         val source = FakeChat(
             listOf(proseRow("a", 1)),
-            chatFrame(phase = PhaseView.Working, reviewChip = ReviewChip(comments = 1, moved = true)),
+            chatFrame(phase = PhaseView.Working, reviewChip = ReviewChip(comments = 1u, moved = true)),
         )
         val model = ChatModel(source = source, scope = idle, loadingHintAfterMs = -1L)
         assertFalse(model.snapshot.hasDraft)
@@ -1945,22 +1947,22 @@ class ChatModelTest {
      */
     @Test
     fun aWithdrawnReviewPromptBringsTheChipBack() = runTest {
-        val chip = ReviewChip(comments = 2, moved = false)
+        val chip = ReviewChip(comments = 2u, moved = false)
         val source = FakeChat(listOf(proseRow("a", 1)), chatFrame(phase = PhaseView.Working, reviewChip = chip))
-        source.withReview = Result.success(SendOutcome(inputId = listOf(7), state = InputState.Queued))
+        source.withReview = Result.success(SendOutcome(inputId = ByteKey.of(7), state = InputState.Queued))
         val model = ChatModel(source = source, scope = this, loadingHintAfterMs = -1L)
         model.type("Look at these.")
         model.send()!!.join()
         assertNull("held back while the prompt waits", model.reviewChip)
 
         // The bridge's draft of a queued prompt never carries the review.
-        source.drafts[listOf(7)] = draftOf("Look at these.")
-        val sent = SentReviewRef(reviewId = listOf(1), round = 1, inputId = listOf(7))
+        source.drafts[ByteKey.of(7)] = draftOf("Look at these.")
+        val sent = SentReviewRef(reviewId = ByteKey.of(1), round = 1u, inputId = ByteKey.of(7))
         val queued = QueuedRow(
-            inputId = listOf(7),
+            inputId = ByteKey.of(7),
             text = listOf(
                 Segment.Text("Look at these. "),
-                Segment.Attachment(AttachmentView.SentReview(comments = 2, review = sent, text = "")),
+                Segment.Attachment(AttachmentView.SentReview(comments = 2u, review = sent, text = "")),
             ),
             steered = false,
             canWithdraw = true,
@@ -1968,7 +1970,7 @@ class ChatModelTest {
             fromAgent = null,
         )
         model.withdraw(queued)!!.join()
-        assertEquals(listOf(listOf(7)), source.withdrawn)
+        assertEquals(listOf(ByteKey.of(7)), source.withdrawn)
         assertEquals("Look at these.", model.draft)
         assertEquals("the drafts are the chip's again", chip, model.reviewChip)
 
@@ -1983,18 +1985,18 @@ class ChatModelTest {
      */
     @Test
     fun aReviewPromptRefusedAfterItQueuedBringsTheChipBack() = runTest {
-        val chip = ReviewChip(comments = 2, moved = false)
+        val chip = ReviewChip(comments = 2u, moved = false)
         val source = FakeChat(listOf(proseRow("a", 1)), chatFrame(phase = PhaseView.Working, reviewChip = chip))
-        source.withReview = Result.success(SendOutcome(inputId = listOf(7), state = InputState.Queued))
+        source.withReview = Result.success(SendOutcome(inputId = ByteKey.of(7), state = InputState.Queued))
         val model = ChatModel(source = source, scope = this, loadingHintAfterMs = -1L)
         model.type("Look at these.")
         model.send()!!.join()
         assertNull("held back while the prompt waits", model.reviewChip)
 
-        source.drafts[listOf(7)] = draftOf("Look at these.")
+        source.drafts[ByteKey.of(7)] = draftOf("Look at these.")
         source.current = source.current.copy(
             refused = listOf(
-                RefusedPrompt(inputId = listOf(7), reason = Refusal(reason = RefusalReason.HostUnreachable, detail = null)),
+                RefusedPrompt(inputId = ByteKey.of(7), reason = Refusal(reason = RefusalReason.HOST_UNREACHABLE, detail = null)),
             ),
         )
         source.deliver(model)
@@ -2010,7 +2012,7 @@ class ChatModelTest {
 
     @Test
     fun aSendWithTheReviewThatFailsKeepsTheWordsAndTheChip() = runTest {
-        val chip = ReviewChip(comments = 1, moved = false)
+        val chip = ReviewChip(comments = 1u, moved = false)
         val source = FakeChat(listOf(proseRow("a", 1)), chatFrame(reviewChip = chip))
         source.withReview = Result.failure(RuntimeFailure("the review holds no drafts to send"))
         val model = ChatModel(source = source, scope = this, loadingHintAfterMs = -1L)
@@ -2022,7 +2024,7 @@ class ChatModelTest {
 
         // Not known to have landed: the drafts stay drafts until the agent
         // takes a message carrying them, so the chip shows them again.
-        source.withReview = Result.success(SendOutcome(inputId = listOf(8), state = InputState.Uncertain))
+        source.withReview = Result.success(SendOutcome(inputId = ByteKey.of(8), state = InputState.Uncertain))
         model.send()!!.join()
         assertEquals(chip, model.reviewChip)
     }
@@ -2048,7 +2050,7 @@ class ChatModelTest {
         val source = FakeChat(listOf(proseRow("a", 1)), chatFrame())
         val page = ReviewPage(
             banners = listOf(ReviewBanner.ChangedSince), rows = emptyList(), toFetch = emptyList(),
-            opening = false, empty = ReviewEmpty.Nothing, header = null,
+            opening = false, empty = ReviewEmpty.NOTHING, header = null,
         )
         source.reviewToShow = page
         val model = ChatModel(source = source, scope = this, loadingHintAfterMs = -1L)
@@ -2089,7 +2091,7 @@ class ChatModelTest {
 
     @Test
     fun theChipsCrossDiscardsTheDraftsAtTheHost() = runTest {
-        val source = FakeChat(listOf(proseRow("a", 1)), chatFrame(reviewChip = ReviewChip(comments = 2, moved = false)))
+        val source = FakeChat(listOf(proseRow("a", 1)), chatFrame(reviewChip = ReviewChip(comments = 2u, moved = false)))
         val model = ChatModel(source = source, scope = this, loadingHintAfterMs = -1L)
         model.discardReviewDrafts().join()
         assertEquals(listOf(listOf(ReviewChange.DiscardDrafts)), source.reviewEdits)
@@ -2105,7 +2107,7 @@ class ChatModelTest {
     fun aSentRoundIsRaisedAndReadFromTheHost() = runTest {
         val source = FakeChat(listOf(proseRow("a", 1)), chatFrame())
         val model = ChatModel(source = source, scope = this, loadingHintAfterMs = -1L)
-        val sent = SentReviewRef(reviewId = listOf(1), round = 1, inputId = listOf(7))
+        val sent = SentReviewRef(reviewId = ByteKey.of(1), round = 1u, inputId = ByteKey.of(7))
         model.open(SentRound(sent = sent, text = "Name it."))
         assertEquals(SentRound(sent = sent, text = "Name it."), model.snapshot.roundOpened)
         assertNull("a host that keeps no rounds answers none", model.reviewRound(sent))

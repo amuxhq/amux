@@ -2,45 +2,147 @@ package sh.amux.testsupport
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import sh.amux.values.AnswerView
-import sh.amux.values.InlineRun
-import sh.amux.values.Markdown
-import sh.amux.values.OptionView
-import sh.amux.values.ProseBlock
-import sh.amux.values.ProsePart
-import sh.amux.values.QuestionView
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import sh.amux.uiview.AnswerView
+import sh.amux.uiview.InlineRun
+import sh.amux.uiview.Markdown
+import sh.amux.uiview.OptionView
+import sh.amux.uiview.ProseBlock
+import sh.amux.uiview.ProseItem
+import sh.amux.uiview.ProsePart
+import sh.amux.uiview.QuestionView
+import sh.amux.uiview.TableAlign
 
 /**
  * Prose as the Rust parser reads it, for screens drawn from values alone.
  *
- * A chat row's words come parsed from the bridge, so the storybook and the
- * tests that build rows without it take the parse from
- * `markdown-fixtures.json`, which `cargo run -p ios-tools -- markdown-fixtures`
- * writes from the texts listed in `crates/ios-tools/src/markdown_fixtures.rs`.
- * The iPhone and Mac stories read the same file. A text is found by its
- * source, so a story keeps its words where it uses them.
+ * Reads serde-JSON `markdown-fixtures.json` into UniFFI [Markdown] / [InlineRun]
+ * values via a tiny fixture DTO so UniFFI value types stay free of
+ * `kotlinx.serialization`.
  */
 object MarkdownFixtures {
     @Serializable
-    private data class Label(val source: String, val runs: List<InlineRun>)
+    private data class InlineRunDto(
+        val text: String,
+        val strong: Boolean = false,
+        val emphasis: Boolean = false,
+        val strikethrough: Boolean = false,
+        val code: Boolean = false,
+        val link: String? = null,
+    ) {
+        fun toValue(): InlineRun = InlineRun(
+            text = text,
+            strong = strong,
+            emphasis = emphasis,
+            strikethrough = strikethrough,
+            code = code,
+            link = link,
+        )
+    }
 
     @Serializable
-    private data class File(
-        val finished: List<Markdown>,
-        val streaming: List<Markdown>,
-        val labels: List<Label>,
+    private data class LabelDto(val source: String, val runs: List<InlineRunDto>)
+
+    @Serializable
+    private data class MarkdownDto(val source: String, val blocks: List<JsonElement>)
+
+    @Serializable
+    private data class FileDto(
+        val finished: List<MarkdownDto>,
+        val streaming: List<MarkdownDto>,
+        val labels: List<LabelDto>,
     )
 
-    private val file: File by lazy {
+    private val json = Json { ignoreUnknownKeys = true }
+
+    private fun decodeRun(el: JsonElement): InlineRun =
+        json.decodeFromJsonElement<InlineRunDto>(el).toValue()
+
+    private fun decodeAlign(el: JsonElement): TableAlign = when (el.jsonPrimitive.content) {
+        "Left" -> TableAlign.LEFT
+        "Center" -> TableAlign.CENTER
+        "Right" -> TableAlign.RIGHT
+        else -> TableAlign.NONE
+    }
+
+    private fun decodeItem(el: JsonElement): ProseItem {
+        val obj = el.jsonObject
+        val task = obj["task"]?.let { if (it is JsonPrimitive && it.contentOrNull != null) it.boolean else null }
+        val blocks = obj["blocks"]?.jsonArray?.map(::decodeBlock).orEmpty()
+        return ProseItem(task = task, blocks = blocks)
+    }
+
+    private fun decodeBlock(el: JsonElement): ProseBlock {
+        if (el is JsonPrimitive && el.content == "Rule") {
+            return ProseBlock.Rule
+        }
+        val obj = el.jsonObject
+        obj["Heading"]?.jsonObject?.let { p ->
+            return ProseBlock.Heading(
+                level = p.getValue("level").jsonPrimitive.long.toUInt(),
+                text = p.getValue("text").jsonArray.map(::decodeRun),
+            )
+        }
+        obj["Paragraph"]?.jsonObject?.let { p ->
+            return ProseBlock.Paragraph(
+                text = p.getValue("text").jsonArray.map(::decodeRun),
+            )
+        }
+        obj["List"]?.jsonObject?.let { p ->
+            return ProseBlock.List(
+                ordered = p.getValue("ordered").jsonPrimitive.boolean,
+                start = p.getValue("start").jsonPrimitive.long.toULong(),
+                depth = p.getValue("depth").jsonPrimitive.long.toUInt(),
+                items = p.getValue("items").jsonArray.map(::decodeItem),
+            )
+        }
+        obj["Quote"]?.jsonObject?.let { p ->
+            return ProseBlock.Quote(
+                blocks = p.getValue("blocks").jsonArray.map(::decodeBlock),
+            )
+        }
+        obj["Table"]?.jsonObject?.let { p ->
+            return ProseBlock.Table(
+                alignments = p.getValue("alignments").jsonArray.map(::decodeAlign),
+                header = p.getValue("header").jsonArray.map { cell -> cell.jsonArray.map(::decodeRun) },
+                rows = p.getValue("rows").jsonArray.map { row ->
+                    row.jsonArray.map { cell -> cell.jsonArray.map(::decodeRun) }
+                },
+            )
+        }
+        obj["Code"]?.jsonObject?.let { p ->
+            return ProseBlock.Code(
+                language = p.getValue("language").jsonPrimitive.content,
+                code = p.getValue("code").jsonPrimitive.content,
+                closed = p.getValue("closed").jsonPrimitive.boolean,
+            )
+        }
+        error("unknown ProseBlock fixture: $el")
+    }
+
+    private fun MarkdownDto.toValue(): Markdown =
+        Markdown(source = source, blocks = blocks.map(::decodeBlock))
+
+    private val file: FileDto by lazy {
         val stream = MarkdownFixtures::class.java.getResourceAsStream("/markdown-fixtures.json")
             ?: error("markdown-fixtures.json is missing from the test-support resources")
         val text = stream.use { it.readBytes().decodeToString() }
-        Json { ignoreUnknownKeys = true }.decodeFromString(File.serializer(), text)
+        json.decodeFromString(FileDto.serializer(), text)
     }
 
-    private val finished by lazy { file.finished.associateBy { it.source } }
-    private val streaming by lazy { file.streaming.associateBy { it.source } }
-    private val labels by lazy { file.labels.associate { it.source to it.runs } }
+    private val finished by lazy { file.finished.associate { it.source to it.toValue() } }
+    private val streaming by lazy { file.streaming.associate { it.source to it.toValue() } }
+    private val labels by lazy { file.labels.associate { it.source to it.runs.map(InlineRunDto::toValue) } }
 
     /** [source] parsed; [streaming] for text still being written. A text not listed fails, naming the list. */
     fun parsed(source: String, streaming: Boolean = false): Markdown =
@@ -83,7 +185,7 @@ fun plainMarkdown(words: String): Markdown =
 
 /** [text] in no style. */
 fun words(text: String): InlineRun =
-    InlineRun(text = text, strong = false, emphasis = false, strikethrough = false, code = false)
+    InlineRun(text = text, strong = false, emphasis = false, strikethrough = false, code = false, link = null)
 
 /** A question as a story writes it, its words read from the fixtures. */
 fun QuestionView(
@@ -125,8 +227,8 @@ fun AnswerView(
 ): AnswerView = AnswerView(
     picked = picked,
     pickedRuns = picked.map(MarkdownFixtures::runs),
-    hidden = hidden,
-    skipped = skipped,
-    note = note,
     other = other,
+    hidden = hidden,
+    note = note,
+    skipped = skipped,
 )

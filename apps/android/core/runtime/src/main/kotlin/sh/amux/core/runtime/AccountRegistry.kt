@@ -20,8 +20,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
-import sh.amux.values.AccountBinding
-import sh.amux.values.ProfileView
+import kotlinx.serialization.json.Json
+import sh.amux.appvalues.AccountBinding
+import sh.amux.appvalues.ProfileView
 import sh.amux.words.AccountWords
 
 /** One signed-in or signed-out account listed on this phone. */
@@ -133,7 +134,7 @@ class AccountRegistry(
     init {
         val loaded = file?.takeIf { it.isFile }?.let { path ->
             try {
-                AmuxJson.json.decodeFromString<Remembered>(path.readText(StandardCharsets.UTF_8))
+                accountsJson.decodeFromString<Remembered>(path.readText(StandardCharsets.UTF_8))
             } catch (_: IOException) {
                 null
             } catch (_: SerializationException) {
@@ -166,7 +167,7 @@ class AccountRegistry(
                         displayName = view.account.name.ifEmpty { null },
                         pictureUrl = view.account.picture.ifEmpty { null },
                     ),
-                    signedIn = view.account.binding != AccountBinding.SignedOut,
+                    signedIn = view.account.binding != AccountBinding.SIGNED_OUT,
                     entitlement = cached.entitlement,
                     hosts = cached.hosts,
                     attention = cached.attention,
@@ -302,7 +303,7 @@ class AccountRegistry(
         val keyed = seen.entries
             .map { (account, value) -> Keyed(account, value) }
             .sortedBy { it.account.value }
-        val json = AmuxJson.json.encodeToString(
+        val json = accountsJson.encodeToString(
             Remembered(selected = _state.value.selected, seen = keyed),
         )
         pendingWrite?.cancel()
@@ -335,5 +336,10 @@ class AccountRegistry(
     companion object {
         /** How long changes must pause before the remembered accounts are written. */
         const val PERSIST_DELAY_MS: Long = 500L
+
+        private val accountsJson = Json {
+            ignoreUnknownKeys = true
+            encodeDefaults = false
+        }
     }
 }

@@ -137,7 +137,7 @@ impl<T: Serialize + DeserializeOwned> Ring<T> {
             segment_bytes: (ring_bytes / KEEP as u64).max(1),
             offset,
             segment: (offset, segment),
-            buf: Vec::with_capacity(BUFFER_BYTES),
+            buf: Vec::new(),
             inputs: PhantomData,
         };
         ring.prune()?;

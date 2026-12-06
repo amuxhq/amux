@@ -45,7 +45,7 @@ public struct ChatOverview: View {
                 changes(overview?.changes)
                 if let overview, !overview.failedServers.isEmpty { servers(overview.failedServers) }
                 if let usage = overview?.usageNearLimit { self.usage(usage) }
-                if let context = model.frame?.context, let left = ChatWords.contextLeft(context) {
+                if let context = model.context, let left = ChatWords.contextLeft(context) {
                     self.context(left, context)
                 }
             }

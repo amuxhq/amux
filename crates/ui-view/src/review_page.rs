@@ -12,8 +12,6 @@
 use std::collections::{BTreeMap, HashSet};
 use std::ops::Range;
 
-#[cfg(feature = "schema")]
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use wire::experimental::{
     REVIEW_ROW, ReviewDefinition, ReviewDefinitionKind, ReviewFileDiff, ReviewHunk, ReviewLine,
@@ -38,8 +36,7 @@ pub const MOST_CONTEXT: u32 = 2_000;
 pub const HUNK_CONTEXT: u32 = 3;
 
 /// Which comparison the page shows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, uniffi::Enum)]
 pub enum ReviewView {
     /// Everything on the branch: from the base commit to the snapshot.
     All,
@@ -52,7 +49,6 @@ pub enum ReviewView {
 /// back each time the page is composed. Everything else comes from the
 /// agent's host.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub struct ReviewPageState {
     /// The view switched to; none for the one a look opens on: since your
     /// last review once a round has been sent, all changes before.
@@ -98,7 +94,6 @@ impl ReviewPageState {
 /// Something the client learned about the review that its summary does not
 /// carry: from the agent's row, or from a call that failed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub enum ReviewNotice {
     /// The working tree changed after the summary was read: the agent's
     /// row says so, or a newer summary was held back so the page does not
@@ -122,16 +117,17 @@ pub enum ReviewNotice {
 }
 
 /// The review page, in reading order.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct ReviewPage {
     /// None until the review has opened, and where there is none.
+    #[uniffi(default = None)]
     pub header: Option<ReviewHeader>,
     /// Said above the files, in order.
     pub banners: Vec<ReviewBanner>,
     pub rows: Vec<ReviewRow>,
     /// Set when the view shown has nothing to review. Since your last
     /// review can be empty of changes and still list earlier comments.
+    #[uniffi(default = None)]
     pub empty: Option<ReviewEmpty>,
     /// The files whose bodies the page still needs for its view, in page
     /// order: shown open and not yet fetched. A client asks for them in
@@ -143,8 +139,7 @@ pub struct ReviewPage {
 }
 
 /// What the page is of, and what can be done to it as a whole.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct ReviewHeader {
     /// The branch the change is counted against; empty when none was found
     /// and the change is the uncommitted work alone.
@@ -182,8 +177,7 @@ pub struct ReviewHeader {
 }
 
 /// One of the views, as the switch between them shows it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct ReviewViewTab {
     pub view: ReviewView,
     /// The changed files it lists.
@@ -191,8 +185,7 @@ pub struct ReviewViewTab {
 }
 
 /// Something said above the files.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum ReviewBanner {
     /// Drafts hold the page on the snapshot they were written on, and the
     /// tree has changed since: refreshing moves them onto a new snapshot.
@@ -219,8 +212,7 @@ pub enum ReviewBanner {
 }
 
 /// Why the view shown has nothing in it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum ReviewEmpty {
     /// Nothing is left to review: no change and no comment.
     Nothing,
@@ -230,15 +222,13 @@ pub enum ReviewEmpty {
 }
 
 /// One row of the page, with a key that names it across compositions.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct ReviewRow {
     pub key: String,
     pub of: ReviewRowOf,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum ReviewRowOf {
     /// A file's head; its rows follow until the next head.
     File(ReviewFileHead),
@@ -259,20 +249,19 @@ pub enum ReviewRowOf {
     },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum ReviewNoLines {
     Binary,
     /// Over the size the host shows without asking.
     TooLarge,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct ReviewFileHead {
     /// From the repository's top.
     pub path: String,
     /// Where a renamed file was before.
+    #[uniffi(default = None)]
     pub old_path: Option<String>,
     pub status: FileStatus,
     /// Its lines added and removed in the view shown.
@@ -298,8 +287,7 @@ pub struct ReviewFileHead {
 }
 
 /// What a reader may want to pass over; a flagged file starts folded.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum ReviewFileFlag {
     Generated,
     Lockfile,
@@ -308,8 +296,7 @@ pub enum ReviewFileFlag {
 }
 
 /// One definition of a file's outline.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct ReviewOutlineEntry {
     pub kind: DefinitionKind,
     /// "impl Display for Store", "fn open".
@@ -325,12 +312,12 @@ pub struct ReviewOutlineEntry {
     pub compared: bool,
     /// The row of the first hunk whose changes it encloses, for jumping to
     /// it; none for one only a hunk's context reaches.
+    #[uniffi(default = None)]
     pub row: Option<u32>,
 }
 
 /// What a definition is, across languages, for a client to mark it by.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum DefinitionKind {
     Module,
     /// A class, and its relatives: Swift's actor, Java's record.
@@ -354,8 +341,7 @@ pub enum DefinitionKind {
     Other,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct ReviewHunkHead {
     pub path: String,
     /// The commit its removed lines belong to.
@@ -368,14 +354,15 @@ pub struct ReviewHunkHead {
 }
 
 /// One line of code.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct ReviewCodeLine {
     pub path: String,
     pub kind: LineKind,
     /// Its number in the compared commit, for a removed or context line.
+    #[uniffi(default = None)]
     pub old_line: Option<u32>,
     /// Its number in the snapshot, for an added or context line.
+    #[uniffi(default = None)]
     pub new_line: Option<u32>,
     /// Without its line ending.
     pub text: String,
@@ -389,8 +376,7 @@ pub struct ReviewCodeLine {
     pub extra: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct ReviewRun {
     pub text: String,
     pub kind: TokenKind,
@@ -398,20 +384,22 @@ pub struct ReviewRun {
 }
 
 /// Lines of the snapshot between what is shown, folded away.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct ReviewGap {
     pub path: String,
     /// How many lines it holds; none after the file's last hunk, where the
     /// file's length is not known until the lines are asked for.
+    #[uniffi(default = None)]
     pub hidden: Option<u32>,
     /// Loads lines upward from the code below it: up to the start of that
     /// code's definition when it starts in the gap, else a step; or the
     /// whole gap when it is short. None after the last hunk.
+    #[uniffi(default = None)]
     pub up: Option<ReviewContextAsk>,
     /// Loads lines downward from the code above it: to the end of that
     /// code's definition when it ends in the gap, else a step. None at the
     /// top of the file and for a gap loaded whole by `up`.
+    #[uniffi(default = None)]
     pub down: Option<ReviewContextAsk>,
     /// An ask in it is waiting for its answer.
     pub loading: bool,
@@ -419,8 +407,7 @@ pub struct ReviewGap {
 
 /// Lines to read for more context: a client asks the review for them and
 /// keeps the ask in [`ReviewPageState::asked`].
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, uniffi::Record)]
 pub struct ReviewContextAsk {
     pub path: String,
     /// The commit to read: the snapshot.
@@ -430,14 +417,14 @@ pub struct ReviewContextAsk {
     pub end: u32,
     /// The label of the definition whose edge it reaches; none for a step
     /// or a whole gap.
+    #[uniffi(default = None)]
     pub definition: Option<String>,
 }
 
 /// A comment, where the page places it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct ReviewCommentRow {
-    pub id: Vec<u8>,
+    pub id: wire::ByteKey,
     /// The file it is on in the snapshot.
     pub path: String,
     pub text: String,
@@ -457,8 +444,7 @@ pub struct ReviewCommentRow {
     pub folded: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum ReviewCommentState {
     Draft,
     /// Sent in the round numbered, from 1.
@@ -467,8 +453,7 @@ pub enum ReviewCommentState {
     },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum ReviewCommentAt {
     /// On these lines: the snapshot's numbers, or the compared commit's for
     /// a comment on removed lines.
@@ -481,8 +466,7 @@ pub enum ReviewCommentAt {
 
 /// Where a new comment goes: the commit holding its lines, the file and
 /// the lines, both ends included; zero to zero for the whole file.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct ReviewAnchor {
     pub commit: String,
     pub path: String,
@@ -506,8 +490,7 @@ impl ReviewAnchor {
 
 /// The review chip an agent's composer shows while its review holds
 /// drafts: "Review · 3 comments".
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct ReviewChip {
     /// Drafts it would send.
     pub comments: u32,
@@ -1361,7 +1344,7 @@ impl<'a> Place<'a> {
         row(
             format!("c/{}", hex(&comment.id)),
             ReviewRowOf::Comment(ReviewCommentRow {
-                id: comment.id.clone(),
+                id: wire::ByteKey(comment.id.clone()),
                 path: path.to_owned(),
                 text: comment.text.clone(),
                 state: match comment.round {

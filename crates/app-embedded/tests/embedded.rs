@@ -44,7 +44,7 @@ fn worker() -> AgentDecl {
 
 fn config(dir: &std::path::Path) -> StartConfig {
     StartConfig {
-        data_dir: dir.join("data"),
+        data_dir: dir.join("data").to_string_lossy().into_owned(),
         device_name: "phone".into(),
         log_path: None,
         discovery_scope: String::new(),
@@ -213,7 +213,7 @@ async fn a_phone_locked_out_of_pairing_says_so_in_words() {
     let desk = net.host("desk").unwrap();
     let (pin, addrs) = pairing_pin(&net).await;
     let request = |pin: String| PairRequest::Pin {
-        host_id: desk.host_id.as_bytes().to_vec(),
+        host_id: desk.host_id.as_bytes().into(),
         pin,
         addrs: addrs.clone(),
     };
@@ -258,7 +258,7 @@ async fn a_phone_that_cannot_reach_the_machine_says_so_not_that_the_code_was_wro
         .begin_pair(
             phone,
             &PairRequest::Pin {
-                host_id: vec![7; 16],
+                host_id: vec![7; 16].into(),
                 pin: "123456".to_owned(),
                 addrs: vec![silent],
             },
@@ -309,7 +309,7 @@ async fn a_phone_pairs_by_pin_and_reads_the_desks_agents_from_its_own_rows() {
         &embedded,
         phone,
         &PairRequest::Pin {
-            host_id: desk.host_id.as_bytes().to_vec(),
+            host_id: desk.host_id.as_bytes().into(),
             pin: "000000".into(),
             addrs: addrs.clone(),
         },
@@ -323,7 +323,7 @@ async fn a_phone_pairs_by_pin_and_reads_the_desks_agents_from_its_own_rows() {
         &embedded,
         phone,
         &PairRequest::Pin {
-            host_id: desk.host_id.as_bytes().to_vec(),
+            host_id: desk.host_id.as_bytes().into(),
             pin: pin.clone(),
             addrs: addrs.clone(),
         },
@@ -436,7 +436,7 @@ async fn a_phone_pairs_by_pin_and_reads_the_desks_agents_from_its_own_rows() {
 /// The desk as the phone's browser resolves it.
 fn found(desk: node::HostId, addrs: Vec<String>) -> app_runtime::values::Found {
     app_runtime::values::Found {
-        host_id: desk.as_bytes().to_vec(),
+        host_id: desk.as_bytes().into(),
         name: "desk".into(),
         addrs,
         scope: String::new(),
@@ -481,7 +481,7 @@ async fn a_phone_links_to_its_desk_again_once_its_browser_finds_the_desk_back() 
         &embedded,
         phone,
         &PairRequest::Pin {
-            host_id: desk.as_bytes().to_vec(),
+            host_id: desk.as_bytes().into(),
             pin,
             addrs,
         },
@@ -575,7 +575,7 @@ async fn a_phone_keeps_the_workspace_a_desks_row_says() {
         &embedded,
         phone,
         &PairRequest::Pin {
-            host_id: desk.host_id.as_bytes().to_vec(),
+            host_id: desk.host_id.as_bytes().into(),
             pin,
             addrs,
         },
@@ -870,7 +870,7 @@ async fn a_phone_signed_in_to_the_account_reaches_its_hosts_over_the_relay() {
         &embedded,
         phone,
         &PairRequest::Pin {
-            host_id: desk.host_id.as_bytes().to_vec(),
+            host_id: desk.host_id.as_bytes().into(),
             pin,
             addrs: Vec::new(),
         },
@@ -1023,7 +1023,7 @@ async fn a_phone_relaunched_after_a_suspend_shows_the_fleet_and_chat_it_left() {
         &embedded,
         phone,
         &PairRequest::Pin {
-            host_id: desk.host_id.as_bytes().to_vec(),
+            host_id: desk.host_id.as_bytes().into(),
             pin,
             addrs,
         },
@@ -1149,7 +1149,7 @@ async fn a_phone_paired_with_a_signed_in_desk_takes_its_offered_account() {
         &embedded,
         phone,
         &PairRequest::Pin {
-            host_id: desk.as_bytes().to_vec(),
+            host_id: desk.as_bytes().into(),
             pin,
             addrs,
         },
@@ -1183,7 +1183,7 @@ async fn a_phone_paired_with_a_signed_in_desk_takes_its_offered_account() {
 
     let profile = admin
         .answer_sign_in_offer(wire::AnswerSignInOfferRequest {
-            host_id: offer.host_id,
+            host_id: offer.host_id.into_vec(),
             accept: true,
         })
         .await

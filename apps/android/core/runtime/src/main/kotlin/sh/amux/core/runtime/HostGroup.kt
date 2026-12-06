@@ -1,24 +1,24 @@
 package sh.amux.core.runtime
 
-import sh.amux.values.AgentKey
-import sh.amux.values.Filing
-import sh.amux.values.FleetRow
-import sh.amux.values.HostView
-import sh.amux.values.PairedPeer
-import sh.amux.values.Platform
-import sh.amux.values.Reach
+import sh.amux.uistate.AgentKey
+import sh.amux.wire.Filing
+import sh.amux.uiview.FleetRow
+import sh.amux.appvalues.HostView
+import sh.amux.appvalues.PairedPeer
+import sh.amux.wire.Platform
+import sh.amux.uiview.Reach
 
 val Reach.online: Boolean
     get() = this is Reach.Online
 
 val Platform.displayName: String?
     get() = when (this) {
-        Platform.Macos -> "macOS"
-        Platform.Linux -> "Linux"
-        Platform.Windows -> "Windows"
-        Platform.Ios -> "iOS"
-        Platform.Android -> "Android"
-        Platform.Unspecified -> null
+        Platform.MACOS -> "macOS"
+        Platform.LINUX -> "Linux"
+        Platform.WINDOWS -> "Windows"
+        Platform.IOS -> "iOS"
+        Platform.ANDROID -> "Android"
+        Platform.UNSPECIFIED -> null
     }
 
 val HostView.id: HostId?
@@ -45,7 +45,7 @@ val FleetRow.hostId: HostId?
     get() = card.agent.hostId
 
 val FleetRow.closed: Boolean
-    get() = card.filing == Filing.Closed
+    get() = card.filing == Filing.CLOSED
 
 val FleetRow.lastActivityMs: Long
     get() = card.phaseSinceMs

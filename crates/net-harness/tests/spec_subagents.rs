@@ -776,7 +776,7 @@ async fn four_parallel_subagents(kind: FakeKind) {
     let rows_opening = opened_calls(&mut desk, &desk_lead).await;
     let opened: Vec<Vec<u8>> = rows_opening
         .iter()
-        .map(|row| row.opens.clone().unwrap())
+        .map(|row| row.opens.clone().unwrap().into_vec())
         .collect();
     assert_eq!(
         opened, ids,
@@ -813,7 +813,7 @@ async fn four_parallel_subagents(kind: FakeKind) {
             .agents()
             .agents
             .into_iter()
-            .find(|agent| Some(&agent.agent.agent) == row.opens.as_ref())
+            .find(|agent| row.opens.as_deref() == Some(agent.agent.agent.as_slice()))
             .expect("the fleet holds the agent the row opens");
         // The laptop's client reads the subagent through the laptop's
         // replica, which follows the desk on a stream of its own: the
@@ -823,7 +823,7 @@ async fn four_parallel_subagents(kind: FakeKind) {
         // first, and the chat then shows what the laptop holds.
         let listed = [&alpha, &bravo, &charlie, &delta]
             .into_iter()
-            .find(|sub| Some(&sub.agent_id) == row.opens.as_ref())
+            .find(|sub| row.opens.as_deref() == Some(sub.agent_id.as_slice()))
             .expect("the row opens one of the four");
         net.current_listed("laptop", listed).await.unwrap();
         let chat = laptop.open(&opened.agent).await;
@@ -881,7 +881,7 @@ async fn four_parallel_subagents(kind: FakeKind) {
                 .agents()
                 .agents
                 .into_iter()
-                .find(|agent| Some(&agent.agent.agent) == alpha_row.opens.as_ref())
+                .find(|agent| alpha_row.opens.as_deref() == Some(agent.agent.agent.as_slice()))
                 .ok_or_else(|| "not yet".to_owned())
         })
         .await;

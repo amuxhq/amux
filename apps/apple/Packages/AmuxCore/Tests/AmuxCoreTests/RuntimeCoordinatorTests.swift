@@ -97,14 +97,13 @@ final class RuntimeCoordinatorTests: XCTestCase {
         guard let runtime = await coordinator.started(), let profile = coordinator.profile else {
             return XCTFail("the runtime did not start")
         }
-        guard case .failure = await runtime.act(.accessToken(profile: profile.id), as: Bearer.self) else {
+        guard case .failure = await runtime.accessToken(profile: profile.id) else {
             return XCTFail("a bearer was lent for no account")
         }
-        runtime.request(.discovered([Found(
+        runtime.discovered([Found(
             hostId: HostId(UUID()).bytes, name: "elsewhere", addrs: ["127.0.0.1:9"],
-            scope: "another-scope", pairingOpen: false)]))
-        guard case .success(let trusting) = await runtime.act(
-                  .trustingProfiles(hostId: HostId(UUID()).bytes), as: [String].self),
+            scope: "another-scope", pairingOpen: false)])
+        guard case .success(let trusting) = await runtime.trustingProfiles(hostId: HostId(UUID()).bytes),
               trusting.isEmpty else {
             return XCTFail("a profile trusts a machine nobody paired")
         }
@@ -163,10 +162,10 @@ final class RuntimeCoordinatorTests: XCTestCase {
             coordinator.stop()
             throw Refused("the runtime did not start")
         }
-        guard case .success(let desk) = await runtime.act(.createProfile, as: ProfileView.self),
-              case .success(let link) = await runtime.act(.offerPairing(profile: desk.id), as: String.self),
-              case .success(let pending) = await phone.act(.beginPair(.link(link)), as: PendingPair.self),
-              case .success = await phone.act(.confirmPair(token: pending.token), as: Nothing.self),
+        guard case .success(let desk) = await runtime.createProfile(),
+              case .success(let link) = await runtime.offerPairing(profile: desk.id),
+              case .success(let pending) = await phone.beginPair(.link(link)),
+              case .success = await phone.confirmPair(token: pending.token),
               let host = HostId(bytes: pending.hostId) else {
             coordinator.stop()
             throw Refused("the desk did not pair")
@@ -201,8 +200,7 @@ final class RuntimeCoordinatorTests: XCTestCase {
             coordinator.fedLifecycles?.contains(.suspending) ?? true,
             "a push that ended in front of somebody suspended the runtime")
         XCTAssertTrue(online(coordinator, host), "the desk's link closed")
-        guard case .success = await phone.act(
-            .directories(hostId: host.bytes, query: "", limit: 1), as: Directories.self)
+        guard case .success = await phone.directories(hostId: host.bytes, query: "", limit: 1)
         else {
             return XCTFail("a call to the desk did not reach it")
         }
@@ -226,11 +224,10 @@ final class RuntimeCoordinatorTests: XCTestCase {
         // the phone dials the desk again, so the call itself is what says
         // the link is back; one made while it is down is refused at once.
         let deadline = Date().addingTimeInterval(30)
-        let listing = ProfileAct.directories(hostId: host.bytes, query: "", limit: 1)
-        var answered = await phone.act(listing, as: Directories.self)
+        var answered = await phone.directories(hostId: host.bytes, query: "", limit: 1)
         while case .failure = answered, Date() < deadline {
             try? await Task.sleep(for: .milliseconds(100))
-            answered = await phone.act(listing, as: Directories.self)
+            answered = await phone.directories(hostId: host.bytes, query: "", limit: 1)
         }
         guard case .success = answered else {
             return XCTFail("a call to the desk never reached it: \(answered)")
@@ -259,8 +256,7 @@ final class RuntimeCoordinatorTests: XCTestCase {
         await eventually("ada's stores fed") { stores.hosts.local != nil }
         await eventually("ada's account read") { stores.hosts.account?.binding == .signedIn }
         XCTAssertEqual(stores.hosts.account?.email, "ada@example.com")
-        guard case .success(let bearer) = await runtime.act(
-            .accessToken(profile: before ?? ""), as: Bearer.self)
+        guard case .success(let bearer) = await runtime.accessToken(profile: before ?? "")
         else {
             return XCTFail("ada's profile lends no bearer")
         }
@@ -411,20 +407,19 @@ final class RuntimeCoordinatorTests: XCTestCase {
     private func desk(
         _ coordinator: RuntimeCoordinator, _ runtime: Runtime, trustedBy profiles: [String]
     ) async throws -> HostId {
-        guard case .success(let desk) = await runtime.act(.createProfile, as: ProfileView.self) else {
+        guard case .success(let desk) = await runtime.createProfile() else {
             throw Refused("no desk profile")
         }
         var host: HostId?
         for profile in profiles {
-            guard case .success(let link) = await runtime.act(
-                .offerPairing(profile: desk.id), as: String.self)
+            guard case .success(let link) = await runtime.offerPairing(profile: desk.id)
             else {
                 throw Refused("no pairing link offered")
             }
             let fleet = try runtime.open(profile) { _ in }
             defer { fleet.close() }
-            guard case .success(let pending) = await fleet.act(.beginPair(.link(link)), as: PendingPair.self),
-                  case .success = await fleet.act(.confirmPair(token: pending.token), as: Nothing.self) else {
+            guard case .success(let pending) = await fleet.beginPair(.link(link)),
+                  case .success = await fleet.confirmPair(token: pending.token) else {
                 throw Refused("\(profile) did not pair")
             }
             host = HostId(bytes: pending.hostId)
@@ -479,8 +474,7 @@ final class RuntimeCoordinatorTests: XCTestCase {
         let (coordinator, registry, runtime, ada, bob) = try await twoAccounts(service)
         defer { coordinator.stop() }
         let host = try await desk(coordinator, runtime, trustedBy: [ada, bob])
-        guard case .success(let trusting) = await runtime.act(
-            .trustingProfiles(hostId: host.bytes), as: [String].self)
+        guard case .success(let trusting) = await runtime.trustingProfiles(hostId: host.bytes)
         else {
             return XCTFail("the runtime did not answer")
         }
@@ -566,16 +560,14 @@ final class RuntimeCoordinatorTests: XCTestCase {
         // First attempt: receives the device code, then cancels cleanly.
         var firstCode: SignInCodeView?
         let cancelledTask = Task {
-            await runtime.act(
-                .signIn(cloudUrl: service.url.absoluteString, profile: profileId), as: ProfileView.self
-            ) { code in
+            await runtime.signIn(profile: profileId, cloudUrl: service.url.absoluteString) { code in
                 firstCode = code
             }
         }
         await eventually("first device code") { firstCode != nil }
         XCTAssertEqual(firstCode?.userCode, "BCDF-GHJK")
         XCTAssertTrue(firstCode?.verificationUriComplete.contains("userCode=BCDF-GHJK") ?? false)
-        runtime.request(.cancelSignIn)
+        runtime.cancelSignIn()
         let cancelledResult = await cancelledTask.value
         guard case .failure(let cancelledError) = cancelledResult else {
             return XCTFail("expected cancelled failure, got \(cancelledResult)")
@@ -585,9 +577,7 @@ final class RuntimeCoordinatorTests: XCTestCase {
         // Second attempt: approves in the fake cloud, signs the profile in.
         var secondCode: SignInCodeView?
         let approvedTask = Task {
-            await runtime.act(
-                .signIn(cloudUrl: service.url.absoluteString, profile: profileId), as: ProfileView.self
-            ) { code in
+            await runtime.signIn(profile: profileId, cloudUrl: service.url.absoluteString) { code in
                 secondCode = code
             }
         }
@@ -605,7 +595,7 @@ final class RuntimeCoordinatorTests: XCTestCase {
 
 /// Whether every listed agent of a profile keeps a source open now.
 private func listsSources(_ runtime: Runtime, _ profile: String) -> Bool {
-    runtime.request(.sourcePolicyListed(profile: profile), as: Bool.self).answer ?? false
+    runtime.sourcePolicyListed(profile: profile)
 }
 
 private struct Refused: Error, CustomStringConvertible {

@@ -1,88 +1,90 @@
 package sh.amux.words
 
+import sh.amux.wire.ByteKey
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import sh.amux.values.ActivityKind
-import sh.amux.values.AgentKey
-import sh.amux.values.AgentNameProblem
-import sh.amux.values.AnswerView
-import sh.amux.values.AskBody
-import sh.amux.values.AskCard
-import sh.amux.values.AttachmentView
-import sh.amux.values.Attention
-import sh.amux.values.BlobRef
-import sh.amux.values.BoundaryKind
-import sh.amux.values.CallPhase
-import sh.amux.values.CardState
-import sh.amux.values.Changeability
-import sh.amux.values.Choice
-import sh.amux.values.ChoiceOutcome
-import sh.amux.values.CommandView
-import sh.amux.values.Composer
-import sh.amux.values.ContextView
-import sh.amux.values.ControlsSummary
-import sh.amux.values.Decision
-import sh.amux.values.DecisionView
-import sh.amux.values.ExitCause
-import sh.amux.values.ExploreVerb
-import sh.amux.values.FieldProblem
-import sh.amux.values.FileChangeView
-import sh.amux.values.FileRow
-import sh.amux.values.Filing
-import sh.amux.values.FleetCard
-import sh.amux.values.GroupState
-import sh.amux.values.JobRow
-import sh.amux.values.JobStop
-import sh.amux.values.Kind
-import sh.amux.values.LineKind
-import sh.amux.values.ModeChoice
-import sh.amux.values.Offline
-import sh.amux.values.OpenedAgent
-import sh.amux.values.PermissionChoice
-import sh.amux.values.PermissionGrant
-import sh.amux.values.PhaseView
-import sh.amux.values.Placement
-import sh.amux.values.QueuedRow
-import sh.amux.values.Reach
-import sh.amux.values.Resolution
-import sh.amux.values.ReviewBanner
-import sh.amux.values.ReviewChip
-import sh.amux.values.ReviewContextAsk
-import sh.amux.values.ReviewGap
-import sh.amux.values.ReviewHeader
-import sh.amux.values.ReviewOutcome
-import sh.amux.values.ReviewView
-import sh.amux.values.ReviewStatus
-import sh.amux.values.RouteKind
-import sh.amux.values.Row
-import sh.amux.values.RowKind
-import sh.amux.values.RowState
-import sh.amux.values.Run
-import sh.amux.values.RunCounts
-import sh.amux.values.TurnEnding
-import sh.amux.values.TurnLine
-import sh.amux.values.Scope
-import sh.amux.values.Markdown
-import sh.amux.values.ProsePart
-import sh.amux.values.Segment
-import sh.amux.values.SentReviewRef
-import sh.amux.values.ServerView
-import sh.amux.values.SettingsView
-import sh.amux.values.SignInState
-import sh.amux.values.SignInView
-import sh.amux.values.TaskLine
-import sh.amux.values.TaskMark
-import sh.amux.values.TasksView
-import sh.amux.values.Underway
-import sh.amux.values.UsageLabel
-import sh.amux.values.UsageState
-import sh.amux.values.UsageView
-import sh.amux.values.UsageWindowView
-import sh.amux.values.Waiting
-import sh.amux.values.BackgroundKind
+import sh.amux.uistate.ActivityKind
+import sh.amux.uistate.AgentKey
+import sh.amux.wire.AgentNameProblem
+import sh.amux.uiview.AnswerView
+import sh.amux.uiview.AskBody
+import sh.amux.uiview.AskCard
+import sh.amux.uiview.AttachmentView
+import sh.amux.uistate.Attention
+import sh.amux.wire.BlobRef
+import sh.amux.wire.BoundaryKind
+import sh.amux.uiview.CallPhase
+import sh.amux.uiview.CardState
+import sh.amux.uiview.Changeability
+import sh.amux.uiview.Choice
+import sh.amux.uiview.ChoiceOutcome
+import sh.amux.uiview.CommandView
+import sh.amux.uistate.Composer
+import sh.amux.uiview.ContextView
+import sh.amux.uiview.ControlsSummary
+import sh.amux.uiview.Decision
+import sh.amux.uiview.DecisionView
+import sh.amux.uistate.ExitCause
+import sh.amux.uiview.ExploreVerb
+import sh.amux.uiview.FieldProblem
+import sh.amux.uiview.FileChangeView
+import sh.amux.uiview.FileRow
+import sh.amux.wire.Filing
+import sh.amux.uiview.FleetCard
+import sh.amux.uiview.GroupState
+import sh.amux.uiview.JobRow
+import sh.amux.uistate.JobStop
+import sh.amux.wire.Kind
+import sh.amux.uiview.LineKind
+import sh.amux.uiview.ModeChoice
+import sh.amux.uiview.Offline
+import sh.amux.uiview.OpenedAgent
+import sh.amux.uiview.PermissionChoice
+import sh.amux.uiview.PermissionGrant
+import sh.amux.uistate.PhaseView
+import sh.amux.uiview.Placement
+import sh.amux.uiview.QueuedRow
+import sh.amux.uiview.Reach
+import sh.amux.uiview.Resolution
+import sh.amux.uiview.ReviewBanner
+import sh.amux.uiview.ReviewChip
+import sh.amux.uiview.ReviewContextAsk
+import sh.amux.uiview.ReviewGap
+import sh.amux.uiview.ReviewHeader
+import sh.amux.appvalues.ReviewOutcome
+import sh.amux.uiview.ReviewView
+import sh.amux.wire.ReviewStatus
+import sh.amux.wire.RouteKind
+import sh.amux.uiview.Row
+import sh.amux.uiview.RowKind
+import sh.amux.uiview.RowState
+import sh.amux.uiview.Run
+import sh.amux.uiview.RunCounts
+import sh.amux.uiview.TurnEnding
+import sh.amux.uiview.TurnLine
+import sh.amux.uiview.Scope
+import sh.amux.uiview.Markdown
+import sh.amux.uiview.ProsePart
+import sh.amux.uiview.Segment
+import sh.amux.uiview.SentReviewRef
+import sh.amux.uiview.ServerView
+import sh.amux.uiview.SettingsView
+import sh.amux.wire.SignInState
+import sh.amux.uiview.SignInView
+import sh.amux.uiview.TaskLine
+import sh.amux.uiview.TaskMark
+import sh.amux.uiview.TasksView
+import sh.amux.uiview.Underway
+import sh.amux.uiview.UsageLabel
+import sh.amux.wire.UsageState
+import sh.amux.uiview.UsageView
+import sh.amux.uiview.UsageWindowView
+import sh.amux.uistate.Waiting
+import sh.amux.wire.BackgroundKind
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.Locale
@@ -96,7 +98,7 @@ class ChatWordsTest {
         run: Run? = null,
     ): Row = Row(
         id = id,
-        order = 1L,
+        order = 1uL,
         atMs = 0L,
         kind = kind,
         placement = Placement.Own,
@@ -148,47 +150,47 @@ class ChatWordsTest {
     fun aRunSaysWhatItDidAndThatItContinuesBelow() {
         val run = Run(
             last = "b",
-            steps = 6,
+            steps = 6u,
             live = false,
             openBelow = false,
             gapBelow = false,
             recent = null,
         )
         val counts = RunCounts(
-            commands = 0,
-            edits = 0,
-            reads = 4,
-            searches = 2,
-            lists = 0,
-            fetches = 0,
-            subagents = 0,
-            other = 0,
-            denied = 0,
+            commands = 0u,
+            edits = 0u,
+            reads = 4u,
+            searches = 2u,
+            lists = 0u,
+            fetches = 0u,
+            subagents = 0u,
+            other = 0u,
+            denied = 0u,
         )
         assertEquals("Read 4 files, searched 2 times", ChatWords.run(run, counts = counts))
-        assertEquals("Read 1 file, searched once", ChatWords.run(run, counts = RunCounts(0, 0, 1, 1, 0, 0, 0, 0, 0)))
+        assertEquals("Read 1 file, searched once", ChatWords.run(run, counts = RunCounts(0u, 0u, 1u, 1u, 0u, 0u, 0u, 0u, 0u)))
 
-        val open = run.copy(steps = 41, openBelow = true)
-        assertEquals("Read 40+ files, used 1+ tools", ChatWords.run(open, counts = RunCounts(0, 0, 40, 0, 0, 0, 0, 1, 0)))
+        val open = run.copy(steps = 41u, openBelow = true)
+        assertEquals("Read 40+ files, used 1+ tools", ChatWords.run(open, counts = RunCounts(0u, 0u, 40u, 0u, 0u, 0u, 0u, 1u, 0u)))
         assertEquals("Took 41+ steps", ChatWords.run(open, counts = null))
 
         // Cut by the running turn's unread earlier work: what it did, no numbers.
         val cut = run.copy(gapBelow = true)
-        assertEquals("Read files, ran commands, searched", ChatWords.run(cut, counts = RunCounts(3, 0, 1, 1, 0, 0, 0, 0, 0)))
+        assertEquals("Read files, ran commands, searched", ChatWords.run(cut, counts = RunCounts(3u, 0u, 1u, 1u, 0u, 0u, 0u, 0u, 0u)))
         assertEquals("Took steps", ChatWords.run(cut, counts = null))
     }
 
     @Test
     fun aBackgroundTasksNotificationSaysHowItEnded() {
-        assertEquals("Background task finished", ChatWords.task(CallPhase.Succeeded))
-        assertEquals("Background task failed", ChatWords.task(CallPhase.Failed))
-        assertEquals("Background task stopped", ChatWords.task(CallPhase.Cancelled))
+        assertEquals("Background task finished", ChatWords.task(CallPhase.SUCCEEDED))
+        assertEquals("Background task failed", ChatWords.task(CallPhase.FAILED))
+        assertEquals("Background task stopped", ChatWords.task(CallPhase.CANCELLED))
     }
 
     @Test
     fun theTurnLineSaysHowEachTurnEnded() {
         fun line(outcome: TurnEnding, durationMs: Long? = 91_000L) = TurnLine(
-            turn = 1L,
+            turn = 1uL,
             outcome = outcome,
             open = false,
             loading = false,
@@ -196,24 +198,24 @@ class ChatWordsTest {
             failed = false,
             durationMs = durationMs,
         )
-        assertEquals("Worked for 1m 31s", ChatWords.turnLine(line(TurnEnding.Completed)))
-        assertEquals("Stopped after 1m 31s", ChatWords.turnLine(line(TurnEnding.Stopped)))
-        assertEquals("Failed after 40s", ChatWords.turnLine(line(TurnEnding.Failed, 40_000L)))
-        assertEquals("Ended after 3m", ChatWords.turnLine(line(TurnEnding.Exited, 180_000L)))
-        assertEquals("Ended after 3m", ChatWords.turnLine(line(TurnEnding.Ended, 180_000L)))
-        assertEquals("Worked", ChatWords.turnLine(line(TurnEnding.Completed, null)))
-        assertNull(ChatWords.turnLineState(line(TurnEnding.Completed), host = "desk"))
+        assertEquals("Worked for 1m 31s", ChatWords.turnLine(line(TurnEnding.COMPLETED)))
+        assertEquals("Stopped after 1m 31s", ChatWords.turnLine(line(TurnEnding.STOPPED)))
+        assertEquals("Failed after 40s", ChatWords.turnLine(line(TurnEnding.FAILED, 40_000L)))
+        assertEquals("Ended after 3m", ChatWords.turnLine(line(TurnEnding.EXITED, 180_000L)))
+        assertEquals("Ended after 3m", ChatWords.turnLine(line(TurnEnding.ENDED, 180_000L)))
+        assertEquals("Worked", ChatWords.turnLine(line(TurnEnding.COMPLETED, null)))
+        assertNull(ChatWords.turnLineState(line(TurnEnding.COMPLETED), host = "desk"))
         assertEquals(
             "Loading…",
-            ChatWords.turnLineState(line(TurnEnding.Completed).copy(open = true, loading = true), host = "desk"),
+            ChatWords.turnLineState(line(TurnEnding.COMPLETED).copy(open = true, loading = true), host = "desk"),
         )
         assertEquals(
             "Can’t reach desk",
-            ChatWords.turnLineState(line(TurnEnding.Completed).copy(unreachable = true), host = "desk"),
+            ChatWords.turnLineState(line(TurnEnding.COMPLETED).copy(unreachable = true), host = "desk"),
         )
         assertEquals(
             "Couldn’t load this turn",
-            ChatWords.turnLineState(line(TurnEnding.Completed).copy(failed = true), host = "desk"),
+            ChatWords.turnLineState(line(TurnEnding.COMPLETED).copy(failed = true), host = "desk"),
         )
     }
 
@@ -222,9 +224,9 @@ class ChatWordsTest {
         assertEquals("Run the quick checks", ChatWords.described("Run the quick checks\nand more"))
         assertNull("Codex says nothing of the kind", ChatWords.described("  "))
         assertEquals("$ just premerge", ChatWords.commandLine("just premerge\n| tail"))
-        assertEquals("running", ChatWords.describedState(CallPhase.Running, decided = false))
-        assertNull("the exit code says it", ChatWords.describedState(CallPhase.Failed, decided = false))
-        assertNull(ChatWords.describedState(CallPhase.Succeeded, decided = false))
+        assertEquals("running", ChatWords.describedState(CallPhase.RUNNING, decided = false))
+        assertNull("the exit code says it", ChatWords.describedState(CallPhase.FAILED, decided = false))
+        assertNull(ChatWords.describedState(CallPhase.SUCCEEDED, decided = false))
     }
 
     @Test
@@ -232,35 +234,35 @@ class ChatWordsTest {
         fun words(phase: CallPhase, row: Row): String =
             ChatWords.verb(phase, row, wants = "Wants to run", doing = "Running", done = "Ran")
 
-        assertEquals("Wants to run", words(CallPhase.Asking, row(RowKind.Hidden, attention = true)))
-        assertEquals("Running", words(CallPhase.Pending, row(RowKind.Hidden)))
-        assertEquals("Running", words(CallPhase.Running, row(RowKind.Hidden)))
-        assertEquals("Ran", words(CallPhase.Succeeded, row(RowKind.Hidden)))
-        assertEquals("Cancelled", words(CallPhase.Cancelled, row(RowKind.Hidden)))
-        val denied = Decision(outcome = DecisionView.Denied, granted = null, note = "Use cargo clean")
-        assertEquals("Denied", words(CallPhase.Denied, row(RowKind.Hidden, decision = denied)))
-        val allowed = Decision(outcome = DecisionView.Allowed, granted = PermissionGrant.Session, note = null)
-        assertEquals("Allowed", words(CallPhase.Succeeded, row(RowKind.Hidden, decision = allowed)))
-        assertEquals("Running", words(CallPhase.Running, row(RowKind.Hidden, decision = allowed)))
-        assertEquals("Ran", words(CallPhase.Failed, row(RowKind.Hidden, decision = allowed)))
-        val autoApproved = Decision(outcome = DecisionView.AutoApproved)
-        assertEquals("Auto-approved", words(CallPhase.Succeeded, row(RowKind.Hidden, decision = autoApproved)))
+        assertEquals("Wants to run", words(CallPhase.ASKING, row(RowKind.Hidden, attention = true)))
+        assertEquals("Running", words(CallPhase.PENDING, row(RowKind.Hidden)))
+        assertEquals("Running", words(CallPhase.RUNNING, row(RowKind.Hidden)))
+        assertEquals("Ran", words(CallPhase.SUCCEEDED, row(RowKind.Hidden)))
+        assertEquals("Cancelled", words(CallPhase.CANCELLED, row(RowKind.Hidden)))
+        val denied = Decision(outcome = DecisionView.DENIED, granted = null, note = "Use cargo clean")
+        assertEquals("Denied", words(CallPhase.DENIED, row(RowKind.Hidden, decision = denied)))
+        val allowed = Decision(outcome = DecisionView.ALLOWED, granted = PermissionGrant.Session, note = null)
+        assertEquals("Allowed", words(CallPhase.SUCCEEDED, row(RowKind.Hidden, decision = allowed)))
+        assertEquals("Running", words(CallPhase.RUNNING, row(RowKind.Hidden, decision = allowed)))
+        assertEquals("Ran", words(CallPhase.FAILED, row(RowKind.Hidden, decision = allowed)))
+        val autoApproved = Decision(outcome = DecisionView.AUTO_APPROVED)
+        assertEquals("Auto-approved", words(CallPhase.SUCCEEDED, row(RowKind.Hidden, decision = autoApproved)))
     }
 
     @Test
     fun aVerbThatNamesTheOutcomeLeavesItOutOfTheMeta() {
-        val allowed = Decision(outcome = DecisionView.Allowed, granted = PermissionGrant.Session, note = null)
+        val allowed = Decision(outcome = DecisionView.ALLOWED, granted = PermissionGrant.Session, note = null)
         assertEquals(
             "12s · this session",
-            ChatWords.meta(listOf("12s"), row(RowKind.Hidden, decision = allowed), verbPhase = CallPhase.Succeeded),
+            ChatWords.meta(listOf("12s"), row(RowKind.Hidden, decision = allowed), verbPhase = CallPhase.SUCCEEDED),
         )
-        val denied = Decision(outcome = DecisionView.Denied, granted = null, note = "Use cargo clean")
+        val denied = Decision(outcome = DecisionView.DENIED, granted = null, note = "Use cargo clean")
         assertEquals(
             "",
-            ChatWords.meta(emptyList(), row(RowKind.Hidden, decision = denied), verbPhase = CallPhase.Denied, note = false),
+            ChatWords.meta(emptyList(), row(RowKind.Hidden, decision = denied), verbPhase = CallPhase.DENIED, note = false),
         )
-        assertNull("the decision says it", ChatWords.state(CallPhase.Denied, decided = true))
-        assertEquals("waiting", ChatWords.state(CallPhase.Asking, decided = false))
+        assertNull("the decision says it", ChatWords.state(CallPhase.DENIED, decided = true))
+        assertEquals("waiting", ChatWords.state(CallPhase.ASKING, decided = false))
     }
 
     @Test
@@ -275,22 +277,22 @@ class ChatWordsTest {
 
     @Test
     fun aDecisionIsMetaWithScopeNoteAndWhereItWasAnswered() {
-        val allowed = Decision(outcome = DecisionView.Allowed, granted = PermissionGrant.Session, note = null)
+        val allowed = Decision(outcome = DecisionView.ALLOWED, granted = PermissionGrant.Session, note = null)
         assertEquals(
             "12s · allowed · this session",
             ChatWords.meta(listOf("12s"), row(RowKind.Hidden, decision = allowed)),
         )
-        val denied = Decision(outcome = DecisionView.Denied, granted = null, note = "Use cargo clean\nplease")
+        val denied = Decision(outcome = DecisionView.DENIED, granted = null, note = "Use cargo clean\nplease")
         assertEquals(
             "\u201CUse cargo clean\u201D",
-            ChatWords.meta(emptyList(), row(RowKind.Hidden, decision = denied), verbPhase = CallPhase.Denied),
+            ChatWords.meta(emptyList(), row(RowKind.Hidden, decision = denied), verbPhase = CallPhase.DENIED),
         )
     }
 
     @Test
     fun aDecidedPermissionSaysWhatWasGranted() {
         val always = Decision(
-            outcome = DecisionView.Allowed,
+            outcome = DecisionView.ALLOWED,
             granted = PermissionGrant.Claude(
                 subjects = listOf("cargo test"),
                 directories = emptyList(),
@@ -302,7 +304,7 @@ class ChatWordsTest {
         )
         assertEquals("allowed · always cargo test in this project", ChatWords.decision(always))
         val switched = Decision(
-            outcome = DecisionView.Allowed,
+            outcome = DecisionView.ALLOWED,
             granted = PermissionGrant.Claude(
                 subjects = emptyList(),
                 directories = emptyList(),
@@ -314,13 +316,13 @@ class ChatWordsTest {
         )
         assertEquals("allowed · switched to Accept edits", ChatWords.decision(switched))
         val prefix = Decision(
-            outcome = DecisionView.Allowed,
+            outcome = DecisionView.ALLOWED,
             granted = PermissionGrant.CommandPrefix(words = listOf("curl", "-s")),
             note = null,
         )
         assertEquals("allowed · commands starting with curl -s", ChatWords.decision(prefix))
         val hosts = Decision(
-            outcome = DecisionView.Allowed,
+            outcome = DecisionView.ALLOWED,
             granted = PermissionGrant.NetworkHosts(hosts = listOf("example.com")),
             note = null,
         )
@@ -437,58 +439,58 @@ class ChatWordsTest {
         assertEquals("Thinking", ChatWords.activity(ActivityKind.Thinking, elapsedMs = 24_000L, subject = null))
         assertEquals(
             "3 subagents working",
-            ChatWords.activity(ActivityKind.Subagents(count = 3), elapsedMs = 5_000L, subject = null),
+            ChatWords.activity(ActivityKind.Subagents(count = 3u), elapsedMs = 5_000L, subject = null),
         )
         val waiting = GroupState(
-            agents = 3,
-            running = 2,
-            needsYou = 1,
-            idle = 0,
-            finished = 0,
-            ended = 0,
-            failed = 0,
-            unknown = 0,
-            summary = sh.amux.values.SubagentGroupSummary(
-                total = 3,
+            agents = 3u,
+            running = 2u,
+            needsYou = 1u,
+            idle = 0u,
+            finished = 0u,
+            ended = 0u,
+            failed = 0u,
+            unknown = 0u,
+            summary = sh.amux.uiview.SubagentGroupSummary(
+                total = 3u,
                 parts = listOf(
-                    sh.amux.values.StandingCount(sh.amux.values.AgentStanding.Running, 2),
-                    sh.amux.values.StandingCount(sh.amux.values.AgentStanding.NeedsYou, 1),
+                    sh.amux.uiview.StandingCount(sh.amux.uiview.AgentStanding.RUNNING, 2u),
+                    sh.amux.uiview.StandingCount(sh.amux.uiview.AgentStanding.NEEDS_YOU, 1u),
                 ),
-                standing = sh.amux.values.AgentStanding.NeedsYou,
+                standing = sh.amux.uiview.AgentStanding.NEEDS_YOU,
             ),
         )
         assertEquals(
             "3 subagents · 2 running · 1 waiting on you",
-            ChatWords.activity(ActivityKind.Subagents(count = 3), elapsedMs = 5_000L, subject = null, subagents = waiting),
+            ChatWords.activity(ActivityKind.Subagents(count = 3u), elapsedMs = 5_000L, subject = null, subagents = waiting),
         )
         val working = GroupState(
-            agents = 3,
-            running = 3,
-            needsYou = 0,
-            idle = 0,
-            finished = 0,
-            ended = 0,
-            failed = 0,
-            unknown = 0,
-            summary = sh.amux.values.SubagentGroupSummary(
-                total = 3,
-                parts = listOf(sh.amux.values.StandingCount(sh.amux.values.AgentStanding.Running, 3)),
-                standing = sh.amux.values.AgentStanding.Running,
+            agents = 3u,
+            running = 3u,
+            needsYou = 0u,
+            idle = 0u,
+            finished = 0u,
+            ended = 0u,
+            failed = 0u,
+            unknown = 0u,
+            summary = sh.amux.uiview.SubagentGroupSummary(
+                total = 3u,
+                parts = listOf(sh.amux.uiview.StandingCount(sh.amux.uiview.AgentStanding.RUNNING, 3u)),
+                standing = sh.amux.uiview.AgentStanding.RUNNING,
             ),
         )
         assertEquals(
             "3 subagents working",
-            ChatWords.activity(ActivityKind.Subagents(count = 3), elapsedMs = 5_000L, subject = null, subagents = working),
+            ChatWords.activity(ActivityKind.Subagents(count = 3u), elapsedMs = 5_000L, subject = null, subagents = working),
         )
         assertEquals("Compacting", ChatWords.activity(ActivityKind.Compacting, elapsedMs = 5_000L, subject = null))
         assertEquals("Running safety checks", ChatWords.activity(ActivityKind.SafetyCheck, elapsedMs = 5_000L, subject = null))
         assertEquals(
             "Retrying · attempt 2 of 10",
-            ChatWords.activity(ActivityKind.Retrying(2, 10, null), elapsedMs = 0L, subject = null),
+            ChatWords.activity(ActivityKind.Retrying(2u, 10u, null), elapsedMs = 0L, subject = null),
         )
         assertEquals(
             "Retrying · attempt 2 of 10 · in 9s",
-            ChatWords.activity(ActivityKind.Retrying(2, 10, 20_000L), elapsedMs = 1_000L, subject = null, sinceMs = 10_000L),
+            ChatWords.activity(ActivityKind.Retrying(2u, 10u, 20_000L), elapsedMs = 1_000L, subject = null, sinceMs = 10_000L),
         )
     }
 
@@ -504,21 +506,21 @@ class ChatWordsTest {
     @Test
     fun theTaskChipNamesTheTaskInProgress() {
         val tasks = TasksView(
-            done = 1,
-            total = 3,
+            done = 1u,
+            total = 3u,
             current = "Splitting the lexer",
             entries = listOf(
-                TaskLine(subject = "Read the parser", mark = TaskMark.Done),
-                TaskLine(subject = "Split the lexer", mark = TaskMark.Current),
-                TaskLine(subject = "Run the tests", mark = TaskMark.Todo),
+                TaskLine(subject = "Read the parser", mark = TaskMark.DONE),
+                TaskLine(subject = "Split the lexer", mark = TaskMark.CURRENT),
+                TaskLine(subject = "Run the tests", mark = TaskMark.TODO),
             ),
         )
         assertEquals("Split the lexer", ChatWords.headTask(tasks))
         val waiting = tasks.copy(
             entries = listOf(
-                TaskLine(subject = "Read the parser", mark = TaskMark.Done),
-                TaskLine(subject = "Split the lexer", mark = TaskMark.Done),
-                TaskLine(subject = "Run the tests", mark = TaskMark.Todo),
+                TaskLine(subject = "Read the parser", mark = TaskMark.DONE),
+                TaskLine(subject = "Split the lexer", mark = TaskMark.DONE),
+                TaskLine(subject = "Run the tests", mark = TaskMark.TODO),
             ),
         )
         assertEquals("Run the tests", ChatWords.headTask(waiting))
@@ -528,39 +530,39 @@ class ChatWordsTest {
     fun theEmptyFieldSaysReplyOrWhySendingWaits() {
         assertEquals(
             "Reply",
-            ChatWords.placeholder(Composer.Send, host = "Studio", reach = Reach.Online(RouteKind.Direct), working = false),
+            ChatWords.placeholder(Composer.Send, host = "Studio", reach = Reach.Online(RouteKind.DIRECT), working = false),
         )
         assertEquals(
             "Queue a message",
-            ChatWords.placeholder(Composer.Send, host = "Studio", reach = Reach.Online(RouteKind.Direct), working = true),
+            ChatWords.placeholder(Composer.Send, host = "Studio", reach = Reach.Online(RouteKind.DIRECT), working = true),
         )
         assertEquals(
             "Studio is out of reach · your draft is kept",
-            ChatWords.placeholder(Composer.Waiting(Waiting.Detached), host = "Studio", reach = Reach.Away, working = false),
+            ChatWords.placeholder(Composer.Waiting(Waiting.DETACHED), host = "Studio", reach = Reach.Away, working = false),
         )
         assertEquals(
             "Studio unpaired this phone · your draft is kept",
-            ChatWords.placeholder(Composer.Waiting(Waiting.Detached), host = "Studio", reach = Reach.Offline(Offline.Revoked), working = false),
+            ChatWords.placeholder(Composer.Waiting(Waiting.DETACHED), host = "Studio", reach = Reach.Offline(Offline.REVOKED), working = false),
         )
         assertEquals(
             "This phone is signed out · your draft is kept",
-            ChatWords.placeholder(Composer.Waiting(Waiting.Detached), host = "Studio", reach = Reach.Offline(Offline.SignedOut), working = false),
+            ChatWords.placeholder(Composer.Waiting(Waiting.DETACHED), host = "Studio", reach = Reach.Offline(Offline.SIGNED_OUT), working = false),
         )
         assertEquals(
             "Catching up · your draft is kept",
-            ChatWords.placeholder(Composer.Waiting(Waiting.CatchingUp), host = "Studio", reach = Reach.Online(RouteKind.Direct), working = false),
+            ChatWords.placeholder(Composer.Waiting(Waiting.CATCHING_UP), host = "Studio", reach = Reach.Online(RouteKind.DIRECT), working = false),
         )
         assertEquals(
             "Reconnecting · your draft is kept",
-            ChatWords.placeholder(Composer.Waiting(Waiting.Reconnecting), host = "Studio", reach = Reach.Online(RouteKind.Direct), working = false),
+            ChatWords.placeholder(Composer.Waiting(Waiting.RECONNECTING), host = "Studio", reach = Reach.Online(RouteKind.DIRECT), working = false),
         )
         assertEquals(
             "Reply",
-            ChatWords.placeholder(Composer.Waiting(Waiting.Detached), host = "Studio", reach = Reach.Away, connecting = true, working = false),
+            ChatWords.placeholder(Composer.Waiting(Waiting.DETACHED), host = "Studio", reach = Reach.Away, connecting = true, working = false),
         )
         assertEquals(
             "Reply",
-            ChatWords.placeholder(Composer.Resume, host = "Studio", reach = Reach.Online(RouteKind.Direct), working = false),
+            ChatWords.placeholder(Composer.Resume, host = "Studio", reach = Reach.Online(RouteKind.DIRECT), working = false),
         )
     }
 
@@ -578,7 +580,7 @@ class ChatWordsTest {
     fun closeCutsNamesWhatSettlingStops() {
         assertEquals(
             "desk-1 is working and has 2 background jobs and 1 subagent.",
-            ChatWords.closeCuts("desk-1", Attention.Working, jobs = 2, subAgents = 1),
+            ChatWords.closeCuts("desk-1", Attention.WORKING, jobs = 2, subAgents = 1),
         )
         assertEquals(
             "desk-1 needs you mid-turn.",
@@ -588,7 +590,7 @@ class ChatWordsTest {
             "desk-1 has 1 background job.",
             ChatWords.closeCuts("desk-1", PhaseView.Idle, jobs = 1, subAgents = 0),
         )
-        assertNull(ChatWords.closeCuts("desk-1", Attention.Idle, jobs = 0, subAgents = 0))
+        assertNull(ChatWords.closeCuts("desk-1", Attention.IDLE, jobs = 0, subAgents = 0))
     }
 
     @Test
@@ -598,8 +600,8 @@ class ChatWordsTest {
         val usage = UsageView(
             blocked = true,
             windows = listOf(
-                UsageWindowView(UsageLabel.FiveHour, UsageState.Blocked, resetsAtMs = nowMs + 7_200_000L, usedPercent = 100.0),
-                UsageWindowView(UsageLabel.Weekly(null), UsageState.Ok, resetsAtMs = nowMs + 259_200_000L, usedPercent = 64.0),
+                UsageWindowView(label = UsageLabel.FiveHour, state = UsageState.BLOCKED, resetsAtMs = nowMs + 7_200_000L, usedPercent = 100.0),
+                UsageWindowView(label = UsageLabel.Weekly(null), state = UsageState.OK, resetsAtMs = nowMs + 259_200_000L, usedPercent = 64.0),
             ),
             credits = null,
         )
@@ -610,7 +612,7 @@ class ChatWordsTest {
             ChatWords.placeholder(
                 Composer.Send,
                 host = "Studio",
-                reach = Reach.Online(RouteKind.Direct),
+                reach = Reach.Online(RouteKind.DIRECT),
                 working = false,
                 limit = reached,
             ),
@@ -631,8 +633,8 @@ class ChatWordsTest {
     @Test
     fun aWindowOfUnknownUseReadsADashAndIsNeverTheFullest() {
         val now = Instant.ofEpochMilli(1_800_000_000_000L)
-        val known = UsageWindowView(UsageLabel.FiveHour, UsageState.NearLimit, resetsAtMs = null, usedPercent = 60.0)
-        val unknown = UsageWindowView(UsageLabel.Named("overage"), UsageState.Unspecified, resetsAtMs = null, usedPercent = null)
+        val known = UsageWindowView(label = UsageLabel.FiveHour, state = UsageState.NEAR_LIMIT, resetsAtMs = null, usedPercent = 60.0)
+        val unknown = UsageWindowView(label = UsageLabel.Named("overage"), state = UsageState.UNSPECIFIED, resetsAtMs = null, usedPercent = null)
         assertEquals("\u2014", ChatWords.used(unknown))
         assertEquals(
             "5-hour limit reached",
@@ -657,7 +659,7 @@ class ChatWordsTest {
     @Test
     fun theSignInNoticeEndsSayingSendingTriesAgain() {
         val failed = SignInView(
-            state = SignInState.Failed,
+            state = SignInState.FAILED,
             account = "ada@example.com",
             message = "OAuth token has expired.",
             providerName = "Claude",
@@ -671,7 +673,7 @@ class ChatWordsTest {
             ChatWords.signInDetail(failed, host = "desk"),
         )
         val signedOut = SignInView(
-            state = SignInState.SignedOut,
+            state = SignInState.SIGNED_OUT,
             account = "",
             message = "",
             providerName = "Codex",
@@ -686,7 +688,7 @@ class ChatWordsTest {
     @Test
     fun aQueuedPromptSaysWhetherItWasSteered() {
         val queued = QueuedRow(
-            inputId = listOf(1),
+            inputId = ByteKey.of(1),
             text = emptyList(),
             steered = false,
             canWithdraw = true,
@@ -725,16 +727,16 @@ class ChatWordsTest {
             FieldProblem.NotWholeNumber,
             FieldProblem.BelowMinimum(minimum = 1.0),
             FieldProblem.AboveMaximum(maximum = 2.5),
-            FieldProblem.TooShort(minLength = 1),
-            FieldProblem.TooLong(maxLength = 80),
-            FieldProblem.TooFew(minItems = 2),
-            FieldProblem.TooMany(maxItems = 3),
+            FieldProblem.TooShort(minLength = 1u),
+            FieldProblem.TooLong(maxLength = 80u),
+            FieldProblem.TooFew(minItems = 2u),
+            FieldProblem.TooMany(maxItems = 3u),
         )
         for (problem in problems) {
             assertTrue(problem.toString(), ChatWords.fieldProblem(problem).isNotEmpty())
         }
         assertEquals("At least 1", ChatWords.fieldProblem(FieldProblem.BelowMinimum(1.0)))
-        assertEquals("At least 1 character", ChatWords.fieldProblem(FieldProblem.TooShort(1)))
+        assertEquals("At least 1 character", ChatWords.fieldProblem(FieldProblem.TooShort(1u)))
         assertEquals("At most 2.5", ChatWords.fieldProblem(FieldProblem.AboveMaximum(2.5)))
         for (problem in AgentNameProblem.entries) {
             assertTrue(problem.toString(), ChatWords.nameProblem(problem).isNotEmpty())
@@ -751,8 +753,8 @@ class ChatWordsTest {
             "Review · 2 comments",
             ChatWords.chip(
                 AttachmentView.SentReview(
-                    comments = 2,
-                    review = SentReviewRef(reviewId = listOf(1), round = 1, inputId = listOf(2)),
+                    comments = 2u,
+                    review = SentReviewRef(reviewId = ByteKey.of(1), round = 1u, inputId = ByteKey.of(2)),
                     text = "see the review",
                 ),
             ),
@@ -762,20 +764,20 @@ class ChatWordsTest {
     @Test
     fun theReviewPageSaysWhatItIsAgainstAndWhatItsActsCameTo() {
         val header = ReviewHeader(
-            baseBranch = "main", baseCommit = "b", snapshot = "s", view = ReviewView.All, comparedWith = "b",
-            comparedBase = "", views = emptyList(), rounds = 0, files = 3, added = 9, removed = 2, drafts = 2,
-            sent = 1, discardDrafts = true, startOver = true,
+            baseBranch = "main", baseCommit = "b", snapshot = "s", view = ReviewView.ALL, comparedWith = "b",
+            comparedBase = "", views = emptyList(), rounds = 0u, files = 3u, added = 9u, removed = 2u, drafts = 2u,
+            sent = 1u, discardDrafts = true, startOver = true,
         )
         assertEquals("Since main", ChatWords.reviewAgainst(header))
         assertEquals("Uncommitted", ChatWords.reviewAgainst(header.copy(baseBranch = "")))
-        assertEquals("Since your last review", ChatWords.reviewAgainst(header.copy(view = ReviewView.SinceLast)))
+        assertEquals("Since your last review", ChatWords.reviewAgainst(header.copy(view = ReviewView.SINCE_LAST)))
         assertEquals("3 files · +9 \u22122 · 2 drafts · 1 sent", ChatWords.reviewCounts(header))
-        assertEquals("Review · 1 comment", ChatWords.reviewChip(ReviewChip(comments = 1, moved = false)))
+        assertEquals("Review · 1 comment", ChatWords.reviewChip(ReviewChip(comments = 1u, moved = false)))
         assertEquals("Discard 3 drafts?", ChatWords.discardDrafts(3))
         assertEquals("Done · 1 draft", ChatWords.reviewDone(1))
         assertEquals("Lines 41\u201342", ChatWords.reviewLines(41, 42))
         assertEquals("Line 7", ChatWords.reviewLines(7, 7))
-        val ask = ReviewContextAsk(path = "a.rs", commit = "s", start = 46, end = 65, definition = null)
+        val ask = ReviewContextAsk(path = "a.rs", commit = "s", start = 46u, end = 65u, definition = null)
         assertEquals("20 lines down", ChatWords.reviewMore(ask, up = false))
         assertEquals("Up to impl Store", ChatWords.reviewMore(ask.copy(definition = "impl Store"), up = true))
         assertEquals("The rest of the file", ChatWords.reviewGap(ReviewGap(path = "a.rs", loading = false)))
@@ -823,7 +825,7 @@ class ChatWordsTest {
     @Test
     fun aContextNearItsEndIsSaidOnTheModelPillAndOnlyThen() {
         val summary = ControlsSummary(effort = "high", mode = null, model = "Sonnet 5", permission = null)
-        val full = ContextView(usedTokens = 184_000L, nearFull = true, percent = 92L, windowTokens = 200_000L)
+        val full = ContextView(usedTokens = 184_000uL, nearFull = true, percent = 92uL, windowTokens = 200_000uL)
         assertEquals(listOf("92% context"), ChatWords.chip(summary, context = full)?.unusual)
         val roomy = full.copy(nearFull = false)
         assertEquals(emptyList<String>(), ChatWords.chip(summary, context = roomy)?.unusual)
@@ -840,20 +842,20 @@ class ChatWordsTest {
     @Test
     fun anEditCardThatCreatesItsFileSaysSo() {
         fun card(created: Boolean?, files: Int = 1, count: Long = 1L) = AskCard(
-            kind = Kind.Codex,
+            kind = Kind.CODEX,
             key = "ask:1",
             itemKey = "",
-            position = 1L,
-            count = count,
+            position = 1u,
+            count = count.toUInt(),
             body = AskBody.Edit(
                 path = "/work/notes.txt",
-                files = files,
-                added = 1,
-                removed = 0,
+                files = files.toUInt(),
+                added = 1u,
+                removed = 0u,
                 patch = emptyList(),
                 reason = "",
                 created = created,
-                line = 1,
+                line = 1u,
             ),
             choices = emptyList(),
             replyInstead = false,
@@ -870,71 +872,71 @@ class ChatWordsTest {
 
     @Test
     fun aSubagentStandsAsItsFleetRowSays() {
-        fun opened(phase: PhaseView, standing: sh.amux.values.AgentStanding) = OpenedAgent(
-            agent = AgentKey(host = listOf(1), agent = listOf(2)),
+        fun opened(phase: PhaseView, standing: sh.amux.uiview.AgentStanding) = OpenedAgent(
+            agent = AgentKey(host = ByteKey.of(1), agent = ByteKey.of(2)),
             name = "Survey",
-            kind = Kind.Claude,
+            kind = Kind.CLAUDE,
             phase = phase,
             standing = standing,
         )
-        assertEquals("running", agentStandingOf(opened(PhaseView.Working, sh.amux.values.AgentStanding.Running), CallPhase.Succeeded).words)
-        assertTrue(agentStandingOf(opened(PhaseView.Working, sh.amux.values.AgentStanding.Running), CallPhase.Succeeded).live)
-        assertEquals("waiting on you", agentStandingOf(opened(PhaseView.NeedsYou, sh.amux.values.AgentStanding.NeedsYou), CallPhase.Running).words)
-        assertFalse(agentStandingOf(opened(PhaseView.NeedsYou, sh.amux.values.AgentStanding.NeedsYou), CallPhase.Running).live)
-        assertEquals("done", agentStandingOf(opened(PhaseView.Exited(ExitCause.Finished), sh.amux.values.AgentStanding.Done), CallPhase.Running).words)
-        assertEquals("stopped", agentStandingOf(opened(PhaseView.Exited(ExitCause.Ended), sh.amux.values.AgentStanding.Stopped), CallPhase.Failed).words)
-        assertEquals("failed", agentStandingOf(opened(PhaseView.Exited(ExitCause.Failed("code 1")), sh.amux.values.AgentStanding.Failed), CallPhase.Succeeded).words)
-        assertEquals("done", agentStandingOf(null, CallPhase.Succeeded).words)
-        assertEquals("running", agentStandingOf(null, CallPhase.Pending).words)
+        assertEquals("running", agentStandingOf(opened(PhaseView.Working, sh.amux.uiview.AgentStanding.RUNNING), CallPhase.SUCCEEDED).words)
+        assertTrue(agentStandingOf(opened(PhaseView.Working, sh.amux.uiview.AgentStanding.RUNNING), CallPhase.SUCCEEDED).live)
+        assertEquals("waiting on you", agentStandingOf(opened(PhaseView.NeedsYou, sh.amux.uiview.AgentStanding.NEEDS_YOU), CallPhase.RUNNING).words)
+        assertFalse(agentStandingOf(opened(PhaseView.NeedsYou, sh.amux.uiview.AgentStanding.NEEDS_YOU), CallPhase.RUNNING).live)
+        assertEquals("done", agentStandingOf(opened(PhaseView.Exited(ExitCause.Finished), sh.amux.uiview.AgentStanding.DONE), CallPhase.RUNNING).words)
+        assertEquals("stopped", agentStandingOf(opened(PhaseView.Exited(ExitCause.Ended), sh.amux.uiview.AgentStanding.STOPPED), CallPhase.FAILED).words)
+        assertEquals("failed", agentStandingOf(opened(PhaseView.Exited(ExitCause.Failed("code 1")), sh.amux.uiview.AgentStanding.FAILED), CallPhase.SUCCEEDED).words)
+        assertEquals("done", agentStandingOf(null, CallPhase.SUCCEEDED).words)
+        assertEquals("running", agentStandingOf(null, CallPhase.PENDING).words)
     }
 
     @Test
     fun aGroupSaysWhatItsSubagentsComeTo() {
         val state = GroupState(
-            agents = 4,
-            running = 2,
-            needsYou = 1,
-            idle = 0,
-            finished = 1,
-            ended = 0,
-            failed = 0,
-            unknown = 0,
-            summary = sh.amux.values.SubagentGroupSummary(
-                total = 4,
+            agents = 4u,
+            running = 2u,
+            needsYou = 1u,
+            idle = 0u,
+            finished = 1u,
+            ended = 0u,
+            failed = 0u,
+            unknown = 0u,
+            summary = sh.amux.uiview.SubagentGroupSummary(
+                total = 4u,
                 parts = listOf(
-                    sh.amux.values.StandingCount(sh.amux.values.AgentStanding.Running, 2),
-                    sh.amux.values.StandingCount(sh.amux.values.AgentStanding.NeedsYou, 1),
-                    sh.amux.values.StandingCount(sh.amux.values.AgentStanding.Done, 1),
+                    sh.amux.uiview.StandingCount(sh.amux.uiview.AgentStanding.RUNNING, 2u),
+                    sh.amux.uiview.StandingCount(sh.amux.uiview.AgentStanding.NEEDS_YOU, 1u),
+                    sh.amux.uiview.StandingCount(sh.amux.uiview.AgentStanding.DONE, 1u),
                 ),
-                standing = sh.amux.values.AgentStanding.NeedsYou,
+                standing = sh.amux.uiview.AgentStanding.NEEDS_YOU,
             ),
         )
         assertEquals("4 subagents", ChatWords.subagentGroup(4))
         assertEquals("1 subagent", ChatWords.subagentGroup(1))
         assertEquals("2 running · 1 waiting on you · 1 done", ChatWords.subagentGroupState(state))
-        assertEquals(sh.amux.values.AgentStanding.NeedsYou, ChatWords.subagentGroupStanding(state))
+        assertEquals(sh.amux.uiview.AgentStanding.NEEDS_YOU, ChatWords.subagentGroupStanding(state))
 
         val ended = GroupState(
-            agents = 3,
-            running = 0,
-            needsYou = 0,
-            idle = 0,
-            finished = 1,
-            ended = 1,
-            failed = 0,
-            unknown = 1,
-            summary = sh.amux.values.SubagentGroupSummary(
-                total = 3,
+            agents = 3u,
+            running = 0u,
+            needsYou = 0u,
+            idle = 0u,
+            finished = 1u,
+            ended = 1u,
+            failed = 0u,
+            unknown = 1u,
+            summary = sh.amux.uiview.SubagentGroupSummary(
+                total = 3u,
                 parts = listOf(
-                    sh.amux.values.StandingCount(sh.amux.values.AgentStanding.Done, 1),
-                    sh.amux.values.StandingCount(sh.amux.values.AgentStanding.Stopped, 1),
+                    sh.amux.uiview.StandingCount(sh.amux.uiview.AgentStanding.DONE, 1u),
+                    sh.amux.uiview.StandingCount(sh.amux.uiview.AgentStanding.STOPPED, 1u),
                 ),
-                standing = sh.amux.values.AgentStanding.Done,
+                standing = sh.amux.uiview.AgentStanding.DONE,
             ),
         )
         assertEquals("1 done · 1 stopped", ChatWords.subagentGroupState(ended))
-        assertEquals(sh.amux.values.AgentStanding.Done, ChatWords.subagentGroupStanding(ended))
-        assertEquals(0, EMPTY_GROUP_STATE.agents)
+        assertEquals(sh.amux.uiview.AgentStanding.DONE, ChatWords.subagentGroupStanding(ended))
+        assertEquals(0u, EMPTY_GROUP_STATE.agents)
     }
 
     @Test
@@ -949,7 +951,7 @@ class ChatWordsTest {
             ChatWords.placeholder(
                 Composer.Native(stop = JobStop.Unavailable),
                 host = "desk",
-                reach = Reach.Online(RouteKind.Direct),
+                reach = Reach.Online(RouteKind.DIRECT),
                 working = true,
             ),
         )
@@ -959,16 +961,16 @@ class ChatWordsTest {
 
     @Test
     fun miscRowAndOverviewHelpersFormatCleanly() {
-        assertEquals("Cleared · user", ChatWords.boundary(BoundaryKind.Cleared, "user"))
-        assertEquals("amux stopped", ChatWords.boundary(BoundaryKind.DaemonLost, ""))
-        assertEquals("Auto-approved", ChatWords.autoReview(ReviewStatus.Approved, ""))
-        assertEquals("Auto-reviewed custom", ChatWords.autoReview(ReviewStatus.Unspecified, "custom"))
-        assertEquals("Searched the web", ChatWords.explore(ExploreVerb.WebSearch))
-        assertEquals("a.kt (new file)", ChatWords.fileHeader(FileRow("a.kt", FileChangeView.Created(10), 10, 0)))
-        assertEquals("a.kt \u2192 b.kt", ChatWords.fileHeader(FileRow("a.kt", FileChangeView.Moved("b.kt"), 0, 0)))
+        assertEquals("Cleared · user", ChatWords.boundary(BoundaryKind.CLEARED, "user"))
+        assertEquals("amux stopped", ChatWords.boundary(BoundaryKind.DAEMON_LOST, ""))
+        assertEquals("Auto-approved", ChatWords.autoReview(ReviewStatus.APPROVED, ""))
+        assertEquals("Auto-reviewed custom", ChatWords.autoReview(ReviewStatus.UNSPECIFIED, "custom"))
+        assertEquals("Searched the web", ChatWords.explore(ExploreVerb.WEB_SEARCH))
+        assertEquals("a.kt (new file)", ChatWords.fileHeader(FileRow("a.kt", FileChangeView.Created(10u), 10u, 0u)))
+        assertEquals("a.kt \u2192 b.kt", ChatWords.fileHeader(FileRow("a.kt", FileChangeView.Moved("b.kt"), 0u, 0u)))
         assertEquals(
             "Stop cargo test?",
-            ChatWords.stopJob(JobRow("cargo test\n--all", 0L, BackgroundKind.Shell, JobStop.Unavailable)),
+            ChatWords.stopJob(JobRow(command = "cargo test\n--all", startedAtMs = 0L, kind = BackgroundKind.SHELL, stop = JobStop.Unavailable)),
         )
         assertEquals("github needs sign-in", ChatWords.failed(ServerView("github", "401", needsAuth = true)))
         assertEquals("linear failed to start", ChatWords.failed(ServerView("linear", "boom", needsAuth = false)))
@@ -977,12 +979,12 @@ class ChatWordsTest {
             ChatWords.text(
                 listOf(
                     Segment.Text("hello "),
-                    Segment.Attachment(AttachmentView.Image(BlobRef(emptyList(), "img.png", "image/png", 2048L))),
+                    Segment.Attachment(AttachmentView.Image(BlobRef(ByteKey.EMPTY, "img.png", "image/png", 2048uL))),
                 ),
             ),
         )
         assertEquals(ChatWords.AttachmentKind.Empty, ChatWords.chipKind(AttachmentView.Empty))
-        assertEquals("Replied instead", ChatWords.resolution(Resolution.Replied, "Done"))
+        assertEquals("Replied instead", ChatWords.resolution(Resolution.REPLIED, "Done"))
         assertEquals("CODEX PERMISSIONS", ChatWords.permissionsHeading("Codex"))
         assertEquals("OPENCODE PERMISSIONS", ChatWords.permissionsHeading("OpenCode"))
         assertEquals("PERMISSIONS", ChatWords.permissionsHeading(null))
@@ -991,25 +993,25 @@ class ChatWordsTest {
             ChatWords.command(CommandView("/review", "Review code", "", "user", "/", false)),
         )
         val card = FleetCard(
-            agent = AgentKey(listOf(1), listOf(2)),
+            agent = AgentKey(ByteKey.of(1), ByteKey.of(2)),
             name = "child",
             handle = "child",
-            kind = Kind.Codex,
+            kind = Kind.CODEX,
             provider = "codex",
             providerName = "Codex",
-            attention = Attention.Working,
+            attention = Attention.WORKING,
             state = RowState.HostAway,
             cwd = "~/src",
             phaseSinceMs = 0L,
             host = "desk",
             hostReach = Reach.Away,
-            children = 0,
-            familyAttention = Attention.Working,
-            members = 1,
-            descendants = 0,
-            backgroundJobs = 0,
+            children = 0u,
+            familyAttention = Attention.WORKING,
+            members = 1u,
+            descendants = 0u,
+            backgroundJobs = 0u,
             closeHeld = false,
-            filing = Filing.Open,
+            filing = Filing.OPEN,
             topLevel = false,
             native = false,
         )

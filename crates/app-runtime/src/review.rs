@@ -424,12 +424,12 @@ fn edits(review: &Review, changes: Vec<ReviewChange>) -> Result<Vec<ReviewEdit>,
                             ReviewOutcome::Failed("the review has no such comment".into())
                         })?;
                     review_edit::Of::Put(ReviewPutComment {
-                        id,
+                        id: id.0,
                         anchor: written.anchor.clone(),
                         text,
                     })
                 }
-                ReviewChange::Delete(id) => review_edit::Of::Delete(id),
+                ReviewChange::Delete(id) => review_edit::Of::Delete(id.0),
                 ReviewChange::DiscardDrafts => review_edit::Of::DiscardDrafts(wire::Empty {}),
                 ReviewChange::StartOver => review_edit::Of::StartOver(wire::Empty {}),
             };
@@ -874,7 +874,7 @@ mod tests {
 
         // New words keep where the comment was written.
         let reword = ReviewChange::Reword {
-            id: put.id.clone(),
+            id: put.id.clone().into(),
             text: "Keep it at one, please.".into(),
         };
         assert_eq!(page.edit(vec![reword]).await, ReviewOutcome::Done);
@@ -884,7 +884,7 @@ mod tests {
         };
         assert_eq!((again.id, again.anchor), (put.id, put.anchor));
         let nobody = ReviewChange::Reword {
-            id: b"nobody".to_vec(),
+            id: b"nobody".to_vec().into(),
             text: "?".into(),
         };
         assert!(matches!(

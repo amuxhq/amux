@@ -14,14 +14,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
-import sh.amux.values.Bearer
-import sh.amux.values.Found
-import sh.amux.values.ProfileRequest
-import sh.amux.values.ProfileView
-import sh.amux.values.RuntimeAct
-import sh.amux.values.RuntimeRequest
-import sh.amux.values.StartConfig
-import sh.amux.values.UsageEvent
+import sh.amux.wire.ByteKey
+import sh.amux.appvalues.Found
+import sh.amux.appvalues.ProfileView
+import sh.amux.appvalues.StartConfig
+import sh.amux.appvalues.UsageEvent
 
 /**
  * Starts an installation, delivering profile updates on [onProfilesMoved] and,
@@ -259,17 +256,17 @@ class RuntimeCoordinator(
             onSuccess = { startedRuntime ->
                 updateFailures(failure = null, storeFailure = null)
                 val current = _state.value
-                startedRuntime.request<Unit>(RuntimeRequest.SetTelemetry(current.shareUsage))
-                startedRuntime.request<Unit>(RuntimeRequest.SetAutoReports(current.autoReports))
+                startedRuntime.setTelemetry(current.shareUsage)
+                startedRuntime.setAutoReports(current.autoReports)
                 if (current.active) {
-                    feed(startedRuntime, Lifecycle.Foreground)
+                    feed(startedRuntime, Lifecycle.FOREGROUND)
                     discovery?.start()
                 }
                 networkWatch.start {
                     dispatch { networkChanged() }
                 }
                 if (found.isNotEmpty()) {
-                    startedRuntime.request<Unit>(RuntimeRequest.Discovered(found))
+                    startedRuntime.discovered(found)
                 }
                 if (current.profiles.isNotEmpty()) {
                     registry.show(current.profiles)
@@ -381,7 +378,7 @@ class RuntimeCoordinator(
         _state.update { it.copy(profiles = listed) }
         val activeRuntime = runtime ?: return
         if (added.isNotEmpty() && found.isNotEmpty()) {
-            activeRuntime.request<Unit>(RuntimeRequest.Discovered(found))
+            activeRuntime.discovered(found)
         }
         registry.show(listed)
         place()
@@ -437,8 +434,8 @@ class RuntimeCoordinator(
     private fun applySourcePolicy() {
         val activeRuntime = runtime ?: return
         val isActive = _state.value.active
-        activeRuntime.request<Unit>(RuntimeRequest.ListSources(profile = if (isActive) registry.profile else null))
-        profile?.request<Unit>(ProfileRequest.SetForeground(isActive))
+        activeRuntime.listSources(profile = if (isActive) registry.profile else null)
+        profile?.setForeground(isActive)
     }
 
     private fun closeProfile() {
@@ -481,27 +478,27 @@ class RuntimeCoordinator(
         if (active) {
             discovery?.start()
             stores.hosts.cameForward()
-            runtime?.let { feed(it, Lifecycle.Foreground) }
+            runtime?.let { feed(it, Lifecycle.FOREGROUND) }
             entitlementWatch?.let { watch ->
                 scope.launch { watch.look(force = false) }
             }
             start()
         } else {
             discovery?.stop()
-            runtime?.let { feed(it, Lifecycle.Background) }
+            runtime?.let { feed(it, Lifecycle.BACKGROUND) }
         }
     }
 
     /** Flushes pending analytics and checkpoints every profile's SQLite WAL. */
     suspend fun suspending() {
         val activeRuntime = runtime ?: return
-        feed(activeRuntime, Lifecycle.Suspending).join()
+        feed(activeRuntime, Lifecycle.SUSPENDING).join()
     }
 
     /** Moves links onto the new network after a connectivity handover. */
     fun networkChanged() {
         val activeRuntime = runtime ?: return
-        feed(activeRuntime, Lifecycle.NetworkChanged)
+        feed(activeRuntime, Lifecycle.NETWORK_CHANGED)
     }
 
     /** Looks for computers on this network again, after the system refused a browse. */
@@ -512,7 +509,7 @@ class RuntimeCoordinator(
     /** Hands discovered LAN peers to every profile and replays them to future profiles. */
     fun discovered(hosts: List<Found>) {
         found = hosts
-        runtime?.request<Unit>(RuntimeRequest.Discovered(hosts))
+        runtime?.discovered(hosts)
     }
 
     // --- Analytics & Reports Settings --------------------------------------
@@ -520,17 +517,17 @@ class RuntimeCoordinator(
     fun setShareUsage(on: Boolean) {
         if (_state.value.shareUsage == on) return
         _state.update { it.copy(shareUsage = on) }
-        runtime?.request<Unit>(RuntimeRequest.SetTelemetry(on))
+        runtime?.setTelemetry(on)
     }
 
     fun setAutoReports(on: Boolean) {
         if (_state.value.autoReports == on) return
         _state.update { it.copy(autoReports = on) }
-        runtime?.request<Unit>(RuntimeRequest.SetAutoReports(on))
+        runtime?.setAutoReports(on)
     }
 
     fun record(event: UsageEvent) {
-        runtime?.request<Unit>(RuntimeRequest.Record(profile = registry.profile, event = event))
+        runtime?.record(event = event, profile = registry.profile)
     }
 
     // --- Account Operations ------------------------------------------------
@@ -544,9 +541,7 @@ class RuntimeCoordinator(
             ?: return Result.failure(RuntimeFailure("this phone’s runtime did not start"))
         val knownProfile = registry.accounts.firstOrNull { it.id == account }?.profile
         val target = knownProfile ?: if (registry.selected == null) registry.unbound else null
-        val bound = activeRuntime.act<ProfileView>(
-            RuntimeAct.Bind(profile = target, cloudUrl = cloudUrl, sessionToken = sessionToken),
-        )
+        val bound = activeRuntime.bind(profile = target, cloudUrl = cloudUrl, sessionToken = sessionToken)
         return bound.map { view ->
             registry.select(AccountId(view.subject))
         }
@@ -556,7 +551,7 @@ class RuntimeCoordinator(
         val activeRuntime = awaitStarted() ?: return
         val entry = registry.accounts.firstOrNull { it.id == account } ?: return
         pushRegistrar.withdraw(account)
-        activeRuntime.act<ProfileView>(RuntimeAct.SignOut(profile = entry.profile))
+        activeRuntime.signOut(profile = entry.profile)
     }
 
     /**
@@ -569,10 +564,10 @@ class RuntimeCoordinator(
         val entry = registry.accounts.firstOrNull { it.id == account } ?: return
         pushRegistrar.withdraw(account)
         if (_state.value.profiles.size == 1) {
-            activeRuntime.act<ProfileView>(RuntimeAct.CreateProfile)
+            activeRuntime.createProfile()
         }
         registry.leave(account)
-        activeRuntime.act<Unit>(RuntimeAct.DeleteProfile(profile = entry.profile))
+        activeRuntime.deleteProfile(profile = entry.profile)
     }
 
     /** Puts an account trusting [host] on screen, answering whether its profile is open. */
@@ -593,31 +588,31 @@ class RuntimeCoordinator(
 
     private suspend fun trusting(host: HostId): List<String> {
         val activeRuntime = awaitStarted() ?: return emptyList()
-        return activeRuntime.act<List<String>>(RuntimeAct.TrustingProfiles(hostId = host.bytes))
+        return activeRuntime.trustingProfiles(hostId = host.bytes)
             .getOrDefault(emptyList())
     }
 
     suspend fun bearer(account: AccountId): String? {
         val activeRuntime = runtime ?: return null
         val entry = registry.accounts.firstOrNull { it.id == account } ?: return null
-        return activeRuntime.act<Bearer>(RuntimeAct.AccessToken(profile = entry.profile)).getOrNull()?.bearer
+        return activeRuntime.accessToken(profile = entry.profile).getOrNull()?.bearer
     }
 
     suspend fun refreshEntitlement(account: AccountId): Boolean {
         val activeRuntime = runtime ?: return false
         val entry = registry.accounts.firstOrNull { it.id == account } ?: return false
-        return activeRuntime.act<Unit>(RuntimeAct.RefreshEntitlement(profile = entry.profile)).isSuccess
+        return activeRuntime.refreshEntitlement(profile = entry.profile).isSuccess
     }
 
     suspend fun pushHost(profileId: String): HostId? {
         val activeRuntime = runtime ?: return null
-        val bytes = activeRuntime.act<List<Int>>(RuntimeAct.HostId(profile = profileId)).getOrNull() ?: return null
+        val bytes = activeRuntime.hostId(profile = profileId).getOrNull() ?: return null
         return HostId.fromBytes(bytes)
     }
 
-    suspend fun wantNotifications(profileId: String, key: List<Int>?): Boolean {
+    suspend fun wantNotifications(profileId: String, key: ByteKey?): Boolean {
         val activeRuntime = runtime ?: return false
-        return activeRuntime.act<Unit>(RuntimeAct.WantNotifications(profile = profileId, key = key)).isSuccess
+        return activeRuntime.wantNotifications(profile = profileId, key = key).isSuccess
     }
 
     fun pushAccounts(): List<PushAccount> {

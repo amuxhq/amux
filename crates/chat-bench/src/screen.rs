@@ -215,6 +215,13 @@ impl Screen {
         }
     }
 
+    /// Runs the event loop for `duration` with nothing arriving, to measure
+    /// idle redraws and CPU.
+    pub async fn run_for(&mut self, duration: Duration) {
+        let deadline = Instant::now() + duration;
+        while self.next(deadline).await {}
+    }
+
     /// Opens a chat as Enter on its home row does.
     pub fn open(&mut self, agent: &[u8]) {
         let agent = agent.to_vec();

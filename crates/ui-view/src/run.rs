@@ -21,12 +21,12 @@
 
 use std::collections::{BTreeSet, HashSet};
 
-#[cfg(feature = "schema")]
-use schemars::JsonSchema;
 use serde::Serialize;
 use ui_state::{Fold, Held, ItemClass, Key, SessionState};
 
-use crate::rows::{CallPhase, ExploreVerb, Placement, RowKind, kind_of, subject_of};
+use crate::rows::{
+    CallPhase, ExploreVerb, Placement, RowKind, StepTally, kind_of, subject_of, tally_step,
+};
 
 /// How many of a run's newest steps say how many steps follow them: the
 /// newest, and the one before it, which a client draws last while the
@@ -36,8 +36,7 @@ const RECENT_STEPS: u32 = 2;
 /// What a row's run says that a client draws: the line a folded run
 /// draws and the words of its counts. Where the row stands in the run is
 /// its [`Placement`].
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct Run {
     /// Its newest step, where a folded run draws its one line, and the
     /// step a client opens or folds it by.
@@ -55,6 +54,7 @@ pub struct Run {
     pub gap_below: bool,
     /// For one of the run's two newest steps, how many steps follow it
     /// (none for the newest); absent for the rest.
+    #[uniffi(default = None)]
     pub recent: Option<u32>,
 }
 
@@ -66,8 +66,7 @@ impl Run {
 }
 
 /// What a run's steps did.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct RunCounts {
     pub commands: u32,
     /// Files changed, each counted once however often it changed.
@@ -97,8 +96,7 @@ impl RunCounts {
 }
 
 /// How a run clause's count should be formatted by each client.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum RunCount {
     /// Exact count (`n >= 1`).
     Exact(u32),
@@ -109,8 +107,7 @@ pub enum RunCount {
 }
 
 /// What kind of work a run clause represents, in canonical display order.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum RunClauseKind {
     Reads,
     Edits,
@@ -126,8 +123,7 @@ pub enum RunClauseKind {
 }
 
 /// One ordered, localized-ready clause in a run summary (zero English strings).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct RunClause {
     pub kind: RunClauseKind,
     pub count: RunCount,
@@ -421,12 +417,23 @@ fn tally(state: &SessionState, run: &ui_state::Run, live: bool) -> Tally {
         if held.class.fold() != Fold::Step {
             continue;
         }
-        let kind = kind_of(state, held).0;
-        all.count(&kind);
-        if live && shows_live(held, run) {
+        let shown = live && shows_live(held, run);
+        if shown {
             first_shown.get_or_insert(held.item.order);
+        }
+        if let Some(step) = tally_step(state, held) {
+            if shown {
+                all.count_step(&step);
+            } else {
+                all.count_step(&step);
+                hidden.count_step(&step);
+            }
         } else {
-            hidden.count(&kind);
+            let kind = kind_of(state, held).0;
+            all.count(&kind);
+            if !shown {
+                hidden.count(&kind);
+            }
         }
     }
     Tally {
@@ -446,6 +453,32 @@ struct Counting {
 }
 
 impl Counting {
+    fn count_step(&mut self, step: &StepTally) {
+        let counts = &mut self.counts;
+        match step {
+            StepTally::Denied => counts.denied += 1,
+            StepTally::Command => counts.commands += 1,
+            StepTally::Edits(files) => {
+                for path in files {
+                    if self.edited.insert(path.clone()) {
+                        counts.edits += 1;
+                    }
+                }
+            }
+            StepTally::Read(subject) => {
+                if self.read.insert(subject.clone()) {
+                    counts.reads += 1;
+                }
+            }
+            StepTally::Search => counts.searches += 1,
+            StepTally::List => counts.lists += 1,
+            StepTally::Fetch => counts.fetches += 1,
+            StepTally::Subagent => counts.subagents += 1,
+            StepTally::Hidden => {}
+            StepTally::Other => counts.other += 1,
+        }
+    }
+
     fn count(&mut self, kind: &RowKind) {
         let counts = &mut self.counts;
         if crate::rows::phase_of(kind) == Some(crate::rows::CallPhase::Denied) {

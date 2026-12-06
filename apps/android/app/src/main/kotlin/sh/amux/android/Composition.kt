@@ -1,5 +1,7 @@
 package sh.amux.android
 
+import sh.amux.wire.ByteKey
+
 import android.app.Activity
 import android.content.Context
 import android.content.SharedPreferences
@@ -155,7 +157,7 @@ class Composition(
             },
             scope = scope,
             host = { profileId -> coordinatorRef?.pushHost(profileId) },
-            say = { profileId, key -> coordinatorRef?.wantNotifications(profileId, key) == true },
+            say = { profileId, key -> coordinatorRef?.wantNotifications(profileId, key?.let(ByteKey::fromUnsigned)) == true },
         )
     } else {
         NoOpPushRegistrar()

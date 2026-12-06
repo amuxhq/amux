@@ -186,10 +186,10 @@ impl EmbeddedRuntime {
         cores: Cores,
         surface: Surface,
     ) -> Result<EmbeddedRuntime, EmbeddedError> {
-        if let Some(path) = &config.log_path {
+        if let Some(path) = config.log_path_buf() {
             // A log that cannot be opened costs the dump its log, never the
             // phone its runtime.
-            let _ = log::write_to(path);
+            let _ = log::write_to(&path);
         }
         let edge = EdgeOptions {
             host_name: config.device_name.clone(),
@@ -229,7 +229,7 @@ impl EmbeddedRuntime {
         };
         let options = StartOptions {
             settings: Default::default(),
-            data_dir: config.data_dir.clone(),
+            data_dir: config.data_dir_path(),
             // The phone has no boot id to read; each start is its own boot.
             boot_id: Some(uuid::Uuid::new_v4().to_string()),
             launch: node::Launch {
@@ -238,7 +238,7 @@ impl EmbeddedRuntime {
             },
             clock: clock.clone(),
             push: Arc::new(node::NoopSender),
-            daemon_log: config.log_path.clone(),
+            daemon_log: config.log_path_buf(),
             supervisor_log: None,
             front_door: None,
             edge,
@@ -486,7 +486,7 @@ impl EmbeddedRuntime {
                 pin,
                 addrs,
             } => BeginPairRequest {
-                host_id: host_id.clone(),
+                host_id: host_id.0.clone(),
                 secret: Some(begin_pair_request::Secret::Pin(
                     pin.chars().filter(char::is_ascii_digit).collect(),
                 )),
@@ -511,8 +511,8 @@ impl EmbeddedRuntime {
         let via = pending.via();
         let peer = pending.peer.unwrap_or_default();
         Ok(PendingPair {
-            token: pending.token,
-            host_id: peer.host_id,
+            token: wire::ByteKey(pending.token),
+            host_id: wire::ByteKey(peer.host_id),
             name: peer.name,
             fingerprint: fingerprint(&peer.pubkey),
             expires_at_ms: peer.expires_at_ms,
@@ -567,7 +567,7 @@ impl EmbeddedRuntime {
             .into_iter()
             .map(|peer| PairedPeer {
                 fingerprint: fingerprint(&peer.pubkey),
-                host_id: peer.host_id,
+                host_id: wire::ByteKey(peer.host_id),
                 name: peer.name,
             })
             .collect();
@@ -575,7 +575,7 @@ impl EmbeddedRuntime {
         Ok(Roster {
             identity: Identity {
                 fingerprint: fingerprint(&identity.pubkey),
-                host_id: identity.host_id,
+                host_id: wire::ByteKey(identity.host_id),
                 name: identity.name,
             },
             peers,

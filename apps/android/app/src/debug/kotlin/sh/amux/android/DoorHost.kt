@@ -82,8 +82,7 @@ import sh.amux.testsupport.ScriptedWebAuth
 import sh.amux.testsupport.VisibleElement
 import sh.amux.testsupport.VisibleFrame
 import sh.amux.testsupport.VisibleState
-import sh.amux.values.Found
-import sh.amux.values.RuntimeRequest
+import sh.amux.appvalues.Found
 import sh.amux.words.name
 
 /**
@@ -959,7 +958,7 @@ internal object DoorHost {
                 ),
             )
         }
-        runtime.request<Unit>(RuntimeRequest.Discovered(converted))
+        runtime.discovered(converted)
         comp.runtime.discovered(converted)
         awaitFrame()
         return DoorReply.Ack

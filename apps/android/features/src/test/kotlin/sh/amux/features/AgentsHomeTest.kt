@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.wire.ByteKey
+
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
@@ -25,27 +27,27 @@ import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
 import sh.amux.push.Said
 import sh.amux.push.Wants
-import sh.amux.values.Activity
-import sh.amux.values.ActivityKind
-import sh.amux.values.ActivityLine
-import sh.amux.values.AgentKey
-import sh.amux.values.Attention
-import sh.amux.values.ExitCause
-import sh.amux.values.Filing
-import sh.amux.values.FleetCard
-import sh.amux.values.FleetFilter
-import sh.amux.values.FleetOnly
-import sh.amux.values.FleetRow
-import sh.amux.values.FleetSection
-import sh.amux.values.HostGroup
-import sh.amux.values.HostView
-import sh.amux.values.Kind
-import sh.amux.values.Platform
-import sh.amux.values.Reach
-import sh.amux.values.RouteKind
-import sh.amux.values.RowState
-import sh.amux.values.SecondLine
-import sh.amux.values.SectionKind
+import sh.amux.uistate.Activity
+import sh.amux.uistate.ActivityKind
+import sh.amux.uiview.ActivityLine
+import sh.amux.uistate.AgentKey
+import sh.amux.uistate.Attention
+import sh.amux.uistate.ExitCause
+import sh.amux.wire.Filing
+import sh.amux.uiview.FleetCard
+import sh.amux.uiview.FleetFilter
+import sh.amux.uiview.FleetOnly
+import sh.amux.uiview.FleetRow
+import sh.amux.uiview.FleetSection
+import sh.amux.uiview.HostGroup
+import sh.amux.appvalues.HostView
+import sh.amux.wire.Kind
+import sh.amux.wire.Platform
+import sh.amux.uiview.Reach
+import sh.amux.wire.RouteKind
+import sh.amux.uiview.RowState
+import sh.amux.uiview.SecondLine
+import sh.amux.uiview.SectionKind
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -58,20 +60,20 @@ class AgentsHomeTest {
 
     private fun host(index: Int, name: String, trusted: Boolean = true, candidate: Boolean = false, pairingOpen: Boolean = false): HostView =
         HostView(
-            hostId = List(16) { index },
-            link = 0L,
+            hostId = ByteKey(ByteArray(16) { index.toByte() }),
+            link = 0uL,
             name = name,
             local = false,
             trusted = trusted,
             candidate = candidate,
-            reach = Reach.Online(RouteKind.Direct),
-            group = if (candidate) HostGroup.Local else HostGroup.Direct,
+            reach = Reach.Online(RouteKind.DIRECT),
+            group = if (candidate) HostGroup.LOCAL else HostGroup.DIRECT,
             addrs = if (candidate) listOf("192.168.1.$index:4433") else emptyList(),
             relayOnly = false,
             pairingOpen = pairingOpen,
             current = true,
             providers = emptyList(),
-            platform = Platform.Macos,
+            platform = Platform.MACOS,
         )
 
     private fun row(
@@ -79,40 +81,40 @@ class AgentsHomeTest {
         name: String,
         host: HostView,
         attention: Attention,
-        filing: Filing = Filing.Open,
+        filing: Filing = Filing.OPEN,
         secondLine: SecondLine = SecondLine.Blank,
         children: Int = 0,
     ): FleetRow = FleetRow(
         card = FleetCard(
-            agent = AgentKey(host = host.hostId, agent = List(16) { index }),
+            agent = AgentKey(host = host.hostId, agent = ByteKey(ByteArray(16) { index.toByte() })),
             name = name,
             handle = name,
-            kind = Kind.Claude,
+            kind = Kind.CLAUDE,
             provider = "claude",
             providerName = "Claude",
             attention = attention,
             state = when (attention) {
-                Attention.NeedsYou -> RowState.NeedsYou
-                Attention.Working -> RowState.Working
-                Attention.Starting -> RowState.Starting
-                Attention.Idle -> RowState.Idle
-                Attention.Exited -> if (filing == Filing.Closed) RowState.Settled else RowState.Exited(ExitCause.Ended)
+                Attention.NEEDS_YOU -> RowState.NeedsYou
+                Attention.WORKING -> RowState.Working
+                Attention.STARTING -> RowState.Starting
+                Attention.IDLE -> RowState.Idle
+                Attention.EXITED -> if (filing == Filing.CLOSED) RowState.Settled else RowState.Exited(ExitCause.Ended)
             },
             cwd = "/Users/ada/source/amux",
             phaseSinceMs = nowMs - 120_000L,
             host = host.name,
             hostReach = host.reach,
-            children = children,
+            children = children.toUInt(),
             familyAttention = attention,
-            members = 1 + children,
-            descendants = children,
-            backgroundJobs = 0,
+            members = (1 + children).toUInt(),
+            descendants = children.toUInt(),
+            backgroundJobs = 0u,
             closeHeld = false,
             filing = filing,
             topLevel = true,
             native = false,
         ),
-        depth = 0,
+        depth = 0u,
         expanded = false,
         secondLine = secondLine,
     )
@@ -124,7 +126,7 @@ class AgentsHomeTest {
             index = 1,
             name = "release-notes",
             host = desk,
-            attention = Attention.NeedsYou,
+            attention = Attention.NEEDS_YOU,
             secondLine = SecondLine.Said(
                 Said.Ask(
                     key = "",
@@ -138,7 +140,7 @@ class AgentsHomeTest {
             index = 2,
             name = "migration",
             host = studio,
-            attention = Attention.Working,
+            attention = Attention.WORKING,
             children = 2,
             secondLine = SecondLine.Step(
                 ActivityLine(
@@ -155,17 +157,17 @@ class AgentsHomeTest {
             index = 3,
             name = "old-spike",
             host = desk,
-            attention = Attention.Exited,
-            filing = Filing.Closed,
+            attention = Attention.EXITED,
+            filing = Filing.CLOSED,
         )
 
         val state = AgentsHomeState(
             loaded = true,
             rows = listOf(askRow, workingRow, settledRow),
             sections = listOf(
-                FleetSection(SectionKind.NeedsYou, families = 1, foldedByDefault = false, rows = listOf(askRow)),
-                FleetSection(SectionKind.Live, families = 1, foldedByDefault = false, rows = listOf(workingRow)),
-                FleetSection(SectionKind.Closed, families = 1, foldedByDefault = true, rows = listOf(settledRow)),
+                FleetSection(SectionKind.NEEDS_YOU, families = 1u, foldedByDefault = false, rows = listOf(askRow)),
+                FleetSection(SectionKind.LIVE, families = 1u, foldedByDefault = false, rows = listOf(workingRow)),
+                FleetSection(SectionKind.CLOSED, families = 1u, foldedByDefault = true, rows = listOf(settledRow)),
             ),
             needYou = 1,
             working = 1,

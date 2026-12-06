@@ -8,14 +8,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import sh.amux.values.AccountView
-import sh.amux.values.HostGroup
-import sh.amux.values.HostView
-import sh.amux.values.Offline
-import sh.amux.values.PairedPeer
-import sh.amux.values.PairingWindowView
-import sh.amux.values.Reach
-import sh.amux.values.Roster
+import sh.amux.appvalues.AccountView
+import sh.amux.uiview.HostGroup
+import sh.amux.appvalues.HostView
+import sh.amux.uiview.Offline
+import sh.amux.appvalues.PairedPeer
+import sh.amux.appvalues.PairingWindowView
+import sh.amux.uiview.Reach
+import sh.amux.appvalues.Roster
 
 /** Delegate wired by [StoreBundle] for host management actions. */
 interface HostActions {
@@ -67,7 +67,7 @@ data class HostsState(
         get() {
             val seen = hosts.filter { it.addrs.isNotEmpty() }.mapNotNull { it.id }.toSet()
             return hosts
-                .filter { it.group == HostGroup.Offline && it.id in seen }
+                .filter { it.group == HostGroup.OFFLINE && it.id in seen }
                 .mapNotNull { it.id }
                 .toSet()
         }
@@ -121,7 +121,7 @@ class HostsStore(
      * listings in between are not all read, so one saying the old link went
      * may never be seen.
      */
-    private var linkedBefore: MutableMap<HostId, Long> = mutableMapOf()
+    private var linkedBefore: MutableMap<HostId, ULong> = mutableMapOf()
     private var patienceJob: Job? = null
     private val departures = mutableMapOf<HostId, Long>()
 
@@ -204,7 +204,7 @@ class HostsStore(
         val discovered = views.filter { it.candidate && !it.local }
 
         val unreached = trusted.filter { !it.online }.mapNotNull { it.id }.toSet()
-        val awayNow = trusted.filter { it.group == HostGroup.Away }.mapNotNull { it.id }.toSet()
+        val awayNow = trusted.filter { it.group == HostGroup.AWAY }.mapNotNull { it.id }.toSet()
         val openWindows = discovered.filter { it.windowOpen }.mapNotNull { it.id }.toSet()
 
         showConnecting { current ->
@@ -234,7 +234,7 @@ class HostsStore(
             val before = linkedBefore[id]
             if (host.online && before != null && host.link <= before) continue
             linkedBefore.remove(id)
-            val waiting = host.reach == Reach.Offline(Offline.Plain) && host.lastDialError == null
+            val waiting = host.reach == Reach.Offline(Offline.PLAIN) && host.lastDialError == null
             if (!waiting) {
                 currentUnsettled.remove(id)
             }

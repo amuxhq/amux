@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.wire.ByteKey
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -87,18 +89,18 @@ import sh.amux.design.AmuxShapes
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
 import sh.amux.design.ThumbTarget
-import sh.amux.values.ReviewAnchor
-import sh.amux.values.ReviewBanner
-import sh.amux.values.ReviewCommentRow
-import sh.amux.values.ReviewContextAsk
-import sh.amux.values.ReviewEmpty
-import sh.amux.values.ReviewFileHead
-import sh.amux.values.ReviewHeader
-import sh.amux.values.ReviewPage
-import sh.amux.values.ReviewRow
-import sh.amux.values.ReviewRowOf
-import sh.amux.values.ReviewView
-import sh.amux.values.RowState
+import sh.amux.uiview.ReviewAnchor
+import sh.amux.uiview.ReviewBanner
+import sh.amux.uiview.ReviewCommentRow
+import sh.amux.uiview.ReviewContextAsk
+import sh.amux.uiview.ReviewEmpty
+import sh.amux.uiview.ReviewFileHead
+import sh.amux.uiview.ReviewHeader
+import sh.amux.uiview.ReviewPage
+import sh.amux.uiview.ReviewRow
+import sh.amux.uiview.ReviewRowOf
+import sh.amux.uiview.ReviewView
+import sh.amux.uiview.RowState
 import sh.amux.words.ChatWords
 import kotlin.math.abs
 import kotlin.math.max
@@ -138,7 +140,7 @@ sealed interface ReviewAction {
     data object StartOver : ReviewAction
     data class Show(val view: ReviewView) : ReviewAction
     data class ToggleFile(val path: String) : ReviewAction
-    data class ToggleComment(val id: List<Int>) : ReviewAction
+    data class ToggleComment(val id: ByteKey) : ReviewAction
     data class MoreContext(val ask: ReviewContextAsk) : ReviewAction
     data class Select(val row: Int) : ReviewAction
     data class Extend(val row: Int) : ReviewAction
@@ -146,8 +148,8 @@ sealed interface ReviewAction {
 
     /** A draft on the selection; the page sends it only while [ReviewScreenState.canComment]. */
     data class Comment(val text: String) : ReviewAction
-    data class Reword(val id: List<Int>, val text: String) : ReviewAction
-    data class Delete(val id: List<Int>) : ReviewAction
+    data class Reword(val id: ByteKey, val text: String) : ReviewAction
+    data class Delete(val id: ByteKey) : ReviewAction
 }
 
 /** What the person is asked to confirm before it happens. */
@@ -200,7 +202,7 @@ fun ReviewScreen(
 
     val entries = remember(page.rows) { ReviewEntries(page.rows) }
     val heads = remember(page.rows) {
-        page.rows.mapNotNull { (it.of as? ReviewRowOf.File)?.value }
+        page.rows.mapNotNull { (it.of as? ReviewRowOf.File)?.v1 }
     }
     // The file being read is the one whose rows the list's top shows.
     val reading by remember(entries) {
@@ -367,7 +369,7 @@ fun ReviewScreen(
 
     when (asking) {
         Asking.DiscardDrafts -> ReviewConfirm(
-            question = ChatWords.discardDrafts(header?.drafts ?: 0),
+            question = ChatWords.discardDrafts(header?.drafts?.toInt() ?: 0),
             detail = ChatWords.DISCARD_DRAFTS_DETAIL,
             confirm = stringResource(R.string.review_discard_drafts),
             confirmTag = ReviewTags.DISCARD_CONFIRM,
@@ -438,8 +440,8 @@ private fun ReviewTopBar(
                             modifier = Modifier.weight(1f, fill = false),
                         )
                         DiffDeltaCounts(
-                            added = it.added,
-                            removed = it.removed,
+                            added = it.added.toInt(),
+                            removed = it.removed.toInt(),
                             style = AmuxTheme.typography.caption,
                         )
                     }
@@ -575,22 +577,22 @@ private fun ReviewMenuItem(
  * many files the view shows.
  */
 private fun subtitle(header: ReviewHeader): String =
-    if (header.views.size > 1) ChatWords.files(header.files) else ChatWords.reviewAgainst(header)
+    if (header.views.size > 1) ChatWords.files(header.files.toInt()) else ChatWords.reviewAgainst(header)
 
 /** "+3 −4 · 1 comment", leaving out what is nothing. */
 internal fun fileSummary(head: ReviewFileHead): String {
     val parts = mutableListOf<String>()
     val delta = listOfNotNull(
-        head.added.takeIf { it > 0 }?.let { "+$it" },
-        head.removed.takeIf { it > 0 }?.let { "−$it" },
+        head.added.takeIf { it > 0u }?.let { "+$it" },
+        head.removed.takeIf { it > 0u }?.let { "−$it" },
     ).joinToString(" ")
     if (delta.isNotEmpty()) parts += delta
-    if (head.comments > 0) parts += ChatWords.comments(head.comments)
+    if (head.comments > 0u) parts += ChatWords.comments(head.comments.toInt())
     return parts.joinToString(" · ")
 }
 
 private fun fileKey(rows: List<ReviewRow>, path: String): String =
-    rows.firstOrNull { (it.of as? ReviewRowOf.File)?.value?.path == path }?.key ?: "f/$path"
+    rows.firstOrNull { (it.of as? ReviewRowOf.File)?.v1?.path == path }?.key ?: "f/$path"
 
 // --- The page --------------------------------------------------------------
 
@@ -622,8 +624,8 @@ internal class ReviewEntries(rows: List<ReviewRow>) {
         rows.forEachIndexed { index, row ->
             val of = row.of
             if (of is ReviewRowOf.File) {
-                file = of.value.path
-                entries += Entry.Head(index, of.value.path)
+                file = of.v1.path
+                entries += Entry.Head(index, of.v1.path)
             } else {
                 entries += Entry.Body(index)
             }
@@ -679,12 +681,12 @@ private fun ReviewList(
                     ReviewAbove(page = page, onAction = onAction)
                 }
                 is ReviewEntries.Entry.Head -> stickyHeader(key = key, contentType = "file") {
-                    val head = (rows[entry.row].of as ReviewRowOf.File).value
+                    val head = (rows[entry.row].of as ReviewRowOf.File).v1
                     val selected = state.isSelected(entry.row)
                     ReviewFileHeadRow(
                         head = head,
                         selected = selected,
-                        marksSince = page.header?.view == ReviewView.All,
+                        marksSince = page.header?.view == ReviewView.ALL,
                         onToggle = { onAction(ReviewAction.ToggleFile(head.path)) },
                         onCommentOnFile = { onCommentOnFile(entry.row) },
                         modifier = Modifier.testTag(ReviewTags.FILE),
@@ -728,7 +730,13 @@ private fun ReviewAbove(page: ReviewPage, onAction: (ReviewAction) -> Unit) {
                 selected = header.view,
                 label = { ChatWords.reviewView(it) },
                 onSelect = { onAction(ReviewAction.Show(it)) },
-                tag = { "${ReviewTags.VIEWS}.${it.name}" },
+                tag = {
+                    val suffix = when (it) {
+                        ReviewView.ALL -> "All"
+                        ReviewView.SINCE_LAST -> "SinceLast"
+                    }
+                    "${ReviewTags.VIEWS}.$suffix"
+                },
                 modifier = Modifier.testTag(ReviewTags.VIEWS),
             )
         }
@@ -774,7 +782,7 @@ private fun ReviewBodyRow(
     when (val of = row.of) {
         is ReviewRowOf.File -> Unit
         is ReviewRowOf.Comment -> {
-            val comment = of.value
+            val comment = of.v1
             val folded = stringResource(R.string.review_folded)
             val hint = stringResource(if (comment.folded) R.string.review_open_comment else R.string.review_edit_comment)
             ReviewCommentCard(
@@ -787,12 +795,12 @@ private fun ReviewBodyRow(
                     .testTag(ReviewTags.COMMENT),
             )
         }
-        is ReviewRowOf.Hunk -> ReviewHunkBand(hunk = of.value)
+        is ReviewRowOf.Hunk -> ReviewHunkBand(hunk = of.v1)
         is ReviewRowOf.Line -> {
             val selected = state.isSelected(index)
             val select = stringResource(R.string.review_select_line)
             ReviewCodeLineRow(
-                line = of.value,
+                line = of.v1,
                 selected = selected,
                 modifier = Modifier
                     .clickable(
@@ -808,14 +816,14 @@ private fun ReviewBodyRow(
                             },
                         )
                         stateDescription = listOfNotNull(
-                            "commented".takeIf { of.value.commented },
+                            "commented".takeIf { of.v1.commented },
                             "selected".takeIf { selected },
                         ).joinToString(" ")
                     }
                     .testTag(ReviewTags.line(row.key)),
             )
         }
-        is ReviewRowOf.Gap -> ReviewGapRow(gap = of.value, onLoad = { onAction(ReviewAction.MoreContext(it)) })
+        is ReviewRowOf.Gap -> ReviewGapRow(gap = of.v1, onLoad = { onAction(ReviewAction.MoreContext(it)) })
         is ReviewRowOf.Loading -> ReviewNote(
             text = stringResource(R.string.review_loading),
             loading = true,
@@ -852,13 +860,13 @@ private fun sameFile(rows: List<ReviewRow>, one: Int, other: Int): Boolean {
 @Composable
 private fun commentWords(state: ReviewScreenState, selected: IntRange): String {
     val anchor = state.anchor ?: return ChatWords.REVIEW_ONE_FILE
-    if (anchor.start == 0) return stringResource(R.string.review_comment_on_file)
+    if (anchor.start == 0u) return stringResource(R.string.review_comment_on_file)
     val lines = selected.count { state.page.rows.getOrNull(it)?.of is ReviewRowOf.Line }
     return ChatWords.commentOn(max(lines, 1))
 }
 
 /** A comment's id as the page's row key spells it. */
-internal fun hex(bytes: List<Int>): String = bytes.joinToString("") { "%02x".format(it and 0xFF) }
+internal fun hex(bytes: ByteKey): String = bytes.toString()
 
 // --- Drawing a selection ---------------------------------------------------
 
@@ -1051,7 +1059,7 @@ private fun ReviewFoot(
     modifier: Modifier = Modifier,
 ) {
     val colors = AmuxTheme.colors
-    val drafts = state.page.header?.drafts ?: 0
+    val drafts = state.page.header?.drafts?.toInt() ?: 0
     Column(
         modifier = modifier
             .fillMaxWidth()

@@ -7,16 +7,10 @@ description = "The phone's chats and fleet over the local runtime: session and f
 publish = false
 autotests = false
 
-[features]
-default = []
-# JSON Schema derives for generating the Swift mirrors (`ios-tools`).
-schema = ["dep:schemars", "ui-state/schema", "ui-view/schema", "wire/schema"]
-
 [dependencies]
+app-values = { workspace = true }
 client = { workspace = true }
 prost = { workspace = true }
-schemars = { workspace = true, optional = true }
-serde = { workspace = true }
 tokio = { workspace = true }
 ui-runtime = { workspace = true }
 ui-state = { workspace = true }

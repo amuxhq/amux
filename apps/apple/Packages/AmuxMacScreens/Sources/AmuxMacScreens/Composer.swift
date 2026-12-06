@@ -31,7 +31,7 @@ struct Composer: View {
     var body: some View {
         ComposerShell(
             placeholder: placeholder, text: draft, lines: 2...12, focused: $focused, highlighted: dropping,
-            submit: submit, key: commandKey
+            resetKey: ObjectIdentifier(chat), submit: submit, key: commandKey
         ) {
             if !chat.slashMatches.isEmpty {
                 commands
@@ -60,7 +60,7 @@ struct Composer: View {
             .help("Attach files")
             .accessibilityLabel("Attach files")
             Spacer(minLength: 8)
-            model
+            ComposerModelChip(chat: chat, pickingModel: $pickingModel)
             permission
         } action: {
             // One button for both: Stop while the agent works and there is
@@ -90,6 +90,13 @@ struct Composer: View {
         .onDrop(of: [.fileURL], isTargeted: $dropping) { providers in
             Self.urls(from: providers) { chat.attach(files: $0) }
             return true
+        }
+        .onChange(of: ObjectIdentifier(chat)) { _, _ in
+            dropping = false
+            pickingModel = false
+            highlighted = 0
+            paste.attach = { [chat] in chat.attach(files: $0) }
+            if browsing != true { focused = true }
         }
         .onChange(of: chat.slashMatches.map(\.picked)) { highlighted = 0 }
         .onChange(of: focused, initial: true) { _, now in paste.focused = now }
@@ -148,44 +155,6 @@ struct Composer: View {
             }
         }
     }
-
-    /// The model and effort: "Opus 5.5 High ⌄", opening the picker of
-    /// what the agent offers. An agent that offers only a mode to pick, as
-    /// an ACP agent may, still gets the chip, by its name, to reach it.
-    @ViewBuilder private var model: some View {
-        let settings = chat.settings
-        let picks = settings.map {
-            $0.changeable.model || $0.changeable.effort || $0.changeable.mode
-        } ?? false
-        if let chip = ChatWords.chip(chat.frame?.controls ?? empty, context: chat.frame?.context)
-            ?? (picks ? (model: "", detail: "", unusual: []) : nil)
-        {
-            // The program's mark, else its name ahead of the model.
-            let glyph = chat.frame.flatMap { ProviderMark.glyph($0.provider.provider) }
-            let named = glyph == nil ? chat.frame.map(\.provider.name) : nil
-            let label = ChipLabel(
-                icon: glyph,
-                text: [named, chip.model.isEmpty ? nil : chip.model].compactMap { $0 }.joined(separator: " · "),
-                detail: chip.detail.isEmpty ? nil : chip.detail, tint: .primary, menu: picks)
-            if settings != nil, picks {
-                Button { pickingModel.toggle() } label: { label }
-                    .buttonStyle(HoverButtonStyle())
-                    .fixedSize()
-                    .popover(isPresented: $pickingModel, arrowEdge: .top) {
-                        ModelPicker(
-                            provider: nil, settings: chat.settings,
-                            chooseModel: { chat.change(.model($0)) },
-                            chooseEffort: { chat.change(.effort($0)) },
-                            chooseMode: { chat.change(.mode($0)) })
-                    }
-                    .help("Model, effort and mode")
-            } else {
-                label
-            }
-        }
-    }
-
-    private var empty: ControlsSummary { ControlsSummary(effort: nil, mode: nil, model: nil, permission: nil) }
 
     private var draft: Binding<String> {
         Binding(get: { chat.draft }, set: { chat.draft = $0 })
@@ -298,6 +267,9 @@ struct ComposerShell<Above: View, Controls: View, Action: View>: View {
     var focused: FocusState<Bool>.Binding
     /// Files are being dragged over it.
     var highlighted = false
+    /// When set, changing this identity clears the text selection without
+    /// tearing down the underlying `NSTextField`.
+    var resetKey: ObjectIdentifier? = nil
     let submit: () -> Void
     /// The up and down arrows and Tab, for what is listed over the field
     /// to take before the field moves its caret or the focus.
@@ -329,6 +301,7 @@ struct ComposerShell<Above: View, Controls: View, Action: View>: View {
                     return .handled
                 }
                 .onKeyPress(keys: [.upArrow, .downArrow, .tab], phases: [.down, .repeat], action: key)
+                .onChange(of: resetKey) { _, _ in selection = nil }
             HStack(spacing: 2) {
                 controls
                 action.padding(.leading, 4)
@@ -594,5 +567,46 @@ final class PasteWatch {
             return .image(png)
         }
         return nil
+    }
+}
+
+/// Isolated model-and-context chip leaf so `chat.context` updates do not
+/// invalidate `Composer` or re-measure its `TextField`.
+private struct ComposerModelChip: View {
+    let chat: any ChatSurface
+    @Binding var pickingModel: Bool
+
+    private var empty: ControlsSummary { ControlsSummary(model: nil, effort: nil, permission: nil, mode: nil) }
+
+    var body: some View {
+        let settings = chat.settings
+        let picks = settings.map {
+            $0.changeable.model || $0.changeable.effort || $0.changeable.mode
+        } ?? false
+        if let chip = ChatWords.chip(chat.frame?.controls ?? empty, context: chat.context)
+            ?? (picks ? (model: "", detail: "", unusual: []) : nil)
+        {
+            let glyph = chat.frame.flatMap { ProviderMark.glyph($0.provider.provider) }
+            let named = glyph == nil ? chat.frame.map(\.provider.name) : nil
+            let label = ChipLabel(
+                icon: glyph,
+                text: [named, chip.model.isEmpty ? nil : chip.model].compactMap { $0 }.joined(separator: " · "),
+                detail: chip.detail.isEmpty ? nil : chip.detail, tint: .primary, menu: picks)
+            if settings != nil, picks {
+                Button { pickingModel.toggle() } label: { label }
+                    .buttonStyle(HoverButtonStyle())
+                    .fixedSize()
+                    .popover(isPresented: $pickingModel, arrowEdge: .top) {
+                        ModelPicker(
+                            provider: nil, settings: chat.settings,
+                            chooseModel: { chat.change(.model($0)) },
+                            chooseEffort: { chat.change(.effort($0)) },
+                            chooseMode: { chat.change(.mode($0)) })
+                    }
+                    .help("Model, effort and mode")
+            } else {
+                label
+            }
+        }
     }
 }

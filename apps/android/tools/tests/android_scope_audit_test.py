@@ -46,7 +46,7 @@ def write_mapping(path: Path, classes: list[str]) -> Path:
     return path
 
 
-APP_CLASSES = ["sh.amux.android.MainActivity", "sh.amux.core.runtime.NativeBridge"]
+APP_CLASSES = ["sh.amux.android.MainActivity", "sh.amux.bridge.UniffiLib"]
 
 
 CLEAN_SECTIONS_OUT = (

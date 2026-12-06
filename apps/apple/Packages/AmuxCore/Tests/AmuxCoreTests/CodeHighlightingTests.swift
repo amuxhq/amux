@@ -14,6 +14,42 @@ private func piece(_ text: String, _ kind: TokenKind) -> CodeRun {
     CodeRun(text: text, kind: kind)
 }
 
+private func tag(of kind: TokenKind) -> UInt32 {
+    switch kind {
+    case .plain: 0
+    case .keyword: 1
+    case .string: 2
+    case .number: 3
+    case .type: 4
+    case .function: 5
+    case .comment: 6
+    case .inserted: 7
+    case .deleted: 8
+    }
+}
+
+private func packed(_ lines: [[CodeRun]], settled: Bool) -> HighlightedCode {
+    var outLines: [[UInt32]] = []
+    var hashes: [UInt32] = []
+    for line in lines {
+        var text = ""
+        var spans: [UInt32] = []
+        var offset: UInt32 = 0
+        for run in line {
+            text += run.text
+            let len = UInt32(run.text.utf8.count)
+            let end = offset + len
+            if run.kind != .plain, len > 0 {
+                spans.append(contentsOf: [offset, end, tag(of: run.kind)])
+            }
+            offset = end
+        }
+        outLines.append(spans)
+        hashes.append(HighlightedCode.lineHash(text))
+    }
+    return HighlightedCode(lines: outLines, hashes: hashes, settled: settled)
+}
+
 @MainActor
 final class CodeHighlightingTests: XCTestCase {
     /// A stand-in that answers unsettled until it has been asked `settleAt`
@@ -32,8 +68,7 @@ final class CodeHighlightingTests: XCTestCase {
                 }
                 guard case .block(let code, _, _) = request else { return nil }
                 let settled = count >= self.settleAt
-                return HighlightedCode(
-                    lines: [[piece(code, settled ? .keyword : .plain)]], settled: settled)
+                return packed([[piece(code, settled ? .keyword : .plain)]], settled: settled)
             }
         }
 
@@ -47,7 +82,7 @@ final class CodeHighlightingTests: XCTestCase {
         var drawn: [HighlightedCode?] = []
         await highlighting.follow(request) { drawn.append($0) }
         XCTAssertEqual(drawn.map { $0?.settled }, [false, false, true])
-        XCTAssertEqual(drawn.last??.lines, [[piece("fn", .keyword)]])
+        XCTAssertEqual(drawn.last??.runs(["fn"]), [[piece("fn", .keyword)]])
         XCTAssertEqual(highlighting.kept(request)?.settled, true)
     }
 
@@ -62,7 +97,7 @@ final class CodeHighlightingTests: XCTestCase {
         var drawn: [HighlightedCode?] = []
         await highlighting.follow(request) { drawn.append($0) }
         XCTAssertEqual(scripted.count, 1, "a kept answer crossed again")
-        XCTAssertEqual(drawn.map { $0?.lines }, [[[piece("fn", .keyword)]]])
+        XCTAssertEqual(drawn.map { $0?.runs(["fn"]) }, [[[piece("fn", .keyword)]]])
     }
 
     /// Two views show the same code. The first draws it plain, before any
@@ -81,7 +116,7 @@ final class CodeHighlightingTests: XCTestCase {
         XCTAssertNil(first, "the first view drew before anything was kept")
         await highlighting.follow(request) { _ in }
         XCTAssertTrue(redrawn.withLock { $0 }, "the first view was not told its code settled")
-        XCTAssertEqual(highlighting.kept(request)?.lines, [[piece("fn", .keyword)]])
+        XCTAssertEqual(highlighting.kept(request)?.runs(["fn"]), [[piece("fn", .keyword)]])
     }
 
     /// Two views show different code. Settling the first's does not draw
@@ -145,8 +180,8 @@ final class CodeHighlightingTests: XCTestCase {
     /// the last answer goes on colouring the lines it still knows, so the
     /// block does not flash plain on every arrival.
     func testAnEarlierAnswerColoursTheLinesItStillKnows() {
-        let earlier = HighlightedCode(
-            lines: [[piece("let", .keyword), piece(" a = 1", .plain)], [piece("le", .plain)]],
+        let earlier = packed(
+            [[piece("let", .keyword), piece(" a = 1", .plain)], [piece("le", .plain)]],
             settled: true)
         XCTAssertEqual(earlier.runs(["let a = 1", "let b = 2", ""]), [
             [piece("let", .keyword), piece(" a = 1", .plain)],
@@ -204,16 +239,16 @@ final class CodeHighlightingTests: XCTestCase {
         Self.assertPlainUntilSettled(answers)
         let code = answers.last ?? nil
         XCTAssertEqual(code?.settled, true)
-        XCTAssertEqual(code?.lines.first?.first, piece("fn", .keyword))
+        XCTAssertEqual(code?.runs(["fn main() {}"]).first?.first, piece("fn", .keyword))
 
         let edit = CodeHighlighting.Request.patch(path: "src/pair.py", hunks: [
-            PatchHunk(lines: [PatchLine(kind: .added, text: "n = 1", number: 3)], start: HunkStart(old: 3, new: 3)),
+            PatchHunk(start: HunkStart(old: 3, new: 3), lines: [PatchLine(number: 3, kind: .added, text: "n = 1")]),
         ])
         var patches: [HighlightedCode?] = []
         await CodeHighlighting.bridge.follow(edit) { patches.append($0) }
         Self.assertPlainUntilSettled(patches)
         XCTAssertEqual(patches.last??.settled, true)
-        let lines = (patches.last ?? nil)?.lines
+        let lines = (patches.last ?? nil)?.runs(["n = 1"])
         XCTAssertEqual(lines?.count, 1)
         XCTAssertTrue(lines?.last?.contains(piece("1", .number)) ?? false, "\(String(describing: lines))")
     }
@@ -223,24 +258,26 @@ final class CodeHighlightingTests: XCTestCase {
     /// does not reach the second, which is elsewhere in the file. Read as
     /// one hunk, the second would be comment.
     func testTheBridgeColoursAnEditsHunksApart() async throws {
-        let opened = PatchLine(kind: .added, text: "/* opened here", number: nil)
-        let far = PatchLine(kind: .added, text: "fn far() {}", number: nil)
+        let opened = PatchLine(number: nil, kind: .added, text: "/* opened here")
+        let far = PatchLine(number: nil, kind: .added, text: "fn far() {}")
         let apart = CodeHighlighting.Request.patch(path: "src/lib.rs", hunks: [
-            PatchHunk(lines: [opened], start: nil),
-            PatchHunk(lines: [far], start: nil),
+            PatchHunk(start: nil, lines: [opened]),
+            PatchHunk(start: nil, lines: [far]),
         ])
         var drawn: HighlightedCode?
         await CodeHighlighting.bridge.follow(apart) { drawn = $0 }
-        let lines = try XCTUnwrap(drawn).lines
+        let lines = try XCTUnwrap(drawn).runs(["/* opened here", "fn far() {}"])
         XCTAssertEqual(lines.count, 2, "a line for each of the hunks' lines")
         XCTAssertEqual(lines.first, [piece("/* opened here", .comment)])
         XCTAssertEqual(lines.last?.first, piece("fn", .keyword), "\(lines)")
 
         let joined = CodeHighlighting.Request.patch(path: "src/lib.rs", hunks: [
-            PatchHunk(lines: [opened, far], start: nil),
+            PatchHunk(start: nil, lines: [opened, far]),
         ])
         await CodeHighlighting.bridge.follow(joined) { drawn = $0 }
-        XCTAssertNotEqual(try XCTUnwrap(drawn).lines.last?.first?.kind, .keyword, "the test no longer tells")
+        XCTAssertNotEqual(
+            try XCTUnwrap(drawn).runs(["/* opened here", "fn far() {}"]).last?.first?.kind,
+            .keyword, "the test no longer tells")
     }
 
     /// Every answer but the last is unsettled with nothing coloured, and
@@ -251,8 +288,8 @@ final class CodeHighlightingTests: XCTestCase {
         XCTAssertFalse(answers.isEmpty, "no answer was handed", file: file, line: line)
         for answer in answers.dropLast() {
             XCTAssertEqual(answer?.settled, false, "a settled answer was not the last", file: file, line: line)
-            let kinds = Set(answer?.lines.flatMap { $0.map(\.kind) } ?? [])
-            XCTAssertTrue(kinds.isSubset(of: [.plain]), "coloured before settling: \(kinds)", file: file, line: line)
+            let hasSpans = answer?.lines.contains { !$0.isEmpty } ?? false
+            XCTAssertFalse(hasSpans, "coloured before settling: \(String(describing: answer?.lines))", file: file, line: line)
         }
     }
 }

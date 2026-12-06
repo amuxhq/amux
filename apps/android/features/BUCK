@@ -1,4 +1,4 @@
-load("//build:android.bzl", "amux_android_library")
+load("//build:android.bzl", "HOST_UNIFFI_VM_ARGS", "amux_android_library")
 
 amux_android_library(
     name = "features",
@@ -22,5 +22,5 @@ amux_android_library(
         "//third-party/android:androidx-compose-ui-test-junit4",
         "//third-party/android:androidx-compose-ui-test-manifest",
     ],
-    test_vm_args = ["-Damux.jni.lib=$(location //apps/android/core/runtime:host-jni)"],
+    test_vm_args = HOST_UNIFFI_VM_ARGS,
 )

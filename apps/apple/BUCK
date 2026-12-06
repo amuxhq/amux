@@ -342,7 +342,10 @@ swift_library(
 apple_binary(
     name = "AmuxMacStorybook-binary",
     product_name = "AmuxStorybook",
-    deps = [":AmuxMacStorybook-module"],
+    deps = [
+        ":AmuxMacStorybook-module",
+        _PACKAGES + "AmuxCore:AmuxValuesArchive",
+    ],
     default_target_platform = MAC,
 )
 

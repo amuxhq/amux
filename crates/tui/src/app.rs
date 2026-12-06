@@ -438,6 +438,10 @@ impl OpenChat {
     }
 }
 
+/// How many recently closed chats stay warm so switching back reopens
+/// instantaneously without re-downloading the initial tail over the socket.
+const WARM_CHATS: usize = 4;
+
 pub struct App {
     /// The node the terminal is attached to: its reads, and every act
     /// addressed through it to the host that owns what it acts on.
@@ -445,6 +449,8 @@ pub struct App {
     pub fleet: Arc<Fleet>,
     pub home: Home,
     pub chat: Option<OpenChat>,
+    /// Recently left chats kept open in LRU order (newest last).
+    warm: Vec<OpenChat>,
     pub config: TuiConfig,
     leader_pending: bool,
     /// When the leader was pressed, for its panel's pause.
@@ -642,6 +648,7 @@ impl App {
             fleet: Arc::new(fleet),
             home,
             chat: None,
+            warm: Vec::new(),
             config,
             leader_pending: false,
             leader_since: None,
@@ -798,6 +805,19 @@ impl App {
     /// fleet keeps the open chat's entry and host current itself.
     pub fn fleet_changed(&mut self) {
         self.desk_fleet_changed();
+        let fleet_state = self.fleet.state();
+        let mut removed = Vec::new();
+        self.warm.retain(|chat| {
+            let keep = fleet_state.agent(&chat.agent).is_some();
+            if !keep {
+                removed.push(chat.agent.clone());
+            }
+            keep
+        });
+        drop(fleet_state);
+        for agent in removed {
+            self.fleet.unpark(&agent);
+        }
         if let Some(id) = self.config.initial_chat.clone() {
             let agent = self.fleet.state().find(&id).map(ui_state::agent_key);
             if let Some(agent) = agent {
@@ -824,8 +844,8 @@ impl App {
                 match result {
                     Ok(session) => {
                         if let Some(open) = self.chat.take() {
-                            self.fleet.close(&open.agent);
-                            self.keep_draft(open);
+                            self.keep_draft(&open);
+                            self.park_chat(open);
                         }
                         let mut view = ChatView::new(agent.agent.clone(), now_ms());
                         if let Some(kept) = kept {
@@ -1071,6 +1091,54 @@ impl App {
         if self.fleet.state().agent(&agent).is_none() {
             return;
         }
+        if self.chat.as_ref().is_some_and(|chat| chat.agent == agent) {
+            self.opening = None;
+            return;
+        }
+        if let Some(pos) = self.warm.iter().position(|chat| chat.agent == agent) {
+            let parked = self.warm.remove(pos);
+            if parked.session.state().transcript().running_turn().is_some() {
+                // The agent started a turn while parked: unpark and take the
+                // cold open path so earlier work folds behind `Earlier work ›`.
+                self.fleet.unpark(&agent);
+            } else {
+                self.opening = None;
+                if let Some(open) = self.chat.take() {
+                    self.keep_draft(&open);
+                    self.park_chat(open);
+                }
+                // Start a fresh ChatView (every turn and subagent group folded,
+                // following at the newest row) while reusing the warm session,
+                // feed cache, and unsent draft without any RPC round-trip.
+                let kept = composer_draft(&parked.view.editor);
+                self.fleet.reopen_warm(
+                    &agent,
+                    Window {
+                        tail: ui_runtime::OPEN_TAIL_ENTRIES,
+                        cap: CAP,
+                    },
+                );
+                parked.session.follow(true);
+                let mut view = ChatView::new(agent.agent.clone(), now_ms());
+                view.feed_cache = parked.view.feed_cache;
+                view.editor.set(&kept.text, kept.attachments);
+                view.leader = self.config.leader;
+                view.local = agent.host == self.config.local_host;
+                view.pane_open = self.layout.overview;
+                view.pane_folds = self.layout.folds_of(&agent.agent);
+                view.comparison = self.layout.comparison;
+                view.copy_on_select = !self.layout.no_copy_on_select;
+                self.home.select(agent.clone());
+                self.chat = Some(OpenChat {
+                    session: parked.session,
+                    view,
+                    agent,
+                    servers_shown: tool_servers::Shown::default(),
+                    review: None,
+                });
+                return;
+            }
+        }
         self.opening = Some(agent.clone());
         let fleet = self.fleet.clone();
         self.spawn(async move {
@@ -1091,12 +1159,48 @@ impl App {
         });
     }
 
-    /// Back to the fleet: the chat's session closes; the fleet is home.
+    /// Parks a closed chat in the LRU warm pool, evicting the oldest entry
+    /// past [`WARM_CHATS`]. A chat with a running turn closes normally so
+    /// reopening mid-turn folds earlier work behind `Earlier work ›`.
+    fn park_chat(&mut self, chat: OpenChat) {
+        let running = chat.session.state().transcript().running_turn().is_some();
+        if running || self.fleet.state().agent(&chat.agent).is_none() {
+            self.fleet.close(&chat.agent);
+            return;
+        }
+        let agent = chat.agent.clone();
+        let mut evicted_dup = false;
+        self.warm.retain(|held| {
+            if held.agent == agent {
+                evicted_dup = true;
+                false
+            } else {
+                true
+            }
+        });
+        if evicted_dup {
+            self.fleet.unpark(&agent);
+        }
+        self.fleet.park(
+            &agent,
+            Window {
+                tail: ui_runtime::OPEN_TAIL_ENTRIES,
+                cap: CAP,
+            },
+        );
+        self.warm.push(chat);
+        while self.warm.len() > WARM_CHATS {
+            let evicted = self.warm.remove(0);
+            self.fleet.unpark(&evicted.agent);
+        }
+    }
+
+    /// Back to the fleet: the chat stays warm in the LRU pool; the fleet is home.
     pub fn close_chat(&mut self) {
         if let Some(chat) = self.chat.take() {
-            self.fleet.close(&chat.agent);
             self.home.select(chat.agent.clone());
-            self.keep_draft(chat);
+            self.keep_draft(&chat);
+            self.park_chat(chat);
         }
     }
 
@@ -1104,6 +1208,18 @@ impl App {
     /// goes with it, never saved.
     fn close_deleted_chat(&mut self) {
         if let Some(chat) = self.chat.take() {
+            let mut was_warm = false;
+            self.warm.retain(|held| {
+                if held.agent == chat.agent {
+                    was_warm = true;
+                    false
+                } else {
+                    true
+                }
+            });
+            if was_warm {
+                self.fleet.unpark(&chat.agent);
+            }
             self.fleet.close(&chat.agent);
         }
     }
@@ -1111,13 +1227,13 @@ impl App {
     /// Keeps a closing chat's draft with this machine's daemon, for when it
     /// opens again and so it outlives this client. An empty one is saved
     /// too, so the chat reopens empty.
-    fn keep_draft(&mut self, chat: OpenChat) {
+    fn keep_draft(&mut self, chat: &OpenChat) {
         // Refused prompts its composer took back are in the editor now:
         // forgotten, so they neither come back again nor count as words
         // still on their way back to the draft.
         let taken: Vec<ui_state::InputId> = ui_view::refused_prompts(&chat.session.state())
             .into_iter()
-            .map(|refused| refused.input_id)
+            .map(|refused| refused.input_id.0)
             .filter(|id| chat.view.took_back(id))
             .collect();
         for id in taken {
@@ -1133,6 +1249,9 @@ impl App {
         if let Some(chat) = &self.chat {
             self.fleet
                 .keep_draft(&chat.agent, composer_draft(&chat.view.editor));
+        }
+        for chat in self.warm.drain(..) {
+            self.fleet.unpark(&chat.agent);
         }
         let fleet = self.fleet.clone();
         async move { fleet.drafts_kept().await }

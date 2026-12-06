@@ -49,6 +49,7 @@ struct TranscriptList: View {
                     reportsGeometry: reportsGeometry, dynamicTypeSize: dynamicTypeSize,
                     codeHighlighting: codeHighlighting, chatHost: chatHost),
                 revision: model.revision, toNewest: model.toNewest,
+                openedAgents: model.openedAgents, groupStates: model.groupStates,
                 insets: proxy.safeAreaInsets, reported: reported, openAgent: openAgent)
             .ignoresSafeArea()
         }
@@ -92,22 +93,7 @@ struct CellEnvironment: Equatable {
     var chatHost: String
 }
 
-private extension View {
-    func cellEnvironment(_ environment: CellEnvironment) -> some View {
-        self.environment(\.design, environment.design)
-            .dynamicTypeSize(environment.dynamicTypeSize)
-            .environment(\.photographed, environment.photographed)
-            .environment(\.reducesMotion, environment.reducesMotion)
-            .environment(\.reducesTransparency, environment.reducesTransparency)
-            .environment(\.reportsIdentifiedElements, environment.reportsElements)
-            .environment(\.reportedIdentifierPrefix, environment.reportedPrefix)
-            .environment(\.reportsIdentifiedElementGeometry, environment.reportsGeometry)
-            .environment(\.codeHighlighting, environment.codeHighlighting)
-            .environment(\.chatHost, environment.chatHost)
-    }
-}
-
-/// What the hosted cells declared, in row order, for the driving door.
+/// What the native cells declare, in row order, for the driving door.
 @MainActor
 @Observable
 final class ReportedElements {
@@ -122,6 +108,8 @@ private struct ListView: UIViewRepresentable {
     let environment: CellEnvironment
     let revision: Int
     let toNewest: Int
+    let openedAgents: [[UInt8]: OpenedAgent]
+    let groupStates: [String: GroupState]
     let insets: EdgeInsets
     let reported: ReportedElements
     let openAgent: @MainActor (AgentKey) -> Void
@@ -138,7 +126,8 @@ private struct ListView: UIViewRepresentable {
         context.coordinator.openAgent = openAgent
         context.coordinator.update(
             items: items, notices: notices, landings: landings, environment: environment,
-            revision: revision, toNewest: toNewest, insets: insets)
+            revision: revision, toNewest: toNewest,
+            openedAgents: openedAgents, groupStates: groupStates, insets: insets)
     }
 }
 
@@ -413,27 +402,24 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
     private var drawnJoins: [String: RailJoin] = [:]
     private var insets: EdgeInsets?
     private let layout = FeedLayout()
-    /// Measures a row's content at the list's width, under the list's
-    /// traits: hidden in the list, so a type size or appearance change
-    /// reaches it as it reaches the cells.
-    private let measurer = UIHostingController<AnyView>(rootView: AnyView(EmptyView()))
+    private var theme: IOSFeedTheme
+    /// One reusable scratch cell per kind for off-screen height measurement
+    /// (zero UIHostingController / SwiftUI overhead).
+    private var scratchCells: [IOSFeedCellKind: IOSFeedCell] = [:]
     private let measured: MeasuredRows
-    private var measurements = 0
     /// The list is being moved by this code, not by the reader.
     private var moving = false
-    /// What each cell on screen declared, with the cell, whose place in the
-    /// window puts the frames where the door expects them.
-    private var declared: [ListItem: (cell: Weak<UICollectionViewCell>, elements: [IdentifiedElement])] = [:]
-    /// Where each cell's hosted root was, in the space its elements report in.
-    private var roots: [ListItem: CGPoint] = [:]
-    /// Something declared changed since the last publish; the layout pass
-    /// that follows publishes once, rather than every cell's report doing so.
+    /// Last observed fleet subagent maps so grid rows redraw when subagent status moves.
+    private var lastOpenedAgents: [[UInt8]: OpenedAgent] = [:]
+    private var lastGroupStates: [String: GroupState] = [:]
+    /// Something on screen changed since the last reported-element publish.
     private var stale = false
 
     init(model: ChatModel, environment: CellEnvironment, reported: ReportedElements) {
         self.model = model
         self.environment = environment
         self.reported = reported
+        self.theme = IOSFeedTheme.of(design: environment.design, dynamicTypeSize: environment.dynamicTypeSize)
         if let kept = model.listMemory as? MeasuredRows {
             measured = kept
         } else {
@@ -443,14 +429,6 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         view = FeedView(frame: .zero, collectionViewLayout: layout)
         super.init()
         layout.measure = { [weak self] in self?.measure($0) }
-        measurer.view.isHidden = true
-        measurer.view.isUserInteractionEnabled = false
-        measurer.view.backgroundColor = .clear
-        // It scrolls with the content, and where it passes under the status
-        // bar or the home indicator the window's safe area would be added to
-        // what it measures.
-        measurer.safeAreaRegions = []
-        view.addSubview(measurer.view)
         view.backgroundColor = .clear
         view.showsVerticalScrollIndicator = false
         view.showsHorizontalScrollIndicator = false
@@ -459,44 +437,134 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         view.contentInsetAdjustmentBehavior = .never
         view.topEdgeEffect.style = .soft
         view.selfSizingInvalidation = .disabled
+        view.allowsSelection = false
         view.delegate = self
         view.following = { [model] in model.following }
         view.hold = { [weak self] in self?.hold() }
         view.restore = { [weak self] in self?.restore($0) }
         view.laidOut = { [weak self] in self?.publishIfStale() }
-        let registration = UICollectionView.CellRegistration<MeasuredCell, ListItem> {
-            [weak self] cell, _, item in
-            guard let self else { return }
-            if case .row(let id) = item { self.drawnJoins[id] = self.join(of: id) }
-            cell.contentConfiguration = self.configuration(for: item, in: cell)
-            cell.backgroundConfiguration = .clear()
+
+        let proseReg = UICollectionView.CellRegistration<IOSProseCell, ListItem> { [weak self] cell, _, item in
+            self?.configureCell(cell, for: item)
         }
-        dataSource = UICollectionViewDiffableDataSource(collectionView: view) { view, path, item in
-            view.dequeueConfiguredReusableCell(using: registration, for: path, item: item)
+        let foldReg = UICollectionView.CellRegistration<IOSFoldLineCell, ListItem> { [weak self] cell, _, item in
+            self?.configureCell(cell, for: item)
+        }
+        let gridReg = UICollectionView.CellRegistration<IOSGridCell, ListItem> { [weak self] cell, _, item in
+            self?.configureCell(cell, for: item)
+        }
+        let promptReg = UICollectionView.CellRegistration<IOSPromptCell, ListItem> { [weak self] cell, _, item in
+            self?.configureCell(cell, for: item)
+        }
+        let ruleReg = UICollectionView.CellRegistration<IOSRuleCell, ListItem> { [weak self] cell, _, item in
+            self?.configureCell(cell, for: item)
+        }
+        let noticeReg = UICollectionView.CellRegistration<IOSNoticeCell, ListItem> { [weak self] cell, _, item in
+            self?.configureCell(cell, for: item)
+        }
+
+        dataSource = UICollectionViewDiffableDataSource(collectionView: view) { [weak self] view, path, item in
+            let kind = self.map { IOSFeedCellKind.of(item, model: $0.model) } ?? .notice
+            switch kind {
+            case .prose: return view.dequeueConfiguredReusableCell(using: proseReg, for: path, item: item)
+            case .foldLine: return view.dequeueConfiguredReusableCell(using: foldReg, for: path, item: item)
+            case .grid: return view.dequeueConfiguredReusableCell(using: gridReg, for: path, item: item)
+            case .prompt: return view.dequeueConfiguredReusableCell(using: promptReg, for: path, item: item)
+            case .rule: return view.dequeueConfiguredReusableCell(using: ruleReg, for: path, item: item)
+            case .notice: return view.dequeueConfiguredReusableCell(using: noticeReg, for: path, item: item)
+            }
         }
     }
 
-    /// A row as its cell draws it and as the measurer measures it.
-    private func content(for item: ListItem, photographed: Bool? = nil) -> some View {
-        var environment = self.environment
-        if let photographed { environment.photographed = photographed }
-        return CellContent(
-            model: model, item: item, notice: notice(for: item), landing: landing(for: item),
-            openAgent: { [weak self] in self?.openAgent($0) })
-            .padding(.horizontal, environment.design.metrics.gutter)
-            .cellEnvironment(environment)
+    private func scratchCell(for kind: IOSFeedCellKind) -> IOSFeedCell {
+        if let existing = scratchCells[kind] { return existing }
+        let created: IOSFeedCell = switch kind {
+        case .prose: IOSProseCell(frame: .zero)
+        case .foldLine: IOSFoldLineCell(frame: .zero)
+        case .grid: IOSGridCell(frame: .zero)
+        case .prompt: IOSPromptCell(frame: .zero)
+        case .rule: IOSRuleCell(frame: .zero)
+        case .notice: IOSNoticeCell(frame: .zero)
+        }
+        scratchCells[kind] = created
+        return created
+    }
+
+    private func configureCell(_ cell: IOSFeedCell, for item: ListItem) {
+        if case .row(let id) = item { drawnJoins[id] = join(of: id) }
+        cell.backgroundConfiguration = .clear()
+        applyContent(to: cell, for: item)
+        if environment.reportsElements { stale = true }
+    }
+
+    private func applyContent(to cell: IOSFeedCell, for item: ListItem) {
+        switch item {
+        case .notice:
+            (cell as? IOSNoticeCell)?.configure(notice: notice(for: item), theme: theme)
+        case .landing:
+            if let landing = landing(for: item) {
+                (cell as? IOSPromptCell)?.configure(
+                    segments: landing.text, steered: false, landing: landing, closing: nil,
+                    model: model, environment: environment, theme: theme)
+            }
+        case .row(let id):
+            let rowCell = model.cell(for: id)
+            guard let row = rowCell.row else {
+                (cell as? IOSNoticeCell)?.configure(notice: nil, theme: theme)
+                return
+            }
+            let attRev = rowCell.attachmentRevision
+            switch cell {
+            case let prose as IOSProseCell:
+                prose.configure(row: row, model: model, attachmentRevision: attRev, environment: environment, theme: theme)
+            case let fold as IOSFoldLineCell:
+                fold.configure(row: row, host: environment.chatHost, theme: theme) { [weak self] in
+                    if let turn = row.foldedTurn { self?.model.toggleTurn(turn, at: row.id) }
+                }
+            case let prompt as IOSPromptCell:
+                if case .prompt(let text, let steered) = row.kind {
+                    prompt.configure(
+                        segments: text, steered: steered, landing: nil, closing: row.closing,
+                        model: model, environment: environment, theme: theme)
+                }
+            case let rule as IOSRuleCell:
+                switch row.kind {
+                case .compaction(let before, let after, let automatic, let idle):
+                    rule.configure(
+                        kind: "compaction",
+                        text: ChatWords.compaction(before: before, after: after, automatic: automatic, idle: idle),
+                        theme: theme)
+                case .boundary(let kind, let cause):
+                    rule.configure(kind: "boundary", text: ChatWords.boundary(kind, cause: cause), theme: theme)
+                default:
+                    break
+                }
+            case let grid as IOSGridCell:
+                grid.configure(
+                    row: row, model: model, attachmentRevision: attRev,
+                    environment: environment, theme: theme,
+                    openAgent: { [weak self] in self?.openAgent($0) })
+            case let notice as IOSNoticeCell:
+                notice.configure(notice: nil, theme: theme)
+            default:
+                break
+            }
+        }
+    }
+
+    /// Returns the live on-screen native cell for `item` if it is already visible
+    /// and matches `kind`, avoiding duplicate `NSTextStorage` builds while streaming.
+    private func liveCell(for item: ListItem, kind: IOSFeedCellKind) -> IOSFeedCell? {
+        guard let indexPath = dataSource.indexPath(for: item),
+              let cell = view.cellForItem(at: indexPath) as? IOSFeedCell,
+              cell.cellKind == kind
+        else { return nil }
+        return cell
     }
 
     private func measure(_ item: ListItem) -> CGFloat? {
         let width = view.bounds.width
         guard width > 0 else { return nil }
-        // Measured as if photographed: a row that parses or animates its
-        // way to its final shape takes it at once, which is the height the
-        // cell ends up at. The hosting controller takes a new root at its
-        // next layout, so it is laid out before it is asked. Each
-        // measurement is a fresh view: the same row given again would be
-        // judged unchanged and keep the body it drew before, while what it
-        // reads from the row below it may have moved since.
         var row: (id: String, revision: Int, join: RailJoin?)?
         if case .row(let id) = item {
             let join = join(of: id)
@@ -508,34 +576,20 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
                 return height
             }
         }
-        measurements += 1
-        measurer.rootView = AnyView(content(for: item, photographed: true).id(measurements))
-        measurer.view.frame = CGRect(x: 0, y: 0, width: width, height: 0)
-        measurer.view.setNeedsLayout()
-        measurer.view.layoutIfNeeded()
-        let height = measurer.sizeThatFits(in: CGSize(width: width, height: UIView.layoutFittingExpandedSize.height))
-            .height
+        let kind = IOSFeedCellKind.of(item, model: model)
+        let height: CGFloat
+        if let live = liveCell(for: item, kind: kind) {
+            applyContent(to: live, for: item)
+            height = live.preferredHeight(forWidth: width)
+        } else {
+            let scratch = scratchCell(for: kind)
+            applyContent(to: scratch, for: item)
+            height = scratch.preferredHeight(forWidth: width)
+        }
         if let row {
             measured.keep(height, of: row.id, width: width, environment: environment, revision: row.revision, join: row.join)
         }
         return height
-    }
-
-    private func configuration(for item: ListItem, in cell: UICollectionViewCell) -> UIContentConfiguration {
-        UIHostingConfiguration {
-            content(for: item)
-                // Hosted content reports its frames in a global space that
-                // is the window's as of its own last layout, which goes
-                // stale as the cell scrolls; the root's origin from the same
-                // pass turns them into positions within the cell.
-                .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: {
-                    [weak self] origin in self?.rooted(at: origin, for: item)
-                }
-                .onPreferenceChange(IdentifiedElements.self) { [weak self, weak cell] elements in
-                    MainActor.assumeIsolated { self?.declare(elements, for: item, in: cell) }
-                }
-        }
-        .margins(.all, 0)
     }
 
     private func notice(for item: ListItem) -> FeedNotice? {
@@ -552,7 +606,9 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
 
     func update(
         items: [ListItem], notices: [FeedNotice], landings: [FeedLanding] = [],
-        environment: CellEnvironment, revision: Int, toNewest: Int, insets: EdgeInsets
+        environment: CellEnvironment, revision: Int, toNewest: Int,
+        openedAgents: [[UInt8]: OpenedAgent] = [:], groupStates: [String: GroupState] = [:],
+        insets: EdgeInsets
     ) {
         if self.insets != insets {
             let grown = insets.bottom - (self.insets?.bottom ?? insets.bottom)
@@ -579,9 +635,11 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         var remeasure = false
         if environment != self.environment {
             self.environment = environment
+            self.theme = IOSFeedTheme.of(design: environment.design, dynamicTypeSize: environment.dynamicTypeSize)
             reconfigure = self.items
             layout.forgetAll()
             remeasure = true
+            if environment.reportsElements { stale = true }
         }
         let byId = Dictionary(uniqueKeysWithValues: notices.map { ($0.id, $0) })
         for (id, notice) in byId where self.notices[id] != nil && self.notices[id] != notice {
@@ -597,32 +655,124 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
             remeasure = true
         }
         self.landings = landingById
+        var changedRows: Set<String> = []
         if let last = self.revision, last != revision {
             // Every row read since the last layout, however many wakes
             // that took: the model stamps each cell as it reads it.
             for case .row(let id) in items where model.revision(of: id) > last {
                 layout.forget(.row(id))
+                changedRows.insert(id)
+                reconfigure.append(.row(id))
             }
             remeasure = true
         }
         self.revision = revision
-        if remeasure || items != self.items {
+        if openedAgents != lastOpenedAgents || groupStates != lastGroupStates {
+            lastOpenedAgents = openedAgents
+            lastGroupStates = groupStates
+            for path in view.indexPathsForVisibleItems {
+                if let item = dataSource.itemIdentifier(for: path), case .row(let id) = item,
+                   let row = model.cell(for: id).row, row.opens != nil || row.group != nil
+                {
+                    layout.forget(item)
+                    reconfigure.append(item)
+                    remeasure = true
+                }
+            }
+        }
+        let itemsChanged = items != self.items
+        // Detect pure tail append (common during streaming): every previous
+        // item kept its exact index, so nothing was removed and only changed
+        // rows, their predecessors, and the previous tail can change joins.
+        let tailAppend: Bool = {
+            guard itemsChanged, items.count >= self.items.count else { return false }
+            for i in self.items.indices where items[i] != self.items[i] { return false }
+            return true
+        }()
+        if remeasure || itemsChanged {
             // A row whose neighbours moved draws again: its rail, or a
             // turn's closing words, came or went without the row changing.
-            let moved = forgetMovedJoins(items)
+            let moved: [String]
+            if !itemsChanged || tailAppend {
+                moved = forgetMovedJoinsIncremental(
+                    items, changedRows: changedRows, previousCount: self.items.count)
+            } else {
+                moved = forgetMovedJoins(items)
+            }
             if !moved.isEmpty {
                 remeasure = true
                 reconfigure += moved.map { .row($0) }
             }
         }
-        if items != self.items { apply(items) }
-        if !reconfigure.isEmpty {
-            var snapshot = dataSource.snapshot()
-            snapshot.reconfigureItems(reconfigure.filter { snapshot.indexOfItem($0) != nil })
-            dataSource.apply(snapshot, animatingDifferences: false)
+        if itemsChanged {
+            apply(items, reconfiguring: reconfigure, pruned: !tailAppend)
+        } else {
+            var reloadItems: [ListItem] = []
+            if !reconfigure.isEmpty {
+                var seen = Set<ListItem>()
+                for item in reconfigure where seen.insert(item).inserted {
+                    guard let indexPath = dataSource.indexPath(for: item),
+                          let cell = view.cellForItem(at: indexPath) as? IOSFeedCell
+                    else { continue }
+                    let needed = IOSFeedCellKind.of(item, model: model)
+                    if cell.cellKind == needed {
+                        configureCell(cell, for: item)
+                    } else {
+                        reloadItems.append(item)
+                    }
+                }
+            }
+            if !reloadItems.isEmpty {
+                var snapshot = dataSource.snapshot()
+                snapshot.reloadItems(reloadItems.filter { snapshot.indexOfItem($0) != nil })
+                dataSource.apply(snapshot, animatingDifferences: false)
+            }
+            if remeasure { replace() }
         }
-        if remeasure { replace() }
         if jumps.jumpRequested(toNewest) { scrollToNewest() }
+    }
+
+    /// Incremental join check when no existing row was removed or reordered:
+    /// only rows whose own content changed, the row immediately above a changed
+    /// row, or the old tail row before newly appended items can have a new join.
+    private func forgetMovedJoinsIncremental(
+        _ items: [ListItem], changedRows: Set<String>, previousCount: Int
+    ) -> [String] {
+        var candidates: Set<String> = changedRows
+        if previousCount > 0, previousCount < items.count {
+            for i in stride(from: previousCount - 1, through: 0, by: -1) {
+                if case .row(let id) = items[i] {
+                    candidates.insert(id)
+                    break
+                }
+            }
+        }
+        if !changedRows.isEmpty {
+            var prevRow: String?
+            for item in items {
+                guard case .row(let id) = item else { continue }
+                if let prevRow, changedRows.contains(id) {
+                    candidates.insert(prevRow)
+                }
+                prevRow = id
+            }
+        }
+        var moved: [String] = []
+        for id in candidates {
+            var changed = false
+            if let was = joins[id], layout.measured(.row(id)) {
+                if join(of: id) != was {
+                    layout.forget(.row(id))
+                    joins[id] = nil
+                    changed = true
+                }
+            }
+            if !changed, let was = drawnJoins[id], join(of: id) != was {
+                changed = true
+            }
+            if changed { moved.append(id) }
+        }
+        return moved
     }
 
     /// Forgets the height of every measured row whose rail now joins the
@@ -679,14 +829,31 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
     /// the window dropping rows move nothing the reader is looking at. The
     /// rows that landed are measured as they are placed, which each layout
     /// pass holds the row through.
-    private func apply(_ items: [ListItem]) {
+    private func apply(_ items: [ListItem], reconfiguring reconfigure: [ListItem] = [], pruned: Bool = true) {
         let held = view.keepsBottom ? nil : hold()
         self.items = items
-        measured.keep(only: items)
+        if pruned { measured.keep(only: items) }
         layout.items = items
         var snapshot = NSDiffableDataSourceSnapshot<Int, ListItem>()
         snapshot.appendSections([0])
         snapshot.appendItems(items)
+        if !reconfigure.isEmpty {
+            var toReload: [ListItem] = []
+            var seen = Set<ListItem>()
+            for item in reconfigure where seen.insert(item).inserted {
+                guard snapshot.indexOfItem(item) != nil else { continue }
+                if let indexPath = dataSource.indexPath(for: item),
+                   let cell = view.cellForItem(at: indexPath) as? IOSFeedCell
+                {
+                    if cell.cellKind == IOSFeedCellKind.of(item, model: model) {
+                        configureCell(cell, for: item)
+                    } else {
+                        toReload.append(item)
+                    }
+                }
+            }
+            if !toReload.isEmpty { snapshot.reloadItems(toReload) }
+        }
         dataSource.apply(snapshot, animatingDifferences: false)
         view.layoutIfNeeded()
         if let held {
@@ -796,27 +963,10 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         _ collectionView: UICollectionView, didEndDisplaying cell: UICollectionViewCell,
         forItemAt path: IndexPath
     ) {
-        for (item, entry) in declared where entry.cell.value === cell { declared[item] = nil }
-        stale = true
+        if environment.reportsElements { stale = true }
     }
 
     // MARK: - What the cells declare
-
-    private func rooted(at origin: CGPoint, for item: ListItem) {
-        roots[item] = origin
-        stale = true
-        view.setNeedsLayout()
-    }
-
-    private func declare(_ elements: [IdentifiedElement], for item: ListItem, in cell: UICollectionViewCell?) {
-        if let cell, !elements.isEmpty {
-            declared[item] = (Weak(cell), elements)
-        } else {
-            declared[item] = nil
-        }
-        stale = true
-        view.setNeedsLayout()
-    }
 
     private func publishIfStale() {
         guard stale else { return }
@@ -824,62 +974,33 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         publish()
     }
 
-    /// Every declared element in row order, its frame moved from the cell
-    /// to the window: hosted content reports where it is in its cell, and
-    /// the cell moves as the list scrolls.
+    /// Collects reported elements directly from visible native cells in row order,
+    /// with zero SwiftUI GeometryReader or preference overhead.
     private func publish() {
-        guard !declared.isEmpty || !reported.elements.isEmpty else { return }
-        var all: [IdentifiedElement] = []
-        for item in items {
-            guard let entry = declared[item], let cell = entry.cell.value, cell.window != nil else { continue }
-            let root = roots[item] ?? .zero
-            for element in entry.elements {
-                let frame = element.frame == .zero
-                    ? CGRect.zero
-                    : cell.contentView.convert(
-                        element.frame.offsetBy(dx: -root.x, dy: -root.y), to: nil)
-                all.append(IdentifiedElement(
-                    identifier: element.identifier, label: element.label, value: element.value,
-                    frame: frame, enabled: element.enabled))
+        guard environment.reportsElements else {
+            if !reported.elements.isEmpty { reported.elements = [] }
+            return
+        }
+        var visibleByItem: [ListItem: IOSFeedCell] = [:]
+        for path in view.indexPathsForVisibleItems {
+            if let item = dataSource.itemIdentifier(for: path),
+               let cell = view.cellForItem(at: path) as? IOSFeedCell,
+               cell.window != nil
+            {
+                visibleByItem[item] = cell
             }
         }
-        if reported.elements != all { reported.elements = all }
-    }
-}
-
-private struct CellContent: View {
-    let model: ChatModel
-    let item: ListItem
-    let notice: FeedNotice?
-    let landing: FeedLanding?
-    let openAgent: @MainActor (AgentKey) -> Void
-
-    var body: some View {
-        switch item {
-        case .row(let id):
-            RowCellView(cell: model.cell(for: id), model: model, openAgent: openAgent)
-        case .notice:
-            if let notice { FeedNoticeView(notice: notice) }
-        case .landing:
-            if let landing { FeedLandingView(landing: landing) }
+        var all: [IdentifiedElement] = []
+        for item in items {
+            guard let cell = visibleByItem[item] else { continue }
+            // Ensure newly dequeued or reconfigured cells have laid out their
+            // subviews before reading reported frames in window coordinates.
+            cell.layoutIfNeeded()
+            cell.collectReportedElements(
+                prefix: environment.reportedPrefix,
+                includeGeometry: environment.reportsGeometry,
+                into: &all)
         }
-    }
-}
-
-private final class Weak<T: AnyObject> {
-    weak var value: T?
-    init(_ value: T) { self.value = value }
-}
-
-/// A row's cell, sized by the layout from the measurer's height and never
-/// by itself. With self-sizing invalidation off the collection view still
-/// asks every visible cell for its preferred attributes on each batch
-/// update, which has the hosted view lay itself out again; answering with
-/// the attributes as given skips that.
-private final class MeasuredCell: UICollectionViewCell {
-    override func preferredLayoutAttributesFitting(
-        _ layoutAttributes: UICollectionViewLayoutAttributes
-    ) -> UICollectionViewLayoutAttributes {
-        layoutAttributes
+        if reported.elements != all { reported.elements = all }
     }
 }

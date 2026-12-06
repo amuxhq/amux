@@ -156,7 +156,7 @@ class ScopeAuditTests(unittest.TestCase):
 
         self.assertEqual(violations(), [])
         # It has a few megabytes to live in, and the bridge alone is more.
-        self.assertTrue(violations(symbols="_amux_runtime_start"))
+        self.assertTrue(violations(symbols=f"_{audit.BRIDGE_SYMBOL}_fn_func_version"))
         self.assertTrue(violations(info=extension | {"NSExtension": {}}))
         # The App Store refuses an extension whose numbers differ from its app's.
         self.assertTrue(violations(info=extension | {"CFBundleVersion": "8"}))

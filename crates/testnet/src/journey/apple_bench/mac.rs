@@ -79,7 +79,7 @@ fn measure(runs: usize) -> Result<(), String> {
     chats_note(&mut recorder);
     recorder.note(
         "the Mac app's sources and the benchmark built optimised (the bench bundle), attached to \
-         a served host whose daemon is the checkout's debug build; each run is a fresh test \
+         a served host whose daemon is built in release; each run is a fresh test \
          process, so its first opens are cold",
     );
     recorder.note(

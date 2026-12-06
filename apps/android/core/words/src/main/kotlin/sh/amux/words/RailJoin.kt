@@ -1,7 +1,7 @@
 package sh.amux.words
 
-import sh.amux.values.Row
-import sh.amux.values.RowKind
+import sh.amux.uiview.Row
+import sh.amux.uiview.RowKind
 
 /** How a grid row joins the rail: whether the next row drawn below it is on the rail too. */
 data class RailJoin(

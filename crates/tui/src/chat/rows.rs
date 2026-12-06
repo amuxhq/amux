@@ -192,13 +192,15 @@ pub(crate) fn detail(
 pub(crate) type Link = (usize, usize, String);
 
 /// A drawn markdown line, its links, and where its copied words start,
-/// how it continues the line before, and whether it is a code line.
-pub(crate) type LinkedLine = (Line<'static>, Vec<Link>, (usize, Join, bool));
+/// A drawn line of markdown: its spans, the links on it, and where its words
+/// begin and end, how it continues the line before, and whether it is a code
+/// line.
+pub(crate) type LinkedLine = (Line<'static>, Vec<Link>, (usize, usize, Join, bool));
 
 /// Markdown drawn at the text's indent, each line with the links on it by
 /// column, for a feed that opens them on a click, and where the line starts
-/// its words and how it continues the one before when copied. `streaming`
-/// is for words still being written.
+/// and ends its words and how it continues the one before when copied.
+/// `streaming` is for words still being written.
 pub(crate) fn markdown_linked(
     markdown: &ui_view::Markdown,
     streaming: bool,
@@ -220,7 +222,12 @@ pub(crate) fn markdown_linked(
             .iter()
             .map(|(from, to, url)| (INDENT + from, INDENT + to, url.clone()))
             .collect();
-        let copied = (INDENT + line.copy_from, line.join, line.exact);
+        let copy_to = if line.exact || line.copy_to > 0 {
+            INDENT + line.copy_to
+        } else {
+            0
+        };
+        let copied = (INDENT + line.copy_from, copy_to, line.join, line.exact);
         (Line::from(spans), links, copied)
     })
     .collect()

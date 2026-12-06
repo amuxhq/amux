@@ -1,10 +1,25 @@
-load("//build:rust.bzl", "DEBUG_TOOLS", "amux_rust_library", "cargo_deps")
+load("//build:rust.bzl", "DEBUG_TOOLS", "amux_rust_library", "amux_rust_test", "cargo_deps")
 
 DEPS = cargo_deps()
+
+TEST_DEPS = [
+    "//crates/analytics:analytics",
+    "//crates/net-harness:net-harness",
+    "//crates/provider-fakes:provider-fakes",
+    "//third-party/rust:tempfile",
+]
 
 FEATURES = ["default"] + DEBUG_TOOLS
 
 amux_rust_library(
     deps = DEPS,
     features = FEATURES,
+    srcs = glob(["src/**", "Cargo.toml"]),
+)
+
+amux_rust_test(
+    name = "bridge",
+    deps = DEPS + TEST_DEPS,
+    features = FEATURES,
+    binaries = True,
 )

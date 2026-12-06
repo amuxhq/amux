@@ -3,8 +3,6 @@
 //! repository share all three wherever they are — worktrees, and the same
 //! repository on another machine — because they share a remote.
 
-#[cfg(feature = "schema")]
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// The colours a repository's tile can take, as sRGB `0xRRGGBB`, oldest
@@ -35,8 +33,7 @@ pub const REPOSITORY_COLOURS: [u32; 12] = [
 /// How many tints a repository's tile can take.
 pub const REPOSITORY_TINTS: u8 = REPOSITORY_COLOURS.len() as u8;
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, uniffi::Record)]
 pub struct Repository {
     /// What its checkouts share: the remote, else the folder's path.
     pub key: String,

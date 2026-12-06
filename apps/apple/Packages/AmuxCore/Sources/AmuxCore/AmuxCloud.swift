@@ -63,7 +63,7 @@ public actor AmuxCloudService: CloudService {
     /// service answers, so it is made off the caller's thread.
     public static let bridged: AccountCalls = { request in
         await Task.detached {
-            Bridge.request(.account(request), as: AccountReply.self)
+            .success(Bridge.account(request))
         }.value
     }
 

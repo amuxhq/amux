@@ -57,12 +57,11 @@ import sh.amux.features.ChatScreenCallbacks
 import sh.amux.features.ChatPlaceholderScreen
 import sh.amux.features.TestTags
 import sh.amux.features.defaultValidateAgentName
-import sh.amux.values.AgentKey
-import sh.amux.values.AgentNameProblem
-import sh.amux.values.BlobRef
-import sh.amux.values.HostGroup
-import sh.amux.values.Row
-import sh.amux.values.StatelessRequest
+import sh.amux.uistate.AgentKey
+import sh.amux.wire.AgentNameProblem
+import sh.amux.wire.BlobRef
+import sh.amux.uiview.HostGroup
+import sh.amux.uiview.Row
 import sh.amux.words.OpenableLink
 import sh.amux.words.name
 
@@ -87,6 +86,10 @@ internal class ModelChatRowSource(
             groupState = snapshot.groupState,
         )
     }
+
+    override fun peekRow(id: String): Row? = model.peekRow(id)
+
+    override fun rowAbove(id: String): Row? = model.rowAbove(id)
 
     override fun rowBelow(id: String): Row? = model.rowBelow(id)
 
@@ -315,7 +318,7 @@ internal fun ChatRoute(
     val fleetRow by stores.fleet.state.collectPart(agent) { it.row(agent) }
     val hostId = remember(agent) { HostId.fromBytes(agent.host) }
     val host by stores.hosts.state.collectPart(hostId) { hosts -> hostId?.let(hosts::host) }
-    val connecting = host?.group == HostGroup.Connecting
+    val connecting = host?.group == HostGroup.CONNECTING
     // The family is read once as the chat opens, so its bar is in the first
     // frame, and followed off the main thread after that.
     val familyAtOpen = remember(stores, agent) { stores.familyNow(agent) }
@@ -516,5 +519,5 @@ internal fun ChatRoute(
 
 /** The core's check of a new agent name, or the local one when the core is not loaded. */
 internal fun validateAgentName(candidate: String) =
-    runCatching { Bridge.request<AgentNameProblem?>(StatelessRequest.AgentNameProblem(candidate)).getOrThrow() }
+    runCatching { Bridge.agentNameProblem(candidate) }
         .getOrElse { defaultValidateAgentName(candidate) }

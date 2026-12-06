@@ -51,9 +51,9 @@ interpreters (`interpret`), the agent process (`agent`) or any provider crate, d
 Among amux's own crates, `ui-state` links only `wire`; `ui-view` adds `attachments`; `ui-runtime`
 adds `client` and `ui-view`, whose fleet line decides when a session wakes home.
 
-Every value the views return for drawing derives `Serialize` and `JsonSchema`. The phone receives them as JSON over the C
-bridge, and its Swift types are generated from the Rust definitions (`cargo run -p ios-tools -- swift-types`), so
-there is one definition of each. [EMBEDDED.md](EMBEDDED.md) covers the bridge.
+Every value the views return for drawing derives UniFFI types, and `uniffi-bindgen` generates the Swift and Kotlin
+bindings at build time from the Rust definitions, so there is one definition of each. [EMBEDDED.md](EMBEDDED.md)
+covers the bridge.
 
 ## The client seam
 

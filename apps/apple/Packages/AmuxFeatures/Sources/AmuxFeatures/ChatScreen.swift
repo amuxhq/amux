@@ -562,7 +562,7 @@ public struct ChatScreen: View {
                     value: "shown"))
             }
         } else if model.empty, let frame = model.frame, frame.composer.mode == .send,
-            frame.composer.activity == nil, landings.isEmpty
+            model.activity == nil, landings.isEmpty
         {
             // Nothing has been said yet and nothing is under way: the chat
             // says so rather than standing blank.
@@ -609,39 +609,6 @@ struct FeedLanding: Hashable, Sendable {
     let id: String
     let text: [ProsePart]
     let state: String
-}
-
-struct FeedLandingView: View {
-    @Environment(\.design) private var design
-    let landing: FeedLanding
-
-    var body: some View {
-        VStack(alignment: .trailing, spacing: 6) {
-            PromptBubble(text: landing.text)
-            Text(landing.state)
-                .designFont(.caption, design)
-                .foregroundStyle(design.inkFaint.color)
-        }
-        .frame(maxWidth: .infinity, alignment: .trailing)
-        .padding(.bottom, RowGrid.prose)
-        .accessibilityElement(children: .combine)
-        .identified(landing.id, label: ChatWords.text(of: landing.text), value: landing.state)
-    }
-}
-
-struct FeedNoticeView: View {
-    @Environment(\.design) private var design
-    let notice: FeedNotice
-
-    var body: some View {
-        Text(notice.text)
-            .designFont(.detail, design)
-            .foregroundStyle(design.inkMuted.color)
-            .frame(maxWidth: .infinity, alignment: .center)
-            .multilineTextAlignment(.center)
-            .padding(.vertical, 18)
-            .identified(notice.id, label: notice.text, value: notice.value)
-    }
 }
 
 /// What stands at the bottom of a chat, one thing at a time: a card about
@@ -830,9 +797,7 @@ public struct ChatStanding: View {
         let matches = model.slashMatches
         if !matches.isEmpty { SlashRows(matches: matches, pick: model.pick) }
         if let stop = model.frame?.composer.mode.nativeStop {
-            NativeComposer(
-                model: model, stop: stop, activity: model.frame?.composer.activity,
-                activitySubject: activitySubject)
+            NativeComposer(model: model, stop: stop)
         } else if model.frame?.composer.mode == .ended {
             // Its program cannot reopen the conversation: there is nowhere
             // to type, only what says so.
@@ -846,8 +811,7 @@ public struct ChatStanding: View {
                 .identified("chat.ended", label: ended)
         } else {
             ComposerBox(
-                model: model, placeholder: placeholder, activity: model.frame?.composer.activity,
-                activitySubject: activitySubject, host: subject.host,
+                model: model, placeholder: placeholder, host: subject.host,
                 settled: subject.filing == .closed, plusOpen: showing == .plus,
                 togglePlus: {
                     focused = false
@@ -873,11 +837,6 @@ public struct ChatStanding: View {
             reach: subject.reach, connecting: subject.connecting, working: working, limit: limit)
     }
 
-    private var activitySubject: ChatWords.Subject? {
-        guard case .running(let key)? = model.frame?.composer.activity?.kind else { return nil }
-        return model.cell(for: key).row.flatMap(ChatWords.subject(of:))
-    }
-
     private func answer(_ action: AskAction) {
         switch action {
         case .choose(let index, let note): model.answer(choice: index, note: note)
@@ -887,36 +846,6 @@ public struct ChatStanding: View {
         case .stop: model.interrupt()
         case .resend: model.resendAnswer()
         case .discard: model.discardAnswer()
-        }
-    }
-}
-
-/// One row cell: it observes its own row, and the row below it for whether
-/// its rail runs on. Every row the feed hands over draws, placed as given.
-struct RowCellView: View {
-    let cell: RowCell
-    let model: ChatModel
-    /// Opens the chat of an agent this row's call started.
-    var openAgent: @MainActor (AgentKey) -> Void = { _ in }
-
-    var body: some View {
-        if let row = cell.row {
-            ChatRowView(
-                row: row, expanded: model.isExpanded(row.id),
-                rail: RailJoin.of(row, next: model.row(below: row.id)),
-                opened: model.opened(by: row),
-                groupState: row.group.flatMap(model.state(of:)),
-                toggle: { model.toggle(row.id) },
-                toggleRun: { if let run = row.run { model.toggleRun(run) } },
-                toggleGroup: { if let group = row.group { model.toggleGroup(group) } },
-                toggleTurn: { if let turn = row.foldedTurn { model.toggleTurn(turn, at: row.id) } },
-                openAgent: { openAgent($0) })
-            .environment(\.attachmentRevision, cell.attachmentRevision)
-            // A hosted cell sits under the window, not the screen, so what
-            // its attachments open with is handed in here.
-            .environment(\.attachmentAccess, AttachmentAccess(
-                bytes: model.bytes(of:), failed: model.fetchFailed(of:), open: model.open(attachment:),
-                openRound: model.open(round:)))
         }
     }
 }
@@ -977,7 +906,7 @@ private struct RenameCard: View {
     private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
     /// Why the host would refuse the name, said while it is typed.
     private var problem: AgentNameProblem? {
-        Bridge.request(.agentNameProblem(trimmed), as: AgentNameProblem?.self).answer ?? nil
+        Bridge.agentNameProblem(trimmed)
     }
 
     var body: some View {

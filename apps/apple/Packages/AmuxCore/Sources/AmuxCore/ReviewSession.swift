@@ -25,7 +25,7 @@ public final class ReviewSession {
     /// What the runtime draws before the review's summary arrives: the page
     /// opening, with nothing wrong.
     public static let opening = ReviewPage(
-        banners: [], rows: [], toFetch: [], opening: true, empty: nil, header: nil)
+        header: nil, banners: [], rows: [], empty: nil, toFetch: [], opening: true)
 
     @ObservationIgnored public let source: ChatSource
     /// The page as the runtime handed it last.

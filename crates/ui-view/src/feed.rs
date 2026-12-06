@@ -26,8 +26,6 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::RangeInclusive;
 
-#[cfg(feature = "schema")]
-use schemars::JsonSchema;
 use serde::Serialize;
 use ui_state::{Entry, Held, HeldTurn, Key, SessionState, Unread, Work};
 use wire::TurnOutcome;
@@ -130,8 +128,7 @@ pub fn settle_fold(state: &SessionState, fold: &mut FoldState) -> Vec<u64> {
 }
 
 /// The rows a chat draws, in order: only rows that draw.
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, uniffi::Record)]
 pub struct Feed {
     pub rows: Vec<Row>,
 }
@@ -165,6 +162,10 @@ pub struct FeedCache {
     /// built before the swap is reused after it.
     epoch: u64,
     folded: HashMap<u64, (FoldedFrom, Vec<Row>)>,
+    /// Standalone pure rows (prompts and prose outside runs/groups) from the
+    /// last build, reused while their item revision, settled flag, open-ask
+    /// state, and steer override match.
+    items: HashMap<Key, (ItemFrom, Row)>,
 }
 
 /// What a folded turn's rows were built from.
@@ -173,6 +174,33 @@ struct FoldedFrom {
     revision: u64,
     unread: Option<Unread>,
     items: Vec<Option<u64>>,
+}
+
+impl FoldedFrom {
+    /// Zero-allocation check against `turn`'s current record and item revisions.
+    fn matches(&self, state: &SessionState, turn: &HeldTurn) -> bool {
+        let record = &turn.record;
+        if self.revision != record.revision || self.unread != turn.unread {
+            return false;
+        }
+        let transcript = state.transcript();
+        let mut current = record
+            .opened_by
+            .iter()
+            .chain(&record.steers)
+            .chain(&record.answer)
+            .map(|key| transcript.get(key).map(|held| held.item.revision));
+        self.items.iter().copied().eq(&mut current)
+    }
+}
+
+/// What a cached standalone item row was built from.
+#[derive(Debug, PartialEq, Eq)]
+struct ItemFrom {
+    revision: u64,
+    settled: bool,
+    asked: bool,
+    steered: Option<bool>,
 }
 
 /// The chat as the reader has it folded.
@@ -189,10 +217,12 @@ pub fn feed_with(state: &SessionState, fold: &FoldState, cache: &mut FeedCache) 
     let provider = state.provider_name();
     if cache.provider != provider || cache.epoch != state.epoch() {
         cache.folded.clear();
+        cache.items.clear();
         cache.provider = provider;
         cache.epoch = state.epoch();
     }
     let mut kept = std::mem::take(&mut cache.folded);
+    let mut kept_items = std::mem::take(&mut cache.items);
     let mut out = Out {
         state,
         open: &open,
@@ -201,6 +231,8 @@ pub fn feed_with(state: &SessionState, fold: &FoldState, cache: &mut FeedCache) 
         rows: Vec::new(),
         kept: &mut kept,
         built: &mut cache.folded,
+        kept_items: &mut kept_items,
+        built_items: &mut cache.items,
     };
     for entry in state.transcript().entries() {
         match entry {
@@ -227,6 +259,10 @@ struct Out<'a> {
     kept: &'a mut HashMap<u64, (FoldedFrom, Vec<Row>)>,
     /// Folded turns' rows from this build, for the next.
     built: &'a mut HashMap<u64, (FoldedFrom, Vec<Row>)>,
+    /// Standalone pure rows from the last build, taken as they are reused.
+    kept_items: &'a mut HashMap<Key, (ItemFrom, Row)>,
+    /// Standalone pure rows from this build, for the next.
+    built_items: &'a mut HashMap<Key, (ItemFrom, Row)>,
 }
 
 impl Out<'_> {
@@ -236,11 +272,41 @@ impl Out<'_> {
         if self.seen.contains(&held.item.key) {
             return;
         }
+        let settled = matches!(self.state.phase(), ui_state::PhaseView::Exited { .. })
+            || self.state.transcript().turn_ended(held.item.order);
+        let asked = self
+            .state
+            .open_asks()
+            .iter()
+            .any(|ask| ask.item_key() == held.item.key);
+        let from = ItemFrom {
+            revision: held.item.revision,
+            settled,
+            asked,
+            steered,
+        };
+        if let Some((was, cached)) = self.kept_items.remove(&held.item.key)
+            && was == from
+            && self.state.transcript().run_at(held.item.order).is_none()
+        {
+            self.seen.insert(cached.id.clone());
+            self.rows.push(cached.clone());
+            self.built_items
+                .insert(held.item.key.clone(), (from, cached));
+            return;
+        }
         let Some(mut row) = row(self.state, held, self.open, &mut self.groups) else {
             return;
         };
         if let (Some(mark), RowKind::Prompt { steered, .. }) = (steered, &mut row.kind) {
             *steered = mark;
+        }
+        let alone = row.run.is_none()
+            && row.group.is_none()
+            && matches!(row.kind, RowKind::Prompt { .. } | RowKind::Prose { .. });
+        if alone {
+            self.built_items
+                .insert(held.item.key.clone(), (from, row.clone()));
         }
         self.seen.insert(row.id.clone());
         self.rows.push(row);
@@ -261,16 +327,16 @@ impl Out<'_> {
             self.finished_rows(turn, true);
             return;
         }
-        let from = self.folded_from(turn);
         if let Some((was, rows)) = self.kept.remove(&turn.id())
-            && was == from
+            && was.matches(self.state, turn)
             && rows.iter().all(|row| !self.seen.contains(&row.id))
         {
             self.seen.extend(rows.iter().map(|row| row.id.clone()));
             self.rows.extend(rows.iter().cloned());
-            self.built.insert(turn.id(), (from, rows));
+            self.built.insert(turn.id(), (was, rows));
             return;
         }
+        let from = self.folded_from(turn);
         let first = self.rows.len();
         self.finished_rows(turn, false);
         let rows = &self.rows[first..];
@@ -466,9 +532,9 @@ fn closing(state: &SessionState, turn: &HeldTurn) -> Option<TurnClosing> {
 
 /// One change to a feed's sequence: after the row `after` (None: at the
 /// top), the rows `removed` go and the rows `inserted` take their place.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct Splice {
+    #[uniffi(default = None)]
     pub after: Option<Key>,
     pub removed: Vec<Key>,
     pub inserted: Vec<Key>,
@@ -476,8 +542,7 @@ pub struct Splice {
 
 /// How one feed became another: the splices that turn its sequence of ids
 /// into the other's, top first, and the rows in both whose content moved.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct FeedChanges {
     pub splices: Vec<Splice>,
     pub changed: Vec<Key>,
@@ -488,6 +553,26 @@ pub struct FeedChanges {
 /// fall between them; were that ever not so, the change is one splice of
 /// everything.
 pub fn feed_changes(before: &Feed, after: &Feed) -> FeedChanges {
+    // Fast path for the common streaming case where no rows were inserted,
+    // removed, or reordered: avoid allocating index maps/sets or cloning anchors.
+    if before.rows.len() == after.rows.len()
+        && before
+            .rows
+            .iter()
+            .zip(&after.rows)
+            .all(|(was, is)| was.id == is.id)
+    {
+        let mut changed = Vec::new();
+        for (was, is) in before.rows.iter().zip(&after.rows) {
+            if was != is {
+                changed.push(is.id.clone());
+            }
+        }
+        return FeedChanges {
+            splices: Vec::new(),
+            changed,
+        };
+    }
     let in_after: std::collections::HashMap<&Key, usize> = after
         .rows
         .iter()

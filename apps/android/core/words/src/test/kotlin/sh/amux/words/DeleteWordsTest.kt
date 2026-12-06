@@ -5,15 +5,15 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import sh.amux.values.ChangeTotals
-import sh.amux.values.DeleteWarning
-import sh.amux.values.WorkspaceGoes
+import sh.amux.wire.ChangeTotals
+import sh.amux.uistate.DeleteWarning
+import sh.amux.uistate.WorkspaceGoes
 
 class DeleteWordsTest {
     private val dirty = WorkspaceGoes(
         branch = "fix-scroll",
         branchCommits = null,
-        uncommitted = ChangeTotals(files = 3, added = 42, removed = 7),
+        uncommitted = ChangeTotals(files = 3u, added = 42u, removed = 7u),
     )
 
     @Test
@@ -46,7 +46,7 @@ class DeleteWordsTest {
     fun theBranchLineSaysWhatTheHostCounted() {
         fun counted(commits: Int?) = WorkspaceGoes(
             branch = "fix-scroll",
-            branchCommits = commits,
+            branchCommits = commits?.toUInt(),
             uncommitted = null,
         )
         assertEquals(
@@ -74,19 +74,19 @@ class DeleteWordsTest {
         val one = WorkspaceGoes(
             branch = null,
             branchCommits = null,
-            uncommitted = ChangeTotals(files = 1, added = 0, removed = 4),
+            uncommitted = ChangeTotals(files = 1u, added = 0u, removed = 4u),
         )
         assertEquals("Its worktree is removed too, with 1 uncommitted file (\u22124).", DeleteWords.workspace(one))
         val uncountedOne = WorkspaceGoes(
             branch = null,
             branchCommits = null,
-            uncommitted = ChangeTotals(files = 1, added = 0, removed = 0),
+            uncommitted = ChangeTotals(files = 1u, added = 0u, removed = 0u),
         )
         assertEquals("Its worktree is removed too, with 1 uncommitted file.", DeleteWords.workspace(uncountedOne))
         val uncounted = WorkspaceGoes(
             branch = null,
             branchCommits = null,
-            uncommitted = ChangeTotals(files = 2, added = 0, removed = 0),
+            uncommitted = ChangeTotals(files = 2u, added = 0u, removed = 0u),
         )
         assertEquals("Its worktree is removed too, with 2 uncommitted files.", DeleteWords.workspace(uncounted))
     }
@@ -107,7 +107,7 @@ class DeleteWordsTest {
         val unbranched = WorkspaceGoes(
             branch = null,
             branchCommits = null,
-            uncommitted = ChangeTotals(files = 3, added = 42, removed = 7),
+            uncommitted = ChangeTotals(files = 3u, added = 42u, removed = 7u),
         )
         assertNull(DeleteWords.branch(unbranched))
         assertEquals(

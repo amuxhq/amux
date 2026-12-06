@@ -17,8 +17,12 @@ final class SignInOffersTests: XCTestCase {
 
     private func account(_ binding: AccountBinding) -> AccountView {
         AccountView(
-            binding: binding, email: binding == .unbound ? "" : "ada@example.com", name: "Ada",
-            picture: "", relay: .off, pro: nil)
+            binding: binding,
+            email: binding == .unbound ? "" : "ada@example.com",
+            name: "Ada",
+            picture: "",
+            pro: nil,
+            relay: .off)
     }
 
     /// An offer a paired machine made this phone is asked about by its

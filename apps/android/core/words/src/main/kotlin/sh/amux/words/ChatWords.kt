@@ -1,83 +1,83 @@
 package sh.amux.words
 
 import sh.amux.push.PushWords
-import sh.amux.values.ActivityKind
-import sh.amux.values.AgentExit
-import sh.amux.values.AgentNameProblem
-import sh.amux.values.AnswerView
-import sh.amux.values.AskBody
-import sh.amux.values.AskCard
-import sh.amux.values.AttachmentView
-import sh.amux.values.Attention
-import sh.amux.values.BoundaryKind
-import sh.amux.values.CallPhase
-import sh.amux.values.Choice
-import sh.amux.values.ChoiceOutcome
-import sh.amux.values.CommandView
-import sh.amux.values.Comparison
-import sh.amux.values.Composer
-import sh.amux.values.ContextView
-import sh.amux.values.ControlsSummary
-import sh.amux.values.Decision
-import sh.amux.values.DecisionView
-import sh.amux.values.ExitCause
-import sh.amux.values.ExploreVerb
-import sh.amux.values.FieldProblem
-import sh.amux.values.FileChangeView
-import sh.amux.values.FileRow
-import sh.amux.values.FleetCard
-import sh.amux.values.GroupState
-import sh.amux.values.JobRow
-import sh.amux.values.LimitNotice
-import sh.amux.values.LineKind
-import sh.amux.values.ModeChoice
-import sh.amux.values.Offline
-import sh.amux.values.PermissionChoice
-import sh.amux.values.PermissionGrant
-import sh.amux.values.PhaseView
-import sh.amux.values.NoticeReason
-import sh.amux.values.QueuedRow
-import sh.amux.values.Reach
-import sh.amux.values.TurnEnding
-import sh.amux.values.TurnLine
-import sh.amux.values.Resolution
-import sh.amux.values.ReviewBanner
-import sh.amux.values.ReviewChip
-import sh.amux.values.ReviewCommentAt
-import sh.amux.values.ReviewCommentState
-import sh.amux.values.ReviewContextAsk
-import sh.amux.values.ReviewEmpty
-import sh.amux.values.ReviewFileFlag
-import sh.amux.values.ReviewGap
-import sh.amux.values.ReviewHeader
-import sh.amux.values.ReviewNoLines
-import sh.amux.values.ReviewOutcome
-import sh.amux.values.ReviewStatus
-import sh.amux.values.ReviewView
-import sh.amux.values.Row
-import sh.amux.values.RowKind
-import sh.amux.values.Run
-import sh.amux.values.RunClause
-import sh.amux.values.RunClauseKind
-import sh.amux.values.RunCount
-import sh.amux.values.RunCounts
-import sh.amux.values.Scope
-import sh.amux.values.ProsePart
-import sh.amux.values.Segment
-import sh.amux.values.ServerView
-import sh.amux.values.SettleCuts
-import sh.amux.values.SettleWarning
-import sh.amux.values.SettingsView
-import sh.amux.values.SignInState
-import sh.amux.values.SignInView
-import sh.amux.values.TaskMark
-import sh.amux.values.TasksView
-import sh.amux.values.Underway
-import sh.amux.values.UsageLabel
-import sh.amux.values.UsageState
-import sh.amux.values.UsageView
-import sh.amux.values.UsageWindowView
-import sh.amux.values.Waiting
+import sh.amux.uistate.ActivityKind
+import sh.amux.uiview.AgentExit
+import sh.amux.wire.AgentNameProblem
+import sh.amux.uiview.AnswerView
+import sh.amux.uiview.AskBody
+import sh.amux.uiview.AskCard
+import sh.amux.uiview.AttachmentView
+import sh.amux.uistate.Attention
+import sh.amux.wire.BoundaryKind
+import sh.amux.uiview.CallPhase
+import sh.amux.uiview.Choice
+import sh.amux.uiview.ChoiceOutcome
+import sh.amux.uiview.CommandView
+import sh.amux.uiview.Comparison
+import sh.amux.uistate.Composer
+import sh.amux.uiview.ContextView
+import sh.amux.uiview.ControlsSummary
+import sh.amux.uiview.Decision
+import sh.amux.uiview.DecisionView
+import sh.amux.uistate.ExitCause
+import sh.amux.uiview.ExploreVerb
+import sh.amux.uiview.FieldProblem
+import sh.amux.uiview.FileChangeView
+import sh.amux.uiview.FileRow
+import sh.amux.uiview.FleetCard
+import sh.amux.uiview.GroupState
+import sh.amux.uiview.JobRow
+import sh.amux.uiview.LimitNotice
+import sh.amux.uiview.LineKind
+import sh.amux.uiview.ModeChoice
+import sh.amux.uiview.Offline
+import sh.amux.uiview.PermissionChoice
+import sh.amux.uiview.PermissionGrant
+import sh.amux.uistate.PhaseView
+import sh.amux.uiview.NoticeReason
+import sh.amux.uiview.QueuedRow
+import sh.amux.uiview.Reach
+import sh.amux.uiview.TurnEnding
+import sh.amux.uiview.TurnLine
+import sh.amux.uiview.Resolution
+import sh.amux.uiview.ReviewBanner
+import sh.amux.uiview.ReviewChip
+import sh.amux.uiview.ReviewCommentAt
+import sh.amux.uiview.ReviewCommentState
+import sh.amux.uiview.ReviewContextAsk
+import sh.amux.uiview.ReviewEmpty
+import sh.amux.uiview.ReviewFileFlag
+import sh.amux.uiview.ReviewGap
+import sh.amux.uiview.ReviewHeader
+import sh.amux.uiview.ReviewNoLines
+import sh.amux.appvalues.ReviewOutcome
+import sh.amux.wire.ReviewStatus
+import sh.amux.uiview.ReviewView
+import sh.amux.uiview.Row
+import sh.amux.uiview.RowKind
+import sh.amux.uiview.Run
+import sh.amux.uiview.RunClause
+import sh.amux.uiview.RunClauseKind
+import sh.amux.uiview.RunCount
+import sh.amux.uiview.RunCounts
+import sh.amux.uiview.Scope
+import sh.amux.uiview.ProsePart
+import sh.amux.uiview.Segment
+import sh.amux.uiview.ServerView
+import sh.amux.uiview.SettleCuts
+import sh.amux.uiview.SettleWarning
+import sh.amux.uiview.SettingsView
+import sh.amux.wire.SignInState
+import sh.amux.uiview.SignInView
+import sh.amux.uiview.TaskMark
+import sh.amux.uiview.TasksView
+import sh.amux.uiview.Underway
+import sh.amux.uiview.UsageLabel
+import sh.amux.wire.UsageState
+import sh.amux.uiview.UsageView
+import sh.amux.uiview.UsageWindowView
+import sh.amux.uistate.Waiting
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.ZoneId
@@ -125,9 +125,9 @@ object ChatWords {
 
     /** Why a typed agent name will not do. */
     fun nameProblem(problem: AgentNameProblem): String = when (problem) {
-        AgentNameProblem.Empty -> "A name cannot be empty"
-        AgentNameProblem.TooLong -> "A name is at most 64 characters"
-        AgentNameProblem.Characters -> "Lowercase letters, digits and hyphens, starting with a letter or digit"
+        AgentNameProblem.EMPTY -> "A name cannot be empty"
+        AgentNameProblem.TOO_LONG -> "A name is at most 64 characters"
+        AgentNameProblem.CHARACTERS -> "Lowercase letters, digits and hyphens, starting with a letter or digit"
     }
 
     /** What is wrong with a form field's value, under the field. */
@@ -138,9 +138,9 @@ object ChatWords {
         is FieldProblem.BelowMinimum -> "At least ${formatNumber(problem.minimum)}"
         is FieldProblem.AboveMaximum -> "At most ${formatNumber(problem.maximum)}"
         is FieldProblem.TooShort ->
-            if (problem.minLength == 1) "At least 1 character" else "At least ${problem.minLength} characters"
+            if (problem.minLength == 1u) "At least 1 character" else "At least ${problem.minLength} characters"
         is FieldProblem.TooLong ->
-            if (problem.maxLength == 1) "At most 1 character" else "At most ${problem.maxLength} characters"
+            if (problem.maxLength == 1u) "At most 1 character" else "At most ${problem.maxLength} characters"
         is FieldProblem.TooFew -> "Pick at least ${problem.minItems}"
         is FieldProblem.TooMany -> "Pick at most ${problem.maxItems}"
     }
@@ -186,55 +186,55 @@ object ChatWords {
     }
 
     private fun runClause(clause: RunClause): String = when (clause.kind) {
-        RunClauseKind.Reads -> when (val c = clause.count) {
+        RunClauseKind.READS -> when (val c = clause.count) {
             RunCount.Uncounted -> "read files"
-            is RunCount.AtLeast -> "read ${c.value}+ files"
-            is RunCount.Exact -> if (c.value == 1) "read 1 file" else "read ${c.value} files"
+            is RunCount.AtLeast -> "read ${c.v1}+ files"
+            is RunCount.Exact -> if (c.v1 == 1u) "read 1 file" else "read ${c.v1} files"
         }
-        RunClauseKind.Edits -> when (val c = clause.count) {
+        RunClauseKind.EDITS -> when (val c = clause.count) {
             RunCount.Uncounted -> "edited files"
-            is RunCount.AtLeast -> "edited ${c.value}+ files"
-            is RunCount.Exact -> if (c.value == 1) "edited 1 file" else "edited ${c.value} files"
+            is RunCount.AtLeast -> "edited ${c.v1}+ files"
+            is RunCount.Exact -> if (c.v1 == 1u) "edited 1 file" else "edited ${c.v1} files"
         }
-        RunClauseKind.Commands -> when (val c = clause.count) {
+        RunClauseKind.COMMANDS -> when (val c = clause.count) {
             RunCount.Uncounted -> "ran commands"
-            is RunCount.AtLeast -> "ran ${c.value}+ commands"
-            is RunCount.Exact -> if (c.value == 1) "ran 1 command" else "ran ${c.value} commands"
+            is RunCount.AtLeast -> "ran ${c.v1}+ commands"
+            is RunCount.Exact -> if (c.v1 == 1u) "ran 1 command" else "ran ${c.v1} commands"
         }
-        RunClauseKind.Searches -> when (val c = clause.count) {
+        RunClauseKind.SEARCHES -> when (val c = clause.count) {
             RunCount.Uncounted -> "searched"
-            is RunCount.AtLeast -> "searched ${c.value}+ times"
-            is RunCount.Exact -> if (c.value == 1) "searched once" else "searched ${c.value} times"
+            is RunCount.AtLeast -> "searched ${c.v1}+ times"
+            is RunCount.Exact -> if (c.v1 == 1u) "searched once" else "searched ${c.v1} times"
         }
-        RunClauseKind.Lists -> when (val c = clause.count) {
+        RunClauseKind.LISTS -> when (val c = clause.count) {
             RunCount.Uncounted -> "listed folders"
-            is RunCount.AtLeast -> "listed ${c.value}+ folders"
-            is RunCount.Exact -> if (c.value == 1) "listed 1 folder" else "listed ${c.value} folders"
+            is RunCount.AtLeast -> "listed ${c.v1}+ folders"
+            is RunCount.Exact -> if (c.v1 == 1u) "listed 1 folder" else "listed ${c.v1} folders"
         }
-        RunClauseKind.Fetches -> when (val c = clause.count) {
+        RunClauseKind.FETCHES -> when (val c = clause.count) {
             RunCount.Uncounted -> "fetched pages"
-            is RunCount.AtLeast -> "fetched ${c.value}+ pages"
-            is RunCount.Exact -> if (c.value == 1) "fetched 1 page" else "fetched ${c.value} pages"
+            is RunCount.AtLeast -> "fetched ${c.v1}+ pages"
+            is RunCount.Exact -> if (c.v1 == 1u) "fetched 1 page" else "fetched ${c.v1} pages"
         }
-        RunClauseKind.OtherTools -> when (val c = clause.count) {
+        RunClauseKind.OTHER_TOOLS -> when (val c = clause.count) {
             RunCount.Uncounted -> "used tools"
-            is RunCount.AtLeast -> "used ${c.value}+ tools"
-            is RunCount.Exact -> if (c.value == 1) "used 1 tool" else "used ${c.value} tools"
+            is RunCount.AtLeast -> "used ${c.v1}+ tools"
+            is RunCount.Exact -> if (c.v1 == 1u) "used 1 tool" else "used ${c.v1} tools"
         }
-        RunClauseKind.Subagents -> when (val c = clause.count) {
+        RunClauseKind.SUBAGENTS -> when (val c = clause.count) {
             RunCount.Uncounted -> "started subagents"
-            is RunCount.AtLeast -> "started ${c.value}+ subagents"
-            is RunCount.Exact -> if (c.value == 1) "started 1 subagent" else "started ${c.value} subagents"
+            is RunCount.AtLeast -> "started ${c.v1}+ subagents"
+            is RunCount.Exact -> if (c.v1 == 1u) "started 1 subagent" else "started ${c.v1} subagents"
         }
-        RunClauseKind.Denied -> when (val c = clause.count) {
+        RunClauseKind.DENIED -> when (val c = clause.count) {
             RunCount.Uncounted -> "denied steps"
-            is RunCount.AtLeast -> "denied ${c.value}+ steps"
-            is RunCount.Exact -> if (c.value == 1) "denied 1 step" else "denied ${c.value} steps"
+            is RunCount.AtLeast -> "denied ${c.v1}+ steps"
+            is RunCount.Exact -> if (c.v1 == 1u) "denied 1 step" else "denied ${c.v1} steps"
         }
-        RunClauseKind.Steps -> when (val c = clause.count) {
+        RunClauseKind.STEPS -> when (val c = clause.count) {
             RunCount.Uncounted -> "took steps"
-            is RunCount.AtLeast -> "took ${c.value}+ steps"
-            is RunCount.Exact -> if (c.value == 1) "took 1 step" else "took ${c.value} steps"
+            is RunCount.AtLeast -> "took ${c.v1}+ steps"
+            is RunCount.Exact -> if (c.v1 == 1u) "took 1 step" else "took ${c.v1} steps"
         }
     }
 
@@ -246,37 +246,37 @@ object ChatWords {
         val openBelow = run?.openBelow == true
         val gapBelow = run?.gapBelow == true
         val c = counts ?: RunCounts(
-            commands = 0,
-            edits = 0,
-            reads = 0,
-            searches = 0,
-            lists = 0,
-            fetches = 0,
-            subagents = 0,
-            other = 0,
-            denied = 0,
+            commands = 0u,
+            edits = 0u,
+            reads = 0u,
+            searches = 0u,
+            lists = 0u,
+            fetches = 0u,
+            subagents = 0u,
+            other = 0u,
+            denied = 0u,
         )
-        fun count(n: Int): RunCount = when {
+        fun count(n: UInt): RunCount = when {
             gapBelow -> RunCount.Uncounted
             openBelow -> RunCount.AtLeast(n)
             else -> RunCount.Exact(n)
         }
         val pairs = listOf(
-            c.reads to RunClauseKind.Reads,
-            c.edits to RunClauseKind.Edits,
-            c.commands to RunClauseKind.Commands,
-            c.searches to RunClauseKind.Searches,
-            c.lists to RunClauseKind.Lists,
-            c.fetches to RunClauseKind.Fetches,
-            c.other to RunClauseKind.OtherTools,
-            c.subagents to RunClauseKind.Subagents,
-            c.denied to RunClauseKind.Denied,
+            c.reads to RunClauseKind.READS,
+            c.edits to RunClauseKind.EDITS,
+            c.commands to RunClauseKind.COMMANDS,
+            c.searches to RunClauseKind.SEARCHES,
+            c.lists to RunClauseKind.LISTS,
+            c.fetches to RunClauseKind.FETCHES,
+            c.other to RunClauseKind.OTHER_TOOLS,
+            c.subagents to RunClauseKind.SUBAGENTS,
+            c.denied to RunClauseKind.DENIED,
         )
         val clauses = pairs.mapNotNull { (n, kind) ->
-            if (n > 0) RunClause(kind = kind, count = count(n)) else null
+            if (n > 0u) RunClause(kind = kind, count = count(n)) else null
         }.ifEmpty {
-            val steps = run?.steps ?: 0
-            if (steps > 0) listOf(RunClause(kind = RunClauseKind.Steps, count = count(steps))) else emptyList()
+            val steps = run?.steps ?: 0u
+            if (steps > 0u) listOf(RunClause(kind = RunClauseKind.STEPS, count = count(steps))) else emptyList()
         }
         return run(clauses)
     }
@@ -298,14 +298,14 @@ object ChatWords {
      * words lead its row. A failure says itself in the meta already.
      */
     fun describedState(phase: CallPhase, decided: Boolean): String? =
-        if (phase == CallPhase.Failed) null else state(phase, decided = decided)
+        if (phase == CallPhase.FAILED) null else state(phase, decided = decided)
 
     fun explore(verb: ExploreVerb): String = when (verb) {
-        ExploreVerb.Read -> "Read"
-        ExploreVerb.Search -> "Searched"
-        ExploreVerb.List -> "Listed"
-        ExploreVerb.Fetch -> "Fetched"
-        ExploreVerb.WebSearch -> "Searched the web"
+        ExploreVerb.READ -> "Read"
+        ExploreVerb.SEARCH -> "Searched"
+        ExploreVerb.LIST -> "Listed"
+        ExploreVerb.FETCH -> "Fetched"
+        ExploreVerb.WEB_SEARCH -> "Searched the web"
     }
 
     /**
@@ -314,12 +314,12 @@ object ChatWords {
      * phase's word for the same thing is left to it.
      */
     fun state(phase: CallPhase, decided: Boolean): String? = when (phase) {
-        CallPhase.Asking, CallPhase.Pending -> if (decided) null else "waiting"
-        CallPhase.Running -> "running"
-        CallPhase.Succeeded -> null
-        CallPhase.Failed -> "failed"
-        CallPhase.Denied -> if (decided) null else "denied"
-        CallPhase.Cancelled -> if (decided) null else "cancelled"
+        CallPhase.ASKING, CallPhase.PENDING -> if (decided) null else "waiting"
+        CallPhase.RUNNING -> "running"
+        CallPhase.SUCCEEDED -> null
+        CallPhase.FAILED -> "failed"
+        CallPhase.DENIED -> if (decided) null else "denied"
+        CallPhase.CANCELLED -> if (decided) null else "cancelled"
     }
 
     /**
@@ -333,16 +333,16 @@ object ChatWords {
         doing: String,
         done: String,
     ): String = when (phase) {
-        CallPhase.Denied -> "Denied"
-        CallPhase.Asking -> wants
-        CallPhase.Pending, CallPhase.Running -> doing
-        CallPhase.Cancelled -> "Cancelled"
-        CallPhase.Succeeded -> when (row.decision?.outcome) {
-            DecisionView.Allowed -> "Allowed"
-            DecisionView.AutoApproved -> "Auto-approved"
+        CallPhase.DENIED -> "Denied"
+        CallPhase.ASKING -> wants
+        CallPhase.PENDING, CallPhase.RUNNING -> doing
+        CallPhase.CANCELLED -> "Cancelled"
+        CallPhase.SUCCEEDED -> when (row.decision?.outcome) {
+            DecisionView.ALLOWED -> "Allowed"
+            DecisionView.AUTO_APPROVED -> "Auto-approved"
             else -> done
         }
-        CallPhase.Failed -> done
+        CallPhase.FAILED -> done
     }
 
     /**
@@ -350,9 +350,9 @@ object ChatWords {
      * decision's outcome.
      */
     fun verbSays(phase: CallPhase, outcome: DecisionView): Boolean = when (outcome) {
-        DecisionView.Denied -> phase == CallPhase.Denied
-        DecisionView.Allowed, DecisionView.AutoApproved -> phase == CallPhase.Succeeded
-        DecisionView.Dismissed -> false
+        DecisionView.DENIED -> phase == CallPhase.DENIED
+        DecisionView.ALLOWED, DecisionView.AUTO_APPROVED -> phase == CallPhase.SUCCEEDED
+        DecisionView.DISMISSED -> false
     }
 
     /**
@@ -368,10 +368,10 @@ object ChatWords {
         if (!verbSaysIt) {
             parts.add(
                 when (decision.outcome) {
-                    DecisionView.Allowed -> "allowed"
-                    DecisionView.Denied -> "denied"
-                    DecisionView.AutoApproved -> "auto-approved"
-                    DecisionView.Dismissed -> "dismissed"
+                    DecisionView.ALLOWED -> "allowed"
+                    DecisionView.DENIED -> "denied"
+                    DecisionView.AUTO_APPROVED -> "auto-approved"
+                    DecisionView.DISMISSED -> "dismissed"
                 },
             )
         }
@@ -414,12 +414,12 @@ object ChatWords {
     }
 
     fun resolution(resolution: Resolution, answered: String): String = when (resolution) {
-        Resolution.Open -> "Asking"
-        Resolution.Answered -> answered
-        Resolution.Declined -> "Declined"
-        Resolution.Cancelled -> "Cancelled"
-        Resolution.Replied -> "Replied instead"
-        Resolution.Dismissed -> "Dismissed"
+        Resolution.OPEN -> "Asking"
+        Resolution.ANSWERED -> answered
+        Resolution.DECLINED -> "Declined"
+        Resolution.CANCELLED -> "Cancelled"
+        Resolution.REPLIED -> "Replied instead"
+        Resolution.DISMISSED -> "Dismissed"
     }
 
     /** What an allowance granted beyond the one call. */
@@ -448,15 +448,15 @@ object ChatWords {
 
     fun boundary(kind: BoundaryKind, cause: String): String {
         val word = when (kind) {
-            BoundaryKind.Started -> "Started"
-            BoundaryKind.Cleared -> "Cleared"
-            BoundaryKind.Compacted -> "Compacted"
-            BoundaryKind.Resumed -> "Resumed"
-            BoundaryKind.Forked -> "Forked"
-            BoundaryKind.Restarted -> "Restarted"
-            BoundaryKind.Exited -> "Ended"
-            BoundaryKind.DaemonLost -> "amux stopped"
-            BoundaryKind.Unspecified -> "Session"
+            BoundaryKind.STARTED -> "Started"
+            BoundaryKind.CLEARED -> "Cleared"
+            BoundaryKind.COMPACTED -> "Compacted"
+            BoundaryKind.RESUMED -> "Resumed"
+            BoundaryKind.FORKED -> "Forked"
+            BoundaryKind.RESTARTED -> "Restarted"
+            BoundaryKind.EXITED -> "Ended"
+            BoundaryKind.DAEMON_LOST -> "amux stopped"
+            BoundaryKind.UNSPECIFIED -> "Session"
         }
         return if (cause.isEmpty()) word else "$word · $cause"
     }
@@ -487,12 +487,12 @@ object ChatWords {
      * under it or the turn was closed for it.
      */
     fun turnLine(line: TurnLine): String {
-        val took = line.durationMs?.let(::duration)
+        val took = line.durationMs?.toLong()?.let(::duration)
         return when (line.outcome) {
-            TurnEnding.Completed -> took?.let { "Worked for $it" } ?: "Worked"
-            TurnEnding.Stopped -> took?.let { "Stopped after $it" } ?: "Stopped"
-            TurnEnding.Failed -> took?.let { "Failed after $it" } ?: "Failed"
-            TurnEnding.Exited, TurnEnding.Ended -> took?.let { "Ended after $it" } ?: "Ended"
+            TurnEnding.COMPLETED -> took?.let { "Worked for $it" } ?: "Worked"
+            TurnEnding.STOPPED -> took?.let { "Stopped after $it" } ?: "Stopped"
+            TurnEnding.FAILED -> took?.let { "Failed after $it" } ?: "Failed"
+            TurnEnding.EXITED, TurnEnding.ENDED -> took?.let { "Ended after $it" } ?: "Ended"
         }
     }
 
@@ -520,10 +520,10 @@ object ChatWords {
 
     /** How background work ended, as the notification that says so reads. */
     fun task(state: CallPhase): String = when (state) {
-        CallPhase.Failed -> "Background task failed"
-        CallPhase.Cancelled, CallPhase.Denied -> "Background task stopped"
-        CallPhase.Asking, CallPhase.Pending, CallPhase.Running -> "Background task running"
-        CallPhase.Succeeded -> "Background task finished"
+        CallPhase.FAILED -> "Background task failed"
+        CallPhase.CANCELLED, CallPhase.DENIED -> "Background task stopped"
+        CallPhase.ASKING, CallPhase.PENDING, CallPhase.RUNNING -> "Background task running"
+        CallPhase.SUCCEEDED -> "Background task finished"
     }
 
     fun thinking(open: Boolean, durationMs: Long?): String {
@@ -543,14 +543,14 @@ object ChatWords {
      * name wraps and the size goes under it, and neither cuts the other.
      */
     fun chipParts(view: AttachmentView): ChipParts = when (view) {
-        is AttachmentView.Image -> ChipParts(view.value.name, bytes(view.value.size))
-        is AttachmentView.File -> ChipParts(view.value.name, bytes(view.value.size))
+        is AttachmentView.Image -> ChipParts(view.v1.name, bytes(view.v1.size.toLong()))
+        is AttachmentView.File -> ChipParts(view.v1.name, bytes(view.v1.size.toLong()))
         is AttachmentView.Text ->
-            ChipParts(view.name, if (view.lines == 1) "1 line" else "${view.lines} lines")
+            ChipParts(view.name, if (view.lines == 1u) "1 line" else "${view.lines} lines")
         is AttachmentView.SentReview ->
-            ChipParts("Review", if (view.comments == 1) "1 comment" else "${view.comments} comments")
+            ChipParts("Review", if (view.comments == 1u) "1 comment" else "${view.comments} comments")
         is AttachmentView.Page ->
-            ChipParts(view.title, if (view.comments == 1) "1 comment" else "${view.comments} comments")
+            ChipParts(view.title, if (view.comments == 1u) "1 comment" else "${view.comments} comments")
         AttachmentView.Empty -> ChipParts("Attachment", "")
     }
 
@@ -568,12 +568,12 @@ object ChatWords {
      * build does not know in Codex's own word.
      */
     fun autoReview(status: ReviewStatus, word: String): String = when (status) {
-        ReviewStatus.Approved -> "Auto-approved"
-        ReviewStatus.Denied -> "Auto-denied"
-        ReviewStatus.InProgress -> "Auto-reviewing"
-        ReviewStatus.Timeout -> "Auto-review timed out"
-        ReviewStatus.Abort -> "Auto-review stopped"
-        ReviewStatus.Unspecified -> "Auto-reviewed $word"
+        ReviewStatus.APPROVED -> "Auto-approved"
+        ReviewStatus.DENIED -> "Auto-denied"
+        ReviewStatus.IN_PROGRESS -> "Auto-reviewing"
+        ReviewStatus.TIMEOUT -> "Auto-review timed out"
+        ReviewStatus.ABORT -> "Auto-review stopped"
+        ReviewStatus.UNSPECIFIED -> "Auto-reviewed $word"
     }
 
     fun firstLine(text: String): String {
@@ -586,16 +586,16 @@ object ChatWords {
     fun text(parts: List<ProsePart>): String =
         parts.joinToString("") { part ->
             when (part) {
-                is ProsePart.Text -> part.value.source
-                is ProsePart.Attachment -> "[${chip(part.value)}]"
+                is ProsePart.Text -> part.v1.source
+                is ProsePart.Attachment -> "[${chip(part.v1)}]"
             }
         }
 
     fun text(segments: List<Segment>): String =
         segments.joinToString("") { segment ->
             when (segment) {
-                is Segment.Text -> segment.value
-                is Segment.Attachment -> "[${chip(segment.value)}]"
+                is Segment.Text -> segment.v1
+                is Segment.Attachment -> "[${chip(segment.v1)}]"
             }
         }
 
@@ -643,10 +643,10 @@ object ChatWords {
                 ActivityParts("Running", named, elapsed)
             }
             is ActivityKind.Subagents -> {
-                if (subagents != null && subagents.needsYou > 0) {
+                if (subagents != null && subagents.needsYou > 0u) {
                     ActivityParts(subagentActivity(subagents), null, null)
                 } else {
-                    val label = if (kind.count == 1) {
+                    val label = if (kind.count == 1u) {
                         "1 subagent working"
                     } else {
                         "${kind.count} subagents working"
@@ -655,7 +655,7 @@ object ChatWords {
                 }
             }
             is ActivityKind.Background -> {
-                val label = if (kind.jobs == 1) {
+                val label = if (kind.jobs == 1u) {
                     "1 background job running"
                 } else {
                     "${kind.jobs} background jobs running"
@@ -665,8 +665,8 @@ object ChatWords {
             ActivityKind.Compacting -> ActivityParts("Compacting", null, null)
             ActivityKind.SafetyCheck -> ActivityParts("Running safety checks", null, null)
             is ActivityKind.Retrying -> {
-                val left = if (sinceMs > 0L) (kind.retryAtMs ?: 0L) - sinceMs - elapsedMs else 0L
-                val words = if (kind.maxAttempts > 0) {
+                val left = if (sinceMs > 0L) (kind.retryAtMs?.toLong() ?: 0L) - sinceMs - elapsedMs else 0L
+                val words = if (kind.maxAttempts > 0u) {
                     "Retrying · attempt ${kind.attempt} of ${kind.maxAttempts}"
                 } else {
                     "Retrying · attempt ${kind.attempt}"
@@ -702,7 +702,7 @@ object ChatWords {
         working: Boolean,
         limit: String? = null,
     ): String {
-        if (connecting && composer is Composer.Waiting && composer.value == Waiting.Detached) {
+        if (connecting && composer is Composer.Waiting && composer.v1 == Waiting.DETACHED) {
             return "Reply"
         }
         return when (composer) {
@@ -716,14 +716,14 @@ object ChatWords {
                 }
             }
             Composer.Resume -> "Reply"
-            is Composer.Waiting -> when (composer.value) {
-                Waiting.CatchingUp -> "Catching up · your draft is kept"
-                Waiting.Reconnecting -> "Reconnecting · your draft is kept"
-                Waiting.Detached -> when (reach) {
-                    is Reach.Offline -> when (reach.value) {
-                        Offline.Revoked -> "$host unpaired this phone · your draft is kept"
-                        Offline.SignedOut -> "This phone is signed out · your draft is kept"
-                        Offline.Plain -> "$host is out of reach · your draft is kept"
+            is Composer.Waiting -> when (composer.v1) {
+                Waiting.CATCHING_UP -> "Catching up · your draft is kept"
+                Waiting.RECONNECTING -> "Reconnecting · your draft is kept"
+                Waiting.DETACHED -> when (reach) {
+                    is Reach.Offline -> when (reach.v1) {
+                        Offline.REVOKED -> "$host unpaired this phone · your draft is kept"
+                        Offline.SIGNED_OUT -> "This phone is signed out · your draft is kept"
+                        Offline.PLAIN -> "$host is out of reach · your draft is kept"
                     }
                     else -> "$host is out of reach · your draft is kept"
                 }
@@ -749,10 +749,10 @@ object ChatWords {
         if (title.isNotEmpty()) return title to text.trim()
         if (text.isBlank()) {
             val said = when (reason) {
-                NoticeReason.Agent -> ""
-                NoticeReason.Refusal -> "The model refused to go on"
-                NoticeReason.MaxTokens -> "The turn reached the model\u2019s token limit"
-                NoticeReason.MaxTurnRequests -> "The turn reached its limit on model requests"
+                NoticeReason.AGENT -> ""
+                NoticeReason.REFUSAL -> "The model refused to go on"
+                NoticeReason.MAX_TOKENS -> "The turn reached the model\u2019s token limit"
+                NoticeReason.MAX_TURN_REQUESTS -> "The turn reached its limit on model requests"
             }
             return said to ""
         }
@@ -809,7 +809,7 @@ object ChatWords {
      * `"Review · 3 comments"`: the composer's chip while the agent's review
      * holds drafts, which the next send carries.
      */
-    fun reviewChip(chip: ReviewChip): String = "Review · ${comments(chip.comments)}"
+    fun reviewChip(chip: ReviewChip): String = "Review · ${comments(chip.comments.toInt())}"
 
     /** Beside the chip when the agent changed code after the drafts were written on it. */
     const val REVIEW_CHIP_MOVED: String = "Written on older code"
@@ -827,22 +827,22 @@ object ChatWords {
 
     /** A view's name on the switch between them. */
     fun reviewView(view: ReviewView): String = when (view) {
-        ReviewView.All -> "All changes"
-        ReviewView.SinceLast -> "Since your last review"
+        ReviewView.ALL -> "All changes"
+        ReviewView.SINCE_LAST -> "Since your last review"
     }
 
     /** What the view shown compares against: `"Since main"`, `"Uncommitted"`, `"Since your last review"`. */
     fun reviewAgainst(header: ReviewHeader): String = when {
-        header.view == ReviewView.SinceLast -> "Since your last review"
+        header.view == ReviewView.SINCE_LAST -> "Since your last review"
         header.baseBranch.isEmpty() -> "Uncommitted"
         else -> "Since ${header.baseBranch}"
     }
 
     /** `"3 files · +12 −4 · 2 drafts · 1 sent"`: the view's counts and the review's comments. */
     fun reviewCounts(header: ReviewHeader): String {
-        val parts = mutableListOf(files(header.files), "+${header.added} \u2212${header.removed}")
-        if (header.drafts > 0) parts += if (header.drafts == 1) "1 draft" else "${header.drafts} drafts"
-        if (header.sent > 0) parts += "${header.sent} sent"
+        val parts = mutableListOf(files(header.files.toInt()), "+${header.added} \u2212${header.removed}")
+        if (header.drafts > 0u) parts += if (header.drafts == 1u) "1 draft" else "${header.drafts} drafts"
+        if (header.sent > 0u) parts += "${header.sent} sent"
         return parts.joinToString(" · ")
     }
 
@@ -851,7 +851,7 @@ object ChatWords {
         ReviewBanner.ChangedSinceYouStarted ->
             "Changed since you started. Refreshing moves your drafts to the code as it is now."
         ReviewBanner.ChangedSince -> "The agent changed code since this snapshot."
-        is ReviewBanner.MovedDrafts -> if (banner.count == 1) {
+        is ReviewBanner.MovedDrafts -> if (banner.count == 1u) {
             "Refreshing moved 1 draft. If its lines were edited, it is now on its file."
         } else {
             "Refreshing moved ${banner.count} drafts. Any whose lines were edited are now on their files."
@@ -878,21 +878,21 @@ object ChatWords {
     const val REVIEW_OPENING: String = "Opening the review\u2026"
 
     fun reviewEmpty(empty: ReviewEmpty): String = when (empty) {
-        ReviewEmpty.Nothing -> "Nothing to review: no changes and no comments."
-        ReviewEmpty.NothingSince -> "Nothing changed since your last review."
+        ReviewEmpty.NOTHING -> "Nothing to review: no changes and no comments."
+        ReviewEmpty.NOTHING_SINCE -> "Nothing changed since your last review."
     }
 
     fun reviewNoLines(why: ReviewNoLines): String = when (why) {
-        ReviewNoLines.Binary -> "A binary file, with no lines to show"
-        ReviewNoLines.TooLarge -> "Too large a change to show here"
+        ReviewNoLines.BINARY -> "A binary file, with no lines to show"
+        ReviewNoLines.TOO_LARGE -> "Too large a change to show here"
     }
 
     /** Why a file starts folded. */
     fun reviewFlag(flag: ReviewFileFlag): String = when (flag) {
-        ReviewFileFlag.Generated -> "Generated"
-        ReviewFileFlag.Lockfile -> "Lock file"
-        ReviewFileFlag.Vendored -> "Vendored"
-        ReviewFileFlag.Large -> "Large"
+        ReviewFileFlag.GENERATED -> "Generated"
+        ReviewFileFlag.LOCKFILE -> "Lock file"
+        ReviewFileFlag.VENDORED -> "Vendored"
+        ReviewFileFlag.LARGE -> "Large"
     }
 
     /** `"Draft"`, `"Sent in round 2"`. */
@@ -918,12 +918,12 @@ object ChatWords {
     /** What a gap holds: `"12 hidden lines"`, or after the file's last hunk, `"The rest of the file"`. */
     fun reviewGap(gap: ReviewGap): String {
         val hidden = gap.hidden ?: return "The rest of the file"
-        return if (hidden == 1) "1 hidden line" else "$hidden hidden lines"
+        return if (hidden == 1u) "1 hidden line" else "$hidden hidden lines"
     }
 
     /** What one of a gap's asks loads: `"Up to fn open"`, `"Down to the end of fn open"`, or `"20 lines up"`. */
     fun reviewMore(ask: ReviewContextAsk, up: Boolean): String {
-        val count = if (ask.end >= ask.start) ask.end - ask.start + 1 else 0
+        val count = if (ask.end >= ask.start) (ask.end - ask.start + 1u).toInt() else 0
         val label = ask.definition
         return when {
             label != null && up -> "Up to $label"
@@ -974,7 +974,7 @@ object ChatWords {
         ReviewOutcome.Unreachable -> "This agent\u2019s computer can\u2019t be reached, so nothing changed."
         ReviewOutcome.NotConfirmed ->
             "The connection dropped before the agent\u2019s computer answered. The page shows what it says next."
-        is ReviewOutcome.Failed -> outcome.value
+        is ReviewOutcome.Failed -> outcome.v1
         null -> "This chat is closed."
     }
 
@@ -996,8 +996,8 @@ object ChatWords {
      */
     fun contextUsed(context: ContextView): String {
         val window = context.windowTokens
-            ?: return "${tokens(context.usedTokens)} tokens"
-        return "${tokens(context.usedTokens)} of ${tokens(window)} tokens"
+            ?: return "${tokens(context.usedTokens.toLong())} tokens"
+        return "${tokens(context.usedTokens.toLong())} of ${tokens(window.toLong())} tokens"
     }
 
     /** `"2 in background"`: the dock's row for what still runs after a turn. */
@@ -1015,7 +1015,7 @@ object ChatWords {
         locale: Locale = Locale.getDefault(),
     ): String {
         val notice = usage.limitNotice ?: run {
-            val window = usage.windows.firstOrNull { it.state == UsageState.Blocked }
+            val window = usage.windows.firstOrNull { it.state == UsageState.BLOCKED }
                 ?: usage.windows
                     .mapNotNull { w -> w.usedPercent?.let { w to it } }
                     .maxByOrNull { it.second }
@@ -1036,8 +1036,8 @@ object ChatWords {
      * do, else the last one done.
      */
     fun headTask(tasks: TasksView): String {
-        val pick = tasks.entries.firstOrNull { it.mark == TaskMark.Current }
-            ?: tasks.entries.firstOrNull { it.mark == TaskMark.Todo }
+        val pick = tasks.entries.firstOrNull { it.mark == TaskMark.CURRENT }
+            ?: tasks.entries.firstOrNull { it.mark == TaskMark.TODO }
             ?: tasks.entries.lastOrNull()
         return pick?.subject ?: tasks.current
     }
@@ -1051,7 +1051,7 @@ object ChatWords {
      * else its host when that is out of reach, else what it is doing.
      */
     fun childState(card: FleetCard): String {
-        if (card.attention != Attention.Exited) {
+        if (card.attention != Attention.EXITED) {
             when (card.hostReach) {
                 is Reach.Online -> Unit
                 Reach.Away -> return "${card.host} away"
@@ -1059,14 +1059,14 @@ object ChatWords {
             }
         }
         return when (card.attention) {
-            Attention.NeedsYou -> "needs you"
-            Attention.Working -> "working"
-            Attention.Starting -> "starting"
-            Attention.Idle -> "idle"
-            Attention.Exited -> when (val cause = card.exitCause ?: ExitCause.Ended) {
+            Attention.NEEDS_YOU -> "needs you"
+            Attention.WORKING -> "working"
+            Attention.STARTING -> "starting"
+            Attention.IDLE -> "idle"
+            Attention.EXITED -> when (val cause = card.exitCause ?: ExitCause.Ended) {
                 ExitCause.Finished -> "finished"
                 ExitCause.Ended -> "stopped"
-                is ExitCause.Failed -> cause.value
+                is ExitCause.Failed -> cause.v1
             }
         }
     }
@@ -1082,68 +1082,68 @@ object ChatWords {
     fun closeCuts(name: String, cuts: SettleCuts): String = when (cuts) {
         SettleCuts.Working -> "$name is working."
         is SettleCuts.WorkingAndJobs ->
-            if (cuts.jobs == 1) {
+            if (cuts.jobs == 1u) {
                 "$name is working and has 1 background job."
             } else {
                 "$name is working and has ${cuts.jobs} background jobs."
             }
         is SettleCuts.WorkingAndSubagents ->
-            if (cuts.subagents == 1) {
+            if (cuts.subagents == 1u) {
                 "$name is working and has 1 subagent."
             } else {
                 "$name is working and has ${cuts.subagents} subagents."
             }
         is SettleCuts.WorkingAndBoth -> when {
-            cuts.jobs == 1 && cuts.subagents == 1 ->
+            cuts.jobs == 1u && cuts.subagents == 1u ->
                 "$name is working and has 1 background job and 1 subagent."
-            cuts.jobs == 1 ->
+            cuts.jobs == 1u ->
                 "$name is working and has 1 background job and ${cuts.subagents} subagents."
-            cuts.subagents == 1 ->
+            cuts.subagents == 1u ->
                 "$name is working and has ${cuts.jobs} background jobs and 1 subagent."
             else ->
                 "$name is working and has ${cuts.jobs} background jobs and ${cuts.subagents} subagents."
         }
         SettleCuts.NeedsYou -> "$name needs you mid-turn."
         is SettleCuts.NeedsYouAndJobs ->
-            if (cuts.jobs == 1) {
+            if (cuts.jobs == 1u) {
                 "$name needs you mid-turn and has 1 background job."
             } else {
                 "$name needs you mid-turn and has ${cuts.jobs} background jobs."
             }
         is SettleCuts.NeedsYouAndSubagents ->
-            if (cuts.subagents == 1) {
+            if (cuts.subagents == 1u) {
                 "$name needs you mid-turn and has 1 subagent."
             } else {
                 "$name needs you mid-turn and has ${cuts.subagents} subagents."
             }
         is SettleCuts.NeedsYouAndBoth -> when {
-            cuts.jobs == 1 && cuts.subagents == 1 ->
+            cuts.jobs == 1u && cuts.subagents == 1u ->
                 "$name needs you mid-turn and has 1 background job and 1 subagent."
-            cuts.jobs == 1 ->
+            cuts.jobs == 1u ->
                 "$name needs you mid-turn and has 1 background job and ${cuts.subagents} subagents."
-            cuts.subagents == 1 ->
+            cuts.subagents == 1u ->
                 "$name needs you mid-turn and has ${cuts.jobs} background jobs and 1 subagent."
             else ->
                 "$name needs you mid-turn and has ${cuts.jobs} background jobs and ${cuts.subagents} subagents."
         }
         is SettleCuts.Jobs ->
-            if (cuts.jobs == 1) {
+            if (cuts.jobs == 1u) {
                 "$name has 1 background job."
             } else {
                 "$name has ${cuts.jobs} background jobs."
             }
         is SettleCuts.Subagents ->
-            if (cuts.subagents == 1) {
+            if (cuts.subagents == 1u) {
                 "$name has 1 subagent."
             } else {
                 "$name has ${cuts.subagents} subagents."
             }
         is SettleCuts.JobsAndSubagents -> when {
-            cuts.jobs == 1 && cuts.subagents == 1 ->
+            cuts.jobs == 1u && cuts.subagents == 1u ->
                 "$name has 1 background job and 1 subagent."
-            cuts.jobs == 1 ->
+            cuts.jobs == 1u ->
                 "$name has 1 background job and ${cuts.subagents} subagents."
-            cuts.subagents == 1 ->
+            cuts.subagents == 1u ->
                 "$name has ${cuts.jobs} background jobs and 1 subagent."
             else ->
                 "$name has ${cuts.jobs} background jobs and ${cuts.subagents} subagents."
@@ -1167,8 +1167,8 @@ object ChatWords {
     /** The same, from what a fleet row knows of the agent. */
     fun closeCuts(name: String, attention: Attention, jobs: Int, subAgents: Int): String? {
         val turn = when (attention) {
-            Attention.Working -> Turn.Working
-            Attention.NeedsYou -> Turn.NeedsYou
+            Attention.WORKING -> Turn.Working
+            Attention.NEEDS_YOU -> Turn.NeedsYou
             else -> Turn.None
         }
         return closeCuts(name = name, turn = turn, jobs = jobs, subAgents = subAgents)
@@ -1177,23 +1177,25 @@ object ChatWords {
     private enum class Turn { Working, NeedsYou, None }
 
     private fun closeCuts(name: String, turn: Turn, jobs: Int, subAgents: Int): String? {
+        val uJobs = jobs.toUInt()
+        val uSubAgents = subAgents.toUInt()
         val cuts = when (turn) {
             Turn.Working -> when {
-                jobs > 0 && subAgents > 0 -> SettleCuts.WorkingAndBoth(jobs = jobs, subagents = subAgents)
-                jobs > 0 -> SettleCuts.WorkingAndJobs(jobs = jobs)
-                subAgents > 0 -> SettleCuts.WorkingAndSubagents(subagents = subAgents)
+                jobs > 0 && subAgents > 0 -> SettleCuts.WorkingAndBoth(jobs = uJobs, subagents = uSubAgents)
+                jobs > 0 -> SettleCuts.WorkingAndJobs(jobs = uJobs)
+                subAgents > 0 -> SettleCuts.WorkingAndSubagents(subagents = uSubAgents)
                 else -> SettleCuts.Working
             }
             Turn.NeedsYou -> when {
-                jobs > 0 && subAgents > 0 -> SettleCuts.NeedsYouAndBoth(jobs = jobs, subagents = subAgents)
-                jobs > 0 -> SettleCuts.NeedsYouAndJobs(jobs = jobs)
-                subAgents > 0 -> SettleCuts.NeedsYouAndSubagents(subagents = subAgents)
+                jobs > 0 && subAgents > 0 -> SettleCuts.NeedsYouAndBoth(jobs = uJobs, subagents = uSubAgents)
+                jobs > 0 -> SettleCuts.NeedsYouAndJobs(jobs = uJobs)
+                subAgents > 0 -> SettleCuts.NeedsYouAndSubagents(subagents = uSubAgents)
                 else -> SettleCuts.NeedsYou
             }
             Turn.None -> when {
-                jobs > 0 && subAgents > 0 -> SettleCuts.JobsAndSubagents(jobs = jobs, subagents = subAgents)
-                jobs > 0 -> SettleCuts.Jobs(jobs = jobs)
-                subAgents > 0 -> SettleCuts.Subagents(subagents = subAgents)
+                jobs > 0 && subAgents > 0 -> SettleCuts.JobsAndSubagents(jobs = uJobs, subagents = uSubAgents)
+                jobs > 0 -> SettleCuts.Jobs(jobs = uJobs)
+                subAgents > 0 -> SettleCuts.Subagents(subagents = uSubAgents)
                 else -> return null
             }
         }
@@ -1215,7 +1217,7 @@ object ChatWords {
      */
     fun exited(cause: ExitCause, settled: Boolean = false): String {
         val exit = when (cause) {
-            is ExitCause.Failed -> AgentExit.Failed(detail = cause.value)
+            is ExitCause.Failed -> AgentExit.Failed(detail = cause.v1)
             else -> when {
                 settled -> AgentExit.Settled
                 cause == ExitCause.Finished -> AgentExit.Finished
@@ -1232,8 +1234,8 @@ object ChatWords {
         UsageLabel.FiveHour -> "5-hour limit"
         is UsageLabel.Weekly ->
             label.model?.let { "$it weekly limit" } ?: "Weekly limit"
-        is UsageLabel.Minutes -> "${label.value}-minute limit"
-        is UsageLabel.Named -> "${label.value} limit"
+        is UsageLabel.Minutes -> "${label.v1}-minute limit"
+        is UsageLabel.Named -> "${label.v1} limit"
     }
 
     /**
@@ -1256,10 +1258,10 @@ object ChatWords {
         locale: Locale = Locale.getDefault(),
     ): String? {
         val state = when (window.state) {
-            UsageState.Blocked -> "reached"
-            UsageState.NearLimit -> "near"
-            UsageState.Ok -> "fine"
-            UsageState.Unspecified -> null
+            UsageState.BLOCKED -> "reached"
+            UsageState.NEAR_LIMIT -> "near"
+            UsageState.OK -> "fine"
+            UsageState.UNSPECIFIED -> null
         }
         val resets = window.resetsAtMs
             ?.takeIf { Instant.ofEpochMilli(it).isAfter(now) }
@@ -1283,8 +1285,8 @@ object ChatWords {
 
     /** What the changes are counted against: `"Uncommitted"`, `"vs main"`. */
     fun comparison(comparison: Comparison, base: String?): String = when (comparison) {
-        Comparison.Uncommitted -> "Uncommitted"
-        Comparison.OnBranch -> base?.let { "vs $it" } ?: "On branch"
+        Comparison.UNCOMMITTED -> "Uncommitted"
+        Comparison.ON_BRANCH -> base?.let { "vs $it" } ?: "On branch"
     }
 
     /** A file's counts with a zero side left out: `"+20"`, `"−12"`, `"+25 −8"`. */
@@ -1384,7 +1386,7 @@ object ChatWords {
     fun signInHint(hint: String): String = hint.trim().trimEnd('.')
 
     fun signIn(view: SignInView): String {
-        val head = if (view.state == SignInState.Failed) "Sign-in failed" else "Signed out"
+        val head = if (view.state == SignInState.FAILED) "Sign-in failed" else "Signed out"
         return if (view.account.isEmpty()) head else "$head · ${view.account}"
     }
 
@@ -1394,7 +1396,7 @@ object ChatWords {
     fun headline(card: AskCard): String = when (val body = card.body) {
         is AskBody.Command -> "Wants to run a command"
         is AskBody.Edit -> when {
-            body.files > 1 -> "Wants to edit ${body.files} files"
+            body.files > 1u -> "Wants to edit ${body.files} files"
             body.created == true -> "Wants to create a file"
             else -> "Wants to edit a file"
         }
@@ -1405,7 +1407,7 @@ object ChatWords {
                 "Wants to use ${body.server} · ${body.tool}"
             }
         is AskBody.Question ->
-            if (body.value.size > 1) "${body.value.size} questions" else "Question"
+            if (body.v1.size > 1) "${body.v1.size} questions" else "Question"
         is AskBody.Plan -> "Plan ready"
         is AskBody.Form -> "${body.server} needs details"
         is AskBody.Link -> "${body.server} wants you to open a link"
@@ -1418,7 +1420,7 @@ object ChatWords {
         Scope.Project -> "in this project"
         Scope.ProjectShared -> "in this project, for everyone"
         Scope.User -> "in every project"
-        is Scope.Other -> scope.value
+        is Scope.Other -> scope.v1
     }
 
     /** A choice in words: what happens, never rule syntax. */
@@ -1512,12 +1514,12 @@ object ChatWords {
         Scope.Project -> "In this project, from now on"
         Scope.ProjectShared -> "In this project, for everyone"
         Scope.User -> "In every project, from now on"
-        is Scope.Other -> scope.value
+        is Scope.Other -> scope.v1
     }
 
     /** `"1 of 3"` when asks are queued. */
     fun position(card: AskCard): String? =
-        if (card.count > 1L) "${card.position} of ${card.count}" else null
+        if (card.count > 1u) "${card.position} of ${card.count}" else null
 
     private fun formatNumber(value: Double): String {
         if (!value.isFinite()) return value.toString()

@@ -74,11 +74,11 @@ paths to the `.md` files, so they work both here and on the site.
   how one is picked, grammars built in the background, streaming blocks, definitions, sizes and what was left out.
 - [Terminal client](TERMINAL.md) — screens, keys, the leader and the CLI verbs.
 - [iPhone app](IOS.md) — packages, the chat and fleet, driving the app, snapshots and journeys.
-- [Android app](ANDROID.md) — modules, the JNI bridge, platform integrations, storybook, audits and journeys.
+- [Android app](ANDROID.md) — modules, the UniFFI bridge, platform integrations, storybook, audits and journeys.
 - [Mac app](MAC.md) — a client of the daemon: installing and attaching, sign-in, building and running.
 - [Browser extension](BROWSER.md) — commenting on web pages for an agent: the overlay and its hosts, the native
   messaging bridge and its registration, the page review attachment, and WebAssembly as a convenience.
-- [Embedding](EMBEDDED.md) — app-runtime, app-embedded, app-bridge, app-ffi, app-jni, the generated Swift and Kotlin types and the seams.
+- [Embedding](EMBEDDED.md) — app-values, app-runtime, app-embedded, app-bridge, UniFFI Swift and Kotlin bindings and the seams.
 - [iPhone copy](IOS_COPY.md) — the rules the app's words follow and the lint that holds them.
 - [Cloud](CLOUD.md) — what the app and daemon ask of amux.sh.
 

@@ -164,6 +164,31 @@ extension EnvironmentValues {
 }
 
 extension HighlightedCode {
+    /// 31-bit FNV-1a hash of a line's UTF-8 bytes, matching `ui_view::line_hash`.
+    public static func lineHash(_ line: String) -> UInt32 {
+        let stripped = line.hasSuffix("\r") ? String(line.dropLast()) : line
+        var h: UInt32 = 0x811c_9dc5
+        for b in stripped.utf8 {
+            h ^= UInt32(b)
+            h = h &* 0x0100_0193
+        }
+        return h & 0x7fff_ffff
+    }
+
+    public static func tokenKind(_ tag: UInt32) -> TokenKind {
+        switch tag {
+        case 1: .keyword
+        case 2: .string
+        case 3: .number
+        case 4: .type
+        case 5: .function
+        case 6: .comment
+        case 7: .inserted
+        case 8: .deleted
+        default: .plain
+        }
+    }
+
     /// The runs to draw for `lines`, the code's lines as they are now: each
     /// line this answer coloured while its text is still that line's text,
     /// and any other line plain. So an answer for an earlier text of the
@@ -172,12 +197,43 @@ extension HighlightedCode {
     /// answer for the new text is on its way, rather than the code
     /// flashing plain between them.
     public func runs(_ lines: [String]) -> [[CodeRun]] {
-        lines.enumerated().map { index, line in
-            if index < self.lines.count,
-               self.lines[index].reduce(into: "", { $0 += $1.text }) == line {
-                return self.lines[index]
+        lines.enumerated().map { index, raw in
+            let line = raw.hasSuffix("\r") ? String(raw.dropLast()) : raw
+            guard !line.isEmpty else { return [] }
+            guard index < self.lines.count, index < self.hashes.count,
+                  Self.lineHash(line) == self.hashes[index] else {
+                return Self.plain(line)
             }
-            return Self.plain(line)
+            let spans = self.lines[index]
+            guard !spans.isEmpty else { return Self.plain(line) }
+            let utf8 = line.utf8
+            let totalBytes = utf8.count
+            var out: [CodeRun] = []
+            out.reserveCapacity((spans.count / 3) * 2 + 1)
+            var cursor = utf8.startIndex
+            var offset = 0
+            var i = 0
+            while i + 2 < spans.count {
+                let start = Int(spans[i])
+                let end = Int(spans[i + 1])
+                let kind = Self.tokenKind(spans[i + 2])
+                i += 3
+                guard start >= offset, end > start, end <= totalBytes else { continue }
+                if start > offset {
+                    let sIdx = utf8.index(cursor, offsetBy: start - offset)
+                    out.append(CodeRun(text: String(line[cursor..<sIdx]), kind: .plain))
+                    cursor = sIdx
+                    offset = start
+                }
+                let eIdx = utf8.index(cursor, offsetBy: end - offset)
+                out.append(CodeRun(text: String(line[cursor..<eIdx]), kind: kind))
+                cursor = eIdx
+                offset = end
+            }
+            if offset < totalBytes {
+                out.append(CodeRun(text: String(line[cursor...]), kind: .plain))
+            }
+            return out
         }
     }
 
@@ -197,23 +253,43 @@ public enum CodeText {
     public static func attributed(
         _ runs: [CodeRun], _ colour: (TokenKind) -> Color?
     ) -> AttributedString {
-        var text = AttributedString()
-        for run in runs {
-            var piece = AttributedString(run.text)
-            if let colour = colour(run.kind) { piece.foregroundColor = colour }
-            text += piece
-        }
-        return text
+        attributed(lines: [runs], colour)
     }
 
     /// Lines of runs as one text, a line break between each.
     public static func attributed(
         lines: [[CodeRun]], _ colour: (TokenKind) -> Color?
     ) -> AttributedString {
-        var text = AttributedString()
+        var totalBytes = max(0, lines.count - 1)
+        for line in lines {
+            for run in line { totalBytes += run.text.utf8.count }
+        }
+        var raw = String()
+        raw.reserveCapacity(totalBytes)
+        var spans: [(start: Int, end: Int, color: Color)] = []
         for (index, line) in lines.enumerated() {
-            if index > 0 { text += AttributedString("\n") }
-            text += attributed(line, colour)
+            if index > 0 { raw.append("\n") }
+            for run in line {
+                let start = raw.utf8.count
+                raw.append(run.text)
+                if let c = colour(run.kind), !run.text.isEmpty {
+                    spans.append((start, raw.utf8.count, c))
+                }
+            }
+        }
+        var text = AttributedString(raw)
+        guard !spans.isEmpty else { return text }
+        var cursor = text.startIndex
+        var offset = 0
+        for span in spans {
+            if span.start > offset {
+                cursor = text.utf8.index(cursor, offsetBy: span.start - offset)
+                offset = span.start
+            }
+            let end = text.utf8.index(cursor, offsetBy: span.end - offset)
+            text[cursor..<end].foregroundColor = span.color
+            cursor = end
+            offset = span.end
         }
         return text
     }
@@ -229,5 +305,60 @@ public enum CodeText {
     /// which the shared view drops, and no line would read as its answer.
     public static func lines(_ code: String) -> [String] {
         code.components(separatedBy: "\n")
+    }
+}
+
+/// Shared highlighting state for native Mac and iOS code block views.
+/// Preserves the last `HighlightedCode` answer across streaming token appends
+/// (as long as language and `CodeHighlighting` source match) so unchanged lines
+/// keep their syntax colours via per-line FNV-1a hashes while the next answer
+/// is computed asynchronously.
+public struct CodeBlockHighlightState {
+    public private(set) var lastRequest: CodeHighlighting.Request?
+    public private(set) var lastLanguage: String?
+    public private(set) var lastAnswer: HighlightedCode?
+    public private(set) var lastHighlighting: CodeHighlighting = .plain
+
+    public struct Plan {
+        public let request: CodeHighlighting.Request
+        public let unchanged: Bool
+        public let resolvedAnswer: HighlightedCode?
+        public let shouldFollow: Bool
+    }
+
+    public init() {}
+
+    public mutating func reset() {
+        lastRequest = nil
+        lastLanguage = nil
+        lastAnswer = nil
+        lastHighlighting = .plain
+    }
+
+    @MainActor
+    public mutating func prepare(
+        language: String?, text: String, streaming: Bool, highlighting: CodeHighlighting
+    ) -> Plan {
+        let info = language ?? ""
+        let request = CodeHighlighting.Request.block(code: text, info: info, streaming: streaming)
+        let kept = highlighting.kept(request)
+        let sameRequest = request == lastRequest && highlighting == lastHighlighting
+        if sameRequest && kept == lastAnswer {
+            return Plan(request: request, unchanged: true, resolvedAnswer: lastAnswer, shouldFollow: false)
+        }
+        let keepPrevious = lastLanguage == language && lastHighlighting == highlighting
+        let resolved = kept ?? (keepPrevious ? lastAnswer : nil)
+        let shouldFollow = !sameRequest ? (kept?.settled != true) : (kept?.settled != true && lastAnswer?.settled != true)
+        lastRequest = request
+        lastLanguage = language
+        lastHighlighting = highlighting
+        lastAnswer = resolved
+        return Plan(request: request, unchanged: false, resolvedAnswer: resolved, shouldFollow: shouldFollow)
+    }
+
+    public mutating func recordAnswer(_ answer: HighlightedCode?, for request: CodeHighlighting.Request) -> Bool {
+        guard lastRequest == request else { return false }
+        lastAnswer = answer
+        return true
     }
 }

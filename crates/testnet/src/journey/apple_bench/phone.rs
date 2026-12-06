@@ -79,9 +79,9 @@ fn measure(runs: usize) -> Result<(), String> {
     closed?;
     chats_note(&mut recorder);
     recorder.note(format!(
-        "the Measured app (optimised Swift, the development bridge) on {device}; each run installs \
+        "the Measured app (optimised Swift, -O3 Rust bridge) on {device}; each run installs \
          the app afresh and pairs it with the served host over its LAN listener, whose daemon is \
-         the checkout's debug build, so its first opens are cold"
+         built in release, so its first opens are cold"
     ));
     recorder.note(
         "warm opens are from home, switches back through home; scroll back is up to 20 pages; \
@@ -180,6 +180,17 @@ fn one_run(journey: &mut PhoneJourney) -> Result<Vec<Sample>, String> {
         &step(journey, "scroll", None, Some(PAGES))?,
     );
 
+    // Idle: five seconds with the long chat open at rest.
+    step(journey, "home", None, None)?;
+    step(journey, "open", Some(LONG), None)?;
+    take(
+        "idle open long",
+        &bench(
+            journey,
+            json!({"kind": "bench", "action": "idle", "seconds": 5.0}),
+        )?,
+    );
+
     // 3. Streaming into the long chat's copy while the reader follows: the
     // watch starts, then the run's streaming turn is sent.
     step(journey, "home", None, None)?;
@@ -220,7 +231,8 @@ fn unit(metric: &str) -> &'static str {
     match metric {
         "bytes received" => "bytes",
         "main-thread busy" | "hitch time" => "ms/s",
-        "memory growth" => "MiB",
+        "main-thread CPU" => "%",
+        "memory growth" | "memory footprint" => "MiB",
         "pages" | "opened" | "frames over budget" | "revisions" | "following" | "folded turns"
         | "reached the start" => "count",
         _ => "ms",

@@ -1,4 +1,4 @@
-load("//build:android.bzl", "amux_android_library")
+load("//build:android.bzl", "HOST_UNIFFI_VM_ARGS", "amux_android_library")
 
 amux_android_library(
     name = "shell",
@@ -26,5 +26,5 @@ amux_android_library(
         "//third-party/android:androidx-compose-ui-test-manifest",
         "//third-party/android:kotlinx-coroutines-test",
     ],
-    test_vm_args = ["-Damux.jni.lib=$(location //apps/android/core/runtime:host-jni)"],
+    test_vm_args = HOST_UNIFFI_VM_ARGS,
 )

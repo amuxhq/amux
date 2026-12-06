@@ -6,14 +6,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import sh.amux.values.ReviewAnchor
-import sh.amux.values.ReviewBanner
-import sh.amux.values.ReviewChange
-import sh.amux.values.ReviewChoice
-import sh.amux.values.ReviewContextAsk
-import sh.amux.values.ReviewOutcome
-import sh.amux.values.ReviewPage
-import sh.amux.values.ReviewView
+import sh.amux.uiview.ReviewAnchor
+import sh.amux.uiview.ReviewBanner
+import sh.amux.appvalues.ReviewChange
+import sh.amux.appvalues.ReviewChoice
+import sh.amux.uiview.ReviewContextAsk
+import sh.amux.appvalues.ReviewOutcome
+import sh.amux.uiview.ReviewPage
+import sh.amux.uiview.ReviewView
+import sh.amux.wire.ByteKey
 import sh.amux.words.ChatWords
 
 /** What a review page draws: the page as the runtime handed it last, and what the person is doing on it. */
@@ -192,7 +193,7 @@ class ReviewSession(
     fun toggleFile(path: String) = choose(ReviewChoice.ToggleFile(path))
 
     /** Opens a folded outdated comment, or folds it again. */
-    fun toggleComment(id: List<Int>) = choose(ReviewChoice.ToggleComment(id))
+    fun toggleComment(id: ByteKey) = choose(ReviewChoice.ToggleComment(id))
 
     private fun choose(choice: ReviewChoice) {
         if (closed) return
@@ -254,14 +255,14 @@ class ReviewSession(
     }
 
     /** New words for a comment, draft or sent; it stays where it was written. Blank words change nothing. */
-    fun reword(id: List<Int>, text: String): Job? {
+    fun reword(id: ByteKey, text: String): Job? {
         val words = text.trim()
         if (words.isEmpty()) return null
         return act { it.editReview(listOf(ReviewChange.Reword(id = id, text = words))) }
     }
 
     /** Deletes a comment, draft or sent; the chat keeps a sent one. */
-    fun delete(id: List<Int>): Job? = act { it.editReview(listOf(ReviewChange.Delete(id))) }
+    fun delete(id: ByteKey): Job? = act { it.editReview(listOf(ReviewChange.Delete(id))) }
 
     /** Deletes every draft, leaving what was sent, once the person said so. */
     fun discardDrafts(): Job? = act { it.editReview(listOf(ReviewChange.DiscardDrafts)) }

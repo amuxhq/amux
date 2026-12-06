@@ -179,18 +179,38 @@ final class AmuxMacScreensTests: XCTestCase {
         let fileA = ReviewRow(
             key: "f/a.rs",
             of: .file(ReviewFileHead(
-                path: "a.rs", status: .modified, added: 1, removed: 0, binary: false,
-                language: "rust", flags: [], folded: false, changedSinceLast: false,
-                inChange: true, comments: 0, outline: [], oldPath: nil)))
+                path: "a.rs",
+                oldPath: nil,
+                status: .modified,
+                added: 1,
+                removed: 0,
+                binary: false,
+                language: "rust",
+                flags: [],
+                folded: false,
+                changedSinceLast: false,
+                inChange: true,
+                comments: 0,
+                outline: [])))
         let hunkA = ReviewRow(
             key: "h/a.rs/1",
             of: .hunk(ReviewHunkHead(path: "a.rs", oldCommit: "main", oldStart: 1, newStart: 1, scope: [])))
         let fileB = ReviewRow(
             key: "f/b.rs",
             of: .file(ReviewFileHead(
-                path: "b.rs", status: .added, added: 2, removed: 0, binary: false,
-                language: "rust", flags: [], folded: false, changedSinceLast: false,
-                inChange: true, comments: 0, outline: [], oldPath: nil)))
+                path: "b.rs",
+                oldPath: nil,
+                status: .added,
+                added: 2,
+                removed: 0,
+                binary: false,
+                language: "rust",
+                flags: [],
+                folded: false,
+                changedSinceLast: false,
+                inChange: true,
+                comments: 0,
+                outline: [])))
 
         let rows = [fileA, hunkA, fileB]
         let sections = FileSection.of(rows)
@@ -223,7 +243,10 @@ final class AmuxMacScreensTests: XCTestCase {
             providerName: "Claude",
             attention: attention,
             state: state,
+            exitCause: nil,
+            branch: "main",
             cwd: "/src/amux",
+            repository: nil,
             phaseSinceMs: 1_000,
             host: "desk",
             hostReach: .online(.direct),
@@ -235,10 +258,7 @@ final class AmuxMacScreensTests: XCTestCase {
             closeHeld: false,
             filing: filing,
             topLevel: true,
-            native: false,
-            branch: "main",
-            exitCause: nil,
-            repository: nil)
+            native: false)
         return FleetRow(
             card: card,
             depth: 0,
@@ -257,15 +277,51 @@ final class AmuxMacScreensTests: XCTestCase {
             reach: reach,
             group: group,
             link: 0,
+            platform: platform,
+            version: "0.10.0",
+            lastDialError: nil,
             addrs: [],
+            through: nil,
             relayOnly: false,
             pairingOpen: false,
-            current: true,
-            providers: [],
-            lastDialError: nil,
-            platform: platform,
             signedIn: true,
-            through: nil,
-            version: "0.10.0")
+            current: true,
+            providers: [])
+    }
+
+    @MainActor
+    func testSelectableTextViewPreservesSelectionAcrossAppendFailAndRollingTail() {
+        let tv = MacSelectableTextView()
+        let grey = NSColor.secondaryLabelColor
+        let red = NSColor.systemRed
+
+        // Multi-span update (e.g. code highlighting where char 0 stays plain) must not be skipped.
+        let plain = NSAttributedString(string: "  let x = 1", attributes: [.foregroundColor: grey])
+        tv.setAttributedText(plain)
+        let coloured = NSMutableAttributedString(string: "  let x = 1", attributes: [.foregroundColor: grey])
+        coloured.addAttribute(.foregroundColor, value: red, range: NSRange(location: 2, length: 3))
+        tv.setAttributedText(coloured)
+        XCTAssertEqual(tv.storage.attribute(.foregroundColor, at: 2, effectiveRange: nil) as? NSColor, red)
+
+        // Running command with selection: append + failure color change re-tints existing text and keeps selection.
+        tv.setAttributedText(NSAttributedString(string: "line1\nline2", attributes: [.foregroundColor: grey]))
+        tv.setSelectedRange(NSRange(location: 6, length: 5)) // "line2"
+        tv.setAttributedText(
+            NSAttributedString(string: "line1\nline2\nerr", attributes: [.foregroundColor: red]),
+            preservingSelection: true)
+        XCTAssertEqual(tv.selectedRange(), NSRange(location: 6, length: 5))
+        XCTAssertEqual(tv.storage.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor, red)
+
+        // Rolling tail drops "line1\n": selection shifts up onto "line2".
+        tv.setAttributedText(
+            NSAttributedString(string: "line2\nerr\nline4", attributes: [.foregroundColor: red]),
+            preservingSelection: true)
+        XCTAssertEqual(tv.selectedRange(), NSRange(location: 0, length: 5))
+
+        // Rolling tail drops the selected line "line2\n": selection clears instead of highlighting wrong text.
+        tv.setAttributedText(
+            NSAttributedString(string: "err\nline4\nline5", attributes: [.foregroundColor: red]),
+            preservingSelection: true)
+        XCTAssertEqual(tv.selectedRange().length, 0)
     }
 }

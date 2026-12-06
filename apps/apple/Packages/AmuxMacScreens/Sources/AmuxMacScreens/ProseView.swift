@@ -28,14 +28,14 @@ private struct Blocks: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
-                Block(block: block, streaming: streaming)
+            ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
+                Block(block: block, streaming: streaming && index == blocks.count - 1).equatable()
             }
         }
     }
 }
 
-private struct Block: View {
+private struct Block: View, Equatable {
     let block: ProseBlock
     /// Whether the text is still arriving, so a code block it ends inside
     /// is the one still being written.
@@ -63,7 +63,7 @@ private struct Block: View {
                             .foregroundStyle(Palette.textSecondary)
                             .gridColumnAlignment(.trailing)
                             .accessibilityLabel(Self.taskLabel(item.task) ?? markers[index])
-                        Blocks(blocks: item.blocks, streaming: streaming)
+                        Blocks(blocks: item.blocks, streaming: streaming && index == items.count - 1)
                             .fixedSize(horizontal: false, vertical: true)
                             .modifier(DoneTask(done: item.task == true))
                     }
@@ -137,7 +137,15 @@ private struct DoneTask: ViewModifier {
 /// bold reads as shouting.
 @MainActor
 enum Inline {
-    static func text(_ runs: [InlineRun]) -> Text { Text(styled(ProseText.attributed(runs))) }
+    static func text(_ runs: [InlineRun]) -> Text {
+        if runs.isEmpty { return Text(verbatim: "") }
+        if runs.count == 1, let only = runs.first,
+            !only.strong, !only.emphasis, !only.strikethrough, !only.code, only.link == nil
+        {
+            return Text(verbatim: only.text)
+        }
+        return Text(styled(ProseText.attributed(runs)))
+    }
 
     static func styled(_ text: AttributedString) -> AttributedString {
         var text = text

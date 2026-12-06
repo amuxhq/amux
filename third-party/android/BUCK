@@ -4119,20 +4119,37 @@ prebuilt_jar(
     visibility = ["PUBLIC"],
 )
 
-# net.java.dev.jna:jna:5.6.0
+# net.java.dev.jna:jna:5.19.1 (JVM jar for tools and host test natives)
 remote_file(
     name = "net.java.dev.jna_jna-file",
-    url = "https://repo1.maven.org/maven2/net/java/dev/jna/jna/5.6.0/jna-5.6.0.jar",
-    sha256 = "5557e235a8aa2f9766d5dc609d67948f2a8832c2d796cea9ef1d6cbe0b3b7eaf",
-    size_bytes = 1509440,
-    out = "jna-5.6.0.jar",
+    url = "https://repo1.maven.org/maven2/net/java/dev/jna/jna/5.19.1/jna-5.19.1.jar",
+    sha256 = "4fb141dd8ef6b0585ffceea4bc49602fbc6312fa977e2c488794ea3e6aafecae",
+    size_bytes = 1950853,
+    out = "jna-5.19.1.jar",
     visibility = ["PUBLIC"],
 )
 
 prebuilt_jar(
     name = "net.java.dev.jna_jna",
     binary_jar = ":net.java.dev.jna_jna-file",
-    maven_coords = "net.java.dev.jna:jna:5.6.0",
+    maven_coords = "net.java.dev.jna:jna:5.19.1",
+    visibility = ["PUBLIC"],
+)
+
+# net.java.dev.jna:jna:5.19.1 (Android AAR with 16 KB aligned libjnidispatch.so)
+remote_file(
+    name = "net.java.dev.jna_jna-aar-file",
+    url = "https://repo1.maven.org/maven2/net/java/dev/jna/jna/5.19.1/jna-5.19.1.aar",
+    sha256 = "b57125cb7d16253f0d65a80f7d3a4c3664effa711b8bdbb7f87fb572ce1624ed",
+    size_bytes = 525093,
+    out = "jna-5.19.1.aar",
+    visibility = ["PUBLIC"],
+)
+
+android_prebuilt_aar(
+    name = "net.java.dev.jna_jna-aar",
+    aar = ":net.java.dev.jna_jna-aar-file",
+    maven_coords = "net.java.dev.jna:jna:5.19.1",
     visibility = ["PUBLIC"],
 )
 
@@ -5408,6 +5425,18 @@ alias(
 alias(
     name = "firebase-messaging",
     actual = ":com.google.firebase_firebase-messaging",
+    visibility = ["PUBLIC"],
+)
+
+alias(
+    name = "jna",
+    actual = ":net.java.dev.jna_jna-aar",
+    visibility = ["PUBLIC"],
+)
+
+alias(
+    name = "jna-jvm",
+    actual = ":net.java.dev.jna_jna",
     visibility = ["PUBLIC"],
 )
 

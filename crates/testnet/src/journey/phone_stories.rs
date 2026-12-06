@@ -1452,8 +1452,8 @@ fn manage_agent<D: Driver>(journey: &mut D) -> Proved {
     open_settled(journey, &id)?;
     journey.tap(&row)?;
     journey.wait(
-        |drawn| labelled(drawn, "Settled"),
-        "the chat saying it exited again",
+        |drawn| drawn.has("chat.more") && drawn.has("chat.field") && !at_work(drawn),
+        "the settled chat again",
     )?;
     journey.tap("chat.more")?;
     journey.choose("Delete Agent")?;

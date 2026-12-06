@@ -43,8 +43,13 @@ public struct CodeHighlighting: Sendable, Equatable {
         /// each coloured apart from the others. The answer has a line for
         /// each of the hunks' lines, hunk after hunk.
         case patch(path: String, hunks: [PatchHunk])
-        /// A whole file, coloured as the file at `path` reads.
+        /// A whole file, coloured as the file at `path` reads. Its answer
+        /// is never kept: the page holds it, and it goes with the page.
         case file(path: String, text: String)
+
+        var isKept: Bool {
+            if case .file = self { false } else { true }
+        }
     }
 
     /// How long to wait before asking again for an unsettled answer: under
@@ -100,7 +105,7 @@ public struct CodeHighlighting: Sendable, Equatable {
         while !Task.isCancelled {
             // Asked before every crossing: another view showing the same
             // code may have settled it while this one waited.
-            if let held = kept.answer(request) {
+            if request.isKept, let held = kept.answer(request) {
                 draw(held)
                 return
             }
@@ -110,7 +115,7 @@ public struct CodeHighlighting: Sendable, Equatable {
                 draw(nil)
                 return
             }
-            if code.settled { kept.keep(code, for: request) }
+            if code.settled, request.isKept { kept.keep(code, for: request) }
             draw(code)
             if code.settled { return }
             try? await Task.sleep(for: Self.again)

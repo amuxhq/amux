@@ -189,6 +189,10 @@ impl ChatView {
                     .map(|(_, _, spot)| *spot)
                     && let Some(card) = self.card_takes_keys(state)
                 {
+                    // What is typed next answers the ask, not the file.
+                    if let Some(file) = &mut self.file {
+                        file.keys = false;
+                    }
                     self.ask.sync(&card);
                     let action = self.ask.box_click(&card, spot);
                     return self.ask_effects(state, &card, action);

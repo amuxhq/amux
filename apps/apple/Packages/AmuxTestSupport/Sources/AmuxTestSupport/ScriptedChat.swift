@@ -195,7 +195,9 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
         decision: Decision? = nil, run: Run? = nil, opens: [UInt8]? = nil,
         group: SubagentGroup? = nil
     ) -> Row {
-        Row(
+        // A scripted read names the file it read, as Claude's does.
+        let reads: FileLink? = if case .explore(.read, let path, _, _) = kind { FileLink(path: path) } else { nil }
+        return Row(
             id: id,
             order: order,
             atMs: 1_790_000_000_000 + Int64(order) * 1_000,
@@ -205,6 +207,7 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
             decision: decision,
             attention: attention,
             opens: opens,
+            reads: reads,
             group: group,
             closing: nil)
     }

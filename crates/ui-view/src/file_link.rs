@@ -46,12 +46,6 @@ impl FileLink {
             .then(|| FileLink::new(path, lines))
     }
 
-    /// The file a step read, when what it names is one: a provider that
-    /// reads through its shell names the command instead.
-    pub(crate) fn read(subject: &str) -> Option<FileLink> {
-        names_a_file(subject).then(|| FileLink::whole(subject))
-    }
-
     /// The whole file at `path`.
     pub fn whole(path: &str) -> FileLink {
         FileLink::new(path, (None, None))

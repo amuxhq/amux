@@ -290,6 +290,22 @@ impl Highlighter {
         }
     }
 
+    /// As [`Highlighter::highlight`], keeping nothing: for code its caller
+    /// holds for as long as it draws it, such as a whole open file, which
+    /// the cache would hold long after it is closed.
+    pub fn highlight_unkept(&self, code: &str, language: Option<Language>) -> Highlighted {
+        let Some(language) = language else {
+            return Highlighted::plain(code);
+        };
+        let Some(grammar) = GrammarId::of(language) else {
+            return Highlighted::settled(render::diff(code));
+        };
+        if !self.ensure(grammar) {
+            return Highlighted::unsettled(render::plain(code));
+        }
+        Highlighted::settled(self.render(code, grammar))
+    }
+
     /// Highlights code on this thread and keeps nothing: the language's
     /// grammar is built here first if it has not been, waiting for a
     /// background build under way, and the result goes into no cache. For
@@ -761,6 +777,23 @@ mod tests {
         let again = highlighter.highlight_streaming(code, Some(Language::Rust), now);
         assert!(Arc::ptr_eq(&again.lines, &finished.lines));
         assert_eq!(queue.len(), 0);
+    }
+
+    #[test]
+    fn code_its_caller_holds_is_coloured_alike_and_not_kept() {
+        let queue = HeldJobs::default();
+        let highlighter = queue.highlighter();
+        let code = "let a = 1;\n";
+        assert!(
+            !highlighter
+                .highlight_unkept(code, Some(Language::Rust))
+                .settled
+        );
+        queue.run();
+        let unkept = highlighter.highlight_unkept(code, Some(Language::Rust));
+        assert!(unkept.settled);
+        assert!(highlighter.finished().is_empty());
+        assert_eq!(unkept, highlighter.highlight(code, Some(Language::Rust)));
     }
 
     #[test]

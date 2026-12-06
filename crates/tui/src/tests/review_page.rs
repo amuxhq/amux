@@ -564,6 +564,7 @@ pub(super) fn call_row(kind: ui_view::RowKind) -> ui_view::Row {
         decision: None,
         attention: false,
         opens: None,
+        reads: None,
         group: None,
         closing: None,
     }

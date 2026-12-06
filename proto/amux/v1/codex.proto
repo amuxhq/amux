@@ -81,6 +81,9 @@ message CommandWork {
   // Output dropped from the front of the item's text: a running command
   // keeps only its newest output, cut at a line boundary.
   uint64 output_dropped_bytes = 5;
+  // The file the command reads, by its whole path, when that is all it
+  // does. Codex reads files through its shell and says which.
+  string reads = 6;
 }
 
 message FileChangeWork {

@@ -113,6 +113,18 @@ fn a_click_in_the_composer_takes_the_keys_and_leaves_the_file_open() {
 }
 
 #[test]
+fn a_click_on_a_question_takes_the_keys_from_an_open_file() {
+    let (state, at) = overlays::multi_question();
+    let mut view = ChatView::new(b"agent".to_vec(), at);
+    view.open_file(FileLink::whole("src/main.rs"));
+    let (buffer, _) = draw(&mut view, &state, at, WIDE, H, theme());
+    let rows: Vec<String> = text(&buffer).lines().map(str::to_owned).collect();
+    assert!(view.file.as_ref().is_some_and(|file| file.keys));
+    click(&mut view, &state, find(&rows, "Something else"));
+    assert!(view.file.as_ref().is_some_and(|file| !file.keys));
+}
+
+#[test]
 fn on_a_narrow_terminal_the_file_covers_the_feed() {
     let state = says("The fix is in `src/main.rs`.");
     let mut view = ChatView::new(b"agent".to_vec(), 0);

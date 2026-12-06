@@ -1905,8 +1905,7 @@ fn step(
         RowKind::FileChange { files, state } if *state == CallPhase::Succeeded => {
             files.first().and_then(FileRow::link)
         }
-        RowKind::Explore { verb, subject, .. } => ui_view::explored_file(*verb, subject),
-        _ => None,
+        _ => row.reads.clone(),
     };
     let mut named = None;
     push(&mut line, verb.clone(), words, room);

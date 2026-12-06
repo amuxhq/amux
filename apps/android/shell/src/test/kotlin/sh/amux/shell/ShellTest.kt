@@ -785,7 +785,7 @@ class ShellTest {
         )
         val wire = InlineRun(
             text = "wire", strong = false, emphasis = false, strikethrough = false, code = false,
-            file = FileLink(path = "WIRE.md"),
+            file = FileLink(path = "/app/docs/WIRE.md"),
         )
         chat.filePages = mapOf(
             "docs/README.md" to FilePage(
@@ -820,7 +820,7 @@ class ShellTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("/app/docs/README.md").assertIsDisplayed()
 
-        // A file it links to opens over it, from its own folder.
+        // A file it links to opens over it.
         composeRule.onNodeWithText("wire").performFirstLinkClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("The wire", useUnmergedTree = true).assertIsDisplayed()

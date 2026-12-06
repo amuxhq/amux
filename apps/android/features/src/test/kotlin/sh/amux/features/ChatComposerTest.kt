@@ -183,8 +183,6 @@ class ChatComposerTest {
             }
         }
 
-        composeRule.onNodeWithTag(ChatComposerTags.ACTIVITY).assertIsDisplayed()
-        composeRule.onNodeWithText("3 subagents · 2 running · 1 waiting on you").assertIsDisplayed()
         composeRule.onNodeWithTag(ChatComposerTags.INTERRUPT_BUTTON).assertIsDisplayed().performClick()
         assertTrue(interrupted)
     }
@@ -209,13 +207,14 @@ class ChatComposerTest {
             }
         }
 
-        composeRule.onNodeWithTag(ChatComposerTags.EXITED_HEAD).assertIsDisplayed()
-        composeRule.onNodeWithTag(ChatComposerTags.RESUME_BUTTON).assertIsNotEnabled().performClick()
+        // A stopped agent's composer is the ordinary one: send resumes.
+        composeRule.onNodeWithTag(ChatComposerTags.EXITED_HEAD).assertDoesNotExist()
+        composeRule.onNodeWithTag(ChatComposerTags.SEND_BUTTON).assertIsNotEnabled().performClick()
         assertEquals(0, resumeCount)
     }
 
     @Test
-    fun resumeModeWithDraftDispatchesOnResume() {
+    fun sendingToAStoppedAgentResumesIt() {
         var resumed = false
         val state = ChatComposerState(
             composer = ComposerView(mode = Composer.Resume),
@@ -234,8 +233,7 @@ class ChatComposerTest {
             }
         }
 
-        composeRule.onNodeWithTag(ChatComposerTags.EXITED_HEAD).assertIsDisplayed()
-        composeRule.onNodeWithTag(ChatComposerTags.RESUME_BUTTON).assertIsEnabled().performClick()
+        composeRule.onNodeWithTag(ChatComposerTags.SEND_BUTTON).assertIsEnabled().performClick()
         assertTrue(resumed)
     }
 

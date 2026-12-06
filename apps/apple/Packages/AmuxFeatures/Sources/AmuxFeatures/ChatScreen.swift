@@ -313,14 +313,10 @@ public struct ChatScreen: View {
 
     private var detached: Bool { model.frame?.composer.mode == .waiting(.detached) }
 
+    /// Where the agent works, whether it is running or stopped: why it
+    /// stopped is the feed's last row, and a reply starts it again.
     private var placeLine: String {
         if detached, subject.reachable { return String(localized: "\(subject.host) · out of reach") }
-        if let exit = model.frame?.exit {
-            return ChatWords.exited(exit)
-        }
-        if case .exited(let cause)? = model.frame?.phase {
-            return ChatWords.exited(cause, settled: subject.filing == .closed)
-        }
         return subject.place
     }
 
@@ -329,7 +325,6 @@ public struct ChatScreen: View {
     private var placeIsPath: Bool {
         if detached, subject.reachable { return false }
         if !subject.reachable && !subject.connecting { return false }
-        if case .exited? = model.frame?.phase { return false }
         return true
     }
 
@@ -811,8 +806,7 @@ public struct ChatStanding: View {
                 .identified("chat.ended", label: ended)
         } else {
             ComposerBox(
-                model: model, placeholder: placeholder, host: subject.host,
-                settled: subject.filing == .closed, plusOpen: showing == .plus,
+                model: model, placeholder: placeholder, plusOpen: showing == .plus,
                 togglePlus: {
                     focused = false
                     showing = showing == .plus ? nil : .plus

@@ -472,6 +472,8 @@ private final class MacWorkingDotView: NSView {
     func startPulsing() {
         guard !pulsing else { return }
         pulsing = true
+        // Drawn still for a reader who asked for less motion.
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { return }
         if dot.animation(forKey: "pulse") == nil {
             let anim = CABasicAnimation(keyPath: "opacity")
             anim.fromValue = 1.0
@@ -1597,6 +1599,7 @@ final class MacNoticeCell: MacFeedCell {
         return ind
     }()
     private var workingDot: MacWorkingDotView?
+    private var failureMark: MacIconView?
     private var tickTask: Task<Void, Never>?
     private var mode: Mode = .empty
 
@@ -1606,6 +1609,8 @@ final class MacNoticeCell: MacFeedCell {
         case loading(String)
         case blank
         case activity(Activity, Int, GroupState?)
+        /// Why the agent failed: the composer under it says nothing of it.
+        case ended(String)
     }
 
     init() {
@@ -1626,6 +1631,7 @@ final class MacNoticeCell: MacFeedCell {
         spinner.isHidden = true
         workingDot?.stopPulsing()
         workingDot?.isHidden = true
+        failureMark?.isHidden = true
         mode = .empty
         label.stringValue = ""
     }
@@ -1643,6 +1649,8 @@ final class MacNoticeCell: MacFeedCell {
         case .activity:
             if let activity = chat.activity, !activity.kind.isRunningStep {
                 nextMode = .activity(activity, chat.backgroundJobs, chat.liveSubagents)
+            } else if let ended = chat.failedExit {
+                nextMode = .ended(ended)
             } else {
                 nextMode = .empty
             }
@@ -1672,6 +1680,19 @@ final class MacNoticeCell: MacFeedCell {
             label.textColor = Palette.nsTextTertiary
             label.alignment = .center
             label.stringValue = "Nothing here yet. Write to the agent below to start."
+        case .ended(let why):
+            let mark = failureMark ?? {
+                let made = MacIconView()
+                addSubview(made)
+                failureMark = made
+                return made
+            }()
+            mark.isHidden = false
+            mark.configure(name: "circle-alert", size: 14, tint: Palette.nsFailure)
+            label.font = MacFeedTypography.bodyFont
+            label.textColor = Palette.nsTextSecondary
+            label.alignment = .left
+            label.stringValue = why
         case .activity:
             let dot = workingDot ?? {
                 let d = MacWorkingDotView()
@@ -1696,12 +1717,9 @@ final class MacNoticeCell: MacFeedCell {
 
     private func refreshActivityText() {
         guard case .activity(let activity, let bgJobs, let subagents) = mode else { return }
-        let elapsed = ChatWords.elapsedMs(activity, at: Date())
-        let parts = ChatWords.activityParts(
-            activity.kind, elapsedMs: elapsed, subject: nil, sinceMs: activity.sinceMs, subagents: subagents)
-        let words = activity.kind.isSubagents ? "Waiting on subagents" : parts.words
-        let time = activity.kind.isSubagents
-            ? (elapsed > 0 ? ChatWords.duration(elapsed / 1_000 * 1_000) : nil) : parts.time
+        let parts = ChatWords.activityRow(activity, at: Date(), subagents: subagents)
+        let words = parts.words
+        let time = parts.time
         let out = NSMutableAttributedString(string: words, attributes: [
             .font: MacFeedTypography.bodyFont,
             .foregroundColor: Palette.nsTextSecondary,
@@ -1732,7 +1750,7 @@ final class MacNoticeCell: MacFeedCell {
         case .empty: 0
         case .older: 28
         case .loading, .blank: 60
-        case .activity: 28
+        case .activity, .ended: 28
         }
     }
 
@@ -1754,6 +1772,9 @@ final class MacNoticeCell: MacFeedCell {
             label.frame = CGRect(x: 0, y: 40, width: w, height: 18)
         case .activity:
             workingDot?.frame = CGRect(x: 0, y: 2, width: GridLine.cell, height: 18)
+            label.frame = CGRect(x: GridLine.text, y: 2, width: max(0, w - GridLine.text), height: 18)
+        case .ended:
+            failureMark?.frame = CGRect(x: 0, y: 2, width: GridLine.cell, height: 18)
             label.frame = CGRect(x: GridLine.text, y: 2, width: max(0, w - GridLine.text), height: 18)
         }
     }

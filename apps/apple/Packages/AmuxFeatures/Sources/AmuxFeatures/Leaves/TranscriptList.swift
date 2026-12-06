@@ -50,17 +50,26 @@ struct TranscriptList: View {
                     codeHighlighting: codeHighlighting, chatHost: chatHost),
                 revision: model.revision, toNewest: model.toNewest,
                 openedAgents: model.openedAgents, groupStates: model.groupStates,
+                activity: model.activity, ended: ended, subagents: model.liveSubagents,
                 insets: proxy.safeAreaInsets, reported: reported, openAgent: openAgent)
             .ignoresSafeArea()
         }
         .preference(key: IdentifiedElements.self, value: reported.elements)
     }
 
+    /// Why the agent failed, once it has: nobody asked for it to end, and
+    /// the composer under it says nothing of it.
+    private var ended: String? {
+        guard model.activity == nil, case .exited(.failed(let why))? = model.frame?.phase else { return nil }
+        return ChatWords.exited(.failed(why))
+    }
+
     private var items: [ListItem] {
         // `sequence` is what the list watches; `ids` is read, not watched.
         _ = model.sequence
+        let standing = (model.activity.map { !$0.kind.isRunningStep } ?? false) || ended != nil
         return notices.map { .notice($0.id) } + model.ids.map { .row($0) }
-            + landings.map { .landing($0.id) }
+            + landings.map { .landing($0.id) } + (standing ? [.activity] : [])
     }
 }
 
@@ -68,6 +77,9 @@ struct TranscriptList: View {
 enum ListItem: Hashable {
     case notice(String)
     case row(String)
+    /// What the agent is doing when it is not running a step of its own,
+    /// at the feed's end.
+    case activity
     /// A prompt on its way, drawn where it will stand once the agent has it.
     case landing(String)
 }
@@ -110,6 +122,9 @@ private struct ListView: UIViewRepresentable {
     let toNewest: Int
     let openedAgents: [[UInt8]: OpenedAgent]
     let groupStates: [String: GroupState]
+    let activity: Activity?
+    let ended: String?
+    let subagents: GroupState
     let insets: EdgeInsets
     let reported: ReportedElements
     let openAgent: @MainActor (AgentKey) -> Void
@@ -127,7 +142,8 @@ private struct ListView: UIViewRepresentable {
         context.coordinator.update(
             items: items, notices: notices, landings: landings, environment: environment,
             revision: revision, toNewest: toNewest,
-            openedAgents: openedAgents, groupStates: groupStates, insets: insets)
+            openedAgents: openedAgents, groupStates: groupStates,
+            activity: activity, ended: ended, subagents: subagents, insets: insets)
     }
 }
 
@@ -412,6 +428,12 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
     /// Last observed fleet subagent maps so grid rows redraw when subagent status moves.
     private var lastOpenedAgents: [[UInt8]: OpenedAgent] = [:]
     private var lastGroupStates: [String: GroupState] = [:]
+    /// What the agent is doing, and how its subagents stand, as last drawn.
+    private var activity: Activity?
+    private var ended: String?
+    private var subagents: GroupState = .empty
+    /// The row running now, which pulses and counts up.
+    private var live: (row: String, activity: Activity)?
     /// Something on screen changed since the last reported-element publish.
     private var stale = false
 
@@ -462,6 +484,9 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         let noticeReg = UICollectionView.CellRegistration<IOSNoticeCell, ListItem> { [weak self] cell, _, item in
             self?.configureCell(cell, for: item)
         }
+        let activityReg = UICollectionView.CellRegistration<IOSActivityCell, ListItem> { [weak self] cell, _, item in
+            self?.configureCell(cell, for: item)
+        }
 
         dataSource = UICollectionViewDiffableDataSource(collectionView: view) { [weak self] view, path, item in
             let kind = self.map { IOSFeedCellKind.of(item, model: $0.model) } ?? .notice
@@ -472,6 +497,7 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
             case .prompt: return view.dequeueConfiguredReusableCell(using: promptReg, for: path, item: item)
             case .rule: return view.dequeueConfiguredReusableCell(using: ruleReg, for: path, item: item)
             case .notice: return view.dequeueConfiguredReusableCell(using: noticeReg, for: path, item: item)
+            case .activity: return view.dequeueConfiguredReusableCell(using: activityReg, for: path, item: item)
             }
         }
     }
@@ -485,6 +511,7 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         case .prompt: IOSPromptCell(frame: .zero)
         case .rule: IOSRuleCell(frame: .zero)
         case .notice: IOSNoticeCell(frame: .zero)
+        case .activity: IOSActivityCell(frame: .zero)
         }
         scratchCells[kind] = created
         return created
@@ -501,6 +528,11 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         switch item {
         case .notice:
             (cell as? IOSNoticeCell)?.configure(notice: notice(for: item), theme: theme)
+        case .activity:
+            let standing = activity.flatMap { $0.kind.isRunningStep ? nil : $0 }
+            (cell as? IOSActivityCell)?.configure(
+                activity: standing, ended: ended, subagents: subagents,
+                still: environment.photographed || environment.reducesMotion, theme: theme)
         case .landing:
             if let landing = landing(for: item) {
                 (cell as? IOSPromptCell)?.configure(
@@ -542,7 +574,7 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
             case let grid as IOSGridCell:
                 grid.configure(
                     row: row, model: model, attachmentRevision: attRev,
-                    environment: environment, theme: theme,
+                    environment: environment, theme: theme, live: live?.row == id ? live?.activity : nil,
                     openAgent: { [weak self] in self?.openAgent($0) })
             case let notice as IOSNoticeCell:
                 notice.configure(notice: nil, theme: theme)
@@ -608,6 +640,7 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         items: [ListItem], notices: [FeedNotice], landings: [FeedLanding] = [],
         environment: CellEnvironment, revision: Int, toNewest: Int,
         openedAgents: [[UInt8]: OpenedAgent] = [:], groupStates: [String: GroupState] = [:],
+        activity: Activity? = nil, ended: String? = nil, subagents: GroupState = .empty,
         insets: EdgeInsets
     ) {
         if self.insets != insets {
@@ -667,6 +700,31 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
             remeasure = true
         }
         self.revision = revision
+        // The running row moved, or what it runs did: the row it left and
+        // the row it reached draw again.
+        let running: (row: String, activity: Activity)? = {
+            guard let activity, case .running(let key) = activity.kind else { return nil }
+            return (key, activity)
+        }()
+        if running?.row != live?.row || running?.activity != live?.activity {
+            for id in [live?.row, running?.row].compactMap({ $0 }) {
+                layout.forget(.row(id))
+                reconfigure.append(.row(id))
+                changedRows.insert(id)
+            }
+            live = running
+            remeasure = true
+        }
+        if activity != self.activity || ended != self.ended || subagents != self.subagents {
+            self.activity = activity
+            self.ended = ended
+            self.subagents = subagents
+            if items.contains(.activity) {
+                layout.forget(.activity)
+                reconfigure.append(.activity)
+                remeasure = true
+            }
+        }
         if openedAgents != lastOpenedAgents || groupStates != lastGroupStates {
             lastOpenedAgents = openedAgents
             lastGroupStates = groupStates

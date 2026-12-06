@@ -625,8 +625,8 @@ public enum ChatWords {
             return working
                 ? String(localized: "Queue a message")
                 : String(localized: "Reply")
-        // The head above says it is stopped and the button says Resume:
-        // the field saying so again was a third time.
+        // A stopped agent takes a reply like any other: sending it starts
+        // the agent again, and the feed's last row says why it stopped.
         case .resume?:
             return String(localized: "Reply")
         // Not current: nothing sends until the chat is, and the draft stays.
@@ -1458,4 +1458,39 @@ extension SettleWarning {
 
     /// Whether to ask before settling; otherwise a message undoes it.
     public var asks: Bool { cuts || endsForGood }
+}
+
+extension ActivityKind {
+    /// A step of the agent's running, which its own row in the feed shows;
+    /// any other activity stands in a row of its own at the feed's end.
+    public var isRunningStep: Bool {
+        if case .running = self { return true }
+        return false
+    }
+
+    public var isSubagents: Bool {
+        if case .subagents = self { return true }
+        return false
+    }
+
+    public var isBackground: Bool {
+        if case .background = self { return true }
+        return false
+    }
+}
+
+extension ChatWords {
+    /// What an activity at the feed's end says, with its subject and time:
+    /// the words every client shows beside the working dot.
+    public static func activityRow(
+        _ activity: Activity, at date: Date, subagents: GroupState?
+    ) -> (words: String, subject: String?, time: String?) {
+        let elapsed = elapsedMs(activity, at: date)
+        let parts = activityParts(
+            activity.kind, elapsedMs: elapsed, subject: nil, sinceMs: activity.sinceMs, subagents: subagents)
+        guard activity.kind.isSubagents else { return parts }
+        let waiting = subagents.map { $0.needsYou > 0 } ?? false
+        return (waiting ? parts.words : String(localized: "Waiting on subagents"), nil,
+                elapsed > 0 ? duration(elapsed / 1_000 * 1_000) : nil)
+    }
 }

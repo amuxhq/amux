@@ -177,7 +177,6 @@ internal fun ChatBottomDock(
                 onToggleDictation = callbacks.onToggleDictation,
                 onOpenDictationSettings = callbacks.onOpenDictationSettings,
             ),
-            clock = clock,
         )
     }
 }

@@ -1144,11 +1144,15 @@ internal fun GridRow(
     pushes: Boolean = false,
     actionDescription: String? = null,
     onClick: () -> Unit = {},
+    /** An agent this line started is at work: its glyph gives way to the working dot. */
+    working: Boolean = false,
     below: (@Composable () -> Unit)? = null,
 ) {
     val colors = AmuxTheme.colors
     val typography = AmuxTheme.typography
     val metrics = AmuxTheme.metrics
+    // The running step's own line, not a group's or a run's head over it.
+    val live = if (kindTag == "subagent-group" || kindTag == "run") null else LocalLiveStep.current
 
     val glyphInk = when {
         unresolvedFailure || failed -> colors.removed
@@ -1201,12 +1205,16 @@ internal fun GridRow(
                 modifier = Modifier.size(RowGridMetrics.GlyphCell),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    imageVector = if (unresolvedFailure) Icons.Outlined.Close else glyph,
-                    contentDescription = null,
-                    tint = glyphInk,
-                    modifier = Modifier.size(IconSize.Small),
-                )
+                if (live != null || working) {
+                    WorkingDot()
+                } else {
+                    Icon(
+                        imageVector = if (unresolvedFailure) Icons.Outlined.Close else glyph,
+                        contentDescription = null,
+                        tint = glyphInk,
+                        modifier = Modifier.size(IconSize.Small),
+                    )
+                }
             }
             Column(
                 modifier = Modifier.weight(1f),
@@ -1235,14 +1243,21 @@ internal fun GridRow(
                             Text(
                                 text = subject,
                                 style = if (subjectMono) typography.monoSmall else typography.detail,
-                                color = if (subjectEmphasis) colors.ink else colors.inkMuted,
+                                color = if (subjectEmphasis || live != null) colors.ink else colors.inkMuted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false),
                             )
                         }
                     }
-                    if (!meta.isEmpty) {
+                    if (live != null) {
+                        Text(
+                            text = liveTime(live),
+                            style = typography.caption.copy(fontFeatureSettings = "tnum"),
+                            color = colors.inkFaint,
+                            maxLines = 1,
+                        )
+                    } else if (!meta.isEmpty) {
                         Text(
                             text = remember(meta, colors) { meta.toAnnotatedString(colors) },
                             style = typography.caption,
@@ -1326,7 +1341,8 @@ internal fun GridRow(
                         )
                     }
                 }
-                below?.invoke()
+                // What a line shows under it is not the running step.
+                below?.let { CompositionLocalProvider(LocalLiveStep provides null) { it() } }
             }
         }
     }

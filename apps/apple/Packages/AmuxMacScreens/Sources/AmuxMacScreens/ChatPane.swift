@@ -121,22 +121,6 @@ private struct ToNewest: View {
     }
 }
 
-extension ActivityKind {
-    var isRunningStep: Bool {
-        if case .running = self { return true }
-        return false
-    }
-
-    var isSubagents: Bool {
-        if case .subagents = self { return true }
-        return false
-    }
-
-    var isBackground: Bool {
-        if case .background = self { return true }
-        return false
-    }
-}
 
 /// What stands under the feed, one thing at a time, as on the phone: an
 /// open ask takes the composer's place until it is answered; a chat that

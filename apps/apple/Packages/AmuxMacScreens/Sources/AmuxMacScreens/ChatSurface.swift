@@ -1,4 +1,5 @@
 import AmuxValues
+import AmuxWords
 import Foundation
 
 /// An open chat as the Mac's screens read and drive it.
@@ -199,4 +200,14 @@ public protocol ReviewPageSurface: AnyObject {
     func delete(_ id: [UInt8])
     func discardDrafts()
     func startOver()
+}
+
+extension ChatSurface {
+    /// Why the agent failed, once it has and nothing runs: nobody asked for
+    /// it to end, and the composer under it says nothing of it, so the
+    /// feed's last line does.
+    var failedExit: String? {
+        guard activity == nil, case .exited(.failed(let why))? = frame?.phase else { return nil }
+        return ChatWords.exited(.failed(why))
+    }
 }

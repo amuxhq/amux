@@ -327,6 +327,7 @@ internal fun ChildRowView(
             subject = subject,
             meta = RowMeta(ChatWords.meta(listOf(kind.kind), row, verbPhase = kind.state, note = false))
                 .then(standing.words),
+            working = standing.live,
             quote = denialNote,
             opens = true,
             pushes = true,
@@ -392,6 +393,7 @@ internal fun SubagentRowView(
                 subject = subject,
                 subjectMono = false,
                 meta = RowMeta.standing(standing),
+                working = standing.live,
                 opens = openAction != null,
                 pushes = true,
                 actionDescription = stringResource(R.string.chat_row_open_agent),
@@ -419,6 +421,7 @@ internal fun SubagentRowView(
             subject = ChatWords.firstLine(kind.description),
             subjectMono = false,
             meta = RowMeta.standing(standing).then(durationPart),
+            working = standing.live,
             detail = if (hasAnswer) kind.answer else null,
             detailMono = false,
             detailMaxLines = if (expanded) Int.MAX_VALUE else 2,

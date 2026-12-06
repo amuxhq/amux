@@ -45,8 +45,10 @@ if [ -n "$load" ]; then
     while [ "$i" -lt "$cores" ]; do
         # A burner ends by itself once this script is gone: killed outright,
         # the script runs no trap, and loops left behind keep every core
-        # busy until someone finds them.
-        sh -c 'n=0; while :; do n=$((n + 1)); if [ "$n" -ge 200000 ]; then n=0; kill -0 "$1" 2>/dev/null || exit 0; fi; done' burner $$ &
+        # busy until someone finds them. It holds none of the script's
+        # output open: whoever reads that would wait for the burner, leaving
+        # the script a zombie the burner still takes for alive.
+        sh -c 'n=0; while :; do n=$((n + 1)); if [ "$n" -ge 200000 ]; then n=0; kill -0 "$1" 2>/dev/null || exit 0; fi; done' burner $$ >/dev/null 2>&1 &
         burners="$burners $!"
         i=$((i + 1))
     done
@@ -56,5 +58,6 @@ if [ -n "$load" ]; then
 fi
 
 # Run here rather than in the build's sandbox, so nothing is cached and
-# every round runs.
-AMUX_TEST_REPEAT=$count AMUX_TEST_IGNORED=$ignored AMUX_TEST_PROBE=$probe AMUX_TEST_NO_RETRY=1 exec "$buck2" run "$target" -- "$test"
+# every round runs. Not with exec, which would drop the trap that stops the
+# burners.
+AMUX_TEST_REPEAT=$count AMUX_TEST_IGNORED=$ignored AMUX_TEST_PROBE=$probe AMUX_TEST_NO_RETRY=1 "$buck2" run "$target" -- "$test"

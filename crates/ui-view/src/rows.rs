@@ -594,7 +594,7 @@ pub fn file_row_link(file: &FileRow) -> Option<FileLink> {
 }
 
 /// The file a read step read, as its provider names it.
-fn read_file(state: &SessionState, held: &Held, kind: &RowKind) -> Option<FileLink> {
+fn read_file(held: &Held, kind: &RowKind) -> Option<FileLink> {
     let RowKind::Explore {
         verb: ExploreVerb::Read,
         ..
@@ -603,12 +603,15 @@ fn read_file(state: &SessionState, held: &Held, kind: &RowKind) -> Option<FileLi
         return None;
     };
     let path = match &held.body {
-        // Claude's reads name a file or an MCP server's resource.
-        ItemBody::Claude(wire::claude_item::Kind::Tool(tool)) => {
-            return FileLink::read(&within(&state.agent().folder, read_input(tool).0));
+        // It reads an MCP server's resource, which is no file.
+        ItemBody::Claude(wire::claude_item::Kind::Tool(tool))
+            if tool.name == "ReadMcpResourceTool" =>
+        {
+            return None;
         }
+        ItemBody::Claude(wire::claude_item::Kind::Tool(tool)) => read_input(tool).0,
         ItemBody::Codex(wire::codex_item::Kind::Work(work)) => match &work.of {
-            Some(wire::work::Of::Command(command)) => &command.reads,
+            Some(wire::work::Of::Command(command)) => command.reads.as_str(),
             _ => return None,
         },
         ItemBody::Acp(wire::acp_item::Kind::Tool(tool)) => &tool.locations.first()?.path,
@@ -707,7 +710,7 @@ pub(crate) fn row(
         InRun::FoldedAway => return None,
         InRun::Placed(run, placement) => (Some(run), placement),
     };
-    let reads = read_file(state, held, &kind);
+    let reads = read_file(held, &kind);
     // An ask left open in a settled row's turn no longer asks anything.
     let asked = asked(state, held) && !settled(state, held);
     let opens = ui_state::opens(&held.body).map(<[u8]>::to_vec);

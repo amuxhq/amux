@@ -3326,14 +3326,29 @@ fn a_read_opens_the_file_its_provider_names() {
     );
     assert_eq!(acp("Read src/main.rs", vec![]), None);
 
-    assert_eq!(
-        read(
-            Kind::Claude,
-            body(Kind::Claude, Some(("Read", true)), false)
-        )
-        .as_deref(),
-        Some("src/lib.rs")
-    );
+    let claude = |name: &str, input: serde_json::Value| {
+        let tool = wire::ClaudeToolCall {
+            name: name.into(),
+            state: ToolState::Succeeded as i32,
+            class: ToolClass::Read as i32,
+            input: Some(interpret::tool_input(name, "", &input, "")),
+            ..Default::default()
+        };
+        let item = wire::ClaudeItem {
+            kind: Some(wire::claude_item::Kind::Tool(tool)),
+        };
+        read(Kind::Claude, item.encode_to_vec())
+    };
+    for path in [
+        "/work/src/lib.rs",
+        "/work/.githooks/pre-commit",
+        "/work/$id.tsx",
+    ] {
+        let input = serde_json::json!({ "file_path": path });
+        assert_eq!(claude("Read", input).as_deref(), Some(path));
+    }
+    let resource = serde_json::json!({"server": "docs", "uri": "docs/guide.md"});
+    assert_eq!(claude("ReadMcpResourceTool", resource), None);
 }
 
 // --- an edit ask's path, relative to the agent's folder ---------------------

@@ -46,12 +46,6 @@ impl FileLink {
             .then(|| FileLink::new(path, lines))
     }
 
-    /// The file Claude's read names, when it is one and not an MCP
-    /// server's resource.
-    pub(crate) fn read(subject: &str) -> Option<FileLink> {
-        names_a_file(subject).then(|| FileLink::whole(subject))
-    }
-
     /// The whole file at `path`.
     pub fn whole(path: &str) -> FileLink {
         FileLink::new(path, (None, None))

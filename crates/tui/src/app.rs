@@ -2185,7 +2185,7 @@ impl App {
 
     /// Text onto the clipboard: this machine's directly when it is the one
     /// the person sits at, since a terminal may refuse the sequence that
-    /// reaches it from over ssh. `announce` says so in the notice line.
+    /// reaches it from over ssh.
     fn copy(&mut self, text: &str) {
         if self.config.system_clipboard {
             crate::clipboard::write_text(text);

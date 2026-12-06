@@ -11,7 +11,7 @@ The Mac app's version is its build number too, since no store keeps a ledger
 of its builds; `just mac release` writes it.
 """
 
-MARKETING_VERSION = "1.0.40"
-BUILD_NUMBER = "50"
+MARKETING_VERSION = "1.0.41"
+BUILD_NUMBER = "51"
 
-MAC_VERSION = "0.0.2"
+MAC_VERSION = "0.0.3"

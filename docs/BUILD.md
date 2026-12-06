@@ -317,9 +317,14 @@ rerun didn't help: the edit was simply not in. Watchman answers Buck2 only
 after it has seen a file it wrote just before, so every earlier edit is in,
 and kqueue tells it of each change directly, not through fseventsd.
 
-So nothing Buck2 reads may live in what `.watchmanconfig` leaves out:
-`buck-out`, Cargo's `target` and wt's `.wt`. Edits there never reach the
-daemon.
+kqueue holds a file open for every file it watches, and one Watchman serves
+every checkout on the Mac. A checkout's own files are about 5,000; folders
+git ignores can hold many times that, and once Watchman has no more files to
+open, every Buck2 command in a checkout it isn't watching yet fails with "Too many
+open files". So `.watchmanconfig` leaves out the ones that grow: `buck-out`,
+`target`, `.wt`, `notes`, `.claude`, `.handoff`, `.scaffolding`,
+`js/node_modules` and `fuzz/target`. Nothing Buck2 reads may live in them:
+edits there never reach the daemon.
 
 `scripts/buck2 debug file-status PATH...` compares what the daemon holds
 for each file with the disk. A result that contradicts the files is worth

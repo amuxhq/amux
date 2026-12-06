@@ -19,6 +19,12 @@
 -keep class sh.amux.core.runtime.Runtime$Companion {
     public *;
 }
+-keep class sh.amux.core.runtime.RuntimeFailure {
+    public java.lang.String getDescription();
+}
+-keep class sh.amux.bridge.Amux_bridgeKt {
+    public static java.lang.String version();
+}
 -keep class sh.amux.appvalues.StartConfig {
     public <init>(...);
 }

@@ -1096,42 +1096,48 @@ impl App {
             return;
         }
         if let Some(pos) = self.warm.iter().position(|chat| chat.agent == agent) {
-            self.opening = None;
             let parked = self.warm.remove(pos);
-            if let Some(open) = self.chat.take() {
-                self.keep_draft(&open);
-                self.park_chat(open);
+            if parked.session.state().transcript().running_turn().is_some() {
+                // The agent started a turn while parked: unpark and take the
+                // cold open path so earlier work folds behind `Earlier work ›`.
+                self.fleet.unpark(&agent);
+            } else {
+                self.opening = None;
+                if let Some(open) = self.chat.take() {
+                    self.keep_draft(&open);
+                    self.park_chat(open);
+                }
+                // Start a fresh ChatView (every turn and subagent group folded,
+                // following at the newest row) while reusing the warm session,
+                // feed cache, and unsent draft without any RPC round-trip.
+                let kept = composer_draft(&parked.view.editor);
+                self.fleet.reopen_warm(
+                    &agent,
+                    Window {
+                        tail: ui_runtime::OPEN_TAIL_ENTRIES,
+                        cap: CAP,
+                    },
+                );
+                parked.session.follow(true);
+                let mut view = ChatView::new(agent.agent.clone(), now_ms());
+                view.feed_cache = parked.view.feed_cache;
+                view.editor.set(&kept.text, kept.attachments);
+                view.leader = self.config.leader;
+                view.local = agent.host == self.config.local_host;
+                view.pane_open = self.layout.overview;
+                view.pane_folds = self.layout.folds_of(&agent.agent);
+                view.comparison = self.layout.comparison;
+                view.copy_on_select = !self.layout.no_copy_on_select;
+                self.home.select(agent.clone());
+                self.chat = Some(OpenChat {
+                    session: parked.session,
+                    view,
+                    agent,
+                    servers_shown: tool_servers::Shown::default(),
+                    review: None,
+                });
+                return;
             }
-            // Start a fresh ChatView (every turn and subagent group folded,
-            // following at the newest row) while reusing the warm session,
-            // feed cache, and unsent draft without any RPC round-trip.
-            let kept = composer_draft(&parked.view.editor);
-            self.fleet.reopen_warm(
-                &agent,
-                Window {
-                    tail: ui_runtime::OPEN_TAIL_ENTRIES,
-                    cap: CAP,
-                },
-            );
-            parked.session.follow(true);
-            let mut view = ChatView::new(agent.agent.clone(), now_ms());
-            view.feed_cache = parked.view.feed_cache;
-            view.editor.set(&kept.text, kept.attachments);
-            view.leader = self.config.leader;
-            view.local = agent.host == self.config.local_host;
-            view.pane_open = self.layout.overview;
-            view.pane_folds = self.layout.folds_of(&agent.agent);
-            view.comparison = self.layout.comparison;
-            view.copy_on_select = !self.layout.no_copy_on_select;
-            self.home.select(agent.clone());
-            self.chat = Some(OpenChat {
-                session: parked.session,
-                view,
-                agent,
-                servers_shown: tool_servers::Shown::default(),
-                review: None,
-            });
-            return;
         }
         self.opening = Some(agent.clone());
         let fleet = self.fleet.clone();

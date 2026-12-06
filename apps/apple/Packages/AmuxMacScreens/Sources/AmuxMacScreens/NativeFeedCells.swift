@@ -168,26 +168,61 @@ final class MacSelectableTextView: NSTextView {
         defer { suppressingSelection = false }
         let oldString = tkStorage.string
         let newString = text.string
-        if preservingSelection,
-           oldString == newString,
-           tkStorage.length > 0,
-           tkStorage.attributes(at: 0, effectiveRange: nil)[.foregroundColor] as? NSColor
-               == text.attributes(at: 0, effectiveRange: nil)[.foregroundColor] as? NSColor
-        {
+        let oldColor = tkStorage.length > 0
+            ? tkStorage.attributes(at: 0, effectiveRange: nil)[.foregroundColor] as? NSColor
+            : nil
+        let newColor = text.length > 0
+            ? text.attributes(at: 0, effectiveRange: nil)[.foregroundColor] as? NSColor
+            : nil
+        let sameColor = oldColor == newColor
+        if preservingSelection, oldString == newString, tkStorage.length == text.length, sameColor {
             return
         }
+        var restoredSelection: NSRange?
         tkStorage.beginEditing()
         if keepSelection, newString.hasPrefix(oldString), oldString.utf16.count > 0 {
             let suffix = text.attributedSubstring(
                 from: NSRange(location: oldString.utf16.count, length: text.length - oldString.utf16.count))
             tkStorage.append(suffix)
+            if !sameColor, let newColor {
+                tkStorage.addAttribute(.foregroundColor, value: newColor, range: NSRange(location: 0, length: tkStorage.length))
+            }
+            restoredSelection = saved
         } else {
             tkStorage.setAttributedString(text)
+            if keepSelection {
+                restoredSelection = Self.shiftedSelection(saved, from: oldString, to: newString)
+            }
         }
         tkStorage.endEditing()
-        if keepSelection, NSMaxRange(saved) <= tkStorage.length {
-            super.setSelectedRanges([NSValue(range: saved)], affinity: selectionAffinity, stillSelecting: false)
+        if let range = restoredSelection, NSMaxRange(range) <= tkStorage.length {
+            super.setSelectedRanges([NSValue(range: range)], affinity: selectionAffinity, stillSelecting: false)
         }
+    }
+
+    /// Maps a selection from `old` into `new` when a rolling output tail drops
+    /// leading lines; returns `nil` if the selected lines scrolled off or the
+    /// text was replaced outright.
+    static func shiftedSelection(_ range: NSRange, from old: String, to new: String) -> NSRange? {
+        guard range.length > 0, NSMaxRange(range) <= old.utf16.count else { return nil }
+        if old == new {
+            return NSMaxRange(range) <= new.utf16.count ? range : nil
+        }
+        var idx = old.startIndex
+        var dropped = 0
+        while let nl = old[idx...].firstIndex(of: "\n") {
+            let next = old.index(after: nl)
+            dropped = old.utf16.distance(from: old.startIndex, to: next)
+            if dropped > range.location {
+                return nil
+            }
+            if next < old.endIndex, new.hasPrefix(old[next...]) {
+                let shifted = NSRange(location: range.location - dropped, length: range.length)
+                return NSMaxRange(shifted) <= new.utf16.count ? shifted : nil
+            }
+            idx = next
+        }
+        return nil
     }
 
     func updateStorage<T>(_ body: (NSTextStorage) -> T) -> T {

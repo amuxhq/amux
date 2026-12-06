@@ -288,4 +288,40 @@ final class AmuxMacScreensTests: XCTestCase {
             current: true,
             providers: [])
     }
+
+    @MainActor
+    func testSelectableTextViewPreservesSelectionAcrossAppendFailAndRollingTail() {
+        let tv = MacSelectableTextView()
+        let grey = NSColor.secondaryLabelColor
+        let red = NSColor.systemRed
+
+        // Multi-span update (e.g. code highlighting where char 0 stays plain) must not be skipped.
+        let plain = NSAttributedString(string: "  let x = 1", attributes: [.foregroundColor: grey])
+        tv.setAttributedText(plain)
+        let coloured = NSMutableAttributedString(string: "  let x = 1", attributes: [.foregroundColor: grey])
+        coloured.addAttribute(.foregroundColor, value: red, range: NSRange(location: 2, length: 3))
+        tv.setAttributedText(coloured)
+        XCTAssertEqual(tv.storage.attribute(.foregroundColor, at: 2, effectiveRange: nil) as? NSColor, red)
+
+        // Running command with selection: append + failure color change re-tints existing text and keeps selection.
+        tv.setAttributedText(NSAttributedString(string: "line1\nline2", attributes: [.foregroundColor: grey]))
+        tv.setSelectedRange(NSRange(location: 6, length: 5)) // "line2"
+        tv.setAttributedText(
+            NSAttributedString(string: "line1\nline2\nerr", attributes: [.foregroundColor: red]),
+            preservingSelection: true)
+        XCTAssertEqual(tv.selectedRange(), NSRange(location: 6, length: 5))
+        XCTAssertEqual(tv.storage.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor, red)
+
+        // Rolling tail drops "line1\n": selection shifts up onto "line2".
+        tv.setAttributedText(
+            NSAttributedString(string: "line2\nerr\nline4", attributes: [.foregroundColor: red]),
+            preservingSelection: true)
+        XCTAssertEqual(tv.selectedRange(), NSRange(location: 0, length: 5))
+
+        // Rolling tail drops the selected line "line2\n": selection clears instead of highlighting wrong text.
+        tv.setAttributedText(
+            NSAttributedString(string: "err\nline4\nline5", attributes: [.foregroundColor: red]),
+            preservingSelection: true)
+        XCTAssertEqual(tv.selectedRange().length, 0)
+    }
 }

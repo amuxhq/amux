@@ -525,7 +525,6 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
                 if case .prompt(let text, let steered) = row.kind {
                     prompt.configure(
                         segments: text, steered: steered, landing: nil, closing: row.closing,
-                        attachmentRevision: attRev,
                         model: model, environment: environment, theme: theme)
                 }
             case let rule as IOSRuleCell:

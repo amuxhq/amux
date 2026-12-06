@@ -1121,7 +1121,7 @@ private final class IOSAttachmentChipView: UIView {
 
 @MainActor
 private final class IOSImageCardView: UIView {
-    static let boxSize = ImageCard.size
+    static let boxSize = CGSize(width: 240, height: 170)
 
     private let frameView = UIView()
     private let imageView = UIImageView()
@@ -1721,7 +1721,6 @@ final class IOSPromptCell: IOSFeedCell {
     private var reportedValue: String?
     private var hasCaption = false
     private var lastClosing: TurnClosing?
-    private var lastAttachmentRevision = -1
     private var closingView: IOSSelectableTextView?
 
     override init(frame: CGRect) {
@@ -1738,7 +1737,6 @@ final class IOSPromptCell: IOSFeedCell {
         clearParts()
         closingView?.isHidden = true
         lastClosing = nil
-        lastAttachmentRevision = -1
         hasCaption = false
     }
 
@@ -1754,11 +1752,9 @@ final class IOSPromptCell: IOSFeedCell {
 
     func configure(
         segments: [ProsePart], steered: Bool, landing: FeedLanding? = nil, closing: TurnClosing? = nil,
-        attachmentRevision: Int = 0,
         model: ChatModel, environment: CellEnvironment, theme: IOSFeedTheme
     ) {
         currentTheme = theme
-        lastAttachmentRevision = attachmentRevision
         clearParts()
 
         bubble.backgroundColor = theme.sunkenColor
@@ -3512,7 +3508,7 @@ public struct NativeRowPreview: UIViewRepresentable {
             if case .prompt(let text, let steered) = row.kind {
                 prompt.configure(
                     segments: text, steered: steered, closing: row.closing,
-                    attachmentRevision: 0, model: model, environment: env, theme: theme)
+                    model: model, environment: env, theme: theme)
             }
         case let rule as IOSRuleCell:
             switch row.kind {

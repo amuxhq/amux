@@ -3649,6 +3649,12 @@ final class IOSGridCell: IOSFeedCell {
                 identifier: "chat.row.turn-detail", label: closing.words,
                 view: tv, in: self, prefix: prefix, includeGeometry: includeGeometry, into: &out)
         }
+        // The step running now, for a reader to tell the agent is at work.
+        if lastLive != nil, activeLineCount > 0 {
+            makeReported(
+                identifier: "chat.live", label: lines[0].accessibilityLabel ?? "",
+                view: lines[0], in: self, prefix: prefix, includeGeometry: includeGeometry, into: &out)
+        }
     }
 }
 

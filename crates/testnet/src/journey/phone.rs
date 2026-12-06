@@ -1384,6 +1384,13 @@ pub(crate) fn labelled(drawn: &Drawn, text: &str) -> bool {
     })
 }
 
+/// The open chat shows its agent at work: the step running now pulses on
+/// its own row (`chat.live`), or any other activity stands at the feed's
+/// end (`chat.activity`).
+pub(crate) fn at_work(drawn: &Drawn) -> bool {
+    drawn.has("chat.activity") || drawn.has("chat.live")
+}
+
 /// The six digits a machine's `amux pair` printed.
 pub(crate) fn printed_pin(process: &mut Printing) -> Result<String, String> {
     process

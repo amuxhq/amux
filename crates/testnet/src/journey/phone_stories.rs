@@ -17,7 +17,8 @@ use serde_json::{Value, json};
 use super::common::*;
 use super::driver::{Client, Driver, Tab};
 use super::phone::{
-    AppError, BUNDLE_ID, Drawn, Launch, PhoneJourney, golden_udid, labelled, printed_pin, simctl,
+    AppError, BUNDLE_ID, Drawn, Launch, PhoneJourney, at_work, golden_udid, labelled, printed_pin,
+    simctl,
 };
 use super::{
     Proved, items, negative_control, never_sent, phase, prompts, quoted, reflected_once, root,
@@ -556,7 +557,7 @@ fn plan_mode<D: Driver>(journey: &mut D) -> Result<(), String> {
 /// masked.
 pub(super) fn photograph_running<D: Driver>(journey: &mut D, label: &str) -> Result<(), String> {
     journey.reduce_motion(true)?;
-    journey.screen(label, &["chat.activity"])?;
+    journey.screen(label, &["chat.activity", "chat.live"])?;
     journey.reduce_motion(false)?;
     Ok(())
 }
@@ -812,7 +813,7 @@ fn decide_plan_codex<D: Driver>(journey: &mut D) -> Proved {
     let streaming = |drawn: &Drawn| {
         labelled(drawn, "Delete the old journal.")
             && !drawn.has("ask")
-            && drawn.has("chat.activity")
+            && at_work(drawn)
     };
     journey.wait(streaming, "the plan streaming")?;
     reopen(journey, &agent_id, streaming)?;
@@ -1100,7 +1101,7 @@ fn queue_and_steer<D: Driver>(journey: &mut D) -> Proved {
     let worker = open_agent(journey, "worker")?;
     send(journey, RUN)?;
     journey.wait(
-        |drawn| labelled(drawn, "scripts/soak --for 1h") && drawn.has("chat.activity"),
+        |drawn| labelled(drawn, "scripts/soak --for 1h") && at_work(drawn),
         "the long run",
     )?;
     // While it works, prompts queue under the feed.
@@ -1141,7 +1142,7 @@ fn queue_and_steer<D: Driver>(journey: &mut D) -> Proved {
         |drawn| {
             queued(drawn).is_empty()
                 && labelled(drawn, "The run finished.")
-                && !drawn.has("chat.activity")
+                && !at_work(drawn)
         },
         "the turn's end",
     )?;
@@ -1388,19 +1389,19 @@ fn manage_agent<D: Driver>(journey: &mut D) -> Proved {
     open_settled(journey, &id)?;
     journey.tap(&row)?;
     journey.wait(
-        |drawn| drawn.has("chat.field") && labelled(drawn, "Settled") && replies(drawn, READY) == 1,
+        |drawn| drawn.has("chat.field") && replies(drawn, READY) == 1,
         "the settled chat",
     )?;
     journey.screen("exited-and-resumable", &[])?;
 
-    // Resumed from the exited composer: the same identity, live again and
-    // back among the fleet's agents.
+    // Resumed by sending, as to any agent: the same identity, live again
+    // and back among the fleet's agents.
     journey.type_text("chat.field", BACK)?;
     journey.wait(
-        |drawn| drawn.enabled("chat.resume"),
+        |drawn| drawn.enabled("chat.send"),
         "a message ready to resume with",
     )?;
-    journey.tap("chat.resume")?;
+    journey.tap("chat.send")?;
     let resumed = journey.wait_inventory(
         "desk",
         |agents| {
@@ -1672,7 +1673,7 @@ fn desk_away(drawn: &Drawn) -> bool {
     drawn.label("chat.header") == "desk · away" && drawn.value("chat.header") == "detached"
 }
 
-/// The open chat's own head says its agent ended while amux was stopped.
+/// The open chat's last line says its agent ended while amux was stopped.
 fn stopped_with_amux(drawn: &Drawn) -> bool {
     drawn.label("chat.exited") == "Ended while amux was stopped"
 }
@@ -3378,7 +3379,7 @@ fn line_says(drawn: &Drawn, words: &str) -> bool {
 /// the app goes back to light after. Durations and the activity's clock are
 /// masked, as every chat capture masks them.
 fn shoot<D: Driver>(journey: &mut D, label: &str) -> Result<(), String> {
-    let volatile = ["chat.row.turn-line", "chat.activity", "chat.row.command"];
+    let volatile = ["chat.row.turn-line", "chat.activity", "chat.live", "chat.row.command"];
     journey.reduce_motion(true)?;
     journey.screen(label, &volatile)?;
     journey.app(json!({"kind": "appearance", "appearance": "dark"}))?;
@@ -3451,7 +3452,7 @@ fn fold_turns<D: Driver>(journey: &mut D) -> Proved {
         |chat| phase(chat) == "IDLE" && super::holds(chat, SURVEYED),
         "the long turn's answer",
     )?;
-    journey.wait(|drawn| !drawn.has("chat.activity"), "the long turn ended")?;
+    journey.wait(|drawn| !at_work(drawn), "the long turn ended")?;
     back_to_fleet(journey)?;
 
     let tour = open_agent(journey, "tour")?;
@@ -3472,7 +3473,7 @@ fn fold_turns<D: Driver>(journey: &mut D) -> Proved {
     // While the commands run, the run shows its newest step by its
     // description, and the fleet row names it so.
     send(journey, TOUR_CHECK)?;
-    let running = |drawn: &Drawn| labelled(drawn, TOUR_LINT) && drawn.has("chat.activity");
+    let running = |drawn: &Drawn| labelled(drawn, TOUR_LINT) && at_work(drawn);
     journey.wait(running, "the lint running")?;
     reopen(journey, &tour, running)?;
     shoot(journey, "live-run")?;
@@ -3488,7 +3489,7 @@ fn fold_turns<D: Driver>(journey: &mut D) -> Proved {
     journey.wait_for(&["chat.field"])?;
     journey.request(open_gate("lint-done"), None)?;
     journey.wait(
-        |drawn| labelled(drawn, TOUR_CHECK_DONE) && !drawn.has("chat.activity"),
+        |drawn| labelled(drawn, TOUR_CHECK_DONE) && !at_work(drawn),
         "the checks' turn ended",
     )?;
 
@@ -3496,7 +3497,7 @@ fn fold_turns<D: Driver>(journey: &mut D) -> Proved {
     // turn folds.
     send(journey, TOUR_NOTES)?;
     journey.wait(
-        |drawn| labelled(drawn, "List the changes since 0.10.2") && drawn.has("chat.activity"),
+        |drawn| labelled(drawn, "List the changes since 0.10.2") && at_work(drawn),
         "the notes' log running",
     )?;
     send(journey, TOUR_STEER)?;
@@ -3513,7 +3514,7 @@ fn fold_turns<D: Driver>(journey: &mut D) -> Proved {
     let steered = |drawn: &Drawn| {
         labelled(drawn, TOUR_NOTES_DONE)
             && labelled(drawn, TOUR_STEER)
-            && !drawn.has("chat.activity")
+            && !at_work(drawn)
     };
     journey.wait(steered, "the steered turn folded")?;
     reopen(journey, &tour, steered)?;
@@ -3526,7 +3527,7 @@ fn fold_turns<D: Driver>(journey: &mut D) -> Proved {
         "the soak under way",
     )?;
     journey.tap("chat.stop")?;
-    let stopped = |drawn: &Drawn| line_says(drawn, "Stopped after") && !drawn.has("chat.activity");
+    let stopped = |drawn: &Drawn| line_says(drawn, "Stopped after") && !at_work(drawn);
     journey.wait(stopped, "the stopped turn's line")?;
     reopen(journey, &tour, stopped)?;
     shoot(journey, "stopped")?;
@@ -3549,7 +3550,7 @@ fn fold_turns<D: Driver>(journey: &mut D) -> Proved {
     shoot(journey, "background-running")?;
     journey.request(open_gate("nightly-done"), None)?;
     let notified =
-        |drawn: &Drawn| labelled(drawn, TOUR_NIGHTLY_DONE) && !drawn.has("chat.activity");
+        |drawn: &Drawn| labelled(drawn, TOUR_NIGHTLY_DONE) && !at_work(drawn);
     journey.wait(notified, "the notification's turn folded")?;
     reopen(journey, &tour, notified)?;
     shoot(journey, "background-turn")?;

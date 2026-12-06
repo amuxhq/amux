@@ -13,7 +13,7 @@ use serde_json::json;
 use super::android::AndroidJourney;
 use super::common::*;
 use super::driver::{Driver, Tab};
-use super::phone::{Drawn, labelled};
+use super::phone::{Drawn, at_work, labelled};
 use super::phone_stories::{back_to_row, photograph_running, queued, reopen, send};
 use super::{Proved, negative_control, phase, quoted, reflected_once};
 
@@ -45,7 +45,7 @@ const EARLIER: &str = "chat.row.earlier-work";
 
 /// The chat at rest, showing every one of `words`.
 fn at_rest(drawn: &Drawn, words: &[&str]) -> bool {
-    !drawn.has("chat.activity") && words.iter().all(|said| labelled(drawn, said))
+    !at_work(drawn) && words.iter().all(|said| labelled(drawn, said))
 }
 
 /// The row of turn `turn`'s line.
@@ -82,14 +82,14 @@ pub(crate) fn fold_turns(journey: &mut AndroidJourney) -> Proved {
     send(journey, CHECKS)?;
     journey.wait(
         |drawn| {
-            drawn.has("chat.activity")
+            at_work(drawn)
                 && labelled(drawn, LINTING)
                 && labelled(drawn, "$ cargo clippy -p store -- -D warnings")
         },
         "the lint running",
     )?;
     reopen(journey, &tour, |drawn| {
-        drawn.has("chat.activity") && labelled(drawn, LINTING)
+        at_work(drawn) && labelled(drawn, LINTING)
     })?;
     photograph_running(journey, "live-run")?;
     journey.back()?;
@@ -110,7 +110,7 @@ pub(crate) fn fold_turns(journey: &mut AndroidJourney) -> Proved {
     // A steer: written while the turn works, sent into it.
     send(journey, NOTES)?;
     journey.wait(
-        |drawn| drawn.has("chat.activity") && labelled(drawn, LOGGING),
+        |drawn| at_work(drawn) && labelled(drawn, LOGGING),
         "the log running",
     )?;
     send(journey, STEER)?;
@@ -132,7 +132,7 @@ pub(crate) fn fold_turns(journey: &mut AndroidJourney) -> Proved {
     // Stopped by the person.
     send(journey, SOAK)?;
     journey.wait(
-        |drawn| drawn.has("chat.activity") && labelled(drawn, "Soak the relay"),
+        |drawn| at_work(drawn) && labelled(drawn, "Soak the relay"),
         "the soak running",
     )?;
     journey.tap("chat.stop")?;
@@ -273,7 +273,7 @@ pub(crate) fn fold_turns(journey: &mut AndroidJourney) -> Proved {
     // The reader is reading the opened work, so the turn's end is read at
     // the newest row.
     journey.request(open_gate("survey-done"), None)?;
-    journey.wait(|drawn| !drawn.has("chat.activity"), "the long turn ended")?;
+    journey.wait(|drawn| !at_work(drawn), "the long turn ended")?;
     journey.app(json!({"kind": "scroll", "identifier": "chat.feed", "direction": "bottom"}))?;
     journey.wait(|drawn| labelled(drawn, SURVEYED), "the long turn's answer")?;
 

@@ -114,6 +114,7 @@ object ChatRowTags {
     fun kind(kind: String): String = "chat.row.kind.$kind"
 
     const val RUN_HEADER: String = "chat.row.run"
+    const val LIVE: String = "chat.live"
     const val DISCLOSURE: String = "chat.row.disclosure"
     const val SUBAGENT_GROUP: String = "chat.row.subagent-group"
     const val SUBAGENT_OPEN_AGENT: String = "chat.row.subagent.open"
@@ -1205,7 +1206,10 @@ internal fun GridRow(
                 modifier = Modifier.size(RowGridMetrics.GlyphCell),
                 contentAlignment = Alignment.Center,
             ) {
-                if (live != null || working) {
+                if (live != null) {
+                    // The step running now, for a reader to tell the agent is at work.
+                    WorkingDot(modifier = Modifier.testTag(ChatRowTags.LIVE))
+                } else if (working) {
                     WorkingDot()
                 } else {
                     Icon(

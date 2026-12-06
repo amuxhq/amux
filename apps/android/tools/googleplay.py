@@ -289,3 +289,16 @@ class PlayPublisher:
             f"/edits/{edit_id}/tracks/{track}",
             {"track": track, "releases": releases},
         )
+
+    def list_images(self, edit_id: str, locale: str, kind: str) -> list[dict]:
+        path = f"/edits/{edit_id}/listings/{locale}/{kind}"
+        return list(self._json_call("GET", path).get("images", []))
+
+    def replace_images(self, edit_id: str, locale: str, kind: str, images: list[Path]) -> None:
+        """Put these PNGs, in order, in place of the listing's pictures of
+        one kind (`phoneScreenshots`, `featureGraphic`)."""
+        path = f"/edits/{edit_id}/listings/{locale}/{kind}"
+        self._json_call("DELETE", path)
+        url = f"{UPLOAD_API}/applications/{self.package_name}{path}?uploadType=media"
+        for image in images:
+            self._call("POST", url, body=image.read_bytes(), content_type="image/png")

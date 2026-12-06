@@ -95,6 +95,10 @@ pub struct HostDecl {
     /// offers them as it reads them from that file.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub agents: BTreeMap<String, ConfiguredAgent>,
+    /// Leave out the fake ACP agent every other host on fakes offers, for a
+    /// net people are shown pictures of; those in `agents` stay.
+    #[serde(default)]
+    pub no_acp: bool,
     /// Git repositories the net makes in the host's directory, by path
     /// below it; each is one of the host's repositories.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

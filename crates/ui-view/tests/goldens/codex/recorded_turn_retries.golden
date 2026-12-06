@@ -1,14 +1,14 @@
 ## 0 initial
   composer Send activity=None queue=[] underway=[] refused=[]
-## 21 recorded 20: input 0x6de81ad2ebab47c5a7a00144749caff1
+## 18 recorded 17: input 0x6de81ad2ebab47c5a7a00144749caff1
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
-## 37 recorded 36: fact Rpc method=error
+## 34 recorded 33: fact Rpc method=error
   composer Send activity=Some(Retrying { attempt: 1, max_attempts: 2, retry_at_ms: None }) queue=[] underway=[] refused=[]
-## 39 recorded 38: fact Rpc method=error
+## 36 recorded 35: fact Rpc method=error
   composer Send activity=Some(Retrying { attempt: 2, max_attempts: 2, retry_at_ms: None }) queue=[] underway=[] refused=[]
-## 42 recorded 41: fact Rpc method=error
+## 39 recorded 38: fact Rpc method=error
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
-## 44 recorded 43: fact Rpc method=turn/completed
+## 41 recorded 40: fact Rpc method=turn/completed
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 prompt:6de81ad2ebab47c5a7a00144749caff1 Prompt { text: [Text("Reply with exactly UNREACHABLE.")], steered: false }

@@ -25,18 +25,18 @@ message AcpItem {
     AcpTool tool = 4;
     // A queued prompt sent into the running turn, which the agent folded
     // into it; the text is the envelope's.
-    Steer steer = 6;
-    Compaction compaction = 7;
+    Steer steer = 5;
+    Compaction compaction = 6;
     // Something the agent or the turn's end says to the person that is not
     // the conversation; its words are the envelope text.
-    AcpNotice notice = 8;
-    AgentMessage agent_message = 9;
+    AcpNotice notice = 7;
+    AgentMessage agent_message = 8;
     // A request amux made that the agent refused.
-    ApiError error = 10;
+    ApiError error = 9;
     // A form or link: an ask that is the work.
-    AskItem ask = 11;
-    Boundary boundary = 12;
-    Unrecognized unrecognized = 13;
+    AskItem ask = 10;
+    Boundary boundary = 11;
+    Unrecognized unrecognized = 12;
   }
 }
 
@@ -154,7 +154,7 @@ enum AcpNoticeSeverity {
 message AcpSnapshot {
   repeated AcpAsk asks = 1;
   // The agent's plan, entry by entry.
-  TaskList plan = 4;
+  TaskList plan = 2;
 }
 
 
@@ -171,8 +171,6 @@ message AcpAsk {
     LinkAsk link = 5;
     // Questions with options to pick from, put by an agent's own question
     // tool where it has one outside ACP (Grok's `_x.ai/ask_user_question`).
-    // A build without it refused such a request, so the agent saw its tool
-    // fail and no ask opened.
     QuestionAsk question = 6;
   }
 }
@@ -255,10 +253,10 @@ message AcpAnswer {
 // agent's history.
 message AcpOffer {
   // The ways the agent says it can be signed in to, as it lists them.
-  repeated AcpSignInMethod sign_in_methods = 5;
+  repeated AcpSignInMethod sign_in_methods = 1;
   // Signed in or out where `initialize` alone shows it (Grok); unspecified
   // where only a conversation would tell.
-  SignInState sign_in = 6;
+  SignInState sign_in = 2;
 }
 
 

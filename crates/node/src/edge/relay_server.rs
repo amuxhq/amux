@@ -753,6 +753,15 @@ mod tests {
             );
             hosts.push((id, endpoint));
         }
+        // The relay answers a host's Hello before it registers the link, and
+        // refuses a packet for a host it has not registered as NO_ROUTE.
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while relay.server.user_links(account).await.len() < 2 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("the relay registered both links in time");
         let mut answers = hosts[0].1.socket.probe_answers();
         let mut refusals = refusals.unwrap();
         for nonce in 0..10 {

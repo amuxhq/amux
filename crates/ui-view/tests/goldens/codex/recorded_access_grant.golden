@@ -1,20 +1,20 @@
 ## 0 initial
   composer Send activity=None queue=[] underway=[] refused=[]
-## 22 recorded 21: input 0x9c1a6f29f82a4faf87bbbab79fd50c4e
+## 19 recorded 18: input 0x9c1a6f29f82a4faf87bbbab79fd50c4e
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
-## 61 recorded 60: fact Rpc method=item/permissions/requestApproval
+## 58 recorded 57: fact Rpc method=item/permissions/requestApproval
   ask 0 -> "ask:0" 1/1 Open
     choices GrantForTurn*, GrantForSession, Deny
     body Access { reason: "Run curl -sI https://example.com and report its status line.", read: [], write: [], network: true, hosts: [] }
   composer Send activity=None queue=[] underway=[] refused=[]
-## 63 recorded 62: input stdin-9
+## 60 recorded 59: input stdin-8
   ask none
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
-## 71 recorded 70: fact Rpc method=item/started
+## 68 recorded 67: fact Rpc method=item/started
   composer Send activity=Some(Running { key: "exec-c1430556-68e8-499e-8b32-6864423b2962" }) queue=[] underway=[] refused=[]
-## 72 recorded 71: fact Rpc method=item/completed
+## 69 recorded 68: fact Rpc method=item/completed
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
-## 92 recorded 91: fact Rpc method=turn/completed
+## 89 recorded 88: fact Rpc method=turn/completed
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 warning:2 Error { error_kind: "warning", message: "Under-development features enabled: request_permissions_tool. Under-development features are incomplete and may behave unpredictably. To suppress this warning, set `suppress_unstable_features_warning = true` in <MACHINE_PATH>", attempts: 0, gave_up: true } attention

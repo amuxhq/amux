@@ -120,7 +120,7 @@ class AmuxCloudService(
     }
 
     override suspend fun entitlement(id: AccountId): Entitlement {
-        val reply = ask(id) { AccountRequest.Access(cloud = cloud, token = it, store = PurchaseSource.PLAY_STORE) }
+        val reply = ask(id) { AccountRequest.Access(cloud = cloud, token = it) }
         val access = (reply as? AccountReply.Access)?.v1 ?: throw failure(AccountFailure.Unreadable)
         return entitlementOf(access)
     }
@@ -157,7 +157,6 @@ class AmuxCloudService(
                 cloud = cloud,
                 token = it,
                 typedAddress = confirmedEmail,
-                store = PurchaseSource.PLAY_STORE,
             )
         }
         return when (val answer = (reply as? AccountReply.Deletion)?.v1) {

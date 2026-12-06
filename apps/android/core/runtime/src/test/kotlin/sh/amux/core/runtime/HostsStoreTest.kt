@@ -257,6 +257,7 @@ internal fun standInGroup(reach: Reach, candidate: Boolean = false, nearby: Bool
     candidate -> if (nearby) HostGroup.LOCAL else HostGroup.RELAYED
     else -> when (reach) {
         is Reach.Online -> when (reach.v1) {
+            RouteKind.LOCAL -> HostGroup.LOCAL
             RouteKind.DIRECT -> HostGroup.DIRECT
             RouteKind.RELAY -> HostGroup.RELAYED
             RouteKind.SSH -> HostGroup.SSH

@@ -1,8 +1,8 @@
 ## 0 initial
   composer Send activity=None queue=[] underway=[] refused=[]
-## 24 recorded 23: input 0x415f4caf366b4137a2b96eb5513c3eda
+## 20 recorded 19: input 0x415f4caf366b4137a2b96eb5513c3eda
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
-## 60 recorded 59: fact Rpc method=turn/completed
+## 56 recorded 55: fact Rpc method=turn/completed
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 prompt:415f4caf366b4137a2b96eb5513c3eda Prompt { text: [Text("Send two separate assistant messages in this turn: first exactly FIRST_NOTE in commentary, then exactly SECOND_ANSWER as the final answer.")], steered: false }

@@ -1,20 +1,20 @@
 ## 0 initial
   composer Send activity=None queue=[] underway=[] refused=[]
-## 26 recorded 25: input 0xd2edc92f5cb24cbab209977cba9726b3
+## 23 recorded 22: input 0xd2edc92f5cb24cbab209977cba9726b3
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
-## 71 recorded 70: fact Rpc method=item/started
+## 68 recorded 67: fact Rpc method=item/started
   composer Send activity=Some(Running { key: "exec-1e3f28fd-b1f5-4724-9cd6-347b69ad0eed" }) queue=[] underway=[] refused=[]
-## 73 recorded 72: fact Rpc method=item/fileChange/requestApproval
+## 70 recorded 69: fact Rpc method=item/fileChange/requestApproval
   ask 0 -> "exec-1e3f28fd-b1f5-4724-9cd6-347b69ad0eed" 1/1 Open
     choices AllowOnce*, AllowAlways { subjects: ["<MACHINE_PATH>"], directories: [], mode: "", mode_name: "", scope: Session }, Deny, DenyAndStop
     body Edit { path: "<MACHINE_PATH>", files: 1, added: 1, removed: 1, patch: [FilePatch { file: None, hunks: [PatchHunk { start: Some(HunkStart { old: 1, new: 1 }), lines: [PatchLine { number: Some(1), kind: Removed, text: "old" }, PatchLine { number: Some(1), kind: Added, text: "moved" }, PatchLine { number: Some(2), kind: Context, text: "" }, PatchLine { number: Some(3), kind: Context, text: "" }, Patc…
   composer Send activity=None queue=[] underway=[] refused=[]
-## 75 recorded 74: input stdin-9
+## 72 recorded 71: input stdin-8
   ask none
   composer Send activity=Some(Running { key: "exec-1e3f28fd-b1f5-4724-9cd6-347b69ad0eed" }) queue=[] underway=[] refused=[]
-## 79 recorded 78: fact Rpc method=item/completed
+## 76 recorded 75: fact Rpc method=item/completed
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
-## 99 recorded 98: fact Rpc method=turn/completed
+## 96 recorded 95: fact Rpc method=turn/completed
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 prompt:d2edc92f5cb24cbab209977cba9726b3 Prompt { text: [Text("Use apply_patch to rename old.txt to moved.txt and change its one line from old to moved, in one Update File hunk with a Move to line. Do not use shell commands. Then reply DONE.")], steered: false }

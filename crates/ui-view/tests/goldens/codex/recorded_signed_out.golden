@@ -1,18 +1,18 @@
 ## 0 initial
   composer Send activity=None queue=[] underway=[] refused=[]
-## 20 recorded 19: input 0x98663ab4362d4fb3a7975e161738cab4
+## 17 recorded 16: input 0x98663ab4362d4fb3a7975e161738cab4
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
-## 31 recorded 30: fact Rpc method=error
+## 28 recorded 27: fact Rpc method=error
   composer Send activity=Some(Retrying { attempt: 2, max_attempts: 5, retry_at_ms: None }) queue=[] underway=[] refused=[]
-## 33 recorded 32: fact Rpc method=error
+## 30 recorded 29: fact Rpc method=error
   composer Send activity=Some(Retrying { attempt: 3, max_attempts: 5, retry_at_ms: None }) queue=[] underway=[] refused=[]
-## 35 recorded 34: fact Rpc method=error
+## 32 recorded 31: fact Rpc method=error
   composer Send activity=Some(Retrying { attempt: 4, max_attempts: 5, retry_at_ms: None }) queue=[] underway=[] refused=[]
-## 37 recorded 36: fact Rpc method=error
+## 34 recorded 33: fact Rpc method=error
   composer Send activity=Some(Retrying { attempt: 5, max_attempts: 5, retry_at_ms: None }) queue=[] underway=[] refused=[]
-## 39 recorded 38: fact Rpc method=warning
+## 36 recorded 35: fact Rpc method=warning
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
-## 54 recorded 53: fact Rpc method=turn/completed
+## 51 recorded 50: fact Rpc method=turn/completed
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 prompt:98663ab4362d4fb3a7975e161738cab4 Prompt { text: [Text("Reply with exactly SIGNED_OUT.")], steered: false }

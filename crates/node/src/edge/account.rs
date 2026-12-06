@@ -20,9 +20,7 @@ use crate::registry::{ProfileRefusal, SignIn};
 
 pub const ACCOUNT_FILE: &str = "account";
 
-// Unknown keys are ignored: a later build may add one, and an account file
-// from before opaque sessions (carrying `refresh_token` / `client_id` with no
-// `session_token`) still opens cleanly as `Binding::SignedOut`.
+// Unknown keys are ignored: a later build may add one.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct AccountRecord {
     pub(crate) service: CloudServiceId,
@@ -37,7 +35,6 @@ pub(crate) struct AccountRecord {
     /// The opaque session token (`amux_...`) sent directly as
     /// `Authorization: Bearer <token>` to the account service. Absent after a
     /// sign-out.
-    #[serde(default)]
     pub(crate) session_token: Option<String>,
 }
 
@@ -513,28 +510,6 @@ mod tests {
         let opened = Account::open(dir.path()).unwrap();
         assert_eq!(opened.record().unwrap().subject, "subject");
         assert_eq!(opened.binding(), Binding::SignedIn);
-    }
-
-    /// An account file from before opaque sessions, carrying `refresh_token`
-    /// and `client_id` without `session_token`, opens cleanly as `SignedOut`.
-    #[test]
-    fn an_account_file_from_before_sessions_opens_as_signed_out() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(ACCOUNT_FILE);
-        let legacy = serde_json::json!({
-            "service": "https://account.example",
-            "subject": "subject",
-            "name": "Ada",
-            "email": "ada@example.com",
-            "picture": null,
-            "bound_at_ms": 1,
-            "refresh_token": "old-oauth-refresh",
-            "client_id": "cli"
-        });
-        std::fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
-        let opened = Account::open(dir.path()).unwrap();
-        assert_eq!(opened.binding(), Binding::SignedOut);
-        assert_eq!(opened.record().unwrap().subject, "subject");
     }
 
     #[tokio::test]

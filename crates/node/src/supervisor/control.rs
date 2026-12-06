@@ -5,8 +5,8 @@
 //! on Windows, which has no signals; on Unix the CLI signals the pid in the
 //! supervisor's lock file instead. `restart` is the daemon's own: it asks
 //! to be stopped and started again when the experiments its config switches
-//! on are not the ones it runs. A supervisor from before `restart` answers
-//! `unknown request "restart"`, and the daemon then exits by itself.
+//! on are not the ones it runs. When no supervisor answers that it is
+//! restarting, the daemon exits by itself.
 
 use std::io;
 use std::path::Path;

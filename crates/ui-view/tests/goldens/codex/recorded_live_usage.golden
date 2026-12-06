@@ -1,8 +1,8 @@
 ## 0 initial
   composer Send activity=None queue=[] underway=[] refused=[]
-## 21 recorded 20: input 0xf296e02e1eb24445a68239dcefabea46
+## 18 recorded 17: input 0xf296e02e1eb24445a68239dcefabea46
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
-## 46 recorded 45: fact Rpc method=turn/completed
+## 43 recorded 42: fact Rpc method=turn/completed
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 prompt:f296e02e1eb24445a68239dcefabea46 Prompt { text: [Text("Reply with the single word pong and nothing else.")], steered: false }

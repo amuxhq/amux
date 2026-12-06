@@ -17,28 +17,28 @@ message CodexItem {
     Reasoning reasoning = 3;
     Work work = 4;
     // A prompt delivered into the running turn; the text is the envelope's.
-    Steer steer = 6;
-    Boundary boundary = 7;
-    AgentMessage agent_message = 8;
-    ApiError error = 9;
-    Unrecognized unrecognized = 10;
+    Steer steer = 5;
+    Boundary boundary = 6;
+    AgentMessage agent_message = 7;
+    ApiError error = 8;
+    Unrecognized unrecognized = 9;
     // Working notes, marked apart from the final answer.
-    Text working_note = 11;
-    ReviewerVerdict verdict = 12;
+    Text working_note = 10;
+    ReviewerVerdict verdict = 11;
     // A question, access grant, tool-server form or link: an ask that is
     // the work.
-    AskItem ask = 13;
+    AskItem ask = 12;
     // The plan Codex proposed in plan mode.
-    Plan plan = 14;
+    Plan plan = 13;
     // A line from a command amux runs for Codex, as Codex's own app prints
     // it ("Code review started: current changes"); the line is the envelope
     // text.
-    SlashOutput command_output = 15;
+    SlashOutput command_output = 14;
     // Codex holding the turn's answer for a slower safety check; the
     // envelope text is Codex's words.
-    SafetyCheck safety_check = 16;
+    SafetyCheck safety_check = 15;
     // Codex compacted the conversation.
-    Compaction compaction = 17;
+    Compaction compaction = 16;
   }
 }
 
@@ -143,9 +143,9 @@ message ImageWork {
 // A child thread: spawn, message, wait, close.
 message CollabWork {
   string tool = 1;
-  string prompt = 3;
+  string prompt = 2;
   // The amux agent each child thread is, so the row opens the child's chat.
-  repeated bytes agent_ids = 4;
+  repeated bytes agent_ids = 3;
 }
 
 // An automatic reviewer's verdict on an action.
@@ -176,10 +176,10 @@ message CodexSnapshot {
   repeated CodexAsk asks = 1;
   // Codex's own approval policy, absent until Codex says. With no named
   // permission, a client reads the settings as custom.
-  optional string approval_policy = 3;
-  CodexUsage usage = 5;
+  optional string approval_policy = 2;
+  CodexUsage usage = 3;
   // Plan steps with status.
-  TaskList plan = 6;
+  TaskList plan = 4;
 }
 
 // Codex's usage limits.

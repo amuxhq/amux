@@ -25,85 +25,83 @@ snapshot catalogue 7f673731
 snapshot IDLE queue=[] working_on=- at=1793447546396 conversation=01a191cd-ce07-7af1-af8e-ef356dbe04bf model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_STARTING]
 ## 16 recorded 15: fact Rpc method=mcpServer/startupStatus/updated
 snapshot IDLE queue=[] working_on=- at=1793447546399 conversation=01a191cd-ce07-7af1-af8e-ef356dbe04bf model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_READY]
-## 18 recorded 17: fact Rpc method=deprecationNotice
-effect log "Codex deprecation notice: Full-history hydration is deprecated for paginated threads; omit `includeTurns` or set it to `false`, then page with `thread/turns/list` and `thread/items/list`."
-## 21 recorded 20: input 0x7c326acd6d5a4d748120b107ffb07bbe
+## 18 recorded 17: input 0x7c326acd6d5a4d748120b107ffb07bbe
 effect reply 0x7c326acd6d5a4d748120b107ffb07bbe accepted
 effect write "{\"id\":\"amux-1\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"7c326acd6d5a4d748120b107ffb07bbe\",\"input\":[{\"text\":\"Start the shell command `read LINE; echo GOT $LINE` with a yield time of 1000 ms, so the call returns while it waits for input. Then write the text hello followed by a newline to that same running session, read its output, and reply DONE.\",\"text_elements\":[],\"type\":\"text\"}],\"threadId\":\"01a191cd-ce07-7af1-af8e-ef356dbe04bf\"}}"
 item prompt:7c326acd6d5a4d748120b107ffb07bbe prompt final input=0x7c326acd6d5a4d748120b107ffb07bbe at=1793447546436 text="Start the shell command `read LINE; echo GOT $LINE` with a yield time of 1000 ms, so the call returns while it waits for input. Then write the text hello followed by a newline to that same running session, read its output, and reply DONE." turn=1
 snapshot WORKING queue=[] working_on=- at=1793447546436 conversation=01a191cd-ce07-7af1-af8e-ef356dbe04bf model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_READY]
 turn 1 open at=1793447546436 opened_by=[prompt:7c326acd6d5a4d748120b107ffb07bbe]
-## 28 recorded 27: fact Rpc method=mcpServer/startupStatus/updated
+## 25 recorded 24: fact Rpc method=mcpServer/startupStatus/updated
 snapshot WORKING queue=[] working_on=- at=1793447546939 conversation=01a191cd-ce07-7af1-af8e-ef356dbe04bf model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
-## 31 recorded 30: fact Rpc method=account/updated
+## 28 recorded 27: fact Rpc method=account/updated
 snapshot WORKING queue=[] working_on=- at=1793447547167 conversation=01a191cd-ce07-7af1-af8e-ef356dbe04bf model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
-## 37 recorded 36: fact Rpc method=item/started
+## 34 recorded 33: fact Rpc method=item/started
 item msg_07d8571370403e2a016ae5d67ec9c88191a31bc12b713f662e working_note open at=1793447550815 text="" turn=1
-## 39 recorded 38: fact Rpc method=item/agentMessage/delta
+## 36 recorded 35: fact Rpc method=item/agentMessage/delta
 append msg_07d8571370403e2a016ae5d67ec9c88191a31bc12b713f662e "I"
-## 40 recorded 39: fact Rpc method=item/agentMessage/delta
+## 37 recorded 36: fact Rpc method=item/agentMessage/delta
 append msg_07d8571370403e2a016ae5d67ec9c88191a31bc12b713f662e "’ll"
-## 41 recorded 40: fact Rpc method=item/agentMessage/delta
+## 38 recorded 37: fact Rpc method=item/agentMessage/delta
 append msg_07d8571370403e2a016ae5d67ec9c88191a31bc12b713f662e " start"
-## 42 recorded 41: fact Rpc method=item/agentMessage/delta
+## 39 recorded 38: fact Rpc method=item/agentMessage/delta
 append msg_07d8571370403e2a016ae5d67ec9c88191a31bc12b713f662e " the"
-## 43 recorded 42: fact Rpc method=item/agentMessage/delta
+## 40 recorded 39: fact Rpc method=item/agentMessage/delta
 append msg_07d8571370403e2a016ae5d67ec9c88191a31bc12b713f662e " command"
-## 44 recorded 43: fact Rpc method=item/agentMessage/delta
+## 41 recorded 40: fact Rpc method=item/agentMessage/delta
 append msg_07d8571370403e2a016ae5d67ec9c88191a31bc12b713f662e ","
-## 45 recorded 44: fact Rpc method=item/agentMessage/delta
+## 42 recorded 41: fact Rpc method=item/agentMessage/delta
 append msg_07d8571370403e2a016ae5d67ec9c88191a31bc12b713f662e " send"
-## 47 recorded 46: fact Rpc method=item/agentMessage/delta
+## 44 recorded 43: fact Rpc method=item/agentMessage/delta
 append msg_07d8571370403e2a016ae5d67ec9c88191a31bc12b713f662e " `"
-## 48 recorded 47: fact Rpc method=item/agentMessage/delta
+## 45 recorded 44: fact Rpc method=item/agentMessage/delta
 append msg_07d8571370403e2a016ae5d67ec9c88191a31bc12b713f662e "hello"
-## 50 recorded 49: fact Rpc method=item/agentMessage/delta
+## 47 recorded 46: fact Rpc method=item/agentMessage/delta
 append msg_07d8571370403e2a016ae5d67ec9c88191a31bc12b713f662e "`"
-## 51 recorded 50: fact Rpc method=item/agentMessage/delta
+## 48 recorded 47: fact Rpc method=item/agentMessage/delta
 append msg_07d8571370403e2a016ae5d67ec9c88191a31bc12b713f662e " to"
-## 52 recorded 51: fact Rpc method=item/agentMessage/delta
+## 49 recorded 48: fact Rpc method=item/agentMessage/delta
 append msg_07d8571370403e2a016ae5d67ec9c88191a31bc12b713f662e " the"
-## 53 recorded 52: fact Rpc method=item/agentMessage/delta
+## 50 recorded 49: fact Rpc method=item/agentMessage/delta
 append msg_07d8571370403e2a016ae5d67ec9c88191a31bc12b713f662e " running"
-## 55 recorded 54: fact Rpc method=item/agentMessage/delta
+## 52 recorded 51: fact Rpc method=item/agentMessage/delta
 append msg_07d8571370403e2a016ae5d67ec9c88191a31bc12b713f662e " session"
-## 56 recorded 55: fact Rpc method=item/agentMessage/delta
+## 53 recorded 52: fact Rpc method=item/agentMessage/delta
 append msg_07d8571370403e2a016ae5d67ec9c88191a31bc12b713f662e ","
-## 58 recorded 57: fact Rpc method=item/agentMessage/delta
+## 55 recorded 54: fact Rpc method=item/agentMessage/delta
 append msg_07d8571370403e2a016ae5d67ec9c88191a31bc12b713f662e " and"
-## 59 recorded 58: fact Rpc method=item/agentMessage/delta
+## 56 recorded 55: fact Rpc method=item/agentMessage/delta
 append msg_07d8571370403e2a016ae5d67ec9c88191a31bc12b713f662e " read"
-## 61 recorded 60: fact Rpc method=item/agentMessage/delta
+## 58 recorded 57: fact Rpc method=item/agentMessage/delta
 append msg_07d8571370403e2a016ae5d67ec9c88191a31bc12b713f662e " its"
-## 62 recorded 61: fact Rpc method=item/agentMessage/delta
+## 59 recorded 58: fact Rpc method=item/agentMessage/delta
 append msg_07d8571370403e2a016ae5d67ec9c88191a31bc12b713f662e " output"
-## 63 recorded 62: fact Rpc method=item/agentMessage/delta
+## 60 recorded 59: fact Rpc method=item/agentMessage/delta
 append msg_07d8571370403e2a016ae5d67ec9c88191a31bc12b713f662e "."
-## 65 recorded 64: fact Rpc method=item/completed
+## 62 recorded 61: fact Rpc method=item/completed
 item msg_07d8571370403e2a016ae5d67ec9c88191a31bc12b713f662e working_note final at=1793447550815 text="I’ll start the command, send `hello` to the running session, and read its output." turn=1
-## 67 recorded 66: fact Rpc method=item/started
+## 64 recorded 63: fact Rpc method=item/started
 item exec-03a9d162-b411-4cce-a779-a8a64d6a503d work open at=1793447552134 text="" command "read LINE; echo GOT $LINE" cwd=<MACHINE_PATH> TOOL_STATE_RUNNING turn=1
-## 69 recorded 68: fact Rpc method=thread/tokenUsage/updated
+## 66 recorded 65: fact Rpc method=thread/tokenUsage/updated
 snapshot WORKING queue=[] working_on=- at=1793447553139 conversation=01a191cd-ce07-7af1-af8e-ef356dbe04bf model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15410/475000 plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
-## 71 recorded 70: fact Rpc method=account/rateLimits/updated
+## 68 recorded 67: fact Rpc method=account/rateLimits/updated
 snapshot WORKING queue=[] working_on=- at=1793447553140 conversation=01a191cd-ce07-7af1-af8e-ef356dbe04bf model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15410/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
-## 73 recorded 72: fact Rpc method=item/commandExecution/outputDelta
+## 70 recorded 69: fact Rpc method=item/commandExecution/outputDelta
 append exec-03a9d162-b411-4cce-a779-a8a64d6a503d "hello\r\n"
-## 74 recorded 73: fact Rpc method=item/commandExecution/outputDelta
+## 71 recorded 70: fact Rpc method=item/commandExecution/outputDelta
 append exec-03a9d162-b411-4cce-a779-a8a64d6a503d "GOT hello\r\n"
-## 78 recorded 77: fact Rpc method=item/completed
+## 75 recorded 74: fact Rpc method=item/completed
 item exec-03a9d162-b411-4cce-a779-a8a64d6a503d work final at=1793447552134 text="hello\r\nGOT hello\r\n" command "read LINE; echo GOT $LINE" cwd=<MACHINE_PATH> exit=0 TOOL_STATE_SUCCEEDED started=1793447552135 ended=1793447555126 turn=1
-## 80 recorded 79: fact Rpc method=thread/tokenUsage/updated
+## 77 recorded 76: fact Rpc method=thread/tokenUsage/updated
 snapshot WORKING queue=[] working_on=- at=1793447555130 conversation=01a191cd-ce07-7af1-af8e-ef356dbe04bf model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15501/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
-## 83 recorded 82: fact Rpc method=item/started
+## 80 recorded 79: fact Rpc method=item/started
 item msg_07d8571370403e2a016ae5d6851a5881919d3b585cf0dac286 message open at=1793447557597 text="" turn=1
-## 85 recorded 84: fact Rpc method=item/agentMessage/delta
+## 82 recorded 81: fact Rpc method=item/agentMessage/delta
 append msg_07d8571370403e2a016ae5d6851a5881919d3b585cf0dac286 "DONE"
-## 87 recorded 86: fact Rpc method=item/completed
+## 84 recorded 83: fact Rpc method=item/completed
 item msg_07d8571370403e2a016ae5d6851a5881919d3b585cf0dac286 message final at=1793447557597 text="DONE" turn=1
-## 89 recorded 88: fact Rpc method=thread/tokenUsage/updated
+## 86 recorded 85: fact Rpc method=thread/tokenUsage/updated
 snapshot WORKING queue=[] working_on=- at=1793447557716 conversation=01a191cd-ce07-7af1-af8e-ef356dbe04bf model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15569/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
-## 93 recorded 92: fact Rpc method=turn/completed
+## 90 recorded 89: fact Rpc method=turn/completed
 snapshot said "DONE"
 snapshot IDLE queue=[] working_on=- at=1793447557722 conversation=01a191cd-ce07-7af1-af8e-ef356dbe04bf model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15569/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 turn 1 ended completed at=1793447557722 started=1793447546436 opened_by=[prompt:7c326acd6d5a4d748120b107ffb07bbe] steers=[] answer=[msg_07d8571370403e2a016ae5d6851a5881919d3b585cf0dac286] measured=11277

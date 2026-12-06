@@ -260,7 +260,7 @@ impl ::prost::Name for ClientTraced {
 pub struct ClientSessionMsg {
     #[prost(
         oneof = "client_session_msg::Of",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18"
+        tags = "1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18"
     )]
     pub of: ::core::option::Option<client_session_msg::Of>,
 }
@@ -270,8 +270,6 @@ pub mod client_session_msg {
     pub enum Of {
         #[prost(message, tag = "1")]
         Event(super::super::v1::SessionEvent),
-        #[prost(message, tag = "2")]
-        Page(super::ClientPage),
         #[prost(enumeration = "super::ClientConnection", tag = "3")]
         Connection(i32),
         #[prost(message, tag = "4")]
@@ -395,25 +393,6 @@ impl ::prost::Name for ClientTurnUnread {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.dump.ClientTurnUnread".into()
-    }
-}
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct ClientPage {
-    #[prost(message, repeated, tag = "1")]
-    pub items: ::prost::alloc::vec::Vec<super::v1::Item>,
-    #[prost(bool, tag = "2")]
-    pub exhausted: bool,
-    #[prost(uint64, tag = "3")]
-    pub epoch: u64,
-}
-impl ::prost::Name for ClientPage {
-    const NAME: &'static str = "ClientPage";
-    const PACKAGE: &'static str = "amux.dump";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.dump.ClientPage".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.dump.ClientPage".into()
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]

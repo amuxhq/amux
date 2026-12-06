@@ -1,20 +1,20 @@
 ## 0 initial
   composer Send activity=None queue=[] underway=[] refused=[]
-## 22 recorded 21: input 0x13038aef24d24324b20ea3385966b63a
+## 19 recorded 18: input 0x13038aef24d24324b20ea3385966b63a
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
-## 52 recorded 51: fact Rpc method=item/started
+## 49 recorded 48: fact Rpc method=item/started
   composer Send activity=Some(Running { key: "exec-8cf92672-f662-4d36-8e26-d5dbe1de89c5" }) queue=[] underway=[] refused=[]
-## 53 recorded 52: fact Rpc method=item/completed
+## 50 recorded 49: fact Rpc method=item/completed
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
-## 58 recorded 57: fact Rpc method=item/started
+## 55 recorded 54: fact Rpc method=item/started
   composer Send activity=Some(Running { key: "exec-9c17d222-cea1-43cf-8e39-cde02e77353b" }) queue=[] underway=[] refused=[]
-## 60 recorded 59: fact Rpc method=item/completed
+## 57 recorded 56: fact Rpc method=item/completed
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
-## 65 recorded 64: fact Rpc method=item/started
+## 62 recorded 61: fact Rpc method=item/started
   composer Send activity=Some(Running { key: "exec-00b283e3-d856-4428-9728-56149bc36992" }) queue=[] underway=[] refused=[]
-## 67 recorded 66: fact Rpc method=item/completed
+## 64 recorded 63: fact Rpc method=item/completed
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
-## 81 recorded 80: fact Rpc method=turn/completed
+## 78 recorded 77: fact Rpc method=turn/completed
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 prompt:13038aef24d24324b20ea3385966b63a Prompt { text: [Text("Run these three shell commands separately, one tool call each: `cat config.txt`, `ls`, and `grep -n VALUE config.txt`. Then reply DONE.")], steered: false }

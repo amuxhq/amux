@@ -13,9 +13,9 @@
 use std::collections::HashMap;
 
 use wire::dump::{
-    ClientBlob, ClientCatalogue, ClientInput, ClientPage, ClientSent, ClientSession,
-    ClientSessionEvents, ClientSessionHistory, ClientSessionMsg, ClientTraced, ClientTranscript,
-    client_sent, client_session_msg, client_traced,
+    ClientBlob, ClientCatalogue, ClientInput, ClientSent, ClientSession, ClientSessionEvents,
+    ClientSessionHistory, ClientSessionMsg, ClientTraced, ClientTranscript, client_sent,
+    client_session_msg, client_traced,
 };
 use wire::{
     Agent, Attachment, HostEntry, Input, Item, Kind, QueuedInput, SendInputResponse, SessionEvent,
@@ -143,10 +143,6 @@ fn message(kind: Kind, msg: ClientSessionMsg, hashes: &mut Hashes) -> ClientSess
     ClientSessionMsg {
         of: msg.of.map(|of| match of {
             Of::Event(held) => Of::Event(event(kind, held, hashes)),
-            Of::Page(page) => Of::Page(ClientPage {
-                items: items(kind, page.items, hashes),
-                ..page
-            }),
             Of::Entries(page) => Of::Entries(wire::dump::ClientEntries {
                 entries: page
                     .entries

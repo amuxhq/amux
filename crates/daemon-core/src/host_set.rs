@@ -340,26 +340,21 @@ impl Daemon {
     }
 
     /// The kind of route calls to `host` take now, however it reads:
-    /// unspecified while none lists it.
+    /// local when the direct link they take is carried on a network both
+    /// hosts are on, unspecified while none lists it.
     pub fn route_kind(&self, host: HostId) -> RouteKind {
         match self.presence.view(host).route() {
             Some(Route::Via(_)) => RouteKind::Relay,
-            Some(Route::Direct(link)) => match self.routing.links.link(link).map(|up| up.kind) {
-                Some(CarrierKind::Direct) => RouteKind::Direct,
-                Some(CarrierKind::Ssh) => RouteKind::Ssh,
-                Some(CarrierKind::Relay | CarrierKind::Forwarded) => RouteKind::Relay,
+            Some(Route::Direct(link)) => match self.routing.links.link(link) {
+                Some(up) => match up.kind {
+                    CarrierKind::Direct if up.lan => RouteKind::Local,
+                    CarrierKind::Direct => RouteKind::Direct,
+                    CarrierKind::Ssh => RouteKind::Ssh,
+                    CarrierKind::Relay | CarrierKind::Forwarded => RouteKind::Relay,
+                },
                 None => RouteKind::Unspecified,
             },
             None => RouteKind::Unspecified,
-        }
-    }
-
-    /// Whether `host` reads online over a direct link on a network both
-    /// hosts are on: the link its calls take is carried on such a path.
-    pub(crate) fn same_network(&self, host: HostId) -> bool {
-        match self.presence.view(host).route() {
-            Some(Route::Direct(link)) => self.routing.links.link(link).is_some_and(|up| up.lan),
-            _ => false,
         }
     }
 
@@ -374,10 +369,7 @@ impl Daemon {
         let via = self.route_kind(host);
         match self.presence.view(host).presence {
             Presence::Online if !revoked && via != RouteKind::Unspecified => {
-                trusted::Reach::Online(wire::Online {
-                    route: via as i32,
-                    same_network: via == RouteKind::Direct && self.same_network(host),
-                })
+                trusted::Reach::Online(wire::Online::via(via))
             }
             Presence::Away if !revoked && via != RouteKind::Unspecified => {
                 trusted::Reach::Away(wire::Away {})

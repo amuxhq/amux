@@ -1,18 +1,18 @@
 ## 0 initial
   composer Send activity=None queue=[] underway=[] refused=[]
-## 22 recorded 21: input 0x806d3aa66cd540099f63c391f52d932d
+## 19 recorded 18: input 0x806d3aa66cd540099f63c391f52d932d
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
-## 52 recorded 51: fact Rpc method=turn/completed
+## 49 recorded 48: fact Rpc method=turn/completed
   composer Send activity=None queue=[] underway=[] refused=[]
-## 54 recorded 53: input stdin-9
+## 51 recorded 50: input stdin-8
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
-## 70 recorded 69: fact Rpc method=turn/completed
+## 67 recorded 66: fact Rpc method=turn/completed
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 prompt:806d3aa66cd540099f63c391f52d932d Prompt { text: [Text("Reply with exactly BEFORE_COMPACT and nothing else.")], steered: false }
      2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(5050), outcome: Completed, open: true, loading: false, unreachable: false, failed: false })
      3 msg_097a236f309f4f96016ae5d76f0b8c8191882580a718cded14 Prose { text: [Text("BEFORE_COMPACT")], streaming: false, working_note: false }
-     4 prompt:737464696e2d39 Prompt { text: [Text("/compact")], steered: false }
+     4 prompt:737464696e2d38 Prompt { text: [Text("/compact")], steered: false }
      4 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(5487), outcome: Completed, open: true, loading: false, unreachable: false, failed: false })
      5 01a191d1-8a99-7b92-a8bf-a02d53b8003a Compaction { tokens_before: None, tokens_after: None, automatic: false, idle: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }

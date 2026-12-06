@@ -1190,8 +1190,8 @@ neighbors that announce it, nearest route first, each a `Host` whose
 the cloud relay (which carries a pairing only for a paid account). A paired host is `Trusted`, whose
 `reach` is one of four: `here` for this machine itself; `online` once a
 channel to it has opened on a route still listed, naming that route
-(`route`) and whether it is a direct path on a network both machines are on
-(`same_network`, a LAN path, which clients word as Local); `away` while the
+(`route`: `LOCAL` for a direct path on a network both machines are on, which
+clients word as Local, else `DIRECT`, `RELAY` or `SSH`); `away` while the
 relay refuses its channel because the account's free plan carries no
 connection between hosts; and `offline` otherwise, carrying the last dial
 error and whether the host said it no longer trusts this machine

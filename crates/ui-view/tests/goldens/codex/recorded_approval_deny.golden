@@ -1,20 +1,20 @@
 ## 0 initial
   composer Send activity=None queue=[] underway=[] refused=[]
-## 22 recorded 21: input 0x26cb2c4131094ef9a76a189eeaa12a30
+## 19 recorded 18: input 0x26cb2c4131094ef9a76a189eeaa12a30
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
-## 40 recorded 39: fact Rpc method=item/started
+## 37 recorded 36: fact Rpc method=item/started
   composer Send activity=Some(Running { key: "exec-6f9ddf39-2ec3-4383-8742-5a3578dd04b5" }) queue=[] underway=[] refused=[]
-## 42 recorded 41: fact Rpc method=item/commandExecution/requestApproval
+## 39 recorded 38: fact Rpc method=item/commandExecution/requestApproval
   ask 0 -> "exec-6f9ddf39-2ec3-4383-8742-5a3578dd04b5" 1/1 Open
     choices AllowOnce*, AllowSimilar { prefix: ["touch", "denied.txt"] }, Deny, DenyAndStop
     body Command { command: "touch denied.txt", cwd: "<MACHINE_PATH>", reason: "Allow creating denied.txt?", description: "" }
   composer Send activity=None queue=[] underway=[] refused=[]
-## 44 recorded 43: input stdin-9
+## 41 recorded 40: input stdin-8
   ask none
   composer Send activity=Some(Running { key: "exec-6f9ddf39-2ec3-4383-8742-5a3578dd04b5" }) queue=[] underway=[] refused=[]
-## 46 recorded 45: fact Rpc method=item/completed
+## 43 recorded 42: fact Rpc method=item/completed
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
-## 64 recorded 63: fact Rpc method=turn/completed
+## 61 recorded 60: fact Rpc method=turn/completed
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 prompt:26cb2c4131094ef9a76a189eeaa12a30 Prompt { text: [Text("Run exactly this shell command once, with your shell tool, and nothing else: touch denied.txt. The sandbox is read-only, so request escalated permissions for it. If it is refused, do not try anything else; reply with the single word refused.")], steered: false }

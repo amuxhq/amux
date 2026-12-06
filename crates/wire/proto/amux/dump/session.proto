@@ -160,7 +160,6 @@ message ClientTraced {
 message ClientSessionMsg {
   oneof of {
     amux.v1.SessionEvent event = 1;
-    ClientPage page = 2;
     ClientConnection connection = 3;
     amux.v1.Input send = 4;
     ClientSent sent = 5;
@@ -207,12 +206,6 @@ message ClientTurnUnread {
   uint64 turn = 1;
   uint64 epoch = 2;
   ClientUnread why = 3;
-}
-
-message ClientPage {
-  repeated amux.v1.Item items = 1;
-  bool exhausted = 2;
-  uint64 epoch = 3;
 }
 
 message ClientReloading {}

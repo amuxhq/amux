@@ -27,9 +27,9 @@ import "amux/v1/session.proto";
 //   may make only on its own direct children.
 // - An agent makes children whose model and effort it may pick from what
 //   this host offers, never kept as the person's picks, and whose
-//   permission it asks for only by level, never wider than its own; a
-//   provider's own arguments, modes and permission values are the
-//   person's. It files its children only as closed.
+//   permission it names as one of the child provider's own, never wider
+//   than its own; a provider's own arguments and modes are the person's.
+//   It files its children only as closed.
 
 service AgentService {
   // Makes an agent on this host. An agent that calls is its parent.
@@ -71,25 +71,23 @@ message CreateAgentRequest {
   string provider = 4;
   // The model, effort, permission and mode to start on, by the values the
   // provider's catalogue lists; each absent leaves the host's remembered
-  // pick, else the provider's own. A person picks any of them but a
-  // permission level. A calling agent picks only the model and effort, and
-  // its child's permission by level, never wider than its own: the host
-  // maps it onto the widest permission the provider offers at or below
-  // that level, and an unspecified level is the parent's own, or read-only
-  // when the parent's has none. A wider level is refused with
-  // PERMISSION_DENIED, and so is any level but full for a provider whose
-  // permissions have no level, since nothing could hold it there; a
-  // permission or mode from an agent is refused with PERMISSION_DENIED,
-  // and a level from a person with INVALID_ARGUMENT.
-  AgentSettings settings = 6;
+  // pick, else the provider's own. A person picks any of them. A calling
+  // agent picks the model and effort, and names its child's permission as
+  // one of the child provider's own, never wider than its own; absent, the
+  // child gets the parent's own, or the widest of the child provider's no
+  // wider than it. A permission wider than the parent's, or one amux cannot
+  // compare with it, is refused with PERMISSION_DENIED, as is a mode or
+  // provider arguments from an agent; one the provider does not offer is
+  // refused with FAILED_PRECONDITION.
+  AgentSettings settings = 5;
   // Extra arguments for the provider's program, exactly as the person gave
   // them. A person's only: from an agent, refused with PERMISSION_DENIED.
   // Refused with INVALID_ARGUMENT for a provider that takes none (an ACP
   // agent, whose arguments are in the host's config).
-  repeated string args = 7;
+  repeated string args = 6;
   // The first prompt, with attachments: the agent's first turn, written to
   // the provider once it takes input.
-  optional PromptSubmission initial_prompt = 8;
+  optional PromptSubmission initial_prompt = 7;
   // Start the agent in a new workspace of cwd's repository: a wt tree when
   // wt is configured for it, else a git worktree. Either is on a new branch
   // named after the agent, made from whatever cwd has checked out. The
@@ -99,18 +97,18 @@ message CreateAgentRequest {
   // given, unless the host runs the workspaces experiment, which gives a
   // name whose branch or folder is taken the next free suffix, answers as
   // soon as the agent's row is written and makes the workspace after.
-  bool new_workspace = 9;
+  bool new_workspace = 8;
   // The settings' model and effort are a person's picks, so the host
   // starts its later agents of this provider on them too.
-  bool remember_model = 10;
-  bool remember_effort = 11;
+  bool remember_model = 9;
+  bool remember_effort = 10;
   // Start the agent from a copy of its parent's conversation, with
   // initial_prompt as its next prompt. Refused with INVALID_ARGUMENT from
   // a person, who has no conversation to copy; refused for a calling agent
   // on a host other than the parent's, of a provider other than the
   // parent's, and for a provider that cannot fork
   // (AgentCapabilities.forks).
-  bool fork = 12;
+  bool fork = 11;
   // No host: the call's address is the host. No parent: an agent that
   // calls is the parent, a person's agent has none, and a create is
   // refused when the calling agent has exited or gone.
@@ -185,7 +183,7 @@ message SendMessageRequest {
   bytes agent_id = 2;
   // The words and attachments; an attachment names a file on the
   // sender's host, which the recipient's host fetches.
-  MessageBody message = 4;
+  MessageBody message = 3;
 }
 
 message SendMessageResponse {}

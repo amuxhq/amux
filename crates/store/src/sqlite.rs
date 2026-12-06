@@ -161,16 +161,6 @@ impl Sqlite {
         // kept prepared, a commit skips parsing them again for each frame.
         conn.set_prepared_statement_cache_capacity(128);
         migrate(&mut conn, name, MIGRATIONS)?;
-        let has_pools: bool = conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'item_pools')",
-            [],
-            |row| row.get(0),
-        )?;
-        if !has_pools {
-            return Err(OpenError::Foreign(format!(
-                "{name} uses an older pre-release store schema without item_pools; reset the profile store"
-            )));
-        }
         Ok(Self {
             conn,
             own_host,

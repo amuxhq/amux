@@ -39,7 +39,6 @@ class HostsTabTest {
         trusted: Boolean = true,
         candidate: Boolean = false,
         pairingOpen: Boolean = false,
-        sameNetwork: Boolean = false,
     ): HostView = HostView(
         hostId = ByteKey(ByteArray(16) { index.toByte() }),
         link = 0uL,
@@ -48,7 +47,7 @@ class HostsTabTest {
         trusted = trusted,
         candidate = candidate,
         reach = reach,
-        group = standInGroup(reach, candidate, nearby = candidate, sameNetwork = sameNetwork),
+        group = standInGroup(reach, candidate, nearby = candidate),
         addrs = if (candidate) listOf("192.168.1.$index:4433") else emptyList(),
         relayOnly = false,
         pairingOpen = pairingOpen,
@@ -114,7 +113,7 @@ class HostsTabTest {
      */
     @Test
     fun pairedDeviceOnThisNetworkReadsLocal() {
-        val desk = host(1, "desk", Reach.Online(RouteKind.DIRECT), sameNetwork = true)
+        val desk = host(1, "desk", Reach.Online(RouteKind.LOCAL))
         val studio = host(2, "studio", Reach.Online(RouteKind.DIRECT))
         val build = host(3, "build", Reach.Online(RouteKind.RELAY))
         composeRule.setContent {
@@ -141,7 +140,7 @@ class HostsTabTest {
      */
     @Test
     fun aDeviceRowIsHeardAndReadOnce() {
-        val desk = host(1, "desk", Reach.Online(RouteKind.DIRECT), sameNetwork = true)
+        val desk = host(1, "desk", Reach.Online(RouteKind.LOCAL))
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
                 HostsTab(state = HostsTabState(hosts = listOf(desk)), onAction = {})

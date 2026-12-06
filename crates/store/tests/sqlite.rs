@@ -1015,18 +1015,3 @@ fn consecutive_appends_coalesce_into_a_single_sqlite_update() {
     let keys: Vec<&str> = picked.iter().map(|i| i.key.as_str()).collect();
     assert_eq!(keys, ["m3", "m1"]);
 }
-
-#[test]
-fn a_prerelease_store_without_item_pools_is_rejected_at_open() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("store.sqlite");
-    drop(open(&dir));
-    Connection::open(&path)
-        .unwrap()
-        .execute_batch("DROP TABLE item_pools;")
-        .unwrap();
-    assert!(matches!(
-        Sqlite::open(&path, OWN),
-        Err(OpenError::Foreign(message)) if message.contains("item_pools")
-    ));
-}

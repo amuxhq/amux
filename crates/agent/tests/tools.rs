@@ -542,10 +542,7 @@ fn fleet() -> Fleet {
             host(
                 &HERE,
                 "laptop",
-                wire::trusted::Reach::Online(wire::Online {
-                    route: wire::RouteKind::Direct as i32,
-                    same_network: false,
-                }),
+                wire::trusted::Reach::Online(wire::Online::via(wire::RouteKind::Direct)),
                 &["claude", "codex", "opencode"],
             ),
             host(

@@ -266,6 +266,7 @@ final class FleetStoreTests: XCTestCase {
 func standInGroup(_ reach: Reach, candidate: Bool = false, nearby: Bool = false) -> HostGroup {
     if candidate { return nearby ? .local : .relayed }
     switch reach {
+    case .online(.local): return .local
     case .online(.direct): return .direct
     case .online(.relay): return .relayed
     case .online(.ssh): return .ssh

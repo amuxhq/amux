@@ -38,9 +38,9 @@ private final class Script: @unchecked Sendable {
     private static func token(_ request: AccountRequest) -> String? {
         switch request {
         case .startSignIn, .finishSignIn: nil
-        case .signOut(_, let token), .access(_, let token, _), .recordPurchase(_, let token, _),
+        case .signOut(_, let token), .access(_, let token), .recordPurchase(_, let token, _),
              .registerDevice(_, let token, _, _), .removeDevice(_, let token, _),
-             .deleteAccount(_, let token, _, _):
+             .deleteAccount(_, let token, _):
             token
         }
     }
@@ -195,7 +195,7 @@ final class AmuxCloudTests: XCTestCase {
         XCTAssertEqual(entitlement, .active(
             grant: .purchased(.playStore), renews: Date(timeIntervalSince1970: 1_701_004_800)))
         XCTAssertEqual(script.asked.last, .access(
-            cloud: "https://amux.test", token: "tok-1", store: .appStore))
+            cloud: "https://amux.test", token: "tok-1"))
 
         script.answering { _ in .access(.lapsed(grant: .granted, endedAtMs: 1_699_881_600_000)) }
         let lapsed = try await cloud.entitlement(account)
@@ -214,7 +214,7 @@ final class AmuxCloudTests: XCTestCase {
         XCTAssertEqual(outcome, .deleted)
         XCTAssertEqual(script.asked.last, .deleteAccount(
             cloud: "https://amux.test", token: "tok-1",
-            typedAddress: " ADA@example.com ", store: .appStore))
+            typedAddress: " ADA@example.com "))
         let handedOver = await cloud.handOver(account)
         XCTAssertNil(handedOver, "a deleted account's session is gone")
     }
@@ -276,7 +276,7 @@ final class AmuxCloudTests: XCTestCase {
             }
         }
         let stale: AccountCalls = { request in
-            if case .access(_, "tok-1", _) = request { await gate.wait() }
+            if case .access(_, "tok-1") = request { await gate.wait() }
             return await script.calls(request)
         }
         let cloud = AmuxCloudService(endpoint: endpoint, calls: stale)

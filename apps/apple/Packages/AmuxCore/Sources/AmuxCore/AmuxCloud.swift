@@ -114,7 +114,7 @@ public actor AmuxCloudService: CloudService {
     // MARK: - What the cloud knows
 
     public func entitlement(_ id: AccountId) async throws(CloudError) -> Entitlement {
-        let reply = try await ask(id) { .access(cloud: cloud, token: $0, store: .appStore) }
+        let reply = try await ask(id) { .access(cloud: cloud, token: $0) }
         guard case .access(let access) = reply else { throw Self.error(.unreadable) }
         return Self.entitlement(access)
     }
@@ -150,7 +150,7 @@ public actor AmuxCloudService: CloudService {
         _ id: AccountId, confirmedEmail: String
     ) async throws(CloudError) -> DeletionOutcome {
         let reply = try await ask(id) {
-            .deleteAccount(cloud: cloud, token: $0, typedAddress: confirmedEmail, store: .appStore)
+            .deleteAccount(cloud: cloud, token: $0, typedAddress: confirmedEmail)
         }
         switch reply {
         case .deletion(.deleted):

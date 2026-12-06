@@ -221,8 +221,8 @@ class PlayBillingStoreFront(
                 .build()
             billingClient.acknowledgePurchase(params)
         } catch (_: StoreException) {
-            // RevenueCat also acknowledges server-side when validating the token;
-            // failing local acknowledgement after amux.sh already accepted is non-fatal.
+            // amux.sh also acknowledges server-side when validating the token, so
+            // failing local acknowledgement after it already accepted is non-fatal.
         }
     }
 

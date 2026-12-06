@@ -25,109 +25,107 @@ snapshot catalogue 7f673731
 snapshot IDLE queue=[] working_on=- at=1793447708168 conversation=01a191d0-45f6-75a3-8f95-bd970a8300a9 model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_STARTING]
 ## 14 recorded 13: fact Rpc method=mcpServer/startupStatus/updated
 snapshot IDLE queue=[] working_on=- at=1793447708169 conversation=01a191d0-45f6-75a3-8f95-bd970a8300a9 model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_READY]
-## 19 recorded 18: fact Rpc method=deprecationNotice
-effect log "Codex deprecation notice: Full-history hydration is deprecated for paginated threads; omit `includeTurns` or set it to `false`, then page with `thread/turns/list` and `thread/items/list`."
-## 22 recorded 21: input 0xcaf6a4e0d0844c94a1ebf545c07549d5
+## 19 recorded 18: input 0xcaf6a4e0d0844c94a1ebf545c07549d5
 effect reply 0xcaf6a4e0d0844c94a1ebf545c07549d5 accepted
 effect write "{\"id\":\"amux-1\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"caf6a4e0d0844c94a1ebf545c07549d5\",\"input\":[{\"text\":\"Run exactly this shell command once: ls does-not-exist. Then tell me whether it failed.\",\"text_elements\":[],\"type\":\"text\"}],\"threadId\":\"01a191d0-45f6-75a3-8f95-bd970a8300a9\"}}"
 item prompt:caf6a4e0d0844c94a1ebf545c07549d5 prompt final input=0xcaf6a4e0d0844c94a1ebf545c07549d5 at=1793447708210 text="Run exactly this shell command once: ls does-not-exist. Then tell me whether it failed." turn=1
 snapshot WORKING queue=[] working_on=- at=1793447708210 conversation=01a191d0-45f6-75a3-8f95-bd970a8300a9 model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_READY]
 turn 1 open at=1793447708210 opened_by=[prompt:caf6a4e0d0844c94a1ebf545c07549d5]
-## 29 recorded 28: fact Rpc method=account/updated
+## 26 recorded 25: fact Rpc method=account/updated
 snapshot WORKING queue=[] working_on=- at=1793447708387 conversation=01a191d0-45f6-75a3-8f95-bd970a8300a9 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_READY]
-## 31 recorded 30: fact Rpc method=mcpServer/startupStatus/updated
+## 28 recorded 27: fact Rpc method=mcpServer/startupStatus/updated
 snapshot WORKING queue=[] working_on=- at=1793447709335 conversation=01a191d0-45f6-75a3-8f95-bd970a8300a9 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
-## 38 recorded 37: fact Rpc method=item/started
+## 35 recorded 34: fact Rpc method=item/started
 item msg_087900320987af99016ae5d71f303481919fd0782c8432d185 working_note open at=1793447711194 text="" turn=1
-## 40 recorded 39: fact Rpc method=item/agentMessage/delta
+## 37 recorded 36: fact Rpc method=item/agentMessage/delta
 append msg_087900320987af99016ae5d71f303481919fd0782c8432d185 "I"
-## 41 recorded 40: fact Rpc method=item/agentMessage/delta
+## 38 recorded 37: fact Rpc method=item/agentMessage/delta
 append msg_087900320987af99016ae5d71f303481919fd0782c8432d185 "’ll"
-## 43 recorded 42: fact Rpc method=item/agentMessage/delta
+## 40 recorded 39: fact Rpc method=item/agentMessage/delta
 append msg_087900320987af99016ae5d71f303481919fd0782c8432d185 " run"
-## 44 recorded 43: fact Rpc method=item/agentMessage/delta
+## 41 recorded 40: fact Rpc method=item/agentMessage/delta
 append msg_087900320987af99016ae5d71f303481919fd0782c8432d185 " that"
-## 46 recorded 45: fact Rpc method=item/agentMessage/delta
+## 43 recorded 42: fact Rpc method=item/agentMessage/delta
 append msg_087900320987af99016ae5d71f303481919fd0782c8432d185 " command"
-## 48 recorded 47: fact Rpc method=item/agentMessage/delta
+## 45 recorded 44: fact Rpc method=item/agentMessage/delta
 append msg_087900320987af99016ae5d71f303481919fd0782c8432d185 " once"
-## 50 recorded 49: fact Rpc method=item/agentMessage/delta
+## 47 recorded 46: fact Rpc method=item/agentMessage/delta
 append msg_087900320987af99016ae5d71f303481919fd0782c8432d185 " and"
-## 51 recorded 50: fact Rpc method=item/agentMessage/delta
+## 48 recorded 47: fact Rpc method=item/agentMessage/delta
 append msg_087900320987af99016ae5d71f303481919fd0782c8432d185 " report"
-## 52 recorded 51: fact Rpc method=item/agentMessage/delta
+## 49 recorded 48: fact Rpc method=item/agentMessage/delta
 append msg_087900320987af99016ae5d71f303481919fd0782c8432d185 " whether"
-## 53 recorded 52: fact Rpc method=item/agentMessage/delta
+## 50 recorded 49: fact Rpc method=item/agentMessage/delta
 append msg_087900320987af99016ae5d71f303481919fd0782c8432d185 " it"
-## 55 recorded 54: fact Rpc method=item/agentMessage/delta
+## 52 recorded 51: fact Rpc method=item/agentMessage/delta
 append msg_087900320987af99016ae5d71f303481919fd0782c8432d185 " failed"
-## 56 recorded 55: fact Rpc method=item/agentMessage/delta
+## 53 recorded 52: fact Rpc method=item/agentMessage/delta
 append msg_087900320987af99016ae5d71f303481919fd0782c8432d185 "."
-## 58 recorded 57: fact Rpc method=item/completed
+## 55 recorded 54: fact Rpc method=item/completed
 item msg_087900320987af99016ae5d71f303481919fd0782c8432d185 working_note final at=1793447711194 text="I’ll run that command once and report whether it failed." turn=1
-## 60 recorded 59: fact Rpc method=item/started
+## 57 recorded 56: fact Rpc method=item/started
 item exec-e0f1d947-875e-4a55-998a-f05283aa7a94 work open at=1793447711752 text="" command "ls does-not-exist" cwd=<MACHINE_PATH> TOOL_STATE_RUNNING list turn=1
-## 61 recorded 60: fact Rpc method=item/completed
+## 58 recorded 57: fact Rpc method=item/completed
 item exec-e0f1d947-875e-4a55-998a-f05283aa7a94 work final at=1793447711752 text="ls: does-not-exist: No such file or directory\n" command "ls does-not-exist" cwd=<MACHINE_PATH> exit=1 TOOL_STATE_FAILED list started=1793447711752 ended=1793447711752 turn=1
-## 63 recorded 62: fact Rpc method=thread/tokenUsage/updated
+## 60 recorded 59: fact Rpc method=thread/tokenUsage/updated
 snapshot WORKING queue=[] working_on=- at=1793447711756 conversation=01a191d0-45f6-75a3-8f95-bd970a8300a9 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15363/475000 plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
-## 65 recorded 64: fact Rpc method=account/rateLimits/updated
+## 62 recorded 61: fact Rpc method=account/rateLimits/updated
 snapshot WORKING queue=[] working_on=- at=1793447711757 conversation=01a191d0-45f6-75a3-8f95-bd970a8300a9 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15363/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
-## 67 recorded 66: fact Rpc method=item/started
+## 64 recorded 63: fact Rpc method=item/started
 item msg_087900320987af99016ae5d721b3a0819193fd2cb6f71aae78 message open at=1793447713750 text="" turn=1
-## 69 recorded 68: fact Rpc method=item/agentMessage/delta
+## 66 recorded 65: fact Rpc method=item/agentMessage/delta
 append msg_087900320987af99016ae5d721b3a0819193fd2cb6f71aae78 "Yes"
-## 70 recorded 69: fact Rpc method=item/agentMessage/delta
+## 67 recorded 66: fact Rpc method=item/agentMessage/delta
 append msg_087900320987af99016ae5d721b3a0819193fd2cb6f71aae78 ","
-## 71 recorded 70: fact Rpc method=item/agentMessage/delta
+## 68 recorded 67: fact Rpc method=item/agentMessage/delta
 append msg_087900320987af99016ae5d721b3a0819193fd2cb6f71aae78 " it"
-## 72 recorded 71: fact Rpc method=item/agentMessage/delta
+## 69 recorded 68: fact Rpc method=item/agentMessage/delta
 append msg_087900320987af99016ae5d721b3a0819193fd2cb6f71aae78 " failed"
-## 73 recorded 72: fact Rpc method=item/agentMessage/delta
+## 70 recorded 69: fact Rpc method=item/agentMessage/delta
 append msg_087900320987af99016ae5d721b3a0819193fd2cb6f71aae78 " with"
-## 74 recorded 73: fact Rpc method=item/agentMessage/delta
+## 71 recorded 70: fact Rpc method=item/agentMessage/delta
 append msg_087900320987af99016ae5d721b3a0819193fd2cb6f71aae78 " exit"
-## 75 recorded 74: fact Rpc method=item/agentMessage/delta
+## 72 recorded 71: fact Rpc method=item/agentMessage/delta
 append msg_087900320987af99016ae5d721b3a0819193fd2cb6f71aae78 " code"
-## 76 recorded 75: fact Rpc method=item/agentMessage/delta
+## 73 recorded 72: fact Rpc method=item/agentMessage/delta
 append msg_087900320987af99016ae5d721b3a0819193fd2cb6f71aae78 " "
-## 77 recorded 76: fact Rpc method=item/agentMessage/delta
+## 74 recorded 73: fact Rpc method=item/agentMessage/delta
 append msg_087900320987af99016ae5d721b3a0819193fd2cb6f71aae78 "1"
-## 79 recorded 78: fact Rpc method=item/agentMessage/delta
+## 76 recorded 75: fact Rpc method=item/agentMessage/delta
 append msg_087900320987af99016ae5d721b3a0819193fd2cb6f71aae78 ":"
-## 80 recorded 79: fact Rpc method=item/agentMessage/delta
+## 77 recorded 76: fact Rpc method=item/agentMessage/delta
 append msg_087900320987af99016ae5d721b3a0819193fd2cb6f71aae78 " `"
-## 81 recorded 80: fact Rpc method=item/agentMessage/delta
+## 78 recorded 77: fact Rpc method=item/agentMessage/delta
 append msg_087900320987af99016ae5d721b3a0819193fd2cb6f71aae78 "ls"
-## 83 recorded 82: fact Rpc method=item/agentMessage/delta
+## 80 recorded 79: fact Rpc method=item/agentMessage/delta
 append msg_087900320987af99016ae5d721b3a0819193fd2cb6f71aae78 ":"
-## 84 recorded 83: fact Rpc method=item/agentMessage/delta
+## 81 recorded 80: fact Rpc method=item/agentMessage/delta
 append msg_087900320987af99016ae5d721b3a0819193fd2cb6f71aae78 " does"
-## 86 recorded 85: fact Rpc method=item/agentMessage/delta
+## 83 recorded 82: fact Rpc method=item/agentMessage/delta
 append msg_087900320987af99016ae5d721b3a0819193fd2cb6f71aae78 "-not"
-## 87 recorded 86: fact Rpc method=item/agentMessage/delta
+## 84 recorded 83: fact Rpc method=item/agentMessage/delta
 append msg_087900320987af99016ae5d721b3a0819193fd2cb6f71aae78 "-ex"
-## 88 recorded 87: fact Rpc method=item/agentMessage/delta
+## 85 recorded 84: fact Rpc method=item/agentMessage/delta
 append msg_087900320987af99016ae5d721b3a0819193fd2cb6f71aae78 "ist"
-## 89 recorded 88: fact Rpc method=item/agentMessage/delta
+## 86 recorded 85: fact Rpc method=item/agentMessage/delta
 append msg_087900320987af99016ae5d721b3a0819193fd2cb6f71aae78 ":"
-## 90 recorded 89: fact Rpc method=item/agentMessage/delta
+## 87 recorded 86: fact Rpc method=item/agentMessage/delta
 append msg_087900320987af99016ae5d721b3a0819193fd2cb6f71aae78 " No"
-## 91 recorded 90: fact Rpc method=item/agentMessage/delta
+## 88 recorded 87: fact Rpc method=item/agentMessage/delta
 append msg_087900320987af99016ae5d721b3a0819193fd2cb6f71aae78 " such"
-## 92 recorded 91: fact Rpc method=item/agentMessage/delta
+## 89 recorded 88: fact Rpc method=item/agentMessage/delta
 append msg_087900320987af99016ae5d721b3a0819193fd2cb6f71aae78 " file"
-## 93 recorded 92: fact Rpc method=item/agentMessage/delta
+## 90 recorded 89: fact Rpc method=item/agentMessage/delta
 append msg_087900320987af99016ae5d721b3a0819193fd2cb6f71aae78 " or"
-## 95 recorded 94: fact Rpc method=item/agentMessage/delta
+## 92 recorded 91: fact Rpc method=item/agentMessage/delta
 append msg_087900320987af99016ae5d721b3a0819193fd2cb6f71aae78 " directory"
-## 96 recorded 95: fact Rpc method=item/agentMessage/delta
+## 93 recorded 92: fact Rpc method=item/agentMessage/delta
 append msg_087900320987af99016ae5d721b3a0819193fd2cb6f71aae78 "`."
-## 98 recorded 97: fact Rpc method=item/completed
+## 95 recorded 94: fact Rpc method=item/completed
 item msg_087900320987af99016ae5d721b3a0819193fd2cb6f71aae78 message final at=1793447713750 text="Yes, it failed with exit code 1: `ls: does-not-exist: No such file or directory`." turn=1
-## 100 recorded 99: fact Rpc method=thread/tokenUsage/updated
+## 97 recorded 96: fact Rpc method=thread/tokenUsage/updated
 snapshot WORKING queue=[] working_on=- at=1793447713937 conversation=01a191d0-45f6-75a3-8f95-bd970a8300a9 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15459/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
-## 104 recorded 103: fact Rpc method=turn/completed
+## 101 recorded 100: fact Rpc method=turn/completed
 snapshot said "Yes, it failed with exit code 1: ls: does-not-exist: No such file or directory."
 snapshot IDLE queue=[] working_on=- at=1793447713939 conversation=01a191d0-45f6-75a3-8f95-bd970a8300a9 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15459/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 turn 1 ended completed at=1793447713939 started=1793447708210 opened_by=[prompt:caf6a4e0d0844c94a1ebf545c07549d5] steers=[] answer=[msg_087900320987af99016ae5d721b3a0819193fd2cb6f71aae78] measured=5724

@@ -128,9 +128,6 @@ message Here {}
 message Online {
   // The kind of route the channel opened on.
   RouteKind route = 1;
-  // A direct route over a network both machines are on: a private,
-  // unique-local, link-local or loopback address, as a client says Local.
-  bool same_network = 2;
 }
 
 message Away {}
@@ -179,7 +176,7 @@ message ProviderOnHost {
   ProviderDescriptor descriptor = 4;
   // What an agent of the provider started on this host now can do: what a
   // client reads for an agent until its first snapshot says what it can.
-  AgentCapabilities capabilities = 6;
+  AgentCapabilities capabilities = 5;
 }
 
 // What a client needs to name a provider and start one of its agents,
@@ -191,10 +188,10 @@ message ProviderDescriptor {
   // What a person does to sign in, in the provider's or amux's words
   // ("Run `opencode auth login` in the terminal"); empty when nothing is
   // known. amux never signs in for a person.
-  string sign_in_hint = 3;
+  string sign_in_hint = 2;
   // The program's version as it gave it when the host asked; empty where it
   // gives none.
-  string version = 4;
+  string version = 3;
 }
 
 // How this machine reaches a host, or how a pairing peer was reached. No
@@ -204,6 +201,10 @@ enum RouteKind {
   ROUTE_KIND_DIRECT = 1;
   ROUTE_KIND_RELAY = 2;
   ROUTE_KIND_SSH = 3;
+  // A direct route over a network both machines are on: a private,
+  // unique-local, link-local or loopback address. Only a trusted host's
+  // presence says it; a pairing peer reached that way reads direct.
+  ROUTE_KIND_LOCAL = 4;
 }
 
 message HostRemoved {

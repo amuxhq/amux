@@ -55,7 +55,7 @@ every other device out of reach, including one that unpaired this phone
 and one only a signed-out phone cannot reach. Never describe an offline device as
 away, and never offer a subscription merely because a device is offline.
 
-The protocol, the code and the commands people type (`amux hosts`) say *host*;
+The protocol and the code say *host*;
 nothing the app shows does. A device's own name stays as it is, as in
 **laptop is nearby**. How a device is reached reads **Local** (on this
 network, found or reached there), **Direct** (no relay in between, across

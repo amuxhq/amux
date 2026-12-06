@@ -67,7 +67,6 @@ pub struct FamilyState {
     held: Vec<(AgentId, ParentSays)>,
     /// The daemon has been asked to stop, under the suspension experiment:
     /// it records no more exits.
-    #[serde(default)]
     stopping: bool,
 }
 
@@ -175,7 +174,6 @@ struct Process {
     ended: Option<Ended>,
     /// It ended without its journal saying why, under the suspension
     /// experiment: false while the grace runs, true once it is up.
-    #[serde(default)]
     grace: Option<bool>,
 }
 
@@ -240,7 +238,6 @@ pub struct Create {
     pub new_workspace: bool,
     /// With the workspaces experiment and no new workspace, the workspace
     /// `cwd` is in, as the shell resolved it.
-    #[serde(default)]
     pub workspace: Option<crate::workspaces::Resolved>,
     /// `cwd` as the file system resolves it, kept among the profile's
     /// recent directories once the agent is made; `None` when it does not
@@ -271,7 +268,6 @@ pub struct Resume {
     /// refused as [`Refusal::NotSuspended`]. A person's input to an agent
     /// with no process asks this, so an agent stopped in the meantime is
     /// not started again by something typed to it before the stop showed.
-    #[serde(default)]
     pub if_suspended: bool,
 }
 

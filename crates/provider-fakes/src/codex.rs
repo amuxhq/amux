@@ -548,15 +548,6 @@ impl Engine {
                 self.children_read.insert(thread);
             }
             "thread/read" if self.thread.as_deref() == params["threadId"].as_str() => {
-                // Read with its turns, Codex warns that full-history reads
-                // are deprecated, as it has since 0.160.
-                if params["includeTurns"] == true {
-                    self.notify(
-                        "deprecationNotice",
-                        json!({ "details": null, "summary": FULL_HISTORY_DEPRECATED }),
-                    )
-                    .await;
-                }
                 let thread = self.thread_value();
                 let read_state = json!({
                     "firstUnread": null,
@@ -1886,11 +1877,6 @@ fn token_usage() -> Value {
     });
     json!({ "last": tally, "total": tally, "modelContextWindow": 258400 })
 }
-
-/// What Codex says of a thread read with its turns.
-const FULL_HISTORY_DEPRECATED: &str = "Full-history hydration is deprecated for paginated \
-     threads; omit `includeTurns` or set it to `false`, then page with `thread/turns/list` and \
-     `thread/items/list`.";
 
 fn now_ms() -> i64 {
     std::time::SystemTime::now()

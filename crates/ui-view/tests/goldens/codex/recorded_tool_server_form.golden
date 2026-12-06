@@ -1,48 +1,48 @@
 ## 0 initial
   composer Send activity=None queue=[] underway=[] refused=[]
-## 24 recorded 23: input 0x297c5848d158446dbd3a9f68f2dee642
+## 22 recorded 21: input 0x297c5848d158446dbd3a9f68f2dee642
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
-## 87 recorded 86: fact Rpc method=item/started
+## 85 recorded 84: fact Rpc method=item/started
   composer Send activity=Some(Running { key: "exec-d0bc90d4-d37d-4483-805e-c99964f83982" }) queue=[] underway=[] refused=[]
-## 90 recorded 89: fact Rpc method=mcpServer/elicitation/request
+## 88 recorded 87: fact Rpc method=mcpServer/elicitation/request
   ask 0 -> "exec-d0bc90d4-d37d-4483-805e-c99964f83982" 1/1 Open
     choices AllowOnce*, AllowForSession, AllowAlways { subjects: ["ask_the_operator"], directories: [], mode: "", mode_name: "", scope: User }, Deny, DenyAndStop
     body Tool { server: "spec", tool: "ask_the_operator", arguments: "{\n  \"word\": \"BLUE\"\n}" }
   composer Send activity=None queue=[] underway=[] refused=[]
-## 92 recorded 91: input stdin-9
+## 90 recorded 89: input stdin-8
   ask none
   composer Send activity=Some(Running { key: "exec-d0bc90d4-d37d-4483-805e-c99964f83982" }) queue=[] underway=[] refused=[]
-## 98 recorded 97: fact Rpc method=mcpServer/elicitation/request
+## 96 recorded 95: fact Rpc method=mcpServer/elicitation/request
   ask 1 -> "ask:1" 1/1 Open
     choices Submit*, Decline
     body Form { server: "<REDACTED_IDENTIFIER>", message: "Confirm the word BLUE.", fields: [FormField { name: "confirmed", title: "confirmed", description: "", required: true, kind: Text { min_length: None, max_length: None }, initial: Text("") }] }
   composer Send activity=None queue=[] underway=[] refused=[]
-## 100 recorded 99: input stdin-10
+## 98 recorded 97: input stdin-9
   ask none
   composer Send activity=Some(Running { key: "exec-d0bc90d4-d37d-4483-805e-c99964f83982" }) queue=[] underway=[] refused=[]
-## 105 recorded 104: fact Rpc method=item/completed
+## 103 recorded 102: fact Rpc method=item/completed
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
-## 110 recorded 109: fact Rpc method=item/started
+## 108 recorded 107: fact Rpc method=item/started
   composer Send activity=Some(Running { key: "exec-9425b7ae-82a9-4099-b7aa-d3f6392c670c" }) queue=[] underway=[] refused=[]
-## 113 recorded 112: fact Rpc method=mcpServer/elicitation/request
+## 111 recorded 110: fact Rpc method=mcpServer/elicitation/request
   ask 2 -> "exec-9425b7ae-82a9-4099-b7aa-d3f6392c670c" 1/1 Open
     choices AllowOnce*, AllowForSession, AllowAlways { subjects: ["ask_the_operator"], directories: [], mode: "", mode_name: "", scope: User }, Deny, DenyAndStop
     body Tool { server: "spec", tool: "ask_the_operator", arguments: "{\n  \"word\": \"LINK\"\n}" }
   composer Send activity=None queue=[] underway=[] refused=[]
-## 115 recorded 114: input stdin-11
+## 113 recorded 112: input stdin-10
   ask none
   composer Send activity=Some(Running { key: "exec-9425b7ae-82a9-4099-b7aa-d3f6392c670c" }) queue=[] underway=[] refused=[]
-## 121 recorded 120: fact Rpc method=mcpServer/elicitation/request
+## 119 recorded 118: fact Rpc method=mcpServer/elicitation/request
   ask 3 -> "ask:3" 1/1 Open
     choices OpenLink*, Decline
     body Link { server: "<REDACTED_IDENTIFIER>", message: "Open the page to confirm.", url: "https://example.com/confirm", local_page: false }
   composer Send activity=None queue=[] underway=[] refused=[]
-## 123 recorded 122: input stdin-12
+## 121 recorded 120: input stdin-11
   ask none
   composer Send activity=Some(Running { key: "exec-9425b7ae-82a9-4099-b7aa-d3f6392c670c" }) queue=[] underway=[] refused=[]
-## 128 recorded 127: fact Rpc method=item/completed
+## 126 recorded 125: fact Rpc method=item/completed
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
-## 158 recorded 157: fact Rpc method=turn/completed
+## 156 recorded 155: fact Rpc method=turn/completed
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 prompt:297c5848d158446dbd3a9f68f2dee642 Prompt { text: [Text("Call the ask_the_operator tool from the spec tool server twice, one call at a time: first with word BLUE, then with word LINK. Then reply with what each call returned.")], steered: false }

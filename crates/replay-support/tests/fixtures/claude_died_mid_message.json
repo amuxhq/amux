@@ -155,7 +155,7 @@
       "agent_id": "@10bf842f9680~5",
       "created_at_ms": 1000,
       "incarnation": 1,
-      "kind": 2,
+      "kind": 1,
       "provider_command": "@/@8cd8dd4d0b12~20"
     },
     "version": "2.1.312"

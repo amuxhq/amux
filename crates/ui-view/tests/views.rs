@@ -4014,23 +4014,18 @@ fn known_host(entry: wire::HostEntry) -> FleetMsg {
 #[test]
 fn devices_are_grouped_by_route_and_listed_nearest_first() {
     use wire::trusted::Reach as Trusted;
-    let online = |route: wire::RouteKind, same_network: bool| {
-        Trusted::Online(wire::Online {
-            route: route as i32,
-            same_network,
-        })
-    };
+    let online = |route: wire::RouteKind| Trusted::Online(wire::Online::via(route));
     let mut fleet = FleetState::new();
     for entry in [
         wire::HostEntry::trusted_host("phone", "Phone", Trusted::Here(wire::Here {})),
         wire::HostEntry::trusted_host("zed", "zed", Trusted::Offline(wire::Offline::default())),
         wire::HostEntry::trusted_host("cabin", "cabin", Trusted::Away(wire::Away {})),
-        wire::HostEntry::trusted_host("studio", "Studio", online(wire::RouteKind::Relay, false)),
-        wire::HostEntry::trusted_host("box", "box", online(wire::RouteKind::Ssh, false)),
-        wire::HostEntry::trusted_host("vps", "vps", online(wire::RouteKind::Direct, false)),
-        wire::HostEntry::trusted_host("desk", "desk", online(wire::RouteKind::Direct, true)),
-        wire::HostEntry::trusted_host("attic", "Attic", online(wire::RouteKind::Direct, true)),
-        wire::HostEntry::trusted_host("new", "new", online(wire::RouteKind::Unspecified, false)),
+        wire::HostEntry::trusted_host("studio", "Studio", online(wire::RouteKind::Relay)),
+        wire::HostEntry::trusted_host("box", "box", online(wire::RouteKind::Ssh)),
+        wire::HostEntry::trusted_host("vps", "vps", online(wire::RouteKind::Direct)),
+        wire::HostEntry::trusted_host("desk", "desk", online(wire::RouteKind::Local)),
+        wire::HostEntry::trusted_host("attic", "Attic", online(wire::RouteKind::Local)),
+        wire::HostEntry::trusted_host("new", "new", online(wire::RouteKind::Unspecified)),
         wire::HostEntry::candidate_host("far", "far", vec![]),
         wire::HostEntry::candidate_host("den", "den", vec!["192.168.1.9:4000".into()]),
     ] {
@@ -4097,10 +4092,7 @@ fn a_device_still_being_dialled_lists_with_the_reachable_ones() {
         wire::HostEntry::trusted_host(
             "studio",
             "studio",
-            Trusted::Online(wire::Online {
-                route: wire::RouteKind::Relay as i32,
-                same_network: false,
-            }),
+            Trusted::Online(wire::Online::via(wire::RouteKind::Relay)),
         ),
     ] {
         fleet.update(known_host(entry));

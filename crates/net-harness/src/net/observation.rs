@@ -102,7 +102,7 @@ impl Net {
             && edge_b.via(info_a.host_id).await == LiveRoute::Direct
     }
 
-    /// Whether `near`'s inventory lists `far` online over a direct route,
+    /// Whether `near`'s inventory lists `far` online over a direct route, local or not,
     /// once it has caught up: what a process host's link looks like from
     /// outside it.
     pub(super) async fn sees_direct(&self, near: &str, far: &str) -> bool {
@@ -119,7 +119,11 @@ impl Net {
             return false;
         };
         observe::inventory_hosts(events).iter().any(|host| {
-            host.host_id() == far_id.as_bytes() && host.online() == Some(wire::RouteKind::Direct)
+            host.host_id() == far_id.as_bytes()
+                && matches!(
+                    host.online(),
+                    Some(wire::RouteKind::Direct | wire::RouteKind::Local)
+                )
         })
     }
 

@@ -1,12 +1,12 @@
 ## 0 initial
   composer Send activity=None queue=[] underway=[] refused=[]
-## 23 recorded 22: input 0x9aa109de282c495a8802ee67ecb12f99
+## 19 recorded 18: input 0x9aa109de282c495a8802ee67ecb12f99
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
-## 41 recorded 40: fact Rpc method=item/started
+## 37 recorded 36: fact Rpc method=item/started
   composer Send activity=Some(Thinking) queue=[] underway=[] refused=[]
-## 47 recorded 46: fact Rpc method=item/completed
+## 43 recorded 42: fact Rpc method=item/completed
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
-## 59 recorded 58: fact Rpc method=turn/completed
+## 55 recorded 54: fact Rpc method=turn/completed
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 prompt:9aa109de282c495a8802ee67ecb12f99 Prompt { text: [Text("Think carefully about which is larger, 17 * 23 or 19 * 21, then reply with only the larger product.")], steered: false }

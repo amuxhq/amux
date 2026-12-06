@@ -40,9 +40,9 @@ message AgentCaller {
   // child has heard from, and the child's reports are for it.
   uint32 incarnation = 3;
   // The provider it runs, by its id (`claude`, `codex`, an ACP agent's).
-  string provider = 5;
+  string provider = 4;
   // Its permission as its provider names it, as its row last reported it:
   // what a subagent it starts is held to, and what one of the same
   // provider gets when none is asked for. Absent while not known.
-  optional string permission = 6;
+  optional string permission = 5;
 }

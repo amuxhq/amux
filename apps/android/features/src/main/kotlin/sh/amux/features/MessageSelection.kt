@@ -102,6 +102,7 @@ internal fun MessageSelectionContainer(
                     true
                 }
                 .appendTextContextMenuComponents {
+                    separator()
                     val reply = actions.reply
                     if (reply != null) {
                         item(ReplyKey, replyLabel) {
@@ -117,7 +118,6 @@ internal fun MessageSelectionContainer(
                         actions.copyMessage()
                         close()
                     }
-                    separator()
                 },
             content = content,
         )

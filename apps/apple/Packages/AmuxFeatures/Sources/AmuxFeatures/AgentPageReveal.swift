@@ -44,6 +44,12 @@ struct EdgeSwipe: UIGestureRecognizerRepresentable {
         return recognizer
     }
 
+    /// The edge follows the page: the right one while it is shut, the left
+    /// one once it is open.
+    func updateUIGestureRecognizer(_ recognizer: UIScreenEdgePanGestureRecognizer, context: Context) {
+        recognizer.edges = edge
+    }
+
     func handleUIGestureRecognizerAction(_ recognizer: UIScreenEdgePanGestureRecognizer, context: Context) {
         let inward: CGFloat = edge == .right ? -1 : 1
         let travel = inward * recognizer.translation(in: recognizer.view).x

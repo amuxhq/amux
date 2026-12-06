@@ -38,6 +38,7 @@ import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.customActions
@@ -232,12 +233,19 @@ fun AgentsHome(
 
     val shownCallouts = rememberHomeCallouts(state = state)
     val callouts = shownCallouts.filter { it.id !in state.dismissed }
-    // Statuses put away whose cards are gone are forgotten, so each comes
-    // back if its condition does.
-    val cleared = CalloutKey.cleared(state.dismissed, shownCallouts.mapTo(mutableSetOf()) { it.id })
+    // A status put away is forgotten once its condition ends, card drawn or
+    // not, so it comes back if the condition does.
+    val liveStatuses = buildSet {
+        if (state.signedIn && state.relayTrouble != null) add(CalloutKey.relayTrouble(state.relayTrouble))
+        if (!state.signedIn && state.unreachableHost != null) add(CalloutKey.unreachable(state.unreachableHost))
+    }
     val currentOnAction by rememberUpdatedState(onAction)
-    LaunchedEffect(cleared) {
-        if (cleared.isNotEmpty()) currentOnAction(HomeAction.Forget(cleared))
+    val currentDismissed by rememberUpdatedState(state.dismissed)
+    var heldStatuses by remember { mutableStateOf(liveStatuses) }
+    LaunchedEffect(liveStatuses) {
+        val ended = CalloutKey.ended(currentDismissed, was = heldStatuses, now = liveStatuses)
+        heldStatuses = liveStatuses
+        if (ended.isNotEmpty()) currentOnAction(HomeAction.Forget(ended))
     }
 
     AmuxGround(
@@ -1080,7 +1088,6 @@ private fun WorkingToggle(count: Int, shown: Boolean, onToggle: () -> Unit) {
     } else {
         stringResource(R.string.home_working_show, count)
     }
-    val stateWord = if (shown) "shown" else "hidden"
     Box(
         modifier = Modifier
             .heightIn(min = 48.dp)
@@ -1088,7 +1095,7 @@ private fun WorkingToggle(count: Int, shown: Boolean, onToggle: () -> Unit) {
             .clickable(role = Role.Button, onClick = onToggle)
             .semantics {
                 contentDescription = said
-                stateDescription = stateWord
+                selected = shown
             }
             .testTag(TestTags.HOME_WORKING),
         contentAlignment = Alignment.Center,

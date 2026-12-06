@@ -251,6 +251,7 @@ private fun PlacedRow(
                 groupState = groupState,
                 rail = rail,
                 onToggleGroup = { callbacks.onToggleGroup(row.id) },
+                stepHidden = true,
             )
         }
     } else {
@@ -304,6 +305,7 @@ private fun PlacedRow(
                         open = false,
                         rail = if (placement.kept) RailJoin(continues = true) else rail,
                         onToggleRun = { callbacks.onToggleRun(row.id) },
+                        stepHidden = !placement.kept,
                     )
                     // The run's newest step failed and nothing fixed it: it
                     // stays in view under the line, where it ran.
@@ -1159,13 +1161,21 @@ internal fun GridRow(
     onClick: () -> Unit = {},
     /** An agent this line started is at work: its glyph gives way to the working dot. */
     working: Boolean = false,
+    /** A head whose step is folded out of sight, which carries the step's life. */
+    stepHidden: Boolean = false,
     below: (@Composable () -> Unit)? = null,
 ) {
     val colors = AmuxTheme.colors
     val typography = AmuxTheme.typography
     val metrics = AmuxTheme.metrics
-    // The running step's own line, not a group's or a run's head over it.
-    val live = if (kindTag == "subagent-group" || kindTag == "run") null else LocalLiveStep.current
+    // The running step's own line, not a group's or a run's head over it;
+    // folded out of sight, the head over it, or nothing on screen would say
+    // the agent is at work.
+    val live = if ((kindTag == "subagent-group" || kindTag == "run") && !stepHidden) {
+        null
+    } else {
+        LocalLiveStep.current
+    }
 
     val glyphInk = when {
         unresolvedFailure || failed -> colors.removed

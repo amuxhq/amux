@@ -584,7 +584,8 @@ public final class ChatFeedView: NSScrollView {
             guard let row = chat.row(id) else { return }
             let rowLive: Activity? = (live?.row == id) ? live?.activity : nil
             if cell is MacProseCell || cell is MacPromptCell {
-                cell.reply = chat.takesReplies ? { [weak chat] words in chat?.reply(quoting: words) } : nil
+                cell.reply = { [weak chat] words in chat?.reply(quoting: words) }
+                cell.takesReplies = { [weak chat] in chat?.takesReplies ?? false }
             }
             switch cell {
             case let prose as MacProseCell:

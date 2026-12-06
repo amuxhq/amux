@@ -22,7 +22,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,6 +33,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
@@ -56,6 +59,10 @@ import sh.amux.design.ThumbTarget
 class PageReveal internal constructor(private val scope: CoroutineScope) {
     internal val shown = Animatable(0f)
 
+    /** A finger holds the page, through the grip. */
+    var dragging: Boolean by mutableStateOf(false)
+        private set
+
     /** Whether any of the page shows: the one thing composition reads. */
     val showing: Boolean by derivedStateOf { shown.value > 0f }
 
@@ -71,11 +78,13 @@ class PageReveal internal constructor(private val scope: CoroutineScope) {
     }
 
     internal fun drag(deltaPx: Float, widthPx: Float) {
+        dragging = true
         scope.launch { shown.snapTo((shown.value - deltaPx / widthPx).coerceIn(0f, 1f)) }
     }
 
     /** The finger lifted, moving at [velocityPx] a second (negative inward). */
     internal fun settle(velocityPx: Float) {
+        dragging = false
         val open = when {
             velocityPx < -FlingPx -> true
             velocityPx > FlingPx -> false
@@ -109,6 +118,7 @@ fun BoxScope.AgentPageLayer(reveal: PageReveal, widthPx: Float, page: @Composabl
             .fillMaxSize()
             .graphicsLayer { alpha = reveal.shown.value }
             .background(Color.Black.copy(alpha = 0.18f))
+            .clearAndSetSemantics {}
             .clickable(interactionSource = null, indication = null, onClickLabel = null) { reveal.close() },
     )
     Box(

@@ -172,8 +172,9 @@ public struct AgentsHome: View {
 
     public var body: some View {
         home
-            .onChange(of: clearedStatuses, initial: true) { _, cleared in
-                if !cleared.isEmpty { actions(.forget(cleared)) }
+            .onChange(of: liveStatuses) { was, now in
+                let ended = CalloutKey.ended(dismissed, was: was, now: now)
+                if !ended.isEmpty { actions(.forget(ended)) }
             }
     }
 
@@ -998,10 +999,14 @@ public struct AgentsHome: View {
         return callouts
     }
 
-    /// The statuses put away whose cards are gone: forgotten, so each comes
-    /// back if its condition does.
-    private var clearedStatuses: Set<String> {
-        CalloutKey.cleared(dismissed, showing: Set(shownCallouts.map(\.id)))
+    /// The statuses whose conditions hold now, card drawn or not: one
+    /// waiting out its patience, or hidden while the app is away, still
+    /// stands. A status put away is forgotten once its condition ends.
+    private var liveStatuses: Set<String> {
+        var live: Set<String> = []
+        if signedIn, let trouble = model.relayTrouble { live.insert(CalloutKey.relayTrouble(trouble)) }
+        if case .signIn(let host)? = signInOffer { live.insert(CalloutKey.unreachable(host)) }
+        return live
     }
 
     /// What the line is about: a link that is down, or an account that would

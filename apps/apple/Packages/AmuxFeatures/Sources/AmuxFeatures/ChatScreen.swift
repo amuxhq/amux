@@ -239,9 +239,11 @@ public struct ChatScreen: View {
                 .accessibilityLabel(String(localized: "Go to newest"))
                 .identified("chat.toNewest", label: String(localized: "Go to newest"), value: "shown")
             }
-            if let running = gripRunning, !page.open {
+            // Kept while a finger holds it, even if what it stood for ends
+            // mid-drag, so the page under the finger always settles.
+            if gripRunning != nil || page.dragged != nil, !page.open {
                 PageGrip(
-                    running: running, open: { openPage() }, dragged: { drag(to: $0) },
+                    running: gripRunning ?? false, open: { openPage() }, dragged: { drag(to: $0) },
                     released: { settle(from: $0, velocity: $1) })
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .padding(.bottom, 112)
@@ -341,6 +343,11 @@ public struct ChatScreen: View {
                 .background { Ground() }
                 .offset(x: pageWidth - shown)
             }
+            // Modal as the sheet it replaced was: VoiceOver stays on the
+            // page, and its escape gesture closes it.
+            .accessibilityElement(children: .contain)
+            .accessibilityAddTraits(.isModal)
+            .accessibilityAction(.escape) { closePage() }
         }
     }
 

@@ -71,6 +71,7 @@ internal fun RunHeaderLine(
     open: Boolean,
     rail: RailJoin,
     onToggleRun: () -> Unit,
+    stepHidden: Boolean = false,
 ) {
     // Laid out as every step is, glyph leading and disclosure trailing, so
     // the column of glyphs down a turn stays one column, as on the Mac and
@@ -84,6 +85,7 @@ internal fun RunHeaderLine(
         opens = true,
         open = open,
         onClick = onToggleRun,
+        stepHidden = stepHidden,
         modifier = Modifier.testTag(ChatRowTags.RUN_HEADER),
     )
 }
@@ -95,6 +97,7 @@ internal fun SubagentGroupLine(
     groupState: GroupState?,
     rail: RailJoin,
     onToggleGroup: () -> Unit,
+    stepHidden: Boolean = false,
 ) {
     val standing = groupState?.let(ChatWords::subagentGroupStanding)
     val count = groupState?.agents?.toInt() ?: group.agents.size
@@ -109,6 +112,7 @@ internal fun SubagentGroupLine(
         opens = true,
         open = group.open,
         onClick = onToggleGroup,
+        stepHidden = stepHidden,
         modifier = Modifier.testTag(ChatRowTags.SUBAGENT_GROUP),
     )
 }

@@ -52,6 +52,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -743,6 +744,8 @@ private fun ChatScreenContent(
             .testTag(TestTags.SCREEN_CHAT),
     ) {
         Scaffold(
+            // Modal as the sheet it replaced was: TalkBack stays on the page.
+            modifier = if (page.showing) Modifier.clearAndSetSemantics {} else Modifier,
             containerColor = Color.Transparent,
             contentColor = colors.ink,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -816,9 +819,11 @@ private fun ChatScreenContent(
 
                             // The agent's page's handle, while it holds something live.
                             val gripRunning = gripRunning(state)
-                            if (gripRunning != null && !page.open) {
+                            // Kept while a finger holds it, even if what it
+                            // stood for ends mid-drag, so the page settles.
+                            if ((gripRunning != null || page.dragging) && !page.open) {
                                 PageGrip(
-                                    running = gripRunning,
+                                    running = gripRunning ?: false,
                                     reveal = page,
                                     widthPx = pageWidthPx,
                                     modifier = Modifier

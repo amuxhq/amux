@@ -390,7 +390,10 @@ class IOSFeedCell: UICollectionViewCell {
 /// takes words; and Copy Message, the whole message as it was written.
 @MainActor
 struct IOSMessageActions {
-    let reply: ((String) -> Void)?
+    /// Quotes words into the draft, or nil while the composer takes none:
+    /// asked as the menu opens, since the composer can stop or start taking
+    /// words while the message's cell stands unchanged.
+    let reply: () -> ((String) -> Void)?
     let copyMessage: () -> Void
 }
 
@@ -403,7 +406,10 @@ extension IOSMessageActions {
             return nil
         }.joined(separator: "\n\n")
         return IOSMessageActions(
-            reply: model.takesReplies ? { [weak model] words in model?.reply(quoting: words) } : nil,
+            reply: { [weak model] in
+                guard let model, model.takesReplies else { return nil }
+                return { [weak model] words in model?.reply(quoting: words) }
+            },
             copyMessage: { UIPasteboard.general.string = source })
     }
 }
@@ -481,7 +487,7 @@ final class IOSSelectableTextView: UITextView, UITextViewDelegate {
         guard let actions = (view as? IOSMessageActionsProviding)?.messageActions else { return nil }
         let words = (tkStorage.string as NSString).substring(with: range)
         var own: [UIMenuElement] = []
-        if let reply = actions.reply {
+        if let reply = actions.reply() {
             own.append(UIAction(
                 title: String(localized: "Reply"), image: UIImage(systemName: "arrowshape.turn.up.left")
             ) { _ in reply(words) })
@@ -3197,10 +3203,12 @@ final class IOSGridCell: IOSFeedCell {
         }
 
         // The running step's own line, not a group's or a run's head over
-        // it, pulses and counts up; an agent at work pulses wherever it
-        // stands.
+        // it, pulses and counts up; folded out of sight, the head over it
+        // does, or nothing on screen would say the agent is at work.
         let stillNow = still(environment)
-        if let live, let own = entries.firstIndex(where: { !["subagent-group", "run"].contains($0.spec.kind) }) {
+        if let live, let own = entries.firstIndex(where: { !["subagent-group", "run"].contains($0.spec.kind) })
+            ?? entries.indices.last
+        {
             entries[own].spec.live = live
             entries[own].spec.clock = environment.photographedAt
         }

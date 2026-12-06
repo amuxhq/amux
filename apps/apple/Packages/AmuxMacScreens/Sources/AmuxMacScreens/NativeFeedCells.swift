@@ -62,8 +62,11 @@ enum MacFeedTypography {
 class MacFeedCell: NSView {
     let cellKind: MacFeedCellKind
     /// Quotes a selection in the cell's message into the composer; nil where
-    /// the composer takes no words or the cell is not a message.
+    /// the cell is not a message.
     var reply: ((String) -> Void)?
+    /// Whether the composer takes words, asked as the menu opens: it can
+    /// stop or start taking them while the cell's message stands unchanged.
+    var takesReplies: () -> Bool = { false }
     /// Set by `configure` when content changed so `ChatFeedView.place()` can
     /// lay out subviews directly without bubbling `needsLayout` to the root
     /// SwiftUI `NSHostingView`.
@@ -118,9 +121,6 @@ class MacFeedCell: NSView {
 
 // MARK: - TextKit 1 non-scrolling selectable text view
 
-/// Lightweight TextKit 1 `NSTextView` sized directly via `NSLayoutManager.usedRect`
-/// with zero SwiftUI hosting and link clicking via `NSWorkspace`.
-@MainActor
 /// A menu item's action as a closure, held by the item it runs for.
 private final class MenuClosure: NSObject {
     let action: () -> Void
@@ -128,6 +128,9 @@ private final class MenuClosure: NSObject {
     @objc func run() { action() }
 }
 
+/// Lightweight TextKit 1 `NSTextView` sized directly via `NSLayoutManager.usedRect`
+/// with zero SwiftUI hosting and link clicking via `NSWorkspace`.
+@MainActor
 final class MacSelectableTextView: NSTextView {
     private let tkStorage: NSTextStorage
     private let tkLayout: NSLayoutManager
@@ -178,7 +181,9 @@ final class MacSelectableTextView: NSTextView {
         let range = selectedRange()
         var view: NSView? = superview
         while let current = view, !(current is MacFeedCell) { view = current.superview }
-        guard let menu, range.length > 0, let reply = (view as? MacFeedCell)?.reply else { return menu }
+        guard let menu, range.length > 0, let cell = view as? MacFeedCell, let reply = cell.reply,
+            cell.takesReplies()
+        else { return menu }
         let words = (string as NSString).substring(with: range)
         let item = NSMenuItem(title: String(localized: "Reply"), action: #selector(MenuClosure.run), keyEquivalent: "")
         let closure = MenuClosure { reply(words) }

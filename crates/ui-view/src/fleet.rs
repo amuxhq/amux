@@ -848,9 +848,7 @@ pub fn host_group(
         };
     }
     match reach(fleet, local_host, host) {
-        Reach::Online(RouteKind::Direct) if entry.is_some_and(HostEntry::same_network) => {
-            HostGroup::Local
-        }
+        Reach::Online(RouteKind::Local) => HostGroup::Local,
         Reach::Online(RouteKind::Direct) => HostGroup::Direct,
         Reach::Online(RouteKind::Ssh) => HostGroup::Ssh,
         Reach::Online(RouteKind::Relay) => HostGroup::Relayed,

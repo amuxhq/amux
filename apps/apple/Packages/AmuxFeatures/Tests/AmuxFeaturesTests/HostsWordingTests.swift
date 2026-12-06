@@ -9,7 +9,7 @@ final class HostsWordingTests: XCTestCase {
     private let studio = HostId(UUID(uuidString: "00000000-0000-0000-0000-000000000601")!)
 
     private func host(
-        reach: Reach = .online(.direct), sameNetwork: Bool = false, addrs: [String] = [],
+        reach: Reach = .online(.direct), addrs: [String] = [],
         platform: Platform? = .macos, group: HostGroup? = nil
     ) -> HostView {
         HostView(
@@ -19,7 +19,7 @@ final class HostsWordingTests: XCTestCase {
             trusted: true,
             candidate: false,
             reach: reach,
-            group: group ?? (sameNetwork && reach == .online(.direct) ? .local : standInGroup(reach)),
+            group: group ?? standInGroup(reach),
             link: 0,
             platform: platform,
             version: nil,
@@ -62,7 +62,7 @@ final class HostsWordingTests: XCTestCase {
     /// Local wherever its route is said; one reached directly across
     /// networks still reads Direct.
     func testAPairedMachineOnThisNetworkReadsLocal() {
-        let here = host(sameNetwork: true)
+        let here = host(reach: .online(.local))
         XCTAssertEqual(tab([here]).0.status(here), "macOS · Local")
         XCTAssertEqual(HostPage.reach(here), "Connected · Local")
         let across = host()
@@ -232,6 +232,7 @@ final class HostsWordingTests: XCTestCase {
 private func standInGroup(_ reach: Reach, candidate: Bool = false, nearby: Bool = false) -> HostGroup {
     if candidate { return nearby ? .local : .relayed }
     switch reach {
+    case .online(.local): return .local
     case .online(.direct): return .direct
     case .online(.relay): return .relayed
     case .online(.ssh): return .ssh

@@ -1,44 +1,44 @@
 ## 0 initial
   composer Send activity=None queue=[] underway=[] refused=[]
-## 23 recorded 22: input 0x12f39456441e428aad50828972369aa5
+## 19 recorded 18: input 0x12f39456441e428aad50828972369aa5
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
-## 66 recorded 65: fact Rpc method=item/started
+## 62 recorded 61: fact Rpc method=item/started
   composer Send activity=Some(Running { key: "exec-5ff2f133-cc87-467f-aa15-7c73d982419d" }) queue=[] underway=[] refused=[]
-## 68 recorded 67: fact Rpc method=item/fileChange/requestApproval
+## 64 recorded 63: fact Rpc method=item/fileChange/requestApproval
   ask 0 -> "exec-5ff2f133-cc87-467f-aa15-7c73d982419d" 1/1 Open
     choices AllowOnce*, AllowAlways { subjects: ["<MACHINE_PATH>"], directories: [], mode: "", mode_name: "", scope: Session }, Deny, DenyAndStop
     body Edit { path: "<MACHINE_PATH>", files: 1, added: 1, removed: 0, patch: [FilePatch { file: None, hunks: [PatchHunk { start: None, lines: [PatchLine { number: Some(1), kind: Added, text: "one" }] }] }], line: Some(1), reason: "", created: Some(true) }
   composer Send activity=None queue=[] underway=[] refused=[]
-## 70 recorded 69: input stdin-9
+## 66 recorded 65: input stdin-8
   ask none
   composer Send activity=Some(Running { key: "exec-5ff2f133-cc87-467f-aa15-7c73d982419d" }) queue=[] underway=[] refused=[]
-## 74 recorded 73: fact Rpc method=item/completed
+## 70 recorded 69: fact Rpc method=item/completed
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
-## 81 recorded 80: fact Rpc method=item/started
+## 77 recorded 76: fact Rpc method=item/started
   composer Send activity=Some(Running { key: "exec-7c6ab08f-68df-428a-aeec-65458706ef7c" }) queue=[] underway=[] refused=[]
-## 84 recorded 83: fact Rpc method=item/fileChange/requestApproval
+## 80 recorded 79: fact Rpc method=item/fileChange/requestApproval
   ask 1 -> "exec-7c6ab08f-68df-428a-aeec-65458706ef7c" 1/1 Open
     choices AllowOnce*, AllowAlways { subjects: ["<MACHINE_PATH>"], directories: [], mode: "", mode_name: "", scope: Session }, Deny, DenyAndStop
     body Edit { path: "<MACHINE_PATH>", files: 1, added: 1, removed: 1, patch: [FilePatch { file: None, hunks: [PatchHunk { start: Some(HunkStart { old: 1, new: 1 }), lines: [PatchLine { number: Some(1), kind: Removed, text: "one" }, PatchLine { number: Some(1), kind: Added, text: "two" }] }] }], line: Some(1), reason: "", created: Some(false) }
   composer Send activity=None queue=[] underway=[] refused=[]
-## 86 recorded 85: input stdin-10
+## 82 recorded 81: input stdin-9
   ask none
   composer Send activity=Some(Running { key: "exec-7c6ab08f-68df-428a-aeec-65458706ef7c" }) queue=[] underway=[] refused=[]
-## 90 recorded 89: fact Rpc method=item/completed
+## 86 recorded 85: fact Rpc method=item/completed
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
-## 98 recorded 97: fact Rpc method=item/started
+## 94 recorded 93: fact Rpc method=item/started
   composer Send activity=Some(Running { key: "exec-f4ca4732-ccb1-44aa-b77e-a1eb9c472fc7" }) queue=[] underway=[] refused=[]
-## 100 recorded 99: fact Rpc method=item/fileChange/requestApproval
+## 96 recorded 95: fact Rpc method=item/fileChange/requestApproval
   ask 2 -> "exec-f4ca4732-ccb1-44aa-b77e-a1eb9c472fc7" 1/1 Open
     choices AllowOnce*, AllowAlways { subjects: ["<MACHINE_PATH>"], directories: [], mode: "", mode_name: "", scope: Session }, Deny, DenyAndStop
     body Edit { path: "<MACHINE_PATH>", files: 1, added: 0, removed: 1, patch: [FilePatch { file: None, hunks: [PatchHunk { start: None, lines: [PatchLine { number: Some(1), kind: Removed, text: "old" }] }] }], line: None, reason: "", created: Some(false) }
   composer Send activity=None queue=[] underway=[] refused=[]
-## 102 recorded 101: input stdin-11
+## 98 recorded 97: input stdin-10
   ask none
   composer Send activity=Some(Running { key: "exec-f4ca4732-ccb1-44aa-b77e-a1eb9c472fc7" }) queue=[] underway=[] refused=[]
-## 106 recorded 105: fact Rpc method=item/completed
+## 102 recorded 101: fact Rpc method=item/completed
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
-## 123 recorded 122: fact Rpc method=turn/completed
+## 119 recorded 118: fact Rpc method=turn/completed
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 prompt:12f39456441e428aad50828972369aa5 Prompt { text: [Text("Use apply_patch for every change, one patch per step: first create notes.txt containing the line one; then change that line to two; then delete old.txt. Then reply DONE.")], steered: false }

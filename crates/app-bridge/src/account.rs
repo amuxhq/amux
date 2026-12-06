@@ -81,11 +81,7 @@ async fn reply(request: AccountRequest) -> AccountReply {
             sign_out(&cloud, &token).await;
             Ok(AccountReply::Done)
         }
-        AccountRequest::Access {
-            cloud,
-            token,
-            store,
-        } => access(&Service::new(&cloud, &token), store)
+        AccountRequest::Access { cloud, token } => access(&Service::new(&cloud, &token))
             .await
             .map(AccountReply::Access),
         AccountRequest::RecordPurchase {
@@ -121,8 +117,7 @@ async fn reply(request: AccountRequest) -> AccountReply {
             cloud,
             token,
             typed_address,
-            store,
-        } => delete_account(&Service::new(&cloud, &token), &typed_address, store)
+        } => delete_account(&Service::new(&cloud, &token), &typed_address)
             .await
             .map(AccountReply::Deletion),
     };
@@ -304,10 +299,7 @@ struct GrantNode {
 /// carries, which goes stale between issues, and above all not the presence
 /// of a billing record, since an account can be entitled without having
 /// bought anything.
-async fn access(
-    service: &Service<'_>,
-    store: PurchaseSource,
-) -> Result<AccountAccess, AccountFailure> {
+async fn access(service: &Service<'_>) -> Result<AccountAccess, AccountFailure> {
     let answer: AccessAnswer = service
         .ask(
             Method::POST,
@@ -319,12 +311,12 @@ async fn access(
         .data
         .and_then(|data| data.me)
         .and_then(|me| me.access)
-        .map_or(AccountAccess::NotEntitled, |node| access_of(&node, store)))
+        .map_or(AccountAccess::NotEntitled, |node| access_of(&node)))
 }
 
 /// What the service's answer says the account may do.
-fn access_of(node: &AccessNode, store: PurchaseSource) -> AccountAccess {
-    let grant = node.grant.as_ref().map(|grant| grant_of(grant, store));
+fn access_of(node: &AccessNode) -> AccountAccess {
+    let grant = node.grant.as_ref().map(grant_of);
     // A date that does not read is no date: it never costs the account the
     // access `pro` gives it.
     let until = node.until.as_deref().and_then(millis);
@@ -352,24 +344,20 @@ fn access_of(node: &AccessNode, store: PurchaseSource) -> AccountAccess {
     }
 }
 
-fn grant_of(grant: &GrantNode, store: PurchaseSource) -> AccountGrant {
+fn grant_of(grant: &GrantNode) -> AccountGrant {
     match grant.provider.as_deref() {
         Some(provider) if grant.type_name == "Purchased" => {
-            AccountGrant::Purchased(purchased_in(provider, store))
+            AccountGrant::Purchased(purchased_in(provider))
         }
         _ => AccountGrant::Granted,
     }
 }
 
 /// Where the access read's `provider` says a subscription was bought.
-/// `REVENUE_CAT` is what the service said before it named the store, and
-/// that provider only ever billed through the store of the platform the app
-/// ran on, so it is this app's own store.
-fn purchased_in(provider: &str, store: PurchaseSource) -> PurchaseSource {
+fn purchased_in(provider: &str) -> PurchaseSource {
     match provider {
         "APP_STORE" => PurchaseSource::AppStore,
         "GOOGLE_PLAY" => PurchaseSource::PlayStore,
-        "REVENUE_CAT" => store,
         _ => PurchaseSource::Web,
     }
 }
@@ -419,7 +407,6 @@ fn device_body(device: &PushRegistration) -> Value {
 async fn delete_account(
     service: &Service<'_>,
     typed: &str,
-    store: PurchaseSource,
 ) -> Result<DeletionAnswer, AccountFailure> {
     #[derive(Deserialize)]
     struct Who {
@@ -452,7 +439,7 @@ async fn delete_account(
     // Money is still moving, and the service names who is billing: the
     // person is sent to the one place that can stop it.
     let blocked: Blocked = serde_json::from_str(&body).map_err(|_| AccountFailure::Unreadable)?;
-    Ok(match blocked_by(blocked.provider.as_deref(), store) {
+    Ok(match blocked_by(blocked.provider.as_deref()) {
         Some((source, page)) => DeletionAnswer::Blocked {
             source,
             manage_url: page.to_owned(),
@@ -466,17 +453,11 @@ async fn delete_account(
 
 /// The store whose own page stops the subscription a blocked deletion's
 /// `provider` names, or none for one bought on the web, which only the
-/// billing provider's portal stops. `revenuecat` is what the service said
-/// before it named the store; it only ever billed through the store of the
-/// platform the app ran on.
-fn blocked_by(
-    provider: Option<&str>,
-    store: PurchaseSource,
-) -> Option<(PurchaseSource, &'static str)> {
+/// billing provider's portal stops.
+fn blocked_by(provider: Option<&str>) -> Option<(PurchaseSource, &'static str)> {
     let source = match provider {
         Some("app_store") => PurchaseSource::AppStore,
         Some("google_play") => PurchaseSource::PlayStore,
-        Some("revenuecat") => store,
         _ => PurchaseSource::Web,
     };
     subscriptions_page(source).map(|page| (source, page))
@@ -800,42 +781,25 @@ mod tests {
 
     #[test]
     fn a_blocked_deletion_sends_the_person_where_the_subscription_was_bought() {
-        for store in [PurchaseSource::AppStore, PurchaseSource::PlayStore] {
-            assert_eq!(
-                blocked_by(Some("app_store"), store),
-                Some((PurchaseSource::AppStore, APP_STORE_SUBSCRIPTIONS))
-            );
-            assert_eq!(
-                blocked_by(Some("google_play"), store),
-                Some((PurchaseSource::PlayStore, PLAY_STORE_SUBSCRIPTIONS))
-            );
-            for web in [Some("stripe"), Some("paddle"), Some(""), None] {
-                assert_eq!(blocked_by(web, store), None, "{web:?} goes to the portal");
-            }
-        }
-        // The older provider billed only through the store the app ran on.
         assert_eq!(
-            blocked_by(Some("revenuecat"), PurchaseSource::AppStore),
+            blocked_by(Some("app_store")),
             Some((PurchaseSource::AppStore, APP_STORE_SUBSCRIPTIONS))
         );
         assert_eq!(
-            blocked_by(Some("revenuecat"), PurchaseSource::PlayStore),
+            blocked_by(Some("google_play")),
             Some((PurchaseSource::PlayStore, PLAY_STORE_SUBSCRIPTIONS))
         );
+        for web in [Some("stripe"), Some("paddle"), Some(""), None] {
+            assert_eq!(blocked_by(web), None, "{web:?} goes to the portal");
+        }
     }
 
     #[test]
     fn the_access_read_names_the_store_a_subscription_was_bought_in() {
-        for store in [PurchaseSource::AppStore, PurchaseSource::PlayStore] {
-            assert_eq!(purchased_in("APP_STORE", store), PurchaseSource::AppStore);
-            assert_eq!(
-                purchased_in("GOOGLE_PLAY", store),
-                PurchaseSource::PlayStore
-            );
-            assert_eq!(purchased_in("STRIPE", store), PurchaseSource::Web);
-            assert_eq!(purchased_in("SOMETHING_NEW", store), PurchaseSource::Web);
-            assert_eq!(purchased_in("REVENUE_CAT", store), store);
-        }
+        assert_eq!(purchased_in("APP_STORE"), PurchaseSource::AppStore);
+        assert_eq!(purchased_in("GOOGLE_PLAY"), PurchaseSource::PlayStore);
+        assert_eq!(purchased_in("STRIPE"), PurchaseSource::Web);
+        assert_eq!(purchased_in("SOMETHING_NEW"), PurchaseSource::Web);
     }
 
     #[test]
@@ -846,7 +810,6 @@ mod tests {
                 cloud: stand.base.clone(),
                 token: "session".into(),
                 typed_address: typed.into(),
-                store: PurchaseSource::AppStore,
             });
             assert_eq!(reply, AccountReply::Failed(AccountFailure::NotThisAccount));
         }
@@ -867,7 +830,6 @@ mod tests {
             cloud: stand.base.clone(),
             token: "session".into(),
             typed_address: "grace@example.com".into(),
-            store: PurchaseSource::AppStore,
         });
         assert_eq!(reply, AccountReply::Failed(AccountFailure::NotThisAccount));
         assert_eq!(stand.routes(), ["GET /api/me"], "nothing is deleted");
@@ -888,7 +850,6 @@ mod tests {
             cloud: stand.base.clone(),
             token: "session".into(),
             typed_address: "  ada@example.COM ".into(),
-            store: PurchaseSource::AppStore,
         });
         assert_eq!(reply, AccountReply::Deletion(DeletionAnswer::Deleted));
         assert_eq!(stand.routes(), ["GET /api/me", "DELETE /api/account"]);
@@ -902,28 +863,14 @@ mod tests {
 
     #[test]
     fn a_deletion_blocked_by_a_store_subscription_sends_you_to_that_stores_page() {
-        for (provider, store, source, page) in [
+        for (provider, source, page) in [
             (
                 "app_store",
-                PurchaseSource::PlayStore,
                 PurchaseSource::AppStore,
                 APP_STORE_SUBSCRIPTIONS,
             ),
             (
                 "google_play",
-                PurchaseSource::AppStore,
-                PurchaseSource::PlayStore,
-                PLAY_STORE_SUBSCRIPTIONS,
-            ),
-            (
-                "revenuecat",
-                PurchaseSource::AppStore,
-                PurchaseSource::AppStore,
-                APP_STORE_SUBSCRIPTIONS,
-            ),
-            (
-                "revenuecat",
-                PurchaseSource::PlayStore,
                 PurchaseSource::PlayStore,
                 PLAY_STORE_SUBSCRIPTIONS,
             ),
@@ -941,7 +888,6 @@ mod tests {
                 cloud: stand.base.clone(),
                 token: "session".into(),
                 typed_address: "ada@example.com".into(),
-                store,
             });
             assert_eq!(
                 reply,
@@ -949,7 +895,7 @@ mod tests {
                     source,
                     manage_url: page.into()
                 }),
-                "{provider} from {store:?}"
+                "{provider}"
             );
             assert_eq!(stand.routes(), ["GET /api/me", "DELETE /api/account"]);
         }
@@ -974,7 +920,6 @@ mod tests {
             cloud: stand.base.clone(),
             token: "session".into(),
             typed_address: "ada@example.com".into(),
-            store: PurchaseSource::AppStore,
         });
         assert_eq!(
             reply,
@@ -1005,7 +950,6 @@ mod tests {
                 cloud: stand.base.clone(),
                 token: "session".into(),
                 typed_address: "ada@example.com".into(),
-                store: PurchaseSource::PlayStore,
             });
             assert_eq!(
                 reply,
@@ -1198,12 +1142,11 @@ mod tests {
         assert_eq!(reply, AccountReply::Done);
     }
 
-    fn read_access(answer_body: &str, store: PurchaseSource) -> (AccountReply, Vec<Seen>) {
+    fn read_access(answer_body: &str) -> (AccountReply, Vec<Seen>) {
         let stand = Stand::new(&[("POST /api/graphql", 200, answer_body)]);
         let reply = answer(AccountRequest::Access {
             cloud: stand.base.clone(),
             token: "session".into(),
-            store,
         });
         (reply, stand.seen())
     }
@@ -1218,7 +1161,6 @@ mod tests {
             r#"{"data":{"me":{"access":{"pro":true,"until":"2026-11-30T00:00:00Z",
                 "grant":{"__typename":"Purchased","provider":"APP_STORE","willRenew":true,
                 "entitledUntil":"2026-11-30T00:00:00.250Z"}}}}}"#,
-            PurchaseSource::AppStore,
         );
         assert_eq!(
             reply,
@@ -1303,25 +1245,12 @@ mod tests {
         ];
         for (access, expected) in cases {
             let body = format!(r#"{{"data":{{"me":{{"access":{access}}}}}}}"#);
-            let (reply, _) = read_access(&body, PurchaseSource::AppStore);
+            let (reply, _) = read_access(&body);
             assert_eq!(reply, AccountReply::Access(expected), "{access}");
         }
-        // The older provider reads as this app's own store.
-        let legacy = r#"{"data":{"me":{"access":{"pro":true,"grant":{"__typename":"Purchased",
-            "provider":"REVENUE_CAT"}}}}}"#;
-        for store in [PurchaseSource::AppStore, PurchaseSource::PlayStore] {
-            let (reply, _) = read_access(legacy, store);
-            assert_eq!(
-                reply,
-                AccountReply::Access(AccountAccess::Active {
-                    grant: AccountGrant::Purchased(store),
-                    renews_at_ms: None,
-                })
-            );
-        }
-        let (reply, _) = read_access(r#"{"data":{"me":null}}"#, PurchaseSource::AppStore);
+        let (reply, _) = read_access(r#"{"data":{"me":null}}"#);
         assert_eq!(reply, AccountReply::Access(AccountAccess::NotEntitled));
-        let (reply, _) = read_access(r#"{"data":{"me":{"access":{}}}}"#, PurchaseSource::AppStore);
+        let (reply, _) = read_access(r#"{"data":{"me":{"access":{}}}}"#);
         assert_eq!(reply, AccountReply::Failed(AccountFailure::Unreadable));
     }
 
@@ -1425,7 +1354,6 @@ mod tests {
         let reply = answer(AccountRequest::Access {
             cloud: nowhere(),
             token: "session".into(),
-            store: PurchaseSource::AppStore,
         });
         assert!(
             matches!(reply, AccountReply::Failed(AccountFailure::Network { .. })),

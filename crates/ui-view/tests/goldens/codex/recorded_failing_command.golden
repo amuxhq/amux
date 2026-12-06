@@ -1,12 +1,12 @@
 ## 0 initial
   composer Send activity=None queue=[] underway=[] refused=[]
-## 22 recorded 21: input 0xcaf6a4e0d0844c94a1ebf545c07549d5
+## 19 recorded 18: input 0xcaf6a4e0d0844c94a1ebf545c07549d5
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
-## 60 recorded 59: fact Rpc method=item/started
+## 57 recorded 56: fact Rpc method=item/started
   composer Send activity=Some(Running { key: "exec-e0f1d947-875e-4a55-998a-f05283aa7a94" }) queue=[] underway=[] refused=[]
-## 61 recorded 60: fact Rpc method=item/completed
+## 58 recorded 57: fact Rpc method=item/completed
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
-## 104 recorded 103: fact Rpc method=turn/completed
+## 101 recorded 100: fact Rpc method=turn/completed
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 prompt:caf6a4e0d0844c94a1ebf545c07549d5 Prompt { text: [Text("Run exactly this shell command once: ls does-not-exist. Then tell me whether it failed.")], steered: false }

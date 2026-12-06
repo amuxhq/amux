@@ -100,15 +100,7 @@ fn standing(standing: Option<&host_entry::Standing>) -> String {
         Some(Standing::Trusted(trusted)) => {
             let reach = match &trusted.reach {
                 Some(Reach::Here(_)) => "here".to_owned(),
-                Some(Reach::Online(online)) => format!(
-                    "online {:?}{}",
-                    online.route(),
-                    if online.same_network {
-                        " same_network"
-                    } else {
-                        ""
-                    }
-                ),
+                Some(Reach::Online(online)) => format!("online {:?}", online.route()),
                 Some(Reach::Away(_)) => "away".to_owned(),
                 Some(Reach::Offline(offline)) => format!(
                     "offline dial_error={} revoked={}",

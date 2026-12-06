@@ -1,40 +1,40 @@
 ## 0 initial
   composer Send activity=None queue=[] underway=[] refused=[]
-## 23 recorded 22: input 0xebf50cf21cee419fa9c7cabd536c4edf
+## 20 recorded 19: input 0xebf50cf21cee419fa9c7cabd536c4edf
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
-## 64 recorded 63: fact Rpc method=item/started
+## 61 recorded 60: fact Rpc method=item/started
   composer Send activity=Some(Running { key: "exec-7fb66c6f-14f5-46d0-9e65-c360481cab62" }) queue=[] underway=[] refused=[]
-## 65 recorded 64: fact Rpc method=item/completed
+## 62 recorded 61: fact Rpc method=item/completed
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
-## 103 recorded 102: fact Rpc method=turn/completed
+## 100 recorded 99: fact Rpc method=turn/completed
   ask plan:01a191cf-aa00-7c50-9dee-eb6cc43f6f66-plan -> "01a191cf-aa00-7c50-9dee-eb6cc43f6f66-plan" 1/1 Open
     choices ApprovePlan { mode: "", mode_name: "" }*, SendBack+note
     body Plan { title: None, body: "Replace README.md’s only line, `CURRENT`, with `UPDATED`, preserving the trailing newline.\n" }
   composer Send activity=None queue=[] underway=[] refused=[]
-## 105 recorded 104: input 0x08d2481069b34dad9a08d62e8a5c13f5
+## 102 recorded 101: input 0x08d2481069b34dad9a08d62e8a5c13f5
   ask none
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
-## 137 recorded 136: fact Rpc method=item/started
+## 134 recorded 133: fact Rpc method=item/started
   composer Send activity=Some(Running { key: "exec-43a49cf8-6cd9-413d-856f-c045b72af8db" }) queue=[] underway=[] refused=[]
-## 138 recorded 137: fact Rpc method=item/commandExecution/requestApproval
+## 135 recorded 134: fact Rpc method=item/commandExecution/requestApproval
   ask 0 -> "exec-43a49cf8-6cd9-413d-856f-c045b72af8db" 1/1 Open
     choices AllowOnce*, AllowSimilar { prefix: ["printf 'UPDATED\\n' > README.md"] }, Deny, DenyAndStop
     body Command { command: "printf 'UPDATED\\n' > README.md", cwd: "<MACHINE_PATH>", reason: "Allow updating README.md from CURRENT to UPDATED as approved?", description: "" }
   composer Send activity=None queue=[] underway=[] refused=[]
-## 140 recorded 139: input stdin-10
+## 137 recorded 136: input stdin-9
   ask none
   composer Send activity=Some(Running { key: "exec-43a49cf8-6cd9-413d-856f-c045b72af8db" }) queue=[] underway=[] refused=[]
-## 144 recorded 143: fact Rpc method=item/completed
+## 141 recorded 140: fact Rpc method=item/completed
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
-## 146 recorded 145: fact Rpc method=item/started
+## 143 recorded 142: fact Rpc method=item/started
   composer Send activity=Some(Running { key: "exec-dea75c96-4bec-4375-8a9b-81794c0e9e5d" }) queue=[] underway=[] refused=[]
-## 180 recorded 179: fact Rpc method=item/completed
+## 177 recorded 176: fact Rpc method=item/completed
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
-## 185 recorded 184: fact Rpc method=item/started
+## 182 recorded 181: fact Rpc method=item/started
   composer Send activity=Some(Running { key: "exec-d564e0a3-885e-40f6-b3bf-2d18c1965ffa" }) queue=[] underway=[] refused=[]
-## 187 recorded 186: fact Rpc method=item/completed
+## 184 recorded 183: fact Rpc method=item/completed
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
-## 220 recorded 219: fact Rpc method=turn/completed
+## 217 recorded 216: fact Rpc method=turn/completed
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 prompt:ebf50cf21cee419fa9c7cabd536c4edf Prompt { text: [Text("Plan changing README.md's only line from CURRENT to UPDATED. It is a one-step plan: do not ask me anything, and put the plan to me for approval.")], steered: false }

@@ -216,19 +216,6 @@ impl Msg {
         use client_session_msg::Of;
         Ok(match msg.of.ok_or("a message of no kind")? {
             Of::Event(event) => Msg::Event(event),
-            // A dump written by a build that paged by items carries its
-            // pages this way; merged as entries of items, they merge alike.
-            Of::Page(page) => Msg::Entries {
-                entries: page
-                    .items
-                    .into_iter()
-                    .map(|item| wire::Entry {
-                        of: Some(wire::entry::Of::Item(item)),
-                    })
-                    .collect(),
-                exhausted: page.exhausted,
-                epoch: page.epoch,
-            },
             Of::Entries(page) => Msg::Entries {
                 entries: page.entries,
                 exhausted: page.exhausted,

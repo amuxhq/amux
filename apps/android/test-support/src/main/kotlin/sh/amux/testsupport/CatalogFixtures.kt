@@ -1438,12 +1438,12 @@ fun standInGroup(
     reach: Reach,
     candidate: Boolean = false,
     nearby: Boolean = false,
-    sameNetwork: Boolean = false,
 ): HostGroup = when {
     candidate -> if (nearby) HostGroup.LOCAL else HostGroup.RELAYED
     else -> when (reach) {
         is Reach.Online -> when (reach.v1) {
-            RouteKind.DIRECT -> if (sameNetwork) HostGroup.LOCAL else HostGroup.DIRECT
+            RouteKind.LOCAL -> HostGroup.LOCAL
+            RouteKind.DIRECT -> HostGroup.DIRECT
             RouteKind.RELAY -> HostGroup.RELAYED
             RouteKind.SSH -> HostGroup.SSH
             RouteKind.UNSPECIFIED -> HostGroup.ONLINE

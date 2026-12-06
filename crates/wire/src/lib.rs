@@ -261,9 +261,9 @@ impl Step {
 }
 
 /// The request header a client of a profile socket names itself in, for
-/// the usage counts only: `terminal`, `mac`, `phone` or `browser`. It is
-/// optional: a client that sends none, or a word amux doesn't know, is
-/// counted as `other`.
+/// the usage counts only: `terminal`, `mac`, `ios`, `android` or `browser`.
+/// It is optional: a client that sends none, or a word amux doesn't know,
+/// is counted as `other`.
 pub const SURFACE_HEADER: &str = "amux-surface";
 
 /// The request header a node writes beside a call it carries to another
@@ -521,11 +521,10 @@ impl Profile {
 }
 
 impl Online {
-    /// Online by `route`, not known to be on the same network.
+    /// Online by `route`.
     pub fn via(route: RouteKind) -> Self {
         Self {
             route: route as i32,
-            same_network: false,
         }
     }
 }
@@ -620,15 +619,6 @@ impl HostEntry {
         matches!(
             self.reach(),
             Some(trusted::Reach::Here(_) | trusted::Reach::Online(_))
-        )
-    }
-
-    /// A trusted host online over a direct path on a network both machines
-    /// are on, which a client calls Local.
-    pub fn same_network(&self) -> bool {
-        matches!(
-            self.reach(),
-            Some(trusted::Reach::Online(online)) if online.same_network
         )
     }
 

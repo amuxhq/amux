@@ -68,16 +68,16 @@ message Settings {
   // On power the machine stays awake while amux runs; on battery only while
   // an agent works.
   bool keep_awake = 3;
-  bool telemetry = 6;
-  bool auto_reports = 7;
+  bool telemetry = 4;
+  bool auto_reports = 5;
   // Every experiment this build implements, in the order a settings screen
   // lists them; empty from a build that implements none.
-  repeated Experiment experiments = 8;
+  repeated Experiment experiments = 6;
   // The folders the config pins, as absolute paths in its order, whether or
   // not each is there now: what a settings screen lists, and unpins with
   // PinFolder, the one way to change them. The host's entry offers only
   // those that exist, as places to start an agent.
-  repeated string repositories = 9;
+  repeated string repositories = 7;
 }
 
 // A feature whose shape is still moving, shipped outside amux.v1's
@@ -108,12 +108,12 @@ message UpdateSettingsRequest {
   optional string host_name = 1;
   optional bool start_at_login = 2;
   optional bool keep_awake = 3;
-  optional bool telemetry = 6;
-  optional bool auto_reports = 7;
+  optional bool telemetry = 4;
+  optional bool auto_reports = 5;
   // The whole new list of experiments switched on; absent leaves it as it
   // is. The daemon restarts itself to apply it, as `applying` shows until
   // it has.
-  optional ExperimentList experiments = 8;
+  optional ExperimentList experiments = 6;
 }
 
 message UpdateSettingsResponse {

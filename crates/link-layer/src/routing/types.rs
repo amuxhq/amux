@@ -111,7 +111,7 @@ impl LiveRoute {
     /// The live route the kind the profile's core reads names.
     pub fn from_wire(kind: wire::RouteKind) -> Self {
         match kind {
-            wire::RouteKind::Direct => Self::Direct,
+            wire::RouteKind::Direct | wire::RouteKind::Local => Self::Direct,
             wire::RouteKind::Relay => Self::Relay,
             wire::RouteKind::Ssh => Self::Ssh,
             wire::RouteKind::Unspecified => Self::Offline,

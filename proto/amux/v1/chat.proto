@@ -62,31 +62,31 @@ message ClaudeToolCall {
   string name = 1;
   ToolState state = 2;
   string outcome_text = 3;
-  ToolClass class = 5;
+  ToolClass class = 4;
   // A permission decision is meta on the tool call's own row.
-  ToolDecision decision = 6;
+  ToolDecision decision = 5;
   // Started in the background: a shell or task that outlives the call.
-  bool background = 7;
+  bool background = 6;
   // The tool server, for a tool-server call.
-  string server = 10;
+  string server = 7;
   // When the call finished, the provider's timestamp where it has one.
-  optional int64 ended_at_ms = 12;
+  optional int64 ended_at_ms = 8;
   // A file write that finished: whether it made the file (else it
   // replaced one). Claude says which only once the write is done.
-  optional bool created = 13;
+  optional bool created = 9;
   // A file edit that finished: the line its first change landed on.
-  optional uint32 line = 14;
+  optional uint32 line = 10;
   // When the call began running, after any approval. Its duration is
   // ended_at_ms minus this, else minus the item's at_ms.
-  optional int64 started_at_ms = 15;
-  ClaudeToolInput input = 16;
+  optional int64 started_at_ms = 11;
+  ClaudeToolInput input = 12;
   // A file edit or write that finished: the hunks Claude says it changed.
-  repeated PatchHunk patch = 17;
+  repeated PatchHunk patch = 13;
   // The agent this call started or continues, whose chat the call's row
   // opens: a provider subagent on Claude's Agent call and on a later
   // SendMessage call to the same subagent, or the child amux's own spawn
   // made. Empty on any other call.
-  bytes child_agent_id = 18;
+  bytes child_agent_id = 14;
 }
 
 // What a Claude call was asked to do, read once by the interpreter from the
@@ -189,8 +189,8 @@ message ToolDecision {
   // the call alone, and when the provider did not say which choice was
   // made.
   oneof granted {
-    ClaudeGrant claude = 4;
-    CodexGrant codex = 5;
+    ClaudeGrant claude = 3;
+    CodexGrant codex = 4;
   }
 }
 
@@ -273,11 +273,11 @@ message AgentMessage {
   Sender from = 2;
   // Set on a message this agent sent with amux's send tool: the recipient as
   // the model named it. Empty on a message this agent received.
-  string to = 4;
+  string to = 3;
   // How a sent message's send went; unspecified on a received message.
-  SendState send_state = 5;
+  SendState send_state = 4;
   // For SEND_STATE_REJECTED: why, as the send reported it.
-  string rejection = 6;
+  string rejection = 5;
 }
 
 // What a received agent message was, from its envelope's body: a message,
@@ -398,7 +398,7 @@ message OfferedPermission {
   // Acts without asking; clients warn.
   bool never_asks = 4;
   // Empty: every model. Otherwise only these.
-  repeated string models = 6;
+  repeated string models = 5;
 }
 
 message OfferedMode {
@@ -467,7 +467,7 @@ message ClaudeAsk {
     FormAsk form = 6;
     LinkAsk link = 7;
   }
-  int64 opened_at_ms = 9;
+  int64 opened_at_ms = 8;
 }
 
 message ClaudePermissionAsk {
@@ -571,7 +571,7 @@ message AskItem {
     AccessGrant access = 4;
   }
   // Absent while the ask is open.
-  AskClosed closed = 6;
+  AskClosed closed = 5;
 }
 
 message AskClosed {

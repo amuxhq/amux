@@ -35,11 +35,11 @@ message AgentRef {
 // the recipient's items.
 message Envelope {
   bytes id = 1;
-  Sender from = 3;
-  AgentRef to = 4;
+  Sender from = 2;
+  AgentRef to = 3;
   oneof body {
-    MessageBody message = 5;
-    ChildReport report = 6;
+    MessageBody message = 4;
+    ChildReport report = 5;
   }
 }
 
@@ -354,7 +354,7 @@ message AgentSettings {
   // first), apart from how much it may do. While an agent plans, its
   // permission is the one it goes back to when it stops. An agent
   // starting a subagent names none: a subagent never starts in plan.
-  optional string mode = 5;
+  optional string mode = 4;
 }
 
 // What an agent can do that differs between agents and kinds, as data: a
@@ -374,22 +374,22 @@ message AgentCapabilities {
   // conversation yet is true, since a later process starts its first. One
   // with a conversation whose program cannot reopen it, or has not said it
   // can, is false: it never suspends, and its exit is final.
-  bool resumable = 4;
+  bool resumable = 2;
   // A queued prompt can be sent into the running turn (SendQueuedNow).
-  bool sends_now = 5;
+  bool sends_now = 3;
   // A prompt may carry images that the provider sees as images.
-  bool images = 6;
+  bool images = 4;
   // A slash command the agent does not list goes to it as typed; false: a
   // client refuses it before sending.
-  bool passes_unknown_commands = 8;
+  bool passes_unknown_commands = 5;
   // A subagent can start from a copy of this agent's conversation
   // (CreateAgentRequest.fork): its program copies a conversation into a
   // new one of its own.
-  bool forks = 9;
+  bool forks = 6;
   // Choosing a permission ends planning, since the agent holds plan and
   // its permission in one setting (Claude, Antigravity): a client offering
   // plan beside the permissions shows a chosen permission leaving it.
-  bool permission_ends_plan = 14;
+  bool permission_ends_plan = 7;
 }
 
 // Session strip: sign-in state; a problem shows as a notice above the
@@ -541,11 +541,11 @@ message DiedNotice {
 // The kind is the interpreter.
 enum Kind {
   KIND_UNSPECIFIED = 0;
-  KIND_CLAUDE = 2;
-  KIND_CODEX = 3;
+  KIND_CLAUDE = 1;
+  KIND_CODEX = 2;
   // An agent program that speaks the Agent Client Protocol; which one is
   // the agent's provider id.
-  KIND_ACP = 4;
+  KIND_ACP = 3;
 }
 
 // Why an agent's incarnation ended. UNSPECIFIED while it runs, and for a

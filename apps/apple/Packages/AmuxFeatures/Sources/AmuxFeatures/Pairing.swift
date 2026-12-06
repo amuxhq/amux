@@ -526,6 +526,7 @@ public struct PairConfirmation: View {
 
     static func route(_ via: RouteKind) -> String? {
         switch via {
+        case .local: String(localized: "Local")
         case .direct: String(localized: "Direct")
         case .relay: String(localized: "Relayed")
         case .ssh: String(localized: "Over SSH")

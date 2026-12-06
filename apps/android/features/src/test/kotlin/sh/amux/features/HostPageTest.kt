@@ -41,7 +41,6 @@ class HostPageTest {
             FixtureProviders.codex(false),
         ),
         lastDialError: String? = null,
-        sameNetwork: Boolean = false,
     ): HostView = HostView(
         hostId = ByteKey(ByteArray(16) { 7 }),
         link = 0uL,
@@ -50,7 +49,7 @@ class HostPageTest {
         trusted = true,
         candidate = false,
         reach = reach,
-        group = standInGroup(reach, sameNetwork = sameNetwork),
+        group = standInGroup(reach),
         addrs = addrs,
         relayOnly = false,
         pairingOpen = false,
@@ -203,7 +202,7 @@ class HostPageTest {
     fun pairedDeviceOnThisNetworkReadsConnectedLocal() {
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
-                HostPage(state = HostPageState(host = host(sameNetwork = true)), onAction = {})
+                HostPage(state = HostPageState(host = host(reach = Reach.Online(RouteKind.LOCAL))), onAction = {})
             }
         }
 

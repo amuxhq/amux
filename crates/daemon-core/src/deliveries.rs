@@ -165,7 +165,6 @@ struct InLane {
     message: Message,
     stage: Stage,
     /// A committed step of the recipient's said it accepted the message.
-    #[serde(default)]
     accepted: bool,
 }
 

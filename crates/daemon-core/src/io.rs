@@ -51,9 +51,7 @@ pub enum Input {
         peer: HostId,
         kind: CarrierKind,
         /// A direct carrier on a network both hosts are on, which clients
-        /// call Local; false for any other path, and in records written
-        /// before the core heard it.
-        #[serde(default)]
+        /// call Local; false for any other path.
         lan: bool,
         resumed: Option<PublicKey>,
     },
@@ -270,7 +268,6 @@ pub enum Input {
         link: LinkId,
         kind: CarrierKind,
         /// The new path is on a network both hosts are on, as `LinkUp` says.
-        #[serde(default)]
         lan: bool,
     },
     /// The device's network changed: a relay attempt waiting out its

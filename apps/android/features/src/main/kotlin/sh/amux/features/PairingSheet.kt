@@ -278,6 +278,7 @@ internal fun confirmingRoute(pending: PendingPair, machine: HostView?): PairingR
         } else {
             PairingRoute.Direct
         }
+    RouteKind.LOCAL -> PairingRoute.Local
     RouteKind.RELAY -> PairingRoute.Relayed
     RouteKind.SSH -> PairingRoute.Ssh
     RouteKind.UNSPECIFIED -> null

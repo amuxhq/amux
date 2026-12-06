@@ -1,6 +1,6 @@
 //! What amux takes as a host's name.
 //!
-//! A host's name is shown wherever hosts are listed: in `amux hosts`, the
+//! A host's name is shown wherever hosts are listed: in `amux devices`, the
 //! terminal app and the phone. Names arrive from configuration, the
 //! system, pairing, local discovery and every link's handshake, and a
 //! terminal acts on control sequences in what it prints. So a name is any

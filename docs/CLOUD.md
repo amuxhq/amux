@@ -139,9 +139,8 @@ choice between two shapes rather than a subscription that might be missing.
 
 Only the purchase's own fields are asked for. `provider` is the one thing a
 screen shows about the source (`APP_STORE` is the App Store, `GOOGLE_PLAY`
-is Google Play, anything else, `STRIPE` among them, is the web; the older
-`REVENUE_CAT` means the store of the platform the app runs on, the only one
-it ever billed through), `entitledUntil` is when the paid period runs out, and
+is Google Play, anything else, `STRIPE` among them, is the web),
+`entitledUntil` is when the paid period runs out, and
 `willRenew` is whether it will be charged again. The one date the app derives
 is the renewal date it warns about before deleting an account: a subscription
 with `willRenew` false renews on no date, because the person has paid for the
@@ -299,8 +298,7 @@ and names the provider billing it, and both apps send the person to where it
 was bought, whichever phone they are deleting from: `app_store` to the App
 Store's subscriptions page, `google_play` to Google Play's, and anything else,
 `stripe` among them, to a one-time link from `/api/billing/stripe/portal`,
-falling back to the account page on amux.sh when no link comes back. The older
-`revenuecat` means the store of the platform the app runs on.
+falling back to the account page on amux.sh when no link comes back.
 
 ## Uploading a report
 

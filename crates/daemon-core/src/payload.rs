@@ -109,7 +109,6 @@ pub enum ClientRequest {
     /// changes of a workspace the delete removes.
     DeleteAgent {
         agent: AgentId,
-        #[serde(default)]
         discard: bool,
     },
     /// Renames the agent; answered with its row.

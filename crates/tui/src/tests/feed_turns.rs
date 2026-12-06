@@ -179,25 +179,6 @@ fn a_described_command_reads_as_its_description_over_the_command() {
     assert!(screen.contains("$ timeout 900 just premerge"), "{screen}");
 }
 
-/// A layout file written when a chat could show or hide its tool steps
-/// still loads, its choice ignored, and saving it again drops the field.
-#[test]
-fn an_old_layout_files_tool_steps_are_ignored() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("layout.json");
-    std::fs::write(
-        &path,
-        r#"{"overview": true, "chats": {"01": {"folds": ["usage"], "tools": "hide", "changed_ms": 5}}}"#,
-    )
-    .unwrap();
-    let mut layout = crate::app::Layout::load(Some(&path));
-    assert!(layout.overview);
-    assert_eq!(layout.chats["01"].folds, ["usage"]);
-    layout.save(Some(&path));
-    let saved = std::fs::read_to_string(&path).unwrap();
-    assert!(!saved.contains("tools"), "{saved}");
-}
-
 /// The layout keeps only the most recently changed chats: an agent deleted
 /// elsewhere is never named to this client, so age bounds the file.
 #[test]

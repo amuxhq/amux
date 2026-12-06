@@ -569,20 +569,20 @@ impl ::prost::Name for AgentRef {
 pub struct Envelope {
     #[prost(bytes = "vec", tag = "1")]
     pub id: ::prost::alloc::vec::Vec<u8>,
-    #[prost(message, optional, tag = "3")]
+    #[prost(message, optional, tag = "2")]
     pub from: ::core::option::Option<Sender>,
-    #[prost(message, optional, tag = "4")]
+    #[prost(message, optional, tag = "3")]
     pub to: ::core::option::Option<AgentRef>,
-    #[prost(oneof = "envelope::Body", tags = "5, 6")]
+    #[prost(oneof = "envelope::Body", tags = "4, 5")]
     pub body: ::core::option::Option<envelope::Body>,
 }
 /// Nested message and enum types in `Envelope`.
 pub mod envelope {
     #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Body {
-        #[prost(message, tag = "5")]
+        #[prost(message, tag = "4")]
         Message(super::MessageBody),
-        #[prost(message, tag = "6")]
+        #[prost(message, tag = "5")]
         Report(super::ChildReport),
     }
 }
@@ -1152,7 +1152,7 @@ pub struct AgentSettings {
     /// first), apart from how much it may do. While an agent plans, its
     /// permission is the one it goes back to when it stops. An agent
     /// starting a subagent names none: a subagent never starts in plan.
-    #[prost(string, optional, tag = "5")]
+    #[prost(string, optional, tag = "4")]
     pub mode: ::core::option::Option<::prost::alloc::string::String>,
 }
 impl ::prost::Name for AgentSettings {
@@ -1184,27 +1184,27 @@ pub struct AgentCapabilities {
     /// conversation yet is true, since a later process starts its first. One
     /// with a conversation whose program cannot reopen it, or has not said it
     /// can, is false: it never suspends, and its exit is final.
-    #[prost(bool, tag = "4")]
+    #[prost(bool, tag = "2")]
     pub resumable: bool,
     /// A queued prompt can be sent into the running turn (SendQueuedNow).
-    #[prost(bool, tag = "5")]
+    #[prost(bool, tag = "3")]
     pub sends_now: bool,
     /// A prompt may carry images that the provider sees as images.
-    #[prost(bool, tag = "6")]
+    #[prost(bool, tag = "4")]
     pub images: bool,
     /// A slash command the agent does not list goes to it as typed; false: a
     /// client refuses it before sending.
-    #[prost(bool, tag = "8")]
+    #[prost(bool, tag = "5")]
     pub passes_unknown_commands: bool,
     /// A subagent can start from a copy of this agent's conversation
     /// (CreateAgentRequest.fork): its program copies a conversation into a
     /// new one of its own.
-    #[prost(bool, tag = "9")]
+    #[prost(bool, tag = "6")]
     pub forks: bool,
     /// Choosing a permission ends planning, since the agent holds plan and
     /// its permission in one setting (Claude, Antigravity): a client offering
     /// plan beside the permissions shows a chosen permission leaving it.
-    #[prost(bool, tag = "14")]
+    #[prost(bool, tag = "7")]
     pub permission_ends_plan: bool,
 }
 impl ::prost::Name for AgentCapabilities {
@@ -2090,11 +2090,11 @@ impl BackgroundKind {
 #[repr(i32)]
 pub enum Kind {
     Unspecified = 0,
-    Claude = 2,
-    Codex = 3,
+    Claude = 1,
+    Codex = 2,
     /// An agent program that speaks the Agent Client Protocol; which one is
     /// the agent's provider id.
-    Acp = 4,
+    Acp = 3,
 }
 impl Kind {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -2420,41 +2420,41 @@ pub struct ClaudeToolCall {
     pub state: i32,
     #[prost(string, tag = "3")]
     pub outcome_text: ::prost::alloc::string::String,
-    #[prost(enumeration = "ToolClass", tag = "5")]
+    #[prost(enumeration = "ToolClass", tag = "4")]
     pub class: i32,
     /// A permission decision is meta on the tool call's own row.
-    #[prost(message, optional, tag = "6")]
+    #[prost(message, optional, tag = "5")]
     pub decision: ::core::option::Option<ToolDecision>,
     /// Started in the background: a shell or task that outlives the call.
-    #[prost(bool, tag = "7")]
+    #[prost(bool, tag = "6")]
     pub background: bool,
     /// The tool server, for a tool-server call.
-    #[prost(string, tag = "10")]
+    #[prost(string, tag = "7")]
     pub server: ::prost::alloc::string::String,
     /// When the call finished, the provider's timestamp where it has one.
-    #[prost(int64, optional, tag = "12")]
+    #[prost(int64, optional, tag = "8")]
     pub ended_at_ms: ::core::option::Option<i64>,
     /// A file write that finished: whether it made the file (else it
     /// replaced one). Claude says which only once the write is done.
-    #[prost(bool, optional, tag = "13")]
+    #[prost(bool, optional, tag = "9")]
     pub created: ::core::option::Option<bool>,
     /// A file edit that finished: the line its first change landed on.
-    #[prost(uint32, optional, tag = "14")]
+    #[prost(uint32, optional, tag = "10")]
     pub line: ::core::option::Option<u32>,
     /// When the call began running, after any approval. Its duration is
     /// ended_at_ms minus this, else minus the item's at_ms.
-    #[prost(int64, optional, tag = "15")]
+    #[prost(int64, optional, tag = "11")]
     pub started_at_ms: ::core::option::Option<i64>,
-    #[prost(message, optional, tag = "16")]
+    #[prost(message, optional, tag = "12")]
     pub input: ::core::option::Option<ClaudeToolInput>,
     /// A file edit or write that finished: the hunks Claude says it changed.
-    #[prost(message, repeated, tag = "17")]
+    #[prost(message, repeated, tag = "13")]
     pub patch: ::prost::alloc::vec::Vec<PatchHunk>,
     /// The agent this call started or continues, whose chat the call's row
     /// opens: a provider subagent on Claude's Agent call and on a later
     /// SendMessage call to the same subagent, or the child amux's own spawn
     /// made. Empty on any other call.
-    #[prost(bytes = "vec", tag = "18")]
+    #[prost(bytes = "vec", tag = "14")]
     pub child_agent_id: ::prost::alloc::vec::Vec<u8>,
 }
 impl ::prost::Name for ClaudeToolCall {
@@ -2621,7 +2621,7 @@ pub struct ToolDecision {
     /// What an allowance granted beyond this one call. Absent when it allowed
     /// the call alone, and when the provider did not say which choice was
     /// made.
-    #[prost(oneof = "tool_decision::Granted", tags = "4, 5")]
+    #[prost(oneof = "tool_decision::Granted", tags = "3, 4")]
     pub granted: ::core::option::Option<tool_decision::Granted>,
 }
 /// Nested message and enum types in `ToolDecision`.
@@ -2631,9 +2631,9 @@ pub mod tool_decision {
     /// made.
     #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
     pub enum Granted {
-        #[prost(message, tag = "4")]
+        #[prost(message, tag = "3")]
         Claude(super::ClaudeGrant),
-        #[prost(message, tag = "5")]
+        #[prost(message, tag = "4")]
         Codex(super::CodexGrant),
     }
 }
@@ -2768,13 +2768,13 @@ pub struct AgentMessage {
     pub from: ::core::option::Option<Sender>,
     /// Set on a message this agent sent with amux's send tool: the recipient as
     /// the model named it. Empty on a message this agent received.
-    #[prost(string, tag = "4")]
+    #[prost(string, tag = "3")]
     pub to: ::prost::alloc::string::String,
     /// How a sent message's send went; unspecified on a received message.
-    #[prost(enumeration = "SendState", tag = "5")]
+    #[prost(enumeration = "SendState", tag = "4")]
     pub send_state: i32,
     /// For SEND_STATE_REJECTED: why, as the send reported it.
-    #[prost(string, tag = "6")]
+    #[prost(string, tag = "5")]
     pub rejection: ::prost::alloc::string::String,
 }
 impl ::prost::Name for AgentMessage {
@@ -2998,7 +2998,7 @@ pub struct OfferedPermission {
     #[prost(bool, tag = "4")]
     pub never_asks: bool,
     /// Empty: every model. Otherwise only these.
-    #[prost(string, repeated, tag = "6")]
+    #[prost(string, repeated, tag = "5")]
     pub models: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
 impl ::prost::Name for OfferedPermission {
@@ -3126,7 +3126,7 @@ pub struct ClaudeAsk {
     /// an ask that is the work, its own AskItem.
     #[prost(string, tag = "2")]
     pub item_key: ::prost::alloc::string::String,
-    #[prost(int64, tag = "9")]
+    #[prost(int64, tag = "8")]
     pub opened_at_ms: i64,
     #[prost(oneof = "claude_ask::Body", tags = "3, 4, 5, 6, 7")]
     pub body: ::core::option::Option<claude_ask::Body>,
@@ -3363,7 +3363,7 @@ impl ::prost::Name for AccessGrant {
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct AskItem {
     /// Absent while the ask is open.
-    #[prost(message, optional, tag = "6")]
+    #[prost(message, optional, tag = "5")]
     pub closed: ::core::option::Option<AskClosed>,
     #[prost(oneof = "ask_item::Ask", tags = "1, 2, 3, 4")]
     pub ask: ::core::option::Option<ask_item::Ask>,
@@ -4551,10 +4551,6 @@ pub struct Online {
     /// The kind of route the channel opened on.
     #[prost(enumeration = "RouteKind", tag = "1")]
     pub route: i32,
-    /// A direct route over a network both machines are on: a private,
-    /// unique-local, link-local or loopback address, as a client says Local.
-    #[prost(bool, tag = "2")]
-    pub same_network: bool,
 }
 impl ::prost::Name for Online {
     const NAME: &'static str = "Online";
@@ -4652,7 +4648,7 @@ pub struct ProviderOnHost {
     pub descriptor: ::core::option::Option<ProviderDescriptor>,
     /// What an agent of the provider started on this host now can do: what a
     /// client reads for an agent until its first snapshot says what it can.
-    #[prost(message, optional, tag = "6")]
+    #[prost(message, optional, tag = "5")]
     pub capabilities: ::core::option::Option<AgentCapabilities>,
 }
 impl ::prost::Name for ProviderOnHost {
@@ -4676,11 +4672,11 @@ pub struct ProviderDescriptor {
     /// What a person does to sign in, in the provider's or amux's words
     /// ("Run `opencode auth login` in the terminal"); empty when nothing is
     /// known. amux never signs in for a person.
-    #[prost(string, tag = "3")]
+    #[prost(string, tag = "2")]
     pub sign_in_hint: ::prost::alloc::string::String,
     /// The program's version as it gave it when the host asked; empty where it
     /// gives none.
-    #[prost(string, tag = "4")]
+    #[prost(string, tag = "3")]
     pub version: ::prost::alloc::string::String,
 }
 impl ::prost::Name for ProviderDescriptor {
@@ -4908,6 +4904,10 @@ pub enum RouteKind {
     Direct = 1,
     Relay = 2,
     Ssh = 3,
+    /// A direct route over a network both machines are on: a private,
+    /// unique-local, link-local or loopback address. Only a trusted host's
+    /// presence says it; a pairing peer reached that way reads direct.
+    Local = 4,
 }
 impl RouteKind {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -4920,6 +4920,7 @@ impl RouteKind {
             Self::Direct => "ROUTE_KIND_DIRECT",
             Self::Relay => "ROUTE_KIND_RELAY",
             Self::Ssh => "ROUTE_KIND_SSH",
+            Self::Local => "ROUTE_KIND_LOCAL",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -4929,6 +4930,7 @@ impl RouteKind {
             "ROUTE_KIND_DIRECT" => Some(Self::Direct),
             "ROUTE_KIND_RELAY" => Some(Self::Relay),
             "ROUTE_KIND_SSH" => Some(Self::Ssh),
+            "ROUTE_KIND_LOCAL" => Some(Self::Local),
             _ => None,
         }
     }
@@ -5452,9 +5454,9 @@ pub enum Refusal {
     Exiting = 5,
     Exited = 6,
     /// The prompt is longer than the agent takes; the detail names the limit.
-    TooLong = 8,
+    TooLong = 7,
     /// The agent is closed: only the person or its own parent resume it.
-    AgentClosed = 9,
+    AgentClosed = 8,
 }
 impl Refusal {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -5533,12 +5535,12 @@ pub struct AgentCaller {
     #[prost(uint32, tag = "3")]
     pub incarnation: u32,
     /// The provider it runs, by its id (`claude`, `codex`, an ACP agent's).
-    #[prost(string, tag = "5")]
+    #[prost(string, tag = "4")]
     pub provider: ::prost::alloc::string::String,
     /// Its permission as its provider names it, as its row last reported it:
     /// what a subagent it starts is held to, and what one of the same
     /// provider gets when none is asked for. Absent while not known.
-    #[prost(string, optional, tag = "6")]
+    #[prost(string, optional, tag = "5")]
     pub permission: ::core::option::Option<::prost::alloc::string::String>,
 }
 impl ::prost::Name for AgentCaller {
@@ -7370,27 +7372,25 @@ pub struct CreateAgentRequest {
     pub provider: ::prost::alloc::string::String,
     /// The model, effort, permission and mode to start on, by the values the
     /// provider's catalogue lists; each absent leaves the host's remembered
-    /// pick, else the provider's own. A person picks any of them but a
-    /// permission level. A calling agent picks only the model and effort, and
-    /// its child's permission by level, never wider than its own: the host
-    /// maps it onto the widest permission the provider offers at or below
-    /// that level, and an unspecified level is the parent's own, or read-only
-    /// when the parent's has none. A wider level is refused with
-    /// PERMISSION_DENIED, and so is any level but full for a provider whose
-    /// permissions have no level, since nothing could hold it there; a
-    /// permission or mode from an agent is refused with PERMISSION_DENIED,
-    /// and a level from a person with INVALID_ARGUMENT.
-    #[prost(message, optional, tag = "6")]
+    /// pick, else the provider's own. A person picks any of them. A calling
+    /// agent picks the model and effort, and names its child's permission as
+    /// one of the child provider's own, never wider than its own; absent, the
+    /// child gets the parent's own, or the widest of the child provider's no
+    /// wider than it. A permission wider than the parent's, or one amux cannot
+    /// compare with it, is refused with PERMISSION_DENIED, as is a mode or
+    /// provider arguments from an agent; one the provider does not offer is
+    /// refused with FAILED_PRECONDITION.
+    #[prost(message, optional, tag = "5")]
     pub settings: ::core::option::Option<AgentSettings>,
     /// Extra arguments for the provider's program, exactly as the person gave
     /// them. A person's only: from an agent, refused with PERMISSION_DENIED.
     /// Refused with INVALID_ARGUMENT for a provider that takes none (an ACP
     /// agent, whose arguments are in the host's config).
-    #[prost(string, repeated, tag = "7")]
+    #[prost(string, repeated, tag = "6")]
     pub args: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
     /// The first prompt, with attachments: the agent's first turn, written to
     /// the provider once it takes input.
-    #[prost(message, optional, tag = "8")]
+    #[prost(message, optional, tag = "7")]
     pub initial_prompt: ::core::option::Option<PromptSubmission>,
     /// Start the agent in a new workspace of cwd's repository: a wt tree when
     /// wt is configured for it, else a git worktree. Either is on a new branch
@@ -7401,13 +7401,13 @@ pub struct CreateAgentRequest {
     /// given, unless the host runs the workspaces experiment, which gives a
     /// name whose branch or folder is taken the next free suffix, answers as
     /// soon as the agent's row is written and makes the workspace after.
-    #[prost(bool, tag = "9")]
+    #[prost(bool, tag = "8")]
     pub new_workspace: bool,
     /// The settings' model and effort are a person's picks, so the host
     /// starts its later agents of this provider on them too.
-    #[prost(bool, tag = "10")]
+    #[prost(bool, tag = "9")]
     pub remember_model: bool,
-    #[prost(bool, tag = "11")]
+    #[prost(bool, tag = "10")]
     pub remember_effort: bool,
     /// Start the agent from a copy of its parent's conversation, with
     /// initial_prompt as its next prompt. Refused with INVALID_ARGUMENT from
@@ -7419,7 +7419,7 @@ pub struct CreateAgentRequest {
     /// No host: the call's address is the host. No parent: an agent that
     /// calls is the parent, a person's agent has none, and a create is
     /// refused when the calling agent has exited or gone.
-    #[prost(bool, tag = "12")]
+    #[prost(bool, tag = "11")]
     pub fork: bool,
 }
 impl ::prost::Name for CreateAgentRequest {
@@ -7621,7 +7621,7 @@ pub struct SendMessageRequest {
     pub agent_id: ::prost::alloc::vec::Vec<u8>,
     /// The words and attachments; an attachment names a file on the
     /// sender's host, which the recipient's host fetches.
-    #[prost(message, optional, tag = "4")]
+    #[prost(message, optional, tag = "3")]
     pub message: ::core::option::Option<MessageBody>,
 }
 impl ::prost::Name for SendMessageRequest {
@@ -10487,19 +10487,19 @@ pub struct Settings {
     /// an agent works.
     #[prost(bool, tag = "3")]
     pub keep_awake: bool,
-    #[prost(bool, tag = "6")]
+    #[prost(bool, tag = "4")]
     pub telemetry: bool,
-    #[prost(bool, tag = "7")]
+    #[prost(bool, tag = "5")]
     pub auto_reports: bool,
     /// Every experiment this build implements, in the order a settings screen
     /// lists them; empty from a build that implements none.
-    #[prost(message, repeated, tag = "8")]
+    #[prost(message, repeated, tag = "6")]
     pub experiments: ::prost::alloc::vec::Vec<Experiment>,
     /// The folders the config pins, as absolute paths in its order, whether or
     /// not each is there now: what a settings screen lists, and unpins with
     /// PinFolder, the one way to change them. The host's entry offers only
     /// those that exist, as places to start an agent.
-    #[prost(string, repeated, tag = "9")]
+    #[prost(string, repeated, tag = "7")]
     pub repositories: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
 impl ::prost::Name for Settings {
@@ -10559,14 +10559,14 @@ pub struct UpdateSettingsRequest {
     pub start_at_login: ::core::option::Option<bool>,
     #[prost(bool, optional, tag = "3")]
     pub keep_awake: ::core::option::Option<bool>,
-    #[prost(bool, optional, tag = "6")]
+    #[prost(bool, optional, tag = "4")]
     pub telemetry: ::core::option::Option<bool>,
-    #[prost(bool, optional, tag = "7")]
+    #[prost(bool, optional, tag = "5")]
     pub auto_reports: ::core::option::Option<bool>,
     /// The whole new list of experiments switched on; absent leaves it as it
     /// is. The daemon restarts itself to apply it, as `applying` shows until
     /// it has.
-    #[prost(message, optional, tag = "8")]
+    #[prost(message, optional, tag = "6")]
     pub experiments: ::core::option::Option<ExperimentList>,
 }
 impl ::prost::Name for UpdateSettingsRequest {
@@ -15467,7 +15467,7 @@ pub mod profile_admin_service_server {
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct AcpItem {
-    #[prost(oneof = "acp_item::Kind", tags = "1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13")]
+    #[prost(oneof = "acp_item::Kind", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12")]
     pub kind: ::core::option::Option<acp_item::Kind>,
 }
 /// Nested message and enum types in `AcpItem`.
@@ -15486,25 +15486,25 @@ pub mod acp_item {
         Tool(super::AcpTool),
         /// A queued prompt sent into the running turn, which the agent folded
         /// into it; the text is the envelope's.
-        #[prost(message, tag = "6")]
+        #[prost(message, tag = "5")]
         Steer(super::Steer),
-        #[prost(message, tag = "7")]
+        #[prost(message, tag = "6")]
         Compaction(super::Compaction),
         /// Something the agent or the turn's end says to the person that is not
         /// the conversation; its words are the envelope text.
-        #[prost(message, tag = "8")]
+        #[prost(message, tag = "7")]
         Notice(super::AcpNotice),
-        #[prost(message, tag = "9")]
+        #[prost(message, tag = "8")]
         AgentMessage(super::AgentMessage),
         /// A request amux made that the agent refused.
-        #[prost(message, tag = "10")]
+        #[prost(message, tag = "9")]
         Error(super::ApiError),
         /// A form or link: an ask that is the work.
-        #[prost(message, tag = "11")]
+        #[prost(message, tag = "10")]
         Ask(super::AskItem),
-        #[prost(message, tag = "12")]
+        #[prost(message, tag = "11")]
         Boundary(super::Boundary),
-        #[prost(message, tag = "13")]
+        #[prost(message, tag = "12")]
         Unrecognized(super::Unrecognized),
     }
 }
@@ -15666,7 +15666,7 @@ pub struct AcpSnapshot {
     #[prost(message, repeated, tag = "1")]
     pub asks: ::prost::alloc::vec::Vec<AcpAsk>,
     /// The agent's plan, entry by entry.
-    #[prost(message, optional, tag = "4")]
+    #[prost(message, optional, tag = "2")]
     pub plan: ::core::option::Option<TaskList>,
 }
 impl ::prost::Name for AcpSnapshot {
@@ -15704,8 +15704,6 @@ pub mod acp_ask {
         Link(super::LinkAsk),
         /// Questions with options to pick from, put by an agent's own question
         /// tool where it has one outside ACP (Grok's `_x.ai/ask_user_question`).
-        /// A build without it refused such a request, so the agent saw its tool
-        /// fail and no ask opened.
         #[prost(message, tag = "6")]
         Question(super::QuestionAsk),
     }
@@ -15853,11 +15851,11 @@ impl ::prost::Name for AcpAnswer {
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct AcpOffer {
     /// The ways the agent says it can be signed in to, as it lists them.
-    #[prost(message, repeated, tag = "5")]
+    #[prost(message, repeated, tag = "1")]
     pub sign_in_methods: ::prost::alloc::vec::Vec<AcpSignInMethod>,
     /// Signed in or out where `initialize` alone shows it (Grok); unspecified
     /// where only a conversation would tell.
-    #[prost(enumeration = "SignInState", tag = "6")]
+    #[prost(enumeration = "SignInState", tag = "2")]
     pub sign_in: i32,
 }
 impl ::prost::Name for AcpOffer {
@@ -16081,8 +16079,7 @@ pub struct AgentSpec {
     /// The program's own arguments as given: the person's to Claude, the
     /// configured program's to an ACP agent, none to Codex. The model,
     /// permission, mode and effort are `config.settings`; the agent process
-    /// turns them into the program's own flags as it starts it. A spec an
-    /// earlier build wrote may hold those flags here too, after the person's.
+    /// turns them into the program's own flags as it starts it.
     #[prost(string, repeated, tag = "6")]
     pub provider_args: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
     #[prost(btree_map = "string, string", tag = "7")]
@@ -16110,25 +16107,25 @@ pub struct AgentSpec {
     /// The branch the agent's worktree was made from, when its host made one:
     /// what its git facts measure the branch against. Absent otherwise, and
     /// the repository's default branch is the base.
-    #[prost(string, optional, tag = "14")]
+    #[prost(string, optional, tag = "13")]
     pub base_branch: ::core::option::Option<::prost::alloc::string::String>,
     /// Whether a person or a parent chose the name. Then the agent's provider
     /// does not title it, and the name is what shows.
-    #[prost(bool, tag = "15")]
+    #[prost(bool, tag = "14")]
     pub name_given: bool,
     /// The inventory row's title when this incarnation was spawned.
-    #[prost(string, optional, tag = "16")]
+    #[prost(string, optional, tag = "15")]
     pub title: ::core::option::Option<::prost::alloc::string::String>,
     /// Which agent program the kind runs, by its provider id: "claude",
     /// "codex", or for kind acp the ACP agent's ("antigravity", "opencode",
     /// "grok", or one a person added).
-    #[prost(string, tag = "17")]
+    #[prost(string, tag = "16")]
     pub provider: ::prost::alloc::string::String,
     /// Set on the first incarnation of an agent started from a copy of its
     /// parent's conversation: the conversation its provider copies into a new
     /// one of the agent's own. Absent otherwise; a later incarnation reopens
     /// the agent's own conversation.
-    #[prost(message, optional, tag = "18")]
+    #[prost(message, optional, tag = "17")]
     pub fork: ::core::option::Option<ForkFrom>,
     /// What experiments tell the agent process, each entry keyed by an
     /// experiment's version (e.g. "suspension/1") and holding an encoded
@@ -16254,8 +16251,7 @@ pub struct EffectiveConfig {
     pub facts_ring_bytes: u64,
     /// The model, effort, permission and mode this incarnation starts with, as
     /// its catalogue names them: the creation's for the first, and for a
-    /// resumed one the ones the agent last ran with. The permission level is
-    /// unset: a level is mapped onto a permission before a spec is written.
+    /// resumed one the ones the agent last ran with.
     #[prost(message, optional, tag = "4")]
     pub settings: ::core::option::Option<AgentSettings>,
     /// The canonical install path the hook binary and tool server run from.
@@ -16648,7 +16644,7 @@ impl ::prost::Name for AgentAnswer {
 pub struct ClaudeItem {
     #[prost(
         oneof = "claude_item::Kind",
-        tags = "1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16"
     )]
     pub kind: ::core::option::Option<claude_item::Kind>,
 }
@@ -16664,32 +16660,32 @@ pub mod claude_item {
         Thinking(super::Thinking),
         #[prost(message, tag = "4")]
         Tool(super::ClaudeToolCall),
-        #[prost(message, tag = "6")]
+        #[prost(message, tag = "5")]
         Compaction(super::Compaction),
-        #[prost(message, tag = "7")]
+        #[prost(message, tag = "6")]
         AgentMessage(super::AgentMessage),
-        #[prost(message, tag = "8")]
+        #[prost(message, tag = "7")]
         ApiError(super::ApiError),
-        #[prost(message, tag = "9")]
+        #[prost(message, tag = "8")]
         Boundary(super::Boundary),
-        #[prost(message, tag = "10")]
+        #[prost(message, tag = "9")]
         Slash(super::SlashOutput),
-        #[prost(message, tag = "11")]
+        #[prost(message, tag = "10")]
         Unrecognized(super::Unrecognized),
         /// A prompt delivered into the running turn; the text is the envelope's.
-        #[prost(message, tag = "12")]
+        #[prost(message, tag = "11")]
         Steer(super::Steer),
         /// An ask that is its own row: a tool server's form or link.
-        #[prost(message, tag = "13")]
+        #[prost(message, tag = "12")]
         Ask(super::AskItem),
         /// The plan Claude declared, keyed by the call that declared it.
-        #[prost(message, tag = "14")]
+        #[prost(message, tag = "13")]
         Plan(super::Plan),
-        #[prost(message, tag = "15")]
+        #[prost(message, tag = "14")]
         Task(super::ClaudeTask),
-        #[prost(message, tag = "16")]
+        #[prost(message, tag = "15")]
         Status(super::ClaudeStatus),
-        #[prost(message, tag = "17")]
+        #[prost(message, tag = "16")]
         ModelSwitch(super::ModelSwitch),
     }
 }
@@ -16759,10 +16755,10 @@ pub struct ClaudeSnapshot {
     pub asks: ::prost::alloc::vec::Vec<ClaudeAsk>,
     #[prost(message, optional, tag = "2")]
     pub tasks: ::core::option::Option<TaskList>,
-    #[prost(message, optional, tag = "4")]
+    #[prost(message, optional, tag = "3")]
     pub usage: ::core::option::Option<ClaudeUsage>,
     /// The subagents and tasks Claude reports running.
-    #[prost(message, repeated, tag = "8")]
+    #[prost(message, repeated, tag = "4")]
     pub active_tasks: ::prost::alloc::vec::Vec<ClaudeTask>,
 }
 impl ::prost::Name for ClaudeSnapshot {
@@ -17019,7 +17015,7 @@ impl ClaudeStatusKind {
 pub struct CodexItem {
     #[prost(
         oneof = "codex_item::Kind",
-        tags = "1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16"
     )]
     pub kind: ::core::option::Option<codex_item::Kind>,
 }
@@ -17037,39 +17033,39 @@ pub mod codex_item {
         #[prost(message, tag = "4")]
         Work(super::Work),
         /// A prompt delivered into the running turn; the text is the envelope's.
-        #[prost(message, tag = "6")]
+        #[prost(message, tag = "5")]
         Steer(super::Steer),
-        #[prost(message, tag = "7")]
+        #[prost(message, tag = "6")]
         Boundary(super::Boundary),
-        #[prost(message, tag = "8")]
+        #[prost(message, tag = "7")]
         AgentMessage(super::AgentMessage),
-        #[prost(message, tag = "9")]
+        #[prost(message, tag = "8")]
         Error(super::ApiError),
-        #[prost(message, tag = "10")]
+        #[prost(message, tag = "9")]
         Unrecognized(super::Unrecognized),
         /// Working notes, marked apart from the final answer.
-        #[prost(message, tag = "11")]
+        #[prost(message, tag = "10")]
         WorkingNote(super::Text),
-        #[prost(message, tag = "12")]
+        #[prost(message, tag = "11")]
         Verdict(super::ReviewerVerdict),
         /// A question, access grant, tool-server form or link: an ask that is
         /// the work.
-        #[prost(message, tag = "13")]
+        #[prost(message, tag = "12")]
         Ask(super::AskItem),
         /// The plan Codex proposed in plan mode.
-        #[prost(message, tag = "14")]
+        #[prost(message, tag = "13")]
         Plan(super::Plan),
         /// A line from a command amux runs for Codex, as Codex's own app prints
         /// it ("Code review started: current changes"); the line is the envelope
         /// text.
-        #[prost(message, tag = "15")]
+        #[prost(message, tag = "14")]
         CommandOutput(super::SlashOutput),
         /// Codex holding the turn's answer for a slower safety check; the
         /// envelope text is Codex's words.
-        #[prost(message, tag = "16")]
+        #[prost(message, tag = "15")]
         SafetyCheck(super::SafetyCheck),
         /// Codex compacted the conversation.
-        #[prost(message, tag = "17")]
+        #[prost(message, tag = "16")]
         Compaction(super::Compaction),
     }
 }
@@ -17306,10 +17302,10 @@ impl ::prost::Name for ImageWork {
 pub struct CollabWork {
     #[prost(string, tag = "1")]
     pub tool: ::prost::alloc::string::String,
-    #[prost(string, tag = "3")]
+    #[prost(string, tag = "2")]
     pub prompt: ::prost::alloc::string::String,
     /// The amux agent each child thread is, so the row opens the child's chat.
-    #[prost(bytes = "vec", repeated, tag = "4")]
+    #[prost(bytes = "vec", repeated, tag = "3")]
     pub agent_ids: ::prost::alloc::vec::Vec<::prost::alloc::vec::Vec<u8>>,
 }
 impl ::prost::Name for CollabWork {
@@ -17358,12 +17354,12 @@ pub struct CodexSnapshot {
     pub asks: ::prost::alloc::vec::Vec<CodexAsk>,
     /// Codex's own approval policy, absent until Codex says. With no named
     /// permission, a client reads the settings as custom.
-    #[prost(string, optional, tag = "3")]
+    #[prost(string, optional, tag = "2")]
     pub approval_policy: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(message, optional, tag = "5")]
+    #[prost(message, optional, tag = "3")]
     pub usage: ::core::option::Option<CodexUsage>,
     /// Plan steps with status.
-    #[prost(message, optional, tag = "6")]
+    #[prost(message, optional, tag = "4")]
     pub plan: ::core::option::Option<TaskList>,
 }
 impl ::prost::Name for CodexSnapshot {

@@ -1592,7 +1592,7 @@ async fn a_free_link_lists_its_hosts_and_opens_nothing_until_a_refresh_brings_pr
         &mut fleet,
         desk,
         "the tablet's client told of the direct link, on the network both are on",
-        |row| row.online() == Some(wire::RouteKind::Direct) && row.same_network(),
+        |row| row.online() == Some(wire::RouteKind::Local),
     )
     .await;
     peer_inventory_hosts(&edge(&net, "tablet"), desk)
@@ -2482,7 +2482,7 @@ async fn a_host_is_seen_going_and_coming_with_its_identity_and_its_sign_in() {
         row.online().is_some() && row.account_signed_in() == Some(true)
     })
     .await;
-    assert_eq!(row.online(), Some(wire::RouteKind::Direct));
+    assert_eq!(row.online(), Some(wire::RouteKind::Local));
     let mut desk_fleet = net.observe_inventory("desk").await.unwrap();
     row_until(
         &mut desk_fleet,

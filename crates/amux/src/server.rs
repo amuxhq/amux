@@ -260,8 +260,8 @@ pub fn run_daemon(
                         Ok(answer) if answer == node::supervisor::RESTARTING => {
                             asked = Some(tokio::time::Instant::now() + RESTART_PATIENCE);
                         }
-                        // An older supervisor, or none answering: exiting
-                        // is a restart too, after its backoff.
+                        // No supervisor answering, or one that refused:
+                        // exiting is a restart too, after its backoff.
                         answer => {
                             tracing::warn!(
                                 ?answer,

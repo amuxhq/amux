@@ -120,7 +120,7 @@ fn a_renamed_instance_is_known_by_the_name_its_record_carries() {
     assert_eq!(decoded.name, "Studio");
 }
 
-/// A name printed by `amux hosts` must not carry what a terminal acts on.
+/// A name printed by `amux devices` must not carry what a terminal acts on.
 #[test]
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 fn a_host_advertising_no_host_name_is_ignored() {

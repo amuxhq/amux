@@ -162,7 +162,7 @@ class AmuxCloudTest {
                     token = "tok-1",
                     host = "6f1c2a52-6d1f-4a39-9d0e-2b1d3c4e5f60",
                 ),
-                AccountRequest.Access(cloud = "https://amux.test", token = "tok-1", store = PurchaseSource.PLAY_STORE),
+                AccountRequest.Access(cloud = "https://amux.test", token = "tok-1"),
             ),
             script.asked.drop(2),
         )
@@ -176,7 +176,7 @@ class AmuxCloudTest {
 
         assertEquals(Entitlement.None, cloud.entitlement(AccountId("ada")))
         assertEquals(
-            AccountRequest.Access(cloud = "https://amux.test", token = "lent-1", store = PurchaseSource.PLAY_STORE),
+            AccountRequest.Access(cloud = "https://amux.test", token = "lent-1"),
             script.asked.single(),
         )
         // An empty bearer is no bearer, and nothing is asked without one.
@@ -199,7 +199,6 @@ class AmuxCloudTest {
                 cloud = "https://amux.test",
                 token = "tok-1",
                 typedAddress = " ada@example.com ",
-                store = PurchaseSource.PLAY_STORE,
             ),
             script.asked.last(),
         )

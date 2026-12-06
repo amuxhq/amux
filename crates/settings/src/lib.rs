@@ -259,9 +259,8 @@ impl<'de> Deserialize<'de> for NewAgentSettings {
 impl NewAgentSettings {
     /// The picks `[new_agent]` holds, and each key in it this build reads
     /// nothing from, dotted: a value that is not an agent's table, a pick
-    /// that is not a string, a mode (never remembered), a `kind` (which
-    /// once chose between two Claudes), or any key a later build may add. Each is skipped by
-    /// itself.
+    /// that is not a string, a mode (never remembered), or any key a later
+    /// build may add. Each is skipped by itself.
     fn read(value: &toml::Value) -> (Self, Vec<String>) {
         let mut settings = Self::default();
         let mut ignored = Vec::new();

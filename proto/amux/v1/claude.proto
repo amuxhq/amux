@@ -19,21 +19,21 @@ message ClaudeItem {
     Text message = 2;
     Thinking thinking = 3;
     ClaudeToolCall tool = 4;
-    Compaction compaction = 6;
-    AgentMessage agent_message = 7;
-    ApiError api_error = 8;
-    Boundary boundary = 9;
-    SlashOutput slash = 10;
-    Unrecognized unrecognized = 11;
+    Compaction compaction = 5;
+    AgentMessage agent_message = 6;
+    ApiError api_error = 7;
+    Boundary boundary = 8;
+    SlashOutput slash = 9;
+    Unrecognized unrecognized = 10;
     // A prompt delivered into the running turn; the text is the envelope's.
-    Steer steer = 12;
+    Steer steer = 11;
     // An ask that is its own row: a tool server's form or link.
-    AskItem ask = 13;
+    AskItem ask = 12;
     // The plan Claude declared, keyed by the call that declared it.
-    Plan plan = 14;
-    ClaudeTask task = 15;
-    ClaudeStatus status = 16;
-    ModelSwitch model_switch = 17;
+    Plan plan = 13;
+    ClaudeTask task = 14;
+    ClaudeStatus status = 15;
+    ModelSwitch model_switch = 16;
   }
 }
 
@@ -75,9 +75,9 @@ enum ClaudeStatusKind {
 message ClaudeSnapshot {
   repeated ClaudeAsk asks = 1;
   TaskList tasks = 2;
-  ClaudeUsage usage = 4;
+  ClaudeUsage usage = 3;
   // The subagents and tasks Claude reports running.
-  repeated ClaudeTask active_tasks = 8;
+  repeated ClaudeTask active_tasks = 4;
 }
 
 // ---------------------------------------------------------------------------

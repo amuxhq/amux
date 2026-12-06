@@ -1,12 +1,12 @@
 ## 0 initial
   composer Send activity=None queue=[] underway=[] refused=[]
-## 23 recorded 22: input 0x84ff2c4862884296aa061efd32b6e7d4
+## 20 recorded 19: input 0x84ff2c4862884296aa061efd32b6e7d4
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
-## 67 recorded 66: fact Rpc method=item/started
+## 64 recorded 63: fact Rpc method=item/started
   composer Send activity=Some(Running { key: "exec-7885f783-3150-41fe-8f91-81bcff3c1e54" }) queue=[] underway=[] refused=[]
-## 68 recorded 67: fact Rpc method=item/autoApprovalReview/started
+## 65 recorded 64: fact Rpc method=item/autoApprovalReview/started
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
-## 94 recorded 93: fact Rpc method=turn/completed
+## 91 recorded 90: fact Rpc method=turn/completed
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 prompt:84ff2c4862884296aa061efd32b6e7d4 Prompt { text: [Text("Run exactly this shell command once, with your shell tool, and nothing else: curl -sI https://example.com. The sandbox has no network, so request escalated permissions for it. Then reply with its status line.")], steered: false }

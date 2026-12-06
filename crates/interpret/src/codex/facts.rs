@@ -562,13 +562,6 @@ impl State {
             RequestId::Integer(_) => None,
         };
         let Some((id, request)) = tracked else {
-            // Every request the interpreter makes is tracked until answered,
-            // so an answer to one of its own ids it does not track is to a
-            // request an earlier build made and this one no longer does, as
-            // a recording of that build holds: nothing of this agent's.
-            if matches!(id, RequestId::String(id) if id.starts_with("amux-")) {
-                return;
-            }
             if matches!(id, RequestId::String(id) if id == INITIALIZE_REQUEST) {
                 return self.initialized(emit, result.as_ref().map(|_| ()));
             }

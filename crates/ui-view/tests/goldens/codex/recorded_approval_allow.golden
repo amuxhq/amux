@@ -1,20 +1,20 @@
 ## 0 initial
   composer Send activity=None queue=[] underway=[] refused=[]
-## 22 recorded 21: input 0x8ed461e43ee6414099f0b8bb242c08ae
+## 20 recorded 19: input 0x8ed461e43ee6414099f0b8bb242c08ae
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
-## 41 recorded 40: fact Rpc method=item/started
+## 39 recorded 38: fact Rpc method=item/started
   composer Send activity=Some(Running { key: "exec-e8a96244-1e5d-45bf-b154-9414de3b3672" }) queue=[] underway=[] refused=[]
-## 42 recorded 41: fact Rpc method=item/commandExecution/requestApproval
+## 40 recorded 39: fact Rpc method=item/commandExecution/requestApproval
   ask 0 -> "exec-e8a96244-1e5d-45bf-b154-9414de3b3672" 1/1 Open
     choices AllowOnce*, AllowSimilar { prefix: ["touch", "decided.txt"] }, Deny, DenyAndStop
     body Command { command: "touch decided.txt", cwd: "<MACHINE_PATH>", reason: "Allow creating decided.txt in the read-only sandbox?", description: "" }
   composer Send activity=None queue=[] underway=[] refused=[]
-## 44 recorded 43: input stdin-9
+## 42 recorded 41: input stdin-8
   ask none
   composer Send activity=Some(Running { key: "exec-e8a96244-1e5d-45bf-b154-9414de3b3672" }) queue=[] underway=[] refused=[]
-## 49 recorded 48: fact Rpc method=item/completed
+## 47 recorded 46: fact Rpc method=item/completed
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
-## 65 recorded 64: fact Rpc method=turn/completed
+## 63 recorded 62: fact Rpc method=turn/completed
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 prompt:8ed461e43ee6414099f0b8bb242c08ae Prompt { text: [Text("Run exactly this shell command once, with your shell tool, and nothing else: touch decided.txt. The sandbox is read-only, so request escalated permissions for it; I will approve. Then reply with the single word done.")], steered: false }

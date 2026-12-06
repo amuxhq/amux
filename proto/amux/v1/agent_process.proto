@@ -33,8 +33,7 @@ message AgentSpec {
   // The program's own arguments as given: the person's to Claude, the
   // configured program's to an ACP agent, none to Codex. The model,
   // permission, mode and effort are `config.settings`; the agent process
-  // turns them into the program's own flags as it starts it. A spec an
-  // earlier build wrote may hold those flags here too, after the person's.
+  // turns them into the program's own flags as it starts it.
   repeated string provider_args = 6;
   map<string, string> provider_env = 7;
   // As configured, re-resolved on every spawn and resume.
@@ -52,21 +51,21 @@ message AgentSpec {
   // The branch the agent's worktree was made from, when its host made one:
   // what its git facts measure the branch against. Absent otherwise, and
   // the repository's default branch is the base.
-  optional string base_branch = 14;
+  optional string base_branch = 13;
   // Whether a person or a parent chose the name. Then the agent's provider
   // does not title it, and the name is what shows.
-  bool name_given = 15;
+  bool name_given = 14;
   // The inventory row's title when this incarnation was spawned.
-  optional string title = 16;
+  optional string title = 15;
   // Which agent program the kind runs, by its provider id: "claude",
   // "codex", or for kind acp the ACP agent's ("antigravity", "opencode",
   // "grok", or one a person added).
-  string provider = 17;
+  string provider = 16;
   // Set on the first incarnation of an agent started from a copy of its
   // parent's conversation: the conversation its provider copies into a new
   // one of the agent's own. Absent otherwise; a later incarnation reopens
   // the agent's own conversation.
-  optional ForkFrom fork = 18;
+  optional ForkFrom fork = 17;
   // What experiments tell the agent process, each entry keyed by an
   // experiment's version (e.g. "suspension/1") and holding an encoded
   // amux.experimental message. A process reads only the entries of the
@@ -127,8 +126,7 @@ message EffectiveConfig {
   uint64 facts_ring_bytes = 3;
   // The model, effort, permission and mode this incarnation starts with, as
   // its catalogue names them: the creation's for the first, and for a
-  // resumed one the ones the agent last ran with. The permission level is
-  // unset: a level is mapped onto a permission before a spec is written.
+  // resumed one the ones the agent last ran with.
   AgentSettings settings = 4;
   // The canonical install path the hook binary and tool server run from.
   string install_path = 5;

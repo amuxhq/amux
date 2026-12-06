@@ -67,7 +67,7 @@ pub struct StartConfig {
     /// Whether the dumps a check asks for are sent to the account the
     /// profile is signed in to, as the person set it in the app's settings.
     #[serde(default)]
-    #[uniffi(default = true)]
+    #[uniffi(default = false)]
     pub auto_reports: bool,
 }
 
@@ -1338,13 +1338,8 @@ pub enum AccountRequest {
     /// Revokes a session token nothing keeps: `Done`, whatever the service
     /// answers.
     SignOut { cloud: String, token: String },
-    /// What the account may do, and why: `Access`. `store` is the store
-    /// this app sells through.
-    Access {
-        cloud: String,
-        token: String,
-        store: PurchaseSource,
-    },
+    /// What the account may do, and why: `Access`.
+    Access { cloud: String, token: String },
     /// Hands a purchase a store signed to the service: `Done` once the
     /// service has taken it.
     RecordPurchase {
@@ -1367,13 +1362,11 @@ pub enum AccountRequest {
         host: String,
     },
     /// Deletes the account, once the address somebody typed is the one the
-    /// service holds for it: `Deletion`. `store` is the store this app
-    /// sells through.
+    /// service holds for it: `Deletion`.
     DeleteAccount {
         cloud: String,
         token: String,
         typed_address: String,
-        store: PurchaseSource,
     },
 }
 

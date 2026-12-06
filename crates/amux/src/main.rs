@@ -191,8 +191,7 @@ enum Command {
         r#for: Option<std::time::Duration>,
     },
     /// List the paired devices and the devices found nearby.
-    #[command(name = "devices", alias = "hosts")]
-    Hosts,
+    Devices,
     /// Unpair a paired device, by name or id.
     Unpair {
         host: String,
@@ -521,7 +520,7 @@ fn run(command: Command, config_path: Option<PathBuf>, profile: Option<String>) 
                     pairing::wait(admin, qr, print_link).await
                 }
             }
-            Command::Hosts => {
+            Command::Devices => {
                 let selected = connect::profile(&config, profile).await?;
                 let client = connect::client_of(&selected).await?;
                 pairing::hosts(&client, pairing::on_free(&selected)).await

@@ -43,10 +43,6 @@ KINDS = {
 }
 DEVICES = tuple(KINDS)
 
-# The names the kinds went by before the lease existed. A branch that predates
-# it still asks for these, and gets the device its kind means today.
-LEGACY_NAMES = {"amux-golden": "golden", "amux-small": "small"}
-
 
 def device_name(kind: str) -> str:
     """The device this kind means for this process."""
@@ -125,7 +121,7 @@ def ensure(kind_or_name: str, device_type: str | None = None) -> str:
     Given a kind, the device is the one ``device_name`` resolves and its type
     is the kind's. Given a device name, ``device_type`` says what to create.
     """
-    kind = LEGACY_NAMES.get(kind_or_name, kind_or_name)
+    kind = kind_or_name
     if kind in KINDS:
         name, device_type = device_name(kind), KINDS[kind]["device_type"]
     else:

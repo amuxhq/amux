@@ -90,9 +90,7 @@ pub const CHATS_KEPT: usize = 200;
 /// One chat's layout.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ChatLayout {
-    /// Its folded overview sections. A file written before the chat drew
-    /// one view of its steps may also name how it drew them (`tools`),
-    /// which is ignored.
+    /// Its folded overview sections.
     #[serde(default)]
     pub folds: Vec<String>,
     /// When it last changed, in Unix milliseconds.

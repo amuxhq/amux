@@ -56,8 +56,7 @@ pub struct Link {
     pub peer: HostId,
     pub kind: CarrierKind,
     /// A direct carrier on a network both hosts are on: the host reads as
-    /// on the same network while calls take this link.
-    #[serde(default)]
+    /// local while calls take this link.
     pub lan: bool,
     /// The hosts the peer says it reaches, other than this host, itself
     /// and any relay.

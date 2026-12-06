@@ -152,7 +152,7 @@ enum Refusal {
   REFUSAL_EXITING = 5;
   REFUSAL_EXITED = 6;
   // The prompt is longer than the agent takes; the detail names the limit.
-  REFUSAL_TOO_LONG = 8;
+  REFUSAL_TOO_LONG = 7;
   // The agent is closed: only the person or its own parent resume it.
-  REFUSAL_AGENT_CLOSED = 9;
+  REFUSAL_AGENT_CLOSED = 8;
 }

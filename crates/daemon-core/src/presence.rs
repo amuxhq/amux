@@ -777,12 +777,11 @@ mod tests {
         );
     }
 
-    /// A link on a network both hosts are on reads as direct, as a reader
-    /// that predates the distinction expects, and as on the same network
-    /// besides, whether it came up there or moved there; moving off it, or
-    /// onto a forwarder, says so.
+    /// A link on a network both hosts are on reads as local, whether it
+    /// came up there or moved there; moving off it, or onto a forwarder,
+    /// says so.
     #[test]
-    fn a_host_on_a_lan_path_reads_direct_and_on_the_same_network() {
+    fn a_host_on_a_lan_path_reads_local() {
         let mut daemon = daemon();
         step(
             &mut daemon,
@@ -796,12 +795,8 @@ mod tests {
         );
         assert_eq!(
             daemon.reads(DESK),
-            wire::trusted::Reach::Online(wire::Online {
-                route: wire::RouteKind::Direct as i32,
-                same_network: true,
-            })
+            wire::trusted::Reach::Online(wire::Online::via(wire::RouteKind::Local))
         );
-        assert!(daemon.same_network(DESK), "a link up on the LAN");
         let carried = |daemon: &mut Daemon, kind, lan| {
             step(
                 daemon,
@@ -813,13 +808,29 @@ mod tests {
             )
         };
         carried(&mut daemon, CarrierKind::Direct, false);
-        assert!(!daemon.same_network(DESK), "punched or public: direct only");
+        assert_eq!(
+            daemon.route_kind(DESK),
+            wire::RouteKind::Direct,
+            "punched or public: direct only"
+        );
         carried(&mut daemon, CarrierKind::Direct, true);
-        assert!(daemon.same_network(DESK), "back on the LAN");
+        assert_eq!(
+            daemon.route_kind(DESK),
+            wire::RouteKind::Local,
+            "back on the LAN"
+        );
         carried(&mut daemon, CarrierKind::Forwarded, true);
-        assert!(!daemon.same_network(DESK), "a forwarder is never the LAN");
+        assert_eq!(
+            daemon.route_kind(DESK),
+            wire::RouteKind::Relay,
+            "a forwarder is never the LAN"
+        );
         carried(&mut daemon, CarrierKind::Direct, true);
         down(&mut daemon, 1);
-        assert!(!daemon.same_network(DESK), "offline is no network");
+        assert_eq!(
+            daemon.route_kind(DESK),
+            wire::RouteKind::Unspecified,
+            "offline is no network"
+        );
     }
 }

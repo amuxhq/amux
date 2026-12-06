@@ -168,7 +168,8 @@ final class MacSelectableTextView: NSTextView {
         defer { suppressingSelection = false }
         let oldString = tkStorage.string
         let newString = text.string
-        if oldString == newString,
+        if preservingSelection,
+           oldString == newString,
            tkStorage.length > 0,
            tkStorage.attributes(at: 0, effectiveRange: nil)[.foregroundColor] as? NSColor
                == text.attributes(at: 0, effectiveRange: nil)[.foregroundColor] as? NSColor

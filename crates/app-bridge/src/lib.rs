@@ -436,10 +436,12 @@ pub(crate) fn shared_runtime() -> Result<&'static tokio::runtime::Runtime, Strin
 
 // --- stateless free functions ----------------------------------------------
 
-/// This build's version string, carrying `+debug-tools` when the driving
-/// tools feature is enabled.
+/// This build's version string, with a suffix when the build carries the
+/// driving tools.
 #[uniffi::export]
 pub fn version() -> String {
+    // The release audits refuse a library that contains the suffix, and
+    // UniFFI writes doc comments into it, so the one above can't quote it.
     let mut version = node::version().to_owned();
     if cfg!(feature = "debug-tools") {
         version.push_str("+debug-tools");

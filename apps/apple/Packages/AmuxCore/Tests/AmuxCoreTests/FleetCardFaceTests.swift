@@ -37,6 +37,7 @@ final class FleetCardFaceTests: XCTestCase {
         let waiting = FleetCardFace(row: Cards.row(1, "a", attention: .needsYou), now: Cards.now)
         XCTAssertEqual(waiting.status?.mark, .needsYou)
         XCTAssertEqual(waiting.status?.tone, .you)
+        XCTAssertEqual(waiting.doing?.tone, .quiet)
         let idle = FleetCardFace(row: Cards.row(2, "b", attention: .idle), now: Cards.now)
         XCTAssertNil(idle.status)
         XCTAssertTrue(idle.dimmed)

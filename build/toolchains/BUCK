@@ -397,10 +397,6 @@ android_sdk(
         "android.jar": ":android.jar",
         "core-for-system-modules.jar": ":core-for-system-modules.jar",
         "framework.aidl": ":framework.aidl",
-        "optimized_proguard_config": "root//build/android:proguard-android-optimize.txt",
-        "proguard_config": "root//build/android:proguard-android-optimize.txt",
-        # Never run: android-inner gives the toolchain R8 in its place.
-        "proguard.jar": "root//build/android:proguard-android-optimize.txt",
     },
     tools = {
         "aapt2": ":aapt2",
@@ -432,9 +428,14 @@ android_toolchain_with(
         "jar_splitter_command": "root//build/android/dex:jar_splitter",
         "multi_dex_command": "root//build/android/dex:multi_dex",
     },
-    # R8, which the SDK's tools can't carry: it is a jar built with the dex
-    # toolchain, which is built from them.
-    replace_files = {"proguard_jar": "root//build/android:r8-compat-proguard"},
+    # R8 in place of ProGuard, and the default rules it starts from: the
+    # prelude takes those out of the Android Gradle plugin's jar with an
+    # `unzip` command, which a Linux worker doesn't have.
+    replace_files = {
+        "optimized_proguard_config": "root//build/android:proguard-android-optimize.txt",
+        "proguard_config": "root//build/android:proguard-android-optimize.txt",
+        "proguard_jar": "root//build/android:r8-compat-proguard",
+    },
 )
 
 system_android_aidl_toolchain(

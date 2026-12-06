@@ -73,7 +73,7 @@ data class FleetCardFace(
                 },
                 doing = doing(row, now),
                 place = parts.joinToString(" · "),
-                said = said(row, now).text,
+                said = said(row, now),
                 provider = if (row.native) null else card.provider to card.providerName,
             )
         }
@@ -124,38 +124,31 @@ data class FleetCardFace(
             if (loud != null) {
                 val line = FleetWords.secondLine(loud.secondLine, row.card.providerName, now)
                 if (line != null && line.ink == FleetWords.Ink.Ask) {
-                    return Words("${loud.name}: ${line.text}", Tone.You)
+                    return Words("${loud.name}: ${line.text}", Tone.Quiet)
                 }
             }
             return when (val state = row.card.state) {
-                RowState.NeedsYou -> said(row, now).let { Words(it.text, if (it.tone == Tone.You) Tone.You else Tone.Quiet) }
-                RowState.Working, RowState.Starting, RowState.HostOffline, RowState.HostAway, RowState.Unsupported ->
-                    Words(said(row, now).text, Tone.Quiet)
-                is RowState.Exited -> if (state.v1 is ExitCause.Failed) Words(said(row, now).text, Tone.Quiet) else null
+                RowState.NeedsYou, RowState.Working, RowState.Starting,
+                RowState.HostOffline, RowState.HostAway, RowState.Unsupported,
+                -> Words(said(row, now), Tone.Quiet)
+                is RowState.Exited -> if (state.v1 is ExitCause.Failed) Words(said(row, now), Tone.Quiet) else null
                 else -> null
             }
         }
 
-        private fun said(row: FleetRow, now: Instant): Words {
+        private fun said(row: FleetRow, now: Instant): String {
             val loud = row.loud
             if (loud != null) {
                 FleetWords.secondLine(loud.secondLine, row.card.providerName, now)?.let {
-                    return Words("${loud.name}: ${it.text}", tone(it.ink))
+                    return "${loud.name}: ${it.text}"
                 }
             }
             FleetWords.secondLine(
                 row.secondLine, row.card.providerName, now, row.card.backgroundJobs.toInt(),
-            )?.let { return Words(it.text, tone(it.ink)) }
+            )?.let { return it.text }
             val host = PlaceNames.host(row.hostName)
             val word = row.card.state.word(host)
-            return Words(if (row.card.state.namesTheHost) word else "$word · $host", Tone.Quiet)
-        }
-
-        private fun tone(ink: FleetWords.Ink): Tone = when (ink) {
-            FleetWords.Ink.Ask -> Tone.You
-            FleetWords.Ink.Quiet -> Tone.Quiet
-            FleetWords.Ink.Warning -> Tone.Caution
-            FleetWords.Ink.Error -> Tone.Failure
+            return if (row.card.state.namesTheHost) word else "$word · $host"
         }
     }
 }

@@ -16,10 +16,10 @@ runs on; `~/tally` on `build`, a build server; `~/code/tally` on `laptop`.
 |---|---|---|---|
 | `checkout-redesign` | Claude | studio | Working, after starting two subagents |
 | `payment-tests` | Codex | build | Working; started by `checkout-redesign` |
-| `copy-pass` | Claude | studio | Finished, its report delivered to `checkout-redesign` |
+| `copy-pass` | Gemini (Antigravity) | studio | Finished, its report delivered to `checkout-redesign` |
 | `flaky-sync-test` | Codex | build | Asking to run `cargo test -p sync --release` |
 | `db-migration` | Claude | laptop | Waiting on its plan |
-| `api-docs` | Claude | laptop | Idle |
+| `api-docs` | Gemini (Antigravity) | laptop | Idle |
 | `deps-bump` | Codex | build | Idle |
 
 Every agent plays a script from `scripts/`, run by the fake Claude and Codex
@@ -77,13 +77,13 @@ the fleet, flaky-sync-test's request, checkout-redesign's chat with the run
 that starts its subagents open, its review page with a comment, the
 new-agent sheet and studio's page under Hosts. `just store` composes seven
 portrait frames at 1320x2868, the 6.9-inch iPhone's size, into
-`~/.local/state/amux-marketing/<tree>/store/`, with
-`panorama-preview.png` and `rest-preview.png` to look them over side by
-side.
+`~/.local/state/amux-marketing/<tree>/store/`, with `preview.png` to look
+them over side by side. `just ios screenshots` uploads them.
 
-The first three are one panorama: search results show them side by side,
-so they share one stage and one flight trail in the logo's colours. Each
-frame lifts the part that matters out of the phone, larger, so it reads at
+All seven are cut from one wide stage with one flight trail in the logo's
+colours (`ribbon.py`, which Google Play's frames share), so the trail runs on
+from each frame into the next. Search results show the first three, which
+hold every colour. Each frame lifts the part that matters out of the phone, larger, so it reads at
 the size of a search result. The lock screen on the second frame is drawn,
 since a simulator cannot be given permission to show a notification; it is
 set in the system's SF Pro, so `just store` runs on a Mac. Headlines share
@@ -103,8 +103,9 @@ Android debug build against the same Tally launch scene, and saves the six
 dark-mode screens into `~/.local/state/amux-marketing/<tree>/launch/images/`.
 `just play-store` composes the matching seven 9:16 portrait frames (`1260x2240`,
 24-bit RGB PNG), `feature-graphic.png` (`1024x500`), `app-icon-512.png`
-(`512x512`), and review contact sheets into
-`~/.local/state/amux-marketing/<tree>/play-store/`.
+(`512x512`), and `preview.png` with the frames side by side into
+`~/.local/state/amux-marketing/<tree>/play-store/`. `just android screenshots`
+uploads the frames and the feature graphic.
 
 ## Filming the takes
 

@@ -56,12 +56,11 @@ HOSTS = {
 # state, oldest first, so the fleet lists them as a day's work would.
 AGENTS = [
     ("deps-bump", "build", "codex", {}),
-    ("api-docs", "laptop", "claude", {"permission": "acceptEdits"}),
     ("checkout-redesign", "studio", "claude", {
         "permission": "acceptEdits",
         "prompt": "Redesign checkout as a single page that pays with the client's saved card, "
                   "with clearer errors. Have Codex on build write the payment tests while you work, "
-                  "and start a subagent to rewrite the error copy.",
+                  "and have Gemini rewrite the error copy.",
     }),
     ("db-migration", "laptop", "claude", {
         "mode": "plan",
@@ -74,12 +73,17 @@ AGENTS = [
 
 PROMPTS = {
     "deps-bump": "Bump the workspace dependencies and make sure the tests still pass.",
-    "api-docs": "Update the API reference for the new checkout endpoint.",
 }
 
-# What an agent another agent starts on that host plays: checkout-redesign
-# starts copy-pass beside itself and payment-tests on build.
-HOST_SCRIPTS = {"studio": "copy-pass", "build": "payment-tests"}
+# What a Claude or Codex agent started on that host plays: checkout-redesign
+# starts payment-tests on build. Nobody starts one on studio, which needs one
+# to say what its Claude offers.
+HOST_SCRIPTS = {"studio": "db-migration", "build": "payment-tests"}
+
+# Gemini, which amux runs through Google's Antigravity, on every machine,
+# and what an agent of it plays there. api-docs is started by a command once
+# the net is up: a net declares only Claude's and Codex's agents.
+GEMINI_SCRIPTS = {"studio": "copy-pass", "build": "api-docs", "laptop": "api-docs"}
 
 
 def script(name: str) -> dict:
@@ -119,6 +123,8 @@ def topology() -> dict:
             "bonjour": True,
             "account": "ada",
             "experiments": ["reviews"],
+            "no_acp": True,
+            "agents": {"antigravity": {"name": "Antigravity", "script": script(GEMINI_SCRIPTS[name])}},
         }
         if name in HOST_SCRIPTS:
             host["script"] = script(HOST_SCRIPTS[name])
@@ -266,6 +272,18 @@ def shots() -> int:
     return 0
 
 
+def terminal_fleet() -> None:
+    """The terminal client's fleet, dark, which each store's last frame
+    stands behind the phone."""
+    tui("open", "studio", "--size", "120x34", "--theme", "dark", "--name", "dark")
+    time.sleep(2)
+    cursor_to("dark", "checkout-redesign", "›")
+    keys("dark", "Right")
+    keys("dark", "g")
+    shoot("dark", "fleet")
+    output("tui", "close", "dark")
+
+
 def phone_shoot(name: str) -> None:
     output("phone", "settle")
     taken = Path(output("phone", "shot").splitlines()[0])
@@ -308,7 +326,9 @@ def phone_paired() -> str:
     output("phone", "connect", "ada")
     # The scene's person has notifications on already: no offer of them.
     output("phone", "tap", "home.callout.notifications.dismiss")
-    output("phone", "tap", element("home.family.", "Show 2"))
+    # The list leaves agents at work out until they are asked for.
+    output("phone", "tap", "home.working")
+    output("phone", "tap", element("home.family.", "Show "))
     return udid
 
 
@@ -351,36 +371,56 @@ def containing(prefix: str, text: str) -> str:
     raise SystemExit(f"scene: no {prefix} element holding {text!r} on the phone")
 
 
-def store() -> int:
+def store(skip_ready: bool = False) -> int:
     """The phone's screens the App Store frames are composed from
     (`marketing/store.py`), dark: the fleet; flaky-sync-test's request;
     checkout-redesign's chat with the run that starts its subagents open;
     its review page with a comment; the new-agent sheet; and studio's page
-    under Hosts. Needs the simulator lease."""
-    ready()
+    under Devices. Needs the simulator lease."""
+    if not skip_ready:
+        ready()
+    terminal_fleet()
     phone_paired()
     output("phone", "appearance", "dark")
     phone_shoot("phone-fleet-dark")
     output("phone", "tap", element("home.row.", "flaky-sync-test"))
     phone_shoot("phone-ask-dark")
-    output("phone", "tap", "chat.back")
+    output("phone", "back")
     output("phone", "tap", element("home.row.", "checkout-redesign"))
-    # The first run in its chat is the one that starts its two subagents.
-    output("phone", "tap", "chat.row.run")
+    # Its finished turn is one line; the run in it starts the two subagents.
+    output("phone", "tap", "chat.row.turn-line:1")
+    output("phone", "tap", containing("chat.row.run", "started 2 subagents"))
     output("phone", "scroll", "top")
     phone_shoot("phone-chat-dark")
     output("phone", "tap", "chat.changes")
     output("phone", "perform", containing("review.line.", "MissingCard"), "Select line")
-    output("phone", "tap", "review.comment")
+    output("phone", "tap", "review.commentOn")
     output("phone", "type", "Answer 422 with a message the page can show, not a 500.", "--into", "review.note")
     output("phone", "tap", "review.add")
     phone_shoot("phone-review-dark")
-    output("phone", "tap", "chat.back")
-    output("phone", "tap", "chat.back")
+    output("phone", "back")
+    output("phone", "back")
     output("phone", "tap", "home.newAgent")
+    # A device's page lists the providers the device has been asked about:
+    # look at studio's before settling on build.
+    output("phone", "tap", "new-agent.host")
+    output("phone", "choose", "studio")
+    output("phone", "tap", "new-agent.provider")
+    output("phone", "choose", "Claude")
+    output("phone", "settle")
+    time.sleep(3)
+    output("phone", "tap", "new-agent.host")
+    output("phone", "choose", "build")
+    output("phone", "tap", "new-agent.provider")
+    output("phone", "choose", "Antigravity")
+    # The fakes have no settings of a person's to take defaults from.
+    output("phone", "tap", "new-agent.model")
+    output("phone", "choose", "Gemini 4 Neon")
+    output("phone", "tap", "new-agent.permission")
+    output("phone", "choose", "auto")
     phone_shoot("phone-new-dark")
     output("phone", "tap", "new-agent.cancel")
-    output("phone", "choose", "Hosts")
+    output("phone", "choose", "Devices")
     output("phone", "tap", element("hosts.row.", "studio"))
     phone_shoot("phone-host-dark")
     return 0
@@ -392,6 +432,7 @@ def android_store(skip_ready: bool = False) -> int:
     against this exact Tally scene."""
     if not skip_ready:
         ready()
+    terminal_fleet()
     record = json.loads((FOLDER / ".testnet/net.json").read_text())
     readiness = record["readiness"]
     scope = record.get("scope", "")
@@ -475,6 +516,9 @@ def android_store(skip_ready: bool = False) -> int:
                 ident = el.get("identifier", "")
                 label = el.get("label") or ""
                 value = el.get("value") or ""
+                # A sheet's own element reads as everything in it.
+                if ident.endswith(".sheet"):
+                    continue
                 if ident.startswith(prefix) and (text in label or text in value):
                     return el
             time.sleep(0.5)
@@ -552,13 +596,13 @@ def android_store(skip_ready: bool = False) -> int:
         raise SystemExit(f"scene: no pairing PIN from {host_name}: {''.join(lines)}")
 
     try:
-        # Clean status bar (9:41, 100% battery, 5G + full Wi-Fi, no stray icons).
+        # Clean status bar (9:41, 100% battery, full Wi-Fi, no stray icons).
         adb_run("shell", "settings", "put", "global", "sysui_demo_allowed", "1", check=False)
         adb_run("shell", "am", "broadcast", "-a", "com.android.systemui.demo", "-e", "command", "enter", check=False)
         adb_run("shell", "am", "broadcast", "-a", "com.android.systemui.demo", "-e", "command", "clock", "-e", "hhmm", "0941", check=False)
         adb_run("shell", "am", "broadcast", "-a", "com.android.systemui.demo", "-e", "command", "battery", "-e", "level", "100", "-e", "plugged", "false", check=False)
         adb_run("shell", "am", "broadcast", "-a", "com.android.systemui.demo", "-e", "command", "network", "-e", "wifi", "show", "-e", "level", "4", "-e", "fully", "true", check=False)
-        adb_run("shell", "am", "broadcast", "-a", "com.android.systemui.demo", "-e", "command", "network", "-e", "mobile", "show", "-e", "datatype", "5g", "-e", "level", "4", "-e", "fully", "true", check=False)
+        adb_run("shell", "am", "broadcast", "-a", "com.android.systemui.demo", "-e", "command", "network", "-e", "mobile", "hide", check=False)
         adb_run("shell", "am", "broadcast", "-a", "com.android.systemui.demo", "-e", "command", "notifications", "-e", "visible", "false", check=False)
 
         adb_run("shell", "am", "force-stop", "sh.amux.android", check=False)
@@ -626,32 +670,35 @@ def android_store(skip_ready: bool = False) -> int:
         door_call({"kind": "discovered", "found": found})
         door_call({"kind": "settle"})
         for h in hosts_meta:
-            pin, proc = start_host_pairing(h["name"], h["config"])
-            try:
-                pair_deadline = time.monotonic() + 20.0
-                while True:
-                    try:
-                        door_call({"kind": "pairByCode", "host": h["host_id"], "pin": pin}, timeout=30.0)
-                        break
-                    except RuntimeError as exc:
-                        if "no host named" in str(exc) and time.monotonic() < pair_deadline:
-                            door_call({"kind": "discovered", "found": found})
-                            time.sleep(0.5)
-                            continue
-                        raise
-                print(f"scene: paired Android with {h['name']}", flush=True)
-            finally:
-                proc.terminate()
+            deadline = time.monotonic() + 60.0
+            while True:
+                pin, proc = start_host_pairing(h["name"], h["config"])
                 try:
-                    proc.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
+                    door_call({"kind": "pairByCode", "host": h["host_id"], "pin": pin}, timeout=30.0)
+                    break
+                except RuntimeError as exc:
+                    # The first pairing closes the welcome screen, and a
+                    # screen that closes cancels the pairing under way: it
+                    # reads as back at entering a code.
+                    again = "no host named" in str(exc) or str(exc).endswith("Entering")
+                    if not again or time.monotonic() > deadline:
+                        raise
+                    door_call({"kind": "discovered", "found": found})
+                    time.sleep(0.5)
+                finally:
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+            door_call({"kind": "settle"})
+            print(f"scene: paired Android with {h['name']}", flush=True)
 
         if cloud_url:
             door_call({
                 "kind": "connect",
                 "relay": rewrite_host(cloud_url),
-                "token": "refresh-ada",
+                "token": "amux_session-ada",
                 "user": "ada",
                 "tier": "pro",
             }, timeout=30.0)
@@ -659,6 +706,8 @@ def android_store(skip_ready: bool = False) -> int:
 
         # Wait until fleet shows checkout-redesign and flaky-sync-test.
         find_element("home.row.", "flaky-sync-test", timeout=45.0)
+        # The list leaves agents at work out until they are asked for.
+        tap("home.working")
         find_element("home.row.", "checkout-redesign", timeout=45.0)
 
         # Expand checkout-redesign's subagent family.
@@ -675,6 +724,8 @@ def android_store(skip_ready: bool = False) -> int:
         back()
         checkout = find_element("home.row.", "checkout-redesign")
         tap(checkout["identifier"])
+        # Its finished turn is one line; the run in it starts the subagents.
+        tap("chat.row.turn-line")
         tap("chat.row.run")
         # Scroll to top so the prompt + two subagent rows are both visible.
         adb_run("shell", "input", "swipe", "540", "650", "540", "1950", "300", check=False)
@@ -701,27 +752,24 @@ def android_store(skip_ready: bool = False) -> int:
         tap("review.add")
         android_shoot("review")
 
-        # 5: new agent sheet (select build + Codex to match iOS frame 5).
+        # 5: new agent sheet (select build + Antigravity to match iOS frame 5).
         back()
         back()
         tap("home.newAgent")
-        # Pick `build` host if available, then Codex provider.
-        els = query_elements()
-        if any(e.get("identifier") == "new-agent.host" for e in els):
+        # A device's page lists the providers the device has been asked
+        # about: look at studio's before settling on build.
+        for host, provider in (("studio", "Claude"), ("build", "Antigravity")):
             tap("new-agent.host")
-            try:
-                build_opt = find_element("new-agent.host.", "build", timeout=5.0)
-                tap(build_opt["identifier"])
-            except SystemExit:
-                back()
-        els = query_elements()
-        if any(e.get("identifier") == "new-agent.provider" for e in els):
+            tap(find_element("new-agent.host.", host)["identifier"])
             tap("new-agent.provider")
-            try:
-                codex_opt = find_element("new-agent.provider.", "Codex", timeout=5.0)
-                tap(codex_opt["identifier"])
-            except SystemExit:
-                back()
+            tap(find_element("new-agent.provider.", provider)["identifier"])
+            find_element("new-agent.provider", provider, timeout=10.0)
+            time.sleep(3)
+        # The fakes have no settings of a person's to take defaults from.
+        for row, choice in (("model", "Gemini 4 Neon"), ("permission", "auto")):
+            tap(f"new-agent.{row}")
+            tap(find_element("new-agent.picker.", choice)["identifier"])
+            find_element(f"new-agent.{row}", choice, timeout=10.0)
         android_shoot("new")
 
         # 6: studio host detail page.
@@ -883,8 +931,8 @@ def main(arguments: list[str]) -> int:
     verb = arguments[0] if arguments else "up"
     reuse = "--reuse" in arguments[1:]
     FOLDER.mkdir(parents=True, exist_ok=True)
-    if verb == "android-store" and reuse:
-        return android_store(skip_ready=True)
+    if reuse and verb in ("store", "android-store"):
+        return {"store": store, "android-store": android_store}[verb](skip_ready=True)
     if verb in ("up", "shots", "film", "store", "android-store"):
         if verb == "android-store":
             subprocess.run(
@@ -900,6 +948,9 @@ def main(arguments: list[str]) -> int:
         print(f"scene: {FOLDER}", flush=True)
         if ctl("up", str(path)):
             return 1
+        output("amux", "laptop", "--", "new", "antigravity", "--name", "api-docs",
+               "--cwd", str(HOME / HOSTS["laptop"][0]), "--permission", "accept-edits",
+               "--prompt", "Update the API reference for the new checkout endpoint.")
         return {
             "shots": shots,
             "film": film,

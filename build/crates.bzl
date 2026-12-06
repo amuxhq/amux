@@ -99,7 +99,7 @@ CRATES = {
         ]
     },
     "amux": {
-        "version": "0.10.3",
+        "version": "0.10.4",
         "deps": [
             "//crates/agent-dir:agent-dir",
             "//crates/agent:agent",
@@ -714,7 +714,7 @@ CRATES = {
         ]
     },
     "node": {
-        "version": "0.10.3",
+        "version": "0.10.4",
         "deps": [
             "//crates/agent-dir:agent-dir",
             "//crates/analytics:analytics",

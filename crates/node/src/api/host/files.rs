@@ -171,14 +171,13 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
     #[test]
-    fn a_link_answers_with_the_file_it_leads_to() {
+    fn a_roundabout_path_answers_with_the_file_it_leads_to() {
         let temp = tempfile::tempdir().unwrap();
         let home = crate::plain_paths::canonical(temp.path()).unwrap();
         std::fs::write(home.join("real"), "x").unwrap();
-        std::os::unix::fs::symlink("real", home.join("link")).unwrap();
-        let answer = read("~/link", Some(&home), READ_LIMIT).unwrap();
+        std::fs::create_dir(home.join("folder")).unwrap();
+        let answer = read("~/folder/../real", Some(&home), READ_LIMIT).unwrap();
         assert_eq!(answer.path, home.join("real").to_string_lossy());
     }
 }

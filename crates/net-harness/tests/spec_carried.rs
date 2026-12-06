@@ -45,7 +45,7 @@ async fn a_file_is_read_off_the_host_the_call_is_addressed_to() {
         .host("desk")
         .host("laptop")
         .link("desk", "laptop");
-    let mut net = Net::start(topology).await.unwrap();
+    let net = Net::start(topology).await.unwrap();
     until_via(&net, "desk", "laptop", LiveRoute::Direct).await;
     let file = net.host("laptop").unwrap().work.join("notes.md");
     std::fs::write(&file, "# On the laptop").unwrap();

@@ -58,7 +58,7 @@ pub struct Body {
     /// Columns at each line's start that are not the file's words.
     pub gutter: usize,
     /// The links in prose: the line, its columns, and where it goes.
-    pub links: Vec<(usize, (usize, usize), LinkTo)>,
+    pub(crate) links: Vec<(usize, (usize, usize), LinkTo)>,
     /// The drawn line each of the file's lines starts at, when numbered.
     starts: Vec<usize>,
 }

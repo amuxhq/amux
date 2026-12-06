@@ -211,8 +211,8 @@ public struct Shell: View {
                 NavigationStack(path: $router.agentsPath) {
                     AgentsTab(
                         router: self.router, accounts: accounts, stores: stores,
-                        offerNotifications: offerNotifications, signingIn: signIn.working,
-                        actions: actions)
+                        offerNotifications: offerNotifications, dismissed: dismissed,
+                        signingIn: signIn.working, actions: actions)
                         .barUnderSheet(coveredByASheet)
                         .navigationDestination(for: Route.self) { page($0).toolbar(.hidden, for: .tabBar) }
                 }
@@ -635,6 +635,7 @@ private struct AgentsTab: View {
     let accounts: AccountRegistry
     let stores: StoreBundle
     let offerNotifications: Bool
+    var dismissed: Set<String> = []
     let signingIn: Bool
     var scope: HomeScope = .fleet
     let actions: @MainActor (ShellAction) -> Void

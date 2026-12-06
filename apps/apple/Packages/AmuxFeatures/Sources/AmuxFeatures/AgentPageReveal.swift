@@ -100,7 +100,7 @@ struct PageGrip: View {
             .accessibilityElement()
             .accessibilityLabel(String(localized: "Agent info"))
             .accessibilityAddTraits(.isButton)
-            .accessibilityAction(perform: open)
+            .accessibilityAction { open() }
             .identified("chat.grip", label: String(localized: "Agent info"), value: running ? "running" : "changed")
     }
 }

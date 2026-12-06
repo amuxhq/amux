@@ -83,7 +83,7 @@ extension ComponentCatalog {
             // A story's own defaults, so whether the agents at work are
             // listed is the story's and not the last run's.
             let defaults = UserDefaults(suiteName: "story.fleet.\(id)") ?? .standard
-            defaults.set(showsWorking, forKey: "fleet.showsWorking")
+            let _ = defaults.set(showsWorking, forKey: "fleet.showsWorking")
             let home = AgentsHome(
                 model: stores.fleet, accounts: stores.accounts, hosts: stores.hosts,
                 offerNotifications: offerNotifications, scope: scope, workingControl: workingControl,

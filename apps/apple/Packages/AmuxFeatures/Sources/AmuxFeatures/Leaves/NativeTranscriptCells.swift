@@ -385,9 +385,6 @@ class IOSFeedCell: UICollectionViewCell {
 
 // MARK: - TextKit 1 Non-Scrolling Selectable UITextView
 
-/// Lightweight TextKit 1 `UITextView` sized directly via `NSLayoutManager.usedRect`
-/// with incremental `NSTextStorage` updates for streaming prose.
-@MainActor
 /// What a selection in a message offers past the system's own actions:
 /// Reply, which quotes the selection into the composer, where the composer
 /// takes words; and Copy Message, the whole message as it was written.
@@ -417,6 +414,9 @@ protocol IOSMessageActionsProviding: AnyObject {
     var messageActions: IOSMessageActions? { get }
 }
 
+/// Lightweight TextKit 1 `UITextView` sized directly via `NSLayoutManager.usedRect`
+/// with incremental `NSTextStorage` updates for streaming prose.
+@MainActor
 final class IOSSelectableTextView: UITextView, UITextViewDelegate {
     private let tkStorage: NSTextStorage
     private let tkLayout: NSLayoutManager
@@ -3833,6 +3833,7 @@ public struct NativeRowPreview: UIViewRepresentable {
             case .prompt: IOSPromptCell(frame: bounds)
             case .rule: IOSRuleCell(frame: bounds)
             case .notice: IOSNoticeCell(frame: bounds)
+            case .activity: IOSActivityCell(frame: bounds)
             }
             addSubview(made)
             cell = made

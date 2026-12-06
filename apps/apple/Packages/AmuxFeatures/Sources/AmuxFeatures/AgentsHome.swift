@@ -886,7 +886,7 @@ public struct AgentsHome: View {
                     Image(systemName: "archivebox")
                         .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(design.inkMuted.color)
-                        .frame(width: AgentRowView.markColumn)
+                        .frame(width: Space.m)
                     // A way to somewhere, not an agent: it reads quieter
                     // than the names under it.
                     Text(Self.title(section.kind))

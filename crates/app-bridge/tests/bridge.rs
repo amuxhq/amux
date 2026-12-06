@@ -3,6 +3,8 @@
 //! descriptor, steps on its own thread the way the app's queue does, and
 //! mirrors every delta it hands over.
 
+#![cfg(unix)] // Unix only by nature: the wake descriptor the apps' queue polls
+
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;

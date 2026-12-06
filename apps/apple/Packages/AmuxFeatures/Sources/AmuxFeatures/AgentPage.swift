@@ -3,21 +3,27 @@ import AmuxDesign
 import AmuxWords
 import SwiftUI
 
-/// The agent's own page, as a chat app's contact page is the person's: its
-/// name and where it runs, then what runs around the chat, as the terminal's
-/// overview pane lists it: the background jobs, the changed files by folder for the chosen comparison,
-/// the tool servers that failed, the usage windows near a limit and the
-/// context near its end. The task list is not repeated here; it docks above
-/// the composer.
+/// The agent's own page, the phone's version of the Mac's tool column: its
+/// name and where it runs, then everything around the chat, each in a
+/// section of its own: its task list, the agents it started (each opening
+/// its chat) and the one that started it, the background jobs, the changed
+/// files by folder for the chosen comparison, the tool servers that failed,
+/// the usage windows near a limit and the context near its end. A section
+/// is one more entry in `body`.
 ///
-/// Opened by tapping the chat's title, or from its menu. It asks for the changed
-/// files while it is on screen, and again when the comparison or the
-/// agent's totals move.
-public struct ChatOverview: View {
+/// Opened by tapping the chat's title, from its menu, by swiping in from the
+/// screen's right edge or by dragging the grip at the chat's edge. It asks
+/// for the changed files while it is on screen, and again when the
+/// comparison or the agent's totals move.
+public struct AgentPage: View {
     @Environment(\.design) private var design
     let model: ChatModel
     let subject: ChatSubject
     let now: Date
+    /// The agents this one started, and the one that started it.
+    let family: FamilyHeader?
+    /// Opens another agent's chat.
+    let open: (AgentKey) -> Void
     /// The review page for the chosen comparison.
     let review: () -> Void
     /// The background job the person asked to stop, while they confirm.
@@ -26,12 +32,15 @@ public struct ChatOverview: View {
     /// `confirming` opens on that job's stop question, for a catalogue
     /// that shows it.
     public init(
-        model: ChatModel, subject: ChatSubject, now: Date, confirming: JobRow? = nil,
+        model: ChatModel, subject: ChatSubject, now: Date, family: FamilyHeader? = nil,
+        confirming: JobRow? = nil, open: @escaping (AgentKey) -> Void = { _ in },
         review: @escaping () -> Void
     ) {
         self.model = model
         self.subject = subject
         self.now = now
+        self.family = family
+        self.open = open
         self.review = review
         _stopping = State(initialValue: confirming)
     }
@@ -41,6 +50,8 @@ public struct ChatOverview: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 place
+                if let tasks = overview?.tasks, !tasks.entries.isEmpty { self.tasks(tasks) }
+                if family?.parent != nil || !(family?.children.isEmpty ?? true) { agents }
                 if let overview, !overview.jobs.isEmpty { background(overview.jobs) }
                 changes(overview?.changes)
                 if let overview, !overview.failedServers.isEmpty { servers(overview.failedServers) }
@@ -55,6 +66,82 @@ public struct ChatOverview: View {
         .onAppear { model.showOverview(true) }
         .onDisappear { model.showOverview(false) }
         .identified("chat.overview")
+    }
+
+    // MARK: Tasks
+
+    /// The agent's task list, done ones faint, the current one bold.
+    private func tasks(_ tasks: TasksView) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionHead(title: String(localized: "Tasks"), trailing: "\(tasks.done)/\(tasks.total)")
+            ForEach(Array(tasks.entries.enumerated()), id: \.offset) { index, entry in
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Image(systemName: Self.glyph(entry.mark))
+                        .font(.system(size: 13, weight: entry.mark == .done ? .semibold : .regular))
+                        .foregroundStyle(entry.mark == .todo ? design.inkMuted.color : design.inkFaint.color)
+                        .frame(width: 18)
+                    Text(verbatim: entry.subject)
+                        .designFont(entry.mark == .current ? .bodyEmphasis : .body, design)
+                        .foregroundStyle(entry.mark == .done ? design.inkFaint.color : design.ink.color)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+                .identified("chat.tasks.\(index)", label: entry.subject, value: "\(entry.mark)")
+            }
+        }
+    }
+
+    private static func glyph(_ mark: TaskMark) -> String {
+        switch mark {
+        case .done: "checkmark"
+        case .current: "circle.inset.filled"
+        case .todo: "circle"
+        }
+    }
+
+    // MARK: Agents
+
+    /// The agent that started this one, then the ones it started, each a
+    /// row that opens that agent's chat.
+    private var agents: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            SectionHead(
+                title: String(localized: "Agents"),
+                trailing: (family?.children.isEmpty ?? true) ? nil : "\(family?.children.count ?? 0)")
+            if let parent = family?.parent {
+                agentRow(parent, words: String(localized: "Started this agent"), id: "chat.family.parent")
+            }
+            ForEach(family?.children ?? [], id: \.agent) { child in
+                agentRow(child, words: ChatWords.childState(child), id: "chat.family.\(child.name)")
+            }
+        }
+    }
+
+    private func agentRow(_ card: FleetCard, words: String, id: String) -> some View {
+        let waiting = card.attention == .needsYou || card.familyAttention == .needsYou
+        return Button { open(card.agent) } label: {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: card.name)
+                        .designFont(.identifier, design)
+                        .foregroundStyle(design.ink.color)
+                        .lineLimit(1)
+                    Text(verbatim: words)
+                        .designFont(.monoSmall, design)
+                        .foregroundStyle(waiting ? design.accent.color : design.inkFaint.color)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 6)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(design.inkFaint.color)
+            }
+            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.amuxControl)
+        .accessibilityLabel("\(card.name), \(words)")
+        .identified(id, label: card.name, value: waiting ? "needs-you" : nil)
     }
 
     // MARK: Where it runs

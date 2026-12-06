@@ -40,7 +40,7 @@ import sh.amux.uiview.UsageWindowView
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w412dp-h915dp-xxhdpi")
-class ChatOverviewSheetTest {
+class AgentPageTest {
     @get:Rule
     val composeRule = createComposeRule()
 
@@ -129,7 +129,7 @@ class ChatOverviewSheetTest {
         val actions = mutableListOf<ChatOverviewAction>()
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
-                ChatOverviewSheetContent(
+                AgentPageContent(
                     state = sampleState(),
                     onAction = { actions += it },
                 )
@@ -179,7 +179,7 @@ class ChatOverviewSheetTest {
 
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
-                ChatOverviewSheetContent(
+                AgentPageContent(
                     state = mismatched,
                     onAction = { actions += it },
                 )
@@ -202,7 +202,7 @@ class ChatOverviewSheetTest {
 
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
-                ChatOverviewSheetContent(
+                AgentPageContent(
                     state = failed,
                     onAction = { actions += it },
                 )

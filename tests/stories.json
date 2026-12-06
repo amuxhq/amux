@@ -422,8 +422,13 @@
     },
     {
       "name": "chat.overview",
-      "shows": "What runs around a chat: background jobs, the uncommitted changes by folder, and the usage windows.",
+      "shows": "The agent's page: where it runs, its background jobs, the uncommitted changes by folder, and the usage windows.",
       "clients": ["phone", "terminal", "mac"]
+    },
+    {
+      "name": "chat.overview-family",
+      "shows": "The agent's page with its task list and the agents it started, each a row that opens its chat.",
+      "clients": ["phone"]
     },
     {
       "name": "chat.overview-stop",

@@ -6,10 +6,10 @@
     <string name="chat_place_signed_out">%1$s · this phone is signed out</string>
     <string name="chat_place_away_free">%1$s · away on the free plan</string>
     <string name="chat_place_away">%1$s · away</string>
-    <string name="chat_header_open_overview">Open Overview</string>
+    <string name="chat_header_open_overview">Open agent info</string>
     <string name="chat_title_spoken">%1$s, %2$s, %3$s</string>
     <string name="chat_header_open_review">Open Review</string>
-    <string name="chat_menu_overview">Overview</string>
+    <string name="chat_menu_overview">Agent Info</string>
     <string name="chat_menu_settings">Settings</string>
     <string name="chat_menu_review">Review Changes</string>
     <string name="chat_menu_pin">Pin</string>
@@ -33,10 +33,8 @@
     <string name="chat_settle_held_cancel">Cancel</string>
 
     <!-- The dock above the composer -->
-    <string name="chat_dock_started">Started</string>
     <string name="chat_dock_progress">%1$d/%2$d</string>
     <string name="chat_overview_file_spoken">%1$s, %2$s</string>
-    <string name="chat_dock_background_hint">Open Overview</string>
     <string name="state_expanded">Expanded</string>
     <string name="state_collapsed">Collapsed</string>
     <string name="task_done">Done</string>

@@ -1,5 +1,11 @@
 package sh.amux.features
 
+import sh.amux.uistate.Attention
+
+import androidx.compose.ui.layout.onSizeChanged
+
+import androidx.compose.runtime.mutableFloatStateOf
+
 import sh.amux.wire.ByteKey
 
 import androidx.compose.ui.unit.Constraints
@@ -111,6 +117,7 @@ object ChatScreenTags {
     const val MENU_CANCEL_STOP: String = "chat.menu.cancelStop"
     const val MENU_DELETE: String = "chat.menu.delete"
     const val FAMILY_PARENT: String = "chat.family.parent"
+    const val GRIP: String = "chat.grip"
     const val HELD_STOP: String = "chat.settleHeld"
     const val HELD_STOP_CANCEL: String = "chat.settleHeld.cancel"
     const val ENDED_BANNER: String = "chat.ended"
@@ -435,7 +442,8 @@ private fun ChatScreenContent(
     val currentCallbacks by rememberUpdatedState(callbacks)
     val currentFollowing by rememberUpdatedState(state.following)
 
-    var overviewOpen by remember { mutableStateOf(false) }
+    val page = rememberPageReveal()
+    var pageWidthPx by remember { mutableFloatStateOf(1f) }
     var settingsOpen by remember { mutableStateOf(false) }
     var renameOpen by remember { mutableStateOf(false) }
     var settleConfirmCuts by remember { mutableStateOf<String?>(null) }
@@ -443,8 +451,9 @@ private fun ChatScreenContent(
     var pendingCommandPrefix by remember { mutableStateOf<String?>(null) }
     var localPreview by remember { mutableStateOf<ChatOpenedAttachmentUi?>(null) }
 
-    LaunchedEffect(overviewOpen) {
-        currentCallbacks.onOverviewOpenChange(overviewOpen)
+    val pageShowing = page.showing
+    LaunchedEffect(pageShowing) {
+        currentCallbacks.onOverviewOpenChange(pageShowing)
     }
 
     LaunchedEffect(state.requestedOverlay) {
@@ -717,6 +726,7 @@ private fun ChatScreenContent(
     AmuxGround(
         modifier = modifier
             .fillMaxSize()
+            .onSizeChanged { pageWidthPx = it.width.toFloat().coerceAtLeast(1f) }
             .testTag(TestTags.SCREEN_CHAT),
     ) {
         Scaffold(
@@ -735,7 +745,7 @@ private fun ChatScreenContent(
                     hasOverviewHighlights = state.hasOverviewHighlights,
                     settingsAvailable = state.settings != null,
                     onBack = callbacks.onBack,
-                    onOpenOverview = { overviewOpen = true },
+                    onOpenOverview = { page.open() },
                     onOpenSettings = { settingsOpen = true },
                     onOpenReview = callbacks.onOpenReview,
                     onPin = callbacks.onPin,
@@ -791,6 +801,19 @@ private fun ChatScreenContent(
                                 clearance = if (state.newActivity || jumps) FloatingClearance else 0.dp,
                             )
 
+                            // The agent's page's handle, while it holds something live.
+                            val gripRunning = gripRunning(state)
+                            if (gripRunning != null && !page.open) {
+                                PageGrip(
+                                    running = gripRunning,
+                                    reveal = page,
+                                    widthPx = pageWidthPx,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(bottom = GripLift),
+                                )
+                            }
+
                             if (state.newActivity) {
                                 NewActivityPill(
                                     onClick = callbacks.onJumpToNewest,
@@ -814,12 +837,46 @@ private fun ChatScreenContent(
                             state = state,
                             callbacks = callbacks,
                             clock = clock,
-                            onOpenOverview = { overviewOpen = true },
                             onOpenSettings = { settingsOpen = true },
                         )
                     },
                 )
             }
+        }
+
+        AgentPageLayer(reveal = page, widthPx = pageWidthPx) {
+            AgentPageContent(
+                state = ChatOverviewState(
+                    subject = state.subject.toOverviewUi(),
+                    overview = state.overview,
+                    changesComparison = state.overviewChangesComparison,
+                    changesLoading = state.overviewChangesLoading,
+                    changesError = state.overviewChangesError,
+                    context = state.frame?.context,
+                    comparisons = state.comparisons,
+                    comparison = state.comparison,
+                    baseBranch = state.frame?.git?.baseBranch,
+                    changeTotals = state.changes,
+                    family = state.family,
+                    nowMs = clock.nowMs(),
+                ),
+                onAction = { action ->
+                    when (action) {
+                        is ChatOverviewAction.StopJob -> callbacks.onStopJob(action.key)
+                        is ChatOverviewAction.SelectComparison -> callbacks.onSelectComparison(action.comparison)
+                        ChatOverviewAction.RetryChanges -> callbacks.onRetryChangedFiles()
+                        ChatOverviewAction.OpenReview -> {
+                            page.close()
+                            callbacks.onOpenReview()
+                        }
+                        is ChatOverviewAction.OpenAgent -> {
+                            page.close()
+                            callbacks.onOpenAgent(action.agent)
+                        }
+                        ChatOverviewAction.Dismiss -> page.close()
+                    }
+                },
+            )
         }
     }
 
@@ -840,36 +897,6 @@ private fun ChatScreenContent(
             read = { callbacks.readRound(round.sent) },
             onOpenReview = callbacks.onOpenReview,
             onClose = { raisedRound = null },
-        )
-    }
-
-    if (overviewOpen) {
-        ChatOverviewModalSheet(
-            clock = clock,
-            state = ChatOverviewState(
-                subject = state.subject.toOverviewUi(),
-                overview = state.overview,
-                changesComparison = state.overviewChangesComparison,
-                changesLoading = state.overviewChangesLoading,
-                changesError = state.overviewChangesError,
-                context = state.frame?.context,
-                comparisons = state.comparisons,
-                comparison = state.comparison,
-                baseBranch = state.frame?.git?.baseBranch,
-                changeTotals = state.changes,
-            ),
-            onAction = { action ->
-                when (action) {
-                    is ChatOverviewAction.StopJob -> callbacks.onStopJob(action.key)
-                    is ChatOverviewAction.SelectComparison -> callbacks.onSelectComparison(action.comparison)
-                    ChatOverviewAction.RetryChanges -> callbacks.onRetryChangedFiles()
-                    ChatOverviewAction.OpenReview -> {
-                        overviewOpen = false
-                        callbacks.onOpenReview()
-                    }
-                    ChatOverviewAction.Dismiss -> overviewOpen = false
-                }
-            },
         )
     }
 
@@ -1100,3 +1127,17 @@ private fun isNearTranscriptBottom(listState: LazyListState): Boolean {
     return overflow <= 24
 }
 
+/** How far above the feed's bottom the grip sits: the lower third, near the thumb, clear of the jump button. */
+private val GripLift = 112.dp
+
+/**
+ * Whether the grip shows, and if so whether something on the page is at
+ * work: a background job or a subagent running. Changes alone show it
+ * untinted. Null when the page holds nothing live.
+ */
+private fun gripRunning(state: ChatScreenState): Boolean? {
+    val jobs = !state.overview?.jobs.isNullOrEmpty()
+    val subagents = state.family?.children.orEmpty().any { it.attention == Attention.WORKING }
+    if (jobs || subagents) return true
+    return if (state.changes == null) null else false
+}

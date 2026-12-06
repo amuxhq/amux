@@ -200,8 +200,6 @@ object ChatComposerTags {
     const val SIGN_IN_NOTICE: String = "chat.foot.sign-in"
     const val NOTICE: String = "chat.notice"
     const val DOCK: String = "chat.dock"
-    const val TASKS: String = "chat.tasks"
-    const val BACKGROUND: String = "chat.background"
     const val SLASH_POPUP: String = "chat.slash.popup"
     const val ATTACHMENTS_ROW: String = "chat.attachments"
     const val ATTACHING: String = "chat.attaching"
@@ -257,14 +255,6 @@ data class ChatComposerState(
     val queued: List<QueuedRow> = emptyList(),
     val underway: List<SentPrompt> = emptyList(),
     val refused: List<RefusedPrompt> = emptyList(),
-    /** The agent's task list, which heads the dock above the composer. */
-    val tasks: TasksView? = null,
-    /** The agents this one started, listed when the dock's head opens. */
-    val children: List<FleetCard> = emptyList(),
-    /** How many of the agent's jobs still run in the background. */
-    val backgroundJobs: Int = 0,
-    /** Whether the dock's head starts open. */
-    val dockOpen: Boolean = false,
     val slashMatches: List<CommandMatch> = emptyList(),
     val attachments: List<ComposerAttachmentUi> = emptyList(),
     val uploadingCount: Int = 0,
@@ -316,15 +306,6 @@ data class ChatComposerCallbacks(
     val onDismissRefused: (inputId: ByteKey) -> Unit = {},
     val onStopNative: (key: String) -> Unit = {},
     val onOpenSettings: () -> Unit = {},
-    val onOpenOverview: () -> Unit = {},
-    val onOpenAgent: (AgentKey) -> Unit = {},
-    /**
-     * Where the dock's unfolded state is kept, when the caller keeps it:
-     * then [ChatComposerState.dockOpen] is the state, and it outlives the
-     * composer leaving the screen while an ask is docked. Without it the
-     * dock keeps its own, starting from [ChatComposerState.dockOpen].
-     */
-    val onDockOpenChange: ((Boolean) -> Unit)? = null,
     val onToggleDictation: () -> Unit = {},
     val onOpenDictationSettings: () -> Unit = {},
 )
@@ -458,28 +439,17 @@ private fun SignInNoticeCard(
 
 /**
  * What docks above the composer, in one card with hairlines between its
- * parts: the agent's task list as one row that opens in place to the list
- * and the agents this one started, what still runs in the background, then
- * the queued prompts, this phone's prompts not yet in the chat, and the ones
- * refused. The card goes when every part is empty.
+ * parts: the queued prompts, this phone's prompts not yet in the chat, and
+ * the ones refused, each acted on where it was typed. Everything else around
+ * the chat is on the agent's page. The card goes when every part is empty.
  */
 @Composable
 private fun ChatDockCard(
     state: ChatComposerState,
     callbacks: ChatComposerCallbacks,
 ) {
-    val tasks = state.tasks?.takeIf { it.total > 0u || it.entries.isNotEmpty() }
-    val children = state.children
-    val head = tasks != null || children.isNotEmpty()
-    val jobs = state.backgroundJobs
-    if (!head && jobs == 0 && state.queued.isEmpty() && state.underway.isEmpty() && state.refused.isEmpty()) {
+    if (state.queued.isEmpty() && state.underway.isEmpty() && state.refused.isEmpty()) {
         return
-    }
-    var ownExpanded by rememberSaveable { mutableStateOf(state.dockOpen) }
-    val hoisted = callbacks.onDockOpenChange
-    val expanded = if (hoisted != null) state.dockOpen else ownExpanded
-    val toggleExpanded = {
-        if (hoisted != null) hoisted(!state.dockOpen) else ownExpanded = !ownExpanded
     }
 
     AmuxChrome(
@@ -493,33 +463,6 @@ private fun ChatDockCard(
                 val draw = shownAny
                 shownAny = true
                 return draw
-            }
-
-            if (head) {
-                if (expanded) {
-                    if (tasks != null && tasks.entries.isNotEmpty()) {
-                        rule()
-                        DockTaskList(tasks)
-                        AmuxHairline()
-                    }
-                    if (children.isNotEmpty()) {
-                        rule()
-                        DockStarted(children = children, onOpen = callbacks.onOpenAgent)
-                        AmuxHairline()
-                    }
-                }
-                rule()
-                DockHead(
-                    tasks = tasks,
-                    started = children.size,
-                    expanded = expanded,
-                    onToggle = toggleExpanded,
-                )
-            }
-
-            if (jobs > 0) {
-                if (rule()) AmuxHairline()
-                DockBackground(count = jobs, onOpen = callbacks.onOpenOverview)
             }
 
             state.queued.forEachIndexed { index, row ->
@@ -619,232 +562,6 @@ private fun ChatDockCard(
     }
 }
 
-/** The dock's head: the task in hand and how far the list has got, or how many agents it started. */
-@Composable
-private fun DockHead(
-    tasks: TasksView?,
-    started: Int,
-    expanded: Boolean,
-    onToggle: () -> Unit,
-) {
-    val colors = AmuxTheme.colors
-    val typography = AmuxTheme.typography
-    val title = remember(tasks, started) { tasks?.let(ChatWords::headTask) ?: ChatWords.started(started) }
-    val progress = tasks?.let { stringResource(R.string.chat_dock_progress, it.done.toInt(), it.total.toInt()) }
-    val label = progress?.let { "$it $title" } ?: title
-    val spoken = if (started > 0) "$label, ${ChatWords.started(started)}" else label
-    val expandedWord = stringResource(R.string.state_expanded)
-    val collapsedWord = stringResource(R.string.state_collapsed)
-    Row(
-        modifier = Modifier
-            .testTag(ChatComposerTags.TASKS)
-            .fillMaxWidth()
-            .heightIn(min = DockHeadHeight)
-            .clickable(role = Role.Button, onClick = onToggle)
-            .clearAndSetSemantics {
-                role = Role.Button
-                contentDescription = spoken
-                stateDescription = if (expanded) expandedWord else collapsedWord
-                onClick { onToggle(); true }
-            }
-            .padding(horizontal = Space.l),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Space.s + Space.xxs),
-    ) {
-        if (tasks != null) {
-            Text(
-                text = progress.orEmpty(),
-                style = typography.monoSmall,
-                color = colors.inkMuted,
-            )
-        }
-        Text(
-            text = title,
-            style = typography.body,
-            color = colors.ink,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        if (started > 0) {
-            Row(
-                modifier = Modifier
-                    .height(26.dp)
-                    .background(colors.sunken, AmuxShapes.Pill)
-                    .padding(horizontal = Space.s + Space.xxs),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Space.xs),
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.CallSplit,
-                    contentDescription = null,
-                    tint = colors.ink,
-                    modifier = Modifier.size(IconSize.Small),
-                )
-                Text(
-                    text = started.toString(),
-                    style = typography.monoSmall,
-                    color = colors.ink,
-                )
-            }
-        }
-        Icon(
-            imageVector = if (expanded) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess,
-            contentDescription = null,
-            tint = colors.inkMuted,
-            modifier = Modifier.size(IconSize.Row),
-        )
-    }
-}
-
-@Composable
-private fun DockTaskList(tasks: TasksView) {
-    val colors = AmuxTheme.colors
-    val typography = AmuxTheme.typography
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = Space.l, vertical = Space.m + Space.xxs),
-        verticalArrangement = Arrangement.spacedBy(Space.m),
-    ) {
-        tasks.entries.forEachIndexed { index, entry ->
-            val markWord = when (entry.mark) {
-                TaskMark.DONE -> stringResource(R.string.task_done)
-                TaskMark.CURRENT -> stringResource(R.string.task_current)
-                TaskMark.TODO -> stringResource(R.string.task_todo)
-            }
-            Row(
-                modifier = Modifier
-                    .testTag(ChatComposerTags.task(index))
-                    .fillMaxWidth()
-                    .clearAndSetSemantics {
-                        contentDescription = entry.subject
-                        stateDescription = markWord
-                    },
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(Space.m),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .width(DockGlyph)
-                        .heightIn(min = with(LocalDensity.current) { typography.body.lineHeight.toDp() }),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = when (entry.mark) {
-                            TaskMark.DONE -> Icons.Outlined.Check
-                            TaskMark.CURRENT -> Icons.Outlined.RadioButtonChecked
-                            TaskMark.TODO -> Icons.Outlined.RadioButtonUnchecked
-                        },
-                        contentDescription = null,
-                        tint = if (entry.mark == TaskMark.TODO) colors.inkMuted else colors.inkFaint,
-                        modifier = Modifier.size(IconSize.Small),
-                    )
-                }
-                Text(
-                    text = entry.subject,
-                    style = if (entry.mark == TaskMark.CURRENT) typography.bodyEmphasis else typography.body,
-                    color = if (entry.mark == TaskMark.DONE) colors.inkFaint else colors.ink,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-    }
-}
-
-/** The agents this one started, each one tap from its own chat. */
-@Composable
-private fun DockStarted(
-    children: List<FleetCard>,
-    onOpen: (AgentKey) -> Unit,
-) {
-    val colors = AmuxTheme.colors
-    val typography = AmuxTheme.typography
-    Column(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
-        Text(
-            text = stringResource(R.string.chat_dock_started).uppercase(),
-            style = typography.sectionTitle,
-            color = colors.inkFaint,
-            modifier = Modifier
-                .padding(start = Space.l, end = Space.l, top = Space.m + Space.xxs, bottom = Space.xs)
-                .semantics { heading() },
-        )
-        children.forEach { child ->
-            val needsYou = child.attention == Attention.NEEDS_YOU || child.familyAttention == Attention.NEEDS_YOU
-            val stateText = remember(child) { ChatWords.childState(child) }
-            Row(
-                modifier = Modifier
-                    .testTag(ChatScreenTags.familyChild(child.name))
-                    .fillMaxWidth()
-                    .heightIn(min = 54.dp)
-                    .clickable(role = Role.Button) { onOpen(child.agent) }
-                    .semantics(mergeDescendants = true) {}
-                    .padding(horizontal = Space.l),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Space.s + Space.xxs),
-            ) {
-                Box(modifier = Modifier.width(DockGlyph), contentAlignment = Alignment.Center) {
-                    if (needsYou) AmuxAttentionDot(size = 8.dp)
-                }
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(Space.xxs),
-                ) {
-                    Text(
-                        text = child.name,
-                        style = typography.identifier,
-                        color = colors.ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = stateText,
-                        style = typography.monoSmall,
-                        color = if (child.attention == Attention.NEEDS_YOU) colors.accent else colors.inkFaint,
-                        maxLines = 1,
-                    )
-                }
-                AmuxDisclosureChevron()
-            }
-        }
-    }
-}
-
-/** What runs on after a turn, counted; the overview names each one. */
-@Composable
-private fun DockBackground(count: Int, onOpen: () -> Unit) {
-    val colors = AmuxTheme.colors
-    val words = ChatWords.inBackground(count)
-    val hint = stringResource(R.string.chat_dock_background_hint)
-    Row(
-        modifier = Modifier
-            .testTag(ChatComposerTags.BACKGROUND)
-            .fillMaxWidth()
-            .heightIn(min = DockHeadHeight)
-            .clickable(role = Role.Button, onClickLabel = hint, onClick = onOpen)
-            .semantics(mergeDescendants = true) {}
-            .padding(horizontal = Space.l),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Space.s + Space.xxs),
-    ) {
-        Icon(
-            imageVector = Icons.Outlined.Settings,
-            contentDescription = null,
-            tint = colors.inkMuted,
-            modifier = Modifier.size(DockGlyph),
-        )
-        Text(
-            text = words,
-            style = AmuxTheme.typography.body,
-            color = colors.ink,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        AmuxDisclosureChevron()
-    }
-}
-
 /** A prompt on one line after its glyph, its state under it, and its acts as glyphs at the row's end. */
 @Composable
 private fun DockTrayRow(
@@ -908,7 +625,6 @@ private fun DockTrayRow(
 }
 
 /** The dock's rows: a head or background row, and a prompt row with its state under it. */
-private val DockHeadHeight = 50.dp
 private val DockRowHeight = 52.dp
 
 /** The column the dock's leading glyphs sit in. */

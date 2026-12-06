@@ -497,8 +497,7 @@ enum ComponentCatalog {
     private static func composer(
         _ id: String, height: CGFloat = 260, rows: [Row] = [], frame: ChatFrame,
         strip: ScriptedChat.Surroundings = ScriptedChat.strip(model: "opus 4.6", effort: "high"), draft: String = "",
-        settings: SettingsView? = nil, showing: ChatOverlay? = nil, children: [FleetCard] = [],
-        dockExpanded: Bool = false, refusedWords: [[UInt8]: String] = [:],
+        settings: SettingsView? = nil, showing: ChatOverlay? = nil, refusedWords: [[UInt8]: String] = [:],
         subject: ChatSubject = CatalogFixtures.subject, size: DynamicTypeSize = .large,
         setUp: @escaping @MainActor (ChatModel) -> Void = { _ in }
     ) -> ComponentExample {
@@ -510,9 +509,7 @@ enum ComponentCatalog {
                 rows: rows, frame: frame, strip: strip, settings: settings, images: CatalogFixtures.images)
             let _ = source.refusedWords = refusedWords
             CatalogChat(source: source) { model in
-                ChatStanding(
-                    model: model, subject: subject, children: children, dockExpanded: dockExpanded,
-                    showing: .constant(showing))
+                ChatStanding(model: model, subject: subject, showing: .constant(showing))
                     .onAppear {
                         if !draft.isEmpty { model.draft = draft }
                         setUp(model)
@@ -607,15 +604,6 @@ enum ComponentCatalog {
                 context: ContextView(usedTokens: 16_447, windowTokens: 258_400, percent: 6, nearFull: false),
                 model: "gpt-5.6-luna", effort: "high", mode: "on-request",
                 failedServers: [ServerView(name: "docs", error: "connection refused", needsAuth: false)])),
-            // The dock opened: the task list, the agents this one started,
-            // then the chip and a queued prompt.
-            composer("strip-expanded", height: 1000, frame: ScriptedChat.frame(
-                phase: .working, activity: CatalogFixtures.activity(.working, for: 8_000),
-                queue: [
-                    QueuedRow(inputId: [1], text: [.text("Once the suite is green, squash it into one commit.")], fromAgent: nil, steered: false, canWithdraw: true, canSendNow: true),
-                ]),
-                     strip: ScriptedChat.strip(tasks: F.pairingTasks, model: "opus 4.6", effort: "high"),
-                     children: F.family.children + [F.docsSweep], dockExpanded: true),
             composer("plus", height: 360, frame: ScriptedChat.frame(kind: .claude),
                      strip: ScriptedChat.strip(model: "claude-opus-5-5", effort: "low", mode: "acceptEdits"),
                      settings: F.claudeSettings(mode: "acceptEdits"), showing: .plus),
@@ -901,13 +889,18 @@ extension ComponentCatalog {
         typealias F = CatalogFixtures
         return [
             overview("overview") { F.surroundings },
+            // The page with the task list and the agents this one started.
+            overview("overview-family", family: FamilyHeader(
+                parent: nil, children: F.family.children + [F.docsSweep], attention: .needsYou, needYou: 1)) {
+                ScriptedChat.strip(tasks: F.pairingTasks, model: "opus 4.6", effort: "high")
+            },
             overview("overview-stop", confirming: 0) { F.surroundings },
         ]
     }()
 
     /// `confirming` opens the stop question on that background job.
     private static func overview(
-        _ id: String, comparison: Comparison = .uncommitted, confirming: Int? = nil,
+        _ id: String, comparison: Comparison = .uncommitted, confirming: Int? = nil, family: FamilyHeader? = nil,
         strip: @escaping @MainActor () -> ScriptedChat.Surroundings
     ) -> ComponentExample {
         ComponentExample(
@@ -919,9 +912,9 @@ extension ComponentCatalog {
                 strip: strip())
             ) { model in
                 let job = confirming.map { strip().overview.jobs[$0] }
-                ChatOverview(
+                AgentPage(
                     model: model, subject: CatalogFixtures.subject, now: CatalogFixtures.now,
-                    confirming: job
+                    family: family, confirming: job
                 ) {}
                     .onAppear { model.compare(comparison) }
             }

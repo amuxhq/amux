@@ -473,228 +473,42 @@ extension DraftAttachment {
     }
 }
 
-/// What docks above the composer: the agent's task list as one chip that
-/// opens to the list and the agents this one started, what still runs in
-/// the background, then the queued prompts and this phone's prompts not yet
-/// in the chat. Parts stack in one
-/// card with hairlines between them; the card goes when all are empty.
+/// What docks above the composer: the prompts the person sent that the
+/// agent has not taken yet, queued (Send Now, Withdraw) or on their way
+/// (Resend, Discard where one may not have arrived), each acted on where
+/// it was typed. Everything else around the chat is on the agent's page.
 struct ChatDock: View {
     @Environment(\.design) private var design
     let model: ChatModel
-    /// The agents this one started.
-    let children: [FleetCard]
     /// The agent's host, which a prompt waits for while the link is down.
     let host: String
-    /// The overview, which lists the background jobs the dock counts.
-    let openOverview: () -> Void
-    let open: (AgentKey) -> Void
-    @State private var expanded: Bool
 
-    init(
-        model: ChatModel, children: [FleetCard], host: String = "", expanded: Bool = false,
-        openOverview: @escaping () -> Void = {}, open: @escaping (AgentKey) -> Void
-    ) {
+    init(model: ChatModel, host: String = "") {
         self.model = model
-        self.children = children
         self.host = host
-        self.openOverview = openOverview
-        self.open = open
-        _expanded = State(initialValue: expanded)
     }
 
     var body: some View {
-        let tasks = model.overview?.tasks
         let queue = model.frame?.queue ?? []
         let underway = model.landingInQueue
-        let jobs = model.overview?.jobs.count ?? 0
-        let head = tasks != nil || !children.isEmpty
-        if head || jobs > 0 || !queue.isEmpty || !underway.isEmpty {
+        if !queue.isEmpty || !underway.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
-                if head {
-                    if expanded {
-                        if let tasks, !tasks.entries.isEmpty {
-                            taskList(tasks.entries)
-                            rule
-                        }
-                        if !children.isEmpty {
-                            started
-                            rule
-                        }
-                    }
-                    chip(tasks)
-                }
-                if jobs > 0 {
-                    if head { rule }
-                    background(jobs)
-                }
                 ForEach(Array(queue.enumerated()), id: \.offset) { index, row in
-                    if head || jobs > 0 || index > 0 { rule }
+                    if index > 0 { rule }
                     queued(row, index: index)
                 }
                 ForEach(Array(underway.enumerated()), id: \.offset) { index, prompt in
-                    if head || jobs > 0 || !queue.isEmpty || index > 0 { rule }
+                    if !queue.isEmpty || index > 0 { rule }
                     onItsWay(prompt, index: index)
                 }
             }
             .frosted(RoundedRectangle(cornerRadius: design.metrics.floatRadius, style: .continuous))
-            .identified("chat.dock", value: expanded ? "expanded" : "folded")
+            .identified("chat.dock")
         }
     }
 
     private var rule: some View {
         Rectangle().fill(design.hairline.color).frame(height: design.metrics.hairline)
-    }
-
-    // MARK: The chip
-
-    private func chip(_ tasks: TasksView?) -> some View {
-        let count = children.count
-        let title = tasks.map(ChatWords.headTask) ?? ChatWords.started(count)
-        let label = tasks.map { "\($0.done)/\($0.total) \(title)" } ?? title
-        return Button { expanded.toggle() } label: {
-            HStack(spacing: 10) {
-                if let tasks {
-                    Text(verbatim: "\(tasks.done)/\(tasks.total)")
-                        .designFont(.monoSmall, design)
-                        .foregroundStyle(design.inkMuted.color)
-                }
-                Text(verbatim: title)
-                    .designFont(.body, design)
-                    .foregroundStyle(design.ink.color)
-                    .lineLimit(1)
-                Spacer(minLength: 6)
-                if count > 0 {
-                    HStack(spacing: 4) {
-                        Image(systemName: "arrow.triangle.branch")
-                            .font(.system(size: 11, weight: .semibold))
-                        Text(verbatim: "\(count)")
-                            .designFont(.monoSmall, design)
-                    }
-                    .foregroundStyle(design.ink.color)
-                    .padding(.horizontal, 10)
-                    .frame(height: 26)
-                    .background(Capsule().fill(design.sunken.color))
-                }
-                Image(systemName: expanded ? "chevron.down" : "chevron.up")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(design.inkMuted.color)
-                    .frame(width: 20)
-            }
-            .padding(.horizontal, 16)
-            .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.amuxControl)
-        .accessibilityLabel(count > 0 ? "\(label), \(ChatWords.started(count))" : label)
-        .accessibilityValue(expanded ? String(localized: "Expanded") : String(localized: "Collapsed"))
-        .identified("chat.tasks", label: label, value: expanded ? "expanded" : "folded")
-    }
-
-    private func taskList(_ entries: [TaskLine]) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ForEach(Array(entries.enumerated()), id: \.offset) { index, entry in
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Image(systemName: glyph(entry.mark))
-                        .font(.system(size: 13, weight: entry.mark == .done ? .semibold : .regular))
-                        .foregroundStyle(entry.mark == .todo ? design.inkMuted.color : design.inkFaint.color)
-                        .frame(width: 18)
-                    Text(verbatim: entry.subject)
-                        .designFont(entry.mark == .current ? .bodyEmphasis : .body, design)
-                        .foregroundStyle(entry.mark == .done ? design.inkFaint.color : design.ink.color)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .accessibilityElement(children: .combine)
-                .identified("chat.tasks.\(index)", label: entry.subject, value: "\(entry.mark)")
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-    }
-
-    private func glyph(_ mark: TaskMark) -> String {
-        switch mark {
-        case .done: "checkmark"
-        case .current: "circle.inset.filled"
-        case .todo: "circle"
-        }
-    }
-
-    private var started: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("STARTED")
-                .designFont(.sectionTitle, design)
-                .foregroundStyle(design.inkFaint.color)
-                .padding(.horizontal, 16)
-                .padding(.top, 14)
-                .padding(.bottom, 4)
-            ForEach(children, id: \.agent) { child in
-                Button { open(child.agent) } label: {
-                    HStack(spacing: 10) {
-                        Group {
-                            if child.attention == .needsYou || child.familyAttention == .needsYou {
-                                NeedsYouDot()
-                            } else {
-                                Color.clear
-                            }
-                        }
-                        .frame(width: 18, height: 8)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(verbatim: child.name)
-                                .designFont(.identifier, design)
-                                .foregroundStyle(design.ink.color)
-                                .lineLimit(1)
-                            Text(verbatim: ChatWords.childState(child))
-                                .designFont(.monoSmall, design)
-                                .foregroundStyle(
-                                    child.attention == .needsYou ? design.accent.color : design.inkFaint.color)
-                                .lineLimit(1)
-                        }
-                        Spacer(minLength: 6)
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(design.inkFaint.color)
-                    }
-                    .padding(.horizontal, 16)
-                    .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.amuxControl)
-                .accessibilityLabel("\(child.name), \(ChatWords.childState(child))")
-                .identified(
-                    "chat.family.\(child.name)", label: child.name,
-                    value: child.attention == .needsYou ? "needs-you" : nil)
-            }
-        }
-        .padding(.bottom, 6)
-    }
-
-    // MARK: In the background
-
-    /// What runs on after a turn, counted; the overview names each one.
-    private func background(_ count: Int) -> some View {
-        let words = ChatWords.inBackground(count)
-        return Button(action: openOverview) {
-            HStack(spacing: 10) {
-                Image(systemName: "gearshape.2")
-                    .font(.system(size: 13))
-                    .foregroundStyle(design.inkMuted.color)
-                    .frame(width: 18)
-                Text(verbatim: words)
-                    .designFont(.body, design)
-                    .foregroundStyle(design.ink.color)
-                    .lineLimit(1)
-                Spacer(minLength: 6)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(design.inkFaint.color)
-            }
-            .padding(.horizontal, 16)
-            .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.amuxControl)
-        .accessibilityHint("Opens the overview")
-        .identified("chat.background", label: words)
     }
 
     // MARK: Prompts on their way

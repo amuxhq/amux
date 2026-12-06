@@ -35,7 +35,7 @@ import sh.amux.features.AgentsHome
 import sh.amux.features.AgentsHomeState
 import sh.amux.features.AskReviewTags
 import sh.amux.features.ElapsedClock
-import sh.amux.features.ChatOverviewSheetContent
+import sh.amux.features.AgentPageContent
 import sh.amux.features.ChatOverviewState
 import sh.amux.features.StopJobCard
 import sh.amux.features.ChatScreen
@@ -508,13 +508,18 @@ object Stories {
         Story(
             id = "chat.overview",
             area = "Chat",
-            title = "Chat overview sheet",
-            description = "Overview sheet over the chat: two background jobs, a tool server to sign in to, three usage windows and the changed files.",
+            title = "Agent page",
+            description = "The agent's page: two background jobs, a tool server to sign in to, three usage windows and the changed files.",
         ) {
-            val chat = overviewChat()
-            SheetStoryFrame(background = { StoryChatScreen(chat) }) {
-                ChatOverviewSheetContent(state = overviewOf(chat.state), onAction = {})
-            }
+            AgentPageContent(state = overviewOf(overviewChat().state), onAction = {})
+        },
+        Story(
+            id = "chat.overview-family",
+            area = "Chat",
+            title = "Agent page with its family",
+            description = "The agent's page with its task list and the agents it started, each a row that opens its chat.",
+        ) {
+            AgentPageContent(state = overviewOf(dockChat().state), onAction = {})
         },
         Story(
             id = "chat.overview-stop",
@@ -526,9 +531,7 @@ object Stories {
             val job = F.surroundings.overview.jobs.first()
             DialogStoryFrame(
                 background = {
-                    SheetStoryFrame(background = { StoryChatScreen(chat) }) {
-                        ChatOverviewSheetContent(state = overviewOf(chat.state), onAction = {})
-                    }
+                    AgentPageContent(state = overviewOf(chat.state), onAction = {})
                 },
             ) {
                 StopJobCard(job = job, onConfirm = {}, onDismiss = {})
@@ -601,17 +604,9 @@ object Stories {
             id = "chat.dock",
             area = "Chat",
             title = "Dock above the composer",
-            description = "A working parent's dock folded: its task list's head, the agents it started, two jobs in the background and a queued prompt.",
+            description = "A working parent with jobs in the background and subagents: a queued prompt in the dock, and the agent page's grip tinted at the chat's edge.",
         ) {
-            StoryChatScreen(dockChat(open = false))
-        },
-        Story(
-            id = "chat.dock-open",
-            area = "Chat",
-            title = "Dock opened",
-            description = "The dock opened in place: the task list, the agents this one started, then the head and a queued prompt.",
-        ) {
-            StoryChatScreen(dockChat(open = true))
+            StoryChatScreen(dockChat())
         },
         Story(
             id = "chat.signed-out",
@@ -1508,7 +1503,7 @@ object Stories {
         strip = opus,
     )
 
-    private fun dockChat(open: Boolean): StoryChat {
+    private fun dockChat(): StoryChat {
         val chat = chat(
             rows = F.working,
             frame = ScriptedChat.frame(
@@ -1520,11 +1515,11 @@ object Stories {
                 tasks = F.pairingTasks,
                 model = "opus 4.6",
                 effort = "high",
-                background = if (open) null else 2,
+                background = 2,
             ),
             family = F.family.copy(children = F.family.children + F.docsSweep),
         )
-        return StoryChat(chat.state.copy(dockOpen = open), chat.source)
+        return chat
     }
 
     private fun delegatingChat(open: Boolean): StoryChat = chat(
@@ -1575,6 +1570,7 @@ object Stories {
         comparison = state.comparison,
         baseBranch = state.frame?.git?.baseBranch,
         changeTotals = state.changes,
+        family = state.family,
         nowMs = NOW_MS,
     )
 

@@ -1,5 +1,7 @@
 package sh.amux.android
 
+import sh.amux.words.CalloutKey
+
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
@@ -254,7 +256,7 @@ internal object DoorHost {
 
         val driven = Composition(context = appContext, overrides = overrides)
         if (notificationsDismissed) {
-            driven.handleShellAction(ShellAction.DismissNotifications, appContext)
+            driven.handleShellAction(ShellAction.Dismiss(CalloutKey.NOTIFICATIONS_OFFER), appContext)
         }
         app.replaceCompositionForTest(driven)
         activeStartConfigJson = rawConfig
@@ -430,7 +432,7 @@ internal object DoorHost {
                 "dismissNotifications" -> {
                     val comp = composition ?: return@withContext encodeError("app has not started")
                     val activity = activityRef?.get() ?: return@withContext encodeError("no activity on screen")
-                    comp.handleShellAction(ShellAction.DismissNotifications, activity)
+                    comp.handleShellAction(ShellAction.Dismiss(CalloutKey.NOTIFICATIONS_OFFER), activity)
                     awaitFrame()
                     DoorCodec.encodeReply(DoorReply.Ack)
                 }

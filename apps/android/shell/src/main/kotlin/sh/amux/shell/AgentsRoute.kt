@@ -42,6 +42,7 @@ internal fun AgentsRoute(
     router: Router,
     offerNotifications: Boolean,
     signingIn: Boolean,
+    dismissed: Set<String> = emptySet(),
     backEnabled: Boolean,
     networkSight: NetworkSight = NetworkSight.Looking,
     onAction: (ShellAction) -> Unit,
@@ -54,7 +55,7 @@ internal fun AgentsRoute(
     // not news until they stop, so the list leaves them out until asked.
     val prefs = LocalContext.current.getSharedPreferences(FLEET_PREFS, Context.MODE_PRIVATE)
     var showsWorking by remember { mutableStateOf(prefs.getBoolean(SHOWS_WORKING, false)) }
-    val state = remember(fleet, hosts, registry, offerNotifications, signingIn, scope, networkSight, showsWorking) {
+    val state = remember(fleet, hosts, registry, offerNotifications, signingIn, scope, networkSight, showsWorking, dismissed) {
         AgentsMappers.toAgentsHomeState(
             fleet = fleet,
             hosts = hosts,
@@ -63,7 +64,7 @@ internal fun AgentsRoute(
             signingIn = signingIn,
             scope = scope,
             networkSight = networkSight,
-        ).copy(showsWorking = showsWorking)
+        ).copy(showsWorking = showsWorking, dismissed = dismissed)
     }
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
     val filtered = fleet.filter != NO_FILTER
@@ -166,7 +167,8 @@ private fun homeActions(
         HomeAction.OpenWifiSettings -> onAction(ShellAction.OpenWifiSettings)
         HomeAction.LookAgain -> onAction(ShellAction.LookOnNetworkAgain)
         HomeAction.TurnOnNotifications -> onAction(ShellAction.TurnOnNotifications)
-        HomeAction.DismissNotifications -> onAction(ShellAction.DismissNotifications)
+        is HomeAction.Dismiss -> onAction(ShellAction.Dismiss(action.key))
+        is HomeAction.Forget -> onAction(ShellAction.Forget(action.keys))
         HomeAction.OpenHosts -> router.selectTab(Tab.Hosts)
         HomeAction.Refresh -> stores.fleet.refreshOrder()
         HomeAction.Back -> router.pop()

@@ -80,15 +80,15 @@ final class Composition {
     /// Keeps each account's notifications as what it may have says they
     /// should be.
     let pushes: PushRegistrar
-    /// Whether the home's offer of notifications was put away. Kept across
-    /// launches: the offer is made once, and Settings has them after.
-    private var notificationsOfferDeclined =
-        UserDefaults.standard.bool(forKey: Composition.notificationsOfferKey) {
+    /// The cards above the fleet the person put away, by name
+    /// (`CalloutKey`), kept across launches with this phone's profile: an
+    /// offer put away is made once, and Settings has notifications after.
+    private(set) var dismissed = Set(UserDefaults.standard.stringArray(forKey: Composition.dismissedKey) ?? []) {
         didSet {
-            UserDefaults.standard.set(notificationsOfferDeclined, forKey: Self.notificationsOfferKey)
+            UserDefaults.standard.set(dismissed.sorted(), forKey: Self.dismissedKey)
         }
     }
-    private static let notificationsOfferKey = "notificationsOfferDeclined"
+    private static let dismissedKey = "dismissedCards"
     /// Whether notifications are offered. A push needs Pro, so nobody else is
     /// asked for something that won't arrive. A driven build offers them to
     /// everybody, for a push handed to the simulator.
@@ -101,7 +101,7 @@ final class Composition {
     }
 
     /// Whether the home offers notifications above its list.
-    var offerNotifications: Bool { notifications == .notAsked && !notificationsOfferDeclined }
+    var offerNotifications: Bool { notifications == .notAsked }
     /// The one report this phone is in the middle of, from a screenshot or
     /// from Help. In every build: reporting a problem is for everybody.
     let reports = ReportStore()
@@ -306,8 +306,10 @@ final class Composition {
             autoReports = on
         case .turnOnNotifications:
             askForNotifications()
-        case .notNowNotifications:
-            notificationsOfferDeclined = true
+        case .dismiss(let key):
+            dismissed.insert(key)
+        case .forget(let keys):
+            dismissed.subtract(keys)
         // Once iOS has asked, its own settings are the only place they are
         // changed: an app may ask once and never turn them off.
         case .notificationSettings:

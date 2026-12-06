@@ -97,6 +97,7 @@ private struct ComposedShell: View {
                 autoReports: composition.autoReports,
                 notifications: composition.notifications,
                 offerNotifications: composition.offerNotifications,
+                dismissed: composition.dismissed,
                 report: { composition.beginReport() },
                 actions: { composition.handle($0) }
             )

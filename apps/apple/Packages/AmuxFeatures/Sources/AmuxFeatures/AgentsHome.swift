@@ -48,8 +48,12 @@ public enum HomeAction: Equatable, Sendable {
     case openSystemSettings
     /// Ask iOS to show a notification when an agent needs you.
     case turnOnNotifications
-    /// Put the offer of notifications away for good. Settings still has them.
-    case notNowNotifications
+    /// Put a card above the list away, by its name (`CalloutKey`). An offer
+    /// stays away; a status stays away while it lasts.
+    case dismiss(String)
+    /// Forget statuses put away whose cards are gone, so they come back if
+    /// their conditions do.
+    case forget(Set<String>)
     case openExceptions
     /// The list was pulled, or the screen came back into view. Only then may
     /// the ordering regroup.
@@ -97,6 +101,8 @@ public struct AgentsHome: View {
     /// Whether to offer notifications above the list: iOS has not asked,
     /// and nobody has put the offer away.
     private let offerNotifications: Bool
+    /// The cards above the list the person put away, by name.
+    private let dismissed: Set<String>
     /// Whether a sign-in is under way, so the Sign In this screen offers says
     /// so in its place rather than looking as if the press was dropped.
     private let signingIn: Bool
@@ -140,6 +146,7 @@ public struct AgentsHome: View {
         accounts: AccountRegistry,
         hosts: HostsStore,
         offerNotifications: Bool = false,
+        dismissed: Set<String> = [],
         signingIn: Bool = false,
         scope: HomeScope = .fleet,
         workingControl: WorkingControl = .chip,
@@ -157,6 +164,7 @@ public struct AgentsHome: View {
         self.accounts = accounts
         self.hosts = hosts
         self.offerNotifications = offerNotifications
+        self.dismissed = dismissed
         self.signingIn = signingIn
         self.actions = actions
         // Picked up from the fleet so the list comes back narrowed as it was
@@ -167,6 +175,9 @@ public struct AgentsHome: View {
 
     public var body: some View {
         home
+            .onChange(of: clearedStatuses, initial: true) { _, cleared in
+                if !cleared.isEmpty { actions(.forget(cleared)) }
+            }
     }
 
     private var home: some View {
@@ -939,24 +950,25 @@ public struct AgentsHome: View {
         if signedIn, let trouble = model.relayTrouble {
             let act: HomeAction = model.relay == .signInAgain ? .signIn : .openExceptions
             return Callout(
-                id: "exceptions", glyph: glyph(for: act), title: trouble, detail: nil,
-                button: nil, act: act, working: act == .signIn && signingIn)
+                id: CalloutKey.relayTrouble(trouble), glyph: glyph(for: act), title: trouble, detail: nil,
+                button: nil, act: act, identifier: "home.callout.exceptions",
+                dismiss: .dismiss(CalloutKey.relayTrouble(trouble)), working: act == .signIn && signingIn)
         }
         switch shownOffer {
         case .subscribe(let host)?:
             return Callout(
-                id: "subscribe", glyph: glyph(for: .subscribe),
+                id: CalloutKey.subscribeOffer(host), glyph: glyph(for: .subscribe),
                 title: String(localized: "\(host) is away"),
                 detail: String(localized: "Relayed connections need Pro"),
                 button: String(localized: "Subscribe"), act: .subscribe,
-                identifier: "home.subscribe")
+                identifier: "home.subscribe", dismiss: .dismiss(CalloutKey.subscribeOffer(host)))
         case .signIn(let host)?:
             return Callout(
-                id: "signIn", glyph: glyph(for: .signIn),
+                id: CalloutKey.unreachable(host), glyph: glyph(for: .signIn),
                 title: String(localized: "\(host) is out of reach"),
                 detail: String(localized: "Sign in to reach it through the relay"),
                 button: String(localized: "Sign In"), act: .signIn,
-                identifier: "home.signIn", working: signingIn)
+                identifier: "home.signIn", dismiss: .dismiss(CalloutKey.unreachable(host)), working: signingIn)
         case nil:
             return nil
         }
@@ -970,24 +982,39 @@ public struct AgentsHome: View {
     /// asked for at launch: iOS asks once, and the question makes sense only
     /// to somebody with agents that could need them.
     private var callouts: [Callout<HomeAction>] {
+        shownCallouts.filter { !dismissed.contains($0.id) }
+    }
+
+    /// Every card the list would stand above its rows, put away or not,
+    /// each named by the key that puts it away.
+    private var shownCallouts: [Callout<HomeAction>] {
         var callouts = found.compactMap { host -> Callout<HomeAction>? in
             guard let id = host.id else { return nil }
             let offer = PairOffer(host, pro: hosts.account?.pro)
+            let key = CalloutKey.pairOffer("\(id)")
             return Callout(
-                id: "pair.\(host.name)", glyph: offer.waiting ? "laptopcomputer" : "plus.circle",
+                id: key, glyph: offer.waiting ? "laptopcomputer" : "plus.circle",
                 title: offer.title, detail: offer.detail, button: offer.button,
-                act: offer.subscribe ? .subscribe : .pair(id), inert: offer.waiting)
+                act: offer.subscribe ? .subscribe : .pair(id), identifier: "home.callout.pair.\(host.name)",
+                dismiss: .dismiss(key), inert: offer.waiting)
         }
         if let notice { callouts.append(notice) }
         if offerNotifications {
             callouts.append(Callout(
-                id: "notifications", glyph: "bell",
+                id: CalloutKey.notificationsOffer, glyph: "bell",
                 title: String(localized: "Get notified"),
                 detail: String(localized: "When an agent needs you"),
                 button: String(localized: "Turn On"), act: .turnOnNotifications,
-                dismiss: .notNowNotifications))
+                identifier: "home.callout.notifications",
+                dismiss: .dismiss(CalloutKey.notificationsOffer)))
         }
         return callouts
+    }
+
+    /// The statuses put away whose cards are gone: forgotten, so each comes
+    /// back if its condition does.
+    private var clearedStatuses: Set<String> {
+        CalloutKey.cleared(dismissed, showing: Set(shownCallouts.map(\.id)))
     }
 
     /// What the line is about: a link that is down, or an account that would
@@ -1920,7 +1947,17 @@ private struct CalloutCard<Action: Equatable>: View {
     private var identifier: String { callout.identifier ?? "home.callout.\(callout.id)" }
 
     var body: some View {
-        if callout.inert {
+        if callout.inert, let dismiss = callout.dismiss {
+            HStack(spacing: 0) {
+                face
+                    .padding(.leading, Space.m)
+                    .accessibilityElement(children: .combine)
+                    .identified(identifier, label: callout.title, value: callout.detail)
+                close(dismiss)
+            }
+            .frame(minHeight: 60)
+            .background(surface)
+        } else if callout.inert {
             face
                 .padding(.horizontal, Space.m)
                 .frame(minHeight: 60)
@@ -1936,15 +1973,7 @@ private struct CalloutCard<Action: Equatable>: View {
                 }
                 .buttonStyle(.amuxControl)
                 .identified(identifier, label: callout.title)
-                Button { act(dismiss) } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(design.inkFaint.color)
-                        .frame(width: 44, height: 60)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.amuxControl)
-                .identified("\(identifier).dismiss", label: String(localized: "Not Now"))
+                close(dismiss)
             }
             .frame(minHeight: 60)
             .background(surface)
@@ -1970,6 +1999,20 @@ private struct CalloutCard<Action: Equatable>: View {
 
     private var surface: some View {
         RoundedRectangle(cornerRadius: design.metrics.controlRadius).fill(design.sunken.color)
+    }
+
+    /// The close mark at the card's end, which puts it away.
+    private func close(_ dismiss: Action) -> some View {
+        Button { act(dismiss) } label: {
+            Image(systemName: "xmark")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(design.inkFaint.color)
+                .frame(width: 44, height: 60)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.amuxControl)
+        .accessibilityLabel(String(localized: "Dismiss"))
+        .identified("\(identifier).dismiss", label: String(localized: "Dismiss"))
     }
 
     private var face: some View {

@@ -88,6 +88,8 @@ data class AgentsHomeState(
     val heldAwayHost: String? = null,
     val unreachableHost: String? = null,
     val offerNotifications: Boolean = false,
+    /** The cards above the list the person put away, by name ([sh.amux.words.CalloutKey]). */
+    val dismissed: Set<String> = emptySet(),
     val signingIn: Boolean = false,
     val scope: HomeScope = HomeScope.Fleet,
     val networkSight: NetworkSight = NetworkSight.Looking,
@@ -174,7 +176,11 @@ sealed interface HomeAction {
     data object OpenWifiSettings : HomeAction
     data object LookAgain : HomeAction
     data object TurnOnNotifications : HomeAction
-    data object DismissNotifications : HomeAction
+    /** Put a card above the list away, by its name: an offer stays away, a status while it lasts. */
+    data class Dismiss(val key: String) : HomeAction
+
+    /** Forget statuses put away whose cards are gone, so they come back if their conditions do. */
+    data class Forget(val keys: Set<String>) : HomeAction
     data class ShowWorking(val shown: Boolean) : HomeAction
     data object OpenHosts : HomeAction
     data object Refresh : HomeAction

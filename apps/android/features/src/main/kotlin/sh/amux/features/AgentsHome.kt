@@ -1,5 +1,11 @@
 package sh.amux.features
 
+import androidx.compose.runtime.rememberUpdatedState
+
+import androidx.compose.runtime.LaunchedEffect
+
+import sh.amux.words.CalloutKey
+
 import sh.amux.design.ThumbTarget
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Spacer
@@ -141,6 +147,7 @@ import sh.amux.words.spoken
 import sh.amux.words.word
 
 internal data class HomeCallout(
+    /** The name it is put away by ([CalloutKey]). */
     val id: String,
     val title: String,
     val detail: String?,
@@ -226,7 +233,15 @@ fun AgentsHome(
         else -> null
     }
 
-    val callouts = rememberHomeCallouts(state = state)
+    val shownCallouts = rememberHomeCallouts(state = state)
+    val callouts = shownCallouts.filter { it.id !in state.dismissed }
+    // Statuses put away whose cards are gone are forgotten, so each comes
+    // back if its condition does.
+    val cleared = CalloutKey.cleared(state.dismissed, shownCallouts.mapTo(mutableSetOf()) { it.id })
+    val currentOnAction by rememberUpdatedState(onAction)
+    LaunchedEffect(cleared) {
+        if (cleared.isNotEmpty()) currentOnAction(HomeAction.Forget(cleared))
+    }
 
     AmuxGround(
         modifier = modifier.testTag(
@@ -1251,8 +1266,10 @@ private fun rememberHomeCallouts(state: AgentsHomeState): List<HomeCallout> {
     val items = mutableListOf<HomeCallout>()
     for (host in state.discoveredHosts) {
         val offer = rememberPairOffer(host = host, accountPro = state.accountPro)
+        val key = CalloutKey.pairOffer(host.hostId.toString())
         items += HomeCallout(
-            id = "pair.${host.name}",
+            id = key,
+            dismiss = HomeAction.Dismiss(key),
             title = offer.title,
             detail = offer.detail,
             icon = pairOfferIcon(offer),
@@ -1266,8 +1283,10 @@ private fun rememberHomeCallouts(state: AgentsHomeState): List<HomeCallout> {
     }
     if (state.signedIn && state.relayTrouble != null) {
         val act = if (state.relay == RelayLink.SIGN_IN_AGAIN) HomeAction.SignIn else HomeAction.OpenHosts
+        val key = CalloutKey.relayTrouble(state.relayTrouble)
         items += HomeCallout(
-            id = "relay-trouble",
+            id = key,
+            dismiss = HomeAction.Dismiss(key),
             title = state.relayTrouble,
             detail = null,
             icon = if (act == HomeAction.SignIn) Icons.Outlined.PersonOff else Icons.Outlined.WifiOff,
@@ -1275,8 +1294,10 @@ private fun rememberHomeCallouts(state: AgentsHomeState): List<HomeCallout> {
             action = act,
         )
     } else if (state.signedIn && state.accountPro != true && state.heldAwayHost != null) {
+        val key = CalloutKey.subscribeOffer(state.heldAwayHost)
         items += HomeCallout(
-            id = "subscribe-away",
+            id = key,
+            dismiss = HomeAction.Dismiss(key),
             title = stringResource(R.string.callout_away_title, state.heldAwayHost),
             detail = stringResource(R.string.callout_away_detail),
             icon = Icons.Outlined.PersonOff,
@@ -1286,8 +1307,10 @@ private fun rememberHomeCallouts(state: AgentsHomeState): List<HomeCallout> {
             action = HomeAction.Subscribe,
         )
     } else if (!state.signedIn && state.unreachableHost != null) {
+        val key = CalloutKey.unreachable(state.unreachableHost)
         items += HomeCallout(
-            id = "sign-in-unreachable",
+            id = key,
+            dismiss = HomeAction.Dismiss(key),
             title = stringResource(R.string.callout_unreachable_title, state.unreachableHost),
             detail = stringResource(R.string.callout_unreachable_detail),
             icon = Icons.Outlined.PersonOff,
@@ -1300,7 +1323,7 @@ private fun rememberHomeCallouts(state: AgentsHomeState): List<HomeCallout> {
     }
     if (state.offerNotifications) {
         items += HomeCallout(
-            id = "notifications-offer",
+            id = CalloutKey.NOTIFICATIONS_OFFER,
             title = stringResource(R.string.callout_notifications_title),
             detail = stringResource(R.string.callout_notifications_detail),
             icon = Icons.Outlined.NotificationsNone,
@@ -1308,7 +1331,7 @@ private fun rememberHomeCallouts(state: AgentsHomeState): List<HomeCallout> {
             cardTestTag = TestTags.HOME_CALLOUT_NOTIFICATIONS_CARD,
             actionTestTag = TestTags.HOME_CALLOUT_NOTIFICATIONS,
             action = HomeAction.TurnOnNotifications,
-            dismiss = HomeAction.DismissNotifications,
+            dismiss = HomeAction.Dismiss(CalloutKey.NOTIFICATIONS_OFFER),
         )
     }
     return items

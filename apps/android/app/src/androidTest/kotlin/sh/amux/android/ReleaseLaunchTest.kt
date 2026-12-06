@@ -8,15 +8,13 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
-import sh.amux.appvalues.BridgeException
 import sh.amux.appvalues.ProfileView
 import sh.amux.appvalues.StartConfig
 import sh.amux.bridge.version as bridgeVersion
 import sh.amux.core.runtime.Runtime
-import sh.amux.core.runtime.detail
+import sh.amux.core.runtime.RuntimeFailure
 
 /**
  * Runs on the minified release build (`just android release-smoke`), in the
@@ -70,8 +68,9 @@ class ReleaseLaunchTest {
             try {
                 runBlocking { runtime.openProfile("no-such-profile-id") {} }
                 fail("opening a missing profile must be refused by the bridge")
-            } catch (refused: BridgeException) {
-                assertTrue(refused.detail.isNotBlank())
+            } catch (refused: RuntimeFailure) {
+                // The bridge's own words: a call R8 broke fails with others.
+                assertEquals("the profile is not a profile id", refused.description)
             }
         } finally {
             runtime.stop()

@@ -4,7 +4,8 @@ import SwiftUI
 
 /// A provider's mark at `size`, from the paths every client shares
 /// (`ProviderMarks`), or its name where the apps carry no mark. Claude's
-/// keeps its own colour, as people know it; any other is drawn in `ink`.
+/// keeps its own colour, as people know it, and Antigravity's its own
+/// colours; any other is drawn in `ink`.
 struct ProviderMarkView: View {
     @Environment(\.design) private var design
     let provider: String
@@ -14,17 +15,19 @@ struct ProviderMarkView: View {
     var ink: Color?
 
     var body: some View {
-        if let mark = ProviderMarks.path(provider) {
-            // The shared path itself, scaled from its 24-point square: no
-            // image to draw and keep per size and scale.
-            Path(mark.path)
-                .applying(CGAffineTransform(scaleX: size / ProviderMarks.side, y: size / ProviderMarks.side))
-                .fill(
-                    ProviderMarks.brand(provider).map(Self.color) ?? ink ?? design.inkFaint.color,
-                    style: FillStyle(eoFill: mark.evenOdd))
-                .frame(width: size, height: size)
-                .accessibilityElement()
-                .accessibilityLabel(name)
+        if ProviderMarks.has(provider) {
+            // The shared drawing, in the mark's own colours where it has
+            // them; one fill of `ink` where it has none.
+            let fill = ink ?? design.inkFaint.color
+            Canvas { context, size in
+                let resolved = fill.resolve(in: context.environment).cgColor
+                context.withCGContext { cg in
+                    ProviderMarks.draw(provider, in: cg, side: size.width, ink: resolved)
+                }
+            }
+            .frame(width: size, height: size)
+            .accessibilityElement()
+            .accessibilityLabel(name)
         } else {
             Text(verbatim: name)
                 .designFont(.caption, design)

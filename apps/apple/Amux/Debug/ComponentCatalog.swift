@@ -1956,6 +1956,7 @@ extension ComponentCatalog {
         newAgent("claude", provider: "claude", signedIn: true),
         newAgent("codex", provider: "codex", signedIn: true),
         newAgent("acp", provider: "opencode", signedIn: true),
+        newAgent("acp-antigravity", provider: "antigravity", signedIn: true),
         newAgent("acp-no-models", provider: "local-llama", signedIn: true),
         newAgent("acp-signed-out", provider: "grok", signedIn: true),
         newAgent("browsing", provider: "claude", signedIn: true, browsing: true),
@@ -2026,6 +2027,13 @@ extension CatalogFixtures {
                 version: "",
                 signedIn: true,
                 capabilities: capabilities(acp: false)),
+            HostProvider(
+                provider: "antigravity",
+                name: "Antigravity",
+                signInHint: "Log in with your Google account",
+                version: "1.0.0",
+                signedIn: true,
+                capabilities: capabilities(acp: true)),
             HostProvider(
                 provider: "opencode",
                 name: "OpenCode",
@@ -2109,7 +2117,7 @@ extension CatalogFixtures {
                 Directory(path: "~/src/skills", name: "skills", repository: nil),
             ], history: [])), asked: store.asking())
         let catalogues = [
-            "claude": claudeCatalogue, "codex": codexCatalogue, "opencode": acpCatalogue,
+            "claude": claudeCatalogue, "codex": codexCatalogue, "opencode": acpCatalogue, "antigravity": acpCatalogue,
             "grok": nothing, "local-llama": nothing,
         ]
         for agent in offered {

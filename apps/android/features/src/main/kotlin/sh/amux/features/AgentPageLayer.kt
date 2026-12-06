@@ -1,6 +1,15 @@
 package sh.amux.features
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
@@ -14,7 +23,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.systemGestureExclusion
@@ -131,20 +139,26 @@ fun BoxScope.AgentPageLayer(reveal: PageReveal, widthPx: Float, page: @Composabl
 }
 
 /**
- * A slim pill in the chat's right margin that says the agent's page has
- * something running or changed, and is its handle: a tap opens the page, a
- * drag brings it in under the finger. Under gesture navigation the screen's
- * right edge is the system's back, so the pill alone is kept from it, and a
- * swipe anywhere else on the edge still goes back. Still, never pulsing: it
- * is there to be found, not to call.
+ * A tab on the chat's right edge that says the agent's page holds something
+ * live (work running, or changes), and is its handle: a tap opens the page,
+ * a drag brings it in under the finger. It sits against the edge the page
+ * comes from, its chevron pointing the way the page moves. One look whatever
+ * the page holds: what is at work is no reason on its own to open the page.
+ * Under gesture navigation the screen's right edge is the system's back, so
+ * the tab alone is kept from it, and a swipe anywhere else on the edge still
+ * goes back. Still, never pulsing: it is there to be found, not to call.
  */
 @Composable
-fun PageGrip(running: Boolean, reveal: PageReveal, widthPx: Float, modifier: Modifier = Modifier) {
+fun PageGrip(reveal: PageReveal, widthPx: Float, modifier: Modifier = Modifier) {
     val colors = AmuxTheme.colors
     val interaction = remember { MutableInteractionSource() }
     val dragged by interaction.collectIsDraggedAsState()
-    val height by animateDpAsState(if (dragged) GripHeight + 12.dp else GripHeight, label = "grip")
+    val width by animateDpAsState(if (dragged) GripWidth + 4.dp else GripWidth, label = "grip")
     val label = stringResource(R.string.overview_grip)
+    val accent = colors.accent
+    // Lit from above: the accent a step lighter at the top.
+    val fill = Brush.verticalGradient(listOf(lerp(accent, Color.White, 0.22f), accent))
+    val chevron = Color.White
     Box(
         modifier = modifier
             .size(GripTargetWidth, GripTargetHeight)
@@ -166,21 +180,44 @@ fun PageGrip(running: Boolean, reveal: PageReveal, widthPx: Float, modifier: Mod
     ) {
         Box(
             modifier = Modifier
-                .padding(end = GripInset)
-                .size(GripWidth, height)
-                .background(
-                    if (running) colors.accent.copy(alpha = 0.75f) else colors.inkFaint.copy(alpha = 0.6f),
-                    RoundedCornerShape(50),
+                .size(width, GripHeight)
+                .shadow(
+                    elevation = 3.dp,
+                    shape = GripShape,
+                    ambientColor = accent,
+                    spotColor = accent.copy(alpha = 0.6f),
+                )
+                .background(fill, GripShape)
+                // A light along the top edge, so the tab stands a little off
+                // the chat rather than printed on it.
+                .border(
+                    0.75.dp,
+                    Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.35f), Color.Transparent)),
+                    GripShape,
                 ),
-        )
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(Modifier.size(5.dp, 12.dp)) {
+                val path = Path().apply {
+                    moveTo(size.width, 0f)
+                    lineTo(0f, size.height / 2)
+                    lineTo(size.width, size.height)
+                }
+                drawPath(
+                    path,
+                    chevron,
+                    style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                )
+            }
+        }
     }
 }
 
-private val GripWidth = 4.dp
-private val GripHeight = 36.dp
+private val GripWidth = 14.dp
+private val GripHeight = 44.dp
+private val GripShape = RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp)
 // The target is a thumb's width from the screen's edge, as every control's
-// is; the pill is drawn at its outer end, in the chat's margin, so it never
-// sits over words.
+// is; the tab is drawn at its outer end, against the edge, so it never sits
+// over words.
 private val GripTargetWidth = ThumbTarget.MinSize
-private val GripTargetHeight = 72.dp
-private val GripInset = 9.dp
+private val GripTargetHeight = 76.dp

@@ -351,6 +351,22 @@ object Stories {
             NewAgentScreen(state = newAgentState(), onAction = {})
         },
         Story(
+            id = "new-agent.acp",
+            area = "New Agent",
+            title = "New OpenCode agent",
+            description = "Starting an agent that speaks ACP, named and marked as its host names it.",
+        ) {
+            NewAgentScreen(state = newAgentState().copy(provider = "opencode", settings = null), onAction = {})
+        },
+        Story(
+            id = "new-agent.acp-antigravity",
+            area = "New Agent",
+            title = "New Antigravity agent",
+            description = "Starting an Antigravity agent, its mark in its own colours.",
+        ) {
+            NewAgentScreen(state = newAgentState().copy(provider = "antigravity", settings = null), onAction = {})
+        },
+        Story(
             id = "new-agent.browsing",
             area = "New Agent",
             title = "New Agent folder browser",

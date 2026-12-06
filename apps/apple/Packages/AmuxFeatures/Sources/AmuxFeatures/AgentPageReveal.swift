@@ -24,29 +24,49 @@ struct PageReveal: Equatable {
     }
 }
 
-/// A slim pill in the chat's right margin that says the agent's page has
-/// something running or changed, and is its handle: a tap opens the page,
-/// a drag brings it in under the finger. Still, never pulsing: it is there
-/// to be found, not to call.
+/// A tab on the chat's right edge that says the agent's page holds
+/// something live (work running, or changes), and is its handle: a tap opens
+/// the page, a drag brings it in under the finger. It sits against the edge
+/// the page comes from, its chevron pointing the way the page moves. One
+/// look whatever the page holds: what is at work is no reason on its own to
+/// open the page. Still, never pulsing: it is there to be found, not to
+/// call.
 struct PageGrip: View {
     @Environment(\.design) private var design
-    /// Something on the page is at work (a job, a subagent), which tints it.
-    let running: Bool
     let open: () -> Void
     let dragged: (CGFloat) -> Void
     let released: (CGFloat, CGFloat) -> Void
     @State private var pressed = false
 
-    static let width: CGFloat = 4
-    static let height: CGFloat = 36
-    /// The target around the pill: narrow, so it never sits over text.
-    static let target = CGSize(width: 22, height: 72)
+    static let width: CGFloat = 14
+    static let height: CGFloat = 44
+    /// The target around the tab: narrow, so it never sits over text.
+    static let target = CGSize(width: 24, height: 76)
 
     var body: some View {
-        Capsule()
-            .fill((running ? design.accent : design.inkFaint).color.opacity(running ? 0.75 : 0.6))
-            .frame(width: Self.width, height: pressed ? Self.height + 12 : Self.height)
-            .frame(width: Self.target.width, height: Self.target.height)
+        let shape = UnevenRoundedRectangle(
+            topLeadingRadius: 8, bottomLeadingRadius: 8, bottomTrailingRadius: 0, topTrailingRadius: 0,
+            style: .continuous)
+        let accent = design.accent.color
+        shape
+            // Lit from above: the accent a step lighter at the top.
+            .fill(LinearGradient(colors: [accent.mix(with: .white, by: 0.22), accent], startPoint: .top, endPoint: .bottom))
+            // A light along the top edge and a shade under it, so the tab
+            // stands a little off the chat rather than printed on it.
+            .overlay(
+                shape.strokeBorder(
+                    LinearGradient(colors: [.white.opacity(0.35), .clear], startPoint: .top, endPoint: .bottom),
+                    lineWidth: 0.75)
+            )
+            .overlay {
+                Image(systemName: "chevron.compact.left")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(.white)
+                    .offset(x: 0.5)
+            }
+            .shadow(color: accent.opacity(0.35), radius: 4, x: -1, y: 1)
+            .frame(width: pressed ? Self.width + 4 : Self.width, height: Self.height)
+            .frame(width: Self.target.width, height: Self.target.height, alignment: .trailing)
             .contentShape(Rectangle())
             .animation(.snappy(duration: 0.18), value: pressed)
             .onTapGesture(perform: open)
@@ -65,6 +85,6 @@ struct PageGrip: View {
             .accessibilityLabel(String(localized: "Agent Info"))
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { open() }
-            .identified("chat.grip", label: String(localized: "Agent Info"), value: running ? "running" : "changed")
+            .identified("chat.grip", label: String(localized: "Agent Info"), value: "shown")
     }
 }

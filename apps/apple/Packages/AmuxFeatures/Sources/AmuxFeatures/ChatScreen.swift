@@ -241,10 +241,9 @@ public struct ChatScreen: View {
             }
             // Kept while a finger holds it, even if what it stood for ends
             // mid-drag, so the page under the finger always settles.
-            if gripRunning != nil || page.dragged != nil, !page.open {
+            if gripShown || page.dragged != nil, !page.open {
                 PageGrip(
-                    running: gripRunning ?? false, open: { openPage() }, dragged: { drag(to: $0) },
-                    released: { settle(from: $0, velocity: $1) })
+                    open: { openPage() }, dragged: { drag(to: $0) }, released: { settle(from: $0, velocity: $1) })
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .padding(.bottom, 112)
             }
@@ -309,14 +308,11 @@ public struct ChatScreen: View {
 
     private var pageWidth: CGFloat { screenWidth ?? 390 }
 
-    /// Whether the grip shows, and if so whether something on the page is
-    /// at work: a background job or a subagent running. Changes alone show
-    /// it untinted. Nil when the page holds nothing live.
-    private var gripRunning: Bool? {
-        let jobs = !(model.overview?.jobs.isEmpty ?? true)
-        let subagents = family?.children.contains { $0.attention == .working } ?? false
-        if jobs || subagents { return true }
-        return model.changes == nil ? nil : false
+    /// Whether the grip shows: the page holds something live, a background
+    /// job, a subagent at work, or changes.
+    private var gripShown: Bool {
+        !(model.overview?.jobs.isEmpty ?? true) || model.changes != nil
+            || (family?.children.contains { $0.attention == .working } ?? false)
     }
 
     /// The page over the chat, from the right, as far as it has come; the

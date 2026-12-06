@@ -667,6 +667,17 @@ struct Icon: View {
                 .frame(width: size, height: size)
                 .offset(y: drop)
                 .accessibilityHidden(true)
+        } else if brand, name.hasPrefix("provider-"),
+            ProviderMarks.spotted(String(name.dropFirst("provider-".count)))
+        {
+            // A mark painted in its own colours keeps them where it is
+            // branded (Antigravity's).
+            Image(nsImage: Icons.image(name, size: size, coloured: true))
+                .resizable()
+                .interpolation(.high)
+                .frame(width: size, height: size)
+                .offset(y: drop)
+                .accessibilityHidden(true)
         } else {
             // A mark keeps the colour people know it by where it is
             // branded, as the providers' pickers draw it (Claude's
@@ -827,20 +838,20 @@ enum Icons {
     /// A provider's mark, `provider-<id>`, as a template image drawn from
     /// its path at whatever size and scale it is shown; empty for a name
     /// with none. Kept once made, so a row asks after its mark for free.
-    static func image(_ name: String, size: CGFloat) -> NSImage {
-        if let image = loaded[name] { return image }
+    /// `coloured` draws a mark painted in its own colours in them, not as a
+    /// template.
+    static func image(_ name: String, size: CGFloat, coloured: Bool = false) -> NSImage {
+        let key = coloured ? name + "#coloured" : name
+        if let image = loaded[key] { return image }
         let provider = name.hasPrefix("provider-") ? String(name.dropFirst("provider-".count)) : name
-        let image = ProviderMarks.path(provider).map { mark in
-            NSImage(size: NSSize(width: ProviderMarks.side, height: ProviderMarks.side), flipped: true) { _ in
+        let image =
+            ProviderMarks.has(provider)
+            ? NSImage(size: NSSize(width: ProviderMarks.side, height: ProviderMarks.side), flipped: true) { _ in
                 guard let context = NSGraphicsContext.current?.cgContext else { return false }
-                context.addPath(mark.path)
-                context.setFillColor(NSColor.black.cgColor)
-                context.fillPath(using: mark.evenOdd ? .evenOdd : .winding)
-                return true
-            }
-        } ?? NSImage()
-        image.isTemplate = true
-        loaded[name] = image
+                return ProviderMarks.draw(provider, in: context, side: ProviderMarks.side, ink: NSColor.black.cgColor)
+            } : NSImage()
+        image.isTemplate = !coloured
+        loaded[key] = image
         return image
     }
 }

@@ -818,12 +818,11 @@ private fun ChatScreenContent(
                             )
 
                             // The agent's page's handle, while it holds something live.
-                            val gripRunning = gripRunning(state)
+                            val gripShown = gripShown(state)
                             // Kept while a finger holds it, even if what it
                             // stood for ends mid-drag, so the page settles.
-                            if ((gripRunning != null || page.dragging) && !page.open) {
+                            if ((gripShown || page.dragging) && !page.open) {
                                 PageGrip(
-                                    running = gripRunning ?: false,
                                     reveal = page,
                                     widthPx = pageWidthPx,
                                     modifier = Modifier
@@ -1149,13 +1148,9 @@ private fun isNearTranscriptBottom(listState: LazyListState): Boolean {
 private val GripLift = 112.dp
 
 /**
- * Whether the grip shows, and if so whether something on the page is at
- * work: a background job or a subagent running. Changes alone show it
- * untinted. Null when the page holds nothing live.
+ * Whether the grip shows: the page holds something live, a background job,
+ * a subagent at work, or changes.
  */
-private fun gripRunning(state: ChatScreenState): Boolean? {
-    val jobs = !state.overview?.jobs.isNullOrEmpty()
-    val subagents = state.family?.children.orEmpty().any { it.attention == Attention.WORKING }
-    if (jobs || subagents) return true
-    return if (state.changes == null) null else false
-}
+private fun gripShown(state: ChatScreenState): Boolean =
+    !state.overview?.jobs.isNullOrEmpty() || state.changes != null ||
+        state.family?.children.orEmpty().any { it.attention == Attention.WORKING } == true

@@ -1,5 +1,6 @@
 package sh.amux.shell
 
+import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -9,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import sh.amux.core.runtime.AccountId
@@ -23,6 +25,8 @@ import sh.amux.uiview.FleetFilter
 import sh.amux.appvalues.RelayLink
 
 private val NO_FILTER = FleetFilter(words = "", only = null)
+private const val FLEET_PREFS = "fleet"
+private const val SHOWS_WORKING = "showsWorking"
 
 /**
  * The agents list: the fleet on the Agents tab, or its settled agents on a
@@ -46,7 +50,11 @@ internal fun AgentsRoute(
     val fleet by stores.fleet.state.collectAsState()
     val hosts by stores.hosts.state.collectAsState()
     val registry by accounts.state.collectAsState()
-    val state = remember(fleet, hosts, registry, offerNotifications, signingIn, scope, networkSight) {
+    // Whether the agents at work are listed, kept across launches: they are
+    // not news until they stop, so the list leaves them out until asked.
+    val prefs = LocalContext.current.getSharedPreferences(FLEET_PREFS, Context.MODE_PRIVATE)
+    var showsWorking by remember { mutableStateOf(prefs.getBoolean(SHOWS_WORKING, false)) }
+    val state = remember(fleet, hosts, registry, offerNotifications, signingIn, scope, networkSight, showsWorking) {
         AgentsMappers.toAgentsHomeState(
             fleet = fleet,
             hosts = hosts,
@@ -55,7 +63,7 @@ internal fun AgentsRoute(
             signingIn = signingIn,
             scope = scope,
             networkSight = networkSight,
-        )
+        ).copy(showsWorking = showsWorking)
     }
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
     val filtered = fleet.filter != NO_FILTER
@@ -69,7 +77,16 @@ internal fun AgentsRoute(
     }
 
     val handle = remember(stores, accounts, router, coroutineScope, onAction) {
-        homeActions(stores, accounts, router, coroutineScope, onAction)
+        val rest = homeActions(stores, accounts, router, coroutineScope, onAction)
+        val each: (HomeAction) -> Unit = { action ->
+            if (action is HomeAction.ShowWorking) {
+                showsWorking = action.shown
+                prefs.edit().putBoolean(SHOWS_WORKING, action.shown).apply()
+            } else {
+                rest(action)
+            }
+        }
+        each
     }
     AgentsHome(
         state = state,
@@ -153,5 +170,7 @@ private fun homeActions(
         HomeAction.OpenHosts -> router.selectTab(Tab.Hosts)
         HomeAction.Refresh -> stores.fleet.refreshOrder()
         HomeAction.Back -> router.pop()
+        // The route keeps it, before this is reached.
+        is HomeAction.ShowWorking -> Unit
     }
 }

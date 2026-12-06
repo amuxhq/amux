@@ -333,20 +333,15 @@ public struct SidebarOrder {
     /// it finds.
     var working: [FleetRow] { heads.filter(atWork) }
 
-    /// Whether a head is left out of the list. The open agent's never is:
-    /// the row lit for what the centre shows stays, or the arrow keys
-    /// would have nowhere to go on from.
+    /// Whether a head is left out of the list, by the rule every client
+    /// keeps (`FleetRow.hiddenAtWork`). The open agent's never is: the row
+    /// lit for what the centre shows stays, or the arrow keys would have
+    /// nowhere to go on from.
     func hidden(_ row: FleetRow) -> Bool {
-        !place.working && atWork(row) && row.card.agent != selected
+        row.hiddenAtWork(showing: place.working, searching: searching, open: selected)
     }
 
-    private func atWork(_ row: FleetRow) -> Bool {
-        guard !searching, row.card.filing != .pinned, !row.speaksForAMember else { return false }
-        switch row.state {
-        case .working, .starting: return true
-        default: return false
-        }
-    }
+    private func atWork(_ row: FleetRow) -> Bool { !searching && row.atWork }
 
     /// The agent `by` rows on from the lit one, held at the ends; with
     /// none lit, the first going down and the last going up.
@@ -441,37 +436,40 @@ struct FleetRowView: View {
             .overlay(shape.strokeBorder(selected ? Palette.selectionRing : .clear))
     }
 
+    private var face: FleetCardFace { FleetCardFace(row: row, now: now, hostShown: hostShown) }
+
     private var fullBody: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        let face = self.face
+        return VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
                 RepositoryTile(repository: row.card.repository, size: 14, native: row.native)
-                Text(repositoryName)
+                Text(face.repository)
                     .font(.ui(.meta))
                     .foregroundStyle(Palette.textSecondary)
                     .lineLimit(1)
-                if row.pinned {
+                if face.pinned {
                     Icon("pin", size: 11).foregroundStyle(Palette.textTertiary)
                 }
                 Spacer(minLength: 4)
-                trailing
+                trailing(face)
             }
             .frame(height: 16)
-            Text(row.name)
-                .font(.ui(.prose, weight: dimmed ? .regular : .medium))
-                .foregroundStyle(dimmed ? Palette.text.opacity(0.75) : Palette.text)
+            Text(face.name)
+                .font(.ui(.prose, weight: face.dimmed ? .regular : .medium))
+                .foregroundStyle(face.dimmed ? Palette.text.opacity(0.75) : Palette.text)
                 .lineLimit(1)
                 .frame(height: 20)
             HStack(spacing: 6) {
-                thirdLine
+                thirdLine(face)
                 Spacer(minLength: 4)
-                if !row.native {
-                    if let glyph = ProviderMark.glyph(row.card.provider) {
+                if let provider = face.provider {
+                    if let glyph = ProviderMark.glyph(provider.id) {
                         // In the provider's own colour, as people know it.
                         Icon(glyph, size: 12, brand: true)
                             .foregroundStyle(Palette.textTertiary)
-                            .help(row.card.providerName)
+                            .help(provider.name)
                     } else {
-                        Text(row.card.providerName)
+                        Text(provider.name)
                             .font(.ui(.meta))
                             .foregroundStyle(Palette.textTertiary)
                             .lineLimit(1)
@@ -492,21 +490,16 @@ struct FleetRowView: View {
         .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
     }
 
-    private var repositoryName: String {
-        if let name = row.card.repository?.name, !name.isEmpty { return name }
-        return PlacesWords.place(row)
-    }
-
     /// What the agent is doing or asking; at rest, where it works.
-    @ViewBuilder private var thirdLine: some View {
-        if let words {
-            Text(words.text)
+    @ViewBuilder private func thirdLine(_ face: FleetCardFace) -> some View {
+        if let doing = face.doing {
+            Text(doing.text)
                 .font(.ui(.meta))
-                .foregroundStyle(words.color)
+                .foregroundStyle(color(doing.tone))
                 .lineLimit(1)
                 .truncationMode(.tail)
         } else {
-            Text(place)
+            Text(face.place)
                 .font(.ui(.meta))
                 .foregroundStyle(Palette.textSecondary)
                 .lineLimit(1)
@@ -514,40 +507,11 @@ struct FleetRowView: View {
         }
     }
 
-    /// The words the third line takes in place of the place, if any: an
-    /// ask (its own or a member's), why it stopped, the step at work, or
-    /// that its host cannot be reached.
-    private var words: (text: String, color: Color)? {
-        if let loud = row.loud, let line = FleetWords.secondLine(loud.secondLine, provider: row.card.providerName, now: now),
-            line.ink == .ask
-        {
-            return ("\(loud.name): \(line.text)", Palette.you)
-        }
-        switch state {
-        case .needsYou:
-            return (said.text, said.color == Palette.you ? Palette.you : Palette.textSecondary)
-        case .exited(.failed), .working, .starting, .hostOffline, .hostAway, .unsupported:
-            return (said.text, Palette.textSecondary)
-        default:
-            return nil
-        }
-    }
-
-    private var state: RowState { row.state }
-
-    /// Agents at rest read quieter than the ones at work or waiting, so
-    /// the eye goes to what is happening.
-    private var dimmed: Bool {
-        if row.speaksForAMember { return false }
-        switch state {
-        case .settled, .idle, .exited(.ended), .exited(.finished): return true
-        default: return false
-        }
-    }
+    @ViewBuilder private var trailing: some View { trailing(face) }
 
     /// Under the pointer, the row's own actions; else its status where it
     /// has one worth saying, else its age.
-    @ViewBuilder private var trailing: some View {
+    @ViewBuilder private func trailing(_ face: FleetCardFace) -> some View {
         if hovering, !quick.isEmpty {
             HStack(spacing: 0) {
                 ForEach(Array(quick.enumerated()), id: \.offset) { _, action in
@@ -565,12 +529,12 @@ struct FleetRowView: View {
             // Buttons with no words: centred on the row's words, not hung
             // from their baseline.
             .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4.5 }
-        } else if let status {
+        } else if let status = face.status {
             HStack(spacing: 4) {
-                if let symbol = status.symbol { Icon(symbol, size: 12) }
-                if status.ticks {
+                if let mark = status.mark { Icon(Self.icon(mark), size: 12) }
+                if status.since != nil {
                     TimelineView(.periodic(from: .now, by: 1)) { context in
-                        Text("\(status.word) \(Self.since(row.card.phaseSinceMs, at: context.date))")
+                        Text(status.text(at: context.date))
                             .monospacedDigit()
                     }
                 } else {
@@ -579,8 +543,8 @@ struct FleetRowView: View {
             }
             // The states that need something carry a glyph and weight;
             // work going on is the normal state and reads as plain words.
-            .font(.ui(.meta, weight: status.symbol == nil ? .regular : .medium))
-            .foregroundStyle(status.color)
+            .font(.ui(.meta, weight: status.mark == nil ? .regular : .medium))
+            .foregroundStyle(color(status.tone))
             .lineLimit(1)
         } else {
             Text(row.age(at: now))
@@ -590,68 +554,29 @@ struct FleetRowView: View {
         }
     }
 
-    /// The status the age slot gives way to.
-    private var status: (symbol: String?, word: String, color: Color, ticks: Bool)? {
-        if row.speaksForAMember || state == .needsYou {
-            return ("shield", "Needs you", Palette.you, false)
-        }
-        switch state {
-        case .working: return (nil, "Working", Palette.working, row.card.phaseSinceMs > 0)
-        case .starting: return (nil, "Starting", Palette.working, false)
-        case .exited(.failed): return ("circle-alert", "Failed", Palette.failure, false)
-        case .hostOffline, .hostAway: return ("cloud-off", "Offline", Palette.textTertiary, false)
-        default: return nil
+    private static func icon(_ mark: FleetCardFace.Mark) -> String {
+        switch mark {
+        case .needsYou: "shield"
+        case .failed: "circle-alert"
+        case .offline: "cloud-off"
         }
     }
 
-    /// How long since `ms`, in the sidebar's short form: "21s", "4m", "1h".
-    static func since(_ ms: Int64, at date: Date) -> String {
-        let seconds = max(0, Int(date.timeIntervalSince1970) - Int(ms / 1000))
-        if seconds < 60 { return "\(seconds)s" }
-        if seconds < 3600 { return "\(seconds / 60)m" }
-        return "\(seconds / 3600)h"
-    }
-
-    /// "fix-scroll · build-box": the branch, and the host unless it goes
-    /// without saying.
-    private var place: String {
-        var parts: [String] = []
-        if let branch = row.card.branch, !branch.isEmpty { parts.append(branch) }
-        if !hostShown { parts.append(PlaceNames.host(row.hostName)) }
-        if parts.isEmpty { parts.append(PlaceNames.path(row.workingDirectory)) }
-        return parts.joined(separator: " · ")
-    }
-
-    /// What the row would say on its third line, as every client words it.
-    private var said: (text: String, color: Color) {
-        if let loud = row.loud,
-            let line = FleetWords.secondLine(loud.secondLine, provider: row.card.providerName, now: now)
-        {
-            return ("\(loud.name): \(line.text)", color(line.ink))
-        }
-        if let line = FleetWords.secondLine(
-            row.secondLine, provider: row.card.providerName, now: now, backgroundJobs: row.card.backgroundJobs)
-        {
-            return (line.text, color(line.ink))
-        }
-        let host = PlaceNames.host(row.hostName)
-        let word = state.word(machine: host)
-        return (state.namesTheHost ? word : "\(word) · \(host)", Palette.textSecondary)
-    }
-
-    /// The row in full, for the tooltip: its state, host and folder.
-    /// The row's tooltip, its name first: the one line the row cuts short.
+    /// The row in full, for the tooltip, its name first: the one line the
+    /// row cuts short.
     private var described: String {
-        [row.name, said.text, "\(PlaceNames.host(row.hostName)) · \(PlaceNames.path(row.workingDirectory))"]
+        [row.name, face.said, "\(PlaceNames.host(row.hostName)) · \(PlaceNames.path(row.workingDirectory))"]
             .filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
-    private func color(_ ink: FleetWords.Ink) -> Color {
-        switch ink {
-        case .ask: Palette.you
+    private func color(_ tone: FleetCardFace.Tone) -> Color {
+        switch tone {
+        case .you: Palette.you
+        case .working: Palette.working
+        case .failure: Palette.failure
+        case .caution: Palette.caution
         case .quiet: Palette.textSecondary
-        case .warning: Palette.caution
-        case .error: Palette.failure
+        case .faint: Palette.textTertiary
         }
     }
 }
@@ -695,7 +620,7 @@ private struct WorkingToggle: View {
 
     var body: some View {
         Button(action: toggle) {
-            Text("\(count) working")
+            Text("Working \(count)")
                 .font(.ui(.meta, weight: .medium))
                 .monospacedDigit()
                 // Smaller than "Search" beside it, so centred it rides a

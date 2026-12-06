@@ -19,6 +19,8 @@ extension ComponentCatalog {
         fleet("notifications-offer", offerNotifications: true) { StoryFleet.busy(nearby: false) },
         fleet("settled", scope: .closed) { StoryFleet.busy() },
         fleet("subagents") { StoryFleet.busy(subagents: true) },
+        fleet("working-shown", showsWorking: true) { StoryFleet.busy() },
+        fleet("working-filter", workingControl: .filter) { StoryFleet.busy() },
         fleet("no-agents") { StoryFleet.noAgents() },
         fleet("first-run") { StoryFleet.firstRun() },
         fleet("first-run-two-found") { StoryFleet.firstRun(found: [StoryFleet.laptop, StoryFleet.studioFound]) },
@@ -70,16 +72,22 @@ extension ComponentCatalog {
 
     private static func fleet(
         _ id: String, size: DynamicTypeSize = .large, offerNotifications: Bool = false,
-        scope: HomeScope = .fleet, stores: @escaping @MainActor () -> StoryFleet.Stores
+        scope: HomeScope = .fleet, showsWorking: Bool = false, workingControl: WorkingControl = .chip,
+        stores: @escaping @MainActor () -> StoryFleet.Stores
     ) -> ComponentExample {
         ComponentExample(
             id: "fleet.\(id)", family: .fleet, canvas: CGSize(width: 390, height: 844),
             dynamicTypeSize: size
         ) {
             let stores = stores()
+            // A story's own defaults, so whether the agents at work are
+            // listed is the story's and not the last run's.
+            let defaults = UserDefaults(suiteName: "story.fleet.\(id)") ?? .standard
+            defaults.set(showsWorking, forKey: "fleet.showsWorking")
             let home = AgentsHome(
                 model: stores.fleet, accounts: stores.accounts, hosts: stores.hosts,
-                offerNotifications: offerNotifications, scope: scope
+                offerNotifications: offerNotifications, scope: scope, workingControl: workingControl,
+                defaults: defaults
             ) { _ in }
             // In a navigation stack, as the app shows it, so the title and
             // the buttons beside it are the system bar's. The Closed page

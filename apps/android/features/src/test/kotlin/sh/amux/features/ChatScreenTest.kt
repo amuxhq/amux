@@ -756,6 +756,7 @@ class ChatScreenTest {
                 TurnLine(
                     turn = 7uL,
                     outcome = TurnEnding.COMPLETED,
+                    work = true,
                     open = false,
                     loading = false,
                     unreachable = false,

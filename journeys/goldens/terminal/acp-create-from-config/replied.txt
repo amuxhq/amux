@@ -23,7 +23,7 @@
     Say hello.                                                                                       hh:mm
 
 
-    Worked for <t> ›
+    Worked for <t>
 
     Hello from Helper.
 

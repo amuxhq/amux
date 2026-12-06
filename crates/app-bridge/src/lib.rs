@@ -481,9 +481,9 @@ pub fn new_agent_pick(
 pub fn onboarding_next(
     onboarding: OnboardingState,
     after: Option<ui_view::SetupStep>,
-    finishing: bool,
+    run: ui_view::SetupRun,
 ) -> Option<ui_view::SetupStep> {
-    ui_view::next_step(&wire::Onboarding::from(&onboarding), after, finishing)
+    ui_view::next_step(&wire::Onboarding::from(&onboarding), after, run)
 }
 
 #[uniffi::export]

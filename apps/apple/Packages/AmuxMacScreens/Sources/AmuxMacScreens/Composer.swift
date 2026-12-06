@@ -398,7 +398,9 @@ extension ComposerShell {
         var out = AttributeContainer()
         if ink.mark || ink.rail {
             out.foregroundColor = Palette.textTertiary
-        } else if ink.code || ink.quote {
+        } else if ink.code {
+            out.foregroundColor = Palette.inlineCode
+        } else if ink.quote {
             out.foregroundColor = Palette.textSecondary
         }
         // Code in the words' own size, as the chat draws inline code.

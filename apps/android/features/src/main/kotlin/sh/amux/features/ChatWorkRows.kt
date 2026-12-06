@@ -508,7 +508,7 @@ internal fun TurnLineView(
         open = line.open,
         state = ChatWords.turnLineState(line, host),
         tag = ChatRowTags.TURN_LINE,
-        onToggle = onToggle,
+        onToggle = onToggle.takeIf { line.work },
     )
 }
 
@@ -534,7 +534,11 @@ internal fun EarlierWorkView(
     )
 }
 
-/** A row that opens a turn's work in place: its words, a chevron, and why the work isn't drawn yet. */
+/**
+ * A row that opens a turn's work in place: its words, a chevron, and why the
+ * work isn't drawn yet. With nothing to open ([onToggle] null) it is its
+ * words alone.
+ */
 @Composable
 private fun TurnDisclosure(
     words: String,
@@ -542,7 +546,7 @@ private fun TurnDisclosure(
     open: Boolean,
     state: String?,
     tag: String,
-    onToggle: () -> Unit,
+    onToggle: (() -> Unit)?,
 ) {
     val colors = AmuxTheme.colors
     val typography = AmuxTheme.typography
@@ -553,8 +557,15 @@ private fun TurnDisclosure(
             .fillMaxWidth()
             .heightIn(min = ThumbTarget.MinSize)
             .clip(RoundedCornerShape(Space.s))
-            .clickable(role = Role.Button, onClickLabel = clickLabel, onClick = onToggle)
-            .semantics(mergeDescendants = true) { stateDescription = stateWord }
+            .then(
+                if (onToggle == null) {
+                    Modifier
+                } else {
+                    Modifier
+                        .clickable(role = Role.Button, onClickLabel = clickLabel, onClick = onToggle)
+                        .semantics(mergeDescendants = true) { stateDescription = stateWord }
+                },
+            )
             .padding(bottom = Space.xs)
             .testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
@@ -567,12 +578,14 @@ private fun TurnDisclosure(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Icon(
-            imageVector = if (open) Icons.Outlined.ExpandMore else Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-            contentDescription = null,
-            tint = ink,
-            modifier = Modifier.size(IconSize.Small),
-        )
+        if (onToggle != null) {
+            Icon(
+                imageVector = if (open) Icons.Outlined.ExpandMore else Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                contentDescription = null,
+                tint = ink,
+                modifier = Modifier.size(IconSize.Small),
+            )
+        }
         if (state != null) {
             Text(
                 text = stringResource(R.string.chat_row_turn_state, state),

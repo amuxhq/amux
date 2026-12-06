@@ -17,8 +17,9 @@ import os
 ///
 /// While the pairing step shows, the daemon holds one pairing window that
 /// takes the PIN or the QR code's secret, renewed before it ends and closed
-/// when the step is left. Pairing ends on "Keep it connected", the
-/// reachability step, since that is where those questions make sense.
+/// when the step is left. Pairing ends on the next step still to do, or the
+/// main window when there is none; a phone that is signed out is first
+/// offered this Mac's account when it has one.
 @MainActor
 @Observable
 final class Setup {
@@ -27,6 +28,12 @@ final class Setup {
     static let windowSeconds: UInt64 = 10 * 60
     /// How long before a window ends the screen renews it.
     private static let renewBefore: TimeInterval = 30
+    /// How long a run that could offer a phone this Mac's account waits for
+    /// the phone just paired to say whether it is signed in. It says so as
+    /// it connects, right after pairing; past this it is asked about
+    /// anyway, and the daemon lets the offer go if the phone turns out to be
+    /// signed in.
+    private static let phoneWait: Duration = .seconds(3)
 
     /// The pairing window as the screen holds it.
     struct Pairing {
@@ -57,12 +64,18 @@ final class Setup {
     private(set) var pairing = Pairing()
     /// The phone this run paired, for the screens after.
     private(set) var paired: PairedDevice?
+    /// Ends the wait for the phone just paired to say whether it is signed
+    /// in; nil when there is no such wait.
+    @ObservationIgnored private var waitingForPhone: Task<Void, Never>?
 
     /// What the screens have chosen so far.
     var choices = SetupChoices()
 
     /// The phone just paired, still signed out, to offer the account too.
     private(set) var also: PairedDevice?
+    /// This Mac is signed in already: the sign-in screen only asks whether
+    /// to offer `also` its account.
+    private(set) var offering = false
     private(set) var signingIn = false
     /// A paired machine's offer of its account is being accepted.
     private(set) var accepting = false
@@ -116,7 +129,14 @@ final class Setup {
             pairing: PairingContent(
                 window: pairing.window, failed: pairing.failed, joining: pairing.joining,
                 lockedOut: pairing.lockedOut),
-            paired: paired, also: also, offer: offers.first, repositoriesLoaded: repositoriesLoaded)
+            paired: paired, also: also, offering: offering ? account : nil, offer: offers.first, repositoriesLoaded: repositoriesLoaded)
+    }
+
+    /// The account this Mac is signed in to, as people know it; empty when
+    /// it has no name to show.
+    private var account: String {
+        guard let account = app.current?.account else { return "" }
+        return account.email.isEmpty ? account.name : account.email
     }
 
     var actions: SetupActions {
@@ -138,7 +158,7 @@ final class Setup {
         if let step {
             let done = !open(step)
             switch step {
-            case .signIn where done && !signingIn && !accepting: advance()
+            case .signIn where done && !signingIn && !accepting && !offering: advance()
             case .firstAgent where done: fleetMoved()
             default: break
             }
@@ -153,7 +173,8 @@ final class Setup {
 
     /// "Finish Setting Up": the first step left, skipped ones included.
     func finishSettingUp() {
-        guard let state, let next = Self.next(in: state, after: nil, finishing: true) else {
+        guard let state, let next = Self.next(
+            in: state, after: nil, run: SetupRun(finishing: true, paired: false, phoneSignedOut: false)) else {
             return
         }
         begin(next, finishing: true)
@@ -185,11 +206,9 @@ final class Setup {
             choices.startAtLogin = !confirmed || app.settings?.startAtLogin == true
             choices.keepAwake = !confirmed || app.settings?.keepAwake == true
         case .signIn:
-            also = paired.flatMap { phone in
-                let host = app.hosts.first { $0.hostId == phone.hostId }
-                return host?.signedIn == true ? nil : phone
-            }
+            also = phoneSignedIn == true ? nil : paired
             choices.alsoTicked = also != nil
+            offering = also != nil && !open(step)
             countOffer()
         case .repositories:
             if !repositoriesLoaded { suggest() }
@@ -210,25 +229,31 @@ final class Setup {
     /// the last.
     private func advance() {
         leave()
-        // Pairing ends on the reachability questions, whatever the daemon
-        // says of them: "Paired ✓" is where they make sense.
-        let next: SetupStep? =
-            if step == .pairPhone && paired != nil {
-                .keepReachable
-            } else {
-                state.flatMap { Self.next(in: $0, after: step, finishing: finishing) }
-            }
-        if let next {
+        let run = SetupRun(
+            finishing: finishing, paired: paired != nil,
+            phoneSignedOut: paired != nil && phoneSignedIn != true)
+        if let next = state.flatMap({ Self.next(in: $0, after: step, run: run) }) {
             enter(next)
-        } else {
-            home(nil)
+            return
         }
+        let justPaired = step == .pairPhone ? paired : nil
+        home(nil)
+        if let justPaired { app.say("Paired with \(justPaired.name)") }
+    }
+
+    /// Whether the phone this run paired is signed in; nil until it says,
+    /// and when the run paired none.
+    private var phoneSignedIn: Bool? {
+        guard let paired else { return nil }
+        return app.hosts.first { $0.hostId == paired.hostId }?.signedIn
     }
 
     /// "Later": the step is skipped and the next one shows.
     func later() {
         guard let step, !busy else { return }
-        if open(step) { answer(.skip(step)) }
+        // A step just done by pairing is not put off, though the daemon's
+        // word of it may still be on its way.
+        if waitingForPhone == nil, open(step) { answer(.skip(step)) }
         advance()
     }
 
@@ -367,6 +392,8 @@ final class Setup {
     private func closePairing() {
         renewal?.cancel()
         renewal = nil
+        waitingForPhone?.cancel()
+        waitingForPhone = nil
         let held = pairing.window != nil
         pairing = Pairing()
         // Closed even when the window already ended with a pairing: the
@@ -404,9 +431,9 @@ final class Setup {
     }
 
     /// The pairing window's status moved: a phone proving the code, then
-    /// paired, which ends the step on "Paired ✓".
+    /// paired, which ends the step.
     func pairingMoved(_ status: PairingStatusView) {
-        guard step == .pairPhone else { return }
+        guard step == .pairPhone, waitingForPhone == nil else { return }
         if status.active {
             pairing.seenOpen = true
         } else if !pairing.seenOpen {
@@ -416,7 +443,17 @@ final class Setup {
             paired = phone
             // The window closed with the pairing.
             renewal?.cancel()
-            pairing = Pairing()
+            // Signed in here, what follows depends on whether the phone is:
+            // the screen goes on saying it is pairing until the phone says.
+            if !open(.signIn), phoneSignedIn == nil {
+                pairing.status = PairingStatusView(active: false, joining: true, lockedOut: false, paired: nil)
+                waitingForPhone = Task { [weak self] in
+                    try? await Task.sleep(for: Self.phoneWait)
+                    guard let self, !Task.isCancelled, self.step == .pairPhone else { return }
+                    self.advance()
+                }
+                return
+            }
             advance()
             return
         }
@@ -462,6 +499,11 @@ final class Setup {
     func signIn() {
         guard !signingIn, !accepting else { return }
         error = nil
+        if offering {
+            offerAccount()
+            advance()
+            return
+        }
         if let offer = offers.first {
             accept(offer)
             return
@@ -478,17 +520,22 @@ final class Setup {
         }
     }
 
+    /// Offers the phone just paired this Mac's account: the phone asks the
+    /// person to confirm.
+    private func offerAccount() {
+        guard let also else { return }
+        let profile = profile
+        Task {
+            if case .failure(let failed) = await profile.offerSignIn(hostId: also.hostId) {
+                Self.log.error("offer: \(failed.description, privacy: .public)")
+            }
+        }
+    }
+
     /// Signed in: the phone ticked is offered the account, and the screen
     /// moves on. The browser device sign-in lands on the offer page by itself.
     private func signedIn() {
-        if choices.alsoTicked, let also {
-            let profile = profile
-            Task {
-                if case .failure(let failed) = await profile.offerSignIn(hostId: also.hostId) {
-                    Self.log.error("offer: \(failed.description, privacy: .public)")
-                }
-            }
-        }
+        if choices.alsoTicked { offerAccount() }
         if step == .signIn { advance() }
     }
 
@@ -595,7 +642,15 @@ final class Setup {
     /// Folders found after the repositories step opened join it; and an
     /// agent new on this Mac while the last step shows is the one the phone
     /// started: the main window, with it selected.
+    /// The phone just paired saying whether it is signed in ends the wait
+    /// for it, and one that signed in by itself needs no offer.
     func fleetMoved() {
+        if (waitingForPhone != nil && phoneSignedIn != nil)
+            || (step == .signIn && offering && phoneSignedIn == true)
+        {
+            advance()
+            return
+        }
         if step == .repositories {
             suggest()
             return
@@ -608,7 +663,7 @@ final class Setup {
 
     /// The step a run shows after `after` (from the start when nil), by the
     /// shared rule; nil ends the run.
-    private static func next(in state: OnboardingState, after: SetupStep?, finishing: Bool) -> SetupStep? {
-        Bridge.onboardingNext(onboarding: state, after: after, finishing: finishing)
+    private static func next(in state: OnboardingState, after: SetupStep?, run: SetupRun) -> SetupStep? {
+        Bridge.onboardingNext(onboarding: state, after: after, run: run)
     }
 }

@@ -1,12 +1,12 @@
 == feed, folded
      2 a513d113-b62e-414a-8eb4-0dd417b39e26 Prompt { text: [Text("In one message, call the Agent tool three times (subagent_type general-purpose), so that three subagents run at the same time. The first subagent's task: use Bash to run exactly `sleep 4; echo RED` and report what it printed. The second's: use Bash to run exactly `sleep 4; echo GREEN` and report what it printed. The third's: use Bash …
      2 turn-line:1 ── Worked for 12s ›
-     8 msg_011Ch5dUrhz4Z49tuK3yNtZk:0 Prose { text: [Text("RED GREEN BLUE")], streaming: false, working_note: false }
+     6 msg_011Ch5dUrhz4Z49tuK3yNtZk:0 Prose { text: [Text("RED GREEN BLUE")], streaming: false, working_note: false }
 == feed, every turn open
      2 a513d113-b62e-414a-8eb4-0dd417b39e26 Prompt { text: [Text("In one message, call the Agent tool three times (subagent_type general-purpose), so that three subagents run at the same time. The first subagent's task: use Bash to run exactly `sleep 4; echo RED` and report what it printed. The second's: use Bash to run exactly `sleep 4; echo GREEN` and report what it printed. The third's: use Bash …
      2 turn-line:1 ── Worked for 12s ⌄
-     4 toolu_01AXqJ5VmMhYkEH9KTp4Zm8D [opens=sub-b6e35886 group[toolu_01AXqJ5VmMhYkEH9KTp4Zm8D x3]] Subagent { description: "Run sleep then echo RED", continued: false, background: false, state: Succeeded, answer: "The command `sleep 4; echo RED` printed exactly:\n\n```\nRED\n```", duration_ms: Some(8197) }
-     8 msg_011Ch5dUrhz4Z49tuK3yNtZk:0 Prose { text: [Text("RED GREEN BLUE")], streaming: false, working_note: false }
+     3 toolu_01AXqJ5VmMhYkEH9KTp4Zm8D [opens=sub-b6e35886 group[toolu_01AXqJ5VmMhYkEH9KTp4Zm8D x3]] Subagent { description: "Run sleep then echo RED", continued: false, background: false, state: Succeeded, answer: "The command `sleep 4; echo RED` printed exactly:\n\n```\nRED\n```", duration_ms: Some(8197) }
+     6 msg_011Ch5dUrhz4Z49tuK3yNtZk:0 Prose { text: [Text("RED GREEN BLUE")], streaming: false, working_note: false }
 == feed of sub-b6e35886, folded
      1 prompt:toolu_01AXqJ5VmMhYkEH9KTp4Zm8D Prompt { text: [Text("Use the Bash tool to run exactly this command: `sleep 4; echo RED`. Report back exactly what it printed.")], steered: false }
      1 turn-line:1 ── Worked for 7s ›

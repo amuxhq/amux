@@ -20,8 +20,6 @@ turn 1 open at=1794788278208 opened_by=[c572d8de-6b3d-40e6-bc48-7b49ce4a3a8c]
 item boundary:1 boundary final at=1794788278234 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=medium permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1794788278234 conversation=3b6e6a34-98e8-4974-8cb6-681e2328042f model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[external:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
-## 14 recorded 13: fact Stream type=system subtype=status uuid=c4b6a815-089d-487b-848a-2bd2982ead81
-item c4b6a815-089d-487b-848a-2bd2982ead81 status final at=1794788278236 text="" CLAUDE_STATUS_KIND_UNSPECIFIED requesting turn=1
 ## 17 recorded 16: fact Stream type=stream_event uuid=e38a3500-4253-41a2-b6f5-715543f6ee70
 snapshot WORKING queue=[] working_on=- at=1794788279807 conversation=3b6e6a34-98e8-4974-8cb6-681e2328042f model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20678/? tasks=? active=[] usage=? servers=[external:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 18 recorded 17: fact Stream type=stream_event uuid=d951f6e0-16c4-4a36-b8f6-c932b75f003b
@@ -73,8 +71,6 @@ agent sub-615de637 turn 1 ended completed at=1794788286729 started=1794788281196
 agent sub-615de637 end FINISHED
 ## 123 recorded 122: fact Stream type=user uuid=ffa7762c-c6de-4bd2-bf89-1c103d13c8a4
 item toolu_01EKmQfxqunLiRPgSGSEXuRh tool final at=1794788280505 text="" Agent TOOL_STATE_SUCCEEDED opens=sub-615de637 ended=1794788286731 input=subagent:"Call ask_the_operator with ALBATROSS" out="ALBATROSS" turn=1
-## 125 recorded 124: fact Stream type=system subtype=status uuid=e4536d19-973b-46e2-adac-87a9f1c01d49
-item e4536d19-973b-46e2-adac-87a9f1c01d49 status final at=1794788286733 text="" CLAUDE_STATUS_KIND_UNSPECIFIED requesting turn=1
 ## 127 recorded 126: fact Stream type=stream_event uuid=fa6db74b-5c46-4e58-bb55-5cb98f08ab0b
 snapshot WORKING queue=[] working_on=- at=1794788287708 conversation=3b6e6a34-98e8-4974-8cb6-681e2328042f model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=21342/? tasks=? active=[] usage=ok 7d:18%(ok) servers=[external:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 128 recorded 127: fact Stream type=stream_event uuid=be66d44e-19bd-4fa7-a6bf-4fc19a817e45

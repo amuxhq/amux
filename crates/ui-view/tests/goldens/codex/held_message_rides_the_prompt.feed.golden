@@ -1,8 +1,8 @@
 == feed, folded
      2 prompt:7031 Prompt { text: [Text("Review the parser change.")], steered: false }
      3 agent-message:6531 AgentMessage { from: "lead", kind: Message, text: [Text("It is on branch parser.")], to: "", sent: Unspecified, rejection: "" }
-     2 turn-line:1 ── Worked for 0ms ›
+     2 turn-line:1 ── Worked for 0ms
 == feed, every turn open
      2 prompt:7031 Prompt { text: [Text("Review the parser change.")], steered: false }
      3 agent-message:6531 AgentMessage { from: "lead", kind: Message, text: [Text("It is on branch parser.")], to: "", sent: Unspecified, rejection: "" }
-     2 turn-line:1 ── Worked for 0ms ⌄
+     2 turn-line:1 ── Worked for 0ms

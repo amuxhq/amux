@@ -227,6 +227,9 @@ impl App {
                     if let Some(page) = &mut desk.page {
                         page.profile_changed(profile.clone());
                     }
+                    if let Some(onboarding) = &mut desk.onboarding {
+                        onboarding.account_changed(&profile);
+                    }
                     desk.config.profile = profile;
                 }
             }
@@ -248,7 +251,7 @@ impl App {
             }
             DeskEvent::Pairing(status) => {
                 if let Some(onboarding) = &mut desk.onboarding {
-                    effects = onboarding.pairing_status(status, &fleet);
+                    effects = onboarding.pairing_status(status, &fleet, now_ms());
                 }
             }
             DeskEvent::SignInCode { code, opened } => {
@@ -335,6 +338,7 @@ impl App {
             &fleet,
         );
         let mut effects = effects;
+        onboarding.account_changed(&desk.config.profile);
         effects.extend(onboarding.offers_changed(desk.offers.clone()));
         desk.onboarding = Some(onboarding);
         desk.page = None;
@@ -357,7 +361,13 @@ impl App {
             .desk
             .as_ref()
             .and_then(|desk| desk.steps.as_ref())
-            .and_then(|steps| ui_view::next_step(steps, None, true));
+            .and_then(|steps| {
+                let finishing = ui_view::SetupRun {
+                    finishing: true,
+                    ..Default::default()
+                };
+                ui_view::next_step(steps, None, finishing)
+            });
         if let Some(step) = next {
             self.open_onboarding(step, true);
         }
@@ -471,18 +481,20 @@ impl App {
         self.setup_effects(effects);
     }
 
-    /// When the pairing window wants renewing.
+    /// When onboarding's pairing screen next has something to do.
     pub(super) fn desk_next_tick(&self) -> Option<std::time::Instant> {
-        let at = self.desk.as_ref()?.onboarding.as_ref()?.renew_at()?;
+        let at = self.desk.as_ref()?.onboarding.as_ref()?.due_at()?;
         let wait = u64::try_from(at.saturating_sub(now_ms())).unwrap_or(0);
         Some(std::time::Instant::now() + std::time::Duration::from_millis(wait))
     }
 
     pub(super) fn desk_tick(&mut self) {
+        let fleet = self.fleet.state();
         let effects = match self.desk.as_mut().and_then(|desk| desk.onboarding.as_mut()) {
-            Some(onboarding) => onboarding.tick(now_ms()),
+            Some(onboarding) => onboarding.tick(now_ms(), &fleet),
             None => return,
         };
+        drop(fleet);
         self.setup_effects(effects);
     }
 
@@ -713,6 +725,9 @@ impl App {
                 if let Some(running) = desk.sign_in.take() {
                     running.abort();
                 }
+            }
+            SetupEffect::Paired(phone) => {
+                self.notice(format!("paired with {phone}"), Tone::Info);
             }
             SetupEffect::OfferSignIn(host_id) => {
                 tokio::spawn(async move {

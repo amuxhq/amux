@@ -15,7 +15,7 @@
     Remember this recovery turn.                                                                     hh:mm
 
 
-    Worked for <t> ›
+    Worked for <t>
 
     The recovery state is safely stored.
 
@@ -23,7 +23,7 @@
     Carry on.                                                                                        hh:mm
 
 
-    Worked for <t> ›
+    Worked for <t>
 
     A second turn arrived while you were away.
 

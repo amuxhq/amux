@@ -20,8 +20,6 @@ turn 1 open at=1794788084911 opened_by=[269ba7be-bb28-493d-8a52-c1a08a011c98]
 item boundary:1 boundary final at=1794788085127 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=medium permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1794788085127 conversation=81f8d83b-9624-4905-9fea-b57e666cd544 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
-## 14 recorded 13: fact Stream type=system subtype=status uuid=9f5eb887-0280-4eee-b04e-ca10d870821c
-item 9f5eb887-0280-4eee-b04e-ca10d870821c status final at=1794788085130 text="" CLAUDE_STATUS_KIND_UNSPECIFIED requesting turn=1
 ## 17 recorded 16: fact Stream type=stream_event uuid=137caf4b-3f7b-446e-ad4a-bec3420c365d
 snapshot WORKING queue=[] working_on=- at=1794788086993 conversation=81f8d83b-9624-4905-9fea-b57e666cd544 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20660/? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 18 recorded 17: fact Stream type=stream_event uuid=0fe62f5d-7068-4c13-a2f0-7ca421ba4269
@@ -42,8 +40,6 @@ agent sub-8b600219 turn 1 open at=1794788087583 opened_by=[prompt:toolu_01F8e5YX
 item toolu_01F8e5YXiBSZPM3CvjhngKPs tool final at=1794788086993 text="" Agent TOOL_STATE_SUCCEEDED background opens=sub-8b600219 ended=1794788087586 input=subagent:"Run echo ALPHA" turn=1
 ## 59 recorded 58: fact Stream type=rate_limit_event uuid=7cfb925d-d029-4983-b529-387ddd7bf444
 snapshot WORKING queue=[] working_on=- at=1794788087596 conversation=81f8d83b-9624-4905-9fea-b57e666cd544 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=20660/? tasks=? active=[] usage=ok 7d:17%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
-## 61 recorded 60: fact Stream type=system subtype=status uuid=eb1fea10-69be-4a13-aa11-584929807d27
-item eb1fea10-69be-4a13-aa11-584929807d27 status final at=1794788087603 text="" CLAUDE_STATUS_KIND_UNSPECIFIED requesting turn=1
 ## 63 recorded 62: fact Stream type=stream_event uuid=7c51bf70-da49-498d-8f6c-93afb5e4ce9e
 snapshot WORKING queue=[] working_on=- at=1794788088929 conversation=81f8d83b-9624-4905-9fea-b57e666cd544 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=21207/? tasks=? active=[] usage=ok 7d:17%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 65 recorded 64: fact Stream type=stream_event uuid=9d87df8b-6463-453b-9551-7d821d9bbe2e
@@ -104,8 +100,6 @@ turn 2 open at=1794788091154 opened_by=[notification:22ddcf05-9872-474a-82cd-249
 agent sub-8b600219 snapshot WORKING queue=[] working_on=- at=1794788091154 conversation=? model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=? tasks=? active=[] usage=? servers=[]
 agent sub-8b600219 turn 1 ended completed at=1794788091154 started=1794788087583 opened_by=[prompt:toolu_01F8e5YXiBSZPM3CvjhngKPs] steers=[] answer=[msg_011Ch5eDyYBkhU47eVtr35Ts:1]
 agent sub-8b600219 end FINISHED
-## 128 recorded 127: fact Stream type=system subtype=status uuid=edfacd6c-e36a-4171-a285-e13d623e22d3
-item edfacd6c-e36a-4171-a285-e13d623e22d3 status final at=1794788091244 text="" CLAUDE_STATUS_KIND_UNSPECIFIED requesting turn=2
 ## 130 recorded 129: fact Stream type=stream_event uuid=4078ddbd-6392-49c1-9698-fab9b19ad142
 snapshot WORKING queue=[] working_on=- at=1794788092537 conversation=81f8d83b-9624-4905-9fea-b57e666cd544 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=21977/1000000 tasks=? active=[] usage=ok 7d:17%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 132 recorded 131: fact Stream type=stream_event uuid=a121f653-4a02-4afc-aa25-533f7cf468a0
@@ -114,8 +108,6 @@ item toolu_01YWgPxfcyw1fNKdg5mCbdgD tool final at=1794788092538 text="" ToolSear
 item toolu_01YWgPxfcyw1fNKdg5mCbdgD tool final at=1794788092538 text="" ToolSearch TOOL_STATE_RUNNING search input="{\"max_results\":1,\"query\":\"select:SendMessage\"}" turn=2
 ## 146 recorded 145: fact Stream type=user uuid=71b7b9ad-39ad-4b48-b048-c09c5337de98
 item toolu_01YWgPxfcyw1fNKdg5mCbdgD tool final at=1794788092538 text="" ToolSearch TOOL_STATE_SUCCEEDED search ended=1794788092909 input="{\"max_results\":1,\"query\":\"select:SendMessage\"}" turn=2
-## 150 recorded 149: fact Stream type=system subtype=status uuid=f6416025-3732-457b-aff3-472dba841c17
-item f6416025-3732-457b-aff3-472dba841c17 status final at=1794788092912 text="" CLAUDE_STATUS_KIND_UNSPECIFIED requesting turn=2
 ## 152 recorded 151: fact Stream type=stream_event uuid=c90ef45a-3427-4e72-a8c9-2916e97e5056
 snapshot WORKING queue=[] working_on=- at=1794788094295 conversation=81f8d83b-9624-4905-9fea-b57e666cd544 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=24097/1000000 tasks=? active=[] usage=ok 7d:17%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 153 recorded 152: fact Stream type=stream_event uuid=12b4b0ef-003b-4708-96de-b870139ad688
@@ -132,8 +124,6 @@ agent sub-8b600219 turn 2 open at=1794788094623
 agent sub-8b600219 turn 2 open at=1794788094623 opened_by=[prompt:toolu_0115dPdfaNpQp5uZ4Cdj5n7t]
 ## 182 recorded 181: fact Stream type=user uuid=cf099011-646d-4a05-b6d9-693136bf1680
 item toolu_0115dPdfaNpQp5uZ4Cdj5n7t tool final at=1794788094295 text="" SendMessage TOOL_STATE_SUCCEEDED background opens=sub-8b600219 ended=1794788094626 input="{\"content\":\"Use Bash to run exactly this command: echo BETA\\…" turn=2
-## 187 recorded 186: fact Stream type=system subtype=status uuid=93a66e57-0bc3-4465-95c9-e8b3b65f1346
-item 93a66e57-0bc3-4465-95c9-e8b3b65f1346 status final at=1794788094635 text="" CLAUDE_STATUS_KIND_UNSPECIFIED requesting turn=2
 ## 189 recorded 188: fact Stream type=stream_event uuid=c58a50c2-a5b5-4d81-9e0b-a2c48938c5c1
 snapshot WORKING queue=[] working_on=- at=1794788095810 conversation=81f8d83b-9624-4905-9fea-b57e666cd544 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=24354/1000000 tasks=? active=[] usage=ok 7d:17%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 191 recorded 190: fact Stream type=stream_event uuid=1a78ec56-19cc-4bc6-99c7-3c72cb58ef5a
@@ -182,8 +172,6 @@ turn 3 open at=1794788097509 opened_by=[notification:c79ecc46-cb70-4a98-af2a-c88
 agent sub-8b600219 snapshot WORKING queue=[] working_on=- at=1794788097509 conversation=? model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=? tasks=? active=[] usage=? servers=[]
 agent sub-8b600219 turn 2 ended completed at=1794788097509 started=1794788094623 opened_by=[prompt:toolu_0115dPdfaNpQp5uZ4Cdj5n7t] steers=[] answer=[msg_011Ch5eEUM3uim5t5yGsut2L:0]
 agent sub-8b600219 end FINISHED
-## 232 recorded 231: fact Stream type=system subtype=status uuid=f3b791f8-246f-4e50-a26d-3d35a76278a6
-item f3b791f8-246f-4e50-a26d-3d35a76278a6 status final at=1794788097567 text="" CLAUDE_STATUS_KIND_UNSPECIFIED requesting turn=3
 ## 234 recorded 233: fact Stream type=stream_event uuid=21ddcd28-b4ee-4758-b181-2ce173680aae
 snapshot WORKING queue=[] working_on=- at=1794788098996 conversation=81f8d83b-9624-4905-9fea-b57e666cd544 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=24925/1000000 tasks=? active=[] usage=ok 7d:17%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 235 recorded 234: fact Stream type=stream_event uuid=1ac3266f-61b8-46e4-a1c0-236c1ef37d17

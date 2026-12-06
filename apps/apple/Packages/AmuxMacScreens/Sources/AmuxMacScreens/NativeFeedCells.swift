@@ -47,7 +47,7 @@ enum MacFeedTypography {
             headingInk: Palette.nsText,
             secondaryInk: Palette.nsTextSecondary,
             tertiaryInk: Palette.nsTextTertiary,
-            codePillBackground: Palette.nsCodePill,
+            codeInk: Palette.nsInlineCode,
             linkColor: nil,
             lineSpacing: 6,
             blockSpacing: 10,
@@ -355,6 +355,15 @@ private func makeLabel(
     return label
 }
 
+extension NSTextField {
+    /// The width that shows all of a one-line label's words. A text field's
+    /// cell insets its words on both sides, so their own width is too
+    /// narrow for them and truncates the last word.
+    fileprivate var wordsWidth: CGFloat {
+        ceil(cell?.cellSize.width ?? attributedStringValue.size().width + 4)
+    }
+}
+
 /// Lightweight tinted template icon drawn directly in `draw(_:)` without
 /// `NSImageView`'s internal subview and gesture-recognizer overhead.
 @MainActor
@@ -386,9 +395,20 @@ private final class MacIconView: NSView {
         needsDisplay = true
     }
 
+    /// The icon centred in its box at the size it was drawn for, shrunk
+    /// evenly where it would not fit: a symbol is rarely square, and
+    /// stretched to the box a chevron comes out squat and heavy.
+    private static func fitted(_ size: NSSize, in box: NSRect) -> NSRect {
+        guard size.width > 0, size.height > 0 else { return .zero }
+        let scale = min(1, box.width / size.width, box.height / size.height)
+        let width = size.width * scale
+        let height = size.height * scale
+        return NSRect(x: box.midX - width / 2, y: box.midY - height / 2, width: width, height: height)
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         guard let image else { return }
-        let drawRect = bounds
+        let drawRect = Self.fitted(image.size, in: bounds)
         guard drawRect.width > 0, drawRect.height > 0 else { return }
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }
@@ -401,7 +421,7 @@ private final class MacIconView: NSView {
             var rect = drawRect
             if let cgImage = image.cgImage(forProposedRect: &rect, context: NSGraphicsContext.current, hints: nil) {
                 // Flip inside flipped NSView so CGContext.clip(to:mask:) renders upright.
-                ctx.translateBy(x: 0, y: drawRect.height)
+                ctx.translateBy(x: 0, y: drawRect.minY + drawRect.maxY)
                 ctx.scaleBy(x: 1, y: -1)
                 ctx.clip(to: drawRect, mask: cgImage)
                 tintColor.setFill()
@@ -1088,7 +1108,7 @@ private final class MacAttachmentTagView: MacWellView {
     }
 
     func preferredSize(maxWidth: CGFloat) -> NSSize {
-        let labelW = min(maxWidth - 33, ceil(label.attributedStringValue.size().width))
+        let labelW = min(maxWidth - 33, label.wordsWidth)
         return NSSize(width: labelW + 33, height: 24)
     }
 
@@ -1294,15 +1314,18 @@ final class MacFoldLineCell: MacFeedCell {
     }
 
     func configure(row: Row, host: String, toggle: @escaping () -> Void) {
-        self.onToggle = toggle
         let words: String
         let failed: Bool
         let open: Bool
         let loading: Bool
         let state: String?
         let help: String
+        // Whether the row opens anything: a turn with no work behind it is
+        // words alone.
+        let opens: Bool
         switch row.kind {
         case .turnLine(let line):
+            opens = line.work
             words = ChatWords.turnLine(line)
             failed = line.outcome == .failed
             open = line.open
@@ -1310,6 +1333,7 @@ final class MacFoldLineCell: MacFeedCell {
             state = ChatWords.turnLineState(line, host: host)
             help = line.open ? "Hide the turn’s work" : "Show the turn’s work"
         case .earlierWork(_, let isOpen, let isLoading, let unreachable, let isFailed):
+            opens = true
             words = ChatWords.earlierWork
             failed = false
             open = isOpen
@@ -1319,15 +1343,18 @@ final class MacFoldLineCell: MacFeedCell {
         default:
             return
         }
+        onToggle = opens ? toggle : nil
+        chevronView.isHidden = !opens
+        setAccessibilityRole(opens ? .button : .staticText)
         self.isOpen = open
         if wordsLabel.stringValue != words {
             wordsLabel.stringValue = words
-            cachedWordsWidth = ceil(wordsLabel.attributedStringValue.size().width) + 2
+            cachedWordsWidth = wordsLabel.wordsWidth
         }
         wordsLabel.textColor = failed ? Palette.nsFailure : Palette.nsTextSecondary
         stateLabel.stringValue = state ?? ""
         stateLabel.isHidden = state == nil
-        toolTip = help
+        toolTip = opens ? help : nil
         setAccessibilityLabel(state.map { "\(words), \($0)" } ?? words)
 
         if loading {
@@ -1384,8 +1411,10 @@ final class MacFoldLineCell: MacFeedCell {
         let w = bounds.width
         let y: CGFloat = 10
         let wordsW = min(w - 30, cachedWordsWidth)
-        wordsLabel.frame = CGRect(x: 0, y: y, width: wordsW, height: 18)
-        var x = wordsW + 6
+        // The label's own inset is let out past the edge, so its words line
+        // up with the prose under them.
+        wordsLabel.frame = CGRect(x: -2, y: y, width: wordsW, height: 18)
+        var x = wordsW + 1
         chevronView.frame = CGRect(x: x, y: y + 3, width: 12, height: 12)
         x += 18
         if let spinner, !spinner.isHidden {
@@ -1428,7 +1457,8 @@ final class MacFoldLineCell: MacFeedCell {
     }
 
     override func accessibilityPerformPress() -> Bool {
-        onToggle?()
+        guard let onToggle else { return false }
+        onToggle()
         return true
     }
 }
@@ -1577,7 +1607,7 @@ final class MacPromptCell: MacFeedCell {
         }
         if hasCaption {
             if y > 6 { y += 4 }
-            let cw = min(w, ceil(captionLabel.attributedStringValue.size().width) + 2)
+            let cw = min(w, captionLabel.wordsWidth)
             captionLabel.frame = CGRect(x: max(0, w - cw), y: y, width: cw, height: 14)
         }
     }
@@ -1609,7 +1639,7 @@ final class MacRuleCell: MacFeedCell {
     override func layout() {
         super.layout()
         let w = bounds.width
-        let lw = min(w - 40, ceil(label.attributedStringValue.size().width) + 2)
+        let lw = min(w - 40, label.wordsWidth)
         let lx = (w - lw) / 2
         label.frame = CGRect(x: lx, y: 12, width: lw, height: 14)
         let lineY: CGFloat = 19
@@ -1797,7 +1827,7 @@ final class MacNoticeCell: MacFeedCell {
         case .older:
             label.frame = CGRect(x: 0, y: 0, width: w, height: 16)
         case .loading:
-            let textW = min(w - 30, ceil(label.attributedStringValue.size().width) + 2)
+            let textW = min(w - 30, label.wordsWidth)
             let totalW = 16 + 8 + textW
             let sx = max(0, (w - totalW) / 2)
             spinner.frame = CGRect(x: sx, y: 41, width: 16, height: 16)
@@ -2162,7 +2192,7 @@ private final class MacGridLineView: NSView {
             ]))
         }
         headerLabel.attributedStringValue = out
-        cachedHeaderWidth = ceil(out.size().width) + 2
+        cachedHeaderWidth = headerLabel.wordsWidth
     }
 
     private func updateChevron() {

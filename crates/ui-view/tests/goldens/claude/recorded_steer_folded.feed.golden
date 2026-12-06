@@ -1,18 +1,18 @@
 == feed, folded
      2 b33bc545-544b-4326-9bca-eaf3c3d31338 Prompt { text: [Text("Use Bash to run exactly: python3 -c 'import time; time.sleep(15)'; echo S1. Then use Bash to run exactly: python3 -c 'import time; time.sleep(5)'; echo S2. Then reply exactly DONE plus any extra words the user asked for.")], steered: false }
-     5 e2f925cd-cf97-4c0c-b496-006a60038cca Prompt { text: [Text("Also append the word BANANA.")], steered: false }
+     4 e2f925cd-cf97-4c0c-b496-006a60038cca Prompt { text: [Text("Also append the word BANANA.")], steered: false }
      2 turn-line:1 ── Worked for 23s ›
-     9 msg_011CgZmSbZQzKGtxpvz1PPnB:0 Prose { text: [Text("DONE BANANA")], streaming: false, working_note: false }
-    10 307e9a0e-17d0-46e8-a689-ed22e4efb9fa Prompt { text: [Text("Then reply with exactly LATER.")], steered: false }
-    10 turn-line:2 ── Worked for 1s ›
-    12 msg_011CgZmSfP6uwinEfc7dXBfD:0 Prose { text: [Text("LATER")], streaming: false, working_note: false }
+     6 msg_011CgZmSbZQzKGtxpvz1PPnB:0 Prose { text: [Text("DONE BANANA")], streaming: false, working_note: false }
+     7 307e9a0e-17d0-46e8-a689-ed22e4efb9fa Prompt { text: [Text("Then reply with exactly LATER.")], steered: false }
+     7 turn-line:2 ── Worked for 1s
+     8 msg_011CgZmSfP6uwinEfc7dXBfD:0 Prose { text: [Text("LATER")], streaming: false, working_note: false }
 == feed, every turn open
      2 b33bc545-544b-4326-9bca-eaf3c3d31338 Prompt { text: [Text("Use Bash to run exactly: python3 -c 'import time; time.sleep(15)'; echo S1. Then use Bash to run exactly: python3 -c 'import time; time.sleep(5)'; echo S2. Then reply exactly DONE plus any extra words the user asked for.")], steered: false }
      2 turn-line:1 ── Worked for 23s ⌄
-     4 toolu_01W4Z2576KPZjFR1Jr8nXgXm Command { command: "python3 -c 'import time; time.sleep(15)'; echo S1", description: "Sleep 15 seconds then echo S1", state: Succeeded, exit_code: None, output_trimmed: false, output_tail: ["S1"], output_lines: 1, duration_ms: Some(15186) } run[..toolu_01W4Z2576KPZjFR1Jr8nXgXm x1 recent=0] folded[1 commands]
-     5 e2f925cd-cf97-4c0c-b496-006a60038cca Prompt { text: [Text("Also append the word BANANA.")], steered: true }
-     7 toolu_017KfEhkKGzHaSCkS3xfPKN7 Command { command: "python3 -c 'import time; time.sleep(5)'; echo S2", description: "Sleep 5 seconds then echo S2", state: Succeeded, exit_code: None, output_trimmed: false, output_tail: ["S2"], output_lines: 1, duration_ms: Some(5056) } run[..toolu_017KfEhkKGzHaSCkS3xfPKN7 x1 recent=0] folded[1 commands]
-     9 msg_011CgZmSbZQzKGtxpvz1PPnB:0 Prose { text: [Text("DONE BANANA")], streaming: false, working_note: false }
-    10 307e9a0e-17d0-46e8-a689-ed22e4efb9fa Prompt { text: [Text("Then reply with exactly LATER.")], steered: false }
-    10 turn-line:2 ── Worked for 1s ⌄
-    12 msg_011CgZmSfP6uwinEfc7dXBfD:0 Prose { text: [Text("LATER")], streaming: false, working_note: false }
+     3 toolu_01W4Z2576KPZjFR1Jr8nXgXm Command { command: "python3 -c 'import time; time.sleep(15)'; echo S1", description: "Sleep 15 seconds then echo S1", state: Succeeded, exit_code: None, output_trimmed: false, output_tail: ["S1"], output_lines: 1, duration_ms: Some(15186) } run[..toolu_01W4Z2576KPZjFR1Jr8nXgXm x1 recent=0] folded[1 commands]
+     4 e2f925cd-cf97-4c0c-b496-006a60038cca Prompt { text: [Text("Also append the word BANANA.")], steered: true }
+     5 toolu_017KfEhkKGzHaSCkS3xfPKN7 Command { command: "python3 -c 'import time; time.sleep(5)'; echo S2", description: "Sleep 5 seconds then echo S2", state: Succeeded, exit_code: None, output_trimmed: false, output_tail: ["S2"], output_lines: 1, duration_ms: Some(5056) } run[..toolu_017KfEhkKGzHaSCkS3xfPKN7 x1 recent=0] folded[1 commands]
+     6 msg_011CgZmSbZQzKGtxpvz1PPnB:0 Prose { text: [Text("DONE BANANA")], streaming: false, working_note: false }
+     7 307e9a0e-17d0-46e8-a689-ed22e4efb9fa Prompt { text: [Text("Then reply with exactly LATER.")], steered: false }
+     7 turn-line:2 ── Worked for 1s
+     8 msg_011CgZmSfP6uwinEfc7dXBfD:0 Prose { text: [Text("LATER")], streaming: false, working_note: false }

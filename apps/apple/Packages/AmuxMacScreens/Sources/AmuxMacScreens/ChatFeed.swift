@@ -181,7 +181,9 @@ public final class ChatFeedView: NSScrollView {
     private func items(of chat: any ChatSurface) -> [FeedItem] {
         var items: [FeedItem] = []
         if chat.olderNotice != nil { items.append(.older) }
-        if chat.empty, chat.loadingHint { items.append(.loading) }
+        // Read from its machine and still empty is an empty chat, not one
+        // on its way.
+        if chat.empty, chat.loadingHint, chat.frame?.caughtUp != true { items.append(.loading) }
         let activity = chat.activity
         if chat.empty, let frame = chat.frame, frame.caughtUp, frame.composer.mode == .send, chat.landing.isEmpty,
             activity == nil

@@ -223,6 +223,7 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
                 turn: turn,
                 durationMs: durationMs,
                 outcome: outcome,
+                work: true,
                 open: open,
                 loading: loading,
                 unreachable: unreachable,

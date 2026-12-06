@@ -519,6 +519,7 @@ class ChatModelTest {
                 TurnLine(
                     turn = turn.toULong(),
                     outcome = TurnEnding.COMPLETED,
+                    work = true,
                     open = false,
                     loading = false,
                     unreachable = false,

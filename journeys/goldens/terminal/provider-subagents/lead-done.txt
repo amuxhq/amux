@@ -13,7 +13,7 @@
     Look over the journal module.                                                                    hh:mm
 
 
-    Worked for <t> ›
+    Worked for <t>
 
     The journal module keeps one file per agent and rotates it at 64 MB. Retention, redraws, migrations and
     fixtures each need a closer look.

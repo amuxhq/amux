@@ -265,6 +265,15 @@ struct Out<'a> {
     built_items: &'a mut HashMap<Key, (ItemFrom, Row)>,
 }
 
+/// Whether a finished turn has items other than the ones it draws folded,
+/// counted from its record, so a reader who holds only those says the same
+/// as one who watched it. One of the few items no client draws counts too:
+/// its line then offers to open nothing, which is rare and harmless.
+fn has_work(turn: &HeldTurn) -> bool {
+    turn.span()
+        .is_some_and(|span| span.count() > turn.shown().count())
+}
+
 impl Out<'_> {
     /// The item's row, when it draws. `steered` overrides a steer's mark:
     /// a folded turn draws its steers as plain bubbles.
@@ -376,6 +385,8 @@ impl Out<'_> {
         let transcript = self.state.transcript();
         let record = &turn.record;
         let whole = transcript.work(turn.id()) == Some(Work::Whole);
+        let work = has_work(turn);
+        let open = open && work;
         for key in &record.opened_by {
             self.key(key, None);
         }
@@ -385,7 +396,7 @@ impl Out<'_> {
             }
         }
         let line = self.rows.len();
-        self.line(turn, open, open && !whole);
+        self.line(turn, work, open, open && !whole);
         if open {
             let shown: HashSet<&Key> = record.opened_by.iter().chain(&record.answer).collect();
             if let Some(span) = turn.span() {
@@ -476,7 +487,7 @@ impl Out<'_> {
         });
     }
 
-    fn line(&mut self, turn: &HeldTurn, open: bool, loading: bool) {
+    fn line(&mut self, turn: &HeldTurn, work: bool, open: bool, loading: bool) {
         let record = &turn.record;
         let outcome = match TurnOutcome::try_from(record.outcome).unwrap_or_default() {
             TurnOutcome::Completed => TurnEnding::Completed,
@@ -496,6 +507,7 @@ impl Out<'_> {
                 turn: turn.id(),
                 duration_ms: turn.duration_ms(),
                 outcome,
+                work,
                 open,
                 loading,
                 unreachable: turn.unread == Some(Unread::Unreachable),

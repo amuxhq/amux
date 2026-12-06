@@ -130,9 +130,10 @@ private struct DoneTask: ViewModifier {
 }
 
 /// Inline code in the monospaced face a half step smaller than the prose
-/// around it, on a faint chip. A rounded pill would need a custom text
-/// renderer, and SwiftUI skips custom renderers on selectable text;
-/// copying from an answer matters more than the chip's corners. Strong
+/// around it, in its own ink and on no ground of its own: a square slab
+/// behind it butts against the letters beside it and breaks where a span
+/// wraps, and a rounded one would need a custom text renderer, which
+/// SwiftUI skips on selectable text. Strong
 /// emphasis is semibold, which reads as emphasis on a dark ground where
 /// bold reads as shouting.
 @MainActor
@@ -153,7 +154,7 @@ enum Inline {
             guard let intent = run.inlinePresentationIntent else { continue }
             if intent.contains(.code) {
                 text[run.range].font = .mono(.callout)
-                text[run.range].backgroundColor = Palette.codePill
+                text[run.range].foregroundColor = Palette.inlineCode
             } else if intent.contains(.stronglyEmphasized) {
                 text[run.range].font = .ui(.prose, weight: .semibold)
             }

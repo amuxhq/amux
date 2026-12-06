@@ -74,6 +74,9 @@ public struct SetupContent {
     public var paired: PairedDevice?
     /// The phone just paired, still signed out, to offer the account too.
     public var also: PairedDevice?
+    /// This Mac is signed in already, and the sign-in step only asks whether
+    /// to sign `also` in to this account (empty when it has no name to show).
+    public var offering: String?
     /// A paired machine's offer of its account.
     public var offer: SignInOfferView?
     public var repositoriesLoaded: Bool
@@ -85,7 +88,7 @@ public struct SetupContent {
         error: String? = nil, busy: Bool = false, signingIn: Bool = false,
         signInCode: String? = nil, accepting: Bool = false,
         pairing: PairingContent = PairingContent(), paired: PairedDevice? = nil,
-        also: PairedDevice? = nil, offer: SignInOfferView? = nil, repositoriesLoaded: Bool = true,
+        also: PairedDevice? = nil, offering: String? = nil, offer: SignInOfferView? = nil, repositoriesLoaded: Bool = true,
         renaming: String? = nil
     ) {
         self.step = step
@@ -99,6 +102,7 @@ public struct SetupContent {
         self.pairing = pairing
         self.paired = paired
         self.also = also
+        self.offering = offering
         self.offer = offer
         self.repositoriesLoaded = repositoriesLoaded
         self.renaming = renaming
@@ -256,7 +260,8 @@ public struct SetupScreen: View {
         switch step {
         case .pairPhone: "Connect your iPhone"
         case .keepReachable: "Keep your Mac ready"
-        case .signIn: "Reach your Mac through the relay"
+        case .signIn:
+            content.offering == nil ? "Reach your Mac through the relay" : "Sign in your phone too"
         case .repositories: "Where should agents work?"
         case .improve: "Help improve amux"
         case .firstAgent: "Start an agent from your phone"
@@ -300,7 +305,11 @@ private struct Buttons: View {
                 .keyboardShortcut(.defaultAction)
                 .disabled(content.busy)
         case .signIn:
-            if content.signingIn {
+            if let phone = content.also, content.offering != nil {
+                Button("Sign in \(phone.name)") { actions.signIn() }
+                    .buttonStyle(PillButtonStyle(prominent: true))
+                    .keyboardShortcut(.defaultAction)
+            } else if content.signingIn {
                 Button("Cancel") { actions.cancelSignIn() }
                     .buttonStyle(PillButtonStyle())
             } else {
@@ -455,10 +464,8 @@ private struct PairPhone: View {
                     .buttonStyle(PillButtonStyle(small: true))
             }
         } else if pairing.joining {
-            HStack(spacing: 8) {
-                Working(size: 12).offset(y: 1.25)
-                Text("Your iPhone is pairing…")
-            }
+            // The spinner over the code is the one thing moving.
+            Text("Your iPhone is pairing…")
         } else if pairing.window != nil {
             Text("Waiting for your iPhone…").foregroundStyle(Palette.textSecondary)
         } else {
@@ -476,7 +483,8 @@ private struct PairPhone: View {
                 .opacity(content.pairing.joining ? 0.3 : 1)
                 .overlay {
                     if content.pairing.joining {
-                        Working(size: 20)
+                        ProgressView()
+                            .controlSize(.small)
                             .frame(width: 44, height: 44)
                             .background(Circle().fill(Palette.raised))
                             .elevation(.raised)
@@ -624,7 +632,13 @@ private struct SignIn: View {
     var body: some View {
         let name = content.machineName ?? "this Mac"
         VStack(spacing: 16) {
-            if let offer = content.offer {
+            if let phone = content.also, let account = content.offering {
+                Explain(
+                    account.isEmpty
+                        ? "Sign in \(phone.name) to this Mac’s account, so it can reach \(name) from any network."
+                        : "Sign in \(phone.name) as \(account), so it can reach \(name) from any network.")
+                Note("Your phone will ask you to confirm.")
+            } else if let offer = content.offer {
                 Text("Continue as \(offer.email.isEmpty ? offer.accountName : offer.email)?")
                     .font(.ui(.title, weight: .semibold))
                     .multilineTextAlignment(.center)

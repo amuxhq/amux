@@ -3,7 +3,7 @@
      2 turn-line:1 ── Worked for 3s ›
      4 message:2 Prose { text: [Text("ok")], streaming: false, working_note: false }
      7 prompt:70322d31 Prompt { text: [Text("Which word did I ask you to remember? Reply with that word only.")], steered: false }
-     7 turn-line:2 ── Worked for 1s ›
+     7 turn-line:2 ── Worked for 1s
      8 message:3 Prose { text: [Text("kiwi")], streaming: false, working_note: false }
 == feed, every turn open
      2 prompt:70312d33 Prompt { text: [Text("Remember the word kiwi. Reply with exactly the word: ok")], steered: false }
@@ -11,5 +11,5 @@
      3 thought:1 Thinking { text: "I will remember the word \"kiwi\" and reply with exactly \"ok\".", open: false, duration_ms: Some(2245) }
      4 message:2 Prose { text: [Text("ok")], streaming: false, working_note: false }
      7 prompt:70322d31 Prompt { text: [Text("Which word did I ask you to remember? Reply with that word only.")], steered: false }
-     7 turn-line:2 ── Worked for 1s ⌄
+     7 turn-line:2 ── Worked for 1s
      8 message:3 Prose { text: [Text("kiwi")], streaming: false, working_note: false }

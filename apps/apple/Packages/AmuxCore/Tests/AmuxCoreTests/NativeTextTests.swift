@@ -26,7 +26,7 @@ final class NativeTextTests: XCTestCase {
             headingInk: .labelColor,
             secondaryInk: .secondaryLabelColor,
             tertiaryInk: .tertiaryLabelColor,
-            codePillBackground: .gray.withAlphaComponent(0.1),
+            codeInk: .purple,
             linkColor: nil,
             lineSpacing: 6,
             blockSpacing: 10,

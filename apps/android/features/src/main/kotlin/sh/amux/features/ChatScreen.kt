@@ -567,8 +567,20 @@ private fun ChatScreenContent(
             // A jump asked for mid-flick stops the flick first, at a
             // priority above the reader's own: left running, the fling
             // carried the list on from the bottom and following turned off
-            // again.
-            listState.stopScroll(MutatePriority.PreventUserInput)
+            // again. Stopping it is a move of the list's own: read as the
+            // reader coming to rest up there, it would turn following off
+            // before the list had reached the newest row.
+            programmaticScrollCount += 1
+            try {
+                listState.stopScroll(MutatePriority.PreventUserInput)
+                userScrolledSinceSettle = false
+                if (totalTailAnchor > 0) {
+                    pinTranscriptToBottom(maxOf(listState.layoutInfo.totalItemsCount, totalTailAnchor) - 1)
+                }
+            } finally {
+                programmaticScrollEpoch += 1
+                programmaticScrollCount -= 1
+            }
         }
         if (state.following && totalTailAnchor > 0) {
             val tail = lastKey?.let(rowSource::revisions) ?: flowOf(0)

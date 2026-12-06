@@ -95,7 +95,7 @@ final class IOSFeedTheme {
     let hairlineColor: UIColor
     let sunkenColor: UIColor
     let raisedColor: UIColor
-    let codePillColor: UIColor
+    let codeInkColor: UIColor
 
     let proseTheme: NativeProseTheme
     let mutedProseTheme: NativeProseTheme
@@ -150,7 +150,7 @@ final class IOSFeedTheme {
         self.hairlineColor = design.hairline.uiColor
         self.sunkenColor = design.sunken.uiColor
         self.raisedColor = design.raised.uiColor
-        self.codePillColor = design.sunken.uiColor
+        self.codeInkColor = design.syntax.function.uiColor
 
         self.proseTheme = NativeProseTheme(
             bodyFont: bodyFont,
@@ -165,7 +165,7 @@ final class IOSFeedTheme {
             headingInk: inkColor,
             secondaryInk: inkMutedColor,
             tertiaryInk: inkFaintColor,
-            codePillBackground: codePillColor,
+            codeInk: codeInkColor,
             linkColor: accentColor,
             lineSpacing: 4,
             blockSpacing: 12,
@@ -186,7 +186,7 @@ final class IOSFeedTheme {
             headingInk: inkMutedColor,
             secondaryInk: inkMutedColor,
             tertiaryInk: inkFaintColor,
-            codePillBackground: codePillColor,
+            codeInk: codeInkColor,
             linkColor: accentColor,
             lineSpacing: 4,
             blockSpacing: 12,
@@ -1637,8 +1637,6 @@ final class IOSFoldLineCell: IOSFeedCell {
 
     func configure(row: Row, host: String, theme: IOSFeedTheme, toggle: @escaping () -> Void) {
         currentTheme = theme
-        onToggle = toggle
-        buttonArea.onActivate = toggle
         let words: String
         let failed: Bool
         let open: Bool
@@ -1647,9 +1645,13 @@ final class IOSFoldLineCell: IOSFeedCell {
         let identifier: String
         let wordsIdentifier: String?
         let hint: String
+        // Whether the row opens anything: a turn with no work behind it is
+        // words alone.
+        let opens: Bool
 
         switch row.kind {
         case .turnLine(let line):
+            opens = line.work
             words = ChatWords.turnLine(line)
             failed = line.outcome == .failed
             open = line.open
@@ -1659,6 +1661,7 @@ final class IOSFoldLineCell: IOSFeedCell {
             wordsIdentifier = "chat.row.turn-line"
             hint = line.open ? String(localized: "Hides the turn’s work") : String(localized: "Shows the turn’s work")
         case .earlierWork(_, let isOpen, let loading, let unreachable, let isFailed):
+            opens = true
             words = ChatWords.earlierWork
             failed = false
             open = isOpen
@@ -1671,11 +1674,14 @@ final class IOSFoldLineCell: IOSFeedCell {
             return
         }
 
+        onToggle = opens ? toggle : nil
+        buttonArea.onActivate = onToggle
+        chevronView.isHidden = !opens
         self.isOpen = open
         reportedIdentifier = identifier
         reportedWordsIdentifier = wordsIdentifier
         reportedLabel = [words, state ?? ""].filter { !$0.isEmpty }.joined(separator: ", ")
-        reportedValue = value
+        reportedValue = opens ? value : ""
 
         wordsLabel.font = theme.detailFont
         wordsLabel.textColor = failed ? theme.removedColor : theme.inkMutedColor
@@ -1711,9 +1717,9 @@ final class IOSFoldLineCell: IOSFeedCell {
         buttonArea.isAccessibilityElement = true
         buttonArea.accessibilityIdentifier = identifier
         buttonArea.accessibilityLabel = reportedLabel
-        buttonArea.accessibilityValue = value
-        buttonArea.accessibilityHint = hint
-        buttonArea.accessibilityTraits = .button
+        buttonArea.accessibilityValue = opens ? value : nil
+        buttonArea.accessibilityHint = opens ? hint : nil
+        buttonArea.accessibilityTraits = opens ? .button : .staticText
         var ax: [Any] = [buttonArea]
         if let tv = closingView, !tv.isHidden { ax.append(tv) }
         bodyView.isAccessibilityElement = false

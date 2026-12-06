@@ -11,7 +11,7 @@ use wire::{OnboardingStepId as Id, StepState};
 use super::*;
 use crate::onboarding::{Onboarding, SetupEffect};
 use crate::settings_screen::{SettingsEffect, SettingsScreen};
-use crate::setup_scenes::{self as scenes, PHONE, SetupScene};
+use crate::setup_scenes::{self as scenes, NOW, PHONE, SetupScene};
 
 fn screen(scene: &mut SetupScene, width: u16, height: u16) -> String {
     let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
@@ -137,14 +137,17 @@ fn the_window_is_renewed_before_it_ends_and_not_while_a_phone_joins() {
     let mut scene = scenes::pair();
     let opened = 1_800_000_000_000;
     let ends = opened + i64::try_from(crate::onboarding::WINDOW_SECONDS * 1000).unwrap();
-    assert_eq!(scene.onboarding.tick(opened + 60_000), []);
+    let fleet = scene.fleet.clone();
+    assert_eq!(scene.onboarding.tick(opened + 60_000, &fleet), []);
     let due = scene.onboarding.renew_at().expect("a window to renew");
     assert!(due < ends && due > opened, "{due}");
-    assert_eq!(scene.onboarding.tick(due), [SetupEffect::OpenPairing]);
+    assert_eq!(
+        scene.onboarding.tick(due, &fleet),
+        [SetupEffect::OpenPairing]
+    );
     // The old window closing as the new one opens is not the end.
-    let fleet = scene.fleet.clone();
     let closed = wire::PairingStatus::default();
-    assert_eq!(scene.onboarding.pairing_status(closed, &fleet), []);
+    assert_eq!(scene.onboarding.pairing_status(closed, &fleet, NOW), []);
     assert_eq!(scene.onboarding.step, SetupStep::PairPhone);
     scene.onboarding.pairing_opened(scenes::window(), due);
     let mut joining = scenes::pairing();
@@ -170,14 +173,19 @@ fn a_pairing_made_before_the_window_opened_is_not_this_one() {
             ..Default::default()
         }),
     };
-    assert_eq!(scene.onboarding.pairing_status(earlier.clone(), &fleet), []);
+    assert_eq!(
+        scene
+            .onboarding
+            .pairing_status(earlier.clone(), &fleet, NOW),
+        []
+    );
     assert_eq!(scene.onboarding.step, SetupStep::PairPhone);
     let open = wire::PairingStatus {
         active: true,
         ..Default::default()
     };
-    assert_eq!(scene.onboarding.pairing_status(open, &fleet), []);
-    let effects = scene.onboarding.pairing_status(earlier, &fleet);
+    assert_eq!(scene.onboarding.pairing_status(open, &fleet, NOW), []);
+    let effects = scene.onboarding.pairing_status(earlier, &fleet, NOW);
     assert_eq!(effects[0], SetupEffect::ClosePairing, "{effects:?}");
     assert_eq!(scene.onboarding.step, SetupStep::KeepReachable);
 }
@@ -305,6 +313,75 @@ fn signing_in_offers_the_phone_just_paired_the_account_when_ticked() {
             .iter()
             .any(|effect| matches!(effect, SetupEffect::OfferSignIn(_))),
         "{effects:?}"
+    );
+}
+
+/// Everything but the phone was set up before: pairing it later asks none
+/// of it again, and offers the phone this machine's account when the phone
+/// says it is signed out.
+#[test]
+fn a_phone_paired_later_is_offered_the_account_and_nothing_done_is_asked_again() {
+    let mut scene = scenes::paired_later();
+    assert_eq!(scene.onboarding.step, SetupStep::PairPhone);
+    assert!(
+        screen(&mut scene, 110, 34).contains("Your iPhone is pairing…"),
+        "until the phone says whether it is signed in"
+    );
+    let offered = SetupEffect::Answer(Answer::SignInOfferShown(wire::OfferRole::Offerer as i32));
+    let signed_out = scenes::fleet(true);
+    assert_eq!(
+        scene.onboarding.fleet_changed(&signed_out),
+        [
+            SetupEffect::ClosePairing,
+            shown(SetupStep::SignIn),
+            offered.clone(),
+        ]
+    );
+    let drawn = screen(&mut scene, 110, 34);
+    assert!(
+        drawn.contains(&format!("Sign in {PHONE} as jordan@example.com?")),
+        "{drawn}"
+    );
+    // The steps served again do not end the screen: it was done before.
+    let steps = scenes::steps([StepState::Done; 6]);
+    assert_eq!(scene.onboarding.steps_changed(steps, &signed_out), []);
+    assert_eq!(
+        scene.onboarding.key(key(KeyCode::Enter), &signed_out),
+        [
+            SetupEffect::OfferSignIn(b"phone".to_vec()),
+            SetupEffect::Home(None),
+        ]
+    );
+
+    // Later offers nothing, and skips nothing that was done.
+    let mut scene = scenes::sign_in_phone();
+    assert_eq!(press(&mut scene, KeyCode::Esc), [SetupEffect::Home(None)]);
+
+    // A phone already signed in: home, saying it paired.
+    let mut scene = scenes::paired_later();
+    let mut signed_in = scenes::fleet(false);
+    let mut phone = scenes::fleet(true).host(b"phone").cloned().unwrap();
+    phone.host.as_mut().unwrap().account_signed_in = Some(true);
+    signed_in.update(ui_state::FleetMsg::Event(Box::new(wire::InventoryEvent {
+        of: Some(wire::inventory_event::Of::Host(phone)),
+    })));
+    assert_eq!(
+        scene.onboarding.fleet_changed(&signed_in),
+        [
+            SetupEffect::ClosePairing,
+            SetupEffect::Home(None),
+            SetupEffect::Paired(PHONE.into()),
+        ]
+    );
+
+    // A phone that never says is asked about once the wait is over.
+    let mut scene = scenes::paired_later();
+    let silent = scenes::fleet(false);
+    let due = scene.onboarding.due_at().expect("the wait ends");
+    assert_eq!(scene.onboarding.tick(due - 1, &silent), []);
+    assert_eq!(
+        scene.onboarding.tick(due, &silent),
+        [SetupEffect::ClosePairing, shown(SetupStep::SignIn), offered]
     );
 }
 

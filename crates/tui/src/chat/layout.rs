@@ -353,7 +353,11 @@ impl Frame<'_> {
                 if let RowKind::TurnLine(ui_view::TurnLine { turn, .. })
                 | RowKind::EarlierWork { turn, .. } = &row.kind
                 {
-                    (Placement::Plain, Toggle::Turn(*turn))
+                    let toggle = match &row.kind {
+                        RowKind::TurnLine(line) if !line.work => Toggle::Row,
+                        _ => Toggle::Turn(*turn),
+                    };
+                    (Placement::Plain, toggle)
                 } else if !matches!(
                     row.kind,
                     RowKind::Prompt { .. }

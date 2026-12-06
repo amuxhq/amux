@@ -41,9 +41,12 @@ fn the_first_turn_opens_from_the_top_by_the_keys() {
 fn the_turn_line_says_how_each_turn_ended() {
     use wire::TurnOutcome as O;
     let turn = |id: u64, from: u64, outcome, ran_ms, detail, answered: bool| {
-        let mut items = vec![prompt_item(from, &format!("prompt {id}"))];
+        let mut items = vec![
+            prompt_item(from, &format!("prompt {id}")),
+            item(from + 1, Some("src/a.rs")),
+        ];
         if answered {
-            items.extend(replies(from + 1, from + 1));
+            items.extend(replies(from + 2, from + 2));
         }
         let mut turned = Turned::new(id, items, outcome);
         turned.ran_ms = ran_ms;
@@ -55,11 +58,17 @@ fn the_turn_line_says_how_each_turn_ended() {
     };
     let mut turns = vec![
         turn(1, 1, O::Completed, 91_000, "", true),
-        turn(2, 3, O::Interrupted, 40_000, "", true),
-        turn(3, 5, O::Failed, 3_000, "Invalid API key", true),
-        turn(4, 7, O::Exited, 180_000, "", true),
-        turn(5, 9, O::Unspecified, 2_000, "", false),
+        turn(2, 4, O::Interrupted, 40_000, "", true),
+        turn(3, 7, O::Failed, 3_000, "Invalid API key", true),
+        turn(4, 10, O::Exited, 180_000, "", true),
+        turn(5, 13, O::Unspecified, 2_000, "", false),
     ];
+    // One that only answered: nothing to open, and no mark that says so.
+    let mut only = vec![prompt_item(15, "prompt 6")];
+    only.extend(replies(16, 16));
+    let mut only = Turned::new(6, only, O::Completed);
+    only.ran_ms = 4_000;
+    turns.push(only);
     turns[3].exit = Some(wire::IncarnationEnd::provider_exited(Some(1), None));
     let state = turned_chat(turns);
     let mut view = ChatView::new(b"agent".to_vec(), 0);
@@ -73,14 +82,18 @@ fn the_turn_line_says_how_each_turn_ended() {
     ] {
         assert!(screen.contains(words), "{words}:\n{screen}");
     }
+    assert!(
+        screen.contains("Worked for 4s") && !screen.contains("Worked for 4s ›"),
+        "{screen}"
+    );
     // A failure's words and an exit's sit under the turn's final message.
     assert!(
-        row_of(&screen, "Failed after") < row_of(&screen, "reply number 6")
-            && row_of(&screen, "reply number 6") < row_of(&screen, "Invalid API key"),
+        row_of(&screen, "Failed after") < row_of(&screen, "reply number 9")
+            && row_of(&screen, "reply number 9") < row_of(&screen, "Invalid API key"),
         "{screen}"
     );
     assert!(
-        row_of(&screen, "reply number 8") < row_of(&screen, "Claude exited: exit code 1"),
+        row_of(&screen, "reply number 12") < row_of(&screen, "Claude exited: exit code 1"),
         "{screen}"
     );
 }

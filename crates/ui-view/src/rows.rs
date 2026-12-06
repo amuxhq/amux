@@ -297,6 +297,9 @@ pub struct TurnLine {
     #[uniffi(default = None)]
     pub duration_ms: Option<i64>,
     pub outcome: TurnEnding,
+    /// The turn has items other than the ones it draws folded. Without any
+    /// the line is words alone, with no chevron and nothing to open.
+    pub work: bool,
     /// The reader opened it: its work draws between the line and the
     /// answer.
     pub open: bool,

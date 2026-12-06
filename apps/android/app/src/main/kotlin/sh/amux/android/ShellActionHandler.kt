@@ -72,10 +72,12 @@ class ShellActionHandler(
     private val _notificationStatus = MutableStateFlow(SettingsNotificationStatus.NotAsked)
     val notificationStatus: StateFlow<SettingsNotificationStatus> = _notificationStatus.asStateFlow()
 
-    private val _notificationsDismissed = MutableStateFlow(
-        prefs.getBoolean(PREF_NOTIFICATIONS_DISMISSED, false),
+    // The cards above the fleet put away, by name (CalloutKey), kept with
+    // this phone's profile across launches.
+    private val _dismissed = MutableStateFlow(
+        prefs.getStringSet(PREF_DISMISSED_CARDS, emptySet()).orEmpty().toSet(),
     )
-    val notificationsDismissed: StateFlow<Boolean> = _notificationsDismissed.asStateFlow()
+    val dismissed: StateFlow<Set<String>> = _dismissed.asStateFlow()
 
     private val _diagnosticsExport = MutableStateFlow<DiagnosticsExportState>(DiagnosticsExportState.Idle)
     val diagnosticsExport: StateFlow<DiagnosticsExportState> = _diagnosticsExport.asStateFlow()
@@ -197,10 +199,8 @@ class ShellActionHandler(
                 }
             }
             ShellAction.OpenNotificationSettings -> openNotificationSettings(activityContext)
-            ShellAction.DismissNotifications -> {
-                _notificationsDismissed.value = true
-                prefs.edit().putBoolean(PREF_NOTIFICATIONS_DISMISSED, true).apply()
-            }
+            is ShellAction.Dismiss -> keepDismissed(_dismissed.value + action.key)
+            is ShellAction.Forget -> keepDismissed(_dismissed.value - action.keys)
             is ShellAction.SetAppearance -> setAppearance(action.mode)
             is ShellAction.SetShareUsage -> setShareUsage(action.enabled)
             is ShellAction.SetAutoReports -> setAutoReports(action.enabled)
@@ -393,8 +393,14 @@ class ShellActionHandler(
         }
     }
 
+    private fun keepDismissed(keys: Set<String>) {
+        if (keys == _dismissed.value) return
+        _dismissed.value = keys
+        prefs.edit().putStringSet(PREF_DISMISSED_CARDS, keys).apply()
+    }
+
     companion object {
         internal const val PREF_NOTIFICATIONS_ASKED: String = "notifications_asked"
-        internal const val PREF_NOTIFICATIONS_DISMISSED: String = "notifications_dismissed"
+        internal const val PREF_DISMISSED_CARDS: String = "dismissed_cards"
     }
 }

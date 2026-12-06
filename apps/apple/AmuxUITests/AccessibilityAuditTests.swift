@@ -146,7 +146,7 @@ final class AccessibilityAuditTests: XCTestCase {
     // MARK: - Menus in the bar
 
     /// The bar's menus, each with a row its menu always offers.
-    static let barMenus = ["chat.more": "Overview", "home.accounts": "Add Account"]
+    static let barMenus = ["chat.more": "Agent Info", "home.accounts": "Add Account"]
 
     /// Each bar menu on the page, opened with a touch and put away again.
     ///

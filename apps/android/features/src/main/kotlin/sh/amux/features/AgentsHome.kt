@@ -1,5 +1,11 @@
 package sh.amux.features
 
+import androidx.compose.runtime.rememberUpdatedState
+
+import androidx.compose.runtime.LaunchedEffect
+
+import sh.amux.words.CalloutKey
+
 import sh.amux.design.ThumbTarget
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Spacer
@@ -32,6 +38,7 @@ import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.customActions
@@ -106,6 +113,17 @@ import sh.amux.appvalues.HostView
 import sh.amux.appvalues.RelayLink
 import sh.amux.uiview.SecondLine
 import sh.amux.uiview.SectionKind
+import androidx.compose.foundation.background
+import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.PanTool
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.SmartToy
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.sp
+import sh.amux.words.FleetCardFace
+import sh.amux.words.native
 import sh.amux.words.ChatWords
 import sh.amux.words.FleetWords
 import sh.amux.words.PlaceNames
@@ -127,6 +145,7 @@ import sh.amux.words.spoken
 import sh.amux.words.word
 
 internal data class HomeCallout(
+    /** The name it is put away by ([CalloutKey]). */
     val id: String,
     val title: String,
     val detail: String?,
@@ -212,7 +231,22 @@ fun AgentsHome(
         else -> null
     }
 
-    val callouts = rememberHomeCallouts(state = state)
+    val shownCallouts = rememberHomeCallouts(state = state)
+    val callouts = shownCallouts.filter { it.id !in state.dismissed }
+    // A status put away is forgotten once its condition ends, card drawn or
+    // not, so it comes back if the condition does.
+    val liveStatuses = buildSet {
+        if (state.signedIn && state.relayTrouble != null) add(CalloutKey.relayTrouble(state.relayTrouble))
+        if (!state.signedIn && state.unreachableHost != null) add(CalloutKey.unreachable(state.unreachableHost))
+    }
+    val currentOnAction by rememberUpdatedState(onAction)
+    val currentDismissed by rememberUpdatedState(state.dismissed)
+    var heldStatuses by remember { mutableStateOf(liveStatuses) }
+    LaunchedEffect(liveStatuses) {
+        val ended = CalloutKey.ended(currentDismissed, was = heldStatuses, now = liveStatuses)
+        heldStatuses = liveStatuses
+        if (ended.isNotEmpty()) currentOnAction(HomeAction.Forget(ended))
+    }
 
     AmuxGround(
         modifier = modifier.testTag(
@@ -259,6 +293,13 @@ fun AgentsHome(
                         null
                     },
                 ) {
+                    if (state.scope == HomeScope.Fleet && state.atWork > 0 && !state.filtering) {
+                        WorkingToggle(
+                            count = state.atWork,
+                            shown = state.showsWorking,
+                            onToggle = { onAction(HomeAction.ShowWorking(!state.showsWorking)) },
+                        )
+                    }
                     // While the search is open its field carries the way
                     // out, so the bar offers no second cross beside it.
                     if (showSearchControl && !searchVisible) {
@@ -717,7 +758,7 @@ private fun FleetListContent(
             // One list, pinned first, then the agents that need you, then the
             // rest: each row already says which it is, so headings would only
             // repeat it and split the list into groups.
-            val liveRows = state.liveSections.flatMap { it.rows }
+            val liveRows = state.listedLive
             itemsIndexed(
                 items = liveRows,
                 key = { _, row -> "live-${row.card.agent.host}-${row.card.agent.agent}" },
@@ -744,7 +785,7 @@ private fun FleetListContent(
                         color = colors.inkMuted,
                         modifier = Modifier
                             .padding(
-                                start = Space.margin + AgentMarkColumn,
+                                start = Space.margin,
                                 top = Space.l,
                                 bottom = Space.xs,
                             )
@@ -789,34 +830,15 @@ private fun AgentListRow(
     val density = LocalDensity.current
     val rowState = row.card.state
     val isLargeText = density.fontScale >= 1.3f
-    val indent = AgentMarkColumn * row.depth.toInt()
+    val indent = MemberIndent * row.depth.toInt()
     val hasFamilyToggle = row.depth == 0u && row.children > 0
 
-    val secondLine: FleetWords.Line? = if (row.card.closeHeld) {
-        FleetWords.Line(
-            text = stringResource(R.string.home_row_settle_held, row.hostName),
-            ink = FleetWords.Ink.Warning,
-        )
-    } else {
-        FleetWords.secondLine(
-            line = row.secondLine,
-            provider = row.card.providerName,
-            now = now,
-            backgroundJobs = row.card.backgroundJobs.toInt(),
-        ) ?: fallbackPreview(rowState, PlaceNames.host(row.hostName))
-    }
-
-    val hostLabel = if (namesHosts) PlaceNames.host(row.hostName) else null
+    // The card's three lines, as every client words them.
+    val face = remember(row, now, namesHosts) { FleetCardFace.of(row, now, hostShown = !namesHosts) }
     val age = row.age(at = now)
-    val facts = listOfNotNull(
-        row.card.repository?.name?.takeIf { it.isNotEmpty() },
-        hostLabel,
-        age,
-    ).joinToString(" · ")
-
-    val stopped = rowState is RowState.Exited || rowState is RowState.Settled
-    val previewAnnotated = remember(row, secondLine, typography) {
-        secondLine?.let { styledSecondLine(row = row, text = it.text, monoSpan = typography.mono.toSpanStyle()) }
+    val doing = face.doing
+    val doingAnnotated = remember(row, doing, typography) {
+        doing?.let { styledSecondLine(row = row, text = it.text, monoSpan = typography.mono.toSpanStyle()) }
     }
 
     // What the row says to somebody who cannot see it, in the order it says
@@ -824,12 +846,12 @@ private fun AgentListRow(
     val spokenPinned = stringResource(R.string.home_row_spoken_pinned)
     val spokenMember = stringResource(R.string.home_row_spoken_member_needs_you)
     val spokenAgo = stringResource(R.string.home_row_spoken_ago, age)
-    val spoken = remember(row, rowState, secondLine, spokenAgo) {
+    val spoken = remember(row, rowState, face, spokenAgo) {
         buildList {
             add(row.name)
             if (row.pinned) add(spokenPinned)
             rowState.spoken(PlaceNames.host(row.hostName))?.let(::add)
-            secondLine?.text?.let(::add)
+            face.said.takeIf { it.isNotEmpty() }?.let(::add)
             if (row.speaksForAMember) add(spokenMember)
             add(listOf(PlaceNames.host(row.hostName), row.workingDirectory).filter { it.isNotEmpty() }.joinToString(", "))
             add(spokenAgo)
@@ -854,16 +876,12 @@ private fun AgentListRow(
         role = if (row.readable) Role.Button else null,
     )
 
-    // The mark sits centred on the name's lowercase letters rather than on
-    // the row, so a two-line row keeps it beside the name, as iOS does.
-    val markOnBaseline = with(density) { MarkAboveBaseline.roundToPx() }
-
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .testTag(rowTag),
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(rowClickableModifier)
@@ -881,131 +899,216 @@ private fun AgentListRow(
                     // lands on the row below.
                     bottom = if (hasFamilyToggle) Space.m + FamilyToggleSpill else Space.m,
                 ),
-            verticalAlignment = Alignment.Top,
+            verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .width(AgentMarkColumn)
-                    .alignBy { it.measuredHeight / 2 + markOnBaseline },
-                contentAlignment = Alignment.CenterStart,
+            // Where it works, with its status or else its age.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                AmuxStateMark(state = rowState, size = 10.dp)
-            }
-
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .alignByBaseline(),
-                verticalArrangement = Arrangement.spacedBy(Space.xxs),
-            ) {
-                NameLine(
-                    name = row.name,
-                    facts = if (isLargeText) null else facts,
-                    pinned = row.pinned,
-                    nameColor = if (stopped) colors.inkMuted else colors.ink,
-                    largeText = isLargeText,
-                )
-
-                if (isLargeText && facts.isNotEmpty()) {
+                // The repository takes what room the status leaves, so the
+                // status always ends at the row's edge.
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    RepositoryTile(row)
                     Text(
-                        text = facts,
+                        text = face.repository,
+                        style = typography.caption,
+                        color = colors.inkMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (face.pinned) {
+                        Icon(
+                            imageVector = Icons.Filled.PushPin,
+                            contentDescription = null,
+                            tint = colors.inkFaint,
+                            modifier = Modifier.size(11.dp),
+                        )
+                    }
+                }
+                val status = face.status
+                if (status != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        status.mark?.let { mark ->
+                            Icon(
+                                imageVector = statusIcon(mark),
+                                contentDescription = null,
+                                tint = toneColor(status.tone),
+                                modifier = Modifier.size(12.dp),
+                            )
+                        }
+                        Text(
+                            text = status.text(now),
+                            style = typography.caption.copy(fontFeatureSettings = "tnum"),
+                            color = toneColor(status.tone),
+                            maxLines = 1,
+                        )
+                    }
+                } else {
+                    Text(
+                        text = age,
                         style = typography.caption,
                         color = colors.inkFaint,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-
-                if ((previewAnnotated != null && secondLine != null) || hasFamilyToggle) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.spacedBy(Space.s),
-                    ) {
-                        if (previewAnnotated != null && secondLine != null) {
-                            val secondColor = when (secondLine.ink) {
-                                FleetWords.Ink.Ask -> colors.ink
-                                FleetWords.Ink.Quiet -> colors.inkMuted
-                                FleetWords.Ink.Warning -> colors.accent
-                                FleetWords.Ink.Error -> colors.removed
-                            }
-                            Text(
-                                text = previewAnnotated,
-                                style = typography.detail,
-                                color = secondColor,
-                                maxLines = if (rowState.needsYou || isLargeText) 2 else 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                        } else {
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
-                        if (hasFamilyToggle) {
-                            FamilyToggle(row = row, onToggle = onToggleFamily)
-                        }
-                    }
+            }
+            Text(
+                text = face.name,
+                style = typography.identifier,
+                color = if (face.dimmed) colors.inkMuted else colors.ink,
+                maxLines = if (isLargeText) 2 else 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Space.s),
+            ) {
+                if (doing != null && doingAnnotated != null) {
+                    Text(
+                        text = doingAnnotated,
+                        style = typography.detail,
+                        color = toneColor(doing.tone),
+                        maxLines = if (rowState.needsYou || row.speaksForAMember || isLargeText) 2 else 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    Text(
+                        text = face.place,
+                        style = typography.detail,
+                        color = colors.inkMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.MiddleEllipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                face.provider?.let { (id, name) -> ProviderMark(id, name, size = 13.dp) }
+                if (hasFamilyToggle) {
+                    FamilyToggle(row = row, onToggle = onToggleFamily)
                 }
             }
         }
 
         if (showDivider) {
-            AmuxInsetHairline(leadingInset = Space.margin + AgentMarkColumn + indent)
+            AmuxInsetHairline(leadingInset = Space.margin + indent)
+        }
+    }
+}
+
+/** A tone of the card's words in this app's colours; work going on is the normal state, in plain words. */
+@Composable
+private fun toneColor(tone: FleetCardFace.Tone): Color {
+    val colors = AmuxTheme.colors
+    return when (tone) {
+        FleetCardFace.Tone.You -> colors.accent
+        FleetCardFace.Tone.Working -> colors.inkMuted
+        FleetCardFace.Tone.Failure -> colors.removed
+        FleetCardFace.Tone.Caution -> colors.accent
+        FleetCardFace.Tone.Quiet -> colors.inkMuted
+        FleetCardFace.Tone.Faint -> colors.inkFaint
+    }
+}
+
+private fun statusIcon(mark: FleetCardFace.Mark): ImageVector = when (mark) {
+    FleetCardFace.Mark.NeedsYou -> Icons.Filled.PanTool
+    FleetCardFace.Mark.Failed -> Icons.Filled.Error
+    FleetCardFace.Mark.Offline -> Icons.Outlined.CloudOff
+}
+
+/**
+ * A repository's tile: the first and last letter of its name in white on its
+ * colour, the same for every checkout of it on every client. An agent outside
+ * any folder a tile can name gets a plain folder, and a provider subagent its
+ * provider's bot.
+ */
+@Composable
+private fun RepositoryTile(row: FleetRow, size: Dp = 16.dp) {
+    val repository = row.card.repository
+    val shape = RoundedCornerShape(size * 0.25f)
+    if (repository != null) {
+        Box(
+            modifier = Modifier
+                .size(size)
+                .clip(shape)
+                .background(Color(0xFF000000L or repository.colour.toLong())),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = repository.mark.uppercase(),
+                style = AmuxTheme.typography.caption.copy(
+                    fontSize = (size.value * 0.5f).sp,
+                    fontWeight = FontWeight.Bold,
+                    lineHeight = (size.value * 0.5f).sp,
+                ),
+                color = Color.White,
+                maxLines = 1,
+            )
+        }
+    } else {
+        Box(
+            modifier = Modifier
+                .size(size)
+                .clip(shape)
+                .background(AmuxTheme.colors.sunken),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = if (row.native) Icons.Outlined.SmartToy else Icons.Outlined.Folder,
+                contentDescription = null,
+                tint = AmuxTheme.colors.inkMuted,
+                modifier = Modifier.size(size * 0.6f),
+            )
         }
     }
 }
 
 /**
- * The name over the row's facts and pin, on one baseline. The name keeps its
- * room and the facts give way to it, ending in "…", as iOS lays the line out.
+ * Shows or hides the agents at work: "Working 3", the rows' own word and
+ * their count rather than a glyph to learn, filled while they are listed. A
+ * filter glyph with a badge was tried beside it: the badge read as something
+ * to attend to, when work going on is the normal state, and a filter says
+ * the list narrows, when this brings rows back.
  */
 @Composable
-private fun NameLine(
-    name: String,
-    facts: String?,
-    pinned: Boolean,
-    nameColor: Color,
-    largeText: Boolean,
-) {
+private fun WorkingToggle(count: Int, shown: Boolean, onToggle: () -> Unit) {
     val colors = AmuxTheme.colors
-    val typography = AmuxTheme.typography
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(Space.s),
+    val said = if (shown) {
+        stringResource(R.string.home_working_hide)
+    } else {
+        stringResource(R.string.home_working_show, count)
+    }
+    Box(
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(50))
+            .clickable(role = Role.Button, onClick = onToggle)
+            .semantics {
+                contentDescription = said
+                selected = shown
+            }
+            .testTag(TestTags.HOME_WORKING),
+        contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = name,
-            style = typography.identifier,
-            color = nameColor,
-            maxLines = if (largeText) 2 else 1,
-            overflow = TextOverflow.Ellipsis,
-            // Unweighted, so it is measured first and keeps its room.
-            modifier = Modifier.alignByBaseline(),
+            text = stringResource(R.string.home_working_chip, count),
+            style = AmuxTheme.typography.caption.copy(fontFeatureSettings = "tnum"),
+            color = if (shown) colors.ground else colors.ink,
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(if (shown) colors.inkMuted else colors.sunken)
+                .padding(horizontal = 12.dp, vertical = 7.dp),
         )
-        if (facts.isNullOrEmpty()) {
-            Spacer(modifier = Modifier.weight(1f))
-        } else {
-            Text(
-                text = facts,
-                style = typography.caption,
-                color = colors.inkFaint,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.End,
-                modifier = Modifier
-                    .alignByBaseline()
-                    .weight(1f, fill = true),
-            )
-        }
-        if (pinned) {
-            Icon(
-                imageVector = Icons.Filled.PushPin,
-                contentDescription = null,
-                tint = colors.inkFaint,
-                modifier = Modifier
-                    .align(Alignment.CenterVertically)
-                    .size(12.dp),
-            )
-        }
     }
 }
 
@@ -1063,25 +1166,11 @@ private fun FamilyToggle(row: FleetRow, onToggle: () -> Unit) {
     }
 }
 
-/** The state mark's column, and the step a subagent is indented by. */
-private val AgentMarkColumn = 20.dp
-
-/** How far above the name's baseline the mark's centre sits: on its lowercase letters. */
-private val MarkAboveBaseline = 5.dp
+/** The step a subagent is indented by under its head. */
+private val MemberIndent = 20.dp
 
 /** iOS's agent row minimum: a one-line row is no shorter than a two-line one. */
 private val AgentRowMinHeight = 64.dp
-
-private fun fallbackPreview(state: RowState, machine: String): FleetWords.Line? {
-    if (state.namesTheHost) return null
-    return when (state) {
-        is RowState.Exited, RowState.Unsupported, RowState.Starting -> {
-            val words = listOfNotNull(state.word(machine), state.elaboration)
-            FleetWords.Line(words.joinToString(" · "), FleetWords.Ink.Quiet)
-        }
-        else -> null
-    }
-}
 
 private fun styledSecondLine(
     row: FleetRow,
@@ -1139,16 +1228,15 @@ private fun SettledHeadRow(
                 .testTag(TestTags.HOME_SETTLED),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(modifier = Modifier.width(AgentMarkColumn), contentAlignment = Alignment.CenterStart) {
-                Icon(
-                    imageVector = Icons.Outlined.Inventory2,
-                    contentDescription = null,
-                    tint = colors.inkMuted,
-                    modifier = Modifier
-                        .offset(x = -SettledGlyphInset)
-                        .size(IconSize.Control),
-                )
-            }
+            // In the column the cards' tiles stand in.
+            Icon(
+                imageVector = Icons.Outlined.Inventory2,
+                contentDescription = null,
+                tint = colors.inkMuted,
+                modifier = Modifier
+                    .padding(end = 8.dp)
+                    .size(16.dp),
+            )
             // A way to somewhere, not an agent: quieter than the names.
             Text(
                 text = stringResource(R.string.home_section_settled),
@@ -1162,20 +1250,19 @@ private fun SettledHeadRow(
                 color = colors.inkMuted,
             )
         }
-        AmuxInsetHairline(leadingInset = Space.margin + AgentMarkColumn)
+        AmuxInsetHairline(leadingInset = Space.margin)
     }
 }
-
-/** Moves the archive glyph back so its centre is on the state marks' centre. */
-private val SettledGlyphInset = 4.dp
 
 @Composable
 private fun rememberHomeCallouts(state: AgentsHomeState): List<HomeCallout> {
     val items = mutableListOf<HomeCallout>()
     for (host in state.discoveredHosts) {
         val offer = rememberPairOffer(host = host, accountPro = state.accountPro)
+        val key = CalloutKey.pairOffer(host.hostId.toString())
         items += HomeCallout(
-            id = "pair.${host.name}",
+            id = key,
+            dismiss = HomeAction.Dismiss(key),
             title = offer.title,
             detail = offer.detail,
             icon = pairOfferIcon(offer),
@@ -1189,8 +1276,10 @@ private fun rememberHomeCallouts(state: AgentsHomeState): List<HomeCallout> {
     }
     if (state.signedIn && state.relayTrouble != null) {
         val act = if (state.relay == RelayLink.SIGN_IN_AGAIN) HomeAction.SignIn else HomeAction.OpenHosts
+        val key = CalloutKey.relayTrouble(state.relayTrouble)
         items += HomeCallout(
-            id = "relay-trouble",
+            id = key,
+            dismiss = HomeAction.Dismiss(key),
             title = state.relayTrouble,
             detail = null,
             icon = if (act == HomeAction.SignIn) Icons.Outlined.PersonOff else Icons.Outlined.WifiOff,
@@ -1198,8 +1287,10 @@ private fun rememberHomeCallouts(state: AgentsHomeState): List<HomeCallout> {
             action = act,
         )
     } else if (state.signedIn && state.accountPro != true && state.heldAwayHost != null) {
+        val key = CalloutKey.subscribeOffer(state.heldAwayHost)
         items += HomeCallout(
-            id = "subscribe-away",
+            id = key,
+            dismiss = HomeAction.Dismiss(key),
             title = stringResource(R.string.callout_away_title, state.heldAwayHost),
             detail = stringResource(R.string.callout_away_detail),
             icon = Icons.Outlined.PersonOff,
@@ -1209,8 +1300,10 @@ private fun rememberHomeCallouts(state: AgentsHomeState): List<HomeCallout> {
             action = HomeAction.Subscribe,
         )
     } else if (!state.signedIn && state.unreachableHost != null) {
+        val key = CalloutKey.unreachable(state.unreachableHost)
         items += HomeCallout(
-            id = "sign-in-unreachable",
+            id = key,
+            dismiss = HomeAction.Dismiss(key),
             title = stringResource(R.string.callout_unreachable_title, state.unreachableHost),
             detail = stringResource(R.string.callout_unreachable_detail),
             icon = Icons.Outlined.PersonOff,
@@ -1223,7 +1316,7 @@ private fun rememberHomeCallouts(state: AgentsHomeState): List<HomeCallout> {
     }
     if (state.offerNotifications) {
         items += HomeCallout(
-            id = "notifications-offer",
+            id = CalloutKey.NOTIFICATIONS_OFFER,
             title = stringResource(R.string.callout_notifications_title),
             detail = stringResource(R.string.callout_notifications_detail),
             icon = Icons.Outlined.NotificationsNone,
@@ -1231,7 +1324,7 @@ private fun rememberHomeCallouts(state: AgentsHomeState): List<HomeCallout> {
             cardTestTag = TestTags.HOME_CALLOUT_NOTIFICATIONS_CARD,
             actionTestTag = TestTags.HOME_CALLOUT_NOTIFICATIONS,
             action = HomeAction.TurnOnNotifications,
-            dismiss = HomeAction.DismissNotifications,
+            dismiss = HomeAction.Dismiss(CalloutKey.NOTIFICATIONS_OFFER),
         )
     }
     return items

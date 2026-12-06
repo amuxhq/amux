@@ -183,8 +183,6 @@ class ChatComposerTest {
             }
         }
 
-        composeRule.onNodeWithTag(ChatComposerTags.ACTIVITY).assertIsDisplayed()
-        composeRule.onNodeWithText("3 subagents · 2 running · 1 waiting on you").assertIsDisplayed()
         composeRule.onNodeWithTag(ChatComposerTags.INTERRUPT_BUTTON).assertIsDisplayed().performClick()
         assertTrue(interrupted)
     }
@@ -209,13 +207,14 @@ class ChatComposerTest {
             }
         }
 
-        composeRule.onNodeWithTag(ChatComposerTags.EXITED_HEAD).assertIsDisplayed()
-        composeRule.onNodeWithTag(ChatComposerTags.RESUME_BUTTON).assertIsNotEnabled().performClick()
+        // A stopped agent's composer is the ordinary one: send resumes.
+        composeRule.onNodeWithTag(ChatComposerTags.EXITED_HEAD).assertDoesNotExist()
+        composeRule.onNodeWithTag(ChatComposerTags.SEND_BUTTON).assertIsNotEnabled().performClick()
         assertEquals(0, resumeCount)
     }
 
     @Test
-    fun resumeModeWithDraftDispatchesOnResume() {
+    fun sendingToAStoppedAgentResumesIt() {
         var resumed = false
         val state = ChatComposerState(
             composer = ComposerView(mode = Composer.Resume),
@@ -234,8 +233,7 @@ class ChatComposerTest {
             }
         }
 
-        composeRule.onNodeWithTag(ChatComposerTags.EXITED_HEAD).assertIsDisplayed()
-        composeRule.onNodeWithTag(ChatComposerTags.RESUME_BUTTON).assertIsEnabled().performClick()
+        composeRule.onNodeWithTag(ChatComposerTags.SEND_BUTTON).assertIsEnabled().performClick()
         assertTrue(resumed)
     }
 
@@ -394,7 +392,6 @@ class ChatComposerTest {
     @Test
     fun signInAttachmentsModelChipAndDockWork() {
         var openedSettings = false
-        var openedOverview = false
         val removed = mutableListOf<Int>()
         val attached = mutableListOf<AttachChoice>()
 
@@ -406,16 +403,6 @@ class ChatComposerTest {
             signIn = SignInView(state = SignInState.SIGNED_OUT, account = "ada@example.com", message = "Session expired.", providerName = "Claude", hint = "Run claude and sign in with /login."),
             attachments = listOf(ComposerAttachmentUi(id = "att-1", view = AttachmentView.Image(blob))),
             controls = ControlsSummary(model = "Sonnet 4.6", effort = "high"),
-            tasks = TasksView(
-                done = 1u,
-                total = 2u,
-                current = "Split the lexer",
-                entries = listOf(
-                    TaskLine("Read the parser", TaskMark.DONE),
-                    TaskLine("Split the lexer", TaskMark.CURRENT),
-                ),
-            ),
-            backgroundJobs = 2,
         )
 
         composeRule.setContent {
@@ -425,7 +412,6 @@ class ChatComposerTest {
                     callbacks = ChatComposerCallbacks(
                         onRemoveAttachment = { removed += it },
                         onOpenSettings = { openedSettings = true },
-                        onOpenOverview = { openedOverview = true },
                         onAttach = { attached += it },
                     ),
                 )
@@ -439,13 +425,6 @@ class ChatComposerTest {
 
         composeRule.onNodeWithTag(ChatComposerTags.MODEL_CHIP).performClick()
         assertTrue(openedSettings)
-
-        // The task list unfolds in place; the background row opens the overview.
-        composeRule.onNodeWithTag(ChatComposerTags.task(0)).assertDoesNotExist()
-        composeRule.onNodeWithTag(ChatComposerTags.TASKS).performClick()
-        composeRule.onNodeWithTag(ChatComposerTags.task(1)).assertIsDisplayed()
-        composeRule.onNodeWithTag(ChatComposerTags.BACKGROUND).performClick()
-        assertTrue(openedOverview)
 
         composeRule.onNodeWithTag(ChatComposerTags.ATTACH_BUTTON).performClick()
         composeRule.onNodeWithTag(ChatComposerTags.ATTACH_MENU_PHOTO).performClick()

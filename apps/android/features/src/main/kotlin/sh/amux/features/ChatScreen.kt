@@ -1,12 +1,21 @@
 package sh.amux.features
 
+import androidx.compose.runtime.CompositionLocalProvider
+import sh.amux.uistate.Attention
+
+import androidx.compose.ui.layout.onSizeChanged
+
+import androidx.compose.runtime.mutableFloatStateOf
+
 import sh.amux.wire.ByteKey
 
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.layout.Layout
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.gestures.stopScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -43,6 +52,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -110,6 +120,7 @@ object ChatScreenTags {
     const val MENU_CANCEL_STOP: String = "chat.menu.cancelStop"
     const val MENU_DELETE: String = "chat.menu.delete"
     const val FAMILY_PARENT: String = "chat.family.parent"
+    const val GRIP: String = "chat.grip"
     const val HELD_STOP: String = "chat.settleHeld"
     const val HELD_STOP_CANCEL: String = "chat.settleHeld.cancel"
     const val ENDED_BANNER: String = "chat.ended"
@@ -215,6 +226,10 @@ data class ChatScreenState(
     val draft: String = "",
     /** How many of the composer's edits the model had taken when it wrote [draft]. */
     val draftEdits: Int = 0,
+    /** Bumped each time a reply quoting the chat lands in the draft. */
+    val replied: Int = 0,
+    /** Whether the composer takes words, for a selection's Reply. */
+    val takesReplies: Boolean = false,
     val attachments: List<ComposerAttachmentUi> = emptyList(),
     val uploadingCount: Int = 0,
     val sending: Boolean = false,
@@ -278,6 +293,8 @@ fun defaultValidateAgentName(name: String): AgentNameProblem? {
 @Immutable
 data class ChatScreenCallbacks(
     val onBack: () -> Unit = {},
+    /** Quotes selected words into the draft. */
+    val onReply: (String) -> Unit = {},
     val onReadingChange: (atNewest: Boolean) -> Unit = {},
     val onReachedTop: () -> Unit = {},
     val onJumpToNewest: () -> Unit = {},
@@ -405,13 +422,17 @@ fun ChatScreen(
         ?: state.subject.address.ifEmpty { state.subject.name }
 
     key(chatIdentity) {
-        ChatScreenContent(
-            state = state,
-            rowSource = rowSource,
-            callbacks = callbacks,
-            clock = clock,
-            modifier = modifier,
-        )
+        // The feed's running step and its last line count time on the
+        // screen's clock, as the rest of the screen does.
+        CompositionLocalProvider(LocalElapsedClock provides clock) {
+            ChatScreenContent(
+                state = state,
+                rowSource = rowSource,
+                callbacks = callbacks,
+                clock = clock,
+                modifier = modifier,
+            )
+        }
     }
 }
 
@@ -434,7 +455,8 @@ private fun ChatScreenContent(
     val currentCallbacks by rememberUpdatedState(callbacks)
     val currentFollowing by rememberUpdatedState(state.following)
 
-    var overviewOpen by remember { mutableStateOf(false) }
+    val page = rememberPageReveal()
+    var pageWidthPx by remember { mutableFloatStateOf(1f) }
     var settingsOpen by remember { mutableStateOf(false) }
     var renameOpen by remember { mutableStateOf(false) }
     var settleConfirmCuts by remember { mutableStateOf<String?>(null) }
@@ -442,8 +464,9 @@ private fun ChatScreenContent(
     var pendingCommandPrefix by remember { mutableStateOf<String?>(null) }
     var localPreview by remember { mutableStateOf<ChatOpenedAttachmentUi?>(null) }
 
-    LaunchedEffect(overviewOpen) {
-        currentCallbacks.onOverviewOpenChange(overviewOpen)
+    val pageShowing = page.showing
+    LaunchedEffect(pageShowing) {
+        currentCallbacks.onOverviewOpenChange(pageShowing)
     }
 
     LaunchedEffect(state.requestedOverlay) {
@@ -531,6 +554,7 @@ private fun ChatScreenContent(
     // row in view. The revision is read here, in the effect, rather than in
     // composition, so a streamed token re-pins the list without recomposing
     // the screen.
+    var jumpedTo by remember { mutableIntStateOf(state.toNewest) }
     LaunchedEffect(
         state.following,
         state.toNewest,
@@ -538,6 +562,14 @@ private fun ChatScreenContent(
         lastLandingId,
         totalTailAnchor,
     ) {
+        if (state.toNewest != jumpedTo) {
+            jumpedTo = state.toNewest
+            // A jump asked for mid-flick stops the flick first, at a
+            // priority above the reader's own: left running, the fling
+            // carried the list on from the bottom and following turned off
+            // again.
+            listState.stopScroll(MutatePriority.PreventUserInput)
+        }
         if (state.following && totalTailAnchor > 0) {
             val tail = lastKey?.let(rowSource::revisions) ?: flowOf(0)
             tail.distinctUntilChanged().collect {
@@ -659,8 +691,9 @@ private fun ChatScreenContent(
             }
     }
 
-    val rowCallbacks = remember(callbacks, rowSource) {
+    val rowCallbacks = remember(callbacks, rowSource, state.takesReplies) {
         ChatRowCallbacks(
+            onReply = if (state.takesReplies) callbacks.onReply else null,
             onToggleExpand = callbacks.onToggleExpand,
             onToggleRun = callbacks.onToggleRun,
             onToggleGroup = callbacks.onToggleGroup,
@@ -702,14 +735,17 @@ private fun ChatScreenContent(
     }
 
     val detached = state.frame?.composer?.mode == Composer.Waiting(Waiting.DETACHED)
-    val placeLine = chatPlaceLine(state.subject, state.frame, detached)
+    val placeLine = chatPlaceLine(state.subject, detached)
 
     AmuxGround(
         modifier = modifier
             .fillMaxSize()
+            .onSizeChanged { pageWidthPx = it.width.toFloat().coerceAtLeast(1f) }
             .testTag(TestTags.SCREEN_CHAT),
     ) {
         Scaffold(
+            // Modal as the sheet it replaced was: TalkBack stays on the page.
+            modifier = if (page.showing) Modifier.clearAndSetSemantics {} else Modifier,
             containerColor = Color.Transparent,
             contentColor = colors.ink,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -725,7 +761,7 @@ private fun ChatScreenContent(
                     hasOverviewHighlights = state.hasOverviewHighlights,
                     settingsAvailable = state.settings != null,
                     onBack = callbacks.onBack,
-                    onOpenOverview = { overviewOpen = true },
+                    onOpenOverview = { page.open() },
                     onOpenSettings = { settingsOpen = true },
                     onOpenReview = callbacks.onOpenReview,
                     onPin = callbacks.onPin,
@@ -781,6 +817,20 @@ private fun ChatScreenContent(
                                 clearance = if (state.newActivity || jumps) FloatingClearance else 0.dp,
                             )
 
+                            // The agent's page's handle, while it holds something live.
+                            val gripShown = gripShown(state)
+                            // Kept while a finger holds it, even if what it
+                            // stood for ends mid-drag, so the page settles.
+                            if ((gripShown || page.dragging) && !page.open) {
+                                PageGrip(
+                                    reveal = page,
+                                    widthPx = pageWidthPx,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(bottom = GripLift),
+                                )
+                            }
+
                             if (state.newActivity) {
                                 NewActivityPill(
                                     onClick = callbacks.onJumpToNewest,
@@ -804,12 +854,46 @@ private fun ChatScreenContent(
                             state = state,
                             callbacks = callbacks,
                             clock = clock,
-                            onOpenOverview = { overviewOpen = true },
                             onOpenSettings = { settingsOpen = true },
                         )
                     },
                 )
             }
+        }
+
+        AgentPageLayer(reveal = page, widthPx = pageWidthPx) {
+            AgentPageContent(
+                state = ChatOverviewState(
+                    subject = state.subject.toOverviewUi(),
+                    overview = state.overview,
+                    changesComparison = state.overviewChangesComparison,
+                    changesLoading = state.overviewChangesLoading,
+                    changesError = state.overviewChangesError,
+                    context = state.frame?.context,
+                    comparisons = state.comparisons,
+                    comparison = state.comparison,
+                    baseBranch = state.frame?.git?.baseBranch,
+                    changeTotals = state.changes,
+                    family = state.family,
+                    nowMs = clock.nowMs(),
+                ),
+                onAction = { action ->
+                    when (action) {
+                        is ChatOverviewAction.StopJob -> callbacks.onStopJob(action.key)
+                        is ChatOverviewAction.SelectComparison -> callbacks.onSelectComparison(action.comparison)
+                        ChatOverviewAction.RetryChanges -> callbacks.onRetryChangedFiles()
+                        ChatOverviewAction.OpenReview -> {
+                            page.close()
+                            callbacks.onOpenReview()
+                        }
+                        is ChatOverviewAction.OpenAgent -> {
+                            page.close()
+                            callbacks.onOpenAgent(action.agent)
+                        }
+                        ChatOverviewAction.Dismiss -> page.close()
+                    }
+                },
+            )
         }
     }
 
@@ -830,36 +914,6 @@ private fun ChatScreenContent(
             read = { callbacks.readRound(round.sent) },
             onOpenReview = callbacks.onOpenReview,
             onClose = { raisedRound = null },
-        )
-    }
-
-    if (overviewOpen) {
-        ChatOverviewModalSheet(
-            clock = clock,
-            state = ChatOverviewState(
-                subject = state.subject.toOverviewUi(),
-                overview = state.overview,
-                changesComparison = state.overviewChangesComparison,
-                changesLoading = state.overviewChangesLoading,
-                changesError = state.overviewChangesError,
-                context = state.frame?.context,
-                comparisons = state.comparisons,
-                comparison = state.comparison,
-                baseBranch = state.frame?.git?.baseBranch,
-                changeTotals = state.changes,
-            ),
-            onAction = { action ->
-                when (action) {
-                    is ChatOverviewAction.StopJob -> callbacks.onStopJob(action.key)
-                    is ChatOverviewAction.SelectComparison -> callbacks.onSelectComparison(action.comparison)
-                    ChatOverviewAction.RetryChanges -> callbacks.onRetryChangedFiles()
-                    ChatOverviewAction.OpenReview -> {
-                        overviewOpen = false
-                        callbacks.onOpenReview()
-                    }
-                    ChatOverviewAction.Dismiss -> overviewOpen = false
-                }
-            },
         )
     }
 
@@ -1090,3 +1144,13 @@ private fun isNearTranscriptBottom(listState: LazyListState): Boolean {
     return overflow <= 24
 }
 
+/** How far above the feed's bottom the grip sits: the lower third, near the thumb, clear of the jump button. */
+private val GripLift = 112.dp
+
+/**
+ * Whether the grip shows: the page holds something live, a background job,
+ * a subagent at work, or changes.
+ */
+private fun gripShown(state: ChatScreenState): Boolean =
+    !state.overview?.jobs.isNullOrEmpty() || state.changes != null ||
+        state.family?.children.orEmpty().any { it.attention == Attention.WORKING } == true

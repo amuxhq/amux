@@ -347,12 +347,13 @@ public enum Stories {
             providers: agents)
     }
 
-    /// What a host offers: Claude and Codex, two of the built-in agents
-    /// that speak ACP, one of them signed out there, and one a person added
-    /// to the host's config.
+    /// What a host offers: Claude and Codex, the built-in agents that speak
+    /// ACP, one of them signed out there, and one a person added to the
+    /// host's config.
     static let agents = [
         offered("claude", "Claude", hint: "Run claude and sign in with /login.", can: .claude),
         offered("codex", "Codex", hint: "Run codex login.", can: .codex),
+        offered("antigravity", "Antigravity", hint: "Log in with your Google account", can: .acp),
         offered("opencode", "OpenCode", hint: "Run opencode auth login in the terminal", can: .acp),
         offered("grok", "Grok", hint: "Sign in with Grok", signedIn: false, can: .acp),
         offered("local-llm", "Local Llama", hint: "", can: .acp),
@@ -761,6 +762,15 @@ public enum Stories {
             StillChat(
                 rows: conversationRows, work: [1: conversationWork], frame: frame(flaky.card, .idle),
                 changes: ChangeTotals(files: 1, added: 3, removed: 2), settings: claude)
+        },
+        chatStory("chat.reply", flaky) {
+            let chat = StillChat(
+                rows: conversationRows, work: [1: conversationWork], frame: frame(flaky.card, .idle),
+                changes: ChangeTotals(files: 1, added: 3, removed: 2), settings: claude)
+            chat.draft =
+                "> The pairing errors all come from one table in the\n> wire crate, so they can share one string.\n\n"
+                + "Yes, but keep **each code** distinct, and rename `PairError` to *match*."
+            return chat
         },
         chatStory("chat.asking", flaky) {
             StillChat(

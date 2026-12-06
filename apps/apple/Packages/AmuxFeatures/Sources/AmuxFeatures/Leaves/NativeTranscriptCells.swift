@@ -13,12 +13,15 @@ enum IOSFeedCellKind: Hashable, CaseIterable {
     case prompt
     case rule
     case notice
+    case activity
 
     @MainActor
     static func of(_ item: ListItem, model: ChatModel) -> IOSFeedCellKind {
         switch item {
         case .notice:
             return .notice
+        case .activity:
+            return .activity
         case .landing:
             return .prompt
         case .row(let id):
@@ -382,10 +385,45 @@ class IOSFeedCell: UICollectionViewCell {
 
 // MARK: - TextKit 1 Non-Scrolling Selectable UITextView
 
+/// What a selection in a message offers past the system's own actions:
+/// Reply, which quotes the selection into the composer, where the composer
+/// takes words; and Copy Message, the whole message as it was written.
+@MainActor
+struct IOSMessageActions {
+    /// Quotes words into the draft, or nil while the composer takes none:
+    /// asked as the menu opens, since the composer can stop or start taking
+    /// words while the message's cell stands unchanged.
+    let reply: () -> ((String) -> Void)?
+    let copyMessage: () -> Void
+}
+
+extension IOSMessageActions {
+    /// What a selection in a message of these parts offers in `model`'s
+    /// chat. A weak hold: a menu kept past the chat does nothing.
+    static func message(_ parts: [ProsePart], model: ChatModel) -> IOSMessageActions {
+        let source = parts.compactMap { part -> String? in
+            if case .text(let markdown) = part { return markdown.source }
+            return nil
+        }.joined(separator: "\n\n")
+        return IOSMessageActions(
+            reply: { [weak model] in
+                guard let model, model.takesReplies else { return nil }
+                return { [weak model] words in model?.reply(quoting: words) }
+            },
+            copyMessage: { UIPasteboard.general.string = source })
+    }
+}
+
+/// A cell drawing one message, which says what a selection in it offers.
+@MainActor
+protocol IOSMessageActionsProviding: AnyObject {
+    var messageActions: IOSMessageActions? { get }
+}
+
 /// Lightweight TextKit 1 `UITextView` sized directly via `NSLayoutManager.usedRect`
 /// with incremental `NSTextStorage` updates for streaming prose.
 @MainActor
-final class IOSSelectableTextView: UITextView {
+final class IOSSelectableTextView: UITextView, UITextViewDelegate {
     private let tkStorage: NSTextStorage
     private let tkLayout: NSLayoutManager
     private let tkContainer: NSTextContainer
@@ -410,6 +448,7 @@ final class IOSSelectableTextView: UITextView {
         contentInset = .zero
         dataDetectorTypes = []
         adjustsFontForContentSizeCategory = false
+        delegate = self
     }
 
     @available(*, unavailable)
@@ -421,9 +460,42 @@ final class IOSSelectableTextView: UITextView {
         if let linkColor {
             linkTextAttributes = [.foregroundColor: linkColor]
         }
-        tkStorage.beginEditing()
-        tkStorage.setAttributedString(text)
-        tkStorage.endEditing()
+        keepingSelection {
+            tkStorage.beginEditing()
+            tkStorage.setAttributedString(text)
+            tkStorage.endEditing()
+        }
+    }
+
+    /// Runs `edit` on the text and puts back a selection the reader holds,
+    /// where it still fits: a message streaming in under a selection grows
+    /// at its end, and the selection and its menu stay where they were.
+    func keepingSelection(_ edit: () -> Void) {
+        let held = selectedRange
+        edit()
+        guard held.length > 0, NSMaxRange(held) <= tkStorage.length, selectedRange != held else { return }
+        selectedRange = held
+    }
+
+    /// The system's menu for a selection, with Reply and Copy Message first
+    /// where the message's cell offers them.
+    func textView(
+        _ textView: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]
+    ) -> UIMenu? {
+        var view: UIView? = superview
+        while let current = view, !(current is IOSMessageActionsProviding) { view = current.superview }
+        guard let actions = (view as? IOSMessageActionsProviding)?.messageActions else { return nil }
+        let words = (tkStorage.string as NSString).substring(with: range)
+        var own: [UIMenuElement] = []
+        if let reply = actions.reply() {
+            own.append(UIAction(
+                title: String(localized: "Reply"), image: UIImage(systemName: "arrowshape.turn.up.left")
+            ) { _ in reply(words) })
+        }
+        own.append(UIAction(
+            title: String(localized: "Copy Message"), image: UIImage(systemName: "doc.on.doc")
+        ) { _ in actions.copyMessage() })
+        return UIMenu(children: [UIMenu(options: .displayInline, children: own)] + suggestedActions)
     }
 
     func measureHeight(forWidth width: CGFloat) -> CGFloat {
@@ -521,12 +593,14 @@ private final class IOSRichTextSegmentView: UIView {
             return
         }
         guard newBlocks != blocks else { return }
-        blockLengths = NativeText.updateRichText(
-            storage: textView.storage,
-            oldBlocks: blocks,
-            oldLengths: blockLengths,
-            newBlocks: newBlocks,
-            theme: proseTheme)
+        textView.keepingSelection {
+            blockLengths = NativeText.updateRichText(
+                storage: textView.storage,
+                oldBlocks: blocks,
+                oldLengths: blockLengths,
+                newBlocks: newBlocks,
+                theme: proseTheme)
+        }
         blocks = newBlocks
         lastMeasuredWidth = -1
     }
@@ -1264,7 +1338,9 @@ private final class IOSImageCardView: UIView {
 // MARK: - 1. IOSProseCell
 
 @MainActor
-final class IOSProseCell: IOSFeedCell {
+final class IOSProseCell: IOSFeedCell, IOSMessageActionsProviding {
+    private(set) var messageActions: IOSMessageActions?
+
     private enum PartView {
         case text(IOSProseBlockListView)
         case chip(IOSAttachmentChipView)
@@ -1316,6 +1392,7 @@ final class IOSProseCell: IOSFeedCell {
 
     func configure(row: Row, model: ChatModel, attachmentRevision: Int, environment: CellEnvironment, theme: IOSFeedTheme) {
         guard case .prose(let parts, let streaming, let workingNote) = row.kind else { return }
+        messageActions = .message(parts, model: model)
         let themeKey = ObjectIdentifier(theme)
         if lastRowId == row.id && lastParts == parts && lastStreaming == streaming
             && lastWorkingNote == workingNote && lastClosing == row.closing
@@ -1707,8 +1784,9 @@ final class IOSFoldLineCell: IOSFeedCell {
 // MARK: - 3. IOSPromptCell (Prompt & Landing)
 
 @MainActor
-final class IOSPromptCell: IOSFeedCell {
+final class IOSPromptCell: IOSFeedCell, IOSMessageActionsProviding {
     override var cellKind: IOSFeedCellKind { .prompt }
+    private(set) var messageActions: IOSMessageActions?
     private let bubble = UIView()
     private var partViews: [UIView] = []
     private var proseBlocks: [IOSProseBlockListView] = []
@@ -1755,6 +1833,7 @@ final class IOSPromptCell: IOSFeedCell {
         model: ChatModel, environment: CellEnvironment, theme: IOSFeedTheme
     ) {
         currentTheme = theme
+        messageActions = .message(segments, model: model)
         clearParts()
 
         bubble.backgroundColor = theme.sunkenColor
@@ -2029,6 +2108,224 @@ final class IOSNoticeCell: IOSFeedCell {
     }
 }
 
+// MARK: - Working dot and the activity row
+
+extension UIFont {
+    /// The same face with digits of one width, so a time counting up does
+    /// not shift the words beside it.
+    var monospacedDigits: UIFont {
+        UIFont(
+            descriptor: fontDescriptor.addingAttributes([
+                .featureSettings: [[
+                    UIFontDescriptor.FeatureKey.type: kNumberSpacingType,
+                    UIFontDescriptor.FeatureKey.selector: kMonospacedNumbersSelector,
+                ]],
+            ]), size: 0)
+    }
+}
+
+/// The dot that says something is running: an ink dot whose opacity eases
+/// between full and a third, in Core Animation, so it costs the main thread
+/// nothing between frames. Drawn still in front of a camera and for a reader
+/// who asked for less motion. The Mac's feed draws the same dot.
+@MainActor
+final class IOSWorkingDotView: UIView {
+    static let side: CGFloat = 6
+    private let dot = CALayer()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        isAccessibilityElement = false
+        dot.cornerRadius = Self.side / 2
+        layer.addSublayer(dot)
+        // The system takes a backgrounded app's animations off its layers.
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(resume), name: UIApplication.willEnterForegroundNotification, object: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
+
+    private var pulsing = false
+
+    func show(ink: UIColor, still: Bool) {
+        dot.backgroundColor = ink.resolvedColor(with: traitCollection).cgColor
+        pulsing = !still
+        resume()
+    }
+
+    func stop() {
+        pulsing = false
+        dot.removeAnimation(forKey: "pulse")
+    }
+
+    @objc private func resume() {
+        guard pulsing else {
+            dot.removeAnimation(forKey: "pulse")
+            return
+        }
+        guard dot.animation(forKey: "pulse") == nil else { return }
+        let pulse = CABasicAnimation(keyPath: "opacity")
+        pulse.fromValue = 1.0
+        pulse.toValue = 0.35
+        pulse.duration = 0.85
+        pulse.autoreverses = true
+        pulse.repeatCount = .infinity
+        pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        dot.add(pulse, forKey: "pulse")
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil { resume() }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        dot.frame = CGRect(
+            x: (bounds.width - Self.side) / 2, y: (bounds.height - Self.side) / 2,
+            width: Self.side, height: Self.side)
+        CATransaction.commit()
+    }
+}
+
+/// The feed's last word on the agent itself. While it works and is not
+/// running a step of its own: "Thinking", "Working  12s", "2 background
+/// jobs running", beside the working dot in the glyph column the rows above
+/// keep (a running step pulses on its own row instead). Once it failed: why,
+/// beside a failure mark, since the composer under a stopped agent is the
+/// ordinary one and says nothing of it.
+final class IOSActivityCell: IOSFeedCell {
+    override var cellKind: IOSFeedCellKind { .activity }
+    private let dotView = IOSWorkingDotView()
+    private let markView = UIImageView()
+    private let label = UILabel()
+    private var shown: (activity: Activity, subagents: GroupState?)?
+    /// A photographed screen's moment; nil counts on this device's clock.
+    private var clock: Date?
+    private var ended: String?
+    private var ticking: Task<Void, Never>?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        label.numberOfLines = 0
+        markView.contentMode = .center
+        bodyView.addSubview(dotView)
+        bodyView.addSubview(markView)
+        bodyView.addSubview(label)
+        bodyView.isAccessibilityElement = true
+    }
+
+    deinit { ticking?.cancel() }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        ticking?.cancel()
+        ticking = nil
+        shown = nil
+        ended = nil
+        dotView.stop()
+        label.attributedText = nil
+    }
+
+    func configure(
+        activity: Activity?, ended: String?, subagents: GroupState?, still: Bool, at clock: Date? = nil,
+        theme: IOSFeedTheme
+    ) {
+        currentTheme = theme
+        self.clock = clock
+        ticking?.cancel()
+        ticking = nil
+        markView.isHidden = true
+        guard let activity else {
+            shown = nil
+            dotView.stop()
+            dotView.isHidden = true
+            self.ended = ended
+            if let ended {
+                markView.isHidden = false
+                markView.image = UIImage(
+                    systemName: "exclamationmark.circle",
+                    withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold))
+                markView.tintColor = theme.removedColor
+                label.attributedText = NSAttributedString(string: ended, attributes: [
+                    .font: theme.detailFont, .foregroundColor: theme.inkMutedColor,
+                ])
+                bodyView.accessibilityIdentifier = "chat.exited"
+                bodyView.accessibilityLabel = ended
+            } else {
+                label.attributedText = nil
+            }
+            setNeedsLayout()
+            return
+        }
+        shown = (activity, subagents)
+        self.ended = nil
+        bodyView.accessibilityIdentifier = "chat.activity"
+        dotView.isHidden = false
+        dotView.show(ink: theme.inkMutedColor, still: still)
+        refresh()
+        // The time counts up while the row stands; a still frame keeps the
+        // time it was drawn with.
+        if !still {
+            ticking = Task { @MainActor [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(1))
+                    guard !Task.isCancelled, let self else { break }
+                    self.refresh()
+                }
+            }
+        }
+    }
+
+    private func refresh() {
+        guard let shown else { return }
+        let theme = currentTheme
+        let parts = ChatWords.activityRow(shown.activity, at: clock ?? Date(), subagents: shown.subagents)
+        let out = NSMutableAttributedString(string: parts.words, attributes: [
+            .font: theme.detailFont, .foregroundColor: theme.inkMutedColor,
+        ])
+        if let subject = parts.subject {
+            out.append(NSAttributedString(string: "  \(subject)", attributes: [
+                .font: theme.monoSmallFont, .foregroundColor: theme.inkMutedColor,
+            ]))
+        }
+        if let time = parts.time {
+            out.append(NSAttributedString(string: "  \(time)", attributes: [
+                .font: theme.captionFont.monospacedDigits, .foregroundColor: theme.inkFaintColor,
+            ]))
+        }
+        label.attributedText = out
+        bodyView.accessibilityLabel = [parts.words, parts.subject, parts.time].compactMap { $0 }.joined(separator: ", ")
+        setNeedsLayout()
+    }
+
+    override func preferredBodyHeight(forWidth width: CGFloat) -> CGFloat {
+        guard shown != nil || ended != nil else { return 0 }
+        let text = label.sizeThatFits(CGSize(width: max(1, width - RowGrid.text), height: .greatestFiniteMagnitude))
+        return max(RowGrid.cell, ceil(text.height) + 8)
+    }
+
+    override func layoutBody(width: CGFloat) {
+        dotView.frame = CGRect(x: 0, y: 0, width: RowGrid.cell, height: RowGrid.cell)
+        markView.frame = dotView.frame
+        let textW = max(1, width - RowGrid.text)
+        let h = ceil(label.sizeThatFits(CGSize(width: textW, height: .greatestFiniteMagnitude)).height)
+        label.frame = CGRect(x: RowGrid.text, y: max(0, (RowGrid.cell - h) / 2), width: textW, height: h)
+    }
+
+    override func collectReportedElements(prefix: String?, includeGeometry: Bool, into out: inout [IdentifiedElement]) {
+        guard shown != nil || ended != nil else { return }
+        makeReported(
+            identifier: shown != nil ? "chat.activity" : "chat.exited",
+            label: bodyView.accessibilityLabel ?? "", value: nil,
+            view: bodyView, in: self, prefix: prefix, includeGeometry: includeGeometry, into: &out)
+    }
+}
+
 // MARK: - 6. IOSGridCell & IOSGridLineView (All Steps, Tools, Commands, Edits, Subagents, Asks)
 
 private struct IOSGridLineSpec {
@@ -2059,6 +2356,18 @@ private struct IOSGridLineSpec {
     var pushes = false
     var value: String?
     var toggle: (() -> Void)?
+    /// The step running now: the glyph gives way to the working dot, the
+    /// subject reads in full ink and the time counts up where the meta was.
+    var live: Activity?
+    /// The moment `live`'s time is read at when photographed; nil counts
+    /// on this device's clock.
+    var clock: Date?
+    /// An agent this row started is at work: the glyph gives way to the
+    /// working dot.
+    var working = false
+    /// Whether the working dot holds still: in front of a camera, or for a
+    /// reader who asked for less motion.
+    var still = false
 }
 
 /// One native UIKit grid line: SF Symbol glyph + vertical rail + `RowLine` header +
@@ -2084,6 +2393,8 @@ private final class IOSGridLineView: UIControl {
 
     private var spec: IOSGridLineSpec?
     private var theme: IOSFeedTheme = IOSFeedTheme.of(design: .app, dynamicTypeSize: .large)
+    private var workingDot: IOSWorkingDotView?
+    private var ticking: Task<Void, Never>?
     private var idealVerbW: CGFloat = 0
     private var idealSubjectW: CGFloat = 0
     private var idealMetaW: CGFloat = 0
@@ -2113,6 +2424,11 @@ private final class IOSGridLineView: UIControl {
 
     func prepareForReuse() {
         spec = nil
+        ticking?.cancel()
+        ticking = nil
+        workingDot?.stop()
+        workingDot?.isHidden = true
+        glyphView.isHidden = false
         noteLabel?.isHidden = true
         quoteLabel?.isHidden = true
         tailTrimLabel?.isHidden = true
@@ -2135,6 +2451,8 @@ private final class IOSGridLineView: UIControl {
         below: (view: UIView, height: (CGFloat) -> CGFloat)? = nil
     ) {
         prepareForReuse()
+        var spec = spec
+        if let live = spec.live { spec.meta = Self.elapsed(live, at: spec.clock) }
         self.spec = spec
         self.theme = theme
 
@@ -2150,6 +2468,17 @@ private final class IOSGridLineView: UIControl {
         }
         glyphView.image = sfSymbol(spec.unresolvedFailure ? "xmark" : spec.glyph, pointSize: 11, weight: .semibold)
         glyphView.tintColor = glyphTint
+        if spec.live != nil || spec.working {
+            let dot = workingDot ?? {
+                let made = IOSWorkingDotView()
+                addSubview(made)
+                workingDot = made
+                return made
+            }()
+            glyphView.isHidden = true
+            dot.isHidden = false
+            dot.show(ink: theme.inkMutedColor, still: spec.still)
+        }
 
         let isAcc = theme.isAccessibilitySize
 
@@ -2161,7 +2490,7 @@ private final class IOSGridLineView: UIControl {
         idealVerbW = spec.verb.isEmpty ? 0 : ceil(verbLabel.sizeThatFits(CGSize(width: CGFloat.greatestFiniteMagnitude, height: 40)).width)
 
         subjectLabel.font = spec.subjectFace == .text ? theme.detailFont : theme.monoSmallFont
-        subjectLabel.textColor = spec.subjectFace == .path ? theme.inkColor : theme.inkMutedColor
+        subjectLabel.textColor = spec.subjectFace == .path || spec.live != nil ? theme.inkColor : theme.inkMutedColor
         subjectLabel.numberOfLines = isAcc ? 2 : 1
         subjectLabel.lineBreakMode = (spec.subjectFace == .text || !spec.headTruncation) ? .byTruncatingTail : .byTruncatingHead
         subjectLabel.text = spec.subject
@@ -2287,12 +2616,39 @@ private final class IOSGridLineView: UIControl {
             addSubview(below.view)
         }
 
+        if spec.live != nil && !spec.still {
+            ticking = Task { @MainActor [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(1))
+                    guard !Task.isCancelled, let self else { break }
+                    self.tick()
+                }
+            }
+        }
+
         isAccessibilityElement = true
         accessibilityIdentifier = "chat.row.\(spec.kind)"
         accessibilityLabel = [spec.verb, spec.subject, spec.spokenNote ?? "", spec.meta.string, spec.quote ?? ""]
             .filter { !$0.isEmpty }.joined(separator: ", ")
         accessibilityValue = spec.value ?? (spec.opens ? (spec.open ? "open" : "folded") : nil)
         accessibilityTraits = spec.opens ? .button : .staticText
+    }
+
+    /// How long the running step has run, where the row's meta stands.
+    private static func elapsed(_ live: Activity, at clock: Date?) -> RowMeta {
+        let ms = ChatWords.elapsedMs(live, at: clock ?? Date())
+        return RowMeta(ChatWords.duration(ms / 1_000 * 1_000))
+    }
+
+    /// The running step's time, a second on: only the meta moves.
+    private func tick() {
+        guard var spec, let live = spec.live else { return }
+        spec.meta = Self.elapsed(live, at: spec.clock)
+        self.spec = spec
+        metaLabel.attributedText = theme.metaAttributed(spec.meta)
+        metaLabel.isHidden = false
+        idealMetaW = ceil(metaLabel.sizeThatFits(CGSize(width: CGFloat.greatestFiniteMagnitude, height: 40)).width)
+        setNeedsLayout()
     }
 
     override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
@@ -2383,6 +2739,7 @@ private final class IOSGridLineView: UIControl {
             railView.frame = CGRect(x: x, y: RowGrid.cell - 2, width: theme.hairlineHeight, height: max(0, h - (RowGrid.cell - 2)))
         }
         glyphView.frame = CGRect(x: 0, y: 0, width: RowGrid.cell, height: RowGrid.cell)
+        workingDot?.frame = glyphView.frame
 
         let lineW = spec.opens ? max(1, textW - 20) : textW
         let hh = headerHeight(forTextWidth: textW)
@@ -2719,6 +3076,12 @@ final class IOSGridCell: IOSFeedCell {
     private var lastThemeKey: ObjectIdentifier?
     private var lastHighlighting = CodeHighlighting.plain
     private var lastHost = ""
+    private var lastLive: Activity?
+    private var lastStill = false
+
+    private func still(_ environment: CellEnvironment) -> Bool {
+        environment.photographed || environment.reducesMotion
+    }
 
     override func prepareForReuse() {
         super.prepareForReuse()
@@ -2754,7 +3117,7 @@ final class IOSGridCell: IOSFeedCell {
 
     func configure(
         row: Row, model: ChatModel, attachmentRevision: Int,
-        environment: CellEnvironment, theme: IOSFeedTheme,
+        environment: CellEnvironment, theme: IOSFeedTheme, live: Activity? = nil,
         openAgent: @escaping @MainActor (AgentKey) -> Void
     ) {
         let rail = RailJoin.of(row, next: model.row(below: row.id))
@@ -2767,9 +3130,12 @@ final class IOSGridCell: IOSFeedCell {
             && lastOpened == opened && lastGroupState == groupState
             && lastAttachmentRevision == attachmentRevision && lastThemeKey == themeKey
             && lastHighlighting == environment.codeHighlighting && lastHost == environment.chatHost
+            && lastLive == live && lastStill == still(environment)
         {
             return
         }
+        lastLive = live
+        lastStill = still(environment)
         currentTheme = theme
         lastRow = row
         lastRail = rail
@@ -2835,6 +3201,18 @@ final class IOSGridCell: IOSFeedCell {
                 }
             }
         }
+
+        // The running step's own line, not a group's or a run's head over
+        // it, pulses and counts up; folded out of sight, the head over it
+        // does, or nothing on screen would say the agent is at work.
+        let stillNow = still(environment)
+        if let live, let own = entries.firstIndex(where: { !["subagent-group", "run"].contains($0.spec.kind) })
+            ?? entries.indices.last
+        {
+            entries[own].spec.live = live
+            entries[own].spec.clock = environment.photographedAt
+        }
+        for i in entries.indices { entries[i].spec.still = stillNow }
 
         for (i, entry) in entries.enumerated() {
             let v: IOSGridLineView
@@ -2976,7 +3354,7 @@ final class IOSGridCell: IOSFeedCell {
                     unresolvedFailure: unresolvedFailure, rail: rail, verb: verb, subject: subject,
                     meta: RowMeta(ChatWords.meta([kind], row, verbPhase: state, note: false)).then(standing.words),
                     quote: denial, opens: true, pushes: true, value: standing.words,
-                    toggle: { openAgent(opened.agent) }), nil))
+                    toggle: { openAgent(opened.agent) }, working: standing.live), nil))
             } else {
                 out.append((IOSGridLineSpec(
                     kind: "child", glyph: glyph(state, action == .start ? "person.badge.plus" : "person.badge.minus"),
@@ -3057,14 +3435,15 @@ final class IOSGridCell: IOSFeedCell {
                     subjectFace: .text, meta: .standing(standing),
                     detail: standing.live || answer.isEmpty ? nil : answer, detailFace: .text, detailLines: 2,
                     opens: opened != nil, pushes: true, value: standing.words,
-                    toggle: { if let opened { openAgent(opened.agent) } }), nil))
+                    toggle: { if let opened { openAgent(opened.agent) } }, working: standing.live), nil))
             } else {
                 out.append((IOSGridLineSpec(
                     kind: "subagent", glyph: "arrow.triangle.branch", unresolvedFailure: unresolvedFailure,
                     rail: rail, verb: verb, subject: ChatWords.firstLine(description), subjectFace: .text,
                     meta: RowMeta.standing(standing).then(standing.live ? "" : durationMs.map(ChatWords.duration) ?? ""),
                     detail: standing.live || answer.isEmpty ? nil : answer, detailFace: .text,
-                    detailLines: expanded ? nil : 2, opens: true, open: expanded, toggle: toggle), nil))
+                    detailLines: expanded ? nil : 2, opens: true, open: expanded, toggle: toggle,
+                    working: standing.live), nil))
             }
 
         case .task(let description, let state, let result, let exitCode):
@@ -3357,6 +3736,12 @@ final class IOSGridCell: IOSFeedCell {
                 identifier: "chat.row.turn-detail", label: closing.words,
                 view: tv, in: self, prefix: prefix, includeGeometry: includeGeometry, into: &out)
         }
+        // The step running now, for a reader to tell the agent is at work.
+        if lastLive != nil, activeLineCount > 0 {
+            makeReported(
+                identifier: "chat.live", label: lines[0].accessibilityLabel ?? "",
+                view: lines[0], in: self, prefix: prefix, includeGeometry: includeGeometry, into: &out)
+        }
     }
 }
 
@@ -3465,6 +3850,7 @@ public struct NativeRowPreview: UIViewRepresentable {
             case .prompt: IOSPromptCell(frame: bounds)
             case .rule: IOSRuleCell(frame: bounds)
             case .notice: IOSNoticeCell(frame: bounds)
+            case .activity: IOSActivityCell(frame: bounds)
             }
             addSubview(made)
             cell = made

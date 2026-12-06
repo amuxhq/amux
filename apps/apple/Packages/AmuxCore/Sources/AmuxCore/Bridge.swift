@@ -67,6 +67,12 @@ extension Bridge {
         AmuxCore.pastesAsAttachment(pasted: pasted)
     }
 
+    /// `draft` with `words` quoted at its end, as every client quotes a
+    /// reply.
+    public static func quoteReply(draft: String, words: String) -> String {
+        AmuxCore.quoteReply(draft: draft, words: words)
+    }
+
     public static var attachmentLimit: UInt64 {
         AmuxCore.attachmentLimit()
     }

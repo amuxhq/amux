@@ -61,6 +61,12 @@ enum MacFeedTypography {
 @MainActor
 class MacFeedCell: NSView {
     let cellKind: MacFeedCellKind
+    /// Quotes a selection in the cell's message into the composer; nil where
+    /// the cell is not a message.
+    var reply: ((String) -> Void)?
+    /// Whether the composer takes words, asked as the menu opens: it can
+    /// stop or start taking them while the cell's message stands unchanged.
+    var takesReplies: () -> Bool = { false }
     /// Set by `configure` when content changed so `ChatFeedView.place()` can
     /// lay out subviews directly without bubbling `needsLayout` to the root
     /// SwiftUI `NSHostingView`.
@@ -115,6 +121,13 @@ class MacFeedCell: NSView {
 
 // MARK: - TextKit 1 non-scrolling selectable text view
 
+/// A menu item's action as a closure, held by the item it runs for.
+private final class MenuClosure: NSObject {
+    let action: () -> Void
+    init(_ action: @escaping () -> Void) { self.action = action }
+    @objc func run() { action() }
+}
+
 /// Lightweight TextKit 1 `NSTextView` sized directly via `NSLayoutManager.usedRect`
 /// with zero SwiftUI hosting and link clicking via `NSWorkspace`.
 @MainActor
@@ -160,6 +173,27 @@ final class MacSelectableTextView: NSTextView {
     private var suppressingSelection = false
 
     var storage: NSTextStorage { tkStorage }
+
+    /// The text view's own menu, with Reply first while words are selected
+    /// in a message the composer can answer.
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let menu = super.menu(for: event)
+        let range = selectedRange()
+        var view: NSView? = superview
+        while let current = view, !(current is MacFeedCell) { view = current.superview }
+        guard let menu, range.length > 0, let cell = view as? MacFeedCell, let reply = cell.reply,
+            cell.takesReplies()
+        else { return menu }
+        let words = (string as NSString).substring(with: range)
+        let item = NSMenuItem(title: String(localized: "Reply"), action: #selector(MenuClosure.run), keyEquivalent: "")
+        let closure = MenuClosure { reply(words) }
+        item.target = closure
+        item.representedObject = closure
+        item.image = NSImage(systemSymbolName: "arrowshape.turn.up.left", accessibilityDescription: nil)
+        menu.insertItem(item, at: 0)
+        menu.insertItem(.separator(), at: 1)
+        return menu
+    }
 
     func setAttributedText(_ text: NSAttributedString, preservingSelection: Bool = false) {
         let saved = preservingSelection ? selectedRange() : NSRange(location: 0, length: 0)
@@ -472,6 +506,8 @@ private final class MacWorkingDotView: NSView {
     func startPulsing() {
         guard !pulsing else { return }
         pulsing = true
+        // Drawn still for a reader who asked for less motion.
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { return }
         if dot.animation(forKey: "pulse") == nil {
             let anim = CABasicAnimation(keyPath: "opacity")
             anim.fromValue = 1.0
@@ -1597,6 +1633,7 @@ final class MacNoticeCell: MacFeedCell {
         return ind
     }()
     private var workingDot: MacWorkingDotView?
+    private var failureMark: MacIconView?
     private var tickTask: Task<Void, Never>?
     private var mode: Mode = .empty
 
@@ -1606,6 +1643,8 @@ final class MacNoticeCell: MacFeedCell {
         case loading(String)
         case blank
         case activity(Activity, Int, GroupState?)
+        /// Why the agent failed: the composer under it says nothing of it.
+        case ended(String)
     }
 
     init() {
@@ -1626,6 +1665,7 @@ final class MacNoticeCell: MacFeedCell {
         spinner.isHidden = true
         workingDot?.stopPulsing()
         workingDot?.isHidden = true
+        failureMark?.isHidden = true
         mode = .empty
         label.stringValue = ""
     }
@@ -1643,6 +1683,8 @@ final class MacNoticeCell: MacFeedCell {
         case .activity:
             if let activity = chat.activity, !activity.kind.isRunningStep {
                 nextMode = .activity(activity, chat.backgroundJobs, chat.liveSubagents)
+            } else if let ended = chat.failedExit {
+                nextMode = .ended(ended)
             } else {
                 nextMode = .empty
             }
@@ -1672,6 +1714,19 @@ final class MacNoticeCell: MacFeedCell {
             label.textColor = Palette.nsTextTertiary
             label.alignment = .center
             label.stringValue = "Nothing here yet. Write to the agent below to start."
+        case .ended(let why):
+            let mark = failureMark ?? {
+                let made = MacIconView()
+                addSubview(made)
+                failureMark = made
+                return made
+            }()
+            mark.isHidden = false
+            mark.configure(name: "circle-alert", size: 14, tint: Palette.nsFailure)
+            label.font = MacFeedTypography.bodyFont
+            label.textColor = Palette.nsTextSecondary
+            label.alignment = .left
+            label.stringValue = why
         case .activity:
             let dot = workingDot ?? {
                 let d = MacWorkingDotView()
@@ -1696,12 +1751,9 @@ final class MacNoticeCell: MacFeedCell {
 
     private func refreshActivityText() {
         guard case .activity(let activity, let bgJobs, let subagents) = mode else { return }
-        let elapsed = ChatWords.elapsedMs(activity, at: Date())
-        let parts = ChatWords.activityParts(
-            activity.kind, elapsedMs: elapsed, subject: nil, sinceMs: activity.sinceMs, subagents: subagents)
-        let words = activity.kind.isSubagents ? "Waiting on subagents" : parts.words
-        let time = activity.kind.isSubagents
-            ? (elapsed > 0 ? ChatWords.duration(elapsed / 1_000 * 1_000) : nil) : parts.time
+        let parts = ChatWords.activityRow(activity, at: Date(), subagents: subagents)
+        let words = parts.words
+        let time = parts.time
         let out = NSMutableAttributedString(string: words, attributes: [
             .font: MacFeedTypography.bodyFont,
             .foregroundColor: Palette.nsTextSecondary,
@@ -1732,7 +1784,7 @@ final class MacNoticeCell: MacFeedCell {
         case .empty: 0
         case .older: 28
         case .loading, .blank: 60
-        case .activity: 28
+        case .activity, .ended: 28
         }
     }
 
@@ -1754,6 +1806,9 @@ final class MacNoticeCell: MacFeedCell {
             label.frame = CGRect(x: 0, y: 40, width: w, height: 18)
         case .activity:
             workingDot?.frame = CGRect(x: 0, y: 2, width: GridLine.cell, height: 18)
+            label.frame = CGRect(x: GridLine.text, y: 2, width: max(0, w - GridLine.text), height: 18)
+        case .ended:
+            failureMark?.frame = CGRect(x: 0, y: 2, width: GridLine.cell, height: 18)
             label.frame = CGRect(x: GridLine.text, y: 2, width: max(0, w - GridLine.text), height: 18)
         }
     }

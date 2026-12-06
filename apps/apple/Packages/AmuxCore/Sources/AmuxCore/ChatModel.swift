@@ -957,6 +957,25 @@ public final class ChatModel {
         return frame.composer.mode == .send && frame.caughtUp
     }
 
+    /// Whether the composer takes words: a provider subagent's chat, and
+    /// one its program cannot reopen, have nowhere to type, so a selection
+    /// in them offers no Reply.
+    public var takesReplies: Bool {
+        guard let mode = frame?.composer.mode else { return false }
+        return mode.nativeStop == nil && mode != .ended
+    }
+
+    /// Bumped each time a reply quoting the chat lands in the draft, for the
+    /// composer to take the keyboard to it.
+    public private(set) var replied = 0
+
+    /// Quotes `words` at the draft's end, the reply to be typed after them.
+    public func reply(quoting words: String) {
+        guard takesReplies, !words.allSatisfy(\.isWhitespace) else { return }
+        draft = Bridge.quoteReply(draft: draft, words: words)
+        replied += 1
+    }
+
     public var canResume: Bool {
         guard let frame, !sending, uploading == 0 else { return false }
         return frame.composer.mode == .resume

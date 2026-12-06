@@ -57,6 +57,10 @@ import sh.amux.uiview.Reach
 import sh.amux.uiview.Row
 import sh.amux.uiview.RowKind
 import sh.amux.words.ChatWords
+import androidx.compose.runtime.CompositionLocalProvider
+import sh.amux.uistate.ActivityKind
+import sh.amux.uistate.ExitCause
+import sh.amux.uistate.PhaseView
 import sh.amux.words.RailJoin
 
 /** Per-key cell snapshot observed by a single item in the chat transcript. */
@@ -213,6 +217,14 @@ internal fun ChatTranscriptList(
         null
     }
 
+    // The step running now pulses on its own row; any other activity, or
+    // why the agent failed, stands at the feed's end.
+    val activity = state.frame?.composer?.activity
+    val runningKey = (activity?.kind as? ActivityKind.Running)?.key
+    val ended = (state.frame?.phase as? PhaseView.Exited)?.cause
+        ?.takeIf { activity == null && it is ExitCause.Failed }
+        ?.let { ChatWords.exited(it) }
+
     LazyColumn(
         state = listState,
         modifier = Modifier
@@ -251,7 +263,8 @@ internal fun ChatTranscriptList(
             key = { _, id -> id },
             contentType = { _, id -> chatRowContentType(rowSource.peekRow(id)) },
         ) { index, rowId ->
-            ChatTranscriptRowItem(
+            CompositionLocalProvider(LocalLiveStep provides if (rowId == runningKey) activity else null) {
+                ChatTranscriptRowItem(
                 rowId = rowId,
                 previousKey = state.keys.getOrNull(index - 1),
                 nextKey = state.keys.getOrNull(index + 1),
@@ -259,9 +272,10 @@ internal fun ChatTranscriptList(
                 host = state.subject.host,
                 openedAgents = state.openedAgents,
                 groupStates = state.groupStates,
-                rowSource = rowSource,
-                callbacks = callbacks,
-            )
+                    rowSource = rowSource,
+                    callbacks = callbacks,
+                )
+            }
         }
 
         itemsIndexed(
@@ -294,6 +308,16 @@ internal fun ChatTranscriptList(
                     style = AmuxTheme.typography.caption,
                     color = colors.inkFaint,
                     modifier = Modifier.padding(bottom = Space.s),
+                )
+            }
+        }
+
+        if ((activity != null && runningKey == null) || ended != null) {
+            item(key = "chat-feed-end", contentType = "feed-end") {
+                FeedEndLine(
+                    activity = activity?.takeIf { runningKey == null },
+                    ended = ended,
+                    subagents = state.liveSubagents,
                 )
             }
         }

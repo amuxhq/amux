@@ -10,26 +10,30 @@ public enum AttachChoice: String, Equatable, Sendable {
     case file
 }
 
-/// The composer: the activity line while the agent works, or the exited
-/// agent's head; the draft's attachments and the review's chip; the field;
-/// and under it the plus,
-/// the model chip, the microphone and one round button that sends, stops,
-/// or on an exited agent resumes it with the draft. Drafting never waits;
-/// sending waits for the rows to be current and the agent live.
+/// The composer: the draft's attachments and the review's chip; the field;
+/// and under it the plus, the model chip, the microphone and one round
+/// button that sends or stops. It looks the same whatever the agent is
+/// doing: what runs is shown in the feed, and an agent that stopped and can
+/// be resumed takes the draft like any other, sending resuming it. Drafting
+/// never waits; sending waits for the rows to be current and the agent live.
 struct ComposerBox: View {
     @Environment(\.dynamicTypeSize) private var typeSize
-    /// The side of every control's target in the row under the field.
+    /// The least side of every control's target in the row under the field.
     static let slot: CGFloat = 44
-    /// The drawn plus, send, stop and resume controls, centred in their slots.
+    /// The height every control under the field is drawn at: the plus, the
+    /// model chip, the microphone and the send or stop button.
     static let round: CGFloat = 34
+    /// How far each drawn control's target reaches past its edges, to make
+    /// the least target: the layout is by the drawn shapes and the targets
+    /// reach out over the gaps between them.
+    static let reach: CGFloat = (slot - round) / 2
+    /// The one gap between drawn controls: each neighbour's reach, so
+    /// targets meet without overlapping.
+    static let gap: CGFloat = reach * 2
 
     @Environment(\.design) private var design
     @Bindable var model: ChatModel
     let placeholder: String
-    /// Where the exited agent ran, for its head.
-    let host: String
-    /// Whether the person settled the agent, which its head says.
-    let settled: Bool
     /// Whether the plus card stands open above the composer.
     let plusOpen: Bool
     let togglePlus: () -> Void
@@ -42,45 +46,27 @@ struct ComposerBox: View {
     var focused: FocusState<Bool>.Binding
     /// The chip's ✕ asks before the drafts go.
     @State private var discarding = false
-    /// The field's selection, read for where the caret stands after each
-    /// edit: a paste's chip moves by the edit the person made, which the
-    /// texts alone cannot tell among repeated characters.
-    @State private var selection: TextSelection?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ComposerActivityHeader(model: model, host: host, settled: settled)
             if let sentence = model.dictation.sentence { dictationLine(sentence) }
             if !model.attachments.isEmpty || model.uploading > 0 || model.reviewChip != nil {
                 attachments
             }
             // No clear button: chat apps keep none, and one beside the words
             // wipes a long draft on a stray tap.
-            TextField(
-                placeholder,
-                text: Binding(get: { model.draft }, set: { model.type($0, caret: Self.caret(selection, in: $0)) }),
-                selection: $selection, axis: .vertical)
-                .lineLimit(1...8)
-                .designFont(.body, design)
-                .foregroundStyle(design.ink.color)
-                .textInputAutocapitalization(.sentences)
-                .focused(focused)
-                // The field takes the row's whole width from its first
-                // layout. Left to size itself, it wrapped a draft at a
-                // narrower width it had measured earlier, and kept that wrap
-                // until some later layout happened to come.
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 2)
-                .identified("chat.field", label: placeholder, value: model.draft)
+            DraftField(model: model, placeholder: placeholder, focused: focused)
             // At an accessibility text size the model's words get a line of
             // their own: beside the buttons there is room for a few letters.
             if typeSize.isAccessibilitySize {
                 ComposerModelChip(model: model, openSettings: openSettings, accessibilityRow: true)
             }
-            // Every control here keeps a 44 pt slot, side by side rather than
-            // grown over each other. The row then gives back the slack around
-            // the drawn circles at its edges, so they sit on the card's padding.
-            HStack(spacing: 4) {
+            // Laid out by what is drawn: every control the same height, one
+            // gap between their edges. Each one's target reaches out past
+            // its shape over the gaps, so it is no smaller than a thumb; the
+            // gap is what two such targets need side by side, so a press
+            // between two discs is never shared.
+            HStack(spacing: ComposerBox.gap) {
                 Button(action: togglePlus) {
                     Image(systemName: "plus")
                         .font(.system(size: 16, weight: .medium))
@@ -88,31 +74,31 @@ struct ComposerBox: View {
                         .rotationEffect(.degrees(plusOpen ? 45 : 0))
                         .frame(width: ComposerBox.round, height: ComposerBox.round)
                         .background(Circle().fill(design.sunken.color))
-                        .frame(width: ComposerBox.slot, height: ComposerBox.slot)
-                        .contentShape(Rectangle())
+                        .thumbTarget(x: ComposerBox.reach, y: ComposerBox.reach)
                 }
                 .buttonStyle(.amuxControl)
                 .accessibilityLabel("Attach")
                 .identified("chat.attach", label: String(localized: "Attach"), value: plusOpen ? "open" : "closed")
+                .reclaimingThumbTarget(x: ComposerBox.reach, y: ComposerBox.reach)
                 if !typeSize.isAccessibilitySize {
                     ComposerModelChip(model: model, openSettings: openSettings, accessibilityRow: false)
                 }
-                Spacer(minLength: 4)
+                Spacer(minLength: 0)
                 Button { dictate(.dictate) } label: {
-                    Image(systemName: model.dictation.active ? "stop.circle.fill" : "mic")
-                        .font(.system(size: 17, weight: .regular))
-                        .foregroundStyle(model.dictation.active ? design.accent.color : design.inkMuted.color)
-                        .frame(width: ComposerBox.slot, height: ComposerBox.slot)
-                        .contentShape(Rectangle())
+                    Image(systemName: model.dictation.active ? "stop.fill" : "mic")
+                        .font(.system(size: model.dictation.active ? 13 : 16, weight: .medium))
+                        .foregroundStyle(model.dictation.active ? design.accent.color : design.ink.color)
+                        .frame(width: ComposerBox.round, height: ComposerBox.round)
+                        .background(Circle().fill(design.sunken.color))
+                        .thumbTarget(x: ComposerBox.reach, y: ComposerBox.reach)
                 }
                 .buttonStyle(.amuxControl)
                 .accessibilityLabel(dictationLabel)
                 .identified("chat.dictate", label: dictationLabel,
                             value: model.dictation.active ? "listening" : "idle")
+                .reclaimingThumbTarget(x: ComposerBox.reach, y: ComposerBox.reach)
                 primary
             }
-            .padding(.horizontal, -(ComposerBox.slot - ComposerBox.round) / 2)
-            .padding(.vertical, -(ComposerBox.slot - ComposerBox.round) / 2)
         }
         .padding(.horizontal, 16)
         .padding(.top, 14)
@@ -185,55 +171,37 @@ struct ComposerBox: View {
 
     /// What the one round button under the field does.
     enum Primary: Equatable {
-        /// Starts the exited agent again with the draft.
-        case resume
         /// Ends the turn under way: there is nothing to send.
         case interrupt
-        /// Sends, or queues while the agent works.
+        /// Sends, or queues while the agent works, or starts a stopped agent
+        /// again with the message.
         case send
     }
 
     /// A message is the draft or the review's chip alone, which goes with or
     /// without words, so either one sends rather than interrupts.
-    static func primary(resuming: Bool, hasMessage: Bool, working: Bool) -> Primary {
-        if resuming { return .resume }
-        return !hasMessage && working ? .interrupt : .send
+    static func primary(hasMessage: Bool, working: Bool) -> Primary {
+        !hasMessage && working ? .interrupt : .send
     }
 
     @ViewBuilder
     private var primary: some View {
-        switch Self.primary(
-            resuming: model.frame?.composer.mode == .resume, hasMessage: model.hasMessage, working: working)
-        {
-        case .resume:
-            let enabled = model.canResume && model.hasDraft
-            Button { model.resume() } label: {
-                Text("Resume")
-                    .designFont(.bodyEmphasis, design)
-                    .foregroundStyle(enabled ? design.ground.color : design.inkFaint.color)
-                    .padding(.horizontal, 16)
-                    .frame(height: ComposerBox.round)
-                    .background(Capsule().fill(enabled ? design.ink.color : design.sunken.color))
-                    .padding(.horizontal, (ComposerBox.slot - ComposerBox.round) / 2)
-                    .frame(height: ComposerBox.slot)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.amuxControl)
-            .fixedSize()
-            .disabled(!enabled)
-            .identified("chat.resume", label: "Resume", enabled: enabled)
+        switch Self.primary(hasMessage: model.hasMessage, working: working) {
         case .interrupt:
             // It ends the turn, not the agent: Stop is the menu's, and ends it.
             round("stop.fill", label: String(localized: "Interrupt"), id: "chat.stop", enabled: true) {
                 model.interrupt()
             }
         case .send:
+            // A stopped agent that can be resumed takes the message as any
+            // other does: sending it starts the agent again with it.
+            let resuming = model.frame?.composer.mode == .resume
             round(
                 "arrow.up",
                 label: working ? String(localized: "Queue") : String(localized: "Send"),
-                id: "chat.send", enabled: model.canSend
+                id: "chat.send", enabled: resuming ? model.canResume && model.hasDraft : model.canSend
             ) {
-                model.send()
+                if resuming { model.resume() } else { model.send() }
                 // What comes next is reading the reply, which the keyboard
                 // would cover half of.
                 focused.wrappedValue = false
@@ -250,13 +218,13 @@ struct ComposerBox: View {
                 .foregroundStyle(enabled ? design.ground.color : design.inkFaint.color)
                 .frame(width: ComposerBox.round, height: ComposerBox.round)
                 .background(Circle().fill(enabled ? design.ink.color : design.sunken.color))
-                .frame(width: ComposerBox.slot, height: ComposerBox.slot)
-                .contentShape(Rectangle())
+                .thumbTarget(x: ComposerBox.reach, y: ComposerBox.reach)
         }
         .buttonStyle(.amuxControl)
         .disabled(!enabled)
         .accessibilityLabel(label)
         .identified(id, label: label, enabled: enabled)
+        .reclaimingThumbTarget(x: ComposerBox.reach, y: ComposerBox.reach)
     }
 }
 
@@ -348,9 +316,9 @@ struct ReviewChipView: View {
 
 /// Where the composer stands in a provider subagent's chat. Claude and
 /// Codex let only the parent's model talk to a subagent they run, so there
-/// is no field: what runs it and that it takes no messages, the activity
-/// line while it works, and its own Stop where the provider stops one
-/// subagent on request. An ask it raises takes this card's place, as any
+/// is no field: what runs it and that it takes no messages, and its own
+/// Stop where the provider stops one subagent on request; what it is doing
+/// shows in its feed. An ask it raises takes this card's place, as any
 /// ask does.
 struct NativeComposer: View {
     @Environment(\.design) private var design
@@ -359,7 +327,6 @@ struct NativeComposer: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ComposerActivityHeader(model: model, host: nil, settled: false)
             HStack(alignment: .center, spacing: 12) {
                 Image(systemName: "arrow.triangle.branch")
                     .font(.system(size: 14, weight: .medium))
@@ -492,361 +459,42 @@ extension DraftAttachment {
     }
 }
 
-/// "Running cargo test · 12s" over a moving line. It is not a row: it says
-/// what is happening now and goes when it stops. The words carry the subject
-/// in mono and the elapsed time at the right end.
-///
-/// The line has no track: one hairline segment travels the composer's width
-/// and stretches as it goes, its leading end pulling away before the trailing
-/// end catches up, both easing to rest at each turn before it heads back. A
-/// stretching segment reads as working where a fixed one only reads as
-/// moving, and a track that never fills would be a progress bar claiming to
-/// know progress no agent reports. It holds still, mid-stretch in the middle,
-/// in front of a camera and for a reader who asked for less motion.
-struct ActivityLine: View {
-    /// One leg of the segment's travel, one way across, in seconds.
-    static let leg: Double = 1.65
-
-    @Environment(\.design) private var design
-    @Environment(\.photographed) private var photographed
-    @Environment(\.photographedAt) private var photographedAt
-    @Environment(\.reducesMotion) private var reducesMotion
-    let activity: Activity
-    let subject: ChatWords.Subject?
-    /// How the chat's live subagents stand, which the words say while one
-    /// of them waits on the person.
-    var subagents: GroupState = .empty
-
-    // The words and the rule keep separate clocks. The words change once a
-    // second, when the elapsed time does; the rule moves on every frame, as a
-    // Core Animation leaf of a fixed one-point strip, so its motion never
-    // changes a size or asks SwiftUI for anything. Driven together, every
-    // frame re-laid out the composer around the line, its model chip
-    // measuring each of its fits, which held the phone's main thread near a
-    // third busy while an agent worked and nothing arrived.
-    var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            if photographed {
-                words(elapsed: ChatWords.elapsedMs(activity, at: photographedAt ?? .now))
-            } else {
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    words(elapsed: ChatWords.elapsedMs(activity, at: context.date))
-                }
-            }
-            rule
-        }
-        .accessibilityElement(children: .combine)
-        .identified("chat.activity", label: spoken)
-    }
-
-    /// The line as one sentence, without its clock.
-    private var spoken: String {
-        ChatWords.activity(activity.kind, elapsedMs: 0, subject: subject?.text, subagents: subagents)
-    }
-
-    private func words(elapsed: Int64) -> some View {
-        let parts = ChatWords.activityParts(
-            activity.kind, elapsedMs: elapsed, subject: subject?.text, sinceMs: activity.sinceMs, subagents: subagents)
-        return HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(parts.words)
-                .designFont(.detail, design)
-                .foregroundStyle(design.inkMuted.color)
-                .lineLimit(1)
-                .layoutPriority(2)
-            if let named = parts.subject {
-                Text(verbatim: named)
-                    .designFont(subject?.code == false ? .detail : .monoSmall, design)
-                    .foregroundStyle(design.inkMuted.color)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            Spacer(minLength: 8)
-            if let time = parts.time {
-                Text(verbatim: time)
-                    .designFont(.monoSmall, design)
-                    .foregroundStyle(design.inkMuted.color)
-                    .lineLimit(1)
-                    .layoutPriority(1)
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(
-            ChatWords.activity(
-                activity.kind, elapsedMs: elapsed, subject: subject?.text, sinceMs: activity.sinceMs,
-                subagents: subagents))
-    }
-
-    @ViewBuilder private var rule: some View {
-        Group {
-            if photographed || reducesMotion {
-                strip(Self.still)
-            } else {
-                WorkingMotion(kind: .rule, ink: design.inkMuted, inkOpacity: 0.7)
-            }
-        }
-        .frame(height: 1)
-        .accessibilityHidden(true)
-    }
-
-    /// The segment drawn still where it stands, a capsule one point high.
-    private func strip(_ segment: (start: CGFloat, end: CGFloat)) -> some View {
-        let fill = design.inkMuted.color.opacity(0.7)
-        return Canvas { context, size in
-            let bounds = CGRect(
-                x: size.width * segment.start, y: 0,
-                width: size.width * (segment.end - segment.start), height: size.height)
-            context.fill(Path(roundedRect: bounds, cornerRadius: size.height / 2), with: .color(fill))
-        }
-    }
-
-    /// Mid-stretch across the middle.
-    static let still: (start: CGFloat, end: CGFloat) = (0.29, 0.71)
-
-    /// Where the segment's ends stand at `seconds`, as shares of the width.
-    /// The leading end starts first and the trailing end follows, so the
-    /// segment is long crossing the middle and short at the turns; every
-    /// other leg runs the other way.
-    static func segment(at seconds: Double) -> (start: CGFloat, end: CGFloat) {
-        let legs = seconds / leg
-        let progress = legs - floor(legs)
-        let leading = ease((progress - 0.04) / 0.74)
-        let trailing = ease((progress - 0.22) / 0.74)
-        // At each turn the segment's outer end meets the edge of the words
-        // above it: the first letter on the left, the last on the right.
-        let start = 0.87 * trailing
-        let end = 0.13 + 0.87 * leading
-        return Int(floor(legs)) % 2 == 0 ? (start, end) : (1 - end, 1 - start)
-    }
-
-    /// Smootherstep: at rest at both ends, quickest in the middle.
-    private static func ease(_ value: Double) -> CGFloat {
-        let t = min(1, max(0, value))
-        return CGFloat(t * t * t * (t * (t * 6 - 15) + 10))
-    }
-}
-
-/// What docks above the composer: the agent's task list as one chip that
-/// opens to the list and the agents this one started, what still runs in
-/// the background, then the queued prompts and this phone's prompts not yet
-/// in the chat. Parts stack in one
-/// card with hairlines between them; the card goes when all are empty.
+/// What docks above the composer: the prompts the person sent that the
+/// agent has not taken yet, queued (Send Now, Withdraw) or on their way
+/// (Resend, Discard where one may not have arrived), each acted on where
+/// it was typed. Everything else around the chat is on the agent's page.
 struct ChatDock: View {
     @Environment(\.design) private var design
     let model: ChatModel
-    /// The agents this one started.
-    let children: [FleetCard]
     /// The agent's host, which a prompt waits for while the link is down.
     let host: String
-    /// The overview, which lists the background jobs the dock counts.
-    let openOverview: () -> Void
-    let open: (AgentKey) -> Void
-    @State private var expanded: Bool
 
-    init(
-        model: ChatModel, children: [FleetCard], host: String = "", expanded: Bool = false,
-        openOverview: @escaping () -> Void = {}, open: @escaping (AgentKey) -> Void
-    ) {
+    init(model: ChatModel, host: String = "") {
         self.model = model
-        self.children = children
         self.host = host
-        self.openOverview = openOverview
-        self.open = open
-        _expanded = State(initialValue: expanded)
     }
 
     var body: some View {
-        let tasks = model.overview?.tasks
         let queue = model.frame?.queue ?? []
         let underway = model.landingInQueue
-        let jobs = model.overview?.jobs.count ?? 0
-        let head = tasks != nil || !children.isEmpty
-        if head || jobs > 0 || !queue.isEmpty || !underway.isEmpty {
+        if !queue.isEmpty || !underway.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
-                if head {
-                    if expanded {
-                        if let tasks, !tasks.entries.isEmpty {
-                            taskList(tasks.entries)
-                            rule
-                        }
-                        if !children.isEmpty {
-                            started
-                            rule
-                        }
-                    }
-                    chip(tasks)
-                }
-                if jobs > 0 {
-                    if head { rule }
-                    background(jobs)
-                }
                 ForEach(Array(queue.enumerated()), id: \.offset) { index, row in
-                    if head || jobs > 0 || index > 0 { rule }
+                    if index > 0 { rule }
                     queued(row, index: index)
                 }
                 ForEach(Array(underway.enumerated()), id: \.offset) { index, prompt in
-                    if head || jobs > 0 || !queue.isEmpty || index > 0 { rule }
+                    if !queue.isEmpty || index > 0 { rule }
                     onItsWay(prompt, index: index)
                 }
             }
             .frosted(RoundedRectangle(cornerRadius: design.metrics.floatRadius, style: .continuous))
-            .identified("chat.dock", value: expanded ? "expanded" : "folded")
+            .identified("chat.dock")
         }
     }
 
     private var rule: some View {
         Rectangle().fill(design.hairline.color).frame(height: design.metrics.hairline)
-    }
-
-    // MARK: The chip
-
-    private func chip(_ tasks: TasksView?) -> some View {
-        let count = children.count
-        let title = tasks.map(ChatWords.headTask) ?? ChatWords.started(count)
-        let label = tasks.map { "\($0.done)/\($0.total) \(title)" } ?? title
-        return Button { expanded.toggle() } label: {
-            HStack(spacing: 10) {
-                if let tasks {
-                    Text(verbatim: "\(tasks.done)/\(tasks.total)")
-                        .designFont(.monoSmall, design)
-                        .foregroundStyle(design.inkMuted.color)
-                }
-                Text(verbatim: title)
-                    .designFont(.body, design)
-                    .foregroundStyle(design.ink.color)
-                    .lineLimit(1)
-                Spacer(minLength: 6)
-                if count > 0 {
-                    HStack(spacing: 4) {
-                        Image(systemName: "arrow.triangle.branch")
-                            .font(.system(size: 11, weight: .semibold))
-                        Text(verbatim: "\(count)")
-                            .designFont(.monoSmall, design)
-                    }
-                    .foregroundStyle(design.ink.color)
-                    .padding(.horizontal, 10)
-                    .frame(height: 26)
-                    .background(Capsule().fill(design.sunken.color))
-                }
-                Image(systemName: expanded ? "chevron.down" : "chevron.up")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(design.inkMuted.color)
-                    .frame(width: 20)
-            }
-            .padding(.horizontal, 16)
-            .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.amuxControl)
-        .accessibilityLabel(count > 0 ? "\(label), \(ChatWords.started(count))" : label)
-        .accessibilityValue(expanded ? String(localized: "Expanded") : String(localized: "Collapsed"))
-        .identified("chat.tasks", label: label, value: expanded ? "expanded" : "folded")
-    }
-
-    private func taskList(_ entries: [TaskLine]) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ForEach(Array(entries.enumerated()), id: \.offset) { index, entry in
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Image(systemName: glyph(entry.mark))
-                        .font(.system(size: 13, weight: entry.mark == .done ? .semibold : .regular))
-                        .foregroundStyle(entry.mark == .todo ? design.inkMuted.color : design.inkFaint.color)
-                        .frame(width: 18)
-                    Text(verbatim: entry.subject)
-                        .designFont(entry.mark == .current ? .bodyEmphasis : .body, design)
-                        .foregroundStyle(entry.mark == .done ? design.inkFaint.color : design.ink.color)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .accessibilityElement(children: .combine)
-                .identified("chat.tasks.\(index)", label: entry.subject, value: "\(entry.mark)")
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-    }
-
-    private func glyph(_ mark: TaskMark) -> String {
-        switch mark {
-        case .done: "checkmark"
-        case .current: "circle.inset.filled"
-        case .todo: "circle"
-        }
-    }
-
-    private var started: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("STARTED")
-                .designFont(.sectionTitle, design)
-                .foregroundStyle(design.inkFaint.color)
-                .padding(.horizontal, 16)
-                .padding(.top, 14)
-                .padding(.bottom, 4)
-            ForEach(children, id: \.agent) { child in
-                Button { open(child.agent) } label: {
-                    HStack(spacing: 10) {
-                        Group {
-                            if child.attention == .needsYou || child.familyAttention == .needsYou {
-                                NeedsYouDot()
-                            } else {
-                                Color.clear
-                            }
-                        }
-                        .frame(width: 18, height: 8)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(verbatim: child.name)
-                                .designFont(.identifier, design)
-                                .foregroundStyle(design.ink.color)
-                                .lineLimit(1)
-                            Text(verbatim: ChatWords.childState(child))
-                                .designFont(.monoSmall, design)
-                                .foregroundStyle(
-                                    child.attention == .needsYou ? design.accent.color : design.inkFaint.color)
-                                .lineLimit(1)
-                        }
-                        Spacer(minLength: 6)
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(design.inkFaint.color)
-                    }
-                    .padding(.horizontal, 16)
-                    .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.amuxControl)
-                .accessibilityLabel("\(child.name), \(ChatWords.childState(child))")
-                .identified(
-                    "chat.family.\(child.name)", label: child.name,
-                    value: child.attention == .needsYou ? "needs-you" : nil)
-            }
-        }
-        .padding(.bottom, 6)
-    }
-
-    // MARK: In the background
-
-    /// What runs on after a turn, counted; the overview names each one.
-    private func background(_ count: Int) -> some View {
-        let words = ChatWords.inBackground(count)
-        return Button(action: openOverview) {
-            HStack(spacing: 10) {
-                Image(systemName: "gearshape.2")
-                    .font(.system(size: 13))
-                    .foregroundStyle(design.inkMuted.color)
-                    .frame(width: 18)
-                Text(verbatim: words)
-                    .designFont(.body, design)
-                    .foregroundStyle(design.ink.color)
-                    .lineLimit(1)
-                Spacer(minLength: 6)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(design.inkFaint.color)
-            }
-            .padding(.horizontal, 16)
-            .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.amuxControl)
-        .accessibilityHint("Opens the overview")
-        .identified("chat.background", label: words)
     }
 
     // MARK: Prompts on their way
@@ -1105,62 +753,6 @@ struct FootCard: View {
 }
 
 extension ComposerBox {
-    /// The caret's place among `text`'s characters, when the selection is a
-    /// caret that falls within it. The field may tell the text before the
-    /// caret has moved with it; the model checks the caret against the edit
-    /// and reads the texts alone when it does not fit.
-    static func caret(_ selection: TextSelection?, in text: String) -> Int? {
-        guard case .selection(let range)? = selection?.indices, range.isEmpty,
-              range.lowerBound <= text.endIndex,
-              let at = String.Index(range.lowerBound, within: text)
-        else { return nil }
-        return text.distance(from: text.startIndex, to: at)
-    }
-}
-
-/// Isolated header leaf that observes fast-moving `model.activity` (and the
-/// running step's subject) without invalidating `ComposerBox`, its `TextField`,
-/// or `ChatStanding` on every streaming tick.
-private struct ComposerActivityHeader: View {
-    @Environment(\.design) private var design
-    let model: ChatModel
-    let host: String?
-    let settled: Bool
-
-    private var activitySubject: ChatWords.Subject? {
-        guard case .running(let key)? = model.activity?.kind else { return nil }
-        return model.cell(for: key).row.flatMap(ChatWords.subject(of:))
-    }
-
-    var body: some View {
-        if let activity = model.activity {
-            ActivityLine(activity: activity, subject: activitySubject, subagents: model.liveSubagents)
-        } else if let host, case .exited(let cause)? = model.frame?.phase {
-            exitedHead(cause, host: host)
-        }
-    }
-
-    private func exitedHead(_ cause: ExitCause, host: String) -> some View {
-        let title = ChatWords.exited(cause, settled: settled)
-        return HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: "stop.circle")
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(design.inkMuted.color)
-            Text(title)
-                .designFont(.bodyEmphasis, design)
-                .foregroundStyle(design.ink.color)
-                .lineLimit(1)
-            Spacer(minLength: 8)
-            if !host.isEmpty {
-                Text(verbatim: host)
-                    .designFont(.caption, design)
-                    .foregroundStyle(design.inkFaint.color)
-                    .lineLimit(1)
-            }
-        }
-        .accessibilityElement(children: .combine)
-        .identified("chat.exited", label: title, value: host)
-    }
 }
 
 /// Isolated model-and-context pill leaf so `model.context` updates do not
@@ -1225,23 +817,26 @@ private struct ComposerModelChip: View {
                     .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(design.inkFaint.color)
             }
-            .padding(.horizontal, 11)
+            .padding(.horizontal, 12)
             .padding(.vertical, typeSize.isAccessibilitySize ? 6 : 0)
-            .frame(minHeight: 30)
+            .frame(minHeight: ComposerBox.round)
             .background {
                 if typeSize.isAccessibilitySize {
-                    RoundedRectangle(cornerRadius: 15, style: .continuous).fill(design.sunken.color)
+                    RoundedRectangle(cornerRadius: ComposerBox.round / 2, style: .continuous)
+                        .fill(design.sunken.color)
                 } else {
                     Capsule().fill(design.sunken.color)
                 }
             }
-            .frame(minHeight: ComposerBox.slot)
-            .contentShape(Rectangle())
+            .thumbTarget(y: ComposerBox.reach)
         }
         .buttonStyle(.amuxControl)
-        .layoutPriority(1)
         .disabled(model.settings == nil)
         .identified("chat.model", label: label)
+        .reclaimingThumbTarget(y: ComposerBox.reach)
+        // Ahead of the gap after it: the chip shortens its words only once
+        // the row has no room left beside the buttons.
+        .layoutPriority(1)
     }
 
     private func chipWords(
@@ -1261,5 +856,121 @@ private struct ComposerModelChip: View {
             led = true
         }
         return words.truncationMode(.tail)
+    }
+}
+
+/// The draft's field: the words as typed, their markdown shown as it will
+/// read (`DraftMarkdown`), growing to eight lines and then scrolling. The
+/// draft lives in the model; the field holds the styled copy it edits and
+/// the selection, and hands every edit to the model with where the caret
+/// stands after it, since a paste's chip moves by the edit the person made,
+/// which the texts alone cannot tell among repeated characters.
+private struct DraftField: View {
+    @Environment(\.design) private var design
+    @Bindable var model: ChatModel
+    let placeholder: String
+    var focused: FocusState<Bool>.Binding
+    @State private var text = AttributedString()
+    @State private var selection = AttributedTextSelection()
+    /// Where the editor draws its text inside itself: the text view's own
+    /// inset and line padding. The copy that sizes the field and the
+    /// placeholder stand where the text does.
+    private static let inset = EdgeInsets(top: 8, leading: 5, bottom: 8, trailing: 5)
+
+    var body: some View {
+        // The editor does not size to what it holds: the same words
+        // laid out as a label, one to eight lines of them, give the
+        // field its height; past eight the editor scrolls.
+        Text(sizing)
+            .designFont(.body, design)
+            .lineLimit(1...8)
+            .padding(Self.inset)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .hidden()
+            .accessibilityHidden(true)
+            .overlay(alignment: .topLeading) {
+                ZStack(alignment: .topLeading) {
+                    if text.characters.isEmpty {
+                        Text(placeholder)
+                            .designFont(.body, design)
+                            .foregroundStyle(design.inkFaint.color)
+                            .padding(Self.inset)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                    TextEditor(text: $text, selection: $selection)
+                        .designFont(.body, design)
+                        .foregroundStyle(design.ink.color)
+                        .scrollContentBackground(.hidden)
+                        .textInputAutocapitalization(.sentences)
+                        .focused(focused)
+                        .identified("chat.field", label: placeholder, value: model.draft)
+                }
+            }
+        // The field takes the row's whole width from its first layout, and
+        // its text stands where a plain field's would.
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, -Self.inset.leading)
+        .padding(.vertical, 2 - Self.inset.top)
+        .onChange(of: model.draft, initial: true) { _, draft in
+            // Words that reached the draft from elsewhere: sent, quoted
+            // by Reply, dictated. The caret goes after them.
+            guard String(text.characters) != draft else { return }
+            text = styled(draft)
+            selection = AttributedTextSelection(insertionPoint: text.endIndex)
+        }
+        .onChange(of: text) { _, now in
+            let typed = String(now.characters)
+            if typed != model.draft { model.type(typed, caret: caret) }
+            // What was typed takes the styles of what it was typed
+            // beside; the draft's own reading puts them right.
+            var restyled = text
+            DraftMarkdown.restyle(&restyled, plain: plain, style: style)
+            if restyled != text {
+                text.transform(updating: &selection) { DraftMarkdown.restyle(&$0, plain: plain, style: style) }
+            }
+        }
+        .onChange(of: model.replied) { selection = AttributedTextSelection(insertionPoint: text.endIndex) }
+}
+
+    /// The draft as the sizing label lays it out: an empty draft and a last
+    /// empty line are still a line.
+    private var sizing: AttributedString {
+        text.characters.isEmpty || text.characters.last == "\n" ? text + AttributedString(" ") : text
+    }
+
+    /// The caret's place among the draft's characters, when the selection is
+    /// a caret.
+    private var caret: Int? {
+        guard case .insertionPoint(let at) = selection.indices(in: text) else { return nil }
+        return text.characters.distance(from: text.startIndex, to: at)
+    }
+
+    private var plain: AttributeContainer {
+        var plain = AttributeContainer()
+        plain.font = design.font(.body)
+        plain.foregroundColor = design.ink.color
+        return plain
+    }
+
+    private func style(_ ink: DraftInk) -> AttributeContainer {
+        var out = AttributeContainer()
+        if ink.mark || ink.rail {
+            out.foregroundColor = design.inkFaint.color
+        } else if ink.code || ink.quote {
+            out.foregroundColor = design.inkMuted.color
+        }
+        // Code in the words' own size, as the chat draws inline code.
+        let body = design.spec(.body)
+        var font =
+            ink.code ? Font.custom(design.spec(.mono).family, size: body.size, relativeTo: body.relativeTo) : design.font(.body)
+        if ink.bold { font = font.weight(.semibold) }
+        if ink.italic { font = font.italic() }
+        if ink.code || ink.bold || ink.italic { out.font = font }
+        return out
+    }
+
+    private func styled(_ draft: String) -> AttributedString {
+        DraftMarkdown.styled(draft, plain: plain, style: style)
     }
 }

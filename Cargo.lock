@@ -5160,7 +5160,6 @@ dependencies = [
  "png",
  "prost",
  "provider-fakes",
- "pulldown-cmark",
  "qrcode",
  "ratatui",
  "ratatui-image",

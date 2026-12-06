@@ -307,7 +307,7 @@ public struct NewAgent: View {
             name: String(localized: "Agent, \(name)"), identifier: "new-agent.provider",
             items: items, value: model.provider
         ) {
-            FieldRow(label: String(localized: "Agent"), value: name)
+            FieldRow(label: String(localized: "Agent"), value: name, mark: model.chosenAgent?.provider)
         }
     }
 

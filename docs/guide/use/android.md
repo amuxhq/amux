@@ -49,6 +49,18 @@ what it's waiting for. Tap the search icon in the top bar to search by name,
 title, folder or device, and use the filter chips (**Needs you**, **Working**,
 or a device name) to narrow the list.
 
+Agents that are working are left out of the list until they finish, since
+there's nothing to do for them yet. **Working 3** at the top right says how
+many there are; tap it to list them too, and tap it again to hide them. The
+app remembers your choice. Pinned agents, the one you have open, ones that
+speak for a subagent that needs you, and search results always show.
+
+Cards above the list offer things to do, such as pairing a device it found
+or turning on notifications, or say something is wrong, such as a device
+being out of reach. Tap **✕** to put one away. An offer you put away stays
+away (pairing is still on the Devices tab, notifications in Settings); a
+notice stays away until the problem clears, and comes back if it returns.
+
 Hold an agent row to **Pin** or **Unpin** it, **Rename** it, **Settle** it (it
 stops if it's running, and asks first if that would cut work short),
 **Un-settle** it, or **Delete Agent**. With TalkBack, the same choices are in
@@ -100,13 +112,30 @@ Tap an agent to open its chat.
   ran 3 commands**; tap it to see each step, and tap a step to see how it
   ended: the last lines of a command's output, or an edit's diff. When Claude
   says what a command is for, the step reads as Claude's words with the
-  command faint underneath. Work left running in the background is counted
-  above the message box, such as **1 in background**, and when it finishes
-  the agent usually starts a turn of its own to report on it.
+  command faint underneath. The step running now has a pulsing dot and its
+  time counting up. When the agent is doing something other than a step,
+  such as thinking or waiting on its subagents, a line with the same dot at
+  the end of the chat says so. Work left running in the background is
+  counted there too, such as **1 background job running**, and when it
+  finishes the agent usually starts a turn of its own to report on it.
 - **Reading back:** scroll up and a button above the message box takes you back
   to the newest message. It says **New activity** once something has arrived.
-- **The overview:** tap the chat header to see the agent's tasks, its
-  background jobs and the files it changed.
+- **Agent Info:** tap the chat's title, choose **Agent Info** in the **⋮** menu,
+  or drag the slim handle at the chat's right edge to the left to bring in the agent's page:
+  where it works, its task list, the agents it started (tap one to open its
+  chat), its background jobs (which you can stop), the files it changed,
+  tool servers that failed, and its usage and context. Back returns to
+  the chat. The handle at the right edge only shows while the agent
+  has changes or work running, and takes the accent colour while something
+  runs.
+- **Selecting text:** press and hold the agent's words, or your own, to
+  select them in place. When you lift your finger, the menu offers
+  **Reply**, which quotes the selection into the message box, and **Copy
+  Message**, which copies the whole message as Markdown, beside the usual
+  **Copy**. A selection stays within one paragraph run, code block or table.
+- **Stopped agents:** an agent that stopped or was suspended keeps its
+  usual message box. Sending a message starts it again where it left off.
+  Why it stopped, if it failed, stays in the chat.
 - **Subagents:** when Claude or Codex hands work to helpers of its own, the
   chat folds them into one line, such as **4 subagents** with how many are
   running, waiting on you or done. Tap it to list them, and tap one to open
@@ -131,7 +160,7 @@ can always reply in your own words instead.
 ## Reviewing changes
 
 Open an agent's changes from its chat: the changes count at the top, **Review
-Changes** in the **⋮** menu, the overview's **Review changes**, or the review
+Changes** in the **⋮** menu, the agent page's **Review changes**, or the review
 chip in the message box. Reviews need the reviews experiment on the agent's
 device; [Reviewing changes](reviews.md) explains how to switch it on, and how
 comments, rounds and **Since your last review** work. Without it, the review
@@ -174,7 +203,8 @@ reaches each one, as in **macOS · Local**:
 - **Local**: your phone and the device are on the same network, with nothing
   in between.
 - **Direct**: nothing is in between, but they're on different networks and
-  reach each other without the relay, as over Tailscale.
+  reach each other without the relay: over Tailscale, or straight through both
+  networks' routers.
 - **Relayed**: they're apart, and amux's relay connects them. Pro relays
   connections when your phone and device aren't on the same network; see
   [Pro](https://amux.sh/docs/account/plans-and-billing/).

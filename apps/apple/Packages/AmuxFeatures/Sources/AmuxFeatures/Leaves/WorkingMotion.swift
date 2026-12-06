@@ -2,8 +2,8 @@ import AmuxDesign
 import SwiftUI
 import UIKit
 
-/// Motion that runs while nothing else changes: the chat's activity rule and
-/// a working agent's mark, animated by Core Animation.
+/// Motion that runs while nothing else changes: a working mark, animated by
+/// Core Animation.
 ///
 /// Drawn by SwiftUI, every frame of either was an update of the view graph
 /// on the main thread, which held a phone's main thread about a sixth busy
@@ -11,13 +11,11 @@ import UIKit
 /// with something else, such as building a chat as it opens. A layer
 /// animation runs in the render server: the main thread does nothing between
 /// frames, and the motion keeps its pace whatever the app is doing. The
-/// curves are the drawn ones (``ActivityLine/segment(at:)``, ``MarkMotion``),
+/// curves are the drawn ones (``MarkMotion``),
 /// sampled at 120 a second over one period and anchored to the same clock,
 /// so what moves is what SwiftUI drew.
 struct WorkingMotion: UIViewRepresentable {
     enum Kind: Equatable {
-        /// The segment travelling along the activity line, the line's width.
-        case rule
         case mark(WorkingMark)
     }
 
@@ -25,14 +23,13 @@ struct WorkingMotion: UIViewRepresentable {
     let ink: Ramp
     /// The faint ring behind the orbit and the filling marks.
     var ring: Ramp? = nil
-    var inkOpacity: CGFloat = 1
 
     func makeUIView(context: Context) -> WorkingMotionView { WorkingMotionView() }
 
     func updateUIView(_ view: WorkingMotionView, context: Context) {
         let appearance: Appearance = context.environment.colorScheme == .dark ? .dark : .light
         view.show(
-            kind, ink: Self.color(ink.hex(appearance), inkOpacity),
+            kind, ink: Self.color(ink.hex(appearance), 1),
             ring: ring.map { Self.color($0.hex(appearance), 1) })
     }
 
@@ -87,34 +84,9 @@ final class WorkingMotionView: UIView {
         let clock = MotionClock()
         builtAt = clock
         switch shown.kind {
-        case .rule: rule(ink: shown.ink, clock: clock)
         case .mark(let style): mark(style, ink: shown.ink, ring: shown.ring, clock: clock)
         }
         CATransaction.commit()
-    }
-
-    private func rule(ink: CGColor, clock: MotionClock) {
-        let width = bounds.width
-        let segment = CALayer()
-        segment.backgroundColor = ink
-        segment.anchorPoint = CGPoint(x: 0, y: 0.5)
-        segment.frame = CGRect(x: 0, y: 0, width: width, height: bounds.height)
-        segment.cornerRadius = bounds.height / 2
-        layer.addSublayer(segment)
-        let period = 2 * ActivityLine.leg
-        let at = clock.since1970
-        segment.add(
-            clock.endless(
-                [
-                    keyframes("position.x", period: period, from: at) {
-                        ActivityLine.segment(at: $0).start * width
-                    },
-                    keyframes("bounds.size.width", period: period, from: at) {
-                        let segment = ActivityLine.segment(at: $0)
-                        return (segment.end - segment.start) * width
-                    },
-                ], period: period, at: at),
-            forKey: "motion")
     }
 
     private func mark(_ style: WorkingMark, ink: CGColor, ring: CGColor?, clock: MotionClock) {

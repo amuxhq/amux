@@ -158,7 +158,8 @@ public struct ChatScreen: View {
     let deleteWarning: DeleteWarningAsk
     let actions: (ChatAction) -> Void
     @State private var showing: ChatOverlay?
-    @State private var overviewOpen = false
+    /// The agent's page over the chat: shut, open, or under a finger.
+    @State private var page = PageReveal()
     /// Bumped to put the keyboard down.
     @State private var putDown = 0
     /// The screen's height and its header's, which bound how tall a docked
@@ -238,6 +239,14 @@ public struct ChatScreen: View {
                 .accessibilityLabel(String(localized: "Go to newest"))
                 .identified("chat.toNewest", label: String(localized: "Go to newest"), value: "shown")
             }
+            // Kept while a finger holds it, even if what it stood for ends
+            // mid-drag, so the page under the finger always settles.
+            if gripShown || page.dragged != nil, !page.open {
+                PageGrip(
+                    open: { openPage() }, dragged: { drag(to: $0) }, released: { settle(from: $0, velocity: $1) })
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.bottom, 112)
+            }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             Group {
@@ -251,15 +260,28 @@ public struct ChatScreen: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             ChatStanding(
-                model: model, subject: subject, children: family?.children ?? [],
+                model: model, subject: subject,
                 descendants: descendants, showing: $showing, putDown: putDown,
                 askRoom: screenHeight.map { max(0, $0 - headerHeight - Self.feedGlimpse) },
-                openOverview: { overviewOpen = true }, deleteWarning: deleteWarning, actions: actions)
+                deleteWarning: deleteWarning, actions: actions)
         }
         .onGeometryChange(for: CGSize.self) { $0.size } action: {
             screenHeight = $0.height
             screenWidth = $0.width
         }
+        .overlay { pageLayer }
+        .gesture(EdgeSwipe(edge: page.open ? .left : .right, moved: { travel in
+            drag(to: page.open ? pageWidth - travel : travel)
+        }, ended: { travel, speed in
+            if page.open {
+                settle(from: pageWidth - travel, velocity: -speed)
+            } else {
+                settle(from: travel, velocity: speed)
+            }
+        }))
+        // The page's own way back stands in for the chat's while it is open,
+        // and with it the left edge's swipe, which closes the page instead.
+        .navigationBarBackButtonHidden(page.open)
         .environment(\.attachmentAccess, AttachmentAccess(
             bytes: model.bytes(of:), failed: model.fetchFailed(of:), open: model.open(attachment:),
             openRound: model.open(round:)))
@@ -280,15 +302,70 @@ public struct ChatScreen: View {
             .presentationDragIndicator(.visible)
             .surface()
         }
-        .sheet(isPresented: $overviewOpen) {
-            ChatOverview(model: model, subject: subject, now: Date()) {
-                overviewOpen = false
-                actions(.review)
+    }
+
+    // MARK: - The agent's page
+
+    private var pageWidth: CGFloat { screenWidth ?? 390 }
+
+    /// Whether the grip shows: the page holds something live, a background
+    /// job, a subagent at work, or changes.
+    private var gripShown: Bool {
+        !(model.overview?.jobs.isEmpty ?? true) || model.changes != nil
+            || (family?.children.contains { $0.attention == .working } ?? false)
+    }
+
+    /// The page over the chat, from the right, as far as it has come; the
+    /// chat dims under it. Not built at all while it is shut.
+    @ViewBuilder
+    private var pageLayer: some View {
+        let shown = page.shown(of: pageWidth)
+        if shown > 0 {
+            ZStack(alignment: .leading) {
+                Color.black.opacity(0.18 * shown / pageWidth)
+                    .ignoresSafeArea()
+                    .onTapGesture { closePage() }
+                    .accessibilityHidden(true)
+                AgentPage(
+                    model: model, subject: subject, now: Date(), family: family,
+                    open: { key in
+                        closePage()
+                        actions(.open(key))
+                    }
+                ) {
+                    closePage()
+                    actions(.review)
+                }
+                .background { Ground() }
+                .offset(x: pageWidth - shown)
             }
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
-            .surface()
+            // Modal as the sheet it replaced was: VoiceOver stays on the
+            // page, and its escape gesture closes it.
+            .accessibilityElement(children: .contain)
+            .accessibilityAddTraits(.isModal)
+            .accessibilityAction(.escape) { closePage() }
         }
+    }
+
+    private func openPage() {
+        putDown += 1
+        withAnimation(.snappy(duration: 0.3)) { page = PageReveal(open: true) }
+    }
+
+    private func closePage() {
+        withAnimation(.snappy(duration: 0.3)) { page = PageReveal(open: false) }
+    }
+
+    /// The page follows the finger.
+    private func drag(to shown: CGFloat) {
+        if page.dragged == nil { putDown += 1 }
+        page.dragged = shown
+    }
+
+    /// The finger lifted: the page settles open or shut from where it is.
+    private func settle(from shown: CGFloat, velocity: CGFloat) {
+        let open = PageReveal.settles(open: shown, width: pageWidth, velocity: velocity)
+        withAnimation(.snappy(duration: 0.28)) { page = PageReveal(open: open) }
     }
 
     // MARK: - The header
@@ -313,14 +390,10 @@ public struct ChatScreen: View {
 
     private var detached: Bool { model.frame?.composer.mode == .waiting(.detached) }
 
+    /// Where the agent works, whether it is running or stopped: why it
+    /// stopped is the feed's last row, and a reply starts it again.
     private var placeLine: String {
         if detached, subject.reachable { return String(localized: "\(subject.host) · out of reach") }
-        if let exit = model.frame?.exit {
-            return ChatWords.exited(exit)
-        }
-        if case .exited(let cause)? = model.frame?.phase {
-            return ChatWords.exited(cause, settled: subject.filing == .closed)
-        }
         return subject.place
     }
 
@@ -329,7 +402,6 @@ public struct ChatScreen: View {
     private var placeIsPath: Bool {
         if detached, subject.reachable { return false }
         if !subject.reachable && !subject.connecting { return false }
-        if case .exited? = model.frame?.phase { return false }
         return true
     }
 
@@ -339,6 +411,17 @@ public struct ChatScreen: View {
     /// sharing one pill at the trailing edge. Every pill is the bar's height.
     @ToolbarContentBuilder
     private var bar: some ToolbarContent {
+        if page.open {
+            ToolbarItem(placement: .topBarLeading) {
+                Button { closePage() } label: {
+                    Image(systemName: "chevron.backward")
+                        .font(.system(size: 17, weight: .semibold))
+                        .frame(width: 36, height: 36)
+                }
+                .accessibilityLabel(String(localized: "Back to the chat"))
+                .identified("chat.page.back", label: String(localized: "Back to the chat"))
+            }
+        }
         ToolbarItem(placement: .topBarLeading) {
             title
         }
@@ -358,11 +441,11 @@ public struct ChatScreen: View {
     }
 
     /// The agent's name over where it runs; tapping it opens the agent's
-    /// overview, as tapping a name in a chat app opens its page.
+    /// page, as tapping a name in a chat app opens its page, and again
+    /// takes it away.
     private var title: some View {
         Button {
-            putDown += 1
-            overviewOpen = true
+            if page.open { closePage() } else { openPage() }
         } label: {
             VStack(alignment: .leading, spacing: 0) {
                 Text(subject.name)
@@ -390,7 +473,7 @@ public struct ChatScreen: View {
             .frame(height: 36)
         }
         .accessibilityLabel("\(subject.name), \(placeLine)")
-        .accessibilityHint("Opens the overview")
+        .accessibilityHint(page.open ? "Back to the chat" : "Opens Agent Info")
         .identified("chat.title", label: subject.name, value: subject.name)
         .identified(
             "chat.header", label: placeLine,
@@ -459,8 +542,8 @@ public struct ChatScreen: View {
     private var overflow: some View {
         let closed = subject.filing == .closed
         return Menu {
-            Button { choose { overviewOpen = true } } label: {
-                Label("Overview", systemImage: "list.bullet.rectangle")
+            Button { choose { openPage() } } label: {
+                Label("Agent Info", systemImage: "info.circle")
             }
             Button { choose { showing = .rename } } label: { Label("Rename", systemImage: "pencil") }
             if !subject.native {
@@ -620,10 +703,6 @@ public struct ChatStanding: View {
     @Environment(\.photographed) private var photographed
     let model: ChatModel
     let subject: ChatSubject
-    /// The agents this one started, for the dock.
-    let children: [FleetCard]
-    /// Whether the dock opens with its list showing.
-    let dockExpanded: Bool
     /// The agents a delete takes with this one.
     let descendants: Int
     @Binding var showing: ChatOverlay?
@@ -631,29 +710,23 @@ public struct ChatStanding: View {
     /// The most height an ask card docked here may take; past it the card's
     /// content scrolls under its pinned buttons.
     let askRoom: CGFloat?
-    /// Opens what runs around the chat, from the dock's background row.
-    let openOverview: () -> Void
     /// What the delete card asks before it says what goes with the agent.
     let deleteWarning: DeleteWarningAsk
     let actions: (ChatAction) -> Void
     @FocusState private var focused: Bool
 
     public init(
-        model: ChatModel, subject: ChatSubject, children: [FleetCard] = [], dockExpanded: Bool = false,
+        model: ChatModel, subject: ChatSubject,
         descendants: Int = 0, showing: Binding<ChatOverlay?> = .constant(nil), putDown: Int = 0,
-        askRoom: CGFloat? = nil,
-        openOverview: @escaping () -> Void = {}, deleteWarning: DeleteWarningAsk? = nil,
+        askRoom: CGFloat? = nil, deleteWarning: DeleteWarningAsk? = nil,
         actions: @escaping (ChatAction) -> Void = { _ in }
     ) {
         self.model = model
         self.subject = subject
-        self.children = children
-        self.dockExpanded = dockExpanded
         self.descendants = descendants
         _showing = showing
         self.putDown = putDown
         self.askRoom = askRoom
-        self.openOverview = openOverview
         self.deleteWarning = deleteWarning ?? DeleteWords.unasked
         self.actions = actions
     }
@@ -661,6 +734,8 @@ public struct ChatStanding: View {
     public var body: some View {
         standing
             .onChange(of: putDown) { focused = false }
+            // A selection quoted into the draft: the reply is typed next.
+            .onChange(of: model.replied) { focused = true }
             // A bare /model, /effort or /rename opens amux's own picker or
             // the rename card, as the menu would.
             .onChange(of: model.asks) { _, asks in
@@ -787,12 +862,7 @@ public struct ChatStanding: View {
                 detail: ChatWords.signInDetail(signIn, host: subject.host))
         }
         if showing != .plus {
-            ChatDock(
-                model: model, children: children, host: subject.host, expanded: dockExpanded,
-                openOverview: openOverview
-            ) {
-                actions(.open($0))
-            }
+            ChatDock(model: model, host: subject.host)
         }
         let matches = model.slashMatches
         if !matches.isEmpty { SlashRows(matches: matches, pick: model.pick) }
@@ -811,8 +881,7 @@ public struct ChatStanding: View {
                 .identified("chat.ended", label: ended)
         } else {
             ComposerBox(
-                model: model, placeholder: placeholder, host: subject.host,
-                settled: subject.filing == .closed, plusOpen: showing == .plus,
+                model: model, placeholder: placeholder, plusOpen: showing == .plus,
                 togglePlus: {
                     focused = false
                     showing = showing == .plus ? nil : .plus

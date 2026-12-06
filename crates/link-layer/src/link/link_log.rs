@@ -38,7 +38,9 @@ pub enum LinkTransition {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PathKind {
     /// An address on a network both hosts are on: private, unique-local,
-    /// link-local or loopback.
+    /// link-local or loopback, but not an overlay network's (Tailscale's
+    /// unique-local range, the carrier-grade NAT range), which spans the
+    /// internet however private its addresses look.
     Lan,
     /// A public address of the peer's.
     Direct,
@@ -57,13 +59,25 @@ pub enum PathKind {
 
 impl PathKind {
     /// The kind of a direct path to `addr`: on the same network, or not.
+    ///
+    /// Read from the address alone, since the side that accepts a link
+    /// knows nothing else of where its peer is. An overlay network hands out
+    /// private-looking addresses to machines anywhere: Tailscale's IPv6
+    /// addresses are unique-local (fd7a:115c:a1e0::/48) and its IPv4 ones,
+    /// like carriers' NAT, are in 100.64.0.0/10. A link over either reads
+    /// as direct, not as the same network.
     pub fn of_addr(addr: SocketAddr) -> Self {
         let local = match addr.ip().to_canonical() {
-            IpAddr::V4(ip) => ip.is_private() || ip.is_loopback() || ip.is_link_local(),
+            IpAddr::V4(ip) => {
+                let shared = ip.octets()[0] == 100 && ip.octets()[1] & 0xc0 == 64;
+                !shared && (ip.is_private() || ip.is_loopback() || ip.is_link_local())
+            }
             IpAddr::V6(ip) => {
+                let s = ip.segments();
+                let tailscale = s[0] == 0xfd7a && s[1] == 0x115c && s[2] == 0xa1e0;
                 ip.is_loopback()
-                    || ip.segments()[0] & 0xfe00 == 0xfc00
-                    || ip.segments()[0] & 0xffc0 == 0xfe80
+                    || (s[0] & 0xfe00 == 0xfc00 && !tailscale)
+                    || s[0] & 0xffc0 == 0xfe80
             }
         };
         if local { Self::Lan } else { Self::Direct }
@@ -416,7 +430,7 @@ mod tests {
     }
 
     #[test]
-    fn link_log_names_a_direct_address_on_the_same_network_lan() {
+    fn link_log_names_a_direct_address_on_the_same_network_lan_and_an_overlay_direct() {
         let kind = |addr: &str| PathKind::of_addr(addr.parse().unwrap());
         for lan in [
             "192.168.1.4:5000",
@@ -429,9 +443,24 @@ mod tests {
         ] {
             assert_eq!(kind(lan), PathKind::Lan, "{lan}");
         }
-        for direct in ["203.0.113.9:5000", "[2001:db8::1]:5000"] {
+        // Overlay networks span the internet: Tailscale's unique-local
+        // range and the carrier-grade NAT range it shares with carriers.
+        for direct in [
+            "203.0.113.9:5000",
+            "[2001:db8::1]:5000",
+            "[fd7a:115c:a1e0::1]:5000",
+            "[fd7a:115c:a1e0:ab12:4843:cd96:6258:b240]:5000",
+            "100.64.0.1:5000",
+            "100.101.102.103:5000",
+            "100.127.255.254:5000",
+            "[::ffff:100.100.1.1]:5000",
+        ] {
             assert_eq!(kind(direct), PathKind::Direct, "{direct}");
         }
+        // Just outside the shared range, and a unique-local neighbour of
+        // Tailscale's, stay as they were.
+        assert_eq!(kind("100.128.0.1:5000"), PathKind::Direct);
+        assert_eq!(kind("[fd7a:115c:a1e1::1]:5000"), PathKind::Lan);
     }
 }
 

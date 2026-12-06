@@ -1,4 +1,5 @@
 import AmuxValues
+import AmuxWords
 import Foundation
 
 /// An open chat as the Mac's screens read and drive it.
@@ -103,6 +104,12 @@ public protocol ChatSurface: AnyObject {
     var slashMatches: [CommandMatch] { get }
     func pick(_ match: CommandMatch)
     func send()
+    /// Whether the composer takes words, for a selection's Reply.
+    var takesReplies: Bool { get }
+    /// Bumped each time a reply quoting the chat lands in the draft.
+    var replied: Int { get }
+    /// Quotes `words` at the draft's end, the reply to be typed after them.
+    func reply(quoting words: String)
     func resume()
     /// Stops the turn under way.
     func interrupt()
@@ -157,6 +164,15 @@ public protocol ChatSurface: AnyObject {
     func reviewRound(_ sent: SentReviewRef) async -> ReviewPage?
 }
 
+/// A reply quoting the chat's own words: the Mac's chat quotes through the
+/// shared runtime, as the terminal and the phones do; a chat drawn from
+/// still values takes none.
+public extension ChatSurface {
+    var takesReplies: Bool { false }
+    var replied: Int { 0 }
+    func reply(quoting words: String) {}
+}
+
 public extension ChatSurface {
     var activity: Activity? { frame?.composer.activity }
     var context: ContextView? { frame?.context }
@@ -199,4 +215,14 @@ public protocol ReviewPageSurface: AnyObject {
     func delete(_ id: [UInt8])
     func discardDrafts()
     func startOver()
+}
+
+extension ChatSurface {
+    /// Why the agent failed, once it has and nothing runs: nobody asked for
+    /// it to end, and the composer under it says nothing of it, so the
+    /// feed's last line does.
+    var failedExit: String? {
+        guard activity == nil, case .exited(.failed(let why))? = frame?.phase else { return nil }
+        return ChatWords.exited(.failed(why))
+    }
 }

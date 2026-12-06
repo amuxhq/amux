@@ -35,7 +35,7 @@ import sh.amux.features.AgentsHome
 import sh.amux.features.AgentsHomeState
 import sh.amux.features.AskReviewTags
 import sh.amux.features.ElapsedClock
-import sh.amux.features.ChatOverviewSheetContent
+import sh.amux.features.AgentPageContent
 import sh.amux.features.ChatOverviewState
 import sh.amux.features.StopJobCard
 import sh.amux.features.ChatScreen
@@ -200,6 +200,14 @@ object Stories {
             AgentsHome(state = StoryFleet.busy(subagents = true), onAction = {})
         },
         Story(
+            id = "fleet.working-shown",
+            area = "Fleet",
+            title = "Busy fleet, agents at work listed",
+            description = "The busy fleet with the agents at work listed, the bar's Working control on.",
+        ) {
+            AgentsHome(state = StoryFleet.busy().copy(showsWorking = true), onAction = {})
+        },
+        Story(
             id = "fleet.signed-out",
             area = "Fleet",
             title = "Busy fleet (signed out)",
@@ -341,6 +349,22 @@ object Stories {
             description = "Starting a Claude agent: device, folder, name, model, effort, and permission.",
         ) {
             NewAgentScreen(state = newAgentState(), onAction = {})
+        },
+        Story(
+            id = "new-agent.acp",
+            area = "New Agent",
+            title = "New OpenCode agent",
+            description = "Starting an agent that speaks ACP, named and marked as its host names it.",
+        ) {
+            NewAgentScreen(state = newAgentState().copy(provider = "opencode", settings = null), onAction = {})
+        },
+        Story(
+            id = "new-agent.acp-antigravity",
+            area = "New Agent",
+            title = "New Antigravity agent",
+            description = "Starting an Antigravity agent, its mark in its own colours.",
+        ) {
+            NewAgentScreen(state = newAgentState().copy(provider = "antigravity", settings = null), onAction = {})
         },
         Story(
             id = "new-agent.browsing",
@@ -491,13 +515,21 @@ object Stories {
         Story(
             id = "chat.overview",
             area = "Chat",
-            title = "Chat overview sheet",
-            description = "Overview sheet over the chat: two background jobs, a tool server to sign in to, three usage windows and the changed files.",
+            title = "Agent page",
+            description = "The agent's page: two background jobs, a tool server to sign in to, three usage windows and the changed files.",
         ) {
-            val chat = overviewChat()
-            SheetStoryFrame(background = { StoryChatScreen(chat) }) {
-                ChatOverviewSheetContent(state = overviewOf(chat.state), onAction = {})
-            }
+            AgentPageContent(state = overviewOf(overviewChat().state), onAction = {})
+        },
+        Story(
+            id = "chat.overview-family",
+            area = "Chat",
+            title = "Agent page with its family",
+            description = "The agent's page with its task list and the agents it started, each a row that opens its chat.",
+        ) {
+            // The dock's counted background jobs carry no start of their
+            // own; iOS's story of this page lists none either.
+            val state = overviewOf(dockChat().state)
+            AgentPageContent(state = state.copy(overview = state.overview?.copy(jobs = emptyList())), onAction = {})
         },
         Story(
             id = "chat.overview-stop",
@@ -509,9 +541,7 @@ object Stories {
             val job = F.surroundings.overview.jobs.first()
             DialogStoryFrame(
                 background = {
-                    SheetStoryFrame(background = { StoryChatScreen(chat) }) {
-                        ChatOverviewSheetContent(state = overviewOf(chat.state), onAction = {})
-                    }
+                    AgentPageContent(state = overviewOf(chat.state), onAction = {})
                 },
             ) {
                 StopJobCard(job = job, onConfirm = {}, onDismiss = {})
@@ -584,17 +614,9 @@ object Stories {
             id = "chat.dock",
             area = "Chat",
             title = "Dock above the composer",
-            description = "A working parent's dock folded: its task list's head, the agents it started, two jobs in the background and a queued prompt.",
+            description = "A working parent with jobs in the background and subagents: a queued prompt in the dock, and the agent page's grip tinted at the chat's edge.",
         ) {
-            StoryChatScreen(dockChat(open = false))
-        },
-        Story(
-            id = "chat.dock-open",
-            area = "Chat",
-            title = "Dock opened",
-            description = "The dock opened in place: the task list, the agents this one started, then the head and a queued prompt.",
-        ) {
-            StoryChatScreen(dockChat(open = true))
+            StoryChatScreen(dockChat())
         },
         Story(
             id = "chat.signed-out",
@@ -1225,6 +1247,23 @@ object Stories {
             ReviewPlaceholderScreen(failure = null, onBack = {})
         },
         Story(
+            id = "composer.reply",
+            area = "Chat",
+            title = "A reply under a quote",
+            description = "A reply under a quote, its markdown shown as it will read: the quote muted with its marks receding, bold, code and italic.",
+        ) {
+            StoryChatScreen(
+                chat(
+                    rows = F.conversation,
+                    frame = ScriptedChat.frame(phase = PhaseView.Idle),
+                    strip = opus,
+                    draft = "> The pairing errors all come from one table in the\n> wire crate, so they can share one string.\n\n" +
+                        "Yes, but keep **each code** distinct, and rename `PairError` to *match*.",
+                    canSend = true,
+                ),
+            )
+        },
+        Story(
             id = "composer.review-chip",
             area = "Review",
             title = "Review chip in the composer",
@@ -1491,7 +1530,7 @@ object Stories {
         strip = opus,
     )
 
-    private fun dockChat(open: Boolean): StoryChat {
+    private fun dockChat(): StoryChat {
         val chat = chat(
             rows = F.working,
             frame = ScriptedChat.frame(
@@ -1503,11 +1542,11 @@ object Stories {
                 tasks = F.pairingTasks,
                 model = "opus 4.6",
                 effort = "high",
-                background = if (open) null else 2,
+                background = 2,
             ),
             family = F.family.copy(children = F.family.children + F.docsSweep),
         )
-        return StoryChat(chat.state.copy(dockOpen = open), chat.source)
+        return chat
     }
 
     private fun delegatingChat(open: Boolean): StoryChat = chat(
@@ -1558,6 +1597,7 @@ object Stories {
         comparison = state.comparison,
         baseBranch = state.frame?.git?.baseBranch,
         changeTotals = state.changes,
+        family = state.family,
         nowMs = NOW_MS,
     )
 

@@ -48,8 +48,12 @@ public enum HomeAction: Equatable, Sendable {
     case openSystemSettings
     /// Ask iOS to show a notification when an agent needs you.
     case turnOnNotifications
-    /// Put the offer of notifications away for good. Settings still has them.
-    case notNowNotifications
+    /// Put a card above the list away, by its name (`CalloutKey`). An offer
+    /// stays away; a status stays away while it lasts.
+    case dismiss(String)
+    /// Forget statuses put away whose cards are gone, so they come back if
+    /// their conditions do.
+    case forget(Set<String>)
     case openExceptions
     /// The list was pulled, or the screen came back into view. Only then may
     /// the ordering regroup.
@@ -97,6 +101,8 @@ public struct AgentsHome: View {
     /// Whether to offer notifications above the list: iOS has not asked,
     /// and nobody has put the offer away.
     private let offerNotifications: Bool
+    /// The cards above the list the person put away, by name.
+    private let dismissed: Set<String>
     /// Whether a sign-in is under way, so the Sign In this screen offers says
     /// so in its place rather than looking as if the press was dropped.
     private let signingIn: Bool
@@ -127,25 +133,35 @@ public struct AgentsHome: View {
     @State private var asking: Task<Void, Never>?
     @State private var renaming: FleetRow?
     @State private var newName = ""
+    /// Whether the agents at work are listed. They are not news until they
+    /// stop, so the list leaves them out unless the person asks; the answer
+    /// is kept across launches.
+    @AppStorage("fleet.showsWorking") private var showsWorking = false
+    /// How the bar offers that: the shipped look, or the other one for a
+    /// catalogue to compare.
 
     public init(
         model: FleetStore,
         accounts: AccountRegistry,
         hosts: HostsStore,
         offerNotifications: Bool = false,
+        dismissed: Set<String> = [],
         signingIn: Bool = false,
         scope: HomeScope = .fleet,
+        defaults: UserDefaults = .standard,
         deleteWarning: (@MainActor (AgentKey) async -> Result<DeleteWarning?, RuntimeFailure>)? = nil,
         settleWarning: @escaping @MainActor (AgentKey) -> SettleWarning? = { _ in nil },
         actions: @escaping @MainActor (HomeAction) -> Void
     ) {
         self.scope = scope
+        _showsWorking = AppStorage(wrappedValue: false, "fleet.showsWorking", store: defaults)
         self.deleteWarning = deleteWarning ?? { _ in await DeleteWords.unasked() }
         self.settleWarning = settleWarning
         self.store = model
         self.accounts = accounts
         self.hosts = hosts
         self.offerNotifications = offerNotifications
+        self.dismissed = dismissed
         self.signingIn = signingIn
         self.actions = actions
         // Picked up from the fleet so the list comes back narrowed as it was
@@ -156,6 +172,10 @@ public struct AgentsHome: View {
 
     public var body: some View {
         home
+            .onChange(of: liveStatuses) { was, now in
+                let ended = CalloutKey.ended(dismissed, was: was, now: now)
+                if !ended.isEmpty { actions(.forget(ended)) }
+            }
     }
 
     private var home: some View {
@@ -207,6 +227,11 @@ public struct AgentsHome: View {
             if scope == .fleet {
                 ToolbarItem(placement: .topBarLeading) {
                     accountMenu
+                }
+            }
+            if scope == .fleet && atWork > 0 && !filtering {
+                ToolbarItem(placement: .topBarTrailing) {
+                    workingToggle
                 }
             }
             if scope == .fleet && offersNewAgent {
@@ -420,7 +445,47 @@ public struct AgentsHome: View {
     /// The agents not closed, in one list: the pinned at the top, then the
     /// ones that need the person, then the rest.
     private var live: [FleetRow] {
-        sections.filter { $0.kind != .closed }.flatMap(\.rows)
+        let rows = sections.filter { $0.kind != .closed }.flatMap(\.rows)
+        var shown: [FleetRow] = []
+        var hiding = false
+        for row in rows {
+            // A hidden head takes the members listed under it.
+            if row.depth == 0 {
+                hiding = row.hiddenAtWork(showing: showsWorking, searching: filtering, open: nil)
+            }
+            if !hiding { shown.append(row) }
+        }
+        return shown
+    }
+
+    /// The heads at work the list can leave out, counted for the bar.
+    private var atWork: Int {
+        sections.filter { $0.kind != .closed }.flatMap(\.rows).filter(\.atWork).count
+    }
+
+    /// Shows or hides the agents at work: "Working 3", the rows' own word
+    /// and their count rather than a glyph to learn, filled while they are
+    /// listed. A filter glyph with a badge was tried beside it: the badge
+    /// read as something to attend to, when work going on is the normal
+    /// state, and a filter says the list narrows, when this brings rows back.
+    @ViewBuilder private var workingToggle: some View {
+        let said = showsWorking
+            ? String(localized: "Hide agents at work") : String(localized: "Show \(atWork) agents at work")
+        if showsWorking {
+            Button { showsWorking.toggle() } label: {
+                Text("Working \(atWork)").monospacedDigit()
+            }
+            .buttonStyle(.glassProminent)
+            .tint(design.inkMuted.color)
+            .accessibilityLabel(said)
+            .identified("home.working", label: said, value: "shown")
+        } else {
+            Button { showsWorking.toggle() } label: {
+                Text("Working \(atWork)").monospacedDigit().foregroundStyle(design.ink.color)
+            }
+            .accessibilityLabel(said)
+            .identified("home.working", label: said, value: "hidden")
+        }
     }
 
     /// What the list holds: on the fleet, every agent not closed, and the
@@ -609,7 +674,7 @@ public struct AgentsHome: View {
         Text(title)
             .designFont(.sectionTitle, design)
             .foregroundStyle(design.inkMuted.color)
-            .padding(.leading, Space.margin + AgentRowView.textInset)
+            .padding(.leading, Space.margin)
             .padding(.top, Space.l)
             .padding(.bottom, Space.xs)
             .accessibilityAddTraits(.isHeader)
@@ -688,7 +753,7 @@ public struct AgentsHome: View {
     /// A hairline under a row, starting where its text does.
     private func rule(_ row: FleetRow) -> some View { rule(indent: indent(row)) }
 
-    /// The list's hairline: from where a row's text starts to where its age
+    /// The list's hairline: from where a card starts to where its age
     /// ends, and fainter than a card's edge. It only says where one row
     /// stops, so it stays inside the text it divides, as a chat app's list
     /// draws it, rather than running off the screen's edge.
@@ -696,13 +761,12 @@ public struct AgentsHome: View {
         Rectangle()
             .fill(design.hairline.color.opacity(0.6))
             .frame(height: design.metrics.hairline)
-            .padding(.leading, Space.margin + AgentRowView.textInset + indent)
+            .padding(.leading, Space.margin + indent)
             .padding(.trailing, Space.margin)
             .accessibilityHidden(true)
     }
 
-    /// Members sit under their head by one step of the mark's column, so a
-    /// member's mark lines up with its head's name.
+    /// Members sit in under their head, one step per level.
     private func indent(_ row: FleetRow) -> CGFloat { CGFloat(row.depth) * AgentRowView.textInset }
 
     /// A row, indented under its family's head, with the head's control for
@@ -710,16 +774,8 @@ public struct AgentsHome: View {
     private func agentRow(_ row: FleetRow) -> some View {
         let state = row.state
         let heads = row.depth == 0 && row.children > 0
-        // A close that is held until the host is back says so before
-        // anything else the row would say; its menu has the Cancel.
-        let second = row.card.closeHeld
-            ? (text: String(localized: "Settle held · sends when \(row.hostName) is back"), ink: FleetWords.Ink.warning)
-            : FleetWords.secondLine(
-                row.secondLine, provider: row.card.providerName, now: model.orderedAt,
-                backgroundJobs: row.card.backgroundJobs)
         let content = AgentRowView(
-            row: row, state: state, host: namesHosts ? PlaceNames.host(row.hostName) : nil,
-            now: model.orderedAt, second: second, leavesRoomTrailing: heads)
+            row: row, state: state, hostShown: !namesHosts, now: model.orderedAt, leavesRoomTrailing: heads)
         return openable(row, state, content)
             .overlay(alignment: .bottomTrailing) {
                 if heads { family(row) }
@@ -818,7 +874,7 @@ public struct AgentsHome: View {
                     Image(systemName: "archivebox")
                         .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(design.inkMuted.color)
-                        .frame(width: AgentRowView.markColumn)
+                        .frame(width: Space.m)
                     // A way to somewhere, not an agent: it reads quieter
                     // than the names under it.
                     Text(Self.title(section.kind))
@@ -882,24 +938,25 @@ public struct AgentsHome: View {
         if signedIn, let trouble = model.relayTrouble {
             let act: HomeAction = model.relay == .signInAgain ? .signIn : .openExceptions
             return Callout(
-                id: "exceptions", glyph: glyph(for: act), title: trouble, detail: nil,
-                button: nil, act: act, working: act == .signIn && signingIn)
+                id: CalloutKey.relayTrouble(trouble), glyph: glyph(for: act), title: trouble, detail: nil,
+                button: nil, act: act, identifier: "home.callout.exceptions",
+                dismiss: .dismiss(CalloutKey.relayTrouble(trouble)), working: act == .signIn && signingIn)
         }
         switch shownOffer {
         case .subscribe(let host)?:
             return Callout(
-                id: "subscribe", glyph: glyph(for: .subscribe),
+                id: CalloutKey.subscribeOffer(host), glyph: glyph(for: .subscribe),
                 title: String(localized: "\(host) is away"),
                 detail: String(localized: "Relayed connections need Pro"),
                 button: String(localized: "Subscribe"), act: .subscribe,
-                identifier: "home.subscribe")
+                identifier: "home.subscribe", dismiss: .dismiss(CalloutKey.subscribeOffer(host)))
         case .signIn(let host)?:
             return Callout(
-                id: "signIn", glyph: glyph(for: .signIn),
+                id: CalloutKey.unreachable(host), glyph: glyph(for: .signIn),
                 title: String(localized: "\(host) is out of reach"),
                 detail: String(localized: "Sign in to reach it through the relay"),
                 button: String(localized: "Sign In"), act: .signIn,
-                identifier: "home.signIn", working: signingIn)
+                identifier: "home.signIn", dismiss: .dismiss(CalloutKey.unreachable(host)), working: signingIn)
         case nil:
             return nil
         }
@@ -913,24 +970,43 @@ public struct AgentsHome: View {
     /// asked for at launch: iOS asks once, and the question makes sense only
     /// to somebody with agents that could need them.
     private var callouts: [Callout<HomeAction>] {
+        shownCallouts.filter { !dismissed.contains($0.id) }
+    }
+
+    /// Every card the list would stand above its rows, put away or not,
+    /// each named by the key that puts it away.
+    private var shownCallouts: [Callout<HomeAction>] {
         var callouts = found.compactMap { host -> Callout<HomeAction>? in
             guard let id = host.id else { return nil }
             let offer = PairOffer(host, pro: hosts.account?.pro)
+            let key = CalloutKey.pairOffer("\(id)")
             return Callout(
-                id: "pair.\(host.name)", glyph: offer.waiting ? "laptopcomputer" : "plus.circle",
+                id: key, glyph: offer.waiting ? "laptopcomputer" : "plus.circle",
                 title: offer.title, detail: offer.detail, button: offer.button,
-                act: offer.subscribe ? .subscribe : .pair(id), inert: offer.waiting)
+                act: offer.subscribe ? .subscribe : .pair(id), identifier: "home.callout.pair.\(host.name)",
+                dismiss: .dismiss(key), inert: offer.waiting)
         }
         if let notice { callouts.append(notice) }
         if offerNotifications {
             callouts.append(Callout(
-                id: "notifications", glyph: "bell",
+                id: CalloutKey.notificationsOffer, glyph: "bell",
                 title: String(localized: "Get notified"),
                 detail: String(localized: "When an agent needs you"),
                 button: String(localized: "Turn On"), act: .turnOnNotifications,
-                dismiss: .notNowNotifications))
+                identifier: "home.callout.notifications",
+                dismiss: .dismiss(CalloutKey.notificationsOffer)))
         }
         return callouts
+    }
+
+    /// The statuses whose conditions hold now, card drawn or not: one
+    /// waiting out its patience, or hidden while the app is away, still
+    /// stands. A status put away is forgotten once its condition ends.
+    private var liveStatuses: Set<String> {
+        var live: Set<String> = []
+        if signedIn, let trouble = model.relayTrouble { live.insert(CalloutKey.relayTrouble(trouble)) }
+        if case .signIn(let host)? = signInOffer { live.insert(CalloutKey.unreachable(host)) }
+        return live
     }
 
     /// What the line is about: a link that is down, or an account that would
@@ -1165,113 +1241,121 @@ extension FleetGate {
     }
 }
 
-/// One agent, as a list row: what state it is in, who it is, and what it
-/// last said or is asking.
+/// One agent as a card of three lines, as every client draws it
+/// (`FleetCardFace`): where it works, with its status or else its age at the
+/// right; its name; then what it is doing or asking while it is live, else
+/// its branch and device, with its provider's mark at the right.
 ///
-/// The leading mark is the agent's state, where a chat app puts a face: an
-/// agent has no face, and its state is what a person scans the list for. The
-/// mark is loud only when the agent needs the person. The words under the
-/// name are the agent's own, so the state is never spelled out as well
-/// unless there is nothing else to say.
-///
-/// Two columns: the name over its words, and a trailing column of facts
-/// about it (the machine and the age) on the name's baseline.
+/// The status is words, not a mark to learn: "Needs you" is the one loud
+/// colour on the screen, "Working 4m" counts up in the working ink, and an
+/// agent at rest shows how long ago it last moved.
 struct AgentRowView: View {
     @Environment(\.design) private var design
     @Environment(\.dynamicTypeSize) private var typeSize
     let row: FleetRow
     let state: RowState
-    /// The machine, when the list spans more than one.
-    let host: String?
+    /// Whether the device goes without saying: the list spans one.
+    let hostShown: Bool
     let now: Date
-    /// What its state calls for, in words, when there is something to say.
-    let second: (text: String, ink: FleetWords.Ink)?
-    /// Whether a control sits over the trailing end of the second line.
+    /// Whether a control sits over the trailing end of the third line.
     var leavesRoomTrailing = false
 
-    /// The mark's column and the gap after it: where the text starts, and
-    /// the rule under the row with it.
-    static let markColumn: CGFloat = Space.m
-    static let textInset: CGFloat = markColumn + Space.m
+    /// How far a member sits in under its head, per step of depth.
+    static let textInset: CGFloat = Space.l
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Space.m) {
-            StateMark(state: state)
-                .frame(width: Self.markColumn)
-                // Centred on the name's lowercase letters rather than sat on
-                // its baseline.
-                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4.5 }
-            VStack(alignment: .leading, spacing: Space.xxs) {
-                HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-                    Text(row.name)
-                        .designFont(.identifier, design)
-                        .foregroundStyle(stopped ? design.inkMuted.color : design.ink.color)
-                        .lineLimit(1)
-                        .layoutPriority(1)
-                    Spacer(minLength: Space.xs)
-                    Text(facts)
-                        .designFont(.caption, design)
+        let face = FleetCardFace(row: row, now: now, hostShown: hostShown)
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                RepositoryTileView(repository: row.card.repository, native: row.native)
+                Text(verbatim: face.repository)
+                    .designFont(.caption, design)
+                    .foregroundStyle(design.inkMuted.color)
+                    .lineLimit(1)
+                if face.pinned {
+                    Image(systemName: "pin.fill")
+                        .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(design.inkFaint.color)
-                        .lineLimit(1)
-                        // An age moves with the clock: a compared screenshot masks it.
-                        .reported("home.row.\(row.id).age.volatile")
-                    // Last on the line, against the margin, so every pin
-                    // sits in one column whatever the facts before it say.
-                    if row.pinned {
-                        Image(systemName: "pin.fill")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(design.inkFaint.color)
-                            .accessibilityLabel(String(localized: "Pinned"))
-                    }
+                        .accessibilityLabel(String(localized: "Pinned"))
                 }
-                if let preview {
-                    Text(withCode(preview.text))
-                        .designFont(.detail, design)
-                        .foregroundStyle(ink(preview.ink))
-                        // What an agent is asking is worth a second line; what
-                        // it is doing or last said is a glance.
-                        .lineLimit(state.needsYou || typeSize.isAccessibilitySize ? 2 : 1)
-                        .padding(.trailing, leavesRoomTrailing ? 40 : 0)
-                        .reported("home.row.\(row.id).second")
+                Spacer(minLength: Space.xs)
+                status(face)
+            }
+            Text(verbatim: face.name)
+                .designFont(.identifier, design)
+                .foregroundStyle(face.dimmed ? design.inkMuted.color : design.ink.color)
+                .lineLimit(1)
+            HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                third(face)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let provider = face.provider {
+                    ProviderMarkView(provider: provider.id, name: provider.name, size: 13)
+                        .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
                 }
             }
+            .padding(.trailing, leavesRoomTrailing ? 40 : 0)
         }
         .padding(.vertical, Space.m)
         .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
         .contentShape(Rectangle())
     }
 
-    /// The repository, the machine and the age, as one quiet run of facts.
-    private var facts: String {
-        [row.card.repository?.name, host, row.age(at: now)].compactMap { $0 }.joined(separator: " · ")
-    }
-
-    private var stopped: Bool {
-        switch state {
-        case .exited, .settled: true
-        default: false
+    /// The status the age gives way to, else the age.
+    @ViewBuilder private func status(_ face: FleetCardFace) -> some View {
+        if let status = face.status {
+            HStack(spacing: 3) {
+                if let mark = status.mark {
+                    Image(systemName: Self.symbol(mark))
+                        .font(.system(size: 10, weight: .semibold))
+                }
+                Text(verbatim: status.text(at: now))
+                    .monospacedDigit()
+            }
+            .designFont(.caption, design)
+            .foregroundStyle(color(status.tone))
+            .lineLimit(1)
+            .fixedSize()
+            // A count moves with the clock: a compared screenshot masks it.
+            .reported("home.row.\(row.id).status.volatile")
+        } else {
+            Text(verbatim: row.age(at: now))
+                .designFont(.caption, design)
+                .foregroundStyle(design.inkFaint.color)
+                .lineLimit(1)
+                .fixedSize()
+                // An age moves with the clock: a compared screenshot masks it.
+                .reported("home.row.\(row.id).age.volatile")
         }
     }
 
-    /// The agent's own words, or the state's where it has none: a stopped
-    /// agent says how it ended. A settled one says nothing more, since its
-    /// heading has said it. A machine out of reach changes nothing here:
-    /// the row keeps what this phone last held, and the dashed ring is what
-    /// says the machine is not answering. Spelling it out too put the same
-    /// "offline" on every row of that machine in place of what they said.
-    private var preview: (text: String, ink: FleetWords.Ink)? {
-        if let second { return second }
-        if state.namesTheHost { return nil }
-        switch state {
-        case .exited, .unsupported, .starting:
-            let words = [state.word(machine: PlaceNames.host(row.hostName)), state.elaboration].compactMap { $0 }
-            return (words.joined(separator: " · "), .quiet)
-        default:
-            return nil
+    @ViewBuilder private func third(_ face: FleetCardFace) -> some View {
+        if let doing = face.doing {
+            Text(withCode(doing.text))
+                .designFont(.detail, design)
+                .foregroundStyle(color(doing.tone))
+                // What an agent is asking is worth a second line; what it
+                // is doing is a glance.
+                .lineLimit(state.needsYou || row.speaksForAMember || typeSize.isAccessibilitySize ? 2 : 1)
+                .reported("home.row.\(row.id).second")
+        } else {
+            Text(verbatim: face.place)
+                .designFont(.detail, design)
+                .foregroundStyle(design.inkMuted.color)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .reported("home.row.\(row.id).second")
         }
     }
 
-    /// The preview with the command or path in it set in the code face, as
+    static func symbol(_ mark: FleetCardFace.Mark) -> String {
+        switch mark {
+        case .needsYou: "hand.raised.fill"
+        case .failed: "exclamationmark.circle.fill"
+        case .offline: "icloud.slash"
+        }
+    }
+
+    /// The words with the command or path in them set in the code face, as
     /// a terminal or an editor would show it, so it reads as something to
     /// run or open and not as prose.
     private func withCode(_ text: String) -> AttributedString {
@@ -1282,7 +1366,7 @@ struct AgentRowView: View {
         return words
     }
 
-    /// The command or path the second line names, if it names one.
+    /// The command or path the third line names, if it names one.
     private var code: String? {
         switch row.secondLine {
         case .said(.ask(_, let wants, _, _)):
@@ -1298,13 +1382,51 @@ struct AgentRowView: View {
         }
     }
 
-    private func ink(_ ink: FleetWords.Ink) -> Color {
-        switch ink {
-        case .ask: design.ink.color
+    private func color(_ tone: FleetCardFace.Tone) -> Color {
+        switch tone {
+        case .you: design.accent.color
+        // Work going on is the normal state, and reads as plain words.
+        case .working: design.inkMuted.color
+        case .failure: design.removed.color
+        case .caution: design.accent.color
         case .quiet: design.inkMuted.color
-        case .warning: design.accent.color
-        case .error: design.removed.color
+        case .faint: design.inkFaint.color
         }
+    }
+}
+
+/// A repository's tile: the first and last letter of its name in white on
+/// its colour, the same for every checkout of it on every client. An agent
+/// outside any folder a tile can name gets a plain folder, and a provider
+/// subagent, which has no folder, its provider's bot.
+struct RepositoryTileView: View {
+    @Environment(\.design) private var design
+    let repository: Repository?
+    var native = false
+    var size: CGFloat = 16
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: size * 0.25, style: .continuous)
+        Group {
+            if let repository {
+                Text(verbatim: repository.mark.uppercased())
+                    .font(.system(size: max(7, size * 0.5), weight: .bold, design: .rounded))
+                    .tracking(-0.2)
+                    .foregroundStyle(.white)
+                    .frame(width: size, height: size)
+                    .background(shape.fill(ProviderMarkView.color(repository.colour)))
+            } else {
+                Image(systemName: native ? "cpu" : "folder")
+                    .font(.system(size: size * 0.5, weight: .semibold))
+                    .foregroundStyle(design.inkMuted.color)
+                    .frame(width: size, height: size)
+                    .background(shape.fill(design.sunken.color))
+            }
+        }
+        // A graphic, not words: centred on the line's words rather than
+        // offering its letters' baseline as the line's.
+        .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+        .accessibilityHidden(true)
     }
 }
 
@@ -1809,7 +1931,17 @@ private struct CalloutCard<Action: Equatable>: View {
     private var identifier: String { callout.identifier ?? "home.callout.\(callout.id)" }
 
     var body: some View {
-        if callout.inert {
+        if callout.inert, let dismiss = callout.dismiss {
+            HStack(spacing: 0) {
+                face
+                    .padding(.leading, Space.m)
+                    .accessibilityElement(children: .combine)
+                    .identified(identifier, label: callout.title, value: callout.detail)
+                close(dismiss)
+            }
+            .frame(minHeight: 60)
+            .background(surface)
+        } else if callout.inert {
             face
                 .padding(.horizontal, Space.m)
                 .frame(minHeight: 60)
@@ -1825,15 +1957,7 @@ private struct CalloutCard<Action: Equatable>: View {
                 }
                 .buttonStyle(.amuxControl)
                 .identified(identifier, label: callout.title)
-                Button { act(dismiss) } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(design.inkFaint.color)
-                        .frame(width: 44, height: 60)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.amuxControl)
-                .identified("\(identifier).dismiss", label: String(localized: "Not Now"))
+                close(dismiss)
             }
             .frame(minHeight: 60)
             .background(surface)
@@ -1859,6 +1983,20 @@ private struct CalloutCard<Action: Equatable>: View {
 
     private var surface: some View {
         RoundedRectangle(cornerRadius: design.metrics.controlRadius).fill(design.sunken.color)
+    }
+
+    /// The close mark at the card's end, which puts it away.
+    private func close(_ dismiss: Action) -> some View {
+        Button { act(dismiss) } label: {
+            Image(systemName: "xmark")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(design.inkFaint.color)
+                .frame(width: 44, height: 60)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.amuxControl)
+        .accessibilityLabel(String(localized: "Dismiss"))
+        .identified("\(identifier).dismiss", label: String(localized: "Dismiss"))
     }
 
     private var face: some View {

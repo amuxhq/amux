@@ -78,12 +78,10 @@ import sh.amux.design.thumbTarget
 import sh.amux.uistate.AgentKey
 import sh.amux.uistate.Attention
 import sh.amux.wire.ChangeTotals
-import sh.amux.appvalues.ChatFrame
 import sh.amux.uiview.FamilyHeader
 import sh.amux.wire.Filing
 import sh.amux.uiview.FleetCard
 import sh.amux.uiview.Offline
-import sh.amux.uistate.PhaseView
 import sh.amux.uiview.Reach
 import sh.amux.uiview.Row
 import sh.amux.uiview.RowState
@@ -93,16 +91,13 @@ import sh.amux.words.PlaceNames
 @Composable
 internal fun chatPlaceLine(
     subject: ChatSubject,
-    frame: ChatFrame?,
     detached: Boolean,
 ): String {
     if (detached && subject.reachable) {
         return stringResource(R.string.chat_place_out_of_reach, subject.host)
     }
-    val exited = frame?.phase as? PhaseView.Exited
-    if (exited != null) {
-        return ChatWords.exited(exited.cause, settled = subject.filing == Filing.CLOSED)
-    }
+    // A stopped agent's title keeps saying where it works: how it stopped
+    // is the feed's last line, and its composer is the ordinary one.
     if (subject.connecting) {
         return PlaceNames.place(host = subject.host.takeIf { it.isNotEmpty() }, directory = subject.directory)
     }

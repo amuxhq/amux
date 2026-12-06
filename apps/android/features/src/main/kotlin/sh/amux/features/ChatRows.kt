@@ -114,6 +114,7 @@ object ChatRowTags {
     fun kind(kind: String): String = "chat.row.kind.$kind"
 
     const val RUN_HEADER: String = "chat.row.run"
+    const val LIVE: String = "chat.live"
     const val DISCLOSURE: String = "chat.row.disclosure"
     const val SUBAGENT_GROUP: String = "chat.row.subagent-group"
     const val SUBAGENT_OPEN_AGENT: String = "chat.row.subagent.open"
@@ -148,6 +149,8 @@ data class ChatRowCallbacks(
     val onOpenAttachment: (AttachmentView) -> Unit = {},
     val onOpenLink: (OpenableLink) -> Unit = {},
     val onCopyCode: (String) -> Unit = {},
+    /** Quotes selected words into the composer; null where it takes none. */
+    val onReply: ((String) -> Unit)? = null,
 )
 
 internal object RowGridMetrics {
@@ -248,6 +251,7 @@ private fun PlacedRow(
                 groupState = groupState,
                 rail = rail,
                 onToggleGroup = { callbacks.onToggleGroup(row.id) },
+                stepHidden = true,
             )
         }
     } else {
@@ -301,6 +305,7 @@ private fun PlacedRow(
                         open = false,
                         rail = if (placement.kept) RailJoin(continues = true) else rail,
                         onToggleRun = { callbacks.onToggleRun(row.id) },
+                        stepHidden = !placement.kept,
                     )
                     // The run's newest step failed and nothing fixed it: it
                     // stays in view under the line, where it ran.
@@ -364,27 +369,37 @@ private fun ChatRowKindView(
 
     when (val kind = row.kind) {
         is RowKind.Prompt -> {
-            PromptBubbleRow(
-                parts = kind.text,
-                steered = kind.steered,
-                imageBytes = imageBytes,
-                onOpenImage = callbacks.onOpenImage,
-                onOpenAttachment = callbacks.onOpenAttachment,
-                onOpenLink = callbacks.onOpenLink,
-                onCopyCode = callbacks.onCopyCode,
-            )
+            val actions = remember(kind.text, callbacks) {
+                MessageActions.of(kind.text, callbacks.onReply, callbacks.onCopyCode)
+            }
+            CompositionLocalProvider(LocalMessageActions provides actions) {
+                PromptBubbleRow(
+                    parts = kind.text,
+                    steered = kind.steered,
+                    imageBytes = imageBytes,
+                    onOpenImage = callbacks.onOpenImage,
+                    onOpenAttachment = callbacks.onOpenAttachment,
+                    onOpenLink = callbacks.onOpenLink,
+                    onCopyCode = callbacks.onCopyCode,
+                )
+            }
         }
         is RowKind.Prose -> {
-            ProseRowView(
-                parts = kind.text,
-                streaming = kind.streaming,
-                workingNote = kind.workingNote,
-                imageBytes = imageBytes,
-                onOpenImage = callbacks.onOpenImage,
-                onOpenAttachment = callbacks.onOpenAttachment,
-                onOpenLink = callbacks.onOpenLink,
-                onCopyCode = callbacks.onCopyCode,
-            )
+            val actions = remember(kind.text, callbacks) {
+                MessageActions.of(kind.text, callbacks.onReply, callbacks.onCopyCode)
+            }
+            CompositionLocalProvider(LocalMessageActions provides actions) {
+                ProseRowView(
+                    parts = kind.text,
+                    streaming = kind.streaming,
+                    workingNote = kind.workingNote,
+                    imageBytes = imageBytes,
+                    onOpenImage = callbacks.onOpenImage,
+                    onOpenAttachment = callbacks.onOpenAttachment,
+                    onOpenLink = callbacks.onOpenLink,
+                    onCopyCode = callbacks.onCopyCode,
+                )
+            }
         }
         is RowKind.Thinking -> {
             GridRow(
@@ -1144,11 +1159,23 @@ internal fun GridRow(
     pushes: Boolean = false,
     actionDescription: String? = null,
     onClick: () -> Unit = {},
+    /** An agent this line started is at work: its glyph gives way to the working dot. */
+    working: Boolean = false,
+    /** A head whose step is folded out of sight, which carries the step's life. */
+    stepHidden: Boolean = false,
     below: (@Composable () -> Unit)? = null,
 ) {
     val colors = AmuxTheme.colors
     val typography = AmuxTheme.typography
     val metrics = AmuxTheme.metrics
+    // The running step's own line, not a group's or a run's head over it;
+    // folded out of sight, the head over it, or nothing on screen would say
+    // the agent is at work.
+    val live = if ((kindTag == "subagent-group" || kindTag == "run") && !stepHidden) {
+        null
+    } else {
+        LocalLiveStep.current
+    }
 
     val glyphInk = when {
         unresolvedFailure || failed -> colors.removed
@@ -1201,12 +1228,19 @@ internal fun GridRow(
                 modifier = Modifier.size(RowGridMetrics.GlyphCell),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    imageVector = if (unresolvedFailure) Icons.Outlined.Close else glyph,
-                    contentDescription = null,
-                    tint = glyphInk,
-                    modifier = Modifier.size(IconSize.Small),
-                )
+                if (live != null) {
+                    // The step running now, for a reader to tell the agent is at work.
+                    WorkingDot(modifier = Modifier.testTag(ChatRowTags.LIVE))
+                } else if (working) {
+                    WorkingDot()
+                } else {
+                    Icon(
+                        imageVector = if (unresolvedFailure) Icons.Outlined.Close else glyph,
+                        contentDescription = null,
+                        tint = glyphInk,
+                        modifier = Modifier.size(IconSize.Small),
+                    )
+                }
             }
             Column(
                 modifier = Modifier.weight(1f),
@@ -1235,14 +1269,21 @@ internal fun GridRow(
                             Text(
                                 text = subject,
                                 style = if (subjectMono) typography.monoSmall else typography.detail,
-                                color = if (subjectEmphasis) colors.ink else colors.inkMuted,
+                                color = if (subjectEmphasis || live != null) colors.ink else colors.inkMuted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false),
                             )
                         }
                     }
-                    if (!meta.isEmpty) {
+                    if (live != null) {
+                        Text(
+                            text = liveTime(live),
+                            style = typography.caption.copy(fontFeatureSettings = "tnum"),
+                            color = colors.inkFaint,
+                            maxLines = 1,
+                        )
+                    } else if (!meta.isEmpty) {
                         Text(
                             text = remember(meta, colors) { meta.toAnnotatedString(colors) },
                             style = typography.caption,
@@ -1326,7 +1367,8 @@ internal fun GridRow(
                         )
                     }
                 }
-                below?.invoke()
+                // What a line shows under it is not the running step.
+                below?.let { CompositionLocalProvider(LocalLiveStep provides null) { it() } }
             }
         }
     }

@@ -1,6 +1,7 @@
 import AmuxFeed
 @testable import AmuxMacScreens
 import AmuxValues
+import AmuxWords
 import Foundation
 import XCTest
 
@@ -77,7 +78,7 @@ final class AmuxMacScreensTests: XCTestCase {
         XCTAssertFalse(place.sidebar)
     }
 
-    // MARK: - SidebarOrder & FleetRowView.since
+    // MARK: - SidebarOrder & FleetCardFace.since
 
     func testSidebarOrderHidesWorkingAgentsUnlessSelectedPinnedOrWorkingShown() {
         let working = makeRow(id: 1, name: "worker", state: .working, filing: .open)
@@ -111,11 +112,11 @@ final class AmuxMacScreensTests: XCTestCase {
 
     func testFleetRowSinceFormatsSecondsMinutesAndHours() {
         let now = Date(timeIntervalSince1970: 10_000)
-        XCTAssertEqual(FleetRowView.since(9_979_000, at: now), "21s")
-        XCTAssertEqual(FleetRowView.since(9_760_000, at: now), "4m")
-        XCTAssertEqual(FleetRowView.since(2_800_000, at: now), "2h")
+        XCTAssertEqual(FleetCardFace.since(9_979_000, at: now), "21s")
+        XCTAssertEqual(FleetCardFace.since(9_760_000, at: now), "4m")
+        XCTAssertEqual(FleetCardFace.since(2_800_000, at: now), "2h")
         // Future timestamps clamp to 0s rather than printing negative ages.
-        XCTAssertEqual(FleetRowView.since(10_500_000, at: now), "0s")
+        XCTAssertEqual(FleetCardFace.since(10_500_000, at: now), "0s")
     }
 
     // MARK: - PatchText & StepTail & ExploreVerb

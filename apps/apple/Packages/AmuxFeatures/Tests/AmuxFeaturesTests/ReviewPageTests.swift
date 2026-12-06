@@ -100,10 +100,9 @@ final class ReviewPageTests: XCTestCase {
     /// works a composer holding only the chip queues it rather than offering
     /// to interrupt.
     func testTheChipAloneSendsRatherThanInterrupts() {
-        XCTAssertEqual(ComposerBox.primary(resuming: false, hasMessage: true, working: true), .send)
-        XCTAssertEqual(ComposerBox.primary(resuming: false, hasMessage: false, working: true), .interrupt)
-        XCTAssertEqual(ComposerBox.primary(resuming: false, hasMessage: false, working: false), .send)
-        XCTAssertEqual(ComposerBox.primary(resuming: true, hasMessage: true, working: true), .resume)
+        XCTAssertEqual(ComposerBox.primary(hasMessage: true, working: true), .send)
+        XCTAssertEqual(ComposerBox.primary(hasMessage: false, working: true), .interrupt)
+        XCTAssertEqual(ComposerBox.primary(hasMessage: false, working: false), .send)
     }
 
     /// A sent review names its round for good by its review and the input

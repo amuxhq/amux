@@ -100,6 +100,8 @@ struct Composer: View {
         }
         .onChange(of: chat.slashMatches.map(\.picked)) { highlighted = 0 }
         .onChange(of: focused, initial: true) { _, now in paste.focused = now }
+        // A selection quoted into the draft: the reply is typed next.
+        .onChange(of: chat.replied) { focused = true }
         .onAppear {
             paste.attach = { [chat] in chat.attach(files: $0) }
             paste.start()

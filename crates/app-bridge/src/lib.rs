@@ -533,6 +533,13 @@ pub fn pastes_as_attachment(pasted: String) -> bool {
     ui_view::pastes_as_attachment(&pasted)
 }
 
+/// `draft` with `words` quoted at its end as every client quotes a reply:
+/// `> ` lines between blank lines, the reply to be typed after them.
+#[uniffi::export]
+pub fn quote_reply(draft: String, words: String) -> String {
+    ui_view::quoted(&draft, &words)
+}
+
 #[uniffi::export]
 pub fn attachment_limit() -> u64 {
     ui_view::ATTACHMENT_SIZE_LIMIT as u64

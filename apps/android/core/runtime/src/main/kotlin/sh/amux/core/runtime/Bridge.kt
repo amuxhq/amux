@@ -120,6 +120,10 @@ object Bridge {
     fun pastesAsAttachment(pasted: String): Boolean =
         sh.amux.bridge.pastesAsAttachment(pasted = pasted)
 
+    /** [draft] with [words] quoted at its end, as every client quotes a reply. */
+    fun quoteReply(draft: String, words: String): String =
+        sh.amux.bridge.quoteReply(draft = draft, words = words)
+
     fun account(request: AccountRequest): AccountReply =
         sh.amux.bridge.accountRequest(request = request)
 

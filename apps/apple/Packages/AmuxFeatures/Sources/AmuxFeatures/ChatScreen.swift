@@ -731,6 +731,8 @@ public struct ChatStanding: View {
     public var body: some View {
         standing
             .onChange(of: putDown) { focused = false }
+            // A selection quoted into the draft: the reply is typed next.
+            .onChange(of: model.replied) { focused = true }
             // A bare /model, /effort or /rename opens amux's own picker or
             // the rename card, as the menu would.
             .onChange(of: model.asks) { _, asks in

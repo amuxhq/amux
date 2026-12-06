@@ -223,6 +223,10 @@ data class ChatScreenState(
     val draft: String = "",
     /** How many of the composer's edits the model had taken when it wrote [draft]. */
     val draftEdits: Int = 0,
+    /** Bumped each time a reply quoting the chat lands in the draft. */
+    val replied: Int = 0,
+    /** Whether the composer takes words, for a selection's Reply. */
+    val takesReplies: Boolean = false,
     val attachments: List<ComposerAttachmentUi> = emptyList(),
     val uploadingCount: Int = 0,
     val sending: Boolean = false,
@@ -286,6 +290,8 @@ fun defaultValidateAgentName(name: String): AgentNameProblem? {
 @Immutable
 data class ChatScreenCallbacks(
     val onBack: () -> Unit = {},
+    /** Quotes selected words into the draft. */
+    val onReply: (String) -> Unit = {},
     val onReadingChange: (atNewest: Boolean) -> Unit = {},
     val onReachedTop: () -> Unit = {},
     val onJumpToNewest: () -> Unit = {},
@@ -678,8 +684,9 @@ private fun ChatScreenContent(
             }
     }
 
-    val rowCallbacks = remember(callbacks, rowSource) {
+    val rowCallbacks = remember(callbacks, rowSource, state.takesReplies) {
         ChatRowCallbacks(
+            onReply = if (state.takesReplies) callbacks.onReply else null,
             onToggleExpand = callbacks.onToggleExpand,
             onToggleRun = callbacks.onToggleRun,
             onToggleGroup = callbacks.onToggleGroup,

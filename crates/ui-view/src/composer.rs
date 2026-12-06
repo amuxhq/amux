@@ -329,6 +329,42 @@ pub fn pastes_as_attachment(text: &str) -> bool {
     text.lines().count() >= PASTE_LINES || text.chars().count() >= PASTE_CHARS
 }
 
+/// The block that quotes `words` into a draft whose text before the cursor
+/// is `before`: each line of the words as a markdown `> ` line (an empty
+/// one as a bare `>`), on lines of their own with a blank line before them
+/// when the draft has words already, and a blank line after, so the reply
+/// starts right after the block. Every client quotes this way, the terminal
+/// at its cursor and the phones and the Mac at the draft's end.
+pub fn quote_block(before: &str, words: &str) -> String {
+    let mut block = String::new();
+    if !before.is_empty() {
+        if !before.ends_with('\n') {
+            block.push('\n');
+        }
+        if !before.ends_with("\n\n") {
+            block.push('\n');
+        }
+    }
+    for line in words.lines() {
+        block.push('>');
+        if !line.is_empty() {
+            block.push(' ');
+            block.push_str(line);
+        }
+        block.push('\n');
+    }
+    block.push('\n');
+    block
+}
+
+/// `draft` with `words` quoted at its end (see [`quote_block`]), the reply
+/// to be typed after it.
+pub fn quoted(draft: &str, words: &str) -> String {
+    let mut out = draft.to_owned();
+    out.push_str(&quote_block(draft, words));
+    out
+}
+
 /// One of the agent's commands matching the word a draft ends in.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct CommandMatch {
@@ -385,4 +421,21 @@ fn name_matches(name: &str, word: &str) -> bool {
         || name
             .split_once(':')
             .is_some_and(|(_, after)| after.starts_with(word))
+}
+
+#[cfg(test)]
+mod quote_tests {
+    use super::{quote_block, quoted};
+
+    #[test]
+    fn a_quote_into_an_empty_draft_starts_it() {
+        assert_eq!(quoted("", "one\n\ntwo"), "> one\n>\n> two\n\n");
+    }
+
+    #[test]
+    fn a_quote_after_words_stands_a_blank_line_below_them() {
+        assert_eq!(quoted("See:", "it"), "See:\n\n> it\n\n");
+        assert_eq!(quote_block("See:\n", "it"), "\n> it\n\n");
+        assert_eq!(quote_block("See:\n\n", "it"), "> it\n\n");
+    }
 }

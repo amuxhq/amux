@@ -1,5 +1,9 @@
 package sh.amux.features
 
+import androidx.compose.ui.focus.focusRequester
+
+import androidx.compose.ui.focus.FocusRequester
+
 import sh.amux.wire.ByteKey
 
 import androidx.compose.foundation.layout.width
@@ -240,6 +244,8 @@ data class ChatComposerState(
     val draft: String = "",
     /** How many of the composer's edits the model had taken when it wrote [draft]. */
     val draftEdits: Int = 0,
+    /** Bumped each time a reply quoting the chat lands in the draft: the field takes the keyboard, caret at the end. */
+    val replied: Int = 0,
     val host: String = "",
     val reach: Reach = Reach.Online(RouteKind.DIRECT),
     val connecting: Boolean = false,
@@ -831,6 +837,14 @@ private fun StandardComposerCard(
                 draftEdits = state.draftEdits,
                 onDraftChange = callbacks.onDraftChange,
             )
+            val focus = remember { FocusRequester() }
+            val seenReplies = remember { intArrayOf(state.replied) }
+            LaunchedEffect(state.replied) {
+                if (state.replied == seenReplies[0]) return@LaunchedEffect
+                seenReplies[0] = state.replied
+                field.state.edit { selection = TextRange(length) }
+                focus.requestFocus()
+            }
             BasicTextField(
                 state = field.state,
                 inputTransformation = field.typing,
@@ -845,6 +859,7 @@ private fun StandardComposerCard(
                     .fillMaxWidth()
                     .padding(vertical = Space.xxs)
                     .spillTarget(spill = Alignment.Bottom)
+                    .focusRequester(focus)
                     .semantics { contentDescription = placeholder }
                     .testTag(ChatComposerTags.INPUT_FIELD),
                 decorator = { innerTextField ->

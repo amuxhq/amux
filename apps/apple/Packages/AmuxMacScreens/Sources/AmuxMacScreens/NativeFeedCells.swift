@@ -61,6 +61,9 @@ enum MacFeedTypography {
 @MainActor
 class MacFeedCell: NSView {
     let cellKind: MacFeedCellKind
+    /// Quotes a selection in the cell's message into the composer; nil where
+    /// the composer takes no words or the cell is not a message.
+    var reply: ((String) -> Void)?
     /// Set by `configure` when content changed so `ChatFeedView.place()` can
     /// lay out subviews directly without bubbling `needsLayout` to the root
     /// SwiftUI `NSHostingView`.
@@ -118,6 +121,13 @@ class MacFeedCell: NSView {
 /// Lightweight TextKit 1 `NSTextView` sized directly via `NSLayoutManager.usedRect`
 /// with zero SwiftUI hosting and link clicking via `NSWorkspace`.
 @MainActor
+/// A menu item's action as a closure, held by the item it runs for.
+private final class MenuClosure: NSObject {
+    let action: () -> Void
+    init(_ action: @escaping () -> Void) { self.action = action }
+    @objc func run() { action() }
+}
+
 final class MacSelectableTextView: NSTextView {
     private let tkStorage: NSTextStorage
     private let tkLayout: NSLayoutManager
@@ -160,6 +170,25 @@ final class MacSelectableTextView: NSTextView {
     private var suppressingSelection = false
 
     var storage: NSTextStorage { tkStorage }
+
+    /// The text view's own menu, with Reply first while words are selected
+    /// in a message the composer can answer.
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let menu = super.menu(for: event)
+        let range = selectedRange()
+        var view: NSView? = superview
+        while let current = view, !(current is MacFeedCell) { view = current.superview }
+        guard let menu, range.length > 0, let reply = (view as? MacFeedCell)?.reply else { return menu }
+        let words = (string as NSString).substring(with: range)
+        let item = NSMenuItem(title: String(localized: "Reply"), action: #selector(MenuClosure.run), keyEquivalent: "")
+        let closure = MenuClosure { reply(words) }
+        item.target = closure
+        item.representedObject = closure
+        item.image = NSImage(systemSymbolName: "arrowshape.turn.up.left", accessibilityDescription: nil)
+        menu.insertItem(item, at: 0)
+        menu.insertItem(.separator(), at: 1)
+        return menu
+    }
 
     func setAttributedText(_ text: NSAttributedString, preservingSelection: Bool = false) {
         let saved = preservingSelection ? selectedRange() : NSRange(location: 0, length: 0)

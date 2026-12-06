@@ -372,6 +372,7 @@ internal fun ChatRoute(
             onDraftChange = { text, edit ->
                 model.type(text, edit?.let { DraftEdit(it.original, it.start, it.removedEnd, it.insertedEnd) })
             },
+            onReply = { words -> model.reply(words) },
             onSend = {
                 dictation?.cancel()
                 model.stopDictation()

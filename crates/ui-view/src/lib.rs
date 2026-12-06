@@ -54,7 +54,7 @@ pub use composer::{
     CONTEXT_NEAR_FULL_PERCENT, CommandMatch, ComposerView, ContextView, Lands, PASTE_CHARS,
     PASTE_LINES, QueuedRow, RefusedPrompt, SentPrompt, SignInView, Underway, Untaken,
     command_matches, composer, context, pastes_as_attachment, prompts_underway, queue_rows,
-    refused_prompts, sign_in, untaken, untaken_by, untaken_file,
+    quote_block, quoted, refused_prompts, sign_in, untaken, untaken_by, untaken_file,
 };
 pub use feed::{
     Feed, FeedCache, FeedChanges, FoldState, Splice, TurnToggle, earlier_work_id, feed,

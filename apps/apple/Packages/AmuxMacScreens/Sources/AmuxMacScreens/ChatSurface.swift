@@ -104,6 +104,12 @@ public protocol ChatSurface: AnyObject {
     var slashMatches: [CommandMatch] { get }
     func pick(_ match: CommandMatch)
     func send()
+    /// Whether the composer takes words, for a selection's Reply.
+    var takesReplies: Bool { get }
+    /// Bumped each time a reply quoting the chat lands in the draft.
+    var replied: Int { get }
+    /// Quotes `words` at the draft's end, the reply to be typed after them.
+    func reply(quoting words: String)
     func resume()
     /// Stops the turn under way.
     func interrupt()
@@ -156,6 +162,15 @@ public protocol ChatSurface: AnyObject {
     /// host apart from the page open on the chat; nil once the host holds
     /// none of it, when the text the agent read stands in.
     func reviewRound(_ sent: SentReviewRef) async -> ReviewPage?
+}
+
+/// A reply quoting the chat's own words: the Mac's chat quotes through the
+/// shared runtime, as the terminal and the phones do; a chat drawn from
+/// still values takes none.
+public extension ChatSurface {
+    var takesReplies: Bool { false }
+    var replied: Int { 0 }
+    func reply(quoting words: String) {}
 }
 
 public extension ChatSurface {

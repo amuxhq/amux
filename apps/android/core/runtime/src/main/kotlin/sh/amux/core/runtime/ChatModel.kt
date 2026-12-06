@@ -81,6 +81,8 @@ import sh.amux.words.EMPTY_GROUP_STATE
 interface ChatBridge : AskReducer {
     fun commandMatches(commands: List<CommandView>, draft: String): List<CommandMatch>
     fun pastesAsAttachment(text: String): Boolean
+    /** [draft] with [words] quoted at its end, as every client quotes a reply. */
+    fun quoteReply(draft: String, words: String): String = Bridge.quoteReply(draft, words)
     fun formProblems(fields: List<FormField>, values: List<FormValue>): List<FormProblem>?
     override fun init(spec: AskSpec, kept: AskDraft?, fallback: AskTransition?): AskTransition =
         NativeChatBridge.init(spec, kept, fallback)
@@ -283,6 +285,8 @@ data class ChatUiState(
     val following: Boolean = true,
     val toNewest: Int = 0,
     val draft: String = "",
+    /** Bumped each time a reply quoting the chat lands in the draft, for the composer to take the keyboard. */
+    val replied: Int = 0,
     val attachments: List<DraftAttachment> = emptyList(),
     val uploading: Int = 0,
     val sending: Boolean = false,
@@ -341,6 +345,14 @@ data class ChatUiState(
             !sending &&
             uploading == 0 &&
             frame.composer.mode == Composer.Resume
+
+    /**
+     * Whether the composer takes words: a provider subagent's chat, and one
+     * its program cannot reopen, have nowhere to type, so a selection in
+     * them offers no Reply.
+     */
+    val takesReplies: Boolean
+        get() = frame != null && frame.composer.mode !is Composer.Native && frame.composer.mode != Composer.Ended
 
     val landingInFeed: List<SentPrompt>
         get() = frame?.underway.orEmpty().filter { it.lands == Lands.FEED }
@@ -1179,6 +1191,15 @@ class ChatModel(
         setDraft(text, edit = null)
     }
 
+    private var replied = 0
+
+    /** Quotes [words] at the draft's end, the reply to be typed after them. */
+    fun reply(words: String) {
+        if (!_state.value.takesReplies || words.isBlank()) return
+        replied += 1
+        setDraft(bridge.quoteReply(draftText, words), edit = null)
+    }
+
     private fun setDraft(text: String, edit: EditSpan?) {
         if (draftText == text) return
         shiftAttachmentOffsets(draftText, text, edit)
@@ -1882,6 +1903,7 @@ class ChatModel(
             following = following,
             toNewest = toNewest,
             draft = draftText,
+            replied = replied,
             attachments = if (positionedAttachments.isEmpty()) emptyList() else positionedAttachments.map { it.attachment },
             uploading = uploading,
             sending = sending,

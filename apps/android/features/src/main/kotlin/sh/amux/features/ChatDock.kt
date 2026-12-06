@@ -112,6 +112,7 @@ internal fun ChatBottomDock(
                 composer = composerView,
                 draft = state.draft,
                 draftEdits = state.draftEdits,
+                replied = state.replied,
                 host = state.subject.host,
                 reach = state.subject.reach,
                 connecting = state.subject.connecting,

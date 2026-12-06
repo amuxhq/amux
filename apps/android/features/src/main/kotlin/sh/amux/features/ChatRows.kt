@@ -149,6 +149,8 @@ data class ChatRowCallbacks(
     val onOpenAttachment: (AttachmentView) -> Unit = {},
     val onOpenLink: (OpenableLink) -> Unit = {},
     val onCopyCode: (String) -> Unit = {},
+    /** Quotes selected words into the composer; null where it takes none. */
+    val onReply: ((String) -> Unit)? = null,
 )
 
 internal object RowGridMetrics {
@@ -365,27 +367,37 @@ private fun ChatRowKindView(
 
     when (val kind = row.kind) {
         is RowKind.Prompt -> {
-            PromptBubbleRow(
-                parts = kind.text,
-                steered = kind.steered,
-                imageBytes = imageBytes,
-                onOpenImage = callbacks.onOpenImage,
-                onOpenAttachment = callbacks.onOpenAttachment,
-                onOpenLink = callbacks.onOpenLink,
-                onCopyCode = callbacks.onCopyCode,
-            )
+            val actions = remember(kind.text, callbacks) {
+                MessageActions.of(kind.text, callbacks.onReply, callbacks.onCopyCode)
+            }
+            CompositionLocalProvider(LocalMessageActions provides actions) {
+                PromptBubbleRow(
+                    parts = kind.text,
+                    steered = kind.steered,
+                    imageBytes = imageBytes,
+                    onOpenImage = callbacks.onOpenImage,
+                    onOpenAttachment = callbacks.onOpenAttachment,
+                    onOpenLink = callbacks.onOpenLink,
+                    onCopyCode = callbacks.onCopyCode,
+                )
+            }
         }
         is RowKind.Prose -> {
-            ProseRowView(
-                parts = kind.text,
-                streaming = kind.streaming,
-                workingNote = kind.workingNote,
-                imageBytes = imageBytes,
-                onOpenImage = callbacks.onOpenImage,
-                onOpenAttachment = callbacks.onOpenAttachment,
-                onOpenLink = callbacks.onOpenLink,
-                onCopyCode = callbacks.onCopyCode,
-            )
+            val actions = remember(kind.text, callbacks) {
+                MessageActions.of(kind.text, callbacks.onReply, callbacks.onCopyCode)
+            }
+            CompositionLocalProvider(LocalMessageActions provides actions) {
+                ProseRowView(
+                    parts = kind.text,
+                    streaming = kind.streaming,
+                    workingNote = kind.workingNote,
+                    imageBytes = imageBytes,
+                    onOpenImage = callbacks.onOpenImage,
+                    onOpenAttachment = callbacks.onOpenAttachment,
+                    onOpenLink = callbacks.onOpenLink,
+                    onCopyCode = callbacks.onCopyCode,
+                )
+            }
         }
         is RowKind.Thinking -> {
             GridRow(

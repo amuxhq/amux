@@ -388,7 +388,36 @@ class IOSFeedCell: UICollectionViewCell {
 /// Lightweight TextKit 1 `UITextView` sized directly via `NSLayoutManager.usedRect`
 /// with incremental `NSTextStorage` updates for streaming prose.
 @MainActor
-final class IOSSelectableTextView: UITextView {
+/// What a selection in a message offers past the system's own actions:
+/// Reply, which quotes the selection into the composer, where the composer
+/// takes words; and Copy Message, the whole message as it was written.
+@MainActor
+struct IOSMessageActions {
+    let reply: ((String) -> Void)?
+    let copyMessage: () -> Void
+}
+
+extension IOSMessageActions {
+    /// What a selection in a message of these parts offers in `model`'s
+    /// chat. A weak hold: a menu kept past the chat does nothing.
+    static func message(_ parts: [ProsePart], model: ChatModel) -> IOSMessageActions {
+        let source = parts.compactMap { part -> String? in
+            if case .text(let markdown) = part { return markdown.source }
+            return nil
+        }.joined(separator: "\n\n")
+        return IOSMessageActions(
+            reply: model.takesReplies ? { [weak model] words in model?.reply(quoting: words) } : nil,
+            copyMessage: { UIPasteboard.general.string = source })
+    }
+}
+
+/// A cell drawing one message, which says what a selection in it offers.
+@MainActor
+protocol IOSMessageActionsProviding: AnyObject {
+    var messageActions: IOSMessageActions? { get }
+}
+
+final class IOSSelectableTextView: UITextView, UITextViewDelegate {
     private let tkStorage: NSTextStorage
     private let tkLayout: NSLayoutManager
     private let tkContainer: NSTextContainer
@@ -413,6 +442,7 @@ final class IOSSelectableTextView: UITextView {
         contentInset = .zero
         dataDetectorTypes = []
         adjustsFontForContentSizeCategory = false
+        delegate = self
     }
 
     @available(*, unavailable)
@@ -424,9 +454,42 @@ final class IOSSelectableTextView: UITextView {
         if let linkColor {
             linkTextAttributes = [.foregroundColor: linkColor]
         }
-        tkStorage.beginEditing()
-        tkStorage.setAttributedString(text)
-        tkStorage.endEditing()
+        keepingSelection {
+            tkStorage.beginEditing()
+            tkStorage.setAttributedString(text)
+            tkStorage.endEditing()
+        }
+    }
+
+    /// Runs `edit` on the text and puts back a selection the reader holds,
+    /// where it still fits: a message streaming in under a selection grows
+    /// at its end, and the selection and its menu stay where they were.
+    func keepingSelection(_ edit: () -> Void) {
+        let held = selectedRange
+        edit()
+        guard held.length > 0, NSMaxRange(held) <= tkStorage.length, selectedRange != held else { return }
+        selectedRange = held
+    }
+
+    /// The system's menu for a selection, with Reply and Copy Message first
+    /// where the message's cell offers them.
+    func textView(
+        _ textView: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]
+    ) -> UIMenu? {
+        var view: UIView? = superview
+        while let current = view, !(current is IOSMessageActionsProviding) { view = current.superview }
+        guard let actions = (view as? IOSMessageActionsProviding)?.messageActions else { return nil }
+        let words = (tkStorage.string as NSString).substring(with: range)
+        var own: [UIMenuElement] = []
+        if let reply = actions.reply {
+            own.append(UIAction(
+                title: String(localized: "Reply"), image: UIImage(systemName: "arrowshape.turn.up.left")
+            ) { _ in reply(words) })
+        }
+        own.append(UIAction(
+            title: String(localized: "Copy Message"), image: UIImage(systemName: "doc.on.doc")
+        ) { _ in actions.copyMessage() })
+        return UIMenu(children: [UIMenu(options: .displayInline, children: own)] + suggestedActions)
     }
 
     func measureHeight(forWidth width: CGFloat) -> CGFloat {
@@ -524,12 +587,14 @@ private final class IOSRichTextSegmentView: UIView {
             return
         }
         guard newBlocks != blocks else { return }
-        blockLengths = NativeText.updateRichText(
-            storage: textView.storage,
-            oldBlocks: blocks,
-            oldLengths: blockLengths,
-            newBlocks: newBlocks,
-            theme: proseTheme)
+        textView.keepingSelection {
+            blockLengths = NativeText.updateRichText(
+                storage: textView.storage,
+                oldBlocks: blocks,
+                oldLengths: blockLengths,
+                newBlocks: newBlocks,
+                theme: proseTheme)
+        }
         blocks = newBlocks
         lastMeasuredWidth = -1
     }
@@ -1267,7 +1332,9 @@ private final class IOSImageCardView: UIView {
 // MARK: - 1. IOSProseCell
 
 @MainActor
-final class IOSProseCell: IOSFeedCell {
+final class IOSProseCell: IOSFeedCell, IOSMessageActionsProviding {
+    private(set) var messageActions: IOSMessageActions?
+
     private enum PartView {
         case text(IOSProseBlockListView)
         case chip(IOSAttachmentChipView)
@@ -1319,6 +1386,7 @@ final class IOSProseCell: IOSFeedCell {
 
     func configure(row: Row, model: ChatModel, attachmentRevision: Int, environment: CellEnvironment, theme: IOSFeedTheme) {
         guard case .prose(let parts, let streaming, let workingNote) = row.kind else { return }
+        messageActions = .message(parts, model: model)
         let themeKey = ObjectIdentifier(theme)
         if lastRowId == row.id && lastParts == parts && lastStreaming == streaming
             && lastWorkingNote == workingNote && lastClosing == row.closing
@@ -1710,8 +1778,9 @@ final class IOSFoldLineCell: IOSFeedCell {
 // MARK: - 3. IOSPromptCell (Prompt & Landing)
 
 @MainActor
-final class IOSPromptCell: IOSFeedCell {
+final class IOSPromptCell: IOSFeedCell, IOSMessageActionsProviding {
     override var cellKind: IOSFeedCellKind { .prompt }
+    private(set) var messageActions: IOSMessageActions?
     private let bubble = UIView()
     private var partViews: [UIView] = []
     private var proseBlocks: [IOSProseBlockListView] = []
@@ -1758,6 +1827,7 @@ final class IOSPromptCell: IOSFeedCell {
         model: ChatModel, environment: CellEnvironment, theme: IOSFeedTheme
     ) {
         currentTheme = theme
+        messageActions = .message(segments, model: model)
         clearParts()
 
         bubble.backgroundColor = theme.sunkenColor

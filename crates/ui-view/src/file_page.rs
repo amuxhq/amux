@@ -171,7 +171,10 @@ mod tests {
                 "/etc/a.conf"
             ]
         );
-        assert_eq!(opens("/README.md", "[wire](docs/WIRE.md)"), ["/docs/WIRE.md"]);
+        assert_eq!(
+            opens("/README.md", "[wire](docs/WIRE.md)"),
+            ["/docs/WIRE.md"]
+        );
         assert_eq!(opens("C:\\app\\README.md", "[a](a.md)"), ["C:\\app\\a.md"]);
     }
 

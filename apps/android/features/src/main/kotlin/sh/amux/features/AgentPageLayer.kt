@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.systemGestureExclusion
@@ -41,6 +42,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Motion
+import sh.amux.design.ThumbTarget
 
 /**
  * How far the agent's page has come in over the chat from the right, as a
@@ -150,10 +152,11 @@ fun PageGrip(running: Boolean, reveal: PageReveal, widthPx: Float, modifier: Mod
                 onClick { reveal.open(); true }
             }
             .testTag(ChatScreenTags.GRIP),
-        contentAlignment = Alignment.Center,
+        contentAlignment = Alignment.CenterEnd,
     ) {
         Box(
             modifier = Modifier
+                .padding(end = GripInset)
                 .size(GripWidth, height)
                 .background(
                     if (running) colors.accent.copy(alpha = 0.75f) else colors.inkFaint.copy(alpha = 0.6f),
@@ -165,5 +168,9 @@ fun PageGrip(running: Boolean, reveal: PageReveal, widthPx: Float, modifier: Mod
 
 private val GripWidth = 4.dp
 private val GripHeight = 36.dp
-private val GripTargetWidth = 22.dp
+// The target is a thumb's width from the screen's edge, as every control's
+// is; the pill is drawn at its outer end, in the chat's margin, so it never
+// sits over words.
+private val GripTargetWidth = ThumbTarget.MinSize
 private val GripTargetHeight = 72.dp
+private val GripInset = 9.dp

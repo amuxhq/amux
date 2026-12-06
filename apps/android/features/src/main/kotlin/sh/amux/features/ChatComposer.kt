@@ -896,11 +896,13 @@ private fun StandardComposerCard(
 
             // Laid out by what is drawn: every control the same height, one
             // gap between their edges, each one's target reaching out past
-            // its shape to 48 dp.
+            // its shape to 48 dp. The gap is what two targets need side by
+            // side without overlapping, so a press between two discs is
+            // never shared.
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Space.s),
+                horizontalArrangement = Arrangement.spacedBy(ComposerGap),
             ) {
                 Box {
                     val attachLabel = stringResource(R.string.chat_composer_attach)
@@ -1158,6 +1160,9 @@ internal const val LARGE_TEXT_SCALE = 1.3f
 
 /** The composer's round attach, send and stop controls, as iOS draws them. */
 private val ComposerDisc = 34.dp
+
+/** The one gap between the footer's drawn controls: a 48 dp target's spill on each side. */
+private val ComposerGap = ThumbTarget.MinSize - ComposerDisc
 
 @Composable
 private fun ComposerPrimaryControl(

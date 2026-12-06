@@ -21,7 +21,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, LinkType, Options, Parser, Tag, TagEnd};
 use serde::{Deserialize, Serialize};
 
-use crate::FileLink;
+use crate::{FileLink, file_path};
 
 /// Text as written, and the blocks it reads as.
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -203,6 +203,18 @@ impl Markdown {
         }
     }
 
+    /// The text of the file at `path` on an agent's host. A link in it is
+    /// from the file's own folder, as it is wherever the file is read; a
+    /// path named in inline code is from the agent's, as one in a reply is.
+    /// Not kept, as a reply's parse is: the page holds it while it is open.
+    pub(crate) fn of_file(source: &str, path: &str) -> Markdown {
+        let folder = path.rfind(['/', '\\']).map_or("", |at| &path[..=at]);
+        Markdown {
+            source: source.to_owned(),
+            blocks: Arc::new(parse(&normalized(source), Some(folder))),
+        }
+    }
+
     /// The text of every block, without its markup, one block to a line.
     pub fn plain_text(&self) -> String {
         let mut out = Vec::new();
@@ -225,7 +237,7 @@ pub fn inline_runs(source: &str) -> Vec<InlineRun> {
         .map(escape_block_start)
         .collect();
     let mut runs = Vec::new();
-    for block in parse(&escaped.join("\n")) {
+    for block in parse(&escaped.join("\n"), None) {
         if let ProseBlock::Paragraph { text } = block {
             if !runs.is_empty() {
                 runs.push(InlineRun::plain("\n"));
@@ -359,7 +371,7 @@ fn kept(source: &str, streaming: bool) -> Arc<Vec<ProseBlock>> {
     } else {
         &text
     };
-    let blocks = Arc::new(parse(text));
+    let blocks = Arc::new(parse(text, None));
     let mut kept = KEPT.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if streaming {
         if kept.streaming.len() >= KEPT_STREAMING {
@@ -489,10 +501,15 @@ fn options() -> Options {
     Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS | Options::ENABLE_STRIKETHROUGH
 }
 
-fn parse(source: &str) -> Vec<ProseBlock> {
+/// `source`'s blocks. A link to a relative path is from `folder`, when there
+/// is one.
+fn parse(source: &str, folder: Option<&str>) -> Vec<ProseBlock> {
     let linked = with_bare_urls_linked(source);
     let source = linked.as_deref().unwrap_or(source);
-    let mut builder = Builder::default();
+    let mut builder = Builder {
+        folder: folder.map(str::to_owned),
+        ..Builder::default()
+    };
     let mut fences = Fences::new(source);
     for (event, range) in Parser::new_ext(source, options()).into_offset_iter() {
         if let Some(unclosed) = fences.see(&event, range) {
@@ -661,6 +678,8 @@ struct Table {
 
 #[derive(Default)]
 struct Builder {
+    /// What a link to a relative path is from.
+    folder: Option<String>,
     out: Vec<ProseBlock>,
     open: Vec<Open>,
     /// Inline text gathered for the paragraph, heading or cell under way.
@@ -700,8 +719,11 @@ impl Builder {
     }
 
     fn run(&mut self, text: &str, code: bool, link: Option<String>) {
-        let file = link.as_deref().and_then(FileLink::target);
+        let mut file = link.as_deref().and_then(FileLink::target);
         let link = link.filter(|_| file.is_none());
+        if let (Some(file), Some(folder)) = (&mut file, &self.folder) {
+            file.path = file_path(folder, &file.path);
+        }
         self.styled(text, code, link, file);
     }
 

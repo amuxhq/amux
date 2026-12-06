@@ -61,14 +61,6 @@ impl LinkTo {
         file.or_else(|| run.link.clone().map(LinkTo::Url))
     }
 
-    /// The link as the file at `path` on an agent's host means it.
-    pub(crate) fn beside(&self, path: &str) -> LinkTo {
-        match self {
-            LinkTo::File(link) => LinkTo::File(ui_view::link_in_file(path, link)),
-            LinkTo::Url(_) => self.clone(),
-        }
-    }
-
     /// The underline that says what a click opens: the browser, or the file
     /// beside the chat.
     fn mark(&self) -> Modifier {

@@ -175,11 +175,11 @@ class FileScreenTest {
     }
 
     @Test
-    fun aFileLinkedFromProseIsReadFromThatFilesFolder() {
+    fun aFileLinkedFromProseOpens() {
         val prose = FileBody.Prose(
             Markdown(
                 source = "[wire](WIRE.md#L4)",
-                blocks = listOf(ProseBlock.Paragraph(listOf(words("wire", FileLink(path = "WIRE.md", line = 4u))))),
+                blocks = listOf(ProseBlock.Paragraph(listOf(words("wire", FileLink(path = "/app/docs/WIRE.md", line = 4u))))),
             ),
         )
         show(FileScreenState(link = link, page = page(prose, path = "/app/docs/README.md")))

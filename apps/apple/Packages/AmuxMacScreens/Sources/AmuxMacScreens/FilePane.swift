@@ -86,7 +86,7 @@ public struct FilePane: View {
                 highlighting: highlighting)
         } else if let prose = file.prose {
             ScrollView {
-                FileProse(markdown: prose, highlighting: highlighting) { open(file.link($0)) }
+                FileProse(markdown: prose, highlighting: highlighting, open: open)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 14)
             }

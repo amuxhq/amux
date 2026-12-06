@@ -54,7 +54,7 @@ pub fn file_page(link: &FileLink, read: wire::ReadFileResponse) -> FilePage {
         None => match text(read.bytes, cut) {
             None => FileBody::Other,
             Some(text) if is_prose(&name) => FileBody::Prose {
-                markdown: Markdown::parse(&text, false),
+                markdown: Markdown::of_file(&text, &read.path),
             },
             Some(text) => FileBody::Text { text },
         },
@@ -144,6 +144,35 @@ mod tests {
         assert_eq!(body("/a.png", png, 99), FileBody::Other, "a cut picture");
         assert_eq!(body("/a.zip", b"PK\x03\x04\0", 5), FileBody::Other);
         assert_eq!(body("/a.txt", b"caf\xe9!", 5), FileBody::Other);
+    }
+
+    #[test]
+    fn a_link_is_from_the_files_folder_and_a_path_in_code_from_the_agents() {
+        let opens = |path: &str, text: &str| -> Vec<String> {
+            let FileBody::Prose { markdown } = body(path, text.as_bytes(), text.len()) else {
+                panic!("{path} is prose");
+            };
+            let [crate::ProseBlock::Paragraph { text }] = &markdown.blocks[..] else {
+                panic!("one paragraph: {:?}", markdown.blocks);
+            };
+            text.iter()
+                .filter_map(|run| run.file.as_ref().map(|file| file.path.clone()))
+                .collect()
+        };
+        assert_eq!(
+            opens(
+                "/app/docs/README.md",
+                "[wire](WIRE.md), [`up`](../a.rs), `src/main.rs` and [etc](/etc/a.conf)"
+            ),
+            [
+                "/app/docs/WIRE.md",
+                "/app/docs/../a.rs",
+                "src/main.rs",
+                "/etc/a.conf"
+            ]
+        );
+        assert_eq!(opens("/README.md", "[wire](docs/WIRE.md)"), ["/docs/WIRE.md"]);
+        assert_eq!(opens("C:\\app\\README.md", "[a](a.md)"), ["C:\\app\\a.md"]);
     }
 
     #[test]

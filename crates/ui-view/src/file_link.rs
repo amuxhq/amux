@@ -87,17 +87,6 @@ pub fn file_path(folder: &str, path: &str) -> String {
     format!("{folder}{separator}{rest}")
 }
 
-/// `link` as the file at `path` means it: a relative path in a file is from
-/// the file's own folder, not the agent's.
-#[uniffi::export]
-pub fn link_in_file(path: &str, link: &FileLink) -> FileLink {
-    let folder = path.rfind(['/', '\\']).map_or("", |at| &path[..=at]);
-    FileLink {
-        path: file_path(folder, &link.path),
-        ..link.clone()
-    }
-}
-
 type Lines = (Option<u32>, Option<u32>);
 
 /// `text` with its `%20`s as the characters they stand for; as it is when
@@ -354,19 +343,6 @@ mod tests {
             "file://server/a.txt",
         ] {
             assert_eq!(FileLink::target(target), None, "{target}");
-        }
-    }
-
-    #[test]
-    fn a_relative_link_in_a_file_is_from_the_files_folder() {
-        for (file, link, whole) in [
-            ("/app/docs/README.md", "WIRE.md", "/app/docs/WIRE.md"),
-            ("/README.md", "docs/WIRE.md", "/docs/WIRE.md"),
-            ("/app/README.md", "/etc/a.conf", "/etc/a.conf"),
-            ("C:\\app\\README.md", "a.md", "C:\\app\\a.md"),
-        ] {
-            let link = link_in_file(file, &FileLink::whole(link));
-            assert_eq!(link.path, whole, "{file}");
         }
     }
 

@@ -939,9 +939,10 @@ impl ChatView {
         })
     }
 
-    /// `<leader> f`: a file named in the focused row, or with none focused,
-    /// on screen; again, the next one. A file open without the keys takes
-    /// them first.
+    /// `<leader> f`: the first file named in the focused row, then the next.
+    /// With no row focused, the last one named on screen, where the newest
+    /// message is, then the one above it. A file open without the keys
+    /// takes them first.
     pub fn next_file(&mut self) -> Vec<ChatEffect> {
         if let Some(open) = self.file.as_mut().filter(|open| !open.keys) {
             open.keys = true;
@@ -955,11 +956,20 @@ impl ChatView {
             Some(block) => &block.hits,
             None => &self.laid.hits,
         };
+        let mut named: Vec<&ui_view::FileLink> = hits
+            .iter()
+            .flatten()
+            .filter_map(|(_, hit)| match hit {
+                FeedHit::File(file) => Some(file),
+                _ => None,
+            })
+            .collect();
+        if focused.is_none() {
+            named.reverse();
+        }
         let mut files: Vec<&ui_view::FileLink> = Vec::new();
-        for (_, hit) in hits.iter().flatten() {
-            if let FeedHit::File(file) = hit
-                && !files.contains(&file)
-            {
+        for file in named {
+            if !files.contains(&file) {
                 files.push(file);
             }
         }

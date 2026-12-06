@@ -130,7 +130,7 @@ fn on_a_narrow_terminal_the_file_covers_the_feed() {
 
 #[test]
 fn the_leaders_f_goes_through_the_files_on_screen() {
-    let state = says("Both `src/a.rs` and [the docs](docs/b.md), and `src/a.rs` again.");
+    let state = says("Both `src/a.rs` and [the docs](docs/b.md), and `src/c.rs`.");
     let mut view = ChatView::new(b"agent".to_vec(), 0);
     shown(&mut view, &state, WIDE);
     let paths: Vec<String> = (0..3)
@@ -140,7 +140,11 @@ fn the_leaders_f_goes_through_the_files_on_screen() {
             path
         })
         .collect();
-    assert_eq!(paths, ["src/a.rs", "docs/b.md", "src/a.rs"]);
+    assert_eq!(
+        paths,
+        ["src/c.rs", "docs/b.md", "src/a.rs"],
+        "the newest first"
+    );
 
     let state = says("No file here.");
     let mut view = ChatView::new(b"agent".to_vec(), 0);

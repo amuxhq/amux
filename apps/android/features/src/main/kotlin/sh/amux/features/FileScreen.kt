@@ -65,7 +65,6 @@ import sh.amux.uiview.FilePage
 import sh.amux.uiview.HighlightedCode
 import sh.amux.uiview.Markdown
 import sh.amux.uiview.RowState
-import sh.amux.uiview.linkInFile
 import sh.amux.words.ChatWords
 import sh.amux.words.OpenableLink
 
@@ -373,7 +372,6 @@ private fun FileBodyView(
         is FileBody.Text, is FileBody.Prose -> when {
             text.isEmpty() -> FileSaid(words = stringResource(R.string.file_empty), modifier = modifier)
             body is FileBody.Prose && !source -> FileProse(
-                path = page.path,
                 markdown = body.markdown,
                 listState = pageState,
                 onAction = onAction,
@@ -401,16 +399,13 @@ private fun bodyPadding(horizontal: Dp, top: Dp): PaddingValues = PaddingValues(
 
 @Composable
 private fun FileProse(
-    path: String,
     markdown: Markdown,
     listState: LazyListState,
     onAction: (FileAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val currentAction by rememberUpdatedState(onAction)
-    val openFile: (FileLink) -> Unit = remember(path) {
-        { link -> currentAction(FileAction.OpenFile(linkInFile(path = path, link = link))) }
-    }
+    val openFile: (FileLink) -> Unit = remember { { link -> currentAction(FileAction.OpenFile(link)) } }
     val openLink: (OpenableLink) -> Unit = remember { { link -> currentAction(FileAction.OpenLink(link)) } }
     CompositionLocalProvider(LocalOpenFile provides openFile) {
         LazyColumn(

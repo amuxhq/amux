@@ -63,7 +63,7 @@ pub use feed::{
     Feed, FeedCache, FeedChanges, FoldState, Splice, TurnToggle, earlier_work_id, feed,
     feed_changes, feed_with, settle_fold, toggle_turn, turn_line_id,
 };
-pub use file_link::{FileLink, file_path, link_in_file};
+pub use file_link::{FileLink, file_path};
 pub use file_page::{FileBody, FilePage, file_page};
 pub use fleet::{
     ActivityLine, ExitCause, FamilyHeader, FleetCard, FleetFilter, FleetOnly, FleetRow,

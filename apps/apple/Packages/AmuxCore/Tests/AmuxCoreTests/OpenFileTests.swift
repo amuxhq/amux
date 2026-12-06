@@ -58,13 +58,6 @@ final class OpenFileTests: XCTestCase {
         XCTAssertEqual(file.lines, "x")
     }
 
-    func testALinkInAFileIsFromThatFilesFolder() async {
-        let body = prose
-        let file = OpenFile(FileLink(path: "docs/a.md")) { _ in .page(self.page(body)) }
-        await file.read()
-        XCTAssertEqual(file.link(FileLink(path: "b.md", line: 2)), FileLink(path: "/work/docs/b.md", line: 2))
-    }
-
     func testLinesAreCountedAsAnEditorCountsThem() {
         let lines = NumberedLines()
         lines.count("a\r\n\nçé\nlast\n", named: 2, to: 9)

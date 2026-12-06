@@ -165,7 +165,8 @@ underline: click it to read the file beside the chat, on the line the agent
 named. It works for an agent on another of your devices too. Press `r` to read
 the file again after the agent changes it, `m` to switch a markdown file
 between the page and its source, and Esc to close it. Without a mouse, press
-the leader then `f` to open a file named on screen, and again for the next one.
+the leader then `f` to open the last file named on screen, and again for the one
+above it.
 
 Attachments in the chat are underlined: click one to open it, or focus its
 message with the leader and `j` or `k` and press the leader then `o`. Pictures,

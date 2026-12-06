@@ -273,7 +273,7 @@ impl FilePane {
                     body.links.extend(
                         line.links
                             .iter()
-                            .map(|(from, to, link)| (at, (*from, *to), link.beside(&page.path))),
+                            .map(|(from, to, link)| (at, (*from, *to), link.clone())),
                     );
                 }
                 (body, !crate::code::drew_unsettled())

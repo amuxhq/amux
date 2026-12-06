@@ -111,7 +111,7 @@ public struct FileScreen: View {
                 .ignoresSafeArea(edges: .bottom)
         } else if let prose = file.prose {
             ScrollView {
-                FileProse(markdown: prose, theme: theme, highlighting: highlighting) { open(file.link($0)) }
+                FileProse(markdown: prose, theme: theme, highlighting: highlighting, open: open)
                     .padding(.horizontal, design.metrics.gutter)
                     .padding(.vertical, Space.m)
             }

@@ -119,7 +119,4 @@ public final class OpenFile {
         default: nil
         }
     }
-
-    /// The file a link in this file's prose names: from this file's folder.
-    public func link(_ link: FileLink) -> FileLink { linkInFile(path: path, link: link) }
 }

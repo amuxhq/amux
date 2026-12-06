@@ -4724,8 +4724,11 @@ pub struct Agent {
     /// Unique on its host: what agents and commands address it by.
     #[prost(string, tag = "5")]
     pub name: ::prost::alloc::string::String,
+    /// The folder the agent was started in, a canonical path on its host, and
+    /// what the relative paths it writes are from. Fixed for the agent's life:
+    /// where its shell has moved to since is not tracked.
     #[prost(string, tag = "6")]
-    pub cwd: ::prost::alloc::string::String,
+    pub folder: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "7")]
     pub parent: ::core::option::Option<AgentRef>,
     #[prost(int64, tag = "8")]
@@ -7360,11 +7363,11 @@ pub struct CreateAgentRequest {
     pub name: ::core::option::Option<::prost::alloc::string::String>,
     /// A folder on this host, as the person typed it: the host reads `~` and a
     /// path not from the root as starting at its own home, and keeps the
-    /// folder's canonical path as the agent's cwd. Left empty by one of this
+    /// folder's canonical path as the agent's. Left empty by one of this
     /// host's agents, its child starts where it works itself; an agent of
     /// another host names one.
     #[prost(string, tag = "3")]
-    pub cwd: ::prost::alloc::string::String,
+    pub folder: ::prost::alloc::string::String,
     /// The agent program, by the provider id this host lists it under
     /// (ProviderOnHost.provider). Refused with FAILED_PRECONDITION for one
     /// the host does not list.
@@ -7392,11 +7395,11 @@ pub struct CreateAgentRequest {
     /// the provider once it takes input.
     #[prost(message, optional, tag = "7")]
     pub initial_prompt: ::core::option::Option<PromptSubmission>,
-    /// Start the agent in a new workspace of cwd's repository: a wt tree when
+    /// Start the agent in a new workspace of folder's repository: a wt tree when
     /// wt is configured for it, else a git worktree. Either is on a new branch
-    /// named after the agent, made from whatever cwd has checked out. The
-    /// host chooses where the workspace lives; the agent's cwd is the
-    /// workspace. Fails the call, making no agent, when cwd is not in a
+    /// named after the agent, made from whatever folder has checked out. The
+    /// host chooses where the workspace lives; the agent's folder is
+    /// the workspace. Fails the call, making no agent, when folder is not in a
     /// repository. The name is valid as a branch, so it is the branch as
     /// given, unless the host runs the workspaces experiment, which gives a
     /// name whose branch or folder is taken the next free suffix, answers as
@@ -16064,10 +16067,9 @@ pub struct AgentSpec {
     pub agent_id: ::prost::alloc::vec::Vec<u8>,
     #[prost(enumeration = "Kind", tag = "2")]
     pub kind: i32,
-    /// The project directory the provider child is launched in, frozen at
-    /// spawn.
+    /// The folder the provider child is launched in, the inventory row's.
     #[prost(string, tag = "3")]
-    pub cwd: ::prost::alloc::string::String,
+    pub folder: ::prost::alloc::string::String,
     /// The agent's name when this incarnation was spawned; a rename while it
     /// runs reaches the row, and the agent hears it on ctl.sock.
     #[prost(string, tag = "4")]
@@ -16158,7 +16160,7 @@ pub struct ForkFrom {
     /// The folder the parent's conversation runs in, where its provider keeps
     /// it.
     #[prost(string, tag = "2")]
-    pub cwd: ::prost::alloc::string::String,
+    pub folder: ::prost::alloc::string::String,
 }
 impl ::prost::Name for ForkFrom {
     const NAME: &'static str = "ForkFrom";

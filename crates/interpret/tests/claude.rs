@@ -647,7 +647,7 @@ fn only_a_blocked_path_beyond_the_agents_folder_is_outside_the_allowed_directori
     let spec = wire::AgentSpec {
         agent_id: b"agent".to_vec(),
         incarnation: 1,
-        cwd: "/net/desk/work".to_owned(),
+        folder: "/net/desk/work".to_owned(),
         ..Default::default()
     };
     let (mut state, _) = Claude::initial(&spec);

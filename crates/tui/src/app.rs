@@ -2614,7 +2614,7 @@ fn sibling_setup(
             .find(|mode| mode.current && !mode.unlisted)
             .map(|mode| mode.value.clone()),
         offered: None,
-        folder: agent.map(|agent| agent.cwd.clone()).unwrap_or_default(),
+        folder: agent.map(|agent| agent.folder.clone()).unwrap_or_default(),
         host: agent.map(|agent| agent.host_id.clone()).unwrap_or_default(),
         local_host: local_host.to_vec(),
         worktree: false,

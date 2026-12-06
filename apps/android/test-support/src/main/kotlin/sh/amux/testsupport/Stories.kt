@@ -1576,7 +1576,7 @@ object Stories {
             subject = ChatSubject(
                 name = first.name,
                 host = first.host,
-                directory = first.cwd,
+                directory = first.folder,
                 reach = first.hostReach,
                 filing = first.filing,
                 key = first.agent,

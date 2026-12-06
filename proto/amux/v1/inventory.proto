@@ -224,7 +224,10 @@ message Agent {
   // Every agent has one: the one it was given, else one the daemon chose.
   // Unique on its host: what agents and commands address it by.
   string name = 5;
-  string cwd = 6;
+  // The folder the agent was started in, a canonical path on its host, and
+  // what the relative paths it writes are from. Fixed for the agent's life:
+  // where its shell has moved to since is not tracked.
+  string folder = 6;
   optional AgentRef parent = 7;
   int64 created_at_ms = 8;
   Lifecycle lifecycle = 9;

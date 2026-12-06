@@ -35,7 +35,7 @@ impl Daemon {
             let Ok(Some(row)) = self.store.agent(&self.own_key(other)) else {
                 continue;
             };
-            if one_checkout(Path::new(&ended.cwd), Path::new(&row.cwd)) {
+            if one_checkout(Path::new(&ended.folder), Path::new(&row.folder)) {
                 read_git(other, out);
             }
         }

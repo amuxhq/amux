@@ -993,7 +993,7 @@ async fn a_new_agent_starts_from_the_hosts_catalogue_in_a_worktree_of_its_own() 
         .create_agent(&NewAgent {
             host_id: desk.into(),
             provider: "claude".into(),
-            cwd: folder.display().to_string(),
+            folder: folder.display().to_string(),
             name: "fresh".into(),
             model: None,
             effort: None,
@@ -1016,7 +1016,7 @@ async fn a_new_agent_starts_from_the_hosts_catalogue_in_a_worktree_of_its_own() 
     .expect("the new agent reaches the fleet");
     assert_eq!(card.name, "fresh");
     assert_ne!(
-        std::path::Path::new(&card.cwd),
+        std::path::Path::new(&card.folder),
         folder,
         "it works in a worktree of its own"
     );
@@ -1081,7 +1081,7 @@ async fn an_agent_the_host_offers_by_id_starts_and_is_named_as_the_host_names_it
         .create_agent(&NewAgent {
             host_id: desk.clone().into(),
             provider: net_harness::FAKE_ACP_AGENT.into(),
-            cwd: net.host("desk").unwrap().work.display().to_string(),
+            folder: net.host("desk").unwrap().work.display().to_string(),
             name: "helper".into(),
             model: None,
             effort: None,
@@ -1169,7 +1169,7 @@ async fn an_agent_the_host_offers_by_id_starts_and_is_named_as_the_host_names_it
         .create_agent(&NewAgent {
             host_id: desk.into(),
             provider: "nobody".into(),
-            cwd: "/".into(),
+            folder: "/".into(),
             name: String::new(),
             model: None,
             effort: None,

@@ -867,7 +867,7 @@ pub(crate) fn tally_step(state: &SessionState, held: &Held) -> Option<StepTally>
             if let Some(verb) = explore_verb(tool.class) {
                 return Some(explore_tally(
                     verb,
-                    || within(&state.agent().cwd, named),
+                    || within(&state.agent().folder, named),
                     denied,
                 ));
             }
@@ -884,7 +884,7 @@ pub(crate) fn tally_step(state: &SessionState, held: &Held) -> Option<StepTally>
                     if denied {
                         StepTally::Denied
                     } else {
-                        StepTally::Edits(vec![within(&state.agent().cwd, named)])
+                        StepTally::Edits(vec![within(&state.agent().folder, named)])
                     }
                 }
                 Some(claude_tool_input::Of::Subagent(_)) => {
@@ -932,12 +932,12 @@ pub(crate) fn tally_step(state: &SessionState, held: &Held) -> Option<StepTally>
                 (Some(Of::FileChange(change)), _) => Some(if denied {
                     StepTally::Denied
                 } else {
-                    let cwd = &state.agent().cwd;
+                    let folder = &state.agent().folder;
                     StepTally::Edits(
                         change
                             .changes
                             .iter()
-                            .map(|c| within(cwd, &c.path))
+                            .map(|c| within(folder, &c.path))
                             .collect(),
                     )
                 }),
@@ -1533,7 +1533,7 @@ fn claude_tool(
     let failed = view == CallPhase::Failed;
     let (named, of) = read_input(tool);
     // Paths in the agent's folder are named from it.
-    let subject = within(&state.agent().cwd, named);
+    let subject = within(&state.agent().folder, named);
     let duration_ms = duration(claude_started(held, tool), tool.ended_at_ms);
     let kind = if !tool.server.is_empty() {
         // Any other tool's input is Claude's own JSON, which amux's calls
@@ -1824,7 +1824,7 @@ fn codex_work(
                     files: change
                         .changes
                         .iter()
-                        .map(|change| codex_file(&state.agent().cwd, change, landed))
+                        .map(|change| codex_file(&state.agent().folder, change, landed))
                         .collect(),
                     state: view,
                 }
@@ -1910,10 +1910,10 @@ fn web_step(search: &wire::WebSearch) -> (ExploreVerb, String) {
 }
 
 /// A Codex file change as a row's file, named from the agent's folder
-/// `cwd`. One that did not `land` (failed, denied or cancelled) made no
+/// `folder`. One that did not `land` (failed, denied or cancelled) made no
 /// file, so a file it would have added reads as a write that never
 /// happened.
-pub(crate) fn codex_file(cwd: &str, change: &wire::FileChange, landed: bool) -> FileRow {
+pub(crate) fn codex_file(folder: &str, change: &wire::FileChange, landed: bool) -> FileRow {
     let (added, removed) = counts(&change_hunks(change));
     let change_view =
         match FileChangeKind::try_from(change.kind).unwrap_or(FileChangeKind::Unspecified) {
@@ -1921,12 +1921,12 @@ pub(crate) fn codex_file(cwd: &str, change: &wire::FileChange, landed: bool) -> 
             FileChangeKind::Add => FileChangeView::Writing { lines: added },
             FileChangeKind::Delete => FileChangeView::Deleted,
             _ if !change.move_to.is_empty() => FileChangeView::Moved {
-                to: within(cwd, &change.move_to),
+                to: within(folder, &change.move_to),
             },
             _ => FileChangeView::Edited,
         };
     FileRow {
-        path: within(cwd, &change.path),
+        path: within(folder, &change.path),
         change: change_view,
         added,
         removed,

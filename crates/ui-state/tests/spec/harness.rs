@@ -31,7 +31,7 @@ pub fn agent(kind: Kind) -> Agent {
         host_id: b"host-a".to_vec(),
         kind: kind as i32,
         name: "worker".into(),
-        cwd: "/src".into(),
+        folder: "/src".into(),
         lifecycle: Lifecycle::Live as i32,
         status: wire::AgentStatus::in_phase(Phase::Idle),
         incarnation: 1,

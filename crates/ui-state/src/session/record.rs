@@ -459,7 +459,7 @@ fn agent(agent: Agent) -> Agent {
         kind: agent.kind,
         provider,
         name: String::new(),
-        cwd: String::new(),
+        folder: String::new(),
         parent: agent.parent,
         created_at_ms: agent.created_at_ms,
         lifecycle: agent.lifecycle,

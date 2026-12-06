@@ -174,7 +174,7 @@ impl Net {
             .create(wire::CreateAgentRequest {
                 agent_id: Uuid::new_v4().as_bytes().to_vec(),
                 name: Some(name.to_owned()),
-                cwd: work,
+                folder: work,
                 provider: "claude".into(),
                 ..wire::CreateAgentRequest::default()
             })

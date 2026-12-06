@@ -1022,7 +1022,7 @@ mod tests {
                 request: ClientRequest::CreateAgent(Box::new(crate::Create {
                     parent_incarnation: 0,
                     agent: AgentId([5; 16]),
-                    cwd: "/src".into(),
+                    folder: "/src".into(),
                     given: None,
                     branches: ["main".to_owned()].into(),
                     new_workspace: true,

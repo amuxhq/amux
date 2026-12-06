@@ -160,7 +160,7 @@ public enum Stories {
     private static let elsewhere = Array(repeating: 2, count: 16) as [UInt8]
 
     private static func card(
-        _ number: UInt8, _ name: String, on host: String, _ attention: Attention, cwd: String = "/src/amux",
+        _ number: UInt8, _ name: String, on host: String, _ attention: Attention, folder: String = "/src/amux",
         filing: Filing = .open, children: UInt32 = 0, ago: Int64 = 0, exit: ExitCause? = nil,
         branch: String = "main", reach: Reach = .online(.direct), state: RowState? = nil,
         agent: HostProvider = agents[0]
@@ -176,8 +176,8 @@ public enum Stories {
             state: state ?? live(attention, exit: exit, filing: filing),
             exitCause: exit,
             branch: branch,
-            cwd: home(cwd),
-            repository: repository(cwd),
+            folder: home(folder),
+            repository: repository(folder),
             phaseSinceMs: Int64(Date.now.timeIntervalSince1970 * 1000) - ago * 1000,
             host: host,
             hostReach: reach,
@@ -208,8 +208,8 @@ public enum Stories {
     /// The repository the runtime would name for a folder under /src, as if
     /// each had an origin at github.com/amuxhq: the tints are the runtime's
     /// for those remotes, and the colours its `REPOSITORY_COLOURS`.
-    static func repository(_ cwd: String) -> Repository? {
-        let name = (cwd as NSString).lastPathComponent
+    static func repository(_ folder: String) -> Repository? {
+        let name = (folder as NSString).lastPathComponent
         let tints: [String: UInt8] = ["amux": 9, "website": 11, "console": 6, "amuxcloud": 8, "skills": 11]
         let colours: [UInt32] = [
             0x92691D, 0x7C741D, 0x617D1D, 0x22827A, 0x217E91, 0x207AA6, 0x6B5EC9, 0x8256BF, 0x944FB0,
@@ -253,13 +253,13 @@ public enum Stories {
     private static let live = FleetSection(
         kind: .live, families: 5, foldedByDefault: false,
         rows: [
-            row(card(2, "Write the release notes", on: machine, .working, cwd: "/src/website", ago: 12, branch: "release-notes"),
+            row(card(2, "Write the release notes", on: machine, .working, folder: "/src/website", ago: 12, branch: "release-notes"),
                 step("git log --oneline v0.8.7..HEAD")),
-            row(card(3, "Tidy the settings page", on: "build-box", .working, cwd: "/src/console", children: 2, ago: 95, branch: "settings-tidy"),
+            row(card(3, "Tidy the settings page", on: "build-box", .working, folder: "/src/console", children: 2, ago: 95, branch: "settings-tidy"),
                 step("cargo build -p amux-ui")),
-            row(card(4, "Review the store migration", on: "build-box", .idle, cwd: "/src/amuxcloud", ago: 7_200, agent: agents[2]),
+            row(card(4, "Review the store migration", on: "build-box", .idle, folder: "/src/amuxcloud", ago: 7_200, agent: agents[2]),
                 .lastSaid("The migration is safe; two nits inside.")),
-            row(card(7, "Profile the phone build", on: "studio", .working, cwd: "/src/amux", ago: 1_800, branch: "phone-profile", reach: .away, state: .hostAway),
+            row(card(7, "Profile the phone build", on: "studio", .working, folder: "/src/amux", ago: 1_800, branch: "phone-profile", reach: .away, state: .hostAway),
                 step("Recording a trace")),
             row(card(5, "Bump the toolchain", on: machine, .exited, ago: 86_400, exit: .failed("rustup was not found")),
                 .exited(.failed("rustup was not found"))),
@@ -270,7 +270,7 @@ public enum Stories {
         rows: [
             row(card(9, "Rename the crates", on: machine, .exited, filing: .closed, ago: 172_800, exit: .finished),
                 .lastSaid("Renamed all twelve; the build is green.")),
-            row(card(10, "Draft the launch post", on: machine, .exited, cwd: "/src/website", filing: .closed, ago: 259_200, exit: .finished),
+            row(card(10, "Draft the launch post", on: machine, .exited, folder: "/src/website", filing: .closed, ago: 259_200, exit: .finished),
                 .lastSaid("The draft is in notes/launch.md.")),
             row(card(11, "Measure cold start", on: "build-box", .exited, filing: .closed, ago: 400_000, exit: .finished),
                 .lastSaid("Cold start is 410 ms on the M1.")),
@@ -530,7 +530,7 @@ public enum Stories {
                 branch: card.branch ?? "main", baseBranch: "main",
                 uncommitted: ChangeTotals(files: 2, added: 30, removed: 4),
                 onBranch: ChangeTotals(files: 3, added: 48, removed: 12),
-                checkout: Checkout(root: card.cwd, main: nil, remote: "github.com/amuxhq/amux")),
+                checkout: Checkout(root: card.folder, main: nil, remote: "github.com/amuxhq/amux")),
             context: nil,
             signIn: nil,
             connection: .live,

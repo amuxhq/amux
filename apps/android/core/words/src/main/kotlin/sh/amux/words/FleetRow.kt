@@ -28,7 +28,7 @@ val FleetRow.hostReach: Reach
     get() = card.hostReach
 
 val FleetRow.workingDirectory: String
-    get() = card.cwd
+    get() = card.folder
 
 /** The branch its folder is on, when it is on one. */
 val FleetRow.branch: String?

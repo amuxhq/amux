@@ -192,7 +192,7 @@ async fn the_fleet_dump_part_writes_no_names_paths_or_status_text() {
     ));
     let mut row = wire::Agent {
         name: NAME.into(),
-        cwd: CWD.into(),
+        folder: CWD.into(),
         exit: Some(wire::IncarnationEnd {
             cause: wire::ExitCause::ProviderExited as i32,
             detail: Some(EXIT.into()),

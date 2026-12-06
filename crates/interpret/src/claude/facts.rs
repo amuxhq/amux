@@ -125,7 +125,7 @@ impl State {
     /// Whether a path is in the folder Claude was launched in. An agent
     /// whose folder is not known has none to be in.
     fn in_folder(&self, path: &str) -> bool {
-        !self.cwd.is_empty() && std::path::Path::new(path).starts_with(&self.cwd)
+        !self.folder.is_empty() && std::path::Path::new(path).starts_with(&self.folder)
     }
 
     pub(super) fn fact(&mut self, emit: &mut Emit, fact: Fact) {

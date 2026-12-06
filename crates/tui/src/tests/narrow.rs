@@ -136,7 +136,7 @@ fn a_folder_with_no_separators_keeps_kind_and_host_on_its_row() {
     if let wire::inventory_event::Of::Agent(agent) = &mut row {
         agent.host_id = b"b".to_vec();
         agent.kind = Kind::Claude as i32;
-        agent.cwd = "x".repeat(120);
+        agent.folder = "x".repeat(120);
     }
     inventory(&mut fleet, row);
     let mut home = new_home();

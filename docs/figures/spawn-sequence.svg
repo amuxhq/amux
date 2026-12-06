@@ -30,7 +30,7 @@
 <line class="lane" x1="95" y1="52" x2="95" y2="380"/><line class="lane" x1="300" y1="52" x2="300" y2="380"/><line class="lane" x1="510" y1="52" x2="510" y2="380"/><line class="lane" x1="765" y1="52" x2="765" y2="380"/>
 <path class="arrow" d="M95,80 L300,80" marker-end="url(#ah)"/><text class="s" x="197" y="74" text-anchor="middle">spawn{kind, prompt} via the harness</text>
 <path class="arrow" d="M300,80 L510,80" marker-end="url(#ah)"/><text class="s" x="405" y="74" text-anchor="middle">CreateAgent{parent, prompt}</text>
-<rect class="note" x="400" y="92" width="220" height="46" rx="3"/><text class="s sans" x="510" y="110" text-anchor="middle">mkdir · spec.1{kind, cwd, parent, prompt}</text><text class="s sans" x="510" y="126" text-anchor="middle">start process · no readiness wait</text>
+<rect class="note" x="400" y="92" width="220" height="46" rx="3"/><text class="s sans" x="510" y="110" text-anchor="middle">mkdir · spec.1{kind, folder, parent, prompt}</text><text class="s sans" x="510" y="126" text-anchor="middle">start process · no readiness wait</text>
 <path class="arrow" d="M510,150 L300,150" marker-end="url(#ah)"/><text class="s" x="405" y="144" text-anchor="middle">{name, id} at once</text>
 <path class="arrow" d="M765,180 L510,180" marker-end="url(#ah)"/><text class="s" x="637" y="174" text-anchor="middle">Hello</text>
 <path class="arrow" d="M510,206 L765,206" marker-end="url(#ah)"/><text class="s" x="637" y="200" text-anchor="middle">the spec’s prompt → the child’s queue; delivered when ready</text>

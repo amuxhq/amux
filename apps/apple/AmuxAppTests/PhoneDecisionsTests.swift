@@ -577,7 +577,7 @@ final class PhoneDecisionsTests: XCTestCase {
             state: .idle,
             exitCause: nil,
             branch: nil,
-            cwd: "~/src",
+            folder: "~/src",
             repository: nil,
             phaseSinceMs: 0,
             host: "desk",

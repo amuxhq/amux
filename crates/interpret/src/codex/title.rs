@@ -132,7 +132,7 @@ impl State {
             emit,
             ClientRequest::ConfigRead(ConfigReadParams {
                 include_layers: false,
-                cwd: Some(self.cwd.clone()),
+                cwd: Some(self.folder.clone()),
                 extra: Default::default(),
             }),
             Request::TitleConfig,
@@ -156,7 +156,7 @@ impl State {
         self.request(
             emit,
             ClientRequest::ThreadStart(ThreadStartParams {
-                cwd: Some(self.cwd.clone()),
+                cwd: Some(self.folder.clone()),
                 model: self.title_model(),
                 sandbox: Some(SandboxMode::ReadOnly),
                 ephemeral: Some(true),

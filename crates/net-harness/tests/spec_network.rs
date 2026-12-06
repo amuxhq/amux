@@ -2090,7 +2090,7 @@ async fn an_agent_created_from_a_paired_device_finishes_the_first_agent_step() {
         .host(host_id(&net, "desk").as_bytes())
         .agents()
         .create(wire::CreateAgentRequest {
-            cwd: work,
+            folder: work,
             provider: wire::agents::CLAUDE.into(),
             ..wire::CreateAgentRequest::default()
         })

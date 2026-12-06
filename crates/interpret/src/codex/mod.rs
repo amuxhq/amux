@@ -704,7 +704,7 @@ pub struct State {
     #[serde(default)]
     plan_turn_waits: bool,
     /// The agent's folder, where a `/clear` starts its thread.
-    cwd: String,
+    folder: String,
     /// How many times `/clear` started a thread, which names each request.
     clears: u32,
     /// The compaction amux asked for while the agent sat idle, until the
@@ -822,7 +822,7 @@ impl State {
             plan: None,
             proposed: None,
             plan_turn_waits: false,
-            cwd: spec.cwd.clone(),
+            folder: spec.folder.clone(),
             clears: 0,
             idle_compaction: None,
             compact_asked: false,
@@ -904,7 +904,7 @@ impl State {
 
     /// A new thread in the agent's folder, on its model and permission.
     fn new_thread(&self) -> ThreadStartParams {
-        opening::thread_start(&self.cwd, self.model.clone(), self.permission_value())
+        opening::thread_start(&self.folder, self.model.clone(), self.permission_value())
     }
 
     /// A request under an id of its own choosing, outside the numbered run

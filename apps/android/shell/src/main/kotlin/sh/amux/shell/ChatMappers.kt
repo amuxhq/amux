@@ -46,7 +46,7 @@ object ChatMappers {
             return ChatSubject(
                 name = frame?.name?.takeIf { it.isNotEmpty() } ?: fleetRow.name,
                 host = card.host,
-                directory = card.cwd,
+                directory = card.folder,
                 branch = card.branch,
                 reach = card.hostReach,
                 connecting = connecting,

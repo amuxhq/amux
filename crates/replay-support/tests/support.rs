@@ -240,7 +240,7 @@ pub fn shapes(store: &Sqlite) -> Vec<String> {
             row.agent.agent,
             row.kind,
             row.name.len(),
-            row.cwd.len(),
+            row.folder.len(),
             row.lifecycle,
             row.phase() as i32,
             row.status.working_on.as_ref().map(String::len),

@@ -644,7 +644,7 @@ pub struct NewAgent {
     /// The agent program to start, by the id the host's entry lists it by;
     /// the host's entry says which kind of agent that starts.
     pub provider: String,
-    pub cwd: String,
+    pub folder: String,
     pub name: String,
     /// The provider's model, effort, permission and mode, by their values
     /// in the host's catalogue; the host's default for each one absent, and

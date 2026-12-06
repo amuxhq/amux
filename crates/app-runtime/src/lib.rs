@@ -293,7 +293,7 @@ impl AppRuntime {
             .create(wire::CreateAgentRequest {
                 agent_id: ui_runtime::inputs::input_id(),
                 name: Some(agent.name.clone()).filter(|name| !name.is_empty()),
-                cwd: agent.cwd.clone(),
+                folder: agent.folder.clone(),
                 new_workspace: agent.new_worktree,
                 // A value is present here only because the person picked it.
                 remember_model: agent.model.is_some(),

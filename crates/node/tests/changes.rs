@@ -60,14 +60,14 @@ fn exited_child(
     let mut agent = SyntheticAgent::new(install, "coder", SEGMENTS);
     agent.parent = parent;
     let mut row = agent.row(install);
-    row.cwd = cwd.to_string_lossy().into_owned();
+    row.folder = cwd.to_string_lossy().into_owned();
     row.lifecycle = Lifecycle::Exited as i32;
     row.exit_cause = wire::ExitCause::Finished as i32;
     install.store().put_agent(&row).unwrap();
     let spec = wire::AgentSpec {
         agent_id: agent.id.as_bytes().to_vec(),
         kind: KIND as i32,
-        cwd: row.cwd.clone(),
+        folder: row.folder.clone(),
         name: agent.name.clone(),
         incarnation: 1,
         base_branch: base_branch.map(str::to_owned),
@@ -319,7 +319,7 @@ async fn the_preview_says_what_a_delete_would_take() {
         .await
         .unwrap();
     let lead = made(&runtime, &lead).await;
-    let tree = PathBuf::from(&lead.cwd);
+    let tree = PathBuf::from(&lead.folder);
     assert_eq!(
         preview(&runtime, &lead).await,
         wire::experimental::WorkspacesPreviewDeleteResponse {

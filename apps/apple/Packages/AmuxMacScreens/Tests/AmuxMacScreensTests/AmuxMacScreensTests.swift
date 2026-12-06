@@ -246,7 +246,7 @@ final class AmuxMacScreensTests: XCTestCase {
             state: state,
             exitCause: nil,
             branch: "main",
-            cwd: "/src/amux",
+            folder: "/src/amux",
             repository: nil,
             phaseSinceMs: 1_000,
             host: "desk",

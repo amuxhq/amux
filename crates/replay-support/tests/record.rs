@@ -37,7 +37,7 @@ fn agent(kind: Kind) -> wire::Agent {
         host_id: b"host".to_vec(),
         kind: kind as i32,
         name: "worker".into(),
-        cwd: "/Users/someone/project".into(),
+        folder: "/Users/someone/project".into(),
         lifecycle: wire::Lifecycle::Live as i32,
         status: wire::AgentStatus::in_phase(wire::Phase::Working),
         incarnation: 1,
@@ -415,7 +415,7 @@ fn marked_history() -> ClientSessionHistory {
     );
     let mut named = agent(kind);
     named.name = marked();
-    named.cwd = marked();
+    named.folder = marked();
     named.status_mut().working_on = Some(marked());
     named.exit = Some(wire::IncarnationEnd {
         cause: wire::ExitCause::Unspecified as i32,

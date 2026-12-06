@@ -43,7 +43,7 @@ class RowStateTest {
             providerName = "Claude",
             attention = attention,
             state = state,
-            cwd = "~/src/amux",
+            folder = "~/src/amux",
             phaseSinceMs = phaseSinceMs,
             host = "Studio.local",
             hostReach = Reach.Online(RouteKind.DIRECT),

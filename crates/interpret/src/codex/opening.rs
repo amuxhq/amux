@@ -114,7 +114,7 @@ impl State {
     pub(super) fn resume_params(&self, thread_id: String) -> ThreadResumeParams {
         ThreadResumeParams {
             thread_id,
-            cwd: (!self.cwd.is_empty()).then(|| self.cwd.clone()),
+            cwd: (!self.folder.is_empty()).then(|| self.folder.clone()),
             model: self.launch.model.clone(),
             exclude_turns: Some(true),
             ..Default::default()
@@ -137,7 +137,7 @@ impl State {
         });
         ThreadForkParams {
             thread_id,
-            cwd: (!self.cwd.is_empty()).then(|| self.cwd.clone()),
+            cwd: (!self.folder.is_empty()).then(|| self.folder.clone()),
             model: self.launch.model.clone(),
             approval_policy: named
                 .map(|named| AskForApproval::Named(ApprovalPolicy::parse(named.approval_policy))),
@@ -180,7 +180,7 @@ impl State {
             (None, None) => (
                 THREAD_REQUEST,
                 ClientRequest::ThreadStart(thread_start(
-                    &self.cwd,
+                    &self.folder,
                     self.launch.model.clone(),
                     self.launch.permission.as_deref(),
                 )),

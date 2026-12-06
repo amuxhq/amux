@@ -270,7 +270,7 @@ impl SyntheticAgent {
         let spec = wire::AgentSpec {
             agent_id: self.id.as_bytes().to_vec(),
             kind: KIND as i32,
-            cwd: self.cwd.to_string_lossy().into_owned(),
+            folder: self.cwd.to_string_lossy().into_owned(),
             name: self.name.clone(),
             parent: self.parent.as_ref().map(|parent| wire::AgentRef {
                 host_id: parent.host.clone(),

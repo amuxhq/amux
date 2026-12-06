@@ -774,7 +774,7 @@ pub fn to_wire(row: &AgentRow) -> Agent {
         kind: row.kind,
         provider: row.provider.clone(),
         name: row.name.clone(),
-        cwd: row.cwd.clone(),
+        folder: row.folder.clone(),
         parent: row.parent.as_ref().map(|parent| AgentRef {
             host_id: parent.host.clone(),
             agent_id: parent.agent.clone(),

@@ -282,7 +282,7 @@ pub fn create(cwd: &Path, name: &str, first: Option<&str>) -> wire::CreateAgentR
     wire::CreateAgentRequest {
         agent_id: uuid::Uuid::new_v4().as_bytes().to_vec(),
         name: Some(name.to_owned()),
-        cwd: cwd.to_string_lossy().into_owned(),
+        folder: cwd.to_string_lossy().into_owned(),
         provider: "claude".into(),
         initial_prompt: first.map(|text| submission(b"p0", text)),
         ..Default::default()
@@ -668,7 +668,7 @@ async fn a_new_agents_parent_is_its_caller() {
             .calling_agent(who)
             .map(|(host, agent)| (host.as_bytes().to_vec(), agent.as_bytes().to_vec()));
         assert_eq!(parent, calling, "{who:?}");
-        assert_folder(&made.cwd, &elsewhere, &format!("{who:?}"));
+        assert_folder(&made.folder, &elsewhere, &format!("{who:?}"));
 
         // A person's empty folder is this host's home, as typed, which a
         // test leaves alone.
@@ -676,13 +676,13 @@ async fn a_new_agents_parent_is_its_caller() {
             continue;
         }
         let unnamed = wire::CreateAgentRequest {
-            cwd: String::new(),
+            folder: String::new(),
             ..create(&work, &format!("{tag}-unnamed"), None)
         };
         let made = host.agents(who).create_agent(unnamed).await;
         if who == Who::AgentHere {
             let made = made.unwrap().into_inner().agent.unwrap();
-            assert_folder(&made.cwd, &work, "where its parent works");
+            assert_folder(&made.folder, &work, "where its parent works");
         } else {
             let refused = made.unwrap_err();
             assert_eq!(refused.code(), Code::InvalidArgument);

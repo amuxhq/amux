@@ -12,7 +12,7 @@ pub(super) fn home_agent(
     let mut row = agent_row(id, name, phase, parent);
     if let wire::inventory_event::Of::Agent(agent) = &mut row {
         agent.status_mut().phase_since_ms = activity_ms;
-        agent.cwd = "/work/amux".into();
+        agent.folder = "/work/amux".into();
     }
     row
 }

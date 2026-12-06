@@ -110,7 +110,7 @@ fn tool_row(
     let decision = decision_view(tool.decision.as_ref(), &state.agent_state().permissions);
     let view = call_phase(state, held, tool.state, decision.as_ref());
     let failed = view == CallPhase::Failed;
-    let cwd = &state.agent().cwd;
+    let folder = &state.agent().folder;
     let output = &held.item.text;
     if !tool.amux_tool.is_empty() {
         let arguments = serde_json::from_slice(&tool.amux_arguments_json).unwrap_or(Value::Null);
@@ -141,7 +141,7 @@ fn tool_row(
     let place = || {
         tool.locations
             .first()
-            .map(|location| within(cwd, &location.path))
+            .map(|location| within(folder, &location.path))
             .filter(|path| !path.is_empty())
             .unwrap_or_else(title)
     };
@@ -177,7 +177,7 @@ fn tool_row(
             if !tool.diffs.is_empty() || !tool.locations.is_empty() =>
         {
             RowKind::FileChange {
-                files: file_rows(cwd, tool, view),
+                files: file_rows(folder, tool, view),
                 state: view,
             }
         }
@@ -195,13 +195,13 @@ fn tool_row(
 /// The files a call changes: each change it carries, else each file it
 /// names. A change it has not landed wrote nothing, so a file it would
 /// make is not said to be made.
-fn file_rows(cwd: &str, tool: &wire::AcpTool, view: CallPhase) -> Vec<FileRow> {
+fn file_rows(folder: &str, tool: &wire::AcpTool, view: CallPhase) -> Vec<FileRow> {
     let landed = view.in_flight() || view == CallPhase::Succeeded;
     if tool.diffs.is_empty() {
         let change = match tool.kind() {
             AcpToolKind::Delete => FileChangeView::Deleted,
             AcpToolKind::Move if tool.locations.len() > 1 => FileChangeView::Moved {
-                to: within(cwd, &tool.locations[1].path),
+                to: within(folder, &tool.locations[1].path),
             },
             _ => FileChangeView::Edited,
         };
@@ -211,7 +211,7 @@ fn file_rows(cwd: &str, tool: &wire::AcpTool, view: CallPhase) -> Vec<FileRow> {
             .iter()
             .take(if moved { 1 } else { usize::MAX })
             .map(|location| FileRow {
-                path: within(cwd, &location.path),
+                path: within(folder, &location.path),
                 change: change.clone(),
                 added: 0,
                 removed: 0,
@@ -231,7 +231,7 @@ fn file_rows(cwd: &str, tool: &wire::AcpTool, view: CallPhase) -> Vec<FileRow> {
                 (Some(_), _) => FileChangeView::Edited,
             };
             FileRow {
-                path: within(cwd, &diff.path),
+                path: within(folder, &diff.path),
                 change,
                 added,
                 removed,

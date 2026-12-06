@@ -278,7 +278,7 @@ its snapshot.
 message CreateAgentRequest {
   bytes agent_id = 1;
   optional string name = 2;
-  string cwd = 3;
+  string folder = 3;
   string provider = 4;                        // "claude", "codex", an ACP agent's id
   AgentSettings settings = 6;                 // model, effort, permission, mode
   repeated string args = 7;                   // a person's only
@@ -304,7 +304,7 @@ A create names no host: it is made on the host it is addressed to, so a
 client that has a person's name for a host resolves it with `ResolveHost`
 first. Nor does it name a parent: an agent that calls is the new agent's
 parent, a person's agent has none, and a create from an agent that has
-already exited, or is gone, is refused `FAILED_PRECONDITION`. `cwd` is a
+already exited, or is gone, is refused `FAILED_PRECONDITION`. `folder` is a
 folder on that host as the person typed it: the host reads `~` and a path not
 from the root as starting at its own home. One of the host's own agents that
 leaves it empty starts its child where it works itself; an agent of another
@@ -1089,7 +1089,7 @@ for that host's agents keep running.
 
 `Agent` is the inventory row. It carries `kind`, `provider` (the agent
 program's id, as the host's `providers` name it), `name` (always set, unique
-on its host), `cwd`, `parent` (a host and an id, since families cross hosts),
+on its host), `folder`, `parent` (a host and an id, since families cross hosts),
 `lifecycle` with `exit` (an `IncarnationEnd`: how the newest incarnation
 ended, absent while it runs), `incarnation`, `parent_incarnation` (for an
 agent with a parent, the newest incarnation of the parent that has spoken to

@@ -919,7 +919,7 @@ impl Tree {
     async fn of(runtime: &ProfileRuntime, row: &AgentRow) -> Result<Self, Status> {
         let agent = AgentId::from_slice(&row.agent.agent)
             .map_err(|_| refused(ErrorCode::InvalidArgument, "an agent id is 16 bytes"))?;
-        let cwd = PathBuf::from(&row.cwd);
+        let cwd = PathBuf::from(&row.folder);
         if !cwd.is_dir() {
             return Err(refused(
                 ErrorCode::FailedPrecondition,
@@ -1188,13 +1188,13 @@ async fn carried_out(job: daemon_core::reviews::Job) -> daemon_core::reviews::Do
         // writing nothing: what the row tells every client at a turn end.
         Job::Moved {
             agent,
-            cwd,
+            folder,
             objects,
             snapshot,
             omitted,
         } => {
             let store = ObjectStore::at(objects);
-            let moved = snapshot::moved(&cwd, &store, &Limits::default(), &snapshot, &omitted)
+            let moved = snapshot::moved(&folder, &store, &Limits::default(), &snapshot, &omitted)
                 .await
                 .map_err(|error| error.to_string());
             Done::Moved {
@@ -1292,7 +1292,7 @@ mod tests {
         let agent = daemon_core::AgentId([7; 16]);
         let job = Job::Moved {
             agent,
-            cwd: work.to_owned(),
+            folder: work.to_owned(),
             objects: objects.to_owned(),
             snapshot: snapshot.to_owned(),
             omitted: Vec::new(),

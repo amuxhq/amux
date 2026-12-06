@@ -989,7 +989,7 @@ fn create(agent: AgentId, name: &str, parent: Option<(HostId, AgentId, u32)>) ->
     Create {
         agent,
         parent_incarnation: parent.map_or(0, |(_, _, incarnation)| incarnation),
-        cwd: "/src".into(),
+        folder: "/src".into(),
         given: Some(name.into()),
         branches: BTreeSet::new(),
         new_workspace: false,

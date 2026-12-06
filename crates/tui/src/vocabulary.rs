@@ -1201,7 +1201,7 @@ pub fn authored_home() -> HomeScene {
                 provider_of(kind).to_owned()
             },
             name: name.into(),
-            cwd: "/home/sam/src/amux".into(),
+            folder: "/home/sam/src/amux".into(),
             lifecycle: if exit_cause.is_some() {
                 Lifecycle::Exited
             } else {
@@ -3234,7 +3234,7 @@ fn around_a_chat() -> (Vec<(&'static str, &'static str, ChatScene)>, ChatScene) 
             kind: kind as i32,
             provider: provider_of(kind).into(),
             name: "fixer".into(),
-            cwd: "/srv/amux".into(),
+            folder: "/srv/amux".into(),
             lifecycle: wire::Lifecycle::Live as i32,
             status: Some(Box::new(wire::AgentStatus {
                 phase: wire::Phase::Idle as i32,
@@ -3672,7 +3672,7 @@ fn control_chats() -> Vec<(
             kind: kind as i32,
             provider: provider_of(kind).into(),
             name: "fixer".into(),
-            cwd: "/srv/amux".into(),
+            folder: "/srv/amux".into(),
             lifecycle: wire::Lifecycle::Live as i32,
             status: wire::AgentStatus::in_phase(wire::Phase::Idle),
             incarnation: 1,

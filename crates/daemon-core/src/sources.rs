@@ -1774,7 +1774,7 @@ pub fn from_wire(agent: &Agent) -> AgentRow {
     let mut row = AgentRow::new(
         AgentKey::new(agent.host_id.clone(), agent.agent_id.clone()),
         agent.kind,
-        agent.cwd.clone(),
+        agent.folder.clone(),
     );
     row.name = agent.name.clone();
     row.parent = agent
@@ -1854,7 +1854,7 @@ mod tests {
             host_id: PEER.to_vec(),
             agent_id: THEIRS.to_vec(),
             kind: wire::Kind::Codex as i32,
-            cwd: "/src".into(),
+            folder: "/src".into(),
             lifecycle: lifecycle as i32,
             incarnation: 1,
             ..Agent::default()
@@ -2078,7 +2078,7 @@ mod tests {
         ClientRequest::CreateAgent(Box::new(crate::Create {
             parent_incarnation: 1,
             agent: FAR_CHILD,
-            cwd: "/src".into(),
+            folder: "/src".into(),
             given: Some("child".into()),
             branches: BTreeSet::new(),
             new_workspace,
@@ -3215,7 +3215,7 @@ mod tests {
             host_id: b"there".to_vec(),
             agent_id: b"agent".to_vec(),
             kind: UNKNOWN,
-            cwd: "/elsewhere".to_owned(),
+            folder: "/elsewhere".to_owned(),
             ..Agent::default()
         };
         let row = from_wire(&origin);
@@ -3268,7 +3268,7 @@ mod tests {
             host_id: b"there".to_vec(),
             agent_id: b"agent".to_vec(),
             kind: wire::Kind::Codex as i32,
-            cwd: "/elsewhere".to_owned(),
+            folder: "/elsewhere".to_owned(),
             lifecycle: wire::Lifecycle::Exited as i32,
             exit: Some(wire::IncarnationEnd {
                 cause: UNKNOWN,

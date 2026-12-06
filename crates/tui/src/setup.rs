@@ -530,7 +530,7 @@ impl Setup {
         CreateAgentRequest {
             agent_id,
             name: self.name.clone(),
-            cwd: self.folder.clone(),
+            folder: self.folder.clone(),
             initial_prompt: prompt,
             new_workspace: self.worktree,
             // What a chat's sibling merely copied is not the person's pick.

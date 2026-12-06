@@ -212,7 +212,14 @@ fn is_path_key(key: &str) -> bool {
     let normalized = normalized_key(key);
     matches!(
         normalized.as_str(),
-        "cwd" | "path" | "filepath" | "workingdirectory" | "homedir" | "projectdir" | "rootdir"
+        "cwd"
+            | "folder"
+            | "path"
+            | "filepath"
+            | "workingdirectory"
+            | "homedir"
+            | "projectdir"
+            | "rootdir"
     ) || normalized.ends_with("path")
         || normalized.ends_with("directory")
         || normalized.ends_with("directories")
@@ -671,6 +678,7 @@ mod tests {
         let mut value = json!({
             "apiKey": "sk-ant-abc",
             "cwd": "/Users/someone/src",
+            "folder": "/Users/someone/src",
             "nested": {"accountUuid": "1234", "note": "fine"},
             "paths": {"workingDirectory": ["/tmp/a", "relative/b"]},
             "absent": {"token": null},
@@ -682,6 +690,7 @@ mod tests {
             json!({
                 "apiKey": SECRET_PLACEHOLDER,
                 "cwd": PATH_PLACEHOLDER,
+                "folder": PATH_PLACEHOLDER,
                 "nested": {"accountUuid": IDENTIFIER_PLACEHOLDER, "note": "fine"},
                 "paths": {"workingDirectory": [PATH_PLACEHOLDER, "relative/b"]},
                 "absent": {"token": null},
@@ -691,7 +700,7 @@ mod tests {
             summary,
             RedactionSummary {
                 secrets: 1,
-                machine_paths: 2,
+                machine_paths: 3,
                 personal_identifiers: 1,
             }
         );

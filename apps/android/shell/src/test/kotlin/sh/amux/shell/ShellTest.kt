@@ -401,7 +401,7 @@ class ShellTest {
                 providerName = "Claude",
                 attention = Attention.IDLE,
                 state = RowState.Idle,
-                cwd = "/Users/ada/source/amux",
+                folder = "/Users/ada/source/amux",
                 phaseSinceMs = 1_000L,
                 host = "desk",
                 hostReach = Reach.Online(RouteKind.DIRECT),
@@ -557,7 +557,7 @@ class ShellTest {
             providerName = "Claude",
             attention = Attention.IDLE,
             state = RowState.Idle,
-            cwd = "/Users/ada/source/amux",
+            folder = "/Users/ada/source/amux",
             phaseSinceMs = 1_000L,
             host = "desk",
             hostReach = Reach.Online(RouteKind.DIRECT),
@@ -943,7 +943,7 @@ class ShellTest {
         composeRule.waitForIdle()
 
         assertEquals(1, createdRequests.size)
-        assertEquals("/Users/ada/source/amux", createdRequests.single().cwd)
+        assertEquals("/Users/ada/source/amux", createdRequests.single().folder)
         assertEquals(Route.Conversation(createdKey), router.snapshot.topRoute)
         assertFalse(Route.NewAgent in router.snapshot.currentStack)
         composeRule.onNodeWithTag(TestTags.SCREEN_CHAT).assertIsDisplayed()

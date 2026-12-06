@@ -362,13 +362,13 @@ async fn a_spawn_by_host_name_resolves_among_trusted_hosts_and_is_carried_there(
         .await
         .expect("the child lives on box");
     assert_eq!(
-        std::path::Path::new(&own.cwd).canonicalize().unwrap(),
+        std::path::Path::new(&own.folder).canonicalize().unwrap(),
         net.host("box").unwrap().work.canonicalize().unwrap(),
         "a directory on the child's host"
     );
     println!(
         "spawn on \"box\": carried; helper lives on box with parent lead@desk in {}",
-        own.cwd
+        own.folder
     );
 
     // The fleet groups the family from replica rows of both hosts, on the
@@ -424,7 +424,7 @@ async fn a_spawn_by_host_name_resolves_among_trusted_hosts_and_is_carried_there(
 
     // Naming the parent's own host, by any of its names, is a spawn here:
     // with no directory the child starts where its parent works.
-    let lead_cwd = row(&net, "desk", "lead").await.unwrap().cwd;
+    let lead_cwd = row(&net, "desk", "lead").await.unwrap().folder;
     let local = net
         .spawn_child(
             "lead",
@@ -433,7 +433,7 @@ async fn a_spawn_by_host_name_resolves_among_trusted_hosts_and_is_carried_there(
         .await
         .unwrap();
     assert_eq!(local.host_id, net.host("desk").unwrap().host_id.as_bytes());
-    assert_eq!(local.cwd, lead_cwd);
+    assert_eq!(local.folder, lead_cwd);
     let named = resolved("DESK").await.unwrap();
     assert_eq!(
         named.host_id(),
@@ -446,7 +446,7 @@ async fn a_spawn_by_host_name_resolves_among_trusted_hosts_and_is_carried_there(
         .await
         .unwrap();
     assert_eq!(made.host_id, net.host("desk").unwrap().host_id.as_bytes());
-    assert_eq!(made.cwd, lead_cwd);
+    assert_eq!(made.folder, lead_cwd);
     println!("spawn on \"desk\" or \"DESK\" naming no directory: the child starts in {lead_cwd}");
 
     net.shutdown().await.unwrap();

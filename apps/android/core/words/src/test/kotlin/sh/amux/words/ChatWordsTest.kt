@@ -1001,7 +1001,7 @@ class ChatWordsTest {
             providerName = "Codex",
             attention = Attention.WORKING,
             state = RowState.HostAway,
-            cwd = "~/src",
+            folder = "~/src",
             phaseSinceMs = 0L,
             host = "desk",
             hostReach = Reach.Away,

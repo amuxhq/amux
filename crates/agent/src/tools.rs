@@ -230,8 +230,9 @@ struct Server {
     /// This agent's id, from its newest spec; the directory's name is the
     /// same id, but the spec says it in the wire's own bytes.
     me: Vec<u8>,
-    /// Where a spawn on this host starts when no cwd is given.
-    cwd: String,
+    /// The agent's folder: where a spawn on this host starts when no cwd is
+    /// given, and what a relative path is read from.
+    folder: String,
 }
 
 /// Why a tool call failed, as the model reads it.
@@ -255,10 +256,10 @@ impl Server {
     fn new(dir: PathBuf) -> Self {
         let dir = std::path::absolute(&dir).unwrap_or(dir);
         let spec = dir::newest_spec(&dir).ok().flatten().map(|(_, spec)| spec);
-        let cwd = spec
+        let folder = spec
             .as_ref()
-            .map(|spec| spec.cwd.clone())
-            .filter(|cwd| !cwd.is_empty())
+            .map(|spec| spec.folder.clone())
+            .filter(|folder| !folder.is_empty())
             .or_else(|| {
                 std::env::current_dir()
                     .ok()
@@ -268,7 +269,7 @@ impl Server {
         Self {
             dir,
             me: spec.map(|spec| spec.agent_id).unwrap_or_default(),
-            cwd,
+            folder,
         }
     }
 
@@ -526,12 +527,12 @@ impl Server {
         let permission = optional(arguments, "permission");
         let new_workspace = flag(arguments, "new_workspace")?;
         let fork = flag(arguments, "fork")?;
-        let cwd = optional(arguments, "cwd").unwrap_or_else(|| match host {
+        let folder = optional(arguments, "cwd").unwrap_or_else(|| match host {
             // A named host may be this one or another, and the host decides:
             // this agent's directory here, a refusal asking for a folder
             // elsewhere.
             Some(_) => String::new(),
-            None => self.cwd.clone(),
+            None => self.folder.clone(),
         });
         let prompt = PromptInput {
             text: prompt,
@@ -540,7 +541,7 @@ impl Server {
         let request = CreateAgentRequest {
             agent_id: uuid::Uuid::new_v4().as_bytes().to_vec(),
             name,
-            cwd,
+            folder,
             provider: provider.clone(),
             settings: Some(wire::AgentSettings {
                 model,
@@ -573,8 +574,8 @@ impl Server {
             "id": interpret::to_hex(&agent.agent_id),
             "provider": kind_word(&agent),
         });
-        if !agent.cwd.is_empty() {
-            answer["cwd"] = json!(agent.cwd);
+        if !agent.folder.is_empty() {
+            answer["cwd"] = json!(agent.folder);
         }
         settings_into(&mut answer, agent.settings());
         // A new workspace's branch is named after the agent, as its host
@@ -718,7 +719,7 @@ impl Server {
         let path = if path.is_absolute() {
             path
         } else {
-            Path::new(&self.cwd).join(path)
+            Path::new(&self.folder).join(path)
         };
         let name = optional(arguments, "name").unwrap_or_else(|| {
             path.file_name()

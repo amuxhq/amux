@@ -547,7 +547,7 @@ impl Daemon {
             if self.workspaces.core.workspace_of(member(agent)).is_some() {
                 continue;
             }
-            folders.entry(row.cwd).or_default().push(agent);
+            folders.entry(row.folder).or_default().push(agent);
         }
         let running: BTreeSet<AgentId> = self.families.processes().collect();
         let (mut awake, mut asleep): (Vec<_>, Vec<_>) = folders

@@ -648,7 +648,7 @@ fn the_fleet_places_families_by_filing_then_by_their_loudest_member_newest_first
 fn a_fleet_filter_keeps_what_a_row_says_narrowed_to_a_state_or_a_host() {
     let mut fleet = FleetState::new();
     let mut asker = fleet_entry("a", "release-notes", Phase::NeedsYou, None, 30);
-    asker.cwd = "/src/notes".into();
+    asker.folder = "/src/notes".into();
     fleet.update(listed(asker));
     fleet.update(fleet_row("a", "flaky-e2e", Phase::Working, None, 20));
     fleet.update(fleet_row("b", "sensor-logger", Phase::Idle, None, 10));
@@ -3265,7 +3265,7 @@ fn a_codex_command_that_dropped_output_is_marked_trimmed() {
 fn edit_ask_path(kind: Kind, cwd: &str, file: &str) -> String {
     let mut state = SessionState::new(
         wire::Agent {
-            cwd: cwd.into(),
+            folder: cwd.into(),
             ..agent(kind, Phase::Working)
         },
         CAP,
@@ -3354,7 +3354,7 @@ const QA_CWD: &str = "/Users/ada/.local/state/amux-qa/20261012-025539/t1/.testne
 fn card_of(kind: Kind, claude: Vec<wire::ClaudeAsk>, codex: Vec<wire::CodexAsk>) -> AskCard {
     let mut state = SessionState::new(
         wire::Agent {
-            cwd: QA_CWD.into(),
+            folder: QA_CWD.into(),
             ..agent(kind, Phase::Working)
         },
         CAP,
@@ -3667,7 +3667,7 @@ fn header_counts_leave_out_an_agent_settled_while_it_exits() {
 fn a_file_step_inside_the_agents_folder_is_named_relative_to_it() {
     let mut state = SessionState::new(
         wire::Agent {
-            cwd: QA_CWD.into(),
+            folder: QA_CWD.into(),
             ..agent(Kind::Claude, Phase::Working)
         },
         CAP,
@@ -3833,7 +3833,7 @@ fn command_output_keeps_no_colour_codes_and_loses_no_words_after_a_return() {
 fn codex_session(phase: Phase, items: Vec<Item>) -> SessionState {
     let mut state = SessionState::new(
         wire::Agent {
-            cwd: QA_CWD.into(),
+            folder: QA_CWD.into(),
             status: wire::AgentStatus::in_phase(phase),
             ..agent(Kind::Codex, Phase::Working)
         },

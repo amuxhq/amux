@@ -229,7 +229,7 @@ pub struct State {
     never_ask: bool,
     /// The folder Claude was launched in, which it may work in without
     /// being granted it.
-    cwd: String,
+    folder: String,
     /// The models the initialize response offers and the commands Claude
     /// last listed: the catalogue.
     #[serde(with = "serde_pb::msgs")]
@@ -463,7 +463,7 @@ impl State {
             ),
             auto_models: None,
             never_ask: items::allows_never_ask(&launched),
-            cwd: spec.cwd.clone(),
+            folder: spec.folder.clone(),
             models: Vec::new(),
             commands: Vec::new(),
             inits: 0,
@@ -1325,7 +1325,7 @@ impl Interpreter for Claude {
         state.forget_subagents();
         // A new process: its first init is the incarnation's boundary.
         state.incarnation = spec.incarnation;
-        state.cwd = spec.cwd.clone();
+        state.folder = spec.folder.clone();
         state.inits = 0;
         state.exited = false;
         state.early_boundary = None;

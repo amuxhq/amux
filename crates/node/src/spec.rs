@@ -255,7 +255,7 @@ fn program(launch: &Launch, kind: Kind, resolved: &Resolved) -> Result<Program, 
 pub struct Incarnation<'a> {
     pub agent_id: &'a [u8],
     pub kind: Kind,
-    pub cwd: &'a str,
+    pub folder: &'a str,
     pub name: &'a str,
     pub parent: Option<AgentRef>,
     pub resolved: &'a Resolved,
@@ -277,7 +277,7 @@ pub fn build(launch: &Launch, at: Incarnation<'_>) -> Result<AgentSpec, Registry
     Ok(AgentSpec {
         agent_id: at.agent_id.to_vec(),
         kind: at.kind as i32,
-        cwd: at.cwd.to_owned(),
+        folder: at.folder.to_owned(),
         name: at.name.to_owned(),
         // The daemon sets these from what the create said and the row.
         name_given: false,
@@ -454,7 +454,7 @@ mod tests {
                 Incarnation {
                     agent_id: b"agent",
                     kind: Kind::Claude,
-                    cwd: "/tmp",
+                    folder: "/tmp",
                     name: "agent",
                     parent,
                     resolved: &resolved,
@@ -512,7 +512,7 @@ mod tests {
             Incarnation {
                 agent_id: b"agent",
                 kind: Kind::Acp,
-                cwd: "/tmp",
+                folder: "/tmp",
                 name: "agent",
                 parent: None,
                 resolved,

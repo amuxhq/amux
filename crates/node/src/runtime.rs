@@ -254,12 +254,12 @@ pub enum RegistryError {
     #[error("a new agent names its provider")]
     NoProvider,
     #[error("the working directory {0} is not a directory on this host")]
-    BadCwd(String),
+    BadFolder(String),
     #[error(
         "starting an agent on {0} needs a folder there: pass cwd as a path on {0}, \
          asking the person which one if you do not know one"
     )]
-    NoFarCwd(String),
+    NoFarFolder(String),
     #[error("{}", name_words(*.0))]
     BadName(wire::AgentNameProblem),
     /// A name that would be a device's as a file name on Windows (`con`,
@@ -387,8 +387,8 @@ impl RegistryError {
             }
             Self::BadId(_)
             | Self::NoProvider
-            | Self::BadCwd(_)
-            | Self::NoFarCwd(_)
+            | Self::BadFolder(_)
+            | Self::NoFarFolder(_)
             | Self::BadName(_)
             | Self::ReservedName(_)
             | Self::ForAgents(_)
@@ -1183,11 +1183,11 @@ impl ProfileRuntime {
             Caller::Person { .. } => (None, None),
             Caller::Agent { agent, .. } if agent.host == self.host() => (Some(agent.agent), None),
             Caller::Agent { agent, .. } => {
-                if request.cwd.is_empty() {
+                if request.folder.is_empty() {
                     let here = self
                         .edge()
                         .map_or_else(|| format!("host {}", self.host()), |edge| edge.host_name());
-                    return Err(RegistryError::NoFarCwd(here));
+                    return Err(RegistryError::NoFarFolder(here));
                 }
                 let parent = AgentRef {
                     host_id: agent.host.as_bytes().to_vec(),
@@ -1261,19 +1261,19 @@ impl ProfileRuntime {
             .initial_prompt
             .map(spec::prompt_bootstrap)
             .transpose()?;
-        let mut cwd = request.cwd;
-        if cwd.is_empty()
+        let mut folder = request.folder;
+        if folder.is_empty()
             && let Some(caller) = works_here
         {
             // One of this host's agents spawning here starts its child
             // where it works itself.
-            cwd = self
+            folder = self
                 .agent(caller)
                 .await
-                .map(|parent| parent.cwd)
+                .map(|parent| parent.folder)
                 .unwrap_or_default();
         }
-        let cwd = this_hosts_folder(&cwd, std::env::home_dir().as_deref())?;
+        let folder = this_hosts_folder(&folder, std::env::home_dir().as_deref())?;
         let parent = match works_here {
             Some(caller) => Some(AgentRef {
                 host_id: self.host().as_bytes().to_vec(),
@@ -1291,12 +1291,12 @@ impl ProfileRuntime {
         // has, with the workspaces experiment; the plan checks the rest.
         let branches = match given {
             Some(_) if !(workspaces && request.new_workspace) => Default::default(),
-            _ => crate::names::branch_names(Path::new(&cwd)).await,
+            _ => crate::names::branch_names(Path::new(&folder)).await,
         };
         // The workspace an agent in an existing folder joins.
         let workspace = if workspaces && !request.new_workspace {
             let backends = self.workspaces.clone();
-            let folder = cwd.clone();
+            let folder = folder.clone();
             tokio::task::spawn_blocking(move || backends.resolve(&folder))
                 .await
                 .ok()
@@ -1310,7 +1310,7 @@ impl ProfileRuntime {
             spec::Incarnation {
                 agent_id: id.as_bytes(),
                 kind,
-                cwd: &cwd,
+                folder: &folder,
                 name: "",
                 parent,
                 resolved: &resolved,
@@ -1321,12 +1321,12 @@ impl ProfileRuntime {
                 fork: delegated.as_ref().and_then(|(_, fork)| fork.clone()),
             },
         )?;
-        let recent = crate::plain_paths::canonical(Path::new(&cwd))
+        let recent = crate::plain_paths::canonical(Path::new(&folder))
             .ok()
             .and_then(|path| path.to_str().map(str::to_owned));
         let create = daemon_core::Create {
             agent: core_agent(id),
-            cwd,
+            folder,
             given,
             branches: branches.into_iter().collect(),
             new_workspace: request.new_workspace,
@@ -1569,7 +1569,7 @@ impl ProfileRuntime {
             spec::Incarnation {
                 agent_id: id.as_bytes(),
                 kind: previous.kind(),
-                cwd: &previous.cwd,
+                folder: &previous.folder,
                 name: "",
                 parent: previous.parent.clone(),
                 resolved: &resolved,
@@ -2581,9 +2581,9 @@ fn last_settings(snapshot: Option<&wire::Snapshot>, kind: Kind) -> wire::AgentSe
 /// answer is canonical, so one folder has one spelling wherever the fleet
 /// shows or compares it.
 fn this_hosts_folder(typed: &str, home: Option<&Path>) -> Result<String, RegistryError> {
-    let refused = |path: &Path| RegistryError::BadCwd(path.display().to_string());
+    let refused = |path: &Path| RegistryError::BadFolder(path.display().to_string());
     if typed.is_empty() {
-        return Err(RegistryError::BadCwd(String::new()));
+        return Err(RegistryError::BadFolder(String::new()));
     }
     let homed = match typed.strip_prefix('~') {
         Some(rest) if rest.is_empty() || rest.starts_with(std::path::is_separator) => {
@@ -2660,19 +2660,19 @@ mod tests {
 
         let missing = folder("~/nowhere").unwrap_err();
         assert!(
-            matches!(&missing, RegistryError::BadCwd(path) if *path == home.join("nowhere").display().to_string()),
+            matches!(&missing, RegistryError::BadFolder(path) if *path == home.join("nowhere").display().to_string()),
             "the refusal names the folder that was looked for: {missing}"
         );
         std::fs::write(home.join("file"), "").unwrap();
-        assert!(matches!(folder("file"), Err(RegistryError::BadCwd(_))));
-        assert!(matches!(folder(""), Err(RegistryError::BadCwd(_))));
+        assert!(matches!(folder("file"), Err(RegistryError::BadFolder(_))));
+        assert!(matches!(folder(""), Err(RegistryError::BadFolder(_))));
         assert!(
             !folder("~").unwrap().starts_with(r"\\?\"),
             "a drive path is never verbatim"
         );
         assert!(matches!(
             this_hosts_folder("~/src", None),
-            Err(RegistryError::BadCwd(_))
+            Err(RegistryError::BadFolder(_))
         ));
     }
 }

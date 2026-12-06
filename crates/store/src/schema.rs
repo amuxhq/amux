@@ -39,7 +39,7 @@ CREATE TABLE agents (
   kind                INTEGER NOT NULL,  -- amux.v1.Kind
   provider            TEXT    NOT NULL,  -- the provider id: claude, codex, or an ACP agent's
   name                TEXT    NOT NULL,  -- every agent has one: given, or chosen by the daemon
-  cwd                 TEXT    NOT NULL,  -- the directory the agent works in
+  folder              TEXT    NOT NULL,  -- where the agent was started, a canonical path on its host
   parent_host         BLOB,              -- the parent's host and id, when it has one
   parent_id           BLOB,
   lifecycle           INTEGER NOT NULL,  -- amux.v1.Lifecycle

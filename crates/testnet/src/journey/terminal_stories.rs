@@ -1846,7 +1846,7 @@ fn new_agent_worktree(journey: &mut TerminalJourney) -> Proved {
         "desk-worktrees".to_owned(),
         Value::Array(trees.iter().cloned().map(Value::Object).collect()),
     );
-    let folder = real(Path::new(&text(&agent["cwd"])));
+    let folder = real(Path::new(&text(&agent["folder"])));
     if !on_branch(&trees, &folder, name) {
         return Err(format!(
             "the desk's repository lists {trees:?}, not {} on {name}",
@@ -1904,7 +1904,7 @@ fn new_agent_worktree(journey: &mut TerminalJourney) -> Proved {
         return Err(format!("the desk lists {again:?}"));
     }
     let other = named(&again, &second)?;
-    let other_folder = real(Path::new(&text(&other["cwd"])));
+    let other_folder = real(Path::new(&text(&other["folder"])));
     let trees = worktrees(&repository)?;
     if !on_branch(&trees, &other_folder, &second) || other_folder == folder {
         return Err(format!(

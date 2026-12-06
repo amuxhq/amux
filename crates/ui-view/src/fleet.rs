@@ -40,7 +40,7 @@ pub struct FleetCard {
     /// end; None on a detached head or outside a repository.
     #[uniffi(default = None)]
     pub branch: Option<String>,
-    pub cwd: String,
+    pub folder: String,
     /// The repository it works in, by its remote, else its folder.
     #[uniffi(default = None)]
     pub repository: Option<Repository>,
@@ -272,7 +272,7 @@ fn said(state: &SessionState) -> Option<Said> {
         ..
     } = &mut said
     {
-        *path = within(&state.agent().cwd, path);
+        *path = within(&state.agent().folder, path);
     }
     Some(said)
 }
@@ -337,7 +337,7 @@ fn step_subject(state: &SessionState, activity: &Activity) -> Option<String> {
                     .unwrap_or_default()
                     .to_owned()
             }
-            _ => within(&state.agent().cwd, &crate::rows::subject_of(held)),
+            _ => within(&state.agent().folder, &crate::rows::subject_of(held)),
         },
         None => String::new(),
     };
@@ -465,10 +465,10 @@ fn card(fleet: &FleetState, local_host: &[u8], agent: &Agent) -> FleetCard {
         exit_cause: (attention == Attention::Exited)
             .then(|| ui_state::exit_cause(fleet.host(&agent.host_id), agent)),
         branch: agent.git().and_then(|git| git.branch.clone()),
-        cwd: agent.cwd.clone(),
+        folder: agent.folder.clone(),
         repository: Repository::of_checkout(
             agent.git().and_then(|git| git.checkout.as_deref()),
-            &agent.cwd,
+            &agent.folder,
         ),
         phase_since_ms: agent.status().phase_since_ms,
         host: fleet
@@ -549,7 +549,7 @@ pub fn matches(fleet: &FleetState, agent: &Agent, needle: &str) -> bool {
         Some(agent.name.as_str()),
         agent.title(),
         branch,
-        Some(agent.cwd.as_str()),
+        Some(agent.folder.as_str()),
         host,
         cause.as_deref(),
         Some(ui_state::provider_name(fleet.host(&agent.host_id), agent).as_str()),

@@ -100,7 +100,7 @@ class AgentsHomeTest {
                 Attention.IDLE -> RowState.Idle
                 Attention.EXITED -> if (filing == Filing.CLOSED) RowState.Settled else RowState.Exited(ExitCause.Ended)
             },
-            cwd = "/Users/ada/source/amux",
+            folder = "/Users/ada/source/amux",
             phaseSinceMs = nowMs - 120_000L,
             host = host.name,
             hostReach = host.reach,

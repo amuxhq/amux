@@ -86,7 +86,7 @@ pub struct AgentRow {
     pub kind: i32,
     /// Every agent has one: given, or chosen by the daemon.
     pub name: String,
-    pub cwd: String,
+    pub folder: String,
     pub parent: Option<AgentKey>,
     pub lifecycle: i32,
     pub exit_cause: i32,
@@ -202,12 +202,12 @@ impl AgentRow {
 
     /// A new live row in phase starting, with nothing committed yet. Its
     /// name is empty until the caller gives it one.
-    pub fn new(agent: AgentKey, kind: impl Into<i32>, cwd: impl Into<String>) -> Self {
+    pub fn new(agent: AgentKey, kind: impl Into<i32>, folder: impl Into<String>) -> Self {
         Self {
             agent,
             kind: kind.into(),
             name: String::new(),
-            cwd: cwd.into(),
+            folder: folder.into(),
             parent: None,
             lifecycle: wire::Lifecycle::Live as i32,
             exit_cause: 0,

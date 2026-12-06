@@ -270,7 +270,7 @@ impl Provider {
             ])
             .args(claude_opening(spec, &session, resume))
             .args(["--settings", &settings])
-            .current_dir(&spec.cwd)
+            .current_dir(&spec.folder)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(provider_log(dir)?)
@@ -285,11 +285,11 @@ impl Provider {
         let stdin = child.stdin.take().expect("stdin is piped");
         let stdout = child.stdout.take().expect("stdout is piped");
 
-        let cwd = PathBuf::from(&spec.cwd);
+        let folder = PathBuf::from(&spec.folder);
         let reader = read_output(stdout, "Claude", MAX_LINE, events.clone(), move |line| {
             Fact {
                 channel: Channel::Stream,
-                payload: crate::notebook::annotate_stream(line, &cwd),
+                payload: crate::notebook::annotate_stream(line, &folder),
             }
         });
         let (kill, killed) = oneshot::channel();
@@ -356,7 +356,7 @@ impl Provider {
         command
             .args(codex_args(spec, dir))
             .args(["app-server", "--listen", "stdio://"])
-            .current_dir(&spec.cwd)
+            .current_dir(&spec.folder)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(provider_log(dir)?)
@@ -464,7 +464,7 @@ impl Provider {
         let mut command = tokio::process::Command::new(program);
         command
             .args(&spec.provider_args)
-            .current_dir(&spec.cwd)
+            .current_dir(&spec.folder)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -1026,7 +1026,7 @@ fn claude_launch(
         ]);
     }
     let sources = crate::claude::launch::take_settings_args(&mut args).map_err(io::Error::other)?;
-    let user = crate::claude::launch::load_user_settings(Path::new(&spec.cwd), &sources)
+    let user = crate::claude::launch::load_user_settings(Path::new(&spec.folder), &sources)
         .map_err(io::Error::other)?;
     // amux's tools by name, so one that asks first is left out. The files
     // amux attaches live in the agent's blob folder, outside the working
@@ -1268,7 +1268,7 @@ fn session_file(spec: &AgentSpec, session: &str) -> crate::claude::history::Sess
     let Some(config) = crate::claude::history::config_root(&spec.provider_env) else {
         return crate::claude::history::SessionFile::Conversation;
     };
-    crate::claude::history::session_file(&config, Path::new(&spec.cwd), session)
+    crate::claude::history::session_file(&config, Path::new(&spec.folder), session)
 }
 
 fn new_session(path: &Path) -> io::Result<(String, bool)> {
@@ -1738,7 +1738,7 @@ mod tests {
     fn claude_may_read_the_attachments_amux_gives_it() {
         let dir = std::env::temp_dir().join(format!("amux-triage-blobs-{}", std::process::id()));
         let spec = wire::AgentSpec {
-            cwd: std::env::temp_dir().to_string_lossy().into_owned(),
+            folder: std::env::temp_dir().to_string_lossy().into_owned(),
             ..Default::default()
         };
         let (_, settings, _) = super::claude_launch(&spec, &dir, false).unwrap();
@@ -1759,7 +1759,7 @@ mod tests {
     fn claude_asks_before_attaching_and_runs_the_other_tools_unasked() {
         let dir = std::env::temp_dir().join(format!("amux-allow-{}", std::process::id()));
         let spec = wire::AgentSpec {
-            cwd: std::env::temp_dir().to_string_lossy().into_owned(),
+            folder: std::env::temp_dir().to_string_lossy().into_owned(),
             provider_env: [(
                 crate::claude::launch::MANAGED_SETTINGS_PATH_ENV.to_owned(),
                 dir.join("no-managed-settings").display().to_string(),
@@ -1799,7 +1799,7 @@ mod tests {
     /// with no install path, so no tool server is added to the launch.
     fn chosen(args: &[&str], settings: wire::AgentSettings) -> wire::AgentSpec {
         wire::AgentSpec {
-            cwd: std::env::temp_dir().to_string_lossy().into_owned(),
+            folder: std::env::temp_dir().to_string_lossy().into_owned(),
             provider_args: args.iter().map(|arg| (*arg).to_owned()).collect(),
             config: Some(wire::EffectiveConfig {
                 settings: Some(settings),
@@ -1896,7 +1896,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join(crate::dir::PRIVATE)).unwrap();
         let spec = wire::AgentSpec {
-            cwd: std::env::temp_dir().to_string_lossy().into_owned(),
+            folder: std::env::temp_dir().to_string_lossy().into_owned(),
             provider_args: vec!["--append-system-prompt".into(), "Be brief.".into()],
             provider_env: [(
                 crate::claude::launch::MANAGED_SETTINGS_PATH_ENV.to_owned(),

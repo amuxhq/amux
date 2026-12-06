@@ -162,7 +162,7 @@ class ChatScreenTest {
         providerName = "Claude",
         attention = attention,
         state = if (attention == Attention.NEEDS_YOU) RowState.NeedsYou else RowState.Working,
-        cwd = "/Users/ada/source/amux",
+        folder = "/Users/ada/source/amux",
         phaseSinceMs = 1_000L,
         host = "desk",
         hostReach = Reach.Online(RouteKind.DIRECT),

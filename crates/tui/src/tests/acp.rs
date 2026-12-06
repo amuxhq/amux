@@ -520,7 +520,7 @@ fn an_acp_agents_landed_edit_is_coloured_as_its_files_code() {
     use ui_view::TokenKind;
     crate::code::highlighter().preload();
     let agent = wire::Agent {
-        cwd: "/work".into(),
+        folder: "/work".into(),
         provider: "opencode".into(),
         ..fixtures::agent(Kind::Acp)
     };

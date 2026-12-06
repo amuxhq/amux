@@ -226,20 +226,20 @@ pub struct Create {
     /// The working directory, a directory on this host; with
     /// `new_workspace`, the folder of the repository the workspace is made
     /// from.
-    pub cwd: String,
+    pub folder: String,
     /// The name asked for, checked to be one an agent may have.
     pub given: Option<String>,
     /// What the agent's name must not be: the repository's branches. Read
     /// for an unnamed agent, and with `new_workspace` for a named one too.
     pub branches: BTreeSet<String>,
-    /// Start in a new workspace of the repository at `cwd`, named by the
+    /// Start in a new workspace of the repository at `folder`, named by the
     /// agent's name: a worktree, or with the workspaces experiment a wt tree
     /// where wt is configured.
     pub new_workspace: bool,
     /// With the workspaces experiment and no new workspace, the workspace
-    /// `cwd` is in, as the shell resolved it.
+    /// `folder` is in, as the shell resolved it.
     pub workspace: Option<crate::workspaces::Resolved>,
-    /// `cwd` as the file system resolves it, kept among the profile's
+    /// `folder` as the file system resolves it, kept among the profile's
     /// recent directories once the agent is made; `None` when it does not
     /// resolve.
     pub recent: Option<String>,
@@ -591,13 +591,13 @@ fn children_frame(children: &[(Vec<u8>, u32)]) -> CtlFrame {
 fn first_spec(
     create: Box<Create>,
     name: String,
-    cwd: String,
+    folder: String,
     base_branch: Option<String>,
 ) -> AgentSpec {
     let mut spec = create.spec;
     spec.name_given = create.given.is_some();
     spec.name = name;
-    spec.cwd = cwd;
+    spec.folder = folder;
     spec.incarnation = 1;
     spec.base_branch = base_branch;
     spec

@@ -661,7 +661,7 @@ impl<I: Interpreter> Driver<I> {
         let done = self.jobs.clone();
         match op {
             AgentJob::ReadGit => {
-                let cwd = PathBuf::from(&self.spec.cwd);
+                let cwd = PathBuf::from(&self.spec.folder);
                 let base = self.spec.base_branch.clone();
                 tokio::spawn(async move {
                     let git = crate::git::read(&cwd, base.as_deref()).await;

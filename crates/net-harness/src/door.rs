@@ -938,7 +938,7 @@ pub async fn dispatch(net: &mut Net, control: Control) -> Result<Value, NetError
                         "lifecycle": agent.lifecycle,
                         "filing": agent.filing,
                         "phase": agent.phase() as i32,
-                        "cwd": agent.cwd,
+                        "folder": agent.folder,
                         "branch": agent.git().and_then(|git| git.branch.clone()),
                         "kind": agent.kind().as_str_name().trim_start_matches("KIND_"),
                         "provider": agent.provider,

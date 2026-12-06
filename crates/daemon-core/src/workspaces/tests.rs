@@ -85,11 +85,11 @@ fn planned(path: &str, name: &str) -> Planned {
     }
 }
 
-fn create(agent: AgentId, name: Option<&str>, new_workspace: bool, cwd: &str) -> ClientRequest {
+fn create(agent: AgentId, name: Option<&str>, new_workspace: bool, folder: &str) -> ClientRequest {
     ClientRequest::CreateAgent(Box::new(Create {
         parent_incarnation: 0,
         agent,
-        cwd: cwd.into(),
+        folder: folder.into(),
         given: name.map(str::to_owned),
         branches: BTreeSet::from(["main".to_owned()]),
         new_workspace,
@@ -249,7 +249,7 @@ fn a_create_in_a_new_workspace_answers_with_its_row_and_starts_once_made_and_cla
     let path = "/trees/shop/fix-2";
     let out = rig.done(plan, WorkspaceDone::Planned(Ok(planned(path, "fix-2"))));
     let answered = answer_of(&out, call).expect("answered once the row is written");
-    assert_eq!(answered.cwd, path, "its final folder");
+    assert_eq!(answered.folder, path, "its final folder");
     assert_eq!(answered.name, "fix-2");
     let entry = wire::experimental::WORKSPACE
         .get(&answered.experimental)
@@ -316,7 +316,7 @@ fn a_create_in_a_new_workspace_answers_with_its_row_and_starts_once_made_and_cla
         },
     );
     let (spec, workspace) = spawned(&out, LEAD).expect("it starts once claimed");
-    assert_eq!(spec.cwd, path);
+    assert_eq!(spec.folder, path);
     assert_eq!(spec.base_branch.as_deref(), Some("main"));
     assert_eq!(workspace, Some(wt_tree(path)));
     let (start, _) = rig.job(&out, |job| {
@@ -619,12 +619,12 @@ fn a_restarted_daemon_resolves_its_agents_running_first_then_sweeps_what_it_made
         kind: Kind::Git,
         id: "/worktrees/shop/gone".into(),
     };
-    for (agent, cwd, live) in [
+    for (agent, folder, live) in [
         (IDLE, "/src/notes", false),
         (LEAD, tree.id.as_str(), true),
         (MATE, tree.id.as_str(), false),
     ] {
-        let mut row = AgentRow::new(AgentKey::new(OWN, agent.0), wire::Kind::Codex, cwd);
+        let mut row = AgentRow::new(AgentKey::new(OWN, agent.0), wire::Kind::Codex, folder);
         if !live {
             row.lifecycle = Lifecycle::Exited as i32;
         }

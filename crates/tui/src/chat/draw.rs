@@ -54,11 +54,11 @@ impl ChatView {
         };
         if let Some(page) = shown {
             let name = ui_state::shown_name(state.agent()).to_owned();
-            let cwd = &state.agent().cwd;
+            let folder = &state.agent().folder;
             let place = if self.local {
-                text::tilde(cwd)
+                text::tilde(folder)
             } else {
-                cwd.clone()
+                folder.clone()
             };
             page.set_owner(&name, &place);
             let footer = footer.or_else(|| self.screen_footer(usize::from(area.width), theme));
@@ -1288,11 +1288,11 @@ impl ChatView {
         // Where it works: its branch and its path as the person would write
         // it (`main ~/source/amux`), and its host when that is not this
         // machine.
-        let cwd = &state.agent().cwd;
+        let folder = &state.agent().folder;
         let mut place = if self.local {
-            text::tilde(cwd)
+            text::tilde(folder)
         } else {
-            cwd.clone()
+            folder.clone()
         };
         if let Some(branch) = state
             .agent()

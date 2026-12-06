@@ -61,14 +61,14 @@ fn launch() -> node::Launch {
 fn agent_in(install: &Install, cwd: &Path, base_branch: Option<&str>) -> SyntheticAgent {
     let agent = SyntheticAgent::new(install, "coder", SEGMENTS);
     let mut row = agent.row(install);
-    row.cwd = cwd.to_string_lossy().into_owned();
+    row.folder = cwd.to_string_lossy().into_owned();
     row.lifecycle = Lifecycle::Exited as i32;
     row.exit_cause = wire::ExitCause::Finished as i32;
     install.store().put_agent(&row).unwrap();
     let spec = wire::AgentSpec {
         agent_id: agent.id.as_bytes().to_vec(),
         kind: KIND as i32,
-        cwd: row.cwd.clone(),
+        folder: row.folder.clone(),
         name: agent.name.clone(),
         incarnation: 1,
         base_branch: base_branch.map(str::to_owned),
@@ -1216,7 +1216,7 @@ mod sent {
         let spec = wire::AgentSpec {
             agent_id: agent.id.as_bytes().to_vec(),
             kind: KIND as i32,
-            cwd: install.work.to_string_lossy().into_owned(),
+            folder: install.work.to_string_lossy().into_owned(),
             name: agent.name.clone(),
             incarnation: 1,
             base_branch: Some("main".to_owned()),

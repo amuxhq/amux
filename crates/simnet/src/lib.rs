@@ -430,7 +430,7 @@ impl SimNet {
         };
         let create = Create {
             agent,
-            cwd,
+            folder: cwd,
             given: Some(decl.name.clone()),
             branches: Default::default(),
             new_workspace: false,

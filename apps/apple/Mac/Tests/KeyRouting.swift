@@ -296,7 +296,7 @@ final class KeyRouting: XCTestCase {
             state: Self.state(attention, filing: filing),
             exitCause: attention == .exited ? .finished : nil,
             branch: "main",
-            cwd: "/src/amux",
+            folder: "/src/amux",
             repository: nil,
             phaseSinceMs: 0,
             host: "here",

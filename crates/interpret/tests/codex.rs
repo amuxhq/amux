@@ -1066,7 +1066,7 @@ fn codex_spec(incarnation: u32) -> wire::AgentSpec {
     wire::AgentSpec {
         agent_id: b"agent".to_vec(),
         incarnation,
-        cwd: "/work".into(),
+        folder: "/work".into(),
         ..Default::default()
     }
 }

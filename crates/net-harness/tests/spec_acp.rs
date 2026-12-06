@@ -223,7 +223,7 @@ async fn an_acp_agent_on_one_host_is_driven_from_another() {
         .agents()
         .create(wire::CreateAgentRequest {
             name: Some("helper".into()),
-            cwd: net
+            folder: net
                 .host("desk")
                 .unwrap()
                 .work

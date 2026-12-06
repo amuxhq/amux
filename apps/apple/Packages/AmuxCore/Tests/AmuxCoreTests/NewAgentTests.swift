@@ -64,7 +64,7 @@ final class NewAgentTests: XCTestCase {
             NewAgent(
                      hostId: Cards.desk.bytes,
                      provider: "claude",
-                     cwd: "/src/amux",
+                     folder: "/src/amux",
                      name: "",
                      model: nil,
                      effort: nil,
@@ -285,7 +285,7 @@ final class NewAgentTests: XCTestCase {
             NewAgent(
                      hostId: Cards.desk.bytes,
                      provider: "codex",
-                     cwd: "/src/x",
+                     folder: "/src/x",
                      name: "",
                      model: "gpt-6-astra",
                      effort: "high",

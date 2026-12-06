@@ -26,7 +26,7 @@ final class RowStateTests: XCTestCase {
                 state: state,
                 exitCause: exitCause,
                 branch: nil,
-                cwd: "~/src/amux",
+                folder: "~/src/amux",
                 repository: nil,
                 phaseSinceMs: 0,
                 host: "Studio.local",

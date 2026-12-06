@@ -404,7 +404,7 @@ pub async fn create(client: &Client, host: &[u8], create: Create) -> Result<()> 
             agent_id: Uuid::new_v4().as_bytes().to_vec(),
             name: create.name,
             initial_prompt: create.prompt.as_deref().map(submission),
-            cwd: cwd.to_string_lossy().into_owned(),
+            folder: cwd.to_string_lossy().into_owned(),
             provider,
             settings: Some(settings),
             args: create.args.clone(),
@@ -416,7 +416,7 @@ pub async fn create(client: &Client, host: &[u8], create: Create) -> Result<()> 
     // The agent works in the worktree, so its folder is where the worktree
     // is, or will be once the host has made it.
     let place = if create.worktree {
-        format!(" in a new worktree at {}", agent.cwd)
+        format!(" in a new worktree at {}", agent.folder)
     } else {
         String::new()
     };

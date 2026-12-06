@@ -631,7 +631,7 @@ async fn a_persons_pick_is_what_later_agents_start_with() {
     let create = |name: &str, model: Option<&str>, remember_model: bool| wire::CreateAgentRequest {
         agent_id: uuid::Uuid::new_v4().as_bytes().to_vec(),
         name: Some(name.into()),
-        cwd: cwd.to_string_lossy().into_owned(),
+        folder: cwd.to_string_lossy().into_owned(),
         provider: "claude".into(),
         settings: Some(wire::AgentSettings {
             model: model.map(str::to_owned),
@@ -992,7 +992,7 @@ async fn antigravitys_copy_lists_its_models_before_any_conversation() {
     std::fs::create_dir_all(&cwd).unwrap();
     let start = |model: &str| wire::CreateAgentRequest {
         agent_id: uuid::Uuid::new_v4().as_bytes().to_vec(),
-        cwd: cwd.to_string_lossy().into_owned(),
+        folder: cwd.to_string_lossy().into_owned(),
         provider: "antigravity".into(),
         settings: Some(wire::AgentSettings {
             model: Some(model.into()),
@@ -1236,7 +1236,7 @@ async fn an_acp_agents_pick_is_kept_once_the_agent_took_it() {
             wire::CreateAgentRequest {
                 agent_id: uuid::Uuid::new_v4().as_bytes().to_vec(),
                 name: Some("chat".into()),
-                cwd: cwd.to_string_lossy().into_owned(),
+                folder: cwd.to_string_lossy().into_owned(),
                 provider: "mine".into(),
                 ..wire::CreateAgentRequest::default()
             },
@@ -1401,7 +1401,7 @@ async fn a_signed_out_acp_agent_waits_for_a_sign_in_and_the_entry_follows() {
             wire::CreateAgentRequest {
                 agent_id: uuid::Uuid::new_v4().as_bytes().to_vec(),
                 name: Some("chat".into()),
-                cwd: cwd.to_string_lossy().into_owned(),
+                folder: cwd.to_string_lossy().into_owned(),
                 provider: "mine".into(),
                 ..wire::CreateAgentRequest::default()
             },

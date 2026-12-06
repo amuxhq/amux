@@ -391,11 +391,14 @@ async fn server_stop_while_the_launcher_waits_to_restart_ends_the_launcher() {
     .await;
     let status = launcher.borrow_mut().0.wait().unwrap();
     assert!(status.success(), "{status}");
-    let log = std::fs::read_to_string(install.data.join("supervisor.log")).unwrap();
-    assert!(
-        log.contains("waited to start amux again: staying stopped"),
-        "the restarted supervisor read the stop:\n{log}"
-    );
+    // The supervisor tells the launcher before it takes the record back and
+    // logs, so the launcher can be gone first.
+    until("the restarted supervisor to say it read the stop", || {
+        std::fs::read_to_string(install.data.join("supervisor.log"))
+            .unwrap()
+            .contains("waited to start amux again: staying stopped")
+    })
+    .await;
     assert!(
         !install.data.join(node::supervisor::STOPPED).exists(),
         "the stop was taken back as it was honoured"

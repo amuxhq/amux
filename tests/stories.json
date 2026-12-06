@@ -132,12 +132,6 @@
       "why": "The Mac's sidebar shows its own Working control in fleet.busy; the terminal lists every agent."
     },
     {
-      "name": "fleet.working-filter",
-      "shows": "The busy fleet with the agents at work left out, offered by a filter glyph with their count on it rather than by the Working chip, to compare the two.",
-      "clients": ["phone"],
-      "why": "A comparison of the phone's bar control; the Mac and the terminal have no such bar."
-    },
-    {
       "name": "fleet.subagents",
       "shows": "A family opened to its subagents: Claude's subagents listed under the parent that runs them, by the titles Claude gave them, one waiting on the person.",
       "clients": ["phone"],

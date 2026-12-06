@@ -20,7 +20,6 @@ extension ComponentCatalog {
         fleet("settled", scope: .closed) { StoryFleet.busy() },
         fleet("subagents") { StoryFleet.busy(subagents: true) },
         fleet("working-shown", showsWorking: true) { StoryFleet.busy() },
-        fleet("working-filter", workingControl: .filter) { StoryFleet.busy() },
         fleet("no-agents") { StoryFleet.noAgents() },
         fleet("first-run") { StoryFleet.firstRun() },
         fleet("first-run-two-found") { StoryFleet.firstRun(found: [StoryFleet.laptop, StoryFleet.studioFound]) },
@@ -72,7 +71,7 @@ extension ComponentCatalog {
 
     private static func fleet(
         _ id: String, size: DynamicTypeSize = .large, offerNotifications: Bool = false,
-        scope: HomeScope = .fleet, showsWorking: Bool = false, workingControl: WorkingControl = .chip,
+        scope: HomeScope = .fleet, showsWorking: Bool = false,
         stores: @escaping @MainActor () -> StoryFleet.Stores
     ) -> ComponentExample {
         ComponentExample(
@@ -86,7 +85,7 @@ extension ComponentCatalog {
             let _ = defaults.set(showsWorking, forKey: "fleet.showsWorking")
             let home = AgentsHome(
                 model: stores.fleet, accounts: stores.accounts, hosts: stores.hosts,
-                offerNotifications: offerNotifications, scope: scope, workingControl: workingControl,
+                offerNotifications: offerNotifications, scope: scope,
                 defaults: defaults
             ) { _ in }
             // In a navigation stack, as the app shows it, so the title and

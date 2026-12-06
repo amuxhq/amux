@@ -116,11 +116,8 @@ import androidx.compose.foundation.background
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.PanTool
 import androidx.compose.material.icons.outlined.CloudOff
-import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.SmartToy
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
@@ -292,7 +289,6 @@ fun AgentsHome(
                         WorkingToggle(
                             count = state.atWork,
                             shown = state.showsWorking,
-                            control = state.workingControl,
                             onToggle = { onAction(HomeAction.ShowWorking(!state.showsWorking)) },
                         )
                     }
@@ -1070,12 +1066,14 @@ private fun RepositoryTile(row: FleetRow, size: Dp = 16.dp) {
 }
 
 /**
- * Shows or hides the agents at work: "Working 3", the rows' own word rather
- * than a glyph to learn, filled while they are listed; or, for comparison,
- * the filter glyph with the count on it.
+ * Shows or hides the agents at work: "Working 3", the rows' own word and
+ * their count rather than a glyph to learn, filled while they are listed. A
+ * filter glyph with a badge was tried beside it: the badge read as something
+ * to attend to, when work going on is the normal state, and a filter says
+ * the list narrows, when this brings rows back.
  */
 @Composable
-private fun WorkingToggle(count: Int, shown: Boolean, control: WorkingControl, onToggle: () -> Unit) {
+private fun WorkingToggle(count: Int, shown: Boolean, onToggle: () -> Unit) {
     val colors = AmuxTheme.colors
     val said = if (shown) {
         stringResource(R.string.home_working_hide)
@@ -1083,46 +1081,27 @@ private fun WorkingToggle(count: Int, shown: Boolean, control: WorkingControl, o
         stringResource(R.string.home_working_show, count)
     }
     val stateWord = if (shown) "shown" else "hidden"
-    when (control) {
-        WorkingControl.Chip -> Box(
-            modifier = Modifier
-                .heightIn(min = 48.dp)
-                .clip(RoundedCornerShape(50))
-                .clickable(role = Role.Button, onClick = onToggle)
-                .semantics {
-                    contentDescription = said
-                    stateDescription = stateWord
-                }
-                .testTag(TestTags.HOME_WORKING),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = stringResource(R.string.home_working_chip, count),
-                style = AmuxTheme.typography.caption.copy(fontFeatureSettings = "tnum"),
-                color = if (shown) colors.ground else colors.ink,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(if (shown) colors.inkMuted else colors.sunken)
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
-            )
-        }
-        WorkingControl.Filter -> IconButton(
-            onClick = onToggle,
-            modifier = Modifier
-                .semantics {
-                    contentDescription = said
-                    stateDescription = stateWord
-                }
-                .testTag(TestTags.HOME_WORKING),
-        ) {
-            BadgedBox(badge = { if (!shown) Badge { Text(count.toString()) } }) {
-                Icon(
-                    imageVector = Icons.Outlined.FilterList,
-                    contentDescription = null,
-                    tint = if (shown) colors.accent else colors.inkMuted,
-                )
+    Box(
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(50))
+            .clickable(role = Role.Button, onClick = onToggle)
+            .semantics {
+                contentDescription = said
+                stateDescription = stateWord
             }
-        }
+            .testTag(TestTags.HOME_WORKING),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = stringResource(R.string.home_working_chip, count),
+            style = AmuxTheme.typography.caption.copy(fontFeatureSettings = "tnum"),
+            color = if (shown) colors.ground else colors.ink,
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(if (shown) colors.inkMuted else colors.sunken)
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+        )
     }
 }
 

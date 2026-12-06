@@ -51,7 +51,6 @@ import sh.amux.features.DeleteAccountSheetState
 import sh.amux.features.HostPage
 import sh.amux.features.HostPageState
 import sh.amux.features.HomeScope
-import sh.amux.features.WorkingControl
 import sh.amux.features.HostsTab
 import sh.amux.features.HostsTabState
 import sh.amux.features.NewAgentDirectoriesContent
@@ -207,14 +206,6 @@ object Stories {
             description = "The busy fleet with the agents at work listed, the bar's Working control on.",
         ) {
             AgentsHome(state = StoryFleet.busy().copy(showsWorking = true), onAction = {})
-        },
-        Story(
-            id = "fleet.working-filter",
-            area = "Fleet",
-            title = "Busy fleet, filter control",
-            description = "The agents at work left out, offered by a filter glyph with their count rather than the Working chip, to compare.",
-        ) {
-            AgentsHome(state = StoryFleet.busy().copy(workingControl = WorkingControl.Filter), onAction = {})
         },
         Story(
             id = "fleet.signed-out",

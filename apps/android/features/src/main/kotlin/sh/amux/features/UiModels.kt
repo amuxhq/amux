@@ -96,7 +96,6 @@ data class AgentsHomeState(
     /** Whether the agents at work are listed; they are not news until they stop. */
     val showsWorking: Boolean = false,
     /** How the bar offers showing them: the shipped look, or the other for a catalogue to compare. */
-    val workingControl: WorkingControl = WorkingControl.Chip,
 ) {
     val signedIn: Boolean
         get() = accounts.any { it.signedIn }
@@ -126,15 +125,6 @@ data class AgentsHomeState(
                 !hiding
             }
         }
-}
-
-/** How the fleet's bar offers showing the agents at work. */
-enum class WorkingControl {
-    /** "Working 3", filled while they are listed. */
-    Chip,
-
-    /** The filter glyph, lit while they are listed, the count on it. */
-    Filter,
 }
 
 /**

@@ -139,7 +139,6 @@ public struct AgentsHome: View {
     @AppStorage("fleet.showsWorking") private var showsWorking = false
     /// How the bar offers that: the shipped look, or the other one for a
     /// catalogue to compare.
-    private let workingControl: WorkingControl
 
     public init(
         model: FleetStore,
@@ -149,14 +148,12 @@ public struct AgentsHome: View {
         dismissed: Set<String> = [],
         signingIn: Bool = false,
         scope: HomeScope = .fleet,
-        workingControl: WorkingControl = .chip,
         defaults: UserDefaults = .standard,
         deleteWarning: (@MainActor (AgentKey) async -> Result<DeleteWarning?, RuntimeFailure>)? = nil,
         settleWarning: @escaping @MainActor (AgentKey) -> SettleWarning? = { _ in nil },
         actions: @escaping @MainActor (HomeAction) -> Void
     ) {
         self.scope = scope
-        self.workingControl = workingControl
         _showsWorking = AppStorage(wrappedValue: false, "fleet.showsWorking", store: defaults)
         self.deleteWarning = deleteWarning ?? { _ in await DeleteWords.unasked() }
         self.settleWarning = settleWarning
@@ -466,37 +463,27 @@ public struct AgentsHome: View {
     }
 
     /// Shows or hides the agents at work: "Working 3", the rows' own word
-    /// rather than a glyph to learn, filled while they are listed; or, for
-    /// comparison, the system's filter glyph with the count on it.
+    /// and their count rather than a glyph to learn, filled while they are
+    /// listed. A filter glyph with a badge was tried beside it: the badge
+    /// read as something to attend to, when work going on is the normal
+    /// state, and a filter says the list narrows, when this brings rows back.
     @ViewBuilder private var workingToggle: some View {
         let said = showsWorking
             ? String(localized: "Hide agents at work") : String(localized: "Show \(atWork) agents at work")
-        switch workingControl {
-        case .chip:
-            if showsWorking {
-                Button { showsWorking.toggle() } label: {
-                    Text("Working \(atWork)").monospacedDigit()
-                }
-                .buttonStyle(.glassProminent)
-                .tint(design.inkMuted.color)
-                .accessibilityLabel(said)
-                .identified("home.working", label: said, value: "shown")
-            } else {
-                Button { showsWorking.toggle() } label: {
-                    Text("Working \(atWork)").monospacedDigit().foregroundStyle(design.ink.color)
-                }
-                .accessibilityLabel(said)
-                .identified("home.working", label: said, value: "hidden")
-            }
-        case .filter:
+        if showsWorking {
             Button { showsWorking.toggle() } label: {
-                Image(systemName: showsWorking
-                    ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
-                    .foregroundStyle(showsWorking ? design.accent.color : design.ink.color)
+                Text("Working \(atWork)").monospacedDigit()
             }
-            .badge(showsWorking ? 0 : atWork)
+            .buttonStyle(.glassProminent)
+            .tint(design.inkMuted.color)
             .accessibilityLabel(said)
-            .identified("home.working", label: said, value: showsWorking ? "shown" : "hidden")
+            .identified("home.working", label: said, value: "shown")
+        } else {
+            Button { showsWorking.toggle() } label: {
+                Text("Working \(atWork)").monospacedDigit().foregroundStyle(design.ink.color)
+            }
+            .accessibilityLabel(said)
+            .identified("home.working", label: said, value: "hidden")
         }
     }
 
@@ -1436,14 +1423,6 @@ struct RepositoryTileView: View {
         .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
         .accessibilityHidden(true)
     }
-}
-
-/// How the fleet's bar offers showing the agents at work.
-public enum WorkingControl: String, CaseIterable, Sendable {
-    /// "Working 3", filled while they are listed.
-    case chip
-    /// The system's filter glyph, lit while they are listed, the count on it.
-    case filter
 }
 
 /// How a working agent's mark moves. Several, while one is chosen.

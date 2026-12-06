@@ -1474,13 +1474,6 @@ impl App {
                 }
             },
             KeyCode::Char(PANE_CHORD) => chat.view.pane_toggle_key(),
-            KeyCode::Char('f') => {
-                let effects = chat.view.next_file();
-                drop(state);
-                for effect in effects {
-                    self.chat_effect(effect);
-                }
-            }
             // Enter opens a chat on home; under the leader it opens the
             // chat of the agent the focused row started. The panel's click
             // comes as its character.
@@ -2734,7 +2727,6 @@ pub(crate) fn panel_entries() -> Vec<crate::chat::PanelEntry> {
             "open the agent the focused row started",
             OPEN_AGENT_CHORD,
         ),
-        entry("this chat", "f", "open a file the agent named", 'f'),
         entry("this chat", "y", "copy the focused row", 'y'),
     ]
 }

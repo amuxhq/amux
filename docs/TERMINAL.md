@@ -429,9 +429,7 @@ closed, and remembers its folds per agent.
 A file named in the agent's words, or in a step that read or changed it, has a dotted underline, and clicking it
 opens the file beside the chat, in the overview's place. ui-view finds them: a markdown link to a file, and inline
 code that names one with a folder or a line (`src/main.rs`, `main.rs:12`). A terminal without dotted underlines
-draws a plain one. In an edit's step the name opens the file and the rest of the line opens the diff. The leader
-then `f` opens the first file named in the focused row, and the next one when pressed again; with no row focused,
-the last one named on screen, where the newest message is, and then the one above it.
+draws a plain one. In an edit's step the name opens the file and the rest of the line opens the diff.
 
 The file is read off the agent's host when it opens (`FileService.ReadFile`), and only then: `r` reads it again. It
 takes half the terminal, or covers the feed when the chat would be left under 60 columns. Its name and whole path
@@ -667,7 +665,6 @@ clicked.
 | `<leader> k`, `<leader> j` | Focus an older or newer row |
 | `<leader> o` | Open or close the focused row, run, turn or group of subagents |
 | `<leader> enter` | Open the chat of the agent the focused row started; on a folded group, open the group |
-| `<leader> f` | Open a file named in the focused row, or the last one on screen; again for another |
 | `<leader> y` | Copy the focused row |
 
 ## Command-line verbs

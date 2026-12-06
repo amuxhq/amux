@@ -939,51 +939,6 @@ impl ChatView {
         })
     }
 
-    /// `<leader> f`: the first file named in the focused row, then the next.
-    /// With no row focused, the last one named on screen, where the newest
-    /// message is, then the one above it. A file open without the keys
-    /// takes them first.
-    pub fn next_file(&mut self) -> Vec<ChatEffect> {
-        if let Some(open) = self.file.as_mut().filter(|open| !open.keys) {
-            open.keys = true;
-            return vec![];
-        }
-        let focused = self
-            .focus
-            .as_ref()
-            .and_then(|focus| self.laid.blocks.iter().find(|block| &block.key == focus));
-        let hits = match focused {
-            Some(block) => &block.hits,
-            None => &self.laid.hits,
-        };
-        let mut named: Vec<&ui_view::FileLink> = hits
-            .iter()
-            .flatten()
-            .filter_map(|(_, hit)| match hit {
-                FeedHit::File(file) => Some(file),
-                _ => None,
-            })
-            .collect();
-        if focused.is_none() {
-            named.reverse();
-        }
-        let mut files: Vec<&ui_view::FileLink> = Vec::new();
-        for file in named {
-            if !files.contains(&file) {
-                files.push(file);
-            }
-        }
-        let after = self
-            .file
-            .as_ref()
-            .and_then(|open| files.iter().position(|file| *file == open.link()))
-            .map_or(0, |at| at + 1);
-        match files.get(after).or(files.first()) {
-            Some(file) => self.open_file((*file).clone()),
-            None => vec![ChatEffect::Notice("no file is named here".into())],
-        }
-    }
-
     /// Opens a file beside the chat with the keys.
     pub(super) fn open_file(&mut self, link: ui_view::FileLink) -> Vec<ChatEffect> {
         self.file = Some(file::FilePane::open(link.clone()));

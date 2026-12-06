@@ -164,9 +164,7 @@ When the agent names a file, such as `src/main.rs:12`, it has a dotted
 underline: click it to read the file beside the chat, on the line the agent
 named. It works for an agent on another of your devices too. Press `r` to read
 the file again after the agent changes it, `m` to switch a markdown file
-between the page and its source, and Esc to close it. Without a mouse, press
-the leader then `f` to open the last file named on screen, and again for the one
-above it.
+between the page and its source, and Esc to close it.
 
 Attachments in the chat are underlined: click one to open it, or focus its
 message with the leader and `j` or `k` and press the leader then `o`. Pictures,
@@ -246,7 +244,6 @@ and pause, and the keys it offers appear above the key line.
 | Ctrl+A, then `r` | Review the agent's changes |
 | Ctrl+A, then `x` | Settle the agent and go home, asking first if that would cut work short or end a conversation that can't be resumed |
 | Ctrl+A, then `o` | Open or close the focused line: a step, a run of steps, or a group of subagents |
-| Ctrl+A, then `f` | Open a file the agent named; again for the next one |
 | Ctrl+A, then Enter | Open the chat of the subagent the focused line started |
 | Ctrl+A, then `d` | Leave for the shell |
 | Ctrl+A, then `?` | Every key |

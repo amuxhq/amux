@@ -129,33 +129,6 @@ fn on_a_narrow_terminal_the_file_covers_the_feed() {
 }
 
 #[test]
-fn the_leaders_f_goes_through_the_files_on_screen() {
-    let state = says("Both `src/a.rs` and [the docs](docs/b.md), and `src/c.rs`.");
-    let mut view = ChatView::new(b"agent".to_vec(), 0);
-    shown(&mut view, &state, WIDE);
-    let paths: Vec<String> = (0..3)
-        .map(|_| {
-            let path = asked(&view.next_file()).path;
-            shown(&mut view, &state, WIDE);
-            path
-        })
-        .collect();
-    assert_eq!(
-        paths,
-        ["src/c.rs", "docs/b.md", "src/a.rs"],
-        "the newest first"
-    );
-
-    let state = says("No file here.");
-    let mut view = ChatView::new(b"agent".to_vec(), 0);
-    shown(&mut view, &state, WIDE);
-    assert!(matches!(
-        view.next_file().as_slice(),
-        [ChatEffect::Notice(_)]
-    ));
-}
-
-#[test]
 fn a_steps_file_opens_from_its_name_and_the_rest_of_its_line_opens_the_step() {
     let state = chat(vec![item(1, Some("src/main.rs"))]);
     let mut view = ChatView::new(b"agent".to_vec(), 0);

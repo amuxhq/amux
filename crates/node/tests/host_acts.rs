@@ -160,6 +160,12 @@ impl Host {
         wire::review_service_client(served_as(&self.runtime, served, calling))
     }
 
+    /// FileService as `who` reaches it.
+    pub fn files(&self, who: Who) -> wire::file_service_client::FileServiceClient<InMemory> {
+        let (served, calling) = self.reached_by(who);
+        wire::file_service_client(served_as(&self.runtime, served, calling))
+    }
+
     /// The workspaces experiment's service as `who` reaches it.
     pub fn workspaces(
         &self,
@@ -1073,4 +1079,33 @@ async fn a_subagents_authority_is_settled_against_the_permission_its_parents_hos
         .unwrap_err();
     assert_eq!(refused.code(), Code::InvalidArgument, "{refused:?}");
     host.stop().await;
+}
+
+/// A person reads a file of this host's, from here or a paired host; an
+/// agent never does, and no one does on a host that runs no agents.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_person_reads_a_hosts_files_where_it_runs_agents() {
+    for runs_agents in [true, false] {
+        let host = Setup::new()
+            .start_with(|options| options.edge.runs_agents = runs_agents)
+            .await;
+        let file = host.install.path("notes.md");
+        std::fs::write(&file, "# Notes").unwrap();
+        for who in EVERYONE {
+            let request = wire::ReadFileRequest {
+                path: file.to_string_lossy().into_owned(),
+            };
+            let answer = host.files(who).read_file(request).await;
+            let answer = answer
+                .map(|file| file.into_inner().bytes)
+                .map_err(|refused| refused.code());
+            let expected = match (who.is_agent(), runs_agents) {
+                (true, _) => Err(Code::PermissionDenied),
+                (false, true) => Ok(b"# Notes".to_vec()),
+                (false, false) => Err(Code::FailedPrecondition),
+            };
+            assert_eq!(answer, expected, "{who:?}, runs agents: {runs_agents}");
+        }
+        host.stop().await;
+    }
 }

@@ -203,7 +203,7 @@ addresses change. See [embedding](EMBEDDED.md).
 
 | Caller | Where | What it speaks |
 |---|---|---|
-| CLI, terminal client, Mac app and any [other client](guide/build/build-a-client.md) | the front door (`<root>/amux.sock`), then the profile's `profiles/<id>/sock` | `InstallationService` on the front door; on the profile socket the local services (`InventoryService`, `SessionService`, `DraftService`), the host services (`AgentService`, `HostService`, `ReviewService`) and `ProfileAdminService` |
+| CLI, terminal client, Mac app and any [other client](guide/build/build-a-client.md) | the front door (`<root>/amux.sock`), then the profile's `profiles/<id>/sock` | `InstallationService` on the front door; on the profile socket the local services (`InventoryService`, `SessionService`, `DraftService`), the host services (`AgentService`, `HostService`, `ReviewService`, `FileService`) and `ProfileAdminService` |
 | phone UI | in memory, through [`client::Client::in_memory`](../crates/client/src/lib.rs) and the phone's entry | the same services as the profile socket |
 | paired daemon | a link stream, after a pinned mutual-TLS handshake | the host services, carried for its people and agents and answered only for this host's own agents, and `PeerService`, asking for itself |
 | an agent's tool server, and its agent process for a spawn | `agents/<id>/tools.sock`, which the daemon listens on for that agent alone | the local and host services, without administration; the socket it arrived on is the caller's identity |

@@ -1478,6 +1478,11 @@ impl ProfileRuntime {
         let _ = answers.next().await;
     }
 
+    /// Whether this host runs agents at all: a phone does not.
+    pub(crate) fn runs_agents(&self) -> bool {
+        self.edge().is_none_or(|edge| edge.runs_agents())
+    }
+
     /// The kind a new agent of `provider` runs as on this host: Claude
     /// as Claude, Codex as Codex, and an ACP agent the config names as ACP.
     /// Refused, in words naming this host, by a host that runs no agents,

@@ -18,6 +18,7 @@ different versions talking. Host-to-host links, pairing and the relay are in
 | [`agent_service.proto`](../proto/amux/v1/agent_service.proto) | `AgentService`: one host's own agents: making, naming, filing, resuming and deleting them, their input and messages, and files put in their directories |
 | [`host_service.proto`](../proto/amux/v1/host_service.proto) | `HostService`: what a host's providers offer with no agent running, and pinning its folders |
 | [`review_service.proto`](../proto/amux/v1/review_service.proto) | `ReviewService`: the files an agent changed against a base |
+| [`file_service.proto`](../proto/amux/v1/file_service.proto) | `FileService`: a file on a host's disk, for a person to read |
 | [`peer_service.proto`](../proto/amux/v1/peer_service.proto) | `PeerService`: what a paired daemon asks for itself, the feeds of its copy and a child's report |
 | [`caller.proto`](../proto/amux/v1/caller.proto) | `Caller`: who a call carried to another host is for |
 | [`session.proto`](../proto/amux/v1/session.proto) | What a conversation is streamed and driven with: `SessionEvent`, `Input` and `SendInputResponse`, the composer's `Draft` |
@@ -45,10 +46,10 @@ to show something, ask your node; to do something, address the owner.
   holds: its own agents and its copies of other hosts'. They answer whether
   or not any other host can be reached, so a client never needs to know where
   an agent lives to read it. They are never served on a link.
-- **Host services** (`AgentService`, `HostService`, `ReviewService`) are
-  answered by the host a call is addressed to, for what that host owns: only
-  an agent's own host acts on it, makes an agent, or says what it offers. A
-  call addressed to the node itself goes no further.
+- **Host services** (`AgentService`, `HostService`, `ReviewService`,
+  `FileService`) are answered by the host a call is addressed to, for what
+  that host owns: only an agent's own host acts on it, makes an agent, or
+  says what it offers. A call addressed to the node itself goes no further.
 - **The peer service** (`PeerService`) answers a paired daemon asking for
   itself, and is served on links only: the feeds a node keeps its copy of
   that host with, and a child's report to its parent.
@@ -244,6 +245,12 @@ it and answers from its copy, so the caller's call is never passed on.
 | Call | Answers with | Meaning |
 | --- | --- | --- |
 | `GetChanges` | the files and the base | What changed in the agent's working tree against a base, and which base that was. Stores nothing ([changes](#changes)) |
+
+`service FileService` in [`file_service.proto`](../proto/amux/v1/file_service.proto):
+
+| Call | Answers with | Meaning |
+| --- | --- | --- |
+| `ReadFile` | the canonical path, the first 8 MiB and the whole size | A file on the host as it is now, by an absolute path or one from its home (`~/…`). A client joins a relative path an agent wrote to the agent's `folder` first. A person may read any file the host can, since they could start an agent there that does; an agent is refused, and so is everyone on a host that runs no agents, as a phone |
 
 ### The peer service
 

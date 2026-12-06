@@ -1,0 +1,37 @@
+syntax = "proto3";
+
+package amux.v1;
+
+// The files on a host, for a person to read: what a client opens when they
+// pick a path an agent wrote.
+//
+// A host service: answered by the host the call is addressed to, about its
+// own disk. Only a person reads; an agent, which reads files with its own
+// tools and its own permissions, is refused. A person is not held to their
+// agents' folders, since they can start an agent there that reads anything
+// they could; a host that runs no agents, as a phone does, refuses them
+// with FAILED_PRECONDITION.
+
+service FileService {
+  // The file as it is now.
+  rpc ReadFile(ReadFileRequest) returns (ReadFileResponse);
+}
+
+message ReadFileRequest {
+  // An absolute path on the answering host, or one from its home
+  // ("~/src/app/main.rs"). A client joins a relative path an agent wrote to
+  // the agent's folder (Agent.folder) first; one sent as it is is
+  // INVALID_ARGUMENT. NOT_FOUND when nothing is there; FAILED_PRECONDITION
+  // for a folder, anything else that is not a file, or a file the host may
+  // not read, each saying which.
+  string path = 1;
+}
+
+message ReadFileResponse {
+  // The file's canonical path: what was really read, with links followed.
+  string path = 1;
+  // Its first 8 MiB.
+  bytes bytes = 2;
+  // How long the whole file is. More than `bytes` holds when it was cut.
+  uint64 size = 3;
+}

@@ -64,6 +64,9 @@ struct ComposerBox: View {
                 text: Binding(get: { model.draft }, set: { model.type($0, caret: Self.caret(selection, in: $0)) }),
                 selection: $selection, axis: .vertical)
                 .lineLimit(1...8)
+                // A selection quoted by Reply: the caret goes after the
+                // quote, where the reply is typed.
+                .onChange(of: model.replied) { selection = TextSelection(insertionPoint: model.draft.endIndex) }
                 .designFont(.body, design)
                 .foregroundStyle(design.ink.color)
                 .textInputAutocapitalization(.sentences)

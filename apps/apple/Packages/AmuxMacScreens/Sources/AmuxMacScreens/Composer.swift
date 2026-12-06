@@ -31,7 +31,7 @@ struct Composer: View {
     var body: some View {
         ComposerShell(
             placeholder: placeholder, text: draft, lines: 2...12, focused: $focused, highlighted: dropping,
-            resetKey: ObjectIdentifier(chat), submit: submit, key: commandKey
+            resetKey: ObjectIdentifier(chat), caretToEnd: chat.replied, submit: submit, key: commandKey
         ) {
             if !chat.slashMatches.isEmpty {
                 commands
@@ -272,6 +272,9 @@ struct ComposerShell<Above: View, Controls: View, Action: View>: View {
     /// When set, changing this identity clears the text selection without
     /// tearing down the underlying `NSTextField`.
     var resetKey: ObjectIdentifier? = nil
+    /// Bumped when words land in the draft from outside the field (a
+    /// selection quoted by Reply): the caret goes to the end, after them.
+    var caretToEnd = 0
     let submit: () -> Void
     /// The up and down arrows and Tab, for what is listed over the field
     /// to take before the field moves its caret or the focus.
@@ -304,6 +307,7 @@ struct ComposerShell<Above: View, Controls: View, Action: View>: View {
                 }
                 .onKeyPress(keys: [.upArrow, .downArrow, .tab], phases: [.down, .repeat], action: key)
                 .onChange(of: resetKey) { _, _ in selection = nil }
+                .onChange(of: caretToEnd) { selection = TextSelection(insertionPoint: text.endIndex) }
             HStack(spacing: 2) {
                 controls
                 action.padding(.leading, 4)

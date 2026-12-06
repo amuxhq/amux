@@ -8,6 +8,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+import unittest.mock
 import urllib.request
 
 TOOLS_DIR = Path(__file__).resolve().parents[1]
@@ -28,6 +29,45 @@ def load_module(name: str, filename: str):
 
 android_release = load_module("android_release", "android-release.py")
 android_deploy = load_module("android_deploy", "android-deploy.py")
+
+
+class FirebaseConfigTest(unittest.TestCase):
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.path = Path(directory.name) / "google-services.json"
+
+    def read_bytes(self, **kwargs):
+        return unittest.mock.patch.object(android_release.credentials, "read_bytes", **kwargs)
+
+    def test_the_credential_is_there_for_the_run_alone(self) -> None:
+        with self.read_bytes(return_value=b"{}") as read:
+            with android_release.firebase_config(self.path) as missing:
+                self.assertIsNone(missing)
+                self.assertEqual(self.path.read_bytes(), b"{}")
+            read.assert_called_once_with("firebase/android-config")
+        self.assertFalse(self.path.exists())
+
+    def test_a_failed_run_removes_it_too(self) -> None:
+        with self.read_bytes(return_value=b"{}"), self.assertRaises(RuntimeError):
+            with android_release.firebase_config(self.path):
+                raise RuntimeError
+        self.assertFalse(self.path.exists())
+
+    def test_the_checkouts_own_copy_is_used_and_kept(self) -> None:
+        self.path.write_bytes(b"mine")
+        with self.read_bytes(return_value=b"{}") as read:
+            with android_release.firebase_config(self.path) as missing:
+                self.assertIsNone(missing)
+            read.assert_not_called()
+        self.assertEqual(self.path.read_bytes(), b"mine")
+
+    def test_with_neither_it_says_why(self) -> None:
+        missing = android_release.credentials.Missing("the credential command has no firebase/android-config")
+        with self.read_bytes(side_effect=missing):
+            with android_release.firebase_config(self.path) as why:
+                self.assertIn("firebase/android-config", why)
+        self.assertFalse(self.path.exists())
 
 
 class FakePlayTransport:

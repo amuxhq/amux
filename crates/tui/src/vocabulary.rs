@@ -1282,6 +1282,15 @@ fn turn_line(outcome: TurnEnding, duration_ms: Option<i64>, closing: &str) -> Ro
 }
 
 fn row(kind: RowKind) -> Row {
+    // An authored read names the file it read, as Claude's does.
+    let reads = match &kind {
+        RowKind::Explore {
+            verb: ui_view::ExploreVerb::Read,
+            subject,
+            ..
+        } => Some(ui_view::FileLink::whole(subject)),
+        _ => None,
+    };
     Row {
         id: "k".into(),
         order: 1,
@@ -1292,6 +1301,7 @@ fn row(kind: RowKind) -> Row {
         decision: None,
         attention: false,
         opens: None,
+        reads,
         group: None,
         closing: None,
     }

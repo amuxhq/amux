@@ -3509,7 +3509,7 @@ final class IOSGridCell: IOSFeedCell {
             out.append((IOSGridLineSpec(
                 kind: "explore", glyph: glyph(state, "magnifyingglass"), accented: accented(state),
                 failed: state == .failed, unresolvedFailure: unresolvedFailure, rail: rail,
-                verb: ChatWords.explore(verb), subject: subject, file: exploredFile(verb: verb, subject: subject),
+                verb: ChatWords.explore(verb), subject: subject, file: row.reads,
                 meta: RowMeta(ChatWords.meta([ChatWords.state(state, decided: row.decision != nil) ?? ""], row, note: false)),
                 headTruncation: true, quote: denial, detail: expanded && !result.isEmpty ? result : nil,
                 opens: !result.isEmpty, open: expanded, toggle: toggle), nil))

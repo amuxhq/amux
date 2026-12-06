@@ -97,6 +97,7 @@ class ChatRowsTest {
         decision: Decision? = null,
         group: SubagentGroup? = null,
         opens: ByteKey? = null,
+        reads: FileLink? = null,
         run: Run? = null,
     ): Row = Row(
         id = id,
@@ -108,6 +109,7 @@ class ChatRowsTest {
         decision = decision,
         group = group,
         opens = opens,
+        reads = reads,
         run = run,
     )
 
@@ -292,7 +294,11 @@ class ChatRowsTest {
     fun aStepsFileNameOpensTheFileAndTheRestOfItsRowDoesWhatItDid() {
         val opened = mutableListOf<FileLink>()
         val toggled = mutableListOf<String>()
-        val read = makeRow("r1", RowKind.Explore(ExploreVerb.READ, "src/lib.rs", CallPhase.SUCCEEDED, "fn main() {}"))
+        val read = makeRow(
+            "r1",
+            RowKind.Explore(ExploreVerb.READ, "src/lib.rs", CallPhase.SUCCEEDED, "fn main() {}"),
+            reads = FileLink(path = "src/lib.rs"),
+        )
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
                 ChatRowView(
@@ -341,7 +347,8 @@ class ChatRowsTest {
         composeRule.waitForIdle()
         names.assertCountEquals(0)
 
-        row = makeRow("s", RowKind.Explore(ExploreVerb.SEARCH, "src/lib.rs", CallPhase.SUCCEEDED, ""))
+        // A read whose provider named no file, such as a command reading two.
+        row = makeRow("s", RowKind.Explore(ExploreVerb.READ, "cat a.rs b.rs", CallPhase.SUCCEEDED, ""))
         composeRule.waitForIdle()
         names.assertCountEquals(0)
     }

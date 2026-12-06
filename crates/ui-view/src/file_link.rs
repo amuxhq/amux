@@ -46,8 +46,8 @@ impl FileLink {
             .then(|| FileLink::new(path, lines))
     }
 
-    /// The file a step read, when what it names is one: a provider that
-    /// reads through its shell names the command instead.
+    /// The file Claude's read names, when it is one and not an MCP
+    /// server's resource.
     pub(crate) fn read(subject: &str) -> Option<FileLink> {
         names_a_file(subject).then(|| FileLink::whole(subject))
     }

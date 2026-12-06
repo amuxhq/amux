@@ -117,13 +117,6 @@ sealed interface FileAction {
 private const val LINES_ABOVE = 3
 
 /**
- * The longest text whose colours are asked for. They cross the bridge as
- * several numbers for every word, so those of a file of megabytes would take
- * many times the file in memory; past this it is data more than code.
- */
-private const val COLOURED_CHARS = 1_000_000
-
-/**
  * A file an agent named, as it was when it was read off the agent's
  * computer: its name and whole path over what it holds.
  *
@@ -441,11 +434,7 @@ private fun FileSource(
     val numberWidth = remember(lines.lineCount, style, density) {
         with(density) { measurer.measure(lines.lineCount.toString(), style = style).size.width.toDp() }
     }
-    val colours = if (text.length <= COLOURED_CHARS) {
-        rememberHighlighted(CodeHighlighting.Request.File(path = page.path, text = text))
-    } else {
-        null
-    }
+    val colours = rememberHighlighted(CodeHighlighting.Request.File(path = page.path, text = text))
     val named = page.line?.let { first -> first.toInt()..(page.lastLine ?: first).toInt() }
     SelectionContainer(modifier = modifier) {
         LazyColumn(

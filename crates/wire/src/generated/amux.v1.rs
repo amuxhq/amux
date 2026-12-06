@@ -17511,6 +17511,10 @@ pub struct CommandWork {
     /// keeps only its newest output, cut at a line boundary.
     #[prost(uint64, tag = "5")]
     pub output_dropped_bytes: u64,
+    /// The file the command reads, by its whole path, when that is all it
+    /// does. Codex reads files through its shell and says which.
+    #[prost(string, tag = "6")]
+    pub reads: ::prost::alloc::string::String,
 }
 impl ::prost::Name for CommandWork {
     const NAME: &'static str = "CommandWork";

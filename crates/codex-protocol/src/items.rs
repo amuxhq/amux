@@ -138,11 +138,20 @@ string_enum! {
 tagged_enum! {
     /// What Codex makes of a command it runs.
     pub enum CommandAction {
-        "read" => Read(Extra),
+        "read" => Read(ReadAction),
         "listFiles" => ListFiles(Extra),
         "search" => Search(Extra),
         "unknown" => Unrecognized(Extra),
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReadAction {
+    /// The file's whole path, as Codex worked it out from the command.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(flatten)]
+    pub extra: Extra,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

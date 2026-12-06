@@ -2733,7 +2733,7 @@ final class MacGridCell: MacFeedCell {
             specs.append(MacGridLineSpec(
                 glyph: glyph(state, verb.symbol), accented: accented(state), failed: state == .failed,
                 rail: rail, verb: ChatWords.explore(verb), subject: subject,
-                file: exploredFile(verb: verb, subject: subject),
+                file: row.reads,
                 meta: ChatWords.meta([ChatWords.state(state, decided: row.decision != nil) ?? ""], row, note: false),
                 headTruncation: true, quote: denial, detail: expanded && !result.isEmpty ? result : nil,
                 live: live, opens: !result.isEmpty, open: expanded, toggle: toggle))

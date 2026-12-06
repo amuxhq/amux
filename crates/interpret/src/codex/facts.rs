@@ -2527,6 +2527,10 @@ impl State {
                         exit_code,
                         background: false,
                         output_dropped_bytes: 0,
+                        reads: match actions.as_slice() {
+                            [CommandAction::Read(read)] => read.path.clone().unwrap_or_default(),
+                            _ => String::new(),
+                        },
                     }),
                     class,
                 )

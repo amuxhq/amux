@@ -451,6 +451,8 @@ public enum Stories {
         closing: TurnClosing? = nil
     ) -> Row {
         let order = UInt64(id.drop { !$0.isNumber }) ?? 0
+        // A scripted read names the file it read, as Claude's does.
+        let reads: FileLink? = if case .explore(.read, let path, _, _) = kind { FileLink(path: path) } else { nil }
         return Row(
             id: id,
             order: order,
@@ -461,6 +463,7 @@ public enum Stories {
             decision: nil,
             attention: attention,
             opens: nil,
+            reads: reads,
             group: nil,
             closing: closing)
     }

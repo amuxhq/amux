@@ -49,6 +49,11 @@ pub struct Row {
     /// ([`crate::opened_agent`]), never from the call.
     #[uniffi(default = None)]
     pub opens: Option<wire::ByteKey>,
+    /// The file a step read, for a client to open from its name. The row's
+    /// subject is what the step says it read, which for Codex is its
+    /// command and for an ACP agent can be a title.
+    #[uniffi(default = None)]
+    pub reads: Option<FileLink>,
     /// The calls that opened agents in this row's turn, when they opened
     /// more than one: they fold into one row (see [`SubagentGroup`]).
     #[uniffi(default = None)]
@@ -588,12 +593,28 @@ pub fn file_row_link(file: &FileRow) -> Option<FileLink> {
     file.link()
 }
 
-/// The file an explore step read, for a client to open.
-#[uniffi::export]
-pub fn explored_file(verb: ExploreVerb, subject: &str) -> Option<FileLink> {
-    (verb == ExploreVerb::Read)
-        .then(|| FileLink::read(subject))
-        .flatten()
+/// The file a read step read, as its provider names it.
+fn read_file(state: &SessionState, held: &Held, kind: &RowKind) -> Option<FileLink> {
+    let RowKind::Explore {
+        verb: ExploreVerb::Read,
+        ..
+    } = kind
+    else {
+        return None;
+    };
+    let path = match &held.body {
+        // Claude's reads name a file or an MCP server's resource.
+        ItemBody::Claude(wire::claude_item::Kind::Tool(tool)) => {
+            return FileLink::read(&within(&state.agent().folder, read_input(tool).0));
+        }
+        ItemBody::Codex(wire::codex_item::Kind::Work(work)) => match &work.of {
+            Some(wire::work::Of::Command(command)) => &command.reads,
+            _ => return None,
+        },
+        ItemBody::Acp(wire::acp_item::Kind::Tool(tool)) => &tool.locations.first()?.path,
+        _ => return None,
+    };
+    (!path.is_empty()).then(|| FileLink::whole(path))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
@@ -686,6 +707,7 @@ pub(crate) fn row(
         InRun::FoldedAway => return None,
         InRun::Placed(run, placement) => (Some(run), placement),
     };
+    let reads = read_file(state, held, &kind);
     // An ask left open in a settled row's turn no longer asks anything.
     let asked = asked(state, held) && !settled(state, held);
     let opens = ui_state::opens(&held.body).map(<[u8]>::to_vec);
@@ -707,6 +729,7 @@ pub(crate) fn row(
         decision,
         attention: asked || failed,
         opens: opens.map(wire::ByteKey),
+        reads,
         group,
         closing: None,
     })

@@ -100,6 +100,17 @@ final class CodeHighlightingTests: XCTestCase {
         XCTAssertEqual(drawn.map { $0?.runs(["fn"]) }, [[[piece("fn", .keyword)]]])
     }
 
+    /// A whole file's colours are the page's alone: kept here, every file
+    /// opened would stay in memory after its page closed.
+    func testAFilesColoursAreNotKept() async {
+        let highlighting = CodeHighlighting { _ in packed([[piece("fn", .keyword)]], settled: true) }
+        let request = CodeHighlighting.Request.file(path: "/app/main.rs", text: "fn")
+        var drawn: [HighlightedCode?] = []
+        await highlighting.follow(request) { drawn.append($0) }
+        XCTAssertEqual(drawn.map { $0?.settled }, [true])
+        XCTAssertNil(highlighting.kept(request))
+    }
+
     /// Two views show the same code. The first draws it plain, before any
     /// answer; the second's answer settles. The first is drawn again,
     /// because what it read is observed, whether or not its own task has

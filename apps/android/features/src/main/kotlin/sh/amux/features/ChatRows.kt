@@ -109,7 +109,6 @@ import sh.amux.uiview.ProsePart
 import sh.amux.wire.SendState
 import sh.amux.uiview.AgentStanding
 import sh.amux.words.words
-import sh.amux.uiview.exploredFile
 import sh.amux.words.ChatWords
 import sh.amux.words.OpenableLink
 import sh.amux.words.RailJoin
@@ -441,7 +440,7 @@ private fun ChatRowKindView(
                 rail = rail,
                 verb = ChatWords.explore(kind.verb),
                 subject = kind.subject,
-                subjectFile = remember(kind.verb, kind.subject) { exploredFile(kind.verb, kind.subject) },
+                subjectFile = row.reads,
                 meta = RowMeta(ChatWords.meta(listOf(stateWord), row, note = false)),
                 quote = denialNote,
                 detail = if (expanded && kind.result.isNotEmpty()) kind.result else null,

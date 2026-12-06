@@ -885,6 +885,8 @@ class ScriptedChat(
             decision = decision,
             group = group,
             opens = opens,
+            // A scripted read names the file it read, as Claude's does.
+            reads = (kind as? RowKind.Explore)?.takeIf { it.verb == ExploreVerb.READ }?.let { FileLink(path = it.subject) },
             run = run,
         )
 

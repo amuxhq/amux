@@ -255,8 +255,11 @@ public struct HostsTab: View {
     }
 
     /// The second line: what the machine is, and how this phone stands with
-    /// it — "direct" for a link with nothing in between, "over the internet" for one
-    /// that crosses it, or why it cannot be reached. An offline machine says
+    /// it — "Local" for a link on the same network, "Direct" for one that
+    /// crosses the internet with nothing in between (an address it shares,
+    /// a hole punched through both routers, an overlay network such as
+    /// Tailscale), "Relayed" for one through the relay — or why it cannot
+    /// be reached. An offline machine says
     /// how long it has been gone where this phone watched it go.
     func status(_ host: HostView) -> String {
         var parts: [String] = []

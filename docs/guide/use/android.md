@@ -174,7 +174,8 @@ reaches each one, as in **macOS · Local**:
 - **Local**: your phone and the device are on the same network, with nothing
   in between.
 - **Direct**: nothing is in between, but they're on different networks and
-  reach each other without the relay, as over Tailscale.
+  reach each other without the relay: over Tailscale, or straight through both
+  networks' routers.
 - **Relayed**: they're apart, and amux's relay connects them. Pro relays
   connections when your phone and device aren't on the same network; see
   [Pro](https://amux.sh/docs/account/plans-and-billing/).

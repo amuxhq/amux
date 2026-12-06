@@ -1,5 +1,6 @@
 package sh.amux.features
 
+import androidx.compose.runtime.CompositionLocalProvider
 import sh.amux.uistate.Attention
 
 import androidx.compose.ui.layout.onSizeChanged
@@ -420,13 +421,17 @@ fun ChatScreen(
         ?: state.subject.address.ifEmpty { state.subject.name }
 
     key(chatIdentity) {
-        ChatScreenContent(
-            state = state,
-            rowSource = rowSource,
-            callbacks = callbacks,
-            clock = clock,
-            modifier = modifier,
-        )
+        // The feed's running step and its last line count time on the
+        // screen's clock, as the rest of the screen does.
+        CompositionLocalProvider(LocalElapsedClock provides clock) {
+            ChatScreenContent(
+                state = state,
+                rowSource = rowSource,
+                callbacks = callbacks,
+                clock = clock,
+                modifier = modifier,
+            )
+        }
     }
 }
 
@@ -729,7 +734,7 @@ private fun ChatScreenContent(
     }
 
     val detached = state.frame?.composer?.mode == Composer.Waiting(Waiting.DETACHED)
-    val placeLine = chatPlaceLine(state.subject, state.frame, detached)
+    val placeLine = chatPlaceLine(state.subject, detached)
 
     AmuxGround(
         modifier = modifier

@@ -2198,6 +2198,8 @@ final class IOSActivityCell: IOSFeedCell {
     private let markView = UIImageView()
     private let label = UILabel()
     private var shown: (activity: Activity, subagents: GroupState?)?
+    /// A photographed screen's moment; nil counts on this device's clock.
+    private var clock: Date?
     private var ended: String?
     private var ticking: Task<Void, Never>?
 
@@ -2224,9 +2226,11 @@ final class IOSActivityCell: IOSFeedCell {
     }
 
     func configure(
-        activity: Activity?, ended: String?, subagents: GroupState?, still: Bool, theme: IOSFeedTheme
+        activity: Activity?, ended: String?, subagents: GroupState?, still: Bool, at clock: Date? = nil,
+        theme: IOSFeedTheme
     ) {
         currentTheme = theme
+        self.clock = clock
         ticking?.cancel()
         ticking = nil
         markView.isHidden = true
@@ -2274,7 +2278,7 @@ final class IOSActivityCell: IOSFeedCell {
     private func refresh() {
         guard let shown else { return }
         let theme = currentTheme
-        let parts = ChatWords.activityRow(shown.activity, at: Date(), subagents: shown.subagents)
+        let parts = ChatWords.activityRow(shown.activity, at: clock ?? Date(), subagents: shown.subagents)
         let out = NSMutableAttributedString(string: parts.words, attributes: [
             .font: theme.detailFont, .foregroundColor: theme.inkMutedColor,
         ])
@@ -2349,6 +2353,9 @@ private struct IOSGridLineSpec {
     /// The step running now: the glyph gives way to the working dot, the
     /// subject reads in full ink and the time counts up where the meta was.
     var live: Activity?
+    /// The moment `live`'s time is read at when photographed; nil counts
+    /// on this device's clock.
+    var clock: Date?
     /// An agent this row started is at work: the glyph gives way to the
     /// working dot.
     var working = false
@@ -2439,7 +2446,7 @@ private final class IOSGridLineView: UIControl {
     ) {
         prepareForReuse()
         var spec = spec
-        if let live = spec.live { spec.meta = Self.elapsed(live) }
+        if let live = spec.live { spec.meta = Self.elapsed(live, at: spec.clock) }
         self.spec = spec
         self.theme = theme
 
@@ -2622,15 +2629,15 @@ private final class IOSGridLineView: UIControl {
     }
 
     /// How long the running step has run, where the row's meta stands.
-    private static func elapsed(_ live: Activity) -> RowMeta {
-        let ms = ChatWords.elapsedMs(live, at: Date())
+    private static func elapsed(_ live: Activity, at clock: Date?) -> RowMeta {
+        let ms = ChatWords.elapsedMs(live, at: clock ?? Date())
         return RowMeta(ChatWords.duration(ms / 1_000 * 1_000))
     }
 
     /// The running step's time, a second on: only the meta moves.
     private func tick() {
         guard var spec, let live = spec.live else { return }
-        spec.meta = Self.elapsed(live)
+        spec.meta = Self.elapsed(live, at: spec.clock)
         self.spec = spec
         metaLabel.attributedText = theme.metaAttributed(spec.meta)
         metaLabel.isHidden = false
@@ -3189,11 +3196,13 @@ final class IOSGridCell: IOSFeedCell {
             }
         }
 
-        // The running step's own line, not a group's head over it, pulses
-        // and counts up; an agent at work pulses wherever it stands.
+        // The running step's own line, not a group's or a run's head over
+        // it, pulses and counts up; an agent at work pulses wherever it
+        // stands.
         let stillNow = still(environment)
-        if let live, let own = entries.firstIndex(where: { $0.spec.kind != "subagent-group" }) {
+        if let live, let own = entries.firstIndex(where: { !["subagent-group", "run"].contains($0.spec.kind) }) {
             entries[own].spec.live = live
+            entries[own].spec.clock = environment.photographedAt
         }
         for i in entries.indices { entries[i].spec.still = stillNow }
 

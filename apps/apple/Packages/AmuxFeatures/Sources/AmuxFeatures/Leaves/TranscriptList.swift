@@ -18,6 +18,7 @@ import UIKit
 struct TranscriptList: View {
     @Environment(\.design) private var design
     @Environment(\.photographed) private var photographed
+    @Environment(\.photographedAt) private var photographedAt
     @Environment(\.reducesMotion) private var reducesMotion
     @Environment(\.reducesTransparency) private var reducesTransparency
     @Environment(\.reportsIdentifiedElements) private var reportsElements
@@ -47,7 +48,8 @@ struct TranscriptList: View {
                     reducesTransparency: reducesTransparency,
                     reportsElements: reportsElements, reportedPrefix: reportedPrefix,
                     reportsGeometry: reportsGeometry, dynamicTypeSize: dynamicTypeSize,
-                    codeHighlighting: codeHighlighting, chatHost: chatHost),
+                    codeHighlighting: codeHighlighting, chatHost: chatHost,
+                    photographedAt: photographedAt),
                 revision: model.revision, toNewest: model.toNewest,
                 openedAgents: model.openedAgents, groupStates: model.groupStates,
                 activity: model.activity, ended: ended, subagents: model.liveSubagents,
@@ -103,6 +105,9 @@ struct CellEnvironment: Equatable {
     var dynamicTypeSize: DynamicTypeSize
     var codeHighlighting: CodeHighlighting
     var chatHost: String
+    /// The moment a photographed screen stands at, which times counting
+    /// up are read against in place of this device's clock.
+    var photographedAt: Date? = nil
 }
 
 /// What the native cells declare, in row order, for the driving door.
@@ -532,7 +537,8 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
             let standing = activity.flatMap { $0.kind.isRunningStep ? nil : $0 }
             (cell as? IOSActivityCell)?.configure(
                 activity: standing, ended: ended, subagents: subagents,
-                still: environment.photographed || environment.reducesMotion, theme: theme)
+                still: environment.photographed || environment.reducesMotion,
+                at: environment.photographedAt, theme: theme)
         case .landing:
             if let landing = landing(for: item) {
                 (cell as? IOSPromptCell)?.configure(

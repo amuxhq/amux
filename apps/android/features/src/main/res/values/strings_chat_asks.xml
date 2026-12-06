@@ -78,7 +78,7 @@
     <string name="overview_usage_near_limit">near a limit</string>
     <string name="overview_usage_credits">Credits %1$s</string>
     <string name="overview_context_percent">%1$d%%</string>
-    <string name="overview_review_changes">Review Changes</string>
+    <string name="overview_review_changes">Review changes</string>
     <string name="overview_changes_listing">Listing the changed files…</string>
     <string name="overview_changes_failed">Could not list changed files: %1$s</string>
     <string name="overview_changes_none">Nothing changed</string>

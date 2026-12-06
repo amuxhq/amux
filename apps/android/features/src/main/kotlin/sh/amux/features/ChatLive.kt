@@ -22,6 +22,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -84,11 +85,20 @@ internal fun WorkingDot(modifier: Modifier = Modifier, ink: Color = AmuxTheme.co
 private val WorkingDotSide = 6.dp
 
 /**
- * Milliseconds since the epoch, once a second while it is drawn; zero in
+ * The clock the chat screen counts its times on, which ticks while the
+ * agent is at work and stands at a story's own moment in front of a
+ * camera; null outside a chat screen.
+ */
+internal val LocalElapsedClock = staticCompositionLocalOf<ElapsedClock?> { null }
+
+/**
+ * Milliseconds since the epoch, once a second while it is drawn: the chat
+ * screen's clock where there is one; otherwise this device's, and zero in
  * front of a camera, where a time would differ from shot to shot.
  */
 @Composable
 internal fun tickingNowMs(): Long {
+    LocalElapsedClock.current?.let { return it.nowMs() }
     val still = LocalAmuxPhotographed.current
     val now by produceState(initialValue = if (still) 0L else System.currentTimeMillis(), still) {
         if (still) return@produceState

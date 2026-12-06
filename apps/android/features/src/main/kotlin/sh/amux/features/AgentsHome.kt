@@ -903,24 +903,31 @@ private fun AgentListRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                RepositoryTile(row)
-                Text(
-                    text = face.repository,
-                    style = typography.caption,
-                    color = colors.inkMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                if (face.pinned) {
-                    Icon(
-                        imageVector = Icons.Filled.PushPin,
-                        contentDescription = null,
-                        tint = colors.inkFaint,
-                        modifier = Modifier.size(11.dp),
+                // The repository takes what room the status leaves, so the
+                // status always ends at the row's edge.
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    RepositoryTile(row)
+                    Text(
+                        text = face.repository,
+                        style = typography.caption,
+                        color = colors.inkMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
+                    if (face.pinned) {
+                        Icon(
+                            imageVector = Icons.Filled.PushPin,
+                            contentDescription = null,
+                            tint = colors.inkFaint,
+                            modifier = Modifier.size(11.dp),
+                        )
+                    }
                 }
-                Spacer(modifier = Modifier.weight(1f))
                 val status = face.status
                 if (status != null) {
                     Row(

@@ -519,7 +519,10 @@ object Stories {
             title = "Agent page with its family",
             description = "The agent's page with its task list and the agents it started, each a row that opens its chat.",
         ) {
-            AgentPageContent(state = overviewOf(dockChat().state), onAction = {})
+            // The dock's counted background jobs carry no start of their
+            // own; iOS's story of this page lists none either.
+            val state = overviewOf(dockChat().state)
+            AgentPageContent(state = state.copy(overview = state.overview?.copy(jobs = emptyList())), onAction = {})
         },
         Story(
             id = "chat.overview-stop",

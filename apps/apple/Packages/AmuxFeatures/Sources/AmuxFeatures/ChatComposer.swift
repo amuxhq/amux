@@ -27,6 +27,9 @@ struct ComposerBox: View {
     /// the least target: the layout is by the drawn shapes and the targets
     /// reach out over the gaps between them.
     static let reach: CGFloat = (slot - round) / 2
+    /// The one gap between drawn controls: each neighbour's reach, so
+    /// targets meet without overlapping.
+    static let gap: CGFloat = reach * 2
 
     @Environment(\.design) private var design
     @Bindable var model: ChatModel
@@ -79,8 +82,10 @@ struct ComposerBox: View {
             }
             // Laid out by what is drawn: every control the same height, one
             // gap between their edges. Each one's target reaches out past
-            // its shape over the gaps, so it is no smaller than a thumb.
-            HStack(spacing: Space.s) {
+            // its shape over the gaps, so it is no smaller than a thumb; the
+            // gap is what two such targets need side by side, so a press
+            // between two discs is never shared.
+            HStack(spacing: ComposerBox.gap) {
                 Button(action: togglePlus) {
                     Image(systemName: "plus")
                         .font(.system(size: 16, weight: .medium))

@@ -3556,6 +3556,47 @@ async fn a_suspended_host_lets_go_of_its_links_and_dials_them_at_once_as_it_resu
     net.shutdown().await.unwrap();
 }
 
+/// A host that is stopping takes no link. It says goodbye on each link and
+/// then gives the goodbyes time to leave, and a peer that dials it meanwhile
+/// is refused. A link taken then would end with no goodbye of its own, and
+/// the peer would show the stopped host as linked until its idle timeout.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stopping_host_takes_no_link() {
+    let topology = Topology::new()
+        .host_decl(lan_host("desk", "home"))
+        .host_decl(lan_host("laptop", "home"));
+    let mut net = Net::start(topology).await.unwrap();
+    net.trust("desk", "laptop").await.unwrap();
+    net.trust("laptop", "desk").await.unwrap();
+    until_link(&net, "desk", "laptop", true, Duration::from_secs(10)).await;
+    let desk = edge(&net, "desk");
+    desk.suspend().await;
+    until_link(&net, "desk", "laptop", false, Duration::from_secs(10)).await;
+    let mark = net.link_log("desk").unwrap().len();
+
+    // The laptop begins to stop, and the desk, resuming, dials it at once
+    // where it last answered.
+    let id = host_id(&net, "laptop");
+    let laptop = net.runtime("laptop").unwrap();
+    let addr = laptop.edge().unwrap().lan_addr().unwrap();
+    tokio::join!(
+        laptop.stop_edge(wire::LinkCloseReason::UserShutdown),
+        async {
+            desk.resume().await;
+            desk.dial(id, addr);
+        },
+    );
+    drop(laptop);
+    let after = net.link_log("desk").unwrap().split_off(mark);
+    assert!(
+        after
+            .iter()
+            .all(|line| line.event != node::link_log::LinkTransition::Up),
+        "{after:?}"
+    );
+    net.shutdown().await.unwrap();
+}
+
 /// A suspended host takes no link. A desk that starts afresh while the
 /// laptop sleeps dials every host it trusts at once, at the address the
 /// laptop still holds, and is refused; the laptop is linked by its own dial

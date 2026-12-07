@@ -1,0 +1,4 @@
+# Cargo.toml optimises sha2 in development builds too: tests hash whole debug
+# binaries during installs and updates, which is orders of magnitude slower
+# unoptimised.
+rustc_flags = ["-Copt-level=3"]

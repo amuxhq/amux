@@ -50,10 +50,14 @@ async fn install_start_log_on_update_twice_and_uninstall_showing_no_window() {
     let second = format!("{first}.2");
 
     let machine = Machine::new();
+    // Check the build under test and install.ps1 once before publishing or
+    // running anything; every release below is a version-restamped copy of
+    // this image, and each installed binary is verified by SHA-256 against
+    // the published ones.
+    machine.refuse_unless_the_seams_are_read(amux_binary());
     let watch = Watch::start();
     let feed = Feed::start(machine.scratch.path().join("feed")).await;
     feed.publish(&first);
-    machine.refuse_unless_the_seams_are_read(&feed.build(&first));
 
     // install.ps1, as `irm https://amux.sh/install | iex` runs it.
     let installed = machine.install(&feed);
@@ -95,7 +99,7 @@ async fn install_start_log_on_update_twice_and_uninstall_showing_no_window() {
     watch.after("amux server start, then stop");
 
     // The login item, for the next logon.
-    machine.refuse_unless_the_seams_are_read(&machine.amux());
+    feed.assert_published(&machine.amux());
     let on = machine
         .run(&["config", "set", "start_at_login", "true"])
         .await;
@@ -158,7 +162,6 @@ async fn install_start_log_on_update_twice_and_uninstall_showing_no_window() {
     // Two updates from the feed, with the agent mid-turn throughout.
     for version in [second.as_str(), running] {
         feed.publish(version);
-        machine.refuse_unless_the_seams_are_read(&feed.build(version));
         let updated = machine.run(&["update"]).await;
         assert!(
             updated.contains(&format!("amux {version} is running.")),
@@ -224,7 +227,7 @@ async fn install_start_log_on_update_twice_and_uninstall_showing_no_window() {
 
     // Uninstall, as a person runs it, with the login item's launcher
     // running it and the agent running.
-    machine.refuse_unless_the_seams_are_read(&machine.amux());
+    feed.assert_published(&machine.amux());
     let uninstalled = machine
         .amux_output(&["uninstall", "--yes", "--delete-data"])
         .await;
@@ -385,15 +388,32 @@ impl Machine {
     /// one that didn't would write the person's own login item and PATH.
     fn refuse_unless_the_seams_are_read(&self, image: &Path) {
         let bytes = std::fs::read(image).unwrap();
-        for seam in [os::paths::TEST_ENVIRONMENT_KEY, TEST_RUN_KEY] {
-            assert!(
-                bytes
-                    .windows(seam.len())
-                    .any(|window| window == seam.as_bytes()),
-                "{} doesn't read {seam}: not run",
-                image.display()
-            );
+        let env_seam = os::paths::TEST_ENVIRONMENT_KEY.as_bytes();
+        let run_seam = TEST_RUN_KEY.as_bytes();
+        let (mut has_env, mut has_run) = (false, false);
+        for offset in 0..bytes.len() {
+            let tail = &bytes[offset..];
+            if !has_env && tail.starts_with(env_seam) {
+                has_env = true;
+            }
+            if !has_run && tail.starts_with(run_seam) {
+                has_run = true;
+            }
+            if has_env && has_run {
+                break;
+            }
         }
+        assert!(
+            has_env,
+            "{} doesn't read {}: not run",
+            image.display(),
+            os::paths::TEST_ENVIRONMENT_KEY
+        );
+        assert!(
+            has_run,
+            "{} doesn't read {TEST_RUN_KEY}: not run",
+            image.display()
+        );
         let script = std::fs::read_to_string(install_script()).unwrap();
         assert!(
             script.contains("$env:AMUX_TEST_ENVIRONMENT_KEY")
@@ -647,6 +667,7 @@ struct Feed {
     url: String,
     dir: PathBuf,
     manifest: Arc<Mutex<String>>,
+    published_sha256: Mutex<BTreeSet<String>>,
 }
 
 impl Feed {
@@ -663,12 +684,29 @@ impl Feed {
                 tokio::spawn(answer(socket, serving.0.clone(), serving.1.clone()));
             }
         });
-        Self { url, dir, manifest }
+        Self {
+            url,
+            dir,
+            manifest,
+            published_sha256: Mutex::default(),
+        }
     }
 
     /// The release `version`'s amux.
     fn build(&self, version: &str) -> PathBuf {
         self.dir.join(format!("amux-{version}.exe"))
+    }
+
+    /// Refuses to go on unless `image` is byte-identical to a build this feed
+    /// published from the verified build under test.
+    fn assert_published(&self, image: &Path) {
+        let bytes = std::fs::read(image).unwrap();
+        let digest = release::sha256_of(&bytes);
+        assert!(
+            self.published_sha256.lock().unwrap().contains(&digest),
+            "{} ({digest}) is not a build this feed published: not run",
+            image.display()
+        );
     }
 
     /// Names `version` on the stable channel: amux and its launcher, for
@@ -692,6 +730,10 @@ impl Feed {
             }
         };
         let (amux, launcher) = (entry(&amux), entry(&launcher));
+        self.published_sha256
+            .lock()
+            .unwrap()
+            .insert(amux.sha256.clone());
         let mut targets = std::collections::BTreeMap::new();
         for target in [release::TARGET, INSTALLER_TARGET] {
             targets.insert(target.to_owned(), amux.clone());

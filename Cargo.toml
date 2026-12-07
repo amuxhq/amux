@@ -318,6 +318,15 @@ debug-assertions = false
 [profile.dev.package.store]
 opt-level = 3
 
+# Release hashing and version-stamp scanning run over whole debug binaries in
+# integration tests (windows_install, overlap, supervise_cli), where
+# unoptimised sha2 and byte-window scans add tens of seconds per test.
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.dev.package.release]
+opt-level = 3
+
 # Full optimisation for the CI and nightly protocol-model runs, which explore
 # the seven `*-core` state machines millions of times. Keeps dev's unwind
 # panics, parallel codegen units and no LTO so compiles stay quick while the

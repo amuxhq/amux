@@ -1,8 +1,8 @@
 == feed, folded
      2 prompt:70312d33 Prompt { text: [Text("What is the main colour of the attached image? Reply with one word."), Attachment(Image(BlobRef { hash: [13, 188, 137, 79, 133, 238, 125, 12, 106, 7, 238, 253, 141, 85, 231, 43, 84, 34, 114, 38, 133, 218, 117, 229, 18, 219, 233, 73, 35, 210, 211, 35], name: "", mime: "image/png", size: 99 }))], steered: false }
-     2 turn-line:1 ── Worked for 2s ›
+     2 turn-line:1 ── Worked for 2s
      3 message:1 Prose { text: [Text("Red")], streaming: false, working_note: false }
 == feed, every turn open
      2 prompt:70312d33 Prompt { text: [Text("What is the main colour of the attached image? Reply with one word."), Attachment(Image(BlobRef { hash: [13, 188, 137, 79, 133, 238, 125, 12, 106, 7, 238, 253, 141, 85, 231, 43, 84, 34, 114, 38, 133, 218, 117, 229, 18, 219, 233, 73, 35, 210, 211, 35], name: "", mime: "image/png", size: 99 }))], steered: false }
-     2 turn-line:1 ── Worked for 2s ⌄
+     2 turn-line:1 ── Worked for 2s
      3 message:1 Prose { text: [Text("Red")], streaming: false, working_note: false }

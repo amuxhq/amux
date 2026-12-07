@@ -1,11 +1,11 @@
 == feed, folded
      2 8941e734-6cd9-442b-932e-ce2b6db9f6ee Prompt { text: [Text("Call the mcp__external__ask_the_operator tool with word set to LINK, then reply with exactly what it returned.")], steered: false }
      2 turn-line:1 ── Worked for 3s ›
-    10 msg_011CgZmQTyi7UhEhQYN2gEVD:0 Prose { text: [Text("LINK")], streaming: false, working_note: false }
+     7 msg_011CgZmQTyi7UhEhQYN2gEVD:0 Prose { text: [Text("LINK")], streaming: false, working_note: false }
 == feed, every turn open
      2 8941e734-6cd9-442b-932e-ce2b6db9f6ee Prompt { text: [Text("Call the mcp__external__ask_the_operator tool with word set to LINK, then reply with exactly what it returned.")], steered: false }
      2 turn-line:1 ── Worked for 3s ⌄
-     4 msg_011CgZmQF9Hc13K2AkQz6Emm:0 Thinking { text: "", open: false, duration_ms: Some(1214) }
-     7 toolu_013S6DrSm9oi34Z7JNWwNbtS ToolCall { server: "external", tool: "ask_the_operator", fact: "LINK", state: Succeeded, result: "LINK" } run[..toolu_013S6DrSm9oi34Z7JNWwNbtS x2 recent=0] folded[1 searches, 1 other]
-     8 ask:f478e87e-8aae-4e54-abfb-1b6605a013fc Ask(Link { server: "external", message: "Open the page to confirm.", url: "https://example.com/confirm", resolution: Answered })
-    10 msg_011CgZmQTyi7UhEhQYN2gEVD:0 Prose { text: [Text("LINK")], streaming: false, working_note: false }
+     3 msg_011CgZmQF9Hc13K2AkQz6Emm:0 Thinking { text: "", open: false, duration_ms: Some(1214) }
+     5 toolu_013S6DrSm9oi34Z7JNWwNbtS ToolCall { server: "external", tool: "ask_the_operator", fact: "LINK", state: Succeeded, result: "LINK" } run[..toolu_013S6DrSm9oi34Z7JNWwNbtS x2 recent=0] folded[1 searches, 1 other]
+     6 ask:f478e87e-8aae-4e54-abfb-1b6605a013fc Ask(Link { server: "external", message: "Open the page to confirm.", url: "https://example.com/confirm", resolution: Answered })
+     7 msg_011CgZmQTyi7UhEhQYN2gEVD:0 Prose { text: [Text("LINK")], streaming: false, working_note: false }

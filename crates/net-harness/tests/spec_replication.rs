@@ -532,15 +532,27 @@ async fn a_rewound_origin_resets_every_source_that_resumes_under_its_old_generat
     }
     net.current("laptop", "worker").await.unwrap();
     let laptop = net.runtime("laptop").unwrap();
-    let (held, row, recorded) = {
+    // The host's generation comes with its inventory, on a stream of its
+    // own that may catch up after the chat's.
+    let desk_id = net.host("desk").unwrap().host_id;
+    until("the laptop to record desk's new generation", || async {
+        let recorded = laptop
+            .read_store(move |store| store.host_generation(desk_id.as_bytes()).unwrap())
+            .await
+            .unwrap();
+        (recorded == Some(generation + 1))
+            .then_some(())
+            .ok_or_else(|| format!("recorded {recorded:?}"))
+    })
+    .await
+    .unwrap();
+    let (held, row) = {
         let key = key.clone();
-        let desk_id = net.host("desk").unwrap().host_id;
         laptop
             .read_store(move |store| {
                 (
                     store.last_n(&key, u32::MAX).unwrap(),
                     store.agent(&key).unwrap().unwrap(),
-                    store.host_generation(desk_id.as_bytes()).unwrap(),
                 )
             })
             .await
@@ -551,7 +563,6 @@ async fn a_rewound_origin_resets_every_source_that_resumes_under_its_old_generat
         "a row the origin lost never returns: {held:#?}"
     );
     assert_eq!(row.source_generation, generation + 1);
-    assert_eq!(recorded, Some(generation + 1));
 
     drop(laptop);
     net.shutdown().await.unwrap();

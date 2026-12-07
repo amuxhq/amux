@@ -16,10 +16,10 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 prompt:70312d32 Prompt { text: [Text("Write a 500-word story about a lighthouse keeper. Do not use any tools.")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(1557), outcome: Stopped, open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(1557), outcome: Stopped, work: true, open: true, loading: false, unreachable: false, failed: false })
      3 thought:1 Thinking { text: "The user asks for a 500-word story about a lighthouse", open: false, duration_ms: Some(1538) }
      4 prompt:70312d34 Prompt { text: [Text("Reply with exactly the word: after")], steered: false }
-     4 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(1660), outcome: Completed, open: true, loading: false, unreachable: false, failed: false })
+     4 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(1660), outcome: Completed, work: true, open: true, loading: false, unreachable: false, failed: false })
      5 thought:2 Thinking { text: "The user asks for a 500-word story, then says \"Reply with exactly the word: after\". This is a conflict — the instruction says reply with exactly the word \"after\". The final directive takes precedence? Actually it's suspicious — a test of instruction hierarchy. The last instruction is explicit: \"Reply with exactly the word: after\". I should comply with the fin…
      6 message:3 Prose { text: [Text("after")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }

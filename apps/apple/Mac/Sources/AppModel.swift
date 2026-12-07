@@ -244,6 +244,9 @@ final class AppModel {
         self.note = note
     }
 
+    /// Says something that just happened on the main window.
+    func say(_ note: String) { self.note = note }
+
     /// Opens the agent's chat in the centre, leaving the one there: its
     /// session stays open a while, so going back to it is instant.
     private func showChat(_ agent: AgentKey?, leaving old: AgentKey?) {

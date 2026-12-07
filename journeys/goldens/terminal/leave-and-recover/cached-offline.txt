@@ -23,7 +23,7 @@
     Remember this recovery turn.                                                                     hh:mm
 
 
-    Worked for <t> ›
+    Worked for <t>
 
     The recovery state is safely stored.
 

@@ -6,7 +6,7 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 prompt:7031 Prompt { text: [Text("Show me the chart and the notes.")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(0), outcome: Completed, open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(0), outcome: Completed, work: true, open: true, loading: false, unreachable: false, failed: false })
      4 tool:c1 ToolCall { server: "", tool: "amux_attach_file", fact: "", state: Succeeded, result: "￼" } run[..tool:c2 x2 recent=1]
      5 tool:c2 Explore { verb: Read, subject: "/work/shot.png", state: Succeeded, result: "" } run[..tool:c2 x2 recent=0]
      3 message:1 Prose { text: [Text("Here is the chart "), Attachment(Image(BlobRef { hash: [196, 20, 205, 14, 32, 77, 233, 116, 247, 55, 83, 199, 226, 141, 118, 56, 231, 179, 105, 27, 184, 177, 162, 186, 182, 178, 91, 183, 254, 215, 206, 119], name: "image-1.png", mime: "image/png", size: 70 })), Text(", the notes "), Attachment(File(BlobRef { hash: [129, 102, 114, 250, 37, 212, 234, 251, 86, 103,…

@@ -1356,7 +1356,7 @@ struct QuestionCard: View {
 
     @ViewBuilder
     private func question(_ question: QuestionView, at index: Int) -> some View {
-        Text(design.inline(question.questionRuns))
+        Text(design.inline(question.questionRuns, .body))
             .designFont(.body, design)
             .foregroundStyle(design.ink.color)
             .fixedSize(horizontal: false, vertical: true)
@@ -1364,7 +1364,7 @@ struct QuestionCard: View {
         if let shown = previewed(question, at: index) {
             let option = question.options[shown]
             VStack(alignment: .leading, spacing: 4) {
-                Text(design.inline(option.labelRuns))
+                Text(design.inline(option.labelRuns, .caption, muted: true))
                     .designFont(.caption, design)
                     .foregroundStyle(design.inkMuted.color)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1505,7 +1505,7 @@ struct QuestionCard: View {
                     sendEvent(.goToStep(UInt32(index)))
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(design.inline(question.header.isEmpty ? question.questionRuns : question.headerRuns + [InlineRun(" · ")] + question.questionRuns))
+                        Text(design.inline(question.header.isEmpty ? question.questionRuns : question.headerRuns + [InlineRun(" · ")] + question.questionRuns, .detail, muted: true))
                             .designFont(.detail, design)
                             .foregroundStyle(design.inkMuted.color)
                             .lineLimit(2)
@@ -1603,7 +1603,7 @@ struct OptionRow: View {
                     }
                 }
                 if !detail.isEmpty {
-                    Text(design.inline(detail))
+                    Text(design.inline(detail, .detail, muted: true))
                         .designFont(.detail, design)
                         .foregroundStyle(design.inkMuted.color)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1623,7 +1623,7 @@ struct OptionRow: View {
     }
 
     private var labelText: some View {
-        Text(design.inline(label))
+        Text(design.inline(label, quiet ? .body : .bodyEmphasis, muted: quiet))
             .designFont(quiet ? .body : .bodyEmphasis, design)
             .foregroundStyle(quiet ? design.inkMuted.color : design.ink.color)
             .fixedSize(horizontal: false, vertical: true)

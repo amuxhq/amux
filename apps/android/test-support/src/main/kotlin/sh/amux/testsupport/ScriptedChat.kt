@@ -1008,6 +1008,7 @@ class ScriptedChat(
                 TurnLine(
                     turn = turn.toULong(),
                     outcome = outcome,
+                    work = true,
                     open = false,
                     loading = false,
                     unreachable = false,

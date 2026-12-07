@@ -8,8 +8,8 @@
      3 call_9d6187c73a944ce5a77bfe0b3bbf065a [opens=sub-8130de30] Subagent { description: "", continued: false, background: false, state: Succeeded, answer: "", duration_ms: None }
      5 msg_0c6b658a6a75b4bf016ae5d785e6c08191987eb5541bc27c1f Prose { text: [Text("CHILD_DONE")], streaming: false, working_note: false }
 == feed of sub-8130de30, folded
-     1 turn-line:1 ── Worked for 97ms ›
+     1 turn-line:1 ── Worked for 97ms
      1 msg_03ffb5685cc6a742016ae5d784756481919339504e824a8dab Prose { text: [Text("CHILD_DONE")], streaming: false, working_note: false }
 == feed of sub-8130de30, every turn open
-     1 turn-line:1 ── Worked for 97ms ⌄
+     1 turn-line:1 ── Worked for 97ms
      1 msg_03ffb5685cc6a742016ae5d784756481919339504e824a8dab Prose { text: [Text("CHILD_DONE")], streaming: false, working_note: false }

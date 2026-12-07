@@ -91,7 +91,8 @@ Tap an agent to open its chat.
   **Failed after 3s** in red with why under the reply, or **Ended after 3m**
   when the agent's program exited. Tap the line to open the turn: what the
   agent said along the way and the steps it took appear under the line, which
-  stays where you tapped it. Tap it again to fold it. A turn that finishes
+  stays where you tapped it. Tap it again to fold it. A line without an arrow
+  has nothing more to show. A turn that finishes
   while you're scrolled up reading stays open, so nothing folds away under
   you. A turn from a device
   that's out of reach can't be opened until the device is back, and its line

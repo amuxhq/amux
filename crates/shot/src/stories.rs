@@ -151,6 +151,9 @@ pub fn all() -> Vec<Story> {
         story("onboarding.sign-in-offer", || {
             Scene::Setup(Box::new(setup::sign_in_offer()))
         }),
+        story("onboarding.sign-in-phone", || {
+            Scene::Setup(Box::new(setup::sign_in_phone()))
+        }),
         story("onboarding.repositories", || {
             Scene::Setup(Box::new(setup::repositories()))
         }),

@@ -466,13 +466,30 @@ pub fn row_lines(
 
 /// A finished turn's line, one row between what opened the turn and its
 /// answer: how it ended and how long it ran ("Worked for 1m 31s ›"), the
-/// failure's in the failure ink.
+/// failure's in the failure ink. A turn with no work to open has no "›".
 fn turn_line(drawn: &mut Drawn, turn: &TurnLine, facts: &RowFacts, width: usize, theme: Theme) {
     let ink = if turn.outcome == TurnEnding::Failed {
         theme.error()
     } else {
         theme.faint()
     };
+    if !turn.work {
+        // Nothing to open: the words alone.
+        let mut line = Line::default();
+        pad_to(&mut line, WORDS);
+        push(&mut line, turn_words(turn), ink, width);
+        drawn.copy.insert(
+            drawn.lines.len(),
+            LineText {
+                from: WORDS,
+                to: LineText::of(&line).to,
+                ..LineText::default()
+            },
+        );
+        drawn.line(line);
+        drawn.blank();
+        return;
+    }
     Disclosure {
         turn: turn.turn,
         open: turn.open,

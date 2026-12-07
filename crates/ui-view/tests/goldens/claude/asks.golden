@@ -81,7 +81,7 @@
   ask none
 == chat
      2 70310000-0000-4000-8000-000000000000 Prompt { text: [Text("clean")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(1000), outcome: Completed, open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(1000), outcome: Completed, work: true, open: true, loading: false, unreachable: false, failed: false })
      3 t1 Command { command: "rm -rf target", description: "", state: Succeeded, exit_code: None, output_trimmed: false, output_tail: [], output_lines: 0, duration_ms: Some(0) } run[..t3 x4] decision=Decision { outcome: Allowed, granted: Some(Claude { subjects: [], directories: ["/work/other"], mode: "", mode_name: "", destination: Session }), note: None }
      4 t2 Command { command: "git push --force", description: "", state: Denied, exit_code: None, output_trimmed: false, output_tail: [], output_lines: 0, duration_ms: Some(0) } run[..t3 x4] decision=Decision { outcome: Denied, granted: None, note: Some("not on main") }
      5 t2b Command { command: "git reset --hard", description: "", state: Denied, exit_code: None, output_trimmed: false, output_tail: [], output_lines: 0, duration_ms: Some(0) } run[..t3 x4 recent=1] decision=Decision { outcome: Denied, granted: None, note: None }

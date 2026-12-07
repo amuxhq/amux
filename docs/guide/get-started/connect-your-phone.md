@@ -37,7 +37,10 @@ amux pair          # shows a six-digit code
 amux pair --qr     # shows a QR code for the camera
 ```
 
-or choose **Finish setting up** on the terminal's home screen.
+or choose **Finish setting up** on the terminal's home screen or in the Mac
+app. If the device is signed in to an amux account and your phone isn't, it
+then offers to sign your phone in to the same account, and your phone asks you
+to confirm.
 
 The first time the app looks for devices, iOS asks whether amux may find
 devices on your local network. Allow it: that's how the phone finds your

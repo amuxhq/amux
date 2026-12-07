@@ -20,8 +20,6 @@ turn 1 open at=1793423891729 opened_by=[b826b794-743e-4fbe-850a-631a5ad9f282]
 item boundary:1 boundary final at=1793423891816 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1793423891816 conversation=f57b4ad3-37ab-4289-9b8a-17042af5df80 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[external:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
-## 14 recorded 13: fact Stream type=system subtype=status uuid=1bc443a4-4e81-481e-af3a-a4b8890ce660
-item 1bc443a4-4e81-481e-af3a-a4b8890ce660 status final at=1793423891819 text="" CLAUDE_STATUS_KIND_UNSPECIFIED requesting turn=1
 ## 17 recorded 16: fact Stream type=stream_event uuid=3e975130-5648-4f25-b9cf-b92ced0a88db
 snapshot WORKING queue=[] working_on=- at=1793423892678 conversation=f57b4ad3-37ab-4289-9b8a-17042af5df80 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20413/? tasks=? active=[] usage=? servers=[external:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 19 recorded 18: fact Stream type=stream_event uuid=0e5a6e66-1fcb-4f27-a16d-92d7f21dd429
@@ -40,8 +38,6 @@ item toolu_01G7uQvAf1Y6BRnBPJxfHw2A tool final at=1793423893235 text="" ToolSear
 item toolu_01G7uQvAf1Y6BRnBPJxfHw2A tool final at=1793423893235 text="" ToolSearch TOOL_STATE_SUCCEEDED search ended=1793423893241 input="{\"max_results\":1,\"query\":\"select:mcp__external__ask_the_oper…" turn=1
 ## 48 recorded 47: fact Stream type=rate_limit_event uuid=65896bc3-07d7-4c24-b10a-4f60528bf457
 snapshot WORKING queue=[] working_on=- at=1793423893251 conversation=f57b4ad3-37ab-4289-9b8a-17042af5df80 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20413/? tasks=? active=[] usage=ok 5h:19%(ok) 7d:2%(?) servers=[external:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
-## 50 recorded 49: fact Stream type=system subtype=status uuid=c604d4fa-9084-49cd-9902-bf407d924dc9
-item c604d4fa-9084-49cd-9902-bf407d924dc9 status final at=1793423893255 text="" CLAUDE_STATUS_KIND_UNSPECIFIED requesting turn=1
 ## 52 recorded 51: fact Stream type=stream_event uuid=d04dadf7-a542-4c39-81e6-dbb74371bb6d
 snapshot WORKING queue=[] working_on=- at=1793423894155 conversation=f57b4ad3-37ab-4289-9b8a-17042af5df80 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20712/? tasks=? active=[] usage=ok 5h:19%(ok) 7d:2%(?) servers=[external:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 53 recorded 52: fact Stream type=stream_event uuid=ed83491a-3d6d-4b27-9a4e-8113f034d1bc
@@ -59,8 +55,6 @@ item ask:d9bc81a6-e4b4-40e0-adaa-19048a9e143f ask final at=1793423894234 text=""
 snapshot WORKING queue=[] working_on=- at=1793423894297 conversation=f57b4ad3-37ab-4289-9b8a-17042af5df80 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20712/? tasks=? active=[] usage=ok 5h:19%(ok) 7d:2%(?) servers=[external:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 77 recorded 76: fact Stream type=user uuid=2f1a9126-eaf2-4c32-8399-e354268ad212
 item toolu_01KChhBgByhEp2pZzAdMjbqu tool final at=1793423894155 text="" external·ask_the_operator TOOL_STATE_SUCCEEDED ended=1793423894301 input="{\"word\":\"ALBATROSS\"}" out="elicitation cancel" turn=1
-## 79 recorded 78: fact Stream type=system subtype=status uuid=207c0309-f8e6-4f0b-9253-c0cae631b6de
-item 207c0309-f8e6-4f0b-9253-c0cae631b6de status final at=1793423894302 text="" CLAUDE_STATUS_KIND_UNSPECIFIED requesting turn=1
 ## 81 recorded 80: fact Stream type=stream_event uuid=617339ba-6760-49cc-9f54-04485d62d856
 snapshot WORKING queue=[] working_on=- at=1793423895128 conversation=f57b4ad3-37ab-4289-9b8a-17042af5df80 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20811/? tasks=? active=[] usage=ok 5h:19%(ok) 7d:2%(?) servers=[external:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 82 recorded 81: fact Stream type=stream_event uuid=31467b3f-f8aa-42ff-b85d-5ca9d41b7a83

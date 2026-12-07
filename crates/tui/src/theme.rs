@@ -251,8 +251,10 @@ fn computed(rgb: (u8, u8, u8)) -> Token {
     Token::new(rgb, nearest_ansi(rgb))
 }
 
-/// The ink for code: a soft violet mixed from the scheme's own blue and
-/// magenta, eased toward its text.
+/// The ink for code: a soft blue-violet, the scheme's own blue and magenta
+/// in equal parts, lightened a little on a dark ground and darkened a little
+/// on a light one. In most schemes that lands near the colour amux's own
+/// palettes give code.
 ///
 /// The scheme's cyan was the first choice and did not sit well: it is the
 /// loudest slot in most schemes, and code and paths are among the most
@@ -264,11 +266,12 @@ fn computed(rgb: (u8, u8, u8)) -> Token {
 /// Sixteen colours cannot paint a mix, so there code keeps the cyan slot,
 /// the one no other meaning on the screen uses.
 fn code_ink(terminal: &TerminalColors) -> Token {
-    const TOWARD_MAGENTA: f64 = 0.6;
+    const TOWARD_MAGENTA: f64 = 0.5;
     const EASED: f64 = 0.15;
+    let away = if terminal.is_dark() { WHITE } else { BLACK };
     let blue = terminal.hue(Semantic::Attention).rgb;
     let magenta = terminal.hue(Semantic::Focus).rgb;
-    let eased = |rgb| mix(rgb, terminal.foreground, EASED);
+    let eased = |rgb| mix(rgb, away, EASED);
     let mixed = eased(mix(blue, magenta, TOWARD_MAGENTA));
     let rgb = if chromatic(mixed) {
         mixed
@@ -299,7 +302,7 @@ impl Theme {
     /// black, one clearly lighter surface for the person's own words, and
     /// soft accents so nothing in the feed shouts. As in a terminal's own
     /// palette, the attention ink ("needs you") is a blue; code is a soft
-    /// violet, for the reason [`code_ink`] gives.
+    /// blue-violet, for the reason [`code_ink`] gives.
     /// Tuned by eye at 120x40 against the working Claude and Codex
     /// screens; every hex is amux's, borrowed from no published scheme.
     pub const fn dark(mode: ColorMode) -> Self {
@@ -318,7 +321,7 @@ impl Theme {
                 panel: Token::new((23, 27, 34), Color::Blue),
                 hairline: Token::new((44, 50, 58), Color::DarkGray),
                 focus: Token::new((156, 140, 214), Color::Magenta),
-                code: Token::new((166, 158, 232), Color::Cyan),
+                code: Token::new((168, 171, 250), Color::Cyan),
                 syntax_type: Token::new((86, 182, 194), Color::Cyan),
                 ok: Token::new((134, 184, 122), Color::Green),
                 warning: Token::new((210, 162, 76), Color::Yellow),
@@ -336,7 +339,7 @@ impl Theme {
     }
 
     /// amux's own light palette: a warm off-white that is easier to sit
-    /// in front of than pure white, the same blue attention and violet code
+    /// in front of than pure white, the same blue attention and blue-violet code
     /// darkened until they hold their own on paper, and diff tints kept pale
     /// enough that a hunk still reads as text.
     pub const fn light(mode: ColorMode) -> Self {
@@ -355,7 +358,7 @@ impl Theme {
                 focus: Token::new((109, 78, 156), Color::Magenta),
                 // Conventional cyan does not read on paper; in the sixteen
                 // faces code shares attention's blue, in a different context.
-                code: Token::new((96, 82, 170), Color::Blue),
+                code: Token::new((77, 79, 184), Color::Blue),
                 syntax_type: Token::new((14, 112, 122), Color::Blue),
                 ok: Token::new((42, 114, 62), Color::Green),
                 warning: Token::new((138, 91, 16), Color::Yellow),
@@ -422,7 +425,7 @@ impl Theme {
             // message is the one thing on the screen they do not need to
             // find, so its surface states where it is rather than shouting.
             // It stays a grey: a wash of the scheme's blue was tried and
-            // fought the violet code ink beside it.
+            // fought the blue-violet code ink beside it.
             user_surface: surface(0.085),
             selection: surface(0.28),
             panel: surface(0.055),
@@ -1455,6 +1458,10 @@ mod tests {
             assert!(
                 away(6) > 20.0 && away(14) > 20.0,
                 "{name}: code is still the terminal's cyan"
+            );
+            assert!(
+                away(4) > 20.0,
+                "{name}: code is hard to tell from the blue of what needs you"
             );
             assert_eq!(
                 Theme::from_terminal(terminal, ColorMode::Ansi).code().fg,

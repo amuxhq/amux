@@ -165,6 +165,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Refuse fixture update flags
         run: scripts/no-update-flags.sh
+      # Defender scans every test binary NativeLink fetches and every binary
+      # the install and update tests copy or restamp under RUNNER_TEMP.
+      - name: Exclude the checkout and worker from Windows Defender
+        shell: pwsh
+        run: Add-MpPreference -ExclusionPath "$env:GITHUB_WORKSPACE", "$env:RUNNER_TEMP"
       # Python 3.14 unpacks the pinned Buck2 (scripts/buck-tools.py: the
       # runner has no zstd). Windows' Python installers make only `python`,
       # and `python3` is a stub that offers the Microsoft Store; Buck2 runs

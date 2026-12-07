@@ -10,7 +10,7 @@
     Tidy the pairing section.                                                                        hh:mm
 
 
-    Worked for <t> ›
+    Worked for <t>
 
     Tidied.
 

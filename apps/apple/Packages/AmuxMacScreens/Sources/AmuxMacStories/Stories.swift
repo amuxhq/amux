@@ -129,6 +129,10 @@ public enum Stories {
                         hostId: phone.hostId, hostName: phone.name, email: "ada@example.com",
                         accountName: "Ada")))
         },
+        Story("onboarding.sign-in-phone") {
+            SetupStory(
+                SetupContent(step: .signIn, machineName: machine, also: phone, offering: "ada@example.com"))
+        },
         Story("onboarding.repositories") {
             SetupStory(
                 SetupContent(step: .repositories, machineName: machine),
@@ -477,14 +481,17 @@ public enum Stories {
     /// A finished turn's line, stamped at its end: after the rows numbered
     /// for it (a turn's ids run from ten times its id to the nine after).
     /// `closing` is the words a turn that left no final message closes
-    /// with, which its line carries.
+    /// with, which its line carries; `work` whether anything is folded under
+    /// it.
     private static func line(
-        _ turn: UInt64, _ outcome: TurnEnding = .completed, ms: Int64 = 194_000, closing: String? = nil
+        _ turn: UInt64, _ outcome: TurnEnding = .completed, ms: Int64 = 194_000, closing: String? = nil,
+        work: Bool = true
     ) -> Row {
         r("turn-line:\(turn)", .turnLine(TurnLine(
             turn: turn,
             durationMs: ms,
             outcome: outcome,
+            work: work,
             open: false,
             loading: false,
             unreachable: false,
@@ -985,7 +992,7 @@ public enum Stories {
         [r("t70", .task(
             description: "Run the nightly build", state: .succeeded,
             result: "Background command \"Run the nightly build\" completed (exit code 0)", exitCode: 0)),
-         line(7, ms: 2_000), prose("t71", "The nightly build finished: all 214 tests passed.")],
+         line(7, ms: 2_000, work: false), prose("t71", "The nightly build finished: all 214 tests passed.")],
         [prompt("t80", "Tidy the stale fixtures."),
          line(8, .exited, ms: 4_000),
          r("t81", .prose(text: text("Looking for fixtures nothing reads."), streaming: false, workingNote: false),

@@ -22,7 +22,8 @@ Three ways to run it:
 
 The upload keystore, its alias and passwords, and the Google Play service
 account's JSON key come from the operator's credential command
-(scripts/credentials.py); the keystore is on disk only while a run lasts.
+(scripts/credentials.py); the keystore is on disk only while a run lasts. So
+does Firebase's google-services.json, unless the checkout has a copy.
 `AMUX_ANDROID_*` and `AMUX_GOOGLEPLAY_KEY_FILE` name them instead
 (docs/RELEASE.md).
 """
@@ -55,6 +56,8 @@ BUNDLE_TARGET = "//apps/android/app:bundle"
 RELEASE_DIRECTORY = Path("target/android/release")
 # The upload key's credentials: the keystore, its alias and passwords.
 UPLOAD_KEY = "googleplay"
+# Firebase's google-services.json for the app.
+FIREBASE_CONFIG = "firebase/android-config"
 TAG_RE = re.compile(r"^android-v(\d+)\.(\d+)\.(\d+)-b(\d+)$")
 VERSION_CODE_RE = re.compile(r"^(VERSION_CODE\s*=\s*)(\d+)\b", re.M)
 VERSION_NAME_RE = re.compile(r'^(VERSION_NAME\s*=\s*)"([^"]+)"', re.M)
@@ -210,6 +213,26 @@ def upload_keystore():
         yield path
 
 
+@contextmanager
+def firebase_config(path: Path):
+    """Firebase's configuration at `path`, where the build reads it, for the
+    run: the checkout's own copy, left as it is, or else the credential
+    command's, removed when the run ends. Yields why there is none, or None."""
+    if path.is_file():
+        yield None
+        return
+    try:
+        config = credentials.read_bytes(FIREBASE_CONFIG)
+    except credentials.Missing as missing:
+        yield str(missing)
+        return
+    try:
+        path.write_bytes(config)
+        yield None
+    finally:
+        path.unlink(missing_ok=True)
+
+
 def secret(env_var: str, field: str) -> str:
     value = os.environ.get(env_var, "").strip()
     if value:
@@ -282,7 +305,7 @@ class Check:
         return f"  [{'present' if self.held else 'MISSING'}] {self.what}: {self.detail}"
 
 
-def inputs(store: Path | None, *, require_upload_key: bool = True) -> tuple[list[Check], dict]:
+def inputs(store: Path | None, no_firebase: str | None = None, *, require_upload_key: bool = True) -> tuple[list[Check], dict]:
     checks: list[Check] = []
     facts: dict = {}
 
@@ -397,14 +420,13 @@ def inputs(store: Path | None, *, require_upload_key: bool = True) -> tuple[list
                 )
             )
 
-    gs_path = REPO_ROOT / GOOGLE_SERVICES_FILE
     checks.append(
         Check(
             "the Firebase google-services.json",
-            gs_path.is_file(),
+            no_firebase is None,
             str(GOOGLE_SERVICES_FILE)
-            if gs_path.is_file()
-            else f"{GOOGLE_SERVICES_FILE} is missing (download from Firebase Console for FCM push)",
+            if no_firebase is None
+            else f"{no_firebase}, and {GOOGLE_SERVICES_FILE} is missing (docs/RELEASE.md)",
         )
     )
 
@@ -656,15 +678,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.preflight and args.rehearse:
         parser.error("--preflight and --rehearse are different runs")
 
-    # The keystore is on disk for the whole run: it is checked first and
-    # signs the bundle at the end.
-    with upload_keystore() as store:
-        return run(args, store)
+    # Both are on disk for the whole run: they are checked first, the build
+    # reads the configuration, and the keystore signs the bundle at the end.
+    with upload_keystore() as store, firebase_config(REPO_ROOT / GOOGLE_SERVICES_FILE) as no_firebase:
+        return run(args, store, no_firebase)
 
 
-def run(args: argparse.Namespace, store: Path | None) -> int:
+def run(args: argparse.Namespace, store: Path | None, no_firebase: str | None) -> int:
     require_upload_key = not (args.rehearse or args.no_upload)
-    checks, facts = inputs(store, require_upload_key=require_upload_key)
+    checks, facts = inputs(store, no_firebase, require_upload_key=require_upload_key)
 
     version_text = (REPO_ROOT / VERSION_FILE).read_text(encoding="utf-8")
     all_tags = git_tags()

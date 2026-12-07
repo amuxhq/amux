@@ -19,7 +19,7 @@ public struct FleetCardFace: Equatable, Sendable {
 
     /// What a run of words is coloured as.
     public enum Tone: Equatable, Sendable {
-        /// Asking the person: the one loud colour.
+        /// Asking the person: the one loud colour, on the status alone.
         case you
         /// At work.
         case working
@@ -87,7 +87,7 @@ public struct FleetCardFace: Equatable, Sendable {
         if parts.isEmpty { parts.append(PlaceNames.path(row.workingDirectory)) }
         place = parts.joined(separator: " · ")
         doing = Self.doing(row, now: now)
-        said = Self.said(row, now: now).text
+        said = Self.said(row, now: now)
         provider = row.native ? nil : (card.provider, card.providerName)
     }
 
@@ -136,43 +136,31 @@ public struct FleetCardFace: Equatable, Sendable {
             let line = FleetWords.secondLine(loud.secondLine, provider: row.card.providerName, now: now),
             line.ink == .ask
         {
-            return ("\(loud.name): \(line.text)", .you)
+            return ("\(loud.name): \(line.text)", .quiet)
         }
         switch row.state {
-        case .needsYou:
-            let said = Self.said(row, now: now)
-            return (said.text, said.tone == .you ? .you : .quiet)
-        case .exited(.failed), .working, .starting, .hostOffline, .hostAway, .unsupported:
-            return (Self.said(row, now: now).text, .quiet)
+        case .needsYou, .exited(.failed), .working, .starting, .hostOffline, .hostAway, .unsupported:
+            return (Self.said(row, now: now), .quiet)
         default:
             return nil
         }
     }
 
     /// What the row would say on its third line, as every client words it.
-    private static func said(_ row: FleetRow, now: Date) -> (text: String, tone: Tone) {
+    private static func said(_ row: FleetRow, now: Date) -> String {
         if let loud = row.loud,
             let line = FleetWords.secondLine(loud.secondLine, provider: row.card.providerName, now: now)
         {
-            return ("\(loud.name): \(line.text)", tone(line.ink))
+            return "\(loud.name): \(line.text)"
         }
         if let line = FleetWords.secondLine(
             row.secondLine, provider: row.card.providerName, now: now, backgroundJobs: row.card.backgroundJobs)
         {
-            return (line.text, tone(line.ink))
+            return line.text
         }
         let host = PlaceNames.host(row.hostName)
         let word = row.state.word(machine: host)
-        return (row.state.namesTheHost ? word : "\(word) · \(host)", .quiet)
-    }
-
-    private static func tone(_ ink: FleetWords.Ink) -> Tone {
-        switch ink {
-        case .ask: .you
-        case .quiet: .quiet
-        case .warning: .caution
-        case .error: .failure
-        }
+        return row.state.namesTheHost ? word : "\(word) · \(host)"
     }
 
     /// How long since `ms`, in the card's short form: "21s", "4m", "1h".

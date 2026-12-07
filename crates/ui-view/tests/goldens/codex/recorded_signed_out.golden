@@ -16,7 +16,7 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 prompt:98663ab4362d4fb3a7975e161738cab4 Prompt { text: [Text("Reply with exactly SIGNED_OUT.")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(16172), outcome: Failed, open: true, loading: false, unreachable: false, failed: false }) attention closing[unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: https://api.openai.com/v1/responses, cf-ray: a532741adb8e3355-CPH, request id: req_77f4bfa714e14d25b47cf205ad72e361 failed]
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(16172), outcome: Failed, work: true, open: true, loading: false, unreachable: false, failed: false }) attention closing[unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: https://api.openai.com/v1/responses, cf-ray: a532741adb8e3355-CPH, request id: req_77f4bfa714e14d25b47cf205ad72e361 failed]
      3 error:01a191cd-8e4d-7052-bc16-685dc4f61d2e Error { error_kind: "httpConnectionFailed", message: "unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: https://api.openai.com/v1/responses, cf-ray: a532741adb8e3355-CPH, request id: req_77f4bfa714e14d25b47cf205ad72e361", attempts: 0, gave_up: true } attention
      4 warning:2 Error { error_kind: "warning", message: "Falling back from WebSockets to HTTPS transport. unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: wss://api.openai.com/v1/responses, cf-ray: a53273eaea298a3c-CPH", attempts: 0, gave_up: true } attention
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }

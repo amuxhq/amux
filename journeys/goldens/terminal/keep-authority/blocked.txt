@@ -23,7 +23,7 @@
     Are you there?                                                                                   hh:mm
 
 
-    Worked for <t> ›
+    Worked for <t>
 
     Only this account reaches me.
 

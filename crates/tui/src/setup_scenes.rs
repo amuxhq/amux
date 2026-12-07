@@ -15,7 +15,7 @@ use crate::onboarding::Onboarding;
 use crate::settings_screen::SettingsScreen;
 
 /// When every scene is drawn, in Unix milliseconds.
-const NOW: i64 = 1_800_000_000_000;
+pub const NOW: i64 = 1_800_000_000_000;
 
 /// The phone of the scenes, as it names itself.
 pub const PHONE: &str = "Jordan's iPhone";
@@ -185,6 +185,7 @@ pub fn pairing() -> SetupScene {
             paired: None,
         },
         &fleet,
+        NOW,
     );
     scene
 }
@@ -210,6 +211,7 @@ pub fn paired() -> SetupScene {
             paired: Some(paired_peer()),
         },
         &fleet,
+        NOW,
     );
     scene
 }
@@ -260,6 +262,54 @@ pub fn sign_in_offer() -> SetupScene {
         email: "jordan@example.com".to_owned(),
         account_name: "Jordan".to_owned(),
     }]);
+    scene
+}
+
+/// Set up but for the phone, the person came back and paired one, which
+/// has yet to say whether it is signed in.
+pub fn paired_later() -> SetupScene {
+    let fleet = fleet(false);
+    let set_up = steps([
+        StepState::Skipped,
+        StepState::Done,
+        StepState::Done,
+        StepState::Done,
+        StepState::Done,
+        StepState::Done,
+    ]);
+    let (mut onboarding, _) = Onboarding::open(
+        SetupStep::PairPhone,
+        true,
+        set_up,
+        settings(),
+        "Mac",
+        b"desk",
+        &fleet,
+    );
+    onboarding.account_changed(&wire::Profile {
+        email: "jordan@example.com".to_owned(),
+        ..Default::default()
+    });
+    onboarding.pairing_opened(window(), NOW);
+    for paired in [None, Some(paired_peer())] {
+        let status = wire::PairingStatus {
+            active: paired.is_none(),
+            locked_out: false,
+            joining: paired.is_none(),
+            paired,
+        };
+        let _ = onboarding.pairing_status(status, &fleet, NOW);
+    }
+    SetupScene { onboarding, fleet }
+}
+
+/// This machine is signed in and the phone just paired is not: it is
+/// offered the account.
+pub fn sign_in_phone() -> SetupScene {
+    let mut scene = paired_later();
+    scene.fleet = fleet(true);
+    let fleet = scene.fleet.clone();
+    let _ = scene.onboarding.fleet_changed(&fleet);
     scene
 }
 

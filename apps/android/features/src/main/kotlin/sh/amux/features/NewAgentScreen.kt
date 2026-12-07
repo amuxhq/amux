@@ -465,7 +465,7 @@ fun NewAgentScreen(
                             if (settings.changeable.mode && settings.modes.isNotEmpty()) {
                                 if (hasPrecedingRow) AmuxInsetHairline()
                                 val currentMode = settings.modes.firstOrNull { it.current }
-                                    ?.let(ChatWords::mode) ?: unnamed
+                                    ?.let(ChatWords::mode) ?: stringResource(R.string.new_agent_own_mode)
                                 NewAgentFieldRow(
                                     label = stringResource(R.string.new_agent_mode_label),
                                     value = currentMode,

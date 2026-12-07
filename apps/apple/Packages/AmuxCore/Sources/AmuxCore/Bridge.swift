@@ -28,9 +28,9 @@ extension Bridge {
     }
 
     public static func onboardingNext(
-        onboarding: OnboardingState, after: SetupStep?, finishing: Bool
+        onboarding: OnboardingState, after: SetupStep?, run: SetupRun
     ) -> SetupStep? {
-        AmuxCore.onboardingNext(onboarding: onboarding, after: after, finishing: finishing)
+        AmuxCore.onboardingNext(onboarding: onboarding, after: after, run: run)
     }
 
     public static func formProblems(fields: [FormField], values: [FormValue]) -> [FormProblem] {

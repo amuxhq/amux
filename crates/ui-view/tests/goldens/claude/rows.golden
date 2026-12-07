@@ -14,10 +14,10 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 70310000-0000-4000-8000-000000000000 Prompt { text: [Text("/cost")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(1000), outcome: Completed, open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(1000), outcome: Completed, work: true, open: true, loading: false, unreachable: false, failed: false })
      3 lc SlashOutput { command: "/cost", args: "", output: "Total cost: $0.12" }
      4 70320000-0000-4000-8000-000000000000 Prompt { text: [Text("go")], steered: false }
-     4 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(1000), outcome: Completed, open: true, loading: false, unreachable: false, failed: false })
+     4 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(1000), outcome: Completed, work: true, open: true, loading: false, unreachable: false, failed: false })
      5 mr ModelSwitch { to: "claude-sonnet-5", reason: "The request was declined by the safety system" }
      6 mn Error { error_kind: "refusal", message: "Declined", attempts: 0, gave_up: true } attention
      7 ar Error { error_kind: "server_error", message: "HTTP 529", attempts: 2, gave_up: false }

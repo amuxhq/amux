@@ -1250,6 +1250,7 @@ fn line_of(outcome: TurnEnding, duration_ms: Option<i64>) -> ui_view::TurnLine {
         turn: 1,
         duration_ms,
         outcome,
+        work: true,
         open: false,
         loading: false,
         unreachable: false,
@@ -2143,6 +2144,13 @@ fn row_sets() -> Vec<RowSet> {
                     CLOSED,
                 ),
                 (turn_line(TurnEnding::Ended, None, ""), CLOSED),
+                (
+                    row(RowKind::TurnLine(ui_view::TurnLine {
+                        work: false,
+                        ..line_of(TurnEnding::Completed, Some(4_000))
+                    })),
+                    CLOSED,
+                ),
                 (
                     Row {
                         kind: RowKind::TurnLine(ui_view::TurnLine {

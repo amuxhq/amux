@@ -62,6 +62,12 @@
       "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
     },
     {
+      "name": "onboarding.sign-in-phone",
+      "shows": "This machine is signed in and the phone just paired is not: whether to sign the phone in to the same account.",
+      "clients": ["terminal", "mac"],
+      "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
+    },
+    {
       "name": "onboarding.repositories",
       "shows": "The folders Claude Code and Codex ran in lately, offered as repositories, one unticked.",
       "clients": ["terminal", "mac"],

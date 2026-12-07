@@ -915,13 +915,8 @@ fn compacting_status_is_an_item() {
         .flat_map(|frame| &frame.step.items)
         .filter_map(|item| {
             let kind = wire::ClaudeItem::decode(item.body.as_slice()).ok()?.kind?;
-            // Claude's other statuses ("requesting") are items too.
-            let kept = match &kind {
-                Kind::Status(status) => status.status == wire::ClaudeStatusKind::Compacting as i32,
-                Kind::Compaction(_) => true,
-                _ => false,
-            };
-            kept.then(|| (item.key.clone(), kind))
+            // Claude's other statuses ("requesting") are no items.
+            matches!(kind, Kind::Status(_) | Kind::Compaction(_)).then(|| (item.key.clone(), kind))
         })
         .collect();
     assert_eq!(

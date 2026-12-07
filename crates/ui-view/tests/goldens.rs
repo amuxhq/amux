@@ -564,7 +564,9 @@ fn describe_feed_row(row: &ui_view::Row) -> String {
             TurnEnding::Failed => format!("Failed after {took}"),
             TurnEnding::Exited | TurnEnding::Ended => format!("Ended after {took}"),
         };
-        said.push_str(if line.open { " ⌄" } else { " ›" });
+        if line.work {
+            said.push_str(if line.open { " ⌄" } else { " ›" });
+        }
         if let Some(closing) = &row.closing {
             let _ = write!(said, " [{}]", closing.words);
         }

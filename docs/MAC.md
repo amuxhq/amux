@@ -162,11 +162,13 @@ panel, repository tiles, rows, tabs, chips, cards).
   secondary, the subject monospaced, and only the step at work is lit, with
   its time counting; the activity line under the feed shows only what no
   step says (thinking, compacting, waiting on subagents). Every fold opens
-  with one trailing chevron that turns as it opens. Code blocks are set
+  with one trailing chevron that turns as it opens; a turn with nothing
+  folded under its line has none. Code blocks are set
   into the window, a shade darker, with their language and Copy on a quiet
-  header; inline code is the monospaced face on a faint chip (a rounded
-  pill would need a custom text renderer, which SwiftUI skips on selectable
-  text, and copying from an answer matters more). The feed fades out under
+  header; inline code is the monospaced face in the secondary ink (the
+  prose's own in a quieter note), with no ground behind it (a square chip butts against
+  the letters beside it and breaks where a span wraps; a rounded one needs a
+  custom text renderer, which SwiftUI skips on selectable text). The feed fades out under
   the toolbar as it scrolls. Scrolled back, a round arrow over the foot of
   the feed returns to the newest row, and it reads **New activity** once
   rows have arrived meanwhile, as on the phone. Under the feed stands one
@@ -387,9 +389,9 @@ at the foot.
 
 | Screen | What it does |
 | --- | --- |
-| Connect your iPhone | The Mac's name, with Rename to change it in place; a QR code the app draws for the window's link, with "Scan with your iPhone’s camera to pair." and "Or enter 418 207 in the amux app." (the PIN large, monospaced and selectable); then "Your iPhone is pairing…" as a phone joins, the code dimmed under a spinner, and a lockout with a new code after wrong PINs. The window is renewed before it ends unless a phone is joining, and closed when the screen leaves or the app quits. |
+| Connect your iPhone | The Mac's name, with Rename to change it in place; a QR code the app draws for the window's link, with "Scan with your iPhone’s camera to pair." and "Or enter 418 207 in the amux app." (the PIN large, monospaced and selectable); then "Your iPhone is pairing…" as a phone joins, the code dimmed under a spinner, and a lockout with a new code after wrong PINs. Once paired, the next step still to do shows, or the main window says "Paired with <phone>": a step already done is not asked again. On a Mac that is signed in, the screen goes on saying it is pairing for up to three seconds, until the phone says whether it is signed in. The window is renewed before it ends unless a phone is joining, and closed when the screen leaves or the app quits. |
 | Keep it connected | "Paired with <phone> ✓" once a phone paired, then start at login and keep awake, both ticked, applied on Continue. |
-| Reach your Mac through the relay | Sign In runs `WebSignIn`. "Sign in on <phone> too" is ticked when the phone just paired is signed out; after the sign-in the Mac offers it the account and opens the account service's offer page. When a paired machine offers its account instead, the screen asks "Use <email>?" ("<machine> is signed in with this account…"), with Use Another Account to turn it down for the browser sign-in. |
+| Reach your Mac through the relay | Sign In runs `WebSignIn`. "Sign in on <phone> too" is ticked when the phone just paired is signed out; after the sign-in the Mac offers it the account and opens the account service's offer page. When a paired machine offers its account instead, the screen asks "Use <email>?" ("<machine> is signed in with this account…"), with Use Another Account to turn it down for the browser sign-in. On a Mac already signed in, the step shows only after pairing a phone that is signed out, as "Sign in your phone too": it names the account and the phone, offers the phone the account, and the phone asks to confirm. |
 | Where should agents work? | The repositories Claude Code and Codex ran in lately, ticked, and Add a Folder. |
 | Help improve amux | "Send a report automatically when something goes wrong", unticked, with "Never your chats, code, or file names." under it, then one line: "Usage counts are sent to help improve amux, never your code or chats. You can turn them off in Settings." |
 | Try starting an agent from your phone | Waits for an agent a phone starts here, then lands on the agent list with it selected. |

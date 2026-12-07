@@ -360,7 +360,6 @@ mod powershell {
         command
             .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
             .arg(script("install.ps1"))
-            .env("PSModuleAnalysisCachePath", module_cache())
             .env("USERPROFILE", home)
             .env("APPDATA", &appdata)
             .env("LOCALAPPDATA", &local)
@@ -381,25 +380,6 @@ mod powershell {
         };
         command.envs(env.iter().copied());
         command.output().unwrap()
-    }
-
-    /// Where every script run here keeps Windows PowerShell's module
-    /// analysis cache: one file for the whole test binary. Each run has a
-    /// fresh LOCALAPPDATA, where the cache otherwise lives, so each would
-    /// otherwise rebuild it the first time it autoloads a command, reading
-    /// every module installed. That is under a second where few are
-    /// installed; on CI's Windows runner, whose image installs hundreds,
-    /// each run took most of a minute, and three outlasted a test's limit.
-    fn module_cache() -> &'static std::path::Path {
-        static CACHE: std::sync::OnceLock<(tempfile::TempDir, PathBuf)> =
-            std::sync::OnceLock::new();
-        &CACHE
-            .get_or_init(|| {
-                let dir = tempfile::tempdir().unwrap();
-                let file = dir.path().join("ModuleAnalysisCache");
-                (dir, file)
-            })
-            .1
     }
 
     /// Names the exit code the stand-in amux's `server stop` ends with.
@@ -444,7 +424,8 @@ public static class StandIn {
         let output = Command::new("powershell")
             .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command"])
             .arg(
-                "Add-Type -TypeDefinition ([IO.File]::ReadAllText($env:STAND_IN_SOURCE)) \
+                "Import-Module \"$PSHOME\\Modules\\Microsoft.PowerShell.Utility\"; \
+                 Add-Type -TypeDefinition ([IO.File]::ReadAllText($env:STAND_IN_SOURCE)) \
                  -OutputAssembly $env:STAND_IN_EXE -OutputType ConsoleApplication",
             )
             .env("STAND_IN_SOURCE", &source)

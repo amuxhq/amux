@@ -259,17 +259,22 @@ impl State {
                 }
                 // The activity line reads "Compacting" from this item until
                 // the compaction row lands; a status of null only ends one.
-                if let Some(word) = status.status.as_deref().map(without_terminal_codes) {
-                    let typed = match word.as_str() {
-                        "compacting" => wire::ClaudeStatusKind::Compacting,
-                        _ => wire::ClaudeStatusKind::Unspecified,
-                    };
+                // Claude's others are no items: it says "requesting" with
+                // every call to the model, which no client draws, and an
+                // item for each would make a turn that only answered look
+                // like it did more.
+                if let Some(word) = status
+                    .status
+                    .as_deref()
+                    .map(without_terminal_codes)
+                    .filter(|word| word == "compacting")
+                {
                     self.shared.item(
                         emit,
                         ItemDraft {
                             key: status.uuid,
                             body: item_body(Kind::Status(wire::ClaudeStatus {
-                                status: typed as i32,
+                                status: wire::ClaudeStatusKind::Compacting as i32,
                                 word,
                             })),
                             complete: true,

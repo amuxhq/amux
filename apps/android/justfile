@@ -90,6 +90,11 @@ script-tests:
 release *ARGS:
     if [ "${1-}" = -- ]; then shift; fi; {{bounded}} 4800 {{python}} -B apps/android/tools/android-release.py "$@"
 
+# Put the store frames and feature graphic on the Google Play listing.
+[positional-arguments]
+screenshots *ARGS:
+    if [ "${1-}" = -- ]; then shift; fi; {{bounded}} 600 {{python}} -B apps/android/tools/android-screenshots.py "$@"
+
 # Promote a released Android versionCode on Google Play (`--channel stable|preview|closed|internal`,
 # `--track NAME`, `--rollout PCT`, `--notes-file PATH`, `--draft`, `--dry-run`).
 # Put a released Android build in front of people on Google Play.

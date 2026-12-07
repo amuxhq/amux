@@ -14,7 +14,7 @@
     Do one thing.                                                                                    hh:mm
 
 
-    Worked for <t> ›
+    Worked for <t>
 
     Done, once.
 
@@ -22,7 +22,7 @@
     One more thing.                                                                                  hh:mm
 
 
-    Ended after <t> ›
+    Ended after <t>
     One Shot exited
 
   stopped ──────────────────────────────────────────────────────────────────────────────────────────────────

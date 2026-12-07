@@ -18,7 +18,7 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 prompt:70312d33 Prompt { text: [Text("Call the ask_the_operator tool from the spec tool server with the word kiwi, then reply with exactly what it returned.")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(9270), outcome: Completed, open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(9270), outcome: Completed, work: true, open: true, loading: false, unreachable: false, failed: false })
      3 message:1 Prose { text: [Text("I'll look up the spec server's `ask_the_operator` tool and call it with \"kiwi\".")], streaming: false, working_note: false }
      4 tool:call-9f990d6b-22db-42a6-a62f-94c30d95acaf-0 ToolCall { server: "", tool: "Search tools: \"spec ask_the_operator\"", fact: "", state: Succeeded, result: "{\n  \"results\": [\n    {\n      \"server\": \"spec\",\n      \"tools\": [\n        {\n          \"tool_name\": \"spec__ask_the_operator\",\n          \"description\": \"Ask the operator to confirm a word, then return it.\",\n          …
      5 tool:call-4bb0db79-840e-4123-a134-06de4921f953-1 ToolCall { server: "", tool: "spec__ask_the_operator", fact: "", state: Succeeded, result: "" } run[..tool:call-4bb0db79-840e-4123-a134-06de4921f953-1 x2 recent=0]

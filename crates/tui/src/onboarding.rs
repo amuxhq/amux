@@ -6,8 +6,9 @@
 //!
 //! The pairing step holds one window that takes the PIN or the QR's secret
 //! while it shows, renewed before it expires and closed when the step is
-//! left. Pairing ends on the "Keep it connected" screen, which is the
-//! reachability step. A step the daemon sees happen elsewhere (a phone
+//! left. Pairing ends on the next step still to do, or home when there is
+//! none; a phone that is signed out is first offered this machine's account
+//! when it has one. A step the daemon sees happen elsewhere (a phone
 //! paired from another client, a sign-in from the phone) moves the screen
 //! on by itself.
 
@@ -37,6 +38,11 @@ const GAP: usize = 4;
 pub const WINDOW_SECONDS: u64 = 10 * 60;
 /// How long before a window ends the screen renews it.
 const RENEW_BEFORE_MS: i64 = 30_000;
+/// How long a run that could offer a phone this machine's account waits for
+/// the phone just paired to say whether it is signed in. It says so as it
+/// connects, right after pairing; past this it is asked about anyway, and
+/// the daemon lets the offer go if the phone turns out to be signed in.
+const PHONE_WAIT_MS: i64 = 3_000;
 
 /// What automatic reports say under their switch.
 const REPORTS_LINE: &str = "Never your chats, code, or file names.";
@@ -68,6 +74,8 @@ pub enum SetupEffect {
     SignIn,
     /// Abandon a browser sign-in in progress.
     CancelSignIn,
+    /// A phone was paired and nothing is left to set up.
+    Paired(String),
     /// Offer the paired host this account.
     OfferSignIn(Vec<u8>),
     /// Accept or dismiss a paired host's offer of its account.
@@ -109,6 +117,9 @@ struct SignIn {
     /// too; ticked until the person unticks it.
     also: Option<(Vec<u8>, String)>,
     also_ticked: bool,
+    /// This machine is signed in already: the screen only asks whether to
+    /// offer `also` its account.
+    offering: bool,
     code: Option<wire::SignInCode>,
     /// The browser could not be opened: the link is shown instead.
     unopened: bool,
@@ -149,6 +160,11 @@ pub struct Onboarding {
     pairing: Pairing,
     /// The phone this run paired, for the screens after.
     paired: Option<wire::Peer>,
+    /// The phone paired and has yet to say whether it is signed in: when to
+    /// stop waiting for it, in Unix milliseconds.
+    phone_wait: Option<i64>,
+    /// The account this machine is signed in to, as people know it.
+    account: String,
     start_at_login: bool,
     keep_awake: bool,
     sign_in: SignIn,
@@ -226,6 +242,8 @@ impl Onboarding {
             rename: None,
             pairing: Pairing::default(),
             paired: None,
+            phone_wait: None,
+            account: String::new(),
             start_at_login: true,
             keep_awake: true,
             sign_in: SignIn::default(),
@@ -258,13 +276,14 @@ impl Onboarding {
                 self.keep_awake = !confirmed || self.settings.keep_awake;
             }
             SetupStep::SignIn => {
-                self.sign_in.also = self.paired.as_ref().and_then(|peer| {
-                    let signed_in = fleet
-                        .host(&peer.host_id)
-                        .and_then(wire::HostEntry::account_signed_in);
-                    (signed_in != Some(true)).then(|| (peer.host_id.clone(), peer.name.clone()))
-                });
+                self.sign_in.also = self
+                    .paired
+                    .as_ref()
+                    .filter(|_| self.phone_signed_in(fleet) != Some(true))
+                    .map(|peer| (peer.host_id.clone(), peer.name.clone()));
                 self.sign_in.also_ticked = self.sign_in.also.is_some();
+                self.sign_in.offering =
+                    self.sign_in.also.is_some() && !ui_view::step_open(&self.steps, step);
                 effects.extend(self.count_offer());
             }
             SetupStep::Repositories => {
@@ -294,6 +313,7 @@ impl Onboarding {
             // the watch on it stops too.
             SetupStep::PairPhone => {
                 self.pairing = Pairing::default();
+                self.phone_wait = None;
                 effects.push(SetupEffect::ClosePairing);
             }
             SetupStep::SignIn if self.sign_in.waiting => {
@@ -309,24 +329,48 @@ impl Onboarding {
     /// On to the step after the one on screen, or home after the last.
     fn advance(&mut self, fleet: &FleetState) -> Vec<SetupEffect> {
         let mut effects = self.leave();
-        // Pairing ends on the reachability questions, whatever the daemon
-        // says of them: "Paired ✓" is where they make sense.
-        let next = if self.step == SetupStep::PairPhone && self.paired.is_some() {
-            Some(SetupStep::KeepReachable)
-        } else {
-            ui_view::next_step(&self.steps, Some(self.step), self.finishing)
+        let run = ui_view::SetupRun {
+            finishing: self.finishing,
+            paired: self.paired.is_some(),
+            phone_signed_out: self.paired.is_some() && self.phone_signed_in(fleet) != Some(true),
         };
-        match next {
+        match ui_view::next_step(&self.steps, Some(self.step), run) {
             Some(step) => effects.extend(self.enter(step, fleet)),
-            None => effects.push(SetupEffect::Home(None)),
+            None => {
+                effects.push(SetupEffect::Home(None));
+                if self.step == SetupStep::PairPhone
+                    && let Some(phone) = &self.paired
+                {
+                    effects.push(SetupEffect::Paired(phone.name.clone()));
+                }
+            }
         }
         effects
+    }
+
+    /// Whether the phone this run paired is signed in; None until it says,
+    /// and when the run paired none.
+    fn phone_signed_in(&self, fleet: &FleetState) -> Option<bool> {
+        fleet
+            .host(&self.paired.as_ref()?.host_id)
+            .and_then(wire::HostEntry::account_signed_in)
+    }
+
+    /// The account this machine is signed in to, to name when offering it.
+    pub fn account_changed(&mut self, profile: &wire::Profile) {
+        self.account = if profile.email.is_empty() {
+            profile.account_name.clone()
+        } else {
+            profile.email.clone()
+        };
     }
 
     /// "Later": the step is skipped and the next one shows.
     fn later(&mut self, fleet: &FleetState) -> Vec<SetupEffect> {
         let mut effects = Vec::new();
-        if ui_view::step_open(&self.steps, self.step) {
+        // A step just done by pairing is not put off, though the daemon's
+        // word of it may still be on its way.
+        if self.phone_wait.is_none() && ui_view::step_open(&self.steps, self.step) {
             effects.push(SetupEffect::Answer(Answer::Skip(self.step.id() as i32)));
         }
         effects.extend(self.advance(fleet));
@@ -376,7 +420,12 @@ impl Onboarding {
         self.steps = steps;
         let done = !ui_view::step_open(&self.steps, self.step);
         match self.step {
-            SetupStep::SignIn if done && !self.sign_in.waiting && !self.sign_in.accepting => {
+            SetupStep::SignIn
+                if done
+                    && !self.sign_in.waiting
+                    && !self.sign_in.accepting
+                    && !self.sign_in.offering =>
+            {
                 self.advance(fleet)
             }
             SetupStep::FirstAgent if done => self.fleet_changed(fleet),
@@ -396,6 +445,14 @@ impl Onboarding {
     /// machine while the last step shows is the one the phone started:
     /// home, with it selected.
     pub fn fleet_changed(&mut self, fleet: &FleetState) -> Vec<SetupEffect> {
+        // The phone just paired said whether it is signed in; or, offered
+        // the account, it signed in by itself meanwhile.
+        let phone = self.phone_signed_in(fleet);
+        if (self.phone_wait.is_some() && phone.is_some())
+            || (self.step == SetupStep::SignIn && self.sign_in.offering && phone == Some(true))
+        {
+            return self.advance(fleet);
+        }
         if self.step == SetupStep::Repositories {
             if let Some(entry) = fleet.host(&self.local_host) {
                 self.suggestions(entry.folders.clone());
@@ -445,13 +502,14 @@ impl Onboarding {
     }
 
     /// The pairing window's status moved: a phone proving the code, then
-    /// paired, which ends the step on "Paired ✓".
+    /// paired, which ends the step.
     pub fn pairing_status(
         &mut self,
         status: wire::PairingStatus,
         fleet: &FleetState,
+        now_ms: i64,
     ) -> Vec<SetupEffect> {
-        if self.step != SetupStep::PairPhone {
+        if self.step != SetupStep::PairPhone || self.phone_wait.is_some() {
             return Vec::new();
         }
         if status.active {
@@ -463,8 +521,18 @@ impl Onboarding {
             && let Some(peer) = status.paired.clone()
         {
             self.paired = Some(peer);
-            // The window closed with the pairing.
-            self.pairing = Pairing::default();
+            // Signed in here, what follows depends on whether the phone is:
+            // the screen goes on saying it is pairing until the phone says.
+            if !ui_view::step_open(&self.steps, SetupStep::SignIn)
+                && self.phone_signed_in(fleet).is_none()
+            {
+                self.phone_wait = Some(now_ms + PHONE_WAIT_MS);
+                self.pairing.status = Some(wire::PairingStatus {
+                    joining: true,
+                    ..Default::default()
+                });
+                return Vec::new();
+            }
             return self.advance(fleet);
         }
         if self.pairing.renewing && !status.active {
@@ -484,8 +552,22 @@ impl Onboarding {
         Some(self.pairing.opened_ms + (ttl - RENEW_BEFORE_MS).max(ttl / 2))
     }
 
-    /// Renews the window when it is due.
-    pub fn tick(&mut self, now_ms: i64) -> Vec<SetupEffect> {
+    /// When [`tick`](Self::tick) next has something to do, in Unix
+    /// milliseconds.
+    pub fn due_at(&self) -> Option<i64> {
+        self.phone_wait.or_else(|| self.renew_at())
+    }
+
+    /// Renews the window when it is due, and stops waiting for a phone that
+    /// never said whether it is signed in.
+    pub fn tick(&mut self, now_ms: i64, fleet: &FleetState) -> Vec<SetupEffect> {
+        if let Some(until) = self.phone_wait {
+            return if now_ms >= until {
+                self.advance(fleet)
+            } else {
+                Vec::new()
+            };
+        }
         match self.renew_at() {
             Some(at) if now_ms >= at => {
                 self.pairing.renewing = true;
@@ -627,7 +709,7 @@ impl Onboarding {
     fn rows(&self) -> usize {
         match self.step {
             SetupStep::KeepReachable => 1 + usize::from(self.settings.start_at_login.is_some()),
-            SetupStep::SignIn if self.sign_in.offers.is_empty() => {
+            SetupStep::SignIn if self.sign_in.offers.is_empty() && !self.sign_in.offering => {
                 usize::from(self.sign_in.also.is_some())
             }
             SetupStep::Repositories => self.repositories.rows.len() + 1,
@@ -719,7 +801,9 @@ impl Onboarding {
                     self.keep_awake = !self.keep_awake;
                 }
             }
-            SetupStep::SignIn => self.sign_in.also_ticked = !self.sign_in.also_ticked,
+            SetupStep::SignIn if !self.sign_in.offering => {
+                self.sign_in.also_ticked = !self.sign_in.also_ticked;
+            }
             SetupStep::Repositories => match self.repositories.rows.get_mut(row) {
                 Some((.., ticked)) => *ticked = !*ticked,
                 None => self.repositories.adding = Some(Editor::default()),
@@ -750,6 +834,14 @@ impl Onboarding {
                     return Vec::new();
                 }
                 self.error = None;
+                if self.sign_in.offering {
+                    let mut effects = Vec::new();
+                    if let Some((host, _)) = &self.sign_in.also {
+                        effects.push(SetupEffect::OfferSignIn(host.clone()));
+                    }
+                    effects.extend(self.advance(fleet));
+                    return effects;
+                }
                 if let Some(offer) = self.sign_in.offers.first() {
                     self.sign_in.accepting = true;
                     return vec![SetupEffect::AnswerOffer {
@@ -841,6 +933,9 @@ impl Onboarding {
             ],
             SetupStep::PairPhone => vec![("r", "rename", key(KeyCode::Char('r'))), later],
             SetupStep::KeepReachable | SetupStep::Improve => vec![next, change, later],
+            SetupStep::SignIn if self.sign_in.offering => {
+                vec![("enter", "sign it in", key(KeyCode::Enter)), later]
+            }
             SetupStep::SignIn if !self.sign_in.offers.is_empty() => vec![
                 ("enter", "sign in", key(KeyCode::Enter)),
                 ("n", "not now", key(KeyCode::Char('n'))),
@@ -881,7 +976,12 @@ impl Onboarding {
         // A blank, the title, a blank.
         screen.blank();
         let mut top = Line::from(Span::raw(" ".repeat(MARGIN)));
-        push(&mut top, title(self.step), theme.emphasis(), width);
+        let title = if self.step == SetupStep::SignIn && self.sign_in.offering {
+            "Sign in your phone too"
+        } else {
+            title(self.step)
+        };
+        push(&mut top, title, theme.emphasis(), width);
         let right = "setting up amux";
         if text::line_width(&top) + 4 + right.len() + MARGIN <= width {
             text::push_right(&mut top, right, theme.faint(), width - MARGIN);
@@ -1184,6 +1284,25 @@ impl Onboarding {
 
     fn sign_in_body(&self, screen: &mut Screen) {
         let theme = screen.theme;
+        if self.sign_in.offering
+            && let Some((_, phone)) = &self.sign_in.also
+        {
+            let ask = if self.account.is_empty() {
+                format!("Sign in {phone} to this device's account?")
+            } else {
+                format!("Sign in {phone} as {}?", self.account)
+            };
+            screen.words(&ask, theme.bright());
+            screen.blank();
+            screen.words(
+                &format!(
+                    "Signed in, it reaches {} from any network. It asks you to confirm there.",
+                    self.settings.host_name
+                ),
+                theme.muted(),
+            );
+            return;
+        }
         if let Some(offer) = self.sign_in.offers.first() {
             let who = if offer.email.is_empty() {
                 &offer.account_name

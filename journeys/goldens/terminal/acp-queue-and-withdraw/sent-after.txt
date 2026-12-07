@@ -13,7 +13,7 @@
     Run the soak.                                                                                    hh:mm
 
 
-    Worked for <t> ›
+    Worked for <t>
 
     Starting the soak.
 
@@ -23,7 +23,7 @@
     Then log the peak.                                                                               hh:mm
 
 
-    Worked for <t> ›
+    Worked for <t>
 
     Logged the peak.
 

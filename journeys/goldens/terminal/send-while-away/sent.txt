@@ -23,7 +23,7 @@
     Check last night's backup.                                                                       hh:mm
 
 
-    Worked for <t> ›
+    Worked for <t>
 
     Last night's backup finished with no errors.
 

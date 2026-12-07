@@ -1,15 +1,18 @@
 {
   "chunk_ms": 25,
   "edit_files": true,
-  "model": "claude-opus-5-5",
+  "model": "gemini-4-neon",
   "steps": [
     {
-      "tool": {
-        "name": "Read",
-        "class": "exploration",
+      "call": {
+        "kind": "read",
+        "title": "Read messages.ts",
         "input": {
-          "file_path": "web/src/checkout/messages.ts"
+          "path": "web/src/checkout/messages.ts"
         },
+        "locations": [
+          "web/src/checkout/messages.ts"
+        ],
         "outcome": {
           "output": "export const messages: Record<string, string> = {\n  card_declined: \"Payment failed.\",\n  expired_card: \"Card error.\",\n  incorrect_cvc: \"Invalid CVC.\",\n  insufficient_funds: \"Payment failed.\",\n  processing_error: \"Something went wrong.\",\n  authentication_required: \"Authentication error.\",\n  rate_limited: \"Too many requests.\",\n  network: \"Network error.\",\n  unknown: \"Something went wrong.\",\n};\n"
         }
@@ -26,12 +29,16 @@
       }
     },
     {
-      "tool": {
-        "name": "Write",
-        "class": "consequential",
-        "input": {
-          "file_path": "web/src/checkout/messages.ts",
-          "content": "export const messages: Record<string, string> = {\n  card_declined: \"Your card was declined. Try another card or contact your bank.\",\n  expired_card: \"This card has expired. Choose another card.\",\n  incorrect_cvc: \"The security code doesn't match. Check the 3 digits on the back.\",\n  insufficient_funds: \"Not enough funds on this card. Try another card.\",\n  processing_error: \"We couldn't process the payment. You haven't been charged; try again.\",\n  authentication_required: \"Your bank needs to confirm this payment. Follow the prompt from your bank.\",\n  rate_limited: \"Too many attempts. Wait a minute, then try again.\",\n  network: \"You're offline. Reconnect and try again; you haven't been charged.\",\n  unknown: \"Something went wrong and you haven't been charged. Try again.\",\n};\n"
+      "call": {
+        "kind": "edit",
+        "title": "Edit messages.ts",
+        "locations": [
+          "web/src/checkout/messages.ts"
+        ],
+        "diff": {
+          "path": "web/src/checkout/messages.ts",
+          "old_text": "export const messages: Record<string, string> = {\n  card_declined: \"Payment failed.\",\n  expired_card: \"Card error.\",\n  incorrect_cvc: \"Invalid CVC.\",\n  insufficient_funds: \"Payment failed.\",\n  processing_error: \"Something went wrong.\",\n  authentication_required: \"Authentication error.\",\n  rate_limited: \"Too many requests.\",\n  network: \"Network error.\",\n  unknown: \"Something went wrong.\",\n};\n",
+          "new_text": "export const messages: Record<string, string> = {\n  card_declined: \"Your card was declined. Try another card or contact your bank.\",\n  expired_card: \"This card has expired. Choose another card.\",\n  incorrect_cvc: \"The security code doesn't match. Check the 3 digits on the back.\",\n  insufficient_funds: \"Not enough funds on this card. Try another card.\",\n  processing_error: \"We couldn't process the payment. You haven't been charged; try again.\",\n  authentication_required: \"Your bank needs to confirm this payment. Follow the prompt from your bank.\",\n  rate_limited: \"Too many attempts. Wait a minute, then try again.\",\n  network: \"You're offline. Reconnect and try again; you haven't been charged.\",\n  unknown: \"Something went wrong and you haven't been charged. Try again.\",\n};\n"
         },
         "outcome": {
           "output": ""
@@ -56,18 +63,19 @@
   ],
   "models": [
     {
-      "value": "claude-opus-5-5",
-      "display_name": "Opus 5.5",
-      "description": "Most capable",
+      "value": "gemini-4-neon",
+      "display_name": "Gemini 4 Neon",
+      "description": "",
       "efforts": [
         "low",
         "medium",
         "high",
-        "xhigh",
-        "max"
+        "xhigh"
       ],
       "default_effort": "high"
     }
   ],
-  "turn_ms": 138000
+  "acp": {
+    "name": "Antigravity"
+  }
 }

@@ -197,6 +197,7 @@ final class FeedJump: XCTestCase {
                 turn: 1,
                 durationMs: 91_000,
                 outcome: .completed,
+                work: true,
                 open: open,
                 loading: loading,
                 unreachable: false,

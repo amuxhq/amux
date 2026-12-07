@@ -179,7 +179,8 @@ one you stopped, `Failed after 3s ›` in red for one that failed, with why unde
 the reply, and `Ended after 3m ›` for one cut short when the agent's program
 exited. Click the line to open the turn: what the agent said along the way and the steps it
 took appear between the line and the reply, which moves down to make room
-while the line stays where it is. Click it again to fold it. A turn that
+while the line stays where it is. Click it again to fold it. A line without
+`›` has nothing more to show. A turn that
 finishes while you're scrolled up reading stays open, so nothing folds away
 under you, and a turn you opened stays open when you scroll far back and
 return. A turn from

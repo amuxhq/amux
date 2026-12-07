@@ -109,6 +109,35 @@ final class TranscriptListTests: XCTestCase {
             "the newest row stayed where it was and is now under the standing area")
     }
 
+    func testAJumpAFlickOverlapsStillFollows() {
+        // The flick's own moves reach the model after the tap on the way
+        // back and before the list acts on it. They turned following off
+        // again, so the list went to the bottom with the arrow still over
+        // it, until a second tap with the list at rest.
+        let chat = StubChat(rows: (0..<40).map { row("m\($0)", UInt64($0)) }, hasOlder: false)
+        let model = ChatModel(source: chat)
+        let moving = environment(photographed: false, reducesMotion: false)
+        let list = FeedCoordinator(model: model, environment: moving, reported: ReportedElements())
+        list.view.frame = CGRect(x: 0, y: 0, width: 390, height: 600)
+        let items = model.ids.map { ListItem.row($0) }
+        list.update(
+            items: items, notices: [], environment: moving, revision: model.revision,
+            toNewest: model.toNewest, insets: EdgeInsets())
+        list.view.layoutIfNeeded()
+        model.reading(atNewest: false)
+        list.view.contentOffset.y = 0
+
+        model.jumpToNewest()
+        model.reading(atNewest: false)
+        list.update(
+            items: items, notices: [], environment: moving, revision: model.revision,
+            toNewest: model.toNewest, insets: EdgeInsets())
+        list.view.layoutIfNeeded()
+
+        XCTAssertEqual(list.view.contentOffset.y, list.view.bottomOffset, accuracy: 0.5)
+        XCTAssertTrue(model.following, "at the newest row, where the jump took them")
+    }
+
     func testGoingToTheNewestRowFromItLeavesTheBottomKept() {
         // A send asks for the newest row while the list already shows it.
         // The animated scroll this once was had nowhere to go, so UIKit
@@ -272,6 +301,7 @@ final class TranscriptListTests: XCTestCase {
                 turn: 1,
                 durationMs: 91_000,
                 outcome: .exited,
+                work: true,
                 open: false,
                 loading: false,
                 unreachable: false,
@@ -425,6 +455,7 @@ private func turnLine(_ id: String, open: Bool = false, loading: Bool = false) -
             turn: 1,
             durationMs: 91_000,
             outcome: .completed,
+            work: true,
             open: open,
             loading: loading,
             unreachable: false,

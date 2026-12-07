@@ -1629,21 +1629,13 @@ impl Log {
             .unwrap_or_default()
     }
 
-    /// Something of the provider's own follows the prompt: more than the
-    /// status Claude reports as it sends each request.
+    /// Something of the provider's own follows the prompt.
     fn under_way(&self, kind: Kind) -> bool {
         let items = self.ordered();
         items
             .iter()
             .position(|item| item_token(kind, item).as_deref() == Some("prompt"))
-            .is_some_and(|at| {
-                items[at + 1..].iter().any(|item| {
-                    !matches!(
-                        ItemBody::decode(kind, &item.body),
-                        ItemBody::Claude(wire::claude_item::Kind::Status(_))
-                    )
-                })
-            })
+            .is_some_and(|at| at + 1 < items.len())
     }
 
     /// The items after the first `mark` in order, and the snapshots since

@@ -192,6 +192,7 @@ class ChatWordsTest {
         fun line(outcome: TurnEnding, durationMs: Long? = 91_000L) = TurnLine(
             turn = 1uL,
             outcome = outcome,
+            work = true,
             open = false,
             loading = false,
             unreachable = false,

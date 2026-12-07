@@ -2,10 +2,10 @@
      2 prompt:7031 Prompt { text: [Text("go 1")], steered: false }
      2 turn-line:1 ── Worked for 0ms ›
      4 prompt:7032 Prompt { text: [Text("go 2")], steered: false }
-     4 turn-line:2 ── Worked for 0ms ›
+     4 turn-line:2 ── Worked for 0ms
 == feed, every turn open
      2 prompt:7031 Prompt { text: [Text("go 1")], steered: false }
      2 turn-line:1 ── Worked for 0ms ⌄
      3 error:turn-1 Error { error_kind: "unauthorized", message: "refused", attempts: 0, gave_up: false }
      4 prompt:7032 Prompt { text: [Text("go 2")], steered: false }
-     4 turn-line:2 ── Worked for 0ms ⌄
+     4 turn-line:2 ── Worked for 0ms

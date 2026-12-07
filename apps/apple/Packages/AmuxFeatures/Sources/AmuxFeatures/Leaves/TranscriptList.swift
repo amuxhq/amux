@@ -976,10 +976,21 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
     /// from the bottom by the flick's remaining speed, the reader left the
     /// bottom again by that motion, and following turned off a frame after
     /// the jump turned it on.
+    ///
+    /// The flick also goes on between the tap and this pass, and each of its
+    /// moves says the reader left the bottom, undoing the follow the jump
+    /// began. They asked for the newest row and the list is there, so the
+    /// model is told so last: the list's own moves say nothing, and the way
+    /// back would stay offered at the bottom.
     private func scrollToNewest() {
-        if view.isDecelerating { view.setContentOffset(view.contentOffset, animated: false) }
+        if view.isDecelerating {
+            moving = true
+            view.setContentOffset(view.contentOffset, animated: false)
+            moving = false
+        }
         view.layoutIfNeeded()
         move(to: view.bottomOffset)
+        model.reading(atNewest: true)
     }
 
     // MARK: - Where the reader is

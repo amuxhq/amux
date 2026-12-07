@@ -85,8 +85,6 @@ enum Palette {
     static let well = Color(nsColor: dynamic(light: 0xEBEBED, dark: 0x1E1E1E))
     /// Set into the panel: code, a command and its output, changed files.
     static let inset = Color(nsColor: dynamic(light: 0xF5F5F6, dark: 0x0A0A0A))
-    /// The pill behind inline code in prose.
-    static let codePill = Color(nsColor: dynamic(light: 0x000000, dark: 0xFFFFFF, alpha: (0.06, 0.1)))
     /// A hairline inside the panel.
     static let line = Color(nsColor: dynamic(light: 0x000000, dark: 0xFFFFFF, alpha: (0.08, 0.08)))
     /// A row or button under the pointer, pressed, and a row selected:
@@ -161,7 +159,6 @@ enum Palette {
     static let nsContent = dynamic(light: 0xFCFCFC, dark: 0x000000)
     static let nsWell = dynamic(light: 0xEBEBED, dark: 0x1E1E1E)
     static let nsInset = dynamic(light: 0xF5F5F6, dark: 0x0A0A0A)
-    static let nsCodePill = dynamic(light: 0x000000, dark: 0xFFFFFF, alpha: (0.06, 0.1))
     static let nsLine = dynamic(light: 0x000000, dark: 0xFFFFFF, alpha: (0.08, 0.08))
     static let nsText = dynamic(light: 0x18181B, dark: 0xF5F5F5)
     static let nsTextSecondary = dynamic(light: 0x71717B, dark: 0xA1A1A1)

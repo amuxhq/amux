@@ -14,13 +14,13 @@
 //! - `just amux deploy <version> [--channel stable|preview] [--rollout N]
 //!   [--key-file PATH]` downloads the release binaries, refuses any whose
 //!   SHA-256 disagrees with the local tag's recorded digests or
-//!   `checksums.txt`, signs `<channel>.json` with the operator's Ed25519
+//!   `checksums.txt`, signs `<channel>.json` with the operator's ML-DSA-87
 //!   release key, uploads it to the release and publishes it to amux.sh
 //!   (with the tagged install scripts on `stable`).
 //!
-//! The private Ed25519 signing seed lives only behind the operator's
-//! credential command (`amux/release-key`), and its public half plus the
-//! offline backup's public half live in `build/release.bzl`, automatically
+//! The private ML-DSA-87 signing seed lives only behind the operator's
+//! credential command (`amux/release-key`), and its fingerprint plus the
+//! offline backup's live in `build/release.bzl`, automatically
 //! compiled into every shipping release build.
 //!
 //! ```text
@@ -37,9 +37,9 @@ use release::{Manifest, Release};
 
 use crate::{credentials, signing};
 
-/// The credential that holds the Ed25519 seed (`crate::credentials`).
+/// The credential that holds the ML-DSA-87 seed (`crate::credentials`).
 const RELEASE_KEY: &str = "amux/release-key";
-/// The committed file listing the release public keys embedded in every
+/// The committed file listing the release keys' fingerprints, embedded in every
 /// shipping release build.
 pub(crate) const KEYS_FILE: &str = "build/release.bzl";
 /// The file a release publishes for each target triple.
@@ -68,7 +68,7 @@ pub fn main(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 /// Makes a seed from the system's randomness in a new file at `path`,
-/// readable only by its owner, and prints its public half.
+/// readable only by its owner, and prints its fingerprint.
 fn generate(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
     use std::io::Write as _;
     let seed = release::new_seed();
@@ -76,7 +76,7 @@ fn generate(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
         .map_err(|error| format!("cannot make {}: {error}", path.display()))?;
     writeln!(file, "{}", release::hex(&seed))?;
     file.sync_all()?;
-    println!("{}", release::hex(&release::public_key(&seed)));
+    println!("{}", release::hex(&release::fingerprint(&seed)));
     Ok(())
 }
 
@@ -95,9 +95,9 @@ pub(crate) fn file_seed(path: &Path) -> Result<[u8; 32], Box<dyn std::error::Err
         .ok_or_else(|| format!("{} is not a seed of 64 hex digits", path.display()).into())
 }
 
-/// Parses the 64-hex-digit release public keys listed in `build/release.bzl`.
+/// Parses the release keys' fingerprints, 64 hex digits each, listed in `build/release.bzl`.
 pub fn parse_keys_file(source: &str) -> Option<Vec<[u8; 32]>> {
-    let start = source.find("RELEASE_PUBLIC_KEYS")?;
+    let start = source.find("RELEASE_KEY_FINGERPRINTS")?;
     let body = &source[start..];
     let open = body.find('[')?;
     let close = body[open..].find(']')?;
@@ -115,14 +115,14 @@ pub fn parse_keys_file(source: &str) -> Option<Vec<[u8; 32]>> {
     (!keys.is_empty()).then_some(keys)
 }
 
-/// The release public keys from `build/release.bzl`, refused unless there are
+/// The release keys' fingerprints from `build/release.bzl`, refused unless there are
 /// at least two (primary + offline backup).
 pub(crate) fn trusted_keys(source: &str) -> Result<Vec<[u8; 32]>, Box<dyn std::error::Error>> {
     let keys = parse_keys_file(source)
-        .ok_or_else(|| format!("{KEYS_FILE} defines no valid RELEASE_PUBLIC_KEYS"))?;
+        .ok_or_else(|| format!("{KEYS_FILE} defines no valid RELEASE_KEY_FINGERPRINTS"))?;
     if keys.len() < 2 {
         return Err(format!(
-            "{KEYS_FILE} names only one key in RELEASE_PUBLIC_KEYS; add the backup's public half \
+            "{KEYS_FILE} names only one key in RELEASE_KEY_FINGERPRINTS; add the backup's fingerprint \
              (`just amux release-key generate --file PATH` prints it) so the binaries trust it too"
         )
         .into());
@@ -620,11 +620,11 @@ fn deploy(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::error::Error>
         Some(path) => file_seed(path)?,
         None => kept_seed()?,
     };
-    let key = release::public_key(&seed);
+    let key = release::fingerprint(&seed);
     if !trusted.contains(&key) {
         return Err(format!(
-            "{KEYS_FILE} at {tag} does not list the signing seed's public half {} in \
-             RELEASE_PUBLIC_KEYS; the binaries would refuse this manifest",
+            "{KEYS_FILE} at {tag} does not list the signing seed's fingerprint {} in \
+             RELEASE_KEY_FINGERPRINTS; the binaries would refuse this manifest",
             release::hex(&key)
         )
         .into());
@@ -681,7 +681,7 @@ fn deploy(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::error::Error>
         channel: options.channel.clone(),
         rollout: options.rollout,
         targets,
-        signature: String::new(),
+        signature: Default::default(),
     };
     manifest.signature = release::sign(&seed, &manifest);
     release::verify_manifest(&manifest, &options.channel, &trusted)?;
@@ -908,15 +908,16 @@ mod tests {
 
     #[test]
     fn reads_the_release_keys_file() {
-        let src =
-            format!("RELEASE_PUBLIC_KEYS = [\n    \"{ONE}\",\n    # backup\n    \"{TWO}\",\n]\n");
+        let src = format!(
+            "RELEASE_KEY_FINGERPRINTS = [\n    \"{ONE}\",\n    # backup\n    \"{TWO}\",\n]\n"
+        );
         let keys = parse_keys_file(&src).unwrap();
         assert_eq!(keys.len(), 2);
         assert_eq!((keys[0][0], keys[0][15], keys[1][0]), (0x00, 0xff, 0xff));
         assert_eq!(parse_keys_file("NOTHING = []\n"), None);
         assert_eq!(
             parse_keys_file(&format!(
-                "RELEASE_PUBLIC_KEYS = [\n    \"{ONE}\",\n    \"nothex\",\n]\n"
+                "RELEASE_KEY_FINGERPRINTS = [\n    \"{ONE}\",\n    \"nothex\",\n]\n"
             )),
             None,
             "one bad key spoils the list"
@@ -925,9 +926,9 @@ mod tests {
 
     #[test]
     fn a_release_needs_a_backup_key() {
-        let one = format!("RELEASE_PUBLIC_KEYS = [\n    \"{ONE}\",\n]\n");
+        let one = format!("RELEASE_KEY_FINGERPRINTS = [\n    \"{ONE}\",\n]\n");
         assert!(trusted_keys(&one).is_err());
-        let two = format!("RELEASE_PUBLIC_KEYS = [\n    \"{ONE}\",\n    \"{TWO}\",\n]\n");
+        let two = format!("RELEASE_KEY_FINGERPRINTS = [\n    \"{ONE}\",\n    \"{TWO}\",\n]\n");
         assert_eq!(trusted_keys(&two).unwrap().len(), 2);
     }
 

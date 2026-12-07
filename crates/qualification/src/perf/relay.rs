@@ -609,7 +609,8 @@ impl Relay {
         roots.add(cert.der().clone())?;
         let quic_client = node::harness::relay_quic_client_config_with_roots(roots.clone())
             .context("the relay's QUIC client configuration")?;
-        let client = rustls::ClientConfig::builder()
+        let client = rustls::ClientConfig::builder_with_provider(tls::links())
+            .with_protocol_versions(&[&rustls::version::TLS13])?
             .with_root_certificates(roots.clone())
             .with_no_client_auth();
         let server = CloudLinkServer::new(

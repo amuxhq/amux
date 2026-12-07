@@ -246,17 +246,16 @@ async fn sign_out(cloud: &str, token: &str) {
 /// A secret made for one sign-in, in the alphabet a URL carries unescaped.
 fn secret() -> Result<String, AccountFailure> {
     let mut bytes = [0u8; 32];
-    ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut bytes).map_err(|_| {
-        AccountFailure::Network {
+    aws_lc_rs::rand::SecureRandom::fill(&aws_lc_rs::rand::SystemRandom::new(), &mut bytes)
+        .map_err(|_| AccountFailure::Network {
             message: "this device made no secret to sign in with".to_owned(),
-        }
-    })?;
+        })?;
     Ok(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes))
 }
 
 /// The PKCE challenge for a verifier: its SHA-256, base64url.
 fn challenge(verifier: &str) -> String {
-    let digest = ring::digest::digest(&ring::digest::SHA256, verifier.as_bytes());
+    let digest = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, verifier.as_bytes());
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(digest.as_ref())
 }
 
@@ -538,7 +537,9 @@ impl<'a> Service<'a> {
         path: &[&str],
         body: Option<Value>,
     ) -> Result<(StatusCode, String), AccountFailure> {
-        let mut request = reqwest::Client::new()
+        let mut request = tls::https()
+            .build()
+            .map_err(unreached)?
             .request(method, endpoint(self.base, path)?)
             .header(ACCEPT, "application/json")
             .timeout(self.timeout);

@@ -3,12 +3,12 @@
 //! function is pure; the random scalars come from the core's entropy, and
 //! what a session keeps between messages is bytes.
 
+use aws_lc_rs::{aead, digest, hkdf, hmac};
 use curve25519_dalek::constants::ED25519_BASEPOINT_POINT;
 use curve25519_dalek::edwards::{CompressedEdwardsY, EdwardsPoint};
 use curve25519_dalek::scalar::Scalar;
 use curve25519_dalek::traits::IsIdentity as _;
 use prost::Message as _;
-use ring::{aead, digest, hkdf, hmac};
 use serde::{Deserialize, Serialize};
 
 const PAIRING_HKDF_SALT: &[u8] = b"amux-pair-spake2-v1";

@@ -1,11 +1,11 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use aws_lc_rs::signature::{KeyPair as _, ML_DSA_65_SIGNING, PqdsaKeyPair};
+use core_ring::trust::PUBKEY_LEN;
 use rcgen::{
     CertificateParams, DistinguishedName, DnType, ExtendedKeyUsagePurpose, KeyPair, KeyUsagePurpose,
 };
-use ring::rand::{SecureRandom as _, SystemRandom};
-use ring::signature::{Ed25519KeyPair, KeyPair as _};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::{WebPkiSupportedAlgorithms, verify_tls12_signature, verify_tls13_signature};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName, UnixTime};
@@ -21,14 +21,11 @@ use crate::link::resumption::SessionTickets;
 use crate::trust::{SharedTrustStore, TrustStore};
 
 const DEVICE_KEY_FILE: &str = "device.key";
-/// The host id file holds the id's hyphenated text form.
-const ED25519_SEED_LEN: usize = 32;
-pub(crate) const ED25519_PUBKEY_LEN: usize = 32;
-const ED25519_PKCS8_V1_PREFIX: [u8; 16] = [
-    0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20,
-];
-const ED25519_SPKI_PREFIX: [u8; 12] = [
-    0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00,
+/// What an ML-DSA-65 public key is preceded by in a certificate
+/// (SubjectPublicKeyInfo, RFC 9881): the algorithm, and the key's length.
+const ML_DSA_65_SPKI_PREFIX: [u8; 22] = [
+    0x30, 0x82, 0x07, 0xb2, 0x30, 0x0b, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03,
+    0x12, 0x03, 0x82, 0x07, 0xa1, 0x00,
 ];
 pub const QUIC_ALPN: &[u8] = b"amux/1";
 
@@ -36,11 +33,11 @@ pub const QUIC_ALPN: &[u8] = b"amux/1";
 pub enum IdentityError {
     #[error("IO error: {0}")]
     Io(#[from] std::io::Error),
-    #[error("failed to generate Ed25519 device key")]
+    #[error("failed to generate a device key")]
     KeyGeneration,
-    #[error("invalid Ed25519 PKCS#8 v1 device key")]
+    #[error("invalid ML-DSA-65 device key")]
     InvalidDeviceKey,
-    #[error("invalid Ed25519 device certificate")]
+    #[error("invalid ML-DSA-65 device certificate")]
     InvalidDeviceCertificate,
     #[error("TLS config error: {0}")]
     TlsConfig(String),
@@ -113,13 +110,11 @@ impl DeviceIdentity {
     /// A fresh key for `host_id`, kept nowhere: an identity that lasts as
     /// long as the process holding it.
     pub fn generated(host_id: HostId) -> Result<Self, IdentityError> {
-        Self::from_parts(host_id, generate_ed25519_pkcs8_v1()?)
+        Self::from_parts(host_id, generate_device_key()?)
     }
 
     fn from_parts(host_id: HostId, private_key_pkcs8: Vec<u8>) -> Result<Self, IdentityError> {
-        let seed = ed25519_seed_from_pkcs8_v1(&private_key_pkcs8)?;
-        let key_pair = Ed25519KeyPair::from_seed_unchecked(seed)
-            .map_err(|_| IdentityError::InvalidDeviceKey)?;
+        let key_pair = parse_device_key(&private_key_pkcs8)?;
         Ok(Self {
             host_id,
             private_key_pkcs8,
@@ -131,7 +126,7 @@ impl DeviceIdentity {
     pub fn certificate_der(&self) -> Result<Vec<u8>, IdentityError> {
         let signing_key = KeyPair::from_pkcs8_der_and_sign_algo(
             &PrivatePkcs8KeyDer::from(self.private_key_pkcs8.as_slice()),
-            &rcgen::PKCS_ED25519,
+            &rcgen::PKCS_ML_DSA_65,
         )
         .map_err(|_| IdentityError::InvalidDeviceKey)?;
 
@@ -156,7 +151,9 @@ impl DeviceIdentity {
     ) -> Result<ServerConfig, IdentityError> {
         let verifier = std::sync::Arc::new(PinnedClientCertVerifier::new(trust_store));
         let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(self.private_key_pkcs8.clone()));
-        let mut config = ServerConfig::builder_with_protocol_versions(&[&rustls::version::TLS13])
+        let mut config = ServerConfig::builder_with_provider(tls::links())
+            .with_protocol_versions(&[&rustls::version::TLS13])
+            .expect("the links provider speaks TLS 1.3")
             .with_client_cert_verifier(verifier)
             .with_single_cert(vec![CertificateDer::from(self.certificate_der()?)], key)
             .map_err(|error| IdentityError::TlsConfig(error.to_string()))?;
@@ -178,7 +175,9 @@ impl DeviceIdentity {
     ) -> Result<ClientConfig, IdentityError> {
         let verifier = std::sync::Arc::new(verifier);
         let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(self.private_key_pkcs8.clone()));
-        let mut config = ClientConfig::builder_with_protocol_versions(&[&rustls::version::TLS13])
+        let mut config = ClientConfig::builder_with_provider(tls::links())
+            .with_protocol_versions(&[&rustls::version::TLS13])
+            .expect("the links provider speaks TLS 1.3")
             .dangerous()
             .with_custom_certificate_verifier(verifier)
             .with_client_auth_cert(vec![CertificateDer::from(self.certificate_der()?)], key)
@@ -326,7 +325,7 @@ pub fn host_id_for_certificate(
     trust_store: &TrustStore,
     cert: &CertificateDer<'_>,
 ) -> Result<Option<HostId>, IdentityError> {
-    let pubkey = ed25519_public_key_from_certificate(cert)?;
+    let pubkey = device_key_from_certificate(cert)?;
     Ok(trust_store.host_id_for_pubkey(&pubkey))
 }
 
@@ -348,8 +347,7 @@ impl PinnedClientCertVerifier {
     fn new(trust_store: SharedTrustStore) -> Self {
         Self {
             trust_store,
-            supported_algs: rustls::crypto::ring::default_provider()
-                .signature_verification_algorithms,
+            supported_algs: tls::links().signature_verification_algorithms,
         }
     }
 }
@@ -380,7 +378,7 @@ impl ClientCertVerifier for PinnedClientCertVerifier {
         _intermediates: &[CertificateDer<'_>],
         _now: UnixTime,
     ) -> Result<ClientCertVerified, TlsError> {
-        let pubkey = ed25519_public_key_from_certificate(end_entity).map_err(|_| {
+        let pubkey = device_key_from_certificate(end_entity).map_err(|_| {
             refuse_certificate("client certificate pubkey decode failed");
             TlsError::InvalidCertificate(CertificateError::BadEncoding)
         })?;
@@ -438,8 +436,7 @@ impl PinnedServerCertVerifier {
         Self {
             expected_host_id,
             trust_store,
-            supported_algs: rustls::crypto::ring::default_provider()
-                .signature_verification_algorithms,
+            supported_algs: tls::links().signature_verification_algorithms,
         }
     }
 }
@@ -461,7 +458,7 @@ impl ServerCertVerifier for PinnedServerCertVerifier {
         _ocsp_response: &[u8],
         _now: UnixTime,
     ) -> Result<ServerCertVerified, TlsError> {
-        let pubkey = ed25519_public_key_from_certificate(end_entity).map_err(|_| {
+        let pubkey = device_key_from_certificate(end_entity).map_err(|_| {
             refuse_certificate_of(
                 self.expected_host_id,
                 "server certificate pubkey decode failed",
@@ -475,7 +472,7 @@ impl ServerCertVerifier for PinnedServerCertVerifier {
             .pubkey_for_host(self.expected_host_id)
             .map(<[u8]>::to_vec);
         match expected {
-            Some(expected) if expected == pubkey.as_slice() => Ok(ServerCertVerified::assertion()),
+            Some(expected) if expected == pubkey => Ok(ServerCertVerified::assertion()),
             Some(_) => {
                 refuse_certificate_of(
                     self.expected_host_id,
@@ -534,7 +531,7 @@ fn load_or_create_device_key(path: &Path) -> Result<Vec<u8>, IdentityError> {
     match load_device_key(path) {
         Ok(device_key) => Ok(device_key),
         Err(IdentityError::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {
-            let device_key = generate_ed25519_pkcs8_v1()?;
+            let device_key = generate_device_key()?;
             match create_private_file(path, &device_key) {
                 Ok(()) => Ok(device_key),
                 Err(IdentityError::Io(error))
@@ -555,46 +552,32 @@ fn load_device_key(path: &Path) -> Result<Vec<u8>, IdentityError> {
     // key the other just put in place, which on Windows stays open in its
     // writer, shared with nobody, for a moment more.
     let private_key_pkcs8 = os::fs::read_patiently(path)?;
-    ed25519_seed_from_pkcs8_v1(&private_key_pkcs8)?;
+    parse_device_key(&private_key_pkcs8)?;
     Ok(private_key_pkcs8)
 }
 
-fn generate_ed25519_pkcs8_v1() -> Result<Vec<u8>, IdentityError> {
-    let rng = SystemRandom::new();
-    let mut seed = [0_u8; ED25519_SEED_LEN];
-    rng.fill(&mut seed)
-        .map_err(|_| IdentityError::KeyGeneration)?;
-    let mut private_key_pkcs8 =
-        Vec::with_capacity(ED25519_PKCS8_V1_PREFIX.len() + ED25519_SEED_LEN);
-    private_key_pkcs8.extend_from_slice(&ED25519_PKCS8_V1_PREFIX);
-    private_key_pkcs8.extend_from_slice(&seed);
-    Ok(private_key_pkcs8)
+fn generate_device_key() -> Result<Vec<u8>, IdentityError> {
+    PqdsaKeyPair::generate(&ML_DSA_65_SIGNING)
+        .and_then(|pair| pair.to_pkcs8v1())
+        .map(|pkcs8| pkcs8.as_ref().to_vec())
+        .map_err(|_| IdentityError::KeyGeneration)
 }
 
-fn ed25519_seed_from_pkcs8_v1(pkcs8: &[u8]) -> Result<&[u8], IdentityError> {
-    let expected = ED25519_PKCS8_V1_PREFIX.len() + ED25519_SEED_LEN;
-    if pkcs8.len() != expected || !pkcs8.starts_with(&ED25519_PKCS8_V1_PREFIX) {
-        return Err(IdentityError::InvalidDeviceKey);
-    }
-    Ok(&pkcs8[ED25519_PKCS8_V1_PREFIX.len()..])
+fn parse_device_key(pkcs8: &[u8]) -> Result<PqdsaKeyPair, IdentityError> {
+    PqdsaKeyPair::from_pkcs8(&ML_DSA_65_SIGNING, pkcs8).map_err(|_| IdentityError::InvalidDeviceKey)
 }
 
-pub fn ed25519_public_key_from_certificate(
-    cert: &CertificateDer<'_>,
-) -> Result<[u8; ED25519_PUBKEY_LEN], IdentityError> {
+/// The public key a device's certificate holds, which is what a peer pins.
+pub fn device_key_from_certificate(cert: &CertificateDer<'_>) -> Result<Vec<u8>, IdentityError> {
     let parsed =
         ParsedCertificate::try_from(cert).map_err(|_| IdentityError::InvalidDeviceCertificate)?;
-    ed25519_public_key_from_spki(parsed.subject_public_key_info().as_ref())
-}
-
-fn ed25519_public_key_from_spki(spki: &[u8]) -> Result<[u8; ED25519_PUBKEY_LEN], IdentityError> {
-    let expected = ED25519_SPKI_PREFIX.len() + ED25519_PUBKEY_LEN;
-    if spki.len() != expected || !spki.starts_with(&ED25519_SPKI_PREFIX) {
-        return Err(IdentityError::InvalidDeviceCertificate);
-    }
-    let mut pubkey = [0_u8; ED25519_PUBKEY_LEN];
-    pubkey.copy_from_slice(&spki[ED25519_SPKI_PREFIX.len()..]);
-    Ok(pubkey)
+    parsed
+        .subject_public_key_info()
+        .as_ref()
+        .strip_prefix(&ML_DSA_65_SPKI_PREFIX)
+        .filter(|key| key.len() == PUBKEY_LEN)
+        .map(<[u8]>::to_vec)
+        .ok_or(IdentityError::InvalidDeviceCertificate)
 }
 
 /// Writes a secret that is never replaced, only this user's: a crash leaves
@@ -686,11 +669,7 @@ mod tests {
         assert_eq!(first.host_id, second.host_id);
         assert_eq!(first.public_key(), second.public_key());
         assert_eq!(first.private_key_pkcs8, second.private_key_pkcs8);
-        assert!(
-            first
-                .private_key_pkcs8
-                .starts_with(&ED25519_PKCS8_V1_PREFIX)
-        );
+        assert_eq!(first.public_key().len(), PUBKEY_LEN);
 
         let is_private = os::testing::is_private;
         assert!(is_private(dir.path()).unwrap());

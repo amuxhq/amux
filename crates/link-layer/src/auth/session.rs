@@ -28,7 +28,7 @@ const DEFAULT_INTERVAL: Duration = Duration::from_secs(5);
 /// The HTTP client for auth exchanges. Redirects are refused: following one
 /// would forward credentials to whatever host the redirect names.
 fn http_client() -> Result<reqwest::Client, SessionError> {
-    reqwest::ClientBuilder::new()
+    tls::https()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(30))
         .build()
@@ -272,7 +272,7 @@ pub async fn redeem_sign_in_ticket(
 /// cloud endpoints.
 pub async fn revoke_session(cloud_url: &str, session_token: &str) -> Result<(), SessionError> {
     let url = format!("{}/api/auth/logout", cloud_url.trim_end_matches('/'));
-    let response = reqwest::ClientBuilder::new()
+    let response = tls::https()
         .redirect(reqwest::redirect::Policy::none())
         // A sign-out waits on this, and goes ahead without it.
         .timeout(Duration::from_secs(10))

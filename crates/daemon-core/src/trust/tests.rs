@@ -22,7 +22,7 @@ fn trust_store_pairing_upsert_inserts_and_deduplicates_reachability() {
 
     let upsert = |store: &mut TrustStore, name: &str, reachability: Reachability| {
         store
-            .upsert_paired_peer(PEER, vec![9; 32], name.to_string(), reachability)
+            .upsert_paired_peer(PEER, vec![9; PUBKEY_LEN], name.to_string(), reachability)
             .unwrap()
     };
     assert_eq!(
@@ -40,7 +40,7 @@ fn trust_store_pairing_upsert_inserts_and_deduplicates_reachability() {
 
     let entry = store.entry(PEER).unwrap();
     assert_eq!(entry.name, "renamed");
-    assert_eq!(entry.pubkey, vec![9; 32]);
+    assert_eq!(entry.pubkey, vec![9; PUBKEY_LEN]);
     assert!(entry.on_account);
     assert_eq!(entry.ssh, Some(target));
 }
@@ -49,11 +49,21 @@ fn trust_store_pairing_upsert_inserts_and_deduplicates_reachability() {
 fn trust_store_pairing_rejects_duplicate_pubkey_for_different_host() {
     let mut store = TrustStore::default();
     store
-        .upsert_paired_peer(PEER, vec![9; 32], "first".into(), Reachability::Cloud)
+        .upsert_paired_peer(
+            PEER,
+            vec![9; PUBKEY_LEN],
+            "first".into(),
+            Reachability::Cloud,
+        )
         .unwrap();
 
     assert_eq!(
-        store.upsert_paired_peer(OTHER, vec![9; 32], "second".into(), Reachability::Cloud),
+        store.upsert_paired_peer(
+            OTHER,
+            vec![9; PUBKEY_LEN],
+            "second".into(),
+            Reachability::Cloud
+        ),
         Err(TrustError::DuplicatePubkey(PEER))
     );
     assert!(store.entry(OTHER).is_none());
@@ -63,14 +73,14 @@ fn trust_store_pairing_rejects_duplicate_pubkey_for_different_host() {
 fn trust_store_pairing_refuses_a_paired_host_under_another_key() {
     let mut store = TrustStore::default();
     store
-        .upsert_paired_peer(PEER, vec![7; 32], "old".into(), Reachability::Cloud)
+        .upsert_paired_peer(PEER, vec![7; PUBKEY_LEN], "old".into(), Reachability::Cloud)
         .unwrap();
     let direct = Reachability::Direct {
         addrs: vec![addr("127.0.0.1:9000")],
     };
 
     assert_eq!(
-        store.upsert_paired_peer(PEER, vec![8; 32], "new".into(), direct),
+        store.upsert_paired_peer(PEER, vec![8; PUBKEY_LEN], "new".into(), direct),
         Err(TrustError::PairedUnderAnotherKey {
             host: PEER,
             name: "old".into(),
@@ -78,16 +88,19 @@ fn trust_store_pairing_refuses_a_paired_host_under_another_key() {
     );
     let entry = store.entry(PEER).unwrap();
     assert_eq!(entry.name, "old");
-    assert_eq!(entry.pubkey, vec![7; 32]);
+    assert_eq!(entry.pubkey, vec![7; PUBKEY_LEN]);
     assert!(entry.direct.is_empty());
-    assert_eq!(store.pubkey_for_host(PEER), Some([7; 32].as_slice()));
-    assert_eq!(store.host_id_for_pubkey(&[7; 32]), Some(PEER));
-    assert_eq!(store.host_id_for_pubkey(&[8; 32]), None);
+    assert_eq!(
+        store.pubkey_for_host(PEER),
+        Some([7; PUBKEY_LEN].as_slice())
+    );
+    assert_eq!(store.host_id_for_pubkey(&[7; PUBKEY_LEN]), Some(PEER));
+    assert_eq!(store.host_id_for_pubkey(&[8; PUBKEY_LEN]), None);
 }
 
 fn a_full_entry() -> TrustEntry {
     TrustEntry {
-        pubkey: vec![9; 32],
+        pubkey: vec![9; PUBKEY_LEN],
         name: "peer".to_string(),
         push_key: None,
         on_account: true,
@@ -146,7 +159,12 @@ fn an_unreadable_cached_address_list_reads_as_empty_and_keeps_the_pairing() {
 fn trust_store_remembers_a_peers_signed_in_fact_and_platform() {
     let mut store = TrustStore::default();
     store
-        .upsert_paired_peer(PEER, vec![9; 32], "peer".into(), Reachability::Cloud)
+        .upsert_paired_peer(
+            PEER,
+            vec![9; PUBKEY_LEN],
+            "peer".into(),
+            Reachability::Cloud,
+        )
         .unwrap();
 
     assert!(store.remember_signed_in(PEER, Some(false)));
@@ -195,7 +213,7 @@ fn change(daemon: &mut Daemon, call: u64, change: TrustChange) -> Vec<Output> {
 fn pair(pubkey: u8) -> TrustChange {
     TrustChange::Pair {
         host: PEER,
-        pubkey: vec![pubkey; 32],
+        pubkey: vec![pubkey; PUBKEY_LEN],
         name: "peer".into(),
         reachability: Some(Reachability::Cloud),
     }
@@ -251,7 +269,10 @@ fn a_change_is_committed_served_and_answered_in_its_step() {
     let mut daemon = daemon();
     let out = change(&mut daemon, 1, pair(7));
     assert_eq!(job(&out), None, "nothing is left for a job to write");
-    assert_eq!(held(&daemon).entry(PEER).unwrap().pubkey, vec![7; 32]);
+    assert_eq!(
+        held(&daemon).entry(PEER).unwrap().pubkey,
+        vec![7; PUBKEY_LEN]
+    );
     assert_eq!(daemon.trust(), &held(&daemon));
     assert_eq!(published(&out).unwrap(), daemon.trust());
     assert!(out.contains(&Output::Answer {
@@ -354,7 +375,7 @@ fn pairing_a_host_under_another_key_is_refused_without_a_write() {
     assert_eq!(daemon.store().changes(), before);
     assert_eq!(
         daemon.trust().pubkey_for_host(PEER),
-        Some([7; 32].as_slice())
+        Some([7; PUBKEY_LEN].as_slice())
     );
     assert_eq!(held(&daemon), *daemon.trust());
 }
@@ -479,6 +500,6 @@ fn a_restored_core_reads_its_paired_hosts_from_the_store() {
     assert_eq!(restored.trust, daemon.trust);
     assert_eq!(
         restored.trust().pubkey_for_host(PEER),
-        Some([7; 32].as_slice())
+        Some([7; PUBKEY_LEN].as_slice())
     );
 }

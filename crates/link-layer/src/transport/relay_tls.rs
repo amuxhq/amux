@@ -15,7 +15,9 @@ use crate::transport::{Result, TransportError};
 pub fn create_tls_acceptor(cert_pem: &[u8], key_pem: &[u8]) -> Result<TlsAcceptor> {
     let (certs, key) = parse_server_identity(cert_pem, key_pem)?;
 
-    let config = rustls::ServerConfig::builder()
+    let config = rustls::ServerConfig::builder_with_provider(tls::links())
+        .with_protocol_versions(&[&version::TLS13])
+        .expect("the links provider speaks TLS 1.3")
         .with_no_client_auth()
         .with_single_cert(certs, key)
         .map_err(|e| TransportError::Config(format!("TLS config error: {}", e)))?;
@@ -40,7 +42,9 @@ pub fn relay_quic_server_config_from_der(
     key: PrivateKeyDer<'static>,
     tickets: &Arc<SessionTickets>,
 ) -> Result<quinn::ServerConfig> {
-    let tls = rustls::ServerConfig::builder_with_protocol_versions(&[&version::TLS13])
+    let tls = rustls::ServerConfig::builder_with_provider(tls::links())
+        .with_protocol_versions(&[&version::TLS13])
+        .expect("the links provider speaks TLS 1.3")
         .with_no_client_auth()
         .with_single_cert(certs, key)
         .map_err(|error| TransportError::Config(format!("TLS config error: {error}")))?;

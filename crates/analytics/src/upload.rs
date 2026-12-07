@@ -98,10 +98,10 @@ pub struct Http {
 impl Http {
     pub fn new(timeout: Duration) -> Self {
         Self {
-            client: reqwest::Client::builder()
+            client: tls::https()
                 .timeout(timeout)
                 .build()
-                .unwrap_or_default(),
+                .expect("an HTTPS client with these settings builds"),
         }
     }
 }

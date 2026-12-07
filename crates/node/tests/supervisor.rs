@@ -140,7 +140,7 @@ impl Server {
             channel: "stable".into(),
             rollout,
             targets: [(release::TARGET.to_owned(), release)].into(),
-            signature: String::new(),
+            signature: Default::default(),
         };
         manifest.signature = release::sign(seed, &manifest);
         *self.manifest.lock().unwrap() = serde_json::to_string(&manifest).unwrap();
@@ -173,7 +173,7 @@ impl Server {
                 ),
             ]
             .into(),
-            signature: String::new(),
+            signature: Default::default(),
         };
         manifest.signature = release::sign(&TEST_SEED, &manifest);
         *self.manifest.lock().unwrap() = serde_json::to_string(&manifest).unwrap();
@@ -1177,7 +1177,7 @@ fn choose_installs_only_a_newer_unrejected_build_inside_the_rollout() {
             },
         )]
         .into(),
-        signature: String::new(),
+        signature: Default::default(),
     };
     let host = Uuid::new_v4();
     let choose = |manifest: &Manifest, rejected: Option<&Version>, host: Option<&Uuid>| {
@@ -1276,7 +1276,7 @@ fn the_manifest_is_verified_whole_and_the_artifact_against_its_entry() {
             channel: channel.into(),
             rollout,
             targets: [(release::TARGET.to_owned(), entry.clone())].into(),
-            signature: String::new(),
+            signature: Default::default(),
         };
         manifest.signature = release::sign(seed, &manifest);
         manifest
@@ -1289,7 +1289,7 @@ fn the_manifest_is_verified_whole_and_the_artifact_against_its_entry() {
     );
     // A build trusts every key it was given: the backup signs as well as
     // the key it stands behind.
-    let backup = release::public_key(&OTHER_SEED);
+    let backup = release::fingerprint(&OTHER_SEED);
     assert_eq!(
         release::verify_manifest(
             &signed(&OTHER_SEED, "stable", Some(10)),

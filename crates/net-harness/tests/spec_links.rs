@@ -1184,6 +1184,18 @@ async fn first_launch_full_handshake_costs_two_round_trips() {
 #[tokio::test(flavor = "multi_thread")]
 async fn resume_accepted_catches_up_within_one_round_trip() {
     let mut net = linked_through_a_slow_network().await;
+    // An uplink spaces packets apart, and the laptop's ClientHello is two:
+    // the desk has the first some milliseconds before it can tell that a
+    // session is resumed.
+    net.set_net_faults(
+        "laptop",
+        net_harness::Faults {
+            delay: ONE_WAY,
+            rate_bytes_per_sec: 125_000,
+            ..net_harness::Faults::default()
+        },
+    )
+    .unwrap();
     let mark = relaunch(&mut net, "laptop").await;
 
     let up = logged(&net, "laptop", "desk", LinkTransition::Up, mark).await;

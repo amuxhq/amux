@@ -422,7 +422,7 @@ fn manifest(base: &str, path: &str, binary: &[u8], version: &str) -> Manifest {
                 size: binary.len() as u64,
             },
         )]),
-        signature: String::new(),
+        signature: Default::default(),
     };
     manifest.signature = release::sign(&release::TEST_SEED, &manifest);
     manifest

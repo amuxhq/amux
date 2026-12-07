@@ -926,6 +926,42 @@ The phone bridge (`app-embedded`, `app-bridge`) links `node` on purpose: it
 hosts the runtime in process. `just mobile-check` checks
 that provider-free graph for iOS, and `just android check` for Android.
 
+### Cryptography
+
+`aws-lc-rs` is the one cryptography library, on every platform: rustls, quinn,
+rcgen and amux's own code all use it, and `deny.toml` refuses `ring`, which has
+no post-quantum algorithms. The `tls` crate says what connections use:
+
+- A link (`tls::links`), between two hosts or from a host to the relay, has
+  amux at both ends, so it offers one key exchange and takes no other:
+  X25519 with ML-KEM-768. A recorded link stays unreadable unless both are
+  broken.
+- HTTPS to the account service and everywhere else (`tls::https`) prefers the
+  same exchange and takes a classical one from a server without it. Every
+  HTTPS client is built from it: reqwest is compiled with no provider of its
+  own, so a client built any other way panics.
+
+What signs is ML-DSA, with no classical signature beside it:
+
+- A profile's device key, which its peers pin, and the account service's relay
+  tokens ([Relay credentials](CLOUD.md#relay-credentials)) are ML-DSA-65.
+- A channel's release manifest is ML-DSA-87
+  ([Signing and verification](RELEASE.md#signing-and-verification)): an
+  installed binary trusts that key until it is replaced, and nothing is
+  signed or checked often enough for the larger signature to matter.
+
+An ML-DSA-65 public key is 1,952 bytes and a signature 3,309, so a key is
+too long for a file name; where one needs a short name it is its SHA-256. A pairing PIN's SPAKE2 exchange stays on a classical curve: it
+protects one exchange while the pairing window is open, so there is nothing
+in it for a later attacker to use. Push notifications are sealed with X25519.
+
+The hybrid key share makes a QUIC client's first flight two packets. A listener
+counts attempts by connection id, not by packet, so a dial still spends one.
+
+Under Buck2, `aws-lc-sys` is compiled by its own build script
+(`third-party/rust/fixups/aws-lc-sys`), which picks each target's C and
+assembly and needs neither CMake nor, for Windows, an assembler.
+
 ### The rustls patch
 
 rustls 0.23 cannot save a client's TLS 1.3 session ticket, so a process
@@ -956,7 +992,7 @@ from it on a `rustls-bump/<version>` branch, opens a pull request to `main` and
 starts CI on the branch.
 
 Only `link_layer::link::client_tickets` uses the patched API: it saves each ticket
-under `profiles/<id>/client-tickets/<peer>/<pinned key>/` (the relay's
+under `profiles/<id>/client-tickets/<peer>/<SHA-256 of its pinned key>/` (the relay's
 under `client-tickets/relay/<relay name>/`) as it is given, loads a peer's
 tickets when the peer's client configuration is first built
 in a process, and deletes a ticket's file before handing it to a handshake,

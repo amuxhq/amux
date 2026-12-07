@@ -312,7 +312,7 @@ impl Edge {
         let (Some(service), Some(token)) = (self.account_service(), self.session_token()) else {
             return Err(Status::failed_precondition("this profile is signed out"));
         };
-        let answer = reqwest::Client::builder()
+        let answer = tls::https()
             .timeout(MINT_TIMEOUT)
             .redirect(reqwest::redirect::Policy::none())
             .build()

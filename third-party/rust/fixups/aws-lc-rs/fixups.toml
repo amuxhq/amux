@@ -1,0 +1,3 @@
+# The build script only passes AWS-LC's include directory on to crates that
+# compile C against it, which none here does, and fails without it.
+buildscript.run = false

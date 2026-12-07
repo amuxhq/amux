@@ -197,7 +197,7 @@ impl Account {
     /// client that shows a subscription asks the account service itself.
     pub(crate) async fn read_account(&self, session_token: &str) -> Result<(), String> {
         let service = self.service().ok_or("the profile is not bound")?;
-        let http = reqwest::Client::new();
+        let http = tls::https().build().map_err(|error| error.to_string())?;
         let info = super::binding::fetch_userinfo(&http, service.as_str(), session_token)
             .await
             .map_err(|error| error.to_string())?;
@@ -268,7 +268,9 @@ async fn authenticate(sign_in: &SignIn) -> Result<Login, ProfileRefusal> {
         return Err(ProfileRefusal::NoSessionToken);
     }
     let info = super::binding::fetch_userinfo(
-        &reqwest::Client::new(),
+        &tls::https()
+            .build()
+            .map_err(|error| ProfileRefusal::Unreachable(error.to_string()))?,
         service.as_str(),
         &sign_in.session_token,
     )

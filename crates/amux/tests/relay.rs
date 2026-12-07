@@ -8,16 +8,15 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use aws_lc_rs::signature::{KeyPair as _, ML_DSA_65_SIGNING, PqdsaKeyPair};
 use base64::Engine as _;
-use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use bytes::Bytes;
 use http_body_util::{BodyExt as _, Full};
 use hyper::body::Incoming;
 use hyper::service::service_fn;
 use hyper::{Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
-use ring::rand::SystemRandom;
-use ring::signature::{KeyPair as _, RSA_PKCS1_SHA256, RsaKeyPair, RsaPublicKeyComponents};
 use support::desk::{Desk, GRACE_SECS};
 use support::{amux_binary, grpc_channel, until};
 use tokio::io::{AsyncBufReadExt as _, BufReader};
@@ -91,7 +90,7 @@ impl Cloud {
         match path.as_str() {
             "/.well-known/openid-configuration/jwks" => json(
                 StatusCode::OK,
-                serde_json::json!({"keys": [{"kid": KID, "kty": "RSA", "alg": "RS256", "use": "sig", "n": public_key("n"), "e": public_key("e")}]}),
+                serde_json::json!({"keys": [{"kid": KID, "kty": "AKP", "alg": "ML-DSA-65", "use": "sig", "pub": public_key()}]}),
             ),
             "/api/me" if signed_in => json(
                 StatusCode::OK,
@@ -124,30 +123,24 @@ fn json(status: StatusCode, body: serde_json::Value) -> Response<Full<Bytes>> {
 }
 
 /// The stand-in cloud's signing key.
-fn signing_key() -> RsaKeyPair {
-    let body: String = CLOUD_SIGNING_KEY
-        .lines()
-        .filter(|line| !line.starts_with("-----"))
-        .collect();
-    RsaKeyPair::from_pkcs8(&STANDARD.decode(body).unwrap()).unwrap()
+fn signing_key() -> PqdsaKeyPair {
+    PqdsaKeyPair::from_seed(&ML_DSA_65_SIGNING, &CLOUD_SIGNING_SEED).unwrap()
 }
 
-/// One component of the signing key's public half, as its key set names
-/// it: `n`, the modulus, or `e`, the exponent.
-fn public_key(component: &str) -> String {
-    let public: RsaPublicKeyComponents<Vec<u8>> = signing_key().public_key().into();
-    URL_SAFE_NO_PAD.encode(if component == "n" { public.n } else { public.e })
+/// The signing key's public half, as its key set gives it.
+fn public_key() -> String {
+    URL_SAFE_NO_PAD.encode(signing_key().public_key())
 }
 
 /// A connection token for the relay at `RELAY_HOST:port`, as the cloud at
-/// `issuer` mints one: RS256, by the key its key set names.
+/// `issuer` mints one: ML-DSA-65, by the key its key set names.
 fn connection_token(issuer: &str, port: u16) -> String {
     let exp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_secs()
         + 3600;
-    let header = serde_json::json!({"alg": "RS256", "typ": "JWT", "kid": KID});
+    let header = serde_json::json!({"alg": "ML-DSA-65", "typ": "JWT", "kid": KID});
     let claims = serde_json::json!({
         "sub": USER,
         "client_id": "relay-test",
@@ -163,15 +156,10 @@ fn connection_token(issuer: &str, port: u16) -> String {
         URL_SAFE_NO_PAD.encode(header.to_string()),
         URL_SAFE_NO_PAD.encode(claims.to_string())
     );
-    let key = signing_key();
-    let mut signature = vec![0; key.public().modulus_len()];
-    key.sign(
-        &RSA_PKCS1_SHA256,
-        &SystemRandom::new(),
-        input.as_bytes(),
-        &mut signature,
-    )
-    .unwrap();
+    let mut signature = vec![0; ML_DSA_65_SIGNING.signature_len()];
+    signing_key()
+        .sign(input.as_bytes(), &mut signature)
+        .unwrap();
     format!("{input}.{}", URL_SAFE_NO_PAD.encode(signature))
 }
 

@@ -1,7 +1,7 @@
 //! JWT validation for cloud server mode.
 //!
 //! Validates connection tokens using JWKS from the cloud service. The cloud
-//! signs them RS256 and nothing else, so that is the one algorithm accepted:
+//! signs them with ML-DSA-65 (RFC 9964) and nothing else, so that is the one algorithm accepted:
 //! a token's header never chooses how it is checked.
 
 use std::collections::HashMap;
@@ -9,10 +9,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use agent_dir::Clock;
+use aws_lc_rs::signature::{ML_DSA_65, UnparsedPublicKey};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use reqwest::Client;
-use ring::signature::{RSA_PKCS1_2048_8192_SHA256, RsaPublicKeyComponents};
 use serde::Deserialize;
 use thiserror::Error;
 use tokio::sync::RwLock;
@@ -24,6 +24,9 @@ const JWKS_CACHE_TTL: Duration = Duration::from_secs(3600);
 /// How long a key set fetch may take: a slow cloud must not hold up every
 /// connection waiting on it.
 const JWKS_FETCH_TIMEOUT: Duration = Duration::from_secs(10);
+/// The one algorithm a token may be signed with, and the type of its keys.
+const ALGORITHM: &str = "ML-DSA-65";
+const KEY_TYPE: &str = "AKP";
 /// The audience the cloud mints connection tokens for.
 const AUDIENCE: &str = "amux_token";
 /// How long past its expiry a token is still taken, for clocks that differ.
@@ -37,7 +40,7 @@ pub enum JwtError {
     #[error("Malformed token")]
     Malformed,
 
-    #[error("Token signed with {0}, not RS256")]
+    #[error("Token signed with {0}, not ML-DSA-65")]
     Algorithm(String),
 
     #[error("Missing key ID in token header")]
@@ -114,14 +117,9 @@ struct JwkSet {
 struct Jwk {
     kid: Option<String>,
     kty: String,
-    n: Option<String>,
-    e: Option<String>,
-}
-
-/// An RSA public key, as its big-endian modulus and exponent.
-struct RsaKey {
-    n: Vec<u8>,
-    e: Vec<u8>,
+    alg: Option<String>,
+    #[serde(rename = "pub")]
+    public: Option<String>,
 }
 
 /// JWT validator with JWKS caching
@@ -129,7 +127,8 @@ pub struct JwtValidator {
     jwks_url: String,
     issuer: String,
     http_client: Client,
-    keys: Arc<RwLock<HashMap<String, RsaKey>>>,
+    /// The cloud's public keys by id.
+    keys: Arc<RwLock<HashMap<String, Vec<u8>>>>,
     last_fetch: Arc<RwLock<Option<Instant>>>,
     /// Held while a key set fetch is out, so only one is at a time.
     fetching: tokio::sync::Mutex<()>,
@@ -142,10 +141,10 @@ impl JwtValidator {
         Self {
             jwks_url: format!("{issuer}/.well-known/openid-configuration/jwks"),
             issuer,
-            http_client: Client::builder()
+            http_client: tls::https()
                 .timeout(JWKS_FETCH_TIMEOUT)
                 .build()
-                .unwrap_or_default(),
+                .expect("an HTTPS client with these settings builds"),
             keys: Arc::new(RwLock::new(HashMap::new())),
             last_fetch: Arc::new(RwLock::new(None)),
             fetching: tokio::sync::Mutex::new(()),
@@ -171,7 +170,7 @@ impl JwtValidator {
         };
         let signed = &token[..header.len() + 1 + payload.len()];
         let header: Header = decode_part(header)?;
-        if header.alg != "RS256" {
+        if header.alg != ALGORITHM {
             return Err(JwtError::Algorithm(header.alg));
         }
         let kid = header.kid.ok_or(JwtError::MissingKeyId)?;
@@ -181,12 +180,9 @@ impl JwtValidator {
         {
             let keys = self.keys.read().await;
             let key = keys.get(&kid).ok_or(JwtError::UnknownKey)?;
-            RsaPublicKeyComponents {
-                n: &key.n,
-                e: &key.e,
-            }
-            .verify(&RSA_PKCS1_2048_8192_SHA256, signed.as_bytes(), &signature)
-            .map_err(|_| JwtError::Signature)?;
+            UnparsedPublicKey::new(&ML_DSA_65, key)
+                .verify(signed.as_bytes(), &signature)
+                .map_err(|_| JwtError::Signature)?;
         }
 
         let raw: RawConnectionClaims = decode_part(payload)?;
@@ -272,11 +268,12 @@ impl JwtValidator {
         keys.clear();
 
         for jwk in jwks.keys {
-            if let (Some(kid), Some(n), Some(e)) = (jwk.kid, jwk.n, jwk.e)
-                && jwk.kty == "RSA"
-                && let (Ok(n), Ok(e)) = (URL_SAFE_NO_PAD.decode(n), URL_SAFE_NO_PAD.decode(e))
+            if let (Some(kid), Some(public)) = (jwk.kid, jwk.public)
+                && jwk.kty == KEY_TYPE
+                && jwk.alg.as_deref() == Some(ALGORITHM)
+                && let Ok(public) = URL_SAFE_NO_PAD.decode(public)
             {
-                keys.insert(kid, RsaKey { n, e });
+                keys.insert(kid, public);
             }
         }
 
@@ -295,9 +292,7 @@ fn decode_part<T: serde::de::DeserializeOwned>(part: &str) -> Result<T, JwtError
 
 #[cfg(test)]
 mod tests {
-    use base64::engine::general_purpose::STANDARD;
-    use ring::rand::SystemRandom;
-    use ring::signature::{KeyPair as _, RSA_PKCS1_SHA256, RsaKeyPair};
+    use aws_lc_rs::signature::{KeyPair as _, ML_DSA_65_SIGNING, PqdsaKeyPair};
 
     use super::*;
 
@@ -306,23 +301,15 @@ mod tests {
 
     include!("test_signing_key.rs");
 
-    fn signing_key() -> RsaKeyPair {
-        let body: String = CLOUD_SIGNING_KEY
-            .lines()
-            .filter(|line| !line.starts_with("-----"))
-            .collect();
-        RsaKeyPair::from_pkcs8(&STANDARD.decode(body).unwrap()).unwrap()
+    fn signing_key() -> PqdsaKeyPair {
+        PqdsaKeyPair::from_seed(&ML_DSA_65_SIGNING, &CLOUD_SIGNING_SEED).unwrap()
     }
 
     async fn validator(clock: Arc<dyn Clock>) -> JwtValidator {
         let validator = JwtValidator::new_with_clock(CLOUD, clock);
-        let public: RsaPublicKeyComponents<Vec<u8>> = signing_key().public_key().into();
         validator.keys.write().await.insert(
             "test-key".to_string(),
-            RsaKey {
-                n: public.n,
-                e: public.e,
-            },
+            signing_key().public_key().as_ref().to_vec(),
         );
         *validator.last_fetch.write().await = Some(Instant::now());
         validator
@@ -335,15 +322,10 @@ mod tests {
             URL_SAFE_NO_PAD.encode(header.to_string()),
             URL_SAFE_NO_PAD.encode(claims.to_string())
         );
-        let key = signing_key();
-        let mut signature = vec![0; key.public().modulus_len()];
-        key.sign(
-            &RSA_PKCS1_SHA256,
-            &SystemRandom::new(),
-            input.as_bytes(),
-            &mut signature,
-        )
-        .unwrap();
+        let mut signature = vec![0; ML_DSA_65_SIGNING.signature_len()];
+        signing_key()
+            .sign(input.as_bytes(), &mut signature)
+            .unwrap();
         format!("{input}.{}", URL_SAFE_NO_PAD.encode(signature))
     }
 
@@ -362,7 +344,7 @@ mod tests {
 
     fn token(claims: serde_json::Value) -> String {
         signed(
-            serde_json::json!({"alg": "RS256", "kid": "test-key"}),
+            serde_json::json!({"alg": ALGORITHM, "kid": "test-key"}),
             claims,
         )
     }
@@ -423,11 +405,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn validator_accepts_only_rs256_signed_by_a_known_key() {
+    async fn validator_accepts_only_ml_dsa_65_signed_by_a_known_key() {
         let validator = validator(Arc::new(agent_dir::SystemClock)).await;
         let good = token(claims(FAR_FUTURE));
 
-        for alg in ["HS256", "none", "RS512", "PS256"] {
+        for alg in ["HS256", "none", "RS256", "ML-DSA-44"] {
             let other = signed(
                 serde_json::json!({"alg": alg, "kid": "test-key"}),
                 claims(FAR_FUTURE),
@@ -438,7 +420,7 @@ mod tests {
             ));
         }
         let unknown = signed(
-            serde_json::json!({"alg": "RS256", "kid": "another-key"}),
+            serde_json::json!({"alg": ALGORITHM, "kid": "another-key"}),
             claims(FAR_FUTURE),
         );
         assert!(matches!(

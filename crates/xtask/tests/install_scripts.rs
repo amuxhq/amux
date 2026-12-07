@@ -92,7 +92,10 @@ fn manifest(url: &str, targets: &[&str], sha256: &str, size: u64) -> Manifest {
         channel: "stable".into(),
         rollout: Some(10),
         targets,
-        signature: "c2lnbmVkK2J5L3RoZT1yZWxlYXNlK2tleQ==".into(),
+        signature: release::Signature {
+            key: "a+b/cw==".into(),
+            value: "c2lnbmVkK2J5L3RoZT1yZWxlYXNlK2tleQ==".into(),
+        },
     }
 }
 

@@ -746,7 +746,7 @@ impl Feed {
             channel: "stable".into(),
             rollout: None,
             targets,
-            signature: String::new(),
+            signature: Default::default(),
         };
         manifest.signature = release::sign(&TEST_SEED, &manifest);
         *self.manifest.lock().unwrap() = serde_json::to_string(&manifest).unwrap();

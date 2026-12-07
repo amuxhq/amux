@@ -16,6 +16,8 @@ default = []
 debug-tools = []
 
 [dependencies]
+tls = { workspace = true }
+aws-lc-rs = { workspace = true }
 app-embedded = { workspace = true }
 app-runtime = { workspace = true }
 app-values = { workspace = true }
@@ -27,7 +29,6 @@ node = { workspace = true }
 # The account service's calls an app makes (`account`): the same HTTP and
 # TLS stack the profile runtime already reaches that service with.
 reqwest = { workspace = true }
-ring = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }

@@ -13,6 +13,8 @@ autotests = false
 testing = ["link-layer/testing", "os/testing"]
 
 [dependencies]
+tls = { workspace = true }
+aws-lc-rs = { workspace = true }
 log-file = { workspace = true }
 os = { workspace = true, features = ["async"] }
 agent-dir = { workspace = true }
@@ -34,7 +36,6 @@ http-body = { workspace = true }
 quinn = { workspace = true }
 rcgen = { workspace = true }
 release = { workspace = true }
-ring = { workspace = true }
 rustls = { workspace = true }
 tokio-rustls = { workspace = true }
 tower = { workspace = true }

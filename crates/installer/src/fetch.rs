@@ -40,7 +40,7 @@ pub enum Error {
 
 /// A client for one feed and the artifacts it names.
 pub fn client(url: &str) -> Result<reqwest::Client, Error> {
-    reqwest::Client::builder()
+    tls::https()
         .connect_timeout(Duration::from_secs(30))
         .timeout(Duration::from_secs(15 * 60))
         .build()
@@ -182,7 +182,7 @@ mod tests {
     }
 
     async fn get(url: &str) -> reqwest::Response {
-        reqwest::Client::new().get(url).send().await.unwrap()
+        tls::https().build().unwrap().get(url).send().await.unwrap()
     }
 
     #[tokio::test]

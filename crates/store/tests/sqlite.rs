@@ -308,7 +308,7 @@ fn a_passive_checkpoint_that_cannot_take_the_checkpoint_lock_fails_as_busy() {
 fn trusted(host: &[u8], name: &str) -> store::TrustedHost {
     store::TrustedHost {
         host_id: host.to_vec(),
-        pubkey: vec![7; 32],
+        pubkey: vec![7; 1952],
         name: name.into(),
         on_account: false,
         signed_in: None,

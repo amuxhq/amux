@@ -139,7 +139,7 @@ fn manifest(version: &str) -> Manifest {
             },
         )]
         .into(),
-        signature: String::new(),
+        signature: Default::default(),
     }
 }
 

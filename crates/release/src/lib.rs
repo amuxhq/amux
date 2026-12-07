@@ -3,7 +3,7 @@
 //! build a host installs.
 //!
 //! A channel is one manifest, keyed by target triple, naming a version, an
-//! artifact URL, the artifact's SHA-256 and an Ed25519 signature over
+//! artifact URL, the artifact's SHA-256 and an ML-DSA-87 signature over
 //! [`signed_message`]. The signature binds the version to the hash, so a
 //! tampered manifest cannot relabel an old signed artifact as a newer
 //! release. The stable manifest may carry a rollout percentage; a host is
@@ -28,7 +28,9 @@ pub const TEST_SEED: [u8; 32] = [
 ];
 use std::fmt::Write as _;
 
-use ring::signature::{ED25519, Ed25519KeyPair, UnparsedPublicKey};
+use aws_lc_rs::signature::{
+    KeyPair as _, ML_DSA_87, ML_DSA_87_SIGNING, PqdsaKeyPair, UnparsedPublicKey,
+};
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -37,17 +39,17 @@ use uuid::Uuid;
 /// The target triple this binary was built for; manifests are keyed by it.
 pub const TARGET: &str = env!("AMUX_TARGET");
 
-/// The public half of the key debug builds trust for a test feed when the
+/// The fingerprint of the key debug builds trust for a test feed when the
 /// build names no release key. Its private half is in the test suites; no
 /// release build trusts it.
 pub const TEST_RELEASE_KEY: [u8; 32] = [
-    0x48, 0x9e, 0xa5, 0x33, 0xf0, 0x7a, 0x72, 0xdb, 0x76, 0xa9, 0x9c, 0xf4, 0x7b, 0xf4, 0x00, 0x8f,
-    0xcc, 0xee, 0x4b, 0x8f, 0x20, 0x05, 0xb4, 0xcc, 0xa0, 0x83, 0x5d, 0xf1, 0x04, 0xa4, 0x7e, 0xa9,
+    0xfa, 0x39, 0x83, 0x0e, 0x86, 0x9f, 0x5b, 0xb9, 0x9d, 0x1d, 0x53, 0xce, 0x2b, 0xb1, 0xf1, 0xde,
+    0xf7, 0xc6, 0x51, 0xd6, 0x21, 0x59, 0xde, 0xa9, 0xcd, 0x84, 0x83, 0x74, 0x05, 0x83, 0x9c, 0x2a,
 ];
 
 /// The keys a manifest read from `manifest_url` may be signed with, or None
 /// when this build installs nothing from there. Compiled in from
-/// `AMUX_RELEASE_PUBLIC_KEYS` (comma-separated, 64 hex digits each) at build
+/// `AMUX_RELEASE_KEY_FINGERPRINTS` (comma-separated, 64 hex digits each) at build
 /// time: the key releases are signed with and the backup kept offline. A
 /// release build without them never installs anything. A debug build
 /// without them trusts [`TEST_RELEASE_KEY`], and only from a feed on this
@@ -55,9 +57,9 @@ pub const TEST_RELEASE_KEY: [u8; 32] = [
 /// private half is committed, so trusting it from amux.sh would let anyone
 /// able to write there sign what every development build installs.
 pub fn feed_keys(manifest_url: &str) -> Option<Vec<[u8; 32]>> {
-    match option_env!("AMUX_RELEASE_PUBLIC_KEYS").filter(|list| !list.is_empty()) {
+    match option_env!("AMUX_RELEASE_KEY_FINGERPRINTS").filter(|list| !list.is_empty()) {
         Some(list) => Some(parse_keys(list).expect(
-            "AMUX_RELEASE_PUBLIC_KEYS is comma-separated keys of 64 hex digits at build time",
+            "AMUX_RELEASE_KEY_FINGERPRINTS is comma-separated, 64 hex digits each, at build time",
         )),
         None if cfg!(debug_assertions) && is_loopback(manifest_url) => Some(vec![TEST_RELEASE_KEY]),
         None => None,
@@ -92,7 +94,7 @@ fn is_loopback(url: &str) -> bool {
 /// workflow, which names the release keys. Development builds, test binaries
 /// and test networks are not, and send no product analytics.
 pub fn is_published() -> bool {
-    option_env!("AMUX_RELEASE_PUBLIC_KEYS").is_some_and(|list| !list.is_empty())
+    option_env!("AMUX_RELEASE_KEY_FINGERPRINTS").is_some_and(|list| !list.is_empty())
         && !cfg!(debug_assertions)
 }
 
@@ -109,9 +111,18 @@ pub struct Manifest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rollout: Option<u8>,
     pub targets: BTreeMap<String, Release>,
-    /// Ed25519 over [`signed_message`], base64.
     #[serde(default)]
-    pub signature: String,
+    pub signature: Signature,
+}
+
+/// A manifest's signature, and the key that made it, which a build trusts
+/// only if it names its fingerprint.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Signature {
+    /// The ML-DSA-87 public key, base64.
+    pub key: String,
+    /// ML-DSA-87 over [`signed_message`], base64.
+    pub value: String,
 }
 
 /// One target's build in a manifest.
@@ -175,39 +186,47 @@ pub fn signed_message(manifest: &Manifest) -> Vec<u8> {
 /// Signs a manifest with the private key's 32-byte seed; the publishing
 /// side of [`verify_manifest`]. The manifest's own `signature` field is not
 /// part of what is signed.
-pub fn sign(seed: &[u8; 32], manifest: &Manifest) -> String {
+pub fn sign(seed: &[u8; 32], manifest: &Manifest) -> Signature {
     use base64::Engine as _;
-    let pair = Ed25519KeyPair::from_seed_unchecked(seed).expect("an Ed25519 seed is any 32 bytes");
-    let signature = pair.sign(&signed_message(manifest));
-    base64::engine::general_purpose::STANDARD.encode(signature.as_ref())
+    let base64 = base64::engine::general_purpose::STANDARD;
+    let pair = key_pair(seed);
+    let mut value = vec![0; ML_DSA_87_SIGNING.signature_len()];
+    pair.sign(&signed_message(manifest), &mut value)
+        .expect("the buffer is a signature long");
+    Signature {
+        key: base64.encode(pair.public_key()),
+        value: base64.encode(value),
+    }
+}
+
+fn key_pair(seed: &[u8; 32]) -> PqdsaKeyPair {
+    PqdsaKeyPair::from_seed(&ML_DSA_87_SIGNING, seed).expect("an ML-DSA seed is any 32 bytes")
 }
 
 /// A fresh seed from the system's randomness, for a new release key.
 pub fn new_seed() -> [u8; 32] {
-    use ring::rand::SecureRandom as _;
+    use aws_lc_rs::rand::SecureRandom as _;
     let mut seed = [0u8; 32];
-    ring::rand::SystemRandom::new()
+    aws_lc_rs::rand::SystemRandom::new()
         .fill(&mut seed)
         .expect("the system's randomness is available");
     seed
 }
 
-/// The public half of the key whose seed this is; what a build compiles in
-/// among `AMUX_RELEASE_PUBLIC_KEYS` to trust releases signed with the seed.
-pub fn public_key(seed: &[u8; 32]) -> [u8; 32] {
-    use ring::signature::KeyPair as _;
-    let pair = Ed25519KeyPair::from_seed_unchecked(seed).expect("an Ed25519 seed is any 32 bytes");
-    let mut key = [0u8; 32];
-    key.copy_from_slice(pair.public_key().as_ref());
-    key
+/// The SHA-256 of the public half of the key whose seed this is; what a
+/// build compiles in among `AMUX_RELEASE_KEY_FINGERPRINTS` to trust releases
+/// signed with the seed. An ML-DSA-87 public key is 2,592 bytes, so a build
+/// names it by its hash and the manifest carries it.
+pub fn fingerprint(seed: &[u8; 32]) -> [u8; 32] {
+    Sha256::digest(key_pair(seed).public_key()).into()
 }
 
-/// Reads 64 hex digits as a key or seed.
+/// Reads 64 hex digits as a fingerprint or seed.
 pub fn parse_key(text: &str) -> Option<[u8; 32]> {
     parse_hex::<32>(text)
 }
 
-/// Reads a comma-separated list of keys, each 64 hex digits; none when any
+/// Reads a comma-separated list of fingerprints, each 64 hex digits; none when any
 /// is not one, or there are none.
 pub fn parse_keys(text: &str) -> Option<Vec<[u8; 32]>> {
     let keys = text.split(',').map(parse_key).collect::<Option<Vec<_>>>()?;
@@ -242,33 +261,37 @@ pub enum VerifyError {
 }
 
 /// Checks that a manifest is for `channel` and that its signature verifies
-/// against one of `keys`; done before anything in it is believed. A build
+/// against a key whose fingerprint is one of `trusted`; done before anything in it is believed. A build
 /// trusts more than one key so that a backup kept offline can sign the
 /// release that retires a key that leaked.
 pub fn verify_manifest(
     manifest: &Manifest,
     channel: &str,
-    keys: &[[u8; 32]],
+    trusted: &[[u8; 32]],
 ) -> Result<(), VerifyError> {
     use base64::Engine as _;
+    let base64 = base64::engine::general_purpose::STANDARD;
     if manifest.channel != channel {
         return Err(VerifyError::Channel {
             expected: channel.to_owned(),
             actual: manifest.channel.clone(),
         });
     }
-    let signature = base64::engine::general_purpose::STANDARD
-        .decode(manifest.signature.trim())
-        .map_err(|_| VerifyError::Signature)?;
-    let message = signed_message(manifest);
-    keys.iter()
-        .any(|key| {
-            UnparsedPublicKey::new(&ED25519, key)
-                .verify(&message, &signature)
-                .is_ok()
-        })
-        .then_some(())
-        .ok_or(VerifyError::Signature)
+    let decode = |text: &str| {
+        base64
+            .decode(text.trim())
+            .map_err(|_| VerifyError::Signature)
+    };
+    let key = decode(&manifest.signature.key)?;
+    if !trusted.contains(&Sha256::digest(&key).into()) {
+        return Err(VerifyError::Signature);
+    }
+    UnparsedPublicKey::new(&ML_DSA_87, key)
+        .verify(
+            &signed_message(manifest),
+            &decode(&manifest.signature.value)?,
+        )
+        .map_err(|_| VerifyError::Signature)
 }
 
 /// Checks a downloaded artifact's hash and size against its entry in a
@@ -432,7 +455,7 @@ mod tests {
                 (beside_key(target, LAUNCHER), entry("2.0.0", "launcher")),
             ]
             .into(),
-            signature: String::new(),
+            signature: Default::default(),
         };
         manifest.signature = sign(&seed, &manifest);
         assert_eq!(
@@ -440,7 +463,7 @@ mod tests {
             format!("{target}/amux-launch")
         );
         assert_eq!(
-            verify_manifest(&manifest, "stable", &[public_key(&seed)]),
+            verify_manifest(&manifest, "stable", &[fingerprint(&seed)]),
             Ok(())
         );
         assert_eq!(
@@ -457,7 +480,20 @@ mod tests {
             .targets
             .insert(beside_key(target, LAUNCHER), entry("2.0.0", "other"));
         assert_eq!(
-            verify_manifest(&tampered, "stable", &[public_key(&seed)]),
+            verify_manifest(&tampered, "stable", &[fingerprint(&seed)]),
+            Err(VerifyError::Signature)
+        );
+        // A signature is only as good as the key it carries: another key's
+        // own signature, and a trusted key beside another's, are refused.
+        let mut other = manifest.clone();
+        other.signature = sign(&[4u8; 32], &other);
+        assert_eq!(
+            verify_manifest(&other, "stable", &[fingerprint(&seed)]),
+            Err(VerifyError::Signature)
+        );
+        other.signature.key = manifest.signature.key.clone();
+        assert_eq!(
+            verify_manifest(&other, "stable", &[fingerprint(&seed)]),
             Err(VerifyError::Signature)
         );
         // A launcher of another release is not this one's.
@@ -472,7 +508,7 @@ mod tests {
     /// that build trusts is public.
     #[test]
     fn a_development_build_trusts_nothing_from_amux_sh() {
-        if option_env!("AMUX_RELEASE_PUBLIC_KEYS").is_some() {
+        if option_env!("AMUX_RELEASE_KEY_FINGERPRINTS").is_some() {
             return;
         }
         assert_eq!(feed_keys("https://amux.sh/releases/stable.json"), None);

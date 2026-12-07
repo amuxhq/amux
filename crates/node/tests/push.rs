@@ -71,7 +71,7 @@ fn trust_a_phone(install: &Install) {
         .store()
         .put_trusted_host(&store::TrustedHost {
             host_id: PHONE.to_vec(),
-            pubkey: vec![7; 32],
+            pubkey: vec![7; 1952],
             name: "phone".to_owned(),
             on_account: false,
             signed_in: None,

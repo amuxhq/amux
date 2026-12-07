@@ -626,9 +626,9 @@ fn limited_dump_reason(
 
 /// Fresh randomness for the core to draw from.
 fn entropy() -> [u8; 32] {
-    use ring::rand::SecureRandom as _;
+    use aws_lc_rs::rand::SecureRandom as _;
     let mut seed = [0_u8; 32];
-    ring::rand::SystemRandom::new()
+    aws_lc_rs::rand::SystemRandom::new()
         .fill(&mut seed)
         .expect("the system's randomness is readable");
     seed

@@ -99,7 +99,7 @@ CRATES = {
         ]
     },
     "amux": {
-        "version": "0.10.4",
+        "version": "0.1.0",
         "deps": [
             "//crates/agent-dir:agent-dir",
             "//crates/agent:agent",
@@ -714,7 +714,7 @@ CRATES = {
         ]
     },
     "node": {
-        "version": "0.10.4",
+        "version": "0.1.0",
         "deps": [
             "//crates/agent-dir:agent-dir",
             "//crates/analytics:analytics",
@@ -1328,6 +1328,7 @@ CRATES = {
     "xtask": {
         "version": "0.1.0",
         "deps": [
+            "//crates/exe-resource:exe-resource",
             "//crates/os:os",
             "//crates/release:release",
             "//crates/source-tree:source-tree",

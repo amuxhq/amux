@@ -12,12 +12,14 @@ bounded := "scripts/bounded"
 default:
     @just --list amux
 
-# `just amux release 0.8.0` writes the version, checks the release build,
-# commits, tags v0.8.0 and pushes; the tag's workflow builds the binaries
-# into a GitHub Release.
+# `just amux release 0.8.0` builds all three platforms through Buck2 +
+# NativeLink (macOS locally, Linux and Windows on the build host), restamps
+# the version, signs macOS with Developer ID, tags v0.8.0 and creates the
+# GitHub Release. `--rehearse` builds and checks everything without tagging
+# or uploading.
 # Cut a release of the amux binary.
-release VERSION:
-    {{bounded}} 1800 cargo run --locked -q -p xtask -- release cut {{VERSION}}
+release VERSION *ARGS:
+    shift; if [ "${1-}" = -- ]; then shift; fi; {{bounded}} 3600 cargo run --locked -q -p xtask -- release cut {{VERSION}} "$@"
 
 # `just amux deploy 0.8.0` signs the release's binaries with the keychain's
 # key and publishes the stable manifest; `--channel preview` and

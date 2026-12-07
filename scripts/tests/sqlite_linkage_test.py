@@ -104,6 +104,84 @@ class LinkageTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "dynamically links sqlite3.dll"):
                 linkage.inspect(binary)
 
+    def _elf_executable(self, needed: tuple[str, ...], symbols: tuple[tuple[str, int], ...] = ()):
+        shstr = b"\0.shstrtab\0.dynstr\0.dynamic\0"
+        if symbols:
+            shstr += b".strtab\0.symtab\0"
+        dynstr = b"\0"
+        needed_offsets = []
+        for lib in needed:
+            needed_offsets.append(len(dynstr))
+            dynstr += lib.encode("ascii") + b"\0"
+        dynamic = bytearray()
+        for off in needed_offsets:
+            dynamic += struct.pack("<qQ", 1, off)
+        dynamic += struct.pack("<qQ", 0, 0)
+
+        strtab = b"\0"
+        symtab = bytearray(24)
+        for name, shndx in symbols:
+            off = len(strtab)
+            strtab += name.encode("ascii") + b"\0"
+            symtab += struct.pack("<IBBHQQ", off, 0x12, 0, shndx, 0x1000, 0)
+
+        body = bytearray(64)
+        sec_defs = []
+
+        def add_sec(name: bytes, stype: int, payload: bytes, entsize: int = 0):
+            while len(body) % 8:
+                body.append(0)
+            off = len(body)
+            body.extend(payload)
+            sec_defs.append((shstr.index(name + b"\0"), stype, off, len(payload), entsize))
+
+        sec_defs.append((0, 0, 0, 0, 0))  # NULL section
+        add_sec(b".shstrtab", 3, shstr)
+        add_sec(b".dynstr", 3, dynstr)
+        add_sec(b".dynamic", 6, bytes(dynamic), 16)
+        if symbols:
+            add_sec(b".strtab", 3, strtab)
+            add_sec(b".symtab", 2, bytes(symtab), 24)
+
+        while len(body) % 8:
+            body.append(0)
+        shoff = len(body)
+        for sh_name, sh_type, sh_offset, sh_size, sh_entsize in sec_defs:
+            body.extend(struct.pack("<IIQQQQIIQQ", sh_name, sh_type, 0, 0, sh_offset, sh_size, 0, 0, 8, sh_entsize))
+
+        body[0:16] = b"\x7fELF\x02\x01\x01" + b"\0" * 9
+        struct.pack_into("<Q", body, 40, shoff)
+        struct.pack_into("<HHH", body, 58, 64, len(sec_defs), 1)
+        return bytes(body)
+
+    def test_accepts_a_bundled_elf_executable_without_external_tools(self):
+        with tempfile.TemporaryDirectory() as temp:
+            binary = Path(temp) / "amux"
+            binary.write_bytes(self._elf_executable(("libc.so.6", "libm.so.6"), (("sqlite3_open_v2", 1),)))
+            with mock.patch.object(
+                linkage, "command_output", side_effect=AssertionError("external tool used")
+            ):
+                report = linkage.inspect(binary)
+        self.assertIn("sqlite3_open_v2: defined", report.render())
+        self.assertIn("dynamic libsqlite3: absent", report.render())
+
+    def test_refuses_an_elf_executable_linking_libsqlite3(self):
+        with tempfile.TemporaryDirectory() as temp:
+            binary = Path(temp) / "amux"
+            binary.write_bytes(self._elf_executable(("libc.so.6", "libsqlite3.so.0")))
+            with self.assertRaisesRegex(RuntimeError, "dynamically links libsqlite3"):
+                linkage.inspect(binary)
+
+    def test_accepts_a_stripped_elf_executable_without_libsqlite3(self):
+        with tempfile.TemporaryDirectory() as temp:
+            binary = Path(temp) / "amux"
+            binary.write_bytes(self._elf_executable(("libc.so.6", "libm.so.6")))
+            with mock.patch.object(
+                linkage, "command_output", side_effect=AssertionError("external tool used")
+            ):
+                report = linkage.inspect(binary)
+        self.assertIn("dynamic libsqlite3: absent", report.render())
+
 
 if __name__ == "__main__":
     unittest.main()

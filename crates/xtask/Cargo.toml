@@ -8,6 +8,7 @@ publish = false
 autotests = false
 
 [dependencies]
+exe-resource = { workspace = true }
 source-tree = { workspace = true }
 os = { workspace = true }
 release = { workspace = true }

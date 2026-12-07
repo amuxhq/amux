@@ -95,3 +95,125 @@ fn what_is_no_program_carries_nothing() {
     assert_eq!(embedded(b"\x7fELF\x02\x01\x01"), None);
     assert_eq!(embedded(b"MZ"), None);
 }
+
+/// Minimal valid PE32+ image holding RT_MANIFEST and RT_VERSION resources so
+/// `embedded` and `restamp` can be verified without a Windows linker.
+fn minimal_pe(program: Program, version: &str) -> Vec<u8> {
+    let manifest = MANIFEST.as_bytes();
+    let ver = version_info(program, version);
+    let rsrc_rva: u32 = 0x1000;
+    let rsrc_raw: usize = 0x200;
+
+    // Build .rsrc section:
+    //   0x000: root dir (2 id entries: RT_VERSION=16, RT_MANIFEST=24)
+    //   0x020: ver name dir (1 id entry: 1)
+    //   0x038: ver lang dir (1 id entry: 0x0409 -> data entry at 0x080)
+    //   0x050: man name dir (1 id entry: 1)
+    //   0x068: man lang dir (1 id entry: 0x0409 -> data entry at 0x090)
+    //   0x080: ver data entry (16 bytes)
+    //   0x090: man data entry (16 bytes)
+    //   0x0a0: ver bytes, then manifest bytes
+    let mut rsrc = vec![0u8; 0xa0];
+    let put_dir = |buf: &mut [u8], at: usize, entries: &[(u32, u32)]| {
+        buf[at + 14..at + 16].copy_from_slice(&(entries.len() as u16).to_le_bytes());
+        for (idx, &(id, target)) in entries.iter().enumerate() {
+            let e = at + 16 + idx * 8;
+            buf[e..e + 4].copy_from_slice(&id.to_le_bytes());
+            buf[e + 4..e + 8].copy_from_slice(&target.to_le_bytes());
+        }
+    };
+    let dir_bit = 0x8000_0000u32;
+    put_dir(
+        &mut rsrc,
+        0x00,
+        &[
+            (u32::from(RT_VERSION), 0x20 | dir_bit),
+            (u32::from(RT_MANIFEST), 0x50 | dir_bit),
+        ],
+    );
+    put_dir(&mut rsrc, 0x20, &[(1, 0x38 | dir_bit)]);
+    put_dir(&mut rsrc, 0x38, &[(u32::from(LANGUAGE), 0x80)]);
+    put_dir(&mut rsrc, 0x50, &[(1, 0x68 | dir_bit)]);
+    put_dir(&mut rsrc, 0x68, &[(u32::from(LANGUAGE), 0x90)]);
+
+    let ver_off = rsrc.len() as u32;
+    rsrc.extend_from_slice(&ver);
+    while !rsrc.len().is_multiple_of(4) {
+        rsrc.push(0);
+    }
+    let man_off = rsrc.len() as u32;
+    rsrc.extend_from_slice(manifest);
+
+    // Data entries (rva, size, codepage, reserved)
+    rsrc[0x80..0x84].copy_from_slice(&(rsrc_rva + ver_off).to_le_bytes());
+    rsrc[0x84..0x88].copy_from_slice(&(ver.len() as u32).to_le_bytes());
+    rsrc[0x90..0x94].copy_from_slice(&(rsrc_rva + man_off).to_le_bytes());
+    rsrc[0x94..0x98].copy_from_slice(&(manifest.len() as u32).to_le_bytes());
+
+    let mut pe = vec![0u8; rsrc_raw + rsrc.len()];
+    pe[0..2].copy_from_slice(b"MZ");
+    pe[0x3c..0x40].copy_from_slice(&0x80u32.to_le_bytes());
+    pe[0x80..0x84].copy_from_slice(b"PE\0\0");
+    let coff = 0x84;
+    pe[coff + 2..coff + 4].copy_from_slice(&1u16.to_le_bytes()); // 1 section
+    let opt_size: u16 = 0xf0;
+    pe[coff + 16..coff + 18].copy_from_slice(&opt_size.to_le_bytes());
+    let opt = coff + 20;
+    pe[opt..opt + 2].copy_from_slice(&0x20bu16.to_le_bytes()); // PE32+
+    pe[opt + 64..opt + 68].copy_from_slice(&1u32.to_le_bytes()); // non-zero checksum sentinel
+    // Data directory 2 (resources) at opt + 112 + 16
+    pe[opt + 128..opt + 132].copy_from_slice(&rsrc_rva.to_le_bytes());
+    pe[opt + 132..opt + 136].copy_from_slice(&(rsrc.len() as u32).to_le_bytes());
+    let sec = opt + usize::from(opt_size);
+    pe[sec..sec + 5].copy_from_slice(b".rsrc");
+    pe[sec + 8..sec + 12].copy_from_slice(&(rsrc.len() as u32).to_le_bytes());
+    pe[sec + 12..sec + 16].copy_from_slice(&rsrc_rva.to_le_bytes());
+    pe[sec + 16..sec + 20].copy_from_slice(&(rsrc.len() as u32).to_le_bytes());
+    pe[sec + 20..sec + 24].copy_from_slice(&(rsrc_raw as u32).to_le_bytes());
+    pe[rsrc_raw..].copy_from_slice(&rsrc);
+    pe
+}
+
+#[test]
+fn restamp_updates_pe_version_info_in_place() {
+    let mut pe = minimal_pe(program("amux").unwrap(), "0.1.0");
+    let before = embedded(&pe).unwrap();
+    assert_eq!(before.file_version, [0, 1, 0, 0]);
+    assert_eq!(before.string("FileVersion"), Some("0.1.0"));
+    assert_eq!(before.string("ProductVersion"), Some("0.1.0"));
+
+    restamp(&mut pe, "0.10.5").unwrap();
+    let after = embedded(&pe).unwrap();
+    assert_eq!(after.file_version, [0, 10, 5, 0]);
+    assert_eq!(after.string("FileVersion"), Some("0.10.5"));
+    assert_eq!(after.string("ProductVersion"), Some("0.10.5"));
+    assert_eq!(after.manifest, MANIFEST);
+    assert_eq!(after.string("OriginalFilename"), Some("amux.exe"));
+
+    // Verify PE checksum was recomputed cleanly.
+    let checksum_offset = 0x84 + 20 + 64;
+    assert_eq!(
+        u32_at(&pe, checksum_offset),
+        Some(pe_checksum(&pe, checksum_offset))
+    );
+
+    // Restamping again with a longer prerelease and then a shorter version works cleanly.
+    restamp(&mut pe, "1.2.3-rc.12").unwrap();
+    let rc = embedded(&pe).unwrap();
+    assert_eq!(rc.file_version, [1, 2, 3, 0]);
+    assert_eq!(rc.string("ProductVersion"), Some("1.2.3-rc.12"));
+
+    restamp(&mut pe, "2.0.0").unwrap();
+    let final_info = embedded(&pe).unwrap();
+    assert_eq!(final_info.file_version, [2, 0, 0, 0]);
+    assert_eq!(final_info.string("FileVersion"), Some("2.0.0"));
+    assert_eq!(final_info.string("ProductVersion"), Some("2.0.0"));
+}
+
+#[test]
+fn restamp_rejects_oversized_or_non_ascii_versions() {
+    let mut pe = minimal_pe(program("amux").unwrap(), "0.1.0");
+    assert!(restamp(&mut pe, "").is_err());
+    assert!(restamp(&mut pe, &"1".repeat(MAX_VERSION_LEN + 1)).is_err());
+    assert!(restamp(&mut pe, "1.0.0-β").is_err());
+}

@@ -20,10 +20,11 @@ class LinkageReport:
     def render(self) -> str:
         dependency_command = " ".join(self.dependencies_command)
         if self.symbol_command is None:
+            note = "bundled (no sqlite3.dll import)" if "PE" in self.dependencies_command else "bundled (no dynamic libsqlite3 import)"
             return (
                 f"SQLite linkage: {self.binary}\n"
                 f"$ {dependency_command}\n{self.dependencies.rstrip()}\n"
-                "sqlite3_open_v2: bundled (no sqlite3.dll import)\n"
+                f"sqlite3_open_v2: {note}\n"
                 "dynamic libsqlite3: absent\n"
             )
 
@@ -141,11 +142,111 @@ def _inspect_pe(binary: Path) -> LinkageReport:
     )
 
 
+def _elf_cstr(data: bytes, base: int, offset: int) -> str:
+    start = base + offset
+    end = data.find(b"\0", start)
+    if end == -1:
+        raise RuntimeError("malformed ELF file: unterminated string")
+    return data[start:end].decode("utf-8", errors="replace")
+
+
+def _inspect_elf(binary: Path) -> LinkageReport:
+    """Inspect a 64-bit little-endian ELF executable without Linux binutils."""
+    data = binary.read_bytes()
+    if len(data) < 64 or data[:5] != b"\x7fELF\x02" or data[5] != 1:
+        raise RuntimeError(f"{binary} is not a 64-bit little-endian ELF executable")
+
+    (e_shoff,) = _unpack_from("<Q", data, 40, "ELF section header offset")
+    e_shentsize, e_shnum, e_shstrndx = _unpack_from("<HHH", data, 58, "ELF section header table")
+    if e_shoff == 0 or e_shnum == 0 or e_shstrndx >= e_shnum:
+        raise RuntimeError(f"{binary} has no ELF section header table")
+
+    sections: dict[str, tuple[int, int, int, int]] = {}
+    raw_sections = []
+    for index in range(e_shnum):
+        offset = e_shoff + index * e_shentsize
+        sh_name, sh_type, _, _, sh_offset, sh_size, sh_link, _, _, sh_entsize = _unpack_from(
+            "<IIQQQQIIQQ", data, offset, f"ELF section {index}"
+        )
+        raw_sections.append((sh_name, sh_type, sh_offset, sh_size, sh_link, sh_entsize))
+
+    shstr_offset = raw_sections[e_shstrndx][2]
+    for sh_name, sh_type, sh_offset, sh_size, sh_link, sh_entsize in raw_sections:
+        if sh_type == 8:  # SHT_NOBITS (e.g. stripped sections in a split .debug file)
+            continue
+        name = _elf_cstr(data, shstr_offset, sh_name)
+        sections[name] = (sh_offset, sh_size, sh_link, sh_entsize)
+
+    needed: list[str] = []
+    if ".dynamic" in sections and ".dynstr" in sections:
+        dyn_off, dyn_size, _, _ = sections[".dynamic"]
+        dynstr_off = sections[".dynstr"][0]
+        for off in range(dyn_off, dyn_off + dyn_size, 16):
+            tag, value = _unpack_from("<qQ", data, off, "ELF dynamic entry")
+            if tag == 0:
+                break
+            if tag == 1:  # DT_NEEDED
+                needed.append(_elf_cstr(data, dynstr_off, value))
+
+    dependencies = "\n".join(needed) or "(no DT_NEEDED entries)"
+    if any("libsqlite3" in lib.lower() for lib in needed):
+        raise RuntimeError(f"{binary} dynamically links libsqlite3:\n{dependencies}")
+
+    def find_symbol(table: str, strtab: str) -> list[tuple[int, str]]:
+        if table not in sections or strtab not in sections:
+            return []
+        t_off, t_size, _, entsize = sections[table]
+        s_off = sections[strtab][0]
+        step = entsize or 24
+        found = []
+        for off in range(t_off, t_off + t_size, step):
+            st_name, _, _, st_shndx, st_value, _ = _unpack_from("<IBBHQQ", data, off, "ELF symbol")
+            if _elf_cstr(data, s_off, st_name) == "sqlite3_open_v2":
+                kind = "U" if st_shndx == 0 else "T"
+                found.append((st_shndx, f"{st_value:016x} {kind} sqlite3_open_v2"))
+        return found
+
+    dynsym = find_symbol(".dynsym", ".dynstr")
+    if any(shndx == 0 for shndx, _ in dynsym):
+        raise RuntimeError(
+            f"{binary} imports sqlite3_open_v2 instead of defining it:\n"
+            + "\n".join(line for _, line in dynsym)
+        )
+
+    symtab = find_symbol(".symtab", ".strtab")
+    if ".symtab" in sections:
+        if not symtab:
+            raise RuntimeError(f"{binary} does not expose a sqlite3_open_v2 symbol")
+        if all(shndx == 0 for shndx, _ in symtab):
+            raise RuntimeError(
+                f"{binary} imports sqlite3_open_v2 instead of defining it:\n"
+                + "\n".join(line for _, line in symtab)
+            )
+        return LinkageReport(
+            binary,
+            ("inspect", "ELF", "dynamic", "table", str(binary)),
+            dependencies,
+            ("inspect", "ELF", "symtab", str(binary)),
+            tuple(line for _, line in symtab),
+        )
+
+    return LinkageReport(
+        binary,
+        ("inspect", "ELF", "dynamic", "table", str(binary)),
+        dependencies,
+        None,
+        (),
+    )
+
+
 def inspect(binary: Path) -> LinkageReport:
     binary = binary.resolve()
     with binary.open("rb") as executable:
-        if executable.read(2) == b"MZ":
-            return _inspect_pe(binary)
+        magic = executable.read(4)
+    if magic[:2] == b"MZ":
+        return _inspect_pe(binary)
+    if magic == b"\x7fELF" and binary.stat().st_size >= 64:
+        return _inspect_elf(binary)
 
     if shutil.which("otool"):
         dependencies_command = ("otool", "-L", str(binary))

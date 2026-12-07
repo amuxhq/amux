@@ -1,0 +1,75 @@
+"""Release build constants and symbol-splitting rules (docs/RELEASE.md).
+
+The public halves of the release signing key and its offline backup live here
+so every shipping release build (amux, Mac app, iOS, Android) embeds them
+automatically and shares one Buck2 cache key, and `xtask` reads them from the
+tagged commit.
+"""
+
+load("@toolchains//:nix.bzl", "NixToolchainInfo", "nix_tool")
+
+# The public halves of the release signing key and its offline backup.
+# The signing seed lives only in the release Mac's credential store and the
+# backup's offline (docs/RELEASE.md, "The release key").
+RELEASE_PUBLIC_KEYS = [
+    "8d172ee8b9d0eed49f0ac9ffa831a83a1554f262646826ef59fea67836d7d288",
+    "c37f64b363171e3b6335b475477e1fcf110f870d8bd1b6be87e92a15183455a0",
+]
+
+def _linux_release_impl(ctx: AnalysisContext) -> list[Provider]:
+    raw = ctx.attrs.binary[DefaultInfo].default_outputs[0]
+    binary = ctx.actions.declare_output("amux-linux-x86_64")
+    debug = ctx.actions.declare_output("amux-linux-x86_64.debug")
+    objcopy = nix_tool(ctx.attrs._nix, "bin/objcopy")
+    # Split debug info on the Linux worker where llvm-objcopy lives, and link
+    # them by GNU debuglink (CRC of the .debug file, which post-build version
+    # restamping of the binary leaves untouched).
+    script = "\n".join([
+        "set -eu",
+        'raw=$1; bin=$2; dbg=$3; shift 3',
+        '"$@" --only-keep-debug "$raw" "$dbg"',
+        'cp "$raw" "$bin"',
+        'chmod u+w "$bin"',
+        # Keep cwd at project root so relative tool paths in "$@" resolve,
+        # and stage a local copy under its basename so .gnu_debuglink records
+        # only "amux-linux-x86_64.debug".
+        'name=$(basename "$dbg")',
+        'cp "$dbg" "$name"',
+        '"$@" --strip-all --add-gnu-debuglink="$name" "$bin"',
+        'rm -f "$name"',
+        'chmod +x "$bin"',
+    ])
+    ctx.actions.run(
+        cmd_args("/bin/sh", "-c", script, "split-linux-symbols", raw, binary.as_output(), debug.as_output(), objcopy),
+        category = "split_symbols",
+        identifier = "linux-release",
+    )
+    return [
+        DefaultInfo(
+            default_output = binary,
+            other_outputs = [debug],
+            sub_targets = {
+                "binary": [DefaultInfo(default_output = binary)],
+                "debug": [DefaultInfo(default_output = debug)],
+            },
+        ),
+    ]
+
+_amux_linux_release = rule(
+    impl = _linux_release_impl,
+    attrs = {
+        "binary": attrs.dep(providers = [DefaultInfo]),
+        "_nix": attrs.exec_dep(providers = [NixToolchainInfo], default = "root//:nix-linux-release"),
+    },
+)
+
+def amux_linux_release(name: str, binary: str):
+    """Stripped Linux release binary (`[binary]`) and its `.debug` file (`[debug]`),
+    split on a Linux worker and cached in NativeLink."""
+    _amux_linux_release(
+        name = name,
+        binary = binary,
+        exec_compatible_with = ["prelude//os:linux"],
+        target_compatible_with = ["prelude//os:linux", "root//build/constraints:release"],
+        visibility = ["PUBLIC"],
+    )

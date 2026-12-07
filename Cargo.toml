@@ -337,17 +337,20 @@ inherits = "dev"
 opt-level = 3
 
 # What a release ships, for the daemon and the phone alike, and what perf runs
-# measure, so the numbers are the shipped binary's. Whole-program optimisation
-# (fat LTO over one codegen unit) makes the binaries smaller and no slower, at
-# the cost of a much longer build. Line tables are split from the daemon when
-# the release workflow strips it, and published beside it so a crash can be
-# symbolicated later; the app's linker leaves them out of the phone's binary.
+# measure, so the numbers are the shipped binary's. Thin LTO over parallel
+# codegen units gets nearly the same size and speed as fat LTO at a fraction
+# of the compile and link time. Line tables are kept for workspace crates so
+# a crash in amux code can be symbolicated, and omitted on third-party crates
+# to keep symbol bundles small and link memory low.
 [profile.release]
-lto = "fat"
-codegen-units = 1
+lto = "thin"
+codegen-units = 16
 debug = "line-tables-only"
 panic = "abort"
 incremental = false
+
+[profile.release.package."*"]
+debug = 0
 
 [profile.full-debug]
 inherits = "dev"

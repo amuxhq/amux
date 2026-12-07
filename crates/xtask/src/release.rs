@@ -1,32 +1,31 @@
-//! Publishing the daemon's release feed: the signing key and the channel
-//! manifests. The private key is a 32-byte Ed25519 seed the operator's
-//! credential command holds as `amux/release-key`, and must ask for the
-//! operator's presence on every read; the workflow that builds releases
-//! never sees it, and neither does
-//! the server that serves manifests, so neither can sign a manifest
-//! machines would take. A second key, the backup, is kept offline and
-//! trusted by every build beside it, so a release signed with the backup
-//! can retire a key that leaked. What is signed is what the workflow built:
-//! each binary is downloaded and signed only once its attestation proves
-//! that the workflow built it at the tagged commit. The key vouches for
-//! those digests, not for the runner that built them, a trust kept
-//! deliberately and written up on the release page.
+//! Building, tagging and deploying the `amux` binary release.
 //!
-//! A release is two acts at two times. `cut` makes the version exist: the
-//! number goes into the manifests, the commit is tagged and pushed, and the
-//! tag's workflow builds the binaries into a GitHub Release. `deploy` puts
-//! that release in front of machines: a channel and a rollout are chosen,
-//! the binaries' digests are checked, the macOS binary is signed with
-//! Developer ID (`signing`), the digests are signed, and the channel manifest
-//! is uploaded to the release and handed to the operator's publish script,
-//! which puts it where amux.sh serves it as `/releases/<channel>.json`. A
-//! stable deploy hands over the install scripts with it: they read that
-//! manifest. Deploying repeats against the same release (a wider rollout,
-//! preview promoted to stable); cutting does not.
+//! A release is two acts, matching the Mac and iPhone apps (`mac.rs`,
+//! `scripts/release.py`):
+//!
+//! - `just amux release <version> [--rehearse]` builds all three platforms
+//!   through Buck2 + NativeLink (macOS on this Mac, Linux and Windows on the
+//!   build host), restamps `<version>` into the built binaries (no version
+//!   bump commit is needed, so Buck2's cache is never invalidated by version
+//!   numbers), checks SQLite linkage and reported versions, signs the macOS
+//!   binary with Developer ID, writes `checksums.txt`, cuts the annotated tag
+//!   `v<version>` recording every binary's SHA-256 digest, pushes it and
+//!   creates the GitHub Release.
+//! - `just amux deploy <version> [--channel stable|preview] [--rollout N]
+//!   [--key-file PATH]` downloads the release binaries, refuses any whose
+//!   SHA-256 disagrees with the local tag's recorded digests or
+//!   `checksums.txt`, signs `<channel>.json` with the operator's Ed25519
+//!   release key, uploads it to the release and publishes it to amux.sh
+//!   (with the tagged install scripts on `stable`).
+//!
+//! The private Ed25519 signing seed lives only behind the operator's
+//! credential command (`amux/release-key`), and its public half plus the
+//! offline backup's public half live in `build/release.bzl`, automatically
+//! compiled into every shipping release build.
 //!
 //! ```text
-//! xtask release key generate --file PATH   make a seed in a new file, print its public half
-//! xtask release cut VERSION         bump, lock, release-check, commit, tag, push
+//! xtask release key generate --file PATH
+//! xtask release cut VERSION [--rehearse]
 //! xtask release deploy VERSION [--channel stable|preview] [--rollout N] [--key-file PATH]
 //! ```
 
@@ -38,47 +37,38 @@ use release::{Manifest, Release};
 
 use crate::{credentials, signing};
 
-/// The credential that holds the seed (`crate::credentials`).
+/// The credential that holds the Ed25519 seed (`crate::credentials`).
 const RELEASE_KEY: &str = "amux/release-key";
-/// The workflow whose `env` names the keys the published binaries trust.
-pub(crate) const WORKFLOW: &str = ".github/workflows/release.yml";
-const PUBLIC_KEY_VARIABLE: &str = "AMUX_RELEASE_PUBLIC_KEYS";
-/// The file the Release workflow publishes for each target it builds.
+/// The committed file listing the release public keys embedded in every
+/// shipping release build.
+pub(crate) const KEYS_FILE: &str = "build/release.bzl";
+/// The file a release publishes for each target triple.
 const ASSETS: &[(&str, &str)] = &[
     ("x86_64-unknown-linux-gnu", "amux-linux-x86_64"),
     ("aarch64-apple-darwin", "amux-macos-arm64"),
     ("x86_64-pc-windows-msvc", "amux-windows-x86_64.exe"),
 ];
-/// What the Release workflow publishes beside a target's binary: Windows'
-/// login item launcher, `amux-launch.exe`, which an install puts beside
-/// `amux.exe`. A deploy checks each is attested and in `checksums.txt`,
-/// and names it in the manifest under `<target>/amux-launch`
-/// (`release::beside_key`), so the supervisor installs it with amux from
-/// the same release.
+/// What a release publishes beside a target's binary: Windows' login item
+/// launcher, `amux-launch.exe`, which an install puts beside `amux.exe`.
 const BESIDE: &[(&str, &str, &str)] = &[(
     "x86_64-pc-windows-msvc",
     release::LAUNCHER,
     "amux-launch-windows-x86_64.exe",
 )];
 const CHANNELS: &[&str] = &["stable", "preview"];
-/// The target whose binary a deploy signs with Developer ID before any
-/// manifest names it.
-const MACOS_TARGET: &str = "aarch64-apple-darwin";
 
 pub fn main(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     match words.as_slice() {
         ["key", "generate", "--file", path] => generate(Path::new(path)),
-        ["cut", version] => cut(version),
+        ["cut", version, rest @ ..] => cut(version, rest),
         ["deploy", version, rest @ ..] => deploy(version, rest),
-        _ => Err("usage: xtask release <key generate --file PATH|cut VERSION|deploy VERSION [--channel stable|preview] [--rollout N] [--key-file PATH]>".into()),
+        _ => Err("usage: xtask release <key generate --file PATH|cut VERSION [--rehearse]|deploy VERSION [--channel stable|preview] [--rollout N] [--key-file PATH]>".into()),
     }
 }
 
 /// Makes a seed from the system's randomness in a new file at `path`,
-/// readable only by its owner, and prints its public half. The seed goes
-/// nowhere else: the release key is meant to move into the credential
-/// command and the backup offline, and the file to be deleted once it has.
+/// readable only by its owner, and prints its public half.
 fn generate(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
     use std::io::Write as _;
     let seed = release::new_seed();
@@ -105,141 +95,438 @@ pub(crate) fn file_seed(path: &Path) -> Result<[u8; 32], Box<dyn std::error::Err
         .ok_or_else(|| format!("{} is not a seed of 64 hex digits", path.display()).into())
 }
 
-/// The keys the workflow compiles into the binaries it publishes.
-pub fn workflow_keys(workflow: &str) -> Option<Vec<[u8; 32]>> {
-    workflow
-        .lines()
-        .filter_map(|line| line.trim().strip_prefix(PUBLIC_KEY_VARIABLE))
-        .filter_map(|rest| rest.trim().strip_prefix(':'))
-        .find_map(|value| release::parse_keys(value.trim().trim_matches(|c| c == '"' || c == '\'')))
+/// Parses the 64-hex-digit release public keys listed in `build/release.bzl`.
+pub fn parse_keys_file(source: &str) -> Option<Vec<[u8; 32]>> {
+    let start = source.find("RELEASE_PUBLIC_KEYS")?;
+    let body = &source[start..];
+    let open = body.find('[')?;
+    let close = body[open..].find(']')?;
+    let list = &body[open + 1..open + close];
+    let mut keys = Vec::new();
+    for raw in list.lines() {
+        let line = raw.split('#').next().unwrap_or_default().trim();
+        let line = line.trim_end_matches(',').trim();
+        if line.is_empty() {
+            continue;
+        }
+        let hex = line.strip_prefix('"')?.strip_suffix('"')?;
+        keys.push(release::parse_key(hex)?);
+    }
+    (!keys.is_empty()).then_some(keys)
 }
 
-/// The workflow's keys, refused unless there are at least two: a release
-/// whose binaries trust no backup could not be followed by one that
-/// retires a leaked key.
-pub(crate) fn trusted_keys(workflow: &str) -> Result<Vec<[u8; 32]>, Box<dyn std::error::Error>> {
-    let keys = workflow_keys(workflow)
-        .ok_or_else(|| format!("{WORKFLOW} sets no {PUBLIC_KEY_VARIABLE}"))?;
+/// The release public keys from `build/release.bzl`, refused unless there are
+/// at least two (primary + offline backup).
+pub(crate) fn trusted_keys(source: &str) -> Result<Vec<[u8; 32]>, Box<dyn std::error::Error>> {
+    let keys = parse_keys_file(source)
+        .ok_or_else(|| format!("{KEYS_FILE} defines no valid RELEASE_PUBLIC_KEYS"))?;
     if keys.len() < 2 {
         return Err(format!(
-            "{WORKFLOW} names one key in {PUBLIC_KEY_VARIABLE}; add the backup's public half \
-             (`xtask release key generate --file PATH` prints it) so the binaries trust it too"
+            "{KEYS_FILE} names only one key in RELEASE_PUBLIC_KEYS; add the backup's public half \
+             (`just amux release-key generate --file PATH` prints it) so the binaries trust it too"
         )
         .into());
     }
     Ok(keys)
 }
 
-/// The manifests that carry the version. The daemon announces its own
-/// crate's version to peers, so a release that moved only the CLI would
-/// have `amux --version` and the machine a person sees in their fleet
-/// disagree.
-const VERSIONED: &[&str] = &["crates/amux/Cargo.toml", "crates/node/Cargo.toml"];
+/// Highest semver version recorded by `v*` git tags, if any.
+pub fn highest_tag_version(tags: &str) -> Option<semver::Version> {
+    tags.lines()
+        .filter_map(|line| line.trim().strip_prefix('v'))
+        .filter_map(|raw| semver::Version::parse(raw).ok())
+        .max()
+}
 
-/// What Buck2 reads each crate's version from, written from the manifests
-/// (build/checks/parity.py). Buck2 builds the release binaries and hands
-/// each crate that version as CARGO_PKG_VERSION, so a cut that moved only
-/// the Cargo manifests would ship binaries that report the version before
-/// it, and a supervisor running one would take the release it already runs
-/// for a newer one.
-const CRATE_TABLE: &str = "build/crates.bzl";
+/// Parses `<sha256>  <name>` lines from a tag message or `checksums.txt`.
+pub fn recorded_digests(text: &str) -> BTreeMap<String, String> {
+    text.lines()
+        .filter_map(|line| {
+            let mut words = line.split_whitespace();
+            let digest = words.next()?;
+            let name = words.next()?.trim_start_matches('*');
+            (digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit()))
+                .then(|| (name.to_owned(), digest.to_ascii_lowercase()))
+        })
+        .collect()
+}
 
-/// Makes the version exist: the number in the manifests and the lock,
-/// the release build checked, one commit tagged `v<version>`, branch and
-/// tag pushed. The tag starts the Release workflow. Refuses a tree with
-/// other changes in it, a version that is not above the current one, and
-/// a Mac without the release key, since a cut nobody can deploy is a tag
-/// for nothing.
-fn cut(version: &str) -> Result<(), Box<dyn std::error::Error>> {
+/// Builds all three platforms via Buck2 + NativeLink (macOS on this Mac, Linux
+/// and Windows on the build host), restamps `<version>`, signs macOS with
+/// Developer ID, checks SQLite linkage and version stamps, writes
+/// `checksums.txt`, and unless `--rehearse`, tags `v<version>` directly on
+/// HEAD (recording the digests), pushes the tag and creates the GitHub Release.
+fn cut(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
+    let mut rehearse = false;
+    for word in rest {
+        match *word {
+            "--rehearse" => rehearse = true,
+            other => return Err(format!("unknown argument {other}").into()),
+        }
+    }
     let version = version.strip_prefix('v').unwrap_or(version);
     let wanted = semver::Version::parse(version)?;
+    let tag = format!("v{wanted}");
     let root = repository_root();
-    let status = git(&root, &["status", "--porcelain"])?;
-    if !status.trim().is_empty() {
+
+    trusted_keys(&std::fs::read_to_string(root.join(KEYS_FILE))?)?;
+    let identity = signing::identity()?;
+    if run(&root, "scripts/py", &["scripts/buck-config.py", "linux"]).is_err() {
         return Err(
-            format!("the tree has changes; a cut commits only the version:\n{status}").into(),
-        );
-    }
-    // The keys are checked here without reading the seed, which would ask
-    // for the operator a second time; the deploy reads it and checks it
-    // against them.
-    trusted_keys(&std::fs::read_to_string(root.join(WORKFLOW))?)?;
-    ci_covered(&root, &["macos-tests", "macos-journeys", "windows-tests"])?;
-    if !credentials::configured() {
-        return Err(
-            "this machine has no credential command to hold the release key, so the release \
-             could not be deployed (docs/RELEASE.md)"
+            "the Linux build host is out of reach; building Linux and Windows release binaries \
+             requires NativeLink connected to the build host (docs/BUILD.md)"
                 .into(),
         );
     }
-    let current = current_version(&std::fs::read_to_string(root.join(VERSIONED[0]))?)?;
-    if wanted <= current {
-        return Err(format!("{wanted} is not above the current version {current}").into());
-    }
-    for manifest in VERSIONED {
-        let path = root.join(manifest);
-        let text = std::fs::read_to_string(&path)?;
-        let bumped = bump_version(&text, &current, &wanted)
-            .ok_or_else(|| format!("{manifest} does not carry version {current}"))?;
-        std::fs::write(&path, bumped)?;
-    }
-    run(
-        &root,
-        "cargo",
-        &["update", "--offline", "-p", "amux", "-p", "node"],
-    )?;
-    run(&root, "scripts/py", &["build/checks/parity.py", "--write"])?;
-    run(&root, "just", &["release-check"])?;
-    // Supervisors compare the version the binary reports with the channel's,
-    // so a build that reports another one must not be tagged.
-    let reported = Command::new(root.join("target/release/amux"))
-        .arg("--version")
-        .output()?;
-    let reported = String::from_utf8_lossy(&reported.stdout);
-    if reported.trim() != format!("amux {wanted}") {
-        return Err(format!(
-            "the release build reports {:?}, not amux {wanted}; nothing was committed",
-            reported.trim()
+
+    if !rehearse {
+        let status = git(&root, &["status", "--porcelain"])?;
+        if !status.trim().is_empty() {
+            return Err(format!(
+                "the tree has uncommitted changes; a release tags HEAD as built:\n{status}"
+            )
+            .into());
+        }
+        ci_covered(&root, &["macos-tests", "macos-journeys", "windows-tests"])?;
+        if !credentials::configured() {
+            return Err(
+                "this machine has no credential command to hold the release key, so the release \
+                 could not be deployed (docs/RELEASE.md)"
+                    .into(),
+            );
+        }
+        if git(
+            &root,
+            &[
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                &format!("refs/tags/{tag}"),
+            ],
         )
-        .into());
+        .is_ok()
+        {
+            return Err(format!("{tag} exists already").into());
+        }
+        let existing = git(&root, &["tag", "--list", "v*"])?;
+        if let Some(current) = highest_tag_version(&existing)
+            && wanted <= current
+        {
+            return Err(format!("{wanted} is not above the latest release tag v{current}").into());
+        }
     }
-    let mut add = vec!["add"];
-    add.extend(VERSIONED);
-    add.push(CRATE_TABLE);
-    add.push("Cargo.lock");
-    git(&root, &add)?;
-    let tag = format!("v{wanted}");
-    git(&root, &["commit", "-q", "-m", &tag])?;
-    git(&root, &["tag", &tag])?;
-    git(&root, &["push"])?;
+
+    let out = root.join("target/amux/release").join(&tag);
+    let _ = std::fs::remove_dir_all(&out);
+    std::fs::create_dir_all(&out)?;
+
+    println!("building Linux release (x86_64-unknown-linux-gnu) via build host...");
+    build_linux(&root, &out, &wanted.to_string())?;
+
+    println!("building Windows release (x86_64-pc-windows-msvc) via build host...");
+    build_windows(&root, &out, &wanted.to_string())?;
+
+    println!("building macOS release (aarch64-apple-darwin) locally...");
+    build_macos(&root, &out, &wanted.to_string(), &identity)?;
+
+    let checksum_assets = [
+        "amux-linux-x86_64",
+        "amux-macos-arm64",
+        "amux-windows-x86_64.exe",
+        "amux-launch-windows-x86_64.exe",
+    ];
+    let mut digest_lines = Vec::new();
+    for asset in checksum_assets {
+        let bytes = std::fs::read(out.join(asset))?;
+        let digest = release::sha256_of(&bytes);
+        println!("  {asset:34} {:6.1} MB  {digest}", bytes.len() as f64 / 1e6);
+        digest_lines.push(format!("{digest}  {asset}"));
+    }
+    let checksums_path = out.join("checksums.txt");
+    std::fs::write(&checksums_path, digest_lines.join("\n") + "\n")?;
+
+    if rehearse {
+        println!(
+            "rehearsal: built and verified all 3 platforms in {}; nothing was tagged or uploaded",
+            out.display()
+        );
+        return Ok(());
+    }
+
+    let tag_message = format!("amux {wanted}\n\n{}\n", digest_lines.join("\n"));
+    git(&root, &["tag", "-a", &tag, "-m", &tag_message])?;
     git(&root, &["push", "origin", &tag])?;
-    println!(
-        "cut {tag}; the Release workflow is building it. `just amux deploy {wanted}` when it has."
-    );
+
+    let release_files = [
+        "amux-linux-x86_64",
+        "amux-macos-arm64",
+        "amux-windows-x86_64.exe",
+        "amux-launch-windows-x86_64.exe",
+        "amux-linux-x86_64.debug",
+        "amux-macos-arm64.dSYM.zip",
+        "amux-windows-x86_64.pdb",
+        "amux-launch-windows-x86_64.pdb",
+        "checksums.txt",
+    ];
+    let mut gh_args = vec![
+        "release".to_owned(),
+        "create".to_owned(),
+        tag.clone(),
+        "--generate-notes".to_owned(),
+    ];
+    for file in release_files {
+        gh_args.push(out.join(file).to_string_lossy().into_owned());
+    }
+    let gh_refs: Vec<&str> = gh_args.iter().map(String::as_str).collect();
+    gh(&gh_refs)?;
+    println!("released {tag}; `just amux deploy {wanted}` puts it in front of a channel");
     Ok(())
 }
 
-/// The version the first versioned manifest carries.
-pub fn current_version(manifest: &str) -> Result<semver::Version, Box<dyn std::error::Error>> {
-    let line = manifest
-        .lines()
-        .find_map(|line| line.strip_prefix("version = \""))
-        .ok_or("the manifest has no version line")?;
-    Ok(semver::Version::parse(line.trim_end_matches('"'))?)
+fn buck2_json(
+    root: &Path,
+    platform: &str,
+    targets: &[&str],
+    extra: &[&str],
+) -> Result<BTreeMap<String, PathBuf>, Box<dyn std::error::Error>> {
+    let mut cmd = Command::new("scripts/buck2");
+    cmd.arg("build")
+        .args(targets)
+        .args(["--target-platforms", platform])
+        .args(extra)
+        .arg("--show-full-json-output")
+        .current_dir(root)
+        .stderr(std::process::Stdio::inherit());
+    let output = cmd.output()?;
+    if !output.status.success() {
+        return Err(format!("buck2 build ({platform}) failed: {}", output.status).into());
+    }
+    let parsed: BTreeMap<String, String> = serde_json::from_slice(&output.stdout)?;
+    Ok(parsed
+        .into_iter()
+        .map(|(k, v)| (k, PathBuf::from(v)))
+        .collect())
 }
 
-/// The manifest with its own version line moved from `from` to `to`, or
-/// None when it does not carry `from`.
-pub fn bump_version(
-    manifest: &str,
-    from: &semver::Version,
-    to: &semver::Version,
-) -> Option<String> {
-    let old = format!("version = \"{from}\"");
-    let new = format!("version = \"{to}\"");
-    manifest
-        .contains(&old)
-        .then(|| manifest.replacen(&old, &new, 1))
+fn find_output<'a>(
+    outputs: &'a BTreeMap<String, PathBuf>,
+    suffix: &str,
+) -> Result<&'a Path, Box<dyn std::error::Error>> {
+    outputs
+        .iter()
+        .find(|(k, _)| k.ends_with(suffix))
+        .map(|(_, v)| v.as_path())
+        .ok_or_else(|| format!("Buck2 returned no output matching {suffix}: {outputs:?}").into())
+}
+
+fn restamp_file(path: &Path, version: &str, pe: bool) -> Result<(), Box<dyn std::error::Error>> {
+    let mut bytes = std::fs::read(path)?;
+    release::version_stamp::restamp(&mut bytes, version)
+        .map_err(|error| format!("restamping version stamp in {}: {error}", path.display()))?;
+    if pe {
+        exe_resource::restamp(&mut bytes, version)
+            .map_err(|error| format!("restamping PE version in {}: {error}", path.display()))?;
+    }
+    std::fs::write(path, &bytes)?;
+    Ok(())
+}
+
+fn restamp_pe_only(path: &Path, version: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let mut bytes = std::fs::read(path)?;
+    exe_resource::restamp(&mut bytes, version)
+        .map_err(|error| format!("restamping PE version in {}: {error}", path.display()))?;
+    std::fs::write(path, &bytes)?;
+    Ok(())
+}
+
+fn verify_sqlite_linkage(root: &Path, binary: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    run(
+        root,
+        "scripts/py",
+        &["-B", "scripts/sqlite_linkage.py", &binary.to_string_lossy()],
+    )
+}
+
+fn build_linux(root: &Path, out: &Path, version: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let outputs = buck2_json(
+        root,
+        "root//build/platforms:linux-shipping-release",
+        &[
+            "//crates/amux:linux-release[binary]",
+            "//crates/amux:linux-release[debug]",
+        ],
+        &[],
+    )?;
+    let bin_src = find_output(&outputs, ":linux-release[binary]")?;
+    let dbg_src = find_output(&outputs, ":linux-release[debug]")?;
+
+    let bin_dst = out.join("amux-linux-x86_64");
+    let dbg_dst = out.join("amux-linux-x86_64.debug");
+    copy_writable(bin_src, &bin_dst)?;
+    copy_writable(dbg_src, &dbg_dst)?;
+
+    restamp_file(&bin_dst, version, false)?;
+    os::fs::make_executable(&bin_dst)?;
+
+    // Check both the stripped binary (DT_NEEDED has no libsqlite3) and the
+    // split debug file (.symtab defines sqlite3_open_v2).
+    verify_sqlite_linkage(root, &bin_dst)?;
+    verify_sqlite_linkage(root, &dbg_dst)?;
+    Ok(())
+}
+
+fn build_windows(root: &Path, out: &Path, version: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let outputs = buck2_json(
+        root,
+        "root//build/platforms:windows-shipping-release",
+        &[
+            "//crates/amux:amux",
+            "//crates/amux:amux[pdb]",
+            "//crates/launch:amux-launch",
+            "//crates/launch:amux-launch[pdb]",
+        ],
+        &[],
+    )?;
+    let amux_dst = out.join("amux-windows-x86_64.exe");
+    let amux_pdb = out.join("amux-windows-x86_64.pdb");
+    let launch_dst = out.join("amux-launch-windows-x86_64.exe");
+    let launch_pdb = out.join("amux-launch-windows-x86_64.pdb");
+
+    copy_writable(find_output(&outputs, ":amux")?, &amux_dst)?;
+    copy_writable(find_output(&outputs, ":amux[pdb]")?, &amux_pdb)?;
+    copy_writable(find_output(&outputs, ":amux-launch")?, &launch_dst)?;
+    copy_writable(find_output(&outputs, ":amux-launch[pdb]")?, &launch_pdb)?;
+
+    restamp_file(&amux_dst, version, true)?;
+    restamp_pe_only(&launch_dst, version)?;
+
+    for path in [&amux_dst, &launch_dst] {
+        let bytes = std::fs::read(path)?;
+        let embedded = exe_resource::embedded(&bytes)
+            .ok_or_else(|| format!("{} has no embedded PE version info", path.display()))?;
+        if embedded.string("ProductVersion") != Some(version)
+            || embedded.string("FileVersion") != Some(version)
+            || embedded.file_version != exe_resource::version_numbers(version)
+        {
+            return Err(format!(
+                "{} embedded version {:?} / {:?} does not match {version}",
+                path.display(),
+                embedded.string("ProductVersion"),
+                embedded.file_version
+            )
+            .into());
+        }
+    }
+    verify_sqlite_linkage(root, &amux_dst)?;
+    Ok(())
+}
+
+fn build_macos(
+    root: &Path,
+    out: &Path,
+    version: &str,
+    identity: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    // Link locally in buck-out so rustc's packed `.dSYM` bundle stays beside
+    // the binary, while `--prefer-local` still reads cached deps from
+    // NativeLink (shared with `just mac release`) without uploading the link.
+    let outputs = buck2_json(
+        root,
+        "root//build/platforms:macos-shipping-release",
+        &["//crates/amux:amux-macos-release"],
+        &["--prefer-local"],
+    )?;
+    let built = find_output(&outputs, ":amux-macos-release")?;
+    let dsym_src = PathBuf::from(format!("{}.dSYM", built.display()));
+    if !dsym_src.is_dir() {
+        return Err(format!("expected packed dSYM at {}", dsym_src.display()).into());
+    }
+    if mach_o_uuid(built)? != mach_o_uuid(&dsym_src)? {
+        return Err(format!(
+            "{} UUID does not match {}",
+            dsym_src.display(),
+            built.display()
+        )
+        .into());
+    }
+
+    let bin_dst = out.join("amux-macos-arm64");
+    copy_writable(built, &bin_dst)?;
+    verify_sqlite_linkage(root, &bin_dst)?;
+    run(root, "strip", &[&bin_dst.to_string_lossy()])?;
+    restamp_file(&bin_dst, version, false)?;
+    os::fs::make_executable(&bin_dst)?;
+    signing::sign(&bin_dst, identity, Some(signing::IDENTIFIER))?;
+
+    let reported = Command::new(&bin_dst).arg("--version").output()?;
+    if !reported.status.success() {
+        return Err(format!(
+            "{} --version failed: {}",
+            bin_dst.display(),
+            String::from_utf8_lossy(&reported.stderr)
+        )
+        .into());
+    }
+    let shown = String::from_utf8_lossy(&reported.stdout);
+    if shown.trim() != format!("amux {version}") {
+        return Err(format!(
+            "macOS release binary reports {:?}, expected amux {version}",
+            shown.trim()
+        )
+        .into());
+    }
+
+    let dsym_named = out.join("amux-macos-arm64.dSYM");
+    run(
+        root,
+        "cp",
+        &[
+            "-R",
+            &format!("{}/", dsym_src.display()),
+            &dsym_named.to_string_lossy(),
+        ],
+    )?;
+    run(
+        out,
+        "ditto",
+        &[
+            "-c",
+            "-k",
+            "--norsrc",
+            "--noextattr",
+            "--keepParent",
+            "amux-macos-arm64.dSYM",
+            "amux-macos-arm64.dSYM.zip",
+        ],
+    )?;
+    let _ = std::fs::remove_dir_all(&dsym_named);
+    Ok(())
+}
+
+fn mach_o_uuid(path: &Path) -> Result<String, Box<dyn std::error::Error>> {
+    let output = Command::new("dwarfdump")
+        .args(["--uuid", &path.to_string_lossy()])
+        .output()?;
+    if !output.status.success() {
+        return Err(format!("dwarfdump --uuid {} failed", path.display()).into());
+    }
+    let uuids: Vec<&str> = std::str::from_utf8(&output.stdout)?
+        .lines()
+        .filter_map(|line| line.strip_prefix("UUID: "))
+        .filter_map(|rest| rest.split_whitespace().next())
+        .collect();
+    if uuids.is_empty() {
+        return Err(format!("no Mach-O UUID found in {}", path.display()).into());
+    }
+    Ok(uuids.join(" "))
+}
+
+fn copy_writable(from: &Path, to: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let _ = std::fs::remove_file(to);
+    let mut src = std::fs::File::open(from)?;
+    let mut dst = std::fs::File::create(to)?;
+    std::io::copy(&mut src, &mut dst)?;
+    Ok(())
 }
 
 pub(crate) fn run(
@@ -312,17 +599,11 @@ fn options(rest: &[&str]) -> Result<Options, Box<dyn std::error::Error>> {
     Ok(options)
 }
 
-/// Puts a cut release in front of a channel: waits for the tag's workflow
-/// to have published the binaries, downloads each one and proves from its
-/// attestation that the workflow built it at the tagged commit, signs the
-/// digests of those downloads, verifies every signature against the keys
-/// the tagged workflow compiles in, uploads `<channel>.json` to the release,
-/// replacing one already there, and runs the publish script that puts it
-/// where amux.sh serves it.
-///
-/// Everything published besides the binaries, the trusted keys and the
-/// install scripts, is read from the tag rather than the working tree, so
-/// an uncommitted edit never reaches a machine.
+/// Puts a cut release in front of a channel: verifies every release binary
+/// against the digests recorded in the local annotated tag `v<version>` and
+/// `checksums.txt`, signs `<channel>.json` with the release key, uploads it
+/// to the release and publishes it to amux.sh (with the tag's install scripts
+/// on `stable`).
 fn deploy(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
     let options = options(rest)?;
     let version = version.strip_prefix('v').unwrap_or(version);
@@ -330,9 +611,10 @@ fn deploy(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::error::Error>
     let tag = format!("v{version}");
     let root = repository_root();
     let commit = tagged_commit(&root, &tag)?;
-    let workflow = String::from_utf8(tagged_file(&root, &commit, WORKFLOW)?)?;
-    let trusted = trusted_keys(&workflow)?;
-    wait_for_release(&tag)?;
+    let keys_source = String::from_utf8(tagged_file(&root, &commit, KEYS_FILE)?)?;
+    let trusted = trusted_keys(&keys_source)?;
+    let tag_message = git(&root, &["tag", "-l", "--format=%(contents)", &tag])?;
+    let expected = recorded_digests(&tag_message);
 
     let seed = match &options.key_file {
         Some(path) => file_seed(path)?,
@@ -341,8 +623,8 @@ fn deploy(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::error::Error>
     let key = release::public_key(&seed);
     if !trusted.contains(&key) {
         return Err(format!(
-            "{WORKFLOW} at {tag} does not list the signing seed's public half {} in \
-             {PUBLIC_KEY_VARIABLE}; the binaries would refuse this manifest",
+            "{KEYS_FILE} at {tag} does not list the signing seed's public half {} in \
+             RELEASE_PUBLIC_KEYS; the binaries would refuse this manifest",
             release::hex(&key)
         )
         .into());
@@ -369,89 +651,32 @@ fn deploy(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::error::Error>
     let staging = root.join("target/release-deploy").join(&tag);
     std::fs::create_dir_all(&staging)?;
     let mut targets = BTreeMap::new();
+
     for (target, program, asset) in BESIDE {
-        gh(&[
-            "release",
-            "download",
-            &tag,
-            "--pattern",
-            asset,
-            "--dir",
-            &staging.to_string_lossy(),
-            "--clobber",
-        ])?;
-        let path = staging.join(asset);
-        let check = attestation_check(&path, repository, &tag, &commit);
-        gh(&check.iter().map(String::as_str).collect::<Vec<_>>()).map_err(|error| {
-            format!("{asset} of {tag} is not attested by {WORKFLOW} at {commit}: {error}")
-        })?;
-        let bytes = std::fs::read(&path)?;
-        let sha256 = release::sha256_of(&bytes);
-        agrees_with_checksums(&checksums, asset, &sha256)
-            .map_err(|error| format!("{tag}: {error}"))?;
+        let (sha256, size) = fetch_verified(&tag, asset, &staging, &expected, &checksums)?;
         targets.insert(
             release::beside_key(target, program),
             Release {
                 version: version.into(),
                 url: format!("https://github.com/{repository}/releases/download/{tag}/{asset}"),
                 sha256,
-                size: bytes.len() as u64,
+                size,
             },
         );
     }
     for (target, asset) in ASSETS {
-        gh(&[
-            "release",
-            "download",
-            &tag,
-            "--pattern",
-            asset,
-            "--dir",
-            &staging.to_string_lossy(),
-            "--clobber",
-        ])?;
-        let path = staging.join(asset);
-        let check = attestation_check(&path, repository, &tag, &commit);
-        gh(&check.iter().map(String::as_str).collect::<Vec<_>>()).map_err(|error| {
-            format!("{asset} of {tag} is not attested by {WORKFLOW} at {commit}: {error}")
-        })?;
-        let bytes = std::fs::read(&path)?;
-        let sha256 = release::sha256_of(&bytes);
-        agrees_with_checksums(&checksums, asset, &sha256)
-            .map_err(|error| format!("{tag}: {error}"))?;
-        // The macOS binary machines take is a copy of the attested one signed
-        // here with Developer ID, uploaded beside it under a name of its own.
-        let (asset, bytes, sha256) = match *target {
-            MACOS_TARGET => {
-                let signed = signing::signed_copy(&path)?;
-                let bytes = std::fs::read(&signed)?;
-                let sha256 = release::sha256_of(&bytes);
-                let name = signing::signed_asset(asset, &sha256);
-                let named = staging.join(&name);
-                std::fs::rename(&signed, &named)?;
-                gh(&[
-                    "release",
-                    "upload",
-                    &tag,
-                    &named.to_string_lossy(),
-                    "--clobber",
-                ])?;
-                println!(
-                    "uploaded {name}, {asset} signed with {}",
-                    signing::DEVELOPER_ID
-                );
-                (name, bytes, sha256)
-            }
-            _ => ((*asset).to_owned(), bytes, sha256),
-        };
-        let entry = Release {
-            version: version.into(),
-            url: format!("https://github.com/{repository}/releases/download/{tag}/{asset}"),
-            sha256,
-            size: bytes.len() as u64,
-        };
-        targets.insert((*target).to_owned(), entry);
+        let (sha256, size) = fetch_verified(&tag, asset, &staging, &expected, &checksums)?;
+        targets.insert(
+            (*target).to_owned(),
+            Release {
+                version: version.into(),
+                url: format!("https://github.com/{repository}/releases/download/{tag}/{asset}"),
+                sha256,
+                size,
+            },
+        );
     }
+
     let mut manifest = Manifest {
         channel: options.channel.clone(),
         rollout: options.rollout,
@@ -482,8 +707,6 @@ fn deploy(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::error::Error>
             .map(|percent| format!(" at {percent}%"))
             .unwrap_or_default(),
     );
-    // The installer reads the stable manifest, so it goes out with one:
-    // a preview deploy changes nothing a new machine runs.
     let installers = if options.channel == "stable" {
         tagged_installers(&root, &commit, &staging)?
     } else {
@@ -493,8 +716,38 @@ fn deploy(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::error::Error>
     Ok(())
 }
 
-/// The commit the local tag names. The cut made that tag, so a tag moved on
-/// GitHub afterwards is not followed.
+fn fetch_verified(
+    tag: &str,
+    asset: &str,
+    staging: &Path,
+    expected: &BTreeMap<String, String>,
+    checksums: &str,
+) -> Result<(String, u64), Box<dyn std::error::Error>> {
+    gh(&[
+        "release",
+        "download",
+        tag,
+        "--pattern",
+        asset,
+        "--dir",
+        &staging.to_string_lossy(),
+        "--clobber",
+    ])?;
+    let bytes = std::fs::read(staging.join(asset))?;
+    let sha256 = release::sha256_of(&bytes);
+    if expected.get(asset) != Some(&sha256) {
+        return Err(format!(
+            "{asset} on {tag} does not match the digest recorded in the local tag: \
+             downloaded {sha256}, tag records {}",
+            expected.get(asset).map_or("none", String::as_str)
+        )
+        .into());
+    }
+    agrees_with_checksums(checksums, asset, &sha256).map_err(|error| format!("{tag}: {error}"))?;
+    Ok((sha256, bytes.len() as u64))
+}
+
+/// The commit the local tag names.
 pub(crate) fn tagged_commit(root: &Path, tag: &str) -> Result<String, Box<dyn std::error::Error>> {
     let name = format!("refs/tags/{tag}^{{commit}}");
     git(root, &["rev-parse", "--verify", "--quiet", &name])
@@ -546,28 +799,8 @@ pub fn tagged_installers(
         .collect()
 }
 
-/// The `gh` arguments that verify `file`'s attestation: made by this
-/// repository's Release workflow on a GitHub-hosted runner, for a run of
-/// the tag at its commit.
-pub fn attestation_check(file: &Path, repository: &str, tag: &str, commit: &str) -> Vec<String> {
-    vec![
-        "attestation".into(),
-        "verify".into(),
-        file.to_string_lossy().into_owned(),
-        "--repo".into(),
-        repository.into(),
-        "--signer-workflow".into(),
-        format!("{repository}/{WORKFLOW}"),
-        "--source-ref".into(),
-        format!("refs/tags/{tag}"),
-        "--source-digest".into(),
-        commit.into(),
-        "--deny-self-hosted-runners".into(),
-    ]
-}
-
 /// Refuses a downloaded asset whose digest is not the one the release's
-/// `checksums.txt` records, since the installers check against that file.
+/// `checksums.txt` records.
 pub fn agrees_with_checksums(checksums: &str, asset: &str, sha256: &str) -> Result<(), String> {
     match checksum(checksums, asset) {
         None => Err(format!("checksums.txt has no line for {asset}")),
@@ -582,18 +815,8 @@ pub fn agrees_with_checksums(checksums: &str, asset: &str, sha256: &str) -> Resu
 const INSTALL_SCRIPTS: &[&str] = &["scripts/install/install.sh", "scripts/install/install.ps1"];
 
 /// Where the operator's publish script lives: `~/scripts/<PUBLISH_SCRIPT>`.
-/// The script is not in this repository. Machines read manifests and the
-/// installer from amux.sh, and how a file gets there (which host, which
-/// path, which key) is the operator's to keep with the rest of the host
-/// configuration; this repository only says that it happens, with these
-/// arguments.
 const PUBLISH_SCRIPT: &str = "amux-publish-release";
 
-/// Runs the publish script as `<script> <channel> <version> <manifest>
-/// [<file>...]`: the manifest, then any files to publish beside it under
-/// their own names. A deploy that stops at the GitHub upload is a silent
-/// no-op for every machine, so a missing script is an error, not a skipped
-/// step.
 pub(crate) fn publish(
     channel: &str,
     version: &str,
@@ -623,46 +846,9 @@ pub(crate) fn publish(
     Ok(())
 }
 
-/// Waits until the tag's GitHub Release holds `checksums.txt`: the Release
-/// workflow is still building when a deploy follows a cut closely, and a
-/// release that never appears is reported as that after a bounded wait.
-fn wait_for_release(tag: &str) -> Result<(), Box<dyn std::error::Error>> {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(45 * 60);
-    let mut said = false;
-    loop {
-        let assets = gh(&[
-            "release",
-            "view",
-            tag,
-            "--json",
-            "assets",
-            "--jq",
-            ".assets[].name",
-        ])
-        .unwrap_or_default();
-        if assets.lines().any(|name| name.trim() == "checksums.txt") {
-            return Ok(());
-        }
-        if std::time::Instant::now() > deadline {
-            return Err(format!("{tag} has no release with checksums.txt after 45 minutes").into());
-        }
-        if !said {
-            eprintln!("waiting for the Release workflow to publish {tag}");
-            said = true;
-        }
-        std::thread::sleep(std::time::Duration::from_secs(20));
-    }
-}
-
-/// The hex digest `checksums.txt` records for `asset`, as `sha256sum` writes
-/// it: the digest, whitespace, the file name.
+/// The hex digest `checksums.txt` records for `asset`.
 pub fn checksum(checksums: &str, asset: &str) -> Option<String> {
-    checksums.lines().find_map(|line| {
-        let mut words = line.split_whitespace();
-        let digest = words.next()?;
-        let name = words.next()?.trim_start_matches('*');
-        (name == asset && digest.len() == 64).then(|| digest.to_ascii_lowercase())
-    })
+    recorded_digests(checksums).remove(asset)
 }
 
 pub(crate) fn gh(args: &[&str]) -> Result<String, Box<dyn std::error::Error>> {
@@ -679,9 +865,6 @@ pub(crate) fn gh(args: &[&str]) -> Result<String, Box<dyn std::error::Error>> {
 }
 
 /// Refuse unless CI's last pass of each gated job on main covers HEAD.
-/// CI runs its macOS and Windows jobs only for changes that reach what only
-/// they test (build/ci-jobs.toml), so a release asks that each job it ships
-/// on judged everything since (scripts/ci_jobs.py says how to get there).
 pub(crate) fn ci_covered(root: &Path, jobs: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
     let mut refused = Vec::new();
     for job in jobs {
@@ -724,16 +907,17 @@ mod tests {
     const TWO: &str = "ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100";
 
     #[test]
-    fn reads_the_workflows_keys() {
-        let workflow = format!(
-            "env:\n  CARGO_TERM_COLOR: always\n  AMUX_RELEASE_PUBLIC_KEYS: \"{ONE},{TWO}\"\n"
-        );
-        let keys = workflow_keys(&workflow).unwrap();
+    fn reads_the_release_keys_file() {
+        let src =
+            format!("RELEASE_PUBLIC_KEYS = [\n    \"{ONE}\",\n    # backup\n    \"{TWO}\",\n]\n");
+        let keys = parse_keys_file(&src).unwrap();
         assert_eq!(keys.len(), 2);
         assert_eq!((keys[0][0], keys[0][15], keys[1][0]), (0x00, 0xff, 0xff));
-        assert_eq!(workflow_keys("env:\n  CARGO_TERM_COLOR: always\n"), None);
+        assert_eq!(parse_keys_file("NOTHING = []\n"), None);
         assert_eq!(
-            workflow_keys(&format!("env:\n  AMUX_RELEASE_PUBLIC_KEYS: {ONE},nothex\n")),
+            parse_keys_file(&format!(
+                "RELEASE_PUBLIC_KEYS = [\n    \"{ONE}\",\n    \"nothex\",\n]\n"
+            )),
             None,
             "one bad key spoils the list"
         );
@@ -741,9 +925,9 @@ mod tests {
 
     #[test]
     fn a_release_needs_a_backup_key() {
-        let one = format!("env:\n  AMUX_RELEASE_PUBLIC_KEYS: {ONE}\n");
+        let one = format!("RELEASE_PUBLIC_KEYS = [\n    \"{ONE}\",\n]\n");
         assert!(trusted_keys(&one).is_err());
-        let two = format!("env:\n  AMUX_RELEASE_PUBLIC_KEYS: {ONE},{TWO}\n");
+        let two = format!("RELEASE_PUBLIC_KEYS = [\n    \"{ONE}\",\n    \"{TWO}\",\n]\n");
         assert_eq!(trusted_keys(&two).unwrap().len(), 2);
     }
 
@@ -786,23 +970,13 @@ mod tests {
     }
 
     #[test]
-    fn the_attestation_must_come_from_the_release_workflow_at_the_tag() {
-        let commit = "0123456789abcdef0123456789abcdef01234567";
-        let args = attestation_check(Path::new("amux-linux-x86_64"), "o/r", "v1.2.3", commit);
-        let pairs: Vec<_> = args
-            .windows(2)
-            .map(|w| (w[0].as_str(), w[1].as_str()))
-            .collect();
-        assert_eq!(&args[..3], ["attestation", "verify", "amux-linux-x86_64"]);
-        for wanted in [
-            ("--repo", "o/r"),
-            ("--signer-workflow", "o/r/.github/workflows/release.yml"),
-            ("--source-ref", "refs/tags/v1.2.3"),
-            ("--source-digest", commit),
-        ] {
-            assert!(pairs.contains(&wanted), "{wanted:?} in {args:?}");
-        }
-        assert!(args.iter().any(|arg| arg == "--deny-self-hosted-runners"));
+    fn picks_the_highest_release_tag_version() {
+        let listed = "v0.8.9\nv0.10.4\nv0.10.2\nmac-v0.0.3\nios-v1.0.32-b36\n";
+        assert_eq!(
+            highest_tag_version(listed),
+            Some(semver::Version::new(0, 10, 4))
+        );
+        assert_eq!(highest_tag_version("mac-v0.0.1\n"), None);
     }
 
     /// A deploy hands amux.sh the install scripts the tag holds, whatever the
@@ -857,55 +1031,16 @@ mod tests {
         }
     }
 
+    /// The committed keys file names the release key and its backup, so the
+    /// binaries built from it trust both.
     #[test]
-    fn a_cut_moves_the_crates_version_line_and_nothing_else() {
-        let manifest = "[package]\nname = \"amux\"\nversion = \"0.7.0\"\n\n[dependencies]\nnode = { version = \"0.7.0\" }\n";
-        let from = current_version(manifest).unwrap();
-        assert_eq!(from.to_string(), "0.7.0");
-        let to = semver::Version::parse("0.8.0").unwrap();
-        let bumped = bump_version(manifest, &from, &to).unwrap();
-        assert!(bumped.contains("version = \"0.8.0\"\n\n[dependencies]"));
-        assert!(
-            bumped.contains("node = { version = \"0.7.0\" }"),
-            "a dependency's version is not the crate's"
-        );
-        assert!(bump_version(manifest, &to, &from).is_none());
-    }
-
-    /// The committed workflow names the release key and its backup, so the
-    /// binaries it builds trust both.
-    #[test]
-    fn the_workflow_names_a_key_and_its_backup() {
-        let workflow = std::fs::read_to_string(repository_root().join(WORKFLOW)).unwrap();
-        trusted_keys(&workflow).unwrap();
-    }
-
-    /// Every file a deploy reads is one the committed workflow checksums
-    /// and publishes: each target's binary, and Windows' launcher beside
-    /// it.
-    #[test]
-    fn the_workflow_publishes_every_asset_a_deploy_reads() {
-        let workflow = std::fs::read_to_string(repository_root().join(WORKFLOW)).unwrap();
-        let checksummed = workflow
-            .lines()
-            .find(|line| line.contains("sha256sum"))
-            .expect("the workflow writes checksums.txt");
-        let beside = BESIDE.iter().map(|(target, _, asset)| (*target, *asset));
-        for (_, asset) in ASSETS.iter().copied().chain(beside) {
-            assert!(
-                checksummed.split_whitespace().any(|word| word == asset),
-                "{asset} is in checksums.txt: {checksummed}"
-            );
-            assert!(
-                workflow.lines().any(|line| line.trim() == asset),
-                "{asset} is among the release's files"
-            );
-        }
+    fn the_keys_file_names_a_key_and_its_backup() {
+        let source = std::fs::read_to_string(repository_root().join(KEYS_FILE)).unwrap();
+        trusted_keys(&source).unwrap();
     }
 
     /// What a release ships beside a target's binary is named in the
-    /// manifest beside that target's entry, which the supervisor reads it
-    /// with: a target the manifest names amux for.
+    /// manifest beside that target's entry.
     #[test]
     fn what_ships_beside_a_binary_is_named_beside_its_target() {
         for (target, program, _) in BESIDE {

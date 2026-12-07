@@ -422,6 +422,57 @@ class TrimTest(unittest.TestCase):
         self.assertIn("trimming buck-out failed (exited 3)", self.trim())
 
 
+class WarmReleasesTest(unittest.TestCase):
+    """Post-land release warming runs Linux and Windows release builds with
+    `--materializations none`, pauses when a new request arrives, and never
+    crashes the queue on failure."""
+
+    def setUp(self):
+        self.tree = Path(tempfile.mkdtemp(prefix="land-queue-warm-"))
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(self.tree)])
+        self.asked = self.tree / "asked"
+        (self.tree / "scripts").mkdir()
+        self.buck2(0)
+
+    def buck2(self, status: int):
+        fake = self.tree / "scripts" / "buck2"
+        fake.write_text(f'#!/bin/sh\necho "$WRAPPED $*" >> {self.asked}\nexit {status}\n')
+        fake.chmod(0o755)
+
+    def warm(self, has_pending=lambda: False) -> tuple[bool, str]:
+        def wrap(argv, tree):
+            return ["env", f"WRAPPED=in {tree.name}", *argv]
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            done = queue.warm_releases(self.tree, wrap, has_pending)
+        return done, out.getvalue()
+
+    def test_warms_linux_and_windows_release_targets_without_materializing(self):
+        done, said = self.warm()
+        self.assertTrue(done)
+        lines = self.asked.read_text().splitlines()
+        self.assertEqual(len(lines), 2)
+        self.assertIn("linux-shipping-release", lines[0])
+        self.assertIn("--materializations none", lines[0])
+        self.assertIn("windows-shipping-release", lines[1])
+        self.assertIn("warmed linux-shipping-release", said)
+        self.assertIn("warmed windows-shipping-release", said)
+
+    def test_pauses_when_a_new_landing_request_arrives(self):
+        calls = iter([False, True])
+        done, said = self.warm(lambda: next(calls))
+        self.assertFalse(done)
+        self.assertEqual(len(self.asked.read_text().splitlines()), 1)
+        self.assertIn("pausing release warm", said)
+
+    def test_a_failing_warm_is_logged_and_non_fatal(self):
+        self.buck2(2)
+        done, said = self.warm()
+        self.assertFalse(done)
+        self.assertIn("warming linux-shipping-release failed (exited 2)", said)
+
+
 @contextlib.contextmanager
 def patched(module, **values):
     saved = {name: getattr(module, name) for name in values}

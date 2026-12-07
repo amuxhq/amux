@@ -65,12 +65,6 @@ amux_files(
     srcs = ["docs/PERFORMANCE.md"],
 )
 
-# The release workflow, whose trusted keys xtask's release tests read.
-amux_files(
-    name = "release-workflow",
-    srcs = [".github/workflows/release.yml"],
-)
-
 # The protobuf schemas, as one directory, for //crates/wire:protobuf.
 export_file(
     name = "proto",
@@ -98,6 +92,18 @@ nix_toolchain(
     name = "nix-windows",
     srcs = ["flake.lock", "flake.nix", "nix/windows.nix", "rust-toolchain.toml"],
     output = "packages.x86_64-linux.windows",
+    exec_compatible_with = ["prelude//os:linux"],
+    target_compatible_with = ["prelude//os:linux"],
+    visibility = ["PUBLIC"],
+)
+
+# The portable Linux release toolchain (nix/linux-release.nix): pinned Rust
+# and Zig's Clang/LLD targeting glibc 2.31, apart from `nix-linux` so dev/test
+# builds keep their keys.
+nix_toolchain(
+    name = "nix-linux-release",
+    srcs = ["flake.lock", "flake.nix", "nix/linux-release.nix", "rust-toolchain.toml"],
+    output = "packages.x86_64-linux.linux-release",
     exec_compatible_with = ["prelude//os:linux"],
     target_compatible_with = ["prelude//os:linux"],
     visibility = ["PUBLIC"],

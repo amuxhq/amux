@@ -55,7 +55,7 @@ pub const TEST_RELEASE_KEY: [u8; 32] = [
 /// private half is committed, so trusting it from amux.sh would let anyone
 /// able to write there sign what every development build installs.
 pub fn feed_keys(manifest_url: &str) -> Option<Vec<[u8; 32]>> {
-    match option_env!("AMUX_RELEASE_PUBLIC_KEYS") {
+    match option_env!("AMUX_RELEASE_PUBLIC_KEYS").filter(|list| !list.is_empty()) {
         Some(list) => Some(parse_keys(list).expect(
             "AMUX_RELEASE_PUBLIC_KEYS is comma-separated keys of 64 hex digits at build time",
         )),
@@ -92,7 +92,8 @@ fn is_loopback(url: &str) -> bool {
 /// workflow, which names the release keys. Development builds, test binaries
 /// and test networks are not, and send no product analytics.
 pub fn is_published() -> bool {
-    option_env!("AMUX_RELEASE_PUBLIC_KEYS").is_some() && !cfg!(debug_assertions)
+    option_env!("AMUX_RELEASE_PUBLIC_KEYS").is_some_and(|list| !list.is_empty())
+        && !cfg!(debug_assertions)
 }
 
 /// A channel's manifest, signed whole: the channel it is for, who takes it

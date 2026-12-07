@@ -34,7 +34,7 @@ use std::process::Command;
 use release::{Manifest, Release};
 
 use crate::release::{
-    WORKFLOW, ci_covered, file_seed, gh, git, kept_seed, publish, repository_root, run,
+    KEYS_FILE, ci_covered, file_seed, gh, git, kept_seed, publish, repository_root, run,
     tagged_commit, trusted_keys,
 };
 use crate::{credentials, signing};
@@ -135,7 +135,7 @@ fn cut(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
     let tag = tag(&version);
 
     let identity = signing::identity()?;
-    let keys = trusted_keys(&std::fs::read_to_string(root.join(WORKFLOW))?)?;
+    trusted_keys(&std::fs::read_to_string(root.join(KEYS_FILE))?)?;
     let connect = if notarize { Some(connect_key()?) } else { None };
     let spec = std::fs::read_to_string(root.join(SPEC))?;
     if !rehearse {
@@ -180,7 +180,7 @@ fn cut(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
     let out = root.join("target/mac/release").join(&version);
     let _ = std::fs::remove_dir_all(&out);
     std::fs::create_dir_all(&out)?;
-    let built = build(&root, &version, &keys)?;
+    let built = build(&root, &version)?;
 
     let image = out.join("image");
     let app = image.join(BUNDLE);
@@ -286,23 +286,14 @@ fn cut(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// The Release build of the app, with the shipping bridge built to trust the
-/// release keys, signed only ad hoc. The version is passed as configuration,
-/// so a rehearsal builds it with the tree untouched; a release has written
-/// the same version to the tree already.
-fn build(
-    root: &Path,
-    version: &str,
-    keys: &[[u8; 32]],
-) -> Result<PathBuf, Box<dyn std::error::Error>> {
-    let keys = keys
-        .iter()
-        .map(|key| release::hex(key))
-        .collect::<Vec<_>>()
-        .join(",");
+/// The Release build of the app, with the shipping bridge automatically
+/// embedding the committed release keys (build/release.bzl), signed only ad
+/// hoc. The version is passed as configuration, so a rehearsal builds it with
+/// the tree untouched; a release has written the same version to the tree
+/// already.
+fn build(root: &Path, version: &str) -> Result<PathBuf, Box<dyn std::error::Error>> {
     let built = Command::new("scripts/buck2")
         .args(["build", APP_TARGET, "--target-platforms", PLATFORM])
-        .args(["-c", &format!("amux.release_public_keys={keys}")])
         .args(["-c", &format!("apple.mac_version={version}")])
         .arg("--show-full-simple-output")
         .current_dir(root)
@@ -417,8 +408,8 @@ fn deploy(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::error::Error>
     let root = repository_root();
     let tag = tag(&version);
     let commit = tagged_commit(&root, &tag)?;
-    let workflow = String::from_utf8(crate::release::tagged_file(&root, &commit, WORKFLOW)?)?;
-    let trusted = trusted_keys(&workflow)?;
+    let keys_source = String::from_utf8(crate::release::tagged_file(&root, &commit, KEYS_FILE)?)?;
+    let trusted = trusted_keys(&keys_source)?;
     let message = git(&root, &["tag", "-l", "--format=%(contents)", &tag])?;
     let digests = recorded(&message);
 

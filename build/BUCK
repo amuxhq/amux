@@ -160,3 +160,9 @@ amux_files(
     name = "timing",
     srcs = ["checks/timing.py"],
 )
+
+# The committed release public keys, which xtask's release tests read.
+amux_files(
+    name = "release-keys",
+    srcs = ["release.bzl"],
+)

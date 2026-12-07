@@ -14,7 +14,7 @@ the same two commands, on its own schedule:
 | --- | --- | --- | --- |
 | The iPhone app | `just ios release`: build, sign, audit, validate, upload to App Store Connect | `just ios deploy <version>`: submit it for review, or give it to TestFlight's external testers | `ios-v<version>-b<build>` |
 | The Android app | `just android release`: audit, build and sign `.aab`, upload to Google Play internal testing | `just android deploy <version>`: promote the build to closed testing, open testing, or production | `android-v<version>-b<build>` |
-| The `amux` binary | `just amux release <version>`: the Release workflow builds the pushed tag | `just amux deploy <version>`: sign the channel manifest and publish it to amux.sh | `v<version>` |
+| The `amux` binary | `just amux release <version>`: build all three platforms via Buck2 + NativeLink (MacBook + build host), restamp the version, sign macOS with Developer ID, tag and publish to GitHub Release | `just amux deploy <version>`: sign the channel manifest and publish it to amux.sh | `v<version>` |
 | The Mac app | `just mac release <version>`: build, sign with Developer ID, make the update zip and the disk image ([MAC](MAC.md#releases)) | `just mac deploy <version>`: sign the channel's Mac feed and publish it with the disk image | `mac-v<version>` |
 | The browser extension | `just browser release <version>`: raise the manifest's version, build, zip, and keep the zip as the tag's GitHub Release asset | `just browser deploy <version>`: upload that zip to the Chrome Web Store and submit it for review | `browser-v<version>` |
 
@@ -811,47 +811,68 @@ another one.
 
 ## The amux binary
 
-The desktop binary is versioned by the `version` of `crates/amux` and
-`crates/node`, which move together: the daemon reports its own crate's
-version, and a release that moved only the CLI would have `amux --version`
-and the fleet disagree. A release is two acts, at two times, each one
-recipe (both implemented by `xtask release` in
-[`crates/xtask/src/release.rs`](../crates/xtask/src/release.rs)):
+The desktop binary's version is decoupled from `Cargo.toml` (both `crates/amux`
+and `crates/node` stay at `0.1.0`, so version numbers never invalidate Buck2's
+build cache or add version-bump commits to `main`). Instead, `node::version()`
+reads a fixed-size volatile version stamp (`crates/release/src/version_stamp.rs`),
+and Windows PE binaries reserve fixed-width `VS_VERSIONINFO` slots
+(`crates/exe-resource`), so built release binaries are restamped in place to
+the chosen `<version>` without recompiling or relinking.
+
+A release is two acts, at two times, each one recipe (both implemented by
+`xtask release` in [`crates/xtask/src/release.rs`](../crates/xtask/src/release.rs)):
 
 ```
-just amux release 0.8.0                   # cut: the version exists and its binaries are built
-just amux deploy 0.8.0 --channel preview  # machines on preview take it
-just amux deploy 0.8.0 --rollout 10       # a tenth of the machines on stable take it
-just amux deploy 0.8.0                    # all of stable
+just amux release 0.10.5 --rehearse       # build, restamp, sign and check all 3 platforms; tag/upload nothing
+just amux release 0.10.5                  # the same, then tag v0.10.5 (recording digests) and create the GitHub Release
+just amux deploy 0.10.5 --channel preview # machines on preview take it
+just amux deploy 0.10.5 --rollout 10      # a tenth of the machines on stable take it
+just amux deploy 0.10.5                   # all of stable
 ```
 
 After cutting a release that changed what a profile holds on disk (a store
 migration, or a field or file in the `account` or `profile` files or an
-agent's spec, journal or facts), run `just upgrade-fixture` at its tag and
-commit what it writes under `crates/node/tests/fixtures/upgrade/`: a profile
-as that build leaves it, which every later build's tests open. A release
-that changed none of those writes what the newest snapshot already holds,
-so it gets none. Every tag is still what `just proto-compat` and
-`just store-check` compare against from then on, with nothing to switch on.
+agent's spec, journal or facts), run `just upgrade-fixture <version>` at its
+tag and commit what it writes under `crates/node/tests/fixtures/upgrade/`: a
+profile as that build leaves it, which every later build's tests open. Every
+`v*` tag is what `just proto-compat` and `just store-check` compare against.
 
 **Cutting** makes the version exist. `just amux release <version>` refuses a
-tree with other changes in it, a version not above the current one, and a
-Mac without the release signing key (a cut nobody could deploy is a tag
-for nothing); then it writes the version into both `Cargo.toml` files,
-updates `Cargo.lock` offline, runs `just release-check`, commits
-`v<version>`, tags `v<version>` and pushes the branch and the tag. The tag
-starts the Release workflow, and the cut is done. It does not wait for the
-workflow.
+tree with uncommitted changes, a version not above the highest `v*` tag, a Mac
+without the Developer ID certificate or credential command, or an unreachable
+Linux build host. Then it builds all three targets through Buck2 + NativeLink
+under the `release` profile (thin LTO, 16 codegen units, line tables on
+workspace crates):
+
+| Target | Built on | Artifacts |
+| --- | --- | --- |
+| `x86_64-unknown-linux-gnu` | Build host (`nix/linux-release.nix`, Zig Clang/LLD targeting glibc 2.31) | `amux-linux-x86_64`, `amux-linux-x86_64.debug` |
+| `x86_64-pc-windows-msvc` | Build host (`nix/windows.nix`, `clang-cl` + `lld-link` + Windows SDK) | `amux-windows-x86_64.exe`, `amux-windows-x86_64.pdb`, `amux-launch-windows-x86_64.exe`, `amux-launch-windows-x86_64.pdb` |
+| `aarch64-apple-darwin` | Release Mac (dependencies cached in NativeLink and shared with `just mac release`, final link local to keep `amux.dSYM`) | `amux-macos-arm64`, `amux-macos-arm64.dSYM.zip` |
+
+The landing queue on the build host (`scripts/land_queue.py`) warms the Linux
+and Windows release targets in NativeLink while idle after each landing, so
+cutting a release downloads cache hits from the build host rather than waiting
+on compiles.
+
+Each binary is restamped in place with `<version>`, verified for bundled SQLite
+linkage (`scripts/sqlite_linkage.py`) and reported version (`--version` on
+macOS, embedded `VS_VERSIONINFO` on Windows), and `amux-macos-arm64` is
+stripped and signed with Developer ID (`sh.amux.cli`, hardened runtime, secure
+timestamp). `just amux release` then writes `checksums.txt`, cuts the annotated
+tag `v<version>` directly on `HEAD` with every binary's SHA-256 digest in the
+tag message, pushes the tag, and uploads all nine files to the GitHub Release.
 
 **Deploying** puts a cut release in front of machines, and is the act that
-chooses who: a channel, and how much of it. `just amux deploy <version>` waits
-for the tag's workflow to have published the binaries if it has not yet,
-then signs and publishes the channel manifest (below,
-[Deploying a release](#deploying-a-release)). It repeats against the same
-release: a wider rollout, or preview promoted to stable, is another deploy
-of the same version. Versions are plain; there is no preview version,
-only a preview deployment, and a bad preview is fixed by cutting the next
-version.
+chooses who: a channel, and how much of it. `just amux deploy <version>`
+downloads each release binary, verifies its SHA-256 against the local tag's
+recorded digests and `checksums.txt`, signs the channel manifest with the
+operator's Ed25519 key, uploads `<channel>.json` to the release, and publishes
+it to amux.sh (below, [Deploying a release](#deploying-a-release)). It repeats
+against the same release: a wider rollout, or preview promoted to stable, is
+another deploy of the same version. Versions are plain; there is no preview
+version, only a preview deployment, and a bad preview is fixed by cutting the
+next version.
 
 So every build carries every experiment it implements, dormant until a
 person switches it on ([the wire](WIRE.md#experiments)). Compiling
@@ -859,57 +880,18 @@ experiments only into preview builds, behind a Cargo feature, was rejected:
 one version would exist as two binaries, and promoting preview to stable
 would ship a build preview never ran.
 
-`just release-check` builds the shipping binary in the release
-configuration — whole-program optimised (fat LTO, one codegen unit) with
-line tables, as Cargo's `release` profile is — and runs
-[`scripts/release-policy-check.sh`](../scripts/release-policy-check.sh) on
-it, which fails if its SQLite linkage breaks policy
-(`scripts/sqlite_linkage.py`). Buck2 builds it
-([`scripts/release-build.py`](../scripts/release-build.py)) from scratch on
-the machine it runs on: every action there (`--local-only`), nothing read
-from or written to a build cache (`--no-remote-cache`), and the machine's
-own toolchains — rustup's pinned Rust, and Xcode's, GCC's or MSVC's C tools
-— not the Nix ones the build host's workers use, whose Linux binaries need
-Nix's C library. So a release binary depends on nothing a cache or a
-build host holds: what is attested is what that runner built from the
-tagged source. The binary goes where Cargo's release build left it,
-`target/<triple>/release/amux` (`.exe` and `.pdb` on Windows), and on macOS
-rustc's own `amux.dSYM` beside it, for the symbol split below.
-
-The workflow can also be run by hand (`gh workflow run release.yml --ref
-<branch>`): that builds, checks and splits the three binaries at the
-branch's head and keeps none of them: it attests nothing, uploads nothing
-and publishes no release. Only a pushed tag releases.
-
-The pushed tag starts the Release workflow
-([`.github/workflows/release.yml`](../.github/workflows/release.yml)). It
-runs `just release-check -- --target <triple>` for three targets, splits
-each binary's symbols from it with
-[`scripts/release-symbols.sh`](../scripts/release-symbols.sh), attests each
-stripped binary (below, [The release key](#the-release-key)), and
-publishes a GitHub Release with the three stripped binaries, their symbols,
-a `checksums.txt` of the binaries' SHA-256 sums, and notes GitHub generates
-from the commits:
-
-| Runner | Target | File |
-| --- | --- | --- |
-| `ubuntu-latest` | `x86_64-unknown-linux-gnu` | `amux-linux-x86_64` |
-| `macos-latest` | `aarch64-apple-darwin` | `amux-macos-arm64` |
-| `windows-latest` | `x86_64-pc-windows-msvc` | `amux-windows-x86_64.exe`, and `amux-launch-windows-x86_64.exe` beside it |
-
 The Windows build also ships `amux-launch.exe`, the login item's windowless
 launcher ([Supervisor](SUPERVISOR.md#the-launcher-windows)), which an
-install puts beside `amux.exe`. It is attested and checksummed like the
-binaries, and a deploy names it in the manifest beside the Windows binary
-(below), refusing a release whose launcher isn't attested or doesn't match
-`checksums.txt`.
+install puts beside `amux.exe`. It is restamped, checksummed and recorded in
+the tag like the main binaries, and a deploy names it in the manifest beside
+the Windows binary.
 
 Each binary's symbols are published beside it: `amux-linux-x86_64.debug`
 (found through the binary's GNU debuglink), `amux-macos-arm64.dSYM.zip`
 (matched by Mach-O UUID) and `amux-windows-x86_64.pdb` (and
-`amux-launch-windows-x86_64.pdb`). They hold function
-names and line tables, enough to symbolicate a crash address from a shipped
-binary; the binaries themselves carry no symbols.
+`amux-launch-windows-x86_64.pdb`). Restamping only overwrites fixed-size data
+slots, so code addresses, GNU debuglink CRCs, Mach-O UUIDs and PDB GUIDs remain
+unchanged.
 
 ## The daemon's release feed
 
@@ -1020,20 +1002,17 @@ artifact's signed size at most 512 MiB, room for the Mac app's zip, which
 the same fetch downloads ([Parameters](PARAMETERS.md)); more is refused
 unread.
 
-The public keys are compiled into the binary from `AMUX_RELEASE_PUBLIC_KEYS`,
-comma-separated keys of 64 hex digits each, set in the environment at build
-time. A manifest is accepted when its signature verifies against any of
-them:
+The public keys are compiled into every shipping release build automatically
+from `RELEASE_PUBLIC_KEYS` in [`build/release.bzl`](../build/release.bzl)
+(or from `AMUX_RELEASE_PUBLIC_KEYS` under Cargo), comma-separated keys of 64
+hex digits each. A manifest is accepted when its signature verifies against
+any of them:
 
 | Build | Keys it trusts |
 | --- | --- |
-| `AMUX_RELEASE_PUBLIC_KEYS` set | Those keys |
+| Shipping release build (`build/release.bzl`) or `AMUX_RELEASE_PUBLIC_KEYS` set | Those keys |
 | Debug build without it | `TEST_RELEASE_KEY`, whose private half lives in the test suites, and only for a feed on the loopback; from amux.sh or any other host, none |
-| Release build without it | None. It restarts its daemon but installs nothing, and `amux update` says so. |
-
-The Release workflow sets it to the release key and its backup, so every
-published binary trusts both; a release build made by hand trusts nothing and
-is replaced the way it was installed.
+| Cargo release build without it | None. It restarts its daemon but installs nothing, and `amux update` says so. |
 
 The supervisor tests sign releases with the test key and serve manifests
 from a local server
@@ -1062,39 +1041,32 @@ answers. A store that unlocks for a while after one prompt does not meet
 that; a key held by the machine's secure hardware that asks for each
 decryption does.
 
-What the key does not vouch for is the build itself. The binaries are
-built by the Release workflow on GitHub's runners, and each build job
-attests its binary as soon as it is built: GitHub signs a provenance
-statement for the binary's digest with that run's identity, naming the
-workflow, the tag and the commit. `just amux deploy` downloads every binary,
-verifies its attestation and signs only the digest it computed itself, so
-someone who can edit the GitHub release, and swaps a binary and its
-checksum before the deploy, gets nothing signed. What is left trusted is
-the runner and what runs in the build job: a compromised runner attests
-its own binary. That is kept deliberately; the alternative is building
-every target on the release Mac. The build job restores no Rust cache, so
-the CI jobs that save caches on `main` cannot reach it that way.
+Because the binaries are built directly on the release Mac and the build host
+and their SHA-256 digests are recorded in the local annotated tag `v<version>`
+before anything is uploaded to GitHub, `just amux deploy` verifies every
+downloaded asset against the local tag's recorded digests before signing the
+channel manifest: someone who can edit the GitHub release and swap a binary
+gets nothing signed.
 
 `just amux release-key generate --file PATH` makes a seed from the system's
 randomness in a new file only its owner can read, and prints the public
 half; it refuses a path that exists. Move the seed into the credential
-command as `amux/release-key` and delete the file. A deploy names the kept
-key's public half when the workflow does not list it.
+command as `amux/release-key` and delete the file.
 
 **The backup key.** A second seed, made the same way. It does not stay on
 the Mac: it is moved somewhere offline and
 the file deleted. Its public half is listed in
-`AMUX_RELEASE_PUBLIC_KEYS` beside the release key's, so every binary trusts
+`RELEASE_PUBLIC_KEYS` beside the release key's, so every binary trusts
 it already. If the release key leaks or the Mac is lost, the backup signs the
 release that drops the old key and adds a new one
 (`just amux deploy VERSION --key-file PATH`), and installed machines take it
 without anyone reinstalling.
 
-Both public halves are committed as `AMUX_RELEASE_PUBLIC_KEYS` in
-[`.github/workflows/release.yml`](../.github/workflows/release.yml). The
-release tool refuses to cut or deploy when the workflow lists fewer than two
-keys, and refuses to sign with a seed whose public half it does not list,
-because the binaries would refuse the result.
+Both public halves are committed in
+[`build/release.bzl`](../build/release.bzl). The release tool refuses to cut
+or deploy when it lists fewer than two keys, and refuses to sign with a seed
+whose public half it does not list, because the binaries would refuse the
+result.
 
 Rotating the key without the backup means every installed binary stops
 trusting new manifests until it has been replaced by hand with one built
@@ -1104,26 +1076,21 @@ public key compiled in, then switch.
 ### Deploying a release
 
 ```
-just amux deploy 0.8.0                    # stable, every machine
-just amux deploy 0.8.0 --channel preview  # the preview channel
-just amux deploy 0.8.0 --rollout 10       # stable, a tenth of the machines; later --rollout 100
+just amux deploy 0.10.5                    # stable, every machine
+just amux deploy 0.10.5 --channel preview  # the preview channel
+just amux deploy 0.10.5 --rollout 10       # stable, a tenth of the machines; later --rollout 100
 ```
 
-`xtask release deploy` reads the trusted keys from the Release workflow as
-the local tag `v<version>` holds it, waits until the tagged GitHub Release
-holds `checksums.txt` (the workflow may still be building after a cut; it
-gives up after 45 minutes), downloads each binary into
-`target/release-deploy/v<version>/`, and refuses one whose attestation does
-not verify (`gh attestation verify`, requiring the Release workflow, the
-tag's ref and the local tag's commit, on a GitHub-hosted runner) or whose
-SHA-256 is not the one `checksums.txt` records. It signs a copy of the
-macOS binary with Developer ID (below), then signs each target's hash and
-size, as it computed them, with the keychain's seed (or the
-backup's, with `--key-file PATH`), verifies the signature against the
-tag's keys, writes the channel's manifest with each entry's URL pointing
-at the release's own asset (a copy stays in `target/release-manifests/`),
-and uploads `<channel>.json` to that same release, replacing one already
-there. So:
+`xtask release deploy` reads the trusted keys from `build/release.bzl` as
+the local tag `v<version>` holds it, reads the expected SHA-256 digests from
+the local annotated tag's message, downloads each binary into
+`target/release-deploy/v<version>/`, and refuses any asset whose SHA-256
+disagrees with the local tag or `checksums.txt`. It signs each target's hash
+and size with the keychain's seed (or the backup's, with `--key-file PATH`),
+verifies the signature against the tag's keys, writes the channel's manifest
+with each entry's URL pointing at the release's own asset (a copy stays in
+`target/release-manifests/`), uploads `<channel>.json` to that same release,
+and runs the publish script to put it on amux.sh. So:
 
 - A staged rollout is the same command with a higher `--rollout`, which
   replaces the manifest on the release.
@@ -1133,33 +1100,24 @@ there. So:
   channel's current manifest is the newest release that carries a manifest
   for that channel.
 
-Because the key is local, deploying is done on the release Mac. Nothing in
-the workflow can sign.
+Because the key is local, deploying is done on the release Mac.
 
 ### Signing the macOS binary
 
-The workflow builds `amux-macos-arm64` with only the linker's ad-hoc
-signature, and no signing secret goes to GitHub. Once that binary's
-attestation verifies, the deploy signs a copy of it with the Developer ID
-Application certificate in the login keychain, under the hardened runtime
-and a secure timestamp, with the stable identifier `sh.amux.cli`, and
-uploads the copy to the release as `amux-macos-arm64-<first 12 hex digits of
-its SHA-256>`. The manifest's macOS entry names that copy; the workflow's
-binary stays on the release as it was attested.
+`just amux release` signs `amux-macos-arm64` on the release Mac with the
+Developer ID Application certificate in the login keychain, under the hardened
+runtime and a secure timestamp, with the stable identifier `sh.amux.cli`,
+before recording its digest in the tag and uploading it to the GitHub Release.
 
 What it buys: one code identity across releases, so the privacy grants
 macOS keys to it (an agent reading Documents, say) survive updates, and
 amux's login item is named for its developer. Updates are trusted through
 the release key either way.
 
-The copy is not notarized. Notarization matters only to a file a browser
+The binary is not notarized. Notarization matters only to a file a browser
 downloaded and marked as such, and neither the install script nor the
 supervisor downloads that way; a binary taken from the release page in a
 browser asks for "Open Anyway" once.
-
-Every deploy signs a fresh copy, since the signature's timestamp makes no
-two alike, and names it by its digest, so a wider rollout or a promotion to
-stable never replaces a file another channel's manifest names.
 
 The release Mac needs, beside the release key, a Developer ID Application
 certificate with its private key in the login keychain. It is chosen by its

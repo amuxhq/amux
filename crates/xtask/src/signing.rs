@@ -19,7 +19,7 @@
 //! copies alike; each copy is uploaded under a name carrying its digest, so
 //! a later deploy never replaces a file an earlier manifest names.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 /// The certificate type that signs software distributed outside the App
@@ -65,21 +65,6 @@ pub fn sign(
     output("codesign", &args)?;
     output("codesign", &["--verify", "--strict", "--verbose=2", &path])?;
     Ok(())
-}
-
-/// A copy of `binary` beside it, signed with Developer ID as amux.
-pub fn signed_copy(binary: &Path) -> Result<PathBuf, Box<dyn std::error::Error>> {
-    let identity = identity()?;
-    let copy = binary.with_extension("signed");
-    std::fs::copy(binary, &copy)?;
-    sign(&copy, &identity, Some(IDENTIFIER))?;
-    Ok(copy)
-}
-
-/// The release asset a signed copy of `asset` is uploaded as: the name with
-/// the start of the copy's digest after it.
-pub fn signed_asset(asset: &str, sha256: &str) -> String {
-    format!("{asset}-{}", &sha256[..12])
 }
 
 fn output(program: &str, args: &[&str]) -> Result<String, Box<dyn std::error::Error>> {
@@ -133,14 +118,6 @@ mod tests {
                 "  1) 1111111111111111111111111111111111111111 \"Developer ID Installer: A Person (ABCDE12345)\"\n"
             ),
             None
-        );
-    }
-
-    #[test]
-    fn a_signed_copy_is_named_for_its_digest() {
-        assert_eq!(
-            signed_asset("amux-macos-arm64", &"0123456789abcdef".repeat(4)),
-            "amux-macos-arm64-0123456789ab"
         );
     }
 }

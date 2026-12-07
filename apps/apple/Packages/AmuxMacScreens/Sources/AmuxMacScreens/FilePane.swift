@@ -178,7 +178,9 @@ final class FileTextView: NSScrollView {
     private let held = NSTextStorage()
     private var shown: (text: String, path: String)?
     private var colouring: Task<Void, Never>?
-    /// The line to open on, until the view has a size to open it in.
+    /// The line to open on, until the view has a size to open it in. A file
+    /// with none named opens on its first: left alone, the text view slides
+    /// past its top margin when a scroll bar that takes room narrows it.
     private var opening: Int?
 
     init() {
@@ -216,7 +218,7 @@ final class FileTextView: NSScrollView {
             tint: Palette.nsAccent.withAlphaComponent(0.14))
         numbered.count(lines.text, named: lines.line, to: lines.lastLine)
         draw(lines, nil)
-        if first { opening = numbered.named?.lowerBound }
+        if first { opening = numbered.named?.lowerBound ?? 1 }
         colouring?.cancel()
         colouring = Task { [weak self] in
             await lines.highlighting.follow(.file(path: lines.path, text: lines.text)) { code in

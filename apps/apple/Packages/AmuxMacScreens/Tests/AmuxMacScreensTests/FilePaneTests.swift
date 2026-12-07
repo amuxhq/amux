@@ -7,8 +7,11 @@ import XCTest
 /// The File tab's lines, laid out without a window.
 @MainActor
 final class FilePaneTests: XCTestCase {
-    private func shown(_ text: String, line: UInt32? = nil, to last: UInt32? = nil) -> FileTextView {
+    private func shown(
+        _ text: String, line: UInt32? = nil, to last: UInt32? = nil, scrollers: NSScroller.Style = .overlay
+    ) -> FileTextView {
         let view = FileTextView()
+        view.scrollerStyle = scrollers
         view.frame = NSRect(x: 0, y: 0, width: 420, height: 300)
         view.show(FileLines(text: text, path: "/a/b.rs", line: line, lastLine: last, highlighting: .plain))
         view.layoutSubtreeIfNeeded()
@@ -25,8 +28,16 @@ final class FilePaneTests: XCTestCase {
         XCTAssertTrue(seen.contains(CGPoint(x: 10, y: rect.midY + view.words.textContainerInset.height)))
     }
 
+    /// Scroll bars that take room narrow the words once the file needs one,
+    /// as on a Mac with a mouse.
     func testAFileWithNoLineNamedOpensAtItsTop() {
-        XCTAssertEqual(shown(text(2000)).contentView.bounds.minY, 0)
+        for scrollers in [NSScroller.Style.overlay, .legacy] {
+            let view = shown(text(2000), scrollers: scrollers)
+            XCTAssertEqual(view.contentView.bounds.minY, 0)
+            view.setFrameSize(NSSize(width: 300, height: 300))
+            view.layoutSubtreeIfNeeded()
+            XCTAssertEqual(view.contentView.bounds.minY, 0, "narrowed")
+        }
     }
 
     func testALinePastTheEndOpensTheFileAtItsTop() {

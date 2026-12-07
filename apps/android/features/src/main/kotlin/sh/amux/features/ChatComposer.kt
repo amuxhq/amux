@@ -851,9 +851,7 @@ private fun StandardComposerCard(
                 field.state.edit { selection = TextRange(length) }
                 focus.requestFocus()
             }
-            val markdown = remember(colors) { 
-                DraftMarkdown(faint = colors.inkFaint, muted = colors.inkMuted, code = colors.syntax.function)
-            }
+            val markdown = remember(colors) { DraftMarkdown(faint = colors.inkFaint, muted = colors.inkMuted) }
             BasicTextField(
                 state = field.state,
                 inputTransformation = field.typing,
@@ -1564,11 +1562,7 @@ private fun ReviewChipView(
  * draft's length are the typed ones. The runs are the shared reading every
  * client styles its draft from.
  */
-private class DraftMarkdown(
-    private val faint: Color,
-    private val muted: Color,
-    private val code: Color,
-) : OutputTransformation {
+private class DraftMarkdown(private val faint: Color, private val muted: Color) : OutputTransformation {
     override fun TextFieldBuffer.transformOutput() {
         val length = this.length
         for (run in draftRuns(asCharSequence().toString())) {
@@ -1580,8 +1574,7 @@ private class DraftMarkdown(
                 SpanStyle(
                     color = when {
                         ink.mark || ink.rail -> faint
-                        ink.code -> code
-                        ink.quote -> muted
+                        ink.code || ink.quote -> muted
                         else -> Color.Unspecified
                     },
                     fontFamily = if (ink.code) AmuxFonts.Mono else null,

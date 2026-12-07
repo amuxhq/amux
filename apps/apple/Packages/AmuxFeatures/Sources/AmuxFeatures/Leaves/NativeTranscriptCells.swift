@@ -95,7 +95,6 @@ final class IOSFeedTheme {
     let hairlineColor: UIColor
     let sunkenColor: UIColor
     let raisedColor: UIColor
-    let codeInkColor: UIColor
 
     let proseTheme: NativeProseTheme
     let mutedProseTheme: NativeProseTheme
@@ -132,6 +131,11 @@ final class IOSFeedTheme {
         self.sectionTitleFont = scaled(.sectionTitle)
         self.monoFont = scaled(.mono)
         self.monoSmallFont = scaled(.monoSmall)
+        // Inline code in the words' own size, unlike a block of it.
+        let body = design.spec(.body)
+        let inlineCodeFont = UIFontMetrics(forTextStyle: Self.uiTextStyle(body.relativeTo)).scaledFont(
+            for: Self.makeFont(family: design.faces.mono, size: body.size, weight: .regular, italic: false),
+            compatibleWith: traits)
 
         func scaledHeading(size: CGFloat, style: UIFont.TextStyle) -> UIFont {
             let base = Self.makeFont(family: design.faces.display, size: size, weight: .semibold, italic: false)
@@ -150,14 +154,13 @@ final class IOSFeedTheme {
         self.hairlineColor = design.hairline.uiColor
         self.sunkenColor = design.sunken.uiColor
         self.raisedColor = design.raised.uiColor
-        self.codeInkColor = design.syntax.function.uiColor
 
         self.proseTheme = NativeProseTheme(
             bodyFont: bodyFont,
             boldFont: bodyBoldFont,
             italicFont: bodyItalicFont,
             boldItalicFont: bodyBoldItalicFont,
-            monoFont: monoFont,
+            monoFont: inlineCodeFont,
             heading1Font: heading1Font,
             heading2Font: heading2Font,
             heading3Font: heading3Font,
@@ -165,7 +168,7 @@ final class IOSFeedTheme {
             headingInk: inkColor,
             secondaryInk: inkMutedColor,
             tertiaryInk: inkFaintColor,
-            codeInk: codeInkColor,
+            codeInk: inkMutedColor,
             linkColor: accentColor,
             lineSpacing: 4,
             blockSpacing: 12,
@@ -178,7 +181,7 @@ final class IOSFeedTheme {
             boldFont: bodyBoldFont,
             italicFont: bodyItalicFont,
             boldItalicFont: bodyBoldItalicFont,
-            monoFont: monoFont,
+            monoFont: inlineCodeFont,
             heading1Font: heading1Font,
             heading2Font: heading2Font,
             heading3Font: heading3Font,
@@ -186,7 +189,7 @@ final class IOSFeedTheme {
             headingInk: inkMutedColor,
             secondaryInk: inkMutedColor,
             tertiaryInk: inkFaintColor,
-            codeInk: codeInkColor,
+            codeInk: inkColor,
             linkColor: accentColor,
             lineSpacing: 4,
             blockSpacing: 12,

@@ -164,8 +164,8 @@ panel, repository tiles, rows, tabs, chips, cards).
   with one trailing chevron that turns as it opens; a turn with nothing
   folded under its line has none. Code blocks are set
   into the window, a shade darker, with their language and Copy on a quiet
-  header; inline code is the monospaced face in the ink a function's name
-  takes in a block, with no ground behind it (a square chip butts against
+  header; inline code is the monospaced face in the secondary ink (the
+  prose's own in a quieter note), with no ground behind it (a square chip butts against
   the letters beside it and breaks where a span wraps; a rounded one needs a
   custom text renderer, which SwiftUI skips on selectable text). The feed fades out under
   the toolbar as it scrolls. Scrolled back, a round arrow over the foot of

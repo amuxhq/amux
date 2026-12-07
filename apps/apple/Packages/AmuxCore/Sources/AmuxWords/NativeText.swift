@@ -20,6 +20,8 @@ public struct NativeProseTheme {
     public var boldFont: NativeFont
     public var italicFont: NativeFont
     public var boldItalicFont: NativeFont
+    /// Inline code beside `bodyFont`; beside words of another size it is
+    /// scaled with them.
     public var monoFont: NativeFont
     public var heading1Font: NativeFont
     public var heading2Font: NativeFont
@@ -28,9 +30,10 @@ public struct NativeProseTheme {
     public var headingInk: NativeColor
     public var secondaryInk: NativeColor
     public var tertiaryInk: NativeColor
-    /// Inline code's ink, the one thing but its face that sets it apart: a
-    /// ground behind it butts against the letters beside it and breaks into
-    /// slabs where a span wraps.
+    /// Inline code's ink, the one thing but its face that sets it apart: the
+    /// secondary ink in prose, and the prose's own where the words around it
+    /// are already secondary. It has no ground: one butts against the letters
+    /// beside it and breaks into slabs where a span wraps.
     public var codeInk: NativeColor
     public var linkColor: NativeColor?
     public var lineSpacing: CGFloat
@@ -224,7 +227,8 @@ public enum NativeText {
             guard !run.text.isEmpty else { continue }
             var attrs = baseAttrs
             if run.code {
-                attrs[.font] = theme.monoFont
+                attrs[.font] = theme.monoFont.withSize(
+                    theme.monoFont.pointSize * font.pointSize / theme.bodyFont.pointSize)
                 attrs[.foregroundColor] = theme.codeInk
             } else if run.strong && run.emphasis {
                 attrs[.font] = resolvedBoldItalic

@@ -64,12 +64,12 @@ is drawn only while its words are on screen, so a block scrolled half off leaves
 Ink goes by importance, in four steps mixed from the terminal's own text and ground: brightest for what the eye
 should land on (names, the key in a legend), normal for what you act on, grey for what you read, faint for what
 you look up (ages, folders, hosts, counts). Colour marks meaning only: the attention ink (the terminal's blue) for
-what needs you, red for failure, a soft violet mixed from the terminal's blue and magenta for code and paths inside
+what needs you, red for failure, a soft blue-violet mixed from the terminal's blue and magenta for code and paths inside
 the agent's text (the terminal's cyan in sixteen colours), green and red for lines added and removed wherever you
 read a diff or its counts, and the terminal's yellow for what is worth noticing, like a usage limit near. Headings
 and links in the agent's text keep the reading inks: a heading bright and bold, a link underlined. Your own messages sit on a plain grey
 surface, a shade of the terminal's ground; a wash of the terminal's blue was tried and dropped because it clashed
-with the violet of code. An agent that acts without asking has a heavy yellow composer box, heavy so that it
+with the blue-violet of code. An agent that acts without asking has a heavy yellow composer box, heavy so that it
 shows in a scheme whose yellow is pale. Anything that looks like a control can be clicked, and every
 key in a key line too.
 
@@ -241,7 +241,7 @@ Enter on a row opens its chat. From top to bottom:
     as you scroll through a long answer; as the next turn's message nears the top the pinned one fades, then that
     message takes the pin. Clicking it scrolls to the message;
   - everything the agent wrote is in one reading ink, across the chat's full width; code and paths wear the
-    code ink, a violet mixed from the terminal's blue and magenta, and code blocks are highlighted in its palette. A single line break in its text stays a line
+    code ink, a blue-violet mixed from the terminal's blue and magenta, and code blocks are highlighted in its palette. A single line break in its text stays a line
     break, as Claude's and Codex's own interfaces draw it; a blank line parts paragraphs. Thinking is never drawn;
   - each run of tool steps between two pieces of its text folds to one faint line of what the steps did
     (`▸ Read 4 files, edited 2 files, ran 3 commands`), a file read or changed twice counted once. Clicking it, or

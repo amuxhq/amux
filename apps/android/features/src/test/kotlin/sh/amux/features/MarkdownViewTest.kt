@@ -27,6 +27,7 @@ import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
 import sh.amux.testsupport.MarkdownFixtures
 import sh.amux.testsupport.plainMarkdown
+import sh.amux.uiview.InlineRun
 import sh.amux.uiview.Markdown
 import sh.amux.words.OpenableLink
 
@@ -176,6 +177,18 @@ class MarkdownViewTest {
         val clickable = links.single().item as androidx.compose.ui.text.LinkAnnotation.Clickable
         clickable.linkInteractionListener?.onClick(clickable)
         assertTrue(opened.any { it.url == "https://amux.sh/docs" })
+    }
+
+    @Test
+    fun inlineCodeStandsApartFromTheWordsAroundItInAnAnswerAndInANote() {
+        val colors = sh.amux.design.AmuxDesign.App.colors(Appearance.Dark)
+        val code = listOf(
+            InlineRun(text = "MAX", strong = false, emphasis = false, strikethrough = false, code = true, link = null),
+        )
+        fun ink(note: Boolean) =
+            buildInlineAnnotatedString(runs = code, colors = colors, workingNote = note).spanStyles.single().item.color
+        assertEquals(colors.inkMuted, ink(note = false))
+        assertEquals(colors.ink, ink(note = true))
     }
 
     @Test

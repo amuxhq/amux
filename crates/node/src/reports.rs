@@ -311,7 +311,7 @@ impl ProfileRuntime {
         }
         let (content_type, body) = multipart(&sections);
         let url = format!("{}/api/reports", service.trim_end_matches('/'));
-        let client = reqwest::Client::builder()
+        let client = tls::https()
             .timeout(UPLOAD_TIMEOUT)
             .build()
             .map_err(|error| NotSent::Unreachable(error.to_string()))?;

@@ -97,9 +97,11 @@ async fn pairing_quic(connecting: quinn::Connecting) -> Result<PairingQuic> {
 /// carries between them.
 pub fn pairing_quic_client_config() -> Result<quinn::ClientConfig> {
     let verifier = Arc::new(NoServerVerification {
-        supported_algs: rustls::crypto::ring::default_provider().signature_verification_algorithms,
+        supported_algs: tls::links().signature_verification_algorithms,
     });
-    let mut tls = ClientConfig::builder_with_protocol_versions(&[&version::TLS13])
+    let mut tls = ClientConfig::builder_with_provider(tls::links())
+        .with_protocol_versions(&[&version::TLS13])
+        .expect("the links provider speaks TLS 1.3")
         .dangerous()
         .with_custom_certificate_verifier(verifier)
         .with_no_client_auth();

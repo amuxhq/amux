@@ -65,10 +65,10 @@ pub struct HttpSender {
 impl HttpSender {
     pub fn new() -> Self {
         Self {
-            client: reqwest::Client::builder()
+            client: tls::https()
                 .timeout(SEND_TIMEOUT)
                 .build()
-                .unwrap_or_default(),
+                .expect("an HTTPS client with these settings builds"),
         }
     }
 }
@@ -85,7 +85,7 @@ impl Default for HttpSender {
 fn push_id(push: &Push) -> String {
     let mut named = push.agent_id.clone();
     named.extend_from_slice(&push.revision.to_be_bytes());
-    let digest = ring::digest::digest(&ring::digest::SHA256, &named);
+    let digest = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, &named);
     digest.as_ref()[..16]
         .iter()
         .map(|byte| format!("{byte:02x}"))

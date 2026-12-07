@@ -14,7 +14,9 @@ use crate::transport::{Result, TransportError};
 pub async fn tls_connect_stream(host: &str, port: u16) -> Result<ClientTlsStream<TcpStream>> {
     let root_store = cloud_root_store()?;
 
-    let config = rustls::ClientConfig::builder()
+    let config = rustls::ClientConfig::builder_with_provider(tls::links())
+        .with_protocol_versions(&[&version::TLS13])
+        .expect("the links provider speaks TLS 1.3")
         .with_root_certificates(root_store)
         .with_no_client_auth();
 
@@ -92,7 +94,9 @@ pub fn relay_quic_client_config_keeping(
         &ServerName<'static>,
     )>,
 ) -> Result<quinn::ClientConfig> {
-    let mut tls = rustls::ClientConfig::builder_with_protocol_versions(&[&version::TLS13])
+    let mut tls = rustls::ClientConfig::builder_with_provider(tls::links())
+        .with_protocol_versions(&[&version::TLS13])
+        .expect("the links provider speaks TLS 1.3")
         .with_root_certificates(roots)
         .with_no_client_auth();
     tls.alpn_protocols = vec![crate::identity::QUIC_ALPN.to_vec()];

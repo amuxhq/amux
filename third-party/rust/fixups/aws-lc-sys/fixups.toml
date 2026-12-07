@@ -1,0 +1,13 @@
+# AWS-LC, compiled by the crate's own build script as under Cargo, which picks
+# each target's C and assembly. It builds with the `cc` crate, never CMake,
+# which the workers don't have. Optimised in every profile: unoptimised, its C
+# is slow enough to show in every handshake a test makes.
+[buildscript.run.env]
+AWS_LC_SYS_CMAKE_BUILDER = "0"
+OPT_LEVEL = "3"
+
+# Buck2's clang carries the linker's path, which clang warns about when it only
+# compiles, and the build script tries out compiler features with -Werror:
+# without this every one of them looks missing.
+['cfg(not(target_env = "msvc"))'.buildscript.run.env]
+CFLAGS = "-Wno-unused-command-line-argument"

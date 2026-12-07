@@ -29,8 +29,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime};
 
-use ring::aead::{Aad, CHACHA20_POLY1305, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
-use ring::rand::{SecureRandom as _, SystemRandom};
+use aws_lc_rs::aead::{Aad, CHACHA20_POLY1305, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
+use aws_lc_rs::rand::{SecureRandom as _, SystemRandom};
 use rustls::pki_types::{ServerName, TrustAnchor};
 
 use super::client_tickets::ClientTickets;
@@ -289,7 +289,7 @@ impl SessionTickets {
     /// from, the same across restarts.
     pub fn token_key(&self) -> Arc<dyn quinn::crypto::HandshakeTokenKey> {
         let secret = lock(&self.state).keys.token_secret;
-        Arc::new(ring::hkdf::Salt::new(ring::hkdf::HKDF_SHA256, &[]).extract(&secret))
+        Arc::new(aws_lc_rs::hkdf::Salt::new(aws_lc_rs::hkdf::HKDF_SHA256, &[]).extract(&secret))
     }
 
     /// How many tickets have been presented and honoured.

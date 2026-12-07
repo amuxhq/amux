@@ -144,7 +144,9 @@ impl HandshakeAdmission {
         self.retries_sent.load(Ordering::Relaxed)
     }
 
-    /// How many handshakes the per-source rate limit dropped.
+    /// How many packets the per-source rate limit refused. One dial can be
+    /// two: the key exchange's post-quantum half makes its first flight two
+    /// packets, each refused on its own.
     pub fn limited(&self) -> u64 {
         self.limited.load(Ordering::Relaxed)
     }

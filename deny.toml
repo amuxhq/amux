@@ -58,6 +58,8 @@ allow-wildcard-paths = true
 deny = [
     { crate = "chrono", reason = "unmaintained (RUSTSEC-2026-0543); use jiff" },
     { crate = "sha2:<0.11", reason = "align on sha2 0.11 with hpke" },
+    # quinn-proto names it for WebAssembly, which nothing here is built for.
+    { crate = "ring", wrappers = ["quinn-proto"], reason = "no post-quantum algorithms; use aws-lc-rs (docs/ARCHITECTURE.md, \"Cryptography\")" },
     { crate = "curve25519-dalek:<5", reason = "align on curve25519-dalek 5 with hpke and x25519-dalek" },
 ]
 

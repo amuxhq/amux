@@ -80,12 +80,13 @@ jobs:
             git push origin "$branch"
             pushed=true
           fi
+          # Before the pull request, so that failing to open one leaves the
+          # branch tested. One pushed by an earlier run was tested then.
+          if [ "$pushed" = true ]; then
+            gh workflow run ci.yml --ref "$branch"
+          fi
           if [ -z "$(gh pr list --head "$branch" --state open --json number --jq '.[].number')" ]; then
             gh pr create --base main --head "$branch" \
               --title "Move rustls to the amux patch on $VERSION" \
               --body "The fork carries the amux patch onto rustls $VERSION (branch amux/$VERSION, commit $REV); this moves Cargo.toml's pin, the lockfile and the third-party BUCK file to it. CI was started on the branch by the bump job."
-          fi
-          # A branch pushed by an earlier run was tested then.
-          if [ "$pushed" = true ]; then
-            gh workflow run ci.yml --ref "$branch"
           fi

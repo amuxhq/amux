@@ -926,6 +926,28 @@ The phone bridge (`app-embedded`, `app-bridge`) links `node` on purpose: it
 hosts the runtime in process. `just mobile-check` checks
 that provider-free graph for iOS, and `just android check` for Android.
 
+### Cryptography
+
+`aws-lc-rs` is the one cryptography library, on every platform: rustls, quinn,
+rcgen and amux's own code all use it, and `deny.toml` refuses `ring`, which has
+no post-quantum algorithms. The `tls` crate says what connections use:
+
+- A link (`tls::links`), between two hosts or from a host to the relay, has
+  amux at both ends, so it offers one key exchange and takes no other:
+  X25519 with ML-KEM-768. A recorded link stays unreadable unless both are
+  broken.
+- HTTPS to the account service and everywhere else (`tls::https`) prefers the
+  same exchange and takes a classical one from a server without it. Every
+  HTTPS client is built from it: reqwest is compiled with no provider of its
+  own, so a client built any other way panics.
+
+The hybrid key share makes a QUIC client's first flight two packets. A listener
+counts attempts by connection id, not by packet, so a dial still spends one.
+
+Under Buck2, `aws-lc-sys` is compiled by its own build script
+(`third-party/rust/fixups/aws-lc-sys`), which picks each target's C and
+assembly and needs neither CMake nor, for Windows, an assembler.
+
 ### The rustls patch
 
 rustls 0.23 cannot save a client's TLS 1.3 session ticket, so a process

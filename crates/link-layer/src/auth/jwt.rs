@@ -9,10 +9,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use agent_dir::Clock;
+use aws_lc_rs::signature::{RSA_PKCS1_2048_8192_SHA256, RsaPublicKeyComponents};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use reqwest::Client;
-use ring::signature::{RSA_PKCS1_2048_8192_SHA256, RsaPublicKeyComponents};
 use serde::Deserialize;
 use thiserror::Error;
 use tokio::sync::RwLock;
@@ -142,10 +142,10 @@ impl JwtValidator {
         Self {
             jwks_url: format!("{issuer}/.well-known/openid-configuration/jwks"),
             issuer,
-            http_client: Client::builder()
+            http_client: tls::https()
                 .timeout(JWKS_FETCH_TIMEOUT)
                 .build()
-                .unwrap_or_default(),
+                .expect("an HTTPS client with these settings builds"),
             keys: Arc::new(RwLock::new(HashMap::new())),
             last_fetch: Arc::new(RwLock::new(None)),
             fetching: tokio::sync::Mutex::new(()),
@@ -295,9 +295,9 @@ fn decode_part<T: serde::de::DeserializeOwned>(part: &str) -> Result<T, JwtError
 
 #[cfg(test)]
 mod tests {
+    use aws_lc_rs::rand::SystemRandom;
+    use aws_lc_rs::signature::{KeyPair as _, RSA_PKCS1_SHA256, RsaKeyPair};
     use base64::engine::general_purpose::STANDARD;
-    use ring::rand::SystemRandom;
-    use ring::signature::{KeyPair as _, RSA_PKCS1_SHA256, RsaKeyPair};
 
     use super::*;
 
@@ -336,7 +336,7 @@ mod tests {
             URL_SAFE_NO_PAD.encode(claims.to_string())
         );
         let key = signing_key();
-        let mut signature = vec![0; key.public().modulus_len()];
+        let mut signature = vec![0; key.public_modulus_len()];
         key.sign(
             &RSA_PKCS1_SHA256,
             &SystemRandom::new(),

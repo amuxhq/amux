@@ -52,6 +52,7 @@ members = [
     "crates/simnet",
     "crates/test-chats",
     "crates/testnet",
+    "crates/tls",
     "crates/tui",
     "crates/ui-runtime",
     "crates/ui-code",
@@ -119,6 +120,7 @@ tui = { path = "crates/tui" }
 provider-fakes = { path = "crates/provider-fakes" }
 provider-script = { path = "crates/provider-script" }
 test-chats = { path = "crates/test-chats" }
+tls = { path = "crates/tls" }
 acp-protocol = { path = "crates/acp-protocol" }
 claude-protocol = { path = "crates/claude-protocol" }
 codex-protocol = { path = "crates/codex-protocol" }
@@ -195,20 +197,21 @@ thiserror = "2"
 # browser extension's WebAssembly has none of.
 uuid = { version = "1", features = ["serde"] }
 futures-util = "0.3"
-quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
+quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-aws-lc-rs"] }
 gethostname = "1"
 async-trait = "0.1"
-# default-features off to avoid enabling both ring and aws-lc-rs (reqwest
-# already activates ring; having both makes rustls panic at runtime).
+# aws-lc-rs is the one cryptography library: ring has no post-quantum
+# algorithms, and with both in the graph rustls panics at runtime choosing
+# between them. reqwest takes no provider of its own (crates/tls gives it one).
 tokio-rustls = { version = "0.26", default-features = false }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }
 webpki-roots = "1"
 hpke = { version = "0.15", default-features = false, features = ["alloc", "chacha", "getrandom", "hkdfsha2", "x25519"] }
-ring = "0.17"
+aws-lc-rs = { version = "1.19", default-features = false, features = ["aws-lc-sys", "alloc", "prebuilt-nasm", "ring-io", "ring-sig-verify"] }
 base64 = "0.22"
 curve25519-dalek = "5"
-rcgen = { version = "0.14.8", default-features = false, features = ["crypto", "pem", "ring"] }
-reqwest = { version = "0.12", features = ["json", "rustls-tls"], default-features = false }
+rcgen = { version = "0.14.11", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }
+reqwest = { version = "0.12", features = ["json", "rustls-tls-webpki-roots-no-provider"], default-features = false }
 semver = { version = "1", features = ["serde"] }
 sha2 = "0.11"
 fontdue = "0.9"
@@ -371,4 +374,4 @@ debug = false
 # ("The rustls patch") says what the patch holds, the jobs that keep it on
 # rustls's newest 0.23 release, and how to drop it.
 [patch.crates-io]
-rustls = { git = "https://github.com/amuxhq/rustls", rev = "ad62be4607107d24c73c9c746dcc9edf57daaaea" }
+rustls = { git = "https://github.com/amuxhq/rustls", rev = "31da69ab446dc81b2c60b2d2b483713fd8457a43" }

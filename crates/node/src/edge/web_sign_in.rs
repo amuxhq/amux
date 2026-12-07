@@ -29,7 +29,7 @@ impl Edge {
         let (Some(service), Some(token)) = (self.account_service(), self.session_token()) else {
             return Err(Status::failed_precondition("the profile is not signed in"));
         };
-        let answer = reqwest::Client::builder()
+        let answer = tls::https()
             .timeout(LINK_TIMEOUT)
             .redirect(reqwest::redirect::Policy::none())
             .build()

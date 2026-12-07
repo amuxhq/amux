@@ -355,7 +355,7 @@ impl CloudLinkServer {
         self.inner.admission.retries_sent()
     }
 
-    /// How many handshakes the relay's per-source limit dropped.
+    /// How many packets the relay's per-source limit refused.
     #[doc(hidden)]
     pub fn handshakes_limited(&self) -> u64 {
         self.inner.admission.limited()
@@ -978,7 +978,7 @@ mod tests {
                 if close.error_code == quinn::TransportErrorCode::CONNECTION_REFUSED),
             "{refused:?}"
         );
-        assert_eq!(relay.server.handshakes_limited(), 1);
+        assert!(relay.server.handshakes_limited() >= 1);
         relay.serving.close();
     }
 

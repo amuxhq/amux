@@ -1,11 +1,11 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use aws_lc_rs::rand::{SecureRandom as _, SystemRandom};
+use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair as _};
 use rcgen::{
     CertificateParams, DistinguishedName, DnType, ExtendedKeyUsagePurpose, KeyPair, KeyUsagePurpose,
 };
-use ring::rand::{SecureRandom as _, SystemRandom};
-use ring::signature::{Ed25519KeyPair, KeyPair as _};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::{WebPkiSupportedAlgorithms, verify_tls12_signature, verify_tls13_signature};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName, UnixTime};
@@ -156,7 +156,9 @@ impl DeviceIdentity {
     ) -> Result<ServerConfig, IdentityError> {
         let verifier = std::sync::Arc::new(PinnedClientCertVerifier::new(trust_store));
         let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(self.private_key_pkcs8.clone()));
-        let mut config = ServerConfig::builder_with_protocol_versions(&[&rustls::version::TLS13])
+        let mut config = ServerConfig::builder_with_provider(tls::links())
+            .with_protocol_versions(&[&rustls::version::TLS13])
+            .expect("the links provider speaks TLS 1.3")
             .with_client_cert_verifier(verifier)
             .with_single_cert(vec![CertificateDer::from(self.certificate_der()?)], key)
             .map_err(|error| IdentityError::TlsConfig(error.to_string()))?;
@@ -178,7 +180,9 @@ impl DeviceIdentity {
     ) -> Result<ClientConfig, IdentityError> {
         let verifier = std::sync::Arc::new(verifier);
         let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(self.private_key_pkcs8.clone()));
-        let mut config = ClientConfig::builder_with_protocol_versions(&[&rustls::version::TLS13])
+        let mut config = ClientConfig::builder_with_provider(tls::links())
+            .with_protocol_versions(&[&rustls::version::TLS13])
+            .expect("the links provider speaks TLS 1.3")
             .dangerous()
             .with_custom_certificate_verifier(verifier)
             .with_client_auth_cert(vec![CertificateDer::from(self.certificate_der()?)], key)
@@ -348,8 +352,7 @@ impl PinnedClientCertVerifier {
     fn new(trust_store: SharedTrustStore) -> Self {
         Self {
             trust_store,
-            supported_algs: rustls::crypto::ring::default_provider()
-                .signature_verification_algorithms,
+            supported_algs: tls::links().signature_verification_algorithms,
         }
     }
 }
@@ -438,8 +441,7 @@ impl PinnedServerCertVerifier {
         Self {
             expected_host_id,
             trust_store,
-            supported_algs: rustls::crypto::ring::default_provider()
-                .signature_verification_algorithms,
+            supported_algs: tls::links().signature_verification_algorithms,
         }
     }
 }

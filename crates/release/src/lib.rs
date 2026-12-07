@@ -28,7 +28,7 @@ pub const TEST_SEED: [u8; 32] = [
 ];
 use std::fmt::Write as _;
 
-use ring::signature::{ED25519, Ed25519KeyPair, UnparsedPublicKey};
+use aws_lc_rs::signature::{ED25519, Ed25519KeyPair, UnparsedPublicKey};
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -184,9 +184,9 @@ pub fn sign(seed: &[u8; 32], manifest: &Manifest) -> String {
 
 /// A fresh seed from the system's randomness, for a new release key.
 pub fn new_seed() -> [u8; 32] {
-    use ring::rand::SecureRandom as _;
+    use aws_lc_rs::rand::SecureRandom as _;
     let mut seed = [0u8; 32];
-    ring::rand::SystemRandom::new()
+    aws_lc_rs::rand::SystemRandom::new()
         .fill(&mut seed)
         .expect("the system's randomness is available");
     seed
@@ -195,7 +195,7 @@ pub fn new_seed() -> [u8; 32] {
 /// The public half of the key whose seed this is; what a build compiles in
 /// among `AMUX_RELEASE_PUBLIC_KEYS` to trust releases signed with the seed.
 pub fn public_key(seed: &[u8; 32]) -> [u8; 32] {
-    use ring::signature::KeyPair as _;
+    use aws_lc_rs::signature::KeyPair as _;
     let pair = Ed25519KeyPair::from_seed_unchecked(seed).expect("an Ed25519 seed is any 32 bytes");
     let mut key = [0u8; 32];
     key.copy_from_slice(pair.public_key().as_ref());

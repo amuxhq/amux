@@ -57,7 +57,9 @@ pub async fn fetch_routing_connection_details(
     cloud_url: &str,
     session_token: &str,
 ) -> std::result::Result<CloudRoutingConnectionDetails, CloudError> {
-    let response = reqwest::Client::new()
+    let response = tls::https()
+        .build()
+        .map_err(|error| CloudError::Connection(error.to_string()))?
         .get(format!("{}/api/connect", cloud_url.trim_end_matches('/')))
         .bearer_auth(session_token)
         .send()

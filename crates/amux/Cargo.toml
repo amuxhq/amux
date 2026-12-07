@@ -55,6 +55,7 @@ portable-pty = { workspace = true }
 exe-resource = { workspace = true }
 
 [dev-dependencies]
+aws-lc-rs = { workspace = true }
 exe-resource = { workspace = true }
 source-tree = { workspace = true }
 node = { workspace = true, features = ["testing"] }
@@ -66,7 +67,6 @@ http-body-util = { workspace = true }
 hyper = { workspace = true }
 hyper-util = { workspace = true }
 rcgen = { workspace = true }
-ring = { workspace = true }
 tower = { workspace = true }
 agent = { workspace = true }
 journal = { workspace = true }

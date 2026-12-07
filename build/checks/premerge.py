@@ -58,36 +58,40 @@ SCRIPTS = [
     "lint",
 ]
 
-# Every Windows binary, built on a Linux worker with nothing fetched back:
-# CI runs Windows' tests only when a change reaches what only Windows tests
-# (build/ci-jobs.toml), so a change that stops Windows compiling is caught
-# here instead, for every change. A build of the configured graph, which
-# `buck2 test` over the Linux targets doesn't build; with no Linux worker in
+# Every Windows library, binary and test binary, type-checked (`[check]` rmeta
+# only, no codegen or linking) on a Linux worker: CI runs Windows' tests only
+# when a change reaches what only Windows tests (build/ci-jobs.toml), so a
+# change that stops Windows compiling is caught here instead, for every change.
+# Uses Buck2's default `deferred` materialization mode so it runs concurrently
+# with `just test` and `just lint` without a daemon state-sync stall; CI's
+# Windows job runs full linking (`just check-windows`). With no Linux worker in
 # reach it is skipped and says so, as the linux-only tests are.
-WINDOWS = "check-windows"
+WINDOWS = "check-windows-types"
 WINDOWS_SHIPPING = "shipping-build-windows"
 
 # On Windows, clippy for Linux too, on a Linux worker: `lint` there lints
 # Windows' build, which leaves out every `cfg(unix)` item, so a warning only
 # Linux's build has would pass here and fail the land. A Mac or a Linux
 # machine lints as it always has, since Linux's or its own build there holds
-# the Unix code. Skipped with no Linux worker in reach, as check-windows is.
+# the Unix code. Skipped with no Linux worker in reach, as check-windows-types is.
 LINUX_LINT = ("lint-linux", ["lint", "--target-platforms", "root//build/platforms:linux-testing-dev"])
 
 # Every Swift module of the iPhone app and the Mac app, their packages and
 # their test bundles, compiled but not linked or run (`just apple-build`):
 # CI builds the apps only for a change it judges theirs (build/ci-jobs.toml),
 # and a change to the Rust or the protocol beneath them can break their
-# Swift without touching a file of theirs. A build of the Apple graphs,
-# through the Mac's own cache, so what nothing changed under is cache hits.
-# Those graphs configure only on a Mac, so anywhere else it is skipped and
-# says so.
+# Swift without touching a file of theirs. Runs immediately after the main
+# test/lint wave so its `-c amux.uniffi_swift_host=true` and `--materializations
+# none` flags never serialize Buck2's daemon against `just test`, and so
+# `macos-testing-dev` is already warm for `uniffi-swift`. Off a Mac those
+# graphs don't configure, so it is skipped and says so.
 APPLE = "apple-build"
 
 
 def main(patterns: list[str]) -> int:
     # Each check by name, with the recipe and arguments that run it.
     scripts = [(name, [name]) for name in SCRIPTS]
+    post_scripts: list[tuple[str, list[str]]] = []
     # Where actions go (whether the build host is in reach, on a Mac) is
     # decided once, here, and every recipe below is told it rather than
     # asking again: one that found the host gone mid-run would switch the
@@ -121,7 +125,7 @@ def main(patterns: list[str]) -> int:
         else:
             print(f"premerge: {LINUX_LINT[0]} skipped: no Linux worker is in reach to lint Linux's build on", flush=True)
     if sys.platform == "darwin":
-        scripts.append((APPLE, [APPLE]))
+        post_scripts.append((APPLE, [APPLE]))
     else:
         print(f"premerge: {APPLE} skipped: the Apple apps' Swift compiles only on a Mac", flush=True)
     started = time.monotonic()
@@ -149,7 +153,7 @@ def main(patterns: list[str]) -> int:
     failed: list[tuple[str, list[str], Path | None, int, float, bool]] = []
     outcomes: list[dict[str, object]] = []
     graph_scripts = [(name, [name]) for name in GRAPH_CHECKS]
-    recipes_by_name = {name: recipe for name, recipe in [*graph_scripts, *scripts]}
+    recipes_by_name = {name: recipe for name, recipe in [*graph_scripts, *scripts, *post_scripts]}
 
     def _poll_finished() -> None:
         for name, (child, log, since) in list(running.items()):
@@ -233,6 +237,17 @@ def main(patterns: list[str]) -> int:
         })
     else:
         failed.append((" ".join(["just", *tests_cmd]), tests_cmd, tests_log, tests_rc, tests_took, False))
+
+    for name, recipe in post_scripts:
+        log = logs / f"{name}.log"
+        with log.open("wb") as out:
+            child = subprocess.Popen([JUST, *recipe], cwd=ROOT, env=env, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+        running[name] = (child, log, time.monotonic())
+    while running:
+        _poll_finished()
+        if running:
+            time.sleep(0.05)
+
     # Where the tests' time went (build/checks/timing.py), so a landing's
     # log says it for the build host too.
     ours = [log for log in (ROOT / "buck-out/v2/log").glob("*_test_*_events.pb.zst") if log.stat().st_mtime >= wall_start]

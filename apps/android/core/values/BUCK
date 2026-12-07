@@ -1,9 +1,8 @@
 load("//build:android.bzl", "amux_jvm_library", "amux_uniffi_kotlin_bindings")
 
 # UniFFI Kotlin bindings generated directly from the compiled Rust bridge
-# (`//crates/app-bridge:app-bridge[shared]` as a host exec dependency so
-# the shipping bundle's target graph stays free of host build artifacts),
-# plus `Values.kt`.
+# (`//crates/app-bridge:app-bridge[shared]` in `linux-testing-dev` so it
+# shares compiled crates with the workspace tests and `host-jni`), plus `Values.kt`.
 amux_uniffi_kotlin_bindings(
     name = "uniffi-kotlin",
     config = "//build:uniffi.toml",

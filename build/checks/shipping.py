@@ -79,7 +79,7 @@ class Product:
     it: its root target, its configuration, and what it is held to beyond
     carrying no test crate."""
 
-    def __init__(self, root, platform, phone=False, allowed=frozenset(), without=()):
+    def __init__(self, root, platform, phone=False, allowed=frozenset(), without=(), exclude_deps=()):
         self.root = root
         self.platform = platform
         # A phone's bridge: nothing of OFF_THE_PHONE.
@@ -89,6 +89,9 @@ class Product:
         # Targets, by the start of their labels, that must not be in the
         # graph at all.
         self.without = without
+        # Build-time codegen targets whose own target_deps (such as the host
+        # `.so` inspected by UniFFI bindgen) never link into the shipped output.
+        self.exclude_deps = exclude_deps
 
 
 PRODUCTS = {
@@ -103,22 +106,28 @@ PRODUCTS = {
     ),
     # The Kotlin the Play bundle is made of: the release library and the
     # release bridge, never the door, the storybook or the scripted doubles.
+    # `uniffi-kotlin` runs on Linux at build time to emit `.kt` files; its host
+    # `.so` never enters the bundle.
     "the Android bundle": Product(
         "//apps/android/app:bundle",
         "linux-shipping-dev",
         without=("apps/android/test-support", "apps/android/app:debug", "apps/android/app:jni-debug"),
+        exclude_deps=("//apps/android/core/values:uniffi-kotlin",),
     ),
 }
 
 
-def graph(root: str, platform: str) -> dict:
+def graph(product: Product) -> dict:
+    expr = f"deps({product.root}, 100000, target_deps())"
+    for excluded in product.exclude_deps:
+        expr = f"({expr} - deps({excluded}, 100000, target_deps()))"
     out = subprocess.run(
         [
             *BUCK2,
             "cquery",
-            f"deps({root}, 100000, target_deps())",
+            expr,
             "--target-platforms",
-            f"root//build/platforms:{platform}",
+            f"root//build/platforms:{product.platform}",
             "--output-attribute",
             "^features$",
             "--json",
@@ -134,7 +143,7 @@ def graph(root: str, platform: str) -> dict:
 def main() -> int:
     failures = []
     for name, product in PRODUCTS.items():
-        for label, attributes in graph(product.root, product.platform).items():
+        for label, attributes in graph(product).items():
             target = label.split(" ")[0].split("//", 1)[-1]
             package, _, rule = target.partition(":")
             if any(target.startswith(prefix) for prefix in product.without):

@@ -26,13 +26,11 @@ amux_rust_test(
     deps = DEPS + TEST_DEPS,
     resources = ["//crates/interpret:fixtures"],
     binaries = True,
-    # Eight cases at a time (Windows keeps its two). This is the workspace's
-    # longest test target, some 180 link stories that each spend most of
-    # their time waiting on the net, and it builds last, above node and
-    # the harness: at four it ran alone for minutes at the end of every run
-    # after a change to a crate below it.
+    # Sharded across four parallel Buck2 actions (one shared binary) so the
+    # ~160 link stories finish in ~35-40 s instead of one ~130 s tail.
+    shards = 4,
     timeouts = {"threads": select({
-        "DEFAULT": 8,
+        "DEFAULT": 4,
         "prelude//os:windows": 2,
     })},
 )

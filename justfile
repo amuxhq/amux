@@ -98,26 +98,34 @@ host_platform := if os() == "windows" { windows_platform } else { os() }
 check-windows:
     {{bounded}} 3600 {{buck2}} build //crates/... --target-platforms root//build/platforms:{{windows_platform}}-testing-dev --materializations none
 
+# Type-check every workspace library, binary and test for Windows (`[check]`
+# rmeta only, no codegen or linking), on a Linux worker. Runs in `just premerge`
+# concurrently with `just test` and `just lint` without a `--materializations
+# none` daemon barrier; full Windows linking runs in CI's Windows job
+# (`just check-windows`).
+check-windows-types *ARGS:
+    {{bounded}} 1800 scripts/py build/checks/check_windows.py "$@"
+
 # Compile every Swift module of the iPhone app and the Mac app, their
 # packages' and their test bundles', in the configurations CI's two Apple
 # jobs build: nothing is linked or run, so no simulator boots, and nothing
 # comes back but the result. A change to the Rust, the bridge's header, its
 # generated Swift or the protocol that breaks the Swift fails here, on a
-# Mac, before it lands. The Swift reads only the bridge's generated header
-# and values, never its compiled library, so a deep Rust change costs a
-# small rebuild of the tools that write them, not the bridge. Linking,
-# bundling, assets, strings and Info.plist are left to CI's Apple jobs:
-# they break from changes under apps/apple, which those jobs already run
-# for. Off a Mac the Apple targets don't configure. `just premerge` runs it
-# on a Mac. Each build runs once more if the Mac's NativeLink only gave up
-# on a blob, as it does under a machine loaded past its cores
-# (scripts/rerun-on-cache-timeout.sh).
+# Mac, before it lands. `amux.uniffi_swift_host=true` generates the
+# platform-independent UniFFI Swift bindings from `macos-testing-dev` (already
+# compiled by `just test`) so iOS simulator Swift compilation doesn't rebuild
+# the entire Rust graph a second time for `ios-sim`. Linking, bundling,
+# assets, strings and Info.plist are left to CI's Apple jobs: they break from
+# changes under apps/apple, which those jobs already run for. Off a Mac the
+# Apple targets don't configure. `just premerge` runs it on a Mac. Each build
+# runs once more if the Mac's NativeLink only gave up on a blob, as it does
+# under a machine loaded past its cores (scripts/rerun-on-cache-timeout.sh).
 apple-build:
     #!/bin/sh
     set -u
     query() { {{buck2}} uquery "kind(_swift_library, attrregexfilter(default_target_platform, $1, //apps/apple/...))"; }
     iphone=$(query ios-sim) && mac=$(query macos) || exit 1
-    build() { scripts/rerun-on-cache-timeout.sh "{{bounded}} 3600 {{buck2}} build --materializations none --target-platforms root//build/platforms:$1 $2"; }
+    build() { scripts/rerun-on-cache-timeout.sh "{{bounded}} 3600 {{buck2}} build --materializations none -c amux.uniffi_swift_host=true --target-platforms root//build/platforms:$1 $2"; }
     build ios-sim-shipping-dev "$(echo $iphone)" & first=$!
     build macos-testing-dev "$(echo $mac)" & second=$!
     status=0
@@ -132,7 +140,7 @@ apple-build:
 # nightly's), the simulated stories, the linux-only tests and the live lanes.
 # Run the workspace's tests for Windows on a Windows worker.
 test-windows *ARGS:
-    if [ "${1-}" = -- ]; then shift; fi; [ $# -gt 0 ] || set -- //crates/...; {{bounded}} 3600 {{buck2}} test "$@" --target-platforms root//build/platforms:{{windows_platform}}-testing-dev --exclude live --exclude nightly --exclude linux-only --exclude journey --skip-incompatible-targets -- --timeout 3600
+    if [ "${1-}" = -- ]; then shift; fi; [ $# -gt 0 ] || set -- //crates/...; prev=""; unsharded="--exclude unsharded"; for a in "$@"; do case "$prev" in --target-platforms|--exclude|--include|-c|--config|--config-file|--flagfile|--isolation-dir) prev=""; continue ;; esac; prev="$a"; case "$a" in -*) ;; *:?*) unsharded="" ;; esac; done; {{bounded}} 3600 {{buck2}} test "$@" --target-platforms root//build/platforms:{{windows_platform}}-testing-dev --exclude live --exclude nightly --exclude linux-only --exclude journey $unsharded --skip-incompatible-targets -- --timeout 3600
 
 # Every test runs in a process of its own (build/test-runner.py), and a
 # passing result is cached in NativeLink, so only tests whose inputs changed
@@ -148,7 +156,7 @@ test-windows *ARGS:
 # is skipped even when named (the terminal journeys on Windows).
 # Run the workspace's and the Android app's tests through Buck2.
 test *ARGS:
-    if [ "${1-}" = -- ]; then shift; fi; [ $# -gt 0 ] || set -- //crates/... //apps/android/...; scripts/py build/checks/inputs.py "$@"; status=0; {{bounded}} 3600 {{buck2}} test "$@" --exclude live --exclude nightly --exclude release --skip-incompatible-targets -- --timeout 3600 || status=$?; scripts/py scripts/buck-config.py skipped "$@"; exit $status
+    if [ "${1-}" = -- ]; then shift; fi; [ $# -gt 0 ] || set -- //crates/... //apps/android/...; prev=""; unsharded="--exclude unsharded"; for a in "$@"; do case "$prev" in --target-platforms|--exclude|--include|-c|--config|--config-file|--flagfile|--isolation-dir) prev=""; continue ;; esac; prev="$a"; case "$a" in -*) ;; *:?*) unsharded="" ;; esac; done; scripts/py build/checks/inputs.py "$@"; status=0; {{bounded}} 3600 {{buck2}} test "$@" --exclude live --exclude nightly --exclude release $unsharded --skip-incompatible-targets -- --timeout 3600 || status=$?; scripts/py scripts/buck-config.py skipped "$@"; exit $status
 
 # The repository's checks (the root BUCK file, and the apps' script tests and
 # lints beside their scripts) and the JavaScript's (js/BUCK) as Buck2 tests,
@@ -240,13 +248,13 @@ shipping-check:
 # `#[cfg(not(feature = "testing"))]` compile errors are caught in premerge
 # without compiling the full workspace twice.
 shipping-build:
-    {{bounded}} 1200 {{buck2}} build --materializations none --target-platforms root//build/platforms:{{host_platform}}-shipping-dev '//crates/amux:amux[check]' '//crates/launch:amux-launch[check]'
+    {{bounded}} 1200 {{buck2}} build --target-platforms root//build/platforms:{{host_platform}}-shipping-dev '//crates/amux:amux[check]' '//crates/launch:amux-launch[check]'
 
 # Type-check the Windows desktop shipping binaries on a Linux worker (rmeta
 # only), so Windows-only `#[cfg(not(feature = "testing"))]` compile errors are
 # caught in premerge before landing.
 shipping-build-windows:
-    {{bounded}} 1200 {{buck2}} build --materializations none --target-platforms root//build/platforms:{{windows_platform}}-shipping-dev '//crates/amux:amux[check]' '//crates/launch:amux-launch[check]'
+    {{bounded}} 1200 {{buck2}} build --target-platforms root//build/platforms:{{windows_platform}}-shipping-dev '//crates/amux:amux[check]' '//crates/launch:amux-launch[check]'
 
 # After a dependency or a crate's version changes in a Cargo.toml:
 # regenerate third-party/rust/BUCK from the manifests and Cargo.lock with

@@ -69,6 +69,9 @@ _WINDOWS_ARM64_TOOLS = _WINDOWS_TOOLS | {
 # keys, and no more than the build host's worker offers any scheduler it
 # registers with; it is a minimum, so a bigger worker still takes it.
 _LINUX_WHOLE_WORKER = "8"
+_LINUX_JOURNEY_CORES = "4"
+_MACOS_WORKER_CORES = read_root_config("amux", "worker_cores", "1")
+_MACOS_JOURNEY_CORES = str(max(1, min(4, int(_MACOS_WORKER_CORES))))
 
 # The slots the Windows CI job's worker offers, six on the runner's four
 # cores: a test spends about two fifths of its time fetching its binary
@@ -112,12 +115,15 @@ amux_cxx_toolchain(
     cxx_compiler = "/usr/bin/clang++",
     linker = "/usr/bin/clang++",
     linker_type = select({"DEFAULT": None, "prelude//os:windows": "windows"}),
+    # Linux dev/test builds link with mold (from nix/toolchain.nix) instead of
+    # single-threaded GNU ld; Linux release links with Zig's lld instead.
     # A Windows release keeps its symbols in a PDB beside the binary.
     # rustc asks the linker for one whenever there is debug info; saying
     # /DEBUG here too is what makes Buck2 declare it, as the binary's `[pdb]`
     # output.
     link_flags = select({
         "DEFAULT": [],
+        "prelude//os:linux": select({"DEFAULT": ["-fuse-ld=mold"], "root//build/constraints:release": []}),
         "prelude//os:windows": select({"DEFAULT": [], "root//build/constraints:release": ["/DEBUG"]}),
     }),
     nix_linker = select({
@@ -248,7 +254,18 @@ remote_test_execution_toolchain(
             "whole-worker": {
                 "capabilities": {
                     "OSFamily": "macos",
-                    "cpu_count": read_root_config("amux", "worker_cores", "1"),
+                    "cpu_count": _MACOS_WORKER_CORES,
+                    "xcode": read_root_config("apple", "xcode", ""),
+                },
+                "use_case": "buck2-default",
+            },
+            # One shard of the terminal journeys (2 concurrent stories):
+            # reserves up to 4 cores so two shards run side-by-side on a 9-core
+            # MacBook, while a 3-core CI runner runs one shard at a time.
+            "journey": {
+                "capabilities": {
+                    "OSFamily": "macos",
+                    "cpu_count": _MACOS_JOURNEY_CORES,
                     "xcode": read_root_config("apple", "xcode", ""),
                 },
                 "use_case": "buck2-default",
@@ -261,6 +278,10 @@ remote_test_execution_toolchain(
             },
             "whole-worker": {
                 "capabilities": {"OSFamily": "linux", "cpu_count": _LINUX_WHOLE_WORKER},
+                "use_case": "buck2-default",
+            },
+            "journey": {
+                "capabilities": {"OSFamily": "linux", "cpu_count": _LINUX_JOURNEY_CORES},
                 "use_case": "buck2-default",
             },
         },

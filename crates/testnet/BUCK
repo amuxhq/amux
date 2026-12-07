@@ -32,33 +32,57 @@ amux_rust_test(
 # A test of this machine's build, as the crates' tests are, so a Mac runs
 # the macOS journeys and the build host the Linux ones; cached until a
 # binary, a story or a golden changes.
+#
+# Wildcard test runs execute the four shards (`terminal-journeys-0` .. `-3`)
+# in parallel under the `journey` worker profile (4 cores, 2 stories per shard,
+# matching the 8 scratch slots without locking the whole build host). The
+# unsharded `terminal-journeys` target stays runnable for `just goldens` and
+# explicit `just test //crates/testnet:terminal-journeys` invocations.
+_TERMINAL_JOURNEY_COMPAT = select({
+    "DEFAULT": [],
+    "prelude//os:windows": ["prelude//:none"],
+})
+
+_TERMINAL_JOURNEY_DEPS = [":files", "//:journeys", "//crates/provider-fakes:binaries"]
+
+_TERMINAL_JOURNEY_ENV = {"TESTNET_BINARIES": "$(location //crates/provider-fakes:binaries)"}
+
+_TERMINAL_JOURNEY_CMD = (
+    # A test gets the binaries' path relative to the checkout, and
+    # `buck2 run` (`just goldens`) an absolute one.
+    "case $TESTNET_BINARIES in /*) ;; *) TESTNET_BINARIES=$PWD/$TESTNET_BINARIES ;; esac; " +
+    "AMUX_SOURCE_ROOT=$PWD exec \"$1\" journey terminal all"
+)
+
 amux_check(
     name = "terminal-journeys",
-    command = [
-        "sh",
-        "-c",
-        # A test gets the binaries' path relative to the checkout, and
-        # `buck2 run` (`just goldens`) an absolute one.
-        "case $TESTNET_BINARIES in /*) ;; *) TESTNET_BINARIES=$PWD/$TESTNET_BINARIES ;; esac; " +
-        "AMUX_SOURCE_ROOT=$PWD exec \"$1\" journey terminal all",
-        "sh",
-        "$(location :testnet-bin)",
-    ],
-    # The crate's own files only so that its directory, which the journeys
-    # find the checkout from, is there.
-    deps = [":files", "//:journeys", "//crates/provider-fakes:binaries"],
-    env = {"TESTNET_BINARIES": "$(location //crates/provider-fakes:binaries)"},
-    labels = ["journey"],
+    command = ["sh", "-c", _TERMINAL_JOURNEY_CMD, "sh", "$(location :testnet-bin)"],
+    deps = _TERMINAL_JOURNEY_DEPS,
+    env = _TERMINAL_JOURNEY_ENV,
+    labels = ["journey", "unsharded"],
     host = True,
-    # Out of scope on Windows: the TUI (the terminal client, in tmux), so a
-    # Windows build skips them as `just test-windows` leaves out `journey`.
-    target_compatible_with = select({
-        "DEFAULT": [],
-        "prelude//os:windows": ["prelude//:none"],
-    }),
-    # The stories run half the machine's cores at once, each a set of
-    # daemons in tmux on a clock; beside other tests they miss their waits,
-    # as they did beside the models on the build host. They had the machine
-    # to themselves when premerge ran them after the tests.
+    target_compatible_with = _TERMINAL_JOURNEY_COMPAT,
     remote_execution = "whole-worker",
 )
+
+_TERMINAL_JOURNEY_SHARDS = 4
+
+[
+    amux_check(
+        name = "terminal-journeys-{}".format(i),
+        command = [
+            "sh",
+            "-c",
+            _TERMINAL_JOURNEY_CMD + " --shard {}/{}".format(i, _TERMINAL_JOURNEY_SHARDS),
+            "sh",
+            "$(location :testnet-bin)",
+        ],
+        deps = _TERMINAL_JOURNEY_DEPS,
+        env = _TERMINAL_JOURNEY_ENV,
+        labels = ["journey"],
+        host = True,
+        target_compatible_with = _TERMINAL_JOURNEY_COMPAT,
+        remote_execution = "journey",
+    )
+    for i in range(_TERMINAL_JOURNEY_SHARDS)
+]

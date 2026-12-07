@@ -401,6 +401,80 @@ def c_headers(name, **kwargs):
     """A header-only Clang module directory (headers + module.modulemap) with no linked archive."""
     _c_headers(name = name, exec_compatible_with = MACOS_EXEC, **kwargs)
 
+# When `amux.uniffi_swift_host=true` (`just apple-build`), generate the
+# platform-independent UniFFI Swift bindings from `macos-testing-dev` so
+# checking iOS simulator Swift modules reuses the Mac's workspace test build
+# instead of compiling the entire Rust graph a second time for `ios-sim`.
+_UNIFFI_SWIFT_HOST = read_root_config("amux", "uniffi_swift_host", "false") == "true"
+
+def _uniffi_swift_library_transition_impl(platform: PlatformInfo, refs: struct) -> PlatformInfo:
+    if _UNIFFI_SWIFT_HOST:
+        return refs.host[PlatformInfo]
+    return platform
+
+_uniffi_swift_library_transition = transition(
+    impl = _uniffi_swift_library_transition_impl,
+    refs = {"host": "root//build/platforms:macos-testing-dev"},
+)
+
+def _uniffi_swift_bindings_impl(ctx: AnalysisContext) -> list[Provider]:
+    values = ctx.actions.declare_output("values", dir = True)
+    bridge = ctx.actions.declare_output("bridge", dir = True)
+    headers = ctx.actions.declare_output("headers", dir = True)
+    script = """set -eu
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/uniffi-swift.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+"$1" swift --library "$2" --config "$3" --out "$tmp"
+mkdir -p "$4" "$5" "$6"
+cp "$tmp/AmuxWire.swift" "$tmp/AmuxUiState.swift" "$tmp/AmuxUiView.swift" "$tmp/AmuxAppValues.swift" "$4/"
+cp "$tmp/AmuxBridge.swift" "$5/"
+cp "$tmp/"*.h "$tmp/module.modulemap" "$6/"
+"""
+    ctx.actions.run(
+        cmd_args(
+            "sh",
+            "-c",
+            script,
+            "sh",
+            ctx.attrs._bindgen[RunInfo],
+            ctx.attrs.library[DefaultInfo].default_outputs[0],
+            ctx.attrs.config,
+            values.as_output(),
+            bridge.as_output(),
+            headers.as_output(),
+        ),
+        category = "uniffi_swift",
+    )
+    return [
+        DefaultInfo(
+            default_outputs = [values, bridge, headers],
+            sub_targets = {
+                "values": [DefaultInfo(default_output = values)],
+                "bridge": [DefaultInfo(default_output = bridge)],
+                "headers": [DefaultInfo(default_output = headers)],
+            },
+        ),
+    ]
+
+_uniffi_swift_bindings = rule(
+    impl = _uniffi_swift_bindings_impl,
+    attrs = {
+        "config": attrs.source(),
+        "library": attrs.transition_dep(cfg = _uniffi_swift_library_transition),
+        "_bindgen": attrs.exec_dep(providers = [RunInfo], default = "//crates/uniffi-bindgen:uniffi-bindgen"),
+    },
+)
+
+def uniffi_swift_bindings(name, config, library = "//crates/app-bridge:app-bridge[staticlib]", **kwargs):
+    """Generate UniFFI Swift sources, C FFI headers and modulemap from the compiled Rust bridge."""
+    _uniffi_swift_bindings(
+        name = name,
+        config = config,
+        library = library,
+        exec_compatible_with = MACOS_EXEC,
+        **kwargs
+    )
+
 def _rust_archive_impl(ctx: AnalysisContext) -> list[Provider]:
     archive = ctx.attrs.archive[DefaultInfo].default_outputs[0]
     link = unpack_link_args(get_link_args_for_strategy(

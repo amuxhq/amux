@@ -47,7 +47,12 @@ struct Journey {
 enum Suite {
     /// The terminal client in a private tmux server: one story, or `all`,
     /// one after another, a failure not stopping the rest.
-    Terminal { story: String },
+    Terminal {
+        story: String,
+        /// Optional `INDEX/TOTAL` shard when running `all` (0-based index).
+        #[arg(long)]
+        shard: Option<String>,
+    },
     /// The phone app on the leased golden simulator: the named stories, or
     /// every one written for the phone, one after another.
     Phone {
@@ -147,8 +152,10 @@ pub fn main(arguments: Vec<String>) -> ExitCode {
         Err(error) => error.exit(),
     };
     match journey.suite {
-        Suite::Terminal { story } if story == "all" => terminal_stories::run_all(),
-        Suite::Terminal { story } => terminal_stories::run(&story),
+        Suite::Terminal { story, shard } if story == "all" => {
+            terminal_stories::run_all(shard.as_deref())
+        }
+        Suite::Terminal { story, .. } => terminal_stories::run(&story),
         Suite::Phone { native, stories } => phone_stories::run(native, stories),
         Suite::Android { stories } => android::run(stories),
         Suite::AndroidBench { runs, out } => android_bench::run(runs, out),

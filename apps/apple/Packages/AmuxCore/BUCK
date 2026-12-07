@@ -1,6 +1,6 @@
 load("//build:rust.bzl", "amux_files")
 load("//apps/apple:defs.bzl", "bridge", "copied", "package_library", "package_tests")
-load("//build:apple.bzl", "MACOS_EXEC", "c_headers", "c_module", "rust_archive")
+load("//build:apple.bzl", "c_headers", "c_module", "rust_archive", "uniffi_swift_bindings")
 
 # The Rust UniFFI bridge (crates/app-bridge) and the values-only staticlib
 # (crates/app-values) for bridge-free Mac targets (storybook, AmuxMacScreensTests).
@@ -11,25 +11,10 @@ _VALUES = "//crates/app-values:app-values"
 
 # Generate Swift sources and C FFI headers + modulemap once from the compiled
 # Rust metadata (platform-independent across iOS, simulator, and macOS).
-genrule(
+uniffi_swift_bindings(
     name = "uniffi-swift",
-    outs = {
-        "values": ["values"],
-        "bridge": ["bridge"],
-        "headers": ["headers"],
-    },
-    cmd = " && ".join([
-        "mkdir -p $TMP/gen $OUT/values $OUT/bridge $OUT/headers",
-        "$(exe //crates/uniffi-bindgen:uniffi-bindgen) swift"
-        + " --library $(location //crates/app-bridge:app-bridge[staticlib])"
-        + " --config $(location //build:uniffi.toml)"
-        + " --out $TMP/gen",
-        "cp $TMP/gen/AmuxWire.swift $TMP/gen/AmuxUiState.swift $TMP/gen/AmuxUiView.swift $TMP/gen/AmuxAppValues.swift $OUT/values/",
-        "cp $TMP/gen/AmuxBridge.swift $OUT/bridge/",
-        "cp $TMP/gen/*.h $TMP/gen/module.modulemap $OUT/headers/",
-    ]),
+    config = "//build:uniffi.toml",
     default_target_platform = "root//build/platforms:macos-shipping-phone-dev",
-    exec_compatible_with = MACOS_EXEC,
 )
 
 # Header-only Clang module exporting the five UniFFI C FFI headers (no archive,

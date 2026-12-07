@@ -116,8 +116,8 @@ pub fn recorded(message: &str) -> BTreeMap<String, String> {
 /// Makes the version exist: builds the app with the shipping bridge, signs
 /// it with Developer ID, makes the zip and the disk image (notarized unless
 /// `--no-notarize`), and then, unless rehearsing, commits the version, tags
-/// `mac-v<version>` with the artifacts' digests, pushes both and puts the
-/// artifacts on the tag's GitHub Release. A rehearsal builds and signs
+/// `mac-v<version>` with the artifacts' digests, pushes the commit to main
+/// and the tag, and puts the artifacts on the tag's GitHub Release. A rehearsal builds and signs
 /// everything with the version given and writes, tags and uploads nothing.
 fn cut(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
     let mut rehearse = false;
@@ -268,7 +268,7 @@ fn cut(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
     )?;
     let message = format!("Amux for Mac {version}\n\n{}\n", digests.join("\n"));
     git(&root, &["tag", "-a", &tag, "-m", &message])?;
-    git(&root, &["push"])?;
+    git(&root, &["push", "origin", "HEAD:main"])?;
     git(&root, &["push", "origin", &tag])?;
     gh(&[
         "release",

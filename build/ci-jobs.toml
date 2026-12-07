@@ -86,6 +86,10 @@ paths = [
     "rustfmt.toml",
     ".github/workflows/*",
     "apps/android/**",
+    # The Apple apps' version numbers, which only their release recipes write.
+    # In a job's territory, cutting one app would hold up the other's release
+    # until CI had judged a number.
+    "apps/apple/version.bzl",
     "build/android.bzl",
     "build/android/**",
     "build/cargo.bzl",
@@ -120,6 +124,7 @@ name = "iPhone app"
 workflow_job = "iphone"
 paths = [
     "apps/apple/**",
+    "!apps/apple/version.bzl",
     "!apps/apple/Mac/**",
     "!apps/apple/Packages/AmuxMacScreens/**",
     "build/apple.bzl",
@@ -151,6 +156,7 @@ name = "Mac app"
 workflow_job = "mac-app"
 paths = [
     "apps/apple/**",
+    "!apps/apple/version.bzl",
     "!apps/apple/Amux/**",
     "!apps/apple/AmuxAppTests/**",
     "!apps/apple/AmuxNotifications/**",

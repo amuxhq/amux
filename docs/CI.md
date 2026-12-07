@@ -160,7 +160,10 @@ judged in this order:
    `windows_*.rs` or `macos_*.rs` beside one.
    A module for Linux alone is the Linux gate's. That job runs.
 3. `covered`: what the Linux gate exercises (every crate, the protocol, the
-   documentation, the scripts) or what no gated job uses. No gated job runs.
+   documentation, the scripts) or what no gated job uses. The Apple apps'
+   version numbers (`apps/apple/version.bzl`) are here too: both apps' are in
+   that one file and only their release recipes write it, so cutting one
+   app doesn't hold up the other's release. No gated job runs.
 4. Anything else is unclassified, and every gated job runs.
 
 Two files are read rather than matched. A `Cargo.lock` change that touches

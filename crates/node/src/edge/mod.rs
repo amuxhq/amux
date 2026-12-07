@@ -338,8 +338,8 @@ pub struct Edge {
     runs_agents: bool,
     /// The app is suspended: its links are closed and nothing is dialled.
     suspended: tokio::sync::Mutex<bool>,
-    /// True while the app is suspended, for the dispatcher, which takes no
-    /// connection meanwhile.
+    /// True while the app is suspended, and once the edge is stopping, for
+    /// the dispatcher, which takes no connection meanwhile.
     refusing_links: Arc<AtomicBool>,
 }
 
@@ -1170,7 +1170,6 @@ impl Edge {
         self.connections.remember_direct_addr(host, addr);
     }
 
-    /// Closes every link, withdraws the advertisement and stops serving.
     /// Stops serving at once, without closing links politely: what a
     /// crash leaves behind.
     pub(crate) fn abort(&self) {
@@ -1187,7 +1186,12 @@ impl Edge {
         }
     }
 
+    /// Closes every link, withdraws the advertisement and stops serving. No
+    /// link is taken from the start: a peer may redial while the goodbyes
+    /// leave, and a link taken then would end with no goodbye of its own,
+    /// leaving the peer showing this host as linked until its idle timeout.
     pub(crate) async fn stop(&self, reason: wire::LinkCloseReason) {
+        self.refusing_links.store(true, Ordering::SeqCst);
         // Nothing advertises again once the record is withdrawn.
         self.advert.lock().unwrap().take();
         self.discovery.withdraw();

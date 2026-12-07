@@ -56,8 +56,9 @@ pub struct TunnelDispatcher {
     handshake_timeout: Duration,
     admission: std::sync::Arc<HandshakeAdmission>,
     link_ctx: Option<LinkCtx>,
-    /// The app is suspended: no connection is taken until it runs again.
-    suspended: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// No connection is taken while true: the app is suspended, or the host
+    /// is stopping.
+    refusing: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 /// What the dispatcher says, as a QUIC close reason, to a connection that
@@ -125,22 +126,22 @@ impl TunnelDispatcher {
             handshake_timeout,
             admission: std::sync::Arc::default(),
             link_ctx: None,
-            suspended: std::sync::Arc::default(),
+            refusing: std::sync::Arc::default(),
         }
     }
 
-    /// Takes no connection while `suspended` is true: one arriving then is
+    /// Takes no connection while `refusing` is true: one arriving then is
     /// refused, and one whose handshake ends then is closed.
     pub fn refusing_while(
         mut self,
-        suspended: std::sync::Arc<std::sync::atomic::AtomicBool>,
+        refusing: std::sync::Arc<std::sync::atomic::AtomicBool>,
     ) -> Self {
-        self.suspended = suspended;
+        self.refusing = refusing;
         self
     }
 
-    fn suspended(&self) -> bool {
-        self.suspended.load(std::sync::atomic::Ordering::SeqCst)
+    fn refusing(&self) -> bool {
+        self.refusing.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     pub fn with_link_ctx(mut self, link_ctx: LinkCtx) -> Self {
@@ -178,7 +179,9 @@ impl TunnelDispatcher {
                 // path of its own that still reaches it, would be given a
                 // link the app then sleeps holding: dead at the peer within
                 // its idle timeout, and no host the app dials as it returns.
-                if dispatcher.suspended() {
+                // A host that is stopping would likewise leave its peer a
+                // link that ends with no goodbye.
+                if dispatcher.refusing() {
                     incoming.refuse();
                     continue;
                 }
@@ -219,10 +222,10 @@ impl TunnelDispatcher {
                     let Some(arrival) = dispatcher.arrive(connecting, addr, permit).await else {
                         return;
                     };
-                    // One taken as the app was suspending, its handshake
-                    // ending after the app's links closed, is let go too:
+                    // One taken as the app was suspending or the host
+                    // stopping, its handshake ending after, is let go too:
                     // dropped here, it closes.
-                    if dispatcher.suspended() {
+                    if dispatcher.refusing() {
                         return;
                     }
                     if let Err(error) = dispatcher

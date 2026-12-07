@@ -42,6 +42,20 @@ final class NativeTextTests: XCTestCase {
         InlineRun(text: text, strong: strong, emphasis: emphasis, strikethrough: strikethrough, code: code, link: link)
     }
 
+    func testInlineCodeTakesItsInkAndScalesWithTheWordsAroundItOnNoGround() throws {
+        let theme = theme()
+        for (words, code) in [(theme.bodyFont, 12.5), (theme.heading1Font, 12.5 * 18 / 14)] {
+            let text = NativeText.inline(
+                [run("cap "), run("MAX", code: true)], font: words, ink: theme.ink, theme: theme,
+                paragraphStyle: NSParagraphStyle())
+            let attributes = text.attributes(at: 4, effectiveRange: nil)
+            let font = try XCTUnwrap(attributes[.font] as? NativeFont)
+            XCTAssertEqual(font.pointSize, code, accuracy: 0.01)
+            XCTAssertEqual(attributes[.foregroundColor] as? NativeColor, theme.codeInk)
+            XCTAssertNil(attributes[.backgroundColor])
+        }
+    }
+
     func testPartitionMergesConsecutiveTextAndSplitsCodeQuotesTablesAndRules() {
         let blocks: [ProseBlock] = [
             .heading(level: 2, text: [run("Title")]),

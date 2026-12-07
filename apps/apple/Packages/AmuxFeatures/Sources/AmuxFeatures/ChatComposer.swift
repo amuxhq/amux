@@ -957,9 +957,7 @@ private struct DraftField: View {
         var out = AttributeContainer()
         if ink.mark || ink.rail {
             out.foregroundColor = design.inkFaint.color
-        } else if ink.code {
-            out.foregroundColor = design.syntax.function.color
-        } else if ink.quote {
+        } else if ink.code || ink.quote {
             out.foregroundColor = design.inkMuted.color
         }
         // Code in the words' own size, as the chat draws inline code.

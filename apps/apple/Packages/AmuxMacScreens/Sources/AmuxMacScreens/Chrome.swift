@@ -85,10 +85,6 @@ enum Palette {
     static let well = Color(nsColor: dynamic(light: 0xEBEBED, dark: 0x1E1E1E))
     /// Set into the panel: code, a command and its output, changed files.
     static let inset = Color(nsColor: dynamic(light: 0xF5F5F6, dark: 0x0A0A0A))
-    /// Inline code in prose: the ink a function's name takes in a block of
-    /// code, so a name reads the same in both, and near the violet the
-    /// terminal gives it.
-    static let inlineCode = Color(nsColor: nsInlineCode)
     /// A hairline inside the panel.
     static let line = Color(nsColor: dynamic(light: 0x000000, dark: 0xFFFFFF, alpha: (0.08, 0.08)))
     /// A row or button under the pointer, pressed, and a row selected:
@@ -193,7 +189,6 @@ enum Palette {
     private static let nsSyntaxNumber = dynamic(light: 0x7E5D00, dark: 0xE0BA5E)
     private static let nsSyntaxType = dynamic(light: 0x136F78, dark: 0x62C7D0)
     private static let nsSyntaxFunction = dynamic(light: 0x4D4FB8, dark: 0xA8ABFA)
-    static let nsInlineCode = nsSyntaxFunction
     private static let nsSyntaxComment = dynamic(light: 0x63646F, dark: 0x9798A3)
 
     private static let syntaxKeyword = Color(nsColor: nsSyntaxKeyword)

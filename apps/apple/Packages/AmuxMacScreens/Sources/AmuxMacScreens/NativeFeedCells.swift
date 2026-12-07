@@ -47,7 +47,7 @@ enum MacFeedTypography {
             headingInk: Palette.nsText,
             secondaryInk: Palette.nsTextSecondary,
             tertiaryInk: Palette.nsTextTertiary,
-            codeInk: Palette.nsInlineCode,
+            codeInk: quiet ? Palette.nsProse : Palette.nsTextSecondary,
             linkColor: nil,
             lineSpacing: 6,
             blockSpacing: 10,

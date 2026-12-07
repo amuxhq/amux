@@ -61,10 +61,10 @@ message CreateAgentRequest {
   optional string name = 2;
   // A folder on this host, as the person typed it: the host reads `~` and a
   // path not from the root as starting at its own home, and keeps the
-  // folder's canonical path as the agent's cwd. Left empty by one of this
+  // folder's canonical path as the agent's. Left empty by one of this
   // host's agents, its child starts where it works itself; an agent of
   // another host names one.
-  string cwd = 3;
+  string folder = 3;
   // The agent program, by the provider id this host lists it under
   // (ProviderOnHost.provider). Refused with FAILED_PRECONDITION for one
   // the host does not list.
@@ -88,11 +88,11 @@ message CreateAgentRequest {
   // The first prompt, with attachments: the agent's first turn, written to
   // the provider once it takes input.
   optional PromptSubmission initial_prompt = 7;
-  // Start the agent in a new workspace of cwd's repository: a wt tree when
+  // Start the agent in a new workspace of folder's repository: a wt tree when
   // wt is configured for it, else a git worktree. Either is on a new branch
-  // named after the agent, made from whatever cwd has checked out. The
-  // host chooses where the workspace lives; the agent's cwd is the
-  // workspace. Fails the call, making no agent, when cwd is not in a
+  // named after the agent, made from whatever folder has checked out. The
+  // host chooses where the workspace lives; the agent's folder is
+  // the workspace. Fails the call, making no agent, when folder is not in a
   // repository. The name is valid as a branch, so it is the branch as
   // given, unless the host runs the workspaces experiment, which gives a
   // name whose branch or folder is taken the next free suffix, answers as

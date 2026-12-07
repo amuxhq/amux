@@ -164,7 +164,7 @@ public enum Stories {
     private static let elsewhere = Array(repeating: 2, count: 16) as [UInt8]
 
     private static func card(
-        _ number: UInt8, _ name: String, on host: String, _ attention: Attention, cwd: String = "/src/amux",
+        _ number: UInt8, _ name: String, on host: String, _ attention: Attention, folder: String = "/src/amux",
         filing: Filing = .open, children: UInt32 = 0, ago: Int64 = 0, exit: ExitCause? = nil,
         branch: String = "main", reach: Reach = .online(.direct), state: RowState? = nil,
         agent: HostProvider = agents[0]
@@ -180,8 +180,8 @@ public enum Stories {
             state: state ?? live(attention, exit: exit, filing: filing),
             exitCause: exit,
             branch: branch,
-            cwd: home(cwd),
-            repository: repository(cwd),
+            folder: home(folder),
+            repository: repository(folder),
             phaseSinceMs: Int64(Date.now.timeIntervalSince1970 * 1000) - ago * 1000,
             host: host,
             hostReach: reach,
@@ -212,8 +212,8 @@ public enum Stories {
     /// The repository the runtime would name for a folder under /src, as if
     /// each had an origin at github.com/amuxhq: the tints are the runtime's
     /// for those remotes, and the colours its `REPOSITORY_COLOURS`.
-    static func repository(_ cwd: String) -> Repository? {
-        let name = (cwd as NSString).lastPathComponent
+    static func repository(_ folder: String) -> Repository? {
+        let name = (folder as NSString).lastPathComponent
         let tints: [String: UInt8] = ["amux": 9, "website": 11, "console": 6, "amuxcloud": 8, "skills": 11]
         let colours: [UInt32] = [
             0x92691D, 0x7C741D, 0x617D1D, 0x22827A, 0x217E91, 0x207AA6, 0x6B5EC9, 0x8256BF, 0x944FB0,
@@ -257,13 +257,13 @@ public enum Stories {
     private static let live = FleetSection(
         kind: .live, families: 5, foldedByDefault: false,
         rows: [
-            row(card(2, "Write the release notes", on: machine, .working, cwd: "/src/website", ago: 12, branch: "release-notes"),
+            row(card(2, "Write the release notes", on: machine, .working, folder: "/src/website", ago: 12, branch: "release-notes"),
                 step("git log --oneline v0.8.7..HEAD")),
-            row(card(3, "Tidy the settings page", on: "build-box", .working, cwd: "/src/console", children: 2, ago: 95, branch: "settings-tidy"),
+            row(card(3, "Tidy the settings page", on: "build-box", .working, folder: "/src/console", children: 2, ago: 95, branch: "settings-tidy"),
                 step("cargo build -p amux-ui")),
-            row(card(4, "Review the store migration", on: "build-box", .idle, cwd: "/src/amuxcloud", ago: 7_200, agent: agents[2]),
+            row(card(4, "Review the store migration", on: "build-box", .idle, folder: "/src/amuxcloud", ago: 7_200, agent: agents[2]),
                 .lastSaid("The migration is safe; two nits inside.")),
-            row(card(7, "Profile the phone build", on: "studio", .working, cwd: "/src/amux", ago: 1_800, branch: "phone-profile", reach: .away, state: .hostAway),
+            row(card(7, "Profile the phone build", on: "studio", .working, folder: "/src/amux", ago: 1_800, branch: "phone-profile", reach: .away, state: .hostAway),
                 step("Recording a trace")),
             row(card(5, "Bump the toolchain", on: machine, .exited, ago: 86_400, exit: .failed("rustup was not found")),
                 .exited(.failed("rustup was not found"))),
@@ -274,7 +274,7 @@ public enum Stories {
         rows: [
             row(card(9, "Rename the crates", on: machine, .exited, filing: .closed, ago: 172_800, exit: .finished),
                 .lastSaid("Renamed all twelve; the build is green.")),
-            row(card(10, "Draft the launch post", on: machine, .exited, cwd: "/src/website", filing: .closed, ago: 259_200, exit: .finished),
+            row(card(10, "Draft the launch post", on: machine, .exited, folder: "/src/website", filing: .closed, ago: 259_200, exit: .finished),
                 .lastSaid("The draft is in notes/launch.md.")),
             row(card(11, "Measure cold start", on: "build-box", .exited, filing: .closed, ago: 400_000, exit: .finished),
                 .lastSaid("Cold start is 410 ms on the M1.")),
@@ -455,6 +455,8 @@ public enum Stories {
         closing: TurnClosing? = nil
     ) -> Row {
         let order = UInt64(id.drop { !$0.isNumber }) ?? 0
+        // A scripted read names the file it read, as Claude's does.
+        let reads: FileLink? = if case .explore(.read, let path, _, _) = kind { FileLink(path: path) } else { nil }
         return Row(
             id: id,
             order: order,
@@ -465,6 +467,7 @@ public enum Stories {
             decision: nil,
             attention: attention,
             opens: nil,
+            reads: reads,
             group: nil,
             closing: closing)
     }
@@ -537,7 +540,7 @@ public enum Stories {
                 branch: card.branch ?? "main", baseBranch: "main",
                 uncommitted: ChangeTotals(files: 2, added: 30, removed: 4),
                 onBranch: ChangeTotals(files: 3, added: 48, removed: 12),
-                checkout: Checkout(root: card.cwd, main: nil, remote: "github.com/amuxhq/amux")),
+                checkout: Checkout(root: card.folder, main: nil, remote: "github.com/amuxhq/amux")),
             context: nil,
             signIn: nil,
             connection: .live,
@@ -1495,6 +1498,39 @@ public enum Stories {
         return runs
     }
 
+    // MARK: - A file
+
+    /// The chat with the file its step changed open on the line it changed.
+    @MainActor private static func readingAFile() -> StillChat {
+        let chat = StillChat(
+            rows: conversationRows, work: [1: conversationWork], openTurns: [1], frame: frame(flaky.card, .idle),
+            changes: ChangeTotals(files: 1, added: 3, removed: 2), settings: claude)
+        let path = "crates/relay/tests/reconnect.rs"
+        let text = """
+            use std::time::Duration;
+
+            use relay::{Link, Relay};
+
+            /// A dropped link comes back within the backoff's first step, so a
+            /// person who closed their laptop finds their agents where they were.
+            #[tokio::test(start_paused = true)]
+            async fn a_dropped_link_reconnects() {
+                let relay = Relay::start().await;
+                let mut link = Link::dial(relay.address()).await.unwrap();
+                relay.drop_links().await;
+                tokio::time::advance(Duration::from_secs(1)).await;
+                link.until_open().await;
+                assert_eq!(relay.links().await, 1);
+            }
+
+            """
+        chat.hostFiles[path] = FilePage(
+            path: home("/src/amux/\(path)"), name: "reconnect.rs", size: UInt64(text.utf8.count), cut: false,
+            body: .text(text: text))
+        chat.open(file: FileLink(path: path, line: 12))
+        return chat
+    }
+
     // MARK: - Settings
 
     private static let pinnedFolders = [home("/src/amux"), home("/src/website")]
@@ -1546,6 +1582,15 @@ public enum Stories {
             ReviewRoundSheet(
                 round: 1, text: sentText, page: sentRound, read: { sentRound }, openReview: {}, close: {})
         },
+        Story("file.page") {
+            MainStory(
+                MainContent(profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac),
+                place: {
+                    var place = Place(agent: flaky.card.agent)
+                    place.showFile()
+                    return place
+                }(), chat: readingAFile())
+        },
         Story("settings.machine", window: .settings) {
             SettingsScreen(
                 state: .ready(machineSettings), account: SettingsAccount(profile: signedIn),
@@ -1587,13 +1632,23 @@ private struct MainStory: View {
         var opened = content
         if place.surface == .agents, place.agent != nil {
             opened.opened = OpenAgentBar(
-                branch: chat?.frame?.git?.branch, changes: chat?.changes, family: family, actions: actions)
+                branch: chat?.frame?.git?.branch, changes: chat?.changes, family: family, file: chat?.file?.name,
+                actions: actions)
         }
         return opened
     }
 
     private var actions: AgentActions {
-        AgentActions(openChanges: { place.changes = true })
+        AgentActions(
+            openChanges: { place.showReview() },
+            openFile: { link in
+                chat?.open(file: link)
+                place.showFile()
+            },
+            closeFile: {
+                chat?.closeFile()
+                place.closedFile()
+            })
     }
 
     let content: MainContent
@@ -1626,8 +1681,12 @@ private struct MainStory: View {
                 EmptyCentre(surface: place.surface)
             }
         } inspector: {
-            if let chat, content.showsChanges(place) {
-                ChangesPane(chat: chat)
+            if let chat, opened.showsTools(place) {
+                if opened.shownTool(place) == .file, let file = chat.file {
+                    FilePane(file: file, open: actions.openFile, here: .init(edit: { _ in }, reveal: { _ in }))
+                } else {
+                    ChangesPane(chat: chat)
+                }
             }
         }
     }

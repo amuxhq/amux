@@ -33,47 +33,6 @@ fn send(journey: &mut TerminalJourney, pane: &str, words: &str) -> Result<(), St
     journey.keys(pane, &["Enter"])
 }
 
-/// Scrolls the feed to its oldest row and moves the focus up from the
-/// newest row on screen until it is on the first line reading `words`.
-fn focus_line(journey: &mut TerminalJourney, pane: &str, words: &str) -> Result<(), String> {
-    journey.keys(pane, &["C-Home"])?;
-    journey.keys(pane, &["C-a", "k"])?;
-    for _ in 0..30 {
-        let frame = journey.capture(pane)?;
-        if frame
-            .lines()
-            .find(|line| line.contains(words))
-            .is_some_and(|line| line.contains('▌'))
-        {
-            return Ok(());
-        }
-        journey.keys(pane, &["C-a", "k"])?;
-    }
-    Err(format!(
-        "could not focus the line {words:?}; final frame:\n{}",
-        journey.capture(pane)?
-    ))
-}
-
-/// Moves the feed's focus down a row at a time until it is on a line
-/// reading `words` other than the one it is on.
-fn focus_next(journey: &mut TerminalJourney, pane: &str, words: &str) -> Result<(), String> {
-    for _ in 0..30 {
-        journey.keys(pane, &["C-a", "j"])?;
-        let frame = journey.capture(pane)?;
-        if frame
-            .lines()
-            .any(|line| line.contains('▌') && line.contains(words))
-        {
-            return Ok(());
-        }
-    }
-    Err(format!(
-        "could not focus the next {words:?}; final frame:\n{}",
-        journey.capture(pane)?
-    ))
-}
-
 pub(crate) fn fold_turns(journey: &mut TerminalJourney) -> Proved {
     let pane = journey.launch("terminal", "laptop", &[])?;
     journey.open_chat(&pane, "tour")?;
@@ -201,8 +160,9 @@ pub(crate) fn fold_turns(journey: &mut TerminalJourney) -> Proved {
 
     // The first turn opened: its messages and its reads' run between its
     // line and its answer.
-    focus_line(journey, &pane, "Worked for")?;
-    journey.keys(&pane, &["Enter"])?;
+    journey.keys(&pane, &["C-Home"])?;
+    journey.wait_terms(&pane, &[ROTATE, "Worked for"])?;
+    journey.click_nth(&pane, "Worked for", 0)?;
     journey.wait_terms(
         &pane,
         &[
@@ -211,7 +171,7 @@ pub(crate) fn fold_turns(journey: &mut TerminalJourney) -> Proved {
         ],
     )?;
     journey.frame(&pane, "turn-opened")?;
-    journey.keys(&pane, &["Enter"])?;
+    journey.click_nth(&pane, "Worked for", 0)?;
     journey.wait(
         &pane,
         |frame| !frame.contains("Rotation lives in the writer"),
@@ -220,11 +180,9 @@ pub(crate) fn fold_turns(journey: &mut TerminalJourney) -> Proved {
 
     // The run of commands opened: each step its description over its
     // command, no output.
-    focus_next(journey, &pane, "Worked for")?;
-    journey.keys(&pane, &["Enter"])?;
+    journey.click_nth(&pane, "Worked for", 1)?;
     journey.wait_terms(&pane, &["Ran 3 commands"])?;
-    focus_next(journey, &pane, "Ran 3 commands")?;
-    journey.keys(&pane, &["C-a", "o"])?;
+    journey.click(&pane, "Ran 3 commands")?;
     journey.wait_terms(
         &pane,
         &[
@@ -280,8 +238,7 @@ pub(crate) fn fold_turns(journey: &mut TerminalJourney) -> Proved {
         "the long turn opened mid-way",
     )?;
     journey.frame(&pane, "earlier-work")?;
-    focus_line(journey, &pane, "Earlier work")?;
-    journey.keys(&pane, &["Enter"])?;
+    journey.click(&pane, "Earlier work")?;
     journey.wait_terms(&pane, &["Earlier work ⌄", SURVEY_FIRST])?;
     journey.frame(&pane, "earlier-work-opened")?;
     // The reader is reading the opened work, so the turn's end waits below

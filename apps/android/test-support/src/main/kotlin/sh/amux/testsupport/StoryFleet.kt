@@ -242,7 +242,7 @@ internal object StoryFleet {
             providerName = FixtureProviders.of(kind).first.name,
             attention = attention,
             state = state ?: liveState(attention, exit, filing),
-            cwd = if (native) "" else "/Users/ada/src/$name",
+            folder = if (native) "" else "/Users/ada/src/$name",
             phaseSinceMs = NOW_MS - minutes * MINUTE_MS,
             host = host.name,
             hostReach = reach,

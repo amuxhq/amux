@@ -8,12 +8,18 @@ import SwiftUI
 public struct AgentActions {
     public var openChanges: @MainActor () -> Void
     public var openAgent: @MainActor (AgentKey) -> Void
+    /// Opens a file the agent named in the File tab.
+    public var openFile: @MainActor (FileLink) -> Void
+    public var closeFile: @MainActor () -> Void
 
     public init(
-        openChanges: @escaping @MainActor () -> Void = {}, openAgent: @escaping @MainActor (AgentKey) -> Void = { _ in }
+        openChanges: @escaping @MainActor () -> Void = {}, openAgent: @escaping @MainActor (AgentKey) -> Void = { _ in },
+        openFile: @escaping @MainActor (FileLink) -> Void = { _ in }, closeFile: @escaping @MainActor () -> Void = {}
     ) {
         self.openChanges = openChanges
         self.openAgent = openAgent
+        self.openFile = openFile
+        self.closeFile = closeFile
     }
 }
 
@@ -24,15 +30,18 @@ public struct OpenAgentBar {
     public var branch: String?
     public var changes: ChangeTotals?
     public var family: FamilyHeader?
+    /// The name of the file open in the File tab; nil when none is.
+    public var file: String?
     public var actions: AgentActions
 
     public init(
-        branch: String? = nil, changes: ChangeTotals? = nil, family: FamilyHeader? = nil,
+        branch: String? = nil, changes: ChangeTotals? = nil, family: FamilyHeader? = nil, file: String? = nil,
         actions: AgentActions = AgentActions()
     ) {
         self.branch = branch
         self.changes = changes
         self.family = family
+        self.file = file
         self.actions = actions
     }
 }

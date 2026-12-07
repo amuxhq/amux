@@ -797,6 +797,20 @@ public enum ChatWords {
         }
     }
 
+    /// Said over a file too long to read whole.
+    public static func fileCut(_ page: FilePage) -> String {
+        String(localized: "Only the start of this \(size(page.size)) file is shown.")
+    }
+
+    /// Said in place of a file there is no drawing of.
+    public static func fileNotShown(_ page: FilePage) -> String {
+        String(localized: "There is no preview of this file (\(size(page.size))).")
+    }
+
+    private static func size(_ bytes: UInt64) -> String {
+        ByteCountFormatter.string(fromByteCount: Int64(clamping: bytes), countStyle: .file)
+    }
+
     public static let reviewOpening = String(localized: "Opening the review…")
 
     public static func reviewEmpty(_ empty: ReviewEmpty) -> String {

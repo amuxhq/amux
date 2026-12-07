@@ -451,7 +451,7 @@ fn acp_agent(
         agent_id: agent.id.as_bytes().to_vec(),
         kind: wire::Kind::Acp as i32,
         provider: program.to_owned(),
-        cwd: agent.dir.to_string_lossy().into_owned(),
+        folder: agent.dir.to_string_lossy().into_owned(),
         name: name.to_owned(),
         incarnation: 1,
         ..Default::default()

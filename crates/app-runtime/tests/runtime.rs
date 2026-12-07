@@ -815,6 +815,18 @@ async fn opening_the_overview_lists_the_changed_files_by_folder() {
         changes.base, None,
         "the uncommitted work has no base branch"
     );
+    // A file the agent names is read off its host, a relative path from the
+    // agent's folder.
+    let link = ui_view::FileLink::whole("notes/plan.md");
+    let page = chat.file(&link).await.unwrap();
+    assert_eq!(page.name, "plan.md");
+    assert!(
+        matches!(&page.body, ui_view::FileBody::Prose { markdown } if markdown.source == "one\ntwo\n"),
+        "{page:?}"
+    );
+    let missing = chat.file(&ui_view::FileLink::whole("notes/none.md")).await;
+    let missing = missing.unwrap_err().to_string();
+    assert!(missing.contains("there is no file at"), "{missing}");
     let on_branch = chat
         .open_overview(Comparison::OnBranch)
         .await
@@ -993,7 +1005,7 @@ async fn a_new_agent_starts_from_the_hosts_catalogue_in_a_worktree_of_its_own() 
         .create_agent(&NewAgent {
             host_id: desk.into(),
             provider: "claude".into(),
-            cwd: folder.display().to_string(),
+            folder: folder.display().to_string(),
             name: "fresh".into(),
             model: None,
             effort: None,
@@ -1016,7 +1028,7 @@ async fn a_new_agent_starts_from_the_hosts_catalogue_in_a_worktree_of_its_own() 
     .expect("the new agent reaches the fleet");
     assert_eq!(card.name, "fresh");
     assert_ne!(
-        std::path::Path::new(&card.cwd),
+        std::path::Path::new(&card.folder),
         folder,
         "it works in a worktree of its own"
     );
@@ -1081,7 +1093,7 @@ async fn an_agent_the_host_offers_by_id_starts_and_is_named_as_the_host_names_it
         .create_agent(&NewAgent {
             host_id: desk.clone().into(),
             provider: net_harness::FAKE_ACP_AGENT.into(),
-            cwd: net.host("desk").unwrap().work.display().to_string(),
+            folder: net.host("desk").unwrap().work.display().to_string(),
             name: "helper".into(),
             model: None,
             effort: None,
@@ -1169,7 +1181,7 @@ async fn an_agent_the_host_offers_by_id_starts_and_is_named_as_the_host_names_it
         .create_agent(&NewAgent {
             host_id: desk.into(),
             provider: "nobody".into(),
-            cwd: "/".into(),
+            folder: "/".into(),
             name: String::new(),
             model: None,
             effort: None,

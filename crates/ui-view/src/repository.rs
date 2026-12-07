@@ -65,10 +65,10 @@ impl Repository {
 
     /// From the agent's remote, else its folder. None when neither names
     /// anything a tile can show.
-    pub fn of(remote: Option<&str>, cwd: &str) -> Option<Self> {
+    pub fn of(remote: Option<&str>, folder: &str) -> Option<Self> {
         let key = match remote {
             Some(remote) if !remote.is_empty() => remote,
-            _ => cwd.trim_end_matches(['/', '\\']),
+            _ => folder.trim_end_matches(['/', '\\']),
         };
         let name = key.rsplit(['/', '\\']).next().unwrap_or(key).to_owned();
         let letters: Vec<char> = name.chars().filter(|c| c.is_alphanumeric()).collect();

@@ -482,6 +482,7 @@ impl Out<'_> {
             decision: None,
             attention: false,
             opens: None,
+            reads: None,
             group: None,
             closing: None,
         });
@@ -518,6 +519,7 @@ impl Out<'_> {
             decision: None,
             attention: outcome == TurnEnding::Failed,
             opens: None,
+            reads: None,
             group: None,
             closing: None,
         });

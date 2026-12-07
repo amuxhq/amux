@@ -116,6 +116,15 @@ pub mod amux {
             ReviewService
         );
         sized_service!(
+            generic file_service_client,
+            file_service_server,
+            file_service_client,
+            FileServiceClient,
+            file_service_server,
+            FileServiceServer,
+            FileService
+        );
+        sized_service!(
             generic peer_service_client,
             peer_service_server,
             peer_service_client,

@@ -67,7 +67,7 @@ you look up (ages, folders, hosts, counts). Colour marks meaning only: the atten
 what needs you, red for failure, a soft blue-violet mixed from the terminal's blue and magenta for code and paths inside
 the agent's text (the terminal's cyan in sixteen colours), green and red for lines added and removed wherever you
 read a diff or its counts, and the terminal's yellow for what is worth noticing, like a usage limit near. Headings
-and links in the agent's text keep the reading inks: a heading bright and bold, a link underlined. Your own messages sit on a plain grey
+and links in the agent's text keep the reading inks: a heading bright and bold, a link underlined, a file that opens underlined with dots. Your own messages sit on a plain grey
 surface, a shade of the terminal's ground; a wash of the terminal's blue was tried and dropped because it clashed
 with the blue-violet of code. An agent that acts without asking has a heavy yellow composer box, heavy so that it
 shows in a scheme whose yellow is pale. Anything that looks like a control can be clicked, and every
@@ -206,10 +206,7 @@ Enter on a row opens its chat. From top to bottom:
 - **The header**: the agent's name, a faint `│`, then faintly the folder it works in (`~/source/amux`) and, when it
   runs on another machine, `· <host>`. At the right, split by the same faint `│`: how much of its context is used
   (`41K / 200K`, in the warning ink near the limit), `[Diff +42 −7]`, which opens the review page, and `[Home]`.
-  The change totals come from the agent's row, as of its last turn end, for the comparison the person chose: the
-  uncommitted changes (`[Diff +42 −7]`), or everything since the branch left its base, uncommitted work included
-  (`[Diff vs main +120 −30]`). The leader then `c` switches between the two; the choice is the terminal's, kept
-  with its layout, and the branch comparison needs a base branch to count against. The
+  The change totals come from the agent's row, as of its last turn end, and count the uncommitted changes. The
   header says where the chat stands only when that is a problem: `exited` with its cause, `catching up` before the
   first CaughtUp, `reconnecting`, `refreshing` while a rebuilt history is on its way, or why the host is away (not
   current, this device signed out, or the host unpaired this device).
@@ -222,7 +219,7 @@ Enter on a row opens its chat. From top to bottom:
     says how it ended and for how long (`Worked for 1m 31s ›`, `Stopped after 40s ›`, `Failed after 3s ›` in the
     failure ink, `Ended after 3m ›`); a failure's words, or `Claude exited: exit code 1`, sit under the final
     message, or under the line when the turn left none, where the feed puts them. A turn with nothing folded under its
-    line has no `›` and opens nothing. Clicking the line, or Enter on it focused with the message box empty (the leader then `o` too), opens the turn in place: its
+    line has no `›` and opens nothing. Clicking the line opens the turn in place: its
     intermediate messages and its runs, each folded to its line, between the line and the answer, the steers at
     their place with their mark. The line keeps its row on screen through the opening, each page of work landing
     and the close: the feed holds its top (or a short chat's blank lead) rather than following, so the work
@@ -429,6 +426,21 @@ unknown is never the one the composer names as nearest the limit or reached. The
 overview shows, again when the row's totals move or the comparison changes. It stays open across chats until
 closed, and remembers its folds per agent.
 
+### A file the agent named
+
+A file named in the agent's words, or in a step that read or changed it, has a dotted underline, and clicking it
+opens the file beside the chat, in the overview's place. ui-view finds them: a markdown link to a file, and inline
+code that names one with a folder or a line (`src/main.rs`, `main.rs:12`). A terminal without dotted underlines
+draws a plain one. In an edit's step the name opens the file and the rest of the line opens the diff.
+
+The file is read off the agent's host when it opens (`FileService.ReadFile`), and only then: `r` reads it again. It
+takes half the terminal, or covers the feed when the chat would be left under 60 columns. Its name and whole path
+stay at the top; code is coloured and numbered, its long lines wrapped, and opens on the line the agent named.
+Markdown opens as a page, or as its source when a line was named, and `m` switches. A link in the page is from the
+file's own folder, and a path in its inline code from the agent's, as in a reply; ui-view resolves both. A picture opens in its usual
+app with `o`. The file has the keys until you click in the message box; Esc closes it. A drag over it copies its
+words without the line numbers.
+
 ### The review page
 
 The leader then `r`, or `[Diff]` in the header, opens the agent's review, and a changed file in the overview opens it
@@ -525,7 +537,7 @@ to the shipped dark palette when the terminal does not answer; `dark` and `light
 
 Keys come in three layers. **amux** keys are about amux itself (home, a new agent, hosts, reporting, leaving): on
 home they are bare letters, and in a chat the leader then a letter, mostly the same one (`<leader> s` goes home,
-while `s` on home stops an agent). **This chat** keys act on the open chat (review, focus rows), also under
+while `s` on home stops an agent). **This chat** keys act on the open chat (review, settle), also under
 the leader. **Local** keys belong to whatever has focus (an ask, a panel, the overview, home's list, a window) and
 never leak out of it. Control chords are kept for speed and habit only: Ctrl+X stops the turn, Shift+Tab steps the mode or permission, Ctrl+C
 clears the field, Ctrl+O opens the overview, Ctrl+S opens the settings letters. Esc backs out one level and never
@@ -557,7 +569,7 @@ stops the agent or answers an ask; clearing a field and stopping the agent are n
 | `b` | Report a problem |
 | `,` | Settings |
 | `x` on `Finish setting up` | Dismiss it |
-| `d`, `q` | Leave for the shell; agents keep running |
+| `q` | Leave for the shell; agents keep running |
 | `?` | Every key |
 
 ### Setting up
@@ -585,7 +597,7 @@ stops the agent or answers an ask; clearing a field and stopping the agent are n
 | Ctrl+O | The overview |
 | Page Up, Page Down, mouse wheel | Scroll |
 | Ctrl+Home, Ctrl+End | The oldest held row; follow the newest |
-| Esc | Back out one level: a selection, a panel, a field, the overview's keys, focus |
+| Esc | Back out one level: a selection, a panel, a field, the overview's keys |
 | Mouse drag | Select text; then `r` to quote it in the draft, `c` to copy where copying on select is off |
 
 The draft editor takes readline keys: Ctrl+B and Ctrl+F move by character, Ctrl+Left and Ctrl+Right by word,
@@ -624,7 +636,6 @@ may not have arrived, resend or discard it. Esc or typing returns to the compose
 | `c` | Comment on the selected lines, or the line; on a file's head, the whole file |
 | Enter | On a file's head, fold or open it; on a draft, change its words; on a folded or outdated comment, open or fold it; on a gap, more lines up from the code below; elsewhere, comment |
 | `e` | On a gap, more lines down from the code above |
-| `f` | Fold or open the file the cursor is in |
 | `d` | Delete the comment under the cursor |
 | Tab | All changes or Since your last review |
 | `r` | Refresh to a new snapshot, moving drafts onto it |
@@ -652,10 +663,11 @@ clicked.
 | `<leader> d` | Leave for the shell; agents keep running |
 | `<leader> ?` | Every key |
 | `<leader> r` | Review the agent's changes |
-| `<leader> k`, `<leader> j` | Focus an older or newer row |
-| `<leader> o` | Open or close the focused row, run, turn or group of subagents |
-| `<leader> enter` | Open the chat of the agent the focused row started; on a folded group, open the group |
-| `<leader> y` | Copy the focused row |
+| `<leader> x` | Settle the agent and go home |
+
+The feed has no focused row and no keys that act on one. It is scrolled, clicked and selected with the mouse: a click
+opens a turn, a run, a step, a file, an attachment or a subagent's chat, and a drag copies. The keyboard is for
+writing, answering, and moving between screens.
 
 ## Command-line verbs
 

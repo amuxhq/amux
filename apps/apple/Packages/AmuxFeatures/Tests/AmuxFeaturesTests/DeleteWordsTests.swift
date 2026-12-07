@@ -31,7 +31,7 @@ final class DeleteWordsTests: XCTestCase {
                 state: .settled,
                 exitCause: .ended,
                 branch: "fix-scroll",
-                cwd: "~/src/amux",
+                folder: "~/src/amux",
                 repository: nil,
                 phaseSinceMs: 0,
                 host: "Studio.local",

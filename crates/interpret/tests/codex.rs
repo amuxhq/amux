@@ -1066,7 +1066,7 @@ fn codex_spec(incarnation: u32) -> wire::AgentSpec {
     wire::AgentSpec {
         agent_id: b"agent".to_vec(),
         incarnation,
-        cwd: "/work".into(),
+        folder: "/work".into(),
         ..Default::default()
     }
 }
@@ -1805,6 +1805,48 @@ fn a_web_search_that_opens_a_page_shows_its_address() {
             .any(|text| text.contains("https://docs.rs/tokio/latest/tokio/")),
         "the step does not name the page it opened: {texts:?}"
     );
+}
+
+/// A command that reads one file and does nothing else carries that file's
+/// path, which Codex worked out; one that reads two names neither.
+#[test]
+fn a_command_that_reads_one_file_names_it() {
+    use prost::Message as _;
+    let read = |path: &str| json!({"type": "read", "command": "cat", "name": "a", "path": path});
+    let search = json!({"type": "search", "command": "rg x", "query": "x", "path": null});
+    let reads = |actions: Value| {
+        let (mut state, _) = Codex::initial(&wire::AgentSpec {
+            agent_id: b"agent".to_vec(),
+            ..Default::default()
+        });
+        let mut items = Vec::new();
+        for message in [
+            json!({"id": 2, "result": {"thread": {"id": "t1", "cliVersion": "0.162.1", "turns": []}, "model": "m"}}),
+            json!({"method": "turn/started", "params": {"threadId": "t1", "turn": {"id": "turn-1", "status": "inProgress"}}}),
+            json!({"method": "item/started", "params": {"threadId": "t1", "turnId": "turn-1", "item": {
+                "type": "commandExecution", "id": "cmd-1", "command": "cat src/a.rs", "cwd": "/work",
+                "status": "inProgress", "commandActions": actions}}}),
+        ] {
+            items.extend(Codex::step(&mut state, rpc(message)).step.items);
+        }
+        items
+            .iter()
+            .filter(|item| item.key.contains("cmd-1"))
+            .find_map(|item| {
+                let body = wire::CodexItem::decode(item.body.as_slice()).ok()?;
+                let Some(wire::codex_item::Kind::Work(work)) = body.kind else {
+                    return None;
+                };
+                let Some(wire::work::Of::Command(command)) = work.of else {
+                    return None;
+                };
+                Some(command.reads)
+            })
+            .expect("the command's item")
+    };
+    assert_eq!(reads(json!([read("/work/src/a.rs")])), "/work/src/a.rs");
+    assert_eq!(reads(json!([read("/work/a"), read("/work/b")])), "");
+    assert_eq!(reads(json!([read("/work/a"), search])), "");
 }
 
 /// A command that waited a minute for the person's approval and then ran

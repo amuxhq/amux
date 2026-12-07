@@ -74,7 +74,7 @@ async fn create(net: &Net, name: &str) -> wire::Agent {
         .create(wire::CreateAgentRequest {
             agent_id: uuid::Uuid::new_v4().as_bytes().to_vec(),
             name: Some(name.to_owned()),
-            cwd: site.to_string_lossy().into_owned(),
+            folder: site.to_string_lossy().into_owned(),
             provider: wire::agents::CLAUDE.into(),
             new_workspace: true,
             ..wire::CreateAgentRequest::default()
@@ -154,7 +154,7 @@ async fn a_new_worktree_from_another_host_is_answered_first_and_replicated_with_
     })
     .await;
     assert_eq!(
-        Path::new(&agent.cwd),
+        Path::new(&agent.folder),
         // Canonical in its plain form, as amux writes a folder (on Windows
         // without the `\\?\` prefix).
         os::fs::plain(worktree.canonicalize().unwrap()),
@@ -166,7 +166,12 @@ async fn a_new_worktree_from_another_host_is_answered_first_and_replicated_with_
     })
     .await;
     assert_eq!(entry(&on_laptop), entry(&on_desk));
-    println!("{} in {}: {:?}", agent.name, agent.cwd, entry(&on_laptop));
+    println!(
+        "{} in {}: {:?}",
+        agent.name,
+        agent.folder,
+        entry(&on_laptop)
+    );
 
     net.shutdown().await.unwrap();
 }
@@ -250,7 +255,7 @@ async fn a_new_wt_tree_from_another_host_runs_its_agent_and_starts_the_tree() {
         .join("trees")
         .join("site")
         .join("fix-footer");
-    assert_eq!(Path::new(&agent.cwd), tree);
+    assert_eq!(Path::new(&agent.folder), tree);
     let on_laptop = row_on(&net, "laptop", &agent, "the tree made", |row| {
         made(entry(row))
     })
@@ -281,7 +286,7 @@ async fn a_new_wt_tree_from_another_host_runs_its_agent_and_starts_the_tree() {
     .unwrap();
     let spec = wire::AgentSpec::decode(spec.as_slice()).unwrap();
     assert_eq!(spec.provider_env["SITE_MODE"], "tree-fix-footer");
-    println!("{} in {}", agent.name, agent.cwd);
+    println!("{} in {}", agent.name, agent.folder);
 
     net.shutdown().await.unwrap();
 }
@@ -303,7 +308,7 @@ async fn without_the_experiment_a_new_workspace_from_another_host_is_a_plain_wor
         .join("site")
         .join("fix-nav");
     assert_eq!(
-        Path::new(&agent.cwd).canonicalize().unwrap(),
+        Path::new(&agent.folder).canonicalize().unwrap(),
         worktree.canonicalize().unwrap()
     );
     assert!(!homes.path().join("desk").join("trees").exists());
@@ -338,7 +343,7 @@ async fn a_delete_from_another_host_discards_a_worktrees_changes_only_when_it_sa
             made(entry(row))
         })
         .await;
-        std::fs::write(Path::new(&agent.cwd).join("draft.txt"), "draft\n").unwrap();
+        std::fs::write(Path::new(&agent.folder).join("draft.txt"), "draft\n").unwrap();
         agents.push(agent);
     }
     let made = agents;
@@ -346,7 +351,7 @@ async fn a_delete_from_another_host_discards_a_worktrees_changes_only_when_it_sa
     delete_from_laptop(&net, &made[0], false).await;
     delete_from_laptop(&net, &made[1], true).await;
     until("the discarded worktree to go", || async {
-        if Path::new(&made[1].cwd).exists() {
+        if Path::new(&made[1].folder).exists() {
             Err("still there")
         } else {
             Ok(())
@@ -355,7 +360,7 @@ async fn a_delete_from_another_host_discards_a_worktrees_changes_only_when_it_sa
     .await
     .unwrap();
     assert!(
-        Path::new(&made[0].cwd).join("draft.txt").is_file(),
+        Path::new(&made[0].folder).join("draft.txt").is_file(),
         "a delete that did not say so keeps the work"
     );
     let site = net

@@ -244,13 +244,13 @@ async fn a_new_worktree_is_answered_first_marked_as_this_hosts_and_goes_with_its
     let answered = entry(&agent).expect("the row carries its workspace");
     assert_eq!(answered.kind(), WorkspaceKind::Git);
     assert!(answered.made_by_amux);
-    assert_eq!(Path::new(&agent.cwd), Path::new(&answered.id));
+    assert_eq!(Path::new(&agent.folder), Path::new(&answered.id));
     running(&runtime, &agent).await;
     let made = row_until(&runtime, &agent, "the worktree to be made", |row| {
         entry(row).is_some_and(|entry| !entry.creating)
     })
     .await;
-    assert_eq!(canonical(&made.cwd), expected.canonicalize().unwrap());
+    assert_eq!(canonical(&made.folder), expected.canonicalize().unwrap());
     assert!(expected.join("feature.txt").is_file());
     assert_eq!(
         git(&expected, &["branch", "--show-current"]),
@@ -281,7 +281,7 @@ async fn a_new_worktree_is_answered_first_marked_as_this_hosts_and_goes_with_its
     assert!(branches(&repo).contains(&"main-2".to_owned()));
     println!(
         "{} in {}, {} in {}",
-        agent.name, agent.cwd, clash.name, clash.cwd
+        agent.name, agent.folder, clash.name, clash.folder
     );
 
     // Its last agent deleted, a clean worktree goes, and its branch with
@@ -298,7 +298,7 @@ async fn a_new_worktree_is_answered_first_marked_as_this_hosts_and_goes_with_its
     })
     .await
     .unwrap();
-    assert!(Path::new(&clash.cwd).is_dir(), "the other agent's stays");
+    assert!(Path::new(&clash.folder).is_dir(), "the other agent's stays");
 
     drop(runtime);
     daemon.shutdown().await.unwrap();
@@ -324,7 +324,7 @@ async fn a_dirty_worktree_stays_nobodys_without_consent_and_goes_with_it() {
             })
             .await;
             // Work nobody committed.
-            std::fs::write(Path::new(&agent.cwd).join("draft.txt"), "draft\n").unwrap();
+            std::fs::write(Path::new(&agent.folder).join("draft.txt"), "draft\n").unwrap();
             agent
         }
     };
@@ -346,7 +346,7 @@ async fn a_dirty_worktree_stays_nobodys_without_consent_and_goes_with_it() {
     .await
     .unwrap();
     assert!(
-        Path::new(&kept.cwd).join("draft.txt").is_file(),
+        Path::new(&kept.folder).join("draft.txt").is_file(),
         "the draft stays"
     );
     assert!(branches(&repo).contains(&"keep-draft".to_owned()));
@@ -355,7 +355,7 @@ async fn a_dirty_worktree_stays_nobodys_without_consent_and_goes_with_it() {
     let lost = made("lose-draft").await;
     runtime.kill_agent(id_of(&lost)).await.unwrap();
     runtime.delete_discarding(id_of(&lost), true).await.unwrap();
-    gone(Path::new(&lost.cwd)).await;
+    gone(Path::new(&lost.folder)).await;
     until("the empty branch to go", || async {
         if branches(&repo).contains(&"lose-draft".to_owned()) {
             Err("still there")
@@ -389,7 +389,7 @@ async fn a_new_wt_tree_runs_its_agent_in_its_environment_and_its_hooks_with_its_
     assert_eq!(answered.kind(), WorkspaceKind::Wt);
     assert!(answered.made_by_amux);
     assert_eq!(Path::new(&answered.id), tree);
-    assert_eq!(Path::new(&agent.cwd), tree);
+    assert_eq!(Path::new(&agent.folder), tree);
     running(&runtime, &agent).await;
     assert_eq!(
         std::fs::read_to_string(tree.join(".wt/owner")).unwrap(),
@@ -426,7 +426,7 @@ async fn a_new_wt_tree_runs_its_agent_in_its_environment_and_its_hooks_with_its_
     // Its agent stopped, nothing holds the tree and it stops.
     kill_all(&runtime).await;
     hook_ran(&tree, "stopped", 1).await;
-    println!("{} in {}: {:?}", agent.name, agent.cwd, ran(&tree));
+    println!("{} in {}: {:?}", agent.name, agent.folder, ran(&tree));
 
     // Deleted, its clean tree goes.
     runtime.delete(id_of(&agent)).await.unwrap();
@@ -530,7 +530,7 @@ async fn a_restart_for_an_experiment_switch_waits_for_a_workspace_being_made() {
         "made before the restart: {:?}",
         entry(&row)
     );
-    assert!(Path::new(&row.cwd).join("feature.txt").is_file());
+    assert!(Path::new(&row.folder).join("feature.txt").is_file());
     running(&runtime, &agent).await;
 
     drop(restart);
@@ -704,7 +704,7 @@ async fn without_the_experiment_a_new_workspace_is_a_plain_worktree() {
         .join(node::WORKTREES)
         .join("shop")
         .join("fix-scroll");
-    assert_eq!(canonical(&agent.cwd), expected.canonicalize().unwrap());
+    assert_eq!(canonical(&agent.folder), expected.canonicalize().unwrap());
     assert!(
         !wt_home.join("trees").exists(),
         "wt made nothing without the experiment"

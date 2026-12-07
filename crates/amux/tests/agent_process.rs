@@ -74,7 +74,7 @@ impl Fixture {
         let spec = AgentSpec {
             agent_id: self.agent_id.clone(),
             kind: self.kind as i32,
-            cwd: self.work.to_str().unwrap().to_owned(),
+            folder: self.work.to_str().unwrap().to_owned(),
             name: name.to_owned(),
             provider_command: fake.to_str().unwrap().to_owned(),
             provider_env: [

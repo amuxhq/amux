@@ -82,8 +82,8 @@ const PROTOCOL_VERSION: &str = "2025-06-18";
 ///
 /// Claude defers a tool server's tools behind its tool search, so a model
 /// knows a deferred tool by its name alone until it searches. Four are
-/// always loaded: an agent that never loads attach_file writes a path in
-/// prose, which no phone can open, and starting, messaging and finding
+/// always loaded: an agent that never loads attach_file names a picture
+/// or a document where it should show it, and starting, messaging and finding
 /// agents is what the server is for. stop_subagent is wanted only after a
 /// start, when the agent already has the tools; set_working_on has the
 /// provider's own title to fall back on; list_hosts is named in
@@ -164,9 +164,9 @@ message_agent from you starts it again.";
 const STATUS: &str = "Set what you are working on, so people and other agents can find the \
 right collaborator. Until you set it, the fleet shows your conversation's title. Null clears \
 it.";
-const ATTACH: &str = "Attach a file from this host to your reply, so every viewer, the phone \
-included, can open it: a path written in prose cannot be opened there. Returns an amux \
-attachment element; put that element in your reply exactly as returned.";
+const ATTACH: &str = "Attach a file from this host to your reply, to show it there: a picture, \
+a document, or a file that may be gone or changed later. To point at a file in the code, write \
+its path instead. Returns an amux attachment element; put that element in your reply exactly as returned.";
 
 /// What the server tells the model at initialize. Claude defers some MCP
 /// tools behind its tool search, naming them only, but always shows a
@@ -179,6 +179,17 @@ agent, or reply to one that messaged you (message_agent); stop a subagent (stop_
 list the agents in the fleet (list_agents) and the hosts they run on with what each offers \
 (list_hosts); set what you are working on (set_working_on); and attach a file to your reply \
 (attach_file).";
+
+/// How a person gets to open the files the agent names: their client reads a
+/// relative path from the folder the agent started in, whatever folder its
+/// shell is in when it writes one.
+fn paths_rule(folder: &str) -> String {
+    format!(
+        "The person reading can open the files you mention. Write each as `path` or \
+         `path:line` in backticks: relative to {folder}, where you started, or absolute for a \
+         file anywhere else, such as another worktree."
+    )
+}
 
 /// What the answer to a start tells the parent to do next: a subagent's
 /// report arrives as a new message, so a parent that polls only burns its
@@ -230,8 +241,9 @@ struct Server {
     /// This agent's id, from its newest spec; the directory's name is the
     /// same id, but the spec says it in the wire's own bytes.
     me: Vec<u8>,
-    /// Where a spawn on this host starts when no cwd is given.
-    cwd: String,
+    /// The agent's folder: where a spawn on this host starts when no cwd is
+    /// given, and what a relative path is read from.
+    folder: String,
 }
 
 /// Why a tool call failed, as the model reads it.
@@ -255,10 +267,10 @@ impl Server {
     fn new(dir: PathBuf) -> Self {
         let dir = std::path::absolute(&dir).unwrap_or(dir);
         let spec = dir::newest_spec(&dir).ok().flatten().map(|(_, spec)| spec);
-        let cwd = spec
+        let folder = spec
             .as_ref()
-            .map(|spec| spec.cwd.clone())
-            .filter(|cwd| !cwd.is_empty())
+            .map(|spec| spec.folder.clone())
+            .filter(|folder| !folder.is_empty())
             .or_else(|| {
                 std::env::current_dir()
                     .ok()
@@ -268,7 +280,7 @@ impl Server {
         Self {
             dir,
             me: spec.map(|spec| spec.agent_id).unwrap_or_default(),
-            cwd,
+            folder,
         }
     }
 
@@ -296,7 +308,7 @@ impl Server {
                         .unwrap_or(PROTOCOL_VERSION),
                     "capabilities": { "tools": { "listChanged": false } },
                     "serverInfo": { "name": interpret::AMUX_TOOL_SERVER, "version": crate::VERSION },
-                    "instructions": INSTRUCTIONS,
+                    "instructions": format!("{INSTRUCTIONS}\n\n{}", paths_rule(&self.folder)),
                 }),
             ),
             "ping" => rpc_result(id, json!({})),
@@ -526,12 +538,12 @@ impl Server {
         let permission = optional(arguments, "permission");
         let new_workspace = flag(arguments, "new_workspace")?;
         let fork = flag(arguments, "fork")?;
-        let cwd = optional(arguments, "cwd").unwrap_or_else(|| match host {
+        let folder = optional(arguments, "cwd").unwrap_or_else(|| match host {
             // A named host may be this one or another, and the host decides:
             // this agent's directory here, a refusal asking for a folder
             // elsewhere.
             Some(_) => String::new(),
-            None => self.cwd.clone(),
+            None => self.folder.clone(),
         });
         let prompt = PromptInput {
             text: prompt,
@@ -540,7 +552,7 @@ impl Server {
         let request = CreateAgentRequest {
             agent_id: uuid::Uuid::new_v4().as_bytes().to_vec(),
             name,
-            cwd,
+            folder,
             provider: provider.clone(),
             settings: Some(wire::AgentSettings {
                 model,
@@ -573,8 +585,8 @@ impl Server {
             "id": interpret::to_hex(&agent.agent_id),
             "provider": kind_word(&agent),
         });
-        if !agent.cwd.is_empty() {
-            answer["cwd"] = json!(agent.cwd);
+        if !agent.folder.is_empty() {
+            answer["cwd"] = json!(agent.folder);
         }
         settings_into(&mut answer, agent.settings());
         // A new workspace's branch is named after the agent, as its host
@@ -718,7 +730,7 @@ impl Server {
         let path = if path.is_absolute() {
             path
         } else {
-            Path::new(&self.cwd).join(path)
+            Path::new(&self.folder).join(path)
         };
         let name = optional(arguments, "name").unwrap_or_else(|| {
             path.file_name()

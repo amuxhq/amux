@@ -255,7 +255,7 @@ async fn handle_unary(state: &BridgeState, request: Request) -> Result<Value, to
             };
             let request = wire::CreateAgentRequest {
                 agent_id,
-                cwd,
+                folder: cwd,
                 ..ui_view::create_request(&provider, &ui_view::NewAgentChoices::default())
             };
             let created = client
@@ -421,7 +421,7 @@ fn fleet_rows(state: &FleetState, local_host: &[u8], profile: &str) -> (Vec<Valu
                 "name": card.name,
                 "handle": card.handle,
                 "hostName": card.host,
-                "cwd": card.cwd,
+                "cwd": card.folder,
                 "repository": card.repository.map(|repository| repository.name).unwrap_or_default(),
                 "closed": section.kind == ui_view::SectionKind::Closed,
                 "needsYou": card.attention == ui_state::Attention::NeedsYou,

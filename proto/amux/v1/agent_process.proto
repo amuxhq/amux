@@ -21,9 +21,8 @@ message AgentSpec {
   // The directory name; ours, never the provider's.
   bytes agent_id = 1;
   Kind kind = 2;
-  // The project directory the provider child is launched in, frozen at
-  // spawn.
-  string cwd = 3;
+  // The folder the provider child is launched in, the inventory row's.
+  string folder = 3;
   // The agent's name when this incarnation was spawned; a rename while it
   // runs reaches the row, and the agent hears it on ctl.sock.
   string name = 4;
@@ -81,7 +80,7 @@ message ForkFrom {
   string session = 1;
   // The folder the parent's conversation runs in, where its provider keeps
   // it.
-  string cwd = 2;
+  string folder = 2;
 }
 
 message Bootstrap {

@@ -10,6 +10,7 @@ import sh.amux.design.IconSize
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,7 +51,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -67,8 +70,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
@@ -89,6 +96,7 @@ import sh.amux.wire.BlobRef
 import sh.amux.uiview.CallPhase
 import sh.amux.uiview.DecisionView
 import sh.amux.wire.EnvelopeKind
+import sh.amux.uiview.FileLink
 import sh.amux.uiview.FileRow
 import sh.amux.uiview.GroupState
 import sh.amux.uiview.NoticeSeverity
@@ -120,6 +128,7 @@ object ChatRowTags {
     const val SUBAGENT_OPEN_AGENT: String = "chat.row.subagent.open"
     const val SUBAGENT_TOGGLE_ANSWER: String = "chat.row.subagent.expand"
     const val CHILD_OPEN_AGENT: String = "chat.row.child.open"
+    const val OPEN_FILE: String = "chat.row.file"
     const val FILE_CHANGE_ITEM: String = "chat.row.file-change.item"
     const val IMAGE_THUMBNAIL: String = "chat.row.image.thumbnail"
     const val ATTACHMENT_CHIP: String = "chat.attachment"
@@ -148,6 +157,8 @@ data class ChatRowCallbacks(
     val onOpenImage: (hash: ByteKey, label: String) -> Unit = { _, _ -> },
     val onOpenAttachment: (AttachmentView) -> Unit = {},
     val onOpenLink: (OpenableLink) -> Unit = {},
+    /** Opens a file the agent named, or one a step read or changed; null where files do not open. */
+    val onOpenFile: ((FileLink) -> Unit)? = null,
     val onCopyCode: (String) -> Unit = {},
     /** Quotes selected words into the composer; null where it takes none. */
     val onReply: ((String) -> Unit)? = null,
@@ -193,7 +204,10 @@ fun ChatRowView(
             .fillMaxWidth()
             .testTag(ChatRowTags.row(row.id)),
     ) {
-        CompositionLocalProvider(LocalRoomAbove provides roomAbove) {
+        CompositionLocalProvider(
+            LocalRoomAbove provides roomAbove,
+            LocalOpenFile provides callbacks.onOpenFile,
+        ) {
             PlacedRow(
                 row = row,
                 expanded = expanded,
@@ -426,6 +440,7 @@ private fun ChatRowKindView(
                 rail = rail,
                 verb = ChatWords.explore(kind.verb),
                 subject = kind.subject,
+                subjectFile = row.reads,
                 meta = RowMeta(ChatWords.meta(listOf(stateWord), row, note = false)),
                 quote = denialNote,
                 detail = if (expanded && kind.result.isNotEmpty()) kind.result else null,
@@ -1145,6 +1160,8 @@ internal fun GridRow(
     subject: String = "",
     subjectMono: Boolean = true,
     subjectEmphasis: Boolean = false,
+    /** The file the subject names, which a tap on the subject opens; the rest of the row does what it does. */
+    subjectFile: FileLink? = null,
     meta: RowMeta = RowMeta(),
     note: String? = null,
     quote: String? = null,
@@ -1215,6 +1232,41 @@ internal fun GridRow(
         null
     }
 
+    // The name takes a tap of its own without being a target of its own: the
+    // step stays one stop for TalkBack, which opens the file with an action.
+    val openFile = LocalOpenFile.current
+    val openSubject: (() -> Unit)? = if (subjectFile != null && openFile != null) {
+        { openFile(subjectFile) }
+    } else {
+        null
+    }
+    val currentOpenSubject by rememberUpdatedState(openSubject)
+    val opensSubject = openSubject != null
+    val subjectText = remember(subject, opensSubject) {
+        buildAnnotatedString {
+            append(subject)
+            if (opensSubject) markFile(0, length)
+        }
+    }
+    val subjectTap = if (opensSubject) {
+        Modifier
+            .pointerInput(Unit) { detectTapGestures { currentOpenSubject?.invoke() } }
+            .testTag(ChatRowTags.OPEN_FILE)
+    } else {
+        Modifier
+    }
+    val openFileLabel = stringResource(R.string.chat_row_open_file)
+    val fileAction: SemanticsPropertyReceiver.() -> Unit = {
+        if (opensSubject) {
+            customActions = listOf(
+                CustomAccessibilityAction(openFileLabel) {
+                    currentOpenSubject?.invoke()
+                    true
+                },
+            )
+        }
+    }
+
     val roomAbove = LocalRoomAbove.current
     // The rail is drawn on the step's own line, not on the space its target
     // may leave above it, so it starts under the glyph wherever that sits.
@@ -1266,13 +1318,13 @@ internal fun GridRow(
                             )
                         }
                         if (subject.isNotEmpty()) {
-                            Text(
-                                text = subject,
+                            FileMarkedText(
+                                text = subjectText,
                                 style = if (subjectMono) typography.monoSmall else typography.detail,
                                 color = if (subjectEmphasis || live != null) colors.ink else colors.inkMuted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
+                                modifier = Modifier.weight(1f, fill = false).then(subjectTap),
                             )
                         }
                     }
@@ -1383,11 +1435,12 @@ internal fun GridRow(
                     .clickable(role = Role.Button, onClickLabel = clickLabel, onClick = onClick)
                     .semantics(mergeDescendants = true) {
                         if (stateWord != null) stateDescription = stateWord
+                        fileAction()
                     },
                 content = stepLine,
             )
         } else {
-            Box(modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) { stepLine() }
+            Box(modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true, properties = fileAction)) { stepLine() }
         }
     }
 }

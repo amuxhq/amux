@@ -746,6 +746,14 @@ public enum Bridge {
         }
     }
 
+    static func expectFile(_ result: ActResult) -> Result<FilePage, RuntimeFailure> {
+        switch result {
+        case .file(let value): .success(value)
+        case .err(let reason): .failure(RuntimeFailure(reason))
+        default: .failure(RuntimeFailure(unexpectedReason))
+        }
+    }
+
     static func expectReviewOutcome(_ result: ActResult) -> Result<ReviewOutcome, RuntimeFailure> {
         switch result {
         case .reviewOutcome(let value): .success(value)

@@ -423,6 +423,25 @@ protocol IOSMessageActionsProviding: AnyObject {
     var messageActions: IOSMessageActions? { get }
 }
 
+/// A view a file link in the text below it opens through: the chat's list,
+/// and a file's own page.
+@MainActor
+protocol IOSFileOpening: AnyObject {
+    func open(file: FileLink)
+}
+
+extension UIView {
+    /// The nearest view above this one that opens files.
+    var fileOpening: (any IOSFileOpening)? {
+        var view = superview
+        while let current = view {
+            if let opening = current as? any IOSFileOpening { return opening }
+            view = current.superview
+        }
+        return nil
+    }
+}
+
 /// Lightweight TextKit 1 `UITextView` sized directly via `NSLayoutManager.usedRect`
 /// with incremental `NSTextStorage` updates for streaming prose.
 @MainActor
@@ -451,6 +470,9 @@ final class IOSSelectableTextView: UITextView, UITextViewDelegate {
         contentInset = .zero
         dataDetectorTypes = []
         adjustsFontForContentSizeCategory = false
+        // The text says what each link looks like: a web page's in the
+        // accent, a file's in its sentence's own ink.
+        linkTextAttributes = [:]
         delegate = self
     }
 
@@ -459,10 +481,36 @@ final class IOSSelectableTextView: UITextView, UITextViewDelegate {
 
     var storage: NSTextStorage { tkStorage }
 
-    func setAttributedText(_ text: NSAttributedString, linkColor: UIColor? = nil) {
-        if let linkColor {
-            linkTextAttributes = [.foregroundColor: linkColor]
-        }
+    /// A tap on a file opens it here; any other link is the system's.
+    func textView(
+        _ textView: UITextView, primaryActionFor textItem: UITextItem, defaultAction: UIAction
+    ) -> UIAction? {
+        guard let file = Self.file(textItem) else { return defaultAction }
+        return UIAction { [weak self] _ in self?.fileOpening?.open(file: file) }
+    }
+
+    /// Holding a file offers its path: the URL its text carries is this
+    /// app's own and means nothing elsewhere.
+    func textView(
+        _ textView: UITextView, menuConfigurationFor textItem: UITextItem, defaultMenu: UIMenu
+    ) -> UITextItem.MenuConfiguration? {
+        guard let file = Self.file(textItem) else { return .init(menu: defaultMenu) }
+        return .init(menu: UIMenu(children: [
+            UIAction(title: String(localized: "Open File"), image: UIImage(systemName: "doc.text")) { [weak self] _ in
+                self?.fileOpening?.open(file: file)
+            },
+            UIAction(title: String(localized: "Copy Path"), image: UIImage(systemName: "doc.on.doc")) { _ in
+                UIPasteboard.general.string = file.path
+            },
+        ]))
+    }
+
+    private static func file(_ item: UITextItem) -> FileLink? {
+        guard case .link(let url) = item.content else { return nil }
+        return FileLink(url: url)
+    }
+
+    func setAttributedText(_ text: NSAttributedString) {
         keepingSelection {
             tkStorage.beginEditing()
             tkStorage.setAttributedString(text)
@@ -590,7 +638,7 @@ private final class IOSRichTextSegmentView: UIView {
             self.muted = muted
             self.blocks = newBlocks
             let built = NativeText.richText(newBlocks, theme: proseTheme)
-            textView.setAttributedText(built.text, linkColor: theme.accentColor)
+            textView.setAttributedText(built.text)
             blockLengths = built.blockLengths
             lastMeasuredWidth = -1
             return
@@ -797,6 +845,8 @@ private final class IOSTableBlockView: UIView {
     private let scrollView = UIScrollView()
     private let container = UIView()
     private var cellLabels: [[UILabel]] = []
+    /// The first file each cell names, which a tap on the cell opens.
+    private var files: [(label: UILabel, file: FileLink)] = []
     private var dividers: [UIView] = []
     private var alignments: [TableAlign] = []
     private var theme: IOSFeedTheme = IOSFeedTheme.of(design: .app, dynamicTypeSize: .large)
@@ -811,10 +861,17 @@ private final class IOSTableBlockView: UIView {
         container.layer.borderWidth = 1
         scrollView.addSubview(container)
         addSubview(scrollView)
+        container.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped(_:))))
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
+
+    @objc private func tapped(_ tap: UITapGestureRecognizer) {
+        let point = tap.location(in: container)
+        let hit = files.first { $0.label.frame.insetBy(dx: -10, dy: -8).contains(point) }
+        if let hit { fileOpening?.open(file: hit.file) }
+    }
 
     func configure(alignments: [TableAlign], header: [[InlineRun]], rows: [[[InlineRun]]], theme: IOSFeedTheme) {
         self.alignments = alignments
@@ -826,6 +883,7 @@ private final class IOSTableBlockView: UIView {
         for row in cellLabels { for l in row { l.removeFromSuperview() } }
         for d in dividers { d.removeFromSuperview() }
         cellLabels.removeAll(keepingCapacity: true)
+        files.removeAll(keepingCapacity: true)
         dividers.removeAll(keepingCapacity: true)
 
         let allRows = [header] + rows
@@ -854,6 +912,7 @@ private final class IOSTableBlockView: UIView {
                 }
                 container.addSubview(label)
                 rowLabels.append(label)
+                if let file = cell.lazy.compactMap(\.file).first { files.append((label, file)) }
             }
             cellLabels.append(rowLabels)
         }
@@ -2351,6 +2410,9 @@ private struct IOSGridLineSpec {
     var quiet = false
     var subject = ""
     var subjectFace: SubjectFace = .mono
+    /// The file the subject names, which a tap on it opens: on the whole
+    /// line where the line does nothing else.
+    var file: FileLink?
     var meta = RowMeta()
     var headTruncation = false
     var note: String?
@@ -2408,6 +2470,8 @@ private final class IOSGridLineView: UIControl {
     private var idealSubjectW: CGFloat = 0
     private var idealMetaW: CGFloat = 0
     private var headerTapBottom: CGFloat = 0
+    /// The touch under way began on the file's name.
+    private var onFile = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -2502,7 +2566,15 @@ private final class IOSGridLineView: UIControl {
         subjectLabel.textColor = spec.subjectFace == .path || spec.live != nil ? theme.inkColor : theme.inkMutedColor
         subjectLabel.numberOfLines = isAcc ? 2 : 1
         subjectLabel.lineBreakMode = (spec.subjectFace == .text || !spec.headTruncation) ? .byTruncatingTail : .byTruncatingHead
-        subjectLabel.text = spec.subject
+        if spec.file != nil {
+            subjectLabel.attributedText = NSAttributedString(string: spec.subject, attributes: [
+                .underlineStyle: NSUnderlineStyle([.single, .patternDot]).rawValue,
+                .underlineColor: theme.inkFaintColor,
+            ])
+        } else {
+            subjectLabel.attributedText = nil
+            subjectLabel.text = spec.subject
+        }
         subjectLabel.isHidden = spec.subject.isEmpty
         idealSubjectW = spec.subject.isEmpty ? 0 : ceil(subjectLabel.sizeThatFits(CGSize(width: CGFloat.greatestFiniteMagnitude, height: 40)).width)
 
@@ -2640,7 +2712,19 @@ private final class IOSGridLineView: UIControl {
         accessibilityLabel = [spec.verb, spec.subject, spec.spokenNote ?? "", spec.meta.string, spec.quote ?? ""]
             .filter { !$0.isEmpty }.joined(separator: ", ")
         accessibilityValue = spec.value ?? (spec.opens ? (spec.open ? "open" : "folded") : nil)
-        accessibilityTraits = spec.opens ? .button : .staticText
+        accessibilityTraits = spec.opens || spec.file != nil ? .button : .staticText
+        accessibilityCustomActions = spec.opens && spec.file != nil
+            ? [UIAccessibilityCustomAction(name: String(localized: "Open File")) { [weak self] _ in
+                self?.openFile() ?? false
+            }]
+            : nil
+    }
+
+    @discardableResult
+    private func openFile() -> Bool {
+        guard let file = spec?.file, let opening = fileOpening else { return false }
+        opening.open(file: file)
+        return true
     }
 
     /// How long the running step has run, where the row's meta stands.
@@ -2661,18 +2745,24 @@ private final class IOSGridLineView: UIControl {
     }
 
     override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
-        guard let spec, spec.opens else { return false }
+        guard let spec, spec.opens || spec.file != nil else { return false }
         let pt = touch.location(in: self)
+        onFile = spec.file != nil && (!spec.opens || subjectLabel.frame.insetBy(dx: -6, dy: -14).contains(pt))
         return pt.y <= max(RowGrid.cell, headerTapBottom)
     }
 
     @objc private func tapped() {
-        guard let spec, spec.opens else { return }
-        spec.toggle?()
+        guard let spec else { return }
+        if onFile {
+            openFile()
+        } else if spec.opens {
+            spec.toggle?()
+        }
     }
 
     override func accessibilityActivate() -> Bool {
-        guard let spec, spec.opens else { return false }
+        guard let spec else { return false }
+        guard spec.opens else { return openFile() }
         spec.toggle?()
         return true
     }
@@ -2935,7 +3025,7 @@ private final class IOSAnswerCardView: UIView {
             qLbl.numberOfLines = 0
             qLbl.attributedText = NativeText.inline(
                 qRuns, font: theme.detailFont, ink: theme.inkMutedColor,
-                theme: theme.mutedProseTheme, paragraphStyle: NSParagraphStyle())
+                theme: theme.mutedProseTheme, paragraphStyle: NSParagraphStyle(), files: false)
             addSubview(qLbl)
 
             let aLbl = UILabel()
@@ -2948,7 +3038,7 @@ private final class IOSAnswerCardView: UIView {
                 } else {
                     aLbl.attributedText = NativeText.inline(
                         pair.1.pickedRuns[0], font: theme.bodyBoldFont, ink: theme.inkColor,
-                        theme: theme.proseTheme, paragraphStyle: NSParagraphStyle())
+                        theme: theme.proseTheme, paragraphStyle: NSParagraphStyle(), files: false)
                 }
             } else {
                 var parts = pair.1.picked
@@ -3393,6 +3483,7 @@ final class IOSGridCell: IOSFeedCell {
                         rail: last ? rail : RailJoin(continues: true),
                         verb: words.verb, subject: words.subject,
                         subjectFace: words.verb.isEmpty ? .path : .mono,
+                        file: state == .succeeded ? fileRowLink(file: file) : nil,
                         meta: words.meta.then(extra), headTruncation: true,
                         quote: index == 0 ? denial : nil), nil))
                 }
@@ -3427,7 +3518,7 @@ final class IOSGridCell: IOSFeedCell {
             out.append((IOSGridLineSpec(
                 kind: "explore", glyph: glyph(state, "magnifyingglass"), accented: accented(state),
                 failed: state == .failed, unresolvedFailure: unresolvedFailure, rail: rail,
-                verb: ChatWords.explore(verb), subject: subject,
+                verb: ChatWords.explore(verb), subject: subject, file: row.reads,
                 meta: RowMeta(ChatWords.meta([ChatWords.state(state, decided: row.decision != nil) ?? ""], row, note: false)),
                 headTruncation: true, quote: denial, detail: expanded && !result.isEmpty ? result : nil,
                 opens: !result.isEmpty, open: expanded, toggle: toggle), nil))
@@ -3814,6 +3905,7 @@ private final class PreviewChatSource: ChatSource, @unchecked Sendable {
             blobBytes(BlobRef(hash: hash, name: "", mime: "", size: 0))
         }
     }
+    func readFile(_ link: FileLink) async -> Result<FilePage, RuntimeFailure> { .failure(RuntimeFailure("no")) }
     func openOverview(_ comparison: Comparison) async -> Result<Overview, RuntimeFailure> {
         .failure(RuntimeFailure("preview"))
     }

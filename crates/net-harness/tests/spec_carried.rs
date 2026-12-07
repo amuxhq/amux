@@ -1,6 +1,7 @@
 //! A call a person addresses to another host, carried there by the node
-//! the person is attached to, when only the relay reaches that host and
-//! the account's plan lapsed to free: it never leaves, and says why.
+//! the person is attached to: a file is read off that host's disk. When only
+//! the relay reaches the host and the account's plan lapsed to free, the
+//! call never leaves, and says why.
 
 use net_harness::{Net, Topology, until};
 use node::harness::LiveRoute;
@@ -36,6 +37,26 @@ async fn socket(net: &Net, host: &str, authority: &str) -> tonic::transport::Cha
         }))
         .await
         .expect("the socket answers")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_is_read_off_the_host_the_call_is_addressed_to() {
+    let topology = Topology::new()
+        .host("desk")
+        .host("laptop")
+        .link("desk", "laptop");
+    let net = Net::start(topology).await.unwrap();
+    until_via(&net, "desk", "laptop", LiveRoute::Direct).await;
+    let file = net.host("laptop").unwrap().work.join("notes.md");
+    std::fs::write(&file, "# On the laptop").unwrap();
+    let request = wire::ReadFileRequest {
+        path: file.to_string_lossy().into_owned(),
+    };
+    let laptop = wire::authority(&host_id(&net, "laptop"));
+    let mut to_laptop = wire::file_service_client(socket(&net, "desk", &laptop).await);
+    let answer = to_laptop.read_file(request).await.unwrap().into_inner();
+    assert_eq!(answer.bytes, b"# On the laptop");
+    net.shutdown().await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -648,7 +648,7 @@ fn the_fleet_places_families_by_filing_then_by_their_loudest_member_newest_first
 fn a_fleet_filter_keeps_what_a_row_says_narrowed_to_a_state_or_a_host() {
     let mut fleet = FleetState::new();
     let mut asker = fleet_entry("a", "release-notes", Phase::NeedsYou, None, 30);
-    asker.cwd = "/src/notes".into();
+    asker.folder = "/src/notes".into();
     fleet.update(listed(asker));
     fleet.update(fleet_row("a", "flaky-e2e", Phase::Working, None, 20));
     fleet.update(fleet_row("b", "sensor-logger", Phase::Idle, None, 10));
@@ -3259,13 +3259,105 @@ fn a_codex_command_that_dropped_output_is_marked_trimmed() {
     assert_eq!(trimmed, vec![true, false]);
 }
 
+/// A read step opens the file its provider says it read, never the words
+/// it is shown by: Codex reads through its shell, so those are a command,
+/// and an ACP agent's can be a title.
+#[test]
+fn a_read_opens_the_file_its_provider_names() {
+    let read = |kind: Kind, body: Vec<u8>| {
+        let mut state = SessionState::new(agent(kind, Phase::Working), CAP);
+        state.update(snapshot(kind, Phase::Idle, vec![], vec![]));
+        state.update(event(session_event::Of::Item(Item {
+            key: "k1".into(),
+            order: 1,
+            revision: 1,
+            kind: kind as i32,
+            body,
+            ..Item::default()
+        })));
+        state.update(caught_up());
+        let row = all_rows(&state)
+            .into_iter()
+            .find(|row| matches!(row.kind, RowKind::Explore { .. }))
+            .expect("a read step");
+        row.reads.map(|file| file.path)
+    };
+    let codex = |command: &str, reads: &str| {
+        let work = wire::Work {
+            of: Some(wire::work::Of::Command(wire::CommandWork {
+                command: command.into(),
+                reads: reads.into(),
+                ..Default::default()
+            })),
+            state: ToolState::Succeeded as i32,
+            class: ToolClass::Read as i32,
+            ..Default::default()
+        };
+        let item = wire::CodexItem {
+            kind: Some(wire::codex_item::Kind::Work(work)),
+        };
+        read(Kind::Codex, item.encode_to_vec())
+    };
+    assert_eq!(
+        codex("sed -n '1,200p' src/main.rs", "/work/src/main.rs").as_deref(),
+        Some("/work/src/main.rs")
+    );
+    assert_eq!(codex("cat docs/a.md && cat docs/b.md", ""), None);
+
+    let acp = |title: &str, locations: Vec<wire::AcpLocation>| {
+        let item = wire::AcpItem {
+            kind: Some(wire::acp_item::Kind::Tool(wire::AcpTool {
+                kind: wire::AcpToolKind::Read as i32,
+                title: title.into(),
+                state: ToolState::Succeeded as i32,
+                locations,
+                ..Default::default()
+            })),
+        };
+        read(Kind::Acp, item.encode_to_vec())
+    };
+    let location = wire::AcpLocation {
+        path: "/work/my notes.txt".into(),
+        line: None,
+    };
+    assert_eq!(
+        acp("Reading the notes", vec![location]).as_deref(),
+        Some("/work/my notes.txt")
+    );
+    assert_eq!(acp("Read src/main.rs", vec![]), None);
+
+    let claude = |name: &str, input: serde_json::Value| {
+        let tool = wire::ClaudeToolCall {
+            name: name.into(),
+            state: ToolState::Succeeded as i32,
+            class: ToolClass::Read as i32,
+            input: Some(interpret::tool_input(name, "", &input, "")),
+            ..Default::default()
+        };
+        let item = wire::ClaudeItem {
+            kind: Some(wire::claude_item::Kind::Tool(tool)),
+        };
+        read(Kind::Claude, item.encode_to_vec())
+    };
+    for path in [
+        "/work/src/lib.rs",
+        "/work/.githooks/pre-commit",
+        "/work/$id.tsx",
+    ] {
+        let input = serde_json::json!({ "file_path": path });
+        assert_eq!(claude("Read", input).as_deref(), Some(path));
+    }
+    let resource = serde_json::json!({"server": "docs", "uri": "docs/guide.md"});
+    assert_eq!(claude("ReadMcpResourceTool", resource), None);
+}
+
 // --- an edit ask's path, relative to the agent's folder ---------------------
 
 /// The path an open edit ask's card carries, for an agent working in `cwd`.
 fn edit_ask_path(kind: Kind, cwd: &str, file: &str) -> String {
     let mut state = SessionState::new(
         wire::Agent {
-            cwd: cwd.into(),
+            folder: cwd.into(),
             ..agent(kind, Phase::Working)
         },
         CAP,
@@ -3354,7 +3446,7 @@ const QA_CWD: &str = "/Users/ada/.local/state/amux-qa/20261012-025539/t1/.testne
 fn card_of(kind: Kind, claude: Vec<wire::ClaudeAsk>, codex: Vec<wire::CodexAsk>) -> AskCard {
     let mut state = SessionState::new(
         wire::Agent {
-            cwd: QA_CWD.into(),
+            folder: QA_CWD.into(),
             ..agent(kind, Phase::Working)
         },
         CAP,
@@ -3667,7 +3759,7 @@ fn header_counts_leave_out_an_agent_settled_while_it_exits() {
 fn a_file_step_inside_the_agents_folder_is_named_relative_to_it() {
     let mut state = SessionState::new(
         wire::Agent {
-            cwd: QA_CWD.into(),
+            folder: QA_CWD.into(),
             ..agent(Kind::Claude, Phase::Working)
         },
         CAP,
@@ -3833,7 +3925,7 @@ fn command_output_keeps_no_colour_codes_and_loses_no_words_after_a_return() {
 fn codex_session(phase: Phase, items: Vec<Item>) -> SessionState {
     let mut state = SessionState::new(
         wire::Agent {
-            cwd: QA_CWD.into(),
+            folder: QA_CWD.into(),
             status: wire::AgentStatus::in_phase(phase),
             ..agent(Kind::Codex, Phase::Working)
         },

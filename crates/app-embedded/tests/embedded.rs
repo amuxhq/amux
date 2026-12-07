@@ -594,7 +594,7 @@ async fn a_phone_keeps_the_workspace_a_desks_row_says() {
         .create(wire::CreateAgentRequest {
             agent_id: uuid::Uuid::new_v4().as_bytes().to_vec(),
             name: Some("fix-header".into()),
-            cwd: site.to_string_lossy().into_owned(),
+            folder: site.to_string_lossy().into_owned(),
             provider: wire::agents::CLAUDE.into(),
             new_workspace: true,
             ..Default::default()

@@ -43,7 +43,7 @@ enum Cards {
                 state: state ?? live(attention),
                 exitCause: attention == .exited ? .ended : nil,
                 branch: nil,
-                cwd: "/Users/pat/source/\(name)",
+                folder: "/Users/pat/source/\(name)",
                 repository: nil,
                 phaseSinceMs: Int64(now.addingTimeInterval(-60 * minutesAgo)
                     .timeIntervalSince1970 * 1000),

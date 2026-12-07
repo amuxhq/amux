@@ -75,7 +75,7 @@ class FleetStoreTest {
             providerName = "Claude",
             attention = Attention.WORKING,
             state = RowState.Working,
-            cwd = "/repo",
+            folder = "/repo",
             phaseSinceMs = phaseSinceMs,
             host = "desk",
             hostReach = Reach.Online(RouteKind.DIRECT),

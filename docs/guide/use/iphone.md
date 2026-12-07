@@ -67,6 +67,15 @@ Tap an agent to open its chat.
   message.
 - **Attachments:** tap **+** beside the message box to add a photo or a file.
   Images in the chat show a preview, and tapping an image or file opens it.
+- **Files:** when the agent names a file, such as `src/main.rs:12`, it has a
+  dotted underline: tap it to read the file, on the line the agent named. The
+  file's name in a step that read or changed it opens it too. It works
+  wherever the agent runs, as long as its device is in reach. Code is numbered
+  and coloured, Markdown shows as a page with a switch to its source, and
+  pictures show as pictures. The button at the top right reads the file again
+  after the agent changes it, and the share button sends it to another app.
+  Only the start of a very long file is shown. Back returns to where you were
+  in the chat.
 - **Agent settings:** the model chip under the message box changes the
   agent's model, effort, permission or mode, wherever that agent allows it.
   Planning is a mode, beside the permission: for Claude and Antigravity,

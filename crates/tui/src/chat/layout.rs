@@ -13,32 +13,16 @@
 use std::collections::{HashMap, HashSet};
 
 use ratatui::text::Line;
+/// The most entries a chat's window keeps while the reader follows the
+/// newest: every client's.
+pub use ui_runtime::CHAT_CAP as CAP;
 use ui_state::{Fold, ItemClass, Key, SessionState};
 use ui_view::{Feed, Row, RowKind};
 
 use super::feed::{self, Header, LineHits, Placement};
-use super::rows::{GroupLine, RowFacts, RowState, row_lines};
+use super::rows::{GroupLine, RowFacts, row_lines};
 use super::selection::{FeedSelection, LineText, Piece, joined};
 use crate::theme::Theme;
-
-/// What a block's toggle key opens or closes.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Toggle {
-    /// The row itself.
-    Row,
-    /// A run, by one of its steps.
-    Run(Key),
-    /// A step's detail.
-    Step(Key),
-    /// A group of subagents, by one of its calls.
-    Group(Key),
-    /// A finished turn, or the running turn's earlier work, by its id.
-    Turn(u64),
-}
-
-/// The most entries a chat's window keeps while the reader follows the
-/// newest: every client's.
-pub use ui_runtime::CHAT_CAP as CAP;
 /// Fewer drawn rows than this above the screen asks for an older page.
 pub const LOOKAHEAD: usize = 40;
 
@@ -122,9 +106,6 @@ pub struct Block {
     pub hits: Vec<LineHits>,
     /// How each line reads when copied.
     pub text: Vec<LineText>,
-    pub toggle: Toggle,
-    /// The agent the row's call started, which the leader's Enter opens.
-    pub opens: Option<ui_state::AgentKey>,
     /// Safe to reuse across frames when environment and `row` match.
     pub reusable: bool,
 }
@@ -173,7 +154,6 @@ impl Laid {
 pub struct Frame<'a> {
     pub anchor: &'a Anchor,
     pub expanded: &'a HashSet<Key>,
-    pub focus: Option<&'a Key>,
     pub width: usize,
     pub height: usize,
     pub theme: Theme,
@@ -227,11 +207,8 @@ impl Frame<'_> {
     /// ago, errors, boundaries and the other kinds the feed leaves as rows.
     fn row_block(&self, at: usize) -> Option<Block> {
         let row = &self.rows.rows[at];
-        let row_state = RowState {
-            focused: self.focus == Some(&row.id),
-            expanded: self.expanded.contains(&row.id),
-        };
-        let lines = row_lines(row, row_state, self.width, self.theme);
+        let expanded = self.expanded.contains(&row.id);
+        let lines = row_lines(row, expanded, self.width, self.theme);
         if lines.is_empty() {
             return None;
         }
@@ -245,8 +222,6 @@ impl Frame<'_> {
             lines,
             hits,
             text,
-            toggle: Toggle::Row,
-            opens: None,
             reusable: false,
         })
     }
@@ -259,7 +234,6 @@ impl Frame<'_> {
             || row.group.is_some()
             || row.opens.is_some()
             || self.asking == Some(&row.id)
-            || self.focus == Some(&row.id)
             || self.expanded.contains(&row.id)
         {
             return false;
@@ -300,7 +274,7 @@ impl Frame<'_> {
         }
         let transcript = state.transcript();
         let held = transcript.get(&row.id);
-        let (placement, toggle) = match &row.run {
+        let placement = match &row.run {
             Some(run) => {
                 // Inside a run only its steps draw.
                 if held.is_some_and(|held| held.class.fold() != Fold::Step) {
@@ -316,48 +290,32 @@ impl Frame<'_> {
                     && held.is_some_and(
                         |held| matches!(&held.class, ItemClass::Tool(tool) if tool.in_flight),
                     );
-                let step = Toggle::Step(row.id.clone());
                 match &row.placement {
-                    ui_view::Placement::Folded { counts, kept, .. } => (
-                        Placement::Folded {
+                    ui_view::Placement::Folded { counts, kept, .. } => Placement::Folded {
+                        run: run.clone(),
+                        counts: counts.clone(),
+                        kept: *kept,
+                    },
+                    ui_view::Placement::Kept => Placement::Failed,
+                    ui_view::Placement::Under { counts, open, .. } => Placement::Step {
+                        header: Some(Header {
                             run: run.clone(),
                             counts: counts.clone(),
-                            kept: *kept,
-                        },
-                        Toggle::Run(run.last.clone()),
-                    ),
-                    ui_view::Placement::Kept => (Placement::Failed, step),
-                    ui_view::Placement::Under { counts, open, .. } => (
-                        Placement::Step {
-                            header: Some(Header {
-                                run: run.clone(),
-                                counts: counts.clone(),
-                                open: *open,
-                            }),
-                            joined: !last,
-                            current,
-                        },
-                        step,
-                    ),
-                    ui_view::Placement::Own => (
-                        Placement::Step {
-                            header: None,
-                            joined: !last,
-                            current,
-                        },
-                        step,
-                    ),
+                            open: *open,
+                        }),
+                        joined: !last,
+                        current,
+                    },
+                    ui_view::Placement::Own => Placement::Step {
+                        header: None,
+                        joined: !last,
+                        current,
+                    },
                 }
             }
             None => {
-                if let RowKind::TurnLine(ui_view::TurnLine { turn, .. })
-                | RowKind::EarlierWork { turn, .. } = &row.kind
-                {
-                    let toggle = match &row.kind {
-                        RowKind::TurnLine(line) if !line.work => Toggle::Row,
-                        _ => Toggle::Turn(*turn),
-                    };
-                    (Placement::Plain, toggle)
+                if matches!(row.kind, RowKind::TurnLine(_) | RowKind::EarlierWork { .. }) {
+                    Placement::Plain
                 } else if !matches!(
                     row.kind,
                     RowKind::Prompt { .. }
@@ -371,7 +329,6 @@ impl Frame<'_> {
                 } else if row.opens.is_some() || row.group.is_some() {
                     // A call that started an agent: drawn on its own, or
                     // as its group, which draws at its first call.
-                    let heads = row.group.as_ref().filter(|group| group.first == row.id);
                     // An open group's calls sit together, as a run's steps.
                     let joined = row.group.as_ref().is_some_and(|group| {
                         group.open
@@ -381,13 +338,9 @@ impl Frame<'_> {
                                     .is_some_and(|next| next.first == group.first)
                             })
                     });
-                    let toggle = match heads {
-                        Some(_) => Toggle::Group(row.id.clone()),
-                        None => Toggle::Step(row.id.clone()),
-                    };
-                    (Placement::Call { joined }, toggle)
+                    Placement::Call { joined }
                 } else {
-                    (Placement::Plain, Toggle::Step(row.id.clone()))
+                    Placement::Plain
                 }
             }
         };
@@ -407,32 +360,14 @@ impl Frame<'_> {
             facts.group = row
                 .group
                 .as_ref()
-                .filter(|_| matches!(toggle, Toggle::Group(_)))
+                .filter(|group| group.first == row.id)
                 .map(|group| GroupLine {
                     state: self.group_state(group),
                     open: group.open,
                 });
         }
-        // A folded group stands for several agents, so it opens none.
-        let opens = facts
-            .opened
-            .as_ref()
-            .filter(|_| facts.group.as_ref().is_none_or(|group| group.open))
-            .map(|opened| opened.agent.clone());
         let drawn = feed::row_lines(row, &placement, expanded, &facts, self.width, self.theme)?;
         let text = drawn.line_text();
-        let mut lines = drawn.lines;
-        if self.focus == Some(&row.id) {
-            for line in &mut lines {
-                line.spans
-                    .insert(0, ratatui::text::Span::styled("▌", self.theme.focus_bar()));
-                if let Some(second) = line.spans.get_mut(1)
-                    && second.content.starts_with(' ')
-                {
-                    second.content = second.content[1..].to_owned().into();
-                }
-            }
-        }
         self.under(
             at,
             Block {
@@ -440,11 +375,9 @@ impl Frame<'_> {
                 at,
                 place: self.rows.place(at),
                 row: row.clone(),
-                lines,
+                lines: drawn.lines,
                 hits: drawn.hits,
                 text,
-                toggle,
-                opens,
                 reusable,
             },
         )
@@ -512,8 +445,6 @@ impl Frame<'_> {
             lines: drawn.lines,
             hits: drawn.hits,
             text,
-            toggle: Toggle::Run(run.last.clone()),
-            opens: None,
             reusable: false,
         })
     }

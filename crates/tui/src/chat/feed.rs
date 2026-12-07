@@ -19,8 +19,9 @@ use ratatui::text::{Line, Span};
 use ui_state::{AgentKey, Key, PhaseView};
 use ui_view::{
     AnswerView, AskRow, AttachmentView, CallPhase, ChildAction, DecisionView, ExitCause,
-    FileChangeView, GroupState, Markdown, OpenedAgent, PlanVerdict, ProsePart, QuestionView,
-    Resolution, Row, RowKind, Run, RunCounts, Segment, TurnClosing, TurnEnding, TurnLine,
+    FileChangeView, FileLink, FileRow, GroupState, Markdown, OpenedAgent, PlanVerdict, ProsePart,
+    QuestionView, Resolution, Row, RowKind, Run, RunCounts, Segment, TurnClosing, TurnEnding,
+    TurnLine,
 };
 use wire::BlobRef;
 
@@ -29,6 +30,8 @@ use super::rows::{
     patch_gutter, patch_lines, segment_rows, state_meta,
 };
 use super::selection::{Join, LineText};
+use crate::dotted::DOTTED;
+use crate::markdown::LinkTo;
 use crate::text::{self, first_line, pad_to, push, push_right};
 use crate::theme::Theme;
 
@@ -50,6 +53,8 @@ pub enum FeedHit {
     Step(Key),
     /// Open a link in the agent's text.
     Link(String),
+    /// Open a file the agent named, beside the chat.
+    File(FileLink),
     /// Open an attachment in its own app.
     Attachment(BlobRef),
     /// Open the round a sent review closed; `text` is what the agent read,
@@ -67,6 +72,15 @@ pub enum FeedHit {
     /// Open or fold a finished turn, or the running turn's earlier work,
     /// by the turn's id.
     Turn(u64),
+}
+
+impl From<LinkTo> for FeedHit {
+    fn from(link: LinkTo) -> FeedHit {
+        match link {
+            LinkTo::Url(url) => FeedHit::Link(url),
+            LinkTo::File(file) => FeedHit::File(file),
+        }
+    }
 }
 
 /// Clickable places on one feed line: column ranges, `None` for the whole
@@ -668,7 +682,7 @@ fn prompt_block(
         let links = shape
             .links
             .into_iter()
-            .map(|(from, to, url)| (Some((from, to)), FeedHit::Link(url)));
+            .map(|(from, to, link)| (Some((from, to)), FeedHit::from(link)));
         let hits = hits
             .into_iter()
             .chain(links)
@@ -1042,7 +1056,7 @@ fn prose_words(
         drawn.hits.push(
             links
                 .into_iter()
-                .map(|(from, to, url)| (Some((from, to)), FeedHit::Link(url)))
+                .map(|(from, to, link)| (Some((from, to)), FeedHit::from(link)))
                 .collect(),
         );
     }
@@ -1902,6 +1916,15 @@ fn step(
         text::str_width(&meta) + 3
     };
     let room = width.saturating_sub(tail_width);
+    // The file the step names opens from its name, once there is one: an
+    // edit not yet allowed may be of a file that does not exist.
+    let file = match &row.kind {
+        RowKind::FileChange { files, state } if *state == CallPhase::Succeeded => {
+            files.first().and_then(FileRow::link)
+        }
+        _ => row.reads.clone(),
+    };
+    let mut named = None;
     push(&mut line, verb.clone(), words, room);
     if !subject.is_empty() {
         if !verb.is_empty() {
@@ -1925,7 +1948,15 @@ fn step(
                 push(&mut line, server, subject_style, room);
                 push(&mut line, tool, theme.text(), room);
             }
-            _ => push(&mut line, shown, subject_style, room),
+            _ => {
+                let ink = match &file {
+                    Some(_) => subject_style.add_modifier(DOTTED),
+                    None => subject_style,
+                };
+                let from = text::line_width(&line);
+                push(&mut line, shown, ink, room);
+                named = Some((from, text::line_width(&line)));
+            }
         }
     }
     if !meta.is_empty() {
@@ -1949,6 +1980,10 @@ fn step(
         (None, Some(opened)) => vec![(None, FeedHit::Agent(opened.agent.clone()))],
         (None, None) => vec![(None, FeedHit::Step(row.id.clone()))],
     };
+    let named = named
+        .zip(file)
+        .map(|(at, file)| (Some(at), FeedHit::File(file)));
+    let hits = named.into_iter().chain(hits).collect();
     drawn.lines.push(line);
     drawn.hits.push(hits);
     let command_at = described_command(row).map(|command| {
@@ -1979,14 +2014,22 @@ fn step(
         drawn.hit_line(said, FeedHit::Step(row.id.clone()));
     }
     // A multi-file change names each further file on its own line.
-    if let RowKind::FileChange { files, .. } = &row.kind {
+    if let RowKind::FileChange { files, state } = &row.kind {
         for file in files.iter().skip(1) {
             let mut more = Line::default();
             pad_to(&mut more, EDGE);
             push(&mut more, "│", theme.hairline(), width);
             pad_to(&mut more, WORDS);
             push(&mut more, "and ", theme.muted(), width);
-            push(&mut more, file.path.clone(), theme.muted(), width);
+            let link = file.link().filter(|_| *state == CallPhase::Succeeded);
+            let ink = match &link {
+                Some(_) => theme.muted().add_modifier(DOTTED),
+                None => theme.muted(),
+            };
+            let from = text::line_width(&more);
+            push(&mut more, file.path.clone(), ink, width);
+            let named =
+                link.map(|link| (Some((from, text::line_width(&more))), FeedHit::File(link)));
             let detail = match &file.change {
                 FileChangeView::Edited => format!(" · +{} −{}", file.added, file.removed),
                 FileChangeView::Created { lines } => {
@@ -1997,7 +2040,9 @@ fn step(
                 FileChangeView::Deleted => " · deleted".to_owned(),
             };
             push(&mut more, detail, theme.faint(), width);
-            drawn.hit_line(more, FeedHit::Step(row.id.clone()));
+            let step = (None, FeedHit::Step(row.id.clone()));
+            drawn.lines.push(more);
+            drawn.hits.push(named.into_iter().chain([step]).collect());
         }
     }
     // The rail and the mark beside the words are the drawing's.

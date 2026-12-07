@@ -304,7 +304,7 @@ enum StoryFleet {
                 state: state ?? live(attention),
                 exitCause: exit,
                 branch: branch,
-                cwd: native ? "" : "/Users/ada/src/\(name)",
+                folder: native ? "" : "/Users/ada/src/\(name)",
                 repository: nil,
                 phaseSinceMs: ms(minutesAgo: minutes),
                 host: host.name,

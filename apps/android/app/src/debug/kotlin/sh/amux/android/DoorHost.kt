@@ -1195,6 +1195,7 @@ internal object DoorHost {
             }
             is Route.Conversation -> "conversation"
             is Route.Review -> "review"
+            is Route.File -> "file"
             is Route.Host -> "host"
             Route.Settled -> "settled"
             Route.Settings -> "settings"

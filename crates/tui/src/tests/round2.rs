@@ -1149,30 +1149,6 @@ fn up_in_an_empty_composer_recalls_the_last_prompt() {
     );
 }
 
-/// `<leader> o` with no step focused opens the newest fold on screen: it
-/// did nothing, so a keyboard-only person could not open a folded run.
-#[test]
-fn leader_o_with_nothing_focused_opens_the_newest_fold() {
-    let state = chat(vec![
-        asked(1, "Read the notes."),
-        item(2, Some("/work/alpha-notes.md")),
-        item(3, Some("/work/beta-notes.md")),
-        said(4, "Read both."),
-    ]);
-    let mut view = ChatView::new(b"agent".to_vec(), 0);
-    let folded = screen_of(&mut view, &state, 0, W, H);
-    assert!(
-        !folded.contains("beta-notes.md"),
-        "the reads start folded:\n{folded}"
-    );
-    view.toggle_expanded(&state);
-    let screen = screen_of(&mut view, &state, 0, W, H);
-    assert!(
-        screen.contains("alpha-notes.md") && screen.contains("beta-notes.md"),
-        "leader o with nothing focused opened nothing:\n{screen}"
-    );
-}
-
 /// Decided: an attachment larger than the limit (ATTACHMENT_SIZE_LIMIT,
 /// 64 MiB of the file's bytes, worded "64 MB") is refused before upload in
 /// plain words naming the limit; it went up and failed with "h2 protocol

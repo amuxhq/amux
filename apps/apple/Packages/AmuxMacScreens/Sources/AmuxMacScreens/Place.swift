@@ -24,6 +24,12 @@ public enum Surface: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// What the tool window shows: the agent's review, or a file it named.
+public enum Tool: Sendable {
+    case review
+    case file
+}
+
 /// Where the window is: the surface, what is open on it, and which panes
 /// show. One value, so the storybook can put the window anywhere and the
 /// app can remember it.
@@ -46,8 +52,14 @@ public struct Place: Equatable, Sendable {
     /// The host open on the hosts surface, by its id's bytes.
     public var host: [UInt8]?
     public var sidebar: Bool
-    /// The right-hand pane with the open agent's changes.
+    /// The right-hand tool window, with the open agent's changes and any
+    /// file opened from its chat.
     public var changes: Bool
+    /// The tab chosen there.
+    public var tool = Tool.review
+    /// The tool window was shut until a file opened it, so closing the file
+    /// shuts it again.
+    private var openedByFile = false
     /// Edit ▸ Find asked for the agents' search: the agents sidebar
     /// focuses its field once it shows, and lowers this.
     public var finding = false
@@ -69,13 +81,37 @@ public struct Place: Equatable, Sendable {
         self.changes = changes
     }
 
-    /// Whether the changes pane shows, for an open agent that is a
-    /// provider subagent (`native`) or not. A provider subagent has no
-    /// folder of its own, so on one the pane stays shut while the choice
-    /// stands: opening a subagent from its parent's chat and coming back
-    /// finds the parent's changes still open.
-    public func showsChanges(native: Bool) -> Bool {
-        changes && surface == .agents && agent != nil && !native
+    /// Whether the tool window shows, for an open agent that is a provider
+    /// subagent (`native`) or not and has a `file` open or not. A provider
+    /// subagent has no folder of its own and so no changes: with no file
+    /// open the window stays shut on one while the choice stands, and
+    /// opening a subagent from its parent's chat and coming back finds the
+    /// parent's changes still open.
+    public func showsTools(native: Bool, file: Bool) -> Bool {
+        changes && surface == .agents && agent != nil && (!native || file)
+    }
+
+    /// The tool shown of those the open agent has.
+    public func shownTool(native: Bool, file: Bool) -> Tool {
+        file && (native || tool == .file) ? .file : .review
+    }
+
+    public mutating func showReview() {
+        tool = .review
+        changes = true
+        openedByFile = false
+    }
+
+    public mutating func showFile() {
+        if !changes { openedByFile = true }
+        tool = .file
+        changes = true
+    }
+
+    public mutating func closedFile() {
+        tool = .review
+        if openedByFile { changes = false }
+        openedByFile = false
     }
 
     /// Hides the sidebar when it `shown`, else shows it: a sidebar the

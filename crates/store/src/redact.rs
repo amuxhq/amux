@@ -167,7 +167,7 @@ fn agents(tx: &rusqlite::Transaction<'_>, redactor: &dyn Redactor) -> Result<(),
         Option<String>,
     );
     let mut read = tx.prepare(
-        "SELECT rowid, kind, name, cwd, exit_detail, status, snapshot, title FROM agents",
+        "SELECT rowid, kind, name, folder, exit_detail, status, snapshot, title FROM agents",
     )?;
     let rows = read
         .query_map([], |row| {
@@ -183,7 +183,7 @@ fn agents(tx: &rusqlite::Transaction<'_>, redactor: &dyn Redactor) -> Result<(),
             ))
         })?
         .collect::<Result<Vec<Row>, _>>()?;
-    for (rowid, kind, name, cwd, exit_detail, status, snapshot, title) in rows {
+    for (rowid, kind, name, folder, exit_detail, status, snapshot, title) in rows {
         let corrupt = |error: prost::DecodeError| StoreError::Corrupt(error.to_string());
         let mut status = wire::AgentStatus::decode(status.as_slice()).map_err(corrupt)?;
         status.title = title;
@@ -192,7 +192,7 @@ fn agents(tx: &rusqlite::Transaction<'_>, redactor: &dyn Redactor) -> Result<(),
             &wire::Agent {
                 kind,
                 name,
-                cwd,
+                folder,
                 exit: Some(wire::IncarnationEnd {
                     detail: exit_detail,
                     ..Default::default()
@@ -211,12 +211,12 @@ fn agents(tx: &rusqlite::Transaction<'_>, redactor: &dyn Redactor) -> Result<(),
         // No experiment says how its entries redact, and a workspace's
         // names its folder, so a dump carries none of them.
         tx.execute(
-            "UPDATE agents SET name = ?2, cwd = ?3, exit_detail = ?4, status = ?5, title = ?6, \
+            "UPDATE agents SET name = ?2, folder = ?3, exit_detail = ?4, status = ?5, title = ?6, \
              snapshot = ?7, experimental = NULL WHERE rowid = ?1",
             params![
                 rowid,
                 agent.name,
-                agent.cwd,
+                agent.folder,
                 agent.exit.as_ref().and_then(|exit| exit.detail.as_deref()),
                 status.encode_to_vec(),
                 title,

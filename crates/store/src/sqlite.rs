@@ -871,7 +871,7 @@ impl Sqlite {
     }
 
     /// Creates a row whole, or updates the columns its role owns: for an
-    /// own row its registry columns (kind, name, cwd, parent, lifecycle,
+    /// own row its registry columns (kind, name, folder, parent, lifecycle,
     /// exit cause and detail, creation time and incarnation), and for a
     /// replica those and the phase, working_on, phase_since, git and
     /// experimental map its inventory row carries, the map replaced whole. Committed state is kept, except that an own

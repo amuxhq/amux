@@ -531,6 +531,11 @@ pub fn highlight_patch(path: String, hunks: Vec<ui_view::PatchHunk>) -> ui_view:
 }
 
 #[uniffi::export]
+pub fn highlight_file(path: String, text: String) -> ui_view::HighlightedCode {
+    ui_code::highlight_file(ui_code::Highlighter::shared(), &path, &text)
+}
+
+#[uniffi::export]
 pub fn pastes_as_attachment(pasted: String) -> bool {
     ui_view::pastes_as_attachment(&pasted)
 }
@@ -2076,6 +2081,12 @@ impl AmuxChat {
         self.start_act(move |chat| async move {
             map_result(chat.open_overview(comparison).await, ActResult::Overview)
         })
+    }
+
+    pub fn read_file(&self, link: ui_view::FileLink) -> u64 {
+        self.start_act(
+            move |chat| async move { map_result(chat.file(&link).await, ActResult::File) },
+        )
     }
 
     pub fn open_review(&self, base_branch: Option<String>, refresh: bool) -> u64 {

@@ -380,7 +380,7 @@ public final class NewAgentStore {
         // Only what the person picked from what the agent offers: anything
         // else is the host's remembered pick or the agent's own default.
         return NewAgent(
-            hostId: machine.bytes, provider: provider, cwd: directory,
+            hostId: machine.bytes, provider: provider, folder: directory,
             name: chosenName,
             model: model, effort: effort, permission: permission, mode: mode,
             newWorktree: newWorktree)

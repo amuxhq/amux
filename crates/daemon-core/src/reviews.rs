@@ -320,11 +320,11 @@ pub(crate) fn rounds_delivered(
 /// The experiment's work off the core thread: [`crate::io::Job::Review`].
 #[derive(Clone, Debug, PartialEq)]
 pub enum Job {
-    /// Tell whether the working tree at `cwd` has moved since `snapshot`,
+    /// Tell whether the working tree at `folder` has moved since `snapshot`,
     /// writing no object: answered as [`Done::Moved`].
     Moved {
         agent: AgentId,
-        cwd: PathBuf,
+        folder: PathBuf,
         /// The review's snapshot store.
         objects: PathBuf,
         snapshot: String,
@@ -379,14 +379,17 @@ impl Daemon {
             let Some(reviewed) = AgentId::from_slice(&id) else {
                 continue;
             };
-            let cwd = if reviewed == agent {
-                ended.cwd.clone()
+            let folder = if reviewed == agent {
+                ended.folder.clone()
             } else {
                 match self.store.agent(&self.own_key(reviewed)) {
                     Ok(Some(row))
-                        if crate::git::one_checkout(Path::new(&ended.cwd), Path::new(&row.cwd)) =>
+                        if crate::git::one_checkout(
+                            Path::new(&ended.folder),
+                            Path::new(&row.folder),
+                        ) =>
                     {
-                        row.cwd
+                        row.folder
                     }
                     _ => continue,
                 }
@@ -396,7 +399,7 @@ impl Daemon {
                 id,
                 op: CoreJob::Review(Job::Moved {
                     agent: reviewed,
-                    cwd: PathBuf::from(cwd),
+                    folder: PathBuf::from(folder),
                     objects: objects(&self.agent_dir(reviewed)),
                     snapshot: taken.commit,
                     omitted: taken.omitted,

@@ -597,6 +597,12 @@
       "clients": ["phone", "terminal", "mac"]
     },
     {
+      "name": "file.page",
+      "shows": "A file the agent named, open beside its chat on the line it named.",
+      "clients": ["mac"],
+      "why": "The terminal and the phone draw the page alone, as component examples."
+    },
+    {
       "name": "settings.signed-in",
       "shows": "The whole app with the settings sheet raised: the account, this phone and help.",
       "clients": ["phone"],

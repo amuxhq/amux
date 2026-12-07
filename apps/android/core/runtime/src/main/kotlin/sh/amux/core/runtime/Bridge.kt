@@ -19,6 +19,7 @@ import sh.amux.appvalues.CommandOutcome
 import sh.amux.uiview.CommandView
 import sh.amux.uistate.DeleteWarning
 import sh.amux.appvalues.Directories
+import sh.amux.uiview.FilePage
 import sh.amux.uiview.FormField
 import sh.amux.uiview.FormProblem
 import sh.amux.uiview.FormValue
@@ -116,6 +117,9 @@ object Bridge {
 
     fun highlightPatch(path: String, hunks: List<PatchHunk>): HighlightedCode =
         sh.amux.bridge.highlightPatch(path = path, hunks = hunks)
+
+    fun highlightFile(path: String, text: String): HighlightedCode =
+        sh.amux.bridge.highlightFile(path = path, text = text)
 
     fun pastesAsAttachment(pasted: String): Boolean =
         sh.amux.bridge.pastesAsAttachment(pasted = pasted)
@@ -273,6 +277,12 @@ object Bridge {
 
     internal fun expectOverview(result: ActResult): Result<Overview> = when (result) {
         is ActResult.Overview -> Result.success(result.v1)
+        is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
+        else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
+    }
+
+    internal fun expectFile(result: ActResult): Result<FilePage> = when (result) {
+        is ActResult.File -> Result.success(result.v1)
         is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
         else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
     }

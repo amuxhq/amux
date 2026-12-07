@@ -15,6 +15,12 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.performFirstLinkClick
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.style.TextDecoration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -29,6 +35,9 @@ import sh.amux.testsupport.MarkdownFixtures
 import sh.amux.testsupport.plainMarkdown
 import sh.amux.uiview.InlineRun
 import sh.amux.uiview.Markdown
+import sh.amux.design.AmuxDesign
+import sh.amux.uiview.FileLink
+import sh.amux.uiview.ProseBlock
 import sh.amux.words.OpenableLink
 
 @RunWith(RobolectricTestRunner::class)
@@ -251,5 +260,43 @@ class MarkdownViewTest {
         composeRule.onNodeWithText("\u25CB").assertIsDisplayed()
         composeRule.onNodeWithText("Write the parser").assertIsDisplayed()
         composeRule.onNodeWithText("Port the clients").assertIsDisplayed()
+    }
+
+    @Test
+    fun aFileOpensOnATapWhereFilesOpenAndIsItsWordsWhereTheyDoNot() {
+        val file = FileLink(path = "src/main.rs", line = 12u)
+        val run = InlineRun(
+            text = "src/main.rs:12", strong = false, emphasis = false, strikethrough = false, code = true, file = file,
+        )
+        val markdown = Markdown(source = "`src/main.rs:12`", blocks = listOf(ProseBlock.Paragraph(listOf(run))))
+        val opened = mutableListOf<FileLink>()
+        var opens by mutableStateOf(true)
+        composeRule.setContent {
+            AmuxTheme(appearance = Appearance.Light, photographed = true) {
+                CompositionLocalProvider(LocalOpenFile provides if (opens) ({ opened += it }) else null) {
+                    MarkdownView(markdown = markdown)
+                }
+            }
+        }
+        composeRule.onNodeWithText("src/main.rs:12").performFirstLinkClick()
+        assertEquals(listOf(file), opened)
+
+        opens = false
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("src/main.rs:12").assertIsDisplayed()
+        val plain = buildInlineAnnotatedString(listOf(run), AmuxDesign.App.colors(Appearance.Light))
+        assertTrue(plain.getLinkAnnotations(0, plain.length).isEmpty())
+        assertTrue(plain.fileMarks().isEmpty())
+
+        // A file is marked in dots and keeps its words' ink; a web address
+        // keeps its solid underline and the accent.
+        val marked = buildInlineAnnotatedString(listOf(run), AmuxDesign.App.colors(Appearance.Light), onOpenFile = {})
+        assertEquals(listOf(0 until run.text.length), marked.fileMarks())
+        assertTrue(marked.spanStyles.none { it.item.textDecoration == TextDecoration.Underline })
+        assertEquals(plain.spanStyles, marked.spanStyles)
+        assertEquals(
+            TextLinkStyles(style = SpanStyle()),
+            (marked.getLinkAnnotations(0, marked.length).single().item as LinkAnnotation.Clickable).styles,
+        )
     }
 }

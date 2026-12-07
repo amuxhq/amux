@@ -111,6 +111,8 @@ import sh.amux.uiview.Row
 import sh.amux.uiview.Scope
 import sh.amux.uiview.SettingsView
 import sh.amux.uistate.Waiting
+import sh.amux.features.FileScreen
+import sh.amux.features.FileScreenState
 import sh.amux.features.ReviewScreen
 import sh.amux.features.ReviewScreenState
 import sh.amux.features.ReviewCommentSheetContent
@@ -1246,6 +1248,39 @@ object Stories {
         reviewStory("reading", "Reading the changes", "The review page while its chat is still opening.") {
             ReviewPlaceholderScreen(failure = null, onBack = {})
         },
+
+        // --- File ----------------------------------------------------------
+        fileStory("code", "A file", "Code opened on the two lines the agent named, its long lines wrapped.") {
+            FileScreenState(link = FileStory.link, page = FileStory.code)
+        },
+        fileStory("prose", "A prose file", "Markdown drawn as a reply is, with a file it links to.") {
+            FileScreenState(link = FileStory.link, page = FileStory.prose)
+        },
+        fileStory("source", "A prose file's source", "Markdown opened on a line the agent named.") {
+            FileScreenState(link = FileStory.link, page = FileStory.prose.copy(line = 3u))
+        },
+        fileStory("cut", "A file too long to read whole", "The start of a long file, and that it could not be read again.") {
+            FileScreenState(
+                link = FileStory.link,
+                page = FileStory.code.copy(size = 31_457_280uL, cut = true, line = null, lastLine = null),
+                failure = "the connection was lost",
+            )
+        },
+        fileStory("picture", "A picture", "An image off the agent's computer.") {
+            FileScreenState(link = FileStory.link, page = FileStory.picture(checkNotNull(sampleReportPngBytes())))
+        },
+        fileStory("no-preview", "A file with no preview", "An archive, which the app does not draw.") {
+            FileScreenState(link = FileStory.link, page = FileStory.archive)
+        },
+        fileStory("reading", "Reading a file", "The page before the file arrives.") {
+            FileScreenState(link = FileStory.link, reading = true)
+        },
+        fileStory("failed", "A file that could not be read", "Why, in the computer's words, and another try.") {
+            FileScreenState(link = FileStory.link, failure = "there is no file at /Users/ada/src/amux/crates/link/src/lease.rs")
+        },
+        fileStory("large-text", "A file (large text)", "Code at Android's largest text size.", fontScale = LARGEST_FONT_SCALE) {
+            FileScreenState(link = FileStory.link, page = FileStory.code)
+        },
         Story(
             id = "composer.reply",
             area = "Chat",
@@ -1436,6 +1471,24 @@ object Stories {
         ReviewScreen(state = state, onAction = {})
     }
 
+    // --- File -----------------------------------------------------------------
+
+    private fun fileStory(
+        id: String,
+        title: String,
+        description: String,
+        fontScale: Float = 1.0f,
+        state: () -> FileScreenState,
+    ): Story = Story(
+        id = "file.$id",
+        area = "File",
+        title = title,
+        description = description,
+        fontScale = fontScale,
+    ) {
+        FileScreen(state = remember { state() }, onAction = {})
+    }
+
     // --- Chats ----------------------------------------------------------------
 
     private class StoryChat(val state: ChatScreenState, val source: StaticChatRowSource)
@@ -1576,7 +1629,7 @@ object Stories {
             subject = ChatSubject(
                 name = first.name,
                 host = first.host,
-                directory = first.cwd,
+                directory = first.folder,
                 reach = first.hostReach,
                 filing = first.filing,
                 key = first.agent,

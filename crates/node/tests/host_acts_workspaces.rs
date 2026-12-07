@@ -52,8 +52,8 @@ async fn made(host: &Host, agent: uuid::Uuid) -> PathBuf {
             .await
             .map_err(|error| error.to_string())?;
         match wire::experimental::WORKSPACE.get(&row.experimental) {
-            Some(entry) if !entry.creating && Path::new(&row.cwd).is_dir() => {
-                Ok(PathBuf::from(row.cwd))
+            Some(entry) if !entry.creating && Path::new(&row.folder).is_dir() => {
+                Ok(PathBuf::from(row.folder))
             }
             other => Err(format!("{other:?}")),
         }

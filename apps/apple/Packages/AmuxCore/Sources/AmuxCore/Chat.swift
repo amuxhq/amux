@@ -194,6 +194,10 @@ public final class Chat: ChatSource, @unchecked Sendable {
         Bridge.expectOverview(await ticketed { $0.openOverview(comparison: comparison) })
     }
 
+    public func readFile(_ link: FileLink) async -> Result<FilePage, RuntimeFailure> {
+        Bridge.expectFile(await ticketed { $0.readFile(link: link) })
+    }
+
     public func attachmentRefusal(name: String, mime: String, size: Int) -> String? {
         call(nil) { $0.attachmentRefusal(name: name, mime: mime, size: UInt64(size)) }
     }

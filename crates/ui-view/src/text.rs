@@ -2,13 +2,13 @@
 //! the agent's folder, command output as a terminal shows it, and names
 //! without direction controls.
 
-/// `path` relative to the agent's folder `cwd` when the file is inside it,
+/// `path` relative to the agent's `folder` when the file is inside it,
 /// else whole. A file the agent works on is nearly always in its own
 /// folder, and the absolute path repeats that folder at the front, where a
 /// narrow screen has to cut it to show the file's name. Paths are the
 /// host's, so either separator ends the folder.
-pub(crate) fn within(cwd: &str, path: &str) -> String {
-    let folder = cwd.trim_end_matches(['/', '\\']);
+pub(crate) fn within(folder: &str, path: &str) -> String {
+    let folder = folder.trim_end_matches(['/', '\\']);
     if folder.is_empty() {
         return path.to_owned();
     }

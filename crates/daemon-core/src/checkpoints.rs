@@ -445,7 +445,7 @@ mod tests {
             request: ClientRequest::CreateAgent(Box::new(Create {
                 parent_incarnation: 0,
                 agent,
-                cwd: "/src".into(),
+                folder: "/src".into(),
                 given: None,
                 branches: BTreeSet::new(),
                 new_workspace: false,

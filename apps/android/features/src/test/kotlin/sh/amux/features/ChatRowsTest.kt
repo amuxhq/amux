@@ -5,6 +5,7 @@ import sh.amux.wire.ByteKey
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
@@ -54,6 +55,7 @@ import sh.amux.uiview.DecisionView
 import sh.amux.wire.EnvelopeKind
 import sh.amux.uiview.ExploreVerb
 import sh.amux.uiview.FileChangeView
+import sh.amux.uiview.FileLink
 import sh.amux.uiview.FileRow
 import sh.amux.uiview.Granted
 import sh.amux.uiview.GroupState
@@ -95,6 +97,7 @@ class ChatRowsTest {
         decision: Decision? = null,
         group: SubagentGroup? = null,
         opens: ByteKey? = null,
+        reads: FileLink? = null,
         run: Run? = null,
     ): Row = Row(
         id = id,
@@ -106,6 +109,7 @@ class ChatRowsTest {
         decision = decision,
         group = group,
         opens = opens,
+        reads = reads,
         run = run,
     )
 
@@ -284,6 +288,69 @@ class ChatRowsTest {
         composeRule.onNodeWithText("Created").assertIsDisplayed()
         // A landed edit's files open nothing: the review opens from the chat's header.
         composeRule.onAllNodesWithTag(ChatRowTags.FILE_CHANGE_ITEM)[0].assertHasNoClickAction()
+    }
+
+    @Test
+    fun aStepsFileNameOpensTheFileAndTheRestOfItsRowDoesWhatItDid() {
+        val opened = mutableListOf<FileLink>()
+        val toggled = mutableListOf<String>()
+        val read = makeRow(
+            "r1",
+            RowKind.Explore(ExploreVerb.READ, "src/lib.rs", CallPhase.SUCCEEDED, "fn main() {}"),
+            reads = FileLink(path = "src/lib.rs"),
+        )
+        composeRule.setContent {
+            AmuxTheme(appearance = Appearance.Light, photographed = true) {
+                ChatRowView(
+                    row = read,
+                    callbacks = ChatRowCallbacks(onOpenFile = { opened += it }, onToggleExpand = { toggled += it }),
+                )
+            }
+        }
+        composeRule.onNodeWithTag(ChatRowTags.OPEN_FILE, useUnmergedTree = true).performTouchInput { click() }
+        assertEquals(listOf(FileLink(path = "src/lib.rs")), opened)
+        assertEquals(emptyList<String>(), toggled)
+
+        composeRule.onNodeWithText("Read", useUnmergedTree = true).performTouchInput { click(centerLeft) }
+        assertEquals(listOf("r1"), toggled)
+        assertEquals(1, opened.size)
+
+        // TalkBack hears the step as one stop, and opens the file from it.
+        val step = composeRule.onNode(hasText("Read") and hasText("src/lib.rs")).fetchSemanticsNode()
+        val action = step.config[SemanticsActions.CustomActions].single()
+        assertEquals("Open File", action.label)
+        composeRule.runOnIdle { action.action() }
+        assertEquals(2, opened.size)
+    }
+
+    @Test
+    fun onlyAStepThatLeftAFileOpensIt() {
+        val files = listOf(
+            FileRow(path = "a.rs", change = FileChangeView.Edited, added = 1u, removed = 0u, line = 7u),
+            FileRow(path = "b.rs", change = FileChangeView.Moved(to = "c.rs"), added = 0u, removed = 0u),
+            FileRow(path = "d.rs", change = FileChangeView.Deleted, added = 0u, removed = 1u),
+        )
+        val opened = mutableListOf<FileLink>()
+        var row by mutableStateOf(makeRow("fc", RowKind.FileChange(files = files, state = CallPhase.SUCCEEDED)))
+        composeRule.setContent {
+            AmuxTheme(appearance = Appearance.Light, photographed = true) {
+                ChatRowView(row = row, callbacks = ChatRowCallbacks(onOpenFile = { opened += it }))
+            }
+        }
+        val names = composeRule.onAllNodesWithTag(ChatRowTags.OPEN_FILE, useUnmergedTree = true)
+        names.assertCountEquals(2)
+        names[0].performTouchInput { click() }
+        names[1].performTouchInput { click() }
+        assertEquals(listOf(FileLink(path = "a.rs", line = 7u), FileLink(path = "c.rs")), opened)
+
+        row = makeRow("fc", RowKind.FileChange(files = files, state = CallPhase.FAILED))
+        composeRule.waitForIdle()
+        names.assertCountEquals(0)
+
+        // A read whose provider named no file, such as a command reading two.
+        row = makeRow("s", RowKind.Explore(ExploreVerb.READ, "cat a.rs b.rs", CallPhase.SUCCEEDED, ""))
+        composeRule.waitForIdle()
+        names.assertCountEquals(0)
     }
 
     @Test

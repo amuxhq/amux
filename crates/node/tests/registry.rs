@@ -597,7 +597,7 @@ async fn spawn_writes_spec_one_and_starts_the_agent_process() {
     assert_eq!(spec.agent_id, id.as_bytes().to_vec());
     assert_eq!(spec.kind(), wire::Kind::Claude);
     assert_eq!(
-        std::path::Path::new(&spec.cwd).canonicalize().unwrap(),
+        std::path::Path::new(&spec.folder).canonicalize().unwrap(),
         install.work.canonicalize().unwrap(),
         "the host keeps the folder it was given"
     );

@@ -24,10 +24,11 @@ import sh.amux.uiview.TokenKind
 import kotlin.coroutines.coroutineContext
 
 /**
- * How the app gets code coloured: a fenced block in an agent's markdown, and
- * the patch an edit card shows. The colouring is the shared view's, so a
- * block reads with the same runs here as on the other apps and in the
- * terminal; [ink] maps each kind of token to this app's palette.
+ * How the app gets code coloured: a fenced block in an agent's markdown,
+ * the patch an edit card shows, and a file off the agent's host. The
+ * colouring is the shared view's, so a block reads with the same runs here as
+ * on the other apps and in the terminal; [ink] maps each kind of token to
+ * this app's palette.
  *
  * A screen reads it from [LocalCodeHighlighting]. The app puts in one that
  * asks the bridge; a screen drawn without it, as the storybook and the
@@ -66,6 +67,9 @@ class CodeHighlighting(private val answer: ((Request) -> HighlightedCode?)?) {
          * line for each of the hunks' lines, hunk after hunk.
          */
         data class Patch(val path: String, val hunks: List<PatchHunk>) : Request
+
+        /** A whole file, coloured as the file at [path] reads: a line for each of its lines. */
+        data class File(val path: String, val text: String) : Request
     }
 
     /** Whether anything colours code; without, a view draws plain and asks nothing. */
@@ -78,12 +82,13 @@ class CodeHighlighting(private val answer: ((Request) -> HighlightedCode?)?) {
      * answer keeps the colours its own asking handed it.
      *
      * A block still streaming is never kept: its text is gone by the next
-     * delta, so its answers would only push out the ones worth keeping.
+     * delta, so its answers would only push out the ones worth keeping. Nor
+     * is a file, which can be megabytes: its colours go with its page.
      */
     private val kept = HashMap<Request, HighlightedCode>()
 
     private fun keep(request: Request, code: HighlightedCode) {
-        if (request is Request.Block && request.streaming) return
+        if (request is Request.File || request is Request.Block && request.streaming) return
         if (kept.size >= LIMIT && request !in kept) kept.clear()
         kept[request] = code
     }
@@ -188,13 +193,17 @@ internal fun tokenKindFromTag(tag: UInt): TokenKind = when (tag) {
  * else the line plain, so an answer for code that has moved on since never
  * draws the wrong words.
  */
-internal fun HighlightedCode?.runsFor(lines: List<String>): List<List<CodeRun>> = lines.mapIndexed { index, raw ->
+internal fun HighlightedCode?.runsFor(lines: List<String>): List<List<CodeRun>> =
+    lines.mapIndexed { index, line -> runsAt(index, line) }
+
+/** [raw], the code's line at [index] from 0, as runs; see [runsFor]. */
+internal fun HighlightedCode?.runsAt(index: Int, raw: String): List<CodeRun> {
     val line = raw.removeSuffix("\r")
-    if (line.isEmpty()) return@mapIndexed emptyList()
+    if (line.isEmpty()) return emptyList()
     val spans = this?.lines?.getOrNull(index)
     val expectedHash = this?.hashes?.getOrNull(index)
     if (spans == null || expectedHash == null || expectedHash != lineHash(line) || spans.isEmpty()) {
-        return@mapIndexed plainRuns(line)
+        return plainRuns(line)
     }
     val bytes = line.encodeToByteArray()
     val total = bytes.size
@@ -216,7 +225,7 @@ internal fun HighlightedCode?.runsFor(lines: List<String>): List<List<CodeRun>> 
     if (cursor < total) {
         out.add(CodeRun(text = bytes.decodeToString(cursor, total), kind = TokenKind.PLAIN))
     }
-    out
+    return out
 }
 
 private fun plainRuns(line: String): List<CodeRun> =

@@ -41,8 +41,8 @@ pub fn speaks(agent: &str, init: &InitializeResponse) -> Result<(), String> {
 /// agent process's word on what it launched.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(super) struct OpenWith {
-    /// The agent's working folder.
-    cwd: String,
+    /// The agent's folder.
+    folder: String,
     /// The parent's session a forked agent's first session copies.
     fork: Option<String>,
     /// What the agent process found and set up: the session the last
@@ -54,7 +54,7 @@ pub(super) struct OpenWith {
 impl OpenWith {
     pub(super) fn of(spec: &AgentSpec) -> Self {
         Self {
-            cwd: spec.cwd.clone(),
+            folder: spec.folder.clone(),
             fork: spec.fork.as_ref().map(|fork| fork.session.clone()),
             launch: crate::Launch::default(),
         }
@@ -86,7 +86,7 @@ impl OpenWith {
     /// its answer is read by; None for a conversation no new process can
     /// reopen.
     pub(super) fn request(&self, opening: &Opening, takes_folders: bool) -> Option<Vec<u8>> {
-        let cwd = self.cwd.clone();
+        let cwd = self.folder.clone();
         let folders = self.folders(takes_folders);
         let (id, request) = match opening {
             Opening::New => (

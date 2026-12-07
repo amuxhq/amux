@@ -22,7 +22,7 @@
   ▾ 4 subagents · 1 running · 1 waiting on you · 2 done
   │ Ran subagent Survey the redraw paths · <t>
   │ Ran subagent Look for stale fixtures · <t>
-▌ ● Running subagent Check the journal's retention · waiting on you
+  ● Running subagent Check the journal's retention · waiting on you
   ● Running subagent Read the store's migrations
 
     2 subagents · 1 running · 1 waiting on you · <t>

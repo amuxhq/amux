@@ -109,6 +109,8 @@ public enum ChatAction: Equatable, Sendable {
     case copyAddress
     /// A parent or child in this chat's family.
     case open(AgentKey)
+    /// A file the agent named, or one a step read or changed.
+    case openFile(FileLink)
     /// The agent's uncommitted changes, from the header's changes chip.
     case review
     /// Start or stop dictating into the draft.
@@ -607,7 +609,9 @@ public struct ChatScreen: View {
     /// and keeps the bottom while they follow. The rows it hosts are the
     /// SwiftUI views below.
     private var feed: some View {
-        TranscriptList(model: model, notices: notices, landings: landings) { actions(.open($0)) }
+        TranscriptList(
+            model: model, notices: notices, landings: landings,
+            openAgent: { actions(.open($0)) }, openFile: { actions(.openFile($0)) })
             .environment(\.chatHost, subject.host)
     }
 

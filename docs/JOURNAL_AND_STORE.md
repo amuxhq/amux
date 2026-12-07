@@ -504,7 +504,7 @@ The schema is the text in
 | `origin_host`, `agent_id` | This host for own rows; the owning host for replicas |
 | `kind` | The agent's `Kind`, as its wire integer |
 | `provider` | The agent program's provider id: `claude`, `codex`, or an ACP agent's |
-| `name`, `cwd` | As the registry holds them; every agent has a name, given or chosen by the daemon |
+| `name`, `folder` | As the registry holds them; every agent has a name, given or chosen by the daemon |
 | `parent_host`, `parent_id` | A child records its parent as host and id, because families cross hosts |
 | `lifecycle`, `exit_cause`, `exit_detail`, `exit_code`, `exit_signal` | Live or exited, and why: the `ExitCause` as its wire integer, so a cause from a newer host is kept and served as it came, the cause's own words, and a provider's own end's exit code or signal. Owned by the daemon: commit copies the agent's own cause from its journal's `incarnation_end`, and marking the agent exited records the daemon's own cause only where the row has none. A resume clears them. |
 | `status` | An encoded `amux.v1.AgentStatus` (phase, since-when, working-on, git facts, background job count, last said, settings), copied from the newest snapshot's envelope at commit, and on a replica row when absorb takes a snapshot from the origin. The snapshot's own `at_ms`, never commit time, orders own rows' retention. A replica row also takes it from the origin's inventory row, which carries no last activity, so replica retention orders by its `phase_since_ms`, which every replica row has. One column for the whole status, so a field the status gains needs no migration |

@@ -287,7 +287,7 @@ private fun AskQuestionsRowView(
                                 } else {
                                     question.headerRuns
                                 }
-                                Text(
+                                FileMarkedText(
                                     text = rememberInlineRuns(promptLabel, workingNote = true, onOpenLink = onOpenLink),
                                     style = AmuxTheme.typography.detail,
                                     color = AmuxTheme.colors.inkMuted,
@@ -334,7 +334,7 @@ private fun AskAnswerValueView(
         } else {
             rememberInlineRuns(answer.pickedRuns.first(), onOpenLink = onOpenLink)
         }
-        Text(
+        FileMarkedText(
             text = text,
             style = typography.bodyEmphasis.copy(
                 fontStyle = if (answer.picked.isEmpty() && !answer.hidden) FontStyle.Italic else FontStyle.Normal,
@@ -352,7 +352,7 @@ private fun AskAnswerValueView(
                     color = colors.ground,
                     border = BorderStroke(AmuxTheme.metrics.hairline, colors.hairline),
                 ) {
-                    Text(
+                    FileMarkedText(
                         text = rememberInlineRuns(pick, onOpenLink = onOpenLink),
                         style = typography.detail,
                         color = colors.ink,

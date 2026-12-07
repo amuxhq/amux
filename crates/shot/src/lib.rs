@@ -15,6 +15,7 @@ use ratatui::style::{Color, Modifier};
 use serde::Deserialize;
 use thiserror::Error;
 use tui::Theme;
+use tui::dotted::DOTTED;
 use tui::vocabulary::components;
 
 /// Pixel width of one terminal cell.
@@ -210,6 +211,7 @@ pub fn report_frame(json: &str) -> Result<Buffer, ShotError> {
                     "dim" => Modifier::DIM,
                     "italic" => Modifier::ITALIC,
                     "underlined" => Modifier::UNDERLINED,
+                    "dotted" => DOTTED,
                     "reversed" => Modifier::REVERSED,
                     "crossed_out" => Modifier::CROSSED_OUT,
                     "hidden" => Modifier::HIDDEN,
@@ -263,6 +265,12 @@ fn paint_cell(raster: &mut Raster, fonts: &Fonts, cell: &Cell, theme: Theme, x: 
         if cell.modifier.contains(Modifier::UNDERLINED) {
             let at = (top as i32 + BASELINE + 2).min((top + CELL_HEIGHT) as i32 - 1) as u32;
             fill_rect(raster, left, at, CELL_WIDTH, 1, fg);
+        }
+        if cell.modifier.contains(DOTTED) {
+            let at = (top as i32 + BASELINE + 2).min((top + CELL_HEIGHT) as i32 - 1) as u32;
+            for dot in (left..left + CELL_WIDTH).filter(|x| x % 3 == 0) {
+                fill_rect(raster, dot, at, 1, 1, fg);
+            }
         }
         if cell.modifier.contains(Modifier::CROSSED_OUT) {
             fill_rect(raster, left, top + CELL_HEIGHT / 2 + 1, CELL_WIDTH, 1, fg);

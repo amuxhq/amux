@@ -23,7 +23,7 @@ use crate::{
 
 macro_rules! agent_columns {
     () => {
-        "origin_host, agent_id, kind, provider, name, cwd, parent_host, \
+        "origin_host, agent_id, kind, provider, name, folder, parent_host, \
          parent_id, lifecycle, exit_cause, exit_detail, status, title, snapshot, ingest_cursor, \
          next_revision, source_cursor, source_generation, complete_from_order, exhausted, owes_report, \
          created_at_ms, incarnation, descendants, filing, filed_at_ms, name_given, native, experimental, \
@@ -94,7 +94,7 @@ pub(crate) struct WeighedTurn {
 
 macro_rules! registry_set {
     () => {
-        "kind = excluded.kind, name = excluded.name, cwd = excluded.cwd, \
+        "kind = excluded.kind, name = excluded.name, folder = excluded.folder, \
          parent_host = excluded.parent_host, parent_id = excluded.parent_id, \
          lifecycle = excluded.lifecycle, exit_cause = excluded.exit_cause, \
          exit_detail = excluded.exit_detail, exit_code = excluded.exit_code, \
@@ -250,7 +250,7 @@ fn agent_row(row: &Row<'_>) -> rusqlite::Result<RawAgent> {
             kind: row.get(2)?,
             provider: row.get(3)?,
             name: row.get(4)?,
-            cwd: row.get(5)?,
+            folder: row.get(5)?,
             parent: parent_id.map(|agent| AgentKey::new(parent_host.unwrap_or_default(), agent)),
             lifecycle: row.get(8)?,
             exit_cause: row.get(9)?,
@@ -620,7 +620,7 @@ impl Rows<'_> {
                     row.kind,
                     row.provider,
                     row.name,
-                    row.cwd,
+                    row.folder,
                     row.parent.as_ref().map(|parent| &parent.host),
                     row.parent.as_ref().map(|parent| &parent.agent),
                     row.lifecycle,

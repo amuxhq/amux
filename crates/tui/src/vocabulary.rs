@@ -11,7 +11,7 @@ use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
-use ratatui::text::{Line, Span};
+use ratatui::text::Line;
 use ratatui::widgets::Paragraph;
 use ui_state::{Composer, Waiting};
 use ui_view::{
@@ -25,7 +25,7 @@ use wire::{BlobRef, BoundaryKind, EnvelopeKind, SendState};
 
 use crate::chat::ask::AskUi;
 use crate::chat::composer::{QueueEntry, edge_row};
-use crate::chat::rows::{RowFacts, RowState, row_lines};
+use crate::chat::rows::{RowFacts, row_lines};
 use crate::chat::{composer_lines, feed, native_composer_lines, sign_in_composer_lines};
 use crate::editor::Editor;
 use crate::theme::Theme;
@@ -788,9 +788,8 @@ pub fn chat_review_chip() -> ChatScene {
 
 /// A row as the feed draws it outside a run: the agent's and the
 /// person's words, turn ends, asks and steps in the feed's own drawing
-/// (thinking draws nothing), everything else as a row; a focused one with
-/// its bar.
-fn feed_lines(row: &Row, state: RowState, width: usize, theme: Theme) -> Vec<Line<'static>> {
+/// (thinking draws nothing), everything else as a row.
+fn feed_lines(row: &Row, expanded: bool, width: usize, theme: Theme) -> Vec<Line<'static>> {
     let feeds = matches!(
         row.kind,
         RowKind::Prompt { .. }
@@ -801,7 +800,7 @@ fn feed_lines(row: &Row, state: RowState, width: usize, theme: Theme) -> Vec<Lin
             | RowKind::Ask(_)
     ) || feed::is_step(row);
     if !feeds {
-        return row_lines(row, state, width, theme);
+        return row_lines(row, expanded, width, theme);
     }
     // A call that started an agent draws as the layout places it: on its
     // own, or as its group; an open group's calls sit together.
@@ -815,8 +814,7 @@ fn feed_lines(row: &Row, state: RowState, width: usize, theme: Theme) -> Vec<Lin
     } else {
         feed::Placement::Plain
     };
-    let Some(drawn) = feed::row_lines(row, &placement, state.expanded, &facts(row), width, theme)
-    else {
+    let Some(drawn) = feed::row_lines(row, &placement, expanded, &facts(row), width, theme) else {
         return Vec::new();
     };
     let mut lines = drawn.lines;
@@ -826,16 +824,6 @@ fn feed_lines(row: &Row, state: RowState, width: usize, theme: Theme) -> Vec<Lin
         lines.pop();
         lines.extend(feed::turn_closing(closing, width, theme));
         lines.push(Line::default());
-    }
-    if state.focused {
-        for line in &mut lines {
-            line.spans.insert(0, Span::styled("▌", theme.focus_bar()));
-            if let Some(second) = line.spans.get_mut(1)
-                && second.content.starts_with(' ')
-            {
-                second.content = second.content[1..].to_owned().into();
-            }
-        }
     }
     lines
 }
@@ -1201,7 +1189,7 @@ pub fn authored_home() -> HomeScene {
                 provider_of(kind).to_owned()
             },
             name: name.into(),
-            cwd: "/home/sam/src/amux".into(),
+            folder: "/home/sam/src/amux".into(),
             lifecycle: if exit_cause.is_some() {
                 Lifecycle::Exited
             } else {
@@ -1283,6 +1271,15 @@ fn turn_line(outcome: TurnEnding, duration_ms: Option<i64>, closing: &str) -> Ro
 }
 
 fn row(kind: RowKind) -> Row {
+    // An authored read names the file it read, as Claude's does.
+    let reads = match &kind {
+        RowKind::Explore {
+            verb: ui_view::ExploreVerb::Read,
+            subject,
+            ..
+        } => Some(ui_view::FileLink::whole(subject)),
+        _ => None,
+    };
     Row {
         id: "k".into(),
         order: 1,
@@ -1293,6 +1290,7 @@ fn row(kind: RowKind) -> Row {
         decision: None,
         attention: false,
         opens: None,
+        reads,
         group: None,
         closing: None,
     }
@@ -1385,18 +1383,8 @@ fn text(words: &str) -> Vec<ProsePart> {
     ui_view::prose_parts(vec![Segment::Text(words.into())], false)
 }
 
-const CLOSED: RowState = RowState {
-    focused: false,
-    expanded: false,
-};
-const OPEN: RowState = RowState {
-    focused: false,
-    expanded: true,
-};
-const FOCUSED: RowState = RowState {
-    focused: true,
-    expanded: false,
-};
+const CLOSED: bool = false;
+const OPEN: bool = true;
 
 /// What the layout would look up for an authored row: the first edit's
 /// landed patch.
@@ -1467,7 +1455,7 @@ fn decided(
     row
 }
 
-type RowSet = (&'static str, &'static str, Vec<(Row, RowState)>);
+type RowSet = (&'static str, &'static str, Vec<(Row, bool)>);
 
 #[allow(clippy::too_many_lines)]
 fn row_sets() -> Vec<RowSet> {
@@ -1562,7 +1550,7 @@ fn row_sets() -> Vec<RowSet> {
         ),
         (
             "row_prose",
-            "A finished reply with markdown, a reply still streaming, a working note set apart from the answer, a focused row and a row flagged for attention.",
+            "A finished reply with markdown, a reply still streaming, a working note set apart from the answer and a row flagged for attention.",
             vec![
                 (
                     row(RowKind::Prose {
@@ -1589,14 +1577,6 @@ fn row_sets() -> Vec<RowSet> {
                         working_note: true,
                     }),
                     CLOSED,
-                ),
-                (
-                    row(RowKind::Prose {
-                        text: text("A focused reply."),
-                        streaming: false,
-                        working_note: false,
-                    }),
-                    FOCUSED,
                 ),
                 (attention, CLOSED),
             ],
@@ -1928,7 +1908,7 @@ fn row_sets() -> Vec<RowSet> {
                 let mut folded = subagent_call(1, "Survey the redraw paths", None);
                 folded.id = "call-1".into();
                 folded.group = Some(group_of(false));
-                let mut open: Vec<(Row, RowState)> = (1..=4)
+                let mut open: Vec<(Row, bool)> = (1..=4)
                     .map(|n| {
                         let mut call = subagent_call(n, GROUP_TASKS[n - 1], None);
                         call.id = format!("call-{n}");
@@ -3010,8 +2990,8 @@ fn composers() -> Vec<(&'static str, &'static str, Composer, Reach, &'static str
     ]
 }
 
-/// Whole chats around their conversation: the header's change totals in
-/// both comparisons with the overview open on the changed files by folder
+/// Whole chats around their conversation: the header's change totals
+/// with the overview open on the changed files by folder
 /// and the background jobs, and the overview's usage windows for each
 /// provider.
 fn chat_surroundings(theme: Theme) -> Vec<(&'static str, &'static str, Buffer)> {
@@ -3080,7 +3060,7 @@ fn around_a_chat() -> (Vec<(&'static str, &'static str, ChatScene)>, ChatScene) 
     use ui_state::{Connection, Msg, SessionState};
     use wire::{Kind, session_event};
 
-    use crate::chat::{ChatView, Comparison, FetchKey};
+    use crate::chat::ChatView;
 
     // A Thursday afternoon in this machine's zone, as the clock reads it.
     let now = written_at();
@@ -3099,7 +3079,7 @@ fn around_a_chat() -> (Vec<(&'static str, &'static str, ChatScene)>, ChatScene) 
         uncommitted: Some(totals(4, 42, 7)),
         on_branch: Some(totals(6, 120, 30)),
     };
-    use wire::FileStatus::{Changed, Created, Deleted};
+    use wire::FileStatus::{Changed, Created};
     use wire::{ChangedFile, FileStatus, GetChangesResponse};
     let file = |path: &str, added, removed, status: FileStatus| ChangedFile {
         path: path.into(),
@@ -3115,18 +3095,6 @@ fn around_a_chat() -> (Vec<(&'static str, &'static str, ChatScene)>, ChatScene) 
             file("README.md", 2, 0, Changed),
             file("crates/tui/src/chat/pane.rs", 9, 3, Changed),
             file("crates/tui/src/chat/changes.rs", 1, 0, Created),
-        ],
-        ..Default::default()
-    };
-    let on_branch = GetChangesResponse {
-        base_branch: "main".into(),
-        files: vec![
-            file("crates/ui-view/src/overview.rs", 64, 10, Changed),
-            file("README.md", 2, 0, Changed),
-            file("crates/tui/src/chat/pane.rs", 25, 8, Changed),
-            file("crates/tui/src/chat/changes.rs", 20, 0, Created),
-            file("crates/tui/src/strip.rs", 0, 12, Deleted),
-            file("docs/OVERVIEW.md", 9, 0, Created),
         ],
         ..Default::default()
     };
@@ -3242,7 +3210,7 @@ fn around_a_chat() -> (Vec<(&'static str, &'static str, ChatScene)>, ChatScene) 
             kind: kind as i32,
             provider: provider_of(kind).into(),
             name: "fixer".into(),
-            cwd: "/srv/amux".into(),
+            folder: "/srv/amux".into(),
             lifecycle: wire::Lifecycle::Live as i32,
             status: Some(Box::new(wire::AgentStatus {
                 phase: wire::Phase::Idle as i32,
@@ -3279,26 +3247,16 @@ fn around_a_chat() -> (Vec<(&'static str, &'static str, ChatScene)>, ChatScene) 
         })));
         state
     };
-    let scene =
-        |state: &SessionState, comparison: Comparison, diff: Option<&GetChangesResponse>| {
-            let mut view = ChatView::new(b"agent".to_vec(), now);
-            view.pane_open = true;
-            view.comparison = comparison;
-            if let Some(diff) = diff {
-                view.changes_fetched(
-                    FetchKey {
-                        comparison,
-                        totals: None,
-                    },
-                    diff.clone(),
-                );
-            }
-            ChatScene {
-                view,
-                state: state.clone(),
-                now,
-            }
-        };
+    let scene = |state: &SessionState, changes: Option<&GetChangesResponse>| {
+        let mut view = ChatView::new(b"agent".to_vec(), now);
+        view.pane_open = true;
+        view.changes = changes.cloned();
+        ChatScene {
+            view,
+            state: state.clone(),
+            now,
+        }
+    };
 
     let opus = |body: wire::ClaudeSnapshot, jobs: Option<wire::BackgroundJobs>| wire::Snapshot {
         jobs,
@@ -3349,30 +3307,66 @@ fn around_a_chat() -> (Vec<(&'static str, &'static str, ChatScene)>, ChatScene) 
             .encode_to_vec(),
         ),
     );
-    let overview = scene(&everything, Comparison::Uncommitted, Some(&uncommitted));
+    let overview = scene(&everything, Some(&uncommitted));
+    let mut reading = scene(&changes, None);
+    reading.view.file = Some(opened_file());
     let goldens = vec![
         (
             "chat_changes_uncommitted",
             "A chat counting uncommitted changes: the header's [Diff +42 −7] from the agent's row, and the overview open beside it with the two background jobs, each command with how long it has run, and the four changed files under their folders, root files first, each with its lines added and removed.",
-            scene(&changes, Comparison::Uncommitted, Some(&uncommitted)),
-        ),
-        (
-            "chat_changes_on_branch",
-            "The same chat counting everything on its branch: the header's [Diff vs main +120 −30], and the overview listing the branch's six changed files by folder, a created and a deleted file among them.",
-            scene(&changes, Comparison::OnBranch, Some(&on_branch)),
+            scene(&changes, Some(&uncommitted)),
         ),
         (
             "chat_usage_claude",
             "A Claude chat near a usage limit, the overview listing every window with its name, how full it is, its state and when it resets: the 5-hour limit near, the weekly limit fine, and Fable's own weekly limit near.",
-            scene(&claude, Comparison::Uncommitted, None),
+            scene(&claude, None),
         ),
         (
             "chat_usage_codex",
             "A Codex chat near a usage limit, the overview listing its 5-hour limit near and its weekly limit fine, each with its fullness and reset time, and the credits left.",
-            scene(&codex, Comparison::Uncommitted, None),
+            scene(&codex, None),
+        ),
+        (
+            "chat_file",
+            "A file the agent named open beside the chat, in the overview's place: its name and whole path, then its code coloured and numbered, a long line wrapped past the numbers, and the numbers of the two lines the agent named in the bright ink, their lines tinted where the terminal's ground is known. The file has the keys, so the line under the composer lists its own.",
+            reading,
         ),
     ];
     (goldens, overview)
+}
+
+/// A source file opened on two of its lines.
+fn opened_file() -> crate::chat::file::FilePane {
+    const CODE: &str = "\
+//! Where an agent's changed files are listed.
+
+use std::path::Path;
+
+/// The files under `folder`, root files first, each with its counts.
+pub fn by_folder(folder: &Path, files: &[ChangedFile]) -> Vec<Group> {
+    let mut groups: Vec<Group> = Vec::new();
+    for file in files {
+        match groups.last_mut() {
+            Some(group) if group.folder == file.folder() => group.files.push(file.clone()),
+            _ => groups.push(Group::new(file)),
+        }
+    }
+    groups
+}
+";
+    let link = ui_view::FileLink {
+        path: "src/changes.rs".into(),
+        line: Some(8),
+        last_line: Some(9),
+    };
+    let read = wire::ReadFileResponse {
+        path: "/srv/amux/src/changes.rs".into(),
+        bytes: CODE.into(),
+        size: CODE.len() as u64,
+    };
+    let mut pane = crate::chat::file::FilePane::open(link.clone());
+    pane.read(&link, Ok(ui_view::file_page(&link, read)));
+    pane
 }
 
 /// The permission and mode controls on a chat's composer, each agent with
@@ -3680,7 +3674,7 @@ fn control_chats() -> Vec<(
             kind: kind as i32,
             provider: provider_of(kind).into(),
             name: "fixer".into(),
-            cwd: "/srv/amux".into(),
+            folder: "/srv/amux".into(),
             lifecycle: wire::Lifecycle::Live as i32,
             status: wire::AgentStatus::in_phase(wire::Phase::Idle),
             incarnation: 1,

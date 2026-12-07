@@ -28,6 +28,7 @@ use serde_json::json;
 use tokio::task::JoinHandle;
 
 use crate::chat::composer::editor_lines;
+use crate::dotted::DOTTED;
 use crate::editor::Editor;
 use crate::text::{self, push};
 use crate::theme::Theme;
@@ -358,7 +359,7 @@ fn frame_cells(frame: &Buffer, theme: Theme) -> serde_json::Value {
                 skip = text::str_width(symbol).saturating_sub(1);
                 let style = (cell.fg, cell.bg, cell.modifier);
                 let drawn_on_blank =
-                    Modifier::UNDERLINED | Modifier::REVERSED | Modifier::CROSSED_OUT;
+                    Modifier::UNDERLINED | DOTTED | Modifier::REVERSED | Modifier::CROSSED_OUT;
                 let blank =
                     |modifier: Modifier| symbol == " " && !modifier.intersects(drawn_on_blank);
                 match &mut current {
@@ -396,6 +397,7 @@ fn run((x, text, fg, bg, modifier): (u16, String, Color, Color, Modifier)) -> se
         (Modifier::DIM, "dim"),
         (Modifier::ITALIC, "italic"),
         (Modifier::UNDERLINED, "underlined"),
+        (DOTTED, "dotted"),
         (Modifier::REVERSED, "reversed"),
         (Modifier::CROSSED_OUT, "crossed_out"),
         (Modifier::HIDDEN, "hidden"),

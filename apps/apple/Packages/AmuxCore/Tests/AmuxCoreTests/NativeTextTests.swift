@@ -12,7 +12,9 @@ import AppKit
 #if canImport(UIKit) || canImport(AppKit)
 
 final class NativeTextTests: XCTestCase {
-    private func theme() -> NativeProseTheme {
+    private func theme() -> NativeProseTheme { Self.makeTheme() }
+
+    static func makeTheme() -> NativeProseTheme {
         NativeProseTheme(
             bodyFont: .systemFont(ofSize: 14),
             boldFont: .systemFont(ofSize: 14, weight: .semibold),

@@ -745,7 +745,7 @@ async fn no_report_carries_a_workspaces_folder_or_its_repository() {
                 MARKER.to_owned(),
                 MARKER.to_lowercase(),
                 repo.to_string_lossy().into_owned(),
-                agent.cwd.clone(),
+                agent.folder.clone(),
             ] {
                 assert!(
                     !holds(&bytes, &planted),

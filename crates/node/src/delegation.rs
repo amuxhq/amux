@@ -701,7 +701,7 @@ impl ProfileRuntime {
         }
         Ok(wire::ForkFrom {
             session,
-            cwd: parent.cwd.clone(),
+            folder: parent.folder.clone(),
         })
     }
 }

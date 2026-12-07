@@ -1,6 +1,7 @@
 import AmuxCore
 import AmuxMacScreens
 import AmuxValues
+import AmuxWords
 import Foundation
 import Observation
 import UniformTypeIdentifiers
@@ -119,6 +120,12 @@ final class MacChat: ChatSurface {
     var comparison: Comparison { model.comparison }
     var comparisons: [Comparison] { model.comparisons }
     func compare(_ comparison: Comparison) { model.compare(comparison) }
+
+    // MARK: A file the agent named
+
+    private(set) var file: OpenFile?
+    func open(file link: FileLink) { file = model.file(link) }
+    func closeFile() { file = nil }
 
     // MARK: The agent's review
 

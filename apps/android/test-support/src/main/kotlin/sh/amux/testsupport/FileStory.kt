@@ -1,0 +1,103 @@
+package sh.amux.testsupport
+
+import sh.amux.uiview.FileBody
+import sh.amux.uiview.FileLink
+import sh.amux.uiview.FilePage
+import sh.amux.uiview.InlineRun
+import sh.amux.uiview.Markdown
+import sh.amux.uiview.ProseBlock
+import sh.amux.uiview.ProseItem
+
+/** The files the storybook opens, as the shared view would hand them over. */
+internal object FileStory {
+    private const val FOLDER = "/Users/ada/src/amux"
+
+    val link = FileLink(path = "crates/link/src/lease.rs", line = 12u, lastLine = 14u)
+
+    private val source = """
+        //! How long a relay's lease on a link lasts.
+
+        use std::time::{Duration, Instant};
+
+        pub struct Lease {
+            granted: Instant,
+            lasts: Duration,
+        }
+
+        impl Lease {
+            /// Whether the lease has run out at `now`, with the grace a phone coming back from sleep is given.
+            pub fn lapsed(&self, now: Instant) -> bool {
+                now.duration_since(self.granted) > self.lasts + GRACE
+            }
+        }
+
+        const GRACE: Duration = Duration::from_secs(5);
+    """.trimIndent() + "\n"
+
+    val code = page("crates/link/src/lease.rs", FileBody.Text(source), source.length)
+        .copy(line = 12u, lastLine = 14u)
+
+    private val proseSource = """
+        # Links
+
+        A link carries every channel between two devices. The lease is in `src/lease.rs`, and
+        [the wire format](../../docs/WIRE.md) says what crosses it.
+
+        - A link with no lease is closed.
+        - A lapsed lease keeps carrying a direct path.
+    """.trimIndent() + "\n"
+
+    private fun run(text: String, file: String? = null, code: Boolean = false) = InlineRun(
+        text = text,
+        strong = false,
+        emphasis = false,
+        strikethrough = false,
+        code = code,
+        file = file?.let { FileLink(path = it) },
+    )
+
+    private fun item(text: String) = ProseItem(task = null, blocks = listOf(ProseBlock.Paragraph(listOf(run(text)))))
+
+    val prose = page(
+        "crates/link/README.md",
+        FileBody.Prose(
+            Markdown(
+                source = proseSource,
+                blocks = listOf(
+                    ProseBlock.Heading(level = 1u, text = listOf(run("Links"))),
+                    ProseBlock.Paragraph(
+                        listOf(
+                            run("A link carries every channel between two devices. The lease is in "),
+                            run("src/lease.rs", file = "src/lease.rs", code = true),
+                            run(", and "),
+                            run("the wire format", file = "../../docs/WIRE.md"),
+                            run(" says what crosses it."),
+                        ),
+                    ),
+                    ProseBlock.List(
+                        ordered = false,
+                        start = 1uL,
+                        depth = 0u,
+                        items = listOf(
+                            item("A link with no lease is closed."),
+                            item("A lapsed lease keeps carrying a direct path."),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+        proseSource.length,
+    )
+
+    val archive = page("target/link-fixtures.zip", FileBody.Other, 4_404_019)
+
+    fun picture(png: ByteArray) = page("docs/link-states.png", FileBody.Image("image/png", png), png.size)
+
+    private fun page(path: String, body: FileBody, size: Int) = FilePage(
+        path = "$FOLDER/$path",
+        name = path.substringAfterLast('/'),
+        size = size.toULong(),
+        cut = false,
+        body = body,
+    )
+}

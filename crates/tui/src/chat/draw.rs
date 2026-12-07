@@ -7,21 +7,19 @@ use ratatui::layout::{Position, Rect};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use ui_state::{Composer, Key, PhaseView, SessionState, Waiting};
-use ui_view::{
-    AskBody, CardState, Comparison, FamilyHeader, Reach, RowKind, composer as composer_view,
-};
+use ui_view::{AskBody, CardState, FamilyHeader, Reach, RowKind, composer as composer_view};
 
 use super::composer::{COMPOSER_LINES, edge_row, editor_lines};
 use super::layout::{Anchor, Laid};
 use super::selection::ScreenCells;
 use super::{
-    CHAT_MIN, ChatView, ComposerSpot, HeaderControl, HeaderSpots, Hint, LOADING_HINT_MS, PANE_MAX,
-    PANE_MIN, PanelEntry, QueuedSpot, Selection, ask, commands, composer, edge_title, ended_box,
-    ends_with_exit, exit_words, feed, key_event, keys, layout, native_box, native_hint, pane,
-    problem_words, quiet_activity, rows, settled, sign_in_notice, turn_hint,
+    CHAT_MIN, ChatView, ComposerSpot, FILE_MIN, HeaderControl, HeaderSpots, Hint, LOADING_HINT_MS,
+    PANE_MAX, PANE_MIN, PanelEntry, QueuedSpot, Selection, ask, commands, composer, edge_title,
+    ended_box, ends_with_exit, exit_words, feed, key_event, keys, layout, native_box, native_hint,
+    pane, problem_words, quiet_activity, rows, settled, sign_in_notice, turn_hint,
 };
 use crate::editor::Editor;
-use crate::text::{self, push};
+use crate::text::{self, pad_to, push};
 use crate::theme::Theme;
 
 impl ChatView {
@@ -44,7 +42,6 @@ impl ChatView {
             // and reading the feed again reads their work.
             self.epoch = state.epoch();
             self.follow();
-            self.focus = None;
             self.page_asked = None;
         }
         let shown = match &mut self.round {
@@ -54,11 +51,11 @@ impl ChatView {
         };
         if let Some(page) = shown {
             let name = ui_state::shown_name(state.agent()).to_owned();
-            let cwd = &state.agent().cwd;
+            let folder = &state.agent().folder;
             let place = if self.local {
-                text::tilde(cwd)
+                text::tilde(folder)
             } else {
-                cwd.clone()
+                folder.clone()
             };
             page.set_owner(&name, &place);
             let footer = footer.or_else(|| self.screen_footer(usize::from(area.width), theme));
@@ -223,13 +220,25 @@ impl ChatView {
         // header, unless the chat would be left too narrow: then it lies
         // over the feed's right side instead.
         let full = usize::from(area.width);
-        let side = self.pane_open;
-        let pane_width = (full / 3).clamp(PANE_MIN, PANE_MAX).min(full);
+        let side = self.pane_open || self.file.is_some();
+        let pane_width = match &self.file {
+            None => (full / 3).clamp(PANE_MIN, PANE_MAX).min(full),
+            // A file is for reading: half the terminal, or all of the feed
+            // when the chat would be left too narrow.
+            Some(_) if full.saturating_sub(FILE_MIN.max(full / 2)) >= CHAT_MIN => {
+                FILE_MIN.max(full / 2)
+            }
+            Some(_) => full,
+        };
         let beside = side && full.saturating_sub(pane_width) >= CHAT_MIN;
         let width = if beside { full - pane_width } else { full };
         // Lying over the feed, the pane leaves the feed the columns to its
         // left, and the feed's words wrap there rather than hide under it.
-        let feed_width = if side { full - pane_width } else { full };
+        let feed_width = if side && pane_width < full {
+            full - pane_width
+        } else {
+            full
+        };
         self.read_feed(state);
         let name = ui_state::shown_name(state.agent()).to_owned();
         self.host = state.host().map(|host| host.name().to_owned());
@@ -243,7 +252,8 @@ impl ChatView {
             folded: &self.pane_folds,
         }
         .items();
-        let pane_keys = self.pane_open && self.pane_keys;
+        let file_keys = self.file_has_keys();
+        let pane_keys = self.file.is_none() && self.pane_open && self.pane_keys;
         if pane_keys {
             self.pane_focus = self.pane_at(&items).map(|at| items[at].clone());
         }
@@ -454,7 +464,14 @@ impl ChatView {
             // Kept from sending, or exited, the box's edge says why; the
             // empty field still invites the draft.
             let invite = format!("Message {name}");
-            let boxed = boxed_composer(editor, &invite, &summary, !pane_keys, width, theme);
+            let boxed = boxed_composer(
+                editor,
+                &invite,
+                &summary,
+                !pane_keys && !file_keys,
+                width,
+                theme,
+            );
             if takes_keys {
                 *cursor = Some((bottom.len() + boxed.cursor.0, boxed.cursor.1));
             }
@@ -463,7 +480,9 @@ impl ChatView {
             boxed_at = Some((at, boxed));
         };
         let legend = || {
-            if pane_keys {
+            if let Some(open) = self.file.as_ref().filter(|open| open.keys) {
+                Hint::Keys(keys(&open.hints()))
+            } else if pane_keys {
                 let stoppable = matches!(
                     &self.pane_focus,
                     Some(pane::PaneItem::Job(job)) if pane::stop_key(job).is_some()
@@ -817,12 +836,13 @@ impl ChatView {
             })
             .collect();
         self.row_spot = match row_at {
-            Some((at, row_width)) if !self.pane_open => {
+            Some((at, row_width)) if !side => {
                 Some((bottom_y(at), (area.x + 2, area.x + row_width as u16)))
             }
             _ => None,
         };
         self.pane_spots.clear();
+        self.file_spots.clear();
         self.pane_rect = None;
         self.mode_spot = None;
         self.composer_spot = None;
@@ -919,7 +939,11 @@ impl ChatView {
                 paint.render_widget(ratatui::widgets::Clear, cleared);
             }
             self.pane_rect = Some(rect);
-            self.draw_side_pane(paint, rect, &overview, lit.as_ref(), now_ms, theme);
+            if self.file.is_some() {
+                self.draw_file(paint, rect, theme);
+            } else {
+                self.draw_side_pane(paint, rect, &overview, lit.as_ref(), now_ms, theme);
+            }
             let body = self.pane_body.unwrap_or_default();
             let cells = ScreenCells::capture(paint.buffer_mut(), body, Vec::new());
             self.keep_screen(paint, cells, theme);
@@ -989,7 +1013,9 @@ impl ChatView {
             }
         }
         // While the pane has the keys, the composer shows no cursor.
-        if let Some((row, col)) = cursor.filter(|_| !pane_keys && self.picker.is_none()) {
+        if let Some((row, col)) =
+            cursor.filter(|_| !pane_keys && !file_keys && self.picker.is_none())
+        {
             let y = area.y as usize + bottom_start + row;
             let x = area.x as usize + col.min(width.saturating_sub(1));
             if y < (area.y + area.height) as usize {
@@ -1022,6 +1048,90 @@ impl ChatView {
             .extend(ui_view::settle_fold(state, &mut self.fold));
         self.rows = layout::Rows::new(ui_view::feed_with(state, &self.fold, &mut self.feed_cache));
         self.rows_read = Some((state.revision(), self.fold.clone()));
+    }
+
+    /// The file beside the chat: the pane's rule, the file's name and path,
+    /// then its body, each line where its scroll has it.
+    fn draw_file(&mut self, paint: &mut Paint<'_>, rect: Rect, theme: Theme) {
+        // The rule and a blank column, then the margin at the right.
+        const LEFT: u16 = 3;
+        const RIGHT: u16 = 2;
+        // The name, the path and the blank under them.
+        const HEAD: u16 = 3;
+        const CLOSE: &str = "[x]";
+        let Some(file) = &mut self.file else {
+            return;
+        };
+        let rule_ink = if file.keys {
+            theme.muted()
+        } else {
+            theme.hairline()
+        };
+        let rule: Vec<Line<'static>> = (0..rect.height)
+            .map(|_| Line::from(Span::styled("│", rule_ink)))
+            .collect();
+        paint.render_widget(
+            Paragraph::new(rule),
+            Rect {
+                width: 1.min(rect.width),
+                ..rect
+            },
+        );
+        let x = rect.x + LEFT;
+        let inner = rect.width.saturating_sub(LEFT + RIGHT);
+        let width = usize::from(inner);
+        let close_at = width.saturating_sub(text::str_width(CLOSE));
+        let [mut name, _] = file.heading(close_at.saturating_sub(1), theme);
+        let [_, path] = file.heading(width, theme);
+        pad_to(&mut name, close_at);
+        push(&mut name, CLOSE, theme.muted(), width);
+        self.file_spots
+            .push((rect.y, (x + close_at as u16, x + inner), None));
+        paint.render_widget(
+            Paragraph::new(vec![name, path]),
+            Rect {
+                x,
+                width: inner,
+                height: 2.min(rect.height),
+                ..rect
+            },
+        );
+        let height = rect.height.saturating_sub(HEAD);
+        let (body, top) = file.body(width, usize::from(height), theme);
+        let y = rect.y + HEAD;
+        let shown: Vec<Line<'static>> = body
+            .lines
+            .iter()
+            .skip(top)
+            .take(usize::from(height))
+            .cloned()
+            .collect();
+        for (line, (from, to), link) in &body.links {
+            if (top..top + usize::from(height)).contains(line) {
+                self.file_spots.push((
+                    y + (line - top) as u16,
+                    (x + *from as u16, x + *to as u16),
+                    Some(link.clone()),
+                ));
+            }
+        }
+        paint.render_widget(
+            Paragraph::new(shown),
+            Rect {
+                x,
+                y,
+                width: inner,
+                height,
+            },
+        );
+        // A drag selects the file's words without its line numbers.
+        let gutter = (body.gutter as u16).min(inner);
+        self.pane_body = Some(Rect {
+            x: x + gutter,
+            y,
+            width: inner - gutter,
+            height,
+        });
     }
 
     /// The pane beside the chat: a hairline rule down its left edge, then
@@ -1250,18 +1360,8 @@ impl ChatView {
         let mut controls = Vec::new();
         // A provider subagent works in its parent's folder, so its changes
         // are the parent's to review: it has no [Diff] of its own.
-        let diff = (!state.native()).then(|| {
-            (
-                diff_spans(
-                    state,
-                    self.comparison,
-                    self.compared_with(state),
-                    diff_hovered,
-                    theme,
-                ),
-                HeaderControl::Diff,
-            )
-        });
+        let diff = (!state.native())
+            .then(|| (diff_spans(state, diff_hovered, theme), HeaderControl::Diff));
         for (spans, control) in diff.into_iter().chain([(
             vec![Span::styled("[Home]", home_style)],
             HeaderControl::Home,
@@ -1288,11 +1388,11 @@ impl ChatView {
         // Where it works: its branch and its path as the person would write
         // it (`main ~/source/amux`), and its host when that is not this
         // machine.
-        let cwd = &state.agent().cwd;
+        let folder = &state.agent().folder;
         let mut place = if self.local {
-            text::tilde(cwd)
+            text::tilde(folder)
         } else {
-            cwd.clone()
+            folder.clone()
         };
         if let Some(branch) = state
             .agent()
@@ -1327,30 +1427,16 @@ impl ChatView {
     }
 }
 
-/// The row's change totals for `comparison`, as of the last turn end.
-pub(super) fn change_totals(
-    state: &SessionState,
-    comparison: Comparison,
-) -> Option<wire::ChangeTotals> {
-    let git = state.agent().git()?;
-    match comparison {
-        Comparison::Uncommitted => git.uncommitted,
-        Comparison::OnBranch => git.on_branch,
-    }
+/// The totals of the agent's uncommitted changes, as of the last turn end.
+pub(super) fn change_totals(state: &SessionState) -> Option<wire::ChangeTotals> {
+    state.agent().git()?.uncommitted
 }
 
-/// The header's way to the review page, with the change totals of the
-/// comparison shown: "[Diff +42 −7]" for uncommitted changes, "[Diff vs
-/// main +120 −30]" for everything on the branch, a bare "[Diff]" with
-/// nothing to count. Each count wears what it counts, unless hovered, when
-/// the whole control lights as one.
-fn diff_spans(
-    state: &SessionState,
-    comparison: Comparison,
-    against: Option<&str>,
-    hovered: bool,
-    theme: Theme,
-) -> Vec<Span<'static>> {
+/// The header's way to the review page, with the totals of the uncommitted
+/// changes: "[Diff +42 −7]", or a bare "[Diff]" with nothing to count. Each
+/// count wears what it counts, unless hovered, when the whole control lights
+/// as one.
+fn diff_spans(state: &SessionState, hovered: bool, theme: Theme) -> Vec<Span<'static>> {
     let control = if hovered {
         theme.emphasis()
     } else {
@@ -1358,11 +1444,8 @@ fn diff_spans(
     };
     let mut spans = Vec::new();
     let mut words = "[Diff".to_owned();
-    if let Some(base) = against {
-        words.push_str(&format!(" vs {base}"));
-    }
-    if let Some(totals) = change_totals(state, comparison)
-        .filter(|totals| totals.added + totals.removed > 0 || totals.files > 0)
+    if let Some(totals) =
+        change_totals(state).filter(|totals| totals.added + totals.removed > 0 || totals.files > 0)
     {
         let count = |words: String, changed: u64, ink: ratatui::style::Style| {
             let ink = if hovered {

@@ -557,7 +557,7 @@ impl Repo {
         let id = AgentId::from_slice(&row.agent.agent)
             .map_err(|_| refused(ErrorCode::NotFound, "no agent with that id"))?;
         Ok(Repo {
-            cwd: PathBuf::from(&row.cwd),
+            cwd: PathBuf::from(&row.folder),
             store: ObjectStore::at(daemon_core::reviews::objects(&runtime.agent_dir(id))),
         })
     }

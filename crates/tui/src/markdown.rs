@@ -17,8 +17,9 @@ use std::rc::Rc;
 
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
-use ui_view::{InlineRun, Markdown, ProseBlock, ProseItem, TableAlign};
+use ui_view::{FileLink, InlineRun, Markdown, ProseBlock, ProseItem, TableAlign};
 
+use crate::dotted::DOTTED;
 use crate::text::{Join, clip_to_width, str_width};
 use crate::theme::Theme;
 
@@ -26,7 +27,7 @@ use crate::theme::Theme;
 #[derive(Clone, Debug, Default)]
 pub(crate) struct MdLine {
     pub spans: Vec<Span<'static>>,
-    pub links: Vec<(usize, usize, String)>,
+    pub links: Vec<(usize, usize, LinkTo)>,
     /// The column copied text starts at: past a quote's rail and, on a
     /// wrapped line, past the hanging indent.
     pub copy_from: usize,
@@ -44,7 +45,30 @@ pub(crate) struct MdLine {
 struct Run {
     text: String,
     style: Style,
-    link: Option<String>,
+    link: Option<LinkTo>,
+}
+
+/// Where a link goes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum LinkTo {
+    Url(String),
+    File(FileLink),
+}
+
+impl LinkTo {
+    fn of(run: &InlineRun) -> Option<LinkTo> {
+        let file = run.file.clone().map(LinkTo::File);
+        file.or_else(|| run.link.clone().map(LinkTo::Url))
+    }
+
+    /// The underline that says what a click opens: the browser, or the file
+    /// beside the chat.
+    fn mark(&self) -> Modifier {
+        match self {
+            LinkTo::Url(_) => Modifier::UNDERLINED,
+            LinkTo::File(_) => DOTTED,
+        }
+    }
 }
 
 /// A table whose columns would be narrower than this is drawn as records.
@@ -54,11 +78,18 @@ const RULE: &str = " │ ";
 
 /// Words an agent wrote that come as text rather than parsed with a row,
 /// such as a question or an option's preview, drawn as rows of spans
-/// wrapped at `width`.
+/// wrapped at `width`. A click there picks an answer, so the files named in
+/// them do not open and are not marked as if they did.
 pub(crate) fn markdown_rows(source: &str, width: usize, theme: Theme) -> Vec<Vec<Span<'static>>> {
     markdown_lines(&Markdown::parse(source, false), false, width, theme)
         .iter()
-        .map(|line| line.spans.clone())
+        .map(|line| {
+            let mut spans = line.spans.clone();
+            for span in &mut spans {
+                span.style.add_modifier.remove(DOTTED);
+            }
+            spans
+        })
         .collect()
 }
 
@@ -302,8 +333,9 @@ impl Drawer {
                     style = style.add_modifier(Modifier::CROSSED_OUT);
                 }
             }
-            if run.link.is_some() {
-                style = style.add_modifier(Modifier::UNDERLINED);
+            let link = LinkTo::of(run);
+            if let Some(link) = &link {
+                style = style.add_modifier(link.mark());
             }
             for (i, piece) in run.text.split('\n').enumerate() {
                 if i > 0 {
@@ -317,7 +349,7 @@ impl Drawer {
                     out.push(Run {
                         text: piece.to_owned(),
                         style,
-                        link: run.link.clone(),
+                        link: link.clone(),
                     });
                 }
             }
@@ -488,14 +520,14 @@ impl Drawer {
         (first, rest)
     }
 
-    fn push_line(&mut self, spans: Vec<Span<'static>>, links: Vec<(usize, usize, String)>) {
+    fn push_line(&mut self, spans: Vec<Span<'static>>, links: Vec<(usize, usize, LinkTo)>) {
         self.push_copied(spans, links, 0, Join::New);
     }
 
     fn push_copied(
         &mut self,
         spans: Vec<Span<'static>>,
-        links: Vec<(usize, usize, String)>,
+        links: Vec<(usize, usize, LinkTo)>,
         copy_from: usize,
         join: Join,
     ) {
@@ -874,10 +906,10 @@ fn runs_width(runs: &[Run]) -> usize {
 fn placed(
     prefix: &[Span<'static>],
     pieces: &[Run],
-) -> (Vec<Span<'static>>, Vec<(usize, usize, String)>) {
+) -> (Vec<Span<'static>>, Vec<(usize, usize, LinkTo)>) {
     let mut spans = prefix.to_vec();
     let mut col = spans_width(prefix);
-    let mut links: Vec<(usize, usize, String)> = Vec::new();
+    let mut links: Vec<(usize, usize, LinkTo)> = Vec::new();
     for piece in pieces {
         let width = str_width(&piece.text);
         if let Some(url) = &piece.link {

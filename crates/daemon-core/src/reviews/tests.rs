@@ -33,12 +33,12 @@ fn rig(on: bool, agents: &[(AgentId, &str)]) -> Rig {
     store
         .settle_experiments(versions)
         .expect("the experiments settle");
-    for (agent, cwd) in agents {
+    for (agent, folder) in agents {
         store
             .put_agent(&AgentRow::new(
                 AgentKey::new(OWN, agent.0),
                 wire::Kind::Codex,
-                *cwd,
+                *folder,
             ))
             .expect("the store takes its agent");
     }
@@ -212,13 +212,13 @@ fn checks(out: &[Output]) -> Vec<(AgentId, PathBuf, PathBuf, String)> {
                 op:
                     CoreJob::Review(Job::Moved {
                         agent,
-                        cwd,
+                        folder,
                         objects,
                         snapshot,
                         ..
                     }),
                 ..
-            } => Some((*agent, cwd.clone(), objects.clone(), snapshot.clone())),
+            } => Some((*agent, folder.clone(), objects.clone(), snapshot.clone())),
             _ => None,
         })
         .collect()

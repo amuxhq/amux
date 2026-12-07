@@ -45,7 +45,7 @@ impl Net {
         let request = wire::CreateAgentRequest {
             agent_id: id.as_bytes().to_vec(),
             name: Some(decl.name.clone()),
-            cwd,
+            folder: cwd,
             initial_prompt: decl
                 .prompt
                 .as_deref()
@@ -503,7 +503,7 @@ impl Net {
                 .prompt
                 .as_deref()
                 .map(|text| submission(b"testnet-first", text)),
-            cwd,
+            folder: cwd,
             ..create_config(&decl, provider)
         };
         providers::choose(&self.choices(), id, provider, decl.kind, &script)?;

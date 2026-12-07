@@ -110,7 +110,7 @@ impl Daemon {
         start: &NativeStart,
     ) -> Result<AgentRow, StoreError> {
         let names = self.own_names()?;
-        let mut row = AgentRow::new(key, host.kind, host.cwd.clone());
+        let mut row = AgentRow::new(key, host.kind, host.folder.clone());
         // Run by its host's provider process, so of its host's program.
         row.provider = host.provider.clone();
         // Never a word pair or a name taken from what it is about: those
@@ -551,7 +551,7 @@ mod tests {
             let (_, out) = self.call(ClientRequest::CreateAgent(Box::new(Create {
                 parent_incarnation: u32::from(parent.is_some()),
                 agent,
-                cwd: "/src".into(),
+                folder: "/src".into(),
                 given: Some(name.into()),
                 branches: BTreeSet::new(),
                 new_workspace: false,
@@ -717,7 +717,7 @@ mod tests {
         );
         assert_eq!(row.parent, Some(rig.key(HOST)));
         assert_eq!(row.kind, wire::Kind::Claude as i32, "its host's kind");
-        assert_eq!(row.cwd, "/src", "its host's folder");
+        assert_eq!(row.folder, "/src", "its host's folder");
         assert_eq!(row.name, "sub-7375622d", "named for its id");
         assert_eq!(row.title.as_deref(), Some("Look at the logs"));
         assert_eq!(row.lifecycle, Lifecycle::Live as i32);
@@ -813,7 +813,7 @@ mod tests {
         let (_, out) = rig.call(ClientRequest::CreateAgent(Box::new(Create {
             parent_incarnation: 1,
             agent: CHILD,
-            cwd: "/src".into(),
+            folder: "/src".into(),
             given: Some("helper".into()),
             branches: BTreeSet::new(),
             new_workspace: false,

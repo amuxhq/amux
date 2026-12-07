@@ -67,7 +67,7 @@ pub struct AgentPlan {
 /// test kind speaks for: its first incarnation, its prompt queued.
 pub fn agent_spec(
     agent: AgentId,
-    cwd: &str,
+    folder: &str,
     parent: Option<wire::AgentRef>,
     prompt: Option<&str>,
     grace_ms: u32,
@@ -76,7 +76,7 @@ pub fn agent_spec(
     wire::AgentSpec {
         agent_id: agent.0.to_vec(),
         kind: wire::Kind::Claude as i32,
-        cwd: cwd.to_owned(),
+        folder: folder.to_owned(),
         parent,
         config: Some(wire::EffectiveConfig {
             grace_ms,
@@ -107,7 +107,7 @@ pub fn create(name: &str, spec: wire::AgentSpec) -> ClientRequest {
     let agent = AgentId::from_slice(&spec.agent_id).expect("a spec names its agent");
     ClientRequest::CreateAgent(Box::new(Create {
         agent,
-        cwd: spec.cwd.clone(),
+        folder: spec.folder.clone(),
         given: Some(name.to_owned()),
         branches: Default::default(),
         new_workspace: false,

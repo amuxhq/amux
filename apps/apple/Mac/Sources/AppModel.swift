@@ -5,6 +5,7 @@ import AmuxWords
 import AppKit
 import Foundation
 import Observation
+import UniformTypeIdentifiers
 import os
 
 /// The Mac app's whole state: amux installed and attached, the daemon's
@@ -320,11 +321,13 @@ final class AppModel {
         starting = MacNewAgent(stores: stores)
     }
 
-    /// Whether the changes pane shows for the agent open now: a provider
-    /// subagent has none of its own.
-    var changesShown: Bool {
-        place.showsChanges(native: place.agent.flatMap { row($0) }?.native == true)
-    }
+    /// Whether the tool window shows for the agent open now: a provider
+    /// subagent has no changes of its own, and shows it only for a file.
+    var toolsShown: Bool { place.showsTools(native: native, file: chat?.file != nil) }
+
+    var shownTool: Tool { place.shownTool(native: native, file: chat?.file != nil) }
+
+    private var native: Bool { place.agent.flatMap { row($0) }?.native == true }
 
     /// Opens an agent's chat from elsewhere: the host page, a relative on
     /// the card, or the new-agent page once its agent started.
@@ -364,6 +367,23 @@ final class AppModel {
 
     func reveal(_ path: String) {
         NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: path)])
+    }
+
+    /// Whether the agent runs on this Mac, so its files are here.
+    func isLocal(_ agent: AgentKey) -> Bool {
+        stores?.hosts.local?.hostId == agent.host
+    }
+
+    /// Opens a text file here in the app the person chose for its kind, when
+    /// that app edits text, and in their text editor otherwise: a script's own
+    /// app may be a terminal, which would run what an agent wrote.
+    func openInEditor(_ path: String) {
+        let workspace = NSWorkspace.shared
+        let file = URL(filePath: path)
+        let editors = workspace.urlsForApplications(toOpen: .plainText)
+        let own = workspace.urlForApplication(toOpen: file).flatMap { editors.contains($0) ? $0 : nil }
+        guard let editor = own ?? workspace.urlForApplication(toOpen: .plainText) else { return reveal(path) }
+        workspace.open([file], withApplicationAt: editor, configuration: NSWorkspace.OpenConfiguration())
     }
 
     func dismissProblem() { problem = nil }

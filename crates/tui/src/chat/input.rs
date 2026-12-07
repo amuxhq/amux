@@ -8,11 +8,11 @@ use ui_view::{AskBody, AskCard, ClientCommand, Slash};
 
 use super::ask::AskAction;
 use super::composer::QueueEntry;
-use super::feed::FeedHit;
-use super::layout::{Anchor, Toggle};
+use super::layout::Anchor;
 use super::{
-    ASK_ARMS_MS, ChatEffect, ChatView, Hint, Selection, StopAsk, commands, composer, has_draft,
-    keys, pane, refused_command_words, review, review_counter, unchangeable_words, withdraw_effect,
+    ASK_ARMS_MS, ChatEffect, ChatView, Hint, Selection, StopAsk, commands, composer, file,
+    has_draft, keys, pane, refused_command_words, review, review_counter, unchangeable_words,
+    withdraw_effect,
 };
 use crate::text;
 use crate::theme::Theme;
@@ -106,6 +106,19 @@ impl ChatView {
         if let Some(effects) = self.setting_key(state, key) {
             return effects;
         }
+        if !ctrl && let Some(open) = self.file.as_mut().filter(|open| open.keys) {
+            return match open.key(key) {
+                file::FileAction::None => vec![],
+                file::FileAction::Close => {
+                    self.file = None;
+                    vec![]
+                }
+                file::FileAction::Read(link) => vec![ChatEffect::ReadFile(link)],
+                file::FileAction::Open { name, bytes } => {
+                    vec![ChatEffect::OpenBytes { name, bytes }]
+                }
+            };
+        }
         match key.code {
             // A provider subagent has no turn of its own to interrupt: its
             // one stop ends it, so the Stop window asks first, as for a job.
@@ -165,7 +178,7 @@ impl ChatView {
         }
         // The pane has the keys: it takes the ones it uses and ignores the
         // rest; Esc hands the keys back to the composer.
-        if self.pane_open && self.pane_keys {
+        if self.file.is_none() && self.pane_open && self.pane_keys {
             return self.pane_key(state, key);
         }
         if let Some(card) = self.card_takes_keys(state) {
@@ -189,7 +202,7 @@ impl ChatView {
         // Enter sends nothing.
         if matches!(state.composer(), Composer::Native { .. } | Composer::Ended) {
             if key.code == KeyCode::Esc {
-                self.escape();
+                self.follow();
             }
             return vec![];
         }
@@ -247,7 +260,6 @@ impl ChatView {
     pub(super) fn fill_command(&mut self, found: &ui_view::CommandMatch) {
         let attachments = self.editor.attachments().to_vec();
         self.editor.set(&found.picked, attachments);
-        self.focus = None;
         self.not_sent = None;
     }
 
@@ -318,17 +330,8 @@ impl ChatView {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
             KeyCode::Esc => {
-                self.escape();
+                self.follow();
                 vec![]
-            }
-            // Enter on a focused turn's line (or the running turn's earlier
-            // work), with nothing to send, opens or folds it.
-            KeyCode::Enter
-                if !key.modifiers.contains(KeyModifiers::SHIFT)
-                    && self.editor.is_empty()
-                    && let Some(turn) = self.focused_turn() =>
-            {
-                self.feed_hit(state, FeedHit::Turn(turn))
             }
             KeyCode::Enter if !key.modifiers.contains(KeyModifiers::SHIFT) => self.submit(state),
             KeyCode::Char('v') if ctrl => vec![ChatEffect::Paste],
@@ -362,7 +365,6 @@ impl ChatView {
             }
             _ => {
                 if self.editor.key(key) {
-                    self.focus = None;
                     // Editing answers why the last one was not sent.
                     self.not_sent = None;
                 }
@@ -678,24 +680,17 @@ impl ChatView {
         event.row >= self.feed_origin.1 + self.feed.1 as u16
     }
 
-    /// Esc, view-only: clear focus, then follow the newest row. It never
-    /// answers and never interrupts.
-    fn escape(&mut self) {
-        if self.focus.take().is_some() {
-            return;
-        }
-        self.follow();
-    }
-
+    /// Esc, view-only: back to following the newest row. It never answers
+    /// and never interrupts.
     pub fn follow(&mut self) {
         self.anchor = Anchor::Bottom;
     }
 
     /// Ctrl+O: closed, the pane opens with the keys; open with the
     /// composer holding the keys, the pane takes them; holding them, it
-    /// closes.
+    /// closes. A file in its place gives way to it.
     pub fn pane_toggle_key(&mut self) {
-        if !self.pane_open {
+        if self.file.take().is_some() || !self.pane_open {
             self.open_pane();
         } else if !self.pane_keys {
             self.focus_pane();
@@ -833,19 +828,6 @@ impl ChatView {
             .is_some_and(|rect| rect.contains(Position::new(event.column, event.row)))
     }
 
-    /// The turn whose line, or whose earlier-work row, has the focus.
-    fn focused_turn(&self) -> Option<u64> {
-        let focus = self.focus.as_ref()?;
-        self.laid
-            .blocks
-            .iter()
-            .find(|block| &block.key == focus)
-            .and_then(|block| match block.toggle {
-                Toggle::Turn(turn) => Some(turn),
-                _ => None,
-            })
-    }
-
     /// Scrolls the chat to a step and opens it, the run it sits in, and
     /// the finished turn it belongs to.
     fn reveal_step(&mut self, state: &SessionState, key: &Key) -> Vec<ChatEffect> {
@@ -895,6 +877,7 @@ impl ChatView {
             && self.picker.is_none()
             && !self.setting_prefix
             && self.tray.is_none()
+            && !self.file_has_keys()
             && !(self.pane_open && self.pane_keys)
             && self.card_takes_keys(state).is_none()
     }
@@ -925,7 +908,6 @@ impl ChatView {
             KeyCode::Char('r') if plain && in_feed && has_draft(state) => {
                 let words = self.selected_words(state, theme);
                 self.editor.quote(&words);
-                self.focus = None;
                 self.clear_selection();
                 Some(vec![])
             }

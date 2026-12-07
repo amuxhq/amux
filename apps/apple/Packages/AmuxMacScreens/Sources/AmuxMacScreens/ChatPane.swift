@@ -25,7 +25,8 @@ public struct ChatPane: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            Feed(chat: chat, feed: feed, host: host, openChanges: actions.openChanges, openAgent: actions.openAgent)
+            Feed(chat: chat, feed: feed, host: host, openChanges: actions.openChanges, openAgent: actions.openAgent,
+                openFile: actions.openFile)
             Footer(chat: chat, row: row, host: host, openReview: actions.openChanges)
         }
     }
@@ -41,6 +42,7 @@ private struct Feed: View {
     let host: String
     let openChanges: @MainActor () -> Void
     let openAgent: @MainActor (AgentKey) -> Void
+    let openFile: @MainActor (FileLink) -> Void
     @State private var openedSentReview: SentReviewChip.Sent?
 
     var body: some View {
@@ -49,6 +51,7 @@ private struct Feed: View {
             actions: FeedActions(
                 openChanges: openChanges,
                 openAgent: openAgent,
+                openFile: openFile,
                 openSentReview: { openedSentReview = $0 }))
             // What scrolls under the panel's top fades rather than being cut.
             .overlay(alignment: .top) {

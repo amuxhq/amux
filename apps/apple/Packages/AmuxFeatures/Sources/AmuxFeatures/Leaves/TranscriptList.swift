@@ -35,6 +35,8 @@ struct TranscriptList: View {
     var landings: [FeedLanding] = []
     /// Opens the chat of an agent a row's call started.
     var openAgent: @MainActor (AgentKey) -> Void = { _ in }
+    /// Opens a file a row names.
+    var openFile: @MainActor (FileLink) -> Void = { _ in }
 
     var body: some View {
         // The list fills the space under the header and the standing card
@@ -53,7 +55,7 @@ struct TranscriptList: View {
                 revision: model.revision, toNewest: model.toNewest,
                 openedAgents: model.openedAgents, groupStates: model.groupStates,
                 activity: model.activity, ended: ended, subagents: model.liveSubagents,
-                insets: proxy.safeAreaInsets, reported: reported, openAgent: openAgent)
+                insets: proxy.safeAreaInsets, reported: reported, openAgent: openAgent, openFile: openFile)
             .ignoresSafeArea()
         }
         .preference(key: IdentifiedElements.self, value: reported.elements)
@@ -133,6 +135,7 @@ private struct ListView: UIViewRepresentable {
     let insets: EdgeInsets
     let reported: ReportedElements
     let openAgent: @MainActor (AgentKey) -> Void
+    let openFile: @MainActor (FileLink) -> Void
 
     func makeCoordinator() -> FeedCoordinator {
         FeedCoordinator(model: model, environment: environment, reported: reported)
@@ -144,6 +147,7 @@ private struct ListView: UIViewRepresentable {
 
     func updateUIView(_ view: FeedView, context: Context) {
         context.coordinator.openAgent = openAgent
+        view.openFile = openFile
         context.coordinator.update(
             items: items, notices: notices, landings: landings, environment: environment,
             revision: revision, toNewest: toNewest,
@@ -169,7 +173,11 @@ private struct ListView: UIViewRepresentable {
 /// that cost most of a frame per arrival, and three times a row was drawn
 /// in another row's frame. Measured here, a height is known before a row
 /// is placed and changes only when its row does.
-final class FeedView: UICollectionView {
+final class FeedView: UICollectionView, IOSFileOpening {
+    /// Opens a file a row names.
+    var openFile: (FileLink) -> Void = { _ in }
+    func open(file: FileLink) { openFile(file) }
+
     /// Whether the reader follows the newest row, read from the model at
     /// each layout rather than handed down through SwiftUI, which would
     /// arrive a turn after a drag left the bottom and pin it again meanwhile.

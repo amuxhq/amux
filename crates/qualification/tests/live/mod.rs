@@ -1030,7 +1030,7 @@ impl Install {
             .create(wire::CreateAgentRequest {
                 agent_id: uuid::Uuid::new_v4().as_bytes().to_vec(),
                 name: Some(scenario.agent()),
-                cwd: self.project(scenario)?.to_string_lossy().into_owned(),
+                folder: self.project(scenario)?.to_string_lossy().into_owned(),
                 provider: wire::agents::CODEX.into(),
                 settings: Some(config),
                 ..wire::CreateAgentRequest::default()

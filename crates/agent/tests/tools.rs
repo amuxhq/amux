@@ -267,7 +267,7 @@ impl AgentService for Fleet {
         self.record(Call::Create(to.clone(), Box::new(request.clone())));
         self.severed().await?;
         let host = answering(&to);
-        if host != HERE && request.cwd.is_empty() {
+        if host != HERE && request.folder.is_empty() {
             return Err(Status::invalid_argument(
                 "starting an agent on Studio needs a folder there: pass cwd as a path on \
                  Studio, asking the person which one if you do not know one",
@@ -275,7 +275,7 @@ impl AgentService for Fleet {
         }
         let name = request.name.clone().unwrap_or_else(|| "quiet-otter".into());
         let mut made = row(&request.agent_id, &host, &name);
-        made.cwd = request.cwd.clone();
+        made.folder = request.folder.clone();
         // The settings a host fits a start's picks to: here, what was
         // asked.
         if request.provider == wire::agents::CODEX {
@@ -603,7 +603,7 @@ impl Mcp {
         let spec = AgentSpec {
             agent_id: ME.to_vec(),
             kind: Kind::Claude as i32,
-            cwd: cwd.display().to_string(),
+            folder: cwd.display().to_string(),
             incarnation: 1,
             ..Default::default()
         };
@@ -739,6 +739,11 @@ async fn the_server_says_at_initialize_what_each_tool_is_for() {
             "{name} is not said: {instructions}"
         );
     }
+    let folder = mcp.cwd.display();
+    assert!(
+        instructions.contains(&format!("relative to {folder}, where you started")),
+        "{instructions}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -964,7 +969,7 @@ async fn spawn_places_the_child_by_host_name_defaulting_to_the_parents_host() {
         None,
         "the daemon that took the call makes it: {addressed}"
     );
-    assert_eq!(here.cwd, mcp.cwd.display().to_string());
+    assert_eq!(here.folder, mcp.cwd.display().to_string());
     assert_eq!(
         (here.provider.as_str(), here.settings().is_none()),
         ("codex", true),
@@ -989,7 +994,7 @@ async fn spawn_places_the_child_by_host_name_defaulting_to_the_parents_host() {
     assert_eq!(name, "studio");
     assert_eq!(*addressed, to(STUDIO), "the create goes to the host's id");
     assert_eq!(there.settings().permission, None);
-    assert_eq!(there.cwd, "~/src/app");
+    assert_eq!(there.folder, "~/src/app");
     assert_eq!(there.provider, "claude");
     assert_eq!(spawned["name"], "quiet-otter", "{spawned}");
 
@@ -1004,7 +1009,7 @@ async fn spawn_places_the_child_by_host_name_defaulting_to_the_parents_host() {
     };
     assert_eq!(*addressed, to(HERE));
     assert_eq!(
-        named_here.cwd, "",
+        named_here.folder, "",
         "a named host places the child itself: here, where the parent works"
     );
 

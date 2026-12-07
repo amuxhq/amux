@@ -54,6 +54,8 @@ public protocol ChatSource: AnyObject, Sendable {
     /// Fetches the files changed for `comparison`; the overview lists them
     /// from then on.
     func openOverview(_ comparison: Comparison) async -> Result<Overview, RuntimeFailure>
+    /// Reads a file the agent named off its host, as it is there now.
+    func readFile(_ link: FileLink) async -> Result<FilePage, RuntimeFailure>
     /// Runs a draft that names a command the client runs itself (`/model`,
     /// `/effort`, `/rename`) or one the agent does not run; `.send` says to
     /// send it as typed.
@@ -851,6 +853,17 @@ public final class ChatModel {
                 self.hostBase = reported
             }
             if self.overview != overview { self.overview = overview }
+        }
+    }
+
+    /// A file the agent named, for a page to read and show.
+    public func file(_ link: FileLink) -> OpenFile {
+        let source = source
+        return OpenFile(link) { link in
+            switch await source.readFile(link) {
+            case .success(let page): .page(page)
+            case .failure(let failure): .failed(failure.description)
+            }
         }
     }
 
@@ -1720,4 +1733,5 @@ private final class Unopened: ChatSource, @unchecked Sendable {
     }
     func blob(_ hash: [UInt8]) -> Data? { nil }
     func openOverview(_ comparison: Comparison) async -> Result<Overview, RuntimeFailure> { .failure(notOpen) }
+    func readFile(_ link: FileLink) async -> Result<FilePage, RuntimeFailure> { .failure(notOpen) }
 }

@@ -456,8 +456,7 @@ words, below) and `opens` and `group` for a call that opens an agent (below). Th
 **Calls open their agents.** A call that started or continues an agent names it in `opens`, by its id: Claude's
 Agent call and a SendMessage continuing it (`ClaudeToolCall.child_agent_id`), a Codex spawn or follow-up of a child
 thread (`CollabWork.agent_ids`), and amux's own spawn from either (`ClaudeToolCall.child_agent_id`,
-`McpToolCall.child_agent_id`). Every client opens that agent's chat from the row (a tap on the phone and the Mac,
-the leader's open on the focused row in the terminal), a gesture apart from expanding the row. How the agent
+`McpToolCall.child_agent_id`). Every client opens that agent's chat from the row (a tap or a click), a gesture apart from expanding the row. How the agent
 stands (running, waiting on you, done, stopped) is never the call's: a call can return while its subagent runs
 on, and only the fleet row knows of an ask the subagent waits on. A client reads it from the fleet it already
 holds, with `opened_agent`. The row carries only the reference, so rows still change only with their items. A call from before amux knew the agent

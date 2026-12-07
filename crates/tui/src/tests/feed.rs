@@ -429,19 +429,6 @@ fn the_earlier_work_row_holds_its_row_through_every_page_and_the_close() {
             );
         };
 
-        // Enter on the focused row and the leader's o open it as a click
-        // does.
-        let id = ui_view::earlier_work_id(running);
-        view.focus = Some(id.clone());
-        let effects = view.key(&state, key(KeyCode::Enter), theme());
-        assert_eq!(effects, vec![ChatEffect::OpenTurn(running)]);
-        let effects = view.toggle_expanded(&state);
-        assert_eq!(effects, vec![ChatEffect::CloseTurn(running)]);
-        state.update(Msg::TurnClosed { turn: running });
-        view.focus = None;
-        let screen = feed(&mut view, &state);
-        assert_eq!(row_of(&screen, "Earlier work ›"), row, "{screen}");
-
         let effects = click(&mut view, &state, &screen, "Earlier work");
         assert_eq!(effects, vec![ChatEffect::OpenTurn(running)]);
         let screen = feed(&mut view, &state);
@@ -691,12 +678,11 @@ fn an_opened_turn_stays_open_out_of_the_window() {
     assert!(returned.open && returned.loading);
 }
 
-/// A finished turn folds to its prompt, its line and its answer; Enter on
-/// its focused line opens it, its work drawn between the line and the
-/// answer with its reads folded to a run's line, and closes it again; a
-/// click on the line does the same.
+/// A finished turn folds to its prompt, its line and its answer; a click
+/// on its line opens it, its work drawn between the line and the answer
+/// with its reads folded to a run's line, and another closes it again.
 #[test]
-fn a_finished_turn_folds_and_opens_on_enter() {
+fn a_finished_turn_folds_and_opens_on_a_click() {
     let mut work = vec![prompt_item(1, "How does the journal rotate?")];
     work.extend(replies(2, 2));
     work.push(item(3, Some("src/journal.rs")));
@@ -716,8 +702,7 @@ fn a_finished_turn_folds_and_opens_on_enter() {
         "{screen}"
     );
 
-    view.focus = Some("turn-line:1".into());
-    let effects = view.key(&state, key(KeyCode::Enter), theme());
+    let effects = click(&mut view, &state, &screen, "Worked for");
     assert_eq!(effects, vec![ChatEffect::OpenTurn(1)]);
     // The line holds its place, the answer pushed below the screen; at the
     // bottom the whole turn shows.
@@ -737,15 +722,8 @@ fn a_finished_turn_folds_and_opens_on_enter() {
             && row_of(&screen, "Read 2 files") < row_of(&screen, "reply number 5"),
         "{screen}"
     );
-    let effects = view.key(&state, key(KeyCode::Enter), theme());
+    let effects = click(&mut view, &state, &screen, "Worked for");
     assert_eq!(effects, vec![ChatEffect::CloseTurn(1)]);
     let (screen, _) = feed(&mut view, &state);
     assert!(!screen.contains("reply number 2"), "{screen}");
-
-    view.focus = None;
-    let (screen, _) = feed(&mut view, &state);
-    let effects = click(&mut view, &state, &screen, "Worked for");
-    assert_eq!(effects, vec![ChatEffect::OpenTurn(1)]);
-    let (screen, _) = feed(&mut view, &state);
-    assert!(screen.contains("reply number 2"), "{screen}");
 }

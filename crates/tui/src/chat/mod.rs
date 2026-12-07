@@ -3,7 +3,7 @@
 //!
 //! Everything here is ephemeral and the client's own: the anchor, what the
 //! reader opened (turns, runs, groups and rows, one fold value as every
-//! client holds it), the focused row, the draft, the ask card's picks. Keys turn into [`ChatEffect`]s the event loop carries out
+//! client holds it), the draft, the ask card's picks. Keys turn into [`ChatEffect`]s the event loop carries out
 //! against the session; nothing in this module does I/O.
 
 pub mod ask;
@@ -11,6 +11,7 @@ pub mod changes;
 pub mod commands;
 pub mod composer;
 pub mod feed;
+pub mod file;
 pub mod layout;
 pub mod pane;
 pub mod review;
@@ -33,9 +34,8 @@ use draw::{boxed_composer, hint_line, marked_edge_in};
 use ratatui::layout::Rect;
 use ratatui::text::Line;
 use ui_state::{Composer, InputState, InputWhat, Key, SessionState};
-pub use ui_view::Comparison;
 use ui_view::{AskCard, CardState, Reach, ask_card, overview, queue_rows};
-use wire::{Attachment, GetChangesResponse, get_changes_request};
+use wire::{Attachment, GetChangesResponse};
 use words::{
     Hint, edge_title, ended_box, ends_with_exit, exit_words, has_draft, key_event, native_box,
     native_hint, problem_words, quiet_activity, refused_command_words, settled, sign_in_notice,
@@ -48,10 +48,11 @@ pub(crate) use words::{composer_lines, native_composer_lines, sign_in_composer_l
 use self::ask::AskUi;
 use self::composer::QueueEntry;
 use self::feed::FeedHit;
-use self::layout::{Anchor, Frame, Laid, Toggle};
+use self::layout::{Anchor, Frame, Laid};
 use self::selection::{FeedSelection, Point, ScreenCells, ScreenSelection};
 use crate::clipboard::{Clip, ClipboardContent};
 use crate::editor::Editor;
+use crate::markdown::LinkTo;
 use crate::theme::Theme;
 use crate::wheel::Direction;
 
@@ -59,6 +60,9 @@ use crate::wheel::Direction;
 /// within these widths.
 const PANE_MIN: usize = 36;
 const PANE_MAX: usize = 56;
+/// The narrowest a file opens beside the chat: its line numbers and eighty
+/// columns would be best, and half of a common terminal has to do.
+const FILE_MIN: usize = 50;
 /// The narrowest the chat gets beside the pane; narrower, the pane lies
 /// over the feed instead.
 const CHAT_MIN: usize = 60;
@@ -153,6 +157,14 @@ pub enum ChatEffect {
     },
     /// Open a link from the agent's text in the person's browser.
     OpenUrl(String),
+    /// Read a file off the agent's host, for the pane beside the chat.
+    ReadFile(ui_view::FileLink),
+    /// Open a picture read off the agent's host in the app the system picks
+    /// for it.
+    OpenBytes {
+        name: String,
+        bytes: Vec<u8>,
+    },
     /// Open an attachment in the app the system picks for it.
     OpenAttachment(wire::BlobRef),
     /// Show the round a sent review in the chat closed, read from the
@@ -198,6 +210,8 @@ enum Pressed {
     },
     /// The side pane, on this item if on one.
     Pane(Option<pane::PaneItem>),
+    /// The file beside the chat, on this link in it if on one.
+    File(Option<LinkTo>),
     /// The review page's stream.
     Stream(Rect),
 }
@@ -266,22 +280,6 @@ enum HeaderControl {
 /// Where each header control was drawn: its columns, and what it does.
 type HeaderSpots = Vec<((usize, usize), HeaderControl)>;
 
-/// The changed files of one comparison, as the agent's host answered.
-#[derive(Debug)]
-pub struct Fetched {
-    pub key: FetchKey,
-    pub changes: GetChangesResponse,
-}
-
-/// What a fetch of the changed files answers: a comparison, as of the
-/// totals the agent's row carried when it was asked for. New totals mean
-/// the files changed and the list is fetched again.
-#[derive(Clone, Debug, PartialEq)]
-pub struct FetchKey {
-    pub comparison: Comparison,
-    pub totals: Option<wire::ChangeTotals>,
-}
-
 /// The client's state for one open chat.
 #[derive(Debug)]
 pub struct ChatView {
@@ -301,7 +299,6 @@ pub struct ChatView {
     owed_reads: Vec<u64>,
     /// The agent's device by name, as the last frame read it.
     host: Option<String>,
-    pub focus: Option<Key>,
     pub editor: Editor,
     pub ask: AskUi,
     /// The selected entry of the queue block while it has the keys.
@@ -337,13 +334,11 @@ pub struct ChatView {
     /// Whether the agent runs on this machine; the header names its host
     /// only when it does not.
     pub local: bool,
-    /// What the changes are counted against, in the header and the
-    /// overview: the person's choice, kept by the app across chats.
-    pub comparison: Comparison,
-    /// The changed files the overview lists, as last fetched.
-    pub changes: Option<Fetched>,
-    /// The fetch last asked for, so one is asked for once.
-    changes_asked: Option<FetchKey>,
+    /// The uncommitted changes the overview lists, as last fetched.
+    pub changes: Option<GetChangesResponse>,
+    /// The row's totals when the list was last asked for. New totals mean
+    /// the files changed, and it is fetched again.
+    changes_asked: Option<Option<wire::ChangeTotals>>,
     /// The header's controls on the last frame: row, columns, control.
     header_spots: Vec<(u16, (u16, u16), HeaderControl)>,
     /// The header control under the mouse.
@@ -376,6 +371,11 @@ pub struct ChatView {
     /// A page down moved the feed: the next frame keeps the lines the pin
     /// would cover below it, so paging skips none.
     paged: bool,
+    /// The file open beside the chat, in the overview's place while it is.
+    pub file: Option<file::FilePane>,
+    /// The file's links and its close control, where they were drawn: a
+    /// link, or none for the control.
+    file_spots: Vec<(u16, (u16, u16), Option<LinkTo>)>,
     /// The overview pane: the row above the composer, unfolded. Whether it
     /// shows is the client's layout, kept across chats by the app.
     pub pane_open: bool,
@@ -486,7 +486,6 @@ impl ChatView {
             feed_cache: ui_view::FeedCache::default(),
             owed_reads: Vec::new(),
             host: None,
-            focus: None,
             editor: Editor::default(),
             ask: AskUi::default(),
             tray: None,
@@ -502,7 +501,6 @@ impl ChatView {
             agents: ui_view::ChatAgents::default(),
             leader: 'a',
             local: true,
-            comparison: Comparison::Uncommitted,
             changes: None,
             changes_asked: None,
             header_spots: Vec::new(),
@@ -519,6 +517,8 @@ impl ChatView {
             panel_spots: Vec::new(),
             pin_spot: None,
             paged: false,
+            file: None,
+            file_spots: Vec::new(),
             pane_open: false,
             pane_keys: false,
             pane_focus: None,
@@ -585,7 +585,6 @@ impl ChatView {
         Frame {
             anchor: &self.anchor,
             expanded: &self.fold.expanded,
-            focus: self.focus.as_ref(),
             width: self.feed.0,
             height: self.feed.1,
             theme,
@@ -691,7 +690,7 @@ impl ChatView {
         if self.review_page_open {
             return self.review_page.as_ref().is_some_and(review::Page::editing);
         }
-        if self.pane_open && self.pane_keys {
+        if self.file_has_keys() || (self.pane_open && self.pane_keys) {
             return false;
         }
         if let Some(card) = self.card_takes_keys(state) {
@@ -709,6 +708,7 @@ impl ChatView {
             && !self.review_page_open
             && self.live_card(state).is_none()
             && self.tray.is_none()
+            && !self.file_has_keys()
             && self.editor.is_empty()
     }
 
@@ -749,7 +749,6 @@ impl ChatView {
         }
         if self.tray.is_none() && has_draft(state) {
             self.editor.paste(text);
-            self.focus = None;
         }
     }
 
@@ -763,203 +762,37 @@ impl ChatView {
         (card.state != CardState::Dismissed).then_some(card)
     }
 
-    /// The overview with the changed files fetched for the comparison
-    /// shown, while they still answer it.
     fn overview(&self, state: &SessionState) -> ui_view::Overview {
-        let key = self.fetch_key(state);
-        let changed = self
-            .changes
-            .as_ref()
-            .filter(|fetched| fetched.key.comparison == key.comparison)
-            .map(|fetched| &fetched.changes);
-        overview(state, changed)
+        overview(state, self.changes.as_ref())
     }
 
-    /// The fetch the overview needs now: the comparison shown, as of the
-    /// row's totals for it.
-    fn fetch_key(&self, state: &SessionState) -> FetchKey {
-        FetchKey {
-            comparison: self.comparison,
-            totals: change_totals(state, self.comparison),
-        }
-    }
-
-    /// The comparison's changed files to ask the agent's host for, with
-    /// the base to ask for: while the overview shows, once for each
-    /// comparison and again whenever the row's totals for it move. Never on
-    /// every frame.
-    pub fn wants_changes(
-        &mut self,
-        state: &SessionState,
-    ) -> Option<(FetchKey, Option<get_changes_request::Base>)> {
+    /// Whether to ask the agent's host for its changed files: while the
+    /// overview shows, once, and again whenever the row's totals move.
+    /// Never on every frame.
+    pub fn wants_changes(&mut self, state: &SessionState) -> bool {
         if !self.pane_open
+            || self.file.is_some()
             || !matches!(state.composer(), Composer::Send | Composer::Resume)
             || !ui_view::lists_changes(state)
         {
-            return None;
-        }
-        let key = self.fetch_key(state);
-        if self.changes_asked.as_ref() == Some(&key) {
-            return None;
-        }
-        self.changes_asked = Some(key.clone());
-        let base = key.comparison.base();
-        Some((key, base))
-    }
-
-    /// Takes in a fetch of the changed files, unless the person has moved
-    /// to another comparison since it was asked for.
-    pub fn changes_fetched(&mut self, key: FetchKey, changes: GetChangesResponse) {
-        if key.comparison == self.comparison {
-            self.changes = Some(Fetched { key, changes });
-        }
-    }
-
-    /// The branch the changes are counted against, for the header to name:
-    /// none for the uncommitted work. On the branch it is the base the
-    /// agent's host reported for the last list fetched, since the host
-    /// picks it, as from the branch's upstream when the agent works on its
-    /// base branch; until one is fetched, the base the row names.
-    fn compared_with<'a>(&'a self, state: &'a SessionState) -> Option<&'a str> {
-        if self.comparison == Comparison::Uncommitted {
-            return None;
-        }
-        self.changes
-            .as_ref()
-            .filter(|fetched| fetched.key.comparison == Comparison::OnBranch)
-            .map(|fetched| fetched.changes.base_branch.as_str())
-            .filter(|base| !base.is_empty())
-            .or_else(|| {
-                state
-                    .agent()
-                    .git()
-                    .as_ref()
-                    .and_then(|git| git.base_branch.as_deref())
-            })
-    }
-
-    /// Switches the comparison the header and the overview count against:
-    /// uncommitted changes, or everything on this branch. False when the
-    /// branch has no base to compare with, and nothing changes.
-    pub fn switch_comparison(&mut self, state: &SessionState) -> bool {
-        let next = match self.comparison {
-            Comparison::Uncommitted => Comparison::OnBranch,
-            Comparison::OnBranch => Comparison::Uncommitted,
-        };
-        if !next.offered(state) {
             return false;
         }
-        self.comparison = next;
+        let totals = Some(change_totals(state));
+        if self.changes_asked == totals {
+            return false;
+        }
+        self.changes_asked = totals;
         true
     }
 
-    /// `<leader> k` / `<leader> j`: focus the older or newer drawn row and
-    /// keep it on screen.
-    pub fn move_focus(&mut self, state: &SessionState, older: bool, theme: Theme) {
-        let count = self.laid.blocks.len();
-        if count == 0 {
-            return;
-        }
-        let at = self
-            .focus
-            .as_ref()
-            .and_then(|key| self.laid.blocks.iter().position(|b| &b.key == key));
-        if at == Some(0) && older {
-            // The focused row is the top one: bring the row above it in
-            // and focus that.
-            let above =
-                self.frame(theme)
-                    .scrolled(state, &self.laid, -(self.laid.top_offset as isize) - 1);
-            if let Anchor::Top { key, .. } = &above {
-                self.focus = Some(key.clone());
-                self.anchor = Anchor::Top {
-                    key: key.clone(),
-                    offset: 0,
-                };
-            }
-            return;
-        }
-        let next = match (at, older) {
-            (None, _) => count - 1,
-            (Some(i), true) => i - 1,
-            (Some(i), false) => (i + 1).min(count - 1),
-        };
-        let key = self.laid.blocks[next].key.clone();
-        if next == 0 && self.laid.top_offset > 0 {
-            self.anchor = Anchor::Top {
-                key: key.clone(),
-                offset: 0,
-            };
-        }
-        self.focus = Some(key);
+    /// Opens a file beside the chat with the keys.
+    pub(super) fn open_file(&mut self, link: ui_view::FileLink) -> Vec<ChatEffect> {
+        self.file = Some(file::FilePane::open(link.clone()));
+        vec![ChatEffect::ReadFile(link)]
     }
 
-    /// The attachment `<leader> o` opens: the focused row's first, unless
-    /// that row has something of its own to unfold.
-    pub fn focused_attachment(&self) -> Option<ChatEffect> {
-        let focus = self.focus.as_ref()?;
-        let block = self.laid.blocks.iter().find(|block| &block.key == focus)?;
-        let hits = || block.hits.iter().flatten().map(|(_, hit)| hit);
-        if hits().any(|hit| matches!(hit, FeedHit::Step(_))) {
-            return None;
-        }
-        hits().find_map(|hit| match hit {
-            FeedHit::Attachment(blob) | FeedHit::Thumbnail { blob, .. } => {
-                Some(ChatEffect::OpenAttachment(blob.clone()))
-            }
-            FeedHit::Round { review, text } => Some(ChatEffect::ReviewRound {
-                review: review.clone(),
-                text: text.clone(),
-            }),
-            _ => None,
-        })
-    }
-
-    /// `<leader> o`: a folded turn, run or group of subagents opens, an
-    /// open one's line folds it again, and any other step opens its detail.
-    /// With no row focused, the newest turn, run or group on screen opens
-    /// or folds, so none is ever out of the keyboard's reach.
-    pub fn toggle_expanded(&mut self, state: &SessionState) -> Vec<ChatEffect> {
-        let Some(key) = self.focus.clone() else {
-            let newest = self
-                .laid
-                .blocks
-                .iter()
-                .rev()
-                .find_map(|block| match &block.toggle {
-                    Toggle::Run(id) => Some(FeedHit::Run(id.clone())),
-                    Toggle::Group(id) => Some(FeedHit::Group(id.clone())),
-                    Toggle::Turn(id) => Some(FeedHit::Turn(*id)),
-                    _ => None,
-                });
-            return match newest {
-                Some(hit) => self.feed_hit(state, hit),
-                None => vec![],
-            };
-        };
-        let Some(block) = self.laid.blocks.iter().find(|block| block.key == key) else {
-            return vec![];
-        };
-        match block.toggle.clone() {
-            Toggle::Row => vec![],
-            Toggle::Group(member) => self.feed_hit(state, FeedHit::Group(member)),
-            Toggle::Run(id) => self.feed_hit(state, FeedHit::Run(id)),
-            Toggle::Turn(id) => self.feed_hit(state, FeedHit::Turn(id)),
-            Toggle::Step(step) => {
-                // A step under its run's line folds the run; any other
-                // opens its detail.
-                let header = block.hits.first().and_then(|hits| hits.first()).and_then(
-                    |(_, hit)| match hit {
-                        FeedHit::Run(id) => Some(id.clone()),
-                        _ => None,
-                    },
-                );
-                match header {
-                    Some(id) => self.feed_hit(state, FeedHit::Run(id)),
-                    None => self.feed_hit(state, FeedHit::Step(step)),
-                }
-            }
-        }
+    fn file_has_keys(&self) -> bool {
+        self.file.as_ref().is_some_and(|file| file.keys)
     }
 
     /// Opens or folds a finished turn, or the running turn's earlier work.
@@ -980,53 +813,6 @@ impl ChatView {
     /// The opened turns whose work the session is to read again.
     pub fn owed_reads(&mut self) -> Vec<u64> {
         std::mem::take(&mut self.owed_reads)
-    }
-
-    /// `<leader> enter`: the chat of the agent the focused row's call
-    /// started, or with no row focused the newest such row's on screen. A
-    /// folded group stands for several agents, so it unfolds instead, to
-    /// pick one from. Opening an agent and opening a row in place are kept
-    /// apart: `<leader> o` opens the row.
-    pub fn open_focused_agent(&mut self, state: &SessionState) -> Vec<ChatEffect> {
-        let block =
-            match &self.focus {
-                Some(key) => self.laid.blocks.iter().find(|block| &block.key == key),
-                None => self.laid.blocks.iter().rev().find(|block| {
-                    block.opens.is_some() || matches!(block.toggle, Toggle::Group(_))
-                }),
-            };
-        let Some(block) = block else {
-            return vec![];
-        };
-        if let Some(agent) = &block.opens {
-            return vec![ChatEffect::OpenAgent(agent.clone())];
-        }
-        if let Toggle::Group(member) = block.toggle.clone() {
-            self.feed_hit(state, FeedHit::Group(member));
-        }
-        vec![]
-    }
-
-    /// `<leader> y`: the focused row's words, or the newest row's.
-    pub fn copy_text(&self) -> Option<String> {
-        let block = match &self.focus {
-            Some(key) => self.laid.blocks.iter().find(|b| &b.key == key),
-            None => self.laid.blocks.last(),
-        }?;
-        let text: Vec<String> = block
-            .lines
-            .iter()
-            .map(|line| {
-                line.spans
-                    .iter()
-                    .map(|span| span.content.as_ref())
-                    .collect::<String>()
-                    .trim_start_matches(['▌', '▎'])
-                    .trim()
-                    .to_owned()
-            })
-            .collect();
-        Some(text.join("\n").trim().to_owned())
     }
 
     /// What Ctrl+V found: text follows the paste rules, an image or a file

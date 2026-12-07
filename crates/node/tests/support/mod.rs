@@ -270,7 +270,7 @@ pub fn create(cwd: &Path, name: &str, prompt: Option<&str>) -> wire::CreateAgent
     wire::CreateAgentRequest {
         agent_id: uuid::Uuid::new_v4().as_bytes().to_vec(),
         name: Some(name.to_owned()),
-        cwd: cwd.to_string_lossy().into_owned(),
+        folder: cwd.to_string_lossy().into_owned(),
         provider: "claude".into(),
         initial_prompt: prompt.map(|text| submission(b"p0", text)),
         ..wire::CreateAgentRequest::default()

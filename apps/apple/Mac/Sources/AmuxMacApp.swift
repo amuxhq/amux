@@ -28,7 +28,7 @@ struct AmuxMacApp: App {
         // place, so there is no New Window and no tabs, and ⌘N reopens
         // this one when it was closed.
         Window("amux", id: AppWindow.id) {
-            let least = MainWindowSize.least(tools: model.changesShown)
+            let least = MainWindowSize.least(tools: model.toolsShown)
             AppWindow(model: model)
                 .frame(minWidth: least.width, minHeight: least.height)
                 // Not drawn, the title bar being the app's own, but the
@@ -137,7 +137,7 @@ private struct AppCommands: Commands {
                 if let main { main.toggleSidebar() } else { model.place.sidebar.toggle() }
             }
             .keyboardShortcut("s", modifiers: [.control, .command])
-            Button(model.changesShown ? "Hide Tools" : "Show Tools") { model.place.changes.toggle() }
+            Button(model.toolsShown ? "Hide Tools" : "Show Tools") { model.place.changes.toggle() }
                 .keyboardShortcut("i", modifiers: [.option, .command])
                 .disabled(!ready || model.place.agent.flatMap { model.row($0) }.map { $0.native } ?? true)
             Divider()

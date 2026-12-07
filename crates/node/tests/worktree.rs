@@ -118,9 +118,9 @@ async fn an_agent_starts_in_a_worktree_on_its_own_branch_from_what_was_checked_o
         .join("shop")
         .join("checkout-fix");
     assert!(
-        same_place(Path::new(&agent.cwd), &expected),
+        same_place(Path::new(&agent.folder), &expected),
         "{}",
-        agent.cwd
+        agent.folder
     );
     assert!(expected.join("feature.txt").is_file());
     assert_eq!(
@@ -141,7 +141,7 @@ async fn an_agent_starts_in_a_worktree_on_its_own_branch_from_what_was_checked_o
     assert_eq!(reported.base_branch.as_deref(), Some("feature"));
     println!(
         "{} in {} on {:?} from {:?}",
-        agent.name, agent.cwd, reported.branch, reported.base_branch
+        agent.name, agent.folder, reported.branch, reported.base_branch
     );
 
     // An agent created without a name gets a word pair, and its branch is
@@ -150,7 +150,7 @@ async fn an_agent_starts_in_a_worktree_on_its_own_branch_from_what_was_checked_o
     assert!(node::word_pairs().any(|pair| pair == unnamed.name));
     assert!(branches(&repo).contains(&unnamed.name));
     assert!(same_place(
-        Path::new(&unnamed.cwd),
+        Path::new(&unnamed.folder),
         &install
             .data_dir
             .join(node::WORKTREES)
@@ -166,7 +166,10 @@ async fn an_agent_starts_in_a_worktree_on_its_own_branch_from_what_was_checked_o
     assert_eq!(renamed.name, "checkout-redesign");
     assert!(branches(&repo).contains(&"checkout-fix".to_owned()));
     assert!(!branches(&repo).contains(&"checkout-redesign".to_owned()));
-    assert_eq!(runtime.agent(id_of(&agent)).await.unwrap().cwd, agent.cwd);
+    assert_eq!(
+        runtime.agent(id_of(&agent)).await.unwrap().folder,
+        agent.folder
+    );
 
     // Stopping and deleting an agent leaves its worktree and branch.
     kill_all(&runtime).await;
@@ -269,9 +272,9 @@ async fn an_agent_created_from_another_host_gets_its_worktree_on_its_own_host() 
         .join("shop")
         .join("from-laptop");
     assert!(
-        same_place(Path::new(&agent.cwd), &expected),
+        same_place(Path::new(&agent.folder), &expected),
         "{}",
-        agent.cwd
+        agent.folder
     );
     assert!(!laptop.data_dir.join(node::WORKTREES).exists());
     assert_eq!(spec(&desk, &agent).base_branch.as_deref(), Some("feature"));
@@ -297,7 +300,7 @@ async fn an_agent_created_from_another_host_gets_its_worktree_on_its_own_host() 
     println!(
         "from the laptop: {} in {}; again: {}",
         agent.name,
-        agent.cwd,
+        agent.folder,
         refused.message()
     );
 

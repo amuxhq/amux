@@ -11,6 +11,7 @@ use ui_view::{
 use wire::{BoundaryKind, EnvelopeKind, SendState};
 
 use super::selection::Join;
+use crate::markdown::LinkTo;
 use crate::text::{self, first_line, push};
 use crate::theme::Theme;
 
@@ -18,14 +19,6 @@ use crate::theme::Theme;
 pub(crate) const INDENT: usize = 4;
 /// Lines of an opened body before it is cut with a count.
 pub const OPEN_LINES: usize = 40;
-
-/// How the reader has this row.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct RowState {
-    pub focused: bool,
-    /// The row is open, or its run is expanded.
-    pub expanded: bool,
-}
 
 /// What a row shows beyond its own view value, looked up by the layout.
 #[derive(Clone, Debug)]
@@ -70,20 +63,14 @@ impl Default for RowFacts {
 }
 
 /// The lines one row draws at `width`, its trailing blank separator
-/// included.
-pub fn row_lines(row: &Row, state: RowState, width: usize, theme: Theme) -> Vec<Line<'static>> {
-    let mut lines = body(row, state, width, theme);
+/// included; `expanded` when the reader opened it.
+pub fn row_lines(row: &Row, expanded: bool, width: usize, theme: Theme) -> Vec<Line<'static>> {
+    let mut lines = body(row, expanded, width, theme);
     if lines.is_empty() {
         return lines;
     }
-    let bar = if state.focused {
-        Some(Span::styled("▌", theme.focus_bar()))
-    } else if row.attention {
-        Some(Span::styled("▌", theme.attention()))
-    } else {
-        None
-    };
-    if let Some(bar) = bar {
+    if row.attention {
+        let bar = Span::styled("▌", theme.attention());
         // The bar takes the row's first cell, so the row keeps its width.
         for line in &mut lines {
             if let Some(first) = line.spans.first_mut() {
@@ -189,7 +176,7 @@ pub(crate) fn detail(
 }
 
 /// A link on a drawn line: its columns and where it goes.
-pub(crate) type Link = (usize, usize, String);
+pub(crate) type Link = (usize, usize, LinkTo);
 
 /// A drawn markdown line, its links, and where its copied words start,
 /// A drawn line of markdown: its spans, the links on it, and where its words
@@ -446,8 +433,8 @@ pub(crate) fn explore_verb(verb: ExploreVerb) -> &'static str {
     }
 }
 
-fn body(row: &Row, state: RowState, width: usize, theme: Theme) -> Vec<Line<'static>> {
-    let open = state.expanded;
+fn body(row: &Row, expanded: bool, width: usize, theme: Theme) -> Vec<Line<'static>> {
+    let open = expanded;
     match &row.kind {
         // The feed draws the person's and the agent's words, the steps,
         // the asks and the turns' ends.

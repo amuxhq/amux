@@ -191,7 +191,7 @@ class NewAgentStoreTest {
     private fun fleetRow(
         host: HostId,
         name: String,
-        cwd: String,
+        folder: String,
         kind: Kind = Kind.CLAUDE,
         phaseSinceMs: Long = 1000L,
     ): FleetRow = FleetRow(
@@ -204,7 +204,7 @@ class NewAgentStoreTest {
             providerName = if (kind == Kind.CODEX) "Codex" else "Claude",
             attention = Attention.IDLE,
             state = RowState.Idle,
-            cwd = cwd,
+            folder = folder,
             phaseSinceMs = phaseSinceMs,
             host = "desk",
             hostReach = Reach.Online(RouteKind.DIRECT),
@@ -293,7 +293,7 @@ class NewAgentStoreTest {
             NewAgent(
                 hostId = deskId.bytes,
                 provider = "claude",
-                cwd = "/src/relay",
+                folder = "/src/relay",
                 name = "",
                 effort = null,
                 mode = null,
@@ -343,7 +343,7 @@ class NewAgentStoreTest {
             NewAgent(
                 hostId = deskId.bytes,
                 provider = "codex",
-                cwd = "/src/relay",
+                folder = "/src/relay",
                 name = "",
                 effort = "high",
                 mode = "plan",

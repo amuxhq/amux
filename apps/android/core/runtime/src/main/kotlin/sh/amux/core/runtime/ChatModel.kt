@@ -40,6 +40,8 @@ import sh.amux.uiview.Comparison
 import sh.amux.uistate.Composer
 import sh.amux.appvalues.Draft
 import sh.amux.appvalues.DraftAttachment
+import sh.amux.uiview.FileLink
+import sh.amux.uiview.FilePage
 import sh.amux.uiview.FormField
 import sh.amux.uiview.FormProblem
 import sh.amux.uiview.FormValue
@@ -1533,6 +1535,9 @@ class ChatModel(
      * from the page open on the chat; null once the host holds none of it.
      */
     suspend fun reviewRound(sent: SentReviewRef): ReviewPage? = source.reviewRound(sent)
+
+    /** Reads the file [link] names off the agent's host, as it is now. */
+    suspend fun readFile(link: FileLink): Result<FilePage> = source.readFile(link)
 
     /**
      * The chip's ✕, once the person confirmed it: deletes the review's drafts

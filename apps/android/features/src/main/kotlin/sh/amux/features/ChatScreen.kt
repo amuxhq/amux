@@ -83,6 +83,7 @@ import sh.amux.uistate.Composer
 import sh.amux.uistate.DeleteWarning
 import sh.amux.uiview.FamilyHeader
 import sh.amux.wire.Filing
+import sh.amux.uiview.FileLink
 import sh.amux.uiview.GroupState
 import sh.amux.uiview.OpenedAgent
 import sh.amux.uiview.Overview
@@ -324,6 +325,8 @@ data class ChatScreenCallbacks(
     val onShareAttachment: (File) -> Unit = {},
     val onClearOpenedAttachment: () -> Unit = {},
     val onOpenLink: (OpenableLink) -> Unit = {},
+    /** Opens the page of a file the agent named, or one a step read or changed. */
+    val onOpenFile: (FileLink) -> Unit = {},
     val onCopyCode: (String) -> Unit = {},
     val onCopyAddress: (String) -> Unit = {},
     val onDraftChange: (String, FieldEdit?) -> Unit = { _, _ -> },
@@ -742,6 +745,7 @@ private fun ChatScreenContent(
                 }
             },
             onOpenLink = callbacks.onOpenLink,
+            onOpenFile = callbacks.onOpenFile,
             onCopyCode = callbacks.onCopyCode,
         )
     }

@@ -46,13 +46,21 @@ Claude defers a tool server's tools behind its tool search, so a model knows
 a deferred tool by its name alone until it searches. Four tools carry
 Claude's `anthropic/alwaysLoad` metadata in their `_meta`, so Claude lists
 them without a search: `start_subagent`, `message_agent`, `list_agents` and
-`attach_file`. An agent that never loads `attach_file` writes a path in
-prose, which a phone cannot open. The other three stay deferred:
+`attach_file`. An agent that never loads `attach_file` names a picture
+or a document where it should show it. The other three stay deferred:
 `stop_subagent` is needed only after a start, when the agent has the tools
 already; `set_working_on` has the conversation's title to fall back on; and
 `list_hosts` is named in `start_subagent`'s description. Other providers
 ignore the metadata. The names say what each tool reaches and does, since a
 deferred tool is often known by its name alone.
+
+The server's instructions, which both providers put before the model from the
+start, say what the tools are for and how to write a path. A person's client
+opens the files an agent names, and reads a relative path from the folder the
+agent started in (`Agent.folder`), so the instructions name that folder and
+ask for an absolute path to anything outside it. An agent that made itself a
+worktree and went on writing relative paths would otherwise open the other
+copy of each file.
 
 Its identity is its agent's directory. The daemon listens on
 `<dir>/tools.sock` for that agent alone, from the agent's start and again

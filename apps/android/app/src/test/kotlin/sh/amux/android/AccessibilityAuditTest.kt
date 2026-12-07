@@ -429,6 +429,12 @@ class AccessibilityAuditTest {
         if (config.getOrNull(SemanticsProperties.HideFromAccessibility) != null) {
             return false
         }
+        // A link inside running text is as tall as its line, which WCAG's
+        // target size allows, and TalkBack offers it from the text that holds
+        // it: the node Compose lays over its words carries no label of its own.
+        if (config.getOrNull(SemanticsProperties.LinkTestMarker) != null) {
+            return false
+        }
         return config.getOrNull(SemanticsActions.OnClick) != null ||
             config.getOrNull(SemanticsActions.OnLongClick) != null ||
             config.getOrNull(SemanticsProperties.ToggleableState) != null ||

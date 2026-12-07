@@ -43,7 +43,9 @@ enum FeedItem: Hashable {
 /// The app keeps a chat's feed while it keeps the chat, so going back to a
 /// chat finds it laid out and the reader's place where they left it.
 @MainActor
-public final class ChatFeedView: NSScrollView {
+public final class ChatFeedView: NSScrollView, MacFileOpening {
+    func open(file: FileLink) { context.actions.openFile(file) }
+
     /// How tall an unmeasured row stands.
     static let estimate: CGFloat = 60
     /// How far beyond the view rows are measured ahead of the reader, and
@@ -803,6 +805,7 @@ struct FeedContext: Equatable {
 struct FeedActions {
     var openChanges: @MainActor () -> Void = {}
     var openAgent: @MainActor (AgentKey) -> Void = { _ in }
+    var openFile: @MainActor (FileLink) -> Void = { _ in }
     var openSentReview: @MainActor (SentReviewChip.Sent) -> Void = { _ in }
 }
 

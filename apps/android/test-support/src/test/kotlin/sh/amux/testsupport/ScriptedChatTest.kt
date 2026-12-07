@@ -18,6 +18,9 @@ import sh.amux.uiview.CommandMatch
 import sh.amux.uiview.CommandView
 import sh.amux.uiview.Comparison
 import sh.amux.uiview.ExploreVerb
+import sh.amux.uiview.FileBody
+import sh.amux.uiview.FileLink
+import sh.amux.uiview.FilePage
 import sh.amux.uiview.FormField
 import sh.amux.uiview.FormProblem
 import sh.amux.uiview.FormValue
@@ -115,6 +118,14 @@ class ScriptedChatTest {
         assertEquals(listOf(SettingChange.Effort("high")), scripted.changed)
 
         model.openOverview(Comparison.UNCOMMITTED).await()
+
+        // A file opens on the lines its link names; one not scripted is not there.
+        val readme = FilePage(path = "/repo/README.md", name = "README.md", size = 2uL, cut = false, body = FileBody.Text("hi"))
+        scripted.filePages = mapOf("README.md" to readme)
+        val link = FileLink(path = "README.md", line = 1u)
+        assertEquals(readme.copy(line = 1u), model.readFile(link).getOrThrow())
+        assertTrue(model.readFile(FileLink(path = "gone.md")).isFailure)
+        assertEquals(listOf(link, FileLink(path = "gone.md")), scripted.filesRead)
         scripted.close()
         assertTrue(scripted.closed)
     }

@@ -15,6 +15,7 @@ pub(crate) mod acp;
 
 use crate::ask::{QuestionView, Scope, lift_rule, lifted, question, scope_of};
 use crate::code::LineKind;
+use crate::file_link::FileLink;
 use crate::markdown::{InlineRun, Markdown};
 use crate::run::{InRun, Run, RunClause, RunCounts};
 use crate::segments::{ProsePart, prose_parts, segments};
@@ -48,6 +49,11 @@ pub struct Row {
     /// ([`crate::opened_agent`]), never from the call.
     #[uniffi(default = None)]
     pub opens: Option<wire::ByteKey>,
+    /// The file a step read, for a client to open from its name. The row's
+    /// subject is what the step says it read, which for Codex is its
+    /// command and for an ACP agent can be a title.
+    #[uniffi(default = None)]
+    pub reads: Option<FileLink>,
     /// The calls that opened agents in this row's turn, when they opened
     /// more than one: they fold into one row (see [`SubagentGroup`]).
     #[uniffi(default = None)]
@@ -568,6 +574,55 @@ pub struct FileRow {
     pub line: Option<u32>,
 }
 
+impl FileRow {
+    /// The file as it is after the change, for a client to open: where a
+    /// move took it, and none once deleted.
+    pub fn link(&self) -> Option<FileLink> {
+        let path = match &self.change {
+            FileChangeView::Deleted => return None,
+            FileChangeView::Moved { to } => to,
+            _ => &self.path,
+        };
+        Some(FileLink {
+            line: self.line,
+            ..FileLink::whole(path)
+        })
+    }
+}
+
+/// [`FileRow::link`], for the apps.
+#[uniffi::export]
+pub fn file_row_link(file: &FileRow) -> Option<FileLink> {
+    file.link()
+}
+
+/// The file a read step read, as its provider names it.
+fn read_file(held: &Held, kind: &RowKind) -> Option<FileLink> {
+    let RowKind::Explore {
+        verb: ExploreVerb::Read,
+        ..
+    } = kind
+    else {
+        return None;
+    };
+    let path = match &held.body {
+        // It reads an MCP server's resource, which is no file.
+        ItemBody::Claude(wire::claude_item::Kind::Tool(tool))
+            if tool.name == "ReadMcpResourceTool" =>
+        {
+            return None;
+        }
+        ItemBody::Claude(wire::claude_item::Kind::Tool(tool)) => read_input(tool).0,
+        ItemBody::Codex(wire::codex_item::Kind::Work(work)) => match &work.of {
+            Some(wire::work::Of::Command(command)) => command.reads.as_str(),
+            _ => return None,
+        },
+        ItemBody::Acp(wire::acp_item::Kind::Tool(tool)) => &tool.locations.first()?.path,
+        _ => return None,
+    };
+    (!path.is_empty()).then(|| FileLink::whole(path))
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
 pub enum FileChangeView {
     Edited,
@@ -658,6 +713,7 @@ pub(crate) fn row(
         InRun::FoldedAway => return None,
         InRun::Placed(run, placement) => (Some(run), placement),
     };
+    let reads = read_file(held, &kind);
     // An ask left open in a settled row's turn no longer asks anything.
     let asked = asked(state, held) && !settled(state, held);
     let opens = ui_state::opens(&held.body).map(<[u8]>::to_vec);
@@ -679,6 +735,7 @@ pub(crate) fn row(
         decision,
         attention: asked || failed,
         opens: opens.map(wire::ByteKey),
+        reads,
         group,
         closing: None,
     })
@@ -870,7 +927,7 @@ pub(crate) fn tally_step(state: &SessionState, held: &Held) -> Option<StepTally>
             if let Some(verb) = explore_verb(tool.class) {
                 return Some(explore_tally(
                     verb,
-                    || within(&state.agent().cwd, named),
+                    || within(&state.agent().folder, named),
                     denied,
                 ));
             }
@@ -887,7 +944,7 @@ pub(crate) fn tally_step(state: &SessionState, held: &Held) -> Option<StepTally>
                     if denied {
                         StepTally::Denied
                     } else {
-                        StepTally::Edits(vec![within(&state.agent().cwd, named)])
+                        StepTally::Edits(vec![within(&state.agent().folder, named)])
                     }
                 }
                 Some(claude_tool_input::Of::Subagent(_)) => {
@@ -935,12 +992,12 @@ pub(crate) fn tally_step(state: &SessionState, held: &Held) -> Option<StepTally>
                 (Some(Of::FileChange(change)), _) => Some(if denied {
                     StepTally::Denied
                 } else {
-                    let cwd = &state.agent().cwd;
+                    let folder = &state.agent().folder;
                     StepTally::Edits(
                         change
                             .changes
                             .iter()
-                            .map(|c| within(cwd, &c.path))
+                            .map(|c| within(folder, &c.path))
                             .collect(),
                     )
                 }),
@@ -1536,7 +1593,7 @@ fn claude_tool(
     let failed = view == CallPhase::Failed;
     let (named, of) = read_input(tool);
     // Paths in the agent's folder are named from it.
-    let subject = within(&state.agent().cwd, named);
+    let subject = within(&state.agent().folder, named);
     let duration_ms = duration(claude_started(held, tool), tool.ended_at_ms);
     let kind = if !tool.server.is_empty() {
         // Any other tool's input is Claude's own JSON, which amux's calls
@@ -1827,7 +1884,7 @@ fn codex_work(
                     files: change
                         .changes
                         .iter()
-                        .map(|change| codex_file(&state.agent().cwd, change, landed))
+                        .map(|change| codex_file(&state.agent().folder, change, landed))
                         .collect(),
                     state: view,
                 }
@@ -1913,10 +1970,10 @@ fn web_step(search: &wire::WebSearch) -> (ExploreVerb, String) {
 }
 
 /// A Codex file change as a row's file, named from the agent's folder
-/// `cwd`. One that did not `land` (failed, denied or cancelled) made no
+/// `folder`. One that did not `land` (failed, denied or cancelled) made no
 /// file, so a file it would have added reads as a write that never
 /// happened.
-pub(crate) fn codex_file(cwd: &str, change: &wire::FileChange, landed: bool) -> FileRow {
+pub(crate) fn codex_file(folder: &str, change: &wire::FileChange, landed: bool) -> FileRow {
     let (added, removed) = counts(&change_hunks(change));
     let change_view =
         match FileChangeKind::try_from(change.kind).unwrap_or(FileChangeKind::Unspecified) {
@@ -1924,12 +1981,12 @@ pub(crate) fn codex_file(cwd: &str, change: &wire::FileChange, landed: bool) -> 
             FileChangeKind::Add => FileChangeView::Writing { lines: added },
             FileChangeKind::Delete => FileChangeView::Deleted,
             _ if !change.move_to.is_empty() => FileChangeView::Moved {
-                to: within(cwd, &change.move_to),
+                to: within(folder, &change.move_to),
             },
             _ => FileChangeView::Edited,
         };
     FileRow {
-        path: within(cwd, &change.path),
+        path: within(folder, &change.path),
         change: change_view,
         added,
         removed,

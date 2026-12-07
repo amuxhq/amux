@@ -1241,6 +1241,17 @@ impl Session {
         self.inner.agent.changes(base).await
     }
 
+    /// The file `link` names in this conversation, read off the agent's
+    /// host as it is now.
+    pub async fn file(&self, link: &ui_view::FileLink) -> Result<ui_view::FilePage, RpcError> {
+        let path = {
+            let model = self.inner.model();
+            ui_view::file_path(&model.state.agent().folder, &link.path)
+        };
+        let read = self.inner.agent.read_file(&path).await?;
+        Ok(ui_view::file_page(link, read))
+    }
+
     /// Stores bytes to attach to a prompt.
     pub async fn put_blob(
         &self,

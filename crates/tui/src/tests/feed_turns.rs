@@ -1,39 +1,5 @@
 use super::*;
 
-/// From the chat's oldest row, the focus walks up from the newest row on
-/// screen to the first turn's line, and Enter opens that turn.
-#[test]
-fn the_first_turn_opens_from_the_top_by_the_keys() {
-    use wire::TurnOutcome as O;
-    let turns = (0..4)
-        .map(|at| {
-            let from = at * 3 + 1;
-            let mut items = vec![prompt_item(from, &format!("prompt {at}"))];
-            items.extend(replies(from + 1, from + 2));
-            Turned::new(at + 1, items, O::Completed)
-        })
-        .collect();
-    let state = turned_chat(turns);
-    let mut view = ChatView::new(b"agent".to_vec(), 0);
-    feed(&mut view, &state);
-    view.key(
-        &state,
-        KeyEvent::new(KeyCode::Home, KeyModifiers::CONTROL),
-        theme(),
-    );
-    let (screen, _) = feed(&mut view, &state);
-    assert!(screen.contains("prompt 0"), "{screen}");
-    let mut steps = 0;
-    while view.focus.as_deref() != Some("turn-line:1") {
-        view.move_focus(&state, true, theme());
-        feed(&mut view, &state);
-        steps += 1;
-        assert!(steps < 20, "{:?}", view.focus);
-    }
-    let effects = view.key(&state, key(KeyCode::Enter), theme());
-    assert_eq!(effects, vec![ChatEffect::OpenTurn(1)]);
-}
-
 /// Each way a turn ends has its line: worked, stopped, failed with its
 /// words under its answer, and ended, with the provider's exit under it or
 /// nothing more to say.
@@ -288,82 +254,39 @@ pub(super) fn chat_in_git(items: Vec<Item>, base: Option<&str>) -> SessionState 
     state
 }
 
-/// The header counts the comparison the person chose, from the agent's
-/// row: uncommitted changes, or everything since the branch left its base.
+/// The header counts the uncommitted changes, from the agent's row.
 #[test]
-fn the_header_counts_the_comparison_chosen() {
+fn the_header_counts_the_uncommitted_changes() {
     let state = chat_in_git(replies(1, 2), Some("main"));
     let mut view = ChatView::new(b"agent".to_vec(), 0);
-    let header = |view: &mut ChatView| feed(view, &state).0.lines().nth(1).unwrap().to_owned();
-    assert!(header(&mut view).contains("[Diff +42 −7]"));
-    assert!(view.switch_comparison(&state));
-    assert!(header(&mut view).contains("[Diff vs main +120 −30]"));
-    assert!(view.switch_comparison(&state));
-    assert!(header(&mut view).contains("[Diff +42 −7]"));
-
-    // With no base branch there is nothing to count the branch against.
-    let state = chat_in_git(replies(1, 2), None);
-    let mut view = ChatView::new(b"agent".to_vec(), 0);
-    assert!(!view.switch_comparison(&state));
-    assert_eq!(view.comparison, crate::chat::Comparison::Uncommitted);
+    let header = feed(&mut view, &state).0.lines().nth(1).unwrap().to_owned();
+    assert!(header.contains("[Diff +42 −7]"), "{header}");
 }
 
 /// The overview fetches the changed files, without a patch, only while it
-/// shows: once per comparison, and again when the row's totals move.
+/// shows: once, and again when the row's totals move.
 #[test]
-fn the_overview_fetches_its_changed_files_once_per_comparison_and_totals() {
-    use wire::get_changes_request::Base;
-
-    use crate::chat::Comparison;
+fn the_overview_fetches_its_changed_files_once_per_totals() {
     let mut state = chat_in_git(replies(1, 2), Some("main"));
     let mut view = ChatView::new(b"agent".to_vec(), 0);
-    assert!(view.wants_changes(&state).is_none(), "the pane is closed");
+    assert!(!view.wants_changes(&state), "the pane is closed");
 
     view.open_pane();
-    let (key, base) = view.wants_changes(&state).expect("asked on opening");
-    assert_eq!(key.comparison, Comparison::Uncommitted);
-    assert!(
-        matches!(base, Some(Base::Head(_))),
-        "the uncommitted work alone"
-    );
-    assert!(view.wants_changes(&state).is_none(), "asked once");
+    assert!(view.wants_changes(&state), "asked on opening");
+    assert!(!view.wants_changes(&state), "asked once");
 
-    assert!(view.switch_comparison(&state));
-    let (key, base) = view.wants_changes(&state).expect("asked for the branch");
-    assert_eq!(key.comparison, Comparison::OnBranch);
-    assert_eq!(base, None, "the host's own rule picks the branch's base");
-    assert!(view.wants_changes(&state).is_none(), "asked once");
-
-    // The host's answer names the base it used, and the header names that
-    // one, not the row's.
-    let changes = wire::GetChangesResponse {
-        base_branch: "origin/main".into(),
-        ..working_tree_changes()
-    };
-    view.changes_fetched(key, changes);
-    let header = feed(&mut view, &state).0.lines().nth(1).unwrap().to_owned();
-    assert!(
-        header.contains("[Diff vs origin/main +120 −30]"),
-        "{header}"
-    );
-
-    // A turn end moves the branch's totals: the list is asked for again.
+    // A turn end moves the totals: the list is asked for again.
     let mut agent = state.agent().clone();
     if let Some(git) = agent.status_mut().git.as_mut() {
-        git.on_branch = Some(wire::ChangeTotals {
+        git.uncommitted = Some(wire::ChangeTotals {
             files: 6,
             added: 130,
             removed: 30,
         });
     }
     state.update(Msg::Entry(agent));
-    assert!(view.wants_changes(&state).is_some());
-
-    // Back to the uncommitted work: asked again, once, since the list
-    // shown is always the chosen comparison's.
-    assert!(view.switch_comparison(&state));
-    assert!(view.wants_changes(&state).is_some());
-    assert!(view.wants_changes(&state).is_none());
+    assert!(view.wants_changes(&state));
+    assert!(!view.wants_changes(&state));
 }
 
 /// The overview lists each running background job with its command and
@@ -371,7 +294,6 @@ fn the_overview_fetches_its_changed_files_once_per_comparison_and_totals() {
 /// window with its name, fullness, state and reset.
 #[test]
 fn the_overview_lists_jobs_files_by_folder_and_usage_windows() {
-    use crate::chat::{Comparison, FetchKey};
     let meter = |used_percent, state: wire::UsageState| {
         Some(wire::UsageMeter {
             used_percent,
@@ -418,25 +340,19 @@ fn the_overview_lists_jobs_files_by_folder_and_usage_windows() {
         added: 1,
         ..Default::default()
     };
-    view.changes_fetched(
-        FetchKey {
-            comparison: Comparison::Uncommitted,
-            totals: None,
-        },
-        wire::GetChangesResponse {
-            files: vec![
-                file("src/b.rs"),
-                file("README.md"),
-                file("src/a.rs"),
-                wire::ChangedFile {
-                    old_path: Some("lib/c.rs".into()),
-                    status: wire::FileStatus::Renamed as i32,
-                    ..file("src/c.rs")
-                },
-            ],
-            ..Default::default()
-        },
-    );
+    view.changes = Some(wire::GetChangesResponse {
+        files: vec![
+            file("src/b.rs"),
+            file("README.md"),
+            file("src/a.rs"),
+            wire::ChangedFile {
+                old_path: Some("lib/c.rs".into()),
+                status: wire::FileStatus::Renamed as i32,
+                ..file("src/c.rs")
+            },
+        ],
+        ..Default::default()
+    });
     let (buffer, _) = draw(&mut view, &state, 5 * 60_000, 140, 40, theme());
     let screen = text(&buffer);
     let pane: Vec<String> = screen

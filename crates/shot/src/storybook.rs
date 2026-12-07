@@ -16,13 +16,14 @@ use std::time::{Duration, Instant, SystemTime};
 use clap::{Parser, Subcommand};
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::Terminal;
-use ratatui::backend::{CrosstermBackend, TestBackend};
+use ratatui::backend::TestBackend;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, Paragraph};
 use serde::{Deserialize, Serialize};
 use shot::stories::{self, Scene, Story};
+use tui::dotted::DottedBackend;
 use tui::{ColorMode, TerminalColors, TerminalGuard, Theme};
 
 #[derive(Debug, Parser)]
@@ -192,7 +193,7 @@ fn browse(story: Option<String>, watch: bool) -> anyhow_free::Result {
     };
     book.keep();
     let guard = TerminalGuard::enter()?;
-    let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
+    let mut terminal = Terminal::new(DottedBackend::new(io::stdout()))?;
     terminal.clear()?;
     let rebuilt = run(&mut book, &mut terminal);
     guard.restore();
@@ -206,7 +207,7 @@ fn browse(story: Option<String>, watch: bool) -> anyhow_free::Result {
 /// the new binary should take over (its path is returned).
 fn run(
     book: &mut Book,
-    terminal: &mut Terminal<CrosstermBackend<Stdout>>,
+    terminal: &mut Terminal<DottedBackend<Stdout>>,
 ) -> io::Result<Option<PathBuf>> {
     loop {
         terminal.draw(|frame| book.draw(frame))?;

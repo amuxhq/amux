@@ -62,11 +62,34 @@ final class AmuxMacScreensTests: XCTestCase {
         XCTAssertFalse(place.canGoForward(where: live.contains))
     }
 
+    func testAFileOpensTheToolsAndLeavesThemAsTheyWere() {
+        let a = AgentKey(host: [1], agent: [1])
+        var place = Place(surface: .agents, agent: a)
+        place.showFile()
+        XCTAssertTrue(place.showsTools(native: false, file: true))
+        XCTAssertEqual(place.shownTool(native: false, file: true), .file)
+        place.closedFile()
+        XCTAssertFalse(place.changes, "the file opened the tools, so closing it shuts them")
+
+        place.showReview()
+        place.showFile()
+        place.closedFile()
+        XCTAssertTrue(place.changes, "the review was open before the file, and still is")
+        XCTAssertEqual(place.shownTool(native: false, file: false), .review)
+    }
+
+    func testAProviderSubagentShowsTheToolsForAFileAlone() {
+        let place = Place(surface: .agents, agent: AgentKey(host: [1], agent: [1]), changes: true)
+        XCTAssertFalse(place.showsTools(native: true, file: false))
+        XCTAssertTrue(place.showsTools(native: true, file: true))
+        XCTAssertEqual(place.shownTool(native: true, file: true), .file, "it has no review to show")
+    }
+
     func testPlaceShowsChangesHidesForNativeSubagentAndToggleSidebarReclaimsTools() {
         let a = AgentKey(host: [1], agent: [1])
         var place = Place(surface: .agents, agent: a, sidebar: true, changes: true)
-        XCTAssertTrue(place.showsChanges(native: false))
-        XCTAssertFalse(place.showsChanges(native: true))
+        XCTAssertTrue(place.showsTools(native: false, file: false))
+        XCTAssertFalse(place.showsTools(native: true, file: false))
 
         // When sidebar is requested but hidden by narrow layout (shown == false),
         // toggling closes changes so the sidebar comes back.
@@ -246,7 +269,7 @@ final class AmuxMacScreensTests: XCTestCase {
             state: state,
             exitCause: nil,
             branch: "main",
-            cwd: "/src/amux",
+            folder: "/src/amux",
             repository: nil,
             phaseSinceMs: 1_000,
             host: "desk",

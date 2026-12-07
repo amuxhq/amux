@@ -69,10 +69,11 @@ panel, repository tiles, rows, tabs, chips, cards).
   is on this Mac, then pins, settles, renames and deletes it. Rename and Delete ask in the window,
   whichever menu they came from.
 - **The tool window's tabs** stand on the title row over the tool column
-  while it is open: Review is the only tool today, with room for terminals
-  and browsers as tabs later; a + to open a tool comes with the second
-  tool. The open tab is lifted on a faint fill with a hairline ring; its ×
-  closes the tool window.
+  while it is open: Review, and the file last opened from the chat, under
+  its name, with room for terminals and browsers as tabs later. The open tab
+  is lifted on a faint fill with a hairline ring. Review's × closes the tool
+  window; the file's closes the file, and the tool window with it when there
+  is nothing else to show.
 - **The rail** down the frame's left edge switches between surfaces:
   Agents and Devices today, with room for more. Its buttons are 36-point
   rounded squares; the open surface's sits on the hover fill. Its foot
@@ -252,6 +253,16 @@ panel, repository tiles, rows, tabs, chips, cards).
   tools the window takes half of a 13-inch screen. It first opens at
   1280×820, and keeps the columns' widths across launches. It is the app's
   one window: no New Window or tabs, and ⌘N reopens it when closed.
+- **A file the agent named** has a dotted underline in the chat and opens in
+  the tool window (`FilePane`), on the line it named: code numbered and
+  coloured, markdown as prose with a switch to its source, pictures as
+  pictures. The name in a step that read or changed a file opens it too. The
+  file is read off the agent's host when it opens and when the person asks
+  for it again; nothing is kept. When the agent runs on this Mac, a button
+  opens a text file in its own app if that app edits text, and in the Mac's
+  text editor if not, since a script's own app may be a terminal that would
+  run it; any other file is shown in Finder. Code is one text view
+  (`NumberedLines` draws the numbers), so a selection runs across lines.
 - **The menu bar** carries what the window does: New Agent (⌘N); Show or
   Hide Sidebar (⌃⌘S) and Tools (⌥⌘I), Agents (⌘1) and Devices (⌘2) in View;
   Find (⌘F) in Edit; Back and Forward (⌘[, ⌘]) and Next and Previous Agent

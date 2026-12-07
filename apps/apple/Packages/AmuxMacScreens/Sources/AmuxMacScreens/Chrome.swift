@@ -766,6 +766,7 @@ enum Icons {
         "diff": "plus.forwardslash.minus",
         "ellipsis": "ellipsis",
         "ellipsis-vertical": "ellipsis",
+        "external-link": "arrow.up.forward.square",
         "file-diff": "plus.forwardslash.minus",
         "file-minus": "trash",
         "file-pen": "doc.badge.ellipsis",

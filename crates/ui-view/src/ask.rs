@@ -311,7 +311,7 @@ pub fn ask_card(state: &SessionState) -> Option<AskCard> {
         OpenAsk::Acp(ask) => (acp(state, ask), Rules::acp()),
     };
     if let AskBody::Edit { path, .. } = &mut body {
-        *path = within(&state.agent().cwd, path);
+        *path = within(&state.agent().folder, path);
     }
     let card_state = if state.asks_dismissed() {
         CardState::Dismissed
@@ -856,7 +856,7 @@ fn codex(state: &SessionState, ask: &wire::CodexAsk) -> (AskBody, Vec<Choice>) {
         Some(codex_ask::Body::Command(c)) => (
             AskBody::Command {
                 command: c.command.clone(),
-                cwd: elsewhere(&state.agent().cwd, &c.cwd),
+                cwd: elsewhere(&state.agent().folder, &c.cwd),
                 reason: c.reason.clone(),
                 description: String::new(),
             },
@@ -866,7 +866,7 @@ fn codex(state: &SessionState, ask: &wire::CodexAsk) -> (AskBody, Vec<Choice>) {
             // A patch of several files names the file each part is in,
             // with what happens to it, so no file reads as holding the
             // others' lines.
-            let cwd = &state.agent().cwd;
+            let cwd = &state.agent().folder;
             let several = f.changes.len() > 1;
             let patch: Vec<FilePatch> = f
                 .changes
@@ -1113,7 +1113,7 @@ fn acp_permission_body(
         wire::AcpToolKind::Edit | wire::AcpToolKind::Delete | wire::AcpToolKind::Move
             if !tool.diffs.is_empty() =>
         {
-            let cwd = &state.agent().cwd;
+            let cwd = &state.agent().folder;
             let several = tool.diffs.len() > 1;
             // A change of several files names the file each part is in,
             // as Codex's does.

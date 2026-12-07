@@ -198,7 +198,7 @@ data class NewAgentState(
             return NewAgent(
                 hostId = host.bytes,
                 provider = provider,
-                cwd = directory,
+                folder = directory,
                 name = chosenName,
                 model = model,
                 effort = effort,
@@ -371,7 +371,7 @@ class NewAgentStore(
         val places = mutableMapOf<HostId, MutableList<Directory>>()
         for (row in sorted) {
             val host = row.hostId ?: continue
-            val path = row.card.cwd
+            val path = row.card.folder
             if (path.isEmpty()) continue
             val list = places.getOrPut(host) { mutableListOf() }
             if (list.any { it.path == path }) continue

@@ -13,15 +13,15 @@ final class SubagentChanges: XCTestCase {
     func testOpeningASubagentLeavesTheChangesShutUntilItsParentIsBack() {
         var place = Place(agent: parent)
         place.changes = true
-        XCTAssertTrue(content.showsChanges(place), "the parent's changes are open")
+        XCTAssertTrue(content.showsTools(place), "the parent's changes are open")
 
         place.agent = subagent
-        XCTAssertFalse(content.showsChanges(place), "a provider subagent has no changes to show")
+        XCTAssertFalse(content.showsTools(place), "a provider subagent has no changes to show")
         XCTAssertTrue(place.changes, "the choice stands for the next agent with a folder")
 
         place.goBack(where: { _ in true })
         XCTAssertEqual(place.agent, parent)
-        XCTAssertTrue(content.showsChanges(place), "back on the parent, its changes are open again")
+        XCTAssertTrue(content.showsTools(place), "back on the parent, its changes are open again")
     }
 
     /// A parent on this Mac and the provider subagent it started.
@@ -45,7 +45,7 @@ final class SubagentChanges: XCTestCase {
                 state: .working,
                 exitCause: nil,
                 branch: nil,
-                cwd: "/src/amux",
+                folder: "/src/amux",
                 repository: nil,
                 phaseSinceMs: 0,
                 host: "this Mac",

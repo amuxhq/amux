@@ -195,7 +195,9 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
         decision: Decision? = nil, run: Run? = nil, opens: [UInt8]? = nil,
         group: SubagentGroup? = nil
     ) -> Row {
-        Row(
+        // A scripted read names the file it read, as Claude's does.
+        let reads: FileLink? = if case .explore(.read, let path, _, _) = kind { FileLink(path: path) } else { nil }
+        return Row(
             id: id,
             order: order,
             atMs: 1_790_000_000_000 + Int64(order) * 1_000,
@@ -205,6 +207,7 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
             decision: decision,
             attention: attention,
             opens: opens,
+            reads: reads,
             group: group,
             closing: nil)
     }
@@ -699,6 +702,22 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
         })
     }
 
+    /// The files this chat's host has, by the path a link names. One that is
+    /// not here is not on the host.
+    public var hostFiles: [String: FilePage] {
+        get { lock.withLock { scriptedFiles } }
+        set { lock.withLock { scriptedFiles = newValue } }
+    }
+
+    public func readFile(_ link: FileLink) async -> Result<FilePage, RuntimeFailure> {
+        guard var page = lock.withLock({ scriptedFiles[link.path] }) else {
+            return .failure(RuntimeFailure("there is no file at \(link.path)"))
+        }
+        page.line = link.line
+        page.lastLine = link.lastLine
+        return .success(page)
+    }
+
     // MARK: - The review page
 
     /// The page opening the review shows. The script's page never composes
@@ -712,6 +731,7 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
         get { lock.withLock { anchoring } }
         set { lock.withLock { anchoring = newValue } }
     }
+    private var scriptedFiles: [String: FilePage] = [:]
     private var scriptedReview: ReviewPage?
     private let answering: ReviewOutcome = .done
     private var anchoring: ReviewAnchor?

@@ -25,7 +25,7 @@ impl Daemon {
             // network: a folder it cannot be made in fails the create with
             // no agent made, and a name whose folder or branch is taken
             // gets the next free suffix.
-            let job = self.plan_workspace(&create.cwd, &name, out);
+            let job = self.plan_workspace(&create.folder, &name, out);
             return Ok(Began::Waiting(Doing::Planning {
                 job,
                 create,
@@ -42,7 +42,7 @@ impl Daemon {
             out.push(Output::Job {
                 id: job,
                 op: Job::MakeWorktree {
-                    repo: PathBuf::from(&create.cwd),
+                    repo: PathBuf::from(&create.folder),
                     name: name.clone(),
                 },
             });
@@ -50,8 +50,8 @@ impl Daemon {
         }
         // The row comes first: a crash after it leaves a row the sweep
         // marks exited, never a directory nothing lists.
-        let cwd = create.cwd.clone();
-        let row = self.new_row(&create, &name, &cwd);
+        let folder = create.folder.clone();
+        let row = self.new_row(&create, &name, &folder);
         self.put_own_row(&row, out)?;
         self.remember_directory(&create, out);
         if self.workspaces_on()
@@ -60,7 +60,7 @@ impl Daemon {
             self.member_added(create.agent, resolved, out);
         }
         Ok(Began::Waiting(
-            self.start_incarnation(create, name, cwd, None, out)?,
+            self.start_incarnation(create, name, folder, None, out)?,
         ))
     }
 
@@ -90,7 +90,7 @@ impl Daemon {
     }
 
     /// The new workspace a create waited for is planned, or could not be:
-    /// the row is written with the planned folder as its cwd, the caller is
+    /// the row is written with the planned folder as its own, the caller is
     /// answered with it, and the workspace is made, after which the process
     /// starts. A name found taken is planned again with the next.
     pub(super) fn workspace_planned(
@@ -135,8 +135,8 @@ impl Daemon {
             Ok(_) => {}
             Err(error) => return self.finish(agent, Err(error.into()), out),
         }
-        let cwd = planned.workspace.id.clone();
-        let row = self.new_row(&create, &name, &cwd);
+        let folder = planned.workspace.id.clone();
+        let row = self.new_row(&create, &name, &folder);
         if let Err(error) = self.put_own_row(&row, out) {
             return self.finish(agent, Err(error.into()), out);
         }
@@ -190,7 +190,7 @@ impl Daemon {
             Ok(name) => name,
             Err(error) => return self.finish(agent, Err(error.into()), out),
         };
-        let job = self.plan_workspace(&create.cwd, &name, out);
+        let job = self.plan_workspace(&create.folder, &name, out);
         self.set_doing(
             agent,
             Doing::Planning {
@@ -305,8 +305,8 @@ impl Daemon {
         }
     }
 
-    pub(super) fn new_row(&self, create: &Create, name: &str, cwd: &str) -> AgentRow {
-        let mut row = AgentRow::new(self.own_key(create.agent), create.spec.kind(), cwd);
+    pub(super) fn new_row(&self, create: &Create, name: &str, folder: &str) -> AgentRow {
+        let mut row = AgentRow::new(self.own_key(create.agent), create.spec.kind(), folder);
         row.name = name.to_owned();
         row.name_given = create.given.is_some();
         row.provider = create.spec.provider.clone();
@@ -369,12 +369,12 @@ impl Daemon {
         &mut self,
         create: Box<Create>,
         name: String,
-        cwd: String,
+        folder: String,
         base_branch: Option<String>,
         out: &mut Vec<Output>,
     ) -> Result<Doing, Refusal> {
         let agent = create.agent;
-        let spec = first_spec(create, name, cwd, base_branch);
+        let spec = first_spec(create, name, folder, base_branch);
         let doing = self.launch(agent, spec, out)?;
         if matches!(doing, Doing::AwaitLaunch { .. }) {
             self.current_before_launch(agent, out);
@@ -402,12 +402,12 @@ impl Daemon {
         &mut self,
         create: Box<Create>,
         name: String,
-        cwd: String,
+        folder: String,
         base_branch: Option<String>,
         out: &mut Vec<Output>,
     ) -> Doing {
         let agent = create.agent;
-        let spec = first_spec(create, name, cwd, base_branch);
+        let spec = first_spec(create, name, folder, base_branch);
         self.spawn_process(agent, spec, out)
     }
 

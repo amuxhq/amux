@@ -291,18 +291,20 @@ internal fun ChatTranscriptList(
                     .testTag(ChatScreenTags.landing(index)),
                 horizontalAlignment = Alignment.End,
             ) {
-                PromptBubbleRow(
-                    parts = prompt.text,
-                    steered = false,
-                    // A prompt still landing has no row to say its image's
-                    // bytes arrived, so each new chat state lets the image
-                    // look again; one already decoded comes from the cache.
-                    imageBytes = remember(rowSource, state) { { blob: BlobRef -> rowSource.imageBytes(blob) } },
-                    onOpenImage = callbacks.onOpenImage,
-                    onOpenAttachment = callbacks.onOpenAttachment,
-                    onOpenLink = callbacks.onOpenLink,
-                    onCopyCode = callbacks.onCopyCode,
-                )
+                CompositionLocalProvider(LocalOpenFile provides callbacks.onOpenFile) {
+                    PromptBubbleRow(
+                        parts = prompt.text,
+                        steered = false,
+                        // A prompt still landing has no row to say its image's
+                        // bytes arrived, so each new chat state lets the image
+                        // look again; one already decoded comes from the cache.
+                        imageBytes = remember(rowSource, state) { { blob: BlobRef -> rowSource.imageBytes(blob) } },
+                        onOpenImage = callbacks.onOpenImage,
+                        onOpenAttachment = callbacks.onOpenAttachment,
+                        onOpenLink = callbacks.onOpenLink,
+                        onCopyCode = callbacks.onCopyCode,
+                    )
+                }
                 Text(
                     text = stateText,
                     style = AmuxTheme.typography.caption,

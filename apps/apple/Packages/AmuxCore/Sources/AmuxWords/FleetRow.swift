@@ -13,7 +13,7 @@ extension FleetRow: @retroactive Identifiable {
     public var hostName: String { card.host }
     /// How this phone reaches the agent's host.
     public var hostReach: Reach { card.hostReach }
-    public var workingDirectory: String { card.cwd }
+    public var workingDirectory: String { card.folder }
     /// The branch its folder is on, when it is on one.
     public var branch: String? { card.branch }
     /// When the agent's state last changed.

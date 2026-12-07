@@ -6,6 +6,7 @@ import androidx.compose.runtime.Recomposer
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -27,6 +28,9 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performFirstLinkClick
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -69,6 +73,17 @@ import sh.amux.design.Appearance
 import sh.amux.design.AppearanceMode
 import sh.amux.features.AccountSheetTags
 import sh.amux.features.AskReviewTags
+import sh.amux.features.ChatRowTags
+import sh.amux.features.FileTags
+import sh.amux.testsupport.ScriptedChat
+import sh.amux.uiview.CallPhase
+import sh.amux.uiview.ExploreVerb
+import sh.amux.uiview.FileBody
+import sh.amux.uiview.FileLink
+import sh.amux.uiview.FilePage
+import sh.amux.uiview.InlineRun
+import sh.amux.uiview.Markdown
+import sh.amux.uiview.ProseBlock
 import sh.amux.features.ReviewTags
 import sh.amux.features.ChatComposerTags
 import sh.amux.features.ChatScreenTags
@@ -401,7 +416,7 @@ class ShellTest {
                 providerName = "Claude",
                 attention = Attention.IDLE,
                 state = RowState.Idle,
-                cwd = "/Users/ada/source/amux",
+                folder = "/Users/ada/source/amux",
                 phaseSinceMs = 1_000L,
                 host = "desk",
                 hostReach = Reach.Online(RouteKind.DIRECT),
@@ -557,7 +572,7 @@ class ShellTest {
             providerName = "Claude",
             attention = Attention.IDLE,
             state = RowState.Idle,
-            cwd = "/Users/ada/source/amux",
+            folder = "/Users/ada/source/amux",
             phaseSinceMs = 1_000L,
             host = "desk",
             hostReach = Reach.Online(RouteKind.DIRECT),
@@ -752,6 +767,75 @@ class ShellTest {
     }
 
     @Test
+    fun aFileOpensOverItsChatAndBackFindsTheChatWhereItWasLeft() {
+        val router = Router()
+        val accounts = AccountRegistry(makeStores = { StoreBundle(account = it, scope = shellScope) })
+        val (hostId, desk) = sampleDeskHost("cccccccc-1111-2222-3333-444444444444")
+        val agentKey = AgentKey(host = hostId.bytes, agent = ByteKey(ByteArray(16) { 9 }))
+        val chat = ScriptedChat(
+            rows = List(60) { index ->
+                val kind = if (index == 20) {
+                    RowKind.Explore(ExploreVerb.READ, "docs/README.md", CallPhase.SUCCEEDED, "")
+                } else {
+                    RowKind.Prose(listOf(ProsePart.Text(plainMarkdown("Message $index"))), streaming = false, workingNote = false)
+                }
+                ScriptedChat.row("m$index", index.toLong(), kind)
+            },
+            frame = ScriptedChat.frame(),
+        )
+        val wire = InlineRun(
+            text = "wire", strong = false, emphasis = false, strikethrough = false, code = false,
+            file = FileLink(path = "/app/docs/WIRE.md"),
+        )
+        chat.filePages = mapOf(
+            "docs/README.md" to FilePage(
+                path = "/app/docs/README.md", name = "README.md", size = 4uL, cut = false,
+                body = FileBody.Prose(Markdown(source = "[wire](WIRE.md)", blocks = listOf(ProseBlock.Paragraph(listOf(wire))))),
+            ),
+            "/app/docs/WIRE.md" to FilePage(
+                path = "/app/docs/WIRE.md", name = "WIRE.md", size = 4uL, cut = false, body = FileBody.Text("The wire"),
+            ),
+        )
+        val stores = StoreBundle(
+            account = AccountId("signed-out"),
+            scope = shellScope,
+            chatBridge = FakeShellChatBridge(),
+            opener = { chat },
+        )
+        stores.hosts.show(listOf(desk))
+        router.push(Route.Conversation(agentKey))
+        composeRule.setContent {
+            AmuxTheme(appearance = Appearance.Light, photographed = true) {
+                Shell(router = router, accounts = accounts, stores = stores, deviceName = "Pixel 9")
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Read back to the step, and open the file it names.
+        val step = hasTestTag(ChatRowTags.OPEN_FILE)
+        composeRule.onNodeWithTag(ChatScreenTags.FEED).performScrollToIndex(18)
+        composeRule.onNode(step, useUnmergedTree = true).assertIsDisplayed()
+        val before = composeRule.onNode(step, useUnmergedTree = true).getUnclippedBoundsInRoot().top
+        composeRule.onNode(step, useUnmergedTree = true).performTouchInput { click() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("/app/docs/README.md").assertIsDisplayed()
+
+        // A file it links to opens over it.
+        composeRule.onNodeWithText("wire").performFirstLinkClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("The wire", useUnmergedTree = true).assertIsDisplayed()
+        assertEquals(listOf("docs/README.md", "/app/docs/WIRE.md"), chat.filesRead.map { it.path })
+
+        composeRule.onNodeWithTag(FileTags.BACK).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("/app/docs/README.md").assertIsDisplayed()
+        composeRule.onNodeWithTag(FileTags.BACK).performClick()
+        composeRule.waitForIdle()
+        assertEquals(before, composeRule.onNode(step, useUnmergedTree = true).getUnclippedBoundsInRoot().top)
+        assertFalse(chat.closed)
+    }
+
+    @Test
     fun aFleetChangeForAnotherAgentLeavesTheOpenChatAlone() {
         val router = Router()
         val accounts = AccountRegistry(makeStores = { StoreBundle(account = it, scope = shellScope) })
@@ -943,7 +1027,7 @@ class ShellTest {
         composeRule.waitForIdle()
 
         assertEquals(1, createdRequests.size)
-        assertEquals("/Users/ada/source/amux", createdRequests.single().cwd)
+        assertEquals("/Users/ada/source/amux", createdRequests.single().folder)
         assertEquals(Route.Conversation(createdKey), router.snapshot.topRoute)
         assertFalse(Route.NewAgent in router.snapshot.currentStack)
         composeRule.onNodeWithTag(TestTags.SCREEN_CHAT).assertIsDisplayed()
@@ -1513,6 +1597,8 @@ class ShellTest {
         override suspend fun putBlob(data: ByteArray, name: String, mime: String): Result<BlobRef> =
             Result.success(BlobRef(ByteKey.of(1), name, mime, data.size.toULong()))
         override fun blob(hash: ByteKey): ByteArray? = null
+        override suspend fun readFile(link: FileLink): Result<FilePage> =
+            Result.failure(RuntimeFailure("no files"))
         override suspend fun openOverview(comparison: Comparison): Result<Overview> =
             Result.success(Overview(jobs = emptyList(), failedServers = emptyList(), changes = null, tasks = null, usageNearLimit = null))
     }

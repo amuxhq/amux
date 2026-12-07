@@ -286,7 +286,7 @@ impl Agent {
         let spec = AgentSpec {
             agent_id: uuid::Uuid::new_v4().as_bytes().to_vec(),
             kind: setup.kind as i32,
-            cwd: work.to_str().unwrap().to_owned(),
+            folder: work.to_str().unwrap().to_owned(),
             name: "test".into(),
             name_given: true,
             parent: setup.parent.then(|| AgentRef {

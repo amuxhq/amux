@@ -367,6 +367,7 @@ internal fun ChatRoute(
             onShareAttachment = { file -> ShellPlatform.shareFile(context, file) },
             onClearOpenedAttachment = { model.clearOpenedAttachment() },
             onOpenLink = { link -> ShellPlatform.openExternalLink(context, link) },
+            onOpenFile = { link -> router.push(Route.File(agent, link)) },
             onCopyCode = { code -> ShellPlatform.copyToClipboard(context, code) },
             onCopyAddress = { address -> ShellPlatform.copyToClipboard(context, address) },
             onDraftChange = { text, edit ->

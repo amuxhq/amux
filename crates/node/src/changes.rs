@@ -125,8 +125,8 @@ impl ProfileRuntime {
                 recorded_branch: self.recorded_base_branch(row)?,
             },
         };
-        let cwd = PathBuf::from(&row.cwd);
-        let changes = git_facts::changes(&cwd, &base).await?;
+        let folder = PathBuf::from(&row.folder);
+        let changes = git_facts::changes(&folder, &base).await?;
         let files = tokio::task::spawn_blocking(move || {
             changes
                 .files
@@ -182,10 +182,10 @@ impl ProfileRuntime {
             let rows = self.read_rows(|store| store.agents()).await?;
             removes_workspace(&rows, &row.agent)
         };
-        let cwd = Path::new(&row.cwd);
+        let folder = Path::new(&row.folder);
         // A folder that is gone has nothing left to lose.
-        let facts = match cwd.is_dir() {
-            true => git_facts::delete_facts(cwd).await?,
+        let facts = match folder.is_dir() {
+            true => git_facts::delete_facts(folder).await?,
             false => None,
         };
         let (branch, own_commits, uncommitted) = match facts {

@@ -14,7 +14,7 @@ amux_rust_binary(
     link_library = False,
     unit_tests = True,
     test_deps = TEST_DEPS,
-    test_resources = ["//:release-workflow"],
+    test_resources = ["//build:release-keys"],
 )
 
 amux_rust_test(

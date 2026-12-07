@@ -28,12 +28,8 @@ EXEC_LIKE_TARGET = select({
     "prelude//os:linux": ["prelude//os:linux"],
     # Android builds only on a Linux worker (docs/ANDROID.md).
     "prelude//os:android": ["prelude//os:linux"],
-    # So does Windows (nix/windows.nix): only its tests run on Windows;
-    # but a release build of Windows is built on Windows.
-    "prelude//os:windows": select({
-        "DEFAULT": ["prelude//os:linux"],
-        "root//build/constraints:local-build": [],
-    }),
+    # So does Windows (nix/windows.nix): only its tests run on Windows.
+    "prelude//os:windows": ["prelude//os:linux"],
 })
 
 # For the binaries a test starts (build/rust.bzl's amux_binaries): built

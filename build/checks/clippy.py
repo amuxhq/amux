@@ -107,7 +107,7 @@ def main(argv: list[str] | None = None) -> int:
         # A denied lint fails its target's clippy action
         # (build/toolchains/bootstrap-guard.py), so every target is built
         # whatever fails, to report them all.
-        [*BUCK2, "build", "--keep-going", *build_args, "--show-full-output", *[t + "[clippy.txt]" for t in targets]],
+        [*BUCK2, "build", "--keep-going", "--skip-incompatible-targets", *build_args, "--show-full-output", *[t + "[clippy.txt]" for t in targets]],
         cwd=ROOT,
         capture_output=True,
         text=True,

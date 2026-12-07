@@ -1,3 +1,4 @@
+load("//build:release.bzl", "amux_linux_release")
 load("//build:rust.bzl", "amux_rust_binary", "amux_rust_test", "cargo_deps", "cargo_dev_deps")
 
 DEPS = cargo_deps()
@@ -14,6 +15,25 @@ amux_rust_binary(
     # Its manifest and version information on Windows, as build.rs links
     # them under Cargo.
     windows_resource = True,
+)
+
+# Dedicated macOS release link target, built with `--prefer-local` (reading
+# cached deps from NativeLink without uploading the link itself) so rustc's
+# packed `.dSYM` bundle stays beside the binary in buck-out. Restricted to
+# macOS release so dev/test builds and clippy skip it.
+amux_rust_binary(
+    name = "amux-macos-release",
+    crate_root = "src/main.rs",
+    deps = DEPS,
+    link_library = False,
+    target_compatible_with = ["prelude//os:macos", "root//build/constraints:release"],
+)
+
+# Stripped Linux release binary (`[binary]`) and split `.debug` (`[debug]`),
+# built and split on a Linux worker and cached in NativeLink.
+amux_linux_release(
+    name = "linux-release",
+    binary = ":amux",
 )
 
 amux_rust_test(

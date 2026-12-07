@@ -209,8 +209,6 @@ def mode() -> str:
     pinned = os.environ.get("AMUX_BUCK_MODE")
     if pinned:
         return pinned
-    if os.environ.get("AMUX_LOCAL_BUILD") == "1":
-        return "local-build"
     if platform.system() != "Darwin":
         # The endpoint is part of the mode, so a change rewrites the file
         # and restarts the daemon, which reads endpoints only as it starts.
@@ -349,7 +347,7 @@ def write(mode: str) -> None:
     # actions all name the Nix toolchain's (build/toolchains/nix.bzl), as a
     # Mac's Linux actions do, which share their keys with the build host's,
     # so CI's Linux gate needs no Rust of its own.
-    builds_nothing = mode != "local-build" and platform.system() in ("Windows", "Linux")
+    builds_nothing = platform.system() in ("Windows", "Linux")
     toolchain_dir = "" if builds_nothing else sysroot(channel)
     lines = [
         "# Written by scripts/buck-config.py; not committed. It is rewritten",
@@ -370,21 +368,12 @@ def write(mode: str) -> None:
         "[amux]",
         f"  worker_cores = {worker_cores()}",
         f"  linux = {'true' if linux(mode) else 'false'}",
-        f"  local = {'true' if mode == 'local-build' else 'false'}",
         f"  build_here = {'true' if mode.endswith(' builds-here') else 'false'}",
         # The platform this machine's own builds and tests are for
         # (build/platforms/defs.bzl's host_target): Buck2 runs as x64 on an
         # Arm64 Windows machine, so its own idea of the host says x64.
         f"  host = {host}",
     ]
-    if mode == "local-build" and platform.system() == "Linux":
-        # A release build's C tools (build/toolchains/BUCK), by full path:
-        # the prelude starts a build script's compiler without a PATH
-        # search.
-        for key, tool in (("local_cc", "cc"), ("local_cxx", "c++"), ("local_ar", "ar")):
-            found = shutil.which(tool)
-            if found:
-                lines.append(f"  {key} = {found}")
     if mode.startswith("linux "):
         endpoint = mode.removeprefix("linux ")
         lines += ["[buck2_re_client]"] + [
@@ -515,7 +504,6 @@ DESCRIBE = {
     "remote": "to this Mac's worker, and Linux ones to the remote's",
     "local": "to this Mac's worker only (the remote doesn't answer)",
     "solo": "to this Mac's worker only (build actions in Buck2 itself with AMUX_BUILD_HERE=1)",
-    "local-build": "nowhere but here, with this machine's own toolchains (a release build)",
 }
 
 

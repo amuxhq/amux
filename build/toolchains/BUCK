@@ -24,43 +24,20 @@ load(":android.bzl", "android_file", "android_sdk", "android_tool", "android_too
 # Windows: its genrules with the Linux toolchain, its compiles and links
 # with the Windows one (_NIX_COMPILE).
 _NIX = select({
-    "DEFAULT": select({
-        "DEFAULT": None,
-        "prelude//os:linux": "root//:nix-linux",
-        "prelude//os:android": "root//:nix-linux",
-        "prelude//os:windows": "root//:nix-linux",
-    }),
-    # A release build uses this machine's own toolchains
-    # (build/constraints:local-build).
-    "root//build/constraints:local-build": None,
+    "DEFAULT": None,
+    "prelude//os:linux": "root//:nix-linux",
+    "prelude//os:android": "root//:nix-linux",
+    "prelude//os:windows": "root//:nix-linux",
 })
 
 _NIX_COMPILE = select({
     "DEFAULT": _NIX,
-    "prelude//os:windows": select({
-        "DEFAULT": "root//:nix-windows",
-        "root//build/constraints:local-build": None,
+    "prelude//os:linux": select({
+        "DEFAULT": _NIX,
+        "root//build/constraints:release": "root//:nix-linux-release",
     }),
+    "prelude//os:windows": "root//:nix-windows",
 })
-
-# A release build's C tools are this machine's own: on Windows MSVC's,
-# which the prelude finds with vswhere (so none is named below); on Linux
-# whichever `cc` and `c++` are on PATH (GCC on CI's runner, as Cargo's
-# release builds linked with); on a Mac Xcode's, as always.
-_LOCAL = read_root_config("amux", "local", "false") == "true"
-
-_LOCAL_WINDOWS = _LOCAL and host_info().os.is_windows
-
-_LOCAL_LINUX = _LOCAL and host_info().os.is_linux
-
-# Where this machine's `cc`, `c++` and `ar` are, by full path, for a release
-# build on Linux (scripts/buck-config.py finds them on PATH): a build
-# script's compiler is started without a PATH search.
-_LOCAL_CC = read_root_config("amux", "local_cc", "/usr/bin/cc")
-
-_LOCAL_CXX = read_root_config("amux", "local_cxx", "/usr/bin/c++")
-
-_LOCAL_AR = read_root_config("amux", "local_ar", "/usr/bin/ar")
 
 # The Windows toolchain's tools (nix/windows.nix) where the C toolchain
 # looks for GCC's names: LLVM's MSVC-compatible ones, which take cl.exe's,
@@ -115,24 +92,30 @@ _IOS_C_FLAGS = select({
 # (build/platforms/BUCK), so an Xcode upgrade changes their keys.
 amux_cxx_toolchain(
     name = "cxx",
-    archiver = _LOCAL_AR if _LOCAL_LINUX else (None if _LOCAL_WINDOWS else "/usr/bin/ar"),
-    compiler = _LOCAL_CC if _LOCAL_LINUX else (None if _LOCAL_WINDOWS else "/usr/bin/clang"),
-    compiler_type = select({"DEFAULT": "clang", "prelude//os:linux": "gcc", "prelude//os:windows": "windows"}),
-    archiver_type = select({"DEFAULT": None, "prelude//os:windows": None if _LOCAL_WINDOWS else "windows_clang"}),
-    tools = "prelude//toolchains/msvc:msvc_tools" if _LOCAL_WINDOWS else None,
+    archiver = "/usr/bin/ar",
+    compiler = "/usr/bin/clang",
+    compiler_type = select({
+        "DEFAULT": "clang",
+        "prelude//os:linux": select({
+            "DEFAULT": "gcc",
+            "root//build/constraints:release": "clang",
+        }),
+        "prelude//os:windows": "windows",
+    }),
+    archiver_type = select({"DEFAULT": None, "prelude//os:windows": "windows_clang"}),
     # The C runtime as a DLL, as Rust's own Windows code and the `cc`
     # crate's builds link it: clang-cl alone would pick the static one, and
     # one binary would then carry both. A phone's or the simulator's C is
     # compiled for it (_IOS_C_FLAGS).
     c_flags = _IOS_C_FLAGS + select({"DEFAULT": [], "prelude//os:windows": ["/MD"]}),
     cxx_flags = _IOS_C_FLAGS + select({"DEFAULT": [], "prelude//os:windows": ["/MD"]}),
-    cxx_compiler = _LOCAL_CXX if _LOCAL_LINUX else (None if _LOCAL_WINDOWS else "/usr/bin/clang++"),
-    linker = _LOCAL_CXX if _LOCAL_LINUX else (None if _LOCAL_WINDOWS else "/usr/bin/clang++"),
+    cxx_compiler = "/usr/bin/clang++",
+    linker = "/usr/bin/clang++",
     linker_type = select({"DEFAULT": None, "prelude//os:windows": "windows"}),
-    # A Windows release keeps its symbols in a PDB beside the binary
-    # (scripts/release-build.py). rustc asks the linker for one whenever
-    # there is debug info; saying /DEBUG here too is what makes Buck2 declare
-    # it, as the binary's `[pdb]` output.
+    # A Windows release keeps its symbols in a PDB beside the binary.
+    # rustc asks the linker for one whenever there is debug info; saying
+    # /DEBUG here too is what makes Buck2 declare it, as the binary's `[pdb]`
+    # output.
     link_flags = select({
         "DEFAULT": [],
         "prelude//os:windows": select({"DEFAULT": [], "root//build/constraints:release": ["/DEBUG"]}),
@@ -171,14 +154,14 @@ _MODE_RUSTC_FLAGS = select({
     "DEFAULT": _DEV,
     "root//build/constraints:models": ["-Copt-level=3", "-Cdebuginfo=0", "-Cdebug-assertions=on", "-Coverflow-checks=on"],
     "root//build/constraints:full-debug": ["-Copt-level=0", "-Cdebuginfo=2", "-Cdebug-assertions=on", "-Coverflow-checks=on"],
-    "root//build/constraints:release": ["-Copt-level=3", "-Ccodegen-units=1", "-Cdebuginfo=line-tables-only", "-Cpanic=abort", "-Cdebug-assertions=off", "-Coverflow-checks=off", "-Cembed-bitcode=yes"],
+    "root//build/constraints:release": ["-Copt-level=3", "-Ccodegen-units=16", "-Cdebuginfo=line-tables-only", "-Cpanic=abort", "-Cdebug-assertions=off", "-Coverflow-checks=off", "-Cembed-bitcode=yes"],
     "root//build/constraints:phone-dev": ["-Copt-level=3", "-Ccodegen-units=16", "-Cdebuginfo=0", "-Cpanic=abort", "-Cdebug-assertions=off", "-Coverflow-checks=off"],
 })
 
-# Fat LTO applies where Cargo applies it: when the final artifact is linked.
+# Thin LTO applies where Cargo applies it: when the final artifact is linked.
 _MODE_BINARY_FLAGS = select({
     "DEFAULT": [],
-    "root//build/constraints:release": ["-Clto=fat"],
+    "root//build/constraints:release": ["-Clto=thin"],
 })
 
 _PANIC_RUNTIME = select({

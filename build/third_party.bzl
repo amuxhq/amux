@@ -139,7 +139,16 @@ _without_sources = rule(
     attrs = {"actual": attrs.dep(pulls_and_pushes_plugins = [RustProcMacroPlugin])},
 )
 
+# Third-party crates drop debug info in release builds, matching Cargo.toml's
+# `[profile.release.package."*"] debug = 0`: line tables stay on workspace
+# crates while symbol bundles and link memory shrink dramatically.
+_NO_RELEASE_DEBUG = select({
+    "DEFAULT": [],
+    "root//build/constraints:release": ["-Cdebuginfo=0"],
+})
+
 def third_party_rust_library(name, visibility = None, **kwargs):
+    kwargs["rustc_flags"] = kwargs.get("rustc_flags", []) + _NO_RELEASE_DEBUG
     if kwargs.get("proc_macro"):
         # The prelude publishes a proc macro as an alias (`name`) whose
         # plugin is the library itself (`_name`); a dependent compiles
@@ -178,19 +187,5 @@ _UPLOAD_LOCAL = read_root_config("buck2", "default_allow_cache_upload", "false")
 def third_party_cxx_library(**kwargs):
     native.cxx_library(allow_cache_upload = _UPLOAD_LOCAL, archive_allow_cache_upload = _UPLOAD_LOCAL, **kwargs)
 
-# A crate's build script run (reindeer.toml, `buildscript_genrule`). The
-# prelude hands a build script the C toolchain's tools as CC, CXX, AR and
-# LD shims. In a Windows release build, which uses MSVC
-# (build/constraints:local-windows-build), those are blanked, so cc-rs
-# finds MSVC's tools itself, as it does under Cargo: through the shims, its
-# archive step left no library behind.
-_MSVC_OWN = {"AR": "", "CC": "", "CXX": "", "LD": ""}
-
-def third_party_buildscript_run(env = {}, **kwargs):
-    buildscript_run(
-        env = select({
-            "DEFAULT": env,
-            "root//build/constraints:local-windows-build": env | _MSVC_OWN,
-        }),
-        **kwargs
-    )
+def third_party_buildscript_run(**kwargs):
+    buildscript_run(**kwargs)

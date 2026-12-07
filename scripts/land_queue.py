@@ -63,6 +63,23 @@ TRIM_AGE = "1d"
 # remembers what it uploaded and won't upload it again until it restarts, so
 # every landing stops the same way until then.
 STALE_DAEMON = "expired in the RE CAS"
+# Release builds warmed on the build host between landings so `just amux release`
+# gets cache hits for Linux and Windows without waiting on compiles.
+WARM_BUILDS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (
+        "root//build/platforms:linux-shipping-release",
+        ("//crates/amux:linux-release[binary]", "//crates/amux:linux-release[debug]"),
+    ),
+    (
+        "root//build/platforms:windows-shipping-release",
+        (
+            "//crates/amux:amux",
+            "//crates/amux:amux[pdb]",
+            "//crates/launch:amux-launch",
+            "//crates/launch:amux-launch[pdb]",
+        ),
+    ),
+)
 # The queue's own code: what --self-update watches on main.
 OWN_CODE = ("scripts/land_queue.py", "scripts/landing.py")
 
@@ -254,6 +271,44 @@ def trim(tree: Path, wrap: Wrap | None) -> None:
         say(f"trimmed buck-out in {time.monotonic() - started:.0f}s")
 
 
+def warm_releases(tree: Path, wrap: Wrap | None, has_pending: Callable[[], bool] = lambda: False) -> bool:
+    """Warms NativeLink's cache with main's Linux and Windows release artifacts
+    while the queue is idle, so `just amux release` downloads cache hits instead
+    of waiting on compiles. Stops between platforms if a new landing arrives;
+    failures are logged and ignored since landing always takes priority."""
+    if not (tree / "scripts" / "buck2").exists():
+        return False
+    for platform, targets in WARM_BUILDS:
+        if has_pending():
+            say("pausing release warm: a new landing request arrived")
+            return False
+        argv: Sequence[str] = [
+            *(["sh"] if os.name == "nt" else []),
+            "scripts/buck2",
+            "build",
+            "--materializations",
+            "none",
+            "--target-platforms",
+            platform,
+            *targets,
+        ]
+        if wrap is not None:
+            argv = wrap(argv, tree)
+        label = platform.rsplit(":", 1)[-1]
+        say(f"warming {label} release cache")
+        started = time.monotonic()
+        try:
+            status = subprocess.run(list(argv), cwd=tree, stdin=subprocess.DEVNULL).returncode
+            failure = f"exited {status}" if status else ""
+        except OSError as error:
+            failure = str(error)
+        if failure:
+            say(f"warming {label} failed ({failure})")
+            return False
+        say(f"warmed {label} in {time.monotonic() - started:.0f}s")
+    return True
+
+
 # --- running from main ------------------------------------------------------
 
 
@@ -344,10 +399,13 @@ def serve(args: argparse.Namespace) -> int:
     # it, and every UPDATE_SECONDS for anything pushed some other way.
     next_update = 0.0
     next_trim = 0.0
+    needs_warm = False
     say(f"landing queue up: inbox {args.inbox}, tree {args.tree}")
     while True:
         for rid in pending(args.inbox):
-            land_request(args.inbox, args.tree, rid, gate_for, lambda: restart_daemon(args.tree, wrap))
+            verdict = land_request(args.inbox, args.tree, rid, gate_for, lambda: restart_daemon(args.tree, wrap))
+            if verdict.startswith("LANDED "):
+                needs_warm = True
             next_update = 0.0
         prune(args.inbox, datetime.datetime.now(datetime.timezone.utc))
         if args.once:
@@ -355,6 +413,9 @@ def serve(args: argparse.Namespace) -> int:
         if args.self_update and time.monotonic() >= next_update:
             update_self(args, refused)
             next_update = time.monotonic() + UPDATE_SECONDS
+        if needs_warm and not pending(args.inbox):
+            if warm_releases(args.tree, wrap, lambda: bool(pending(args.inbox))):
+                needs_warm = False
         if time.monotonic() >= next_trim:
             trim(args.tree, wrap)
             next_trim = time.monotonic() + TRIM_SECONDS

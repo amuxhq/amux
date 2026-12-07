@@ -21,7 +21,6 @@ the suites they run.
 | CI | [`ci.yml`](../.github/workflows/ci.yml) | Pushes to `main`; pull requests into `main`; by hand | The Linux gate on the build host's cache, the Apple apps and the macOS tests, and the Windows tests |
 | Nightly | [`nightly.yml`](../.github/workflows/nightly.yml) | Every night at 01:00 UTC; by hand | The protocol models, the C ABI's pointer checks, the sanitizers and a probe of the quarantined tests ([Nightlies](#nightlies)) |
 | iOS captures | [`ios-captures.yml`](../.github/workflows/ios-captures.yml) | By hand | The phone's store suite on the simulator, journeys and the accessibility audit |
-| Release | [`release.yml`](../.github/workflows/release.yml) | A pushed `v*` tag | The `amux` release binaries; see [Release](RELEASE.md) |
 | Re-run jobs that never got a runner | [`rerun-unacquired.yml`](../.github/workflows/rerun-unacquired.yml) | A CI run ending | Asks once more for jobs GitHub never gave a runner (below) |
 | rustls bump | [`rustls-bump.yml`](../.github/workflows/rustls-bump.yml) | Every day at 06:30 UTC; by hand | Moves the rustls patch to the newest release the fork carries it onto, on a branch with a pull request ([the rustls patch](ARCHITECTURE.md#the-rustls-patch)) |
 
@@ -38,11 +37,7 @@ toolchain pin the commit of its `1.98.0` branch, so a toolchain bump in
 pins a commit of `master` and names its toolchain.
 
 Every workflow's token may only read the repository unless a job asks for
-more: the Release workflow's build jobs may sign attestations and its release
-job may write the release; the rustls bump pushes a branch and opens a pull
-request. The Release workflow restores no Rust cache: a tag's run can read
-the caches `main`'s CI jobs saved, so whatever those jobs run could otherwise
-reach a shipped binary.
+more: the rustls bump pushes a branch and opens a pull request.
 
 ### CI jobs
 
@@ -343,10 +338,10 @@ anywhere with `scripts/nightly.py KIND`, inside `nix develop` as the job
 does, or start the workflow by hand (`gh workflow run nightly.yml`).
 
 The release build is checked when a release is cut, not nightly: `just
-amux release` runs `just release-check` on the Mac before it tags, and the
-tag's Release workflow builds and checks the shipping binary on all three
-platforms before anything is published ([Release](RELEASE.md)), so a broken
-release build stops the release that would ship it. Two more nightly jobs
+amux release` builds and verifies all three platforms via Buck2 + NativeLink
+(macOS on the release Mac, Linux and Windows on the build host, which also
+warms them in NativeLink after each landing; [Release](RELEASE.md)), so a
+broken release build stops the release that would ship it. Two more nightly jobs
 were dropped, the workspace's tests run offline and every simulated story
 walked under 2000 seeds: a failing nightly reddens nothing anyone waits on,
 and what those two find, premerge and the per-push jobs find as well.

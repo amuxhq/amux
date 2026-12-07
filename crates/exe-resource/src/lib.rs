@@ -19,7 +19,13 @@
 //! same bytes from the same code. [`embedded`] reads them back out of a
 //! built program, for the test that checks they are there.
 
+use std::io;
 use std::path::PathBuf;
+
+/// Maximum length of a version string that fits in the fixed-size UTF-16
+/// `FileVersion`/`ProductVersion` slots so a built Windows binary can be
+/// restamped in place without relinking.
+pub const MAX_VERSION_LEN: usize = 31;
 
 /// `RT_VERSION` and `RT_MANIFEST`, the resource types, each under id 1.
 const RT_VERSION: u16 = 16;
@@ -142,6 +148,26 @@ fn utf16z(text: &str) -> Vec<u8> {
         .collect()
 }
 
+/// Fixed-width UTF-16LE buffer padded with NUL code units so a built PE
+/// binary's `FileVersion`/`ProductVersion` strings can be restamped in place
+/// without shifting any bytes in the resource section.
+fn utf16_fixed(text: &str, units: usize) -> Vec<u8> {
+    let encoded: Vec<u16> = text.encode_utf16().collect();
+    assert!(
+        encoded.len() < units,
+        "version {text:?} exceeds fixed slot of {} UTF-16 units",
+        units - 1
+    );
+    let mut out = Vec::with_capacity(units * 2);
+    for unit in encoded {
+        out.extend(unit.to_le_bytes());
+    }
+    while out.len() < units * 2 {
+        out.extend(0u16.to_le_bytes());
+    }
+    out
+}
+
 /// A `VS_VERSIONINFO` block: its key, a value (`text` when it is a
 /// string, else bytes) and the blocks inside it.
 fn block(key: &str, value: &[u8], text: bool, children: &[Vec<u8>]) -> Vec<u8> {
@@ -186,16 +212,16 @@ fn version_info(program: Program, version: &str) -> Vec<u8> {
     }
     let file_name = format!("{}.exe", program.name);
     let strings: Vec<Vec<u8>> = [
-        ("CompanyName", "amux"),
-        ("FileDescription", program.description),
-        ("FileVersion", version),
-        ("InternalName", program.name),
-        ("OriginalFilename", &file_name),
-        ("ProductName", "amux"),
-        ("ProductVersion", version),
+        ("CompanyName", utf16z("amux")),
+        ("FileDescription", utf16z(program.description)),
+        ("FileVersion", utf16_fixed(version, MAX_VERSION_LEN + 1)),
+        ("InternalName", utf16z(program.name)),
+        ("OriginalFilename", utf16z(&file_name)),
+        ("ProductName", utf16z("amux")),
+        ("ProductVersion", utf16_fixed(version, MAX_VERSION_LEN + 1)),
     ]
     .iter()
-    .map(|(key, value)| block(key, &utf16z(value), true, &[]))
+    .map(|(key, value)| block(key, value, true, &[]))
     .collect();
     let table = block(
         &format!("{LANGUAGE:04X}{CODE_PAGE:04X}"),
@@ -322,6 +348,148 @@ fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?))
 }
 
+/// Restamps the `VS_VERSIONINFO` resource in a built Windows PE binary in
+/// place with `version`: updates `VS_FIXEDFILEINFO` file and product versions,
+/// overwrites the fixed-width `FileVersion` and `ProductVersion` strings, and
+/// updates the PE optional header checksum if non-zero.
+pub fn restamp(image: &mut [u8], version: &str) -> io::Result<()> {
+    if version.is_empty() || version.len() > MAX_VERSION_LEN || !version.is_ascii() {
+        return Err(io::Error::other(format!(
+            "version {version:?} must be 1..={MAX_VERSION_LEN} ASCII bytes"
+        )));
+    }
+    let (res_start, res_len, checksum_offset) = {
+        let pe =
+            Pe::parse(image).ok_or_else(|| io::Error::other("not a PE image with resources"))?;
+        let (start, len) = pe
+            .resource_range(RT_VERSION, 1)
+            .ok_or_else(|| io::Error::other("PE image has no RT_VERSION resource"))?;
+        (start, len, pe.checksum_offset)
+    };
+    let res = &mut image[res_start..res_start + res_len];
+    let root = BlockSpan::parse(res, 0)
+        .ok_or_else(|| io::Error::other("malformed VS_VERSION_INFO resource"))?;
+    if root.key != "VS_VERSION_INFO" || root.value_len < 16 {
+        return Err(io::Error::other("unexpected VS_VERSION_INFO header"));
+    }
+    if u32_at(res, root.value_start) != Some(0xfeef_04bd) {
+        return Err(io::Error::other("missing VS_FIXEDFILEINFO signature"));
+    }
+    let [a, b, c, d] = version_numbers(version);
+    let most = (u32::from(a) << 16) | u32::from(b);
+    let least = (u32::from(c) << 16) | u32::from(d);
+    for (word_offset, value) in [(8, most), (12, least), (16, most), (20, least)] {
+        let at = root.value_start + word_offset;
+        if at + 4 > root.value_start + root.value_len {
+            return Err(io::Error::other("truncated VS_FIXEDFILEINFO"));
+        }
+        res[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    let encoded = utf16z(version);
+    let mut updated = 0usize;
+    for info in root
+        .children
+        .iter()
+        .filter(|child| child.key == "StringFileInfo")
+    {
+        for table in &info.children {
+            for string in &table.children {
+                if string.key == "FileVersion" || string.key == "ProductVersion" {
+                    if string.value_len < encoded.len() {
+                        return Err(io::Error::other(format!(
+                            "{} slot ({} bytes) too small for {version:?}",
+                            string.key, string.value_len
+                        )));
+                    }
+                    let slot = &mut res[string.value_start..string.value_start + string.value_len];
+                    slot.fill(0);
+                    slot[..encoded.len()].copy_from_slice(&encoded);
+                    updated += 1;
+                }
+            }
+        }
+    }
+    if updated < 2 {
+        return Err(io::Error::other(
+            "VS_VERSION_INFO missing FileVersion or ProductVersion",
+        ));
+    }
+    if u32_at(image, checksum_offset) != Some(0) {
+        let sum = pe_checksum(image, checksum_offset);
+        image[checksum_offset..checksum_offset + 4].copy_from_slice(&sum.to_le_bytes());
+    }
+    Ok(())
+}
+
+/// Standard Windows PE checksum (16-bit one's complement fold skipping the
+/// 4-byte checksum field, plus the image length).
+fn pe_checksum(image: &[u8], checksum_offset: usize) -> u32 {
+    let mut sum: u64 = 0;
+    let mut i = 0;
+    while i < image.len() {
+        if i == checksum_offset || i == checksum_offset + 2 {
+            i += 2;
+            continue;
+        }
+        let lo = u64::from(image[i]);
+        let hi = u64::from(image.get(i + 1).copied().unwrap_or(0));
+        sum += lo | (hi << 8);
+        sum = (sum & 0xffff) + (sum >> 16);
+        i += 2;
+    }
+    sum = (sum & 0xffff) + (sum >> 16);
+    sum = (sum & 0xffff) + (sum >> 16);
+    (sum as u32) + (image.len() as u32)
+}
+
+struct BlockSpan {
+    key: String,
+    value_start: usize,
+    value_len: usize,
+    children: Vec<BlockSpan>,
+}
+
+impl BlockSpan {
+    fn parse(buf: &[u8], base: usize) -> Option<Self> {
+        let bytes = buf.get(base..)?;
+        let length = (u16_at(bytes, 0)? as usize).min(bytes.len());
+        let value_length = u16_at(bytes, 2)? as usize;
+        let text = u16_at(bytes, 4)? == 1;
+        let mut at = 6;
+        let mut key = Vec::new();
+        loop {
+            let unit = u16_at(bytes, at)?;
+            at += 2;
+            if unit == 0 {
+                break;
+            }
+            key.push(unit);
+        }
+        let aligned = |off: usize| off.next_multiple_of(4);
+        at = aligned(at);
+        let value_bytes = if text { value_length * 2 } else { value_length };
+        let value_start = base + at;
+        let value_end = (at + value_bytes).min(length);
+        let value_len = value_end.saturating_sub(at);
+        at = aligned(value_end);
+        let mut children = Vec::new();
+        while at < length {
+            let child_len = u16_at(bytes, at)? as usize;
+            if child_len == 0 {
+                break;
+            }
+            children.push(BlockSpan::parse(buf, base + at)?);
+            at = aligned(at + child_len);
+        }
+        Some(Self {
+            key: String::from_utf16_lossy(&key),
+            value_start,
+            value_len,
+            children,
+        })
+    }
+}
+
 /// A PE file's resource section, as far as finding a resource needs.
 struct Pe<'a> {
     image: &'a [u8],
@@ -329,6 +497,8 @@ struct Pe<'a> {
     sections: Vec<(u32, u32, u32)>,
     /// The resource directory's virtual address.
     resources: u32,
+    /// File offset of `OptionalHeader.CheckSum`.
+    checksum_offset: usize,
 }
 
 impl<'a> Pe<'a> {
@@ -344,6 +514,7 @@ impl<'a> Pe<'a> {
         let count = u16_at(image, coff + 2)? as usize;
         let optional = coff + 20;
         let optional_size = u16_at(image, coff + 16)? as usize;
+        let checksum_offset = optional + 64;
         // The data directories follow the optional header's fixed part,
         // which is longer in a 64-bit (PE32+) image; the resource table is
         // the third.
@@ -368,6 +539,7 @@ impl<'a> Pe<'a> {
             image,
             sections,
             resources,
+            checksum_offset,
         })
     }
 
@@ -400,9 +572,8 @@ impl<'a> Pe<'a> {
         })
     }
 
-    /// The data of the resource of type `kind` and id `name`, in whichever
-    /// language it is.
-    fn resource(&self, kind: u16, name: u16) -> Option<&'a [u8]> {
+    /// File offset and length of the resource of type `kind` and id `name`.
+    fn resource_range(&self, kind: u16, name: u16) -> Option<(usize, usize)> {
         let (names, true) = self.find(0, Some(kind))? else {
             return None;
         };
@@ -416,6 +587,14 @@ impl<'a> Pe<'a> {
         let rva = u32_at(self.image, at)?;
         let size = u32_at(self.image, at + 4)? as usize;
         let start = self.offset(rva)?;
+        self.image.get(start..start + size)?;
+        Some((start, size))
+    }
+
+    /// The data of the resource of type `kind` and id `name`, in whichever
+    /// language it is.
+    fn resource(&self, kind: u16, name: u16) -> Option<&'a [u8]> {
+        let (start, size) = self.resource_range(kind, name)?;
         self.image.get(start..start + size)
     }
 }

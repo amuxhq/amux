@@ -694,7 +694,7 @@ and Buck2's modes give the same flags:
 | Profile | Purpose |
 | --- | --- |
 | `dev` | Routine builds and tests: incremental, no debug information, and unwinding panics |
-| `release` | What ships, for the desktop binary and the mobile apps alike, and what `just perf` measures: fat LTO, one codegen unit, line tables, aborting panics, and no incremental compilation |
+| `release` | What ships, for the desktop binary and the mobile apps alike, and what `just perf` measures: thin LTO, 16 codegen units, line tables on workspace crates (no debug info on third-party crates), aborting panics, and no incremental compilation |
 | `full-debug` | A `dev` build with complete debug information for debugger sessions |
 | `phone-dev` | The bridge every development build of the iPhone and Android apps links: `release` without LTO or debug information |
 
@@ -740,7 +740,6 @@ The recipes a build or change usually needs:
 | `just build` | This tree's amux, built as the tests build it, at `.wt/build/amux` |
 | `just check` | Builds every workspace library, binary and test |
 | `just full-debug` | The desktop binary under the `full-debug` profile |
-| `just release-check` | The shipping binary under `release`, then the release policy check (see [Release](RELEASE.md)) |
 | `just test` | Every workspace test whose inputs changed; target patterns narrow it (`just test //crates/node:`) |
 | `just test-crate <crate>` | One crate's tests |
 | `just goldens` | Re-records the goldens in the checkout |

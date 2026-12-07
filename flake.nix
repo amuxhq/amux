@@ -59,6 +59,15 @@
             config = { allowUnfree = true; microsoftVisualStudioLicenseAccepted = true; };
           };
         };
+        # Portable x86_64 Linux release toolchain (nix/linux-release.nix):
+        # pinned Rust + Zig's Clang/LLD targeting glibc 2.31, so Linux release
+        # binaries run on standard Linux distros without Nix's store glibc.
+        x86_64-linux.linux-release = import ./nix/linux-release.nix {
+          pkgs = import nixpkgs {
+            system = "x86_64-linux";
+            overlays = [ rust-overlay.overlays.default ];
+          };
+        };
       };
 
       devShells = forAllSystems (pkgs: {

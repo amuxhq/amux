@@ -286,20 +286,10 @@ store-check *ARGS:
     {{bounded}} 60 scripts/py scripts/store-check.py "$@"
 
 # Write the profile the upgrade test opens, as this commit's build leaves it,
-# under crates/node/tests/fixtures/upgrade/. Run once at the tag of a release
-# that changed what a profile holds on disk, and commit the result.
-upgrade-fixture: nextest
-    {{bounded}} 600 cargo nextest run --locked -p node --run-ignored only -E 'test(write_this_releases_profile)'
-
-# Build the shipping binary as a release builds it, and enforce the release
-# dependency policy. Buck2 builds it from scratch with this machine's own
-# toolchains (scripts/release-build.py) into target/release/, or
-# target/<triple>/release/ with `--target`, which must name this machine.
-# GitHub's macOS runner takes 35-40 minutes (the whole-program link alone
-# about 15), so the bound leaves it room.
-release-check *ARGS:
-    if [ "${1-}" = -- ]; then shift; fi; {{bounded}} 3600 scripts/py scripts/release-build.py "$@"
-    if [ "${1-}" = -- ]; then shift; fi; scripts/release-policy-check.sh "$@"
+# under crates/node/tests/fixtures/upgrade/<VERSION>/. Run once at the tag of
+# a release that changed what a profile holds on disk, and commit the result.
+upgrade-fixture VERSION: nextest
+    AMUX_UPGRADE_VERSION="{{VERSION}}" {{bounded}} 600 cargo nextest run --locked -p node --run-ignored only -E 'test(write_this_releases_profile)'
 
 # Install the pre-push credential scan (scripts/hooks/pre-push) for every worktree.
 hooks:

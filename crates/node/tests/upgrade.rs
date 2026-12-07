@@ -258,7 +258,11 @@ fn an_agents_directory_reads(dir: &Path, agent: uuid::Uuid) {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "writes a fixture; `just upgrade-fixture` runs it at a release's tag"]
 async fn write_this_releases_profile() {
-    let out = fixtures().join(env!("CARGO_PKG_VERSION"));
+    let version = std::env::var("AMUX_UPGRADE_VERSION")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| node::version().to_owned());
+    let out = fixtures().join(version);
     assert!(!out.exists(), "{} already exists", out.display());
     let install = Install::new();
 

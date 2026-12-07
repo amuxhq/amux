@@ -326,6 +326,11 @@ open files". So `.watchmanconfig` leaves out the ones that grow: `buck-out`,
 `js/node_modules` and `fuzz/target`. Nothing Buck2 reads may live in them:
 edits there never reach the daemon.
 
+It also has Watchman drop a checkout no command has used for six hours
+(`idle_reap_age_seconds`; Watchman's own default is days), so worktrees left
+idle don't use up the files a new one needs. The next Buck2 command in a
+dropped checkout has it watched again, which takes a few seconds.
+
 `scripts/buck2 debug file-status PATH...` compares what the daemon holds
 for each file with the disk. A result that contradicts the files is worth
 checking with it before anything else.

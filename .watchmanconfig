@@ -1,5 +1,6 @@
 {
   "watcher": "kqueue",
+  "idle_reap_age_seconds": 21600,
   "ignore_dirs": [
     "buck-out", "target", ".wt", "notes", ".claude", ".handoff", ".scaffolding", "js/node_modules", "fuzz/target"
   ]

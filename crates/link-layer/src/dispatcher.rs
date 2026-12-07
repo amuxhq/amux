@@ -279,10 +279,25 @@ impl TunnelDispatcher {
     /// certificate it presents.
     async fn arrive(
         &self,
-        connecting: quinn::Connecting,
+        mut connecting: quinn::Connecting,
         addr: std::net::SocketAddr,
         permit: impl Send + 'static,
     ) -> Option<Arrival> {
+        // The ClientHello says whether a session is resumed, and its
+        // post-quantum key share makes it more than one packet: the first
+        // brings the connection here and the rest may still be on its way.
+        let hello = tokio::time::timeout(self.handshake_timeout, connecting.handshake_data());
+        match hello.await {
+            Ok(Ok(_)) => {}
+            Ok(Err(error)) => {
+                tracing::warn!(peer = %addr, error = %error, "QUIC handshake failed");
+                return None;
+            }
+            Err(_) => {
+                tracing::warn!(peer = %addr, "QUIC handshake timed out");
+                return None;
+            }
+        }
         let (connection, handshaken) = match connecting.into_0rtt() {
             Ok(usable) => usable,
             Err(connecting) => {

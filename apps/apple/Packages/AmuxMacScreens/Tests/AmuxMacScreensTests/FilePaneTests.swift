@@ -47,4 +47,21 @@ final class FilePaneTests: XCTestCase {
     func testAnEmptyFileShows() {
         XCTAssertEqual(shown("").numbered.starts, [0])
     }
+
+    func testAFileIsDrawnInItsColours() async throws {
+        let line = "fn main() {}"
+        let view = FileTextView()
+        view.frame = NSRect(x: 0, y: 0, width: 420, height: 300)
+        let colours = CodeHighlighting { request in
+            guard case .file = request else { return nil }
+            return HighlightedCode(lines: [[0, 2, 1]], hashes: [HighlightedCode.lineHash(line)], settled: true)
+        }
+        view.show(FileLines(text: line, path: "/a/b.rs", line: nil, lastLine: nil, highlighting: colours))
+        func ink(_ at: Int) -> NSColor? {
+            view.words.textStorage?.attribute(.foregroundColor, at: at, effectiveRange: nil) as? NSColor
+        }
+        for _ in 0..<200 where ink(0) != Palette.nsSyntax(.keyword) { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(ink(0), Palette.nsSyntax(.keyword))
+        XCTAssertNotEqual(ink(0), ink(4))
+    }
 }

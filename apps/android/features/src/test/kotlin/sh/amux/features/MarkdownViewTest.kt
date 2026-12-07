@@ -37,7 +37,6 @@ import sh.amux.uiview.InlineRun
 import sh.amux.uiview.Markdown
 import sh.amux.design.AmuxDesign
 import sh.amux.uiview.FileLink
-import sh.amux.uiview.InlineRun
 import sh.amux.uiview.ProseBlock
 import sh.amux.words.OpenableLink
 

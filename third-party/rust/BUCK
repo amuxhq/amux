@@ -15212,6 +15212,7 @@ third_party_rust_library(
         "default",
         "oid",
     ],
+    rustc_flags = ["-Copt-level=3"],
     visibility = [],
     deps = [
         ":cfg-if-1",

@@ -27,8 +27,12 @@ $ErrorActionPreference = "Stop"
 # reads, which makes it many times slower.
 $ProgressPreference = "SilentlyContinue"
 # Windows PowerShell 5.1 may offer only TLS 1.0 and 1.1, which the release
-# hosts refuse.
+# hosts refuse. Load the two built-in modules this script uses by full path
+# before the first cmdlet call so Windows PowerShell 5.1 does not crawl
+# PSModulePath (and rebuild its module analysis cache across pre-installed
+# modules) to auto-load them.
 if ($PSVersionTable.PSVersion.Major -lt 6) {
+    Import-Module "$PSHOME\Modules\Microsoft.PowerShell.Management", "$PSHOME\Modules\Microsoft.PowerShell.Utility"
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 }
 

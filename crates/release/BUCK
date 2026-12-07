@@ -1,4 +1,4 @@
-load("//build:rust.bzl", "TESTING", "amux_rust_library", "cargo_deps")
+load("//build:rust.bzl", "OPTIMISED", "TESTING", "amux_rust_library", "cargo_deps")
 load("//build/platforms:defs.bzl", "RUST_TARGET_TRIPLE")
 
 DEPS = cargo_deps()
@@ -15,4 +15,5 @@ amux_rust_library(
     deps = DEPS,
     features = FEATURES,
     env = {"AMUX_TARGET": RUST_TARGET_TRIPLE} | ({"AMUX_RELEASE_PUBLIC_KEYS": _KEYS} if _KEYS else {}),
+    rustc_flags = OPTIMISED,
 )

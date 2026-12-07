@@ -13,8 +13,8 @@ use uuid::Uuid;
 
 use crate::shared::{HostId, PeerAddress};
 
-/// The length of an Ed25519 public key, the only key a host pins.
-pub const PUBKEY_LEN: usize = 32;
+/// The length of an ML-DSA-65 public key, the only key a host pins.
+pub const PUBKEY_LEN: usize = 1952;
 
 /// How a pairing reached the host: through the account's relay, through a
 /// host both are paired with, over SSH to a destination, or at addresses.
@@ -70,7 +70,7 @@ pub enum PairingUpdate {
 /// Why a store or a change of it is refused.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum TrustError {
-    /// A pinned key is not an Ed25519 public key.
+    /// A pinned key is not an ML-DSA-65 public key.
     BadPubkey { actual: usize },
     /// Another host is paired under this key.
     DuplicatePubkey(Uuid),
@@ -128,8 +128,7 @@ impl TrustStore {
         let entries = hosts
             .into_iter()
             .map(|host| {
-                let mut pubkey = host.0.to_vec();
-                pubkey.extend_from_slice(&host.0);
+                let pubkey = host.0.repeat(PUBKEY_LEN / host.0.len());
                 (
                     Uuid::from_bytes(host.0),
                     TrustEntry {

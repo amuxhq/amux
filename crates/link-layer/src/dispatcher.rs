@@ -84,9 +84,7 @@ fn resumed_key(connection: &quinn::Connection) -> Option<Vec<u8>> {
         .peer_identity()?
         .downcast::<Vec<CertificateDer<'static>>>()
         .ok()?;
-    identity::ed25519_public_key_from_certificate(certificates.first()?)
-        .ok()
-        .map(Vec::from)
+    identity::device_key_from_certificate(certificates.first()?).ok()
 }
 
 /// Logs how a connection this host served ended.

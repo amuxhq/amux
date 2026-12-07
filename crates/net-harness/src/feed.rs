@@ -95,7 +95,7 @@ impl Feed {
                 },
             )]
             .into(),
-            signature: String::new(),
+            signature: Default::default(),
         };
         manifest.signature = release::sign(&::release::TEST_SEED, &manifest);
         let text = serde_json::to_string(&manifest).map_err(|error| error.to_string())?;

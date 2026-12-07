@@ -569,7 +569,7 @@ fn manifest(build: Build) -> Manifest {
                 size: 1,
             },
         )]),
-        signature: String::new(),
+        signature: Default::default(),
     }
 }
 

@@ -12,7 +12,7 @@ const MINUTE: u64 = 60_000;
 fn identity(host: u8) -> wire::PairingIdentity {
     wire::PairingIdentity {
         host_id: vec![host; 16],
-        pubkey: vec![host; 32],
+        pubkey: vec![host; PUBKEY_LEN],
         name: format!("host {host}"),
         expires_at_ms: 0,
     }
@@ -295,7 +295,7 @@ fn the_window_says_when_a_joiner_is_confirming_and_whom_it_paired() {
     let paired = PairedPeer {
         host: HostId([JOINER; 16]),
         name: format!("host {JOINER}"),
-        pubkey: vec![JOINER; 32],
+        pubkey: vec![JOINER; PUBKEY_LEN],
     };
     assert_eq!(
         statuses(&offered).last(),
@@ -510,7 +510,7 @@ fn a_conversation_past_its_deadline_ends_and_frees_its_attempt() {
 
 /// A host trusted under another key, as an earlier pairing left it.
 fn trusting(host: &mut Host, peer: u8, name: &str) -> Vec<u8> {
-    let old_key = vec![99; 32];
+    let old_key = vec![99; PUBKEY_LEN];
     let mut old = crate::trust::TrustStore::default();
     old.upsert_paired_peer(
         Uuid::from_bytes([peer; 16]),

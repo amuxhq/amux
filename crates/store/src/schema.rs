@@ -119,7 +119,7 @@ CREATE TABLE hosts (
 -- how it was last reached and what it last said of itself.
 CREATE TABLE trusted_hosts (
   host_id             BLOB    PRIMARY KEY, -- a paired host, never this one
-  pubkey              BLOB    NOT NULL,  -- its pinned Ed25519 key
+  pubkey              BLOB    NOT NULL,  -- its pinned ML-DSA-65 key
   name                TEXT    NOT NULL,  -- what it is called here
   on_account          INTEGER NOT NULL,  -- the account's relay reaches it
   signed_in           INTEGER,           -- NULL: the host never said

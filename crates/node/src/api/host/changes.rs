@@ -245,7 +245,7 @@ mod tests {
             store
                 .put_trusted_host(&store::TrustedHost {
                     host_id: paired.as_bytes().to_vec(),
-                    pubkey: vec![7; 32],
+                    pubkey: vec![7; 1952],
                     name: "desk".to_owned(),
                     on_account: false,
                     signed_in: None,

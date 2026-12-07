@@ -345,7 +345,7 @@ Details:
   manifest, as the install script does. Each target
   (`aarch64-apple-darwin`, `x86_64-unknown-linux-gnu`,
   `x86_64-pc-windows-msvc`) names a URL, a size and a SHA-256, and the
-  manifest carries an Ed25519 signature over them. Check the download's
+  manifest carries an ML-DSA-87 signature over them. Check the download's
   size and SHA-256 against it. On Windows, also install the entry
   `x86_64-pc-windows-msvc/amux-launch` as `amux-launch.exe` beside
   `amux.exe`, checked the same way; it is what the login item runs. A

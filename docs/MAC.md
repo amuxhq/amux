@@ -557,7 +557,7 @@ disk image, or moved by Gatekeeper's App Translocation) does not look.
 
 A build trusts the keys compiled into its bridge. A release build trusts the
 release keys; a development build trusts none, so it finds no update, and a
-test of the updater builds the bridge with `AMUX_RELEASE_PUBLIC_KEYS` naming
+test of the updater builds the bridge with `AMUX_RELEASE_KEY_FINGERPRINTS` naming
 the test key and serves a feed on loopback.
 
 ## Releases

@@ -526,7 +526,7 @@ impl rustls::server::StoresServerSessions for PinnedSessions {
 /// master secret flag, then a flag and the client's certificate chain,
 /// its leaf first. None where the client presented no certificate, or the
 /// session does not read so, which issues and honours nothing.
-fn client_key(session: &[u8]) -> Option<[u8; 32]> {
+fn client_key(session: &[u8]) -> Option<Vec<u8>> {
     let mut reader = SessionReader(session);
     if reader.u8()? == 1 {
         let name = reader.u8()?;
@@ -542,7 +542,7 @@ fn client_key(session: &[u8]) -> Option<[u8; 32]> {
     reader.u24()?;
     let leaf = reader.u24()?;
     let leaf = rustls::pki_types::CertificateDer::from(reader.take(leaf)?);
-    crate::identity::ed25519_public_key_from_certificate(&leaf).ok()
+    crate::identity::device_key_from_certificate(&leaf).ok()
 }
 
 struct SessionReader<'a>(&'a [u8]);
@@ -608,7 +608,14 @@ pub fn file_name(name: &str) -> String {
     }
 }
 
-pub(crate) fn hex(bytes: &[u8]) -> String {
+/// The directory a peer's tickets are kept in under one pinned key: the
+/// key's SHA-256 in hex, since the key itself is longer than a file name
+/// may be.
+pub(crate) fn key_dir_name(key: &[u8]) -> String {
+    hex(aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, key).as_ref())
+}
+
+fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
@@ -726,7 +733,7 @@ impl PeerResumption {
             // A peer paired again under a new key keeps none of the old
             // key holder's tickets: resuming skips the certificate check.
             let peer_dir = dir.join(peer.to_string());
-            let key_dir = peer_dir.join(hex(&pinned));
+            let key_dir = peer_dir.join(key_dir_name(&pinned));
             if let Ok(entries) = fs::read_dir(&peer_dir) {
                 for entry in entries.filter_map(Result::ok) {
                     if entry.path() != key_dir {

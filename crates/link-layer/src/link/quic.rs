@@ -1943,9 +1943,9 @@ mod tests {
             ANY_PORT.parse().unwrap(),
         )
         .await;
-        let peer_dir = tickets_dir
-            .join(server_identity.host_id.to_string())
-            .join(super::super::resumption::hex(server_identity.public_key()));
+        let peer_dir = tickets_dir.join(server_identity.host_id.to_string()).join(
+            super::super::resumption::key_dir_name(server_identity.public_key()),
+        );
 
         client().link(&server).await.unwrap();
         assert_eq!(
@@ -2000,7 +2000,9 @@ mod tests {
             .path()
             .join("client-tickets")
             .join(server_identity.host_id.to_string())
-            .join(super::super::resumption::hex(server_identity.public_key()));
+            .join(super::super::resumption::key_dir_name(
+                server_identity.public_key(),
+            ));
         // The host sends a link's ticket once the client's Finished reaches
         // it: two round trips into a resumed link, one after its early
         // calls are answered. A process ending sooner keeps no ticket.

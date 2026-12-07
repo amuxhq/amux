@@ -941,6 +941,20 @@ no post-quantum algorithms. The `tls` crate says what connections use:
   HTTPS client is built from it: reqwest is compiled with no provider of its
   own, so a client built any other way panics.
 
+What signs is ML-DSA, with no classical signature beside it:
+
+- A profile's device key, which its peers pin, and the account service's relay
+  tokens ([Relay credentials](CLOUD.md#relay-credentials)) are ML-DSA-65.
+- A channel's release manifest is ML-DSA-87
+  ([Signing and verification](RELEASE.md#signing-and-verification)): an
+  installed binary trusts that key until it is replaced, and nothing is
+  signed or checked often enough for the larger signature to matter.
+
+An ML-DSA-65 public key is 1,952 bytes and a signature 3,309, so a key is
+too long for a file name; where one needs a short name it is its SHA-256. A pairing PIN's SPAKE2 exchange stays on a classical curve: it
+protects one exchange while the pairing window is open, so there is nothing
+in it for a later attacker to use. Push notifications are sealed with X25519.
+
 The hybrid key share makes a QUIC client's first flight two packets. A listener
 counts attempts by connection id, not by packet, so a dial still spends one.
 
@@ -978,7 +992,7 @@ from it on a `rustls-bump/<version>` branch, opens a pull request to `main` and
 starts CI on the branch.
 
 Only `link_layer::link::client_tickets` uses the patched API: it saves each ticket
-under `profiles/<id>/client-tickets/<peer>/<pinned key>/` (the relay's
+under `profiles/<id>/client-tickets/<peer>/<SHA-256 of its pinned key>/` (the relay's
 under `client-tickets/relay/<relay name>/`) as it is given, loads a peer's
 tickets when the peer's client configuration is first built
 in a process, and deletes a ticket's file before handing it to a handshake,

@@ -1,4 +1,4 @@
-load("//build:release.bzl", "RELEASE_PUBLIC_KEYS")
+load("//build:release.bzl", "RELEASE_KEY_FINGERPRINTS")
 load("//build:rust.bzl", "OPTIMISED", "TESTING", "amux_rust_library", "cargo_deps")
 load("//build/platforms:defs.bzl", "RUST_TARGET_TRIPLE")
 
@@ -9,14 +9,14 @@ FEATURES = select({"DEFAULT": [], TESTING: ["test-key"]})
 # What build.rs tells Cargo builds: the target triple, which manifests are
 # keyed by. Every shipping release build automatically trusts the committed
 # release keys (build/release.bzl) so all release builds share one cache key;
-# `-c amux.release_public_keys=<hex>,<hex>` overrides them if needed.
-_OVERRIDE_KEYS = read_root_config("amux", "release_public_keys", "")
+# `-c amux.release_key_fingerprints=<hex>,<hex>` overrides them if needed.
+_OVERRIDE_KEYS = read_root_config("amux", "release_key_fingerprints", "")
 
 _KEYS = _OVERRIDE_KEYS if _OVERRIDE_KEYS else select({
     "DEFAULT": "",
     "root//build/constraints:shipping": select({
         "DEFAULT": "",
-        "root//build/constraints:release": ",".join(RELEASE_PUBLIC_KEYS),
+        "root//build/constraints:release": ",".join(RELEASE_KEY_FINGERPRINTS),
     }),
 })
 
@@ -25,7 +25,7 @@ amux_rust_library(
     features = FEATURES,
     env = {
         "AMUX_TARGET": RUST_TARGET_TRIPLE,
-        "AMUX_RELEASE_PUBLIC_KEYS": _KEYS,
+        "AMUX_RELEASE_KEY_FINGERPRINTS": _KEYS,
     },
     rustc_flags = OPTIMISED,
 )

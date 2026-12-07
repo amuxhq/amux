@@ -493,7 +493,7 @@ fn deploy(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::error::Error>
                 size,
             },
         )]),
-        signature: String::new(),
+        signature: Default::default(),
     };
     manifest.signature = release::sign(&seed, &manifest);
     release::verify_manifest(&manifest, &channel, &trusted)?;

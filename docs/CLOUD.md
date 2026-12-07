@@ -187,7 +187,8 @@ as the fallback (or TLS alone for an hour after QUIC failed where TCP did
 not), and presents the token. A link lost or a dial failed is tried again
 after a second doubling to five minutes, jittered.
 
-The token is a JWT the account service signs with RS256. The relay accepts
+The token is a JWT the account service signs with ML-DSA-65
+(RFC 9964: `alg` `ML-DSA-65`, and `AKP` keys in the key set). The relay accepts
 that algorithm only, whatever the token's header names, and validates the
 signature against the keys at `/.well-known/openid-configuration/jwks`,
 fetched with a ten-second timeout and kept for an hour. It requires the

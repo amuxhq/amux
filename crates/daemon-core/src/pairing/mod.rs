@@ -36,7 +36,9 @@ use crate::ids::{CallId, HostId, PairingId, TimerId};
 use crate::io::{Output, ShellWork};
 use crate::payload::{CallError, PairMessage, Response, Status};
 use crate::serve::answered;
-use crate::trust::{Reachability, TrustChange, TrustChanged, TrustEntry, TrustError, Waiter};
+use crate::trust::{
+    PUBKEY_LEN, Reachability, TrustChange, TrustChanged, TrustEntry, TrustError, Waiter,
+};
 use crate::{Daemon, codec};
 
 /// Wrong secrets a one-shot window takes, those in flight included,
@@ -51,7 +53,6 @@ pub const MAX_PENDING: usize = 32;
 /// The bytes of a QR code's secret.
 pub const QR_SECRET_LEN: usize = 32;
 const HOST_ID_LEN: usize = 16;
-const PUBKEY_LEN: usize = 32;
 
 /// How a window's secret is delivered.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -505,7 +506,7 @@ pub fn validate_identity(identity: &wire::PairingIdentity) -> Result<HostId, &'s
         return Err("host_id must be 16 bytes");
     }
     if identity.pubkey.len() != PUBKEY_LEN {
-        return Err("pubkey must be 32 bytes");
+        return Err("pubkey is not an ML-DSA-65 public key");
     }
     if wire::HostName::parse(&identity.name).is_err() {
         return Err("name is not a host name");

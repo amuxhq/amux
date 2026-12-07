@@ -1,6 +1,6 @@
 """Release build constants and symbol-splitting rules (docs/RELEASE.md).
 
-The public halves of the release signing key and its offline backup live here
+The fingerprints of the release signing key and its offline backup live here
 so every shipping release build (amux, Mac app, iOS, Android) embeds them
 automatically and shares one Buck2 cache key, and `xtask` reads them from the
 tagged commit.
@@ -8,12 +8,11 @@ tagged commit.
 
 load("@toolchains//:nix.bzl", "NixToolchainInfo", "nix_tool")
 
-# The public halves of the release signing key and its offline backup.
+# The SHA-256 of the public halves of the release signing key and its offline
+# backup.
 # The signing seed lives only in the release Mac's credential store and the
 # backup's offline (docs/RELEASE.md, "The release key").
-RELEASE_PUBLIC_KEYS = [
-    "8d172ee8b9d0eed49f0ac9ffa831a83a1554f262646826ef59fea67836d7d288",
-    "c37f64b363171e3b6335b475477e1fcf110f870d8bd1b6be87e92a15183455a0",
+RELEASE_KEY_FINGERPRINTS = [
 ]
 
 def _linux_release_impl(ctx: AnalysisContext) -> list[Provider]:

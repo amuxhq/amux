@@ -119,7 +119,7 @@ mod tests {
         let (mut near, mut far) = tokio::io::duplex(64 * 1024);
         let identity = PairingIdentity {
             host_id: vec![7; 16],
-            pubkey: vec![1; 32],
+            pubkey: vec![1; 1952],
             name: "laptop".into(),
             expires_at_ms: 0,
         };

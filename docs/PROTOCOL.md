@@ -121,7 +121,7 @@ when a direct link ends, and when a pairing window opens.
 ## Chapter 1: Profiles, identity and trust
 
 A profile is one device on the wire. An installation may run several profiles,
-but each has its own Ed25519 keypair, random 128-bit `host_id`, trust store,
+but each has its own ML-DSA-65 keypair, random 128-bit `host_id`, trust store,
 routing state and optional cloud link. A profile and its identity survive
 restart. Binding or unbinding an account does not change them.
 

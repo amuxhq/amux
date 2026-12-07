@@ -215,7 +215,9 @@ async fn restore(net: &mut Net) {
 /// with everything the link carried beside it, than the origin's rows hold.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_replica_is_carried_compressed() {
-    let output = (0..80)
+    // Enough rows that the link's handshake, some 20 KB of post-quantum keys
+    // and signatures, is a small part of what it carries.
+    let output = (0..160)
         .map(|at| {
             let lines: String = (0..20)
                 .map(|line| {
@@ -237,7 +239,7 @@ async fn a_replica_is_carried_compressed() {
     let net = Net::start_with(topology, options(200, |_, _| {}))
         .await
         .unwrap();
-    wait_origin_says(&net, "worker", "Finished in 2.27s").await;
+    wait_origin_says(&net, "worker", "Finished in 5.67s").await;
     net.current("laptop", "worker").await.unwrap();
 
     let rows: usize = origin_rows(&net, "worker")

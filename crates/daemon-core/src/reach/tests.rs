@@ -1224,7 +1224,7 @@ fn a_host_the_relay_claimed_before_it_was_paired_is_first_flown_through_the_rela
         &mut daemon,
         Input::ChangeTrust(crate::trust::TrustChange::Pair {
             host: Uuid::from_bytes(DESK.0),
-            pubkey: vec![7; 32],
+            pubkey: vec![7; 1952],
             name: "desk".into(),
             reachability: Some(crate::trust::Reachability::Direct {
                 addrs: vec![addr("10.0.0.1:7000")],

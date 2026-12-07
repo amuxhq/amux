@@ -867,7 +867,7 @@ tag message, pushes the tag, and uploads all nine files to the GitHub Release.
 chooses who: a channel, and how much of it. `just amux deploy <version>`
 downloads each release binary, verifies its SHA-256 against the local tag's
 recorded digests and `checksums.txt`, signs the channel manifest with the
-operator's Ed25519 key, uploads `<channel>.json` to the release, and publishes
+operator's ML-DSA-87 key, uploads `<channel>.json` to the release, and publishes
 it to amux.sh (below, [Deploying a release](#deploying-a-release)). It repeats
 against the same release: a wider rollout, or preview promoted to stable, is
 another deploy of the same version. Versions are plain; there is no preview
@@ -939,7 +939,10 @@ one entry per target triple, and one signature over all of it.
       "size": 31457280
     }
   },
-  "signature": "<base64 Ed25519 signature>"
+  "signature": {
+    "key": "<base64 ML-DSA-87 public key>",
+    "value": "<base64 ML-DSA-87 signature>"
+  }
 }
 ```
 
@@ -973,7 +976,7 @@ one entry per target triple, and one signature over all of it.
 
 ### Signing and verification
 
-The signature is Ed25519 over the whole manifest, as exactly these bytes:
+The signature is ML-DSA-87 over the whole manifest, as exactly these bytes:
 the channel, the rollout (`100` when absent), then for each target in name
 order its version, url, hash in lowercase hex, and size:
 
@@ -1002,15 +1005,17 @@ artifact's signed size at most 512 MiB, room for the Mac app's zip, which
 the same fetch downloads ([Parameters](PARAMETERS.md)); more is refused
 unread.
 
-The public keys are compiled into every shipping release build automatically
-from `RELEASE_PUBLIC_KEYS` in [`build/release.bzl`](../build/release.bzl)
-(or from `AMUX_RELEASE_PUBLIC_KEYS` under Cargo), comma-separated keys of 64
-hex digits each. A manifest is accepted when its signature verifies against
-any of them:
+An ML-DSA-87 public key is 2,592 bytes, so a build names the keys it trusts by
+their SHA-256 and the manifest carries the key that signed it. The
+fingerprints are compiled into every shipping release build automatically
+from `RELEASE_KEY_FINGERPRINTS` in [`build/release.bzl`](../build/release.bzl)
+(or from `AMUX_RELEASE_KEY_FINGERPRINTS` under Cargo), comma-separated, 64 hex
+digits each. A manifest is accepted when its key's fingerprint is one of them
+and its signature verifies against that key:
 
 | Build | Keys it trusts |
 | --- | --- |
-| Shipping release build (`build/release.bzl`) or `AMUX_RELEASE_PUBLIC_KEYS` set | Those keys |
+| Shipping release build (`build/release.bzl`) or `AMUX_RELEASE_KEY_FINGERPRINTS` set | Those keys |
 | Debug build without it | `TEST_RELEASE_KEY`, whose private half lives in the test suites, and only for a feed on the loopback; from amux.sh or any other host, none |
 | Cargo release build without it | None. It restarts its daemon but installs nothing, and `amux update` says so. |
 
@@ -1049,29 +1054,29 @@ channel manifest: someone who can edit the GitHub release and swap a binary
 gets nothing signed.
 
 `just amux release-key generate --file PATH` makes a seed from the system's
-randomness in a new file only its owner can read, and prints the public
-half; it refuses a path that exists. Move the seed into the credential
+randomness in a new file only its owner can read, and prints its
+fingerprint; it refuses a path that exists. Move the seed into the credential
 command as `amux/release-key` and delete the file.
 
 **The backup key.** A second seed, made the same way. It does not stay on
 the Mac: it is moved somewhere offline and
-the file deleted. Its public half is listed in
-`RELEASE_PUBLIC_KEYS` beside the release key's, so every binary trusts
+the file deleted. Its fingerprint is listed in
+`RELEASE_KEY_FINGERPRINTS` beside the release key's, so every binary trusts
 it already. If the release key leaks or the Mac is lost, the backup signs the
 release that drops the old key and adds a new one
 (`just amux deploy VERSION --key-file PATH`), and installed machines take it
 without anyone reinstalling.
 
-Both public halves are committed in
+Both fingerprints are committed in
 [`build/release.bzl`](../build/release.bzl). The release tool refuses to cut
 or deploy when it lists fewer than two keys, and refuses to sign with a seed
-whose public half it does not list, because the binaries would refuse the
+whose fingerprint it does not list, because the binaries would refuse the
 result.
 
 Rotating the key without the backup means every installed binary stops
 trusting new manifests until it has been replaced by hand with one built
 under the new key: publish the last release under the old key with the new
-public key compiled in, then switch.
+fingerprint compiled in, then switch.
 
 ### Deploying a release
 

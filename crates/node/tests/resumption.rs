@@ -140,7 +140,7 @@ async fn a_host_resumed_with_a_ticket_for_a_key_no_longer_pinned_is_refused_as_r
         .trust_ssh_peer(wire::TrustSshPeerRequest {
             peer: Some(wire::PairingIdentity {
                 host_id: laptop_id.as_bytes().to_vec(),
-                pubkey: vec![7; 32],
+                pubkey: vec![7; 1952],
                 name: "laptop".to_owned(),
                 ..Default::default()
             }),

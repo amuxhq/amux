@@ -13,6 +13,8 @@ load("@toolchains//:nix.bzl", "NixToolchainInfo", "nix_tool")
 # The signing seed lives only in the release Mac's credential store and the
 # backup's offline (docs/RELEASE.md, "The release key").
 RELEASE_KEY_FINGERPRINTS = [
+    "bcd3ae3a452607ebed650bb3b45414bcd443db8bdf1171d18c40641445187ad9",
+    "2d8ac8a7c90fa113db79521362a0248b5dc9ec8057fc4e76bd5897ec04dfbf34",
 ]
 
 def _linux_release_impl(ctx: AnalysisContext) -> list[Provider]:

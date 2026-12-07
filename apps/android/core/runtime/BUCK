@@ -27,7 +27,7 @@ amux_android_library(
 # The Rust bridge for the host JVM the tests run on.
 amux_jni_library(
     name = "host-jni",
-    configuration = "host-phone-dev",
+    configuration = "host-dev",
 )
 
 # Linux `libjnidispatch.so` extracted from JNA's JVM jar (without duplicate

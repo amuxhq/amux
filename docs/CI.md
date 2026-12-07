@@ -198,8 +198,9 @@ one in `node` or `daemon-core`, though the phone embeds both: a change there
 is tested by the Linux gate, the terminal client and testnet, and should a
 behaviour only the phone's suites see break, the phone's job finds it at the
 next change near the phone, and a release finds it first (below). Two things
-keep a skipped job from hiding what only it catches. Every Windows binary is
-built in the landing gate (`just premerge` runs `just check-windows`), since
+keep a skipped job from hiding what only it catches. Every Windows target is
+type-checked in the landing gate (`just premerge` runs `just check-windows-types`,
+while CI's Windows job links them with `just check-windows`), since
 a change that stops Windows compiling is usually ordinary code calling a Unix
 API defined elsewhere, which no file territory can name. And each release
 asks that CI judged the commit it ships: `just ios release` refuses unless
@@ -588,8 +589,8 @@ The checks, by the recipe that runs each alone:
 | `browser audit` | No known vulnerability in the npm packages the browser extension ships, as the npm registry says that day (`//js:audit`) |
 | `shipping-check` | No crate that exists for tests and no test feature is in the graph of the desktop binary, the browser extension or a phone's bridge as they ship; no phone's bridge links a provider, an agent host or the schema generator; and the Android bundle depends on no debug or test-support library ([`build/checks/shipping.py`](../build/checks/shipping.py)) |
 | `parity` | `build/crates.bzl`, where Buck2 reads every crate's version and dependencies, is what the `Cargo.toml` files say, and every Cargo target has a Buck2 target ([`build/checks/parity.py`](../build/checks/parity.py)) |
-| `check-windows` | Every workspace library, binary and test compiles and links for Windows but the terminal client's and the tools built on it alone, whose targets Windows skips, on a Linux worker with the Windows toolchain (`--materializations none`: nothing comes back); skipped, and named, with no Linux worker in reach |
-| `apple-build` | Every Swift module of the iPhone app, the Mac app, their packages and their test bundles compiles, in the configurations CI's Apple jobs build, with nothing linked or run (`--materializations none`: nothing comes back); linking, bundling, assets, strings and Info.plist stay with CI's Apple jobs; on a Mac only, skipped and named elsewhere |
+| `check-windows-types` | Every workspace library, binary and test type-checks (`[check]` rmeta only, no codegen or linking) for Windows — skipping the terminal client and tools built on it alone — on a Linux worker concurrently with `just test`; CI's Windows job runs full linking (`just check-windows`). Skipped, and named, with no Linux worker in reach |
+| `apple-build` | Every Swift module of the iPhone app, the Mac app, their packages and their test bundles compiles, in the configurations CI's Apple jobs build (generating UniFFI Swift bindings once from `macos-testing-dev`), with nothing linked or run (`--materializations none`: nothing comes back); runs right after the main test wave so its flags never stall `just test`; linking, bundling, assets, strings and Info.plist stay with CI's Apple jobs; on a Mac only, skipped and named elsewhere |
 | `ci-jobs-check` | What the Apple apps' build graphs read that no Linux target compiles is inside their territory in [`build/ci-jobs.toml`](../build/ci-jobs.toml) ([Which jobs a change runs](#which-jobs-a-change-runs)); on a Mac only |
 | `test` | Every workspace test, through Buck2: only the tests whose inputs changed since a passing run, in any tree on the machine, run again |
 

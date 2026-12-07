@@ -263,7 +263,10 @@ _JNI_PLATFORMS = {
     "android-arm64-release": "root//build/platforms:android-arm64-shipping-release",
     "android-x86_64-phone-dev": "root//build/platforms:android-x86_64-shipping-phone-dev",
     "android-x86_64-release": "root//build/platforms:android-x86_64-shipping-release",
-    "host-phone-dev": "root//build/platforms:linux-shipping-phone-dev",
+    # Host JVM Robolectric tests reuse the Linux workspace test build
+    # (`linux-testing-dev`, unoptimised) instead of compiling a separate `-O3`
+    # `phone-dev` Rust graph.
+    "host-dev": "root//build/platforms:linux-testing-dev",
 }
 
 def _jni_transition_impl(platform: PlatformInfo, refs: struct, attrs: struct) -> PlatformInfo:
@@ -358,20 +361,32 @@ def _uniffi_kotlin_bindings_impl(ctx: AnalysisContext) -> list[Provider]:
     }
     return [DefaultInfo(default_output = out, sub_targets = sub_targets)]
 
+def _host_dev_transition_impl(platform: PlatformInfo, refs: struct) -> PlatformInfo:
+    _ignore = platform  # buildifier: disable=unused-variable
+    return refs.host[PlatformInfo]
+
+_host_dev_transition = transition(
+    impl = _host_dev_transition_impl,
+    refs = {"host": "root//build/platforms:linux-testing-dev"},
+)
+
 _uniffi_kotlin_bindings = rule(
     impl = _uniffi_kotlin_bindings_impl,
     attrs = {
         "config": attrs.source(),
         "outs": attrs.dict(key = attrs.string(), value = attrs.string()),
         "_bindgen": attrs.exec_dep(providers = [RunInfo], default = "//crates/uniffi-bindgen:uniffi-bindgen"),
-        "_library": attrs.exec_dep(default = "//crates/app-bridge:app-bridge[shared]"),
+        # Reuse `linux-testing-dev` (shared with workspace tests and `host-jni`)
+        # rather than `exec_dep`, which would compile the entire Rust graph a
+        # second time in `exec-linux`. Only the generated `.kt` sources reach
+        # downstream Android targets (build/checks/shipping.py).
+        "_library": attrs.transition_dep(cfg = _host_dev_transition, default = "//crates/app-bridge:app-bridge[shared]"),
     },
 )
 
 def amux_uniffi_kotlin_bindings(name, config, outs, visibility = ["PUBLIC"]):
-    """Generate UniFFI Kotlin bindings from `//crates/app-bridge` on the
-    Linux exec host so neither the bindgen tool nor the host `.so` it
-    inspects enters the shipping Android bundle's target graph."""
+    """Generate UniFFI Kotlin bindings from `//crates/app-bridge` compiled in
+    `linux-testing-dev` (sharing crates with workspace tests and `host-jni`)."""
     _uniffi_kotlin_bindings(
         name = name,
         config = config,

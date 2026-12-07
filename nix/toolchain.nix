@@ -44,15 +44,11 @@ in
   pkgs.nodejs_24
   # The JDK's jarsigner signs the Android bundle for Google Play (`just
   # android release`); Buck2 builds the app with nix/android.nix's own JDK.
-  # cargo-ndk has had no caller since Buck2 builds the JNI bridge; it goes
-  # with the next change to this list, since any change here rekeys every
-  # Linux action.
   pkgs.jdk21
-  pkgs.cargo-ndk
 ]
-# A C compiler for the crates that build C: ring, and SQLite where it is
-# bundled. Linux only. On macOS the iPhone bridge needs Apple's own toolchain
-# from Xcode, and Nix's compiler and SDK variables get in its way.
-++ pkgs.lib.optionals pkgs.stdenv.isLinux [ pkgs.stdenv.cc ]
+# A C compiler and fast linker (`mold`) for Linux builds (ring, bundled SQLite,
+# and Rust dev/test links). On macOS the iPhone bridge needs Apple's own
+# toolchain from Xcode, and Nix's compiler and SDK variables get in its way.
+++ pkgs.lib.optionals pkgs.stdenv.isLinux [ pkgs.stdenv.cc pkgs.mold ]
 # build/tools.json's buck2, reindeer, nativelink and cargo-nextest.
 ++ pkgs.lib.optionals buildTools (builtins.attrValues pinned.tools)

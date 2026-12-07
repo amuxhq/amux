@@ -37,7 +37,11 @@ amux_rust_test(
     deps = DEPS + TEST_DEPS + INTEGRATION_TEST_DEPS,
     features = FEATURES,
     binaries = True,
-    # Four cases at a time everywhere, Windows too, where the default is
-    # two: at two it ran 307 s on Windows, the longest test there by far.
-    timeouts = {"threads": 4},
+    # Sharded across four parallel Buck2 actions (one shared binary) so the
+    # 270+ integration cases finish in ~45 s instead of running as one 160 s tail.
+    shards = 4,
+    timeouts = {"threads": select({
+        "DEFAULT": 4,
+        "prelude//os:windows": 2,
+    })},
 )

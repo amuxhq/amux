@@ -519,11 +519,32 @@ def classify_failures(
     return flaky, confirmed
 
 
+def parse_shard(spec: str) -> tuple[int, int]:
+    """Parse `INDEX/TOTAL` (0-based index, positive total)."""
+    left, sep, right = spec.partition("/")
+    if not sep:
+        raise ValueError(f"invalid --shard {spec!r}; expected INDEX/TOTAL (e.g. 0/4)")
+    index, total = int(left), int(right)
+    if total < 1 or not (0 <= index < total):
+        raise ValueError(f"invalid --shard {spec!r}; expected 0 <= INDEX < TOTAL")
+    return index, total
+
+
+def shard_tests(items: list[tuple[str, bool]], spec: str) -> list[tuple[str, bool]]:
+    """Deterministically partition sorted test cases across `TOTAL` shards."""
+    if not spec:
+        return items
+    index, total = parse_shard(spec)
+    ordered = sorted(items, key=lambda item: item[0])
+    return [item for i, item in enumerate(ordered) if i % total == index]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--threads", type=int, default=4)
     parser.add_argument("--slow", type=float, default=60)
     parser.add_argument("--terminate-after", type=int, default=3)
+    parser.add_argument("--shard", default="")
     parser.add_argument("binary", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     command = args.binary[1:] if args.binary[:1] == ["--"] else args.binary
@@ -541,7 +562,7 @@ def main() -> int:
         if value.startswith("buck-out/"):
             os.environ[key] = os.path.abspath(value)
 
-    selected_tests = tests(binary, filters, ignored_mode=ignored_mode)
+    selected_tests = shard_tests(tests(binary, filters, ignored_mode=ignored_mode), args.shard)
     repeat = int(os.environ.get("AMUX_TEST_REPEAT", "1"))
     failures: list[tuple[str, str, float, bytes, bool]] = []
     ran = 0

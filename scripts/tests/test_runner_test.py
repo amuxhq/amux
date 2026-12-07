@@ -180,6 +180,18 @@ class TestRunnerTest(unittest.TestCase):
         # What os::testing::require_test_runner looks for.
         self.assertEqual(self.run_test("in-the-runner")[0], "pass")
 
+    def test_shard_tests_partitions_deterministically_and_completely(self):
+        items = [(f"mod::t{i:02d}", False) for i in reversed(range(13))]
+        shards = [runner.shard_tests(items, f"{i}/4") for i in range(4)]
+        combined = [item for shard in shards for item in shard]
+        self.assertEqual(sorted(combined), sorted(items))
+        self.assertEqual(len(combined), len(items))
+        self.assertEqual([len(s) for s in shards], [4, 3, 3, 3])
+        self.assertEqual(runner.shard_tests(items, ""), items)
+        for bad in ("4/4", "-1/4", "0/0", "bad"):
+            with self.assertRaises(ValueError):
+                runner.shard_tests(items, bad)
+
     @unittest.skipUnless(WINDOWS, "the job is how Windows contains a test")
     def test_an_orphan_a_test_leaves_dies_when_the_test_ends(self):
         ran = {}

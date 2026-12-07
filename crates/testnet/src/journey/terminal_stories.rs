@@ -114,17 +114,45 @@ fn panic_message(panic: &Box<dyn std::any::Any + Send>) -> String {
         .unwrap_or_default()
 }
 
-/// Every terminal story in the manifest, each in a process of its own under
-/// its own bound, a failure not stopping the rest. One line per story goes
-/// to the screen as it ends and to `target/journeys/summary.txt` in the
-/// manifest's order, each story's whole output to
-/// `target/journeys/<story>.log`.
+fn parse_shard(spec: &str) -> Result<(usize, usize), String> {
+    let (left, right) = spec
+        .split_once('/')
+        .ok_or_else(|| format!("invalid --shard {spec:?}; expected INDEX/TOTAL (e.g. 0/4)"))?;
+    let index: usize = left
+        .parse()
+        .map_err(|_| format!("invalid --shard {spec:?}; expected INDEX/TOTAL"))?;
+    let total: usize = right
+        .parse()
+        .map_err(|_| format!("invalid --shard {spec:?}; expected INDEX/TOTAL"))?;
+    if total == 0 || index >= total {
+        return Err(format!(
+            "invalid --shard {spec:?}; expected 0 <= INDEX < TOTAL"
+        ));
+    }
+    Ok((index, total))
+}
+
+/// Every terminal story in the manifest (or one deterministic shard when
+/// `--shard INDEX/TOTAL` is given), each in a process of its own under its own
+/// bound, a failure not stopping the rest. One line per story goes to the
+/// screen as it ends and to `target/journeys/summary.txt` (or
+/// `summary-<index>.txt` for a shard) in the manifest's order, each story's
+/// whole output to `target/journeys/<story>.log`.
 ///
-/// Half as many stories run at once as the machine has cores: a story is a
-/// net of daemons, agents and a terminal, and mostly waits on them.
-pub(crate) fn run_all() -> ExitCode {
+/// Half as many stories run at once as the machine has cores (capped at 2 per
+/// shard so four concurrent shards saturate the 8 fixed scratch slots without
+/// oversubscribing a worker): a story is a net of daemons, agents and a
+/// terminal, and mostly waits on them.
+pub(crate) fn run_all(shard: Option<&str>) -> ExitCode {
+    let parsed_shard = match shard.map(parse_shard).transpose() {
+        Ok(value) => value,
+        Err(error) => {
+            eprintln!("{error}");
+            return ExitCode::from(2);
+        }
+    };
     let include_quarantined = super::run_quarantined();
-    let names: Vec<String> = match super::manifest() {
+    let all_names: Vec<String> = match super::manifest() {
         Ok(stories) => stories
             .into_iter()
             .filter(|story| story.clients.iter().any(|client| client == "terminal"))
@@ -142,15 +170,31 @@ pub(crate) fn run_all() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    let names: Vec<String> = match parsed_shard {
+        Some((index, total)) => all_names
+            .into_iter()
+            .enumerate()
+            .filter_map(|(i, name)| (i % total == index).then_some(name))
+            .collect(),
+        None => all_names,
+    };
     let output = root().join("target/journeys");
     if let Err(error) = std::fs::create_dir_all(&output) {
         eprintln!("{}: {error}", output.display());
         return ExitCode::FAILURE;
     }
-    let summary = output.join("summary.txt");
+    let summary = match parsed_shard {
+        Some((index, _)) => output.join(format!("summary-{index}.txt")),
+        None => output.join("summary.txt"),
+    };
+    let max_slots = if parsed_shard.is_some() {
+        2
+    } else {
+        super::terminal::SLOTS
+    };
     let at_once = std::thread::available_parallelism()
         .map_or(1, |cores| cores.get() / 2)
-        .clamp(1, super::terminal::SLOTS);
+        .clamp(1, max_slots);
     let next = AtomicUsize::new(0);
     let ended: Mutex<Vec<Option<(bool, String)>>> = Mutex::new(vec![None; names.len()]);
     let written = |ended: &[Option<(bool, String)>]| {

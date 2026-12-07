@@ -238,6 +238,7 @@ def _test_impl(ctx: AnalysisContext) -> list[Provider]:
         str(ctx.attrs.slow),
         "--terminate-after",
         str(ctx.attrs.terminate_after),
+        ["--shard", ctx.attrs.shard] if ctx.attrs.shard else [],
         "--",
         ctx.attrs.binary[RunInfo],
         ctx.attrs.filters,
@@ -279,6 +280,8 @@ _amux_test = rule(
         "env": attrs.dict(key = attrs.string(), value = attrs.arg(), sorted = False, default = {}),
         # The test runner's name filters: only the tests they select run.
         "filters": attrs.list(attrs.string(), default = []),
+        # Optional `INDEX/TOTAL` shard specification for build/test-runner.py.
+        "shard": attrs.string(default = ""),
         "harness": attrs.bool(default = True),
         "labels": attrs.list(attrs.string(), default = []),
         # .config/nextest.toml's bounds: slow after a minute, ended at three.
@@ -311,13 +314,17 @@ _amux_test = rule(
     } | re_test_common.test_args(),
 )
 
-def _test(name, env, run_env, labels, timeouts, whole_worker = False, harness = True, linux_only = False, runs = {}, target_compatible_with = [], **binary):
+def _test(name, env, run_env, labels, timeouts, whole_worker = False, harness = True, linux_only = False, runs = {}, shards = 1, target_compatible_with = [], **binary):
     """A test binary `name` built from `binary` (rust_binary's attributes),
     run by the test runner with `run_env` and the compile-time `env`, as
     the prelude's rust_test runs with both. Each of `runs` is another test
     target running the same binary: its name to a dict of the `env` it adds
-    and the `filters` that select its tests. `target_compatible_with` says
-    which platforms build it at all."""
+    and the `filters` that select its tests. When `shards > 1`, `name-0` ..
+    `name-(shards-1)` split the test cases across parallel Buck2 actions
+    sharing the same binary, and `name` itself carries the `unsharded` label
+    so wildcard test runs execute the shards while `buck2 run` and explicit
+    target invocations still run the whole binary. `target_compatible_with`
+    says which platforms build it at all."""
     rustc_flags = (["--test"] if harness else []) + binary.pop("rustc_flags", [])
     platform = host_platform(purpose = "testing")
     compatible = target_compatible_with
@@ -341,12 +348,26 @@ def _test(name, env, run_env, labels, timeouts, whole_worker = False, harness = 
         binary = ":" + name + "-binary",
         env = env | run_env,
         harness = harness,
-        labels = labels,
+        labels = labels + (["unsharded"] if shards > 1 else []),
         remote_execution = "whole-worker" if whole_worker else None,
         default_target_platform = platform,
         target_compatible_with = compatible,
         **timeouts
     )
+    if shards > 1:
+        for i in range(shards):
+            _amux_test(
+                name = "{}-{}".format(name, i),
+                binary = ":" + name + "-binary",
+                env = env | run_env,
+                shard = "{}/{}".format(i, shards),
+                harness = harness,
+                labels = labels,
+                remote_execution = "whole-worker" if whole_worker else None,
+                default_target_platform = platform,
+                target_compatible_with = compatible,
+                **timeouts
+            )
     for run, how in runs.items():
         _amux_test(
             name = run,
@@ -572,6 +593,7 @@ def amux_rust_test(
         harness = True,
         linux_only = False,
         runs = {},
+        shards = 1,
         **kwargs):
     """One integration-test binary: Cargo's `[[test]] name = ...`, which
     `autotests = false` crates keep to one per crate, built from
@@ -605,6 +627,7 @@ def amux_rust_test(
         whole_worker = whole_worker,
         linux_only = linux_only,
         runs = runs,
+        shards = shards,
         crate = name.replace("-", "_"),
         crate_root = package + "/" + (crate_root or "tests/{}.rs".format(name)),
         srcs_filegroup = _tree(name + ".test", srcs if srcs != None else native.glob(["tests/**"]), include),

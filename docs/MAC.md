@@ -564,7 +564,7 @@ the test key and serves a feed on loopback.
 
 ```sh
 just mac release 0.0.2 --rehearse   # build and sign both artifacts; write, tag and upload nothing
-just mac release 0.0.2              # the same, then commit, tag mac-v0.0.2, push, GitHub Release
+just mac release 0.0.2              # the same, then commit, tag mac-v0.0.2, push both (the commit to main), GitHub Release
 just mac deploy 0.0.2               # sign the stable Mac feed and publish it, with Amux.dmg
 just mac deploy 0.0.2 --channel preview
 ```

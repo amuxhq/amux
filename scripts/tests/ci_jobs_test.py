@@ -314,6 +314,11 @@ class TheRealTableTest(unittest.TestCase):
         decided = ci_jobs.decide(self.table, ["crates/node/src/agents.rs"], Fake(head={"crates/node/src/agents.rs": "fn f() {}"}))
         self.assertEqual({j for j, (r, _) in decided.items() if r}, set())
 
+    def test_cutting_one_apple_app_leaves_the_others_release_covered(self):
+        # Both apps' version numbers are in one file their recipes write.
+        decided = ci_jobs.decide(self.table, ["apps/apple/version.bzl"], Fake())
+        self.assertEqual({j for j, (r, _) in decided.items() if r}, set())
+
     def test_mobile_code_android_also_compiles_does_not_run_the_phone(self):
         mobile = '#[cfg(any(target_os = "ios", target_os = "android"))]'
         decided = ci_jobs.decide(self.table, ["crates/node/src/awake.rs"], Fake(head={"crates/node/src/awake.rs": mobile}))

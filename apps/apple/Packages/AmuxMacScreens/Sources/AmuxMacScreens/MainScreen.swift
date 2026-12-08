@@ -250,6 +250,7 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
                 actions.search("")
             }
         }
+        .environment(\.browsingList, place.browsing)
         .animation(.snappy(duration: 0.2), value: place.sidebar)
         .animation(.snappy(duration: 0.2), value: place.changes)
         .alert("Rename agent", isPresented: isRenaming, presenting: renaming) { row in

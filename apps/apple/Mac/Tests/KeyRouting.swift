@@ -52,6 +52,31 @@ final class KeyRouting: XCTestCase {
         send(stage.window, Self.down)
         spin(0.4)
         XCTAssertEqual(window.place.agent, Self.key(3))
+        stage.window.makeFirstResponder(nil)
+        spin()
+        XCTAssertFalse(window.place.browsing, "the keys gone from the list, the next chat's composer takes them")
+    }
+
+    /// Escape gives the list the keys with no agent open: its first arrow
+    /// starts the browsing and opens a chat at once.
+    func testTheFirstArrowAfterLeavingTheSearchKeepsTheKeysInTheList() {
+        let window = Holder()
+        let fleet = FleetContent(sections: [Self.section([Self.row(1, .idle), Self.row(2, .idle)])])
+        let stage = staged(
+            Browsing(holder: window, content: MainContent(profiles: [], fleet: fleet)), size: CGSize(width: 900, height: 600))
+        defer { close(stage) }
+        spin()
+        window.place.find()
+        spin(0.4)
+        send(stage.window, Self.escape)
+        spin(0.4)
+        send(stage.window, Self.down)
+        spin(0.4)
+        XCTAssertEqual(window.place.agent, Self.key(1))
+        XCTAssertFalse(stage.window.firstResponder is NSText, "the composer it opened left the keys alone")
+        send(stage.window, Self.down)
+        spin(0.4)
+        XCTAssertEqual(window.place.agent, Self.key(2))
     }
 
     /// The settled agents' way back is Escape in the list, and only there.
@@ -225,6 +250,7 @@ final class KeyRouting: XCTestCase {
                         .padding()
                 }
             }
+            .environment(\.browsingList, holder.place.browsing)
         }
     }
 

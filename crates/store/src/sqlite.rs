@@ -2048,8 +2048,12 @@ fn absorb(rows: &Rows<'_>, agent: &AgentKey, what: Absorb) -> Result<Absorbed, S
             } else {
                 // The tail replaces what the copy heard of a turn still
                 // running: below the tail it may have changed since, and a
-                // turn that ends after must not count it as final.
+                // turn that ends after must not count it as final. Its
+                // record goes with its items: the tail says again the one
+                // turn that runs now, and a record of another, left with
+                // no end and no items, is one no sweep would ever remove.
                 rows.remove_unfinished_items(agent)?;
+                rows.remove_unfinished_turns(agent)?;
             }
             let oldest = tail
                 .iter()

@@ -789,7 +789,8 @@ its items is whole. A turn's entry carries only the items it draws, so a turn
 the copy did not hear end, in a catch-up, a tail or a page, keeps
 those alone: any other item of it the copy heard while it ran may have changed
 since. A Reset under the same generation drops what the copy heard of turns
-still running, for the same reason. A fetch of a turn's items is kept only
+still running, their records with their items, for the same reason: its tail
+says again the one turn that runs now. A fetch of a turn's items is kept only
 when the copy held the turn finished as it asked: it then brings them in
 their final state, and makes the turn whole once every one is held. One
 asked for while the turn ran is answered to its reader and not kept, since

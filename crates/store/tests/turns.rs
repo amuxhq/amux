@@ -689,6 +689,55 @@ fn a_copy_that_joined_mid_turn_holds_it_as_outline() {
     assert_eq!(copy.cursor(&agent).unwrap(), newest(&origin));
 }
 
+/// A copy away while the turn it followed ended and another began is told
+/// only of the new one. The old turn's record would otherwise stay for
+/// good: it has no end to say it is finished, and no last item to say it
+/// lies below the block.
+#[test]
+fn a_tail_that_replaces_what_a_copy_holds_takes_the_record_of_a_turn_it_left_running() {
+    let mut origin = fresh();
+    let dir = tempfile::tempdir().unwrap();
+    let mut copy = copy(&dir);
+    let agent = origin.agent.clone();
+    let joined = |tail, turns| Absorb::Reset {
+        tail,
+        turns,
+        snapshot: wire::Snapshot::default(),
+        generation: 1,
+    };
+    copy.absorb(&agent, joined(Vec::new(), Vec::new())).unwrap();
+    let records = origin
+        .commit(vec![Step {
+            items: vec![item("p1", 1, 1), item("w1", 1, 2)],
+            turns: vec![opened(1, 1)],
+            ..Default::default()
+        }])
+        .records;
+    copy.absorb(&agent, live(records)).unwrap();
+    assert!(copy.turn(&agent, 1).unwrap().is_some());
+
+    // Away: the first turn ends and the second begins.
+    origin.commit(vec![Step {
+        items: vec![item("a1", 1, 3)],
+        turns: vec![ended(1, 1, 3, &["p1"], &["a1"])],
+        ..Default::default()
+    }]);
+    origin.commit(vec![Step {
+        items: vec![item("p2", 2, 4)],
+        turns: vec![opened(2, 4)],
+        ..Default::default()
+    }]);
+    let running = store::TurnEntry {
+        turn: origin.turn(2),
+        shown: Vec::new(),
+    };
+    copy.absorb(&agent, joined(vec![origin.item("p2")], vec![running]))
+        .unwrap();
+    assert_eq!(copy.turn(&agent, 1).unwrap(), None);
+    assert_eq!(copy.turn(&agent, 2).unwrap(), Some(origin.turn(2)));
+    assert_eq!(copy.get(&agent, "w1").unwrap(), None);
+}
+
 #[test]
 fn a_copy_forgets_its_turns_when_the_origin_numbers_afresh() {
     let mut origin = fresh();

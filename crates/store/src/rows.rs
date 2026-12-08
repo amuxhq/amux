@@ -1863,6 +1863,17 @@ impl Rows<'_> {
         Ok(())
     }
 
+    /// Removes the records of the turns that have not ended.
+    pub(crate) fn remove_unfinished_turns(&self, agent: &AgentKey) -> Result<(), StoreError> {
+        self.conn
+            .prepare_cached(
+                "DELETE FROM turns WHERE origin_host = ?1 AND agent_id = ?2 \
+                 AND ended_at_ms IS NULL",
+            )?
+            .execute(params![agent.host, agent.agent])?;
+        Ok(())
+    }
+
     pub(crate) fn remove_items_below(
         &self,
         agent: &AgentKey,

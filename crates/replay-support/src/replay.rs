@@ -484,6 +484,7 @@ pub(crate) fn message_kind(msg: &Msg) -> String {
         Msg::TurnAsked { turn, .. } => format!("Turn {turn}'s items asked for"),
         Msg::TurnUnread { turn, why, .. } => format!("Turn {turn} unread: {why:?}"),
         Msg::TurnClosed { turn } => format!("Turn {turn} closed"),
+        Msg::Left => "Left".to_owned(),
         Msg::Connection(connection) => format!("Connection {connection:?}"),
         Msg::Send(_) => "Send".to_owned(),
         Msg::Sent(..) => "Sent".to_owned(),

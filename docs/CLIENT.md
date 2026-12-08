@@ -673,7 +673,8 @@ row's second line, and a chat on the agent reads the same one, so one agent neve
 
 - **Off screen** a session holds `HELD_ENTRIES` (8) outline entries while its reader follows, enough for what the
   agent last said or the step it is running, and gathers no changes for a list. Opening a chat widens it and pages
-  older entries in from the local runtime; closing the chat narrows it again.
+  older entries in from the local runtime; closing the chat narrows it again and lets go of the work read for the
+  turns its reader opened (`Msg::Left`): which turns were open was the chat's to know, so that work is held for no one.
 - **An exited agent has no session** until a chat opens it, and loses it when that chat closes. An agent that
   exits while no chat shows it loses its session at once; one going live again gets a new one.
 - **Home is woken by what changes its line.** A session's rows streaming in redraw its chat, and wake home only

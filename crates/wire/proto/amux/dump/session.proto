@@ -179,6 +179,7 @@ message ClientSessionMsg {
     // The reader closed the turn with this id.
     uint64 turn_closed = 17;
     ClientTurnAsked turn_asked = 18;
+    ClientLeft left = 19;
   }
 }
 
@@ -211,6 +212,9 @@ message ClientTurnUnread {
 }
 
 message ClientReloading {}
+
+// The last reader left the chat.
+message ClientLeft {}
 
 // What became of a send.
 message ClientSent {

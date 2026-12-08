@@ -184,6 +184,7 @@ impl Msg {
                 why: unread(Some(*why)) as i32,
             }),
             Msg::TurnClosed { turn } => Of::TurnClosed(*turn),
+            Msg::Left => Of::Left(wire::dump::ClientLeft {}),
             Msg::Connection(state) => Of::Connection(connection(*state) as i32),
             Msg::Send(input) => Of::Send(input.clone()),
             Msg::Sent(id, outcome) => Of::Sent(ClientSent {
@@ -239,6 +240,7 @@ impl Msg {
                 why: from_unread(held.why()).ok_or("an unread turn with no reason")?,
             },
             Of::TurnClosed(turn) => Msg::TurnClosed { turn },
+            Of::Left(_) => Msg::Left,
             Of::Connection(state) => Msg::Connection(from_connection(state)),
             Of::Send(input) => Msg::Send(input),
             Of::Sent(sent) => Msg::Sent(

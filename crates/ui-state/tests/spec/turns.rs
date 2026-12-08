@@ -210,6 +210,42 @@ fn opening_a_turn_fills_it_page_by_page() {
     }
 }
 
+/// Which turns are open is the reader's to know, and a reader who leaves
+/// the chat takes that with them: the work read for the turns they opened
+/// is held for no one, so it goes, each turn back to what it draws folded.
+#[test]
+fn leaving_the_chat_lets_go_of_the_work_its_reader_opened() {
+    for kind in KINDS {
+        let mut state = opened(kind, CAP);
+        let before = held_keys(&state);
+        apply_turn_items(
+            &mut state,
+            1,
+            vec![
+                of_turn(prompt(kind, 1, 1, "first", b"p1"), 1),
+                of_turn(read(kind, 2, 1), 1),
+                of_turn(text(kind, 3, 1, "first answer"), 1),
+                of_turn(read(kind, 4, 1), 1),
+            ],
+            true,
+        );
+        assert_eq!(state.transcript().work(1), Some(Work::Whole));
+        // Closed with the reader still there, it keeps its work: opening
+        // it again is instant.
+        apply_block(&mut state, Msg::TurnClosed { turn: 1 });
+        assert_eq!(state.transcript().work(1), Some(Work::Whole));
+
+        let outcome = apply_block(&mut state, Msg::Left);
+        assert!(outcome.turns.contains(&1), "{:?}", outcome.turns);
+        assert_eq!(held_keys(&state), before);
+        assert_ne!(state.transcript().work(1), Some(Work::Whole));
+        assert_eq!(outline(&state), ["turn 1", "turn 2", "running 3"]);
+        // A chat nobody opened anything in loses nothing.
+        apply_block(&mut state, Msg::Left);
+        assert_eq!(held_keys(&state), before);
+    }
+}
+
 #[test]
 fn a_page_older_extends_the_outline_at_its_low_edge() {
     for kind in KINDS {

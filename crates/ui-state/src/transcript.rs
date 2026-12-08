@@ -798,10 +798,15 @@ impl Transcript {
             self.remove(order, changed);
         }
         // The window's oldest run may read open below now, or no longer.
-        if let Some(run) = self.runs.first(self)
-            && first_before.as_ref() != Some(&run)
-        {
-            self.runs.members(&run, self, changed);
+        // The same run is the one ending at the same step; any other was
+        // not the oldest before, and only the oldest reads open below.
+        if let Some(run) = self.runs.first(self) {
+            let was_open = first_before
+                .filter(|before| before.newest == run.newest)
+                .is_some_and(|before| before.open_below);
+            if run.open_below != was_open {
+                self.runs.members(&run, self, changed);
+            }
         }
     }
 
@@ -888,6 +893,26 @@ impl Transcript {
         // or a page's byte budget kept fewer), there is nothing to let go.
         self.let_go_running_work(usize::MAX, wire::RUNNING_TURN_TAIL as usize, changed);
         changed.turn(id);
+    }
+
+    /// Nobody reads the chat any more: every turn is closed, and a
+    /// finished turn's work goes too, back to what it draws folded. While a
+    /// reader is there a closed finished turn keeps its work, so opening it
+    /// again is instant; with nobody there it is held for no one.
+    pub(crate) fn close_all(&mut self, changed: &mut Changed) {
+        let ids: Vec<u64> = self.turns.keys().copied().collect();
+        for id in ids {
+            self.close(id, changed);
+            let turn = &self.turns[&id];
+            if !turn.finished() {
+                continue;
+            }
+            let shown: Vec<Key> = turn.shown().cloned().collect();
+            let shown: Vec<&Key> = shown.iter().collect();
+            if self.holds_work_below(id, u64::MAX, &shown) {
+                self.forget_work(id, &shown, changed);
+            }
+        }
     }
 
     /// Why the turn's work could not be read, or None: the reader closed

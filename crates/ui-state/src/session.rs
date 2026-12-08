@@ -59,6 +59,11 @@ pub enum Msg {
     TurnClosed {
         turn: u64,
     },
+    /// The last reader left the chat. Which turns were open was theirs to
+    /// know, so no turn is open to anyone now: the work read into the
+    /// window for them goes, each turn keeping what it draws folded and
+    /// the running turn its newest items, as a chat opens.
+    Left,
     Connection(Connection),
     /// This client is sending an input: the optimistic row exists from now.
     Send(Input),
@@ -809,6 +814,7 @@ impl SessionState {
                 }
             }
             Msg::TurnClosed { turn } => self.transcript.close(turn, &mut changed),
+            Msg::Left => self.transcript.close_all(&mut changed),
             Msg::Connection(connection) => {
                 self.connection = connection;
                 if connection == Connection::Reconnecting {

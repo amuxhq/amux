@@ -177,8 +177,6 @@ item tool:call_64f46e970aa649089b069a36 tool open at=11169 text="" EXECUTE RUNNI
 item tool:call_64f46e970aa649089b069a36 tool final at=11169 text="(no output)" EXECUTE SUCCEEDED "./amux-acp-allow-always.sh amux-acp-allow-always.txt" at=<MACHINE_PATH> exit=0 command="./amux-acp-allow-always.sh amux-acp-allow-always.txt" input="{\"command\":\"./amux-acp-allow-always.sh amux-acp-allow-always.txt\",\"cwd\":\"<MACHIN…" turn=2
 ## 131 recorded 130: fact Rpc method=session/update
 item message:5 message open at=12468 text="done" turn=2
-## 133 recorded 132: fact Rpc method=session/update
-snapshot WORKING queue=[] working_on=- at=12503 conversation=ses_e05978b1cffefWPIhKFo1pmg03 model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=13569/200000 plan=?
 ## 135 recorded 134: fact Rpc "{\"id\":\"amux-prompt-70312d35\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{},\…
 item message:5 message final at=12468 text="done" turn=2
 snapshot IDLE queue=[] working_on=- at=12504 conversation=ses_e05978b1cffefWPIhKFo1pmg03 model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=13569/200000 plan=?

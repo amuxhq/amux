@@ -108,8 +108,6 @@ agent sub-9d12cfeb turn 1 ended completed at=1794787504751 started=1794787496223
 agent sub-9d12cfeb end FINISHED
 ## 187 recorded 186: fact Stream type=user uuid=b6a6eacd-66fc-4efd-95ce-f6a2d16fbd9c
 item toolu_01X8WTkZ9fKYbN6Ltm9mtS2s tool final at=1794787495796 text="" Agent TOOL_STATE_SUCCEEDED opens=sub-9d12cfeb ended=1794787504752 input=subagent:"Run sleep then echo BLUE" out="The command printed `BLUE`." turn=1
-## 191 recorded 190: fact Stream type=stream_event uuid=2a635281-6fb1-4d77-bcbd-ab036caa6406
-snapshot WORKING queue=[] working_on=- at=1794787505995 conversation=78a136bc-7130-4e82-a3d7-5b5baf68c8b1 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=22162/? tasks=? active=[] usage=ok 7d:17%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 192 recorded 191: fact Stream type=stream_event uuid=521c2d17-88fe-4bf4-b999-e947a6b87acc
 item msg_011Ch5dUrhz4Z49tuK3yNtZk:0 message open at=1794787505995 text="" turn=1
 ## 193 recorded 192: fact Stream type=stream_event uuid=24b0e097-53bf-456d-8966-0af837b9f5bf

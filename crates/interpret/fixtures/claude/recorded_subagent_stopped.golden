@@ -40,8 +40,6 @@ agent sub-8486cc2a turn 1 open at=1794788065550 opened_by=[prompt:toolu_01G62xuD
 item toolu_01G62xuDxvuo9LRNu7oF319q tool final at=1794788064965 text="" Agent TOOL_STATE_SUCCEEDED background opens=sub-8486cc2a ended=1794788065555 input=subagent:"Run foreground sleep command" turn=1
 ## 60 recorded 59: fact Stream type=rate_limit_event uuid=1e9dcd4b-169d-44c9-b742-e7bf33d0d2d0
 snapshot WORKING queue=[] working_on=- at=1794788065557 conversation=fdf952c5-ce3a-4d43-9109-e8926838215c model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=20681/? tasks=? active=[] usage=ok 7d:17%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
-## 64 recorded 63: fact Stream type=stream_event uuid=3098eaac-c2d8-4c74-b17f-4fadc873754a
-snapshot WORKING queue=[] working_on=- at=1794788066976 conversation=fdf952c5-ce3a-4d43-9109-e8926838215c model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=21290/? tasks=? active=[] usage=ok 7d:17%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 65 recorded 64: fact Stream type=stream_event uuid=d24ffeef-6ee7-4c3a-b842-c0b1323ba851
 item msg_011Ch5eCGJSzQe9fmvHewMja:0 message open at=1794788066976 text="" turn=1
 ## 67 recorded 66: fact Stream type=stream_event uuid=989a1d04-5d0f-45da-9350-44c685c1118a
@@ -81,8 +79,6 @@ agent sub-8486cc2a item toolu_01Rio1BxEfGRqAHc3nk7TrWC tool final at=17947880673
 agent sub-8486cc2a snapshot WORKING queue=[] working_on=- at=1794788070422 conversation=? model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=? tasks=? active=[] usage=? servers=[]
 agent sub-8486cc2a turn 1 ended stopped at=1794788070422 started=1794788065550 opened_by=[prompt:toolu_01G62xuDxvuo9LRNu7oF319q] steers=[] answer=[]
 agent sub-8486cc2a end STOPPED
-## 113 recorded 112: fact Stream type=stream_event uuid=bd5a9bba-6db1-4d73-a1ef-7b1d8ee2f93a
-snapshot WORKING queue=[] working_on=- at=1794788071751 conversation=fdf952c5-ce3a-4d43-9109-e8926838215c model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=21792/1000000 tasks=? active=[] usage=ok 7d:17%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 114 recorded 113: fact Stream type=stream_event uuid=f570f18d-e5b0-494e-a7d4-79457f38b4d8
 item msg_011Ch5eCcvRgsFg27KBbckhR:0 thinking open at=1794788071751 text="" turn=2
 ## 117 recorded 116: fact Stream type=stream_event uuid=37c494bc-7a6c-4fe0-8787-6f1f27e99f8d

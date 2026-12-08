@@ -40,8 +40,6 @@ snapshot WORKING queue=[] working_on=- at=1256 conversation=76093fea-1d2c-4773-9
 snapshot WORKING queue=[] working_on=- at=1256 conversation=76093fea-1d2c-4773-99cc-be04c1b92a15 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=0/1048576 plan=?
 ## 25 recorded 24: fact Rpc method=session/update
 item message:1 message open at=3350 text="pong" turn=1
-## 27 recorded 26: fact Rpc method=session/update
-snapshot WORKING queue=[] working_on=- at=3370 conversation=76093fea-1d2c-4773-99cc-be04c1b92a15 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=8934/1048576 plan=?
 ## 29 recorded 28: fact Rpc "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"result\":{\"stopReason\"…
 item message:1 message final at=3350 text="pong" turn=1
 snapshot said "pong"

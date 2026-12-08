@@ -88,8 +88,6 @@ agent sub-61910d8a turn 1 ended completed at=1794787561046 started=1794787550771
 agent sub-61910d8a end FINISHED
 ## 197 recorded 196: fact Stream type=user uuid=b9bc0ba5-b006-4b9b-b63a-fe8d3e117f71
 item toolu_01HduYPqwHzevgFBrqoruVQE tool final at=1794787549570 text="" Agent TOOL_STATE_SUCCEEDED opens=sub-61910d8a ended=1794787561059 input=subagent:"Run ls and nested read of b.txt" out="**1. `ls` output (step 1):**\n```\nb.txt\n```\n\n**2. Nested suba…" turn=1
-## 201 recorded 200: fact Stream type=stream_event uuid=b8d1a850-8e8b-4946-ac05-02ed3476cfa5
-snapshot WORKING queue=[] working_on=- at=1794787562373 conversation=edabaab2-c97c-4908-8146-59b495c8500d model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=21580/? tasks=? active=[] usage=ok 7d:17%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 202 recorded 201: fact Stream type=stream_event uuid=0367bea3-54ce-47d8-bc72-7e39cd042034
 item msg_011Ch5dZ1erxb2W6iyCntXum:0 message open at=1794787562373 text="" turn=1
 ## 203 recorded 202: fact Stream type=stream_event uuid=43db4d91-da6e-45bb-99a4-61c5c87800da

@@ -555,7 +555,11 @@ agent runs with, by its catalogue's values. `conversation` is the provider's
 own id for the conversation (Claude's session, Codex's thread, an ACP
 agent's session), absent until the provider names it: a fork copies it and
 a later process reopens it. `jobs` lists what the provider runs in the
-background, which a stop would cut. `capabilities` says what this agent can
+background, which a stop would cut. `context` is exact whenever the agent is
+not working. While it works the meter moves with nearly every reply, so it
+is as of the newest snapshot something else called for, and is written for
+itself only once it has moved five hundredths of the window (ten thousand
+tokens where the provider gives no window). `capabilities` says what this agent can
 do (see [capabilities](#capabilities)).
 
 ### Capabilities

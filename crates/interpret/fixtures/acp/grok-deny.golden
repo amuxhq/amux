@@ -42,7 +42,6 @@ snapshot WORKING queue=[] working_on=- at=522 conversation=01a1fa68-e4c4-7f40-b2
 snapshot WORKING queue=[] working_on=- at=878 conversation=01a1fa68-e4c4-7f40-b2e5-5520add38215 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1325/256000 plan=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 89 recorded 88: fact Rpc method=session/update
 item message:1 message open at=2693 text="I'll" turn=1
-snapshot WORKING queue=[] working_on=- at=2693 conversation=01a1fa68-e4c4-7f40-b2e5-5520add38215 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1467/256000 plan=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 91 recorded 90: fact Rpc method=session/update
 append message:1 " run"
 ## 92 recorded 91: fact Rpc method=session/update
@@ -76,9 +75,6 @@ item tool:call-70022a60-a14f-4329-aed5-98f4c3d35a12-0 tool open at=2725 text="" 
 item tool:call-70022a60-a14f-4329-aed5-98f4c3d35a12-0 tool final at=2725 text="" EXECUTE SUCCEEDED "Execute `./amux-make-file.sh amux-shell-denied.txt`" exit=0 command="./amux-make-file.sh amux-shell-denied.txt" input="{\"command\":\"./amux-make-file.sh amux-shell-denied.txt\",\"description\":\"Run amux-m…" turn=1
 ## 121 recorded 120: fact Rpc method=session/update
 item message:2 message open at=9883 text="done" turn=1
-snapshot WORKING queue=[] working_on=- at=9883 conversation=01a1fa68-e4c4-7f40-b2e5-5520add38215 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=21136/256000 plan=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
-## 123 recorded 122: fact Rpc method=session/update
-snapshot WORKING queue=[] working_on=- at=9906 conversation=01a1fa68-e4c4-7f40-b2e5-5520add38215 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=21176/256000 plan=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 134 recorded 133: fact Rpc "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{\"c…
 item message:2 message final at=9883 text="done" turn=1
 snapshot said "done"

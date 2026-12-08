@@ -38,8 +38,6 @@ item toolu_01769GXLhBn1Z2xSkGxo4MUg tool final at=1793423354193 text="" Read TOO
 snapshot WORKING queue=[] working_on=- at=1793423354215 conversation=9883de37-17b7-4175-80dd-43d83b8e021d model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20379/? tasks=? active=[] usage=ok 5h:18%(ok) 7d:1%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 47 recorded 46: fact Stream type=user uuid=ee9d9a92-955b-47df-872b-83f7d0c981a0
 item toolu_01769GXLhBn1Z2xSkGxo4MUg tool final at=1793423354193 text="" Read TOOL_STATE_SUCCEEDED read ended=1793423354220 input="{\"file_path\":\"<MACHINE_PATH>\"}" turn=1
-## 51 recorded 50: fact Stream type=stream_event uuid=e08d84af-0be0-44cd-a5e0-53ee984b1640
-snapshot WORKING queue=[] working_on=- at=1793423354852 conversation=9883de37-17b7-4175-80dd-43d83b8e021d model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20617/? tasks=? active=[] usage=ok 5h:18%(ok) 7d:1%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 52 recorded 51: fact Stream type=stream_event uuid=72b76153-7915-4137-9f78-f57d995cc4d1
 item msg_011CgZjjPi27jp1BPSTybCcZ:0 thinking open at=1793423354852 text="" turn=1
 ## 55 recorded 54: fact Stream type=stream_event uuid=82947233-235e-46c5-b57e-1feb49dee9e8

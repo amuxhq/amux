@@ -61,8 +61,6 @@ effect write "{\"id\":\"amux-2\",\"method\":\"turn/interrupt\",\"params\":{\"thr
 effect reply 0x9ae0ce9f0ea64a848b7de25b4826ae48 queued
 item ask:1 ask final at=1793447694559 text="" question×1 ASK_OUTCOME_REPLIED answered 0 of 1 [(skipped)] reply="Never mind the shape. Reply with the single word done and nothing else." turn=1
 snapshot WORKING queue=[0x9ae0ce9f0ea64a848b7de25b4826ae48] working_on=- at=1793447694598 conversation=01a191cf-f510-7fc1-b4ee-bd325a352f39 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=17053/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
-## 52 recorded 51: fact Rpc method=thread/tokenUsage/updated
-snapshot WORKING queue=[0x9ae0ce9f0ea64a848b7de25b4826ae48] working_on=- at=1793447694602 conversation=01a191cf-f510-7fc1-b4ee-bd325a352f39 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=17135/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 ## 57 recorded 56: fact Rpc method=turn/completed
 effect write "{\"id\":\"amux-3\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"9ae0ce9f0ea64a848b7de25b4826ae48\",\"input\":[{\"text\":\"Never mind the shape. Reply with the single word done and nothing else.\",\"text_elements\":[],\"type\":\"text\"}],\"threadId\":\"01a191cf-f510-7fc1-b4ee-bd325a352f39\"}}"
 item prompt:9ae0ce9f0ea64a848b7de25b4826ae48 prompt final input=0x9ae0ce9f0ea64a848b7de25b4826ae48 at=1793447694606 text="Never mind the shape. Reply with the single word done and nothing else." turn=2
@@ -76,8 +74,6 @@ item msg_0f54218eddf6a768016ae5d7108c108191a39d499a786fe094 message open at=1793
 append msg_0f54218eddf6a768016ae5d7108c108191a39d499a786fe094 "done"
 ## 73 recorded 72: fact Rpc method=item/completed
 item msg_0f54218eddf6a768016ae5d7108c108191a39d499a786fe094 message final at=1793447697120 text="done" turn=2
-## 75 recorded 74: fact Rpc method=thread/tokenUsage/updated
-snapshot WORKING queue=[] working_on=- at=1793447697238 conversation=01a191cf-f510-7fc1-b4ee-bd325a352f39 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=19410/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 ## 79 recorded 78: fact Rpc method=turn/completed
 snapshot said "done"
 snapshot IDLE queue=[] working_on=- at=1793447697243 conversation=01a191cf-f510-7fc1-b4ee-bd325a352f39 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=19410/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]

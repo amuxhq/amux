@@ -423,8 +423,6 @@ effect user 8cc2d1b1-9c4a-422c-8b43-b2e39379ec94 "Now two short paragraphs about
 item 8cc2d1b1-9c4a-422c-8b43-b2e39379ec94 prompt final input=0x8cc2d1b19c4a422c8b43b2e39379ec94 at=1793423321952 text="Now two short paragraphs about knots." turn=2
 snapshot WORKING queue=[] working_on=- at=1793423321952 conversation=76b8cfdf-8d80-41c0-bea8-8961719ece24 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20361/1000000 tasks=? active=[] usage=ok 5h:17%(ok) 7d:1%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 turn 2 open at=1793423321952 opened_by=[8cc2d1b1-9c4a-422c-8b43-b2e39379ec94]
-## 425 recorded 424: fact Stream type=stream_event uuid=82af606f-5e1e-4d16-8f58-8c8596de20ae
-snapshot WORKING queue=[] working_on=- at=1793423322745 conversation=76b8cfdf-8d80-41c0-bea8-8961719ece24 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=21029/1000000 tasks=? active=[] usage=ok 5h:17%(ok) 7d:1%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 426 recorded 425: fact Stream type=stream_event uuid=26c3a7db-8bc6-4cb3-8b30-19714452b4fa
 item msg_011CgZjh1v35yw1NMpS86xZM:0 message open at=1793423322745 text="" turn=2
 ## 427 recorded 426: fact Stream type=stream_event uuid=3d00c231-f87d-4eee-a26c-148d5c7a57e5
@@ -653,7 +651,6 @@ snapshot WORKING queue=[] working_on=- at=1793423342413 conversation=76b8cfdf-8d
 ## 645 recorded 644: fact Stream type=system subtype=compact_boundary uuid=343f2fc0-3b5d-49e9-af38-8578cd8d5255
 item 343f2fc0-3b5d-49e9-af38-8578cd8d5255 compaction final at=1793423342428 text="" 21378→4266 turn=3
 item boundary:2 boundary final at=1793423342428 text="" BOUNDARY_KIND_COMPACTED turn=3
-snapshot WORKING queue=[] working_on=- at=1793423342428 conversation=76b8cfdf-8d80-41c0-bea8-8961719ece24 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=4266/1000000 tasks=? active=[] usage=ok 5h:18%(ok) 7d:1%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 648 recorded 647: fact Stream type=user uuid=40a7f95c-c764-499e-845c-c1ab7bcf5f52
 item 40a7f95c-c764-499e-845c-c1ab7bcf5f52 slash final at=1793423342429 text="Compacted" /compact args="" turn=3
 ## 650 recorded 649: fact Stream type=result subtype=success uuid=0130ee9f-e063-4a0b-bcc5-d6f3347acbe1

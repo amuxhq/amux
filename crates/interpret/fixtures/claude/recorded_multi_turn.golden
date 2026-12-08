@@ -43,8 +43,6 @@ effect user 97894390-abd4-4c99-aa94-35d3d48b5eb4 "What word did I ask you to rem
 item 97894390-abd4-4c99-aa94-35d3d48b5eb4 prompt final input=0x97894390abd44c99aa9435d3d48b5eb4 at=1793423389377 text="What word did I ask you to remember? Reply with just that word." turn=2
 snapshot WORKING queue=[] working_on=- at=1793423389377 conversation=9dcd0bc3-a125-4e77-b9ae-1967ac93895e model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20377/1000000 tasks=? active=[] usage=ok 5h:18%(ok) 7d:1%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 turn 2 open at=1793423389377 opened_by=[97894390-abd4-4c99-aa94-35d3d48b5eb4]
-## 45 recorded 44: fact Stream type=stream_event uuid=00f92482-6ea0-4761-a86c-c7f72bd89a2d
-snapshot WORKING queue=[] working_on=- at=1793423390212 conversation=9dcd0bc3-a125-4e77-b9ae-1967ac93895e model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20431/1000000 tasks=? active=[] usage=ok 5h:18%(ok) 7d:1%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 46 recorded 45: fact Stream type=stream_event uuid=0bfbebdd-4d06-4ce8-a633-69bf322657a1
 item msg_011CgZjmyquamX6y33Nh1GsU:0 message open at=1793423390212 text="" turn=2
 ## 48 recorded 47: fact Stream type=stream_event uuid=139f5622-7118-48bc-be92-b329ba6e30e2

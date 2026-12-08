@@ -42,7 +42,6 @@ snapshot WORKING queue=[] working_on=- at=400 conversation=01a1fa62-9f44-7330-87
 snapshot WORKING queue=[] working_on=- at=787 conversation=01a1fa62-9f44-7330-8704-81bcbb12473e model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1325/256000 plan=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 74 recorded 73: fact Rpc method=session/update
 item thought:1 thought open at=2459 text="I will write a 500-word" turn=1
-snapshot WORKING queue=[] working_on=- at=2459 conversation=01a1fa62-9f44-7330-8704-81bcbb12473e model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1430/256000 plan=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 76 recorded 75: fact Rpc method=session/update
 append thought:1 " story about a lighthouse"
 ## 77 recorded 76: input p1-4
@@ -1435,11 +1434,8 @@ turn 2 open at=15634 opened_by=[prompt:70312d34]
 report 1
 ## 1377 recorded 1376: fact Rpc method=session/update
 item message:3 message open at=17467 text="ste" turn=2
-snapshot WORKING queue=[] working_on=- at=17467 conversation=01a1fa62-9f44-7330-8704-81bcbb12473e model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=21705/256000 plan=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 1378 recorded 1377: fact Rpc method=session/update
 append message:3 "ered"
-## 1380 recorded 1379: fact Rpc method=session/update
-snapshot WORKING queue=[] working_on=- at=17567 conversation=01a1fa62-9f44-7330-8704-81bcbb12473e model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=21757/256000 plan=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 1389 recorded 1388: fact Rpc "{\"id\":\"amux-prompt-70312d34\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{\"c…
 item message:3 message final at=17467 text="steered" turn=2
 snapshot said "steered"

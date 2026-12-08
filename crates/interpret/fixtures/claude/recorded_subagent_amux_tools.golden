@@ -68,8 +68,6 @@ agent sub-ed887bd8 turn 1 ended completed at=1794788266870 started=1794788262086
 agent sub-ed887bd8 end FINISHED
 ## 129 recorded 128: fact Stream type=user uuid=5b4529c2-67dd-44ba-8465-f5df6ad25ae0
 item toolu_01HPoM2fY5DMtyR6w3zbpX51 tool final at=1794788261310 text="" Agent TOOL_STATE_SUCCEEDED opens=sub-ed887bd8 ended=1794788266872 input=subagent:"Check amux status and list agents" out="Both calls succeeded.\n\n- `mcp__amux__set_working_on` returne…" turn=1
-## 133 recorded 132: fact Stream type=stream_event uuid=5c73fea3-a71d-45c0-b1d5-0ecbe6f0eaac
-snapshot WORKING queue=[] working_on=- at=1794788267986 conversation=0b324588-4b0a-458f-904e-9364dc481e81 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=21549/? tasks=? active=[] usage=ok 7d:18%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 135 recorded 134: fact Stream type=stream_event uuid=a5ca2d89-3471-4a71-b869-8eaed279c748
 item msg_011Ch5eT1Pw67jiH328Zkqzy:0 message open at=1794788267987 text="" turn=1
 ## 136 recorded 135: fact Stream type=stream_event uuid=5f46168b-86e5-451f-b155-2e17e3c21470

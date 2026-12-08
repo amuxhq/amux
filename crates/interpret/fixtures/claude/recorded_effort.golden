@@ -47,8 +47,6 @@ turn 2 open at=1793423349441 opened_by=[7e2eddb9-f81f-4336-a649-56df771bb86a]
 ## 38 recorded 37: fact Stream type=control_response
 snapshot settings model=claude-sonnet-5-5 effort=high permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1793423349457 conversation=318f11ad-b5f3-4681-8bb2-b14fbc4c7708 model_name="Sonnet 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=19533/1000000 tasks=? active=[] usage=ok 5h:18%(ok) 7d:1%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
-## 49 recorded 48: fact Stream type=stream_event uuid=c624ba5d-5f50-4e74-8146-1f846d67d20b
-snapshot WORKING queue=[] working_on=- at=1793423350866 conversation=318f11ad-b5f3-4681-8bb2-b14fbc4c7708 model_name="Sonnet 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=19555/1000000 tasks=? active=[] usage=ok 5h:18%(ok) 7d:1%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 50 recorded 49: fact Stream type=stream_event uuid=a50c7e45-1864-42a5-bb2a-9ca1967ee4fb
 item msg_011CgZjj5qjni56eUeUGDzu8:0 message open at=1793423350866 text="" turn=2
 ## 51 recorded 50: fact Stream type=stream_event uuid=d8467933-54b5-40f2-b11d-74d4cad76a3b

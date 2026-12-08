@@ -293,6 +293,9 @@ message Snapshot {
   // The jobs the provider runs in the background, which a stop would cut.
   BackgroundJobs jobs = 13;
   // How full the conversation's context window is, as the provider says.
+  // Exact while the agent is not working; while it works, as of the newest
+  // snapshot something else called for, or the last time it moved five
+  // hundredths of the window.
   ContextMeter context = 14;
   // The provider's tool servers and how each stands, where it reports
   // them; empty where it does not.

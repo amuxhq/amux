@@ -71,8 +71,6 @@ agent sub-615de637 turn 1 ended completed at=1794788286729 started=1794788281196
 agent sub-615de637 end FINISHED
 ## 123 recorded 122: fact Stream type=user uuid=ffa7762c-c6de-4bd2-bf89-1c103d13c8a4
 item toolu_01EKmQfxqunLiRPgSGSEXuRh tool final at=1794788280505 text="" Agent TOOL_STATE_SUCCEEDED opens=sub-615de637 ended=1794788286731 input=subagent:"Call ask_the_operator with ALBATROSS" out="ALBATROSS" turn=1
-## 127 recorded 126: fact Stream type=stream_event uuid=fa6db74b-5c46-4e58-bb55-5cb98f08ab0b
-snapshot WORKING queue=[] working_on=- at=1794788287708 conversation=3b6e6a34-98e8-4974-8cb6-681e2328042f model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=21342/? tasks=? active=[] usage=ok 7d:18%(ok) servers=[external:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 128 recorded 127: fact Stream type=stream_event uuid=be66d44e-19bd-4fa7-a6bf-4fc19a817e45
 item msg_011Ch5eUVQvfzwzUtAaoRTBG:0 message open at=1794788287708 text="" turn=1
 ## 129 recorded 128: fact Stream type=stream_event uuid=e82db583-6040-4797-a556-257bb67de10f

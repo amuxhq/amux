@@ -54,11 +54,8 @@ item tool:call-f0058f5f-8b40-465d-aa3d-f41255294fba-0 tool open at=2086 text="" 
 item tool:call-f0058f5f-8b40-465d-aa3d-f41255294fba-0 tool final at=2086 text="1→The secret word is lighthouse.\n" READ SUCCEEDED "Read `<MACHINE_PATH>" at=<MACHINE_PATH> input="{\"target_file\":\"<MACHINE_PATH>\",\"variant\":\"ReadFile\"}" turn=1
 ## 92 recorded 91: fact Rpc method=session/update
 item message:1 message open at=3638 text="l" turn=1
-snapshot WORKING queue=[] working_on=- at=3638 conversation=01a1fa61-8e52-7281-9678-9facb99bdf27 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=21065/256000 plan=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 93 recorded 92: fact Rpc method=session/update
 append message:1 "ighthouse"
-## 95 recorded 94: fact Rpc method=session/update
-snapshot WORKING queue=[] working_on=- at=3659 conversation=01a1fa61-8e52-7281-9678-9facb99bdf27 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=21102/256000 plan=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 105 recorded 104: fact Rpc "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{\"c…
 item message:1 message final at=3638 text="lighthouse" turn=1
 snapshot said "lighthouse"

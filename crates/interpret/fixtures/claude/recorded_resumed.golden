@@ -43,8 +43,6 @@ effect user 7993eb0a-746c-40d4-9d83-421a60f4b63e "Reply with the single word two
 item 7993eb0a-746c-40d4-9d83-421a60f4b63e prompt final input=0x7993eb0a746c40d49d83421a60f4b63e at=1793424142504 text="Reply with the single word two and nothing else." turn=2
 snapshot WORKING queue=[] working_on=- at=1793424142504 conversation=1c7bb24b-9cb4-4b58-95ae-cd203ccae5a2 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20357/1000000 tasks=? active=[] usage=ok 5h:20%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 turn 2 open at=1793424142504 opened_by=[7993eb0a-746c-40d4-9d83-421a60f4b63e]
-## 43 recorded 42: fact Stream type=stream_event uuid=d1b14a58-2899-4fa8-b562-58d03bfee04c
-snapshot WORKING queue=[] working_on=- at=1793424142676 conversation=1c7bb24b-9cb4-4b58-95ae-cd203ccae5a2 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20400/1000000 tasks=? active=[] usage=ok 5h:20%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 45 recorded 44: fact Stream type=stream_event uuid=6d164f88-5db4-4026-b0df-a41f8a4f4d86
 item msg_011CgZkjYoaqvP3Nw3Vt7K2D:0 message open at=1793424142677 text="" turn=2
 ## 46 recorded 45: fact Stream type=stream_event uuid=df26d43b-3bb0-442d-9f6a-b855e11829ba

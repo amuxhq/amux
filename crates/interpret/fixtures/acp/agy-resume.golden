@@ -40,8 +40,6 @@ snapshot WORKING queue=[] working_on=- at=1070 conversation=52ffe6ea-fda9-45c7-b
 snapshot WORKING queue=[] working_on=- at=1070 conversation=52ffe6ea-fda9-45c7-bc93-19b99bc3a25c model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=0/1048576 plan=?
 ## 25 recorded 24: fact Rpc method=session/update
 item message:1 message open at=2853 text="ok" turn=1
-## 27 recorded 26: fact Rpc method=session/update
-snapshot WORKING queue=[] working_on=- at=2854 conversation=52ffe6ea-fda9-45c7-bc93-19b99bc3a25c model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=8935/1048576 plan=?
 ## 29 recorded 28: fact Rpc "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"result\":{\"stopReason\"…
 item message:1 message final at=2853 text="ok" turn=1
 snapshot said "ok"
@@ -80,8 +78,6 @@ snapshot WORKING queue=[] working_on=- at=3050 conversation=52ffe6ea-fda9-45c7-b
 turn 2 open at=3050 opened_by=[prompt:70322d31]
 ## 51 recorded 19: fact Rpc method=session/update
 item message:2 message open at=4827 text="kiwi" turn=2
-## 53 recorded 21: fact Rpc method=session/update
-snapshot WORKING queue=[] working_on=- at=4840 conversation=52ffe6ea-fda9-45c7-bc93-19b99bc3a25c model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=[] asks=[] context=9152/1048576 plan=?
 ## 55 recorded 23: fact Rpc "{\"id\":\"amux-prompt-70322d31\",\"jsonrpc\":\"2.0\",\"result\":{\"stopReason\"…
 item message:2 message final at=4827 text="kiwi" turn=2
 snapshot said "kiwi"

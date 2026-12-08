@@ -1052,6 +1052,9 @@ pub struct Snapshot {
     #[prost(message, optional, tag = "13")]
     pub jobs: ::core::option::Option<BackgroundJobs>,
     /// How full the conversation's context window is, as the provider says.
+    /// Exact while the agent is not working; while it works, as of the newest
+    /// snapshot something else called for, or the last time it moved five
+    /// hundredths of the window.
     #[prost(message, optional, tag = "14")]
     pub context: ::core::option::Option<ContextMeter>,
     /// The provider's tool servers and how each stands, where it reports

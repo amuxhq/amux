@@ -38,8 +38,6 @@ item toolu_01CbaWDAuMPFJfgysPp443hc tool final at=1793423889468 text="" ToolSear
 item toolu_01CbaWDAuMPFJfgysPp443hc tool final at=1793423889468 text="" ToolSearch TOOL_STATE_SUCCEEDED search ended=1793423889474 input="{\"max_results\":1,\"query\":\"select:mcp__external__ask_the_oper…" turn=1
 ## 47 recorded 46: fact Stream type=rate_limit_event uuid=decf69ef-0684-4d0b-a005-9cad674e7e59
 snapshot WORKING queue=[] working_on=- at=1793423889480 conversation=57c1d176-c8b7-43cf-94c7-ced7594aecf3 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20409/? tasks=? active=[] usage=ok 5h:19%(ok) 7d:2%(?) servers=[external:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
-## 51 recorded 50: fact Stream type=stream_event uuid=00ea1428-e904-4b34-93b2-d5ba28b3b5d8
-snapshot WORKING queue=[] working_on=- at=1793423890298 conversation=57c1d176-c8b7-43cf-94c7-ced7594aecf3 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20707/? tasks=? active=[] usage=ok 5h:19%(ok) 7d:2%(?) servers=[external:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 52 recorded 51: fact Stream type=stream_event uuid=5eb6cadd-2051-4d36-8099-5ce7da1499a2
 item toolu_016pZBLH3jCUq3rgKZxAArtR tool final at=1793423890298 text="" external·ask_the_operator TOOL_STATE_RUNNING input="null" turn=1
 ## 61 recorded 60: fact Stream type=assistant uuid=3743a7e9-0851-492c-9811-ed401de9e8a3
@@ -55,8 +53,6 @@ item ask:bc321f69-9489-4958-86d8-efb7f385aa6e ask final at=1793423890384 text=""
 snapshot WORKING queue=[] working_on=- at=1793423890388 conversation=57c1d176-c8b7-43cf-94c7-ced7594aecf3 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20707/? tasks=? active=[] usage=ok 5h:19%(ok) 7d:2%(?) servers=[external:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 73 recorded 72: fact Stream type=user uuid=89123ea0-4217-43f3-936e-8ed8e77d5bc3
 item toolu_016pZBLH3jCUq3rgKZxAArtR tool final at=1793423890298 text="" external·ask_the_operator TOOL_STATE_SUCCEEDED ended=1793423890391 input="{\"word\":\"ALBATROSS\"}" out="elicitation decline" turn=1
-## 77 recorded 76: fact Stream type=stream_event uuid=355b85e9-836f-4b12-8bce-c6846dee274e
-snapshot WORKING queue=[] working_on=- at=1793423891205 conversation=57c1d176-c8b7-43cf-94c7-ced7594aecf3 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20805/? tasks=? active=[] usage=ok 5h:19%(ok) 7d:2%(?) servers=[external:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 78 recorded 77: fact Stream type=stream_event uuid=e9d01a57-e220-4c70-ade8-25df51d2125c
 item msg_011CgZkQv9Sg8WFQWrmoLWAA:0 message open at=1793423891205 text="" turn=1
 ## 79 recorded 78: fact Stream type=stream_event uuid=b96ba77d-4b71-497c-9fba-3420ea05ed34

@@ -35,8 +35,6 @@ effect write "{\"response\":{\"request_id\":\"4c51bde9-c32f-4719-bd3b-2d2384cae9
 effect reply stdin-4 accepted
 item toolu_01Ei1M1GbMjw96MWUkuN9at4 ask final at=1793423396462 text="" question×4 ASK_OUTCOME_ANSWERED answered 4 of 4 [Blue; Hammer+Drill; Grid; "Whatever is fresh"] turn=1
 snapshot WORKING queue=[] working_on=- at=1793423398272 conversation=37eeedd8-575f-4efb-99d5-94864d31d9ca model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20585/? tasks=? active=[] usage=ok 5h:18%(ok) 7d:1%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
-## 188 recorded 187: fact Stream type=stream_event uuid=4a95a647-dc34-4902-97f7-ab367672ba63
-snapshot WORKING queue=[] working_on=- at=1793423399042 conversation=37eeedd8-575f-4efb-99d5-94864d31d9ca model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=21422/? tasks=? active=[] usage=ok 5h:18%(ok) 7d:1%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 190 recorded 189: fact Stream type=stream_event uuid=3aa00b98-a93c-4d4c-b362-32f3018bab09
 item msg_011CgZjnf65Re2jSmvX9Yu6X:0 thinking open at=1793423399043 text="" turn=1
 ## 193 recorded 192: fact Stream type=stream_event uuid=429ed8fb-fbe0-4018-8f34-ba374cddb351

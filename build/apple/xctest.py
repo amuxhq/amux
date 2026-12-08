@@ -48,7 +48,7 @@ LEASE = "WT_LEASE_IPHONE"
 PREPARED = "AMUX_SIMULATOR_UDID"
 # What ios_simulators.py calls the first golden device outside a worktree.
 FALLBACK_DEVICE = "amux-iphone-1"
-RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-26-5"
+RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-27-2"
 TIMEOUT = 1500
 # What xcodebuild says when it gave up waiting for CoreSimulator to list the
 # destination, and how many times it is asked in all.

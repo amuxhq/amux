@@ -72,10 +72,10 @@ takes seconds shares a job.
 | Which jobs this change runs | `ubuntu-latest` | `scripts/ci_jobs.py decide`: whether each of the last five jobs here runs, and why, in the run's summary ([Which jobs a change runs](#which-jobs-a-change-runs)) |
 | Linux gate | `ubuntu-latest`, its actions on the build host | `just premerge` through Buck2 on the build host's cache ([The Linux gate](#the-linux-gate)) |
 | Windows | `windows-latest`, its builds on the build host | `just check-windows` on the build host, then `just test-windows` on a Windows worker of the runner's own ([The Windows job](#the-windows-job)) |
-| iPhone app | `macos-26`, building in Buck2 and testing on a worker of its own | `just ios simulator golden`, then through Buck2 every target under `apps/apple` but the Mac app's built, and the package suites and the hosted app suite run on the simulator ([The macOS jobs](#the-macos-jobs)) |
-| Mac app | `macos-26`, the same | The Mac app, its storybook and screens built, and the Mac app's tests run on the runner |
-| macOS tests | `macos-26`, the same | `just test //crates/... --exclude journey` through Buck2: every workspace test that isn't Linux-only, the system suites among them |
-| macOS journeys | `macos-26`, the same | `just test //crates/testnet:terminal-journeys`: the terminal journeys, which take the whole worker |
+| iPhone app | `xcode-27`, building in Buck2 and testing on a worker of its own | `just ios simulator golden`, then through Buck2 every target under `apps/apple` but the Mac app's built, and the package suites and the hosted app suite run on the simulator ([The macOS jobs](#the-macos-jobs)) |
+| Mac app | `xcode-27`, the same | The Mac app, its storybook and screens built, and the Mac app's tests run on the runner |
+| macOS tests | `xcode-27`, the same | `just test //crates/... --exclude journey` through Buck2: every workspace test that isn't Linux-only, the system suites among them |
+| macOS journeys | `xcode-27`, the same | `just test //crates/testnet:terminal-journeys`: the terminal journeys, which take the whole worker |
 
 Every suite runs on Windows. A test is compiled out there only when it tests
 a feature Windows leaves out by choice (the wt backend, the browser's native host, SSH with a Windows machine at the far
@@ -360,7 +360,7 @@ bridge for the simulator, the Mac app the bridge for the Mac, the tests the
 workspace for this Mac, and the journeys the part of it the terminal
 journeys start. The journeys take the whole worker and miss their waits
 beside compiles, so in the tests job they ran last, after everything else
-had built. Each selects Xcode 26.6, installs the pinned Rust toolchain with both
+had built. Each selects Xcode 27.2, installs the pinned Rust toolchain with both
 ARM iOS targets and tmux, restores its store and starts a NativeLink on
 the runner (`scripts/nativelink.py macos`, `build/nativelink/macos.json5`).
 Buck2 runs every build action itself (`AMUX_BUILD_HERE=1`,
@@ -478,7 +478,7 @@ ran Gradle and `cargo-ndk` on a runner, went with Gradle.
 
 ### iOS captures
 
-Run by hand, the workflow boots the golden simulator on `macos-26` and runs
+Run by hand, the workflow boots the golden simulator on `xcode-27` and runs
 `just ios captures`: the store suite on the simulator, journeys and the
 accessibility sweep. Nothing it runs uses the small simulator, which took
 seven minutes to boot. It starts the same NativeLink as the macOS jobs and

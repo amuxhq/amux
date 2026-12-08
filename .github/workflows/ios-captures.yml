@@ -15,7 +15,7 @@ env:
 jobs:
   captures:
     name: iOS captures
-    runs-on: macos-26
+    runs-on: xcode-27
     # The capture suites drive the app on the golden device through served
     # networks. Leave room for the uploads.
     timeout-minutes: 270
@@ -25,13 +25,13 @@ jobs:
       AMUX_BUILD_HERE: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Select Xcode 26.6
+      - name: Select Xcode 27.2
         run: |
-          sudo xcode-select -s /Applications/Xcode_26.6.app/Contents/Developer
-          xcodebuild -version | grep -Fx 'Xcode 26.6'
+          sudo xcode-select -s /Applications/Xcode_27.2.app/Contents/Developer
+          xcodebuild -version | grep -Fx 'Xcode 27.2'
       - name: Assert simulator runtime and device type
         run: |
-          xcrun simctl list runtimes --json | jq -e '.runtimes[] | select(.identifier == "com.apple.CoreSimulator.SimRuntime.iOS-26-5" and .isAvailable == true)'
+          xcrun simctl list runtimes --json | jq -e '.runtimes[] | select(.identifier == "com.apple.CoreSimulator.SimRuntime.iOS-27-2" and .isAvailable == true)'
           xcrun simctl list devicetypes --json | jq -e '.devicetypes[] | select(.identifier == "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro")'
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:

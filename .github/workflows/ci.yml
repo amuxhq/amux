@@ -293,7 +293,7 @@ jobs:
   # on every Rust change.
   iphone:
     name: iPhone app
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 100
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.iphone != 'false' }}
@@ -336,14 +336,14 @@ jobs:
       # stored, on the runner's three cores.
       - name: Turn Spotlight off
         run: sudo mdutil -a -i off
-      - name: Select Xcode 26.6
+      - name: Select Xcode 27.2
         run: |
-          sudo xcode-select -s /Applications/Xcode_26.6.app/Contents/Developer
-          xcodebuild -version | grep -Fx 'Xcode 26.6'
+          sudo xcode-select -s /Applications/Xcode_27.2.app/Contents/Developer
+          xcodebuild -version | grep -Fx 'Xcode 27.2'
       - name: Assert simulator runtime and device type
         if: env.JOB_KEY == 'iphone'
         run: |
-          xcrun simctl list runtimes --json | jq -e '.runtimes[] | select(.identifier == "com.apple.CoreSimulator.SimRuntime.iOS-26-5" and .isAvailable == true)'
+          xcrun simctl list runtimes --json | jq -e '.runtimes[] | select(.identifier == "com.apple.CoreSimulator.SimRuntime.iOS-27-2" and .isAvailable == true)'
           xcrun simctl list devicetypes --json | jq -e '.devicetypes[] | select(.identifier == "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro")'
       # Python 3.14 unpacks the pinned Buck2 and NativeLink
       # (scripts/buck-tools.py).
@@ -527,7 +527,7 @@ jobs:
   # runner, the same way.
   mac-app:
     name: Mac app
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 100
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.mac_app != 'false' }}
@@ -560,7 +560,7 @@ jobs:
   # over a minute and one past its three) and testnet's failed on timing.
   macos-tests:
     name: macOS tests
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 100
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.macos_tests != 'false' }}
@@ -593,7 +593,7 @@ jobs:
   # a job of their own too.
   macos-journeys:
     name: macOS journeys
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 100
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.macos_journeys != 'false' }}

@@ -229,3 +229,84 @@ class WatchOutdatedTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class XcodeTest(unittest.TestCase):
+    """An Xcode update rewrites the configuration, whose Xcode line is in
+    every Mac action's key: the update keeps the archive's file times, so
+    only the version itself can say it changed."""
+
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory(prefix="buck-config-xcode-")
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        self.out = self.root / ".buckconfig.local"
+        for name, value in [("OUT", self.out), ("INPUTS", []),
+                            ("XCODE_SELECT_LINK", self.root / "xcode_select_link")]:
+            patch = mock.patch.object(buck_config, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        for target, name, value in [(buck_config, "signing_file", lambda: None),
+                                    (buck_config.platform, "system", lambda: "Darwin")]:
+            patch = mock.patch.object(target, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def xcode(self, version: str, build: str) -> Path:
+        contents = self.root / f"Xcode-{version}.app/Contents"
+        (contents / "Developer").mkdir(parents=True)
+        (contents / "version.plist").write_bytes(buck_config.plistlib.dumps(
+            {"CFBundleShortVersionString": version, "ProductBuildVersion": build}))
+        return contents / "Developer"
+
+    def test_a_different_selected_xcode_makes_the_file_stale(self):
+        self.out.write_text("[apple]\n  xcode = Xcode 26.6 Build version 17F113\n")
+        self.xcode_select_link_to(self.xcode("27.2", "27B52"))
+        self.assertEqual(buck_config.selected_xcode(), "Xcode 27.2 Build version 27B52")
+        self.assertTrue(buck_config.stale())
+
+    def test_the_xcode_it_names_keeps_it(self):
+        self.out.write_text("[apple]\n  xcode = Xcode 27.2 Build version 27B52\n")
+        self.xcode_select_link_to(self.xcode("27.2", "27B52"))
+        self.assertFalse(buck_config.stale())
+
+    def test_developer_dir_overrides_the_selection_and_may_name_the_app(self):
+        self.xcode_select_link_to(self.xcode("26.6", "17F113"))
+        developer = self.xcode("27.2", "27B52")
+        for value in [str(developer), str(developer.parent.parent)]:
+            with mock.patch.dict(os.environ, {"DEVELOPER_DIR": value}):
+                self.assertEqual(buck_config.selected_xcode(), "Xcode 27.2 Build version 27B52")
+
+    def test_the_command_line_tools_say_nothing(self):
+        self.out.write_text("[apple]\n  xcode = Xcode 26.6 Build version 17F113\n")
+        tools = self.root / "CommandLineTools"
+        tools.mkdir()
+        self.xcode_select_link_to(tools)
+        self.assertIsNone(buck_config.selected_xcode())
+        self.assertFalse(buck_config.stale())
+
+    def test_a_new_xcode_restarts_the_daemon_once(self):
+        kills = []
+        written = lambda mode: self.out.write_text(
+            f"# mode: {mode}\n[apple]\n  xcode = {buck_config.selected_xcode()}\n")
+        for name, value in [("mode", lambda: "solo"), ("serving", lambda: (None, 0.0)),
+                            ("file_watcher", lambda: None), ("write", written),
+                            ("kill_daemon", lambda: kills.append("kill"))]:
+            patch = mock.patch.object(buck_config, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.out.write_text("# mode: solo\n[apple]\n  xcode = Xcode 26.6 Build version 17F113\n")
+        self.xcode_select_link_to(self.xcode("27.2", "27B52"))
+        with mock.patch("sys.stderr"):
+            buck_config.configure()
+            self.assertEqual(buck_config.written_xcode(), "Xcode 27.2 Build version 27B52")
+            self.assertEqual(kills, ["kill"])
+            buck_config.configure()
+        self.assertEqual(kills, ["kill"])
+
+    def xcode_select_link_to(self, developer: Path) -> None:
+        patch = mock.patch.dict(os.environ)
+        patch.start()
+        self.addCleanup(patch.stop)
+        os.environ.pop("DEVELOPER_DIR", None)
+        buck_config.XCODE_SELECT_LINK.symlink_to(developer)

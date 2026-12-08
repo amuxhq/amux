@@ -10,7 +10,8 @@ therefore changes every key it should.
 
 scripts/buck2 runs this before every command. It rewrites the file when
 rust-toolchain.toml, the Nix pins, build/tools.json or the worker's core
-count is newer than it, so the file follows the pins without anyone
+count is newer than it, or when the selected Xcode isn't the one it names,
+so the file follows the pins and an Xcode update without anyone
 remembering to.
 
 It also says where actions go. A Mac whose NativeLink is set up with a
@@ -36,6 +37,7 @@ CI runner sends them to the build host's over the tailnet.
 import json
 import os
 import platform
+import plistlib
 import socket
 import re
 import shutil
@@ -336,7 +338,45 @@ def stale() -> bool:
         return True
     written = OUT.stat().st_mtime
     inputs = INPUTS + [path for path in [signing_file()] if path]
-    return any(path.exists() and path.stat().st_mtime > written for path in inputs)
+    if any(path.exists() and path.stat().st_mtime > written for path in inputs):
+        return True
+    # Not by time: an update keeps the times the files had in Apple's
+    # archive, older than the file written before it.
+    xcode = selected_xcode()
+    return xcode is not None and xcode != written_xcode()
+
+
+# xcode-select's choice, when DEVELOPER_DIR doesn't override it.
+XCODE_SELECT_LINK = Path("/var/db/xcode_select_link")
+
+
+def selected_xcode() -> str | None:
+    """The selected Xcode as `xcodebuild -version` names it, read from the
+    app's version.plist: asking xcodebuild takes a quarter of a second, and
+    this runs before every Buck2 command. None off a Mac, or when the
+    selection is the Command Line Tools, which carry no such file."""
+    if platform.system() != "Darwin":
+        return None
+    developer = os.environ.get("DEVELOPER_DIR") or (
+        os.readlink(XCODE_SELECT_LINK) if XCODE_SELECT_LINK.is_symlink()
+        else "/Applications/Xcode.app/Contents/Developer"
+    )
+    contents = Path(developer) / "Contents" if developer.endswith(".app") else Path(developer).parent
+    try:
+        info = plistlib.loads((contents / "version.plist").read_bytes())
+        return f"Xcode {info['CFBundleShortVersionString']} Build version {info['ProductBuildVersion']}"
+    except (OSError, KeyError, plistlib.InvalidFileException):
+        return None
+
+
+def written_xcode() -> str | None:
+    try:
+        for line in OUT.read_text().splitlines():
+            if line.strip().startswith("xcode = "):
+                return line.split("=", 1)[1].strip()
+    except OSError:
+        pass
+    return None
 
 
 def write(mode: str) -> None:
@@ -398,7 +438,8 @@ def write(mode: str) -> None:
         "target:toolchains//...->prelude//platforms:default",
     ]
     if platform.system() == "Darwin":
-        version = run("xcodebuild", "-version").replace("\n", " ")
+        # The same reading stale() compares, so the two can't disagree.
+        version = selected_xcode() or run("xcodebuild", "-version").replace("\n", " ")
         lines += [
             "[apple]",
             f"  xcode = {version}",
@@ -462,6 +503,7 @@ def configure() -> str:
     if now in ("remote", "local") and running is not None and running != now and time.time() - since > 60:
         restart_nativelink(now)
     watcher_was, watcher = written_file_watcher(), file_watcher()
+    xcode_was = written_xcode()
     rewatched = False
     if now != was or stale() or watcher != watcher_was:
         write(now)
@@ -483,6 +525,11 @@ def configure() -> str:
         # Its subscription went with the old watch.
         kill_daemon()
         print("buck-config: Watchman watched this tree with old settings; watched it again and restarted this tree's Buck2 daemon", file=sys.stderr)
+    elif xcode_was is not None and written_xcode() != xcode_was:
+        # A running daemon keeps the execution platforms it resolved, the
+        # Xcode property among them, and would key actions by the old Xcode.
+        kill_daemon()
+        print(f"buck-config: Xcode is now {written_xcode()}; restarted this tree's Buck2 daemon", file=sys.stderr)
     if watcher is None and platform.system() == "Darwin" and not os.environ.get("CI"):
         print(
             "buck-config: Watchman isn't installed, so Buck2 can build a file as it was before an edit"

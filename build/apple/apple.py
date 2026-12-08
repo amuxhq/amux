@@ -205,7 +205,7 @@ def platform_keys(sdk: str, minimum: str) -> dict:
     build = xcrun(sdk, "--show-sdk-build-version")
     xcode = subprocess.run(["xcodebuild", "-version"], check=True, capture_output=True,
                            text=True, timeout=60).stdout.split()
-    # "Xcode 26.6 Build version 17F113": DTXcode is 2660.
+    # "Xcode 27.2 Build version 27B52": DTXcode is 2720.
     parts = (xcode[1].split(".") + ["0", "0"])[:3]
     keys = {
         "BuildMachineOSBuild": subprocess.run(["sw_vers", "-buildVersion"], check=True,

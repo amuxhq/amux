@@ -576,9 +576,9 @@ reports are read with [the debugging guide](DEBUGGING.md).
 
 ## Building
 
-Use an Apple silicon Mac with Xcode 26.6 (17F113), the iOS 26.5 simulator
-runtime, Rust with the `aarch64-apple-ios` and `aarch64-apple-ios-sim`
-targets, and `just`.
+Use an Apple silicon Mac on macOS 26.6 or later with Xcode 27.2 (27B52),
+the iOS 27.2 simulator runtime, Rust with the `aarch64-apple-ios` and
+`aarch64-apple-ios-sim` targets, and `just`.
 
 ```sh
 just ios simulator     # create and boot the pinned simulators
@@ -634,7 +634,7 @@ udid the runner's NativeLink worker hands it ([The macOS
 jobs](CI.md#the-macos-jobs)).
 
 Recipes name a kind of device, never a device. `golden` is an iPhone 17 Pro
-on iOS 26.5 at 3×, the device every budget and baseline is pinned to;
+on iOS 27.2 at 3×, the device every budget and baseline is pinned to;
 `small` is the iPhone SE (3rd generation) on the same runtime, for the
 narrowest supported width. `apps/apple/Tools/ios_simulators.py` decides which device a
 kind means: inside a `wt` worktree it is the one leased for the command

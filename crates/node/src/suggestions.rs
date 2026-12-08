@@ -50,7 +50,7 @@ fn suggest_outside(home: &Path, now: SystemTime, temporary: &[PathBuf]) -> Vec<w
         .collect();
     let mut repositories: HashMap<PathBuf, Option<PathBuf>> = HashMap::new();
     let mut offered: Vec<wire::Folder> = Vec::new();
-    for (at, cwd) in ran {
+    for (_, cwd) in ran {
         if offered.len() == MOST {
             break;
         }
@@ -72,14 +72,9 @@ fn suggest_outside(home: &Path, now: SystemTime, temporary: &[PathBuf]) -> Vec<w
         {
             continue;
         }
-        let at = at
-            .duration_since(UNIX_EPOCH)
-            .ok()
-            .and_then(|since| i64::try_from(since.as_millis()).ok());
         offered.extend(crate::repositories::folder(
             &root,
             wire::FolderKind::History,
-            at,
         ));
     }
     offered
@@ -298,7 +293,6 @@ mod tests {
             "the newest session of each repository, a worktree as the repository it came from"
         );
         assert_eq!(offered[0].name, "lib");
-        assert!(offered[0].last_used_ms > offered[1].last_used_ms);
     }
 
     #[test]

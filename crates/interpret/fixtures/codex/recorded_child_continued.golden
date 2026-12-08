@@ -47,7 +47,7 @@ snapshot WORKING queue=[] working_on=- at=1794787562044 conversation=01a1e1ac-ba
 ## 49 recorded 48: fact Rpc method=item/started
 item call_36fb6889a9d845958a2119b4d49156bd work open at=1794787564450 text="" collab wait prompt="" TOOL_STATE_RUNNING turn=1
 ## 50 recorded 49: tick 1794787565046
-agent sub-f89f892e start child=01a1e1ac-d1ee-7001-bec1-8c7bfb83febc call=host/call_3edb9c1122bd468c8af70eb60af72315 title=""
+agent sub-f89f892e start child=01a1e1ac-d1ee-7001-bec1-8c7bfb83febc title=""
 agent sub-f89f892e snapshot settings model=gpt-6.1-sol effort=low permission=? mode=?
 agent sub-f89f892e snapshot capabilities stops_job
 agent sub-f89f892e snapshot WORKING queue=[] working_on=- at=1794787565046 conversation=01a1e1ac-d1ee-7001-bec1-8c7bfb83febc model_name=? sign_in=? background=[-:"subagent"@1794787562035] asks=[] approval=? context=? plan=? usage=? servers=[]
@@ -94,7 +94,7 @@ turn 2 open at=1794787567367 opened_by=[prompt:1521fcbd09cc4ae19ee94e0fd46aa4e3]
 ## 104 recorded 103: fact Rpc method=item/started
 effect write "{\"id\":\"amux-read-2\",\"method\":\"thread/read\",\"params\":{\"includeTurns\":false,\"threadId\":\"01a1e1ac-d1ee-7001-bec1-8c7bfb83febc\"}}"
 item call_c04993f0ef26447c952c324c829e0c31 work open at=1794787571907 text="" collab sendInput prompt="" agents=[sub-f89f892e] TOOL_STATE_RUNNING turn=2
-agent sub-f89f892e start child=01a1e1ac-d1ee-7001-bec1-8c7bfb83febc call=host/call_c04993f0ef26447c952c324c829e0c31 title=""
+agent sub-f89f892e start child=01a1e1ac-d1ee-7001-bec1-8c7bfb83febc title=""
 agent sub-f89f892e snapshot said "-"
 agent sub-f89f892e snapshot settings none
 agent sub-f89f892e snapshot WORKING queue=[] working_on=- at=1794787571907 conversation=01a1e1ac-d1ee-7001-bec1-8c7bfb83febc model_name=? sign_in=? background=[-:"subagent"@1794787571907] asks=[] approval=? context=? plan=? usage=? servers=[]

@@ -193,10 +193,7 @@ struct TaskState {
     at_ms: i64,
     description: String,
     state: i32,
-    tool_count: u32,
-    last_tool: String,
     tool_key: String,
-    tokens: u64,
     /// A shell Claude runs as a task: a background job, never a subagent.
     shell: bool,
     /// It runs in the background, past the call that started it: its
@@ -1290,9 +1287,6 @@ impl TaskState {
             task_id: id.to_owned(),
             description: self.description.clone(),
             state: self.state,
-            tool_count: self.tool_count,
-            last_tool: self.last_tool.clone(),
-            tokens: self.tokens,
         }
     }
 }

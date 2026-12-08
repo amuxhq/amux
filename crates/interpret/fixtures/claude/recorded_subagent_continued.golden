@@ -30,7 +30,7 @@ item toolu_01F8e5YXiBSZPM3CvjhngKPs tool final at=1794788086993 text="" Agent TO
 snapshot WORKING queue=[] working_on=- at=1794788087570 conversation=81f8d83b-9624-4905-9fea-b57e666cd544 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=20660/? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 51 recorded 50: fact Stream type=system subtype=task_started uuid=228675b6-fa6a-4db8-98c6-8616571e5a7c tool_use_id=toolu_01F8e5YXiBSZPM3CvjhngKPs
 item toolu_01F8e5YXiBSZPM3CvjhngKPs tool final at=1794788086993 text="" Agent TOOL_STATE_RUNNING background opens=sub-8b600219 input=subagent:"Run echo ALPHA" turn=1
-agent sub-8b600219 start child=aa8b33460d86493fd call=host/toolu_01F8e5YXiBSZPM3CvjhngKPs title="Run echo ALPHA"
+agent sub-8b600219 start child=aa8b33460d86493fd title="Run echo ALPHA"
 agent sub-8b600219 item prompt:toolu_01F8e5YXiBSZPM3CvjhngKPs prompt final at=1794788087583 text="Use the Bash tool to run exactly this command: echo ALPHA\nThen report back exactly what it printed." turn=1
 agent sub-8b600219 snapshot capabilities stops_job
 agent sub-8b600219 snapshot WORKING queue=[] working_on=- at=1794788087583 conversation=? model_name=? sign_in=? background=[-:"Run echo ALPHA"@1794788087583] asks=[] context=? tasks=? active=[] usage=? servers=[]
@@ -92,7 +92,7 @@ agent sub-8b600219 item msg_011Ch5eDyYBkhU47eVtr35Ts:0 thinking final at=1794788
 ## 119 recorded 118: fact Stream type=assistant uuid=f2d68ab2-a4d1-47f8-8db3-62ecd29be103
 agent sub-8b600219 item msg_011Ch5eDyYBkhU47eVtr35Ts:1 message final at=1794788091128 text="The command `echo ALPHA` printed exactly:\n\n```\nALPHA\n```" turn=1
 ## 122 recorded 121: fact Stream type=system subtype=task_notification uuid=22ddcf05-9872-474a-82cd-2495c764a299 tool_use_id=toolu_01F8e5YXiBSZPM3CvjhngKPs
-item notification:22ddcf05-9872-474a-82cd-2495c764a299 task final at=1794788091154 text="The command `echo ALPHA` printed exactly:\n\n```\nALPHA\n```" aa8b33460d86493fd TASK_STATE_COMPLETED "Run echo ALPHA" tools=1 last=- tokens=11818 turn=2
+item notification:22ddcf05-9872-474a-82cd-2495c764a299 task final at=1794788091154 text="The command `echo ALPHA` printed exactly:\n\n```\nALPHA\n```" aa8b33460d86493fd TASK_STATE_COMPLETED "Run echo ALPHA" turn=2
 snapshot WORKING queue=[] working_on=- at=1794788091154 conversation=81f8d83b-9624-4905-9fea-b57e666cd544 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=21207/1000000 tasks=? active=[] usage=ok 7d:17%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
 turn 2 open at=1794788091154 opened_by=[notification:22ddcf05-9872-474a-82cd-2495c764a299]
 agent sub-8b600219 snapshot WORKING queue=[] working_on=- at=1794788091154 conversation=? model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=? tasks=? active=[] usage=? servers=[]
@@ -110,7 +110,7 @@ item toolu_0115dPdfaNpQp5uZ4Cdj5n7t tool final at=1794788094295 text="" SendMess
 item toolu_0115dPdfaNpQp5uZ4Cdj5n7t tool final at=1794788094295 text="" SendMessage TOOL_STATE_RUNNING input="{\"content\":\"Use Bash to run exactly this command: echo BETA\\…" turn=2
 ## 180 recorded 179: fact Stream type=system subtype=task_started uuid=33bbd551-94a7-4acd-afb2-27ef8641dbba tool_use_id=toolu_0115dPdfaNpQp5uZ4Cdj5n7t
 item toolu_0115dPdfaNpQp5uZ4Cdj5n7t tool final at=1794788094295 text="" SendMessage TOOL_STATE_RUNNING background opens=sub-8b600219 input="{\"content\":\"Use Bash to run exactly this command: echo BETA\\…" turn=2
-agent sub-8b600219 start child=aa8b33460d86493fd call=host/toolu_0115dPdfaNpQp5uZ4Cdj5n7t title="Run echo ALPHA"
+agent sub-8b600219 start child=aa8b33460d86493fd title="Run echo ALPHA"
 agent sub-8b600219 item prompt:toolu_0115dPdfaNpQp5uZ4Cdj5n7t prompt final at=1794788094623 text="Use Bash to run exactly this command: echo BETA\nThen report back exactly what it printed." turn=2
 agent sub-8b600219 snapshot settings none
 agent sub-8b600219 snapshot WORKING queue=[] working_on=- at=1794788094623 conversation=? model_name=? sign_in=? background=[-:"Run echo ALPHA"@1794788094623] asks=[] context=? tasks=? active=[] usage=? servers=[]
@@ -158,7 +158,7 @@ agent sub-8b600219 item toolu_01M9Jnn7H9bt486EAP8wVk7L tool final at=17947880962
 ## 224 recorded 223: fact Stream type=assistant uuid=8363a342-7279-4e6a-a6ea-eef17dd4da17
 agent sub-8b600219 item msg_011Ch5eEUM3uim5t5yGsut2L:0 message final at=1794788097497 text="The command `echo BETA` printed exactly:\n\n```\nBETA\n```" turn=2
 ## 227 recorded 226: fact Stream type=system subtype=task_notification uuid=c79ecc46-cb70-4a98-af2a-c887c5c2a904 tool_use_id=toolu_0115dPdfaNpQp5uZ4Cdj5n7t
-item notification:c79ecc46-cb70-4a98-af2a-c887c5c2a904 task final at=1794788097509 text="The command `echo BETA` printed exactly:\n\n```\nBETA\n```" aa8b33460d86493fd TASK_STATE_COMPLETED "Run echo ALPHA" tools=2 last=- tokens=11872 turn=3
+item notification:c79ecc46-cb70-4a98-af2a-c887c5c2a904 task final at=1794788097509 text="The command `echo BETA` printed exactly:\n\n```\nBETA\n```" aa8b33460d86493fd TASK_STATE_COMPLETED "Run echo ALPHA" turn=3
 snapshot WORKING queue=[] working_on=- at=1794788097509 conversation=81f8d83b-9624-4905-9fea-b57e666cd544 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=24354/1000000 tasks=? active=[] usage=ok 7d:17%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
 turn 3 open at=1794788097509 opened_by=[notification:c79ecc46-cb70-4a98-af2a-c887c5c2a904]
 agent sub-8b600219 snapshot WORKING queue=[] working_on=- at=1794788097509 conversation=? model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=? tasks=? active=[] usage=? servers=[]

@@ -2008,8 +2008,6 @@ fn a_subagent_starts_and_ends_from_its_task_alone() {
         .start
         .clone()
         .expect("the subagent starts");
-    assert_eq!(start.call_key, "toolu_agent");
-    assert_eq!(start.call_agent_id, b"agent");
     assert_eq!(start.title, "count");
     let notified = Claude::step(
         &mut state,

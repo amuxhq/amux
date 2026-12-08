@@ -136,7 +136,7 @@
   command /list-agents source="" hint="" "List subagents, teammates, and other Claude sessions you can message"
   command /team-onboarding source="" hint="" "Help teammates ramp on Claude Code with a guide from your usage"
   controls: model=Some("Haiku 5.5") effort=Some("medium") permission=None mode=None
-== agent sub-b7ece70b "Run delayed echo command" started by host/toolu_01FFZk6JxqFayjKY3WESx4HR
+== agent sub-b7ece70b "Run delayed echo command"
   composer Native { stop: Offered { key: "af2e79073c2b02ec2" } } phase=Working
 == chat
      1 prompt:toolu_01FFZk6JxqFayjKY3WESx4HR Prompt { text: [Text("Run the Bash command `python3 -c 'import time; time.sleep(90)'; echo LATE` in the foreground and report what it printed. Do not run any other commands.")], steered: false }

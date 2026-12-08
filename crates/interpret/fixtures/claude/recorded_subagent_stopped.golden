@@ -30,7 +30,7 @@ item toolu_01G62xuDxvuo9LRNu7oF319q tool final at=1794788064965 text="" Agent TO
 snapshot WORKING queue=[] working_on=- at=1794788065549 conversation=fdf952c5-ce3a-4d43-9109-e8926838215c model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=20681/? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 53 recorded 52: fact Stream type=system subtype=task_started uuid=64c516b2-0a8b-4de2-a356-523b8f72a03b tool_use_id=toolu_01G62xuDxvuo9LRNu7oF319q
 item toolu_01G62xuDxvuo9LRNu7oF319q tool final at=1794788064965 text="" Agent TOOL_STATE_RUNNING background opens=sub-8486cc2a input=subagent:"Run foreground sleep command" turn=1
-agent sub-8486cc2a start child=aa4a50a2edefbaa42 call=host/toolu_01G62xuDxvuo9LRNu7oF319q title="Run foreground sleep command"
+agent sub-8486cc2a start child=aa4a50a2edefbaa42 title="Run foreground sleep command"
 agent sub-8486cc2a item prompt:toolu_01G62xuDxvuo9LRNu7oF319q prompt final at=1794788065550 text="Run the Bash command `python3 -c 'import time; time.sleep(90)'; echo LATE` in the foreground (do not run it in the background). Once it finishes, report exactly what it printed." turn=1
 agent sub-8486cc2a snapshot capabilities stops_job
 agent sub-8486cc2a snapshot WORKING queue=[] working_on=- at=1794788065550 conversation=? model_name=? sign_in=? background=[-:"Run foreground sleep command"@1794788065550] asks=[] context=? tasks=? active=[] usage=? servers=[]
@@ -72,7 +72,7 @@ agent sub-8486cc2a item toolu_01Rio1BxEfGRqAHc3nk7TrWC tool final at=17947880673
 agent sub-8486cc2a snapshot settings model=claude-haiku-5-5 effort=? permission=? mode=?
 agent sub-8486cc2a snapshot WORKING queue=[] working_on=- at=1794788067363 conversation=? model_name="Haiku 5.5" sign_in=? background=[-:"Run foreground sleep command"@1794788065550] asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 100 recorded 99: fact Stream type=system subtype=task_notification uuid=41fe9c2a-fba2-4f96-9d01-377127ef91a3 tool_use_id=toolu_01G62xuDxvuo9LRNu7oF319q
-item notification:41fe9c2a-fba2-4f96-9d01-377127ef91a3 task final at=1794788070422 text="Run foreground sleep command" aa4a50a2edefbaa42 TASK_STATE_STOPPED "Run foreground sleep command" tools=0 last=- tokens=0 turn=2
+item notification:41fe9c2a-fba2-4f96-9d01-377127ef91a3 task final at=1794788070422 text="Run foreground sleep command" aa4a50a2edefbaa42 TASK_STATE_STOPPED "Run foreground sleep command" turn=2
 snapshot WORKING queue=[] working_on=- at=1794788070422 conversation=fdf952c5-ce3a-4d43-9109-e8926838215c model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=21290/1000000 tasks=? active=[] usage=ok 7d:17%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
 turn 2 open at=1794788070422 opened_by=[notification:41fe9c2a-fba2-4f96-9d01-377127ef91a3]
 agent sub-8486cc2a item toolu_01Rio1BxEfGRqAHc3nk7TrWC tool final at=1794788067363 text="" Bash TOOL_STATE_CANCELLED ended=1794788070422 input=shell:"python3 -c 'import time; time.sleep(90)'; echo LATE" turn=1

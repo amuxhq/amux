@@ -109,7 +109,7 @@
   command /list-agents source="" hint="" "List subagents, teammates, and other Claude sessions you can message"
   command /team-onboarding source="" hint="" "Help teammates ramp on Claude Code with a guide from your usage"
   controls: model=Some("Haiku 5.5") effort=Some("medium") permission=None mode=None
-== agent sub-ed887bd8 "Check amux status and list agents" started by host/toolu_01HPoM2fY5DMtyR6w3zbpX51
+== agent sub-ed887bd8 "Check amux status and list agents"
   composer Native { stop: Unavailable } phase=Exited { cause: Finished }
 == chat
      1 prompt:toolu_01HPoM2fY5DMtyR6w3zbpX51 Prompt { text: [Text("Do these two steps in order, using the amux MCP tools. Load their schemas with ToolSearch first if they are deferred.\n1. Call mcp__amux__set_working_on with text set to 'checking from a subagent'.\n2. Call mcp__amux__list_agents.\nThen report back the agent names that mcp__amux__list_agents lists, one per line. If either call fails,…

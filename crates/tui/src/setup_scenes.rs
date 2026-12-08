@@ -329,7 +329,6 @@ fn entry(path: &str) -> wire::Folder {
         path: path.to_owned(),
         name: path.rsplit('/').next().unwrap_or(path).to_owned(),
         kind: wire::FolderKind::History as i32,
-        last_used_ms: Some(NOW),
         checkout: None,
     }
 }

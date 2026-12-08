@@ -27,15 +27,13 @@ async fn start(install: &Install, boot: &str) -> (Daemon, Arc<ProfileRuntime>) {
     (daemon, runtime)
 }
 
-/// The host's step that starts the subagent `sub`.
-fn starts(host: &SyntheticAgent, sub: Uuid) -> Step {
+/// A host's step that starts the subagent `sub`.
+fn starts(sub: Uuid) -> Step {
     Step {
         agents: vec![AgentStep {
             agent_id: sub.as_bytes().to_vec(),
             start: Some(NativeStart {
                 provider_child_id: "task-1".into(),
-                call_agent_id: host.id.as_bytes().to_vec(),
-                call_key: "agent-call".into(),
                 title: "Read the logs".into(),
             }),
             ..AgentStep::default()
@@ -66,7 +64,7 @@ async fn a_persons_input_to_a_subagent_goes_to_its_hosts_process_which_answers_i
     host.go_live();
     let (daemon, runtime) = start(&install, "boot-1").await;
     let sub = Uuid::new_v4();
-    host.append(&starts(&host, sub));
+    host.append(&starts(sub));
     runtime.ingest(host.id).await.unwrap();
     let send = |id: &[u8], of| SendInputRequest {
         agent_id: sub.as_bytes().to_vec(),

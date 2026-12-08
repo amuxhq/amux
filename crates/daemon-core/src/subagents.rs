@@ -607,8 +607,6 @@ mod tests {
     fn native_start(title: &str) -> NativeStart {
         NativeStart {
             provider_child_id: PROVIDER_ID.into(),
-            call_agent_id: HOST.0.to_vec(),
-            call_key: "agent-call".into(),
             title: title.into(),
         }
     }

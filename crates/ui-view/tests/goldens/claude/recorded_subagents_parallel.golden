@@ -130,7 +130,7 @@
   command /list-agents source="" hint="" "List subagents, teammates, and other Claude sessions you can message"
   command /team-onboarding source="" hint="" "Help teammates ramp on Claude Code with a guide from your usage"
   controls: model=Some("Haiku 5.5") effort=Some("medium") permission=None mode=None
-== agent sub-b6e35886 "Run sleep then echo RED" started by host/toolu_01AXqJ5VmMhYkEH9KTp4Zm8D
+== agent sub-b6e35886 "Run sleep then echo RED"
   composer Native { stop: Unavailable } phase=Exited { cause: Finished }
 == chat
      1 prompt:toolu_01AXqJ5VmMhYkEH9KTp4Zm8D Prompt { text: [Text("Use the Bash tool to run exactly this command: `sleep 4; echo RED`. Report back exactly what it printed.")], steered: false }
@@ -140,7 +140,7 @@
      4 msg_011Ch5dUdPnAH6wCG9fRY8BW:1 Prose { text: [Text("The command `sleep 4; echo RED` printed exactly:\n\n```\nRED\n```")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
   changes: none commands=0
-== agent sub-d04df506 "Run sleep then echo GREEN" started by host/toolu_016TnZ9tUY4YP6EzRwAhZv5Q
+== agent sub-d04df506 "Run sleep then echo GREEN"
   composer Native { stop: Unavailable } phase=Exited { cause: Finished }
 == chat
      1 prompt:toolu_016TnZ9tUY4YP6EzRwAhZv5Q Prompt { text: [Text("Use the Bash tool to run exactly this command: `sleep 4; echo GREEN`. Report back exactly what it printed.")], steered: false }
@@ -150,7 +150,7 @@
      4 msg_011Ch5dUeGcnjt4iehTM4Sph:1 Prose { text: [Text("The command printed exactly: `GREEN`")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
   changes: none commands=0
-== agent sub-9d12cfeb "Run sleep then echo BLUE" started by host/toolu_01X8WTkZ9fKYbN6Ltm9mtS2s
+== agent sub-9d12cfeb "Run sleep then echo BLUE"
   composer Native { stop: Unavailable } phase=Exited { cause: Finished }
 == chat
      1 prompt:toolu_01X8WTkZ9fKYbN6Ltm9mtS2s Prompt { text: [Text("Use the Bash tool to run exactly this command: `sleep 4; echo BLUE`. Report back exactly what it printed.")], steered: false }

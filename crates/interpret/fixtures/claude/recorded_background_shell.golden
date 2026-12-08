@@ -56,7 +56,7 @@ item toolu_01GJ2NFt1gGgb5m5YsJP1hFa tool final at=1793423927956 text="" Bash TOO
 ## 97 recorded 96: fact Stream type=system subtype=task_updated uuid=30a0b67e-0629-45cf-8fbe-dd63c523300f
 snapshot WORKING queue=[] working_on=- at=1793423932976 conversation=2f1c4ccb-aff3-4983-81a0-537906d0d577 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=20949/? tasks=? active=[] usage=ok 5h:19%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 98 recorded 97: fact Stream type=system subtype=task_notification uuid=54801af7-8a7d-4e4a-ae92-d601357dbfd7 tool_use_id=toolu_01H2BDqakWvyGxVHsvsXSKin
-item notification:54801af7-8a7d-4e4a-ae92-d601357dbfd7 task final at=1793423932976 text="Background command \"Run three-tick loop in background\" completed (exit code 0)" bfijsso8g TASK_STATE_COMPLETED "Run three-tick loop in background" tools=0 last=- tokens=0 turn=1
+item notification:54801af7-8a7d-4e4a-ae92-d601357dbfd7 task final at=1793423932976 text="Background command \"Run three-tick loop in background\" completed (exit code 0)" bfijsso8g TASK_STATE_COMPLETED "Run three-tick loop in background" turn=1
 ## 103 recorded 102: fact Stream type=user uuid=64eeac60-dd2e-44ca-a704-0de66106f5c1
 item toolu_01GJ2NFt1gGgb5m5YsJP1hFa tool final at=1793423927956 text="" Bash TOOL_STATE_SUCCEEDED ended=1793423936009 input=shell:"sleep 8" out="(Bash completed with no output)" turn=1
 ## 110 recorded 109: fact Stream type=stream_event uuid=760b5f01-c113-4494-ad5e-9863d4497c89

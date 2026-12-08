@@ -28,7 +28,7 @@ item toolu_01AXqJ5VmMhYkEH9KTp4Zm8D tool final at=1794787494904 text="" Agent TO
 item toolu_01AXqJ5VmMhYkEH9KTp4Zm8D tool final at=1794787494904 text="" Agent TOOL_STATE_RUNNING input=subagent:"Run sleep then echo RED" turn=1
 ## 51 recorded 50: fact Stream type=system subtype=task_started uuid=75c783c5-33eb-4895-8c21-1786dd0dfe2c tool_use_id=toolu_01AXqJ5VmMhYkEH9KTp4Zm8D
 item toolu_01AXqJ5VmMhYkEH9KTp4Zm8D tool final at=1794787494904 text="" Agent TOOL_STATE_RUNNING opens=sub-b6e35886 input=subagent:"Run sleep then echo RED" turn=1
-agent sub-b6e35886 start child=a4511b61132653745 call=host/toolu_01AXqJ5VmMhYkEH9KTp4Zm8D title="Run sleep then echo RED"
+agent sub-b6e35886 start child=a4511b61132653745 title="Run sleep then echo RED"
 agent sub-b6e35886 item prompt:toolu_01AXqJ5VmMhYkEH9KTp4Zm8D prompt final at=1794787495456 text="Use the Bash tool to run exactly this command: `sleep 4; echo RED`. Report back exactly what it printed." turn=1
 agent sub-b6e35886 snapshot capabilities stops_job
 agent sub-b6e35886 snapshot WORKING queue=[] working_on=- at=1794787495456 conversation=? model_name=? sign_in=? background=[-:"Run sleep then echo RED"@1794787495456] asks=[] context=? tasks=? active=[] usage=? servers=[]
@@ -40,7 +40,7 @@ item toolu_016TnZ9tUY4YP6EzRwAhZv5Q tool final at=1794787495459 text="" Agent TO
 item toolu_016TnZ9tUY4YP6EzRwAhZv5Q tool final at=1794787495459 text="" Agent TOOL_STATE_RUNNING input=subagent:"Run sleep then echo GREEN" turn=1
 ## 85 recorded 84: fact Stream type=system subtype=task_started uuid=60a3e42b-2bb7-419c-998f-223a67162b97 tool_use_id=toolu_016TnZ9tUY4YP6EzRwAhZv5Q
 item toolu_016TnZ9tUY4YP6EzRwAhZv5Q tool final at=1794787495459 text="" Agent TOOL_STATE_RUNNING opens=sub-d04df506 input=subagent:"Run sleep then echo GREEN" turn=1
-agent sub-d04df506 start child=a7c5e007129d7e95d call=host/toolu_016TnZ9tUY4YP6EzRwAhZv5Q title="Run sleep then echo GREEN"
+agent sub-d04df506 start child=a7c5e007129d7e95d title="Run sleep then echo GREEN"
 agent sub-d04df506 item prompt:toolu_016TnZ9tUY4YP6EzRwAhZv5Q prompt final at=1794787495795 text="Use the Bash tool to run exactly this command: `sleep 4; echo GREEN`. Report back exactly what it printed." turn=1
 agent sub-d04df506 snapshot capabilities stops_job
 agent sub-d04df506 snapshot WORKING queue=[] working_on=- at=1794787495795 conversation=? model_name=? sign_in=? background=[-:"Run sleep then echo GREEN"@1794787495795] asks=[] context=? tasks=? active=[] usage=? servers=[]
@@ -52,7 +52,7 @@ item toolu_01X8WTkZ9fKYbN6Ltm9mtS2s tool final at=1794787495796 text="" Agent TO
 item toolu_01X8WTkZ9fKYbN6Ltm9mtS2s tool final at=1794787495796 text="" Agent TOOL_STATE_RUNNING input=subagent:"Run sleep then echo BLUE" turn=1
 ## 121 recorded 120: fact Stream type=system subtype=task_started uuid=ce53ecb8-55ff-45c8-9ad0-777c8271d07c tool_use_id=toolu_01X8WTkZ9fKYbN6Ltm9mtS2s
 item toolu_01X8WTkZ9fKYbN6Ltm9mtS2s tool final at=1794787495796 text="" Agent TOOL_STATE_RUNNING opens=sub-9d12cfeb input=subagent:"Run sleep then echo BLUE" turn=1
-agent sub-9d12cfeb start child=aa310ef8215b96459 call=host/toolu_01X8WTkZ9fKYbN6Ltm9mtS2s title="Run sleep then echo BLUE"
+agent sub-9d12cfeb start child=aa310ef8215b96459 title="Run sleep then echo BLUE"
 agent sub-9d12cfeb item prompt:toolu_01X8WTkZ9fKYbN6Ltm9mtS2s prompt final at=1794787496223 text="Use the Bash tool to run exactly this command: `sleep 4; echo BLUE`. Report back exactly what it printed." turn=1
 agent sub-9d12cfeb snapshot capabilities stops_job
 agent sub-9d12cfeb snapshot WORKING queue=[] working_on=- at=1794787496223 conversation=? model_name=? sign_in=? background=[-:"Run sleep then echo BLUE"@1794787496223] asks=[] context=? tasks=? active=[] usage=? servers=[]

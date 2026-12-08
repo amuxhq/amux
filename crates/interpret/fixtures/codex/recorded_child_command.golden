@@ -77,7 +77,7 @@ item call_01f1dbc10efd4198a593581cd0c17030 work open at=1794831005353 text="" co
 ## 62 recorded 61: fact Rpc method=item/completed
 item call_01f1dbc10efd4198a593581cd0c17030 work final at=1794831005353 text="" collab spawnAgent prompt="" agents=[sub-5f0f220f] TOOL_STATE_SUCCEEDED ended=1794831005353 turn=1
 ## 64 recorded 63: fact Rpc "{\"id\":\"amux-read-1\",\"result\":{\"readState\":null,\"thread\":{\"agentNickn…
-agent sub-5f0f220f start child=01a1e443-b6a6-7c22-8042-8dc1936dd2b1 call=host/call_01f1dbc10efd4198a593581cd0c17030 title="Aquinas"
+agent sub-5f0f220f start child=01a1e443-b6a6-7c22-8042-8dc1936dd2b1 title="Aquinas"
 agent sub-5f0f220f snapshot settings model=gpt-6.1-sol effort=low permission=? mode=?
 agent sub-5f0f220f snapshot capabilities stops_job
 agent sub-5f0f220f snapshot WORKING queue=[] working_on=- at=1794831005360 conversation=01a1e443-b6a6-7c22-8042-8dc1936dd2b1 model_name=? sign_in=? background=[-:"Aquinas"@1794831005351] asks=[] approval=? context=? plan=? usage=? servers=[]

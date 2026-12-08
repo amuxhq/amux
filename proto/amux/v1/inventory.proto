@@ -69,9 +69,6 @@ message Folder {
   // Its last component, as a picker names it.
   string name = 2;
   FolderKind kind = 3;
-  // When an agent, or Claude Code or Codex outside amux, last started
-  // there; absent for a pinned folder nothing started in yet.
-  optional int64 last_used_ms = 4;
   // The working tree the folder is in; absent outside Git.
   optional Checkout checkout = 5;
 }

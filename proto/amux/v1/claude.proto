@@ -43,9 +43,6 @@ message ClaudeTask {
   string task_id = 1;
   string description = 2;
   TaskState state = 3;
-  uint32 tool_count = 4;
-  string last_tool = 5;
-  uint64 tokens = 6;
 }
 
 enum TaskState {

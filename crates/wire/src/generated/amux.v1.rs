@@ -873,15 +873,6 @@ pub struct NativeStart {
     /// thread id.
     #[prost(string, tag = "1")]
     pub provider_child_id: ::prost::alloc::string::String,
-    /// The agent whose chat holds the call that started this run of the
-    /// subagent: the host, or a provider subagent that made the call.
-    #[prost(bytes = "vec", tag = "2")]
-    pub call_agent_id: ::prost::alloc::vec::Vec<u8>,
-    /// That call's item key. A continuation names the call that continued it
-    /// (a SendMessage, a Codex follow-up), not the one that first started it:
-    /// a host keeps nothing of a subagent past its end.
-    #[prost(string, tag = "3")]
-    pub call_key: ::prost::alloc::string::String,
     /// The provider's description of the subagent, which becomes the row's
     /// title; empty when the provider gave none.
     #[prost(string, tag = "4")]
@@ -4454,10 +4445,6 @@ pub struct Folder {
     pub name: ::prost::alloc::string::String,
     #[prost(enumeration = "FolderKind", tag = "3")]
     pub kind: i32,
-    /// When an agent, or Claude Code or Codex outside amux, last started
-    /// there; absent for a pinned folder nothing started in yet.
-    #[prost(int64, optional, tag = "4")]
-    pub last_used_ms: ::core::option::Option<i64>,
     /// The working tree the folder is in; absent outside Git.
     #[prost(message, optional, tag = "5")]
     pub checkout: ::core::option::Option<Checkout>,
@@ -17053,12 +17040,6 @@ pub struct ClaudeTask {
     pub description: ::prost::alloc::string::String,
     #[prost(enumeration = "TaskState", tag = "3")]
     pub state: i32,
-    #[prost(uint32, tag = "4")]
-    pub tool_count: u32,
-    #[prost(string, tag = "5")]
-    pub last_tool: ::prost::alloc::string::String,
-    #[prost(uint64, tag = "6")]
-    pub tokens: u64,
 }
 impl ::prost::Name for ClaudeTask {
     const NAME: &'static str = "ClaudeTask";

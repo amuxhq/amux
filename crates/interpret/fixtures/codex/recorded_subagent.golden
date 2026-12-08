@@ -47,7 +47,7 @@ snapshot WORKING queue=[] working_on=- at=1793447809138 conversation=01a191d1-c3
 ## 48 recorded 47: fact Rpc method=item/started
 item call_54cac0d815d747589d49f51c46ef389d work open at=1793447810956 text="" collab wait prompt="" TOOL_STATE_RUNNING turn=1
 ## 49 recorded 48: tick 1793447812465
-agent sub-8130de30 start child=01a191d1-d044-7700-8114-6e5e81275e41 call=host/call_9d6187c73a944ce5a77bfe0b3bbf065a title=""
+agent sub-8130de30 start child=01a191d1-d044-7700-8114-6e5e81275e41 title=""
 agent sub-8130de30 snapshot settings model=gpt-6.1-sol effort=low permission=? mode=?
 agent sub-8130de30 snapshot capabilities stops_job
 agent sub-8130de30 snapshot WORKING queue=[] working_on=- at=1793447812465 conversation=01a191d1-d044-7700-8114-6e5e81275e41 model_name=? sign_in=? background=[-:"subagent"@1793447809117] asks=[] approval=? context=? plan=? usage=? servers=[]

@@ -1761,9 +1761,8 @@ async fn a_host_offers_its_repositories_and_where_its_agents_ran_to_paired_hosts
             .host_entry()
             .folders
             .iter()
-            .any(|folder| folder.path == older_path.to_str().unwrap()
-                && folder.last_used_ms.is_some()),
-        "a recent folder says when, by its canonical path"
+            .any(|folder| folder.path == older_path.to_str().unwrap()),
+        "a recent folder is offered by its canonical path"
     );
 
     let laptop = Install::new();

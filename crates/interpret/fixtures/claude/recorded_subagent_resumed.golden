@@ -30,7 +30,7 @@ item toolu_01FFZk6JxqFayjKY3WESx4HR tool final at=1794832343904 text="" Agent TO
 snapshot WORKING queue=[] working_on=- at=1794832344484 conversation=0dd2c472-dd57-411e-94f3-fcb6a410741c model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=20630/? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 53 recorded 52: fact Stream type=system subtype=task_started uuid=d4c15549-cf83-4fea-888f-7d47311ddbde tool_use_id=toolu_01FFZk6JxqFayjKY3WESx4HR
 item toolu_01FFZk6JxqFayjKY3WESx4HR tool final at=1794832343904 text="" Agent TOOL_STATE_RUNNING background opens=sub-b7ece70b input=subagent:"Run delayed echo command" turn=1
-agent sub-b7ece70b start child=af2e79073c2b02ec2 call=host/toolu_01FFZk6JxqFayjKY3WESx4HR title="Run delayed echo command"
+agent sub-b7ece70b start child=af2e79073c2b02ec2 title="Run delayed echo command"
 agent sub-b7ece70b item prompt:toolu_01FFZk6JxqFayjKY3WESx4HR prompt final at=1794832344485 text="Run the Bash command `python3 -c 'import time; time.sleep(90)'; echo LATE` in the foreground and report what it printed. Do not run any other commands." turn=1
 agent sub-b7ece70b snapshot capabilities stops_job
 agent sub-b7ece70b snapshot WORKING queue=[] working_on=- at=1794832344485 conversation=? model_name=? sign_in=? background=[-:"Run delayed echo command"@1794832344485] asks=[] context=? tasks=? active=[] usage=? servers=[]
@@ -58,7 +58,7 @@ agent sub-b7ece70b snapshot WORKING queue=[] working_on=- at=1794832346333 conve
 ## 82 recorded 81: fact Stream type=assistant uuid=57a64a09-5c74-447b-968d-fba6d23b89b6
 agent sub-b7ece70b item toolu_01Tdy1MaTiYsNJHgDLtSoPSp tool final at=1794832346638 text="" Bash TOOL_STATE_RUNNING input=shell:"python3 -c 'import time; time.sleep(90)'; echo LATE" turn=1
 ## 85 recorded 84: fact Stream type=system subtype=task_notification uuid=eb9bea59-6b52-4ac3-86c3-be615b61814c
-item notification:eb9bea59-6b52-4ac3-86c3-be615b61814c task final at=1794832346641 text="Background agent \"Run delayed echo command\" didn't finish before the previous session ended" af2e79073c2b02ec2 TASK_STATE_STOPPED "Run delayed echo command" tools=0 last=- tokens=0 turn=2
+item notification:eb9bea59-6b52-4ac3-86c3-be615b61814c task final at=1794832346641 text="Background agent \"Run delayed echo command\" didn't finish before the previous session ended" af2e79073c2b02ec2 TASK_STATE_STOPPED "Run delayed echo command" turn=2
 snapshot WORKING queue=[] working_on=- at=1794832346641 conversation=0dd2c472-dd57-411e-94f3-fcb6a410741c model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=21227/1000000 tasks=? active=[] usage=ok 7d:27%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
 turn 2 open at=1794832346641 opened_by=[notification:eb9bea59-6b52-4ac3-86c3-be615b61814c]
 agent sub-b7ece70b item toolu_01Tdy1MaTiYsNJHgDLtSoPSp tool final at=1794832346638 text="" Bash TOOL_STATE_CANCELLED ended=1794832346641 input=shell:"python3 -c 'import time; time.sleep(90)'; echo LATE" turn=1
@@ -129,7 +129,7 @@ item toolu_01KJ1SozFVSeMr46dJHvHAa1 tool final at=1794832346641 text="" SendMess
 item toolu_01KJ1SozFVSeMr46dJHvHAa1 tool final at=1794832346641 text="" SendMessage TOOL_STATE_RUNNING input="{\"content\":\"BACK\",\"message\":\"BACK\",\"recipient\":\"af2e79073c2b…" turn=3
 ## 148 recorded 147: fact Stream type=system subtype=task_started uuid=776dfc96-04cd-41da-a92a-62aab4550b61 tool_use_id=toolu_01KJ1SozFVSeMr46dJHvHAa1
 item toolu_01KJ1SozFVSeMr46dJHvHAa1 tool final at=1794832346641 text="" SendMessage TOOL_STATE_RUNNING background opens=sub-b7ece70b input="{\"content\":\"BACK\",\"message\":\"BACK\",\"recipient\":\"af2e79073c2b…" turn=3
-agent sub-b7ece70b start child=af2e79073c2b02ec2 call=host/toolu_01KJ1SozFVSeMr46dJHvHAa1 title="Run delayed echo command"
+agent sub-b7ece70b start child=af2e79073c2b02ec2 title="Run delayed echo command"
 agent sub-b7ece70b item prompt:toolu_01KJ1SozFVSeMr46dJHvHAa1 prompt final at=1794832346641 text="BACK" turn=2
 agent sub-b7ece70b snapshot settings none
 agent sub-b7ece70b snapshot WORKING queue=[] working_on=- at=1794832346641 conversation=? model_name=? sign_in=? background=[-:"Run delayed echo command"@1794832346641] asks=[] context=? tasks=? active=[] usage=? servers=[]

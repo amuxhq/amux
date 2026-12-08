@@ -36,7 +36,7 @@ item toolu_01EKmQfxqunLiRPgSGSEXuRh tool final at=1794788280505 text="" Agent TO
 item toolu_01EKmQfxqunLiRPgSGSEXuRh tool final at=1794788280505 text="" Agent TOOL_STATE_RUNNING input=subagent:"Call ask_the_operator with ALBATROSS" turn=1
 ## 90 recorded 89: fact Stream type=system subtype=task_started uuid=d59f59b7-f15e-442f-a4b6-72e882206f23 tool_use_id=toolu_01EKmQfxqunLiRPgSGSEXuRh
 item toolu_01EKmQfxqunLiRPgSGSEXuRh tool final at=1794788280505 text="" Agent TOOL_STATE_RUNNING opens=sub-615de637 input=subagent:"Call ask_the_operator with ALBATROSS" turn=1
-agent sub-615de637 start child=a22d31a74be04b2d5 call=host/toolu_01EKmQfxqunLiRPgSGSEXuRh title="Call ask_the_operator with ALBATROSS"
+agent sub-615de637 start child=a22d31a74be04b2d5 title="Call ask_the_operator with ALBATROSS"
 agent sub-615de637 item prompt:toolu_01EKmQfxqunLiRPgSGSEXuRh prompt final at=1794788281196 text="Call the mcp__external__ask_the_operator tool with the parameter word set to ALBATROSS. It is a deferred tool, so first load its schema with ToolSearch using query \"select:mcp__external__ask_the_operator\", then call it. When it returns, report back exactly what it returned, verbatim, and nothing else." turn=1
 agent sub-615de637 snapshot capabilities stops_job
 agent sub-615de637 snapshot WORKING queue=[] working_on=- at=1794788281196 conversation=? model_name=? sign_in=? background=[-:"Call ask_the_operator with ALBATROSS"@1794788281196] asks=[] context=? tasks=? active=[] usage=? servers=[]

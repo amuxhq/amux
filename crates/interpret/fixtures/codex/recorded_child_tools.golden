@@ -120,7 +120,7 @@ item call_138e12130f6347f5b434da1109111041 work final at=1794787596902 text="" c
 ## 130 recorded 129: fact Rpc method=item/started
 item call_47bf0946f75343a2964fb444bc5ffe45 work open at=1794787599620 text="" collab wait prompt="" TOOL_STATE_RUNNING turn=1
 ## 131 recorded 130: tick 1794787601381
-agent sub-06d04fa6 start child=01a1e1ad-5a54-7073-a758-48bae7a27a83 call=host/call_138e12130f6347f5b434da1109111041 title=""
+agent sub-06d04fa6 start child=01a1e1ad-5a54-7073-a758-48bae7a27a83 title=""
 agent sub-06d04fa6 snapshot settings model=gpt-6.1-sol effort=low permission=? mode=?
 agent sub-06d04fa6 snapshot capabilities stops_job
 agent sub-06d04fa6 snapshot WORKING queue=[] working_on=- at=1794787601381 conversation=01a1e1ad-5a54-7073-a758-48bae7a27a83 model_name=? sign_in=? background=[-:"subagent"@1794787596898] asks=[] approval=? context=? plan=? usage=? servers=[]

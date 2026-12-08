@@ -83,7 +83,7 @@ item msg_0511c8b5137d6fa3016afa4ae68a2887d2aff998678e5cdfe6 working_note final a
 ## 76 recorded 75: fact Rpc method=item/started
 item call_86a3ec09b2884a16b0ccea027cb03596 work open at=1794788071358 text="" collab wait prompt="" TOOL_STATE_RUNNING turn=1
 ## 77 recorded 76: tick 1794788073553
-agent sub-f9a283a6 start child=01a1e1b4-8e16-7160-a720-5f9be7e827cc call=host/call_1d1427614e5c42cc9e7348c4bf1f2e1c title=""
+agent sub-f9a283a6 start child=01a1e1b4-8e16-7160-a720-5f9be7e827cc title=""
 agent sub-f9a283a6 snapshot settings model=gpt-6.1-sol effort=low permission=? mode=?
 agent sub-f9a283a6 snapshot capabilities stops_job
 agent sub-f9a283a6 snapshot WORKING queue=[] working_on=- at=1794788073553 conversation=01a1e1b4-8e16-7160-a720-5f9be7e827cc model_name=? sign_in=? background=[-:"subagent"@1794788068917] asks=[] approval=? context=? plan=? usage=? servers=[]

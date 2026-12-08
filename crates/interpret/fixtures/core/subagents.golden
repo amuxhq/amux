@@ -13,7 +13,7 @@ turn 1 open at=1000 opened_by=[u1]
 ## 4 fact {"channel":"stream","json":{"id":"call-1","name":"Agent","type":"tool"}}
 item call-1 tool final at=1000 text="" Agent TOOL_STATE_RUNNING turn=1
 ## 5 fact {"channel":"stream","json":{"call":"call-1","child":"c1","title":"Survey the code","type":"sub_start"}}
-agent sub-b659ad36 start child=c1 call=host/call-1 title="Survey the code"
+agent sub-b659ad36 start child=c1 title="Survey the code"
 agent sub-b659ad36 snapshot WORKING queue=[] working_on=- at=1000 conversation=? model_name=? sign_in=? background=? asks=[]
 agent sub-b659ad36 turn 1 open at=1000
 ## 6 fact {"channel":"stream","json":{"child":"c1","delta":"Look","id":"m1","type":"sub_text"}}
@@ -33,7 +33,7 @@ agent sub-b659ad36 snapshot WORKING queue=[] working_on=- at=1000 conversation=?
 ## 11 child_input {"answer":{"answer":{"allow":{}},"ask":"ask-1"},"child":"c1","id":"a2"}
 effect reply a2 rejected:CLOSED_ASK
 ## 12 fact {"channel":"stream","json":{"by":"c1","call":"m1","child":"c2","title":"Read the tests","type":"sub_start"}}
-agent sub-aa7db46d start child=c2 call=sub-b659ad36/m1 title="Read the tests"
+agent sub-aa7db46d start child=c2 title="Read the tests"
 agent sub-aa7db46d snapshot WORKING queue=[] working_on=- at=1000 conversation=? model_name=? sign_in=? background=? asks=[]
 agent sub-aa7db46d turn 1 open at=1000
 ## 13 fact {"channel":"stream","json":{"child":"c1","id":"m1","type":"sub_text_done"}}
@@ -53,7 +53,7 @@ snapshot IDLE queue=[] working_on=- at=1000 conversation=? model_name=? sign_in=
 turn 1 ended completed at=1000 started=1000 opened_by=[u1] steers=[] answer=[]
 report 1
 ## 19 fact {"channel":"stream","json":{"call":"call-1","child":"c3","title":"Continue the survey","type":"sub_start"}}
-agent sub-1872c15e start child=c3 call=host/call-1 title="Continue the survey"
+agent sub-1872c15e start child=c3 title="Continue the survey"
 agent sub-1872c15e snapshot WORKING queue=[] working_on=- at=1000 conversation=? model_name=? sign_in=? background=? asks=[]
 agent sub-1872c15e turn 1 open at=1000
 ## 20 provider_exit {"code":0}

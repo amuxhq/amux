@@ -571,7 +571,7 @@ pub(crate) fn golden_run<I: Interpreter>(fixture: &Path, update: bool) -> Golden
         Ok(frames) => frames,
         Err(error) => return GoldenReport::fail(fixture, error),
     };
-    report.rendered = render::<I>(&spec.agent_id, &frames);
+    report.rendered = render::<I>(&frames);
 
     let steps = frames
         .iter()
@@ -1985,14 +1985,10 @@ fn check_expectations<I: Interpreter>(frames: &[Frame], script: &[Scripted]) -> 
     failures
 }
 
-/// The emission of a run under the agent `host`, whose id a subagent's
-/// start names when the host made the call that started it.
-fn render<I: Interpreter>(host: &[u8], frames: &[Frame]) -> String {
+/// The emission of a run.
+fn render<I: Interpreter>(frames: &[Frame]) -> String {
     let mut out = String::new();
-    let mut carried = Carried {
-        host: Some(host.to_vec()),
-        ..Carried::default()
-    };
+    let mut carried = Carried::default();
     let mut pending: &[Vec<u8>] = &[];
     for (index, frame) in frames.iter().enumerate() {
         let pending_changed = frame.pending != pending;
@@ -2136,8 +2132,6 @@ struct Carried<'a> {
     last_said: Option<&'a str>,
     settings: Option<&'a wire::AgentSettings>,
     capabilities: Option<&'a wire::AgentCapabilities>,
-    /// The agent whose steps these are, when the rendering knows it.
-    host: Option<Vec<u8>>,
     /// What each provider subagent's own parts carry, by its agent id.
     agents: BTreeMap<Vec<u8>, Carried<'a>>,
 }
@@ -2204,8 +2198,8 @@ fn render_frame<'a, I: Interpreter>(
 }
 
 /// One provider subagent's part of a step, each line under `agent
-/// sub-<id>`: its start (the provider's id for it, the call that started
-/// it and its title), its items, appends and snapshot as the agent's own
+/// sub-<id>`: its start (the provider's id for it and its title), its
+/// items, appends and snapshot as the agent's own
 /// are printed, and its end.
 fn render_agent_part<'a, I: Interpreter>(
     out: &mut String,
@@ -2214,25 +2208,10 @@ fn render_agent_part<'a, I: Interpreter>(
 ) {
     let prefix = format!("agent {} ", subagent_name(&part.agent_id));
     if let Some(start) = &part.start {
-        let call = if carried.host.as_deref() == Some(start.call_agent_id.as_slice()) {
-            "host".to_owned()
-        } else if start.call_agent_id.is_empty() {
-            "-".to_owned()
-        } else if carried.agents.contains_key(&start.call_agent_id) {
-            subagent_name(&start.call_agent_id)
-        } else {
-            display_id(&start.call_agent_id)
-        };
         let _ = writeln!(
             out,
-            "{prefix}start child={} call={call}/{} title={:?}",
-            start.provider_child_id,
-            if start.call_key.is_empty() {
-                "-"
-            } else {
-                &start.call_key
-            },
-            start.title
+            "{prefix}start child={} title={:?}",
+            start.provider_child_id, start.title
         );
     }
     let own = carried.agents.entry(part.agent_id.clone()).or_default();

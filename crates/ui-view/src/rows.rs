@@ -4,7 +4,6 @@
 use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use ui_state::{Held, ItemBody, Key, PhaseView, SessionState};
 use wire::{
     Attachment, BlobRef, BoundaryKind, ClaudeToolCall, DecisionOutcome, EnvelopeKind,
@@ -1596,19 +1595,11 @@ fn claude_tool(
     let subject = within(&state.agent().folder, named);
     let duration_ms = duration(claude_started(held, tool), tool.ended_at_ms);
     let kind = if !tool.server.is_empty() {
-        // Any other tool's input is Claude's own JSON, which amux's calls
-        // are read from.
-        let input = match of {
-            Some(claude_tool_input::Of::OtherJson(json)) => {
-                serde_json::from_slice(json).unwrap_or(Value::Null)
-            }
-            _ => Value::Null,
-        };
         amux_call(
             state,
             &tool.server,
             &tool.name,
-            &input,
+            tool.amux_subagent.as_ref(),
             &tool.outcome_text,
             view,
         )
@@ -1713,15 +1704,6 @@ fn claude_tool(
     (kind, decision, failed)
 }
 
-/// A string field of a JSON object, empty when it is missing.
-fn field(value: &Value, name: &str) -> String {
-    value
-        .get(name)
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_owned()
-}
-
 /// amux's own calls that a person reads better as what they did than as
 /// a tool call: a subagent started or stopped. Listing the fleet or the hosts
 /// is the agent looking around, and hidden. None for any other call.
@@ -1729,50 +1711,36 @@ fn amux_call(
     session: &SessionState,
     server: &str,
     tool: &str,
-    input: &Value,
+    subagent: Option<&wire::AmuxSubagentCall>,
     result: &str,
     state: CallPhase,
 ) -> Option<RowKind> {
     if server != wire::AMUX_TOOL_SERVER {
         return None;
     }
-    let action = match tool {
-        wire::AGENTS_TOOL | wire::HOSTS_TOOL => return Some(RowKind::Hidden),
-        wire::START_TOOL => ChildAction::Start,
-        wire::STOP_TOOL => ChildAction::Stop,
-        _ => return None,
-    };
-    // A spawn may leave the name to amux; its answer then names the child,
-    // as `{"name", "id"}` or, from Codex, inside the tool result's text.
-    let answered = || {
-        let answer: Value = serde_json::from_str(result).ok()?;
-        let answer = match answer["content"][0]["text"].as_str() {
-            Some(text) => serde_json::from_str(text).ok()?,
-            None => answer,
-        };
-        answer["name"].as_str().map(str::to_owned)
-    };
-    let name = field(input, "name");
-    let name = if name.is_empty() {
-        answered().unwrap_or_default()
-    } else {
-        name
+    if matches!(tool, wire::AGENTS_TOOL | wire::HOSTS_TOOL) {
+        return Some(RowKind::Hidden);
+    }
+    let subagent = subagent?;
+    let action = match subagent.action() {
+        wire::AmuxSubagentAction::Start => ChildAction::Start,
+        wire::AmuxSubagentAction::Stop => ChildAction::Stop,
+        wire::AmuxSubagentAction::Unspecified => return None,
     };
     // The agent it starts, by its provider's name as the caller's host
     // gives it, else the name amux knows it by, else as the call names
     // it; empty when it names none.
-    let kind = field(input, "agent");
     let kind = session
         .host()
-        .and_then(|host| host.provider(&kind))
+        .and_then(|host| host.provider(&subagent.provider))
         .map_or_else(
-            || wire::agents::name_or_id(&kind).to_owned(),
+            || wire::agents::name_or_id(&subagent.provider).to_owned(),
             |offered| offered.name().to_owned(),
         );
     Some(RowKind::Child {
         action,
-        name,
-        host: field(input, "host"),
+        name: subagent.name.clone(),
+        host: subagent.host.clone(),
         kind,
         state,
         result: if state == CallPhase::Failed {
@@ -1890,21 +1858,26 @@ fn codex_work(
                 }
             }
             Some(Of::Mcp(call)) => {
-                let input = serde_json::from_slice(&call.arguments_json).unwrap_or(Value::Null);
                 let result = if call.error.is_empty() {
                     String::from_utf8_lossy(&call.result_json).into_owned()
                 } else {
                     call.error.clone()
                 };
-                amux_call(state, &call.server, &call.tool, &input, &result, view).unwrap_or_else(
-                    || RowKind::ToolCall {
-                        server: call.server.clone(),
-                        tool: call.tool.clone(),
-                        fact: call.subject.clone(),
-                        state: view,
-                        result,
-                    },
+                amux_call(
+                    state,
+                    &call.server,
+                    &call.tool,
+                    call.amux_subagent.as_ref(),
+                    &result,
+                    view,
                 )
+                .unwrap_or_else(|| RowKind::ToolCall {
+                    server: call.server.clone(),
+                    tool: call.tool.clone(),
+                    fact: call.subject.clone(),
+                    state: view,
+                    result,
+                })
             }
             Some(Of::WebSearch(search)) => {
                 let (verb, subject) = web_step(search);

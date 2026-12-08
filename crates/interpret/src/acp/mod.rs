@@ -1484,9 +1484,9 @@ impl State {
         if self.reviewing.contains(id) && !finished(tool.state) {
             tool.state = wire::ToolState::Pending as i32;
         }
-        typed_facts(self.quirks().tool_naming, &mut tool);
         let complete = finished(tool.state);
         let output = self.outputs.get(id).cloned().unwrap_or_default();
+        typed_facts(self.quirks().tool_naming, &mut tool, &output);
         // amux's attach tool answers the element of what it stored, which
         // names the blob by this host's path: its step carries the
         // attachment instead, as Claude's does. No other call's output is
@@ -2439,8 +2439,9 @@ impl Interpreter for Acp {
 
 /// Fills in what a client would otherwise read out of the call's input by
 /// each agent's own field names: the command an execute call runs, and the
-/// tool of amux's own server a call runs, with its arguments.
-fn typed_facts(naming: ToolNaming, tool: &mut AcpTool) {
+/// tool of amux's own server a call runs, with the subagent it starts or
+/// stops. `output` is what the call has printed so far.
+fn typed_facts(naming: ToolNaming, tool: &mut AcpTool, output: &str) {
     let input: Value = serde_json::from_slice(&tool.input_json).unwrap_or(Value::Null);
     if tool.kind() == AcpToolKind::Execute
         && let Some((command, description)) = command_of(&input)
@@ -2450,7 +2451,7 @@ fn typed_facts(naming: ToolNaming, tool: &mut AcpTool) {
     }
     if let Some((name, arguments)) = amux_call(naming, &tool.title, &input) {
         tool.amux_tool = name.to_owned();
-        tool.amux_arguments_json = serde_json::to_vec(&arguments).unwrap_or_default();
+        tool.amux_subagent = crate::shared::amux_subagent(name, &arguments, output);
     }
 }
 

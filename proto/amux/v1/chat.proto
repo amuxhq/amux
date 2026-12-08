@@ -82,11 +82,34 @@ message ClaudeToolCall {
   ClaudeToolInput input = 12;
   // A file edit or write that finished: the hunks Claude says it changed.
   repeated PatchHunk patch = 13;
-  // The agent this call started or continues, whose chat the call's row
-  // opens: a provider subagent on Claude's Agent call and on a later
-  // SendMessage call to the same subagent, or the child amux's own spawn
-  // made. Empty on any other call.
+  // The provider subagent this call started or continues, whose chat the
+  // call's row opens: on Claude's Agent call and on a later SendMessage
+  // call to the same subagent. Empty on any other call.
   bytes child_agent_id = 14;
+  // Set on a call to amux's own tool that starts or stops a subagent.
+  AmuxSubagentCall amux_subagent = 15;
+}
+
+// A call to amux's own tool that starts or stops a subagent, read by the
+// interpreter from the call's arguments and answer, so that no client
+// reads either. Every provider's call carries the same message.
+message AmuxSubagentCall {
+  AmuxSubagentAction action = 1;
+  // The subagent's name: as the call gave it, else the one amux chose,
+  // which the start's answer names. Empty until then.
+  string name = 2;
+  // The host the call named for it to run on; empty for the caller's own.
+  string host = 3;
+  // The provider the call named for it, by id (`claude`, `codex`, or the
+  // id of another agent the host offers). Empty on a stop, which names
+  // none.
+  string provider = 4;
+}
+
+enum AmuxSubagentAction {
+  AMUX_SUBAGENT_ACTION_UNSPECIFIED = 0;
+  AMUX_SUBAGENT_ACTION_START = 1;
+  AMUX_SUBAGENT_ACTION_STOP = 2;
 }
 
 // What a Claude call was asked to do, read once by the interpreter from the

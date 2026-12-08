@@ -2575,6 +2575,50 @@ pub(crate) fn first_string(arguments: &serde_json::Value) -> String {
         .to_owned()
 }
 
+/// What a call to amux's own tool that starts or stops a subagent says of
+/// it, from the arguments the tool was given and what it has answered so
+/// far. None for any other tool.
+pub(crate) fn amux_subagent(
+    tool: &str,
+    arguments: &serde_json::Value,
+    answer: &str,
+) -> Option<wire::AmuxSubagentCall> {
+    let action = match tool {
+        wire::START_TOOL => wire::AmuxSubagentAction::Start,
+        wire::STOP_TOOL => wire::AmuxSubagentAction::Stop,
+        _ => return None,
+    };
+    let given = |field: &str| {
+        arguments
+            .get(field)
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    // A start may leave the name to amux; its answer then names the child,
+    // as `{"name", "id"}` or, where the provider hands on the tool result
+    // whole, inside that result's text.
+    let answered = || {
+        let answer: serde_json::Value = serde_json::from_str(answer).ok()?;
+        let answer = match answer["content"][0]["text"].as_str() {
+            Some(text) => serde_json::from_str(text).ok()?,
+            None => answer,
+        };
+        answer["name"].as_str().map(str::to_owned)
+    };
+    let name = given("name");
+    Some(wire::AmuxSubagentCall {
+        action: action as i32,
+        name: if name.is_empty() {
+            answered().unwrap_or_default()
+        } else {
+            name
+        },
+        host: given("host"),
+        provider: given("agent"),
+    })
+}
+
 pub fn is_status_tool(server: &str, tool: &str) -> bool {
     server == AMUX_TOOL_SERVER && tool == WORKING_ON_TOOL
 }
@@ -3091,6 +3135,37 @@ mod tests {
     use wire::ClaudeAsk;
 
     use super::*;
+
+    /// A start that left the name to amux takes it from the answer, given
+    /// bare or inside a tool result's text; a name the call gave stands,
+    /// and no other tool of amux's is one of these calls.
+    #[test]
+    fn a_subagent_call_is_read_from_its_arguments_and_its_answer() {
+        use serde_json::json;
+        let asked = json!({"agent": "codex", "host": "nova", "task": "t"});
+        let started = |answer: &str| amux_subagent(wire::START_TOOL, &asked, answer).unwrap();
+        let unanswered = started("");
+        assert_eq!(unanswered.action(), wire::AmuxSubagentAction::Start);
+        assert_eq!(
+            (&*unanswered.name, &*unanswered.host, &*unanswered.provider),
+            ("", "nova", "codex")
+        );
+        assert_eq!(
+            started(r#"{"name":"swift-fox","id":"ab"}"#).name,
+            "swift-fox"
+        );
+        let wrapped = json!({"content": [{"type": "text", "text": r#"{"name":"swift-fox"}"#}]});
+        assert_eq!(started(&wrapped.to_string()).name, "swift-fox");
+        assert_eq!(started("could not start").name, "");
+
+        let named = json!({"name": "mine", "agent": "claude"});
+        let call = amux_subagent(wire::START_TOOL, &named, r#"{"name":"other"}"#).unwrap();
+        assert_eq!(call.name, "mine");
+        let stop = amux_subagent(wire::STOP_TOOL, &json!({"name": "mine"}), "").unwrap();
+        assert_eq!(stop.action(), wire::AmuxSubagentAction::Stop);
+        assert_eq!((&*stop.name, &*stop.provider), ("mine", ""));
+        assert_eq!(amux_subagent(wire::AGENTS_TOOL, &json!({}), ""), None);
+    }
 
     #[test]
     fn output_is_cut_to_its_last_caps_worth_at_a_line_boundary() {

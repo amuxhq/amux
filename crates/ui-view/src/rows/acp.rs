@@ -3,7 +3,6 @@
 //! gave it (read, edit, execute…), the files it names and the changes it
 //! carries, and an agent's own words stand where it gives no more.
 
-use serde_json::Value;
 use ui_state::{Held, SessionState};
 use wire::{AcpToolKind, acp_item};
 
@@ -112,18 +111,17 @@ fn tool_row(
     let failed = view == CallPhase::Failed;
     let folder = &state.agent().folder;
     let output = &held.item.text;
-    if !tool.amux_tool.is_empty() {
-        let arguments = serde_json::from_slice(&tool.amux_arguments_json).unwrap_or(Value::Null);
-        if let Some(kind) = amux_call(
+    if !tool.amux_tool.is_empty()
+        && let Some(kind) = amux_call(
             state,
             wire::AMUX_TOOL_SERVER,
             &tool.amux_tool,
-            &arguments,
+            tool.amux_subagent.as_ref(),
             output,
             view,
-        ) {
-            return (kind, decision, failed);
-        }
+        )
+    {
+        return (kind, decision, failed);
     }
     // An agent often titles a call it has only begun with its tool's name
     // ("read"), which says nothing the verb does not: the row waits for a

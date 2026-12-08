@@ -1763,6 +1763,9 @@ impl<T> Tool<T> {
                 started_at_ms: self.started_at_ms,
                 patch: step.patch,
                 child_agent_id: self.child_agent_id.clone(),
+                amux_subagent: (self.server == crate::AMUX_TOOL_SERVER)
+                    .then(|| crate::shared::amux_subagent(&self.name, &input, &self.outcome_text))
+                    .flatten(),
             }))
         };
         if body == self.emitted {

@@ -1302,6 +1302,48 @@ fn the_attach_tools_answer_is_an_attachment_not_its_element() {
     );
 }
 
+/// A call to amux's start tool says which subagent it starts, so no client
+/// reads the call's input: the host and provider from its arguments, and
+/// the name amux chose once the start has answered with it.
+#[test]
+fn a_start_subagent_call_names_the_agent_it_started() {
+    use prost::Message as _;
+    let mut state = started();
+    let mut calls = Vec::new();
+    for event in [
+        stream(
+            json!({"type": "assistant", "uuid": "a1", "session_id": "s", "message": {
+            "id": "msg_1", "role": "assistant", "model": "claude-haiku-5-5",
+            "content": [{"type": "tool_use", "id": "toolu_start", "name": "mcp__amux__start_subagent",
+                "input": {"agent": "codex", "host": "nova", "task": "review"}}]}}),
+        ),
+        stream(
+            json!({"type": "user", "uuid": "u1", "session_id": "s", "parent_tool_use_id": null,
+            "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_start",
+                "content": [{"type": "text", "text": r#"{"name":"swift-fox","id":"ab12"}"#}]}]}}),
+        ),
+    ] {
+        for item in Claude::step(&mut state, event).step.items {
+            if let Ok(wire::ClaudeItem {
+                kind: Some(wire::claude_item::Kind::Tool(tool)),
+            }) = wire::ClaudeItem::decode(item.body.as_slice())
+            {
+                calls.push(tool.amux_subagent);
+            }
+        }
+    }
+    let said = |name: &str| {
+        Some(wire::AmuxSubagentCall {
+            action: wire::AmuxSubagentAction::Start as i32,
+            name: name.into(),
+            host: "nova".into(),
+            provider: "codex".into(),
+        })
+    };
+    assert_eq!(calls.first(), Some(&said("")));
+    assert_eq!(calls.last(), Some(&said("swift-fox")));
+}
+
 /// A command that waited a minute for the person's approval and then ran
 /// briefly: its time runs from the allow, when it began running, not from
 /// the call, which came before the ask.

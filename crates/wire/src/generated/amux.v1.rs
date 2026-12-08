@@ -2445,12 +2445,14 @@ pub struct ClaudeToolCall {
     /// A file edit or write that finished: the hunks Claude says it changed.
     #[prost(message, repeated, tag = "13")]
     pub patch: ::prost::alloc::vec::Vec<PatchHunk>,
-    /// The agent this call started or continues, whose chat the call's row
-    /// opens: a provider subagent on Claude's Agent call and on a later
-    /// SendMessage call to the same subagent, or the child amux's own spawn
-    /// made. Empty on any other call.
+    /// The provider subagent this call started or continues, whose chat the
+    /// call's row opens: on Claude's Agent call and on a later SendMessage
+    /// call to the same subagent. Empty on any other call.
     #[prost(bytes = "vec", tag = "14")]
     pub child_agent_id: ::prost::alloc::vec::Vec<u8>,
+    /// Set on a call to amux's own tool that starts or stops a subagent.
+    #[prost(message, optional, tag = "15")]
+    pub amux_subagent: ::core::option::Option<AmuxSubagentCall>,
 }
 impl ::prost::Name for ClaudeToolCall {
     const NAME: &'static str = "ClaudeToolCall";
@@ -2460,6 +2462,36 @@ impl ::prost::Name for ClaudeToolCall {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.ClaudeToolCall".into()
+    }
+}
+/// A call to amux's own tool that starts or stops a subagent, read by the
+/// interpreter from the call's arguments and answer, so that no client
+/// reads either. Every provider's call carries the same message.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct AmuxSubagentCall {
+    #[prost(enumeration = "AmuxSubagentAction", tag = "1")]
+    pub action: i32,
+    /// The subagent's name: as the call gave it, else the one amux chose,
+    /// which the start's answer names. Empty until then.
+    #[prost(string, tag = "2")]
+    pub name: ::prost::alloc::string::String,
+    /// The host the call named for it to run on; empty for the caller's own.
+    #[prost(string, tag = "3")]
+    pub host: ::prost::alloc::string::String,
+    /// The provider the call named for it, by id (`claude`, `codex`, or the
+    /// id of another agent the host offers). Empty on a stop, which names
+    /// none.
+    #[prost(string, tag = "4")]
+    pub provider: ::prost::alloc::string::String,
+}
+impl ::prost::Name for AmuxSubagentCall {
+    const NAME: &'static str = "AmuxSubagentCall";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.AmuxSubagentCall".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.AmuxSubagentCall".into()
     }
 }
 /// What a Claude call was asked to do, read once by the interpreter from the
@@ -3799,6 +3831,35 @@ impl PlanVerdict {
             "PLAN_VERDICT_APPROVED_SWITCHING" => Some(Self::ApprovedSwitching),
             "PLAN_VERDICT_SENT_BACK" => Some(Self::SentBack),
             "PLAN_VERDICT_DISMISSED" => Some(Self::Dismissed),
+            _ => None,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum AmuxSubagentAction {
+    Unspecified = 0,
+    Start = 1,
+    Stop = 2,
+}
+impl AmuxSubagentAction {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "AMUX_SUBAGENT_ACTION_UNSPECIFIED",
+            Self::Start => "AMUX_SUBAGENT_ACTION_START",
+            Self::Stop => "AMUX_SUBAGENT_ACTION_STOP",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "AMUX_SUBAGENT_ACTION_UNSPECIFIED" => Some(Self::Unspecified),
+            "AMUX_SUBAGENT_ACTION_START" => Some(Self::Start),
+            "AMUX_SUBAGENT_ACTION_STOP" => Some(Self::Stop),
             _ => None,
         }
     }
@@ -15905,10 +15966,9 @@ pub struct AcpTool {
     /// call.
     #[prost(string, tag = "15")]
     pub amux_tool: ::prost::alloc::string::String,
-    /// The arguments that tool was given, as JSON: the call's input, or the
-    /// part of it a tool that runs another by name passes on.
-    #[prost(bytes = "vec", tag = "16")]
-    pub amux_arguments_json: ::prost::alloc::vec::Vec<u8>,
+    /// Set when that tool starts or stops a subagent.
+    #[prost(message, optional, tag = "16")]
+    pub amux_subagent: ::core::option::Option<AmuxSubagentCall>,
 }
 impl ::prost::Name for AcpTool {
     const NAME: &'static str = "AcpTool";
@@ -17570,10 +17630,9 @@ pub struct McpToolCall {
     /// The call's first string argument, the one fact its row shows.
     #[prost(string, tag = "6")]
     pub subject: ::prost::alloc::string::String,
-    /// On amux's own spawn: the child it made, whose chat the call's row
-    /// opens. Empty on any other call, and before the spawn answered.
-    #[prost(bytes = "vec", tag = "7")]
-    pub child_agent_id: ::prost::alloc::vec::Vec<u8>,
+    /// Set on a call to amux's own tool that starts or stops a subagent.
+    #[prost(message, optional, tag = "7")]
+    pub amux_subagent: ::core::option::Option<AmuxSubagentCall>,
 }
 impl ::prost::Name for McpToolCall {
     const NAME: &'static str = "McpToolCall";

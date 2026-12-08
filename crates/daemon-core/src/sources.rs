@@ -146,14 +146,16 @@ enum Feeding {
         call: CallId,
         /// The origin's, from the stream's Opening.
         generation: Option<u64>,
+        /// The origin's replay so far, until the CaughtUp that ends it;
+        /// None from then on, when each record is absorbed as it comes.
         catch_up: Option<CatchUp>,
-        caught_up: bool,
     },
     /// Lost: opened again when its backoff timer fires.
     Waiting,
 }
 
-/// A catch-up held until the origin's CaughtUp.
+/// The origin's replay, held until the CaughtUp that ends it: a tail
+/// replaces the block, so it is absorbed whole or not at all.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct CatchUp {
     /// The origin sent a Reset, or this was a tail request: what arrives
@@ -263,14 +265,12 @@ impl Sources {
             Feeding::Streaming {
                 generation,
                 catch_up,
-                caught_up,
                 ..
             } => Standing::Streaming {
                 generation: *generation,
                 holding: catch_up
                     .as_ref()
                     .map(|held| (held.reset, held.events.len())),
-                caught_up: *caught_up,
             },
             Feeding::Waiting => Standing::Waiting,
         }
@@ -285,13 +285,13 @@ pub enum Standing {
     /// No source is open; settled once the agent's exit has landed, when
     /// none opens again until its host lists it live.
     Closed { settled: bool },
-    /// A stream is open: the origin's generation from its Opening, the
-    /// catch-up it holds until the origin's CaughtUp (whether it replaces
-    /// the block, and how many events), and whether it has caught up.
+    /// A stream is open: the origin's generation from its Opening, and
+    /// the replay it holds until the origin's CaughtUp (whether it
+    /// replaces the block, and how many events); none once it has caught
+    /// up.
     Streaming {
         generation: Option<u64>,
         holding: Option<(bool, usize)>,
-        caught_up: bool,
     },
     /// The stream was lost: it opens again when its backoff timer fires.
     Waiting,
@@ -1244,7 +1244,6 @@ impl Daemon {
             call,
             generation,
             catch_up,
-            caught_up,
         } = &mut source.feeding
         else {
             return;
@@ -1252,6 +1251,7 @@ impl Daemon {
         if *call != made {
             return;
         }
+        let was_caught_up = catch_up.is_none();
         let event = match answer {
             Answer::Session(event) => event,
             // The origin does not hold the agent.
@@ -1261,8 +1261,7 @@ impl Daemon {
                 return self.source_ended(key, false, out);
             }
             Answer::Reply(_) | Answer::Inventory(_) | Answer::Ended | Answer::Failed(_) => {
-                let caught_up = *caught_up;
-                return self.source_lost(key, caught_up, out);
+                return self.source_lost(key, was_caught_up, out);
             }
         };
         let record = match event.of {
@@ -1278,31 +1277,20 @@ impl Daemon {
                 return;
             }
             Some(session_event::Of::CaughtUp(marker)) => {
-                let was_caught_up = *caught_up;
                 let Some(generation) = *generation else {
                     tracing::warn!("the origin's stream caught up without an Opening");
                     return self.source_lost(key, was_caught_up, out);
                 };
-                // Again, after a new Hello at the origin: nothing to
-                // replay, the cursor is where it was.
-                let held = catch_up.take().unwrap_or(CatchUp {
-                    reset: false,
-                    events: Vec::new(),
-                });
+                // An origin says it once a stream, where its replay ends.
+                let Some(held) = catch_up.take() else {
+                    return;
+                };
                 let agent = key.agent_key();
                 let landed =
                     self.land_catch_up(&agent, session, held, (marker.revision, generation), out);
                 match landed {
                     Ok(Some(true)) => self.source_ended(key, true, out),
-                    Ok(Some(false)) => {
-                        if let Some(Source {
-                            feeding: Feeding::Streaming { caught_up, .. },
-                            ..
-                        }) = self.sources.open.get_mut(key)
-                        {
-                            *caught_up = true;
-                        }
-                    }
+                    Ok(Some(false)) => {}
                     Ok(None) => self.source_ended(key, false, out),
                     Err(error) => {
                         tracing::warn!(%error, "absorbing a catch-up failed");
@@ -1319,8 +1307,7 @@ impl Daemon {
             ) => of,
             // The origin closes the stream after Lagged; it is lost.
             Some(session_event::Of::Lagged(_)) => {
-                let caught_up = *caught_up;
-                return self.source_lost(key, caught_up, out);
+                return self.source_lost(key, was_caught_up, out);
             }
             // An origin follows its own agents; it never detaches them,
             // and every turn event names its turn.
@@ -1330,7 +1317,6 @@ impl Daemon {
             held.events.push(event_of(record));
             return;
         }
-        let was_caught_up = *caught_up;
         match self.land_live(&key.agent_key(), session, source_event(record), out) {
             Ok(true) => {}
             Ok(false) => self.source_ended(key, false, out),
@@ -1732,7 +1718,6 @@ fn streaming(call: CallId, tail: bool) -> Feeding {
             reset: tail,
             events: Vec::new(),
         }),
-        caught_up: false,
     }
 }
 

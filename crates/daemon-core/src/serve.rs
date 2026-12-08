@@ -326,8 +326,11 @@ impl Daemon {
 
     /// Opens a Subscribe stream: its Opening, a Reset when a peer's cursor
     /// cannot be continued, its Snapshot, the rows the opening asks for,
-    /// its marker if one is set, then whatever follows. A replica's source
-    /// is opened for it if none is.
+    /// the marker that ends the replay, then whatever follows: CaughtUp
+    /// with the cursor for this host's own agent, and for a replica that
+    /// or Detached as its source stands, or nothing yet while its source
+    /// is still taking the origin's replay. A replica's source is opened
+    /// for it if none is.
     pub(crate) fn subscribe_session(
         &mut self,
         call: CallId,
@@ -406,10 +409,15 @@ impl Daemon {
         for of in rows {
             answer(of);
         }
+        // The replay ends with where it stands. This host's own agent's is
+        // complete as it is read: what the agent writes next comes live. A
+        // replica's is complete once its source has the origin's replay,
+        // which is said then if not now.
         let marker = match cut.marker {
+            _ if own => Some(Marker::CaughtUp),
             // A replica nobody follows is served as it stands, stale and
             // honestly: its host is away, or no source has reached it yet.
-            None if !own && !followed => Some(Marker::Detached),
+            None if !followed => Some(Marker::Detached),
             marker => marker,
         };
         match marker {

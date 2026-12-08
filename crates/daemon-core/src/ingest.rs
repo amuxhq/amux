@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
-use store::{AgentKey, CommitClock, Marker, Record};
-use wire::{CaughtUp, session_event};
+use store::{AgentKey, CommitClock, Record};
+use wire::session_event;
 
 use crate::Daemon;
 use crate::ids::{AgentId, TimerId};
@@ -30,9 +30,6 @@ const JOURNAL: &str = "journal";
 /// What ingest remembers between steps.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Journals {
-    /// Agents that said Hello since ingest last read their journal to its
-    /// end: the next time it does, CaughtUp is answered, once per Hello.
-    caught_up_due: BTreeSet<AgentId>,
     /// Agents whose next batch waits on an armed timer.
     more: BTreeSet<AgentId>,
     /// Agents whose journal has been read at least once since start/restore,
@@ -87,12 +84,6 @@ impl std::fmt::Display for IngestError {
 }
 
 impl Daemon {
-    /// The agent's process said Hello: CaughtUp is due once its journal is
-    /// next read to its end.
-    pub(crate) fn hello(&mut self, agent: AgentId) {
-        self.journals.caught_up_due.insert(agent);
-    }
-
     /// Drops ingest bookkeeping for `agent` and tells the driver to close
     /// any cached open journal reader for it. If a journal read (or follow-up
     /// batch timer) was in flight, cancels it and emits a failed
@@ -285,9 +276,6 @@ impl Daemon {
                 skipped: 0,
             });
         }
-        // A torn frame in the newest segment is a write still under way:
-        // the journal has not ended yet, and its Nudge will come.
-        let at_end = !read.more && !read.torn_incomplete;
         let mut report = Ingested {
             frames: read.frames.len() as u32,
             turn_ends: 0,
@@ -308,7 +296,7 @@ impl Daemon {
             // The rows of the provider subagents the batch starts come
             // first, as a spawn's row does: each exists before its first
             // item, and a subscriber hears of it before anything in it.
-            let made = self.make_subagents(&key, &read.frames, out)?;
+            self.make_subagents(&key, &read.frames, out)?;
             let clock = CommitClock {
                 now_ms: self.timers.now_ms as i64,
                 notify_delay_ms: self.settings.notify_delay_ms,
@@ -423,7 +411,7 @@ impl Daemon {
             self.touched
                 .turn_violations
                 .extend(committed.turn_violations);
-            self.subagents_committed(&key, &made, committed.changes, out)?;
+            self.subagents_committed(&key, committed.changes, out)?;
             // A message waiting for its acceptance is answered after the
             // subscribers were told of what the batch committed.
             let accepted: Vec<Vec<u8>> = read
@@ -432,15 +420,6 @@ impl Daemon {
                 .flat_map(|(_, step)| step.accepted.iter().cloned())
                 .collect();
             self.lane_committed(agent, &accepted, out);
-        }
-        if at_end
-            && !self.journals.again.contains(&agent)
-            && self.journals.caught_up_due.remove(&agent)
-        {
-            self.announce_caught_up(&key, out)?;
-            // A subagent has no Hello of its own: its host's journal read
-            // to the end is everything it has said too.
-            self.subagents_caught_up(&key, out)?;
         }
         Ok(report)
     }
@@ -497,24 +476,6 @@ impl Daemon {
             let of = self.turn_event(&owner, turn)?;
             self.publish_session(&owner, Arc::new(event(of)), out);
         }
-        Ok(())
-    }
-
-    /// Sets the agent's CaughtUp marker and answers it to the agent's
-    /// streams: a stream opened since reads it with its cut.
-    pub(crate) fn announce_caught_up(
-        &mut self,
-        key: &AgentKey,
-        out: &mut Vec<Output>,
-    ) -> Result<(), store::StoreError> {
-        let Some(row) = self.store.agent(key)? else {
-            return Ok(());
-        };
-        self.store.set_marker(key, Some(Marker::CaughtUp));
-        let caught_up = session_event::Of::CaughtUp(CaughtUp {
-            revision: row.next_revision.saturating_sub(1),
-        });
-        self.publish_session(key, Arc::new(event(caught_up)), out);
         Ok(())
     }
 
@@ -585,13 +546,11 @@ pub fn read_journal_with_reader(
             }
         }
     }
-    let torn_incomplete = matches!(batch.torn, Some(journal::Torn { skipped: false, .. }));
     JournalRead {
         cursor,
         rewind_to,
         frames: batch.frames,
         more: batch.more,
-        torn_incomplete,
         seen,
         error: None,
     }
@@ -789,7 +748,7 @@ mod tests {
     }
 
     #[test]
-    fn a_backlog_is_read_a_batch_a_step_answered_after_its_commit_and_caught_up_once_per_hello() {
+    fn a_backlog_is_read_a_batch_a_step_and_answered_after_its_commit() {
         let mut rig = rig();
         for n in 0..INGEST_BATCH + 10 {
             rig.journal
@@ -801,13 +760,16 @@ mod tests {
             tail: 10,
         };
         let call = CallId(1);
-        step(
+        let opened = step(
             &mut rig.daemon,
             Input::ClientCall {
                 call,
                 request: subscribe,
             },
         );
+        // The opening is complete as it is read, before any of the
+        // journal is: what the backlog holds comes live.
+        assert_eq!(answered(&opened, call).last().unwrap(), "caught_up r0");
         step(&mut rig.daemon, Input::AgentHello { agent: AGENT });
 
         let first = step(&mut rig.daemon, Input::Nudge { agent: AGENT });
@@ -849,11 +811,10 @@ mod tests {
                 id: TimerId::Ingest(AGENT),
             },
         );
-        let mut tail: Vec<String> = (INGEST_BATCH..INGEST_BATCH + 10)
+        let tail: Vec<String> = (INGEST_BATCH..INGEST_BATCH + 10)
             .map(|n| format!("k{n:03}"))
             .collect();
-        tail.push(format!("caught_up r{}", INGEST_BATCH + 10));
-        assert_eq!(answered(&rest, call), tail, "the rest, then CaughtUp");
+        assert_eq!(answered(&rest, call), tail, "the rest, and no marker");
         assert!(
             rest.iter()
                 .all(|output| !matches!(output, Output::ArmTimer { .. }))
@@ -863,11 +824,7 @@ mod tests {
             .append(&item(999))
             .expect("the journal takes a step");
         let again = step(&mut rig.daemon, Input::Nudge { agent: AGENT });
-        assert_eq!(
-            answered(&again, call),
-            vec!["k999"],
-            "CaughtUp is answered once per Hello"
-        );
+        assert_eq!(answered(&again, call), vec!["k999"]);
     }
 
     /// The inventory hears of a snapshot only when it changes what the row
@@ -1331,7 +1288,6 @@ mod tests {
                 "turn 1 TURN_OUTCOME_COMPLETED [p1 a1]",
                 "turn 2 open",
                 "p2",
-                "caught_up r7",
             ]
         );
         assert_eq!(dumps_in(&out), Vec::<&crate::DumpReason>::new());
@@ -1831,7 +1787,6 @@ mod tests {
                     rewind_to: None,
                     frames: Vec::new(),
                     more: false,
-                    torn_incomplete: false,
                     seen: 0,
                     error: None,
                 }),

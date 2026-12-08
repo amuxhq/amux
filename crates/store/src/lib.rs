@@ -528,7 +528,10 @@ pub struct Absorbed {
     pub listed: bool,
 }
 
-/// The marker a subscriber reads once at join, after its held rows.
+/// How a replica stands with its origin, which a subscriber reads once at
+/// join, after the rows held: caught up with the origin's replay, or not
+/// following it. None while its source is taking the replay. An agent of
+/// this host has none: its opening is complete as it is read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Marker {
     CaughtUp,

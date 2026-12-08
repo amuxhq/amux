@@ -2103,9 +2103,8 @@ impl ProfileRuntime {
 
     /// Asks the core to read the agent's journal from its row's cursor to
     /// the end, and waits until it has: a batch at a time, each committed
-    /// in one transaction and then told to its subscribers. At the end of
-    /// the journal, the first time after each Hello, the core tells them
-    /// CaughtUp. Segments that lie wholly below the cursor of the core's
+    /// in one transaction and then told to its subscribers. Segments that
+    /// lie wholly below the cursor of the core's
     /// last checkpoint on the drive are deleted, but for the newest few.
     pub async fn ingest(&self, id: AgentId) -> Result<Ingested, RegistryError> {
         match self.driver().ingest(id).await {

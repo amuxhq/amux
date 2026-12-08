@@ -412,7 +412,7 @@ A stream is `SessionEvent`s:
 | `Item` | One item, full state at its revision |
 | `Turn` | A turn's record, with the items its fold draws: what opened and steered it, and once it has ended its answer |
 | `Append` | Text added to an item the client holds |
-| `CaughtUp` | You hold what the origin holds as of now |
+| `CaughtUp` | The replay is complete: everything the stream opened with has been sent, and what follows is live |
 | `Detached` | The origin is not being followed; rows may be stale |
 | `Reset` | Forget the transcript; a fresh tail of the block under its `generation` follows, then `CaughtUp` |
 | `Lagged` | This stream fell behind and closes after this event; subscribe again |
@@ -421,9 +421,10 @@ A stream is `SessionEvent`s:
 
 1. **The opening**, read from the runtime's store in one cut: `Opening`,
    the snapshot, then the newest `tail` rows of the agent's block by order,
-   oldest first, each once in its latest state, then the agent's marker if
-   one is set (`CaughtUp`, or `Detached` for a replica nobody is
-   following).
+   oldest first, each once in its latest state, then the marker that ends
+   the replay: `CaughtUp`, or `Detached` for a replica nobody is following.
+   A replica whose source is still taking the origin's replay sends neither
+   yet; the one that applies follows live.
 2. **Live events**, forwarded verbatim in commit order: every `Snapshot`,
    `Item` and `Append` committed after the cut, and the markers as they come.
 
@@ -444,18 +445,19 @@ overlap would be harmless.
 
 ### Markers
 
-`CaughtUp` means one thing on every stream: you hold what the origin holds as
-of now.
+`CaughtUp` means one thing on every stream: the replay is complete.
+Everything the stream opened with has been sent, its `revision` is where the
+replay stands, and what follows is live.
 
-- For an agent this host runs, it comes the first time ingest reaches the end
-  of the agent's journal after each connection from the agent, not when the
-  stream opens. After a daemon restart with a backlog, a chat sees the rows
-  flow in and then the marker. An agent found exited at startup gets its marker
-  once its journal remainder is ingested.
-- For a replica, the runtime forwards the origin's `CaughtUp` and never mints
-  its own. It can arrive after live items, and arrives again after every
-  reconnect to the origin. Its `revision` is what a peer source stores as its
-  cursor; clients ignore it.
+- For an agent this host runs, it ends the opening, always. It says nothing
+  of how far the host has read what the agent wrote: after a daemon restart
+  with a backlog, a chat opens on what the store holds and the rest flows in
+  live. Sending needs no more than that, because an input's fate is the
+  interpreter's verdict on the send call, not a reading of the transcript.
+- For a replica, it comes once the replica's source has absorbed the origin's
+  replay: with the opening if it already has, live if it is still taking it,
+  and again after each reconnect to the origin and after each `Reset`. Its
+  `revision` is what a peer source stores as its cursor; clients ignore it.
 
 `Detached` follows the held rows at once when the agent's host is away, and is
 sent whenever the runtime's source for that agent loses its stream. The rows

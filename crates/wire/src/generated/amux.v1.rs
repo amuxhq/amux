@@ -1973,9 +1973,15 @@ impl ::prost::Name for PageElement {
         "type.googleapis.com/amux.v1.PageElement".into()
     }
 }
-/// "You hold what the origin holds as of now", on every stream. On a session
-/// stream, the origin's revision replay is complete through: a source stores
-/// it as its cursor and clients ignore it.
+/// The replay is complete: everything the stream opened with has been sent,
+/// and what follows is live. It ends every opening, and the fresh tail after
+/// a Reset. On a session stream `revision` is the origin's revision the
+/// replay is complete through: a source stores it as its cursor and clients
+/// ignore it. A host says it of its own agent as it reads the opening; a
+/// host serving its copy of another host's agent says it once the copy has
+/// the origin's replay, and Detached instead while it is not following the
+/// origin. It says nothing of how far the host has read what the agent
+/// wrote: that arrives live.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct CaughtUp {
     #[prost(uint64, tag = "1")]

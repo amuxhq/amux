@@ -245,10 +245,7 @@ impl Daemon {
                 read_id,
                 read,
             } => self.journal_frames(agent, read_id, *read, out),
-            Input::AgentHello { agent } => {
-                self.hello(agent);
-                self.process_hello(agent, out);
-            }
+            Input::AgentHello { agent } => self.process_hello(agent, out),
             Input::ControlClosed { agent, ended } => self.control_closed(agent, ended, out),
             Input::Adopted { agent } => self.adopted(agent, out),
             Input::Exiting { agent } => self.exiting(agent),
@@ -256,7 +253,6 @@ impl Daemon {
             Input::Retain(retain) => self.retain(retain, out),
             Input::Swept => {
                 self.swept(out);
-                self.subagents_swept(out);
                 self.lanes_swept(out);
                 self.deliveries_due();
                 self.drain_notifications(out);

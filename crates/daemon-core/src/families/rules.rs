@@ -145,9 +145,8 @@ impl Daemon {
         self.recount_from(row.parent.clone(), out)
     }
 
-    /// Marks the row exited, unless `if_live` and it already says so, and
-    /// sets its CaughtUp marker: everything the process wrote is
-    /// committed, and nothing more comes.
+    /// Marks the row exited, unless `if_live` and it already says so:
+    /// everything the process wrote is committed, and nothing more comes.
     pub(super) fn mark_exited(
         &mut self,
         agent: AgentId,
@@ -167,12 +166,7 @@ impl Daemon {
         // Nothing more comes, so its journal's file is not held open: a
         // daemon may hold the history of many agents that have ended.
         self.drop_journal_agent(agent, out);
-        if self.store.markers().get(&key) == Some(&Marker::CaughtUp) {
-            // A subscriber that joined since read it at its cut, and one
-            // that joined before was told then.
-            return Ok(());
-        }
-        self.announce_caught_up(&key, out)
+        Ok(())
     }
 
     /// Tells the person a top-level agent's process died, once the delay is

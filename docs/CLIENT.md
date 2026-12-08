@@ -313,7 +313,8 @@ fleet.close(&agent);                  // the chat left the screen
 `Session::open(client, agent, tail, cap, clock)` subscribes with `tail` outline entries and resolves
 once the Snapshot and the rows the runtime already holds are applied, up to the first CaughtUp or Detached marker
 already in hand. The first render is therefore correct at once: from the runtime's own rows for an agent on this
-host, and from its replica for another host's agent even while that host is away. CaughtUp may follow later.
+host, and from its replica for another host's agent even while that host is away. For a replica whose source
+is still taking its origin's replay, CaughtUp follows once it has.
 A finished turn is one entry, its record and the items its fold draws; the running turn is one entry, its
 record, what opened and steered it, and its newest items; `tail` and `cap` count entries. A chat opens with
 `OPEN_TAIL_ENTRIES` (24).
@@ -544,8 +545,9 @@ splices `feed_changes` finds between two of them.
 (`OPEN_TAIL_ENTRIES` in `ui-runtime`), a finished turn being one entry. A live agent's session is
 already open with its few rows, and the rest of the tail pages in below them from the local runtime; an exited
 agent's opens with the whole tail. Either way the Snapshot and the newest rows come from the runtime's own rows,
-so the first render is correct at once. CaughtUp follows at once
-if the runtime's source for that agent is current, or after the delta if it is catching up; live events follow.
+so the first render is correct at once. CaughtUp ends the opening for an agent of the runtime's own host; for
+another host's agent it does so if the runtime's source for that agent is current, and follows the delta if it is
+catching up. Live events follow.
 
 - The header always paints from the inventory entry and host presence.
 - The composer takes a draft at any time. While the chat is not current (before CaughtUp, after Detached, or

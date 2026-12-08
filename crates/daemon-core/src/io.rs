@@ -304,9 +304,6 @@ pub struct JournalRead {
     pub frames: Vec<(u64, wire::Step)>,
     /// True when more whole frames follow `frames` in the journal.
     pub more: bool,
-    /// True when the newest segment ended with an unskipped torn frame
-    /// (a write still under way).
-    pub torn_incomplete: bool,
     /// Furthest byte offset seen in the journal during this read.
     pub seen: u64,
     /// Any I/O error encountered while reading the journal.

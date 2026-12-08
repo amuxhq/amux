@@ -199,14 +199,5 @@ async fn the_starts_sweep_leaves_subagents_to_their_hosts() {
     );
     let row = read(&ended).await;
     assert_eq!(row.exit_cause, wire::ExitCause::Finished as i32);
-    let markers = runtime
-        .read_store(|store| store.markers().clone())
-        .await
-        .unwrap();
-    assert_eq!(
-        markers.get(&ended.agent),
-        Some(&store::Marker::CaughtUp),
-        "an ended subagent reads as current"
-    );
     daemon.shutdown().await.unwrap();
 }

@@ -159,10 +159,7 @@ One ingest step:
    if a snapshot of it was committed: it carries the snapshot's status,
    copied whole. Then apply what the parts said of
    each subagent's life: continued, or ended.
-7. At the end of the journal, the first time after each Hello, set the
-   agent's CaughtUp marker, and each of its live subagents', and answer
-   `CaughtUp`.
-8. If the batch was full, arm a timer for the next one, so every other
+7. If the batch was full, arm a timer for the next one, so every other
    input is stepped between batches.
 
 Answering in the step that commits makes commit order the answer order, and a
@@ -179,9 +176,10 @@ lands is closed with `Lagged` only after four whole batches arrive without it
 reading any. The queue is sized from the batch; the batch is sized from the
 step's length alone.
 
-A torn frame in the newest segment means a write is still under way, so that
-pass is not at the end of the journal and does not announce `CaughtUp`; the
-next nudge brings the rest.
+A torn frame in the newest segment means a write is still under way; the
+next nudge brings the rest. Streams are not told how far the journal has been
+read: an opening ends with `CaughtUp` as it is answered, and what ingest
+commits afterwards reaches it live.
 
 ### Commit and revisions
 
@@ -299,12 +297,9 @@ journal. Its host's interpreter writes its parts into the host's journal
   it still live is marked exited in the same write as the host, with its own
   cause if a part already gave one and the host's otherwise; a journal cut
   short gives both the daemon's cause.
-- **Catch-up.** It has no Hello: when its host's journal is read to the end
-  after a Hello, the host's CaughtUp marker and every live subagent's are set
-  together. One made or continued while its host reads as caught up reads so
-  too; its end sets its own; and once the start's sweep is done, every
-  subagent that had ended gets one. The sweep looks for no directory or
-  process of a subagent.
+- **Its chat opens like any other** of this host's agents: the replay, then
+  `CaughtUp`. The start's sweep looks for no directory or process of a
+  subagent.
 - **Its host is never told of it** as a child to wait for: it sends no report.
   The host's own process follows its subagents from the parts it journals.
 - **Two checks** at the end of the step name an interpreter that breaks the
@@ -492,8 +487,9 @@ snapshot envelope and cursors from commit or absorb. The conformance suite in
 [`crates/store/tests/conformance.rs`](../crates/store/tests/conformance.rs)
 holds the store to its answers against a temporary database file.
 
-The CaughtUp and Detached markers are not persisted. They live in memory beside
-the connection and are rebuilt as ingest and sources run.
+A replica's CaughtUp and Detached markers are not persisted. They live in
+memory beside the connection and are rebuilt as sources run. An agent of this
+host has no marker: its opening always ends with `CaughtUp`.
 
 ### Schema
 
@@ -739,8 +735,10 @@ one `PeerService.FollowSession` to the origin. With no block it asks for a tail 
 one it asks for what came after its `source_cursor`, capped at K outline records, under its
 `source_generation`, and the origin answers either that delta or `Reset` and a
 fresh tail. The source holds
-a catch-up until the origin's `CaughtUp` and then absorbs it in one go, so a
-stream that dies midway never leaves the block half-replaced.
+the origin's replay until the `CaughtUp` that ends it and then absorbs it in
+one go, so a stream that dies midway never leaves the block half-replaced.
+The origin sends that `CaughtUp` as soon as the replay is out, so the copy
+waits on nothing but the bytes.
 
 **The block.** A replica's rows for an agent are either empty or one
 contiguous block ending at the origin's newest row, and only the agent's source

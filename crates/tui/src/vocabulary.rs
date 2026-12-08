@@ -971,7 +971,7 @@ pub fn authored_home() -> HomeScene {
         let mut providers = offered_providers();
         providers.push(opencode.clone());
         providers.push(wire::ProviderOnHost {
-            signed_in: false,
+            signed_in: Some(false),
             ..hinted(
                 offered("antigravity", "Antigravity", Kind::Acp),
                 "Log in with your Google account",

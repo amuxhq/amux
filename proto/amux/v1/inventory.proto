@@ -166,9 +166,9 @@ message ProviderOnHost {
   // The hash GetCatalogue answers with for this provider; absent until the
   // host has asked it, which GetCatalogue does.
   optional bytes catalogue = 2;
-  // Whether the provider was signed in when the host asked it; says
-  // nothing while `catalogue` is absent.
-  bool signed_in = 3;
+  // Whether the provider was signed in when the host asked it; absent
+  // until the host has.
+  optional bool signed_in = 3;
   // How clients name and start it.
   ProviderDescriptor descriptor = 4;
   // What an agent of the provider started on this host now can do: what a

@@ -496,7 +496,7 @@ fn host(id: &[u8], name: &str, reach: wire::trusted::Reach, offers: &[&str]) -> 
             provider: (*provider).to_owned(),
             // The host has a copy, which list_hosts asks for.
             catalogue: Some(vec![1]),
-            signed_in: true,
+            signed_in: Some(true),
             ..Default::default()
         })
         .collect();

@@ -289,7 +289,7 @@ impl Offers {
             ProviderOnHost {
                 provider: provider.id.to_owned(),
                 catalogue: held.map(|held| held.offer.blob.hash.clone()),
-                signed_in: held.is_some_and(|held| held.offer.signed_in),
+                signed_in: held.map(|held| held.offer.signed_in),
                 descriptor: Some(ProviderDescriptor {
                     name: provider.name.to_owned(),
                     sign_in_hint: provider.sign_in_hint.to_owned(),
@@ -305,7 +305,7 @@ impl Offers {
             Some(ProviderOnHost {
                 provider: program.id.clone(),
                 catalogue: Some(held.offer.blob.hash.clone()),
-                signed_in: held.offer.signed_in,
+                signed_in: Some(held.offer.signed_in),
                 descriptor: Some(ProviderDescriptor {
                     name: program.name.clone(),
                     sign_in_hint: agent_sign_in_hint(&program.id, held.offer.acp.as_ref()),

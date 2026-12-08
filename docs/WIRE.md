@@ -1205,8 +1205,7 @@ agent program the host runs, Claude and Codex always and then each ACP agent
 it offers once it has asked it, as a `ProviderOnHost`. That names the
 provider by its id (`provider`, a string because a person can add an agent
 no build knows), and once asked, the hash of what it offers there and
-whether it is signed in (`signed_in` says nothing while `catalogue` is
-absent). Its `descriptor` is what a client needs to offer it without knowing
+whether it is signed in (both absent until then). Its `descriptor` is what a client needs to offer it without knowing
 it: the name people call it, what a person does to sign in, and its
 version. Its `capabilities` are what an agent of it started there now can do,
 which a client reads until the agent's first snapshot (see

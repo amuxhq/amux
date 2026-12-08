@@ -198,7 +198,7 @@ fn on_host(provider: &str, asked: &Asked, signed_in: bool) -> ProviderOnHost {
     ProviderOnHost {
         provider: provider.to_owned(),
         catalogue: Some(asked.blob.hash.clone()),
-        signed_in,
+        signed_in: Some(signed_in),
         descriptor: Some(wire::ProviderDescriptor {
             name: name.to_owned(),
             sign_in_hint: hint.to_owned(),
@@ -220,6 +220,7 @@ fn unasked(provider: &str) -> ProviderOnHost {
         false,
     );
     entry.catalogue = None;
+    entry.signed_in = None;
     entry
 }
 
@@ -370,7 +371,7 @@ async fn a_signed_out_provider_says_so_and_is_asked_again_once_due() {
     // starts in the background: it is answered with the copy it has.
     host.play(&Script::default());
     assert_eq!(ask(&socket, "codex").await, codex, "the copy, at once");
-    let codex = until_listed(&runtime, "codex", |offered| offered.signed_in).await;
+    let codex = until_listed(&runtime, "codex", |offered| offered.signed_in == Some(true)).await;
     assert_eq!(host.asked(CODEX_ASKED), 2);
     let codex = ask_for(&socket, "codex", &codex).await;
     let entry = listed(runtime.host_entry().providers);
@@ -882,7 +883,7 @@ async fn an_acp_agents_copy_is_its_initialize_answer_and_what_its_conversations_
     assert_eq!(ids, ["claude", "codex", "mine"]);
     let mine = entry.provider("mine").unwrap();
     assert_eq!(mine.catalogue.as_ref(), Some(&copy.blob.hash));
-    assert!(mine.signed_in);
+    assert_eq!(mine.signed_in, Some(true));
     let descriptor = mine.descriptor.clone().unwrap();
     assert_eq!(descriptor.name, "Mine");
     assert_eq!(descriptor.version, "3.1.4");
@@ -1346,7 +1347,7 @@ fn says_signed_in(seen: &[wire::InventoryEvent], host: uuid::Uuid, provider: &st
     seen.iter().rev().find_map(|event| match &event.of {
         Some(inventory_event::Of::Host(entry)) if entry.host_id() == host.as_bytes() => entry
             .provider(provider)
-            .and_then(wire::ProviderOnHost::signed_in),
+            .and_then(|offered| offered.signed_in),
         _ => None,
     })
 }

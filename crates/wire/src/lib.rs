@@ -688,11 +688,6 @@ impl ProviderOnHost {
             .filter(|name| !name.is_empty())
             .unwrap_or_else(|| agents::name_or_id(&self.provider))
     }
-
-    /// Whether it is signed in, once the host has asked it.
-    pub fn signed_in(&self) -> Option<bool> {
-        self.catalogue.is_some().then_some(self.signed_in)
-    }
 }
 
 impl Candidate {

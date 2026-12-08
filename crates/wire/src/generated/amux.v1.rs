@@ -4694,10 +4694,10 @@ pub struct ProviderOnHost {
     /// host has asked it, which GetCatalogue does.
     #[prost(bytes = "vec", optional, tag = "2")]
     pub catalogue: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
-    /// Whether the provider was signed in when the host asked it; says
-    /// nothing while `catalogue` is absent.
-    #[prost(bool, tag = "3")]
-    pub signed_in: bool,
+    /// Whether the provider was signed in when the host asked it; absent
+    /// until the host has.
+    #[prost(bool, optional, tag = "3")]
+    pub signed_in: ::core::option::Option<bool>,
     /// How clients name and start it.
     #[prost(message, optional, tag = "4")]
     pub descriptor: ::core::option::Option<ProviderDescriptor>,

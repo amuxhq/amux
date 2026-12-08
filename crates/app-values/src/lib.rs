@@ -565,7 +565,7 @@ impl From<&wire::ProviderOnHost> for HostProvider {
             name: offer.name().to_owned(),
             sign_in_hint: descriptor.sign_in_hint,
             version: descriptor.version,
-            signed_in: offer.signed_in(),
+            signed_in: offer.signed_in,
             capabilities: offer.capabilities.unwrap_or_default().into(),
         }
     }

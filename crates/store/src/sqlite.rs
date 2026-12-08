@@ -849,9 +849,8 @@ impl Sqlite {
         self.read(|rows| match rows.turn(agent, turn)? {
             None => Ok(None),
             Some(held) if held.ended_at_ms.is_some() => rows.turn_whole(agent, turn),
-            // A copy's record of the running turn keeps the last order it
-            // was sent with, which the items after it moved only at the
-            // origin, so what is held is counted from its first.
+            // A running turn's record says no last order, so what is
+            // held is counted from its first.
             Some(held) => {
                 let (lowest, highest, count) = rows.turn_held(agent, turn)?;
                 let from = match held.first_order {
@@ -1221,8 +1220,9 @@ struct Writing {
     /// The turns this commit has read or written, as their rows now hold
     /// them; None for a turn with no row yet.
     turns: HashMap<u64, Option<Turn>>,
-    /// Turns that received items in this commit and need their stored
-    /// `[first_order, last_order]` span updated before the transaction ends.
+    /// Turns that received items in this commit: one whose record was
+    /// written before it had any is written again before the transaction
+    /// ends (see [`Writing::place_turns`]).
     filed_turns: BTreeSet<u64>,
     violations: Vec<TurnViolation>,
     pending_append: Option<PendingAppend>,
@@ -1291,7 +1291,9 @@ impl Writing {
     /// items stamped with it, and records it. A turn with no item yet whose
     /// first is the next this commit files names the order that item is
     /// about to take (`opens_at`), so a reader told of the turn before its
-    /// first item knows where it begins.
+    /// first item knows where it begins. Its last order is said only with
+    /// its end: an unfinished turn's moves with every item, and a record
+    /// says nothing that changes without a revision of its own.
     fn put_turn(
         &mut self,
         rows: &Rows<'_>,
@@ -1300,10 +1302,15 @@ impl Writing {
     ) -> Result<(), StoreError> {
         self.flush_append(rows)?;
         let agent = &self.row.agent;
-        (turn.first_order, turn.last_order) = rows
+        let (first, last) = rows
             .turn_span(agent, turn.id)?
             .or(opens_at.map(|order| (order, order)))
             .unwrap_or((0, 0));
+        turn.first_order = first;
+        turn.last_order = match turn.ended_at_ms {
+            Some(_) => last,
+            None => 0,
+        };
         turn.revision = self.row.next_revision;
         self.row.next_revision += 1;
         rows.put_turn(agent, &turn)?;
@@ -1313,26 +1320,20 @@ impl Writing {
         Ok(())
     }
 
-    /// Moves the held rows of the turns items were filed under during this
-    /// commit to take them in. Flushed once per commit batch alongside
-    /// `flush_append` rather than on every step. Not a write of the turn's
-    /// record, so no revision: a turn's orders follow its items, and its
-    /// record's revision its own writes. A turn with no row yet takes its
-    /// orders when its record comes.
-    fn follow_items(&mut self, rows: &Rows<'_>) -> Result<(), StoreError> {
+    /// Writes again, with a revision, each turn that got its first item in
+    /// this commit after its record was written saying it had none, so
+    /// that a record whose turn has items always says where they begin.
+    /// Run once per commit, after its last item. A turn with no row yet
+    /// takes its first order when its record comes.
+    fn place_turns(&mut self, rows: &Rows<'_>) -> Result<(), StoreError> {
         let filed = std::mem::take(&mut self.filed_turns);
         for id in filed {
-            let Some(Some(held)) = self.turns.get(&id) else {
-                continue;
-            };
-            let span = rows.turn_span(&self.row.agent, id)?.unwrap_or((0, 0));
-            if (held.first_order, held.last_order) == span {
-                continue;
+            if let Some(Some(held)) = self.turns.get(&id)
+                && held.first_order == 0
+                && held.ended_at_ms.is_none()
+            {
+                self.put_turn(rows, held.clone(), None)?;
             }
-            let mut held = held.clone();
-            (held.first_order, held.last_order) = span;
-            rows.put_turn(&self.row.agent, &held)?;
-            self.turns.insert(id, Some(held));
         }
         Ok(())
     }
@@ -1688,7 +1689,10 @@ fn end_turn(
     outcome: wire::TurnOutcome,
     exit: Option<wire::IncarnationEnd>,
 ) -> Result<Turn, StoreError> {
-    let newest = match rows.turn_span(agent, turn.id)? {
+    let span = rows.turn_span(agent, turn.id)?;
+    // The orders its items took, which a turn says whole once it ends.
+    (turn.first_order, turn.last_order) = span.unwrap_or((0, 0));
+    let newest = match span {
         Some((_, last)) => rows.item_at_ms(agent, last)?,
         None => None,
     };
@@ -1880,7 +1884,7 @@ fn commit(
         }
     }
     host.flush_append(rows)?;
-    host.follow_items(rows)?;
+    host.place_turns(rows)?;
     committed.cursor = host.row.ingest_cursor;
     rows.upsert_agent(&host.row, AgentUpdate::Committed)?;
     if listing(&host.row) != host.listed {
@@ -1890,7 +1894,7 @@ fn commit(
     committed.turn_violations = host.violations;
     for mut sub in subagents {
         sub.flush_append(rows)?;
-        sub.follow_items(rows)?;
+        sub.place_turns(rows)?;
         rows.upsert_agent(&sub.row, AgentUpdate::SubagentCommitted)?;
         if listing(&sub.row) != sub.listed {
             committed.listed.push(sub.row.agent.clone());
@@ -2097,6 +2101,10 @@ fn absorb(rows: &Rows<'_>, agent: &AgentKey, what: Absorb) -> Result<Absorbed, S
             let below = |entry: &Entry| {
                 let last = match entry {
                     Entry::Item(item) => item.order,
+                    // An unfinished turn says only where it begins.
+                    Entry::Turn(entry) if entry.turn.ended_at_ms.is_none() => {
+                        entry.turn.first_order
+                    }
                     Entry::Turn(entry) => entry.turn.last_order,
                 };
                 entry.order() != 0 && last < before_order

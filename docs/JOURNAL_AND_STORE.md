@@ -233,11 +233,14 @@ contiguous: exactly the orders from its row's `first_position` to its
   which is what lets a copy that heard the end keep the turn for good. A
   step that ends a turn can still carry its last items: they are filed
   before the end.
-- Each item filed under a turn moves that turn's held orders, with no new
-  revision: a turn's orders follow its items, its revision its own records.
-  A record written just before the turn's first item names the order that
-  item takes; the orders a running turn's record carries are those of its
-  last write, and its newest item is whatever the reader holds.
+- A turn's record says where its items begin, and with its end where they
+  stop. While it runs it says no last order: that moves with every item,
+  and a record says nothing that changes without a revision of its own, so
+  the owner and every copy hold the same record at the same revision. A
+  running turn's newest item is whatever the reader holds. A record written
+  just before the turn's first item names the order that item takes; one
+  written earlier than that is written again, with a new revision, in the
+  commit that files the turn's first item.
 - A finished turn never changes. A new key stamped with a turn that has ended
   is filed loose; a revision or append to an ended turn's item is committed.
   An end record for a turn that has already ended is not applied: the first
@@ -557,7 +560,7 @@ items by order).
 | Column | Meaning |
 | --- | --- |
 | `revision` | The revision of its newest record |
-| `first_position`, `last_position` | The orders of its first and newest item; NULL until it has one |
+| `first_position`, `last_position` | The orders of its first and last item: `first_position` NULL until it has one, `last_position` NULL until it ends |
 | `started_at_ms`, `ended_at_ms` | When it opened and ended; `ended_at_ms` NULL while unfinished |
 | `outcome` | How it ended, a `TurnOutcome` as its wire integer |
 | `opened_by`, `steers`, `answer` | Item keys, each list length-delimited, oldest first: the inputs that opened it, those delivered into it, and its last stretch of the agent's reply |

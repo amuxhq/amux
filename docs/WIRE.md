@@ -396,9 +396,12 @@ next turn, so a reader always holds a turn's record before an item stamped
 with it and never two unfinished turns. A running turn's record comes with
 no `shown` live (each of its items is an event of its own); its end carries
 the items its fold draws, so a reader that joined the turn late folds it
-without a fetch. The orders on a running turn's record are those of its last
-write: `first_order` is its first item's once it has one, and its newest
-item is the newest the reader holds.
+without a fetch. A running turn's record says where its items begin
+(`first_order`, once it has one: a record written before the turn's first
+item is sent again when that item is committed) and not where they stop:
+`last_order` is zero until the turn's end says it, and until then the turn's
+newest item is the newest the reader holds. A record therefore reads the
+same at one revision wherever it is held.
 
 A stream is `SessionEvent`s:
 

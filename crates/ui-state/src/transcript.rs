@@ -123,9 +123,12 @@ impl HeldTurn {
         self.record.ended_at_ms.is_some()
     }
 
-    /// The orders its items take, once it has any.
+    /// The orders a finished turn's items take, when it has any. A running
+    /// turn's record says only where they begin (see
+    /// [`Transcript::running`]).
     pub fn span(&self) -> Option<RangeInclusive<u64>> {
-        (self.record.first_order > 0).then_some(self.record.first_order..=self.record.last_order)
+        (self.finished() && self.record.first_order > 0)
+            .then_some(self.record.first_order..=self.record.last_order)
     }
 
     /// The keys of what a folded turn draws: its openers, its steers, its

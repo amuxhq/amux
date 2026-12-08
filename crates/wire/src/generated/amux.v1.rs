@@ -1666,8 +1666,8 @@ impl ::prost::Name for TurnReport {
 }
 /// One stretch of the provider's work, full state at its revision. The
 /// interpreter writes it when the turn opens, when an input joins it and
-/// when it ends; the owning daemon assigns revision, first_order and
-/// last_order at commit. A finished turn never changes. Like Item and
+/// when it ends; the owning daemon assigns revision and first_order at
+/// commit, and last_order with the end. A finished turn never changes. Like Item and
 /// Snapshot it is an envelope: the daemon reads its fields, and what only
 /// clients read is in `body`.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -1678,12 +1678,14 @@ pub struct Turn {
     /// Zero in the journal; the owning daemon's revision of its newest write.
     #[prost(uint64, tag = "2")]
     pub revision: u64,
-    /// The orders of its first and newest item as of this write of the
-    /// record; zero until it has one. A finished turn's items are exactly the
-    /// orders first_order through last_order; a running turn's go on past
-    /// last_order as its items arrive.
+    /// The order of its first item; zero while it has none. A record written
+    /// before the turn's first item is written again when that item comes.
     #[prost(uint64, tag = "3")]
     pub first_order: u64,
+    /// The order of its last item, said with its end; zero while the turn is
+    /// unfinished, and for one that ended with no item. A finished turn's
+    /// items are exactly the orders first_order through last_order; a running
+    /// turn's are those from first_order that are stamped with it.
     #[prost(uint64, tag = "4")]
     pub last_order: u64,
     #[prost(int64, tag = "5")]

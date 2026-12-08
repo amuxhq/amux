@@ -47,12 +47,13 @@ macro_rules! turn_columns {
 
 /// Whether a row of `turns` is held with every item: as many items stamped
 /// with it as its orders span, or it has none. Items of a turn are
-/// contiguous by order, so the count says it.
+/// contiguous by order, so the count says it. An unfinished turn with
+/// items, whose row says no last order, is not: more may come.
 macro_rules! whole_expr {
     () => {
-        "(first_position IS NULL OR (SELECT COUNT(*) FROM items i \
+        "(first_position IS NULL OR (last_position IS NOT NULL AND (SELECT COUNT(*) FROM items i \
           WHERE i.origin_host = turns.origin_host AND i.agent_id = turns.agent_id \
-          AND i.turn = turns.turn) = last_position - first_position + 1)"
+          AND i.turn = turns.turn) = last_position - first_position + 1))"
     };
 }
 

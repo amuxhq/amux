@@ -26,7 +26,7 @@ struct Composer: View {
     @State private var highlighted = 0
     @State private var paste = PasteWatch()
     /// The person is moving through the agents list with the arrow keys.
-    @FocusedValue(\.browsingList) private var browsing
+    @Environment(\.browsingList) private var browsing
 
     var body: some View {
         ComposerShell(
@@ -86,7 +86,7 @@ struct Composer: View {
         .onTapGesture { focused = true }
         // A chat opened by arrowing through the agents list leaves the keys
         // there, so the next arrow goes on down the list.
-        .onAppear { if browsing != true { focused = true } }
+        .onAppear { if !browsing { focused = true } }
         .onDrop(of: [.fileURL], isTargeted: $dropping) { providers in
             Self.urls(from: providers) { chat.attach(files: $0) }
             return true
@@ -96,7 +96,7 @@ struct Composer: View {
             pickingModel = false
             highlighted = 0
             paste.attach = { [chat] in chat.attach(files: $0) }
-            if browsing != true { focused = true }
+            if !browsing { focused = true }
         }
         .onChange(of: chat.slashMatches.map(\.picked)) { highlighted = 0 }
         .onChange(of: focused, initial: true) { _, now in paste.focused = now }

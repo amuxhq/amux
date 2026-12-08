@@ -63,6 +63,11 @@ public struct Place: Equatable, Sendable {
     /// Edit ▸ Find asked for the agents' search: the agents sidebar
     /// focuses its field once it shows, and lowers this.
     public var finding = false
+    /// The person is moving through the agents list with the arrow keys, so
+    /// a chat that opens leaves them there rather than giving them to its
+    /// composer. Kept beside `agent` so the chat opened finds both at once:
+    /// which view has focus settles some time after it is asked for.
+    var browsing = false
 
     private var back: [AgentKey] = []
     private var forward: [AgentKey] = []

@@ -18,9 +18,6 @@ struct FleetSidebar: View {
 
     @FocusState private var listFocused: Bool
     @FocusState private var searching: Bool
-    /// The open agent was reached with the arrow keys, so the keys stay
-    /// with the list rather than going to the chat's composer.
-    @State private var browsing = false
     /// The bar shows the search field in place of its title.
     @State private var searchShown = false
 
@@ -123,8 +120,7 @@ struct FleetSidebar: View {
     }
 
     private func showSearch() {
-        place.finding = false
-        place.settled = false
+        place.found()
         searchShown = true
         Task { @MainActor in searching = true }
     }
@@ -133,19 +129,19 @@ struct FleetSidebar: View {
     /// taking the keys as a click on its row would give them.
     private func openFirstMatch() {
         guard let first = rows.first else { return }
-        browsing = false
-        place.agent = first.card.agent
+        place.open(first.card.agent, browsing: false)
     }
 
     /// The down arrow in the search goes on into what it found: the first
     /// match, unless the open agent is among them. The list takes the keys
-    /// first, so the chat it opens finds them there and leaves them.
+    /// and the chat it opens leaves them there.
     private func enterResults() {
-        browsing = true
         listFocused = true
-        guard selected.map({ open in !rows.contains { $0.card.agent == open } }) ?? true, let first = rows.first
-        else { return }
-        Task { @MainActor in place.agent = first.card.agent }
+        if let selected, rows.contains(where: { $0.card.agent == selected }) {
+            place.browsing = true
+        } else if let first = rows.first {
+            place.open(first.card.agent, browsing: true)
+        }
     }
 
     /// Escape in the search clears it and leaves it for the list.
@@ -179,7 +175,11 @@ struct FleetSidebar: View {
                 .focusable()
                 .focusEffectDisabled()
                 .focused($listFocused)
-                .focusedValue(\.browsingList, browsing ? true : nil)
+                // The keys went elsewhere, or the list did.
+                .onChange(of: listFocused) { _, focused in
+                    if !focused { place.browsing = false }
+                }
+                .onDisappear { place.browsing = false }
                 .onKeyPress(.upArrow) { step(-1) }
                 .onKeyPress(.downArrow) { step(1) }
                 // Escape leaves the settled agents only while the list has
@@ -231,8 +231,7 @@ struct FleetSidebar: View {
             hostShown: row.card.agent.host == content.thisMac?.hostId, quick: quick(row), slim: place.settled
         )
         .onTapGesture {
-            place.agent = row.card.agent
-            browsing = false
+            place.open(row.card.agent, browsing: false)
             listFocused = true
         }
         .contextMenu { AgentMenu(row: row, actions: actions, edits: edits) }
@@ -251,8 +250,7 @@ struct FleetSidebar: View {
     /// composer alone, so the next arrow goes on down the list.
     private func step(_ by: Int) -> KeyPress.Result {
         guard let next = order.step(by) else { return .ignored }
-        browsing = true
-        place.agent = next
+        place.open(next, browsing: true)
         return .handled
     }
 
@@ -353,7 +351,23 @@ public struct SidebarOrder {
     }
 }
 
+/// Each of these is one change to the place. Inside a key's handler a
+/// binding reads what it held before the key, so of two changes made
+/// through it in a row the second undoes the first.
 extension Place {
+    /// Opens `agent` from the list: with the arrow keys (`browsing`), which
+    /// stay there, or by choosing it, its composer taking the keys.
+    mutating func open(_ agent: AgentKey, browsing: Bool) {
+        self.browsing = browsing
+        self.agent = agent
+    }
+
+    /// The sidebar took Find.
+    mutating func found() {
+        finding = false
+        settled = false
+    }
+
     /// Edit ▸ Find: the agents' search, the agents sidebar shown to hold
     /// it and its live agents listed, the field focused once it shows.
     public mutating func find() {
@@ -364,18 +378,9 @@ extension Place {
     }
 }
 
-/// Published by the agents list while it has the keys because the person
-/// moved through it with them: a composer that appears then leaves them
-/// there.
-struct BrowsingListKey: FocusedValueKey {
-    typealias Value = Bool
-}
-
-extension FocusedValues {
-    var browsingList: Bool? {
-        get { self[BrowsingListKey.self] }
-        set { self[BrowsingListKey.self] = newValue }
-    }
+extension EnvironmentValues {
+    /// `Place.browsing`, for the composer of the chat open beside the list.
+    @Entry var browsingList = false
 }
 
 /// Something a row offers under the pointer.

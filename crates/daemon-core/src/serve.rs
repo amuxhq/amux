@@ -503,10 +503,15 @@ impl Daemon {
             );
             return Ok(());
         }
+        let finished = self
+            .store
+            .turn(&row.agent, request.turn)?
+            .is_some_and(|held| held.ended_at_ms.is_some());
         let asked = Asked::TurnItems {
             turn: request.turn,
             after_order: request.after_order,
             page_size: limit,
+            finished,
         };
         match self.ask_page(call, &row.agent, asked, limit, out) {
             Ok(()) => {

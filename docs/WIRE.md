@@ -731,10 +731,11 @@ when some entries are held they are returned with `exhausted` false, and the
 next page asks again. A copy holds each finished turn whole or as its
 outline, and the running turn whole from its first item to its newest or,
 having opened on it mid-way, as an opening carries it; opening a whole one is
-answered from the copy, opening an outline one (or the running turn's earlier
-work) asks the origin and keeps the answer, so the turn is whole from then
-on, and with the origin out of reach it is the same error, never the outline
-passed off as the turn.
+answered from the copy, opening an outline one asks the origin and keeps the
+answer, so the turn is whole from then on, and with the origin out of reach
+it is the same error, never the outline passed off as the turn. The running
+turn's earlier work is asked of the origin every time and not kept: a page
+read while the turn runs can be older than what the stream has said since.
 
 `GetItem(agent_id, key)` returns one held item in full. It is how a client
 recovers when an append's base does not match the revision it holds.

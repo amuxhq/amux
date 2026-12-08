@@ -789,8 +789,12 @@ its items is whole. A turn's entry carries only the items it draws, so a turn
 the copy did not hear end, in a catch-up, a tail or a page, keeps
 those alone: any other item of it the copy heard while it ran may have changed
 since. A Reset under the same generation drops what the copy heard of turns
-still running, for the same reason. A fetch of a turn's items brings them in
-their final state, and makes it whole once every one is held. The owning host
+still running, for the same reason. A fetch of a turn's items is kept only
+when the copy held the turn finished as it asked: it then brings them in
+their final state, and makes the turn whole once every one is held. One
+asked for while the turn ran is answered to its reader and not kept, since
+text the stream added meanwhile to an item the copy does not hold is not
+kept either, and the page's copy of that item would stay short of it. The owning host
 holds every turn whole.
 
 **Absorb.** Every write into a replica goes through `Sqlite::absorb`:

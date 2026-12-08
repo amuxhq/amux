@@ -1527,6 +1527,7 @@ impl Daemon {
                 turn,
                 after_order,
                 page_size,
+                ..
             } => PeerRequest::ListItems(wire::ListItemsRequest {
                 agent_id,
                 turn: *turn,
@@ -1555,8 +1556,8 @@ impl Daemon {
     }
 
     /// The origin's page, or why there is none: absorbed where it joins the
-    /// block (a turn's items kept with the turn), and answered after what
-    /// was held.
+    /// block (a turn's items kept with the turn, when the turn was held
+    /// finished as they were asked for), and answered after what was held.
     pub(crate) fn page_answered(&mut self, page: Page, answer: Answer, out: &mut Vec<Output>) {
         // The origin was reached and holds no record of the turn: its
         // retention let it go. Not the same as an origin out of reach,
@@ -1593,8 +1594,8 @@ impl Daemon {
                 }),
                 Some(Older::Entries(older)),
             ),
-            (Asked::TurnItems { .. }, Some(PeerReply::Fetched(older))) => (
-                Some(Absorb::TurnItems {
+            (Asked::TurnItems { finished, .. }, Some(PeerReply::Fetched(older))) => (
+                finished.then(|| Absorb::TurnItems {
                     items: older.items.clone(),
                 }),
                 Some(Older::Items(older)),
@@ -2657,13 +2658,12 @@ mod tests {
     }
 
     /// A copy that joined a long running turn by its tail holds its prompt
-    /// and newest items, the earlier work between them at the origin. The
-    /// copy reads that turn as whole only when it holds every item from
-    /// the prompt to the newest (`Sqlite::turn_whole`), so a read of the
-    /// earlier work never answers from the sparse rows: each page asks the
-    /// origin until the pages it answers, kept with the turn, close the
-    /// gap, and with the origin away the read fails rather than skipping
-    /// to the newest items.
+    /// and newest items, the earlier work between them at the origin. A
+    /// read of the earlier work never answers from the sparse rows: every
+    /// page asks the origin, whose answers are not kept while the turn
+    /// runs (they may be older than what the stream has said since), and
+    /// with the origin away the read fails rather than skipping to the
+    /// newest items.
     #[test]
     fn a_running_turn_a_copy_joined_by_its_tail_is_read_through_its_gap() {
         let read = |daemon: &mut Daemon, call: u64, after_order: u64| {
@@ -2706,30 +2706,29 @@ mod tests {
         opened_mid_turn(&mut daemon);
         let (page, after) = asked(&read(&mut daemon, 60, 4));
         assert_eq!(after, 4, "from the prompt");
-        answer(&mut daemon, page, work(5..=104));
-        assert_eq!(daemon.store.turn_whole(&key(), 2).unwrap(), Some(false));
-        // Past what the copy now holds from the prompt, the rest of the gap
-        // is still the origin's.
-        let (page, after) = asked(&read(&mut daemon, 61, 104));
-        assert_eq!(after, 104);
-        answer(&mut daemon, page, work(105..=280));
-        assert_eq!(daemon.store.turn_whole(&key(), 2).unwrap(), Some(true));
-        // Whole from its prompt, the copy answers the rest itself.
-        let out = read(&mut daemon, 62, 280);
-        assert_eq!(calls(&out), Vec::new());
+        let out = answer(&mut daemon, page, work(5..=104));
         let page = out
             .iter()
             .find_map(|output| match output {
                 Output::Answer {
-                    call: CallId(62),
+                    call: CallId(60),
                     response: Response::Fetched(page),
                 } => Some(page.clone()),
                 _ => None,
             })
-            .expect("answered from the store");
+            .expect("the reader is answered with the origin's page");
         let orders: Vec<u64> = page.items.iter().map(|item| item.order).collect();
-        assert_eq!(orders, (281..=304).collect::<Vec<_>>());
-        assert!(page.done);
+        assert_eq!(orders, (5..=104).collect::<Vec<_>>());
+        assert!(daemon.store.get(&key(), "e5").unwrap().is_none());
+        assert_eq!(daemon.store.turn_whole(&key(), 2).unwrap(), Some(false));
+        // The next page is the origin's too, and so is one that starts
+        // among the newest items the copy does hold.
+        let (page, after) = asked(&read(&mut daemon, 61, 104));
+        assert_eq!(after, 104);
+        answer(&mut daemon, page, work(105..=280));
+        assert_eq!(daemon.store.turn_whole(&key(), 2).unwrap(), Some(false));
+        let (_, after) = asked(&read(&mut daemon, 62, 280));
+        assert_eq!(after, 280);
 
         // With the origin out of reach, the gap fails to read.
         let mut away = self::daemon();
@@ -2822,6 +2821,117 @@ mod tests {
         );
         let second = fetched(&again, CallId(61)).expect("answered from the store");
         assert_eq!((second.items, second.done), (items, true));
+    }
+
+    /// A page of a turn asked for while the copy held it running may be
+    /// older than what the stream said since: text added to an item the
+    /// copy does not hold is not kept, so the page's copy of that item
+    /// would stay short of it for good. The page is answered and not kept,
+    /// and the turn, once ended, is asked for again rather than counted
+    /// whole over it.
+    #[test]
+    fn a_page_of_a_turn_asked_for_while_it_ran_is_answered_and_not_kept() {
+        let mut daemon = daemon();
+        let (_, source) = sourced(&mut daemon);
+        let running = wire::Turn {
+            id: 3,
+            revision: 12,
+            first_order: 9,
+            started_at_ms: 3,
+            ..Default::default()
+        };
+        // The tail carries the running turn's newest item alone: its
+        // earlier work is the origin's.
+        for of in [
+            session_event::Of::Opening(Opening { generation: 3 }),
+            session_event::Of::Turn(wire::TurnEntry {
+                turn: Some(running),
+                shown: Vec::new(),
+            }),
+            session_event::Of::Item(of_turn(item("n3", 11, 13), 3)),
+            session_event::Of::CaughtUp(CaughtUp { revision: 13 }),
+        ] {
+            step(&mut daemon, session(source, of));
+        }
+        let list = ClientRequest::ListItems(wire::ListItemsRequest {
+            agent_id: THEIRS.to_vec(),
+            turn: 3,
+            page_size: 50,
+            ..wire::ListItemsRequest::default()
+        });
+        let asked = step(
+            &mut daemon,
+            Input::ClientCall {
+                call: CallId(60),
+                request: list.clone(),
+            },
+        );
+        let page = match calls(&asked).as_slice() {
+            [(page, PeerRequest::ListItems(_))] => *page,
+            other => panic!("the origin is asked for the turn: {other:?}"),
+        };
+        // The origin read the page, then its work went on: the stream's
+        // word of that overtakes the page.
+        step(
+            &mut daemon,
+            session(
+                source,
+                session_event::Of::Append(wire::Append {
+                    key: "w3".into(),
+                    base_revision: 10,
+                    revision: 14,
+                    text: " and more".into(),
+                }),
+            ),
+        );
+        let items = vec![
+            of_turn(item("p3", 9, 9), 3),
+            of_turn(item("w3", 10, 10), 3),
+            of_turn(item("n3", 11, 13), 3),
+        ];
+        let answered = step(
+            &mut daemon,
+            Input::PeerAnswer {
+                call: page,
+                answer: Answer::Reply(Box::new(PeerReply::Fetched(wire::ListItemsResponse {
+                    items: items.clone(),
+                    done: true,
+                }))),
+            },
+        );
+        assert!(
+            answered.iter().any(|output| matches!(
+                output,
+                Output::Answer {
+                    call: CallId(60),
+                    response: Response::Fetched(page),
+                } if page.items == items
+            )),
+            "the reader is answered: {answered:?}"
+        );
+        step(
+            &mut daemon,
+            session(
+                source,
+                session_event::Of::Turn(wire::TurnEntry {
+                    turn: Some(finished(3, 15, (9, 11), "p3", "n3")),
+                    shown: vec![of_turn(item("p3", 9, 9), 3), of_turn(item("n3", 11, 13), 3)],
+                }),
+            ),
+        );
+        assert_eq!(daemon.store.get(&key(), "w3").unwrap(), None);
+        assert_eq!(daemon.store.turn_whole(&key(), 3).unwrap(), Some(false));
+        let again = step(
+            &mut daemon,
+            Input::ClientCall {
+                call: CallId(61),
+                request: list,
+            },
+        );
+        assert!(
+            matches!(calls(&again).as_slice(), [(_, PeerRequest::ListItems(_))]),
+            "the ended turn is asked of the origin: {again:?}"
+        );
     }
 
     /// An origin that answers it holds no such turn (its retention let the

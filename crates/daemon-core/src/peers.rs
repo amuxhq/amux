@@ -74,11 +74,17 @@ pub(crate) enum Asked {
         #[serde(with = "codec::messages")]
         held: Vec<wire::Entry>,
     },
-    /// A page of a turn the replica holds as its outline.
+    /// A page of a turn the replica holds as its outline. `finished` when
+    /// it held the turn ended as it asked: only then is the answer the
+    /// items' final state, and kept. One read while the turn ran may be
+    /// older than what the stream has said since, and text the stream adds
+    /// to an item the replica does not hold is not kept, so keeping the
+    /// page could leave that item short of it for good.
     TurnItems {
         turn: u64,
         after_order: u64,
         page_size: u32,
+        finished: bool,
     },
 }
 

@@ -380,17 +380,17 @@ impl Daemon {
             let mut agents = vec![(key.clone(), committed.records)];
             agents.extend(committed.subagents);
             for (owner, records) in agents {
-                let mut moved = false;
                 for record in records {
-                    // Phase, working_on, since-when and git ride the
-                    // inventory row.
-                    moved |= matches!(record, Record::Snapshot(_));
+                    envelope |= matches!(record, Record::Snapshot(_));
                     let of = self.record_event(&owner, record)?;
                     self.publish_session(&owner, Arc::new(event(of)), out);
                 }
-                if moved {
+                // Phase, working_on, since-when and git ride the inventory
+                // row. Most snapshots change none of what it repeats (a
+                // context meter moving, a job listed), and those tell the
+                // inventory nothing.
+                if committed.listed.contains(&owner) {
                     self.publish_row(&owner, out)?;
-                    envelope = true;
                 }
             }
             if envelope {
@@ -867,6 +867,73 @@ mod tests {
             answered(&again, call),
             vec!["k999"],
             "CaughtUp is answered once per Hello"
+        );
+    }
+
+    /// The inventory hears of a snapshot only when it changes what the row
+    /// repeats. Most do not: the context meter moving is a snapshot of its
+    /// own to every chat, and nothing to a fleet list.
+    #[test]
+    fn a_snapshot_that_leaves_the_row_as_it_was_tells_the_inventory_nothing() {
+        let mut rig = rig();
+        let call = CallId(1);
+        step(
+            &mut rig.daemon,
+            Input::ClientCall {
+                call,
+                request: ClientRequest::SubscribeInventory,
+            },
+        );
+        let snapshot = |phase: wire::Phase, used_tokens: u64| Step {
+            snapshot: Some(wire::Snapshot {
+                kind: wire::Kind::Codex as i32,
+                status: Some(Box::new(wire::AgentStatus {
+                    phase: phase as i32,
+                    phase_since_ms: 1_000,
+                    ..wire::AgentStatus::default()
+                })),
+                context: Some(wire::ContextMeter {
+                    known: true,
+                    used_tokens,
+                    window_tokens: None,
+                }),
+                ..wire::Snapshot::default()
+            }),
+            ..Step::default()
+        };
+        let rows = |rig: &mut Rig, step_of: Step| -> Vec<i32> {
+            rig.journal
+                .append(&step_of)
+                .expect("the journal takes a step");
+            step(&mut rig.daemon, Input::Nudge { agent: AGENT })
+                .iter()
+                .filter_map(|output| match output {
+                    Output::Answer {
+                        call: to,
+                        response: Response::Inventory(event),
+                    } if *to == call => match &event.of {
+                        Some(wire::inventory_event::Of::Agent(agent)) => {
+                            Some(agent.status.as_ref().map_or(0, |status| status.phase))
+                        }
+                        _ => None,
+                    },
+                    _ => None,
+                })
+                .collect()
+        };
+        let working = wire::Phase::Working as i32;
+        assert_eq!(
+            rows(&mut rig, snapshot(wire::Phase::Working, 100)),
+            [working]
+        );
+        assert_eq!(
+            rows(&mut rig, snapshot(wire::Phase::Working, 200)),
+            [] as [i32; 0],
+            "only the meter moved"
+        );
+        assert_eq!(
+            rows(&mut rig, snapshot(wire::Phase::Idle, 200)),
+            [wire::Phase::Idle as i32]
         );
     }
 

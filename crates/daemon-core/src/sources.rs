@@ -1502,7 +1502,6 @@ impl Daemon {
         if !current || self.store.agent(key)?.is_none() {
             return Ok(false);
         }
-        let envelope = matches!(record, Record::Snapshot(_));
         let absorbed = self.store.absorb(
             key,
             Absorb::Delta {
@@ -1516,7 +1515,9 @@ impl Daemon {
             let of = self.record_event(key, record)?;
             self.publish_session(key, Arc::new(event(of)), out);
         }
-        if envelope {
+        // A snapshot that leaves the row's status as it was tells the
+        // inventory nothing.
+        if absorbed.listed {
             self.publish_row(key, out)?;
         }
         Ok(true)

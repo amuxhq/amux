@@ -373,6 +373,12 @@ fn is_ask(notice: &wire::Notice) -> bool {
     matches!(notice.of, Some(wire::notice::Of::Ask(_)))
 }
 
+/// What an inventory row repeats of the agent's snapshots. A commit or an
+/// absorb that leaves it as it was has nothing to tell an inventory.
+fn listing(row: &AgentRow) -> (wire::AgentStatus, Option<String>) {
+    (row.status.clone(), row.title.clone())
+}
+
 fn copy_envelope(row: &mut AgentRow, snapshot: &Snapshot) {
     let mut status = snapshot.status().clone();
     let title = status.title.take();
@@ -1228,6 +1234,8 @@ struct PendingAppend {
 /// subagent's its parts are filed under.
 struct Writing {
     row: AgentRow,
+    /// The row's [`listing`] as the commit found it.
+    listed: (wire::AgentStatus, Option<String>),
     next_position: u64,
     records: Vec<Record>,
     /// The turns this commit has read or written, as their rows now hold
@@ -1250,6 +1258,7 @@ impl Writing {
             .map_or(1, |position| position + 1)
             .max(row.complete_from_order.unwrap_or(1));
         Ok(Self {
+            listed: listing(&row),
             row,
             next_position,
             records: Vec::new(),
@@ -1894,12 +1903,18 @@ fn commit(
     host.follow_items(rows)?;
     committed.cursor = host.row.ingest_cursor;
     rows.upsert_agent(&host.row, AgentUpdate::Committed)?;
+    if listing(&host.row) != host.listed {
+        committed.listed.push(host.row.agent.clone());
+    }
     committed.records = host.records;
     committed.turn_violations = host.violations;
     for mut sub in subagents {
         sub.flush_append(rows)?;
         sub.follow_items(rows)?;
         rows.upsert_agent(&sub.row, AgentUpdate::SubagentCommitted)?;
+        if listing(&sub.row) != sub.listed {
+            committed.listed.push(sub.row.agent.clone());
+        }
         committed.turn_violations.extend(sub.violations);
         committed.subagents.push((sub.row.agent, sub.records));
     }
@@ -1911,7 +1926,9 @@ fn absorb(rows: &Rows<'_>, agent: &AgentKey, what: Absorb) -> Result<Absorbed, S
     let mut absorbed = Absorbed {
         stored: Vec::new(),
         joined: true,
+        listed: false,
     };
+    let listed = listing(&row);
     let absorb_item = |item: &Item| rows.absorb_item(agent, item);
     let absorb_turn = |turn: &Turn| rows.absorb_turn(agent, turn);
     let keep_shown = |shown: &[Item]| -> Result<(), StoreError> {
@@ -2145,6 +2162,7 @@ fn absorb(rows: &Rows<'_>, agent: &AgentKey, what: Absorb) -> Result<Absorbed, S
             row.source_cursor = revision;
         }
     }
+    absorbed.listed = listing(&row) != listed;
     rows.upsert_agent(&row, AgentUpdate::Absorbed)?;
     Ok(absorbed)
 }

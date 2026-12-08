@@ -409,6 +409,10 @@ pub struct Committed {
     /// rule says rather than refused, so nothing the provider said is lost;
     /// the daemon judges the interpreter that wrote it.
     pub turn_violations: Vec<TurnViolation>,
+    /// The committing agent and its subagents whose rows now list another
+    /// status or title than before the commit: the ones an inventory has
+    /// something new to hear of. Most snapshots change neither.
+    pub listed: Vec<AgentKey>,
 }
 
 /// A record that broke a rule a turn keeps: a finished turn never changes,
@@ -519,6 +523,9 @@ pub struct Absorbed {
     pub stored: Vec<Record>,
     /// False for a page that did not join the block and was not stored.
     pub joined: bool,
+    /// Whether the row now lists another status or title than before: an
+    /// inventory has something new to hear of.
+    pub listed: bool,
 }
 
 /// The marker a subscriber reads once at join, after its held rows.

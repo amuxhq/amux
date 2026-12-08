@@ -14037,17 +14037,62 @@ impl ::prost::Name for CancelPairingResponse {
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct PairingStatus {
-    #[prost(bool, tag = "1")]
-    pub active: bool,
-    /// Too many wrong secrets closed the last window; a new one is needed.
-    #[prost(bool, tag = "2")]
-    pub locked_out: bool,
+    #[prost(enumeration = "pairing_status::Window", tag = "1")]
+    pub window: i32,
     /// A joiner proved the window's secret and is confirming.
-    #[prost(bool, tag = "3")]
+    #[prost(bool, tag = "2")]
     pub joining: bool,
     /// The peer the last pairing of this window trusted.
-    #[prost(message, optional, tag = "4")]
+    #[prost(message, optional, tag = "3")]
     pub paired: ::core::option::Option<Peer>,
+}
+/// Nested message and enum types in `PairingStatus`.
+pub mod pairing_status {
+    #[derive(
+        Clone,
+        Copy,
+        Debug,
+        PartialEq,
+        Eq,
+        Hash,
+        PartialOrd,
+        Ord,
+        ::prost::Enumeration
+    )]
+    #[repr(i32)]
+    pub enum Window {
+        Unspecified = 0,
+        /// None is open: none was opened, or the last was cancelled, ran out,
+        /// or was used (`paired` then names who).
+        Closed = 1,
+        Open = 2,
+        /// Too many wrong secrets closed the last window; a new one is needed.
+        LockedOut = 3,
+    }
+    impl Window {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Unspecified => "WINDOW_UNSPECIFIED",
+                Self::Closed => "WINDOW_CLOSED",
+                Self::Open => "WINDOW_OPEN",
+                Self::LockedOut => "WINDOW_LOCKED_OUT",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "WINDOW_UNSPECIFIED" => Some(Self::Unspecified),
+                "WINDOW_CLOSED" => Some(Self::Closed),
+                "WINDOW_OPEN" => Some(Self::Open),
+                "WINDOW_LOCKED_OUT" => Some(Self::LockedOut),
+                _ => None,
+            }
+        }
+    }
 }
 impl ::prost::Name for PairingStatus {
     const NAME: &'static str = "PairingStatus";

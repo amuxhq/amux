@@ -25,9 +25,18 @@ use super::{Ask, Driver};
 
 /// The window as the wire says it.
 pub(crate) fn status_to_wire(status: &WindowStatus) -> wire::PairingStatus {
+    use wire::pairing_status::Window;
+    // Opening a window forgives a lockout, and a lockout closes the window,
+    // so the two are never both so.
+    let window = if status.active {
+        Window::Open
+    } else if status.locked_out {
+        Window::LockedOut
+    } else {
+        Window::Closed
+    };
     wire::PairingStatus {
-        active: status.active,
-        locked_out: status.locked_out,
+        window: window as i32,
         joining: status.joining,
         paired: status.paired.as_ref().map(|peer| wire::Peer {
             host_id: peer.host.0.to_vec(),

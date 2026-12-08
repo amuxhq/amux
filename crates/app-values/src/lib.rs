@@ -1112,9 +1112,9 @@ pub struct PairedDevice {
 impl From<&wire::PairingStatus> for PairingStatusView {
     fn from(status: &wire::PairingStatus) -> Self {
         PairingStatusView {
-            active: status.active,
+            active: status.window() == wire::pairing_status::Window::Open,
             joining: status.joining,
-            locked_out: status.locked_out,
+            locked_out: status.window() == wire::pairing_status::Window::LockedOut,
             paired: status.paired.as_ref().map(|peer| PairedDevice {
                 host_id: wire::ByteKey(peer.host_id.clone()),
                 name: peer.name.clone(),

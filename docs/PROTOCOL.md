@@ -229,7 +229,8 @@ reason `HOST_UNREACHABLE`, naming what it tried, never `UNAVAILABLE`, which
 means this daemon is not answering.
 Neither trust store changes during this phase. The profile's pairing
 administration holds the open stream behind the single-use token until that
-expiry, and holds at most 32 at once. While a joiner holds the window's secret
+expiry, and holds at most 32 at once. `PairingStatus.window` says whether a
+window is open, closed, or closed by too many wrong secrets. While a joiner holds the window's secret
 proven and its person confirms, the window's `PairingStatus.joining` is set;
 once the pairing commits, `PairingStatus.paired` names the peer the window
 trusted until another window opens. `SubscribePairing` streams the status now and

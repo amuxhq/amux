@@ -164,8 +164,7 @@ fn a_pairing_made_before_the_window_opened_is_not_this_one() {
     let mut scene = scenes::pair();
     let fleet = scenes::fleet(true);
     let earlier = wire::PairingStatus {
-        active: false,
-        locked_out: false,
+        window: wire::pairing_status::Window::Closed as i32,
         joining: false,
         paired: Some(wire::Peer {
             host_id: b"phone".to_vec(),
@@ -181,7 +180,7 @@ fn a_pairing_made_before_the_window_opened_is_not_this_one() {
     );
     assert_eq!(scene.onboarding.step, SetupStep::PairPhone);
     let open = wire::PairingStatus {
-        active: true,
+        window: wire::pairing_status::Window::Open as i32,
         ..Default::default()
     };
     assert_eq!(scene.onboarding.pairing_status(open, &fleet, NOW), []);

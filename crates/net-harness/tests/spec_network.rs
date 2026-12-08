@@ -470,7 +470,7 @@ async fn a_pairing_rerun_after_the_daemon_restarts_opens_a_fresh_window() {
     // The daemon crashes mid-pairing, before the PIN reaches anyone.
     net.kill_daemon("desk").await.unwrap();
     net.restart_daemon("desk").await.unwrap();
-    let open = pairing_status(&net, "desk").await.active;
+    let open = pairing_status(&net, "desk").await.window() == wire::pairing_status::Window::Open;
     assert!(!open, "no window outlives the daemon that opened it");
 
     // The person runs it again: a window opens, not a refusal, and its PIN

@@ -22,6 +22,7 @@ use ratatui::widgets::Paragraph;
 use ui_state::{AgentKey, FleetState};
 use ui_view::SetupStep;
 use wire::answer_onboarding_request::Answer;
+use wire::pairing_status::Window;
 
 use crate::editor::Editor;
 use crate::qr::Code;
@@ -512,14 +513,13 @@ impl Onboarding {
         if self.step != SetupStep::PairPhone || self.phone_wait.is_some() {
             return Vec::new();
         }
-        if status.active {
+        let open = status.window() == Window::Open;
+        if open {
             self.pairing.seen_open = true;
         } else if !self.pairing.seen_open {
             return Vec::new();
         }
-        if !status.active
-            && let Some(peer) = status.paired.clone()
-        {
+        if !open && let Some(peer) = status.paired.clone() {
             self.paired = Some(peer);
             // Signed in here, what follows depends on whether the phone is:
             // the screen goes on saying it is pairing until the phone says.
@@ -535,7 +535,7 @@ impl Onboarding {
             }
             return self.advance(fleet);
         }
-        if self.pairing.renewing && !status.active {
+        if self.pairing.renewing && !open {
             return Vec::new();
         }
         self.pairing.status = Some(status);
@@ -588,7 +588,7 @@ impl Onboarding {
         self.pairing
             .status
             .as_ref()
-            .is_some_and(|status| status.locked_out && !status.active)
+            .is_some_and(|status| status.window() == Window::LockedOut)
     }
 
     pub fn sign_in_code(&mut self, code: wire::SignInCode, opened: bool) {

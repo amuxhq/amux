@@ -57,11 +57,9 @@ message TurnEntry {
 // and its earlier work is read with ListItems.
 message Entry {
   oneof of {
-    // A loose item; on a copy, also an item of a turn whose end it never
-    // heard.
+    // A loose item.
     Item item = 1;
-    // A finished turn with its shown items; on a copy, also the record of a
-    // turn whose end it never heard.
+    // A finished turn with its shown items.
     TurnEntry turn = 2;
   }
 }

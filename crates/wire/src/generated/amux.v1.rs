@@ -5292,12 +5292,10 @@ pub struct Entry {
 pub mod entry {
     #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Of {
-        /// A loose item; on a copy, also an item of a turn whose end it never
-        /// heard.
+        /// A loose item.
         #[prost(message, tag = "1")]
         Item(super::Item),
-        /// A finished turn with its shown items; on a copy, also the record of a
-        /// turn whose end it never heard.
+        /// A finished turn with its shown items.
         #[prost(message, tag = "2")]
         Turn(super::TurnEntry),
     }

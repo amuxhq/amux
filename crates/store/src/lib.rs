@@ -499,8 +499,7 @@ pub enum Absorb {
     },
     /// An origin page of outline entries wholly below `before_order`,
     /// newest first. Stored only when it joins the block, where
-    /// `before_order` meets it: anywhere from the first order of a finished
-    /// turn reaching across the item floor up to that floor. Otherwise it
+    /// `before_order` is its floor. Otherwise it
     /// is served to its requester and dropped, because only a source starts
     /// a block. Each turn ended there keeps the items it brought, as
     /// [`Absorb::Outline`] does.

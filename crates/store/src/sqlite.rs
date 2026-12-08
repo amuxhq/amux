@@ -316,28 +316,6 @@ pub(crate) fn block_floor(row: &AgentRow, own: bool) -> Option<u64> {
     }
 }
 
-/// The lowest order the block counts from as entries: the item floor,
-/// unless a finished turn reaches across it, and then that turn's first
-/// order. A copy that joined while a turn ran holds its items from where it
-/// joined and, from its end, the items it draws folded: all an outline
-/// holds of it. The outline's block is whole entries, so it starts at the
-/// turn, and only the outline's: below the item floor the turn's items may
-/// have gaps an item reader must not page over.
-pub(crate) fn entries_floor(
-    rows: &Rows<'_>,
-    agent: &AgentKey,
-    row: &AgentRow,
-    own: bool,
-) -> Result<Option<u64>, StoreError> {
-    let Some(floor) = block_floor(row, own) else {
-        return Ok(None);
-    };
-    Ok(Some(
-        rows.turn_across(agent, floor)?
-            .map_or(floor, |turn| turn.first_order),
-    ))
-}
-
 /// The revision of the snapshot a row holds; 0 before its first.
 fn held_snapshot(row: &AgentRow) -> u64 {
     row.snapshot
@@ -478,11 +456,9 @@ impl Candidate {
 /// entry that would take the page past `budget` bytes, never below one
 /// entry. The running turn is never among them: it is the opening's to
 /// carry, and its items are read with it (`turn_items`), so paging older
-/// from any opening meets finished turns and loose items only. A turn a
-/// copy holds unfinished below the running one (its origin's end never
-/// reached it) is paged with its record and its items as entries. Walks
-/// down the indexes, each at most `limit` long, merged: the newest `limit`
-/// of them all are among them.
+/// from any opening meets finished turns and loose items only. Walks down
+/// the indexes, each at most `limit` long, merged: the newest `limit` of
+/// them all are among them.
 fn entries(
     rows: &Rows<'_>,
     agent: &AgentKey,
@@ -497,7 +473,7 @@ fn entries(
     } else {
         PageEnd::Boundary
     };
-    let Some(floor) = entries_floor(rows, agent, &row, own)? else {
+    let Some(floor) = block_floor(&row, own) else {
         return Ok(EntryPage {
             entries: Vec::new(),
             end: PageEnd::Boundary,
@@ -520,24 +496,6 @@ fn entries(
         Ok(())
     };
     items(0)?;
-    let running = running_turn(rows, agent)?.map(|turn| turn.id);
-    let broken: Vec<Turn> = rows
-        .unfinished_turns(agent)?
-        .into_iter()
-        .filter(|turn| Some(turn.id) != running)
-        .collect();
-    for turn in &broken {
-        items(turn.id)?;
-    }
-    for turn in broken {
-        let placed = match turn.first_order {
-            0 => before.is_none(),
-            first => first >= floor && first < below,
-        };
-        if placed {
-            candidates.push(Candidate::Turn(turn));
-        }
-    }
     candidates.extend(
         rows.finished_turns_desc(agent, below, floor, limit)?
             .into_iter()
@@ -764,7 +722,7 @@ impl Sqlite {
         let marker = self.markers.get(agent).copied();
         self.read(|rows| {
             let row = rows.agent(agent)?.ok_or(StoreError::UnknownAgent)?;
-            let in_block = entries_floor(rows, agent, &row, rows.is_own(agent))?.is_some();
+            let in_block = block_floor(&row, rows.is_own(agent)).is_some();
             let running = match running_turn(rows, agent)? {
                 Some(turn) if n > 0 && in_block => Some(turn_entry(rows, agent, turn)?),
                 _ => None,
@@ -2127,8 +2085,7 @@ fn absorb(rows: &Rows<'_>, agent: &AgentKey, what: Absorb) -> Result<Absorbed, S
             entries,
             exhausted,
         } => {
-            // Wholly below the cursor, which meets the block: at its item
-            // floor, or down to the first order of a turn reaching across it.
+            // Wholly below the cursor, which meets the block at its floor.
             let below = |entry: &Entry| {
                 let last = match entry {
                     Entry::Item(item) => item.order,
@@ -2140,11 +2097,7 @@ fn absorb(rows: &Rows<'_>, agent: &AgentKey, what: Absorb) -> Result<Absorbed, S
                 };
                 entry.order() != 0 && last < before_order
             };
-            let meets = match row.complete_from_order {
-                Some(items) => entries_floor(rows, agent, &row, false)?
-                    .is_some_and(|entries| (entries..=items).contains(&before_order)),
-                None => false,
-            };
+            let meets = row.complete_from_order == Some(before_order);
             if !meets || !entries.iter().all(below) {
                 absorbed.joined = false;
                 return Ok(absorbed);

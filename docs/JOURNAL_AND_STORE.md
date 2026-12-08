@@ -884,8 +884,7 @@ since the journal below the cursor was already deleted.
    registry entry: it says whether a parent is live, which the family rule
    reads.
 2. If still over, sourced agents first lose any rows a Reset left below their
-   block, and the turns that held them. A finished turn reaching across the
-   block's floor is the outline's block, and keeps its items below it.
+   block, and the turns that held them.
 3. If still over, their old finished turns held whole are trimmed to their
    outline, the largest agent first and its oldest turn first, never the
    newest K entries: a turn nobody opened lately keeps what a folded turn

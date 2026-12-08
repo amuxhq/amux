@@ -1747,7 +1747,8 @@ async fn malformed_peer_requests_and_handshake_floods_are_refused_and_the_link_c
         peer.peer
             .follow_session(wire::FollowSessionRequest {
                 agent_id: short.clone(),
-                from: Some(wire::follow_session_request::From::Tail(5)),
+                tail: 5,
+                cursor: None,
             })
             .await
             .map(|_| ()),
@@ -1757,7 +1758,8 @@ async fn malformed_peer_requests_and_handshake_floods_are_refused_and_the_link_c
         peer.peer
             .follow_session(wire::FollowSessionRequest {
                 agent_id: unknown.clone(),
-                from: Some(wire::follow_session_request::From::Tail(5)),
+                tail: 5,
+                cursor: None,
             })
             .await
             .map(|_| ()),

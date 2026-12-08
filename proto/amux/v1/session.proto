@@ -12,15 +12,13 @@ import "amux/v1/records.proto";
 // and by the agent process, which carries input and verdicts on its own
 // sockets.
 
-// The delta if it is at most cap outline records and the origin still runs
-// the generation the cursor was taken under; else Reset and a tail of cap
-// entries. A
-// revision belongs to a generation: after an unclean reboot the origin
-// mints the same numbers again for different content.
-message After {
+// Where a copy stands with its origin: the origin's revision the copy holds
+// everything through, and the origin generation that revision was taken
+// under. A revision belongs to a generation: after an unclean reboot the
+// origin mints the same numbers again for different content.
+message Cursor {
   uint64 revision = 1;
-  uint32 cap = 2;
-  uint64 generation = 3;
+  uint64 generation = 2;
 }
 
 message SessionEvent {

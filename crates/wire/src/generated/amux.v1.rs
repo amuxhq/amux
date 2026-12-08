@@ -5196,28 +5196,25 @@ impl ::prost::Name for SubmitReportResponse {
         "type.googleapis.com/amux.v1.SubmitReportResponse".into()
     }
 }
-/// The delta if it is at most cap outline records and the origin still runs
-/// the generation the cursor was taken under; else Reset and a tail of cap
-/// entries. A
-/// revision belongs to a generation: after an unclean reboot the origin
-/// mints the same numbers again for different content.
+/// Where a copy stands with its origin: the origin's revision the copy holds
+/// everything through, and the origin generation that revision was taken
+/// under. A revision belongs to a generation: after an unclean reboot the
+/// origin mints the same numbers again for different content.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct After {
+pub struct Cursor {
     #[prost(uint64, tag = "1")]
     pub revision: u64,
-    #[prost(uint32, tag = "2")]
-    pub cap: u32,
-    #[prost(uint64, tag = "3")]
+    #[prost(uint64, tag = "2")]
     pub generation: u64,
 }
-impl ::prost::Name for After {
-    const NAME: &'static str = "After";
+impl ::prost::Name for Cursor {
+    const NAME: &'static str = "Cursor";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.After".into()
+        "amux.v1.Cursor".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.After".into()
+        "type.googleapis.com/amux.v1.Cursor".into()
     }
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -9886,24 +9883,21 @@ impl ::prost::Name for FollowAgentsResponse {
         "type.googleapis.com/amux.v1.FollowAgentsResponse".into()
     }
 }
+/// A copy says what it holds and what it would take afresh, and the origin
+/// decides which to send. With no cursor it sends a tail. With one, it sends
+/// the outline records revised since when the origin still runs the cursor's
+/// generation and those records weigh no more than a tail may; otherwise a
+/// Reset and a tail, and the copy starts its block over.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct FollowSessionRequest {
     #[prost(bytes = "vec", tag = "1")]
     pub agent_id: ::prost::alloc::vec::Vec<u8>,
-    #[prost(oneof = "follow_session_request::From", tags = "2, 3")]
-    pub from: ::core::option::Option<follow_session_request::From>,
-}
-/// Nested message and enum types in `FollowSessionRequest`.
-pub mod follow_session_request {
-    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Oneof)]
-    pub enum From {
-        /// The newest outline entries, for a copy that holds no cursor yet.
-        #[prost(uint32, tag = "2")]
-        Tail(u32),
-        /// From the cursor the copy holds.
-        #[prost(message, tag = "3")]
-        After(super::After),
-    }
+    /// How many of the newest outline entries a tail holds.
+    #[prost(uint32, tag = "2")]
+    pub tail: u32,
+    /// What the copy holds; absent for a copy that holds no block.
+    #[prost(message, optional, tag = "3")]
+    pub cursor: ::core::option::Option<Cursor>,
 }
 impl ::prost::Name for FollowSessionRequest {
     const NAME: &'static str = "FollowSessionRequest";

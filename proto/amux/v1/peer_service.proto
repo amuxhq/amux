@@ -53,14 +53,17 @@ message FollowAgentsResponse {
   InventoryEvent event = 1;
 }
 
+// A copy says what it holds and what it would take afresh, and the origin
+// decides which to send. With no cursor it sends a tail. With one, it sends
+// the outline records revised since when the origin still runs the cursor's
+// generation and those records weigh no more than a tail may; otherwise a
+// Reset and a tail, and the copy starts its block over.
 message FollowSessionRequest {
   bytes agent_id = 1;
-  oneof from {
-    // The newest outline entries, for a copy that holds no cursor yet.
-    uint32 tail = 2;
-    // From the cursor the copy holds.
-    After after = 3;
-  }
+  // How many of the newest outline entries a tail holds.
+  uint32 tail = 2;
+  // What the copy holds; absent for a copy that holds no block.
+  Cursor cursor = 3;
 }
 
 message FollowSessionResponse {

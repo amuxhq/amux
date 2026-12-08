@@ -287,20 +287,20 @@ message CreateAgentRequest {
   optional string name = 2;
   string folder = 3;
   string provider = 4;                        // "claude", "codex", an ACP agent's id
-  AgentSettings settings = 6;                 // model, effort, permission, mode
-  repeated string args = 7;                   // a person's only
-  optional PromptSubmission initial_prompt = 8;
-  bool new_workspace = 9;
-  bool remember_model = 10;
-  bool remember_effort = 11;
-  bool fork = 12;
+  AgentSettings settings = 5;                 // model, effort, permission, mode
+  repeated string args = 6;                   // a person's only
+  optional PromptSubmission initial_prompt = 7;
+  bool new_workspace = 8;
+  bool remember_model = 9;
+  bool remember_effort = 10;
+  bool fork = 11;
 }
 
 message AgentSettings {
   optional string model = 1;
   optional string effort = 2;
   optional string permission = 3;             // a permission the catalogue lists, never a mode
-  optional string mode = 5;
+  optional string mode = 4;
 }
 
 message PromptSubmission { bytes input_id = 1; PromptInput prompt = 2; map<string, bytes> experimental = 1000; }
@@ -355,7 +355,8 @@ message SubscribeSessionRequest { bytes agent_id = 1; uint32 tail = 2; }
 
 message FollowSessionRequest {               // PeerService: a paired daemon's copy
   bytes agent_id = 1;
-  oneof from { uint32 tail = 2; After after = 3; }
+  uint32 tail = 2;
+  Cursor cursor = 3;                         // { revision, generation }; absent with no block
 }
 ```
 
@@ -365,10 +366,11 @@ entries (`Settings.tail_entries` in
 [`crates/daemon-core/src/io.rs`](../crates/daemon-core/src/io.rs)). The tail is
 a minimum: a client that cannot fill its screen pages older at once with
 `ListEntries`. A paired daemon's copy follows its origin with
-`PeerService.FollowSession` instead, whose `after` is how a peer's source
-resumes toward an origin, with the revision it holds, a cap in outline
-records, and the origin generation that revision was taken under. The events
-are the same on both.
+`PeerService.FollowSession` instead. It says what it holds and what it would
+take afresh, and the origin decides which to send: `cursor` is the revision
+the copy holds everything through and the origin generation that revision was
+taken under, absent for a copy that holds no block, and `tail` is how many
+entries a fresh tail should hold. The events are the same on both.
 
 A chat's outline is its turns, each one entry, and its loose items, each an
 entry of its own. A finished turn arrives as one `Turn` event whose `shown`
@@ -383,11 +385,14 @@ earlier work, read only when the reader asks for it, with `ListItems` of the
 turn from its top as opening a finished turn reads; it is never an entry, so
 `ListEntries` never returns it. A running turn with no items yet is its
 record alone. Everything after the opening streams live as below. A finished
-turn with no items is no entry. An `after` replays the outline records
-revised since the cursor: a turn that ended since arrives as its entry, not
-as its items, and an item no finished turn holds as itself; past the cap, or
-under another generation, a resumed copy gets a `Reset` and the opening
-above.
+turn with no items is no entry. A copy that names a cursor is sent the outline
+records revised since: a turn that ended since arrives as its entry, not as
+its items, and an item no finished turn holds as itself. It is sent them
+however many they are, as long as they weigh no more than a tail may (256
+KiB, `store::PAGE_BYTES`): a long turn revises hundreds of small items, and a
+copy that takes them keeps the block it holds, earlier work and all. When
+they weigh more, or the cursor was taken under another generation, the copy
+gets a `Reset` and the opening above, and starts its block over.
 
 Live, every stream carries each turn record as it is committed: the turn's
 open before its first item, its record again as each input joins it (its
@@ -420,13 +425,16 @@ A stream is `SessionEvent`s:
 ### What a stream carries
 
 1. **The opening**, read from the runtime's store in one cut: `Opening`,
-   the snapshot, then the newest `tail` rows of the agent's block by order,
-   oldest first, each once in its latest state, then the marker that ends
+   the snapshot, then the newest `tail` outline entries of the agent's
+   block, oldest first, each once in its latest state (a finished turn with
+   the items its fold draws, a loose item, and last the running turn with
+   its newest items), then the marker that ends
    the replay: `CaughtUp`, or `Detached` for a replica nobody is following.
    A replica whose source is still taking the origin's replay sends neither
    yet; the one that applies follows live.
 2. **Live events**, forwarded verbatim in commit order: every `Snapshot`,
-   `Item` and `Append` committed after the cut, and the markers as they come.
+   `Item`, `Turn` and `Append` committed after the cut, and on a replica's
+   stream its markers as they come.
 
 ![Catch-up is always full state, so a client that opens after missing anything still holds complete items. Appends are only ever sent live, after the opening, so their base is exactly what the client holds.](figures/subscription-stream.svg)
 
@@ -465,8 +473,9 @@ are served as they stand, stale and honestly, until the source reconnects and
 `CaughtUp` arrives.
 
 `Reset` comes from a replica's source when the origin answered with a fresh
-tail rather than a delta: the source's cursor was too far behind for the
-cap, or was taken under a generation the origin no longer runs (an unclean
+tail rather than a delta: what was revised since the source's cursor weighed
+more than a tail may, or the cursor was taken under a generation the origin no
+longer runs (an unclean
 reboot mints the same revisions again for different content). A replica's
 first catch-up is one too: it takes a tail into an empty block. `Reset` names
 the generation the fresh block belongs to, so a client whose stream opened
@@ -477,7 +486,7 @@ transcript beside it, and swaps it in at the next `CaughtUp`.
 
 `Opening` carries the origin's generation: its own for an agent the host
 runs, and for a replica the one its source last caught up under. A peer
-source stores it beside its cursor and sends both back in `after`. A client
+source stores it beside its revision and sends both back as its `cursor`. A client
 resumes with a tail, and needs it only to notice a `Reset` it missed: a
 stream that lagged or dropped may have carried one, so a reopened stream
 under another generation than the window was built under is treated as a
@@ -503,15 +512,16 @@ journal frames them, the store keeps them and every stream carries them.
 
 ```proto
 message Item {
-  string key = 2;             // from the interpreter
-  uint64 order = 3;           // assigned once per key by the owning daemon
-  uint64 revision = 4;        // assigned on every upsert by the owning daemon
-  bytes input_id = 6;         // on a prompt's reflection and an agent message
-  string text = 7;            // the one appendable field
-  repeated Attachment attachments = 8;
-  Kind kind = 9;              // which per-kind item `body` holds
-  bytes body = 10;            // the per-kind item, encoded
-  int64 at_ms = 11;           // when it happened
+  string key = 1;             // from the interpreter
+  uint64 order = 2;           // assigned once per key by the owning daemon
+  uint64 revision = 3;        // assigned on every upsert by the owning daemon
+  bytes input_id = 4;         // on a prompt's reflection and an agent message
+  string text = 5;            // the one appendable field
+  repeated Attachment attachments = 6;
+  Kind kind = 7;              // which per-kind item `body` holds
+  bytes body = 8;             // the per-kind item, encoded
+  int64 at_ms = 9;            // when it happened
+  uint64 turn = 10;           // the turn it was first committed in; 0 between turns
 }
 ```
 
@@ -606,6 +616,7 @@ message Git {
   optional string base_branch = 2;     // the branch amux made the worktree from, else the default
   optional ChangeTotals uncommitted = 3;  // working tree against HEAD
   optional ChangeTotals on_branch = 4;    // from where the branch left its base to the working tree
+  optional Checkout checkout = 5;         // the working tree the agent's directory is in
 }
 message ChangeTotals { uint32 files = 1; uint32 added = 2; uint32 removed = 3; }
 ```
@@ -663,8 +674,8 @@ explicit unknown value until the interpreter learns it.
 Exactly one field is appendable: `Item.text`.
 
 ```proto
-message Append { string key = 2; uint64 base_revision = 3; uint64 revision = 4;
-                 string text = 5; }
+message Append { string key = 1; uint64 base_revision = 2; uint64 revision = 3;
+                 string text = 4; }
 ```
 
 A client applies an append when the item it holds for `key` is at
@@ -705,7 +716,9 @@ again below the oldest entry it got.
 
 `ListItems` reads one turn's items, oldest first above `after_order` (zero
 from its first), with `done` once the turn's last item is in the page. A turn
-the node holds no record of is `NOT_FOUND`. Either page is cut at 256 KiB of
+the node holds no record of is `NOT_FOUND`, and so is one whose work the
+agent's own host no longer keeps, asked of a copy: the owner's refusal is
+passed on, not reported as the host being out of reach. Either page is cut at 256 KiB of
 rows as well as at its count (`PAGE_BYTES` in
 [`crates/store/src/lib.rs`](../crates/store/src/lib.rs)), always holding at
 least one entry or item.
@@ -735,8 +748,7 @@ sender:
 message SendMessageRequest {
   bytes id = 1;                 // the caller's, 16 bytes, for dedupe
   bytes agent_id = 2;           // the recipient, one of the answering host's agents
-  optional bytes context = 3;
-  MessageBody message = 4;      // text, attachments
+  MessageBody message = 3;      // text, attachments
 }
 ```
 
@@ -749,12 +761,11 @@ message. From there a message is an `Envelope`, stored and delivered as one:
 ```proto
 message Envelope {
   bytes id = 1;
-  optional bytes context = 2;
-  Sender from = 3;              // stamped by the sending daemon
-  AgentRef to = 4;
+  Sender from = 2;              // stamped by the sending daemon
+  AgentRef to = 3;
   oneof body {
-    MessageBody message = 5;    // text, attachments
-    ChildReport report = 6;
+    MessageBody message = 4;    // text, attachments
+    ChildReport report = 5;
   }
 }
 

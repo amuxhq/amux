@@ -456,7 +456,7 @@ The runtime's interface is `store::Sqlite`, in
 | `entries(agent, before_order, limit, budget)` | Older outline entries, newest first, from the block only; says whether it ended at the limit, at the block's boundary, or at the end of history |
 | `turn_items(agent, turn, after_order, limit, budget)`, `turn_whole` | One turn's items, oldest first; whether a copy holds a finished turn whole |
 | `get(agent, key)` | One held item, in the block or not |
-| `after(agent, revision, cap)` | The outline records a peer holding everything through `revision` is missing, or `None` when that is more than `cap` of them |
+| `after(agent, revision, budget)` | The outline records a peer holding everything through `revision` is missing, or `None` when they weigh more than `budget` bytes |
 | `commit` | Journal frames into an own row |
 | `absorb` | Records from a peer into a replica row |
 | `item_by_input`, `last_n`, `cursor`, `live_descendants` | The item carrying an input (for an agent message, proof its recipient took it), the newest rows of the block, a row's cursor (ingest for an own row, source for a replica), and the live agents below a parent across hosts |
@@ -731,10 +731,10 @@ only by delete and by retention.
 Replica rows are a cache of a paired host's agent. Only `absorb` writes their
 records, copying the origin's revisions and orders as received. Each replica
 agent has one source in [`crates/daemon-core/src/sources.rs`](../crates/daemon-core/src/sources.rs):
-one `PeerService.FollowSession` to the origin. With no block it asks for a tail of K outline entries; with
-one it asks for what came after its `source_cursor`, capped at K outline records, under its
-`source_generation`, and the origin answers either that delta or `Reset` and a
-fresh tail. The source holds
+one `PeerService.FollowSession` to the origin, naming a tail of K outline entries and, when it holds a
+block, its cursor: its `source_cursor` and `source_generation`. With no cursor the origin sends the tail;
+with one it sends what was revised since when that weighs no more than a tail may, and otherwise
+`Reset` and the tail. The source holds
 the origin's replay until the `CaughtUp` that ends it and then absorbs it in
 one go, so a stream that dies midway never leaves the block half-replaced.
 The origin sends that `CaughtUp` as soon as the replay is out, so the copy

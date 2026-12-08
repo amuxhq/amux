@@ -879,11 +879,11 @@ mod tests {
                 call: CallId(11),
                 request: PeerRead::FollowSession(wire::FollowSessionRequest {
                     agent_id: vec![1, 2],
-                    from: Some(wire::follow_session_request::From::After(wire::After {
+                    tail: 4,
+                    cursor: Some(wire::Cursor {
                         revision: 3,
-                        cap: 4,
                         generation: 5,
-                    })),
+                    }),
                 }),
             },
             Input::PeerCall {

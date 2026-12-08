@@ -14,11 +14,10 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use wire::follow_session_request;
 
 use crate::ids::{CallId, HostId};
 use crate::io::Output;
-use crate::payload::{Answer, CallError, Opening, PeerRead};
+use crate::payload::{Answer, CallError, Cursor, Opening, PeerRead};
 use crate::serve::Key;
 use crate::{Daemon, Pending, codec};
 
@@ -150,14 +149,12 @@ impl Daemon {
         let answered = match request {
             PeerRead::FollowAgents => self.subscribe_inventory(call, Some(own), out),
             PeerRead::FollowSession(request) => {
-                let from = match request.from {
-                    Some(follow_session_request::From::After(after)) => Opening::After {
-                        revision: after.revision,
-                        cap: after.cap,
-                        generation: after.generation,
-                    },
-                    Some(follow_session_request::From::Tail(tail)) => Opening::Tail { tail },
-                    None => Opening::Tail { tail: 0 },
+                let from = Opening {
+                    tail: request.tail,
+                    cursor: request.cursor.map(|cursor| Cursor {
+                        revision: cursor.revision,
+                        generation: cursor.generation,
+                    }),
                 };
                 self.own(&request.agent_id)
                     .and_then(|()| self.subscribe_session(call, &request.agent_id, from, out))
@@ -245,7 +242,8 @@ mod tests {
         let read = || {
             crate::payload::PeerRead::FollowSession(wire::FollowSessionRequest {
                 agent_id: MINE.to_vec(),
-                from: Some(follow_session_request::From::Tail(8)),
+                tail: 8,
+                cursor: None,
             })
         };
         for (link, call) in [(1, minted(1)), (2, minted(2))] {
@@ -281,5 +279,104 @@ mod tests {
             },
         );
         assert_eq!(daemon.store().dump().expect("the store dumps"), before);
+    }
+
+    /// A copy that names its cursor is sent what was revised since, however
+    /// many records that is, and so keeps the block it holds. One whose
+    /// cursor was taken under another generation is told to start over,
+    /// with the tail it asked for.
+    #[test]
+    fn a_cursor_is_answered_with_what_changed_since_or_with_a_reset_and_a_tail() {
+        use wire::session_event::Of;
+        let mut store = store();
+        let key = AgentKey::new(OWN, MINE);
+        let clock = store::CommitClock {
+            now_ms: 0,
+            notify_delay_ms: 0,
+        };
+        for n in 1..=200u64 {
+            let step = wire::Step {
+                items: vec![wire::Item {
+                    key: format!("k{n:03}"),
+                    text: "row".into(),
+                    kind: wire::Kind::Codex as i32,
+                    body: vec![1],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            };
+            store.commit(&key, &[(n, step)], clock).expect("a commit");
+        }
+        let mut daemon = Daemon::new(
+            store,
+            StartOptions {
+                budget: crate::StepBudget::UNLIMITED,
+                generation: 7,
+                ..StartOptions::default()
+            },
+        );
+        step(
+            &mut daemon,
+            Input::LinkUp {
+                link: LinkId(1),
+                peer: HostId(PEER),
+                kind: CarrierKind::Direct,
+                lan: false,
+                resumed: None,
+            },
+        );
+        let mut follow = |call: CallId, generation: u64| -> Vec<Of> {
+            let request = crate::payload::PeerRead::FollowSession(wire::FollowSessionRequest {
+                agent_id: MINE.to_vec(),
+                tail: 8,
+                cursor: Some(wire::Cursor {
+                    revision: 50,
+                    generation,
+                }),
+            });
+            let out = step(
+                &mut daemon,
+                Input::PeerCall {
+                    from: HostId(PEER),
+                    call,
+                    request,
+                },
+            );
+            out.into_iter()
+                .filter_map(|output| match output {
+                    Output::Answer {
+                        call: to,
+                        response: crate::payload::Response::Session(event),
+                    } if to == call => event.of.clone(),
+                    _ => None,
+                })
+                .collect()
+        };
+        let items = |events: &[Of]| -> Vec<String> {
+            events
+                .iter()
+                .filter_map(|of| match of {
+                    Of::Item(item) => Some(item.key.clone()),
+                    _ => None,
+                })
+                .collect()
+        };
+        let ends_caught_up = |events: &[Of]| matches!(events.last(), Some(Of::CaughtUp(marker)) if marker.revision == 200);
+
+        let resumed = follow(minted(1), 7);
+        assert!(!resumed.iter().any(|of| matches!(of, Of::Reset(_))));
+        let expected: Vec<String> = (51..=200).map(|n| format!("k{n:03}")).collect();
+        assert_eq!(items(&resumed), expected, "everything revised since");
+        assert!(ends_caught_up(&resumed), "{:?}", resumed.last());
+
+        let rewound = follow(minted(2), 6);
+        assert!(
+            rewound
+                .iter()
+                .any(|of| matches!(of, Of::Reset(reset) if reset.generation == 7))
+        );
+        let expected: Vec<String> = (193..=200).map(|n| format!("k{n:03}")).collect();
+        assert_eq!(items(&rewound), expected, "the tail it asked for");
+        assert!(ends_caught_up(&rewound), "{:?}", rewound.last());
     }
 }

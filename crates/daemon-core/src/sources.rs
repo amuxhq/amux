@@ -12,10 +12,10 @@
 //! as the host's inventory is subscribed, in the same step, so a launch
 //! reconciles in one round trip to each host rather than two; the
 //! inventory's CaughtUp confirms them, and drops any for an agent the host
-//! no longer lists. With no block a source asks for a tail of K, with one
-//! for what came after its cursor, capped at K, naming the origin
-//! generation the cursor was taken under; the origin answers a delta when
-//! it fits and the generation is the one it runs, and a Reset and a fresh
+//! no longer lists. A source asks for a tail of K, and with a block also
+//! says its cursor and the origin generation the cursor was taken under;
+//! the origin answers what changed since when that weighs no more than a
+//! tail may and the generation is the one it runs, and a Reset and a fresh
 //! tail otherwise. Every stream opens with the origin's generation, which
 //! the block takes at its Reset, so a rewound origin (an unclean reboot
 //! mints the same orders and revisions again for different content) resets
@@ -46,7 +46,7 @@ use serde::{Deserialize, Serialize};
 use store::{Absorb, AgentKey, AgentRow, Entry, Marker, Record, StoreError, TurnEntry};
 use wire::{
     Agent, AgentRemoved, FollowSessionRequest, Item, ListEntriesResponse, ListItemsResponse,
-    SessionEvent, follow_session_request, inventory_event, session_event,
+    SessionEvent, inventory_event, session_event,
 };
 
 use crate::ids::{AgentId, CallId, HostId, TimerId};
@@ -1053,9 +1053,9 @@ impl Daemon {
         }));
     }
 
-    /// Makes the FollowSession call that feeds `agent`'s replica: a tail of K
-    /// with no block, otherwise what came after its cursor. None when the
-    /// replica's row is gone. Says whether it asked for a tail.
+    /// Makes the FollowSession call that feeds `agent`'s replica. None when
+    /// the replica's row is gone. Says whether it named no cursor, so that
+    /// what comes is a tail into an empty block.
     fn source_call(
         &mut self,
         agent: &AgentKey,
@@ -1063,8 +1063,8 @@ impl Daemon {
         out: &mut Vec<Output>,
     ) -> Option<(CallId, bool)> {
         let row = self.store.agent(agent).ok().flatten()?;
-        let from = self.source_from(&row);
-        let tail = matches!(from, follow_session_request::From::Tail(_));
+        let request = self.follow_request(&row);
+        let tail = request.cursor.is_none();
         let call = self.pending.peers.mint();
         self.pending.peers.waiting.insert(
             call,
@@ -1075,35 +1075,22 @@ impl Daemon {
         out.push(Output::Call {
             host,
             call,
-            request: PeerRequest::FollowSession(self.follow_request(&row, from)),
+            request: PeerRequest::FollowSession(request),
         });
         Some((call, tail))
     }
 
-    /// The FollowSession that feeds `row`'s replica from `from`.
-    fn follow_request(
-        &self,
-        row: &AgentRow,
-        from: follow_session_request::From,
-    ) -> FollowSessionRequest {
+    /// The FollowSession that feeds `row`'s replica: the tail it would
+    /// take afresh, K entries, and the cursor of the block it holds, when
+    /// it holds one. The origin decides which it gets.
+    fn follow_request(&self, row: &AgentRow) -> FollowSessionRequest {
         FollowSessionRequest {
             agent_id: row.agent.agent.clone(),
-            from: Some(from),
-        }
-    }
-
-    /// Where a replica's FollowSession starts: a tail of K entries with no
-    /// block, otherwise after its cursor.
-    fn source_from(&self, row: &AgentRow) -> follow_session_request::From {
-        let k = self.settings.tail_entries;
-        if row.complete_from_order.is_some() {
-            follow_session_request::From::After(wire::After {
+            tail: self.settings.tail_entries,
+            cursor: row.complete_from_order.map(|_| wire::Cursor {
                 revision: row.source_cursor,
-                cap: k,
                 generation: row.source_generation,
-            })
-        } else {
-            follow_session_request::From::Tail(k)
+            }),
         }
     }
 
@@ -1128,9 +1115,7 @@ impl Daemon {
                         {
                             continue;
                         }
-                        calls.push(PeerRequest::FollowSession(
-                            self.follow_request(row, self.source_from(row)),
-                        ));
+                        calls.push(PeerRequest::FollowSession(self.follow_request(row)));
                     }
                 }
                 (*host, calls)
@@ -2061,11 +2046,9 @@ mod tests {
             [(call, PeerRequest::FollowSession(request))] => {
                 assert_eq!(request.agent_id, THEIRS.to_vec());
                 assert_eq!(
-                    request.from,
-                    Some(follow_session_request::From::Tail(
-                        daemon.settings.tail_entries
-                    )),
-                    "with no block it asks for a tail of K"
+                    (request.tail, request.cursor),
+                    (daemon.settings.tail_entries, None),
+                    "with no block it names no cursor and asks for a tail of K"
                 );
                 *call
             }

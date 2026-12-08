@@ -1097,7 +1097,7 @@ What a paired host may reach follows from that, with no list of refusals:
   that agent's rows or files.
 - Nothing that arrives on a link is carried on: a link's server has no
   router.
-- Only `FollowSession` resumes from a cursor (`after` a revision): that is
+- Only `FollowSession` resumes from a cursor (a revision the copy holds through): that is
   how a replica catches up ([the wire](WIRE.md) describes it). A client's
   `SubscribeSession` has only a tail.
 - A message's sender and a create's parent are the caller, never the

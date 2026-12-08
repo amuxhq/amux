@@ -219,7 +219,7 @@ impl Daemon {
     ) {
         let answered = match request {
             ClientRequest::SubscribeSession { agent_id, tail } => {
-                self.subscribe_session(call, &agent_id, Opening::Tail { tail }, out)
+                self.subscribe_session(call, &agent_id, Opening { tail, cursor: None }, out)
             }
             ClientRequest::ListEntries(request) => self.list_entries(call, &request, out),
             ClientRequest::ListItems(request) => self.list_items(call, &request, out),
@@ -354,32 +354,27 @@ impl Daemon {
             row.source_generation
         };
         let agent = &row.agent;
-        let (reset, rows, cut) = match from {
-            // A client's tail never exceeds what a replica keeps.
-            Opening::Tail { tail } => {
-                let mut cut = store.cut(agent, tail.min(self.settings.tail_entries), PAGE_BYTES)?;
-                let held = std::mem::take(&mut cut.held);
-                (false, entry_events(held), cut)
+        // What was revised since a cursor, when this origin still runs the
+        // generation it was taken under and that weighs no more than a
+        // tail may: the copy then keeps the block it holds. A cursor of
+        // another generation names revisions this origin may have minted
+        // again for different content, and is answered as one too far
+        // behind is.
+        let delta = match from.cursor {
+            Some(cursor) if cursor.generation == generation => {
+                store.after(agent, cursor.revision, PAGE_BYTES)?
             }
-            Opening::After {
-                revision,
-                cap,
-                generation: held,
-            } => {
-                // A cursor of another generation names revisions this
-                // origin may have minted again for different content, so
-                // it is answered as a cursor too far behind is: with a
-                // fresh tail.
-                let current = held == generation;
-                match current.then(|| store.after(agent, revision, cap)) {
-                    Some(Ok(Some(delta))) => (false, entry_events(delta), store.cut(agent, 0, 0)?),
-                    Some(Err(error)) => return Err(error.into()),
-                    Some(Ok(None)) | None => {
-                        let mut cut = store.cut(agent, cap, PAGE_BYTES)?;
-                        let held = std::mem::take(&mut cut.held);
-                        (true, entry_events(held), cut)
-                    }
-                }
+            _ => None,
+        };
+        let (reset, rows, cut) = match delta {
+            Some(delta) => (false, entry_events(delta), store.cut(agent, 0, 0)?),
+            // A tail never exceeds what a replica keeps. One that answers
+            // a cursor replaces what the copy holds, and says so.
+            None => {
+                let tail = from.tail.min(self.settings.tail_entries);
+                let mut cut = store.cut(agent, tail, PAGE_BYTES)?;
+                let held = std::mem::take(&mut cut.held);
+                (from.cursor.is_some(), entry_events(held), cut)
             }
         };
         let mut answer = |of| {

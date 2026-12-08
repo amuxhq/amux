@@ -869,7 +869,7 @@ fn a_reset_replaces_the_block_and_keeps_older_rows_for_get() {
     );
     assert_eq!(keys(&store.last_n(&agent, 10).unwrap()), ["k1", "k2"]);
 
-    // The origin moved on beyond the cap: a fresh tail replaces the block.
+    // The origin starts the copy over: a fresh tail replaces the block.
     store
         .absorb(
             &agent,

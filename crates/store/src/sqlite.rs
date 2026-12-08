@@ -806,33 +806,64 @@ impl Sqlite {
     /// What a copy that holds the outline through `revision` is missing:
     /// every outline record revised since, in revision order (an item no
     /// finished turn holds, the unfinished turn's record, and each finished
-    /// turn revised since as its entry), when there are at most `cap`; None
-    /// when there are more, and a tail is the answer. A finished turn never
-    /// changes, so a turn that ended before `revision` is never in it. The
-    /// unfinished turn's record comes alone: what opened and steered it
-    /// the copy holds, or it is among the items revised since.
+    /// turn revised since as its entry), when they weigh at most `budget`
+    /// bytes; None when they weigh more, and a tail is the answer. However
+    /// many records that is: a long turn revises hundreds of small items,
+    /// and a copy that takes them keeps its block, where a tail would have
+    /// it start over. A finished turn never changes, so a turn that ended
+    /// before `revision` is never in it. The unfinished turn's record comes
+    /// alone: what opened and steered it the copy holds, or it is among the
+    /// items revised since.
     pub fn after(
         &self,
         agent: &AgentKey,
         revision: u64,
-        cap: u32,
+        budget: usize,
     ) -> Result<Option<Vec<Entry>>, StoreError> {
+        /// Rows read at a time: a short delta is one read, and one far
+        /// past the budget is given up after a few.
+        const CHUNK: u32 = 64;
         self.read(|rows| {
-            let limit = cap.saturating_add(1);
-            let items = rows.open_items_after(agent, revision, limit)?;
-            let turns = rows.turns_after(agent, revision, limit)?;
-            if items.len() + turns.len() > cap as usize {
-                return Ok(None);
+            let mut entries = Vec::new();
+            let mut bytes = 0;
+            let mut from = revision;
+            loop {
+                let items = rows.open_items_after(agent, from, CHUNK)?;
+                let more = items.len() == CHUNK as usize;
+                for item in items {
+                    from = item.revision;
+                    bytes += item.encoded_len();
+                    entries.push(Entry::Item(item));
+                }
+                if bytes > budget {
+                    return Ok(None);
+                }
+                if !more {
+                    break;
+                }
             }
-            let mut entries: Vec<Entry> = items.into_iter().map(Entry::Item).collect();
-            for turn in turns {
-                entries.push(Entry::Turn(match turn.ended_at_ms {
-                    Some(_) => turn_entry(rows, agent, turn)?,
-                    None => TurnEntry {
-                        turn,
-                        shown: Vec::new(),
-                    },
-                }));
+            let mut from = revision;
+            loop {
+                let turns = rows.turns_after(agent, from, CHUNK)?;
+                let more = turns.len() == CHUNK as usize;
+                for turn in turns {
+                    from = turn.revision;
+                    let entry = Entry::Turn(match turn.ended_at_ms {
+                        Some(_) => turn_entry(rows, agent, turn)?,
+                        None => TurnEntry {
+                            turn,
+                            shown: Vec::new(),
+                        },
+                    });
+                    bytes += entry.encoded_len();
+                    entries.push(entry);
+                }
+                if bytes > budget {
+                    return Ok(None);
+                }
+                if !more {
+                    break;
+                }
             }
             entries.sort_by_key(Entry::revision);
             Ok(Some(entries))

@@ -434,7 +434,11 @@ fn catch_up_sends_turns_that_ended_since_and_the_running_turns_changes() {
         items: vec![item("w4", 4)],
         ..Step::default()
     });
-    let missing = origin.store.after(&agent(), held, 10).unwrap().unwrap();
+    let missing = origin
+        .store
+        .after(&agent(), held, store::PAGE_BYTES)
+        .unwrap()
+        .unwrap();
     assert_eq!(
         shapes(&missing),
         [
@@ -454,19 +458,47 @@ fn catch_up_sends_turns_that_ended_since_and_the_running_turns_changes() {
     );
     assert_eq!(missing.last().unwrap().revision(), origin.newest());
     assert_eq!(
-        origin.store.after(&agent(), origin.newest(), 10).unwrap(),
+        origin
+            .store
+            .after(&agent(), origin.newest(), store::PAGE_BYTES)
+            .unwrap(),
         Some(Vec::new())
     );
 }
 
+/// A catch-up is given by what it weighs, not by how many records it is:
+/// a long turn revises hundreds of small items, and a copy that takes them
+/// keeps its block where a tail would start it over. One that weighs more
+/// than the budget is none, and a tail is the answer.
 #[test]
-fn catch_up_past_the_cap_is_none() {
+fn catch_up_is_given_while_it_fits_the_budget_however_many_records_it_is() {
     let mut origin = origin();
-    for id in 1..=4 {
-        origin.turn(id, 2);
+    origin.open(1);
+    let held = origin.newest();
+    for n in 0..300 {
+        origin.commit(Step {
+            items: vec![item(&format!("w1.{n}"), 1)],
+            ..Step::default()
+        });
     }
-    assert!(origin.store.after(&agent(), 0, 4).unwrap().is_some());
-    assert_eq!(origin.store.after(&agent(), 0, 3).unwrap(), None);
+    let missing = origin
+        .store
+        .after(&agent(), held, store::PAGE_BYTES)
+        .unwrap()
+        .expect("three hundred small items fit a tail's budget");
+    assert_eq!(missing.len(), 300);
+    assert!(
+        missing
+            .windows(2)
+            .all(|pair| pair[0].revision() < pair[1].revision()),
+        "in revision order"
+    );
+    let bytes: usize = missing.iter().map(Entry::encoded_len).sum();
+    assert!(
+        origin.store.after(&agent(), held, bytes).unwrap().is_some(),
+        "exactly the budget fits"
+    );
+    assert_eq!(origin.store.after(&agent(), held, bytes - 1).unwrap(), None);
 }
 
 #[test]
@@ -580,7 +612,11 @@ fn an_outline_catch_up_keeps_only_what_it_brought_of_a_turn_that_ended() {
     });
     // Turn 2 is its prompt and answer alone.
     origin.turn(2, 0);
-    let missing = origin.store.after(&agent(), held, 10).unwrap().unwrap();
+    let missing = origin
+        .store
+        .after(&agent(), held, store::PAGE_BYTES)
+        .unwrap()
+        .unwrap();
     copy.absorb(&agent(), Absorb::Outline { entries: missing })
         .unwrap();
     assert_eq!(
@@ -1057,7 +1093,11 @@ fn a_turn_is_whole_only_over_items_in_their_final_state() {
         turns: vec![end(1, &["p1"], &["a1"])],
         ..Step::default()
     });
-    let missing = origin.store.after(&agent(), held, 10).unwrap().unwrap();
+    let missing = origin
+        .store
+        .after(&agent(), held, store::PAGE_BYTES)
+        .unwrap()
+        .unwrap();
     copy.absorb(&agent(), Absorb::Outline { entries: missing })
         .unwrap();
     let w1 = origin.store.get(&agent(), "w1").unwrap().unwrap().order;

@@ -24,7 +24,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-26-5"
+RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-27-2"
 BUNDLE_ID = "sh.amux.app"
 
 # The golden device is the one all budgets and baselines are pinned to; the
@@ -387,7 +387,7 @@ def main() -> None:
         raise SystemExit(f"no pinned simulator kind named {', '.join(unknown)}")
     for kind in wanted:
         udid = ready(kind)
-        print(f"{kind} ({device_name(kind)}): {udid} (iOS 26.5, booted, en_US, 9:41, light)",
+        print(f"{kind} ({device_name(kind)}): {udid} (iOS 27.2, booted, en_US, 9:41, light)",
               flush=True)
 
 

@@ -527,7 +527,7 @@ pub(crate) fn golden_device() -> Result<(String, String), String> {
         .args(["-B", "apps/apple/Tools/ios_simulators.py", SIMULATOR])
         .current_dir(root());
     let said = run_within(command, Duration::from_secs(1800))?;
-    // `golden (amux-iphone-1): <udid> (iOS 26.5, booted, ...)`
+    // `golden (amux-iphone-1): <udid> (iOS 27.2, booted, ...)`
     said.lines()
         .find_map(|line| {
             let rest = line.strip_prefix(&format!("{SIMULATOR} ("))?;

@@ -740,23 +740,48 @@ impl Transcript {
     /// items held of it that may no longer be what its owner holds, so a
     /// read of it starts after its opener again.
     pub(crate) fn forget_work(&mut self, id: u64, shown: &[&Key], changed: &mut Changed) {
-        let first = self
-            .running()
-            .filter(|(turn, _)| turn.id() == id)
-            .map(|(_, span)| *span.start());
-        let work: Vec<u64> = self
-            .items
-            .values()
-            .filter(|held| held.item.turn == id && !shown.contains(&&held.item.key))
-            .map(|held| held.item.order)
-            .filter(|order| Some(*order) != first)
-            .collect();
+        self.forget_work_below(id, u64::MAX, shown, changed);
+    }
+
+    /// Whether the window holds work of a turn below `order` that
+    /// [`Self::forget_work_below`] would let go of.
+    pub(crate) fn holds_work_below(&self, id: u64, order: u64, shown: &[&Key]) -> bool {
+        !self.work_below(id, order, shown).is_empty()
+    }
+
+    /// [`Self::forget_work`] for the work below `order` only: what a fresh
+    /// tail of the running turn, whose oldest item is at `order`, does not
+    /// bring again.
+    pub(crate) fn forget_work_below(
+        &mut self,
+        id: u64,
+        order: u64,
+        shown: &[&Key],
+        changed: &mut Changed,
+    ) {
+        let work = self.work_below(id, order, shown);
         if let Some(turn) = self.turns.get_mut(&id) {
             turn.kept = false;
         }
         self.gap_revisions.retain(|_, item| item.turn != id);
         self.let_go(work, changed);
         changed.turn(id);
+    }
+
+    /// The orders of a turn's held work below `order`: not what it draws
+    /// folded (`shown`), nor the running turn's first item.
+    fn work_below(&self, id: u64, order: u64, shown: &[&Key]) -> Vec<u64> {
+        let first = self
+            .running()
+            .filter(|(turn, _)| turn.id() == id)
+            .map(|(_, span)| *span.start());
+        self.items
+            .range(..order)
+            .map(|(_, held)| held)
+            .filter(|held| held.item.turn == id && !shown.contains(&&held.item.key))
+            .map(|held| held.item.order)
+            .filter(|order| Some(*order) != first)
+            .collect()
     }
 
     /// Lets go of the held items at `orders`, keeping the indexes and the

@@ -215,7 +215,9 @@ order in `[oldest_held, head]`. Each item is decoded once per revision into a `H
   so a long turn streaming in never trims away the turns above it for steps a run under way does not draw (a
   client paging for rows above the screen would fetch them again for the next item to trim). When the turn ends it folds as any turn, unless the reader is in history (below, under Finished turns fold). No run spans
   a gap. A re-tail lets go of the running turn's work below its newest items, which may have been revised while
-  the stream was down.
+  the stream was down (a step that was running then and has ended since), whether or not those items meet the
+  window: it holds then what a chat opening now would. While the reader is in history the window stays as they
+  see it, and their return reloads it.
 
 **Runs.** A run is two or more consecutive held tool items whose class says they only looked (a read, search,
 listing, fetch or web search, each by its verb). [`RunIndex`](../crates/ui-state/src/transcript.rs) keeps run

@@ -152,6 +152,10 @@ pub struct SessionState {
     /// The stream was reopened; a tail that leaves a gap above the head
     /// builds a pending transcript instead of appending.
     retail: bool,
+    /// The re-tail under way has yet to bring the running turn's newest
+    /// items: the first of them says where the work it brings again
+    /// begins, and what the window holds of the turn below it goes.
+    retail_owes_work: bool,
     /// The origin generation the window's rows belong to, or the pending
     /// transcript's while one builds: from the first stream's Opening, then
     /// from each Reset, which names the block it replaces the rows with.
@@ -326,6 +330,7 @@ impl SessionState {
             transcript: Transcript::new(kind),
             pending: None,
             retail: false,
+            retail_owes_work: false,
             generation: None,
             inputs: Inputs::default(),
             caught_up: false,
@@ -863,6 +868,7 @@ impl SessionState {
             Msg::Reloading => {
                 // Every reopened stream re-tails; a reload builds apart.
                 self.retail = true;
+                self.retail_owes_work = true;
                 if self.reload_owed {
                     self.reload_owed = false;
                     self.pending = Some(Transcript::new(self.kind()));
@@ -944,6 +950,7 @@ impl SessionState {
                 self.caught_up = true;
                 self.detached = false;
                 self.retail = false;
+                self.retail_owes_work = false;
                 if let Some(fresh) = self.pending.take() {
                     self.swap(fresh, changed);
                     outcome.reloaded = true;
@@ -995,6 +1002,7 @@ impl SessionState {
             return false;
         }
         let kind = self.kind();
+        self.retailed_work(&item, changed);
         if self.transcript.get(&item.key).is_none()
             && let Some(head) = self.transcript.head()
             && item.order > head
@@ -1016,19 +1024,15 @@ impl SessionState {
                 .transcript
                 .head()
                 .is_some_and(|head| item.order > head + 1);
+        // The running turn's newest items go above a gap of its own when
+        // they do not meet what the window holds of it (`retailed_work` let
+        // go of the work below them); any other item past the head leaves
+        // a gap the window cannot hold.
         let running = self
             .transcript
             .running_turn()
-            .filter(|turn| turn.id() == item.turn)
-            .map(|turn| turn.record.clone());
-        if let (true, Some(record)) = (beyond, &running) {
-            // The re-tail's newest items of the running turn do not meet
-            // what the window holds of it: they go above a gap of its own,
-            // and the work held below them, which may have been revised
-            // while the stream was down, goes into that gap.
-            self.forget_running_work(record, changed);
-        }
-        let gap = beyond && running.is_none();
+            .is_some_and(|turn| turn.id() == item.turn);
+        let gap = beyond && !running;
         if gap {
             // A re-tail that does not meet the held window: build it apart
             // and swap it in at CaughtUp, as for a Reset.
@@ -1146,6 +1150,41 @@ impl SessionState {
         self.trim(changed);
     }
 
+    /// A re-tail brings the running turn as an opening does: its record,
+    /// then its newest items. `item` is the first of those, so the work the
+    /// window holds of the turn below it is not brought again, and may have
+    /// been revised while the stream was down (a step that was running then
+    /// and has ended since): it goes into the turn's gap, to be read from
+    /// its owner like any earlier work. In history the window stays as the
+    /// reader sees it, and their return reloads it.
+    fn retailed_work(&mut self, item: &Item, changed: &mut Changed) {
+        if !self.retail_owes_work {
+            return;
+        }
+        let Some(record) = self
+            .transcript
+            .running_turn()
+            .filter(|turn| turn.id() == item.turn)
+            .map(|turn| turn.record.clone())
+        else {
+            return;
+        };
+        self.retail_owes_work = false;
+        let inputs: Vec<&Key> = record.opened_by.iter().chain(&record.steers).collect();
+        if !self
+            .transcript
+            .holds_work_below(record.id, item.order, &inputs)
+        {
+            return;
+        }
+        if self.following {
+            self.transcript
+                .forget_work_below(record.id, item.order, &inputs, changed);
+        } else {
+            self.arrivals.give_up();
+        }
+    }
+
     /// Lets go of the running turn's work but its first item and what
     /// opened and steered it, as `record` names them.
     fn forget_running_work(&mut self, record: &wire::Turn, changed: &mut Changed) {
@@ -1158,6 +1197,7 @@ impl SessionState {
     /// its whole, and what it held may not meet it.
     fn reopened(&mut self) {
         self.retail = true;
+        self.retail_owes_work = true;
         let kind = self.kind();
         if let Some(pending) = &mut self.pending {
             *pending = Transcript::new(kind);

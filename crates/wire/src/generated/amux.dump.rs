@@ -79,6 +79,9 @@ pub struct ClientSession {
     /// Turn records held above the window while the reader is in history.
     #[prost(message, repeated, tag = "23")]
     pub arrival_turns: ::prost::alloc::vec::Vec<super::v1::TurnEntry>,
+    /// A re-tail under way has yet to bring the running turn's newest items.
+    #[prost(bool, tag = "24")]
+    pub retail_owes_work: bool,
 }
 impl ::prost::Name for ClientSession {
     const NAME: &'static str = "ClientSession";

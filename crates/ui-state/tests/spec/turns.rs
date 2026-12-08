@@ -342,14 +342,14 @@ fn closing_earlier_work_short_of_a_tail_keeps_what_is_held() {
 }
 
 /// A re-tail after a reconnect brings the running turn as an opening does:
-/// its record with its prompt, then its newest items. Meeting the window
-/// they continue it; past a gap they go above a gap of the turn's own, the
-/// work held below them, which may have changed meanwhile, let go but for
-/// the prompt.
+/// its record with its prompt, then its newest items. Whether they meet the
+/// window or lie past a gap, the work held below them is let go but for the
+/// prompt: the tail does not bring it again, and it may have changed
+/// meanwhile. The window then holds what a chat opening now would.
 #[test]
 fn a_re_tail_of_the_running_turn_keeps_it_one_unit() {
     for kind in KINDS {
-        for (from, gap) in [(20, None), (40, Some(10..=39))] {
+        for (from, gap) in [(20, Some(10..=19)), (40, Some(10..=39))] {
             let mut state = opened(kind, CAP);
             for order in 11..=30 {
                 apply_block(
@@ -381,6 +381,90 @@ fn a_re_tail_of_the_running_turn_keeps_it_one_unit() {
             assert_eq!(outline(&state), ["turn 1", "turn 2", "running 3"]);
             assert!(transcript.get("k9").is_some(), "the prompt stays");
         }
+    }
+}
+
+/// A step that was running when the stream dropped and ended while it was
+/// down, by then below the turn's newest items: the re-tail does not bring
+/// it, so the window lets it go rather than draw it running for good. It
+/// is earlier work now, read from its owner when the reader opens it.
+#[test]
+fn a_step_that_ended_while_the_stream_was_down_is_not_left_running() {
+    for kind in KINDS {
+        let mut state = opened(kind, CAP);
+        for order in 11..=30 {
+            apply_block(
+                &mut state,
+                ev_item(of_turn(text(kind, order, 10 + order, "more"), 3)),
+            );
+        }
+        assert!(state.transcript().get("k10").is_some(), "held, running");
+        apply_block(&mut state, Msg::Connection(Connection::Reconnecting));
+        let mut record = Record::open(3, 100, 9_000);
+        record.orders = Some((9, 43));
+        record.opened_by = vec!["k9"];
+        apply_block(
+            &mut state,
+            ev_turn(
+                &record,
+                vec![of_turn(prompt(kind, 9, 6, "third", b"p3"), 3)],
+            ),
+        );
+        for order in 20..44 {
+            apply_block(
+                &mut state,
+                ev_item(of_turn(text(kind, order, 200 + order, "newer"), 3)),
+            );
+        }
+        apply_block(&mut state, caught_up(300));
+        let transcript = state.transcript();
+        assert_eq!(transcript.check(), Ok(()));
+        assert!(transcript.get("k10").is_none(), "let go, not left running");
+        assert!(transcript.get("k9").is_some(), "the prompt stays");
+        assert!(transcript.get("k20").is_some() && transcript.get("k43").is_some());
+        assert_eq!(transcript.running_gap(), Some(10..=19));
+    }
+}
+
+/// The same re-tail while the reader is in history, perhaps reading that
+/// work: the window stays as they see it, and their return reloads it.
+#[test]
+fn a_re_tail_in_history_keeps_the_window_and_reloads_on_return() {
+    for kind in KINDS {
+        let mut state = opened(kind, CAP);
+        for order in 11..=30 {
+            apply_block(
+                &mut state,
+                ev_item(of_turn(text(kind, order, 10 + order, "more"), 3)),
+            );
+        }
+        apply_block(&mut state, Msg::Following(false));
+        apply_block(&mut state, Msg::Connection(Connection::Reconnecting));
+        let mut record = Record::open(3, 100, 9_000);
+        record.orders = Some((9, 43));
+        record.opened_by = vec!["k9"];
+        apply_block(
+            &mut state,
+            ev_turn(
+                &record,
+                vec![of_turn(prompt(kind, 9, 6, "third", b"p3"), 3)],
+            ),
+        );
+        for order in 20..44 {
+            apply_block(
+                &mut state,
+                ev_item(of_turn(text(kind, order, 200 + order, "newer"), 3)),
+            );
+        }
+        apply_block(&mut state, caught_up(300));
+        assert!(
+            state.transcript().get("k10").is_some(),
+            "as the reader sees it"
+        );
+        assert_eq!(state.transcript().check(), Ok(()));
+        assert!(state.head_moved_on());
+        let outcome = apply_block(&mut state, Msg::Following(true));
+        assert!(outcome.reload, "the return asks for a fresh tail");
     }
 }
 

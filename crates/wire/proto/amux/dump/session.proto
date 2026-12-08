@@ -55,6 +55,8 @@ message ClientSession {
   bool reload_owed = 22;
   // Turn records held above the window while the reader is in history.
   repeated amux.v1.TurnEntry arrival_turns = 23;
+  // A re-tail under way has yet to bring the running turn's newest items.
+  bool retail_owes_work = 24;
 }
 
 message ClientTranscript {

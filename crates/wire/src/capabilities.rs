@@ -20,8 +20,6 @@ impl AgentCapabilities {
             images: true,
             passes_unknown_commands: true,
             forks: true,
-            // Claude holds plan in its permission mode.
-            permission_ends_plan: true,
         }
     }
 
@@ -35,8 +33,6 @@ impl AgentCapabilities {
             images: true,
             passes_unknown_commands: false,
             forks: true,
-            // Codex's collaboration mode is apart from its sandbox.
-            permission_ends_plan: false,
         }
     }
 
@@ -65,9 +61,6 @@ impl AgentCapabilities {
             images,
             passes_unknown_commands: true,
             forks: false,
-            // Where plan shares the agent's one ACP mode with its
-            // permission, its interpreter says so.
-            permission_ends_plan: false,
         }
     }
 }

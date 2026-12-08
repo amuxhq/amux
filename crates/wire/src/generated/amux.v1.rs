@@ -1196,11 +1196,6 @@ pub struct AgentCapabilities {
     /// new one of its own.
     #[prost(bool, tag = "6")]
     pub forks: bool,
-    /// Choosing a permission ends planning, since the agent holds plan and
-    /// its permission in one setting (Claude, Antigravity): a client offering
-    /// plan beside the permissions shows a chosen permission leaving it.
-    #[prost(bool, tag = "7")]
-    pub permission_ends_plan: bool,
 }
 impl ::prost::Name for AgentCapabilities {
     const NAME: &'static str = "AgentCapabilities";
@@ -3643,7 +3638,7 @@ impl ::prost::Name for SetPermission {
 }
 /// How the agent works (whether it plans first, or an ACP agent's other
 /// modes), by a value its catalogue offers. Where the agent holds plan and
-/// its permission in one setting (AgentCapabilities.permission_ends_plan),
+/// its permission in one setting (OfferedMode.holds_permission),
 /// leaving plan goes back to the permission it planned under.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SetMode {

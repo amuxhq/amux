@@ -238,15 +238,9 @@ fn an_acp_agents_snapshot_says_what_its_process_can_do() {
     for (provider, steers) in [("antigravity", true), ("my-own-agent", false)] {
         for reopens in [true, false] {
             let (mut state, first) = Acp::initial(&spec(provider));
-            // Antigravity holds plan in the mode that holds its
-            // permission, so choosing one ends planning.
-            let ends_plan = provider == "antigravity";
             assert_eq!(
                 first.snapshot.unwrap().capabilities,
-                Some(Box::new(wire::AgentCapabilities {
-                    permission_ends_plan: ends_plan,
-                    ..wire::AgentCapabilities::acp(true, false, steers)
-                })),
+                Some(Box::new(wire::AgentCapabilities::acp(true, false, steers))),
                 "{provider} before it answered"
             );
             let answered = Acp::step(
@@ -266,7 +260,6 @@ fn an_acp_agents_snapshot_says_what_its_process_can_do() {
                 said_capabilities(&answered),
                 Some(wire::AgentCapabilities {
                     forks: reopens,
-                    permission_ends_plan: ends_plan,
                     ..wire::AgentCapabilities::acp(true, true, steers)
                 }),
                 "{provider} once it answered, with no conversation yet"
@@ -282,7 +275,6 @@ fn an_acp_agents_snapshot_says_what_its_process_can_do() {
                 said_capabilities(&opened),
                 Some(wire::AgentCapabilities {
                     forks: reopens,
-                    permission_ends_plan: ends_plan,
                     ..wire::AgentCapabilities::acp(reopens, true, steers)
                 }),
                 "{provider} with a conversation, reopening it: {reopens}"
@@ -1829,7 +1821,6 @@ fn the_hosts_copy_comes_from_initialize_alone() {
             offer.capabilities,
             wire::AgentCapabilities {
                 forks: agent == "opencode",
-                permission_ends_plan: agent == "antigravity",
                 ..wire::AgentCapabilities::acp(true, true, agent == "antigravity")
             },
             "{agent}: it resumes and takes images; only Antigravity steers, and only OpenCode forks"

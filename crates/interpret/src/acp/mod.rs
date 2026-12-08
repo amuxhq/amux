@@ -160,7 +160,6 @@ fn capabilities(
 ) -> AgentCapabilities {
     AgentCapabilities {
         forks: reopens.is_some_and(|reopens| reopens.fork),
-        permission_ends_plan: shared_planning(agent).is_some(),
         ..AgentCapabilities::acp(
             !session || reopens.is_some_and(|reopens| reopens.resume || reopens.load),
             takes.is_some_and(|takes| takes.images),

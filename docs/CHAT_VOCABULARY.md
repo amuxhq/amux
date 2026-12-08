@@ -343,7 +343,7 @@ the permissions (how much the agent may do without asking), the modes (how it wo
 Codex's, Claude's and Antigravity's plan beside a mode that does not plan, and an ACP agent's other modes), the
 commands the agent offers, and for each setting whether there is anything to pick (`changeable`). A client with room shows plan as a
 toggle beside the permissions; one that steps settings with a single key takes `cycle_step` (`next_setting` for a
-running agent), which, where choosing a permission ends planning (`AgentCapabilities.permission_ends_plan`: Claude
+running agent), which, where choosing a permission ends planning (`OfferedMode.holds_permission`: Claude
 and Antigravity), runs one cycle through the permissions that still ask with plan among them, where the
 catalogue's plan mode says (`OfferedMode.after_permission`), stepping off plan onto a permission as Claude Code's
 own Shift+Tab does. The catalogue marks the mode that plans (`plans`), whether it shares the permission's setting

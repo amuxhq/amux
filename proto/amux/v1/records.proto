@@ -383,10 +383,6 @@ message AgentCapabilities {
   // (CreateAgentRequest.fork): its program copies a conversation into a
   // new one of its own.
   bool forks = 6;
-  // Choosing a permission ends planning, since the agent holds plan and
-  // its permission in one setting (Claude, Antigravity): a client offering
-  // plan beside the permissions shows a chosen permission leaving it.
-  bool permission_ends_plan = 7;
 }
 
 // Session strip: sign-in state; a problem shows as a notice above the

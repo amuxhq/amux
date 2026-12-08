@@ -724,7 +724,7 @@ message SetPermission {
 
 // How the agent works (whether it plans first, or an ACP agent's other
 // modes), by a value its catalogue offers. Where the agent holds plan and
-// its permission in one setting (AgentCapabilities.permission_ends_plan),
+// its permission in one setting (OfferedMode.holds_permission),
 // leaving plan goes back to the permission it planned under.
 message SetMode {
   string value = 1;

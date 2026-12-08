@@ -2343,7 +2343,6 @@ fn describe_capabilities(capabilities: &wire::AgentCapabilities) -> String {
             capabilities.passes_unknown_commands,
         ),
         ("forks", capabilities.forks),
-        ("permission_ends_plan", capabilities.permission_ends_plan),
     ];
     abilities
         .iter()

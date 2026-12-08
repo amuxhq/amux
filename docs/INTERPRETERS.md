@@ -589,7 +589,7 @@ draw both from these facts alone.
   the ask offered, which is then the one remembered; a mode input of
   `default` does the same; and a permission chosen while planning leaves
   plan for that permission, as Claude Code's own permission key does
-  (`AgentCapabilities.permission_ends_plan`).
+  (`OfferedMode.holds_permission`).
 - **Codex** streams its plan item as a plan. Codex asks nothing about a
   plan, so when a turn in plan mode completes with one the interpreter opens
   a plan ask of its own (key `plan:<item id>`) and the agent needs you. The

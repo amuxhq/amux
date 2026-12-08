@@ -3753,7 +3753,16 @@ fn control_chats() -> Vec<(
             wire::Catalogue {
                 models: vec![model("gpt-5.5", "GPT-5.5", &["low", "medium", "high"])],
                 permissions: codex.clone(),
-                modes: modes.clone(),
+                // Codex's plan is apart from its permission.
+                modes: modes
+                    .iter()
+                    .cloned()
+                    .map(|mode| OfferedMode {
+                        holds_permission: false,
+                        after_permission: String::new(),
+                        ..mode
+                    })
+                    .collect(),
                 ..Default::default()
             },
         )

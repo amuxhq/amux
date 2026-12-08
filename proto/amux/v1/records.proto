@@ -264,8 +264,8 @@ message Snapshot {
   // The interpreter's clock when the step that produced this snapshot ran.
   int64 at_ms = 5;
   // What the agent's inventory row repeats. The daemon copies it onto the
-  // row whole, so a fleet list says how every agent stands without a
-  // stream or a body.
+  // row, so a fleet list says how every agent stands without a stream or a
+  // body; what the row's own host writes over it is said on `Agent`.
   AgentStatus status = 6;
   // The SHA-256 of the Catalogue blob the agent offers now, in its
   // directory; absent until its provider says what it offers.
@@ -326,7 +326,8 @@ message AgentStatus {
   // What a person reads this agent as, in place of the name when present:
   // the title its provider gave a conversation nobody named, or the one a
   // person gave through the provider's own command for it. Not unique. Renaming
-  // the agent clears it on the row.
+  // the agent clears it on the row, and a provider subagent's row keeps the
+  // description its parent's provider gave it, whatever a snapshot says.
   optional string title = 6;
   // The line a fleet row quotes from the newest reply the agent wrote to
   // the person, its markdown read as words and clipped short. Taken

@@ -522,7 +522,7 @@ message Snapshot {
   Kind kind = 3;                         // which per-kind snapshot `body` holds
   bytes body = 4;
   int64 at_ms = 5;
-  AgentStatus status = 6;                // copied onto the agent row whole
+  AgentStatus status = 6;                // copied onto the agent row
   optional bytes catalogue = 7;          // the hash of the Catalogue blob
   optional Notice notice = 8;            // what it wants of the person now
   AgentCapabilities capabilities = 9;
@@ -548,7 +548,7 @@ message AgentStatus {
 ```
 
 `status` is what the inventory row repeats: the daemon copies it onto the
-row whole, so a fleet list says how every agent stands without a stream or a
+row, so a fleet list says how every agent stands without a stream or a
 body. `Phase` is `PHASE_STARTING`, `PHASE_IDLE`, `PHASE_WORKING` or
 `PHASE_NEEDS_YOU`. `settings` are the model, effort, permission and mode the
 agent runs with, by its catalogue's values. `conversation` is the provider's
@@ -1103,13 +1103,14 @@ agent with a parent, the newest incarnation of the parent that has spoken to
 it, which its reports are for and which
 [the family rule](PROTOCOL.md#the-family-rule) weighs a parent's exit
 against), `filing`, `native`, `status` and `descendants`. `status` is the `AgentStatus` of the agent's newest
-snapshot, copied whole: its phase, `phase_since_ms` (on the origin host's
+snapshot: its phase (idle, written by its host, once its process has gone),
+`phase_since_ms` (on the origin host's
 clock; the row's creation time until its first snapshot), `working_on`,
-`git` (or, on its own host, the totals of a diff that just showed it out of
-date; see [git facts](AGENT_PROCESS.md#git-facts)), `background_jobs`,
+`git` (see [git facts](AGENT_PROCESS.md#git-facts)), `background_jobs`,
 `title` (what a person reads it as when present: its provider's title for a
 conversation nobody named, or one a person gave in the provider's own
-interface; a rename clears it on the row), `last_said` and `settings`. Two
+interface; a rename clears it on the row, and a provider subagent's is the
+description its parent's provider gave it), `last_said` and `settings`. Two
 counts say what a stop or delete would cut: `status.background_jobs` and
 `descendants`, the live agents below it. The agent's own host counts `descendants` over the rows
 it holds, walking into its own agents and taking each paired host's agent's

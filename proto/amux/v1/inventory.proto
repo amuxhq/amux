@@ -212,7 +212,10 @@ message HostRemoved {
 }
 
 // The inventory row: lifecycle, filing and family from the daemon, and the
-// status its newest snapshot reports, copied whole, never a snapshot.
+// status its newest snapshot reports, never a snapshot. The agent's host
+// writes two parts of that status itself: the phase of an agent whose
+// process has gone, which reads idle, and the title (see
+// `AgentStatus.title`).
 message Agent {
   bytes agent_id = 1;
   bytes host_id = 2;

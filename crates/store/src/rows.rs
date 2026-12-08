@@ -5,7 +5,7 @@
 //! `UPDATE`: the daemon's crash-injection tests fail a commit with a
 //! `BEFORE INSERT` trigger on `items` or `agents`, which a bare `UPDATE`
 //! would slip past. Non-commit single-column mutations (`set_descendants`,
-//! `set_experimental`, `set_phase`, `set_git`, `end_open_turn`,
+//! `set_experimental`, `set_phase`, `end_open_turn`,
 //! `rewind_cursor`, power-loss recovery, and `experiments::settle`) use
 //! targeted `UPDATE` statements directly so they neither decode nor
 //! re-encode unrelated protobuf columns.

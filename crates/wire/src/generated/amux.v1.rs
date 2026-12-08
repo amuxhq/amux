@@ -1013,8 +1013,8 @@ pub struct Snapshot {
     #[prost(int64, tag = "5")]
     pub at_ms: i64,
     /// What the agent's inventory row repeats. The daemon copies it onto the
-    /// row whole, so a fleet list says how every agent stands without a
-    /// stream or a body.
+    /// row, so a fleet list says how every agent stands without a stream or a
+    /// body; what the row's own host writes over it is said on `Agent`.
     #[prost(message, optional, boxed, tag = "6")]
     pub status: ::core::option::Option<::prost::alloc::boxed::Box<AgentStatus>>,
     /// The SHA-256 of the Catalogue blob the agent offers now, in its
@@ -1106,7 +1106,8 @@ pub struct AgentStatus {
     /// What a person reads this agent as, in place of the name when present:
     /// the title its provider gave a conversation nobody named, or the one a
     /// person gave through the provider's own command for it. Not unique. Renaming
-    /// the agent clears it on the row.
+    /// the agent clears it on the row, and a provider subagent's row keeps the
+    /// description its parent's provider gave it, whatever a snapshot says.
     #[prost(string, optional, tag = "6")]
     pub title: ::core::option::Option<::prost::alloc::string::String>,
     /// The line a fleet row quotes from the newest reply the agent wrote to
@@ -4705,7 +4706,10 @@ impl ::prost::Name for HostRemoved {
     }
 }
 /// The inventory row: lifecycle, filing and family from the daemon, and the
-/// status its newest snapshot reports, copied whole, never a snapshot.
+/// status its newest snapshot reports, never a snapshot. The agent's host
+/// writes two parts of that status itself: the phase of an agent whose
+/// process has gone, which reads idle, and the title (see
+/// `AgentStatus.title`).
 #[derive(Eq, Hash)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Agent {

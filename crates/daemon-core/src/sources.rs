@@ -1587,6 +1587,17 @@ impl Daemon {
     /// block (a turn's items kept with the turn), and answered after what
     /// was held.
     pub(crate) fn page_answered(&mut self, page: Page, answer: Answer, out: &mut Vec<Output>) {
+        // The origin was reached and holds no record of the turn: its
+        // retention let it go. Not the same as an origin out of reach,
+        // which asking again later may find.
+        let no_turn = match (&page.asked, &answer) {
+            (Asked::TurnItems { turn, .. }, Answer::Failed(PeerFailure::Refused(error)))
+                if error.code == wire::ErrorCode::NotFound as i32 =>
+            {
+                Some(*turn)
+            }
+            _ => None,
+        };
         let reply = match answer {
             Answer::Reply(reply) => Some(*reply),
             _ => None,
@@ -1660,6 +1671,13 @@ impl Daemon {
         }
         // A call cancelled while its origin was asked wants no answer.
         if !self.release_call(page.call) {
+            return;
+        }
+        if let Some(turn) = no_turn {
+            out.push(Output::EndCall {
+                call: page.call,
+                status: Status::Failed(CallError::NoTurn(turn)),
+            });
             return;
         }
         answer_page(page.call, page.asked, older, out);
@@ -2836,6 +2854,48 @@ mod tests {
         );
         let second = fetched(&again, CallId(61)).expect("answered from the store");
         assert_eq!((second.items, second.done), (items, true));
+    }
+
+    /// An origin that answers it holds no such turn (its retention let the
+    /// turn go) is not an origin out of reach: the reader is told the turn
+    /// is gone, which asking again would not change.
+    #[test]
+    fn list_items_of_a_turn_the_owner_no_longer_keeps_says_the_turn_is_gone() {
+        let mut daemon = daemon();
+        outline_copy(&mut daemon);
+        let asked = step(
+            &mut daemon,
+            Input::ClientCall {
+                call: CallId(60),
+                request: ClientRequest::ListItems(wire::ListItemsRequest {
+                    agent_id: THEIRS.to_vec(),
+                    turn: 1,
+                    page_size: 50,
+                    ..wire::ListItemsRequest::default()
+                }),
+            },
+        );
+        let page = match calls(&asked).as_slice() {
+            [(page, PeerRequest::ListItems(_))] => *page,
+            other => panic!("the origin is asked for the turn: {other:?}"),
+        };
+        let answered = step(
+            &mut daemon,
+            Input::PeerAnswer {
+                call: page,
+                answer: Answer::Failed(PeerFailure::Refused(wire::Error {
+                    code: wire::ErrorCode::NotFound as i32,
+                    ..wire::Error::default()
+                })),
+            },
+        );
+        assert_eq!(
+            answered,
+            vec![Output::EndCall {
+                call: CallId(60),
+                status: Status::Failed(CallError::NoTurn(1)),
+            }]
+        );
     }
 
     /// With its origin out of reach a copy cannot open a turn it holds as

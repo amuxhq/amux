@@ -2552,8 +2552,6 @@ fn a_spawn_starts_the_subagent_from_its_call_row_once_its_nickname_is_read() {
         panic!("one start");
     };
     assert_eq!(start.provider_child_id, "child");
-    assert_eq!(start.call_agent_id, b"agent");
-    assert_eq!(start.call_key, "spawn-1");
     assert_eq!(start.title, "Lovelace");
     let snapshot = agent.sub("child").snapshot.clone().unwrap();
     assert_eq!(
@@ -3225,8 +3223,6 @@ fn a_follow_up_continues_the_subagent_under_its_own_call() {
     assert!(continued.broken.is_none(), "{:?}", continued.broken);
     let starts = &agent.sub("child").starts;
     assert_eq!(starts.len(), 2, "continued");
-    assert_eq!(starts[1].call_key, "follow-1");
-    assert_eq!(starts[1].call_agent_id, b"agent");
     let snapshot = agent.sub("child").snapshot.clone().unwrap();
     let settings = snapshot.settings();
     assert_eq!(

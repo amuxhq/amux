@@ -89,7 +89,7 @@
   command /skill-creator source="system" hint="" "Create or update a Codex skill with appropriately scoped instructions and any needed supporting resources."
   command /skill-installer source="system" hint="" "Install Codex skills into $CODEX_HOME/skills from a curated list or a GitHub repo path. Use when a user asks to list installable skills, install a curated skill, or install a skill from another repo (including private repos)."
   controls: model=Some("GPT-6.1-Sol") effort=Some("low") permission=Some("read-only") mode=None
-== agent sub-8bbf8e46 "" started by host/call_d0fc3feebb44412a99b44b3458f10d01
+== agent sub-8bbf8e46 ""
   composer Native { stop: Unavailable } phase=Exited { cause: Finished }
 == chat
      1 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(90), outcome: Completed, work: false, open: false, loading: false, unreachable: false, failed: false })

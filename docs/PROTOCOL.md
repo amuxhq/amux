@@ -229,7 +229,8 @@ reason `HOST_UNREACHABLE`, naming what it tried, never `UNAVAILABLE`, which
 means this daemon is not answering.
 Neither trust store changes during this phase. The profile's pairing
 administration holds the open stream behind the single-use token until that
-expiry, and holds at most 32 at once. While a joiner holds the window's secret
+expiry, and holds at most 32 at once. `PairingStatus.window` says whether a
+window is open, closed, or closed by too many wrong secrets. While a joiner holds the window's secret
 proven and its person confirms, the window's `PairingStatus.joining` is set;
 once the pairing commits, `PairingStatus.paired` names the peer the window
 trusted until another window opens. `SubscribePairing` streams the status now and
@@ -1097,7 +1098,7 @@ What a paired host may reach follows from that, with no list of refusals:
   that agent's rows or files.
 - Nothing that arrives on a link is carried on: a link's server has no
   router.
-- Only `FollowSession` resumes from a cursor (`after` a revision): that is
+- Only `FollowSession` resumes from a cursor (a revision the copy holds through): that is
   how a replica catches up ([the wire](WIRE.md) describes it). A client's
   `SubscribeSession` has only a tail.
 - A message's sender and a create's parent are the caller, never the

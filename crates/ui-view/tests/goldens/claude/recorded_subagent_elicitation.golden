@@ -114,7 +114,7 @@
   command /list-agents source="" hint="" "List subagents, teammates, and other Claude sessions you can message"
   command /team-onboarding source="" hint="" "Help teammates ramp on Claude Code with a guide from your usage"
   controls: model=Some("Haiku 5.5") effort=Some("medium") permission=None mode=None
-== agent sub-615de637 "Call ask_the_operator with ALBATROSS" started by host/toolu_01EKmQfxqunLiRPgSGSEXuRh
+== agent sub-615de637 "Call ask_the_operator with ALBATROSS"
   composer Native { stop: Unavailable } phase=Exited { cause: Finished }
 == chat
      1 prompt:toolu_01EKmQfxqunLiRPgSGSEXuRh Prompt { text: [Text("Call the mcp__external__ask_the_operator tool with the parameter word set to ALBATROSS. It is a deferred tool, so first load its schema with ToolSearch using query \"select:mcp__external__ask_the_operator\", then call it. When it returns, report back exactly what it returned, verbatim, and nothing else.")], steered: false }

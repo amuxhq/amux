@@ -55,6 +55,8 @@ message ClientSession {
   bool reload_owed = 22;
   // Turn records held above the window while the reader is in history.
   repeated amux.v1.TurnEntry arrival_turns = 23;
+  // A re-tail under way has yet to bring the running turn's newest items.
+  bool retail_owes_work = 24;
 }
 
 message ClientTranscript {
@@ -107,6 +109,8 @@ message ClientInput {
   amux.v1.Rejected rejected = 3;
   bool seen_queued = 4;
   bool in_feed = 6;
+  // Uncertain, and judged at a CaughtUp since its reply was lost.
+  bool judged = 7;
 }
 
 enum ClientInputState {
@@ -177,6 +181,7 @@ message ClientSessionMsg {
     // The reader closed the turn with this id.
     uint64 turn_closed = 17;
     ClientTurnAsked turn_asked = 18;
+    ClientLeft left = 19;
   }
 }
 
@@ -209,6 +214,9 @@ message ClientTurnUnread {
 }
 
 message ClientReloading {}
+
+// The last reader left the chat.
+message ClientLeft {}
 
 // What became of a send.
 message ClientSent {

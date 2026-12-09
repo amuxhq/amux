@@ -1,9 +1,9 @@
 ## 0 initial
-snapshot capabilities resumable sends_now passes_unknown_commands permission_ends_plan
+snapshot capabilities resumable sends_now passes_unknown_commands
 snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? plan=?
 ## 2 recorded 1: fact Rpc "{\"id\":\"agent-initialize\",\"jsonrpc\":\"2.0\",\"result\":{\"agentCapabilitie…
 effect write "{\"id\":\"agent-session\",\"jsonrpc\":\"2.0\",\"method\":\"session/new\",\"params\":{\"cwd\":\"\",\"mcpServers\":[]}}"
-snapshot capabilities resumable sends_now images passes_unknown_commands permission_ends_plan
+snapshot capabilities resumable sends_now images passes_unknown_commands
 snapshot STARTING queue=[] working_on=- at=62 conversation=? model_name=? sign_in=? background=? asks=[] context=? plan=?
 ## 4 recorded 3: fact Rpc "{\"id\":\"agent-session\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{\"antigrav…
 effect session "08639ea8-1af4-437c-941b-48c69e16aee2"
@@ -40,8 +40,6 @@ snapshot WORKING queue=[] working_on=- at=1064 conversation=08639ea8-1af4-437c-9
 snapshot WORKING queue=[] working_on=- at=1064 conversation=08639ea8-1af4-437c-941b-48c69e16aee2 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=0/1048576 plan=?
 ## 24 recorded 23: fact Rpc method=session/update
 item message:1 message open at=2951 text="ok" turn=1
-## 26 recorded 25: fact Rpc method=session/update
-snapshot WORKING queue=[] working_on=- at=2979 conversation=08639ea8-1af4-437c-941b-48c69e16aee2 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=8943/1048576 plan=?
 ## 28 recorded 27: fact Rpc "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"result\":{\"stopReason\"…
 item message:1 message final at=2951 text="ok" turn=1
 snapshot said "ok"
@@ -80,8 +78,6 @@ snapshot WORKING queue=[] working_on=- at=3176 conversation=08639ea8-1af4-437c-9
 turn 2 open at=3176 opened_by=[prompt:70322d31]
 ## 54 recorded 23: fact Rpc method=session/update
 item message:2 message open at=8435 text="kiwi" turn=2
-## 56 recorded 25: fact Rpc method=session/update
-snapshot WORKING queue=[] working_on=- at=8447 conversation=08639ea8-1af4-437c-941b-48c69e16aee2 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=[] asks=[] context=9160/1048576 plan=?
 ## 58 recorded 27: fact Rpc "{\"id\":\"amux-prompt-70322d31\",\"jsonrpc\":\"2.0\",\"result\":{\"stopReason\"…
 item message:2 message final at=8435 text="kiwi" turn=2
 snapshot said "kiwi"

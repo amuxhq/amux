@@ -167,15 +167,16 @@ CREATE INDEX items_by_turn ON items (origin_host, agent_id, turn, position);
 
 -- One row per turn of an agent the store holds, own or replica: one
 -- stretch of the provider's work, as its interpreter stated it. A turn's
--- items are the orders first_position through last_position. A finished
--- turn never changes after its end is written.
+-- items begin at first_position, and a finished turn's are the orders
+-- first_position through last_position. A finished turn never changes
+-- after its end is written.
 CREATE TABLE turns (
   origin_host         BLOB    NOT NULL,
   agent_id            BLOB    NOT NULL,
   turn                INTEGER NOT NULL,  -- the interpreter's id, from 1
   revision            INTEGER NOT NULL,  -- the origin's revision of its newest write
   first_position      INTEGER,           -- its first item's order; NULL until it has one
-  last_position       INTEGER,           -- its newest item's order
+  last_position       INTEGER,           -- its last item's order; NULL until it ends
   started_at_ms       INTEGER NOT NULL,
   ended_at_ms         INTEGER,           -- NULL while unfinished
   outcome             INTEGER NOT NULL DEFAULT 0, -- amux.v1.TurnOutcome

@@ -264,11 +264,18 @@ async fn a_replica_is_carried_compressed() {
 #[tokio::test(flavor = "multi_thread")]
 async fn trimming_after_a_reset_keeps_the_block_whole_and_runs_on_the_retention_interval() {
     const K: u32 = 4;
-    let topology = desk_and_laptop().agent(
-        AgentDecl::new("worker", "desk")
-            .steps(turns(8, 2))
-            .prompt("go"),
-    );
+    // The six turns taken while the laptop is away each answer at length:
+    // together they weigh more than a copy is sent as changes, and K of
+    // them less than a tail may.
+    let long = "x".repeat(store::PAGE_BYTES / 5);
+    let mut steps = turns(2, 2);
+    for turn in 2..8 {
+        steps.push(text(&format!("t{turn}-0")));
+        steps.push(text(&format!("t{turn}-1 {long}")));
+        steps.push(Step::TurnEnd);
+    }
+    let topology =
+        desk_and_laptop().agent(AgentDecl::new("worker", "desk").steps(steps).prompt("go"));
     let mut net = Net::start_with(
         topology,
         options(K, |host, launch| {
@@ -294,8 +301,8 @@ async fn trimming_after_a_reset_keeps_the_block_whole_and_runs_on_the_retention_
         .unwrap()
         .key;
 
-    // Beyond the cap while away, each turn one outline record: the
-    // reconnect is a Reset, and the old rows stay below the fresh tail.
+    // More while away than a copy is sent as changes: the reconnect is a
+    // Reset, and the old rows stay below the fresh tail.
     sever(&mut net).await;
     for turn in 2..8 {
         net.send("worker", &format!("turn {turn}")).await.unwrap();

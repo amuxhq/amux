@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use prost::Message as _;
 use serde::{Deserialize, Serialize};
-use store::{AgentKey, AgentRow, Delivery, Marker, Notification, StoreError};
+use store::{AgentKey, AgentRow, Delivery, Notification, StoreError};
 use wire::{
     Agent, AgentRemoved, AgentSpec, CtlFrame, ExitCause, Lifecycle, ctl_frame, inventory_event,
 };

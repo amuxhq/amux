@@ -1,9 +1,9 @@
 ## 0 initial
-snapshot capabilities resumable sends_now passes_unknown_commands permission_ends_plan
+snapshot capabilities resumable sends_now passes_unknown_commands
 snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? plan=?
 ## 2 recorded 1: fact Rpc "{\"id\":\"agent-initialize\",\"jsonrpc\":\"2.0\",\"result\":{\"agentCapabilitie…
 effect write "{\"id\":\"agent-session\",\"jsonrpc\":\"2.0\",\"method\":\"session/new\",\"params\":{\"cwd\":\"\",\"mcpServers\":[]}}"
-snapshot capabilities resumable sends_now images passes_unknown_commands permission_ends_plan
+snapshot capabilities resumable sends_now images passes_unknown_commands
 snapshot STARTING queue=[] working_on=- at=270 conversation=? model_name=? sign_in=? background=? asks=[] context=? plan=?
 ## 4 recorded 3: fact Rpc "{\"id\":\"agent-session\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{\"antigrav…
 effect session "3e3ea054-2142-41b2-9523-c3725cbeba10"
@@ -38,8 +38,6 @@ effect write "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"method\":\"
 item prompt:70312d33 prompt final input=p1-3 at=1377 text="Run this exact shell command in the current folder with your shell tool: `./amux-make-file.sh amux-shell-allowed.txt`. Then reply with the word done. If you are not allowed to run it, do not try another way; just say so." turn=1
 snapshot WORKING queue=[] working_on=- at=1377 conversation=3e3ea054-2142-41b2-9523-c3725cbeba10 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=0/1048576 plan=?
 turn 1 open at=1377 opened_by=[prompt:70312d33]
-## 28 recorded 27: fact Rpc method=session/update
-snapshot WORKING queue=[] working_on=- at=3545 conversation=3e3ea054-2142-41b2-9523-c3725cbeba10 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9046/1048576 plan=?
 ## 30 recorded 29: fact Rpc method=session/update
 item tool:call_10957873202281386090 tool open at=3548 text="" EXECUTE RUNNING "./amux-make-file.sh amux-shell-allowed.txt" command="./amux-make-file.sh amux-shell-allowed.txt" input="{\"CommandLine\":\"./amux-make-file.sh amux-shell-allowed.txt\",\"WaitMsBeforeAsync\":…" turn=1
 ## 32 recorded 31: fact Rpc method=session/update
@@ -59,8 +57,6 @@ item tool:call_10957873202281386090 tool open at=3548 text="" EXECUTE RUNNING ".
 item tool:call_10957873202281386090 tool final at=3548 text="Created At: 2026-11-20T20:26:50+01:00\nCompleted At: 2026-11-20T20:26:50+01:00\nCommand exited with code 0.\n\nNo output from the command." EXECUTE SUCCEEDED "./amux-make-file.sh amux-shell-allowed.txt" decision=ALLOWED exit=0 command="./amux-make-file.sh amux-shell-allowed.txt" input="{\"CommandLine\":\"./amux-make-file.sh amux-shell-allowed.txt\",\"WaitMsBeforeAsync\":…" turn=1
 ## 40 recorded 39: fact Rpc method=session/update
 item message:1 message open at=5295 text="done" turn=1
-## 42 recorded 41: fact Rpc method=session/update
-snapshot WORKING queue=[] working_on=- at=5302 conversation=3e3ea054-2142-41b2-9523-c3725cbeba10 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9134/1048576 plan=?
 ## 44 recorded 43: fact Rpc "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"result\":{\"stopReason\"…
 item message:1 message final at=5295 text="done" turn=1
 snapshot said "done"

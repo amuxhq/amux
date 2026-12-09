@@ -79,9 +79,8 @@ message AcpTool {
   // the agent's way of naming a tool server's tool; empty for any other
   // call.
   string amux_tool = 15;
-  // The arguments that tool was given, as JSON: the call's input, or the
-  // part of it a tool that runs another by name passes on.
-  bytes amux_arguments_json = 16;
+  // Set when that tool starts or stops a subagent.
+  AmuxSubagentCall amux_subagent = 16;
 }
 
 enum AcpToolKind {

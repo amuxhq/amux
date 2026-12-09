@@ -343,7 +343,8 @@ async fn a_failure_before_or_after_each_write_commit_and_cursor_step_changes_not
 #[tokio::test(flavor = "multi_thread")]
 async fn torn_tails_are_never_read_whether_the_writer_lives_or_dies() {
     // Alive: the frame is still being written when the daemon adopts the
-    // agent. CaughtUp waits for it.
+    // agent. The stream opens on what is whole, and the frame comes live
+    // once it is finished.
     let install = Install::new();
     let mut agent = SyntheticAgent::new(&install, "alive", BIG_SEGMENTS);
     agent.register(&install);
@@ -366,23 +367,18 @@ async fn torn_tails_are_never_read_whether_the_writer_lives_or_dies() {
         vec![
             "opening g1",
             "snapshot r0 Starting queue=[]",
-            "item a o1 r1 \"one\""
+            "item a o1 r1 \"one\"",
+            "caught_up r1"
         ],
-        "a torn frame is not read, and the journal has not ended while one is being written"
+        "a torn frame is not read while it is being written"
     );
     agent.journal().finish_partial().unwrap();
     agent.nudge().await;
-    read_until(
-        &mut subscription,
-        &mut seen,
-        "the finished frame and CaughtUp",
-        |seen| caught_ups(seen) == 1,
-    )
+    read_until(&mut subscription, &mut seen, "the finished frame", |seen| {
+        seen.len() > 4
+    })
     .await;
-    assert_eq!(
-        log(&seen[3..]),
-        vec!["item b o2 r2 \"two\"", "caught_up r2"]
-    );
+    assert_eq!(log(&seen[4..]), vec!["item b o2 r2 \"two\""]);
     agent.die().await;
     crash(daemon, runtime).await;
 
@@ -415,7 +411,7 @@ async fn torn_tails_are_never_read_whether_the_writer_lives_or_dies() {
             "item a o1 r1 \"one\"",
             "caught_up r1"
         ],
-        "an agent found exited is caught up once its whole frames are ingested"
+        "an agent found exited opens on its whole frames"
     );
     agent.reopen_journal();
     write_and_ingest(
@@ -1539,10 +1535,10 @@ async fn retention_sweep() {
 
 /// A journal far ahead of the daemon is committed in batches of at most
 /// INGEST_BATCH frames, the store released between them: every frame
-/// lands once and in order, and CaughtUp comes once, after the last, never
-/// at a batch boundary.
+/// lands once and in order on a stream already open, live, with no marker
+/// among them: the stream's replay ended with its opening.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_backlog_is_committed_in_batches_and_caught_up_once_at_its_end() {
+async fn a_backlog_is_committed_in_batches_and_reaches_an_open_stream_live() {
     let install = Install::new();
     let mut agent = SyntheticAgent::new(&install, "backlog", BIG_SEGMENTS);
     agent.register(&install);
@@ -1563,14 +1559,14 @@ async fn a_backlog_is_committed_in_batches_and_caught_up_once_at_its_end() {
     for n in 0..frames {
         agent.append(&item(&format!("k{n:05}"), "row"));
     }
-    // A new Hello makes CaughtUp due again, at the journal's end.
+    // A new Hello has the daemon read what the agent wrote meanwhile.
     agent.drop_connection().await;
-    read_until(
-        &mut subscription,
-        &mut seen,
-        "the backlog and CaughtUp",
-        |seen| caught_ups(seen) == 1,
-    )
+    let last = format!("k{:05}", frames - 1);
+    read_until(&mut subscription, &mut seen, "the backlog", |seen| {
+        seen.iter().any(
+            |event| matches!(&event.of, Some(session_event::Of::Item(item)) if item.key == last),
+        )
+    })
     .await;
     let keys: Vec<String> = seen
         .iter()
@@ -1581,15 +1577,8 @@ async fn a_backlog_is_committed_in_batches_and_caught_up_once_at_its_end() {
         .collect();
     let expected: Vec<String> = (0..frames).map(|n| format!("k{n:05}")).collect();
     assert_eq!(keys, expected, "every frame, once, in journal order");
-    assert!(
-        matches!(
-            seen.last().and_then(|event| event.of.as_ref()),
-            Some(session_event::Of::CaughtUp(_))
-        ),
-        "CaughtUp comes after the last row, never between batches"
-    );
     drain(&mut subscription, &mut seen, Duration::from_millis(100)).await;
-    assert_eq!(caught_ups(&seen), 1);
+    assert_eq!(caught_ups(&seen), 0, "the opening was the only replay");
     agent.die().await;
     crash(daemon, runtime).await;
 }

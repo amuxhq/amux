@@ -42,7 +42,6 @@ snapshot WORKING queue=[] working_on=- at=2724 conversation=01a1fa61-7751-75c3-b
 snapshot WORKING queue=[] working_on=- at=3114 conversation=01a1fa61-7751-75c3-b3ab-f00c547ba207 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1325/256000 plan=? servers=[posthog:NEEDS_AUTH,linear-server:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 85 recorded 84: fact Rpc method=session/update
 item message:1 message open at=4644 text="pong" turn=1
-snapshot WORKING queue=[] working_on=- at=4644 conversation=01a1fa61-7751-75c3-b3ab-f00c547ba207 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1421/256000 plan=? servers=[posthog:NEEDS_AUTH,linear-server:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 87 recorded 86: fact Rpc method=session/update
 snapshot WORKING queue=[] working_on=- at=4734 conversation=01a1fa61-7751-75c3-b3ab-f00c547ba207 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=20856/256000 plan=? servers=[posthog:NEEDS_AUTH,linear-server:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 97 recorded 96: fact Rpc "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{\"c…

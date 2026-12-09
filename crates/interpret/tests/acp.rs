@@ -238,15 +238,9 @@ fn an_acp_agents_snapshot_says_what_its_process_can_do() {
     for (provider, steers) in [("antigravity", true), ("my-own-agent", false)] {
         for reopens in [true, false] {
             let (mut state, first) = Acp::initial(&spec(provider));
-            // Antigravity holds plan in the mode that holds its
-            // permission, so choosing one ends planning.
-            let ends_plan = provider == "antigravity";
             assert_eq!(
                 first.snapshot.unwrap().capabilities,
-                Some(Box::new(wire::AgentCapabilities {
-                    permission_ends_plan: ends_plan,
-                    ..wire::AgentCapabilities::acp(true, false, steers)
-                })),
+                Some(Box::new(wire::AgentCapabilities::acp(true, false, steers))),
                 "{provider} before it answered"
             );
             let answered = Acp::step(
@@ -266,7 +260,6 @@ fn an_acp_agents_snapshot_says_what_its_process_can_do() {
                 said_capabilities(&answered),
                 Some(wire::AgentCapabilities {
                     forks: reopens,
-                    permission_ends_plan: ends_plan,
                     ..wire::AgentCapabilities::acp(true, true, steers)
                 }),
                 "{provider} once it answered, with no conversation yet"
@@ -282,7 +275,6 @@ fn an_acp_agents_snapshot_says_what_its_process_can_do() {
                 said_capabilities(&opened),
                 Some(wire::AgentCapabilities {
                     forks: reopens,
-                    permission_ends_plan: ends_plan,
                     ..wire::AgentCapabilities::acp(reopens, true, steers)
                 }),
                 "{provider} with a conversation, reopening it: {reopens}"
@@ -1829,7 +1821,6 @@ fn the_hosts_copy_comes_from_initialize_alone() {
             offer.capabilities,
             wire::AgentCapabilities {
                 forks: agent == "opencode",
-                permission_ends_plan: agent == "antigravity",
                 ..wire::AgentCapabilities::acp(true, true, agent == "antigravity")
             },
             "{agent}: it resumes and takes images; only Antigravity steers, and only OpenCode forks"
@@ -2536,12 +2527,19 @@ fn a_command_is_read_from_the_agents_own_field() {
 }
 
 /// A call to amux's own server is told by each agent's own way of naming a
-/// tool server's tool, and carries the arguments that tool was given: the
-/// call's input, or for Grok's `use_tool` the part it passes on. A name in
-/// another agent's way is not taken for one.
+/// tool server's tool, and says which subagent it starts or stops from the
+/// arguments that tool was given: the call's input, or for Grok's
+/// `use_tool` the part it passes on. A name in another agent's way is not
+/// taken for one.
 #[test]
 fn amuxs_own_tools_are_found_by_each_agents_naming() {
-    let arguments = serde_json::json!({"name": "a"});
+    let arguments = serde_json::json!({"name": "a", "agent": "codex", "host": "nova"});
+    let starts = wire::AmuxSubagentCall {
+        action: wire::AmuxSubagentAction::Start as i32,
+        name: "a".into(),
+        host: "nova".into(),
+        provider: "codex".into(),
+    };
     for (provider, title) in [
         ("antigravity", "Run mcp_amux_start_subagent"),
         ("antigravity", "mcp_amux_start_subagent"),
@@ -2551,8 +2549,11 @@ fn amuxs_own_tools_are_found_by_each_agents_naming() {
     ] {
         let tool = call_of(provider, title, "other", arguments.clone());
         assert_eq!(tool.amux_tool, wire::START_TOOL, "{provider}: {title}");
-        let given: serde_json::Value = serde_json::from_slice(&tool.amux_arguments_json).unwrap();
-        assert_eq!(given, arguments, "{provider}: {title}");
+        assert_eq!(
+            tool.amux_subagent,
+            Some(starts.clone()),
+            "{provider}: {title}"
+        );
     }
     let runs = call_of(
         "grok",
@@ -2561,15 +2562,21 @@ fn amuxs_own_tools_are_found_by_each_agents_naming() {
         serde_json::json!({"tool_name": "amux__stop_subagent", "tool_input": {"name": "b"}}),
     );
     assert_eq!(runs.amux_tool, wire::STOP_TOOL);
-    let given: serde_json::Value = serde_json::from_slice(&runs.amux_arguments_json).unwrap();
-    assert_eq!(given, serde_json::json!({"name": "b"}));
+    assert_eq!(
+        runs.amux_subagent,
+        Some(wire::AmuxSubagentCall {
+            action: wire::AmuxSubagentAction::Stop as i32,
+            name: "b".into(),
+            ..Default::default()
+        })
+    );
     for (provider, title) in [
         ("opencode", "amux__start_subagent"),
         ("grok", "spec__ask_the_operator"),
     ] {
         let tool = call_of(provider, title, "other", arguments.clone());
         assert_eq!(tool.amux_tool, "", "{provider}: {title}");
-        assert!(tool.amux_arguments_json.is_empty());
+        assert_eq!(tool.amux_subagent, None);
     }
 }
 

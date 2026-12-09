@@ -17,7 +17,7 @@ use tonic::{Code, Request};
 use wire::{
     DeliverReportRequest, FetchBlobRequest, FetchEntriesRequest, FetchItemsRequest,
     FollowAgentsRequest, FollowSessionRequest, InventoryEvent, Phase, PutBlobRequest,
-    follow_session_request, inventory_event, session_event,
+    inventory_event, session_event,
 };
 
 use crate::support;
@@ -161,7 +161,8 @@ fn put(agent: &SyntheticAgent, bytes: &[u8]) -> PutBlobRequest {
 fn tail(agent: &SyntheticAgent, rows: u32) -> FollowSessionRequest {
     FollowSessionRequest {
         agent_id: agent.id.as_bytes().to_vec(),
-        from: Some(follow_session_request::From::Tail(rows)),
+        tail: rows,
+        cursor: None,
     }
 }
 
@@ -345,7 +346,8 @@ async fn a_replicas_agent_is_not_found_on_any_read_and_its_file_is_not_given() {
     assert!(first.event.is_some(), "{first:?}");
     peer.follow_session(FollowSessionRequest {
         agent_id: pair.notes.id.as_bytes().to_vec(),
-        from: Some(follow_session_request::From::After(wire::After::default())),
+        tail: 10,
+        cursor: Some(wire::Cursor::default()),
     })
     .await
     .expect("a copy follows from its cursor");

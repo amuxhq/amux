@@ -36,6 +36,7 @@ impl SessionState {
             transcript: Some(transcript(&self.transcript)),
             pending: self.pending.as_ref().map(transcript),
             retail: self.retail,
+            retail_owes_work: self.retail_owes_work,
             generation: self.generation,
             inputs: self.inputs.iter().map(input).collect(),
             caught_up: self.caught_up,
@@ -120,6 +121,7 @@ impl SessionState {
             transcript: restore(session.transcript),
             pending: session.pending.map(|pending| restore(Some(pending))),
             retail: session.retail,
+            retail_owes_work: session.retail_owes_work,
             generation: session.generation,
             inputs: Inputs::restore(inputs),
             caught_up: session.caught_up,
@@ -182,6 +184,7 @@ impl Msg {
                 why: unread(Some(*why)) as i32,
             }),
             Msg::TurnClosed { turn } => Of::TurnClosed(*turn),
+            Msg::Left => Of::Left(wire::dump::ClientLeft {}),
             Msg::Connection(state) => Of::Connection(connection(*state) as i32),
             Msg::Send(input) => Of::Send(input.clone()),
             Msg::Sent(id, outcome) => Of::Sent(ClientSent {
@@ -237,6 +240,7 @@ impl Msg {
                 why: from_unread(held.why()).ok_or("an unread turn with no reason")?,
             },
             Of::TurnClosed(turn) => Msg::TurnClosed { turn },
+            Of::Left(_) => Msg::Left,
             Of::Connection(state) => Msg::Connection(from_connection(state)),
             Of::Send(input) => Msg::Send(input),
             Of::Sent(sent) => Msg::Sent(
@@ -362,6 +366,7 @@ fn input(sent: &SentInput) -> ClientInput {
         rejected,
         seen_queued: sent.seen_queued,
         in_feed: sent.in_feed,
+        judged: sent.judged,
     }
 }
 
@@ -389,6 +394,7 @@ fn sent_input(held: ClientInput) -> Result<SentInput, String> {
         state,
         input,
         seen_queued: held.seen_queued,
+        judged: held.judged,
         in_feed: held.in_feed,
     })
 }

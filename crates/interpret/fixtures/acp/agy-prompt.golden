@@ -1,9 +1,9 @@
 ## 0 initial
-snapshot capabilities resumable sends_now passes_unknown_commands permission_ends_plan
+snapshot capabilities resumable sends_now passes_unknown_commands
 snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? plan=?
 ## 2 recorded 1: fact Rpc "{\"id\":\"agent-initialize\",\"jsonrpc\":\"2.0\",\"result\":{\"agentCapabilitie…
 effect write "{\"id\":\"agent-session\",\"jsonrpc\":\"2.0\",\"method\":\"session/new\",\"params\":{\"cwd\":\"\",\"mcpServers\":[]}}"
-snapshot capabilities resumable sends_now images passes_unknown_commands permission_ends_plan
+snapshot capabilities resumable sends_now images passes_unknown_commands
 snapshot STARTING queue=[] working_on=- at=98 conversation=? model_name=? sign_in=? background=? asks=[] context=? plan=?
 ## 4 recorded 3: fact Rpc "{\"id\":\"agent-session\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{\"antigrav…
 effect session "76093fea-1d2c-4773-99cc-be04c1b92a15"
@@ -40,8 +40,6 @@ snapshot WORKING queue=[] working_on=- at=1256 conversation=76093fea-1d2c-4773-9
 snapshot WORKING queue=[] working_on=- at=1256 conversation=76093fea-1d2c-4773-99cc-be04c1b92a15 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=0/1048576 plan=?
 ## 25 recorded 24: fact Rpc method=session/update
 item message:1 message open at=3350 text="pong" turn=1
-## 27 recorded 26: fact Rpc method=session/update
-snapshot WORKING queue=[] working_on=- at=3370 conversation=76093fea-1d2c-4773-99cc-be04c1b92a15 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=8934/1048576 plan=?
 ## 29 recorded 28: fact Rpc "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"result\":{\"stopReason\"…
 item message:1 message final at=3350 text="pong" turn=1
 snapshot said "pong"

@@ -288,12 +288,9 @@ impl<const FORGET: bool> TestKind<FORGET> {
             "housekeeping" => state.housekeep_after = value.get("after").and_then(Value::as_i64),
             "housekept" => shared.housekeeping_ended(),
             "subagent_start" => {
-                let call_agent_id = shared.agent_id().to_vec();
                 shared
                     .subagent(emit, &text_of(&value, "agent"))
                     .start(NativeStart {
-                        call_agent_id,
-                        call_key: text_of(&value, "call"),
                         title: text_of(&value, "title"),
                         ..Default::default()
                     });
@@ -336,16 +333,8 @@ impl<const FORGET: bool> TestKind<FORGET> {
                 shared.turn_ended(emit, outcome, None);
             }
             "sub_start" => {
-                // A nested subagent's call is in the chat of the subagent
-                // that made it; a direct one's is in the agent's own.
-                let call_agent_id = match value.get("by").and_then(Value::as_str) {
-                    Some(by) => shared.subagent_id(by),
-                    None => shared.agent_id().to_vec(),
-                };
                 let mut sub = shared.subagent(emit, &text_of(&value, "child"));
                 sub.start(NativeStart {
-                    call_agent_id,
-                    call_key: text_of(&value, "call"),
                     title: text_of(&value, "title"),
                     ..Default::default()
                 });
@@ -905,11 +894,9 @@ mod tests {
             )
         }
 
-        fn start(call: &str) -> NativeStart {
+        fn start(title: &str) -> NativeStart {
             NativeStart {
-                call_agent_id: vec![1; 16],
-                call_key: call.into(),
-                title: "look".into(),
+                title: title.into(),
                 ..Default::default()
             }
         }
@@ -995,7 +982,7 @@ mod tests {
             let step = shared.finish(emit, Vec::new(), None).step;
             assert_eq!(step.agents.len(), 2);
             assert!(step.agents[0].end.is_some());
-            assert_eq!(step.agents[1].start.as_ref().unwrap().call_key, "again");
+            assert_eq!(step.agents[1].start.as_ref().unwrap().title, "again");
             assert_eq!(step.agents[1].end, None);
         }
 

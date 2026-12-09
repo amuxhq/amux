@@ -23,7 +23,7 @@ item call-spawn work open at=1800000000000 text="" collab spawnAgent prompt="" a
 ## 7 fact {"channel":"rpc","json":{"method":"item/completed","params":{"item":{"agentPath":"/a/lovelace","agentThreadId":"c1","id":"call-spawn","kind":"started","model":"gpt-6.1-sol","reasoningEffort":"low","type":"subAgentActivity"},"threadId":"t1","turnId":"turn-1"}}}
 item call-spawn work final at=1800000000000 text="" collab spawnAgent prompt="" agents=[sub-4453d686] TOOL_STATE_SUCCEEDED ended=1800000000000 turn=1
 ## 8 fact {"channel":"rpc","json":{"id":"amux-read-1","result":{"readState":null,"thread":{"agentNickname":"Lovelace","canAcceptDirectInput":false,"id":"c1","parentThreadId":"t1","threadSource":"subagent"}}}}
-agent sub-4453d686 start child=c1 call=host/call-spawn title="Lovelace"
+agent sub-4453d686 start child=c1 title="Lovelace"
 agent sub-4453d686 snapshot settings model=gpt-6.1-sol effort=low permission=? mode=?
 agent sub-4453d686 snapshot capabilities stops_job
 agent sub-4453d686 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=c1 model_name=? sign_in=? background=[-:"Lovelace"@1800000000000] asks=[] approval=? context=? plan=? usage=? servers=[]

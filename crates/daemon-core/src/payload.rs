@@ -54,17 +54,21 @@ pub struct PushRecipient {
 /// entries: a finished turn is one `turn` event with the items it draws
 /// folded.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub(crate) enum Opening {
-    /// A client's, or a copy's with no block: the newest `tail` entries.
-    Tail { tail: u32 },
-    /// A peer source's: the outline records revised after the revision it
-    /// holds, taken under `generation` of this origin, when there are at
-    /// most `cap`.
-    After {
-        revision: u64,
-        cap: u32,
-        generation: u64,
-    },
+pub(crate) struct Opening {
+    /// How many of the newest entries a tail holds.
+    pub(crate) tail: u32,
+    /// A peer source's cursor, when it holds a block. With one, the
+    /// stream opens with the outline records revised since where it can;
+    /// without, and for every client, with a tail.
+    pub(crate) cursor: Option<Cursor>,
+}
+
+/// What a peer source holds: everything through `revision`, taken under
+/// `generation` of this origin.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub(crate) struct Cursor {
+    pub(crate) revision: u64,
+    pub(crate) generation: u64,
 }
 
 /// A client's decoded request.

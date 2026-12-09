@@ -114,8 +114,6 @@ item ask:1 ask final at=1793447821736 text="" form <REDACTED_IDENTIFIER> ASK_OUT
 snapshot WORKING queue=[] working_on=- at=1793447821844 conversation=01a191d1-e426-7b30-93b0-b7edda9621b7 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15391/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY,spec:TOOL_SERVER_STATUS_READY]
 ## 103 recorded 102: fact Rpc method=item/completed
 item exec-d0bc90d4-d37d-4483-805e-c99964f83982 work final at=1793447821641 text="" mcp spec·ask_the_operator args="{\"word\":\"BLUE\"}" result="{\"_meta\":null,\"content\":[{\"text\":\"BLUE\",…" TOOL_STATE_SUCCEEDED decision=DECISION_OUTCOME_ALLOWED started=1793447821735 ended=1793447821845 turn=1
-## 105 recorded 104: fact Rpc method=thread/tokenUsage/updated
-snapshot WORKING queue=[] working_on=- at=1793447821853 conversation=01a191d1-e426-7b30-93b0-b7edda9621b7 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15517/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY,spec:TOOL_SERVER_STATUS_READY]
 ## 108 recorded 107: fact Rpc method=item/started
 item exec-9425b7ae-82a9-4099-b7aa-d3f6392c670c work open at=1793447823416 text="" mcp spec·ask_the_operator args="{\"word\":\"LINK\"}" result="" TOOL_STATE_RUNNING turn=1
 ## 111 recorded 110: fact Rpc method=mcpServer/elicitation/request
@@ -137,8 +135,6 @@ item ask:3 ask final at=1793447823495 text="" link <REDACTED_IDENTIFIER> ASK_OUT
 snapshot WORKING queue=[] working_on=- at=1793447823596 conversation=01a191d1-e426-7b30-93b0-b7edda9621b7 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15517/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY,spec:TOOL_SERVER_STATUS_READY]
 ## 126 recorded 125: fact Rpc method=item/completed
 item exec-9425b7ae-82a9-4099-b7aa-d3f6392c670c work final at=1793447823416 text="" mcp spec·ask_the_operator args="{\"word\":\"LINK\"}" result="{\"_meta\":null,\"content\":[{\"text\":\"elicit…" TOOL_STATE_SUCCEEDED decision=DECISION_OUTCOME_ALLOWED started=1793447823494 ended=1793447823597 turn=1
-## 128 recorded 127: fact Rpc method=thread/tokenUsage/updated
-snapshot WORKING queue=[] working_on=- at=1793447823604 conversation=01a191d1-e426-7b30-93b0-b7edda9621b7 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15585/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY,spec:TOOL_SERVER_STATUS_READY]
 ## 131 recorded 130: fact Rpc method=item/started
 item msg_007f767faa1544dd016ae5d790eb5c81918d0d41497201e890 message open at=1793447824942 text="" turn=1
 ## 133 recorded 132: fact Rpc method=item/agentMessage/delta
@@ -171,8 +167,6 @@ append msg_007f767faa1544dd016ae5d790eb5c81918d0d41497201e890 " cancel"
 append msg_007f767faa1544dd016ae5d790eb5c81918d0d41497201e890 "`."
 ## 150 recorded 149: fact Rpc method=item/completed
 item msg_007f767faa1544dd016ae5d790eb5c81918d0d41497201e890 message final at=1793447824942 text="- BLUE returned `BLUE`.\n- LINK returned `elicitation cancel`." turn=1
-## 152 recorded 151: fact Rpc method=thread/tokenUsage/updated
-snapshot WORKING queue=[] working_on=- at=1793447825112 conversation=01a191d1-e426-7b30-93b0-b7edda9621b7 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15641/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY,spec:TOOL_SERVER_STATUS_READY]
 ## 156 recorded 155: fact Rpc method=turn/completed
 snapshot said "BLUE returned BLUE."
 snapshot IDLE queue=[] working_on=- at=1793447825118 conversation=01a191d1-e426-7b30-93b0-b7edda9621b7 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15641/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY,spec:TOOL_SERVER_STATUS_READY]

@@ -427,8 +427,8 @@ pub struct SweepReport {
     /// Locked directories whose process did not answer yet; their watcher
     /// keeps trying.
     pub unanswered: Vec<AgentId>,
-    /// Rows the sweep found with no process: marked exited, their journal
-    /// remainder ingested and their CaughtUp flag set.
+    /// Rows the sweep found with no process: marked exited once their
+    /// journal remainder is ingested.
     pub exited: Vec<AgentId>,
     /// Directories with no row: what a delete left when it stopped between
     /// removing the rows and the directory. Removed.
@@ -1932,8 +1932,8 @@ impl ProfileRuntime {
 
     /// The writing half of the sweep, after activation: adopts the live
     /// agents and ingests from their stored cursors, has the core mark the
-    /// rest exited once their journal remainder is ingested and set their
-    /// CaughtUp flag, and removes directories no row lists.
+    /// rest exited once their journal remainder is ingested, and removes
+    /// directories no row lists.
     pub async fn finish_sweep(&self, looked: Looked) -> Result<SweepReport, RegistryError> {
         let mut report = SweepReport::default();
         for (id, look) in looked.agents {
@@ -2103,9 +2103,8 @@ impl ProfileRuntime {
 
     /// Asks the core to read the agent's journal from its row's cursor to
     /// the end, and waits until it has: a batch at a time, each committed
-    /// in one transaction and then told to its subscribers. At the end of
-    /// the journal, the first time after each Hello, the core tells them
-    /// CaughtUp. Segments that lie wholly below the cursor of the core's
+    /// in one transaction and then told to its subscribers. Segments that
+    /// lie wholly below the cursor of the core's
     /// last checkpoint on the drive are deleted, but for the newest few.
     pub async fn ingest(&self, id: AgentId) -> Result<Ingested, RegistryError> {
         match self.driver().ingest(id).await {

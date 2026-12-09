@@ -577,8 +577,7 @@ fn a_stop_and_the_delete_queued_behind_it_ending_in_one_step_ask_for_no_dump() {
         })
         .expect("a frame is written");
     rig.step(Input::Nudge { agent: PARENT });
-    // A daemon that started again adopts the process, whose Hello makes
-    // the next read to the journal's end announce its CaughtUp.
+    // A daemon that started again adopts the process.
     rig.step(Input::AgentHello { agent: PARENT });
     rig.call(ClientRequest::SetFiling {
         agent: PARENT,
@@ -589,8 +588,8 @@ fn a_stop_and_the_delete_queued_behind_it_ending_in_one_step_ask_for_no_dump() {
         discard: false,
     });
 
-    // The exit announces the CaughtUp, answers the stop, and the delete
-    // behind it removes the row, all in one step.
+    // The exit answers the stop, and the delete behind it removes the
+    // row, all in one step.
     let gone = rig.step(Input::ControlClosed {
         agent: PARENT,
         ended: Ended::Exited,

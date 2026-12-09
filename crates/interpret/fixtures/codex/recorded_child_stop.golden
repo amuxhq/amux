@@ -83,7 +83,7 @@ item msg_0511c8b5137d6fa3016afa4ae68a2887d2aff998678e5cdfe6 working_note final a
 ## 76 recorded 75: fact Rpc method=item/started
 item call_86a3ec09b2884a16b0ccea027cb03596 work open at=1794788071358 text="" collab wait prompt="" TOOL_STATE_RUNNING turn=1
 ## 77 recorded 76: tick 1794788073553
-agent sub-f9a283a6 start child=01a1e1b4-8e16-7160-a720-5f9be7e827cc call=host/call_1d1427614e5c42cc9e7348c4bf1f2e1c title=""
+agent sub-f9a283a6 start child=01a1e1b4-8e16-7160-a720-5f9be7e827cc title=""
 agent sub-f9a283a6 snapshot settings model=gpt-6.1-sol effort=low permission=? mode=?
 agent sub-f9a283a6 snapshot capabilities stops_job
 agent sub-f9a283a6 snapshot WORKING queue=[] working_on=- at=1794788073553 conversation=01a1e1b4-8e16-7160-a720-5f9be7e827cc model_name=? sign_in=? background=[-:"subagent"@1794788068917] asks=[] approval=? context=? plan=? usage=? servers=[]
@@ -135,8 +135,6 @@ effect write "{\"id\":\"amux-2\",\"method\":\"turn/steer\",\"params\":{\"clientU
 snapshot WORKING queue=[0xdf0d8fd0ed23486fa1bbc8d608ff3a86(steered)] working_on=- at=1794788101344 conversation=01a1e1b4-7221-7e52-9a9a-c89038d6818a model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15525/475000 plan=? usage=ok 7d:1%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 ## 120 recorded 119: fact Rpc method=item/completed
 item call_86a3ec09b2884a16b0ccea027cb03596 work final at=1794788071358 text="" collab wait prompt="" TOOL_STATE_SUCCEEDED ended=1794788101355 turn=1
-## 122 recorded 121: fact Rpc method=thread/tokenUsage/updated
-snapshot WORKING queue=[0xdf0d8fd0ed23486fa1bbc8d608ff3a86(steered)] working_on=- at=1794788101365 conversation=01a1e1b4-7221-7e52-9a9a-c89038d6818a model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15591/475000 plan=? usage=ok 7d:1%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 ## 127 recorded 126: fact Rpc method=item/completed
 item steer:df0d8fd0ed23486fa1bbc8d608ff3a86 steer final input=0xdf0d8fd0ed23486fa1bbc8d608ff3a86 at=1794788101370 text="I stopped the agent you started; it will not answer. Stop waiting for it and reply with exactly STOPPED." turn=1
 snapshot WORKING queue=[] working_on=- at=1794788101370 conversation=01a1e1b4-7221-7e52-9a9a-c89038d6818a model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15591/475000 plan=? usage=ok 7d:1%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
@@ -149,8 +147,6 @@ append msg_0511c8b5137d6fa3016afa4b070eb887d29565b47382224039 "STOP"
 append msg_0511c8b5137d6fa3016afa4b070eb887d29565b47382224039 "PED"
 ## 133 recorded 132: fact Rpc method=item/completed
 item msg_0511c8b5137d6fa3016afa4b070eb887d29565b47382224039 message final at=1794788102971 text="STOPPED" turn=1
-## 135 recorded 134: fact Rpc method=thread/tokenUsage/updated
-snapshot WORKING queue=[] working_on=- at=1794788103116 conversation=01a1e1b4-7221-7e52-9a9a-c89038d6818a model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15651/475000 plan=? usage=ok 7d:1%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 ## 140 recorded 139: fact Rpc method=turn/completed
 snapshot said "STOPPED"
 snapshot IDLE queue=[] working_on=- at=1794788103142 conversation=01a1e1b4-7221-7e52-9a9a-c89038d6818a model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15651/475000 plan=? usage=ok 7d:1%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]

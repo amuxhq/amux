@@ -1,5 +1,5 @@
 ## 0 initial
-snapshot capabilities stops_job resumable sends_now images passes_unknown_commands forks permission_ends_plan
+snapshot capabilities stops_job resumable sends_now images passes_unknown_commands forks
 snapshot STARTING queue=[] working_on=- at=1800000000000 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 1 fact {"channel":"stream","json":{"claude_code_version":"2.1.283","model":"claude-sonnet-5","permissionMode":"default","session_id":"s1","subtype":"init","type":"system","uuid":"init-s1"}}
 item boundary:1 boundary final at=1800000000000 text="" BOUNDARY_KIND_STARTED

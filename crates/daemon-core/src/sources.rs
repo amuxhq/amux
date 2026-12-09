@@ -12,10 +12,10 @@
 //! as the host's inventory is subscribed, in the same step, so a launch
 //! reconciles in one round trip to each host rather than two; the
 //! inventory's CaughtUp confirms them, and drops any for an agent the host
-//! no longer lists. With no block a source asks for a tail of K, with one
-//! for what came after its cursor, capped at K, naming the origin
-//! generation the cursor was taken under; the origin answers a delta when
-//! it fits and the generation is the one it runs, and a Reset and a fresh
+//! no longer lists. A source asks for a tail of K, and with a block also
+//! says its cursor and the origin generation the cursor was taken under;
+//! the origin answers what changed since when that weighs no more than a
+//! tail may and the generation is the one it runs, and a Reset and a fresh
 //! tail otherwise. Every stream opens with the origin's generation, which
 //! the block takes at its Reset, so a rewound origin (an unclean reboot
 //! mints the same orders and revisions again for different content) resets
@@ -46,7 +46,7 @@ use serde::{Deserialize, Serialize};
 use store::{Absorb, AgentKey, AgentRow, Entry, Marker, Record, StoreError, TurnEntry};
 use wire::{
     Agent, AgentRemoved, FollowSessionRequest, Item, ListEntriesResponse, ListItemsResponse,
-    SessionEvent, follow_session_request, inventory_event, session_event,
+    SessionEvent, inventory_event, session_event,
 };
 
 use crate::ids::{AgentId, CallId, HostId, TimerId};
@@ -146,14 +146,16 @@ enum Feeding {
         call: CallId,
         /// The origin's, from the stream's Opening.
         generation: Option<u64>,
+        /// The origin's replay so far, until the CaughtUp that ends it;
+        /// None from then on, when each record is absorbed as it comes.
         catch_up: Option<CatchUp>,
-        caught_up: bool,
     },
     /// Lost: opened again when its backoff timer fires.
     Waiting,
 }
 
-/// A catch-up held until the origin's CaughtUp.
+/// The origin's replay, held until the CaughtUp that ends it: a tail
+/// replaces the block, so it is absorbed whole or not at all.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct CatchUp {
     /// The origin sent a Reset, or this was a tail request: what arrives
@@ -263,14 +265,12 @@ impl Sources {
             Feeding::Streaming {
                 generation,
                 catch_up,
-                caught_up,
                 ..
             } => Standing::Streaming {
                 generation: *generation,
                 holding: catch_up
                     .as_ref()
                     .map(|held| (held.reset, held.events.len())),
-                caught_up: *caught_up,
             },
             Feeding::Waiting => Standing::Waiting,
         }
@@ -285,13 +285,13 @@ pub enum Standing {
     /// No source is open; settled once the agent's exit has landed, when
     /// none opens again until its host lists it live.
     Closed { settled: bool },
-    /// A stream is open: the origin's generation from its Opening, the
-    /// catch-up it holds until the origin's CaughtUp (whether it replaces
-    /// the block, and how many events), and whether it has caught up.
+    /// A stream is open: the origin's generation from its Opening, and
+    /// the replay it holds until the origin's CaughtUp (whether it
+    /// replaces the block, and how many events); none once it has caught
+    /// up.
     Streaming {
         generation: Option<u64>,
         holding: Option<(bool, usize)>,
-        caught_up: bool,
     },
     /// The stream was lost: it opens again when its backoff timer fires.
     Waiting,
@@ -1053,9 +1053,9 @@ impl Daemon {
         }));
     }
 
-    /// Makes the FollowSession call that feeds `agent`'s replica: a tail of K
-    /// with no block, otherwise what came after its cursor. None when the
-    /// replica's row is gone. Says whether it asked for a tail.
+    /// Makes the FollowSession call that feeds `agent`'s replica. None when
+    /// the replica's row is gone. Says whether it named no cursor, so that
+    /// what comes is a tail into an empty block.
     fn source_call(
         &mut self,
         agent: &AgentKey,
@@ -1063,8 +1063,8 @@ impl Daemon {
         out: &mut Vec<Output>,
     ) -> Option<(CallId, bool)> {
         let row = self.store.agent(agent).ok().flatten()?;
-        let from = self.source_from(&row);
-        let tail = matches!(from, follow_session_request::From::Tail(_));
+        let request = self.follow_request(&row);
+        let tail = request.cursor.is_none();
         let call = self.pending.peers.mint();
         self.pending.peers.waiting.insert(
             call,
@@ -1075,35 +1075,22 @@ impl Daemon {
         out.push(Output::Call {
             host,
             call,
-            request: PeerRequest::FollowSession(self.follow_request(&row, from)),
+            request: PeerRequest::FollowSession(request),
         });
         Some((call, tail))
     }
 
-    /// The FollowSession that feeds `row`'s replica from `from`.
-    fn follow_request(
-        &self,
-        row: &AgentRow,
-        from: follow_session_request::From,
-    ) -> FollowSessionRequest {
+    /// The FollowSession that feeds `row`'s replica: the tail it would
+    /// take afresh, K entries, and the cursor of the block it holds, when
+    /// it holds one. The origin decides which it gets.
+    fn follow_request(&self, row: &AgentRow) -> FollowSessionRequest {
         FollowSessionRequest {
             agent_id: row.agent.agent.clone(),
-            from: Some(from),
-        }
-    }
-
-    /// Where a replica's FollowSession starts: a tail of K entries with no
-    /// block, otherwise after its cursor.
-    fn source_from(&self, row: &AgentRow) -> follow_session_request::From {
-        let k = self.settings.tail_entries;
-        if row.complete_from_order.is_some() {
-            follow_session_request::From::After(wire::After {
+            tail: self.settings.tail_entries,
+            cursor: row.complete_from_order.map(|_| wire::Cursor {
                 revision: row.source_cursor,
-                cap: k,
                 generation: row.source_generation,
-            })
-        } else {
-            follow_session_request::From::Tail(k)
+            }),
         }
     }
 
@@ -1128,9 +1115,7 @@ impl Daemon {
                         {
                             continue;
                         }
-                        calls.push(PeerRequest::FollowSession(
-                            self.follow_request(row, self.source_from(row)),
-                        ));
+                        calls.push(PeerRequest::FollowSession(self.follow_request(row)));
                     }
                 }
                 (*host, calls)
@@ -1244,7 +1229,6 @@ impl Daemon {
             call,
             generation,
             catch_up,
-            caught_up,
         } = &mut source.feeding
         else {
             return;
@@ -1252,6 +1236,7 @@ impl Daemon {
         if *call != made {
             return;
         }
+        let was_caught_up = catch_up.is_none();
         let event = match answer {
             Answer::Session(event) => event,
             // The origin does not hold the agent.
@@ -1261,8 +1246,7 @@ impl Daemon {
                 return self.source_ended(key, false, out);
             }
             Answer::Reply(_) | Answer::Inventory(_) | Answer::Ended | Answer::Failed(_) => {
-                let caught_up = *caught_up;
-                return self.source_lost(key, caught_up, out);
+                return self.source_lost(key, was_caught_up, out);
             }
         };
         let record = match event.of {
@@ -1278,31 +1262,20 @@ impl Daemon {
                 return;
             }
             Some(session_event::Of::CaughtUp(marker)) => {
-                let was_caught_up = *caught_up;
                 let Some(generation) = *generation else {
                     tracing::warn!("the origin's stream caught up without an Opening");
                     return self.source_lost(key, was_caught_up, out);
                 };
-                // Again, after a new Hello at the origin: nothing to
-                // replay, the cursor is where it was.
-                let held = catch_up.take().unwrap_or(CatchUp {
-                    reset: false,
-                    events: Vec::new(),
-                });
+                // An origin says it once a stream, where its replay ends.
+                let Some(held) = catch_up.take() else {
+                    return;
+                };
                 let agent = key.agent_key();
                 let landed =
                     self.land_catch_up(&agent, session, held, (marker.revision, generation), out);
                 match landed {
                     Ok(Some(true)) => self.source_ended(key, true, out),
-                    Ok(Some(false)) => {
-                        if let Some(Source {
-                            feeding: Feeding::Streaming { caught_up, .. },
-                            ..
-                        }) = self.sources.open.get_mut(key)
-                        {
-                            *caught_up = true;
-                        }
-                    }
+                    Ok(Some(false)) => {}
                     Ok(None) => self.source_ended(key, false, out),
                     Err(error) => {
                         tracing::warn!(%error, "absorbing a catch-up failed");
@@ -1319,8 +1292,7 @@ impl Daemon {
             ) => of,
             // The origin closes the stream after Lagged; it is lost.
             Some(session_event::Of::Lagged(_)) => {
-                let caught_up = *caught_up;
-                return self.source_lost(key, caught_up, out);
+                return self.source_lost(key, was_caught_up, out);
             }
             // An origin follows its own agents; it never detaches them,
             // and every turn event names its turn.
@@ -1330,7 +1302,6 @@ impl Daemon {
             held.events.push(event_of(record));
             return;
         }
-        let was_caught_up = *caught_up;
         match self.land_live(&key.agent_key(), session, source_event(record), out) {
             Ok(true) => {}
             Ok(false) => self.source_ended(key, false, out),
@@ -1502,7 +1473,6 @@ impl Daemon {
         if !current || self.store.agent(key)?.is_none() {
             return Ok(false);
         }
-        let envelope = matches!(record, Record::Snapshot(_));
         let absorbed = self.store.absorb(
             key,
             Absorb::Delta {
@@ -1516,7 +1486,9 @@ impl Daemon {
             let of = self.record_event(key, record)?;
             self.publish_session(key, Arc::new(event(of)), out);
         }
-        if envelope {
+        // A snapshot that leaves the row's status as it was tells the
+        // inventory nothing.
+        if absorbed.listed {
             self.publish_row(key, out)?;
         }
         Ok(true)
@@ -1555,6 +1527,7 @@ impl Daemon {
                 turn,
                 after_order,
                 page_size,
+                ..
             } => PeerRequest::ListItems(wire::ListItemsRequest {
                 agent_id,
                 turn: *turn,
@@ -1583,9 +1556,20 @@ impl Daemon {
     }
 
     /// The origin's page, or why there is none: absorbed where it joins the
-    /// block (a turn's items kept with the turn), and answered after what
-    /// was held.
+    /// block (a turn's items kept with the turn, when the turn was held
+    /// finished as they were asked for), and answered after what was held.
     pub(crate) fn page_answered(&mut self, page: Page, answer: Answer, out: &mut Vec<Output>) {
+        // The origin was reached and holds no record of the turn: its
+        // retention let it go. Not the same as an origin out of reach,
+        // which asking again later may find.
+        let no_turn = match (&page.asked, &answer) {
+            (Asked::TurnItems { turn, .. }, Answer::Failed(PeerFailure::Refused(error)))
+                if error.code == wire::ErrorCode::NotFound as i32 =>
+            {
+                Some(*turn)
+            }
+            _ => None,
+        };
         let reply = match answer {
             Answer::Reply(reply) => Some(*reply),
             _ => None,
@@ -1610,8 +1594,8 @@ impl Daemon {
                 }),
                 Some(Older::Entries(older)),
             ),
-            (Asked::TurnItems { .. }, Some(PeerReply::Fetched(older))) => (
-                Some(Absorb::TurnItems {
+            (Asked::TurnItems { finished, .. }, Some(PeerReply::Fetched(older))) => (
+                finished.then(|| Absorb::TurnItems {
                     items: older.items.clone(),
                 }),
                 Some(Older::Items(older)),
@@ -1659,6 +1643,13 @@ impl Daemon {
         }
         // A call cancelled while its origin was asked wants no answer.
         if !self.release_call(page.call) {
+            return;
+        }
+        if let Some(turn) = no_turn {
+            out.push(Output::EndCall {
+                call: page.call,
+                status: Status::Failed(CallError::NoTurn(turn)),
+            });
             return;
         }
         answer_page(page.call, page.asked, older, out);
@@ -1713,7 +1704,6 @@ fn streaming(call: CallId, tail: bool) -> Feeding {
             reset: tail,
             events: Vec::new(),
         }),
-        caught_up: false,
     }
 }
 
@@ -2057,11 +2047,9 @@ mod tests {
             [(call, PeerRequest::FollowSession(request))] => {
                 assert_eq!(request.agent_id, THEIRS.to_vec());
                 assert_eq!(
-                    request.from,
-                    Some(follow_session_request::From::Tail(
-                        daemon.settings.tail_entries
-                    )),
-                    "with no block it asks for a tail of K"
+                    (request.tail, request.cursor),
+                    (daemon.settings.tail_entries, None),
+                    "with no block it names no cursor and asks for a tail of K"
                 );
                 *call
             }
@@ -2670,13 +2658,12 @@ mod tests {
     }
 
     /// A copy that joined a long running turn by its tail holds its prompt
-    /// and newest items, the earlier work between them at the origin. The
-    /// copy reads that turn as whole only when it holds every item from
-    /// the prompt to the newest (`Sqlite::turn_whole`), so a read of the
-    /// earlier work never answers from the sparse rows: each page asks the
-    /// origin until the pages it answers, kept with the turn, close the
-    /// gap, and with the origin away the read fails rather than skipping
-    /// to the newest items.
+    /// and newest items, the earlier work between them at the origin. A
+    /// read of the earlier work never answers from the sparse rows: every
+    /// page asks the origin, whose answers are not kept while the turn
+    /// runs (they may be older than what the stream has said since), and
+    /// with the origin away the read fails rather than skipping to the
+    /// newest items.
     #[test]
     fn a_running_turn_a_copy_joined_by_its_tail_is_read_through_its_gap() {
         let read = |daemon: &mut Daemon, call: u64, after_order: u64| {
@@ -2719,30 +2706,29 @@ mod tests {
         opened_mid_turn(&mut daemon);
         let (page, after) = asked(&read(&mut daemon, 60, 4));
         assert_eq!(after, 4, "from the prompt");
-        answer(&mut daemon, page, work(5..=104));
-        assert_eq!(daemon.store.turn_whole(&key(), 2).unwrap(), Some(false));
-        // Past what the copy now holds from the prompt, the rest of the gap
-        // is still the origin's.
-        let (page, after) = asked(&read(&mut daemon, 61, 104));
-        assert_eq!(after, 104);
-        answer(&mut daemon, page, work(105..=280));
-        assert_eq!(daemon.store.turn_whole(&key(), 2).unwrap(), Some(true));
-        // Whole from its prompt, the copy answers the rest itself.
-        let out = read(&mut daemon, 62, 280);
-        assert_eq!(calls(&out), Vec::new());
+        let out = answer(&mut daemon, page, work(5..=104));
         let page = out
             .iter()
             .find_map(|output| match output {
                 Output::Answer {
-                    call: CallId(62),
+                    call: CallId(60),
                     response: Response::Fetched(page),
                 } => Some(page.clone()),
                 _ => None,
             })
-            .expect("answered from the store");
+            .expect("the reader is answered with the origin's page");
         let orders: Vec<u64> = page.items.iter().map(|item| item.order).collect();
-        assert_eq!(orders, (281..=304).collect::<Vec<_>>());
-        assert!(page.done);
+        assert_eq!(orders, (5..=104).collect::<Vec<_>>());
+        assert!(daemon.store.get(&key(), "e5").unwrap().is_none());
+        assert_eq!(daemon.store.turn_whole(&key(), 2).unwrap(), Some(false));
+        // The next page is the origin's too, and so is one that starts
+        // among the newest items the copy does hold.
+        let (page, after) = asked(&read(&mut daemon, 61, 104));
+        assert_eq!(after, 104);
+        answer(&mut daemon, page, work(105..=280));
+        assert_eq!(daemon.store.turn_whole(&key(), 2).unwrap(), Some(false));
+        let (_, after) = asked(&read(&mut daemon, 62, 280));
+        assert_eq!(after, 280);
 
         // With the origin out of reach, the gap fails to read.
         let mut away = self::daemon();
@@ -2835,6 +2821,159 @@ mod tests {
         );
         let second = fetched(&again, CallId(61)).expect("answered from the store");
         assert_eq!((second.items, second.done), (items, true));
+    }
+
+    /// A page of a turn asked for while the copy held it running may be
+    /// older than what the stream said since: text added to an item the
+    /// copy does not hold is not kept, so the page's copy of that item
+    /// would stay short of it for good. The page is answered and not kept,
+    /// and the turn, once ended, is asked for again rather than counted
+    /// whole over it.
+    #[test]
+    fn a_page_of_a_turn_asked_for_while_it_ran_is_answered_and_not_kept() {
+        let mut daemon = daemon();
+        let (_, source) = sourced(&mut daemon);
+        let running = wire::Turn {
+            id: 3,
+            revision: 12,
+            first_order: 9,
+            started_at_ms: 3,
+            ..Default::default()
+        };
+        // The tail carries the running turn's newest item alone: its
+        // earlier work is the origin's.
+        for of in [
+            session_event::Of::Opening(Opening { generation: 3 }),
+            session_event::Of::Turn(wire::TurnEntry {
+                turn: Some(running),
+                shown: Vec::new(),
+            }),
+            session_event::Of::Item(of_turn(item("n3", 11, 13), 3)),
+            session_event::Of::CaughtUp(CaughtUp { revision: 13 }),
+        ] {
+            step(&mut daemon, session(source, of));
+        }
+        let list = ClientRequest::ListItems(wire::ListItemsRequest {
+            agent_id: THEIRS.to_vec(),
+            turn: 3,
+            page_size: 50,
+            ..wire::ListItemsRequest::default()
+        });
+        let asked = step(
+            &mut daemon,
+            Input::ClientCall {
+                call: CallId(60),
+                request: list.clone(),
+            },
+        );
+        let page = match calls(&asked).as_slice() {
+            [(page, PeerRequest::ListItems(_))] => *page,
+            other => panic!("the origin is asked for the turn: {other:?}"),
+        };
+        // The origin read the page, then its work went on: the stream's
+        // word of that overtakes the page.
+        step(
+            &mut daemon,
+            session(
+                source,
+                session_event::Of::Append(wire::Append {
+                    key: "w3".into(),
+                    base_revision: 10,
+                    revision: 14,
+                    text: " and more".into(),
+                }),
+            ),
+        );
+        let items = vec![
+            of_turn(item("p3", 9, 9), 3),
+            of_turn(item("w3", 10, 10), 3),
+            of_turn(item("n3", 11, 13), 3),
+        ];
+        let answered = step(
+            &mut daemon,
+            Input::PeerAnswer {
+                call: page,
+                answer: Answer::Reply(Box::new(PeerReply::Fetched(wire::ListItemsResponse {
+                    items: items.clone(),
+                    done: true,
+                }))),
+            },
+        );
+        assert!(
+            answered.iter().any(|output| matches!(
+                output,
+                Output::Answer {
+                    call: CallId(60),
+                    response: Response::Fetched(page),
+                } if page.items == items
+            )),
+            "the reader is answered: {answered:?}"
+        );
+        step(
+            &mut daemon,
+            session(
+                source,
+                session_event::Of::Turn(wire::TurnEntry {
+                    turn: Some(finished(3, 15, (9, 11), "p3", "n3")),
+                    shown: vec![of_turn(item("p3", 9, 9), 3), of_turn(item("n3", 11, 13), 3)],
+                }),
+            ),
+        );
+        assert_eq!(daemon.store.get(&key(), "w3").unwrap(), None);
+        assert_eq!(daemon.store.turn_whole(&key(), 3).unwrap(), Some(false));
+        let again = step(
+            &mut daemon,
+            Input::ClientCall {
+                call: CallId(61),
+                request: list,
+            },
+        );
+        assert!(
+            matches!(calls(&again).as_slice(), [(_, PeerRequest::ListItems(_))]),
+            "the ended turn is asked of the origin: {again:?}"
+        );
+    }
+
+    /// An origin that answers it holds no such turn (its retention let the
+    /// turn go) is not an origin out of reach: the reader is told the turn
+    /// is gone, which asking again would not change.
+    #[test]
+    fn list_items_of_a_turn_the_owner_no_longer_keeps_says_the_turn_is_gone() {
+        let mut daemon = daemon();
+        outline_copy(&mut daemon);
+        let asked = step(
+            &mut daemon,
+            Input::ClientCall {
+                call: CallId(60),
+                request: ClientRequest::ListItems(wire::ListItemsRequest {
+                    agent_id: THEIRS.to_vec(),
+                    turn: 1,
+                    page_size: 50,
+                    ..wire::ListItemsRequest::default()
+                }),
+            },
+        );
+        let page = match calls(&asked).as_slice() {
+            [(page, PeerRequest::ListItems(_))] => *page,
+            other => panic!("the origin is asked for the turn: {other:?}"),
+        };
+        let answered = step(
+            &mut daemon,
+            Input::PeerAnswer {
+                call: page,
+                answer: Answer::Failed(PeerFailure::Refused(wire::Error {
+                    code: wire::ErrorCode::NotFound as i32,
+                    ..wire::Error::default()
+                })),
+            },
+        );
+        assert_eq!(
+            answered,
+            vec![Output::EndCall {
+                call: CallId(60),
+                status: Status::Failed(CallError::NoTurn(1)),
+            }]
+        );
     }
 
     /// With its origin out of reach a copy cannot open a turn it holds as

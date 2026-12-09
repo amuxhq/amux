@@ -94,9 +94,7 @@ pub use install::{
 };
 pub use link_layer::auth::session::CLI_CLIENT_ID;
 pub use link_layer::identity::LinkLiveness;
-pub use link_layer::link::{
-    Cursor, PeerClient, TRUST_REVOKED, forwarder, framed, link_log, paths, socket,
-};
+pub use link_layer::link::{PeerClient, TRUST_REVOKED, forwarder, framed, link_log, paths, socket};
 pub use link_layer::pairing::qr::{QrPairingError, QrPairingPayload, parse_pair_link, qr_link};
 #[cfg(not(windows))] // out of scope on Windows: SSH with a Windows far end
 pub use link_layer::pairing::ssh::relay_stdio_to_unix_socket;

@@ -1,5 +1,5 @@
 ## 0 initial
-snapshot capabilities stops_job resumable sends_now images passes_unknown_commands forks permission_ends_plan
+snapshot capabilities stops_job resumable sends_now images passes_unknown_commands forks
 snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 2 recorded 1: fact Stream type=control_response
 effect write "{\"request\":{\"subtype\":\"get_settings\"},\"request_id\":\"amux-1\",\"type\":\"control_request\"}"
@@ -30,7 +30,7 @@ item toolu_01WFYCEu3G8Nxh7XvSXTYb5t tool final at=1794787574786 text="" Agent TO
 snapshot WORKING queue=[] working_on=- at=1794787575263 conversation=47ff2ff9-373b-4836-9349-e551238df42b model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=20611/? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 43 recorded 42: fact Stream type=system subtype=task_started uuid=e0a50576-c14d-40e8-a66c-94b8e9e82c2d tool_use_id=toolu_01WFYCEu3G8Nxh7XvSXTYb5t
 item toolu_01WFYCEu3G8Nxh7XvSXTYb5t tool final at=1794787574786 text="" Agent TOOL_STATE_RUNNING background opens=sub-9fd6e1c8 input=subagent:"Create asked.txt file" turn=1
-agent sub-9fd6e1c8 start child=a4b33a612008c0942 call=host/toolu_01WFYCEu3G8Nxh7XvSXTYb5t title="Create asked.txt file"
+agent sub-9fd6e1c8 start child=a4b33a612008c0942 title="Create asked.txt file"
 agent sub-9fd6e1c8 item prompt:toolu_01WFYCEu3G8Nxh7XvSXTYb5t prompt final at=1794787575264 text="Run exactly this Bash command once, and nothing else: touch asked.txt. Then report done." turn=1
 agent sub-9fd6e1c8 snapshot capabilities stops_job
 agent sub-9fd6e1c8 snapshot WORKING queue=[] working_on=- at=1794787575264 conversation=? model_name=? sign_in=? background=[-:"Create asked.txt file"@1794787575264] asks=[] context=? tasks=? active=[] usage=? servers=[]
@@ -49,8 +49,6 @@ agent sub-9fd6e1c8 snapshot NEEDS_YOU queue=[] working_on=- at=1794787577175 con
 agent sub-9fd6e1c8 notice ask dcfab32c-2125-40d2-9b8a-8f4d5870f76f run "touch asked.txt" why="outside the allowed directories: <MACHINE_PATH>" more=0
 ## 60 recorded 59: input stdin-4
 effect reply stdin-4 rejected:CLOSED_ASK
-## 64 recorded 63: fact Stream type=stream_event uuid=2c152e4e-ed4b-4346-9122-6ebf33dd6dfc
-snapshot WORKING queue=[] working_on=- at=1794787577190 conversation=47ff2ff9-373b-4836-9349-e551238df42b model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=21150/? tasks=? active=[] usage=ok 7d:17%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 65 recorded 64: fact Stream type=stream_event uuid=adfe6893-0e55-4e62-88bf-42f15433e886
 item msg_011Ch5da45zATPer2AkrXgzM:0 message open at=1794787577190 text="" turn=1
 ## 66 recorded 65: fact Stream type=stream_event uuid=cc6210b2-89c8-4cea-885a-b9d00d3ac79a
@@ -81,14 +79,12 @@ report 1
 ## 94 recorded 93: fact Stream type=assistant uuid=9280d354-af9f-494d-b069-b1fc2f437a12
 agent sub-9fd6e1c8 item msg_011Ch5daBuXTCh99n7kXW94G:0 message final at=1794787578759 text="I ran `touch asked.txt` once in `<MACHINE_PATH> It completed with no output. Done." turn=1
 ## 97 recorded 96: fact Stream type=system subtype=task_notification uuid=526dfa73-20bb-4b69-a5bd-4065b6b2ad1c tool_use_id=toolu_01WFYCEu3G8Nxh7XvSXTYb5t
-item notification:526dfa73-20bb-4b69-a5bd-4065b6b2ad1c task final at=1794787578796 text="I ran `touch asked.txt` once in `<MACHINE_PATH> It completed with no output. Done." a4b33a612008c0942 TASK_STATE_COMPLETED "Create asked.txt file" tools=1 last=- tokens=11645 turn=2
+item notification:526dfa73-20bb-4b69-a5bd-4065b6b2ad1c task final at=1794787578796 text="I ran `touch asked.txt` once in `<MACHINE_PATH> It completed with no output. Done." a4b33a612008c0942 TASK_STATE_COMPLETED "Create asked.txt file" turn=2
 snapshot WORKING queue=[] working_on=- at=1794787578796 conversation=47ff2ff9-373b-4836-9349-e551238df42b model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=21150/1000000 tasks=? active=[] usage=ok 7d:17%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
 turn 2 open at=1794787578796 opened_by=[notification:526dfa73-20bb-4b69-a5bd-4065b6b2ad1c]
 agent sub-9fd6e1c8 snapshot WORKING queue=[] working_on=- at=1794787578796 conversation=? model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=? tasks=? active=[] usage=? servers=[]
 agent sub-9fd6e1c8 turn 1 ended completed at=1794787578796 started=1794787575264 opened_by=[prompt:toolu_01WFYCEu3G8Nxh7XvSXTYb5t] steers=[] answer=[msg_011Ch5daBuXTCh99n7kXW94G:0]
 agent sub-9fd6e1c8 end FINISHED
-## 104 recorded 103: fact Stream type=stream_event uuid=ce5dea88-5657-42ea-bd87-7c15b9fb6e0f
-snapshot WORKING queue=[] working_on=- at=1794787580389 conversation=47ff2ff9-373b-4836-9349-e551238df42b model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=21761/1000000 tasks=? active=[] usage=ok 7d:17%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 105 recorded 104: fact Stream type=stream_event uuid=1a18d2c3-a7e7-4a19-a160-af677e7481fb
 item msg_011Ch5daJiJG4hks2hEwv7E9:0 message open at=1794787580389 text="" turn=2
 ## 107 recorded 106: fact Stream type=stream_event uuid=7224a202-978f-4bca-ba08-9a5ea4f9e44e

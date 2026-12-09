@@ -74,9 +74,9 @@ impl ProfileRuntime {
 
     /// Opens a FollowSession stream on one of this host's own agents for the
     /// paired host `from`, whose replica holds it as `request` says: the
-    /// rows revised since its cursor, in revision order, when there are at
-    /// most its cap; otherwise, or when the cursor's generation is not the
-    /// one this origin runs, Reset and the newest rows. Either way the
+    /// rows revised since its cursor, in revision order, when they weigh no
+    /// more than a page; otherwise, or when the cursor's generation is not
+    /// the one this origin runs, Reset and the newest rows. Either way the
     /// Opening and Snapshot lead and the marker follows, then every event.
     /// An agent this host only replicates is not found.
     pub(crate) async fn peer_subscribe_session(

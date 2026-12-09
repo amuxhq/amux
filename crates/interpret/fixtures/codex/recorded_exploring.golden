@@ -67,22 +67,16 @@ snapshot WORKING queue=[] working_on=- at=1793447750041 conversation=01a191d0-de
 item exec-9c17d222-cea1-43cf-8e39-cde02e77353b work open at=1793447751284 text="" command "ls" cwd=<MACHINE_PATH> TOOL_STATE_RUNNING list turn=1
 ## 57 recorded 56: fact Rpc method=item/completed
 item exec-9c17d222-cea1-43cf-8e39-cde02e77353b work final at=1793447751284 text="config.txt\n" command "ls" cwd=<MACHINE_PATH> exit=0 TOOL_STATE_SUCCEEDED list started=1793447751285 ended=1793447751285 turn=1
-## 59 recorded 58: fact Rpc method=thread/tokenUsage/updated
-snapshot WORKING queue=[] working_on=- at=1793447751288 conversation=01a191d0-dec6-7c40-9a76-630022314498 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15457/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 62 recorded 61: fact Rpc method=item/started
 item exec-00b283e3-d856-4428-9728-56149bc36992 work open at=1793447752522 text="" command "grep -n VALUE config.txt" cwd=<MACHINE_PATH> TOOL_STATE_RUNNING search turn=1
 ## 64 recorded 63: fact Rpc method=item/completed
 item exec-00b283e3-d856-4428-9728-56149bc36992 work final at=1793447752522 text="1:VALUE=1\n" command "grep -n VALUE config.txt" cwd=<MACHINE_PATH> exit=0 TOOL_STATE_SUCCEEDED search started=1793447752522 ended=1793447752522 turn=1
-## 66 recorded 65: fact Rpc method=thread/tokenUsage/updated
-snapshot WORKING queue=[] working_on=- at=1793447752525 conversation=01a191d0-dec6-7c40-9a76-630022314498 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15549/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 69 recorded 68: fact Rpc method=item/started
 item msg_055a36b02660a1c6016ae5d749c2448191b0a301f6d562d2b8 message open at=1793447753770 text="" turn=1
 ## 70 recorded 69: fact Rpc method=item/agentMessage/delta
 append msg_055a36b02660a1c6016ae5d749c2448191b0a301f6d562d2b8 "DONE"
 ## 72 recorded 71: fact Rpc method=item/completed
 item msg_055a36b02660a1c6016ae5d749c2448191b0a301f6d562d2b8 message final at=1793447753770 text="DONE" turn=1
-## 74 recorded 73: fact Rpc method=thread/tokenUsage/updated
-snapshot WORKING queue=[] working_on=- at=1793447753853 conversation=01a191d0-dec6-7c40-9a76-630022314498 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15616/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 78 recorded 77: fact Rpc method=turn/completed
 snapshot said "DONE"
 snapshot IDLE queue=[] working_on=- at=1793447753855 conversation=01a191d0-dec6-7c40-9a76-630022314498 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15616/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]

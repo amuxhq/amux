@@ -219,7 +219,7 @@ impl Daemon {
     ) {
         let answered = match request {
             ClientRequest::SubscribeSession { agent_id, tail } => {
-                self.subscribe_session(call, &agent_id, Opening::Tail { tail }, out)
+                self.subscribe_session(call, &agent_id, Opening { tail, cursor: None }, out)
             }
             ClientRequest::ListEntries(request) => self.list_entries(call, &request, out),
             ClientRequest::ListItems(request) => self.list_items(call, &request, out),
@@ -326,8 +326,11 @@ impl Daemon {
 
     /// Opens a Subscribe stream: its Opening, a Reset when a peer's cursor
     /// cannot be continued, its Snapshot, the rows the opening asks for,
-    /// its marker if one is set, then whatever follows. A replica's source
-    /// is opened for it if none is.
+    /// the marker that ends the replay, then whatever follows: CaughtUp
+    /// with the cursor for this host's own agent, and for a replica that
+    /// or Detached as its source stands, or nothing yet while its source
+    /// is still taking the origin's replay. A replica's source is opened
+    /// for it if none is.
     pub(crate) fn subscribe_session(
         &mut self,
         call: CallId,
@@ -351,32 +354,27 @@ impl Daemon {
             row.source_generation
         };
         let agent = &row.agent;
-        let (reset, rows, cut) = match from {
-            // A client's tail never exceeds what a replica keeps.
-            Opening::Tail { tail } => {
-                let mut cut = store.cut(agent, tail.min(self.settings.tail_entries), PAGE_BYTES)?;
-                let held = std::mem::take(&mut cut.held);
-                (false, entry_events(held), cut)
+        // What was revised since a cursor, when this origin still runs the
+        // generation it was taken under and that weighs no more than a
+        // tail may: the copy then keeps the block it holds. A cursor of
+        // another generation names revisions this origin may have minted
+        // again for different content, and is answered as one too far
+        // behind is.
+        let delta = match from.cursor {
+            Some(cursor) if cursor.generation == generation => {
+                store.after(agent, cursor.revision, PAGE_BYTES)?
             }
-            Opening::After {
-                revision,
-                cap,
-                generation: held,
-            } => {
-                // A cursor of another generation names revisions this
-                // origin may have minted again for different content, so
-                // it is answered as a cursor too far behind is: with a
-                // fresh tail.
-                let current = held == generation;
-                match current.then(|| store.after(agent, revision, cap)) {
-                    Some(Ok(Some(delta))) => (false, entry_events(delta), store.cut(agent, 0, 0)?),
-                    Some(Err(error)) => return Err(error.into()),
-                    Some(Ok(None)) | None => {
-                        let mut cut = store.cut(agent, cap, PAGE_BYTES)?;
-                        let held = std::mem::take(&mut cut.held);
-                        (true, entry_events(held), cut)
-                    }
-                }
+            _ => None,
+        };
+        let (reset, rows, cut) = match delta {
+            Some(delta) => (false, entry_events(delta), store.cut(agent, 0, 0)?),
+            // A tail never exceeds what a replica keeps. One that answers
+            // a cursor replaces what the copy holds, and says so.
+            None => {
+                let tail = from.tail.min(self.settings.tail_entries);
+                let mut cut = store.cut(agent, tail, PAGE_BYTES)?;
+                let held = std::mem::take(&mut cut.held);
+                (from.cursor.is_some(), entry_events(held), cut)
             }
         };
         let mut answer = |of| {
@@ -406,10 +404,15 @@ impl Daemon {
         for of in rows {
             answer(of);
         }
+        // The replay ends with where it stands. This host's own agent's is
+        // complete as it is read: what the agent writes next comes live. A
+        // replica's is complete once its source has the origin's replay,
+        // which is said then if not now.
         let marker = match cut.marker {
+            _ if own => Some(Marker::CaughtUp),
             // A replica nobody follows is served as it stands, stale and
             // honestly: its host is away, or no source has reached it yet.
-            None if !own && !followed => Some(Marker::Detached),
+            None if !followed => Some(Marker::Detached),
             marker => marker,
         };
         match marker {
@@ -500,10 +503,15 @@ impl Daemon {
             );
             return Ok(());
         }
+        let finished = self
+            .store
+            .turn(&row.agent, request.turn)?
+            .is_some_and(|held| held.ended_at_ms.is_some());
         let asked = Asked::TurnItems {
             turn: request.turn,
             after_order: request.after_order,
             page_size: limit,
+            finished,
         };
         match self.ask_page(call, &row.agent, asked, limit, out) {
             Ok(()) => {

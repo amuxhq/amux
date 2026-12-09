@@ -122,7 +122,7 @@ Agent can offer pickers. For an ACP agent, asking must leave nothing behind in t
   never a permission. Antigravity holds plan in the one ACP mode that holds its permission, as Claude does: its
   catalogue lists a mode that does not plan (`default`, "Normal") beside `plan`, and while it plans the agent
   reports mode `plan` and the permission it goes back to, which that mode sets again; a permission chosen while
-  planning leaves plan for it (`AgentCapabilities.permission_ends_plan`). OpenCode's `build` and `plan` are both
+  planning leaves plan for it (`OfferedMode.holds_permission`). OpenCode's `build` and `plan` are both
   modes, and it has no permission amux can set.
 - What the helper cannot list comes from the agent's most recent conversation on that host: each conversation
   publishes its catalogue, and [`node::offers`](../crates/node/src/offers.rs) keeps the newest (`Learned`). For an

@@ -50,7 +50,7 @@ fn agent_name(fleet: &FleetState, host: &[u8], provider: &str) -> String {
 
 /// Whether `provider` is signed in on `host`, once the host has said.
 pub fn signed_in(fleet: &FleetState, host: &[u8], provider: &str) -> Option<bool> {
-    fleet.host(host)?.provider(provider)?.signed_in()
+    fleet.host(host)?.provider(provider)?.signed_in
 }
 
 /// One of the settings, as the composer's edge shows it and a flyover
@@ -303,7 +303,7 @@ impl Setup {
                 .into_iter()
                 .map(|offer| Choice {
                     detail: not_signed_in(offer),
-                    caution: offer.signed_in() == Some(false),
+                    caution: offer.signed_in == Some(false),
                     ..choice(
                         offer.name().to_owned(),
                         offer.provider.clone(),
@@ -544,7 +544,7 @@ impl Setup {
 /// "not signed in" when the host has said the agent is signed out there,
 /// with what its provider says to do about it.
 fn not_signed_in(offer: &wire::ProviderOnHost) -> String {
-    if offer.signed_in() != Some(false) {
+    if offer.signed_in != Some(false) {
         return String::new();
     }
     match offer

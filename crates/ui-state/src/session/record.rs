@@ -188,7 +188,8 @@ fn message(kind: Kind, msg: ClientSessionMsg, hashes: &mut Hashes) -> ClientSess
             | Of::Window(_)
             | Of::TurnAsked(_)
             | Of::TurnUnread(_)
-            | Of::TurnClosed(_)) => other,
+            | Of::TurnClosed(_)
+            | Of::Left(_)) => other,
         }),
     }
 }

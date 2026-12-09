@@ -101,8 +101,6 @@ item exec-7c6ab08f-68df-428a-aeec-65458706ef7c work open at=1793447759817 text="
 snapshot WORKING queue=[] working_on=- at=1793447759830 conversation=01a191d0-f91a-7983-b51a-4406baa7e042 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15396/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 ## 86 recorded 85: fact Rpc method=item/completed
 item exec-7c6ab08f-68df-428a-aeec-65458706ef7c work final at=1793447759817 text="" file_change [FILE_CHANGE_KIND_UPDATE <MACHINE_PATH> line=1 patch="@@ -1 +1 @@\n-one\n+two\n"] TOOL_STATE_SUCCEEDED decision=DECISION_OUTCOME_ALLOWED ended=1793447759849 turn=1
-## 89 recorded 88: fact Rpc method=thread/tokenUsage/updated
-snapshot WORKING queue=[] working_on=- at=1793447759888 conversation=01a191d0-f91a-7983-b51a-4406baa7e042 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15469/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 ## 94 recorded 93: fact Rpc method=item/started
 item exec-f4ca4732-ccb1-44aa-b77e-a1eb9c472fc7 work open at=1793447761804 text="" file_change [FILE_CHANGE_KIND_DELETE <MACHINE_PATH> patch="old\n"] TOOL_STATE_RUNNING turn=1
 ## 96 recorded 95: fact Rpc method=item/fileChange/requestApproval
@@ -115,16 +113,12 @@ item exec-f4ca4732-ccb1-44aa-b77e-a1eb9c472fc7 work open at=1793447761804 text="
 snapshot WORKING queue=[] working_on=- at=1793447761889 conversation=01a191d0-f91a-7983-b51a-4406baa7e042 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15469/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 ## 102 recorded 101: fact Rpc method=item/completed
 item exec-f4ca4732-ccb1-44aa-b77e-a1eb9c472fc7 work final at=1793447761804 text="" file_change [FILE_CHANGE_KIND_DELETE <MACHINE_PATH> patch="old\n"] TOOL_STATE_SUCCEEDED decision=DECISION_OUTCOME_ALLOWED ended=1793447761908 turn=1
-## 105 recorded 104: fact Rpc method=thread/tokenUsage/updated
-snapshot WORKING queue=[] working_on=- at=1793447761912 conversation=01a191d0-f91a-7983-b51a-4406baa7e042 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15534/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 ## 109 recorded 108: fact Rpc method=item/started
 item msg_076027208a1cfec3016ae5d75410648191ab8a202f2ea155eb message open at=1793447764091 text="" turn=1
 ## 110 recorded 109: fact Rpc method=item/agentMessage/delta
 append msg_076027208a1cfec3016ae5d75410648191ab8a202f2ea155eb "DONE"
 ## 112 recorded 111: fact Rpc method=item/completed
 item msg_076027208a1cfec3016ae5d75410648191ab8a202f2ea155eb message final at=1793447764091 text="DONE" turn=1
-## 114 recorded 113: fact Rpc method=thread/tokenUsage/updated
-snapshot WORKING queue=[] working_on=- at=1793447764153 conversation=01a191d0-f91a-7983-b51a-4406baa7e042 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15563/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 ## 119 recorded 118: fact Rpc method=turn/completed
 snapshot said "DONE"
 snapshot IDLE queue=[] working_on=- at=1793447764156 conversation=01a191d0-f91a-7983-b51a-4406baa7e042 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15563/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]

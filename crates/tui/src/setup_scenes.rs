@@ -8,6 +8,7 @@ use ratatui::layout::Rect;
 use ui_state::{Connection, FleetMsg, FleetState};
 use ui_view::SetupStep;
 use wire::inventory_event::Of;
+use wire::pairing_status::Window;
 use wire::{OnboardingStepId as Id, StepState};
 
 use crate::Theme;
@@ -179,8 +180,7 @@ pub fn pairing() -> SetupScene {
     let fleet = scene.fleet.clone();
     let _ = scene.onboarding.pairing_status(
         wire::PairingStatus {
-            active: true,
-            locked_out: false,
+            window: Window::Open as i32,
             joining: true,
             paired: None,
         },
@@ -205,8 +205,7 @@ pub fn paired() -> SetupScene {
     let fleet = scene.fleet.clone();
     let _ = scene.onboarding.pairing_status(
         wire::PairingStatus {
-            active: false,
-            locked_out: false,
+            window: Window::Closed as i32,
             joining: false,
             paired: Some(paired_peer()),
         },
@@ -293,8 +292,11 @@ pub fn paired_later() -> SetupScene {
     onboarding.pairing_opened(window(), NOW);
     for paired in [None, Some(paired_peer())] {
         let status = wire::PairingStatus {
-            active: paired.is_none(),
-            locked_out: false,
+            window: if paired.is_none() {
+                Window::Open
+            } else {
+                Window::Closed
+            } as i32,
             joining: paired.is_none(),
             paired,
         };
@@ -329,7 +331,6 @@ fn entry(path: &str) -> wire::Folder {
         path: path.to_owned(),
         name: path.rsplit('/').next().unwrap_or(path).to_owned(),
         kind: wire::FolderKind::History as i32,
-        last_used_ms: Some(NOW),
         checkout: None,
     }
 }

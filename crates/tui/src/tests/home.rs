@@ -838,7 +838,7 @@ fn a_new_agent_says_when_its_provider_is_not_signed_in() {
         entry.providers = vec![
             offered("claude", "Claude", Kind::Claude),
             wire::ProviderOnHost {
-                signed_in: false,
+                signed_in: Some(false),
                 ..crate::sessions::hinted(
                     offered("codex", "Codex", Kind::Codex),
                     "Run codex login.",

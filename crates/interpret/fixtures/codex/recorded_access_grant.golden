@@ -90,8 +90,6 @@ snapshot WORKING queue=[] working_on=- at=1793447832022 conversation=01a191d2-0f
 item exec-c1430556-68e8-499e-8b32-6864423b2962 work open at=1793447833852 text="" command "curl -sI https://example.com" cwd=<MACHINE_PATH> TOOL_STATE_RUNNING turn=1
 ## 69 recorded 68: fact Rpc method=item/completed
 item exec-c1430556-68e8-499e-8b32-6864423b2962 work final at=1793447833852 text="HTTP/2 200 \r\ndate: Sat, 31 Oct 2026 11:57:13 GMT\r\ncontent-type: text/html; charset=utf-8\r\nserver: cloudflare\r\nlast-modified: Sat, 24 Oct 2026 11:34:40 GMT\r\nallow: GET, HEAD\r\naccept-ranges: bytes\r\nage: 11515\r\ncf-cache-status: HIT\r\ncf-ray: a5327b218d951e41-CPH\r\nalt-svc: h3=\":443\"; ma=86400\r\n\r\n" command "curl -sI https://example.com" cwd=<MACHINE_PATH> exit=0 TOOL_STATE_SUCCEEDED started=1793447833852 ended=1793447833852 turn=1
-## 71 recorded 70: fact Rpc method=thread/tokenUsage/updated
-snapshot WORKING queue=[] working_on=- at=1793447833857 conversation=01a191d2-0f79-7ef1-ac96-0d28e3b52fcd model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=? context=15077/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 ## 74 recorded 73: fact Rpc method=item/started
 item msg_0457a67687b0968f016ae5d79b24748191881e5726a550d1ec message open at=1793447835155 text="" turn=1
 ## 76 recorded 75: fact Rpc method=item/agentMessage/delta
@@ -106,8 +104,6 @@ append msg_0457a67687b0968f016ae5d79b24748191881e5726a550d1ec " "
 append msg_0457a67687b0968f016ae5d79b24748191881e5726a550d1ec "200"
 ## 83 recorded 82: fact Rpc method=item/completed
 item msg_0457a67687b0968f016ae5d79b24748191881e5726a550d1ec message final at=1793447835155 text="HTTP/2 200" turn=1
-## 85 recorded 84: fact Rpc method=thread/tokenUsage/updated
-snapshot WORKING queue=[] working_on=- at=1793447835245 conversation=01a191d2-0f79-7ef1-ac96-0d28e3b52fcd model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=? context=15273/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 ## 89 recorded 88: fact Rpc method=turn/completed
 snapshot said "HTTP/2 200"
 snapshot IDLE queue=[] working_on=- at=1793447835250 conversation=01a191d2-0f79-7ef1-ac96-0d28e3b52fcd model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=? context=15273/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]

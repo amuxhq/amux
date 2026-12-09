@@ -448,8 +448,6 @@ fn a_step_with_provider_subagent_parts_reads_back_whole() {
             agent_id: b"sub-1".to_vec(),
             start: Some(NativeStart {
                 provider_child_id: "a1795690345bfafb1".into(),
-                call_agent_id: b"host".to_vec(),
-                call_key: "toolu_1".into(),
                 title: "Read a.txt".into(),
             }),
             items: step("sub-prompt", "Read the file").items,

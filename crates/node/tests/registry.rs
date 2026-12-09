@@ -7,7 +7,7 @@ use std::time::Duration;
 use daemon_core::Filing;
 use node::{ActivationError, ActivationPipe, Generation, LockError, RegistryError, StartError};
 use prost::Message as _;
-use store::{AgentKey, AgentRow, Marker};
+use store::{AgentKey, AgentRow};
 use support::*;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use wire::{AgentSpec, ExitCause, Lifecycle, Phase};
@@ -220,11 +220,10 @@ async fn startup_prepares_after_looking_and_writes_only_after_go() {
     assert!(!install.agent_dir(orphan).exists());
 
     let (away_key, missing_key) = (key(&runtime, away), key(&runtime, missing));
-    let (row, marker, missing_row) = runtime
+    let (row, missing_row) = runtime
         .read_store(move |store| {
             (
                 store.agent(&away_key).unwrap().unwrap(),
-                store.markers().get(&away_key).copied(),
                 store.agent(&missing_key).unwrap().unwrap(),
             )
         })
@@ -234,11 +233,6 @@ async fn startup_prepares_after_looking_and_writes_only_after_go() {
     assert_eq!(row.exit_cause, ExitCause::EndedWhileAway as i32);
     assert_eq!(row.ingest_cursor, written, "the remainder is ingested");
     assert_eq!(row.phase(), Phase::Idle);
-    assert_eq!(
-        marker,
-        Some(Marker::CaughtUp),
-        "an agent the sweep finds exited is caught up"
-    );
     let row = missing_row;
     assert_eq!(row.exit_cause, ExitCause::DirectoryFailed as i32);
     assert_eq!(row.exit_detail.as_deref(), Some("it is gone"));
@@ -716,15 +710,6 @@ async fn a_stop_and_a_kill_end_the_process_and_record_why() {
             "{mode:?}"
         );
         assert!(!runtime.live().contains(&id), "{mode:?}");
-        let key = key(&runtime, id);
-        assert_eq!(
-            runtime
-                .read_store(move |store| store.markers().get(&key).copied())
-                .await
-                .unwrap(),
-            Some(Marker::CaughtUp),
-            "{mode:?}: an exited agent's journal is read to its end"
-        );
         // Stopping an exited agent leaves it as it is.
         let again = runtime.kill_agent(id).await.unwrap();
         assert_eq!(again.exit_cause(), cause);
@@ -1445,7 +1430,7 @@ async fn a_restarted_daemon_adopts_live_agents_and_sweeps_exited_ones() {
     assert!(runtime.live().contains(&stays));
 
     let leaves_key = key(&runtime, leaves);
-    let (row, said, marker) = runtime
+    let (row, said) = runtime
         .read_store(move |store| {
             (
                 store.agent(&leaves_key).unwrap().unwrap(),
@@ -1454,7 +1439,6 @@ async fn a_restarted_daemon_adopts_live_agents_and_sweeps_exited_ones() {
                     .unwrap()
                     .iter()
                     .any(|item| item.text.contains("done while away")),
-                store.markers().get(&leaves_key).copied(),
             )
         })
         .await
@@ -1469,7 +1453,6 @@ async fn a_restarted_daemon_adopts_live_agents_and_sweeps_exited_ones() {
         "the journal written while the daemon was away is ingested"
     );
     assert!(said);
-    assert_eq!(marker, Some(Marker::CaughtUp));
 
     // The adopted agent is the registry's like any other: it stops.
     let stopped = runtime.file(stays, Filing::Closed).await.unwrap();
@@ -1761,9 +1744,8 @@ async fn a_host_offers_its_repositories_and_where_its_agents_ran_to_paired_hosts
             .host_entry()
             .folders
             .iter()
-            .any(|folder| folder.path == older_path.to_str().unwrap()
-                && folder.last_used_ms.is_some()),
-        "a recent folder says when, by its canonical path"
+            .any(|folder| folder.path == older_path.to_str().unwrap()),
+        "a recent folder is offered by its canonical path"
     );
 
     let laptop = Install::new();

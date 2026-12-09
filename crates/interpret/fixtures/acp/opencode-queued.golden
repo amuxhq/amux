@@ -48,8 +48,6 @@ snapshot WORKING queue=[] working_on=- at=2866 conversation=ses_e059dc095ffePOy8
 turn 2 open at=2866 opened_by=[prompt:70312d33]
 ## 21 recorded 20: fact Rpc method=session/update
 item message:2 message open at=4352 text="two" turn=2
-## 23 recorded 22: fact Rpc method=session/update
-snapshot WORKING queue=[] working_on=- at=4356 conversation=ses_e059dc095ffePOy87S2V8A0rLG model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=12910/200000 plan=?
 ## 24 recorded 23: fact Rpc "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{},\…
 item message:2 message final at=4352 text="two" turn=2
 snapshot said "two"

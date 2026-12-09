@@ -971,7 +971,7 @@ pub fn authored_home() -> HomeScene {
         let mut providers = offered_providers();
         providers.push(opencode.clone());
         providers.push(wire::ProviderOnHost {
-            signed_in: false,
+            signed_in: Some(false),
             ..hinted(
                 offered("antigravity", "Antigravity", Kind::Acp),
                 "Log in with your Google account",
@@ -3753,7 +3753,16 @@ fn control_chats() -> Vec<(
             wire::Catalogue {
                 models: vec![model("gpt-5.5", "GPT-5.5", &["low", "medium", "high"])],
                 permissions: codex.clone(),
-                modes: modes.clone(),
+                // Codex's plan is apart from its permission.
+                modes: modes
+                    .iter()
+                    .cloned()
+                    .map(|mode| OfferedMode {
+                        holds_permission: false,
+                        after_permission: String::new(),
+                        ..mode
+                    })
+                    .collect(),
                 ..Default::default()
             },
         )

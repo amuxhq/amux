@@ -905,7 +905,7 @@ impl State {
             command: String::new(),
             command_description: String::new(),
             amux_tool: String::new(),
-            amux_arguments_json: Vec::new(),
+            amux_subagent: None,
         };
         if let Some(raw) = &call.raw_output {
             number_diffs(&mut tool.diffs, raw);

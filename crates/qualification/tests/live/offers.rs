@@ -213,7 +213,7 @@ impl Install {
         if named.catalogue.as_ref() != Some(&hash) {
             return Err("the host's entry names another catalogue".into());
         }
-        if !named.signed_in {
+        if named.signed_in != Some(true) {
             return Ok(Verdict::Unavailable(format!(
                 "the host says {provider:?} is not signed in"
             )));

@@ -109,7 +109,7 @@
   command /list-agents source="" hint="" "List subagents, teammates, and other Claude sessions you can message"
   command /team-onboarding source="" hint="" "Help teammates ramp on Claude Code with a guide from your usage"
   controls: model=Some("Haiku 5.5") effort=Some("medium") permission=None mode=None
-== agent sub-8486cc2a "Run foreground sleep command" started by host/toolu_01G62xuDxvuo9LRNu7oF319q
+== agent sub-8486cc2a "Run foreground sleep command"
   composer Native { stop: Unavailable } phase=Exited { cause: Ended }
 == chat
      1 prompt:toolu_01G62xuDxvuo9LRNu7oF319q Prompt { text: [Text("Run the Bash command `python3 -c 'import time; time.sleep(90)'; echo LATE` in the foreground (do not run it in the background). Once it finishes, report exactly what it printed.")], steered: false }

@@ -1,4 +1,4 @@
-//! The five input states, resolution at CaughtUp, the exited composer and
+//! The five input states, resolution from CaughtUp on, the exited composer and
 //! steering a queued prompt.
 
 use ui_state::{Composer, InputOutcome, InputState, Msg, Refusal, SessionState};
@@ -180,6 +180,47 @@ fn an_uncertain_input_found_in_the_queue_or_items_at_caught_up_resolves() {
         assert_eq!(state.input_state(b"q"), Some(InputState::Queued));
         assert_eq!(state.input_state(b"r"), Some(InputState::Settled));
         assert_eq!(state.queue().len(), 1);
+    }
+}
+
+/// After a daemon restart a chat opens on what the store holds, and its
+/// CaughtUp can come before the host has read what the agent wrote since.
+/// What the agent did with an uncertain input then arrives live: a listing
+/// in the queue makes it queued, and a reflection settles it.
+#[test]
+fn an_uncertain_input_is_resolved_by_what_arrives_after_caught_up() {
+    for kind in KINDS {
+        let mut state = live(kind, Phase::Working, &[]);
+        apply_checked(
+            &mut state,
+            Msg::Send(prompt_input(kind, b"q", "queued one")),
+        );
+        apply_checked(&mut state, Msg::Send(prompt_input(kind, b"r", "taken one")));
+        apply_checked(
+            &mut state,
+            Msg::Connection(ui_state::Connection::Reconnecting),
+        );
+        apply_checked(&mut state, Msg::Sent(b"q".to_vec(), InputOutcome::Lost));
+        apply_checked(&mut state, Msg::Sent(b"r".to_vec(), InputOutcome::Lost));
+        // The reopened chat is caught up on the store as it stood.
+        apply_checked(&mut state, caught_up(5));
+        assert_eq!(state.input_state(b"q"), Some(InputState::Uncertain));
+        assert_eq!(state.input_state(b"r"), Some(InputState::Uncertain));
+        // The host reads the agent's backlog.
+        apply_checked(
+            &mut state,
+            ev_snapshot(snapshot(kind, 6, Phase::Working, &[], &[(b"q", false)])),
+        );
+        apply_checked(&mut state, ev_item(prompt(kind, 2, 7, "taken one", b"r")));
+        assert_eq!(state.input_state(b"q"), Some(InputState::Queued));
+        assert_eq!(state.queue().len(), 1, "drawn as queued");
+        assert_eq!(state.input_state(b"r"), Some(InputState::Settled));
+        // Leaving the queue settles it as for any queued input.
+        apply_checked(
+            &mut state,
+            ev_snapshot(snapshot(kind, 8, Phase::Working, &[], &[])),
+        );
+        assert_eq!(state.input_state(b"q"), Some(InputState::Settled));
     }
 }
 

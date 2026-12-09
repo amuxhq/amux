@@ -1463,8 +1463,6 @@ fn settings_mark_the_current_model_effort_and_permission() {
         },
         "Claude takes a model, effort, permission and mode pick"
     );
-    assert!(wire::AgentCapabilities::claude().permission_ends_plan);
-    assert!(!wire::AgentCapabilities::codex().permission_ends_plan);
     assert_eq!(
         setting_input(Kind::Claude, &SettingChange::Mode("plan".into()))
             .and_then(|input| input.decode_body()),

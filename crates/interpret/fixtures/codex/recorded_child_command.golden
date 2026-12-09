@@ -77,7 +77,7 @@ item call_01f1dbc10efd4198a593581cd0c17030 work open at=1794831005353 text="" co
 ## 62 recorded 61: fact Rpc method=item/completed
 item call_01f1dbc10efd4198a593581cd0c17030 work final at=1794831005353 text="" collab spawnAgent prompt="" agents=[sub-5f0f220f] TOOL_STATE_SUCCEEDED ended=1794831005353 turn=1
 ## 64 recorded 63: fact Rpc "{\"id\":\"amux-read-1\",\"result\":{\"readState\":null,\"thread\":{\"agentNickn…
-agent sub-5f0f220f start child=01a1e443-b6a6-7c22-8042-8dc1936dd2b1 call=host/call_01f1dbc10efd4198a593581cd0c17030 title="Aquinas"
+agent sub-5f0f220f start child=01a1e443-b6a6-7c22-8042-8dc1936dd2b1 title="Aquinas"
 agent sub-5f0f220f snapshot settings model=gpt-6.1-sol effort=low permission=? mode=?
 agent sub-5f0f220f snapshot capabilities stops_job
 agent sub-5f0f220f snapshot WORKING queue=[] working_on=- at=1794831005360 conversation=01a1e443-b6a6-7c22-8042-8dc1936dd2b1 model_name=? sign_in=? background=[-:"Aquinas"@1794831005351] asks=[] approval=? context=? plan=? usage=? servers=[]
@@ -112,8 +112,6 @@ agent sub-5f0f220f turn 1 ended completed at=1794831012271 started=1794831005360
 agent sub-5f0f220f end FINISHED
 ## 105 recorded 104: fact Rpc method=item/completed
 item call_abc1628352ff475a8ac2ec417005e9d9 work final at=1794831007711 text="" collab wait prompt="" TOOL_STATE_SUCCEEDED ended=1794831012275 turn=1
-## 107 recorded 106: fact Rpc method=thread/tokenUsage/updated
-snapshot WORKING queue=[] working_on=- at=1794831012280 conversation=01a1e443-983d-70c1-88ee-36656a5460f0 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15578/475000 plan=? usage=ok 7d:1%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 ## 110 recorded 109: fact Rpc method=item/started
 item msg_0b34e19d51c38077016afaf2a6b88c87d290964f5926746bba message open at=1794831014679 text="" turn=1
 ## 111 recorded 110: fact Rpc method=item/agentMessage/delta
@@ -126,8 +124,6 @@ append msg_0b34e19d51c38077016afaf2a6b88c87d290964f5926746bba "_R"
 append msg_0b34e19d51c38077016afaf2a6b88c87d290964f5926746bba "AN"
 ## 118 recorded 117: fact Rpc method=item/completed
 item msg_0b34e19d51c38077016afaf2a6b88c87d290964f5926746bba message final at=1794831014679 text="CHILD_RAN" turn=1
-## 120 recorded 119: fact Rpc method=thread/tokenUsage/updated
-snapshot WORKING queue=[] working_on=- at=1794831015088 conversation=01a1e443-983d-70c1-88ee-36656a5460f0 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15651/475000 plan=? usage=ok 7d:1%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 ## 121 recorded 120: fact Rpc method=account/rateLimits/updated
 snapshot WORKING queue=[] working_on=- at=1794831015088 conversation=01a1e443-983d-70c1-88ee-36656a5460f0 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15651/475000 plan=? usage=ok 7d:1%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 ## 124 recorded 123: fact Rpc method=turn/completed

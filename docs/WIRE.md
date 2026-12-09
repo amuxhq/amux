@@ -287,20 +287,20 @@ message CreateAgentRequest {
   optional string name = 2;
   string folder = 3;
   string provider = 4;                        // "claude", "codex", an ACP agent's id
-  AgentSettings settings = 6;                 // model, effort, permission, mode
-  repeated string args = 7;                   // a person's only
-  optional PromptSubmission initial_prompt = 8;
-  bool new_workspace = 9;
-  bool remember_model = 10;
-  bool remember_effort = 11;
-  bool fork = 12;
+  AgentSettings settings = 5;                 // model, effort, permission, mode
+  repeated string args = 6;                   // a person's only
+  optional PromptSubmission initial_prompt = 7;
+  bool new_workspace = 8;
+  bool remember_model = 9;
+  bool remember_effort = 10;
+  bool fork = 11;
 }
 
 message AgentSettings {
   optional string model = 1;
   optional string effort = 2;
   optional string permission = 3;             // a permission the catalogue lists, never a mode
-  optional string mode = 5;
+  optional string mode = 4;
 }
 
 message PromptSubmission { bytes input_id = 1; PromptInput prompt = 2; map<string, bytes> experimental = 1000; }
@@ -355,7 +355,8 @@ message SubscribeSessionRequest { bytes agent_id = 1; uint32 tail = 2; }
 
 message FollowSessionRequest {               // PeerService: a paired daemon's copy
   bytes agent_id = 1;
-  oneof from { uint32 tail = 2; After after = 3; }
+  uint32 tail = 2;
+  Cursor cursor = 3;                         // { revision, generation }; absent with no block
 }
 ```
 
@@ -365,10 +366,11 @@ entries (`Settings.tail_entries` in
 [`crates/daemon-core/src/io.rs`](../crates/daemon-core/src/io.rs)). The tail is
 a minimum: a client that cannot fill its screen pages older at once with
 `ListEntries`. A paired daemon's copy follows its origin with
-`PeerService.FollowSession` instead, whose `after` is how a peer's source
-resumes toward an origin, with the revision it holds, a cap in outline
-records, and the origin generation that revision was taken under. The events
-are the same on both.
+`PeerService.FollowSession` instead. It says what it holds and what it would
+take afresh, and the origin decides which to send: `cursor` is the revision
+the copy holds everything through and the origin generation that revision was
+taken under, absent for a copy that holds no block, and `tail` is how many
+entries a fresh tail should hold. The events are the same on both.
 
 A chat's outline is its turns, each one entry, and its loose items, each an
 entry of its own. A finished turn arrives as one `Turn` event whose `shown`
@@ -383,11 +385,14 @@ earlier work, read only when the reader asks for it, with `ListItems` of the
 turn from its top as opening a finished turn reads; it is never an entry, so
 `ListEntries` never returns it. A running turn with no items yet is its
 record alone. Everything after the opening streams live as below. A finished
-turn with no items is no entry. An `after` replays the outline records
-revised since the cursor: a turn that ended since arrives as its entry, not
-as its items, and an item no finished turn holds as itself; past the cap, or
-under another generation, a resumed copy gets a `Reset` and the opening
-above.
+turn with no items is no entry. A copy that names a cursor is sent the outline
+records revised since: a turn that ended since arrives as its entry, not as
+its items, and an item no finished turn holds as itself. It is sent them
+however many they are, as long as they weigh no more than a tail may (256
+KiB, `store::PAGE_BYTES`): a long turn revises hundreds of small items, and a
+copy that takes them keeps the block it holds, earlier work and all. When
+they weigh more, or the cursor was taken under another generation, the copy
+gets a `Reset` and the opening above, and starts its block over.
 
 Live, every stream carries each turn record as it is committed: the turn's
 open before its first item, its record again as each input joins it (its
@@ -396,9 +401,12 @@ next turn, so a reader always holds a turn's record before an item stamped
 with it and never two unfinished turns. A running turn's record comes with
 no `shown` live (each of its items is an event of its own); its end carries
 the items its fold draws, so a reader that joined the turn late folds it
-without a fetch. The orders on a running turn's record are those of its last
-write: `first_order` is its first item's once it has one, and its newest
-item is the newest the reader holds.
+without a fetch. A running turn's record says where its items begin
+(`first_order`, once it has one: a record written before the turn's first
+item is sent again when that item is committed) and not where they stop:
+`last_order` is zero until the turn's end says it, and until then the turn's
+newest item is the newest the reader holds. A record therefore reads the
+same at one revision wherever it is held.
 
 A stream is `SessionEvent`s:
 
@@ -409,7 +417,7 @@ A stream is `SessionEvent`s:
 | `Item` | One item, full state at its revision |
 | `Turn` | A turn's record, with the items its fold draws: what opened and steered it, and once it has ended its answer |
 | `Append` | Text added to an item the client holds |
-| `CaughtUp` | You hold what the origin holds as of now |
+| `CaughtUp` | The replay is complete: everything the stream opened with has been sent, and what follows is live |
 | `Detached` | The origin is not being followed; rows may be stale |
 | `Reset` | Forget the transcript; a fresh tail of the block under its `generation` follows, then `CaughtUp` |
 | `Lagged` | This stream fell behind and closes after this event; subscribe again |
@@ -417,12 +425,16 @@ A stream is `SessionEvent`s:
 ### What a stream carries
 
 1. **The opening**, read from the runtime's store in one cut: `Opening`,
-   the snapshot, then the newest `tail` rows of the agent's block by order,
-   oldest first, each once in its latest state, then the agent's marker if
-   one is set (`CaughtUp`, or `Detached` for a replica nobody is
-   following).
+   the snapshot, then the newest `tail` outline entries of the agent's
+   block, oldest first, each once in its latest state (a finished turn with
+   the items its fold draws, a loose item, and last the running turn with
+   its newest items), then the marker that ends
+   the replay: `CaughtUp`, or `Detached` for a replica nobody is following.
+   A replica whose source is still taking the origin's replay sends neither
+   yet; the one that applies follows live.
 2. **Live events**, forwarded verbatim in commit order: every `Snapshot`,
-   `Item` and `Append` committed after the cut, and the markers as they come.
+   `Item`, `Turn` and `Append` committed after the cut, and on a replica's
+   stream its markers as they come.
 
 ![Catch-up is always full state, so a client that opens after missing anything still holds complete items. Appends are only ever sent live, after the opening, so their base is exactly what the client holds.](figures/subscription-stream.svg)
 
@@ -441,18 +453,21 @@ overlap would be harmless.
 
 ### Markers
 
-`CaughtUp` means one thing on every stream: you hold what the origin holds as
-of now.
+`CaughtUp` means one thing on every stream: the replay is complete.
+Everything the stream opened with has been sent, its `revision` is where the
+replay stands, and what follows is live.
 
-- For an agent this host runs, it comes the first time ingest reaches the end
-  of the agent's journal after each connection from the agent, not when the
-  stream opens. After a daemon restart with a backlog, a chat sees the rows
-  flow in and then the marker. An agent found exited at startup gets its marker
-  once its journal remainder is ingested.
-- For a replica, the runtime forwards the origin's `CaughtUp` and never mints
-  its own. It can arrive after live items, and arrives again after every
-  reconnect to the origin. Its `revision` is what a peer source stores as its
-  cursor; clients ignore it.
+- For an agent this host runs, it ends the opening, always. It says nothing
+  of how far the host has read what the agent wrote: after a daemon restart
+  with a backlog, a chat opens on what the store holds and the rest flows in
+  live. Sending needs no more than that: an input's fate is the
+  interpreter's verdict on the send call, and one whose verdict was lost is
+  judged from the queue and items at `CaughtUp` and again as they arrive
+  after it (see [States a client observes](#states-a-client-observes)).
+- For a replica, it comes once the replica's source has absorbed the origin's
+  replay: with the opening if it already has, live if it is still taking it,
+  and again after each reconnect to the origin and after each `Reset`. Its
+  `revision` is what a peer source stores as its cursor; clients ignore it.
 
 `Detached` follows the held rows at once when the agent's host is away, and is
 sent whenever the runtime's source for that agent loses its stream. The rows
@@ -460,8 +475,9 @@ are served as they stand, stale and honestly, until the source reconnects and
 `CaughtUp` arrives.
 
 `Reset` comes from a replica's source when the origin answered with a fresh
-tail rather than a delta: the source's cursor was too far behind for the
-cap, or was taken under a generation the origin no longer runs (an unclean
+tail rather than a delta: what was revised since the source's cursor weighed
+more than a tail may, or the cursor was taken under a generation the origin no
+longer runs (an unclean
 reboot mints the same revisions again for different content). A replica's
 first catch-up is one too: it takes a tail into an empty block. `Reset` names
 the generation the fresh block belongs to, so a client whose stream opened
@@ -472,7 +488,7 @@ transcript beside it, and swaps it in at the next `CaughtUp`.
 
 `Opening` carries the origin's generation: its own for an agent the host
 runs, and for a replica the one its source last caught up under. A peer
-source stores it beside its cursor and sends both back in `after`. A client
+source stores it beside its revision and sends both back as its `cursor`. A client
 resumes with a tail, and needs it only to notice a `Reset` it missed: a
 stream that lagged or dropped may have carried one, so a reopened stream
 under another generation than the window was built under is treated as a
@@ -498,15 +514,16 @@ journal frames them, the store keeps them and every stream carries them.
 
 ```proto
 message Item {
-  string key = 2;             // from the interpreter
-  uint64 order = 3;           // assigned once per key by the owning daemon
-  uint64 revision = 4;        // assigned on every upsert by the owning daemon
-  bytes input_id = 6;         // on a prompt's reflection and an agent message
-  string text = 7;            // the one appendable field
-  repeated Attachment attachments = 8;
-  Kind kind = 9;              // which per-kind item `body` holds
-  bytes body = 10;            // the per-kind item, encoded
-  int64 at_ms = 11;           // when it happened
+  string key = 1;             // from the interpreter
+  uint64 order = 2;           // assigned once per key by the owning daemon
+  uint64 revision = 3;        // assigned on every upsert by the owning daemon
+  bytes input_id = 4;         // on a prompt's reflection and an agent message
+  string text = 5;            // the one appendable field
+  repeated Attachment attachments = 6;
+  Kind kind = 7;              // which per-kind item `body` holds
+  bytes body = 8;             // the per-kind item, encoded
+  int64 at_ms = 9;            // when it happened
+  uint64 turn = 10;           // the turn it was first committed in; 0 between turns
 }
 ```
 
@@ -522,7 +539,7 @@ message Snapshot {
   Kind kind = 3;                         // which per-kind snapshot `body` holds
   bytes body = 4;
   int64 at_ms = 5;
-  AgentStatus status = 6;                // copied onto the agent row whole
+  AgentStatus status = 6;                // copied onto the agent row
   optional bytes catalogue = 7;          // the hash of the Catalogue blob
   optional Notice notice = 8;            // what it wants of the person now
   AgentCapabilities capabilities = 9;
@@ -548,14 +565,18 @@ message AgentStatus {
 ```
 
 `status` is what the inventory row repeats: the daemon copies it onto the
-row whole, so a fleet list says how every agent stands without a stream or a
+row, so a fleet list says how every agent stands without a stream or a
 body. `Phase` is `PHASE_STARTING`, `PHASE_IDLE`, `PHASE_WORKING` or
 `PHASE_NEEDS_YOU`. `settings` are the model, effort, permission and mode the
 agent runs with, by its catalogue's values. `conversation` is the provider's
 own id for the conversation (Claude's session, Codex's thread, an ACP
 agent's session), absent until the provider names it: a fork copies it and
 a later process reopens it. `jobs` lists what the provider runs in the
-background, which a stop would cut. `capabilities` says what this agent can
+background, which a stop would cut. `context` is exact whenever the agent is
+not working. While it works the meter moves with nearly every reply, so it
+is as of the newest snapshot something else called for, and is written for
+itself only once it has moved five hundredths of the window (ten thousand
+tokens where the provider gives no window). `capabilities` says what this agent can
 do (see [capabilities](#capabilities)).
 
 ### Capabilities
@@ -597,6 +618,7 @@ message Git {
   optional string base_branch = 2;     // the branch amux made the worktree from, else the default
   optional ChangeTotals uncommitted = 3;  // working tree against HEAD
   optional ChangeTotals on_branch = 4;    // from where the branch left its base to the working tree
+  optional Checkout checkout = 5;         // the working tree the agent's directory is in
 }
 message ChangeTotals { uint32 files = 1; uint32 added = 2; uint32 removed = 3; }
 ```
@@ -654,8 +676,8 @@ explicit unknown value until the interpreter learns it.
 Exactly one field is appendable: `Item.text`.
 
 ```proto
-message Append { string key = 2; uint64 base_revision = 3; uint64 revision = 4;
-                 string text = 5; }
+message Append { string key = 1; uint64 base_revision = 2; uint64 revision = 3;
+                 string text = 4; }
 ```
 
 A client applies an append when the item it holds for `key` is at
@@ -696,7 +718,9 @@ again below the oldest entry it got.
 
 `ListItems` reads one turn's items, oldest first above `after_order` (zero
 from its first), with `done` once the turn's last item is in the page. A turn
-the node holds no record of is `NOT_FOUND`. Either page is cut at 256 KiB of
+the node holds no record of is `NOT_FOUND`, and so is one whose work the
+agent's own host no longer keeps, asked of a copy: the owner's refusal is
+passed on, not reported as the host being out of reach. Either page is cut at 256 KiB of
 rows as well as at its count (`PAGE_BYTES` in
 [`crates/store/src/lib.rs`](../crates/store/src/lib.rs)), always holding at
 least one entry or item.
@@ -709,10 +733,11 @@ when some entries are held they are returned with `exhausted` false, and the
 next page asks again. A copy holds each finished turn whole or as its
 outline, and the running turn whole from its first item to its newest or,
 having opened on it mid-way, as an opening carries it; opening a whole one is
-answered from the copy, opening an outline one (or the running turn's earlier
-work) asks the origin and keeps the answer, so the turn is whole from then
-on, and with the origin out of reach it is the same error, never the outline
-passed off as the turn.
+answered from the copy, opening an outline one asks the origin and keeps the
+answer, so the turn is whole from then on, and with the origin out of reach
+it is the same error, never the outline passed off as the turn. The running
+turn's earlier work is asked of the origin every time and not kept: a page
+read while the turn runs can be older than what the stream has said since.
 
 `GetItem(agent_id, key)` returns one held item in full. It is how a client
 recovers when an append's base does not match the revision it holds.
@@ -726,8 +751,7 @@ sender:
 message SendMessageRequest {
   bytes id = 1;                 // the caller's, 16 bytes, for dedupe
   bytes agent_id = 2;           // the recipient, one of the answering host's agents
-  optional bytes context = 3;
-  MessageBody message = 4;      // text, attachments
+  MessageBody message = 3;      // text, attachments
 }
 ```
 
@@ -740,12 +764,11 @@ message. From there a message is an `Envelope`, stored and delivered as one:
 ```proto
 message Envelope {
   bytes id = 1;
-  optional bytes context = 2;
-  Sender from = 3;              // stamped by the sending daemon
-  AgentRef to = 4;
+  Sender from = 2;              // stamped by the sending daemon
+  AgentRef to = 3;
   oneof body {
-    MessageBody message = 5;    // text, attachments
-    ChildReport report = 6;
+    MessageBody message = 4;    // text, attachments
+    ChildReport report = 5;
   }
 }
 
@@ -895,9 +918,14 @@ answer is uncertain instead.
 | not sent | The input never left, because the agent's host could not be reached. The composer holds it. |
 | uncertain | The connection dropped before a reply, or the runtime answered `ABORTED`. Shown as "not confirmed". |
 
-An uncertain input is judged only at the next `CaughtUp`: found in the
-snapshot's queue it is queued, found as an item it is settled. Otherwise it
-stays uncertain and the client offers resend and discard. Nothing is resent
+An uncertain input is judged from the next `CaughtUp` on: found in the
+snapshot's queue it is queued, found as an item it is settled, whether at
+`CaughtUp` or in a snapshot or item that arrives live after it. What came
+before `CaughtUp` is not judged, since a `Reset` may replace it. `CaughtUp`
+does not wait for the agent's host to read everything the agent wrote, so
+after a daemon restart what the agent did with the input can arrive after
+it. Until then the input stays uncertain and the client offers resend and
+discard. Nothing is resent
 automatically, because absence is not proof: another client may have withdrawn
 the prompt, a completed prompt may sit outside the held tail, and an exited
 agent may have received it. A resend is a fresh input with a fresh id. The
@@ -1103,13 +1131,14 @@ agent with a parent, the newest incarnation of the parent that has spoken to
 it, which its reports are for and which
 [the family rule](PROTOCOL.md#the-family-rule) weighs a parent's exit
 against), `filing`, `native`, `status` and `descendants`. `status` is the `AgentStatus` of the agent's newest
-snapshot, copied whole: its phase, `phase_since_ms` (on the origin host's
+snapshot: its phase (idle, written by its host, once its process has gone),
+`phase_since_ms` (on the origin host's
 clock; the row's creation time until its first snapshot), `working_on`,
-`git` (or, on its own host, the totals of a diff that just showed it out of
-date; see [git facts](AGENT_PROCESS.md#git-facts)), `background_jobs`,
+`git` (see [git facts](AGENT_PROCESS.md#git-facts)), `background_jobs`,
 `title` (what a person reads it as when present: its provider's title for a
 conversation nobody named, or one a person gave in the provider's own
-interface; a rename clears it on the row), `last_said` and `settings`. Two
+interface; a rename clears it on the row, and a provider subagent's is the
+description its parent's provider gave it), `last_said` and `settings`. Two
 counts say what a stop or delete would cut: `status.background_jobs` and
 `descendants`, the live agents below it. The agent's own host counts `descendants` over the rows
 it holds, walking into its own agents and taking each paired host's agent's
@@ -1184,8 +1213,7 @@ agent program the host runs, Claude and Codex always and then each ACP agent
 it offers once it has asked it, as a `ProviderOnHost`. That names the
 provider by its id (`provider`, a string because a person can add an agent
 no build knows), and once asked, the hash of what it offers there and
-whether it is signed in (`signed_in` says nothing while `catalogue` is
-absent). Its `descriptor` is what a client needs to offer it without knowing
+whether it is signed in (both absent until then). Its `descriptor` is what a client needs to offer it without knowing
 it: the name people call it, what a person does to sign in, and its
 version. Its `capabilities` are what an agent of it started there now can do,
 which a client reads until the agent's first snapshot (see
@@ -1581,8 +1609,9 @@ A checklist for a client of the services:
    `exhausted`; open a finished turn with `ListItems` of that turn, from its
    top, until `done`.
 6. Give every input a fresh `input_id`, keep an optimistic row, and settle it
-   from the verdict, the snapshot's queue and the reflection item. Leave an
-   input whose reply was lost uncertain until `CaughtUp`, and let the person
+   from the verdict, the snapshot's queue and the reflection item. Judge an
+   input whose reply was lost only from `CaughtUp` on, by its listing or
+   reflection then or as either arrives, and otherwise let the person
    decide.
 7. Upload attachment bytes with `PutBlob` before sending the input that
    references them; fetch bytes lazily with `GetBlob`.

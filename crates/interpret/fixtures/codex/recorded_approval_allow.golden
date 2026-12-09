@@ -57,8 +57,6 @@ item msg_0c9764642eac2b57016ae5d6f026c88191b803dbbb065fc0de message open at=1793
 append msg_0c9764642eac2b57016ae5d6f026c88191b803dbbb065fc0de "done"
 ## 56 recorded 55: fact Rpc method=item/completed
 item msg_0c9764642eac2b57016ae5d6f026c88191b803dbbb065fc0de message final at=1793447664165 text="done" turn=1
-## 58 recorded 57: fact Rpc method=thread/tokenUsage/updated
-snapshot WORKING queue=[] working_on=- at=1793447664239 conversation=01a191cf-7a78-7c60-9d4c-f7e828a88e74 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15483/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 63 recorded 62: fact Rpc method=turn/completed
 snapshot said "done"
 snapshot IDLE queue=[] working_on=- at=1793447664243 conversation=01a191cf-7a78-7c60-9d4c-f7e828a88e74 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15483/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]

@@ -748,8 +748,8 @@ pub fn setting_input(kind: Kind, change: &SettingChange) -> Option<wire::Input> 
 
 /// What one step of a client's single cycle control (the terminal's
 /// Shift+Tab) changes on a running agent: [`cycle_step`], told by the
-/// agent's capabilities whether its permission and plan are one setting,
-/// and by its catalogue where plan falls among the permissions.
+/// agent's plan mode whether its permission and plan are one setting and
+/// where plan falls among the permissions.
 pub fn next_setting(state: &SessionState) -> Option<SettingChange> {
     cycle_step(&settings(state), plan_after(state))
 }
@@ -757,15 +757,13 @@ pub fn next_setting(state: &SessionState) -> Option<SettingChange> {
 /// Where plan falls in a running agent's single cycle: after the
 /// permission its provider's own cycle puts it after, at the end where its
 /// catalogue does not say; None where plan is a setting of its own.
-fn plan_after(state: &SessionState) -> Option<&str> {
-    state.capabilities().permission_ends_plan.then(|| {
-        state
-            .agent_state()
-            .modes
-            .iter()
-            .find(|mode| mode.plans)
-            .map_or("", |plan| plan.after_permission.as_str())
-    })
+pub fn plan_after(state: &SessionState) -> Option<&str> {
+    state
+        .agent_state()
+        .modes
+        .iter()
+        .find(|mode| mode.plans && mode.holds_permission)
+        .map(|plan| plan.after_permission.as_str())
 }
 
 /// What one step of a single cycle control changes, for a client that

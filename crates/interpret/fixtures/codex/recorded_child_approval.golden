@@ -47,7 +47,7 @@ snapshot WORKING queue=[] working_on=- at=1794787677713 conversation=01a1e1ae-84
 ## 49 recorded 48: fact Rpc method=item/started
 item call_34b6fb9f66dc44f6a973b44373636632 work open at=1794787679526 text="" collab wait prompt="" TOOL_STATE_RUNNING turn=1
 ## 50 recorded 49: tick 1794787681567
-agent sub-78f6028b start child=01a1e1ae-95f0-72b3-9474-57f2bcc04092 call=host/call_0d73954306cf494c8f6dcd69b77f29e7 title=""
+agent sub-78f6028b start child=01a1e1ae-95f0-72b3-9474-57f2bcc04092 title=""
 agent sub-78f6028b snapshot settings model=gpt-6.1-sol effort=low permission=? mode=?
 agent sub-78f6028b snapshot capabilities stops_job
 agent sub-78f6028b snapshot WORKING queue=[] working_on=- at=1794787681567 conversation=01a1e1ae-95f0-72b3-9474-57f2bcc04092 model_name=? sign_in=? background=[-:"subagent"@1794787677693] asks=[] approval=? context=? plan=? usage=? servers=[]
@@ -78,16 +78,12 @@ agent sub-78f6028b turn 1 ended completed at=1794787684361 started=1794787681567
 agent sub-78f6028b end FINISHED
 ## 84 recorded 83: fact Rpc method=item/completed
 item call_34b6fb9f66dc44f6a973b44373636632 work final at=1794787679526 text="" collab wait prompt="" TOOL_STATE_SUCCEEDED ended=1794787684362 turn=1
-## 86 recorded 85: fact Rpc method=thread/tokenUsage/updated
-snapshot WORKING queue=[] working_on=- at=1794787684492 conversation=01a1e1ae-840e-7810-b3eb-876ebf34ace4 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15560/475000 plan=? usage=ok 7d:1%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 ## 90 recorded 89: fact Rpc method=item/started
 item msg_0ab550f6b410ca5b016afa4966001087d29ec9c362d477f275 message open at=1794787685918 text="" turn=1
 ## 92 recorded 91: fact Rpc method=item/agentMessage/delta
 append msg_0ab550f6b410ca5b016afa4966001087d29ec9c362d477f275 "done"
 ## 94 recorded 93: fact Rpc method=item/completed
 item msg_0ab550f6b410ca5b016afa4966001087d29ec9c362d477f275 message final at=1794787685918 text="done" turn=1
-## 96 recorded 95: fact Rpc method=thread/tokenUsage/updated
-snapshot WORKING queue=[] working_on=- at=1794787685992 conversation=01a1e1ae-840e-7810-b3eb-876ebf34ace4 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15627/475000 plan=? usage=ok 7d:1%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 ## 101 recorded 100: fact Rpc method=turn/completed
 snapshot said "done"
 snapshot IDLE queue=[] working_on=- at=1794787686020 conversation=01a1e1ae-840e-7810-b3eb-876ebf34ace4 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15627/475000 plan=? usage=ok 7d:1%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]

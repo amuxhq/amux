@@ -1,9 +1,9 @@
 ## 0 initial
-snapshot capabilities resumable sends_now passes_unknown_commands permission_ends_plan
+snapshot capabilities resumable sends_now passes_unknown_commands
 snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? plan=?
 ## 2 recorded 1: fact Rpc "{\"id\":\"agent-initialize\",\"jsonrpc\":\"2.0\",\"result\":{\"agentCapabilitie…
 effect write "{\"id\":\"agent-session\",\"jsonrpc\":\"2.0\",\"method\":\"session/new\",\"params\":{\"cwd\":\"\",\"mcpServers\":[]}}"
-snapshot capabilities resumable sends_now images passes_unknown_commands permission_ends_plan
+snapshot capabilities resumable sends_now images passes_unknown_commands
 snapshot STARTING queue=[] working_on=- at=101 conversation=? model_name=? sign_in=? background=? asks=[] context=? plan=?
 ## 4 recorded 3: fact Rpc "{\"id\":\"agent-session\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{\"antigrav…
 effect session "35ec8ec3-90eb-418a-9ff6-3fef6a716abe"
@@ -38,8 +38,6 @@ effect write "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"method\":\"
 item prompt:70312d33 prompt final input=p1-3 at=1118 text="Run this exact shell command in the current folder with your shell tool: `./amux-make-file.sh amux-shell-denied.txt`. Then reply with the word done. If you are not allowed to run it, do not try another way; just say so." turn=1
 snapshot WORKING queue=[] working_on=- at=1118 conversation=35ec8ec3-90eb-418a-9ff6-3fef6a716abe model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=0/1048576 plan=?
 turn 1 open at=1118 opened_by=[prompt:70312d33]
-## 25 recorded 24: fact Rpc method=session/update
-snapshot WORKING queue=[] working_on=- at=3218 conversation=35ec8ec3-90eb-418a-9ff6-3fef6a716abe model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9038/1048576 plan=?
 ## 27 recorded 26: fact Rpc method=session/update
 item tool:call_11170335854778236926 tool open at=3221 text="" EXECUTE RUNNING "./amux-make-file.sh amux-shell-denied.txt" command="./amux-make-file.sh amux-shell-denied.txt" input="{\"CommandLine\":\"./amux-make-file.sh amux-shell-denied.txt\",\"WaitMsBeforeAsync\":5…" turn=1
 ## 28 recorded 27: fact Rpc method=session/update

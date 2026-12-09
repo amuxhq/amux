@@ -241,13 +241,7 @@ impl State {
         } else {
             child.title.clone()
         };
-        let call_agent_id = match &child.parent {
-            Some(parent) => self.shared.subagent_id(parent),
-            None => self.shared.agent_id().to_vec(),
-        };
         let start = NativeStart {
-            call_agent_id,
-            call_key: child.call_key.clone(),
             title,
             ..NativeStart::default()
         };

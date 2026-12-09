@@ -1,22 +1,21 @@
 shell |  |  | 0,0,411,923
 chat |  |  | 0,0,411,923
-chat.feed |  |  | 0,118,411,674
-chat.row.<id> |  |  | 16,130,379,52
-chat.row.kind.prompt |  |  | 16,130,379,40
-markdown.root | Check last night's backup. |  | 194,140,187,20
-chat.row.turn-line:1 | Worked for <t> |  | 16,182,379,48
+chat.feed |  |  | 0,118,411,673
+chat.row.<id> |  |  | 16,130,379,53
+chat.row.kind.prompt | Check last night's backup. |  | 16,130,379,40
+chat.row.turn-line:1 |  |  | 16,183,379,48
 chat.row.turn-line | <volatile>
-chat.row.msg_fake<run>0000000000000002:0 |  |  | 16,230,379,32
-chat.row.kind.prose |  |  | 16,230,379,20
-markdown.root | Last night's backup finished with no errors. |  | 16,230,379,20
-chat.composer | Reply, Attach, Chat Settings, claude-fake-1 · medium, Dictate, Send |  | 12,796,387,94
-chat.field | Reply |  | 28,796,355,36
+chat.row.msg_fake<run>0000000000000002:0 |  |  | 16,231,379,33
+chat.row.kind.prose |  |  | 16,231,379,21
+markdown.root | Last night's backup finished with no errors. |  | 16,231,379,21
+chat.composer | Reply, Attach, Chat Settings, claude-fake-1 · medium, Dictate, Send |  | 12,795,387,94
+chat.field | Reply |  | 28,795,355,37
 chat.attach | Attach |  | 21,837,48,48
-chat.model | Chat Settings, claude-fake-1 · medium |  | 70,837,177,48
-chat.dictate | Dictate |  | 287,837,48,48
+chat.model | Chat Settings, claude-fake-1 · medium |  | 76,837,182,48
+chat.dictate | Dictate |  | 294,837,48,48
 chat.send | Send |  | 342,837,48,48 (disabled)
-chat.topBar | Back, backups, /p/t/a/n/c/work · cabin, Open Overview, More |  | 0,0,411,118
+chat.topBar | Back, backups, /p/t/a/n/c/work · cabin, Open agent info, More |  | 0,0,411,118
 nav.back | Back |  | 8,66,40,40
 chat.title | backups | backups | 56,62,299,48
-chat.header | /p/t/a/n/c/work · cabin | live | 56,88,132,16
+chat.header | /p/t/a/n/c/work · cabin | live | 56,89,140,17
 chat.more | More |  | 363,66,40,40

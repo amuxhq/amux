@@ -432,7 +432,8 @@ pub(super) fn send<D: Driver>(journey: &mut D, text: &str) -> Result<(), String>
 }
 
 /// Waits for the fleet with the agent's row on it, opening the folded
-/// section holding the row when the fleet keeps it folded away.
+/// section holding the row when the fleet keeps it folded away, and the
+/// agents at work, which the fleet leaves out until they are asked for.
 pub(super) fn back_to_row<D: Driver>(
     journey: &mut D,
     agent: &str,
@@ -442,17 +443,27 @@ pub(super) fn back_to_row<D: Driver>(
     let folds = |drawn: &Drawn| -> Vec<String> {
         drawn
             .names()
-            .filter(|name| name.starts_with("home.fold."))
+            .filter(|name| {
+                name.starts_with("home.fold.")
+                    || (*name == "home.working" && drawn.value(name) != "shown")
+            })
             .map(str::to_owned)
             .collect()
     };
-    let drawn = journey.wait(
-        |drawn| left(drawn) && (drawn.has(&row) || !folds(drawn).is_empty()),
-        "the fleet",
-    )?;
-    if !drawn.has(&row) {
-        for fold in folds(&drawn) {
-            journey.tap(&fold)?;
+    // A section can open or go between a look and a tap (an agent stops
+    // working and leaves the ones at work), so each tap follows a fresh look.
+    for _ in 0..4 {
+        let drawn = journey.wait(
+            |drawn| left(drawn) && (drawn.has(&row) || !folds(drawn).is_empty()),
+            "the fleet",
+        )?;
+        if drawn.has(&row) {
+            return Ok(());
+        }
+        // A tap that misses the section's going is answered by the next
+        // look, and a section that never opens by the last wait.
+        if let Some(fold) = folds(&drawn).into_iter().next() {
+            let _ = journey.tap(&fold);
         }
     }
     journey.wait(|drawn| left(drawn) && drawn.has(&row), "the fleet")?;
@@ -853,9 +864,9 @@ fn decide_plan_codex<D: Driver>(journey: &mut D) -> Proved {
     )?;
     // Opened again, so it is read at rest: the decision stands where the
     // composer was.
-    let row = format!("home.row.{agent_id}");
     journey.back()?;
-    journey.wait(|drawn| !drawn.has("chat") && drawn.has(&row), "the fleet")?;
+    back_to_row(journey, &agent_id, |drawn| !drawn.has("chat"))?;
+    let row = format!("home.row.{agent_id}");
     journey.tap(&row)?;
     journey.wait(
         |drawn| plan_card(drawn) && labelled(drawn, "Delete logs older than a month."),
@@ -1263,9 +1274,9 @@ fn composer_limits<D: Driver>(journey: &mut D) -> Proved {
     journey.wait(asked, "the sign-in notice over the composer")?;
     let refused = journey.wait_chat("desk", "expired", |chat| phase(chat) == "IDLE", "refused")?;
     reflected_once(&refused, "Check the links.")?;
-    let row = format!("home.row.{expired}");
     journey.back()?;
-    journey.wait(|drawn| !drawn.has("chat") && drawn.has(&row), "the fleet")?;
+    back_to_row(journey, &expired, |drawn| !drawn.has("chat"))?;
+    let row = format!("home.row.{expired}");
     journey.tap(&row)?;
     journey.wait(asked, "the chat again")?;
     journey.screen("sign-in", &["chat.row.turn-line"])?;

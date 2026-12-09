@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextMeasurer
@@ -107,8 +108,10 @@ internal fun rememberChipMetrics(lineHeight: TextUnit): ChipMetrics {
 /**
  * An attachment as a chip among words: its picture or the icon of its kind,
  * its name and what it measures, and a cross when the draft can drop it.
- * Only drawn: what a tap on it does belongs to the words it sits in, which
- * also say it to TalkBack.
+ * What a tap on it does belongs to the words it sits in. Where those words
+ * say it to TalkBack (a sent message's placeholder does) the chip says
+ * nothing; in the composer's field, whose text holds only a private-use
+ * character for it, it says [spoken] itself.
  */
 @Composable
 internal fun InlineChip(
@@ -117,12 +120,13 @@ internal fun InlineChip(
     removable: Boolean,
     thumbnail: ImageBitmap?,
     modifier: Modifier = Modifier,
+    spoken: String? = null,
 ) {
     val colors = AmuxTheme.colors
     val label = remember(view, metrics) { metrics.label(view) }
     Row(
         modifier = modifier
-            .clearAndSetSemantics { }
+            .clearAndSetSemantics { spoken?.let { contentDescription = it } }
             .size(width = metrics.width(view, removable), height = metrics.height)
             .clip(ChipShape)
             .background(colors.ink.copy(alpha = ChipFillAlpha))

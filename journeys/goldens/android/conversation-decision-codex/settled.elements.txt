@@ -1,22 +1,21 @@
 shell |  |  | 0,0,411,923
 chat |  |  | 0,0,411,923
-chat.feed |  |  | 0,118,411,674
-chat.row.prompt:<id> |  |  | 16,130,379,52
-chat.row.kind.prompt |  |  | 16,130,379,40
-markdown.root | Check the deployment once. |  | 171,140,210,20
-chat.row.turn-line:1 | Worked for <t> |  | 16,182,379,48
+chat.feed |  |  | 0,118,411,673
+chat.row.prompt:<id> |  |  | 16,130,379,53
+chat.row.kind.prompt | Check the deployment once. |  | 16,130,379,40
+chat.row.turn-line:1 | Worked for <t> |  | 16,183,379,48
 chat.row.turn-line | <volatile>
-chat.row.msg_<run>0000000000000003 |  |  | 16,230,379,32
-chat.row.kind.prose |  |  | 16,230,379,20
-markdown.root | The deploy check passed. |  | 16,230,379,20
-chat.composer | Reply, Attach, Chat Settings, gpt-fake · medium, Dictate, Send |  | 12,796,387,94
-chat.field | Reply |  | 28,796,355,36
+chat.row.msg_<run>0000000000000003 |  |  | 16,231,379,33
+chat.row.kind.prose |  |  | 16,231,379,21
+markdown.root | The deploy check passed. |  | 16,231,379,21
+chat.composer | Reply, Attach, Chat Settings, gpt-fake · medium, Dictate, Send |  | 12,795,387,94
+chat.field | Reply |  | 28,795,355,37
 chat.attach | Attach |  | 21,837,48,48
-chat.model | Chat Settings, gpt-fake · medium |  | 70,837,148,48
-chat.dictate | Dictate |  | 287,837,48,48
+chat.model | Chat Settings, gpt-fake · medium |  | 76,837,151,48
+chat.dictate | Dictate |  | 294,837,48,48
 chat.send | Send |  | 342,837,48,48 (disabled)
-chat.topBar | Back, decision-codex, /p/t/a/n/d/work · desk, Open Overview, More |  | 0,0,411,118
+chat.topBar | Back, decision-codex, /p/t/a/n/d/work · desk, Open agent info, More |  | 0,0,411,118
 nav.back | Back |  | 8,66,40,40
 chat.title | decision-codex | decision-codex | 56,62,299,48
-chat.header | /p/t/a/n/d/work · desk | live | 56,88,130,16
+chat.header | /p/t/a/n/d/work · desk | live | 56,89,137,17
 chat.more | More |  | 363,66,40,40

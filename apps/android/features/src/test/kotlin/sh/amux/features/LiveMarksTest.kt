@@ -80,7 +80,7 @@ class LiveMarksTest {
         }
         composeRule.waitForIdle()
 
-        val dot = composeRule.onNodeWithTag(ChatRowTags.LIVE, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val dot = composeRule.onNodeWithTag(ChatRowTags.LIVE_DOT, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val verb = composeRule.onNodeWithText("Running", substring = true, useUnmergedTree = true).fetchSemanticsNode()
         val layouts = mutableListOf<TextLayoutResult>()
         verb.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)

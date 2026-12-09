@@ -257,7 +257,7 @@ pub(crate) fn fold_turns(journey: &mut AndroidJourney) -> Proved {
     journey.relaunch(super::phone::Launch::plain())?;
     journey.tab(Tab::Agents)?;
     let row = format!("home.row.{quiet}");
-    journey.wait_for(&[&row])?;
+    back_to_row(journey, &quiet, |_| true)?;
     journey.tap(&row)?;
     journey.wait(
         |drawn| drawn.has("chat.field") && labelled(drawn, SURVEY_NEWEST),

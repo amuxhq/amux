@@ -401,7 +401,13 @@ private fun DraftChips(
                     key = blob?.hash,
                     crop = true,
                 ).bitmapOrNull
-                InlineChip(view = attachment.view, metrics = metrics, removable = true, thumbnail = thumbnail)
+                InlineChip(
+                    view = attachment.view,
+                    metrics = metrics,
+                    removable = true,
+                    thumbnail = thumbnail,
+                    spoken = ChatWords.chip(attachment.view),
+                )
             }
         },
     ) { measurables, constraints ->

@@ -104,6 +104,8 @@ object ChatRowTags {
 
     const val RUN_HEADER: String = "chat.row.run"
     const val LIVE: String = "chat.live"
+    /** The live step's dot itself, where it is drawn; TalkBack hears it as part of its row. */
+    const val LIVE_DOT: String = "chat.live.dot"
     const val DISCLOSURE: String = "chat.row.disclosure"
     const val SUBAGENT_GROUP: String = "chat.row.subagent-group"
     const val SUBAGENT_OPEN_AGENT: String = "chat.row.subagent.open"
@@ -1301,7 +1303,7 @@ internal fun GridRow(
                 if (live != null || pulsing) {
                     // The step running now, or the newest while the agent
                     // gets to its next, for a reader to tell it is at work.
-                    WorkingDot(modifier = Modifier.testTag(ChatRowTags.LIVE))
+                    WorkingDot(modifier = Modifier.testTag(ChatRowTags.LIVE_DOT))
                 } else if (working) {
                     WorkingDot()
                 } else {
@@ -1451,6 +1453,11 @@ internal fun GridRow(
         }
     }
 
+    // TalkBack hears the row as one, so the dot can't say the agent is at
+    // work: the row says it, and is the one a reader finds as the live step.
+    val atWork = live != null || pulsing
+    val runningWord = stringResource(R.string.chat_row_running)
+    val liveTag = if (atWork) Modifier.testTag(ChatRowTags.LIVE) else Modifier
     Box(modifier = modifier.fillMaxWidth().testTag(ChatRowTags.kind(kindTag))) {
         if (opens) {
             ReachingTarget(
@@ -1460,13 +1467,24 @@ internal fun GridRow(
                     .clip(RoundedCornerShape(Space.s))
                     .clickable(role = Role.Button, onClickLabel = clickLabel, onClick = onClick)
                     .semantics(mergeDescendants = true) {
-                        if (stateWord != null) stateDescription = stateWord
+                        listOfNotNull(runningWord.takeIf { atWork }, stateWord)
+                            .takeIf { it.isNotEmpty() }
+                            ?.let { stateDescription = it.joinToString(", ") }
                         fileAction()
-                    },
+                    }
+                    .then(liveTag),
                 content = stepLine,
             )
         } else {
-            Box(modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true, properties = fileAction)) { stepLine() }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics(mergeDescendants = true) {
+                        if (atWork) stateDescription = runningWord
+                        fileAction()
+                    }
+                    .then(liveTag),
+            ) { stepLine() }
         }
     }
 }

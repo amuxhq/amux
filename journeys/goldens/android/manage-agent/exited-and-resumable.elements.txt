@@ -1,23 +1,21 @@
 shell |  |  | 0,0,411,923
 chat |  |  | 0,0,411,923
-chat.feed |  |  | 0,118,411,644
-chat.row.<id> |  |  | 16,130,379,52
-chat.row.kind.prompt |  |  | 16,130,379,40
-markdown.root | Say hello. |  | 313,140,69,20
-chat.row.turn-line:1 | Worked for <t> |  | 16,182,379,48
-chat.row.turn-line | Worked for <t> | Collapsed | 16,182,379,48
-chat.row.msg_fake<run>0000000000000002:0 |  |  | 16,230,379,32
-chat.row.kind.prose |  |  | 16,230,379,20
-markdown.root | Ready when you are. |  | 16,230,379,20
-chat.composer | Reply, Attach, Chat Settings, claude-fake-1 · medium, Dictate, Resume |  | 12,766,387,123
-chat.exited | Settled | desk | 28,780,355,20
-chat.field | Reply |  | 28,784,355,48
+chat.feed |  |  | 0,118,411,673
+chat.row.<id> |  |  | 16,130,379,53
+chat.row.kind.prompt | Say hello. |  | 16,130,379,40
+chat.row.turn-line:1 |  |  | 16,183,379,48
+chat.row.turn-line | Worked for <t> |  | 16,183,379,44
+chat.row.msg_fake<run>0000000000000002:0 |  |  | 16,231,379,33
+chat.row.kind.prose |  |  | 16,231,379,21
+markdown.root | Ready when you are. |  | 16,231,379,21
+chat.composer | Reply, Attach, Chat Settings, claude-fake-1 · medium, Dictate, Send |  | 12,795,387,94
+chat.field | Reply |  | 28,795,355,37
 chat.attach | Attach |  | 21,837,48,48
-chat.model | Chat Settings, claude-fake-1 · medium |  | 70,837,165,48
-chat.dictate | Dictate |  | 227,837,48,48
-chat.resume | Resume |  | 290,837,94,48 (disabled)
-chat.topBar | Back, helper, Settled, Open Overview, More |  | 0,0,411,118
+chat.model | Chat Settings, claude-fake-1 · medium |  | 76,837,182,48
+chat.dictate | Dictate |  | 294,837,48,48
+chat.send | Send |  | 342,837,48,48 (disabled)
+chat.topBar | Back, helper, /p/t/a/n/d/work · desk, Open agent info, More |  | 0,0,411,118
 nav.back | Back |  | 8,66,40,40
 chat.title | helper | helper | 56,62,299,48
-chat.header | Settled | live | 56,88,44,16
+chat.header | /p/t/a/n/d/work · desk | live | 56,89,137,17
 chat.more | More |  | 363,66,40,40

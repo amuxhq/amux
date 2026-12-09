@@ -53,8 +53,10 @@ fun Profile.asNewAgentSource(): NewAgentSource = object : NewAgentSource {
     override suspend fun pinFolder(host: HostId, path: String, pinned: Boolean): Result<Unit> =
         pinFolder(hostId = host.bytes, path = path, pinned = pinned)
 
+    // Qualified: unqualified, the call is this override itself, and
+    // starting an agent recurses until the stack overflows.
     override suspend fun createAgent(agent: NewAgent): Result<AgentKey> =
-        createAgent(agent)
+        this@asNewAgentSource.createAgent(agent)
 }
 
 /**

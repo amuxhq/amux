@@ -1,37 +1,39 @@
 shell |  | agents | 0,62,402,778
 chat |  | tour | 0,116,402,724
-chat.row.prompt | How does the journal rotate its files? |  | 16,124,370,40
-chat.prose.render |  | rendered | 109,134,263,20
-chat.row.turn-line:1 | Worked for <t> | folded | 16,176,370,44
+chat.row.prompt | How does the journal rotate its files? |  | 91,124,295,41
 chat.row.turn-line | <volatile>
-chat.row.prose | The journal rotates when a file passes 64 MB: the writer syncs it, moves on to the next sequence number and opens a fresh file. Readers follow the sequence, so nothing is lost across a rotation. | final | 16,234,370,90
-chat.prose.render |  | rendered | 16,234,370,90
-chat.row.prompt | Run the store's checks. |  | 16,337,370,40
-chat.prose.render |  | rendered | 207,347,165,20
-chat.row.run | Ran 1 command | folded | 16,376,370,44
+chat.row.turn-line:1 | Worked for <t> | folded | 16,177,370,44
+chat.row.prose | The journal rotates when a file passes 64 MB: the writer syncs it, moves on to the next sequence number and opens a fresh file. Readers follow the sequence, so nothing is lost across a rotation. | final | 16,236,370,108
+chat.prose.render |  | rendered | 16,236,370,96
+chat.row.prompt | Run the store's checks. |  | 189,344,197,41
+chat.row.run | Ran 1 command | folded | 16,397,370,30
 chat.row.command | <volatile>
 chat.row.meta.volatile | <volatile>
-chat.activity | <volatile>
-chat.field | Queue a message |  | 28,750,346,24
+chat.live | <volatile>
+chat.field | Queue a message |  | 28,744,346,30
 chat.attach | Attach | closed | 23,779,44,44
-chat.model | claude-fake-1 · medium |  | 71,779,174,44
-chat.dictate | Dictate | idle | 287,779,44,44
+chat.model | claude-fake-1 · medium |  | 72,779,179,44
+chat.dictate | Dictate | idle | 291,779,44,44
 chat.stop | Interrupt |  | 335,779,44,44
-chat.more | More |  | 350,66,28,36
-chat.header | /p/t/a/n/d/work · desk | live | 76,66,165,36
-chat.title | tour | tour | 76,66,165,36
- | Running Lint the store crate · <t> |  | 28,713,346,27
+chat.more | More |  | 351,66,26,36
+chat.header | /p/t/a/n/d/work · desk | live | 76,66,174,36
+chat.title | tour | tour | 76,66,174,36
+ | Queue a message |  | 28,744,346,30
  | Attach |  | 23,779,44,44
- | claude-fake-1 · medium |  | 71,779,174,44
- | Dictate |  | 287,779,44,44
+ | claude-fake-1 · medium |  | 72,779,179,44
+ | Dictate |  | 291,779,44,44
  | Interrupt |  | 335,779,44,44
- | How does the journal rotate its files? |  | 16,124,370,40
- | Worked for <t> |  | 16,176,370,45
- | The journal rotates when a file passes 64 MB: the writer syncs it, moves on to the next sequence number and opens a fresh file. Readers follow the sequence, so nothing is lost across a rotation. |  | 16,234,370,90
- | Run the store's checks. |  | 16,337,370,40
- | Ran 1 command |  | 16,376,370,44
- | Lint the store crate, running, $ cargo clippy -p store -- -D warnings |  | 16,418,370,40
+ | How does the journal rotate its files? |  | 16,124,370,53
+ | Worked for <t> | folded | 16,177,370,44
+ | Worked for <t> |  | 16,189,93,20
+ | Run the store's checks. |  | 16,344,370,53
+ | Ran 1 command | folded | 16,397,370,30
+ | Ran 1 command |  | 46,397,109,20
+ | Lint the store crate, cargo clippy -p store -- -D warnings, <t> |  | 16,427,370,55
+ | Lint the store crate |  | 46,427,130,20
+ | <t> |  | 363,428,23,17
+ | $ cargo clippy -p store -- -D warnings |  | 46,450,340,18
 BackButton | Agents |  | 16,62,44,44
- | tour, /p/t/a/n/d/work · desk |  | 76,66,165,36
- | More |  | 350,66,28,36
+ | tour, /p/t/a/n/d/work · desk |  | 76,66,174,36
+ | More |  | 351,66,26,36
  | Back |  | 16,73,44,23

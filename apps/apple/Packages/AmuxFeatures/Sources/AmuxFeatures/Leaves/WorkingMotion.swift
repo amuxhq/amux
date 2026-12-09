@@ -23,6 +23,9 @@ struct WorkingMotion: UIViewRepresentable {
     let ink: Ramp
     /// The faint ring behind the orbit and the filling marks.
     var ring: Ramp? = nil
+    /// For a reader who asked for less motion: each mark only fades in and
+    /// out where it stands, nothing in it swelling, rising or turning.
+    var reduced = false
 
     func makeUIView(context: Context) -> WorkingMotionView { WorkingMotionView() }
 
@@ -30,7 +33,7 @@ struct WorkingMotion: UIViewRepresentable {
         let appearance: Appearance = context.environment.colorScheme == .dark ? .dark : .light
         view.show(
             kind, ink: Self.color(ink.hex(appearance), 1),
-            ring: ring.map { Self.color($0.hex(appearance), 1) })
+            ring: ring.map { Self.color($0.hex(appearance), 1) }, reduced: reduced)
     }
 
     private static func color(_ rgb: UInt32, _ alpha: CGFloat) -> CGColor {
@@ -41,7 +44,7 @@ struct WorkingMotion: UIViewRepresentable {
 }
 
 final class WorkingMotionView: UIView {
-    private var shown: (kind: WorkingMotion.Kind, ink: CGColor, ring: CGColor?)?
+    private var shown: (kind: WorkingMotion.Kind, ink: CGColor, ring: CGColor?, reduced: Bool)?
     private var builtFor: CGSize = .zero
     /// The instant the running animations were anchored to.
     private(set) var builtAt: MotionClock?
@@ -59,9 +62,9 @@ final class WorkingMotionView: UIView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
-    func show(_ kind: WorkingMotion.Kind, ink: CGColor, ring: CGColor?) {
-        if let shown, shown.kind == kind, shown.ink == ink, shown.ring == ring { return }
-        shown = (kind, ink, ring)
+    func show(_ kind: WorkingMotion.Kind, ink: CGColor, ring: CGColor?, reduced: Bool = false) {
+        if let shown, shown.kind == kind, shown.ink == ink, shown.ring == ring, shown.reduced == reduced { return }
+        shown = (kind, ink, ring, reduced)
         rebuild()
     }
 
@@ -84,6 +87,7 @@ final class WorkingMotionView: UIView {
         let clock = MotionClock()
         builtAt = clock
         switch shown.kind {
+        case .mark(let style) where shown.reduced: fading(style, ink: shown.ink, ring: shown.ring, clock: clock)
         case .mark(let style): mark(style, ink: shown.ink, ring: shown.ring, clock: clock)
         }
         CATransaction.commit()
@@ -160,6 +164,71 @@ final class WorkingMotionView: UIView {
                             CGFloat(MarkMotion.filling(at: $0).end)
                         },
                     ], period: period, at: at),
+                forKey: "motion")
+        }
+    }
+
+    /// Each mark for a reader who asked for less motion: drawn where it
+    /// stands at rest, its ink fading in and out on its own period. The
+    /// breath keeps its fade without its swell; the typing dots fade in turn
+    /// without rising; the orbit's arc stays where it is and fades; the
+    /// filling ring fills by its ink's strength rather than its length.
+    private func fading(_ style: WorkingMark, ink: CGColor, ring: CGColor?, clock: MotionClock) {
+        let size = bounds.size
+        let center = CGPoint(x: size.width / 2, y: size.height / 2)
+        let at = clock.sinceReference
+        switch style {
+        case .breathing:
+            let side = min(size.width, size.height)
+            let dot = CALayer()
+            dot.backgroundColor = ink
+            dot.frame = CGRect(x: center.x - side / 2, y: center.y - side / 2, width: side, height: side)
+            dot.cornerRadius = side / 2
+            layer.addSublayer(dot)
+            let period = MarkMotion.breathPeriod
+            dot.add(
+                clock.endless(
+                    [keyframes("opacity", period: period, from: at) {
+                        CGFloat(MarkMotion.breathOpacity(MarkMotion.breath(at: $0)))
+                    }], period: period, at: at),
+                forKey: "motion")
+        case .typing:
+            let period = MarkMotion.typingPeriod
+            for index in 0..<3 {
+                let dot = CALayer()
+                dot.backgroundColor = ink
+                dot.frame = MarkMotion.typingDot(index, phase: 0, center: center)
+                dot.cornerRadius = MarkMotion.typingDiameter / 2
+                layer.addSublayer(dot)
+                dot.add(
+                    clock.endless(
+                        [keyframes("opacity", period: period, from: at) {
+                            CGFloat(MarkMotion.typingOpacity(MarkMotion.typing(index, at: $0)))
+                        }], period: period, at: at),
+                    forKey: "motion")
+            }
+        case .orbit:
+            addRing(ring)
+            let arc = arcLayer(ink: ink)
+            arc.strokeEnd = MarkMotion.orbitArc
+            arc.setAffineTransform(CGAffineTransform(rotationAngle: -.pi / 2))
+            let period = MarkMotion.orbitPeriod
+            arc.add(
+                clock.endless(
+                    [keyframes("opacity", period: period, from: at) {
+                        CGFloat(MarkMotion.breathOpacity((sin($0 / period * 2 * .pi) + 1) / 2))
+                    }], period: period, at: at),
+                forKey: "motion")
+        case .filling:
+            addRing(ring)
+            let arc = arcLayer(ink: ink)
+            let period = MarkMotion.fillingPeriod
+            arc.add(
+                clock.endless(
+                    [keyframes("opacity", period: period, from: at) {
+                        let filled = MarkMotion.filling(at: $0)
+                        return CGFloat(0.15 + 0.85 * (filled.end - filled.start))
+                    }], period: period, at: at),
                 forKey: "motion")
         }
     }

@@ -13,6 +13,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -50,6 +51,10 @@ import sh.amux.uiview.ControlsSummary
 import sh.amux.appvalues.Draft
 import sh.amux.appvalues.DraftAttachment
 import sh.amux.appvalues.DraftPart
+import sh.amux.words.attachments
+import sh.amux.words.draftOf
+import sh.amux.words.text
+import sh.amux.words.words
 import sh.amux.uistate.ExitCause
 import sh.amux.uiview.FieldProblem
 import sh.amux.uiview.FileStatus
@@ -857,30 +862,27 @@ class ChatModelTest {
         val refusal = "huge.bin is not attached because it is over the 64 MB limit for attachments."
         source.refusals["huge.bin"] = refusal
 
-        var readCalled = false
-        val rejectedJob = model.attachCheckingSize(
-            name = "huge.bin",
-            size = 64L * 1024L * 1024L + 1L,
-            mime = "application/octet-stream",
-            image = false,
-        ) {
-            readCalled = true
-            ByteArray(1)
-        }
-
-        assertNull(rejectedJob)
-        assertFalse("oversized file must be refused before reading bytes", readCalled)
-        assertTrue("oversized file must not be uploaded", source.stored.isEmpty())
+        // Refused by name, kind and size before anything is read, as the
+        // picker asks; and refused again if the bytes are handed over.
+        assertTrue(model.refuses("huge.bin", "application/octet-stream", 64L * 1024L * 1024L + 1L))
+        assertNull(
+            model.attach(PickedAttachment(data = ByteArray(1), name = "huge.bin", mime = "application/octet-stream", image = false)),
+        )
+        assertTrue("a refused file must not be stored", source.stored.isEmpty())
         assertTrue(model.attachments.isEmpty())
         assertEquals("the shared layer's words are the notice", refusal, model.snapshot.notice)
 
-        // Upload failure names file and reason.
+        // A file that cannot be stored shows at once, then leaves the draft,
+        // the notice naming it and why.
         source.blobFailure = RuntimeFailure("desk stopped answering")
-        val failedJob = model.attach(
-            PickedAttachment(data = ByteArray(16), name = "mid.bin", mime = "application/octet-stream", image = false),
+        assertNotNull(
+            model.attach(PickedAttachment(data = ByteArray(16), name = "mid.bin", mime = "application/octet-stream", image = false)),
         )
-        assertNotNull(failedJob)
-        failedJob!!.join()
+        assertEquals(1, model.attachments.size)
+        assertEquals("sending waits for the store", 1, model.snapshot.uploading)
+        model.stored()
+        assertTrue(model.attachments.isEmpty())
+        assertEquals(0, model.snapshot.uploading)
         assertTrue("mid.bin" in model.snapshot.notice.orEmpty())
         assertTrue("desk stopped answering" in model.snapshot.notice.orEmpty())
 
@@ -896,49 +898,26 @@ class ChatModelTest {
             0x1A,
             0x0A,
         )
-        model.attach(PickedAttachment.fromFile(pngHeader, "red.png"))!!.join()
-        model.attach(PickedAttachment.fromFile("hello".encodeToByteArray(), "notes.txt"))!!.join()
+        model.attach(PickedAttachment.fromFile(pngHeader, "red.png"))
+        // The picture's bytes show its chip before the host has them.
+        val drafted = model.attachments.single() as DraftAttachment.Image
+        assertArrayEquals(pngHeader, model.snapshot.draftImages[drafted.v1.hash])
+        model.attach(PickedAttachment.fromFile("hello".encodeToByteArray(), "notes.txt"))
+        model.stored()
         assertEquals(2, model.attachments.size)
         assertTrue(model.attachments[0] is DraftAttachment.Image)
         assertTrue(model.attachments[1] is DraftAttachment.File)
 
-        model.type("Check these")
+        // Words typed ahead of them, and one more file put at the caret
+        // between the words and the picture.
+        model.compose(Draft(parts = listOf(DraftPart.Text("Check these ")) + model.composed.parts))
+        model.attach(PickedAttachment.fromFile("more".encodeToByteArray(), "more.txt"), at = "Check".length)
+        model.stored()
+        assertEquals("Check\uFFFC these \uFFFC\uFFFC", model.composed.text)
         model.send()!!.join()
         val sent = source.sent.single()
-        assertEquals("Check these\uFFFC\uFFFC", sent.text)
-        assertEquals(2, sent.attachments.size)
-    }
-
-    @Test
-    fun pasteAsAttachmentExtractsLongPasteAndDeduplicatesFieldEcho() = runTest {
-        val source = FakeChat(emptyList(), chatFrame())
-        val model = ChatModel(source = source, scope = this, loadingHintAfterMs = -1L)
-
-        model.type("Look at this: ")
-        val crlfLog = (1..12).joinToString("\r\n") { "line $it" } + "\r\n"
-        model.type("Look at this: $crlfLog")
-
-        assertEquals("Look at this: ", model.draft)
-        val normalized = (1..12).joinToString("\n") { "line $it" } + "\n"
-        assertEquals(listOf(DraftAttachment.Text(name = "Pasted text", text = normalized)), model.attachments)
-        assertEquals(12, ChatModel.lines(normalized))
-
-        // Echo of paste from text field does not create a second attachment.
-        model.type("Look at this: $crlfLog")
-        assertEquals(1, model.attachments.size)
-
-        // Typing while field still echoes the paste keeps typed suffix cleanly.
-        model.type("Look at this: ${crlfLog}now")
-        assertEquals("Look at this: now", model.draft)
-        assertEquals(1, model.attachments.size)
-
-        // Short paste stays inline text; explicit long paste becomes attachment chip.
-        model.paste("short\ntext")
-        assertEquals("Look at this: nowshort\ntext", model.draft)
-        assertEquals(1, model.attachments.size)
-
-        model.paste("x".repeat(1_000))
-        assertEquals(2, model.attachments.size)
+        assertEquals("Check\uFFFC these \uFFFC\uFFFC", sent.text)
+        assertEquals(3, sent.attachments.size)
     }
 
     @Test
@@ -1431,25 +1410,20 @@ class ChatModelTest {
     }
 
     @Test
-    fun middleOfSentencePastePreservesPositionOnSendEditAndReopen() = runTest {
+    fun anAttachmentAmongWordsKeepsItsPlaceThroughKeepingAndReopening() = runTest {
         val source = FakeChat(emptyList(), chatFrame())
         val model = ChatModel(source = source, scope = this, loadingHintAfterMs = -1L)
+        val paste = pasted((1..10).joinToString("\n") { "line $it" })
 
-        model.type("Start  end")
-        val bigPaste = (1..10).joinToString("\n") { "line $it" }
-        model.type("Start ${bigPaste} end")
-
+        model.compose(Draft(listOf(DraftPart.Text("Start "), DraftPart.Attachment(paste), DraftPart.Text(" end"))))
         assertEquals("Start  end", model.draft)
-        assertEquals(1, model.attachments.size)
-        val kept = source.keptDrafts.last()
-        assertEquals("Start \uFFFC end", kept.text)
-        assertEquals("Start  end", kept.words)
+        assertEquals(listOf(paste), model.attachments)
+        assertEquals("Start \uFFFC end", source.keptDrafts.last().text)
 
-        // Editing before the paste shifts its offset so the placeholder stays in place.
-        model.type("Hey! Start  end")
+        model.compose(Draft(listOf(DraftPart.Text("Hey! Start "), DraftPart.Attachment(paste), DraftPart.Text(" end"))))
         assertEquals("Hey! Start \uFFFC end", source.keptDrafts.last().text)
 
-        // Reopening the persisted draft in a fresh ChatModel preserves the position.
+        // Reopening the kept draft in a fresh chat keeps the place.
         val reopenedSource = FakeChat(emptyList(), chatFrame())
         reopenedSource.initialKeptDraft = source.keptDrafts.last()
         val reopened = ChatModel(source = reopenedSource, scope = this, loadingHintAfterMs = -1L)
@@ -1459,20 +1433,16 @@ class ChatModelTest {
     }
 
     @Test
-    fun aDraftPutBackAheadOfAHeldPasteMovesThatPastePastItsWords() = runTest {
+    fun aDraftPutBackGoesAheadOfWhatTheComposerHolds() = runTest {
         val source = FakeChat(emptyList(), chatFrame())
         val model = ChatModel(source = source, scope = this, loadingHintAfterMs = -1L)
-        val held = (1..10).joinToString("\n") { "held $it" }
-        model.type(held)
-        assertEquals("", model.draft)
-        assertEquals(1, model.attachments.size)
+        model.compose(Draft(listOf(DraftPart.Attachment(pasted((1..10).joinToString("\n") { "held $it" })))))
 
-        val returned = (1..10).joinToString("\n") { "returned $it" }
         model.reopen(
             Draft(
                 parts = listOf(
                     DraftPart.Text("Read "),
-                    DraftPart.Attachment(DraftAttachment.Text(name = "Pasted text", text = returned)),
+                    DraftPart.Attachment(pasted((1..10).joinToString("\n") { "returned $it" })),
                     DraftPart.Text(" closely."),
                 ),
             ),
@@ -1480,65 +1450,48 @@ class ChatModelTest {
 
         assertEquals("Read  closely.", model.draft)
         assertEquals("Read \uFFFC closely.\uFFFC", source.keptDrafts.last().text)
+
+        // With words on both sides, a line break parts them.
+        model.compose(draftOf("typed since"))
+        model.reopen(draftOf("put back"))
+        assertEquals("put back\ntyped since", model.draft)
     }
 
     @Test
-    fun aPasteMovesByTheFieldsOwnEditAmongRepeatedCharacters() = runTest {
+    fun aFirstMessageGoesWithItsFilesStoredFirst() = runTest {
         val source = FakeChat(emptyList(), chatFrame())
         val model = ChatModel(source = source, scope = this, loadingHintAfterMs = -1L)
-        model.type("abc")
-        val paste = (1..10).joinToString("\n") { "line $it" }
-        model.type("ab${paste}c")
-        assertEquals("ab\uFFFCc", source.keptDrafts.last().text)
+        val bytes = "first".encodeToByteArray()
+        val picked = blobNaming(bytes, "plan.md", "text/markdown")
+        model.compose(draftOf("typed meanwhile"))
 
-        // A b typed between a and b: only the field knows it went before the
-        // paste, since "abbc" reads the same with it typed after.
-        model.type("abbc", DraftEdit(original = "abc", start = 1, removedEnd = 1, insertedEnd = 2))
-        assertEquals("abb\uFFFCc", source.keptDrafts.last().text)
+        model.deliver(
+            Draft(listOf(DraftPart.Text("Read "), DraftPart.Attachment(DraftAttachment.File(picked)), DraftPart.Text(" first."))),
+            files = mapOf(picked.hash to bytes),
+        )
 
-        // The b before the paste deleted, out of the two.
-        model.type("abc", DraftEdit(original = "abbc", start = 1, removedEnd = 2, insertedEnd = 1))
-        assertEquals("ab\uFFFCc", source.keptDrafts.last().text)
-
-        // An account of an edit to some other text is not this one's: the
-        // two texts decide, which put the b typed after the first.
-        model.type("abbc", DraftEdit(original = "elsewhere", start = 1, removedEnd = 1, insertedEnd = 2))
-        assertEquals("ab\uFFFCbc", source.keptDrafts.last().text)
+        assertEquals(listOf("plan.md"), source.stored)
+        assertEquals("Read \uFFFC first.", source.sent.single().text)
+        assertEquals("what was typed meanwhile stays", "typed meanwhile", model.draft)
     }
 
     @Test
-    fun aPasteBetweenDoubledSpacesOrLineBreaksStaysWithTheOneLeft() = runTest {
-        val paste = (1..10).joinToString("\n") { "line $it" }
-        for (gap in listOf(" ", "\n")) {
-            val source = FakeChat(emptyList(), chatFrame())
-            val model = ChatModel(source = source, scope = this, loadingHintAfterMs = -1L)
-            model.type("a${gap}${gap}b")
-            model.type("a${gap}${paste}${gap}b")
-            assertEquals("a${gap}\uFFFC${gap}b", source.keptDrafts.last().text)
-            // The first of the two deleted: the paste follows the a.
-            model.type("a${gap}b", DraftEdit(original = "a${gap}${gap}b", start = 1, removedEnd = 2, insertedEnd = 1))
-            assertEquals("a\uFFFC${gap}b", source.keptDrafts.last().text)
-            // The one after the paste typed twice more: it stays put.
-            model.type("a${gap}${gap}${gap}b", DraftEdit(original = "a${gap}b", start = 2, removedEnd = 2, insertedEnd = 4))
-            assertEquals("a\uFFFC${gap}${gap}${gap}b", source.keptDrafts.last().text)
-        }
-    }
-
-    @Test
-    fun aPasteAfterEveryWordKeepsItsPlaceWhenPutBack() = runTest {
+    fun aFirstMessageWhoseFileCannotBeStoredWaitsInTheComposer() = runTest {
         val source = FakeChat(emptyList(), chatFrame())
         val model = ChatModel(source = source, scope = this, loadingHintAfterMs = -1L)
-        model.type("Look: ")
-        val paste = (1..10).joinToString("\n") { "line $it" }
-        model.type("Look: $paste")
-        val kept = source.keptDrafts.last()
-        assertEquals("Look: \uFFFC", kept.text)
+        source.blobFailure = RuntimeFailure("desk stopped answering")
+        val bytes = "first".encodeToByteArray()
+        val picked = blobNaming(bytes, "plan.md", "text/markdown")
+        model.compose(draftOf("typed meanwhile"))
 
-        val reopenedSource = FakeChat(emptyList(), chatFrame())
-        reopenedSource.initialKeptDraft = kept
-        val reopened = ChatModel(source = reopenedSource, scope = this, loadingHintAfterMs = -1L)
-        reopened.type("Look:  now")
-        assertEquals("Look: \uFFFC now", reopenedSource.keptDrafts.last().text)
+        model.deliver(
+            Draft(listOf(DraftPart.Text("Read "), DraftPart.Attachment(DraftAttachment.File(picked)), DraftPart.Text(" first."))),
+            files = mapOf(picked.hash to bytes),
+        )
+
+        assertTrue(source.sent.isEmpty())
+        assertEquals("Read  first.\ntyped meanwhile", model.draft)
+        assertTrue("plan.md" in model.snapshot.notice.orEmpty())
     }
 
     @Test
@@ -1802,10 +1755,8 @@ class ChatModelTest {
         val model = ChatModel(source = source, scope = this, loadingHintAfterMs = -1L)
 
         // Newer draft contains text with an inline paste B in the middle.
-        model.type("Newer  end")
-        val pasteText = (1..10).joinToString("\n") { "pasted line $it" }
-        model.type("Newer ${pasteText} end")
-        val pasteB = model.attachments.single()
+        val pasteB = pasted((1..10).joinToString("\n") { "pasted line $it" })
+        model.compose(Draft(listOf(DraftPart.Text("Newer "), DraftPart.Attachment(pasteB), DraftPart.Text(" end"))))
 
         // A refused prompt ended with trailing file A.
         val fileA = DraftAttachment.File(
@@ -2122,3 +2073,8 @@ class ChatModelTest {
     }
 }
 
+/** The person typing [words] over the draft's words, its attachments staying after them. */
+private fun ChatModel.type(words: String) = compose(draftOf(words, attachments))
+
+/** Words pasted long enough to be an attachment. */
+private fun pasted(text: String) = DraftAttachment.Text(name = "Pasted text", text = text)

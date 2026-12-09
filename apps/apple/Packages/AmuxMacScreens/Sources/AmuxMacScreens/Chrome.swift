@@ -159,6 +159,8 @@ enum Palette {
     static let nsContent = dynamic(light: 0xFCFCFC, dark: 0x000000)
     static let nsWell = dynamic(light: 0xEBEBED, dark: 0x1E1E1E)
     static let nsInset = dynamic(light: 0xF5F5F6, dark: 0x0A0A0A)
+    /// A chip among words, on the composer and on the person's message.
+    static let nsChip = dynamic(light: 0x000000, dark: 0xFFFFFF, alpha: (0.07, 0.11))
     static let nsLine = dynamic(light: 0x000000, dark: 0xFFFFFF, alpha: (0.08, 0.08))
     static let nsText = dynamic(light: 0x18181B, dark: 0xF5F5F5)
     static let nsTextSecondary = dynamic(light: 0x71717B, dark: 0xA1A1A1)
@@ -558,20 +560,15 @@ struct SectionTitle: View {
 /// glyph. Every one on screen breathes from one clock, so a list of working
 /// rows pulses together rather than out of step, and the frames are
 /// stepped (15 a second) rather than redrawn at the display's rate. Under
-/// Reduce Motion it holds still.
+/// Reduce Motion it fades without swelling: a still dot would say nothing is
+/// happening.
 struct Working: View {
     var size: CGFloat = 14
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     var body: some View {
-        Group {
-            if still {
-                dot(1)
-            } else {
-                TimelineView(.periodic(from: .distantPast, by: 1.0 / 15)) { context in
-                    dot(Self.level(at: context.date))
-                }
-            }
+        TimelineView(.periodic(from: .distantPast, by: 1.0 / 15)) { context in
+            dot(Self.level(at: context.date))
         }
         .frame(width: size, height: size)
         .accessibilityLabel("Working")
@@ -582,7 +579,7 @@ struct Working: View {
             .fill(Palette.working)
             .frame(width: 6, height: 6)
             .opacity(0.35 + 0.65 * level)
-            .scaleEffect(0.85 + 0.15 * level)
+            .scaleEffect(reducesMotion ? 1 : 0.85 + 0.15 * level)
     }
 
     /// Where the breath is, from 0 to 1, on a 1.4-second cycle every dot
@@ -600,12 +597,12 @@ extension View {
         if let words { help(Text(words)) } else { self }
     }
 
-    /// Sits the view's middle on the lowercase middle of system text at
+    /// Sits the view's middle on the lowercase middle of words at
     /// `size`, in a row aligned on its first baseline. A dot reads as a
     /// bullet, which belongs there whatever the line's height.
     func onLowercaseMiddle(_ size: TextSize) -> some View {
         alignmentGuide(.firstTextBaseline) {
-            $0[VerticalAlignment.center] + NSFont.systemFont(ofSize: size.rawValue).xHeight / 2
+            $0[VerticalAlignment.center] + Faces.ui(size).xHeight / 2
         }
     }
 }
@@ -724,6 +721,30 @@ enum Icons {
         img.isTemplate = true
         nsCache[key] = img
         return img
+    }
+
+    /// Draws an icon in a flipped view in `tint`, centred in its box at the
+    /// size it was made for and shrunk evenly where it would not fit: a
+    /// symbol is rarely square, and stretched to the box a chevron comes out
+    /// squat and heavy.
+    static func draw(_ image: NSImage, in box: NSRect, tint: NSColor) {
+        let size = image.size
+        guard let context = NSGraphicsContext.current?.cgContext, size.width > 0, size.height > 0 else { return }
+        let scale = min(1, box.width / size.width, box.height / size.height)
+        let drawn = NSSize(width: size.width * scale, height: size.height * scale)
+        var rect = NSRect(
+            x: box.midX - drawn.width / 2, y: box.midY - drawn.height / 2, width: drawn.width, height: drawn.height)
+        guard rect.width > 0, rect.height > 0,
+            let mask = image.cgImage(forProposedRect: &rect, context: NSGraphicsContext.current, hints: nil)
+        else { return }
+        context.saveGState()
+        defer { context.restoreGState() }
+        // A mask is drawn upright only in a context that is not flipped.
+        context.translateBy(x: 0, y: rect.minY + rect.maxY)
+        context.scaleBy(x: 1, y: -1)
+        context.clip(to: rect, mask: mask)
+        tint.setFill()
+        context.fill(rect)
     }
 
     /// The SF Symbol drawn for each of the app's icon names. A name not

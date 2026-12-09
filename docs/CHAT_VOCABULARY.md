@@ -139,9 +139,15 @@ the phase is working. The `Activity` carries only when things began: `since_ms`,
 item, or the turn), and `turn_since_ms`, when the turn began. Each client counts the elapsed time from those with
 its own clock, so the value holds still while the agent stays at one thing, and only the line's own clock ticks:
 the terminal redraws while an agent works and at no other time, and the apps redraw the line alone each second.
-The terminal draws it as the running turn's live end in the feed (`Working · 33s`), where `Worked 6m` stands once
-the turn ends; its steps say what is running, so it times the turn (from `turn_since_ms`) even while a call is in
-flight, and shows no time until the turn's first second. A retry counts down to `retry_at_ms` on the same clock.
+A retry counts down to `retry_at_ms` on the same clock.
+
+A chat shows the activity once. `ui_view::live_row` names the row that carries it, and every client asks it
+(the apps through the chat delta's `live`, the terminal directly): a call in flight carries it with its time; while
+the agent gets to its next step the newest step does, untimed; an open thinking row says `Thinking` itself; and
+a row that opened subagents says they work, unless one waits on the person. With no such row (after the agent's
+words, under a prompt on its way, or for compacting, retrying and the like) the activity takes a line of its own
+under the rows: the terminal's running turn ends in it (`Working · 33s`, timed from the turn's start), where
+`Worked 6m` stands once the turn ends.
 
 ## Asks
 

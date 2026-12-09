@@ -67,9 +67,6 @@ pub struct TuiConfig {
 /// kind of client.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Layout {
-    /// The chat's overview pane stays open across chats until closed.
-    #[serde(default)]
-    pub overview: bool,
     /// Text dragged over in a chat stays off the clipboard until `c`.
     #[serde(default)]
     pub no_copy_on_select: bool,
@@ -87,6 +84,9 @@ pub const CHATS_KEPT: usize = 200;
 /// One chat's layout.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ChatLayout {
+    /// Its overview pane is open: each chat keeps its own, as it was left.
+    #[serde(default)]
+    pub overview: bool,
     /// Its folded overview sections.
     #[serde(default)]
     pub folds: Vec<String>,
@@ -97,6 +97,10 @@ pub struct ChatLayout {
 impl Layout {
     fn chat(&self, agent_id: &[u8]) -> Option<&ChatLayout> {
         self.chats.get(&hex(agent_id))
+    }
+
+    pub(crate) fn overview_of(&self, agent_id: &[u8]) -> bool {
+        self.chat(agent_id).is_some_and(|chat| chat.overview)
     }
 
     pub(crate) fn folds_of(&self, agent_id: &[u8]) -> HashSet<crate::chat::pane::Section> {
@@ -114,10 +118,10 @@ impl Layout {
         let before = self.chats.get(&id).cloned().unwrap_or_default();
         let mut after = before.clone();
         change(&mut after);
-        if after.folds == before.folds {
+        if (&after.folds, after.overview) == (&before.folds, before.overview) {
             return false;
         }
-        if after.folds.is_empty() {
+        if after.folds.is_empty() && !after.overview {
             self.chats.remove(&id);
         } else {
             after.changed_ms = now_ms();
@@ -126,15 +130,20 @@ impl Layout {
         true
     }
 
-    /// Records a chat's folds; returns whether they changed.
-    pub(crate) fn set_folds(
+    /// Records whether a chat's overview is open and its folds; returns
+    /// whether either changed.
+    pub(crate) fn set_pane(
         &mut self,
         agent_id: &[u8],
+        open: bool,
         folds: &HashSet<crate::chat::pane::Section>,
     ) -> bool {
         let mut keys: Vec<String> = folds.iter().map(|s| s.key().to_owned()).collect();
         keys.sort();
-        self.change(agent_id, |chat| chat.folds = keys)
+        self.change(agent_id, |chat| {
+            chat.overview = open;
+            chat.folds = keys;
+        })
     }
 
     pub(crate) fn load(path: Option<&std::path::Path>) -> Layout {
@@ -606,7 +615,13 @@ fn without_files(text: &str, attachments: Vec<wire::Attachment>, hashes: &[&[u8]
     draft
 }
 
+/// The draft as kept for the agent: without the chips of files still being
+/// stored, which no later run of this client could finish.
 fn composer_draft(editor: &crate::editor::Editor) -> wire::Draft {
+    let mut editor = editor.clone();
+    while let Some(at) = editor.find_attachment(crate::chat::pending) {
+        editor.remove_attachment(at);
+    }
     wire::Draft {
         text: editor.text().to_owned(),
         attachments: editor.attachments().to_vec(),
@@ -853,9 +868,9 @@ impl App {
                         }
                         view.leader = self.config.leader;
                         view.local = agent.host == self.config.local_host;
-                        // The overview opens where it was left; the
+                        // The chat's overview opens as it was left; the
                         // composer has the keys either way.
-                        view.pane_open = self.layout.overview;
+                        view.pane_open = self.layout.overview_of(&agent.agent);
                         view.pane_folds = self.layout.folds_of(&agent.agent);
                         view.copy_on_select = !self.layout.no_copy_on_select;
                         self.home.select(agent.clone());
@@ -1133,7 +1148,7 @@ impl App {
                 view.editor.set(&kept.text, kept.attachments);
                 view.leader = self.config.leader;
                 view.local = agent.host == self.config.local_host;
-                view.pane_open = self.layout.overview;
+                view.pane_open = self.layout.overview_of(&agent.agent);
                 view.pane_folds = self.layout.folds_of(&agent.agent);
                 view.copy_on_select = !self.layout.no_copy_on_select;
                 self.home.select(agent.clone());
@@ -2621,11 +2636,11 @@ impl App {
         let Some(chat) = &self.chat else {
             return;
         };
-        let mut changed = chat.view.pane_open != self.layout.overview;
-        self.layout.overview = chat.view.pane_open;
-        changed |= self
-            .layout
-            .set_folds(&chat.view.agent_id, &chat.view.pane_folds);
+        let changed = self.layout.set_pane(
+            &chat.view.agent_id,
+            chat.view.pane_open,
+            &chat.view.pane_folds,
+        );
         if changed {
             self.layout.save(self.config.layout.as_deref());
         }

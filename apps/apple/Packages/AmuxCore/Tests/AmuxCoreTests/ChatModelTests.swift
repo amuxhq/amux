@@ -346,10 +346,23 @@ private final class FakeChat: ChatSource, @unchecked Sendable {
     /// What the shared layer would say of an attachment, by its name.
     var refusals: [String: String] = [:]
 
+    /// Uploads wait until `letUploadsLand`.
+    var holdsUploads = false
+    private var uploads: [CheckedContinuation<Void, Never>] = []
+
+    func letUploadsLand() {
+        holdsUploads = false
+        uploads.forEach { $0.resume() }
+        uploads = []
+    }
+
     func attachmentRefusal(name: String, mime: String, size: Int) -> String? { refusals[name] }
 
     func putBlob(_ data: Data, name: String, mime: String) async -> Result<BlobRef, RuntimeFailure> {
         stored.append(name)
+        if holdsUploads {
+            await withCheckedContinuation { uploads.append($0) }
+        }
         if let blobFailure { return .failure(blobFailure) }
         return .success(BlobRef(hash: [9], name: name, mime: mime, size: UInt64(data.count)))
     }
@@ -1190,66 +1203,6 @@ final class ChatModelTests: XCTestCase {
         XCTAssertTrue(model.slashMatches.isEmpty)
     }
 
-    func testASpaceAddedWherePastedTextMeetsAWordStaysInTheSentence() {
-        let model = ChatModel(source: FakeChat(rows: [], frame: frame()))
-        model.type("Please check")
-        let log = (1...12).map { "line \($0)" }.joined(separator: "\n")
-        model.type("Please check " + log)
-        XCTAssertEqual(model.draft, "Please check ")
-        XCTAssertEqual(model.attachments, [.text(name: "Pasted text", text: log)])
-        model.type("Please check " + log + "against")
-        XCTAssertEqual(model.draft, "Please check against")
-        XCTAssertEqual(model.attachments.count, 1)
-    }
-
-    func testALongPasteBecomesOnePastedTextAttachmentSentInline() async {
-        let source = FakeChat(rows: [], frame: frame())
-        let model = ChatModel(source: source)
-        model.type("Look at this: ")
-        let log = (1...12).map { "line \($0)" }.joined(separator: "\r\n") + "\r\n"
-        model.type("Look at this: " + log)
-        XCTAssertEqual(model.draft, "Look at this: ", "the paste leaves the draft")
-        let text = (1...12).map { "line \($0)" }.joined(separator: "\n") + "\n"
-        XCTAssertEqual(model.attachments, [.text(name: "Pasted text", text: text)])
-        XCTAssertEqual(ChatModel.lines(text), 12)
-        model.type("Look at this: " + log)
-        XCTAssertEqual(model.attachments.count, 1, "the text view's echo of the paste is not a second paste")
-        XCTAssertEqual(model.draft, "Look at this: ")
-        model.type("Look at this: " + log + "now")
-        XCTAssertEqual(model.attachments.count, 1, "typing while the field still shows the paste")
-        XCTAssertEqual(model.draft, "Look at this: now")
-        model.type("Look at this: two\nlines")
-        XCTAssertEqual(model.draft, "Look at this: two\nlines", "a short paste stays words")
-        XCTAssertEqual(model.attachments.count, 1)
-        model.type(model.draft + String(repeating: "x", count: 1_000))
-        XCTAssertEqual(model.attachments.count, 2, "one very long line is a paste too")
-        await model.send()?.value
-        XCTAssertEqual(
-            source.sent.first?.text, "Look at this: \u{FFFC}two\nlines\u{FFFC}",
-            "each paste is sent where it was pasted among the words")
-        XCTAssertEqual(source.sent.first?.attachments?.first, .text(name: "Pasted text", text: text))
-    }
-
-    /// A paste goes where the cursor was, with the draft's words on both
-    /// sides of it, and stays there as the words around it change: the
-    /// terminal and Android place it the same way.
-    func testAPasteIsPlacedAtTheCursorAndMovesWithTheWordsAroundIt() async {
-        let source = FakeChat(rows: [], frame: frame())
-        let model = ChatModel(source: source)
-        model.type("Before after")
-        let log = (1...12).map { "line \($0)" }.joined(separator: "\n")
-        model.type("Before " + log + "after")
-        XCTAssertEqual(model.draft, "Before after", "the words on both sides stay in the draft")
-        XCTAssertEqual(model.attachments, [.text(name: "Pasted text", text: log)])
-        model.draft = "Look: before after"
-        model.draft = "Look: before after, then send"
-        await model.send()?.value
-        XCTAssertEqual(source.sent.first?.text, "Look: before \u{FFFC}after, then send")
-        XCTAssertEqual(
-            source.sent.first?.parts,
-            [.text("Look: before "), .attachment(.text(name: "Pasted text", text: log)), .text("after, then send")])
-    }
-
     /// A draft put back keeps each paste where it was among its words.
     func testAPromptTakenBackKeepsItsPasteAmongItsWords() {
         let pasted = DraftAttachment.text(name: "Pasted text", text: "line one\nline two\nline three")
@@ -1271,7 +1224,7 @@ final class ChatModelTests: XCTestCase {
         let source = FakeChat(rows: [], frame: frame())
         let model = ChatModel(source: source)
         let held = (1...12).map { "held \($0)" }.joined(separator: "\n")
-        model.type(held)
+        model.compose(Draft(parts: [.attachment(.text(name: "Pasted text", text: held))]))
         XCTAssertEqual(model.draft, "")
         XCTAssertEqual(model.attachments.count, 1)
         let returned = DraftAttachment.text(name: "Pasted text", text: "line one\nline two\nline three")
@@ -1279,38 +1232,6 @@ final class ChatModelTests: XCTestCase {
         XCTAssertEqual(model.draft, "Read  closely.")
         await model.send()?.value
         XCTAssertEqual(source.sent.first?.text, "Read \u{FFFC} closely.\u{FFFC}")
-    }
-
-    /// Typing or deleting one of a run of repeated characters beside a
-    /// paste moves it by the edit the field made, which the caret says:
-    /// the texts alone read "abbc" the same whichever b was typed.
-    func testAPasteMovesByTheCaretAmongRepeatedCharacters() {
-        let model = ChatModel(source: FakeChat(rows: [], frame: frame()))
-        var kept: Draft?
-        model.keeping = { kept = $0 }
-        let log = (1...12).map { "line \($0)" }.joined(separator: "\n")
-        model.type("abc")
-        model.type("ab" + log + "c")
-        XCTAssertEqual(kept?.text, "ab\u{FFFC}c")
-        model.type("ab" + log + "c")
-        model.type("abbc", caret: 2)
-        XCTAssertEqual(kept?.text, "abb\u{FFFC}c", "the b typed between a and b")
-        model.type("abc", caret: 1)
-        XCTAssertEqual(kept?.text, "ab\u{FFFC}c", "the b before the paste deleted")
-        model.type("abbc", caret: 1)
-        XCTAssertEqual(kept?.text, "ab\u{FFFC}bc", "a caret that has yet to move: the texts decide")
-        for gap in [" ", "\n"] {
-            let model = ChatModel(source: FakeChat(rows: [], frame: frame()))
-            model.keeping = { kept = $0 }
-            model.type("a\(gap)\(gap)b")
-            model.type("a\(gap)" + log + "\(gap)b")
-            model.type("a\(gap)" + log + "\(gap)b")
-            XCTAssertEqual(kept?.text, "a\(gap)\u{FFFC}\(gap)b")
-            model.type("a\(gap)b", caret: 1)
-            XCTAssertEqual(kept?.text, "a\u{FFFC}\(gap)b", "the first of two \(String(reflecting: gap)) deleted")
-            model.type("a\(gap)\(gap)b", caret: 3)
-            XCTAssertEqual(kept?.text, "a\u{FFFC}\(gap)\(gap)b", "one typed after the paste")
-        }
     }
 
     /// A paste after every word keeps its place when the draft is put back,
@@ -1333,16 +1254,16 @@ final class ChatModelTests: XCTestCase {
     /// attachment in order (`Draft`'s contract, and docs/ATTACHMENTS.md):
     /// Claude reads an attachment only where its placeholder is,
     /// so a file, photo or long paste sent without one never reaches the
-    /// model. The chips sit above the field, so the words carry none of
-    /// their own; the sent draft must still place them.
+    /// model. Attachments put back after every word have no place among
+    /// them; the sent draft must still place them.
     func testEveryAttachmentSentHasItsPlaceholderInTheText() async {
         let source = FakeChat(rows: [], frame: frame())
         let model = ChatModel(source: source)
-        let first = model.attach(Data("2048 bytes".utf8), name: "noext", mime: "application/octet-stream", image: false)
-        await model.attach(Data("png".utf8), name: "red.png", mime: "image/png", image: true)?.value
-        await first?.value
+        let file = BlobRef(hash: [1], name: "noext", mime: "application/octet-stream", size: 10)
+        let photo = BlobRef(hash: [2], name: "red.png", mime: "image/png", size: 3)
+        model.reopen(Draft(parts: [.attachment(.file(file)), .attachment(.image(photo))]))
         XCTAssertEqual(model.attachments.count, 2)
-        model.type("What is in these?")
+        model.draft = "What is in these?"
         await model.send()?.value
         let sent = source.sent.first
         let placeholders = sent?.text.unicodeScalars.filter { $0 == "\u{FFFC}" }.count
@@ -1353,21 +1274,6 @@ final class ChatModelTests: XCTestCase {
         )
     }
 
-    func testAnAttachmentThatCouldNotBeStoredIsNamedAndNotSilentlyDropped() async {
-        // On a cut or lossy link the phone's attachment vanished: no chip,
-        // no retry, only "desk stopped answering; the call may or may not
-        // have arrived", which names no file and is gone at the next tap.
-        let source = FakeChat(rows: [], frame: frame())
-        source.blobFailure = RuntimeFailure("desk stopped answering; the call may or may not have arrived")
-        let model = ChatModel(source: source)
-        await model.attach(Data(count: 1024), name: "mid.bin", mime: "application/octet-stream", image: false)?.value
-        model.type("what is in it?")
-        let said = (model.notice ?? "") + model.attachments.map { "\($0)" }.joined()
-        XCTAssertTrue(
-            said.contains("mid.bin"),
-            "the failed attachment left no trace naming it: notice \(String(reflecting: model.notice)), chips \(model.attachments)")
-    }
-
     func testAnAttachmentTheSharedLayerRefusesIsNamedAndNeverStored() async {
         // The shared layer says what is refused before upload (over the
         // hosts' limit, or a kind the agent takes none of); the chat shows
@@ -1375,12 +1281,102 @@ final class ChatModelTests: XCTestCase {
         let source = FakeChat(rows: [], frame: frame())
         source.refusals["shot.png"] = "shot.png is not attached: OpenCode can’t take images."
         let model = ChatModel(source: source)
-        await model.attach(Data(count: 16), name: "shot.png", mime: "image/png", image: true)?.value
+        XCTAssertNil(model.store(Data(count: 16), name: "shot.png", mime: "image/png", image: true))
         XCTAssertEqual(model.notice, "shot.png is not attached: OpenCode can’t take images.")
+        await model.stored()
         XCTAssertEqual(source.stored, [], "a refused attachment was handed over for upload")
-        XCTAssertTrue(model.attachments.isEmpty)
-        await model.attach(Data(count: 16), name: "notes.txt", mime: "text/plain", image: false)?.value
+        XCTAssertNotNil(model.store(Data(count: 16), name: "notes.txt", mime: "text/plain", image: false))
+        await model.stored()
         XCTAssertEqual(source.stored, ["notes.txt"], "one it takes is stored")
+    }
+
+    // MARK: - A field that draws the attachments among the words
+
+    /// A picture between two words is sent between them, one after every
+    /// word stays there as more is typed after it.
+    func testAFieldThatPlacesItsAttachmentsSendsThemWhereTheyStand() async throws {
+        let source = FakeChat(rows: [], frame: frame())
+        let model = ChatModel(source: source)
+        let shot = try XCTUnwrap(model.store(Data("a".utf8), name: "a.png", mime: "image/png", image: true))
+        let log = try XCTUnwrap(model.store(Data("b".utf8), name: "b.log", mime: "text/plain", image: false))
+        model.compose(Draft(parts: [.text("Compare "), .attachment(shot), .text(" with "), .attachment(log)]))
+        XCTAssertEqual(model.composed.text, "Compare \u{FFFC} with \u{FFFC}")
+        model.draft += " please"
+        XCTAssertEqual(model.composed.text, "Compare \u{FFFC} with \u{FFFC} please")
+        XCTAssertEqual(model.composed.attachments, [shot, log])
+        await model.stored()
+        await model.send()?.value
+        XCTAssertEqual(source.sent.first?.text, "Compare \u{FFFC} with \u{FFFC} please")
+    }
+
+    /// What is attached is there at once, and its bytes with it; sending and
+    /// keeping the draft wait for the agent's host to hold them.
+    func testAnAttachmentStoredBehindTheFieldIsSentAndKeptOnlyOnceStored() async throws {
+        let source = FakeChat(rows: [], frame: frame())
+        source.holdsUploads = true
+        let model = ChatModel(source: source)
+        var kept: Draft?
+        model.keeping = { kept = $0 }
+        let bytes = Data("pixels".utf8)
+        let shot = try XCTUnwrap(model.store(bytes, name: "a.png", mime: "image/png", image: true))
+        model.compose(Draft(parts: [.text("Look: "), .attachment(shot)]))
+        let blob = try XCTUnwrap(shot.blob)
+        XCTAssertEqual(blob.hash.count, 32)
+        XCTAssertEqual(model.bytes(of: blob), bytes)
+        XCTAssertFalse(model.canSend)
+        XCTAssertEqual(kept, Draft(parts: [.text("Look: ")]))
+        source.letUploadsLand()
+        await model.stored()
+        XCTAssertTrue(model.canSend)
+        XCTAssertEqual(kept, model.composed)
+        XCTAssertEqual(kept?.attachments, [shot])
+    }
+
+    func testAnAttachmentThatCouldNotBeStoredLeavesTheFieldAndIsNamed() async throws {
+        let source = FakeChat(rows: [], frame: frame())
+        source.blobFailure = RuntimeFailure("desk stopped answering")
+        let model = ChatModel(source: source)
+        let shot = try XCTUnwrap(model.store(Data("a".utf8), name: "a.png", mime: "image/png", image: true))
+        model.compose(Draft(parts: [.text("Look: "), .attachment(shot), .text(" now")]))
+        await model.stored()
+        XCTAssertEqual(model.composed.words, "Look:  now")
+        XCTAssertNil(model.composed.attachments)
+        XCTAssertEqual(model.notice, "a.png is not attached: desk stopped answering")
+    }
+
+    /// An agent's first message, written before there was a chat to store
+    /// its files in.
+    func testAMessageWrittenBeforeTheChatGoesWithItsFilesAndLeavesWhatWasTypedSince() async throws {
+        let source = FakeChat(rows: [], frame: frame())
+        let model = ChatModel(source: source)
+        let shot = BlobRef(hash: [1], name: "a.png", mime: "image/png", size: 1)
+        let first = Draft(parts: [.text("Match "), .attachment(.image(shot)), .text(" exactly")])
+        model.draft = "And then"
+        await model.deliver(first, files: [[1]: Data("a".utf8)])
+        XCTAssertEqual(source.stored, ["a.png"])
+        XCTAssertEqual(source.sent.map(\.text), ["Match \u{FFFC} exactly"])
+        XCTAssertEqual(model.composed, Draft(parts: [.text("And then")]))
+    }
+
+    func testAMessageWrittenBeforeTheChatWaitsInTheFieldWhenAFileIsNotStored() async throws {
+        let source = FakeChat(rows: [], frame: frame())
+        source.blobFailure = RuntimeFailure("desk stopped answering")
+        let model = ChatModel(source: source)
+        let shot = BlobRef(hash: [1], name: "a.png", mime: "image/png", size: 1)
+        await model.deliver(
+            Draft(parts: [.text("Match this: "), .attachment(.image(shot))]), files: [[1]: Data("a".utf8)])
+        XCTAssertTrue(source.sent.isEmpty, "not sent without what it speaks of")
+        XCTAssertEqual(model.composed.words, "Match this: ")
+        XCTAssertEqual(model.notice, "a.png is not attached: desk stopped answering")
+    }
+
+    func testADraftIsTrimmedAtItsEndsAndBlankOnlyWithNothingInIt() {
+        let log = DraftAttachment.text(name: "Pasted text", text: "a")
+        XCTAssertEqual(
+            Draft(parts: [.text("\n "), .text(" see "), .attachment(log), .text(" \n")]).trimmed,
+            Draft(parts: [.text("see "), .attachment(log)]))
+        XCTAssertTrue(Draft(parts: [.text(" \n")]).isBlank)
+        XCTAssertFalse(Draft(parts: [.text(" "), .attachment(log)]).isBlank)
     }
 
     func testAnEmptyChatSaysItIsLoadingOnlyAfterAMoment() async throws {

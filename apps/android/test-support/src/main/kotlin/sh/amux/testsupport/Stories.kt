@@ -5,6 +5,8 @@ import sh.amux.wire.ByteKey
 import sh.amux.design.Backdrop
 import sh.amux.design.ProvideAmuxBackdrop
 import android.graphics.Bitmap
+import sh.amux.appvalues.Draft
+import sh.amux.words.draftOf
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
@@ -68,6 +70,7 @@ import sh.amux.features.PaywallScreen
 import sh.amux.features.PaywallScreenState
 import sh.amux.core.runtime.NativeChatBridge
 import sh.amux.features.ChatScreenCallbacks
+import sh.amux.uiview.LiveRow
 import sh.amux.uiview.AskDraft
 import sh.amux.uiview.AskMode
 import sh.amux.uiview.QuestionDraftItem
@@ -388,6 +391,18 @@ object Stories {
         ) {
             NewAgentScreen(state = newAgentState(), onAction = {})
         },
+        Story(
+            id = "new-agent.message",
+            area = "New Agent",
+            title = "New agent with a first message",
+            description = "A first message with a picture among its words, waiting to go to the agent's chat once it runs.",
+        ) {
+            val images = remember { StoryPictures.bytes() }
+            NewAgentScreen(
+                state = newAgentState().copy(message = StoryPictures.firstMessage(), files = images),
+                onAction = {},
+            )
+        },
 
         // --- Chat ----------------------------------------------------------
         Story(
@@ -431,6 +446,74 @@ object Stories {
             description = "The finished turn, then a second one five steps in with its newest step running.",
         ) {
             StoryChatScreen(workingChat())
+        },
+        Story(
+            id = "chat.working-large-text",
+            area = "Chat",
+            title = "Working turn (large text)",
+            description = "The working turn at Android's largest text size: the running step's dot on its first line's lowercase.",
+            fontScale = LARGEST_FONT_SCALE,
+        ) {
+            StoryChatScreen(workingChat())
+        },
+        Story(
+            id = "chat.message-attachments",
+            area = "Chat",
+            title = "Messages with attachments",
+            description = "Sent messages with their attachments where they were put: pictures and a file in the line, and a picture of its own.",
+        ) {
+            val images = remember { StoryPictures.bytes() }
+            StoryChatScreen(
+                chat(
+                    rows = StoryPictures.messages(),
+                    frame = ScriptedChat.frame(phase = PhaseView.Idle),
+                    strip = opus,
+                    images = images,
+                ),
+            )
+        },
+        Story(
+            id = "chat.message-paste",
+            area = "Chat",
+            title = "Long paste",
+            description = "A sent message's long paste where it was pasted, its first lines shown and a way to the rest.",
+        ) {
+            StoryChatScreen(chat(rows = StoryPictures.paste(), frame = ScriptedChat.frame(phase = PhaseView.Idle), strip = opus))
+        },
+        Story(
+            id = "chat.message-paste-open",
+            area = "Chat",
+            title = "Long paste opened",
+            description = "A sent message's long paste opened to all its lines.",
+        ) {
+            val images = remember { StoryPictures.bytes() }
+            StoryChatScreen(
+                chat(
+                    rows = StoryPictures.paste(),
+                    frame = ScriptedChat.frame(phase = PhaseView.Idle),
+                    strip = opus,
+                    images = images,
+                    expanded = setOf(StoryPictures.PASTE_ROW),
+                ),
+            )
+        },
+        Story(
+            id = "composer.inline-attachments",
+            area = "Chat",
+            title = "Attachments in the draft",
+            description = "A draft with a picture and a file among its words, grown past the field's height so it scrolls.",
+        ) {
+            val images = remember { StoryPictures.bytes() }
+            StoryChatScreen(
+                chat(
+                    rows = F.conversation,
+                    frame = ScriptedChat.frame(phase = PhaseView.Idle),
+                    strip = opus,
+                    message = StoryPictures.draft(),
+                    images = images,
+                    canSend = true,
+                ),
+            )
         },
         Story(
             id = "chat.asking",
@@ -1525,10 +1608,14 @@ object Stories {
         openedAgents: Map<ByteKey, OpenedAgent> = emptyMap(),
         liveSubagents: GroupState = EMPTY_GROUP_STATE,
         draft: String = "",
+        message: Draft = draftOf(draft),
+        images: Map<ByteKey, ByteArray> = emptyMap(),
+        expanded: Set<String> = emptySet(),
         askDraft: AskDraft? = null,
         canResume: Boolean = false,
         canSend: Boolean = false,
         loadingHint: Boolean = false,
+        live: LiveRow? = null,
     ): StoryChat {
         val folded = ScriptedChat.feed(rows, runs = openRuns, groups = openGroups, turns = openTurns)
         val shown = strip.appliedTo(frame)
@@ -1544,9 +1631,14 @@ object Stories {
             settings = settings,
             openedAgents = openedAgents,
             liveSubagents = liveSubagents,
+            // A call in flight carries the mark itself; any other row that
+            // carries it is named by its story, as the runtime would.
+            live = live ?: running?.let { LiveRow(row = it, timed = true) },
             groupStates = groupStates,
             loadingHint = loadingHint,
-            draft = draft,
+            message = message,
+            draftImages = images,
+            expanded = expanded,
             canResume = canResume,
             canSend = canSend,
             comparisons = if (git?.baseBranch == null) {
@@ -1564,6 +1656,7 @@ object Stories {
             rows = folded,
             openedAgents = openedAgents,
             groupStates = groupStates,
+            images = images,
         )
         return StoryChat(state, source)
     }

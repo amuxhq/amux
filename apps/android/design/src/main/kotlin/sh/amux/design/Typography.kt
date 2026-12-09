@@ -6,84 +6,69 @@ import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 /**
- * Bundled open-licensed variable typefaces: Instrument Sans for UI/prose and
- * Geist Mono for commands, paths, diffs, and technical identifiers.
+ * The two faces the app is set in, both bundled and open-licensed: Geist for
+ * words, a plain grotesk drawn for screens whose open letters stay easy over
+ * a long answer, and JetBrains Mono for commands, paths, diffs and code,
+ * whose tall lowercase holds up at the small sizes code is set in. The Mac
+ * app sets its words in the same two.
  *
- * Each weight maps explicitly to the variable `wght` axis so Android renders
- * true variable weights instead of synthesizing faux bold.
+ * Each is one variable file per slant. Every weight is asked of its `wght`
+ * axis, so Android draws the face's own weights and italics rather than
+ * thickening or slanting the regular one.
  */
 @OptIn(ExperimentalTextApi::class)
 object AmuxFonts {
-    val Sans: FontFamily = FontFamily(
-        Font(
-            resId = R.font.instrument_sans,
-            weight = FontWeight.Normal,
-            variationSettings = FontVariation.Settings(
-                FontVariation.weight(FontWeight.Normal.weight),
-            ),
-        ),
-        Font(
-            resId = R.font.instrument_sans,
-            weight = FontWeight.Medium,
-            variationSettings = FontVariation.Settings(
-                FontVariation.weight(FontWeight.Medium.weight),
-            ),
-        ),
-        Font(
-            resId = R.font.instrument_sans,
-            weight = FontWeight.SemiBold,
-            variationSettings = FontVariation.Settings(
-                FontVariation.weight(FontWeight.SemiBold.weight),
-            ),
-        ),
-        Font(
-            resId = R.font.instrument_sans,
-            weight = FontWeight.Bold,
-            variationSettings = FontVariation.Settings(
-                FontVariation.weight(FontWeight.Bold.weight),
-            ),
-        ),
+    private val weights = listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold)
+
+    private fun family(upright: Int, italic: Int): FontFamily = FontFamily(
+        weights.flatMap { weight ->
+            listOf(
+                Font(
+                    resId = upright,
+                    weight = weight,
+                    style = FontStyle.Normal,
+                    variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)),
+                ),
+                Font(
+                    resId = italic,
+                    weight = weight,
+                    style = FontStyle.Italic,
+                    variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)),
+                ),
+            )
+        },
     )
 
-    val Mono: FontFamily = FontFamily(
-        Font(
-            resId = R.font.geist_mono,
-            weight = FontWeight.Normal,
-            variationSettings = FontVariation.Settings(
-                FontVariation.weight(FontWeight.Normal.weight),
-            ),
-        ),
-        Font(
-            resId = R.font.geist_mono,
-            weight = FontWeight.Medium,
-            variationSettings = FontVariation.Settings(
-                FontVariation.weight(FontWeight.Medium.weight),
-            ),
-        ),
-        Font(
-            resId = R.font.geist_mono,
-            weight = FontWeight.SemiBold,
-            variationSettings = FontVariation.Settings(
-                FontVariation.weight(FontWeight.SemiBold.weight),
-            ),
-        ),
-        Font(
-            resId = R.font.geist_mono,
-            weight = FontWeight.Bold,
-            variationSettings = FontVariation.Settings(
-                FontVariation.weight(FontWeight.Bold.weight),
-            ),
-        ),
-    )
+    val Sans: FontFamily = family(R.font.geist, R.font.geist_italic)
+
+    val Mono: FontFamily = family(R.font.jetbrains_mono, R.font.jetbrains_mono_italic)
+
+    /**
+     * Turns off JetBrains Mono's contextual alternates and ligatures, which
+     * would draw `!=` and `->` as single symbols: code reads as the
+     * characters in the file. Every run set in [Mono] carries it.
+     */
+    const val MonoFeatures: String = "'calt' 0, 'liga' 0"
+
+    /**
+     * How tall each face's lowercase stands, as a share of its size: what
+     * sits a mark on the middle of a line's lowercase at any text size.
+     * Read from each font's `OS/2` table.
+     */
+    const val SansXHeight: Float = 0.53f
+    const val MonoXHeight: Float = 0.55f
 
     val bundledFontResources: List<Int> = listOf(
-        R.font.instrument_sans,
-        R.font.geist_mono,
+        R.font.geist,
+        R.font.geist_italic,
+        R.font.jetbrains_mono,
+        R.font.jetbrains_mono_italic,
     )
 }
 
@@ -97,10 +82,10 @@ data class Faces(
     val mono: String,
 ) {
     companion object {
-        val Instrument = Faces(
-            display = "Instrument Sans",
-            body = "Instrument Sans",
-            mono = "Geist Mono",
+        val Geist = Faces(
+            display = "Geist",
+            body = "Geist",
+            mono = "JetBrains Mono",
         )
     }
 }
@@ -139,6 +124,7 @@ data class FontSpec(
         fontSize = sizeSp.sp,
         lineHeight = lineHeightSp.sp,
         letterSpacing = trackingSp.sp,
+        fontFeatureSettings = if (fontFamily == AmuxFonts.Mono) AmuxFonts.MonoFeatures else null,
     )
 }
 
@@ -165,7 +151,7 @@ data class AmuxTypography(
 
     /**
      * Maps amux's bundled type scale onto Material 3 [Typography] so standard
-     * Material components inherit Instrument Sans and never leak system Roboto.
+     * Material components inherit Geist and never leak system Roboto.
      */
     fun toMaterialTypography(): Typography = Typography(
         displayLarge = screenTitle.copy(fontSize = 34.sp, lineHeight = 40.sp),

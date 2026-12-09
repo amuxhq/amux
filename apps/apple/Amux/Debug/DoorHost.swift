@@ -161,7 +161,9 @@ final class DoorHost {
         case .attach(let agent, let kind, let name, let mime, let base64):
             guard let data = Data(base64Encoded: base64) else { return .error("not base64") }
             guard let model = chat(agent) else { return .error("no agent named \(agent)") }
-            model.attach(data, name: name, mime: mime, image: kind == "image")
+            // After everything in the draft, as a picker does while the field
+            // is not on screen.
+            DraftFieldHandle().attach(data, name: name, mime: mime, image: kind == "image", to: model)
             return .ack
         case .holdBackground: return holdBackground()
         case .awaitBackground(let seconds):

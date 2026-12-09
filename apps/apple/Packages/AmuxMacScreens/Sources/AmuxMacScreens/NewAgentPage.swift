@@ -19,9 +19,10 @@ public enum ListingState: Equatable, Sendable {
 }
 
 /// Starting an agent, as the New Agent page reads and changes it. The app adapts its
-/// new-agent store to this; a story holds one still.
+/// new-agent store to this; a story holds one still. Its message is the
+/// agent's first, sent once the agent has started.
 @MainActor
-public protocol NewAgentSurface: AnyObject {
+public protocol NewAgentSurface: DraftSurface {
     /// Every host an agent can be started on, this Mac first.
     var hosts: [HostView] { get }
     var machine: [UInt8]? { get }
@@ -62,8 +63,8 @@ public protocol NewAgentSurface: AnyObject {
     func choose(_ pick: NewAgentPick)
     var newWorktree: Bool { get set }
     var name: String { get set }
-    /// The first message, sent once the agent has started.
-    var prompt: String { get set }
+    /// Why the last file offered was not attached.
+    var refusal: String? { get }
 
     var starting: Bool { get }
     var failure: String? { get }
@@ -77,7 +78,7 @@ public protocol NewAgentSurface: AnyObject {
 /// first chip names and sends the message.
 public struct NewAgentPage: View {
     let surface: any NewAgentSurface
-    @FocusState private var focused: Bool
+    @State private var field = DraftFieldHandle()
     @State private var browsing = false
     /// The agent picker is open over the composer.
     @State private var pickingAgent = false
@@ -117,12 +118,8 @@ public struct NewAgentPage: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         // A folder dropped from Finder is the folder to start in, when the
         // agent runs on this Mac, where Finder's folders are.
-        .dropDestination(for: URL.self) { urls, _ in
-            guard chosenHost?.local == true, let folder = urls.first(where: \.hasDirectoryPath) else { return false }
-            surface.choose(directory: folder.path)
-            return true
-        }
-        .onAppear { focused = true }
+        .dropDestination(for: URL.self) { urls, _ in urls.first(where: \.hasDirectoryPath).map(start(in:)) ?? false }
+        .onAppear { field.focus() }
         .onChange(of: chosenHost.map(HostWords.online), initial: true) { _, online in
             if let online { surface.reached(online) }
         }
@@ -134,17 +131,19 @@ public struct NewAgentPage: View {
         return Text("What should we build in \(Text(name).font(.ui(.heading, weight: .semibold)))?")
     }
 
-    private var described: Bool {
-        !surface.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    private func start(in folder: URL) -> Bool {
+        guard chosenHost?.local == true else { return false }
+        surface.choose(directory: folder.path)
+        return true
     }
+
+    private var described: Bool { !surface.message.isBlank }
 
     private var startable: Bool { surface.ready && described }
 
     private var composer: some View {
         ComposerShell(
-            placeholder: "Ask anything",
-            text: Binding(get: { surface.prompt }, set: { surface.prompt = $0 }), lines: 3...14,
-            focused: $focused,
+            surface: surface, field: field, placeholder: "Ask anything", lines: 3...14,
             submit: {
                 if startable {
                     surface.start()
@@ -153,10 +152,12 @@ public struct NewAgentPage: View {
                     // doing nothing.
                     browsing = true
                 }
-            }
+            },
+            dropFolder: start(in:)
         ) {
             EmptyView()
         } controls: {
+            AttachButton(field: field, message: "Attach files to the first message")
             Spacer(minLength: 8)
             // In the field's own row, which has room for it whatever the
             // strip under the field gives up.
@@ -436,6 +437,9 @@ public struct NewAgentPage: View {
             if let failure = surface.failure {
                 Label { Text(failure).textSelection(.enabled) } icon: { Icon("triangle-alert", size: 14) }
                     .foregroundStyle(Palette.failure)
+            }
+            if let refusal = surface.refusal {
+                Text(refusal)
             }
             if surface.listing == .unavailable {
                 Text("Couldn’t list folders on \(hostName). Type a path instead.")

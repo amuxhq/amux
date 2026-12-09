@@ -9,6 +9,8 @@
 
 
 
+
+
     How does the journal rotate its files?                                                           hh:mm
 
 
@@ -22,10 +24,8 @@
 
 
   ▸ Ran 1 command
-  ● Lint the store crate
+  ● Lint the store crate · <t>
   │   $ cargo clippy -p store -- -D warnings
-
-    Working · <t>
 
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ › Message tour                                                                                         │

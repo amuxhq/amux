@@ -15,7 +15,7 @@ struct HostsSidebar: View {
         VStack(spacing: 0) {
             // Where the agents' bar starts its search, in its weight.
             WindowBar(leading: 14, rule: false) {
-                Text("Devices").font(.ui(.prose, weight: .medium)).foregroundStyle(Palette.textSecondary)
+                Text("Devices").font(.ui(.row, weight: .medium)).foregroundStyle(Palette.textSecondary)
                 Spacer()
             }
             list
@@ -85,7 +85,7 @@ struct HostRow: View {
             HostTile(host: host, size: 28)
             VStack(alignment: .leading, spacing: 2) {
                 Text(PlaceNames.host(host.name))
-                    .font(.ui(.prose, weight: .medium))
+                    .font(.ui(.row, weight: .medium))
                     .foregroundStyle(reachable ? Palette.text : Palette.text.opacity(0.75))
                     .lineLimit(1)
                     .frame(height: 20)

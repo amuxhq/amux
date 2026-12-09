@@ -181,7 +181,7 @@ public struct SetupScreen: View {
             Buttons(content: content, actions: actions)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .font(.ui(.prose))
+        .font(.ui(.row))
         .textTiers()
         .background(Palette.content.ignoresSafeArea())
         .windowChrome()
@@ -529,7 +529,7 @@ private struct MachineName: View {
                 TextField("Name", text: binding)
                     .textFieldStyle(.plain)
                     .multilineTextAlignment(.leading)
-                    .font(.ui(.prose, weight: .semibold))
+                    .font(.ui(.row, weight: .semibold))
                     .padding(.horizontal, 8)
                     .frame(width: 200, height: 26)
                     .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Palette.well))
@@ -606,7 +606,7 @@ private struct KeepReachable: View {
                     Icon("circle-check", size: 14).foregroundStyle(Palette.accent)
                     Text("Paired with \(phone.name)")
                 }
-                .font(.ui(.prose, weight: .medium))
+                .font(.ui(.row, weight: .medium))
             }
             Explain("So your phone can always reach \(content.machineName ?? "this Mac"):")
             Choices {

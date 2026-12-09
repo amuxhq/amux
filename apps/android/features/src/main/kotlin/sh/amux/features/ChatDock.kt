@@ -110,8 +110,9 @@ internal fun ChatBottomDock(
         ChatComposer(
             state = ChatComposerState(
                 composer = composerView,
-                draft = state.draft,
+                message = state.message,
                 draftEdits = state.draftEdits,
+                images = state.draftImages,
                 replied = state.replied,
                 host = state.subject.host,
                 reach = state.subject.reach,
@@ -128,7 +129,6 @@ internal fun ChatBottomDock(
                 underway = state.landingInQueue,
                 refused = frame?.refused.orEmpty(),
                 slashMatches = state.slashMatches,
-                attachments = state.attachments,
                 uploadingCount = state.uploadingCount,
                 reviewChip = state.reviewChip,
                 controls = frame?.controls,
@@ -142,11 +142,11 @@ internal fun ChatBottomDock(
             ),
             callbacks = ChatComposerCallbacks(
                 onDraftChange = callbacks.onDraftChange,
+                pastesAsAttachment = callbacks.pastesAsAttachment,
                 onSend = callbacks.onSend,
                 onResume = callbacks.onResume,
                 onInterrupt = callbacks.onInterrupt,
                 onAttach = callbacks.onAttach,
-                onRemoveAttachment = callbacks.onRemoveAttachment,
                 onOpenReview = callbacks.onOpenReview,
                 onDiscardReviewDrafts = callbacks.onDiscardReviewDrafts,
                 onPickCommand = callbacks.onPickCommand,

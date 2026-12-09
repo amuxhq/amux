@@ -166,7 +166,12 @@ draft at the cursor, and the prompt goes out through `SendInput` with the
 reference in its attachments. The terminal attaches a clipboard image or a
 copied file path with Ctrl+V, and both clients turn a paste of eight lines or
 1000 characters into a `text` attachment (`ui_view::pastes_as_attachment`);
-the phone stores bytes with `AmuxChat::put_blob`. `PutBlob` for another host's agent is addressed to
+the phone stores bytes with `AmuxChat::put_blob`. The Mac, iPhone and Android
+apps draw the draft's attachments among its words, at the caret, so they name a
+file by its own hash and show it at once while `PutBlob` runs behind; sending
+waits for it. A first message written on an app's New Agent page holds its
+files on the client until the agent exists, then stores and sends them through
+the new agent's chat. `PutBlob` for another host's agent is addressed to
 that host and carried there, since only the agent's own host writes its directory; that host holds the
 attachment limit.
 
@@ -239,7 +244,9 @@ the chat is open. The phone reads them through `AmuxChat::blob`.
 
 An image at or under `ui_view::THUMBNAIL_SIZE_LIMIT` is fetched when it is drawn
 and shown in a box of a fixed size, the same before and after it lands, because
-a reference does not carry an image's shape. A larger one, and any other file,
+a reference does not carry an image's shape. The Mac, iPhone and Android apps
+give a picture that stands alone its own shape once its bytes are here, the feed holding the
+reader's place as the row changes height. A larger one, and any other file,
 is fetched only when it is opened. Opening saves the bytes under the attachment's
 name and hands the file to the platform: Quick Look on the phone, and on a
 desktop the app the system picks, for the kinds that only show their content.

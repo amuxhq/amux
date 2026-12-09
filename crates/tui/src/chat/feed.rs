@@ -1845,6 +1845,11 @@ fn step(
 ) -> Option<()> {
     let opened = facts.opened.as_ref();
     let (verb, subject, meta) = step_words(row, opened);
+    let meta = match (&facts.live_time, meta.is_empty()) {
+        (Some(time), true) => time.clone(),
+        (Some(time), false) => format!("{meta} · {time}"),
+        (None, _) => meta,
+    };
     if verb.is_empty() && subject.is_empty() {
         return None;
     }

@@ -54,8 +54,8 @@ struct TranscriptList: View {
                     photographedAt: photographedAt),
                 revision: model.revision, toNewest: model.toNewest,
                 openedAgents: model.openedAgents, groupStates: model.groupStates,
-                activity: model.activity, ended: ended, subagents: model.liveSubagents,
-                insets: proxy.safeAreaInsets, reported: reported, openAgent: openAgent, openFile: openFile)
+                activity: model.activity, live: model.live, ended: ended,
+                subagents: model.liveSubagents, insets: proxy.safeAreaInsets, reported: reported, openAgent: openAgent, openFile: openFile)
             .ignoresSafeArea()
         }
         .preference(key: IdentifiedElements.self, value: reported.elements)
@@ -71,7 +71,7 @@ struct TranscriptList: View {
     private var items: [ListItem] {
         // `sequence` is what the list watches; `ids` is read, not watched.
         _ = model.sequence
-        let standing = (model.activity.map { !$0.kind.isRunningStep } ?? false) || ended != nil
+        let standing = (model.activity != nil && model.live == nil) || ended != nil
         return notices.map { .notice($0.id) } + model.ids.map { .row($0) }
             + landings.map { .landing($0.id) } + (standing ? [.activity] : [])
     }
@@ -130,6 +130,7 @@ private struct ListView: UIViewRepresentable {
     let openedAgents: [[UInt8]: OpenedAgent]
     let groupStates: [String: GroupState]
     let activity: Activity?
+    let live: LiveRow?
     let ended: String?
     let subagents: GroupState
     let insets: EdgeInsets
@@ -152,7 +153,7 @@ private struct ListView: UIViewRepresentable {
             items: items, notices: notices, landings: landings, environment: environment,
             revision: revision, toNewest: toNewest,
             openedAgents: openedAgents, groupStates: groupStates,
-            activity: activity, ended: ended, subagents: subagents, insets: insets)
+            activity: activity, live: live, ended: ended, subagents: subagents, insets: insets)
     }
 }
 
@@ -418,6 +419,11 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
     private var items: [ListItem] = []
     private var notices: [String: FeedNotice] = [:]
     private var landings: [String: FeedLanding] = [:]
+    /// Moves when a picture in a message on its way has its bytes at last.
+    /// A message on its way is no row, so the runtime hands nothing over
+    /// when they land: the list looks for them itself.
+    private var landingBytes = 0
+    private var awaitingLandingBytes: Task<Void, Never>?
     private var environment: CellEnvironment
     /// Whether the model asked for the newest row since the last update.
     private var jumps = FeedFollowing()
@@ -445,8 +451,8 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
     private var activity: Activity?
     private var ended: String?
     private var subagents: GroupState = .empty
-    /// The row running now, which pulses and counts up.
-    private var live: (row: String, activity: Activity)?
+    /// The row carrying the live mark: it pulses, and counts up when timed.
+    private var live: LiveRow?
     /// Something on screen changed since the last reported-element publish.
     private var stale = false
 
@@ -542,16 +548,16 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         case .notice:
             (cell as? IOSNoticeCell)?.configure(notice: notice(for: item), theme: theme)
         case .activity:
-            let standing = activity.flatMap { $0.kind.isRunningStep ? nil : $0 }
+            let standing = live == nil ? activity : nil
             (cell as? IOSActivityCell)?.configure(
                 activity: standing, ended: ended, subagents: subagents,
-                still: environment.photographed || environment.reducesMotion,
+                still: environment.photographed,
                 at: environment.photographedAt, theme: theme)
         case .landing:
             if let landing = landing(for: item) {
                 (cell as? IOSPromptCell)?.configure(
                     segments: landing.text, steered: false, landing: landing, closing: nil,
-                    model: model, environment: environment, theme: theme)
+                    attachmentRevision: landingBytes, model: model, environment: environment, theme: theme)
             }
         case .row(let id):
             let rowCell = model.cell(for: id)
@@ -571,7 +577,8 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
                 if case .prompt(let text, let steered) = row.kind {
                     prompt.configure(
                         segments: text, steered: steered, landing: nil, closing: row.closing,
-                        model: model, environment: environment, theme: theme)
+                        expanded: model.isExpanded(id), toggle: { [weak model] in model?.toggle(id) },
+                        attachmentRevision: attRev, model: model, environment: environment, theme: theme)
                 }
             case let rule as IOSRuleCell:
                 switch row.kind {
@@ -588,7 +595,9 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
             case let grid as IOSGridCell:
                 grid.configure(
                     row: row, model: model, attachmentRevision: attRev,
-                    environment: environment, theme: theme, live: live?.row == id ? live?.activity : nil,
+                    environment: environment, theme: theme,
+                    live: live?.row == id && live?.timed == true ? activity : nil,
+                    pulsing: live?.row == id && live?.timed == false,
                     openAgent: { [weak self] in self?.openAgent($0) })
             case let notice as IOSNoticeCell:
                 notice.configure(notice: nil, theme: theme)
@@ -654,8 +663,8 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         items: [ListItem], notices: [FeedNotice], landings: [FeedLanding] = [],
         environment: CellEnvironment, revision: Int, toNewest: Int,
         openedAgents: [[UInt8]: OpenedAgent] = [:], groupStates: [String: GroupState] = [:],
-        activity: Activity? = nil, ended: String? = nil, subagents: GroupState = .empty,
-        insets: EdgeInsets
+        activity: Activity? = nil, live: LiveRow? = nil, ended: String? = nil,
+        subagents: GroupState = .empty, insets: EdgeInsets
     ) {
         if self.insets != insets {
             let grown = insets.bottom - (self.insets?.bottom ?? insets.bottom)
@@ -702,6 +711,7 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
             remeasure = true
         }
         self.landings = landingById
+        if !landingPicturesWaiting.isEmpty { awaitLandingBytes() }
         var changedRows: Set<String> = []
         if let last = self.revision, last != revision {
             // Every row read since the last layout, however many wakes
@@ -714,19 +724,15 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
             remeasure = true
         }
         self.revision = revision
-        // The running row moved, or what it runs did: the row it left and
-        // the row it reached draw again.
-        let running: (row: String, activity: Activity)? = {
-            guard let activity, case .running(let key) = activity.kind else { return nil }
-            return (key, activity)
-        }()
-        if running?.row != live?.row || running?.activity != live?.activity {
-            for id in [live?.row, running?.row].compactMap({ $0 }) {
+        // The live mark moved, or the activity its time counts from did: the
+        // row it left and the row it reached draw again.
+        if live != self.live || (live?.timed == true && activity != self.activity) {
+            for id in [self.live?.row, live?.row].compactMap({ $0 }) {
                 layout.forget(.row(id))
                 reconfigure.append(.row(id))
                 changedRows.insert(id)
             }
-            live = running
+            self.live = live
             remeasure = true
         }
         if activity != self.activity || ended != self.ended || subagents != self.subagents {
@@ -886,6 +892,49 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
 
     /// Rows whose heights were forgotten are measured and placed again,
     /// the reader's place held through it.
+    /// The pictures in messages on their way whose bytes are not here.
+    private var landingPicturesWaiting: Set<[UInt8]> {
+        var waiting: Set<[UInt8]> = []
+        for landing in landings.values {
+            for case .attachment(.image(let blob)) in landing.text where blob.size <= Thumbnail.sizeLimit {
+                if model.bytes(of: blob) == nil { waiting.insert(blob.hash) }
+            }
+        }
+        return waiting
+    }
+
+    /// Looks again every little while, as long as a message on its way
+    /// waits for a picture's bytes, and draws the messages on their way
+    /// again each time some arrive.
+    private func awaitLandingBytes() {
+        guard awaitingLandingBytes == nil else { return }
+        awaitingLandingBytes = Task { @MainActor [weak self] in
+            var waiting = self?.landingPicturesWaiting ?? []
+            while !waiting.isEmpty {
+                try? await Task.sleep(for: .milliseconds(400))
+                guard let self, !Task.isCancelled else { return }
+                let now = self.landingPicturesWaiting
+                if !waiting.isSubset(of: now) { self.landingPicturesArrived() }
+                waiting = now
+            }
+            self?.awaitingLandingBytes = nil
+        }
+    }
+
+    private func landingPicturesArrived() {
+        landingBytes += 1
+        for id in landings.keys {
+            let item = ListItem.landing(id)
+            layout.forget(item)
+            if let indexPath = dataSource.indexPath(for: item),
+               let cell = view.cellForItem(at: indexPath) as? IOSFeedCell
+            {
+                configureCell(cell, for: item)
+            }
+        }
+        replace()
+    }
+
     private func replace() {
         let held = view.keepsBottom ? nil : hold()
         layout.invalidateLayout()

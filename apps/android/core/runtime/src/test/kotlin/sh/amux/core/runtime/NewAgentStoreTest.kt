@@ -17,6 +17,10 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import sh.amux.appvalues.Draft
+import sh.amux.appvalues.DraftAttachment
+import sh.amux.appvalues.DraftPart
+import sh.amux.words.draftOf
 import sh.amux.uistate.AgentKey
 import sh.amux.wire.AgentNameProblem
 import sh.amux.uistate.Attention
@@ -850,5 +854,37 @@ class NewAgentStoreTest {
         advanceUntilIdle()
         assertEquals(ListingState.Asking, store.snapshot.listing)
         assertEquals(OfferState.Asking, store.snapshot.offers["claude"])
+    }
+
+    @Test
+    fun aFirstMessageHoldsItsFilesUntilTheAgentRuns() = runTest {
+        val store = NewAgentStore(source = FakeNewAgentSource(), scope = this)
+        store.compose(draftOf("Fix the overflow in  please"))
+
+        val picture = PickedAttachment(data = byteArrayOf(1, 2, 3), name = "sheet.png", mime = "image/png", image = true)
+        val taken = store.take(picture, at = "Fix the overflow in ".length)
+        assertNotNull(taken)
+        val blob = (taken as DraftAttachment.Image).v1
+        assertEquals(
+            Draft(
+                listOf(DraftPart.Text("Fix the overflow in "), DraftPart.Attachment(taken), DraftPart.Text(" please")),
+            ),
+            store.snapshot.message,
+        )
+        assertEquals("named by its bytes, as its host will name it", blobNaming(picture.data, "sheet.png", "image/png"), blob)
+        assertTrue(store.snapshot.files.containsKey(blob.hash))
+
+        // Taken out of the message, its bytes are not kept for it.
+        store.compose(draftOf("Fix the overflow in  please"))
+        assertTrue(store.snapshot.files.isEmpty())
+
+        // One over every agent's limit is refused, saying why.
+        val huge = PickedAttachment(data = ByteArray(1), name = "huge.bin", mime = "application/octet-stream", image = false)
+        assertTrue(store.refuse(huge.name))
+        assertTrue("huge.bin" in store.snapshot.refusal.orEmpty())
+        // Said until the person writes on.
+        store.compose(draftOf("Fix it"))
+        assertNull(store.snapshot.refusal)
+        store.close()
     }
 }

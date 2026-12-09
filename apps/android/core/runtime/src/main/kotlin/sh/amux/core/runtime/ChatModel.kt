@@ -40,12 +40,14 @@ import sh.amux.uiview.Comparison
 import sh.amux.uistate.Composer
 import sh.amux.appvalues.Draft
 import sh.amux.appvalues.DraftAttachment
+import sh.amux.appvalues.DraftPart
 import sh.amux.uiview.FileLink
 import sh.amux.uiview.FilePage
 import sh.amux.uiview.FormField
 import sh.amux.uiview.FormProblem
 import sh.amux.uiview.FormValue
 import sh.amux.uiview.GroupState
+import sh.amux.uiview.LiveRow
 import sh.amux.uistate.InputState
 import sh.amux.appvalues.KeysMoved
 import sh.amux.wire.Kind
@@ -73,6 +75,15 @@ import sh.amux.words.AskReducer
 import sh.amux.words.ChatWords
 import sh.amux.words.ChatNotices
 import sh.amux.words.EMPTY_GROUP_STATE
+import sh.amux.words.EMPTY_DRAFT
+import sh.amux.words.attachments
+import sh.amux.words.blob
+import sh.amux.words.draftOf
+import sh.amux.words.inserting
+import sh.amux.words.isBlank
+import sh.amux.words.joined
+import sh.amux.words.without
+import sh.amux.words.words
 
 /**
  * Stateless view-helper bridge used by [ChatModel].
@@ -280,16 +291,21 @@ data class ChatUiState(
     val settings: SettingsView? = null,
     val openedAgents: Map<ByteKey, OpenedAgent> = emptyMap(),
     val liveSubagents: GroupState = EMPTY_GROUP_STATE,
+    /**
+     * The row carrying the live mark while the agent works; with none, its
+     * activity takes a line of its own under the rows.
+     */
+    val live: LiveRow? = null,
     val groupStates: Map<String, GroupState> = emptyMap(),
     val expanded: Set<String> = emptySet(),
     val paging: ChatPaging = ChatPaging.Idle,
     val loadingHint: Boolean = false,
     val following: Boolean = true,
     val toNewest: Int = 0,
-    val draft: String = "",
+    /** The draft: its words with each attachment where it was put among them. */
+    val message: Draft = EMPTY_DRAFT,
     /** Bumped each time a reply quoting the chat lands in the draft, for the composer to take the keyboard. */
     val replied: Int = 0,
-    val attachments: List<DraftAttachment> = emptyList(),
     val uploading: Int = 0,
     val sending: Boolean = false,
     val notice: String? = null,
@@ -306,11 +322,11 @@ data class ChatUiState(
     /** The bytes of the draft's images that this phone holds, by blob hash. */
     val draftImages: Map<ByteKey, ByteArray> = emptyMap(),
     /**
-     * How many edits [ChatModel.type] has taken from the composer. Each one
-     * publishes, even when it leaves [draft] as it was (a paste that became a
-     * chip), so the composer can tell which of its edits [draft] answers.
+     * How many edits [ChatModel.compose] has taken from the composer. Each
+     * one publishes, even when it leaves [message] as it was, so the composer
+     * can tell which of its edits [message] answers.
      */
-    val typedEdits: Int = 0,
+    val draftEdits: Int = 0,
     /**
      * The composer's chip while the agent's review holds drafts: "Review ·
      * 3 comments". From the agent's row, so it shows on every client of the
@@ -327,8 +343,16 @@ data class ChatUiState(
     val newActivity: Boolean
         get() = !following && arrivalsHeld
 
+    /** The draft's words alone. */
+    val draft: String
+        get() = message.words
+
+    /** The draft's attachments, in order. */
+    val attachments: List<DraftAttachment>
+        get() = message.attachments
+
     val hasDraft: Boolean
-        get() = draft.isNotBlank() || attachments.isNotEmpty()
+        get() = !message.isBlank
 
     /** Something to send: the draft, or the review's drafts under the chip, which go with or without words. */
     val hasMessage: Boolean
@@ -435,6 +459,7 @@ class ChatModel(
     private var settings: SettingsView? = null
     private var openedAgents: Map<ByteKey, OpenedAgent> = emptyMap()
     private var liveSubagents: GroupState = EMPTY_GROUP_STATE
+    private var live: LiveRow? = null
     private var groupStates: Map<String, GroupState> = emptyMap()
     private val expanded = mutableSetOf<String>()
     private var publishedExpanded: Set<String> = emptySet()
@@ -444,9 +469,16 @@ class ChatModel(
     private var following: Boolean = true
     private var toNewest: Int = 0
 
-    private var draftText: String = ""
-    private val positionedAttachments = mutableListOf<PositionedAttachment>()
+    private var message: Draft = EMPTY_DRAFT
+    private val draftText: String get() = message.words
     private var uploading: Int = 0
+    /**
+     * The bytes of the attachments put in the draft and not stored yet, by
+     * hash: what shows them until the agent's host can.
+     */
+    private val storing = mutableMapOf<ByteKey, ByteArray>()
+    /** The newest store on its way, which ends after those before it. */
+    private var lastStore: Job? = null
     private var sending: Boolean = false
     private var notice: String? = null
     private var comparison: Comparison = Comparison.UNCOMMITTED
@@ -465,42 +497,6 @@ class ChatModel(
     private var listingGeneration: Long = 0L
     var listingJob: Job? = null
         private set
-
-    private data class PastedRun(val at: Int, val text: String)
-
-    /**
-     * One edit of the draft: the characters from [start] to [removedEnd] of
-     * the old text became those from [start] to [insertedEnd] of the new.
-     */
-    private data class EditSpan(val start: Int, val removedEnd: Int, val insertedEnd: Int) {
-        /** Whether this is an edit that takes [old] to [updated]. */
-        fun fits(old: String, updated: String): Boolean =
-            start in 0..removedEnd && removedEnd <= old.length && start <= insertedEnd &&
-                insertedEnd <= updated.length && old.length - removedEnd == updated.length - insertedEnd &&
-                old.regionMatches(0, updated, 0, start) &&
-                old.regionMatches(removedEnd, updated, insertedEnd, old.length - removedEnd)
-
-        companion object {
-            /**
-             * The edit inferred from the texts alone: the characters between
-             * what the two share at the start and at the end.
-             */
-            fun between(old: String, updated: String): EditSpan {
-                var head = 0
-                while (head < old.length && head < updated.length && old[head] == updated[head]) head += 1
-                var tail = 0
-                while (
-                    tail < old.length - head &&
-                    tail < updated.length - head &&
-                    old[old.length - 1 - tail] == updated[updated.length - 1 - tail]
-                ) {
-                    tail += 1
-                }
-                return EditSpan(head, old.length - tail, updated.length - tail)
-            }
-        }
-    }
-    private var pasted: PastedRun? = null
 
     /**
      * The agent's review page while it is open on the chat: the review read
@@ -521,7 +517,9 @@ class ChatModel(
     private var loadingHintJob: Job? = null
     private val blobCache = BlobLruCache(maxBytes = blobCacheMaxBytes)
 
-    private var typedEdits = 0
+    private var draftEdits = 0
+    /** The draft as dictation began on it, which what is heard goes after. */
+    private var dictationBase: Draft = EMPTY_DRAFT
     private var activityKey: String? = null
     private var activitySubject: String? = null
 
@@ -545,7 +543,9 @@ class ChatModel(
     val currentOverview: Overview? get() = overview
     val currentSettings: SettingsView? get() = settings
     val draft: String get() = draftText
-    val attachments: List<DraftAttachment> get() = positionedAttachments.map { it.attachment }
+    val attachments: List<DraftAttachment> get() = message.attachments
+    /** The draft as it is sent: each attachment at its place among the words. */
+    val composed: Draft get() = message
     val isFollowing: Boolean get() = following
     val arrivalsHeld: Boolean get() = _state.value.arrivalsHeld
     val newActivity: Boolean get() = _state.value.newActivity
@@ -722,6 +722,7 @@ class ChatModel(
 
     /** Cached or runtime-held attachment bytes for [hash]. */
     fun blob(hash: ByteKey): ByteArray? {
+        storing[hash]?.let { return it }
         blobCache.get(hash)?.let { return it }
         val loaded = source.blob(hash) ?: return null
         blobCache.put(hash, loaded)
@@ -903,6 +904,7 @@ class ChatModel(
             frame = cleaned
             if (sentChip != null && cleaned.reviewChip != sentChip) sentChip = null
         }
+        delta.live?.let { moved -> live = moved.row }
         delta.ask?.let { moved ->
             ask = moved.card
             if (askKept != null && askKept?.first != ask?.key) {
@@ -1184,13 +1186,19 @@ class ChatModel(
         discard(input)
     }
 
-    // --- Drafting, Slash Commands, Pastes & Attachments --------------------
+    // --- Drafting, Slash Commands & Attachments ----------------------------
 
-    private val composed: Draft
-        get() = positionedDraftOf(draftText, positionedAttachments)
-
+    /**
+     * Replaces the draft's words with [text], its attachments after them: a
+     * slash command picked from the settings, or put in for the person.
+     */
     fun setDraft(text: String) {
-        setDraft(text, edit = null)
+        val next = draftOf(text, message.attachments)
+        if (next == message) return
+        message = next
+        keepDraft()
+        recomputeSlashMatches()
+        publish()
     }
 
     private var replied = 0
@@ -1199,27 +1207,35 @@ class ChatModel(
     fun reply(words: String) {
         if (!_state.value.takesReplies || words.isBlank()) return
         replied += 1
-        setDraft(bridge.quoteReply(draftText, words), edit = null)
-    }
-
-    private fun setDraft(text: String, edit: EditSpan?) {
-        if (draftText == text) return
-        shiftAttachmentOffsets(draftText, text, edit)
-        draftText = text
+        val quoted = bridge.quoteReply(draftText, words)
+        // The quote goes after everything, its attachments included.
+        message = Draft(parts = message.parts + DraftPart.Text(quoted.substring(draftText.length))).joined()
         keepDraft()
         recomputeSlashMatches()
         publish()
     }
 
-    fun clearDraft() {
-        val changed = draftText.isNotEmpty() || positionedAttachments.isNotEmpty()
-        draftText = ""
-        positionedAttachments.clear()
-        pasted = null
-        if (changed) {
+    /**
+     * The draft as the composer has it after one of the person's edits, each
+     * attachment staying where they put it among the words. Counted, and
+     * answered even when it leaves the draft as it was, so the composer can
+     * tell which of its edits the draft it is handed answers.
+     */
+    fun compose(written: Draft) {
+        draftEdits += 1
+        if (written != message) {
+            message = written
             keepDraft()
+            recomputeSlashMatches()
         }
-        recomputeSlashMatches()
+        publish()
+    }
+
+    /** Whether the shared layer takes [text], pasted, as an attachment rather than as words. */
+    fun pastesAsAttachment(text: String): Boolean = bridge.pastesAsAttachment(text)
+
+    fun clearDraft() {
+        clearDraftInternal()
         publish()
     }
 
@@ -1248,87 +1264,11 @@ class ChatModel(
 
     private fun recomputeSlashMatches() {
         val commands = settings?.commands.orEmpty()
-        slashMatches = if (commands.isEmpty() || (!draftText.contains('/') && !draftText.contains('$'))) {
+        val words = draftText
+        slashMatches = if (commands.isEmpty() || (!words.contains('/') && !words.contains('$'))) {
             emptyList()
         } else {
-            bridge.commandMatches(commands, draftText).take(SLASH_ROWS)
-        }
-    }
-
-    /**
-     * Handles a composer field edit, converting long pastes into inline
-     * [DraftAttachment.Text] chips via [ChatBridge.pastesAsAttachment].
-     */
-    fun type(text: String, edit: DraftEdit? = null) {
-        typedEdits += 1
-        var updated = text.replace("\r\n", "\n").replace("\r", "\n")
-        // The field's own account of the edit holds only for the text it
-        // edited: the draft as the model has it, unaltered by line endings.
-        var span = edit?.takeIf { it.original == draftText && updated == text }
-            ?.let { EditSpan(it.start, it.removedEnd, it.insertedEnd) }
-        val previousPaste = pasted
-        if (
-            previousPaste != null &&
-            updated.length >= previousPaste.at + previousPaste.text.length &&
-            updated.substring(previousPaste.at, previousPaste.at + previousPaste.text.length) == previousPaste.text
-        ) {
-            updated = updated.removeRange(previousPaste.at, previousPaste.at + previousPaste.text.length)
-            span = null
-        } else {
-            pasted = null
-        }
-
-        val old = draftText
-        val (head, oldEnd, newEnd) = span?.takeIf { it.fits(old, updated) } ?: EditSpan.between(old, updated)
-        var inserted = updated.substring(head, newEnd)
-        if (!bridge.pastesAsAttachment(inserted)) {
-            // An edit that leaves the draft as it was still answers the
-            // composer, which counts on hearing back about every edit.
-            if (draftText == updated) publish() else setDraft(updated, EditSpan(head, oldEnd, newEnd))
-            return
-        }
-        var before = updated.substring(0, head)
-        var after = updated.substring(newEnd)
-        if (inserted.startsWith(' ') && before.lastOrNull()?.isWhitespace() == false) {
-            inserted = inserted.substring(1)
-            before += " "
-        }
-        if (inserted.endsWith(' ') && after.firstOrNull()?.isWhitespace() == false) {
-            inserted = inserted.dropLast(1)
-            after = " $after"
-        }
-        val nextText = before + after
-        // The paste leaves the draft; what it replaced goes, and a space
-        // kept to part it from a word stays as the edit's own.
-        shiftAttachmentOffsets(old, nextText, EditSpan(head, oldEnd, nextText.length - (old.length - oldEnd)))
-        draftText = nextText
-        insertPositionedAttachment(
-            attachment = DraftAttachment.Text(name = ChatNotices.PASTED_TEXT, text = inserted),
-            offset = before.length,
-        )
-        pasted = PastedRun(at = before.length, text = inserted)
-        keepDraft()
-        recomputeSlashMatches()
-        publish()
-    }
-
-    /**
-     * Explicit paste handler: creates a text attachment chip when
-     * [ChatBridge.pastesAsAttachment] says so, otherwise appends to the draft.
-     */
-    fun paste(text: String) {
-        val normalized = text.replace("\r\n", "\n").replace("\r", "\n")
-        if (bridge.pastesAsAttachment(normalized)) {
-            positionedAttachments.add(
-                PositionedAttachment(
-                    attachment = DraftAttachment.Text(name = ChatNotices.PASTED_TEXT, text = normalized),
-                    offset = null,
-                ),
-            )
-            keepDraft()
-            publish()
-        } else {
-            setDraft(draftText + normalized)
+            bridge.commandMatches(commands, words).take(SLASH_ROWS)
         }
     }
 
@@ -1345,14 +1285,17 @@ class ChatModel(
 
     fun beginDictation() {
         dictation = dictation.began(draftText)
+        dictationBase = message
         publish()
     }
 
+    /** What dictation has heard so far, after the draft as it began, attachments and all. */
     fun heard(text: String) {
         val (nextDictation, nextDraft) = dictation.receive(text, draftText)
         dictation = nextDictation
-        if (nextDraft != draftText) {
-            draftText = nextDraft
+        val base = dictationBase.words
+        if (nextDraft != draftText && nextDraft.startsWith(base)) {
+            message = Draft(parts = dictationBase.parts + DraftPart.Text(nextDraft.substring(base.length))).joined()
             keepDraft()
             recomputeSlashMatches()
         }
@@ -1410,80 +1353,122 @@ class ChatModel(
         return true
     }
 
-    fun attach(attachment: PickedAttachment): Job? =
-        attach(attachment.data, attachment.name, attachment.mime, attachment.image)
-
-    fun attach(
-        data: ByteArray,
-        name: String,
-        mime: String,
-        image: Boolean,
-    ): Job? = attachCheckingSize(
-        name = name,
-        size = data.size.toLong(),
-        mime = mime,
-        image = image,
-        readBytes = { data },
-    )
-
-    /**
-     * Asks the shared layer whether it refuses the attachment ([refuses])
-     * BEFORE invoking [readBytes] or uploading via [ChatSource.putBlob], and
-     * again with the size read.
-     */
-    fun attachCheckingSize(
-        name: String,
-        size: Long,
-        mime: String,
-        image: Boolean,
-        readBytes: suspend () -> ByteArray,
-    ): Job? {
-        if (refuses(name, mime, size)) return null
-        uploading += 1
-        notice = null
+    /** Says why [name] could not be read, and so is not attached. */
+    fun notRead(name: String, failure: Throwable) {
+        notice = ChatNotices.notAttached(name, failure.failureDescription)
         publish()
-        return scope.launch {
-            val bytes = try {
-                readBytes()
-            } catch (c: CancellationException) {
-                uploading -= 1
-                throw c
-            } catch (t: Throwable) {
-                uploading -= 1
-                notice = ChatNotices.notAttached(name, t.failureDescription)
-                publish()
-                return@launch
-            }
-            if (refuses(name, mime, bytes.size.toLong())) {
-                uploading -= 1
-                publish()
-                return@launch
-            }
-            val stored = source.putBlob(bytes, name, mime)
-            uploading -= 1
-            stored.fold(
-                onSuccess = { blob ->
-                    blobCache.put(blob.hash, bytes)
-                    positionedAttachments.add(
-                        PositionedAttachment(
-                            attachment = if (image) DraftAttachment.Image(blob) else DraftAttachment.File(blob),
-                            offset = null,
-                        ),
-                    )
-                    keepDraft()
-                },
-                onFailure = { failure ->
-                    notice = ChatNotices.notAttached(name, failure.failureDescription)
-                },
-            )
-            publish()
-        }
     }
 
-    fun removeAttachment(index: Int) {
-        if (index !in positionedAttachments.indices) return
-        positionedAttachments.removeAt(index)
+    /**
+     * Puts a picked photo or file into the draft at [at], counted as
+     * [Draft.text] counts, or after everything, and stores it on the agent's
+     * host behind. It is named by its bytes' hash, as the host names what it
+     * stores, so it shows at once and needs no answer first; until it is
+     * stored the bytes shown are these, and sending waits. One that cannot
+     * be stored leaves the draft, the notice saying why. Null when the shared
+     * layer refuses it ([refuses]), before anything is stored.
+     */
+    fun attach(picked: PickedAttachment, at: Int? = null): DraftAttachment? {
+        val data = picked.data
+        if (refuses(picked.name, picked.mime, data.size.toLong())) return null
+        val blob = blobNaming(data, picked.name, picked.mime)
+        val drafted = if (picked.image) DraftAttachment.Image(blob) else DraftAttachment.File(blob)
+        uploading += 1
+        storing[blob.hash] = data
+        notice = null
+        message = message.inserting(drafted, at)
         keepDraft()
+        publish()
+        val earlier = lastStore
+        lastStore = scope.launch {
+            val stored = source.putBlob(data, picked.name, picked.mime)
+            uploading -= 1
+            storing.remove(blob.hash)
+            stored.fold(
+                onSuccess = { kept ->
+                    blobCache.put(kept.hash, data)
+                    // The host names it as it was named here; should it not,
+                    // the draft takes the host's name for it.
+                    if (kept != blob) {
+                        val named = if (picked.image) DraftAttachment.Image(kept) else DraftAttachment.File(kept)
+                        message = Draft(parts = message.parts.map { part ->
+                            if (part is DraftPart.Attachment && part.v1 == drafted) DraftPart.Attachment(named) else part
+                        })
+                    }
+                },
+                onFailure = { failure ->
+                    message = message.without { it == drafted }
+                    notice = ChatNotices.notAttached(picked.name, failure.failureDescription)
+                },
+            )
+            keepDraft()
+            publish()
+            earlier?.join()
+        }
+        return drafted
+    }
+
+    /** Returns once everything [attach] took has been stored or has left the draft. */
+    suspend fun stored() {
+        lastStore?.join()
+    }
+
+    /**
+     * Sends a message written before the chat was there, as an agent's first
+     * is: its files, given by hash, are stored first, and then it goes, with
+     * whatever the person typed here meanwhile left in the field. One that
+     * cannot go as it was written waits in the field ahead of that, the
+     * notice saying why.
+     */
+    suspend fun deliver(written: Draft, files: Map<ByteKey, ByteArray>) {
+        val parts = written.parts.toMutableList()
+        var whole = true
+        var said: String? = null
+        for (index in parts.indices.reversed()) {
+            val blob = (parts[index] as? DraftPart.Attachment)?.v1?.blob ?: continue
+            val data = files[blob.hash] ?: continue
+            if (refuses(blob.name, blob.mime, data.size.toLong())) {
+                said = notice
+            } else {
+                val stored = source.putBlob(data, blob.name, blob.mime)
+                val failure = stored.exceptionOrNull()
+                if (failure == null) {
+                    blobCache.put(blob.hash, data)
+                    continue
+                }
+                said = ChatNotices.notAttached(blob.name, failure.failureDescription)
+            }
+            whole = false
+            parts.removeAt(index)
+        }
+        val going = Draft(parts = parts).joined()
+        val typed = message
+        if (!whole) {
+            restore(going)
+            notice = said
+            publish()
+            return
+        }
+        message = going
+        val sent = send()
+        if (sent == null) {
+            message = typed
+            restore(going)
+            publish()
+            return
+        }
+        // A prompt leaves the field at once; a command once it has run.
+        val left = message.isBlank
+        if (left) putBack(typed)
+        sent.join()
+        if (!left && message.isBlank) putBack(typed)
+    }
+
+    /** Puts [typed] back as the draft, as the person left it. */
+    private fun putBack(typed: Draft) {
+        message = typed
+        keepDraft()
+        recomputeSlashMatches()
         publish()
     }
 
@@ -1753,18 +1738,25 @@ class ChatModel(
     // --- Draft helpers -----------------------------------------------------
 
     private fun clearDraftInternal() {
-        val changed = draftText.isNotEmpty() || positionedAttachments.isNotEmpty()
-        draftText = ""
-        positionedAttachments.clear()
-        pasted = null
+        val changed = message.parts.isNotEmpty()
+        message = EMPTY_DRAFT
         if (changed) {
             keepDraft()
         }
         recomputeSlashMatches()
     }
 
+    /**
+     * Keeps the draft with the local daemon, less what is still being
+     * stored: a draft kept names only what the agent's host holds.
+     */
     private fun keepDraft() {
-        keeping?.invoke(positionedDraftOf(draftText, positionedAttachments))
+        val kept = if (storing.isEmpty()) {
+            message
+        } else {
+            message.without { attachment -> attachment.blob?.hash?.let(storing::containsKey) == true }
+        }
+        keeping?.invoke(kept)
     }
 
     private fun restore(sent: Draft) {
@@ -1773,77 +1765,13 @@ class ChatModel(
         recomputeSlashMatches()
     }
 
-    private fun restoreWithoutSaving(sent: Draft) {
-        val words = sent.words
-        val anchorTrailing = draftText.isNotEmpty() || positionedAttachments.any { it.offset != null }
-        // What the composer holds moves past the words put back ahead of
-        // it, and past the line break that parts them from its own words.
-        val prefixShift = when {
-            words.isEmpty() -> 0
-            draftText.isEmpty() -> words.length
-            else -> words.length + 1
-        }
-        if (prefixShift > 0) {
-            for (i in positionedAttachments.indices) {
-                val entry = positionedAttachments[i]
-                val offset = entry.offset ?: continue
-                positionedAttachments[i] = entry.copy(offset = offset + prefixShift)
-            }
-        }
-        draftText = when {
-            draftText.isEmpty() -> words
-            words.isEmpty() -> draftText
-            else -> "$words\n$draftText"
-        }
-        val restoredAttachments = sent.positionedAttachments().map { entry ->
-            if (anchorTrailing && entry.offset == null) {
-                entry.copy(offset = words.length)
-            } else {
-                entry
-            }
-        }
-        if (restoredAttachments.isNotEmpty()) {
-            positionedAttachments.addAll(0, restoredAttachments)
-        }
-    }
-
-    private fun insertPositionedAttachment(attachment: DraftAttachment, offset: Int) {
-        val entry = PositionedAttachment(attachment, offset = offset)
-        val insertAt = positionedAttachments.indexOfFirst { existing ->
-            val existingOffset = existing.offset
-            existingOffset == null || existingOffset > offset
-        }
-        if (insertAt < 0) {
-            positionedAttachments.add(entry)
-        } else {
-            positionedAttachments.add(insertAt, entry)
-        }
-    }
-
     /**
-     * Moves each placed attachment with the words around it as the draft goes
-     * from [old] to [updated]: one before the edit stays, one after it moves
-     * by what the edit added or took away, and one inside words the edit
-     * replaced goes to the end of what replaced them. The edit is the field's
-     * own when it has one; only without it is it inferred from the two texts,
-     * which cannot tell which of a run of repeated characters was typed.
+     * Puts [sent] back ahead of what the composer holds now, a line break
+     * parting their words when both have some.
      */
-    private fun shiftAttachmentOffsets(old: String, updated: String, edit: EditSpan? = null) {
-        if (positionedAttachments.none { it.offset != null }) return
-        val (head, oldEnd, newEnd) = edit?.takeIf { it.fits(old, updated) } ?: EditSpan.between(old, updated)
-        val delta = updated.length - old.length
-        for (i in positionedAttachments.indices) {
-            val entry = positionedAttachments[i]
-            val offset = entry.offset ?: continue
-            val nextOffset = when {
-                offset <= head -> offset
-                offset >= oldEnd -> (offset + delta).coerceIn(0, updated.length)
-                else -> newEnd.coerceIn(0, updated.length)
-            }
-            if (nextOffset != offset) {
-                positionedAttachments[i] = entry.copy(offset = nextOffset)
-            }
-        }
+    private fun restoreWithoutSaving(sent: Draft) {
+        val parting = if (sent.words.isNotEmpty() && draftText.isNotEmpty()) listOf(DraftPart.Text("\n")) else emptyList()
+        message = Draft(parts = sent.parts + parting + message.parts).joined()
     }
 
     private fun takeBack(refused: RefusedPrompt) {
@@ -1875,10 +1803,10 @@ class ChatModel(
 
     /** The draft's images this phone already holds, read from the cache and the session. */
     private fun draftImages(): Map<ByteKey, ByteArray> {
-        if (positionedAttachments.none { it.attachment is DraftAttachment.Image }) return emptyMap()
+        val images = message.attachments.filterIsInstance<DraftAttachment.Image>()
+        if (images.isEmpty()) return emptyMap()
         return buildMap {
-            for (entry in positionedAttachments) {
-                val image = entry.attachment as? DraftAttachment.Image ?: continue
+            for (image in images) {
                 blob(image.v1.hash)?.let { put(image.v1.hash, it) }
             }
         }
@@ -1901,15 +1829,15 @@ class ChatModel(
             settings = settings,
             openedAgents = openedAgents,
             liveSubagents = liveSubagents,
+            live = live,
             groupStates = groupStates,
             expanded = publishedExpanded,
             paging = paging,
             loadingHint = loadingHint,
             following = following,
             toNewest = toNewest,
-            draft = draftText,
+            message = message,
             replied = replied,
-            attachments = if (positionedAttachments.isEmpty()) emptyList() else positionedAttachments.map { it.attachment },
             uploading = uploading,
             sending = sending,
             notice = notice,
@@ -1920,7 +1848,7 @@ class ChatModel(
             slashMatches = slashMatches,
             activitySubject = activitySubject,
             draftImages = draftImages(),
-            typedEdits = typedEdits,
+            draftEdits = draftEdits,
             reviewChip = currentReviewChip(),
             roundOpened = roundOpened,
         )
@@ -1962,12 +1890,5 @@ class ChatModel(
 
         /** Default in-memory LRU cache budget for fetched attachment blobs (32 MiB). */
         const val DEFAULT_BLOB_CACHE_BYTES: Long = 32L * 1024L * 1024L
-
-        /** Lines as the chat counts them: a trailing newline ends a line rather than starting one. */
-        fun lines(text: String): Int {
-            val parts = text.split('\n')
-            val count = if (parts.lastOrNull()?.isEmpty() == true) parts.size - 1 else parts.size
-            return count
-        }
     }
 }

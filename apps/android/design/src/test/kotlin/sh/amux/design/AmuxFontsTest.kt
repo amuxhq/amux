@@ -60,6 +60,38 @@ class AmuxFontsTest {
     }
 
     @Test
+    fun lowercaseHeightsAreTheFontsOwn() {
+        assertEquals(AmuxFonts.SansXHeight, xHeight(R.font.geist), 0.001f)
+        assertEquals(AmuxFonts.SansXHeight, xHeight(R.font.geist_italic), 0.001f)
+        assertEquals(AmuxFonts.MonoXHeight, xHeight(R.font.jetbrains_mono), 0.001f)
+        assertEquals(AmuxFonts.MonoXHeight, xHeight(R.font.jetbrains_mono_italic), 0.001f)
+    }
+
+    @Test
+    fun codeIsSetWithoutLigatures() {
+        val typography = AmuxDesign.App.typography
+        for (style in listOf(typography.mono, typography.monoSmall)) {
+            assertEquals(AmuxFonts.Mono, style.fontFamily)
+            assertEquals(AmuxFonts.MonoFeatures, style.fontFeatureSettings)
+        }
+        assertEquals(null, typography.body.fontFeatureSettings)
+    }
+
+    /** The font's `sxHeight` over its `unitsPerEm`, read from its tables. */
+    private fun xHeight(resId: Int): Float {
+        val resources = ApplicationProvider.getApplicationContext<android.content.Context>().resources
+        val bytes = resources.openRawResource(resId).use { it.readBytes() }
+        val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN)
+        val tables = buffer.getShort(4).toInt() and 0xFFFF
+        fun offset(tag: String): Int = (0 until tables).first { i ->
+            String(bytes, 12 + i * 16, 4, Charsets.US_ASCII) == tag
+        }.let { i -> buffer.getInt(12 + i * 16 + 8) }
+        val unitsPerEm = buffer.getShort(offset("head") + 18).toInt() and 0xFFFF
+        val sxHeight = buffer.getShort(offset("OS/2") + 86).toInt()
+        return sxHeight.toFloat() / unitsPerEm
+    }
+
+    @Test
     fun amuxThemeLightSetsLocalAmuxDesignAndFixedNeutralColorScheme() {
         var capturedDesign: AmuxDesign? = null
         var capturedColors: AmuxColors? = null

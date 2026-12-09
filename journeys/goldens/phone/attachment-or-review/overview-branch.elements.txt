@@ -1,55 +1,51 @@
 shell |  | agents | 0,62,402,778
 chat |  | reviewer | 0,116,402,724
-chat.row.prompt | Please check [Pasted text · 12 lines]against[Review · 1 comment] |  | 16,124,370,145
-chat.prose.render |  | rendered | 216,134,96,20
-chat.attachment | Pasted text · 12 lines |  | 216,160,155,26
-chat.prose.render |  | rendered | 216,192,54,20
-chat.attachment | Review · 1 comment |  | 216,225,156,26
-chat.row.turn-line:1 | Worked for <t> | folded | 16,281,370,44
-chat.row.turn-line |  |  | 16,281,370,44
-chat.row.prose | I read the review. | final | 16,340,370,20
-chat.prose.render |  | rendered | 16,340,370,20
-chat.field | Reply |  | 28,750,346,24
+chat.row.prompt | Please check [Pasted text · 12 lines] against[Review · 1 comment] |  | 68,124,318,283
+chat.attachment | Review · 1 comment |  | 136,380,139,21
+chat.paste | 12 lines | cut | 82,165,290,200
+chat.paste.toggle | Show all 12 lines |  | 94,330,99,26
+chat.row.turn-line |  |  | 16,419,370,44
+chat.row.turn-line:1 | Worked for <t> |  | 16,419,370,44
+chat.row.prose | I read the review. | final | 16,478,370,33
+chat.prose.render |  | rendered | 16,478,370,21
+chat.field | Reply |  | 28,744,346,30
 chat.attach | Attach | closed | 23,779,44,44
-chat.model | claude-fake-1 · medium |  | 71,779,174,44
-chat.dictate | Dictate | idle | 287,779,44,44
+chat.model | claude-fake-1 · medium |  | 72,779,177,44
+chat.dictate | Dictate | idle | 291,779,44,44
 chat.send | Send |  | 335,779,44,44 (disabled)
-chat.changes | +2 −1 | Uncommitted | 277,66,51,36
+chat.overview |  |  | 0,116,402,724
+chat.place | reviewer/desk |  | 24,140,348,156
+chat.overview.branch | Branch | main | 91,254,31,17
+chat.overview.comparison |  | Uncommitted | 24,345,354,31
+chat.overview.file.deploy.sh | deploy.sh | +2 −1 | 24,386,354,19
+chat.overview.review | Review changes |  | 24,415,125,44
+chat.changes | +2 −1 | Uncommitted | 278,66,50,36
 chat.more | More |  | 344,66,38,36
-chat.header | /p/t/a/n/d/work · desk | live | 76,66,159,36
-chat.title | reviewer | reviewer | 76,66,159,36
-chat.overview |  |  | 8,415,402,436
-chat.place | reviewer/desk |  | 31,438,349,153
-chat.overview.branch | Branch | main | 96,545,31,17
-chat.overview.comparison |  | Uncommitted | 31,631,354,31
-chat.overview.file.deploy.sh | deploy.sh | +2 −1 | 31,670,354,18
-chat.overview.review | Review changes |  | 31,698,121,44
- | Attach |  | 23,779,44,44
- | claude-fake-1 · medium |  | 71,779,174,44
- | Dictate |  | 287,779,44,44
- | Send |  | 335,779,44,44 (disabled)
- | Please check, Pasted text · 12 lines, against, Review · 1 comment |  | 16,124,370,145
- | Worked for <t> |  | 16,281,370,45
- | I read the review. |  | 16,340,370,20
-BackButton | Agents |  | 16,62,44,44
- | reviewer, /p/t/a/n/d/work · desk |  | 76,66,159,36
- | 1 file, 2 added, 1 removed |  | 277,66,51,36
+chat.header | /p/t/a/n/d/work · desk | live | 86,66,167,36
+chat.title | reviewer | reviewer | 86,66,167,36
+chat.page.back | Back to the chat |  | 20,66,50,36
+ | reviewer |  | 24,140,104,34
+ | Device |  | 24,186,40,17
+ | desk |  | 91,186,31,17
+ | Directory |  | 24,212,55,17
+ | /private/tmp/amux-phone-journey/net/desk/work |  | 91,211,281,34
+ | Branch |  | 24,254,42,17
+ | main |  | 75,238,63,49
+ | Address |  | 24,279,49,17
+ | reviewer/desk |  | 91,279,102,17
+ | CHANGES, 1 file |  | 26,318,352,17
+ | Uncommitted |  | 24,345,177,32
+ | Uncommitted |  | 70,354,84,16
+ | vs main |  | 201,345,177,32
+ | vs main |  | 266,354,46,16
+ | deploy.sh, +2, −1 |  | 24,386,354,19
+ | Review changes |  | 24,426,125,21
+ | Please check, Pasted text · 12 lines, against, Review · 1 comment |  | 16,124,370,295
+ | Show all 12 lines |  | 94,330,99,26
+ | Worked for <t> |  | 16,419,370,44
+ | Worked for <t> |  | 16,431,93,20
+ | Reply |  | 28,744,346,30
+ | Back to the chat |  | 20,66,50,36
+ | reviewer, /p/t/a/n/d/work · desk |  | 86,66,167,36
+ | 1 file, 2 added, 1 removed |  | 290,76,34,17
  | More |  | 344,66,38,36
- | Back |  | 16,73,44,23
- | reviewer |  | 31,438,98,31
- | Device |  | 31,481,39,15
- | desk |  | 96,480,30,16
- | Directory |  | 31,505,54,15
- | /private/tmp/amux-phone-journey/net/desk/work |  | 96,504,270,33
- | Branch |  | 31,545,41,15
- | main |  | 96,545,30,16
- | Address |  | 31,569,47,15
- | reviewer/desk |  | 96,569,98,16
- | CHANGES, 1 file |  | 33,606,338,15
- | Uncommitted |  | 31,631,170,31
- | Uncommitted |  | 76,639,81,15
- | vs main |  | 201,631,170,31
- | vs main |  | 264,639,44,15
- | deploy.sh, +2, −1 |  | 31,670,340,18
- | Review changes |  | 31,709,116,19
- | Sheet Grabber | Half screen | 184,420,35,5

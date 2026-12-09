@@ -159,6 +159,8 @@ public struct ChatScreen: View {
     let family: FamilyHeader?
     let deleteWarning: DeleteWarningAsk
     let actions: (ChatAction) -> Void
+    /// Where a photo or file picked for the draft goes in: at the caret.
+    let field: DraftFieldHandle
     @State private var showing: ChatOverlay?
     /// The agent's page over the chat: shut, open, or under a finger.
     @State private var page = PageReveal()
@@ -178,7 +180,7 @@ public struct ChatScreen: View {
 
     public init(
         model: ChatModel, subject: ChatSubject, family: FamilyHeader? = nil,
-        showing: ChatOverlay? = nil, deleteWarning: DeleteWarningAsk? = nil,
+        showing: ChatOverlay? = nil, deleteWarning: DeleteWarningAsk? = nil, field: DraftFieldHandle? = nil,
         actions: @escaping (ChatAction) -> Void
     ) {
         self.model = model
@@ -186,6 +188,7 @@ public struct ChatScreen: View {
         self.family = family
         self.deleteWarning = deleteWarning ?? DeleteWords.unasked
         self.actions = actions
+        self.field = field ?? DraftFieldHandle()
         _showing = State(initialValue: showing)
     }
 
@@ -265,7 +268,7 @@ public struct ChatScreen: View {
                 model: model, subject: subject,
                 descendants: descendants, showing: $showing, putDown: putDown,
                 askRoom: screenHeight.map { max(0, $0 - headerHeight - Self.feedGlimpse) },
-                deleteWarning: deleteWarning, actions: actions)
+                deleteWarning: deleteWarning, field: field, actions: actions)
         }
         .onGeometryChange(for: CGSize.self) { $0.size } action: {
             screenHeight = $0.height
@@ -716,13 +719,17 @@ public struct ChatStanding: View {
     let askRoom: CGFloat?
     /// What the delete card asks before it says what goes with the agent.
     let deleteWarning: DeleteWarningAsk
+    let field: DraftFieldHandle
     let actions: (ChatAction) -> Void
-    @FocusState private var focused: Bool
+    /// Whether the keyboard is up on the draft. Plain state rather than
+    /// SwiftUI's focus: the field is a UIKit view, which takes and gives up
+    /// the keys itself and says so.
+    @State private var focused = false
 
     public init(
         model: ChatModel, subject: ChatSubject,
         descendants: Int = 0, showing: Binding<ChatOverlay?> = .constant(nil), putDown: Int = 0,
-        askRoom: CGFloat? = nil, deleteWarning: DeleteWarningAsk? = nil,
+        askRoom: CGFloat? = nil, deleteWarning: DeleteWarningAsk? = nil, field: DraftFieldHandle? = nil,
         actions: @escaping (ChatAction) -> Void = { _ in }
     ) {
         self.model = model
@@ -732,6 +739,7 @@ public struct ChatStanding: View {
         self.putDown = putDown
         self.askRoom = askRoom
         self.deleteWarning = deleteWarning ?? DeleteWords.unasked
+        self.field = field ?? DraftFieldHandle()
         self.actions = actions
     }
 
@@ -895,7 +903,7 @@ public struct ChatStanding: View {
                 }, openReview: {
                     focused = false
                     actions(.review)
-                }, focused: $focused)
+                }, field: field, focused: $focused)
         }
     }
 

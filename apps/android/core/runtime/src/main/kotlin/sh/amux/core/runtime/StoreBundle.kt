@@ -21,6 +21,11 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import sh.amux.appvalues.AccountView
+import sh.amux.appvalues.Draft
+import sh.amux.uistate.Composer
+import sh.amux.wire.ByteKey
+import sh.amux.words.isBlank
+import sh.amux.words.trimmed
 import sh.amux.appvalues.AgentAct
 import sh.amux.uistate.AgentKey
 import sh.amux.appvalues.ChatDelta
@@ -410,6 +415,36 @@ class StoreBundle(
         return caughtUp
     }
 
+    /**
+     * Sends [agent]'s first message, written on the New Agent page before
+     * the agent existed, with the bytes of its files, once its chat can take
+     * it: caught up, and taking messages. It goes whether or not the person
+     * stays on the chat to see it; the chat stays open until it has.
+     */
+    fun deliverFirstMessage(
+        agent: AgentKey,
+        message: Draft,
+        files: Map<ByteKey, ByteArray>,
+        timeoutMs: Long = FIRST_MESSAGE_WAIT_MS,
+    ): Job? {
+        if (message.isBlank) return null
+        return scope.launch {
+            val lease = try {
+                acquireChat(agent)
+            } catch (_: RuntimeFailure) {
+                return@launch
+            }
+            try {
+                val ready = withTimeoutOrNull(timeoutMs) {
+                    lease.model.state.first { it.frame?.caughtUp == true && it.frame.composer.mode == Composer.Send }
+                }
+                if (ready != null) lease.model.deliver(message.trimmed(), files)
+            } finally {
+                lease.release()
+            }
+        }
+    }
+
     private fun evictCachedChat(agent: AgentKey) {
         expiryJobs.remove(agent)?.cancel()
         shownCounts.remove(agent)
@@ -621,5 +656,8 @@ class StoreBundle(
 
         /** Maximum time [warm] waits for a push-opened chat to catch up. */
         const val DEFAULT_WARM_TIMEOUT_MS: Long = 25_000L
+
+        /** How long a new agent's first message waits for its chat to take it. */
+        const val FIRST_MESSAGE_WAIT_MS: Long = 60_000L
     }
 }

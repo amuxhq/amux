@@ -139,10 +139,10 @@ final class KeyRouting: XCTestCase {
         spin()
         send(stage.window, Self.return.with(.shift))
         spin()
-        XCTAssertEqual(box.text, "a\nb")
+        XCTAssertEqual(box.message.words, "a\nb")
         send(stage.window, Self.return.with(.option))
         spin()
-        XCTAssertEqual(box.text, "a\n\nb")
+        XCTAssertEqual(box.message.words, "a\n\nb")
         XCTAssertEqual(box.submitted, 0)
         send(stage.window, Self.return)
         spin()
@@ -159,7 +159,7 @@ final class KeyRouting: XCTestCase {
         send(stage.window, Self.up)
         send(stage.window, Self.tab)
         spin()
-        XCTAssertEqual(box.keys, [.downArrow, .upArrow, .tab])
+        XCTAssertEqual(box.keys, [.down, .up, .tab])
         XCTAssertTrue(stage.window.firstResponder is NSText, "Tab stayed in the field")
     }
 
@@ -175,51 +175,169 @@ final class KeyRouting: XCTestCase {
         XCTAssertEqual(text, "one\ntwo\n", "with no caret known, at the end")
     }
 
-    func testWhatPasteAttaches() throws {
-        let board = NSPasteboard(name: NSPasteboard.Name("amux-test-\(UUID().uuidString)"))
+    /// A line break under the last line shown takes the field with it.
+    func testTheCaretStaysInViewAsLinesAreAddedPastTheLastShown() throws {
+        let box = Box()
+        let stage = staged(Shell(box: box))
+        defer { close(stage) }
+        spin(0.4)
+        let field = try field(stage)
+        for _ in 0..<30 {
+            send(stage.window, Self.return.with(.shift))
+            spin(0.02)
+        }
+        spin()
+        let scroll = try XCTUnwrap(field.enclosingScrollView)
+        XCTAssertGreaterThan(field.frame.height, scroll.contentSize.height, "more lines than the field shows")
+        let caret = field.firstRect(forCharacterRange: field.selectedRange(), actualRange: nil)
+        let shown = stage.window.convertToScreen(scroll.convert(scroll.bounds, to: nil))
+        XCTAssertGreaterThanOrEqual(caret.minY, shown.minY - 1)
+        XCTAssertLessThanOrEqual(caret.maxY, shown.maxY + 1)
+        XCTAssertEqual(field.visibleRect.maxY, field.frame.height, accuracy: 1, "scrolled to its end")
+        box.message = Draft(parts: [])
+        spin()
+        XCTAssertEqual(field.string, "", "a message sent leaves the field")
+        XCTAssertEqual(scroll.contentView.bounds.origin.y, 0)
+    }
+
+    func testWhatPasteTakes() throws {
+        let board = board()
         defer { board.releaseGlobally() }
         let png = try XCTUnwrap(Self.png())
-        board.clearContents()
         board.setData(png, forType: .png)
-        XCTAssertEqual(PasteWatch.pasted(board), .image(png), "a screenshot")
+        XCTAssertEqual(Pasted.on(board), .image(png), "a screenshot")
         board.clearContents()
         let file = URL(filePath: "/tmp/notes.txt")
         board.writeObjects([file as NSURL])
-        XCTAssertEqual(PasteWatch.pasted(board), .files([file]), "a file copied in the Finder")
+        XCTAssertEqual(Pasted.on(board), .files([file]), "a file copied in the Finder")
         board.clearContents()
         board.setString("caption", forType: .string)
         board.setData(png, forType: .png)
-        XCTAssertNil(PasteWatch.pasted(board), "words copied with an image are words")
+        XCTAssertEqual(Pasted.on(board), .words("caption"), "words copied with an image are words")
         board.clearContents()
-        board.setString("just words", forType: .string)
-        XCTAssertNil(PasteWatch.pasted(board))
+        XCTAssertNil(Pasted.on(board))
     }
 
-    func testCommandVInTheComposerAttachesAndElsewhereDoesNot() throws {
-        let board = NSPasteboard(name: NSPasteboard.Name("amux-test-\(UUID().uuidString)"))
+    /// Pasted pictures stand where the caret was, each with a name of its
+    /// own, and go and come back as typing does.
+    func testAPastedPictureStandsAtTheCaretAndCanBeTakenOutAgain() throws {
+        let box = Box()
+        let board = board()
         defer { board.releaseGlobally() }
-        board.clearContents()
-        board.setData(try XCTUnwrap(Self.png()), forType: .png)
-        let stage = staged(Color.clear)
+        let stage = staged(Shell(box: box))
         defer { close(stage) }
-        let watch = PasteWatch()
-        watch.pasteboard = board
-        watch.window = stage.window
-        var attached: [[URL]] = []
-        var read: [Data] = []
-        watch.attach = { urls in
-            attached.append(urls)
-            read += urls.compactMap { try? Data(contentsOf: $0) }
+        spin(0.4)
+        let field = try field(stage)
+        field.pasteboard = board
+        for character in ["a", "b"] { send(stage.window, Self.typed(character)) }
+        send(stage.window, Self.left)
+        board.setData(try XCTUnwrap(Self.png()), forType: .png)
+        field.paste(nil)
+        spin()
+        XCTAssertEqual(box.message.text, "a \u{FFFC} b")
+        field.paste(nil)
+        spin()
+        XCTAssertEqual(box.message.attachments?.compactMap(\.blob?.name), ["Pasted image.png", "Pasted image 2.png"])
+        XCTAssertEqual(box.message.text, "a \u{FFFC} \u{FFFC} b")
+
+        // The first one's ✕, at the end of its chip.
+        let manager = try XCTUnwrap(field.layoutManager)
+        let container = try XCTUnwrap(field.textContainer)
+        let glyph = manager.glyphIndexForCharacter(at: 2)
+        let line = manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+        let cross = NSPoint(
+            x: line.minX + manager.location(forGlyphAt: glyph).x + manager.attachmentSize(forGlyphAt: glyph).width - 9,
+            y: line.midY)
+        XCTAssertEqual(manager.chip(at: cross, in: container)?.cross, true)
+        // The app's event loop ends a step to undo after each event; a test
+        // runner has no such loop.
+        let undos = try XCTUnwrap(field.undoManager)
+        while undos.groupingLevel > 0 { undos.endUndoGrouping() }
+        undos.beginUndoGrouping()
+        field.mouseDown(with: try press(stage.window, at: field.convert(cross, to: nil)))
+        undos.endUndoGrouping()
+        spin()
+        XCTAssertEqual(box.message.attachments?.compactMap(\.blob?.name), ["Pasted image 2.png"])
+        undos.undo()
+        spin()
+        XCTAssertEqual(box.message.attachments?.count, 2, "⌘Z puts it back")
+    }
+
+    func testChipsAreCopiedAsTheAttachmentsTheyAreAndAsTheirNamesElsewhere() throws {
+        let box = Box()
+        let board = board()
+        defer { board.releaseGlobally() }
+        let log = DraftAttachment.text(name: "Pasted text", text: "one\ntwo")
+        box.message = Draft(parts: [.text("see "), .attachment(log)])
+        let stage = staged(Shell(box: box))
+        defer { close(stage) }
+        spin(0.4)
+        let field = try field(stage)
+        field.pasteboard = board
+        field.selectAll(nil)
+        field.cut(nil)
+        spin()
+        XCTAssertTrue(box.message.isBlank)
+        XCTAssertEqual(board.string(forType: .string), "see [Pasted text]")
+        field.paste(nil)
+        spin()
+        XCTAssertEqual(box.message, Draft(parts: [.text("see "), .attachment(log)]))
+    }
+
+    func testALongPasteIsOneChip() throws {
+        let box = Box()
+        let board = board()
+        defer { board.releaseGlobally() }
+        let stage = staged(Shell(box: box))
+        defer { close(stage) }
+        spin(0.4)
+        let field = try field(stage)
+        field.pasteboard = board
+        board.setString("short", forType: .string)
+        field.paste(nil)
+        XCTAssertEqual(box.message, Draft(parts: [.text("short")]))
+        let log = (1...40).map(String.init).joined(separator: "\n")
+        board.clearContents()
+        board.setString(log, forType: .string)
+        field.paste(nil)
+        XCTAssertEqual(box.message.attachments, [.text(name: "Pasted text", text: log)])
+        XCTAssertEqual(box.message.text, "short \u{FFFC} ")
+    }
+
+    // MARK: - The tool window's edge
+
+    /// The divider in the title row stands on the one between the chat and
+    /// the tools under it, whatever the widths.
+    func testTheTitleRowsDividerStandsOnTheToolWindowsEdge() throws {
+        for width: CGFloat in [1100, 1283] {
+            var place = Place(agent: Self.key(1))
+            place.showReview()
+            let fleet = FleetContent(sections: [Self.section([Self.row(1, .idle)])])
+            var content = MainContent(profiles: [], fleet: fleet)
+            content.opened = OpenAgentBar(branch: "main", changes: nil, family: nil, file: nil, actions: AgentActions())
+            let screen = MainScreen(content: content, place: .constant(place)) {
+                Color.clear
+            } inspector: {
+                Color.clear
+            }
+            let stage = staged(screen, size: CGSize(width: width, height: 700))
+            defer { close(stage) }
+            spin(0.4)
+            let image = try XCTUnwrap(stage.host.bitmapImageRepForCachingDisplay(in: stage.host.bounds))
+            stage.host.cacheDisplay(in: stage.host.bounds, to: image)
+            let scale = CGFloat(image.pixelsWide) / width
+            func edges(atY y: CGFloat) -> [Int] {
+                let row = Int(y * scale)
+                let shades = (Int(width / 2 * scale)..<Int((width - 60) * scale)).map { x in
+                    (x, image.colorAt(x: x, y: row)?.usingColorSpace(.deviceRGB)?.redComponent ?? 0)
+                }
+                return zip(shades, shades.dropFirst()).filter { abs($0.1 - $1.1) > 0.01 }.map { $1.0 }
+            }
+            let under = edges(atY: 500)
+            XCTAssertEqual(under.count, 2, "one line parts the chat from the tools")
+            let over = edges(atY: Metrics.titleRow / 2)
+            XCTAssertTrue(under.allSatisfy(over.contains), "\(over) has no line over \(under) at \(width)")
         }
-        watch.start()
-        defer { watch.stop() }
-        NSApp.sendEvent(Self.paste.event(stage.window))
-        XCTAssertTrue(attached.isEmpty, "not while the field lacks the keys")
-        watch.focused = true
-        NSApp.sendEvent(Self.paste.event(stage.window))
-        XCTAssertEqual(attached.map { $0.map(\.lastPathComponent) }, [["Pasted image.png"]])
-        XCTAssertEqual(read.count, 1, "the image was there to read as it was attached")
-        XCTAssertFalse(FileManager.default.fileExists(atPath: attached[0][0].path), "and is gone after")
     }
 
     // MARK: - Views
@@ -273,23 +391,31 @@ final class KeyRouting: XCTestCase {
         }
     }
 
-    final class Box {
-        var text = ""
-        var submitted = 0
-        var keys: [KeyEquivalent] = []
+    /// A message being written, its files held here.
+    @Observable
+    final class Box: DraftSurface {
+        var message = Draft(parts: [])
+        @ObservationIgnored var files: [[UInt8]: Data] = [:]
+        @ObservationIgnored var submitted = 0
+        @ObservationIgnored var keys: [DraftKey] = []
+
+        func take(_ data: Data, name: String, mime: String, image: Bool) -> DraftAttachment? {
+            StillFiles.take(data, name: name, mime: mime, image: image, into: &files)
+        }
+        func pastesAsAttachment(_ words: String) -> Bool { StillFiles.pastesAsAttachment(words) }
+        func bytes(of blob: BlobRef) -> Data? { files[blob.hash] }
     }
 
     private struct Shell: View {
         let box: Box
-        @State private var text = ""
-        @FocusState private var focused: Bool
+        @State private var field = DraftFieldHandle()
 
         var body: some View {
             ComposerShell(
-                placeholder: "Write", text: $text, lines: 2...12, focused: $focused, submit: { box.submitted += 1 },
-                key: { press in
-                    box.keys.append(press.key)
-                    return .handled
+                surface: box, field: field, placeholder: "Write", lines: 2...12, submit: { box.submitted += 1 },
+                key: { key in
+                    box.keys.append(key)
+                    return true
                 }
             ) {
                 EmptyView()
@@ -298,10 +424,26 @@ final class KeyRouting: XCTestCase {
             } action: {
                 EmptyView()
             }
-            .onChange(of: text) { _, now in box.text = now }
-            .onAppear { Task { @MainActor in focused = true } }
+            .onAppear { field.focus() }
             .padding()
         }
+    }
+
+    private func field(_ stage: Stage) throws -> DraftTextView {
+        try XCTUnwrap(stage.window.firstResponder as? DraftTextView, "the composer's field has the keys")
+    }
+
+    /// An empty pasteboard of the test's own.
+    private func board() -> NSPasteboard {
+        let board = NSPasteboard(name: NSPasteboard.Name("amux-test-\(UUID().uuidString)"))
+        board.clearContents()
+        return board
+    }
+
+    private func press(_ window: NSWindow, at point: NSPoint) throws -> NSEvent {
+        try XCTUnwrap(NSEvent.mouseEvent(
+            with: .leftMouseDown, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
     }
 
     // MARK: - Fixtures
@@ -415,7 +557,6 @@ final class KeyRouting: XCTestCase {
     private static let up = Key(characters: "\u{F700}", code: 126, modifiers: [.function, .numericPad])
     private static let down = Key(characters: "\u{F701}", code: 125, modifiers: [.function, .numericPad])
     private static let left = Key(characters: "\u{F702}", code: 123, modifiers: [.function, .numericPad])
-    private static let paste = Key(characters: "v", code: 9, modifiers: .command)
 
     private static func typed(_ character: String) -> Key {
         Key(characters: character, code: ["a": 0, "b": 11, "/": 44][character] ?? 0)

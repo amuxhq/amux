@@ -1,5 +1,6 @@
 import AmuxCore
 import AmuxDesign
+import AmuxValues
 import AmuxWords
 import Foundation
 import SwiftUI
@@ -10,7 +11,37 @@ public enum AttachChoice: String, Equatable, Sendable {
     case file
 }
 
-/// The composer: the draft's attachments and the review's chip; the field;
+/// A message being written, to an agent or for one not started yet.
+@MainActor
+public protocol DraftSurface: AnyObject {
+    /// The words, each attachment at its place among them.
+    var message: Draft { get set }
+    /// Takes a file or a picture to go with the message, for the field to
+    /// place; nil when it is refused, which the screen says.
+    func take(_ data: Data, name: String, mime: String, image: Bool) -> DraftAttachment?
+    /// Whether words pasted at once stand as one attachment rather than in
+    /// the line.
+    func pastesAsAttachment(_ words: String) -> Bool
+    /// An attachment's bytes, once they are here.
+    func bytes(of blob: BlobRef) -> Data?
+}
+
+extension ChatModel: DraftSurface {
+    public var message: Draft {
+        get { composed }
+        set { compose(newValue) }
+    }
+
+    /// Stored behind, while its chip already stands in the field.
+    public func take(_ data: Data, name: String, mime: String, image: Bool) -> DraftAttachment? {
+        store(data, name: name, mime: mime, image: image)
+    }
+
+    public func pastesAsAttachment(_ words: String) -> Bool { Bridge.pastesAsAttachment(words) }
+}
+
+/// The composer: the review's chip; the field, with the draft's attachments
+/// standing among its words;
 /// and under it the plus, the model chip, the microphone and one round
 /// button that sends or stops. It looks the same whatever the agent is
 /// doing: what runs is shown in the feed, and an agent that stopped and can
@@ -43,19 +74,27 @@ struct ComposerBox: View {
     let openSettings: () -> Void
     /// Opens the agent's review page, from the review's chip.
     let openReview: () -> Void
-    var focused: FocusState<Bool>.Binding
+    /// Where a photo or file picked for the draft goes in.
+    let field: DraftFieldHandle
+    var focused: Binding<Bool>
     /// The chip's ✕ asks before the drafts go.
     @State private var discarding = false
+    /// Where the draft's chips stand in the field.
+    @State private var chips: [DraftChipPlace] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let sentence = model.dictation.sentence { dictationLine(sentence) }
-            if !model.attachments.isEmpty || model.uploading > 0 || model.reviewChip != nil {
-                attachments
+            if model.uploading > 0 || model.reviewChip != nil {
+                aboveField
             }
             // No clear button: chat apps keep none, and one beside the words
             // wipes a long draft on a stray tap.
-            DraftField(model: model, placeholder: placeholder, focused: focused)
+            TokenTextField(
+                surface: model, message: model.composed, placeholder: placeholder, lines: 1...8, handle: field,
+                design: design, typeSize: typeSize, focused: focused, chipsMoved: { chips = $0 })
+                .identified("chat.field", label: placeholder, value: model.draft)
+                .overlay(alignment: .topLeading) { chipElements }
             // At an accessibility text size the model's words get a line of
             // their own: beside the buttons there is room for a few letters.
             if typeSize.isAccessibilitySize {
@@ -133,20 +172,10 @@ struct ComposerBox: View {
         .identified("chat.dictation", label: sentence, value: "\(model.dictation.phase)")
     }
 
-    private var attachments: some View {
-        ChipFlow(spacing: 6) {
-            ForEach(Array(model.attachments.enumerated()), id: \.offset) { index, attached in
-                AttachmentChip(view: attached.view, bytes: model.bytes(of:)) {
-                    model.removeAttachment(at: index)
-                }
-            }
-            if model.uploading > 0 {
-                Text("Attaching…")
-                    .designFont(.caption, design)
-                    .foregroundStyle(design.inkFaint.color)
-                    .identified("chat.attaching")
-            }
-            // Last, as the review goes after the message's words.
+    /// The review's chip, and while an attachment is still being stored,
+    /// that it is: the message cannot go until it is.
+    private var aboveField: some View {
+        VStack(alignment: .leading, spacing: 6) {
             if let chip = model.reviewChip {
                 ReviewChipView(chip: chip, open: openReview) { discarding = true }
                     .confirmationDialog(
@@ -161,8 +190,16 @@ struct ComposerBox: View {
                         Text(ChatWords.discardDraftsDetail)
                     }
             }
+            if model.uploading > 0 {
+                Text("Attaching…")
+                    .designFont(.caption, design)
+                    .foregroundStyle(design.inkFaint.color)
+                    .identified("chat.attaching")
+            }
         }
     }
+
+    private var chipElements: some View { DraftChipElements(chips: chips, field: field) }
 
     private var working: Bool {
         if case .working? = model.frame?.phase { return true }
@@ -393,68 +430,36 @@ struct NativeComposer: View {
     }
 }
 
-/// The draft's attachment chips, wrapped onto as many lines as they need
-/// so none is cut off at the composer's edge.
-struct ChipFlow: Layout {
-    var spacing: CGFloat
+/// Each chip in a draft's field as VoiceOver and the driving door reach it,
+/// and its ✕, whose target is grown to a thumb's: the field draws them, and
+/// says where. Laid over the field.
+struct DraftChipElements: View {
+    let chips: [DraftChipPlace]
+    let field: DraftFieldHandle
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? .infinity
-        let lines = arrange(width: width, subviews: subviews)
-        let height = lines.last.map { $0.y + $0.height } ?? 0
-        let used = lines.map(\.width).max() ?? 0
-        return CGSize(width: proposal.width ?? used, height: height)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        for line in arrange(width: bounds.width, subviews: subviews) {
-            var x = bounds.minX
-            for index in line.members {
-                let size = subviews[index].sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
-                subviews[index].place(
-                    at: CGPoint(x: x, y: bounds.minY + line.y), proposal: ProposedViewSize(width: min(size.width, bounds.width), height: size.height))
-                x += min(size.width, bounds.width) + spacing
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(Array(chips.enumerated()), id: \.offset) { _, chip in
+                Color.clear
+                    .frame(width: chip.frame.width, height: chip.frame.height)
+                    .accessibilityElement()
+                    .accessibilityLabel(chip.label)
+                    .identified("chat.attachment", label: chip.label)
+                    .allowsHitTesting(false)
+                    .offset(x: chip.frame.minX, y: chip.frame.minY)
+                let reach = max(0, (44 - chip.cross.height) / 2).rounded(.up)
+                Button { field.remove(at: chip.at) } label: {
+                    Color.clear
+                        .frame(width: chip.cross.width, height: chip.cross.height)
+                        .contentShape(Rectangle())
+                        .thumbTarget(x: reach, y: reach)
+                }
+                .buttonStyle(.amuxControl)
+                .accessibilityLabel(String(localized: "Remove \(chip.label)"))
+                .identified("chat.attachment.remove", label: String(localized: "Remove"))
+                .reclaimingThumbTarget(x: reach, y: reach)
+                .offset(x: chip.cross.minX, y: chip.cross.minY)
             }
-        }
-    }
-
-    private struct Line {
-        var members: [Int] = []
-        var y: CGFloat = 0
-        var width: CGFloat = 0
-        var height: CGFloat = 0
-    }
-
-    private func arrange(width: CGFloat, subviews: Subviews) -> [Line] {
-        var lines: [Line] = []
-        var line = Line()
-        for index in subviews.indices {
-            let size = subviews[index].sizeThatFits(ProposedViewSize(width: width, height: nil))
-            let chip = min(size.width, width)
-            if !line.members.isEmpty, line.width + spacing + chip > width {
-                let y = line.y + line.height + spacing
-                lines.append(line)
-                line = Line(y: y)
-            }
-            line.width += (line.members.isEmpty ? 0 : spacing) + chip
-            line.height = max(line.height, size.height)
-            line.members.append(index)
-        }
-        if !line.members.isEmpty { lines.append(line) }
-        return lines
-    }
-}
-
-extension DraftAttachment {
-    var view: AttachmentView {
-        switch self {
-        case .image(let blob): .image(blob)
-        case .file(let blob): .file(blob)
-        case .text(let name, let text): .text(name: name, lines: UInt32(ChatModel.lines(text)), text: text)
-        case .page(let page):
-            .page(title: page.title.isEmpty ? page.url : page.title,
-                  comments: UInt32(page.comments.count),
-                  images: page.comments.compactMap(\.image))
         }
     }
 }
@@ -752,9 +757,6 @@ struct FootCard: View {
     }
 }
 
-extension ComposerBox {
-}
-
 /// Isolated model-and-context pill leaf so `model.context` updates do not
 /// invalidate `ComposerBox` or re-measure its `TextField`.
 private struct ComposerModelChip: View {
@@ -856,121 +858,5 @@ private struct ComposerModelChip: View {
             led = true
         }
         return words.truncationMode(.tail)
-    }
-}
-
-/// The draft's field: the words as typed, their markdown shown as it will
-/// read (`DraftMarkdown`), growing to eight lines and then scrolling. The
-/// draft lives in the model; the field holds the styled copy it edits and
-/// the selection, and hands every edit to the model with where the caret
-/// stands after it, since a paste's chip moves by the edit the person made,
-/// which the texts alone cannot tell among repeated characters.
-private struct DraftField: View {
-    @Environment(\.design) private var design
-    @Bindable var model: ChatModel
-    let placeholder: String
-    var focused: FocusState<Bool>.Binding
-    @State private var text = AttributedString()
-    @State private var selection = AttributedTextSelection()
-    /// Where the editor draws its text inside itself: the text view's own
-    /// inset and line padding. The copy that sizes the field and the
-    /// placeholder stand where the text does.
-    private static let inset = EdgeInsets(top: 8, leading: 5, bottom: 8, trailing: 5)
-
-    var body: some View {
-        // The editor does not size to what it holds: the same words
-        // laid out as a label, one to eight lines of them, give the
-        // field its height; past eight the editor scrolls.
-        Text(sizing)
-            .designFont(.body, design)
-            .lineLimit(1...8)
-            .padding(Self.inset)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .hidden()
-            .accessibilityHidden(true)
-            .overlay(alignment: .topLeading) {
-                ZStack(alignment: .topLeading) {
-                    if text.characters.isEmpty {
-                        Text(placeholder)
-                            .designFont(.body, design)
-                            .foregroundStyle(design.inkFaint.color)
-                            .padding(Self.inset)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
-                    TextEditor(text: $text, selection: $selection)
-                        .designFont(.body, design)
-                        .foregroundStyle(design.ink.color)
-                        .scrollContentBackground(.hidden)
-                        .textInputAutocapitalization(.sentences)
-                        .focused(focused)
-                        .identified("chat.field", label: placeholder, value: model.draft)
-                }
-            }
-        // The field takes the row's whole width from its first layout, and
-        // its text stands where a plain field's would.
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, -Self.inset.leading)
-        .padding(.vertical, 2 - Self.inset.top)
-        .onChange(of: model.draft, initial: true) { _, draft in
-            // Words that reached the draft from elsewhere: sent, quoted
-            // by Reply, dictated. The caret goes after them.
-            guard String(text.characters) != draft else { return }
-            text = styled(draft)
-            selection = AttributedTextSelection(insertionPoint: text.endIndex)
-        }
-        .onChange(of: text) { _, now in
-            let typed = String(now.characters)
-            if typed != model.draft { model.type(typed, caret: caret) }
-            // What was typed takes the styles of what it was typed
-            // beside; the draft's own reading puts them right.
-            var restyled = text
-            DraftMarkdown.restyle(&restyled, plain: plain, style: style)
-            if restyled != text {
-                text.transform(updating: &selection) { DraftMarkdown.restyle(&$0, plain: plain, style: style) }
-            }
-        }
-        .onChange(of: model.replied) { selection = AttributedTextSelection(insertionPoint: text.endIndex) }
-}
-
-    /// The draft as the sizing label lays it out: an empty draft and a last
-    /// empty line are still a line.
-    private var sizing: AttributedString {
-        text.characters.isEmpty || text.characters.last == "\n" ? text + AttributedString(" ") : text
-    }
-
-    /// The caret's place among the draft's characters, when the selection is
-    /// a caret.
-    private var caret: Int? {
-        guard case .insertionPoint(let at) = selection.indices(in: text) else { return nil }
-        return text.characters.distance(from: text.startIndex, to: at)
-    }
-
-    private var plain: AttributeContainer {
-        var plain = AttributeContainer()
-        plain.font = design.font(.body)
-        plain.foregroundColor = design.ink.color
-        return plain
-    }
-
-    private func style(_ ink: DraftInk) -> AttributeContainer {
-        var out = AttributeContainer()
-        if ink.mark || ink.rail {
-            out.foregroundColor = design.inkFaint.color
-        } else if ink.code || ink.quote {
-            out.foregroundColor = design.inkMuted.color
-        }
-        // Code in the words' own size, as the chat draws inline code.
-        let body = design.spec(.body)
-        var font =
-            ink.code ? Font.custom(design.spec(.mono).family, size: body.size, relativeTo: body.relativeTo) : design.font(.body)
-        if ink.bold { font = font.weight(.semibold) }
-        if ink.italic { font = font.italic() }
-        if ink.code || ink.bold || ink.italic { out.font = font }
-        return out
-    }
-
-    private func styled(_ draft: String) -> AttributedString {
-        DraftMarkdown.styled(draft, plain: plain, style: style)
     }
 }

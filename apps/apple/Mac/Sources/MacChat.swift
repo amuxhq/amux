@@ -4,7 +4,6 @@ import AmuxValues
 import AmuxWords
 import Foundation
 import Observation
-import UniformTypeIdentifiers
 
 /// The shared chat model as the Mac's screens read it.
 ///
@@ -41,10 +40,16 @@ final class MacChat: ChatSurface {
     func opened(by row: Row) -> OpenedAgent? { model.opened(by: row) }
     func state(of group: SubagentGroup) -> GroupState? { model.state(of: group) }
     var liveSubagents: GroupState { model.liveSubagents }
+    var live: LiveRow? { model.live }
     func toggleTurn(_ turn: UInt64, at id: String) { model.toggleTurn(turn, at: id) }
     var heldRow: String? { model.heldRow }
     func readerMoved() { model.readerMoved() }
     func bytes(of blob: BlobRef) -> Data? { model.bytes(of: blob) }
+    func open(attachment: BlobRef) { model.open(attachment: attachment) }
+    var previewed: URL? {
+        get { model.opened }
+        set { model.opened = newValue }
+    }
 
     // MARK: Around the rows
 
@@ -80,15 +85,16 @@ final class MacChat: ChatSurface {
     var replied: Int { model.replied }
     func reply(quoting words: String) { model.reply(quoting: words) }
 
-    var draft: String {
-        get { model.draft }
-        // Through the model's typing, so a long paste becomes an attachment
-        // as it does on the phone.
-        set { model.type(newValue) }
+    var message: Draft {
+        get { model.composed }
+        set { model.compose(newValue) }
     }
 
-    var attachments: [DraftAttachment] { model.attachments }
-    func removeAttachment(at index: Int) { model.removeAttachment(at: index) }
+    func take(_ data: Data, name: String, mime: String, image: Bool) -> DraftAttachment? {
+        model.store(data, name: name, mime: mime, image: image)
+    }
+
+    func pastesAsAttachment(_ words: String) -> Bool { Bridge.pastesAsAttachment(words) }
     var canSend: Bool { model.canSend }
     var hasMessage: Bool { model.hasMessage }
     var canResume: Bool { model.canResume }
@@ -146,21 +152,7 @@ final class MacChat: ChatSurface {
     func discardReviewDrafts() { model.discardReviewDrafts() }
     func reviewRound(_ sent: SentReviewRef) async -> ReviewPage? { await model.reviewRound(sent) }
 
-    // MARK: Attaching and settings
-
-    /// Each file is read here and stored on the agent's host, a picture as
-    /// an image. One the agent does not take, or that is too large, is
-    /// refused in the chat's notice by the model before it is read.
-    func attach(files: [URL]) {
-        for url in files {
-            let type = UTType(filenameExtension: url.pathExtension)
-            let image = type?.conforms(to: .image) ?? false
-            guard let data = try? Data(contentsOf: url) else { continue }
-            model.attach(
-                data, name: url.lastPathComponent, mime: type?.preferredMIMEType ?? "application/octet-stream",
-                image: image)
-        }
-    }
+    // MARK: Settings
 
     var settings: SettingsView? { model.settings }
     func change(_ setting: SettingChange) { model.change(setting) }

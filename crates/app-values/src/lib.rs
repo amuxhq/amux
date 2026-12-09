@@ -191,6 +191,8 @@ pub struct ChatDelta {
     #[uniffi(default = None)]
     pub ask: Option<AskMoved>,
     #[uniffi(default = None)]
+    pub live: Option<LiveMoved>,
+    #[uniffi(default = None)]
     pub overview: Option<Overview>,
     #[uniffi(default = None)]
     pub settings: Option<SettingsView>,
@@ -228,6 +230,15 @@ pub enum KeysMoved {
 pub struct AskMoved {
     #[uniffi(default = None)]
     pub card: Option<AskCard>,
+}
+
+/// The row carrying the live mark moved: the one now, if any. With none
+/// while the agent works, its activity takes a line of its own under the
+/// rows.
+#[derive(Clone, Debug, PartialEq, Serialize, uniffi::Record)]
+pub struct LiveMoved {
+    #[uniffi(default = None)]
+    pub row: Option<ui_view::LiveRow>,
 }
 
 /// Everything around a chat's rows that a screen draws at once.

@@ -213,8 +213,8 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
                 sidebar: place.sidebar ? sidebarWidth + 1 : 0,
                 inspector: inspecting ? inspectorWidth + 1 : 0)
             VStack(spacing: 0) {
-                titleRow(layout, width: window.size.width)
-                    .frame(width: window.size.width, height: titleBar, alignment: .leading)
+                titleRow(layout)
+                    .frame(width: window.size.width - Metrics.gap, height: titleBar, alignment: .leading)
                     .frame(height: bar, alignment: .top)
                     .clipped()
                 HStack(spacing: 0) {
@@ -226,9 +226,10 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .onFrame()
                 }
-                .padding(.trailing, Metrics.gap)
                 .padding(.bottom, Metrics.gap)
             }
+            // Round both rows, so their columns end at the same edge.
+            .padding(.trailing, Metrics.gap)
             .background {
                 // The frame stands in for the title bar wherever nothing on
                 // it takes the pointer: it drags the window, and a
@@ -251,6 +252,9 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
             }
         }
         .environment(\.browsingList, place.browsing)
+        // Another chat comes with its own tool window, open or shut, at once:
+        // only opening or shutting it slides.
+        .transaction(value: place.agent) { $0.animation = nil }
         .animation(.snappy(duration: 0.2), value: place.sidebar)
         .animation(.snappy(duration: 0.2), value: place.changes)
         .alert("Rename agent", isPresented: isRenaming, presenting: renaming) { row in
@@ -316,7 +320,7 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
     /// chat, the open agent's toolbar; over the tool column, past a short
     /// divider, the tools' tabs. Every button is centred on the window
     /// buttons' centre line, and the window drags from the rest.
-    private func titleRow(_ layout: ColumnLayout, width: CGFloat) -> some View {
+    private func titleRow(_ layout: ColumnLayout) -> some View {
         let left = max(Metrics.rail + layout.sidebar, fullScreen ? Self.leftCluster - Metrics.windowButtons + 12 : Self.leftCluster)
         return HStack(spacing: 0) {
             HStack(spacing: 6) {
@@ -340,26 +344,30 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
                     .padding(.trailing, 10)
             }
             if inspecting {
-                Rectangle().fill(Palette.line).frame(width: 1, height: 16)
-                ToolStrip(
-                    tabs: toolTabs, selected: toolTabs.firstIndex { $0.tool == shownTool } ?? 0,
-                    select: { if $0 == .review { place.showReview() } else { place.tool = $0 } }
-                ) {
-                    toolToggle
+                ToolColumn(layout: layout) {
+                    Rectangle().fill(Palette.line).frame(height: 16)
+                } content: {
+                    ToolStrip(
+                        tabs: toolTabs, selected: toolTabs.firstIndex { $0.tool == shownTool } ?? 0,
+                        select: { if $0 == .review { place.showReview() } else { place.tool = $0 } }
+                    ) {
+                        toolToggle
+                    }
+                    .padding(.trailing, Self.toggleInset)
                 }
-                .frame(width: layout.inspector - 1)
             } else {
-                toolToggle
+                toolToggle.padding(.trailing, Self.toggleInset)
             }
         }
-        // The last button's glyph as far from the window's right edge as
-        // the window's buttons are from its left.
-        .padding(.trailing, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
         // No drag of its own: one over the whole row takes every press, its
         // buttons' too. The row's empty parts let a press through to the
         // frame under it, which drags the window.
     }
+
+    /// Puts the last button's glyph as far from the window's right edge as
+    /// the window's buttons are from its left.
+    private static var toggleInset: CGFloat { 4 }
 
     private var shownTool: Tool {
         place.shownTool(native: ownAgent == nil, file: content.opened?.file != nil)
@@ -439,10 +447,11 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
             centre
                 .frame(minWidth: ColumnLayout.centre, maxWidth: .infinity)
             if inspecting {
-                ColumnEdge(width: width($storedInspector), range: Metrics.inspectorRange, trailing: true)
-                inspector
-                    .frame(width: layout.inspector - 1)
-                    .frame(maxHeight: .infinity)
+                ToolColumn(layout: layout) {
+                    ColumnEdge(width: width($storedInspector), range: Metrics.inspectorRange, trailing: true)
+                } content: {
+                    inspector.frame(maxHeight: .infinity)
+                }
             }
         }
     }
@@ -488,14 +497,14 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
                 }
                 Spacer(minLength: 8)
             }
-            .font(.ui(.prose))
+            .font(.ui(.row))
             .help("\(PlaceNames.host(row.hostName)) · \(PlaceNames.path(row.workingDirectory))")
         } else if place.surface == .agents, place.agent == nil {
-            Text("New Agent").font(.ui(.prose, weight: .medium))
+            Text("New Agent").font(.ui(.row, weight: .medium))
         } else if place.surface == .hosts, let id = place.host,
             let host = ([content.thisMac].compactMap { $0 } + content.hosts).first(where: { $0.hostId == id })
         {
-            Text(PlaceNames.host(host.name)).font(.ui(.prose, weight: .medium))
+            Text(PlaceNames.host(host.name)).font(.ui(.row, weight: .medium))
         }
     }
 
@@ -636,6 +645,23 @@ public struct EmptyCentre: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// The tool column's hairline and what is past it. The title row and the
+/// window under it each draw theirs with this, so the short divider between
+/// the toolbars stands on the long one between the chat and the tools at
+/// any width.
+private struct ToolColumn<Edge: View, Content: View>: View {
+    let layout: ColumnLayout
+    @ViewBuilder let edge: Edge
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        HStack(spacing: 0) {
+            edge.frame(width: 1)
+            content.frame(width: layout.inspector - 1)
+        }
     }
 }
 

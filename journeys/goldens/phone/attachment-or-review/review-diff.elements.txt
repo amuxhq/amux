@@ -1,41 +1,42 @@
 shell |  | agents | 0,62,402,778
 chat |  | reviewer | 0,116,402,724
-chat.blank | Nothing here yet. Write to the agent below to start. | shown | -105,124,370,54
-chat.attachment | Pasted text · 12 lines |  | 28,714,172,26
-chat.attachment.remove | Remove |  | 164,705,44,44
-chat.field | Reply | Please check against | 28,750,346,24
+chat.blank | Nothing here yet. Write to the agent below to start. | shown | 16,124,370,56
+chat.grip | Agent Info | shown | 378,542,24,76
+chat.field | Reply | Please check  against | 28,744,346,30
+chat.attachment | Pasted text · 12 lines |  | 130,752,158,21
+chat.attachment.remove | Remove |  | 255,740,45,45
 chat.attach | Attach | closed | 23,779,44,44
-chat.model | claude-fake-1 · medium |  | 71,779,174,44
-chat.dictate | Dictate | idle | 287,779,44,44
+chat.model | claude-fake-1 · medium |  | 72,779,177,44
+chat.dictate | Dictate | idle | 291,779,44,44
 chat.send | Send |  | 335,779,44,44
-chat.more | More |  | 344,4,38,36
+chat.more | More |  | 0,4,38,36
 chat.header | <volatile>
 chat.title | <volatile>
-chat.changes | +2 −1 | Uncommitted | 277,4,51,36
+chat.changes | +2 −1 | Uncommitted | 4,4,50,36
 review |  | 0 drafts | 0,116,402,724
 review.hunk | Line 1 |  | 0,176,402,27
 review.line.l/deploy.sh/1/1 | #!/bin/sh |  | 0,203,402,19
-review.line.l/deploy.sh/2/2 | echo deploying |  | 0,222,402,19
-review.line.l/deploy.sh/3/0 | rsync build/ prod:/srv |  | 0,241,402,19
-review.line.l/deploy.sh/0/3 | rsync --delete build/ prod:/srv | selected | 0,260,402,19
-review.line.l/deploy.sh/0/4 | echo done |  | 0,279,402,19
+review.line.l/deploy.sh/2/2 | echo deploying |  | 0,223,402,19
+review.line.l/deploy.sh/3/0 | rsync build/ prod:/srv |  | 0,242,402,19
+review.line.l/deploy.sh/0/3 | rsync --delete build/ prod:/srv | selected | 0,261,402,19
+review.line.l/deploy.sh/0/4 | echo done |  | 0,281,402,19
 review.file | deploy.sh | open | 0,132,402,44
 review.deselect | Cancel |  | 28,780,83,44
 review.commentOn | Comment on 1 line |  | 199,780,175,44
-review.summary | Since main, 1 file · +2 −1 |  | 76,66,141,36
+review.summary | Since main, 1 file · +2 −1 |  | 76,66,140,36
 review.files | Files |  | 292,66,36,36
 review.more | More |  | 344,66,38,36
- | Cancel |  | 44,792,51,20
+ | Cancel |  | 44,792,51,21
  | Comment on 1 line |  | 199,780,175,44
  | deploy.sh | Open | 0,132,402,44
  | Line 1 |  | 0,176,402,27
  | Line 1: #!/bin/sh |  | 0,203,402,19
- | Line 2: echo deploying |  | 0,222,402,19
- | Line 3, removed: rsync build/ prod:/srv |  | 0,241,402,19
- | Line 3, added: rsync --delete build/ prod:/srv |  | 0,260,402,19
- | Line 4, added: echo done |  | 0,279,402,19
+ | Line 2: echo deploying |  | 0,223,402,19
+ | Line 3, removed: rsync build/ prod:/srv |  | 0,242,402,19
+ | Line 3, added: rsync --delete build/ prod:/srv |  | 0,261,402,19
+ | Line 4, added: echo done |  | 0,281,402,19
 BackButton | Back |  | 16,62,44,44
- | Since main, 1 file · +2 −1 |  | 76,66,141,36
+ | Since main, 1 file · +2 −1 |  | 76,66,140,36
  | Files |  | 292,66,36,36
  | More |  | 344,66,38,36
  | Back |  | 16,73,44,23

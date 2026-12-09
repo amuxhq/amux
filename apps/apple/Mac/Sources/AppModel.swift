@@ -43,7 +43,8 @@ final class AppModel {
             note = nil
             showChat(place.agent, leaving: oldValue.agent)
             // Leaving the new-agent page leaves what was typed there.
-            if place.agent != nil { starting = nil }
+            // But an agent on its way still gets its first message.
+            if place.agent != nil, starting?.starting != true { starting = nil }
         }
     }
     /// The open agent's chat, while one is open.
@@ -336,23 +337,24 @@ final class AppModel {
         place.agent = agent
     }
 
-    /// The new-agent page's agent started: its chat opens and the first
-    /// message goes to it as soon as the chat can take it.
+    /// The new-agent page's agent started: its chat opens, unless the person
+    /// has gone to another meanwhile, and the first message goes to it as
+    /// soon as the chat can take it, whether or not they stay to see it go.
     func started(_ agent: AgentKey) {
-        let prompt = starting?.prompt.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let page = starting
         starting = nil
-        openChat(agent)
-        guard !prompt.isEmpty else { return }
-        firstMessage = Task { [weak self] in
+        let elsewhere = place.agent != nil
+        if !elsewhere { openChat(agent) }
+        guard let page, !page.message.isBlank, let stores else { return }
+        guard let model = try? stores.chat(agent) else { return }
+        if elsewhere { stores.leave(agent) }
+        firstMessage = Task {
             for _ in 0..<300 {
-                guard let self, !Task.isCancelled, place.agent == agent else { return }
-                if let chat, chat.model.frame?.caughtUp == true, chat.model.frame?.composer.mode == .send {
-                    chat.draft = prompt
-                    chat.send()
-                    return
-                }
+                if model.frame?.caughtUp == true, model.frame?.composer.mode == .send { break }
                 try? await Task.sleep(for: .milliseconds(100))
+                if Task.isCancelled { return }
             }
+            await model.deliver(page.message.trimmed, files: page.files)
         }
     }
 

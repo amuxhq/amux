@@ -81,8 +81,9 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
     /// What the items around the rows drew when they were measured.
     private var older: String?
     private var landing: [SentPrompt] = []
-    /// The row at work and its activity, handed to that row's cell alone.
-    private var live: (row: String, activity: Activity)?
+    /// The row that shows what the agent is doing, told to that row's cell
+    /// alone.
+    private var live: LiveRow?
     /// The standalone activity line's last rendered inputs so streaming tokens
     /// do not tear down or reconfigure `.activity` unnecessarily.
     private var shownActivity: Activity?
@@ -192,13 +193,14 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
         {
             items.append(.blank)
         }
-        let asked = chat.ask?.itemKey
         let ids = chat.ids
+        let asked = chat.ask?.itemKey
         items.reserveCapacity(ids.count + 4)
         for id in ids where id != asked { items.append(.row(id)) }
         for index in chat.landing.indices { items.append(.landing(index)) }
-        // What the agent is doing at the end, or why it failed.
-        if activity.map({ !$0.kind.isRunningStep }) ?? (chat.failedExit != nil) { items.append(.activity) }
+        // What the agent is doing at the end, where no row shows it, or why
+        // it failed.
+        if activity == nil ? chat.failedExit != nil : chat.live == nil { items.append(.activity) }
         return items
     }
 
@@ -234,11 +236,8 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
             landing = chat.landing
         }
         let activity = chat.activity
-        let running: (row: String, activity: Activity)? = {
-            guard let activity, case .running(let key) = activity.kind else { return nil }
-            return (key, activity)
-        }()
-        if running?.row != live?.row || running?.activity != live?.activity {
+        let running = chat.live
+        if running != live {
             for id in [live?.row, running?.row].compactMap({ $0 }) {
                 stack.forget(.row(id))
                 redrawn.insert(.row(id))
@@ -264,7 +263,7 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
         }
         for id in movedJoins { redrawn.insert(.row(id)) }
         if itemsChanged { stack.set(items, width: columnWidth) }
-        let standaloneActivity: Activity? = (activity != nil && !activity!.kind.isRunningStep) ? activity : nil
+        let standaloneActivity = running == nil ? activity : nil
         let bgJobs = chat.backgroundJobs
         let subagents = chat.liveSubagents
         let failed = chat.failedExit
@@ -580,20 +579,23 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
             guard index < chat.landing.count else { return }
             let prompt = chat.landing[index]
             (cell as? MacPromptCell)?.configure(
-                segments: prompt.text.map(\.segment),
+                parts: prompt.text,
                 steered: false,
                 underway: ChatWords.underway(prompt.underway, host: context.host),
-                openSentReview: context.actions.openSentReview)
+                highlighting: context.highlighting,
+                links: links(to: chat))
         case .row(let id):
             guard let row = chat.row(id) else { return }
-            let rowLive: Activity? = (live?.row == id) ? live?.activity : nil
+            let rowLive = live?.row == id ? live : nil
             if cell is MacProseCell || cell is MacPromptCell {
                 cell.reply = { [weak chat] words in chat?.reply(quoting: words) }
                 cell.takesReplies = { [weak chat] in chat?.takesReplies ?? false }
             }
             switch cell {
             case let prose as MacProseCell:
-                prose.configure(row: row, highlighting: context.highlighting)
+                prose.configure(
+                    row: row, highlighting: context.highlighting, attachments: chat.attachmentRevision(of: id),
+                    links: links(to: chat))
             case let fold as MacFoldLineCell:
                 fold.configure(row: row, host: context.host) {
                     if let turn = row.foldedTurn { chat.toggleTurn(turn, at: row.id) }
@@ -601,9 +603,13 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
             case let prompt as MacPromptCell:
                 if case .prompt(let text, let steered) = row.kind {
                     prompt.configure(
-                        segments: text.map(\.segment),
+                        parts: text,
                         steered: steered,
-                        openSentReview: context.actions.openSentReview)
+                        expanded: chat.isExpanded(id),
+                        toggle: { [weak chat] in chat?.toggle(id) },
+                        highlighting: context.highlighting,
+                        attachments: chat.attachmentRevision(of: id),
+                        links: links(to: chat))
                 }
             case let rule as MacRuleCell:
                 switch row.kind {
@@ -619,15 +625,24 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
                 grid.configure(
                     row: row,
                     chat: chat,
-                    live: rowLive,
+                    live: rowLive?.timed == true ? chat.activity : nil,
+                    pulsing: rowLive?.timed == false,
                     host: context.host,
                     highlighting: context.highlighting,
                     openAgent: context.actions.openAgent,
-                    openSentReview: context.actions.openSentReview)
+                    links: links(to: chat))
             default:
                 break
             }
         }
+    }
+
+    /// What a message's attachments read and open in `chat`.
+    private func links(to chat: any ChatSurface) -> MessageLinks {
+        MessageLinks(
+            bytes: { [weak chat] in chat?.bytes(of: $0) },
+            open: { [weak chat] in chat?.open(attachment: $0) },
+            openReview: context.actions.openSentReview)
     }
 
     /// The oldest rows near the view ask for the page before them, before

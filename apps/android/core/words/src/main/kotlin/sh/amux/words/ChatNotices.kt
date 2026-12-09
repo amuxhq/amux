@@ -17,6 +17,10 @@ object ChatNotices {
 
     fun notAttached(name: String, why: String): String = "$name is not attached: $why"
 
+    /** A file over the size every agent allows, [limit] bytes. */
+    fun overLimit(name: String, limit: Long): String =
+        "$name is not attached because it is over the ${limit / (1024 * 1024)} MB limit for attachments."
+
     fun notSent(refused: Refusal): String = "Not sent: ${refusal(refused)}"
 
     /** Why something was refused: the agent's own words when it gave some, else the reason's. */

@@ -30,7 +30,9 @@ height, and centres the window buttons in it 17 points in, placing them again
 whenever the system lays them out anew (a resize, a change of key window,
 leaving full screen). Everything on the row is centred on their line, and the
 panel starts under the row and sits a few points in from the window's right
-and bottom edges. Three things the system offers are kept off on purpose:
+and bottom edges. The row and the panel lay out the tool window's column with
+one view, `ToolColumn`, inside one inset, so the short divider in the row
+stands on the long one under it at any width. Three things the system offers are kept off on purpose:
 
 - **A toolbar**, even an empty one, though it is the only way the system
   makes a title bar taller: AppKit takes every press over a toolbar as the
@@ -60,7 +62,9 @@ panel, repository tiles, rows, tabs, chips, cards).
   first, then the host, then the branch, and the agent's name truncates
   last. Restart to Update shows as a blue pill when an update is ready. At
   the far right is the tool window's toggle (⌥⌘I), which carries the open
-  agent's change counts while the tool window is closed. The window drags
+  agent's change counts while the tool window is closed. Each chat has its own
+  tool window: shut until it is opened there, and as it was left when the
+  person comes back. The window drags
   from the row's empty parts and the frame's, and a double-click there does
   what Desktop & Dock sets for a title bar (zoom, minimise or nothing).
 - **The agent's menu** is one menu wherever it shows: on the agent's name
@@ -148,20 +152,30 @@ panel, repository tiles, rows, tabs, chips, cards).
   the message as its first prompt once the chat is ready for it; with no
   folder chosen yet it opens the folder popover instead. A folder dragged
   from Finder onto the page is the folder, when the agent runs on this
-  Mac. A refusal is said under the composer in the host's words.
+  Mac. A refusal is said under the composer in the host's words. Files
+  attach here as they do in a chat. There is no agent yet for them to
+  belong to, so the page holds their bytes in memory and the app stores
+  them with the agent once it has started, then sends the message
+  (`ChatModel.deliver`), even if the person has moved to another chat. If
+  one cannot be stored the message is not sent without it: it waits in the
+  new chat's composer, with the reason.
 - **The chat** fills the centre down a 736-point reading column. The
   prompt is a bubble on the right; the answer is prose on the ground, not
   in a bubble. A finished turn reads answer first: the prompt, any steers,
   a "Worked for …" line, then the agent's final words, with the steps
   folded under the line; the line says how the turn ended, and a failure's
-  words sit under the final words, or under the line when there are none. While a turn runs, "Working for …"
-  stands in that place and counts. The fold is the shared feed's
+  words sit under the final words, or under the line when there are none. The fold is the shared feed's
   (docs/CLIENT.md), which every chat draws from its opening; the app draws
   the rows it is handed. Steps read quieter than the
   answer, on one grid of glyph, verb, subject and meta: the verb is
   secondary, the subject monospaced, and only the step at work is lit, with
-  its time counting; the activity line under the feed shows only what no
-  step says (thinking, compacting, waiting on subagents). Every fold opens
+  its time counting. One breathing dot says the agent is at work, and it
+  stands in for a step's glyph (`LiveRow`), fading even under Reduce Motion,
+  since a still dot would say nothing is happening: the step running, the thinking
+  under way, or between steps the last one, so it moves down the steps as
+  they come. A line of its own under the feed says what the agent is doing
+  only where no row can: after the person's message or the agent's words,
+  while it compacts, or while a subagent waits on the person. Every fold opens
   with one trailing chevron that turns as it opens; a turn with nothing
   folded under its line has none. Code blocks are set
   into the window, a shade darker, with their language and Copy on a quiet
@@ -174,6 +188,16 @@ panel, repository tiles, rows, tabs, chips, cards).
   rows have arrived meanwhile, as on the phone. Under the feed stands one
   thing at a time, as on the phone: an open ask in the composer's place until it is answered,
   the chat's ending once it ended, or the composer with the queue above it.
+- **A message's attachments** stay where they were put among its words, as
+  the same chips the composer draws (`AttachmentChip`): a file, a page's
+  comments, a sent review. A picture of 16 MB or less is drawn there itself:
+  as a thumbnail in the line where words go on after it, so "make this match
+  that" still reads as a sentence, and larger, on a line of its own, where
+  every picture in the message ends its line. A long
+  paste is set into the bubble at its place, cut to its first eight lines,
+  with Show all under it. A picture or a file opens in Quick Look. An
+  agent's pictures are drawn where they stand in its answer. Selected words
+  are copied, and quoted by Reply, with each chip as its name in brackets.
 - **The ask card** says what kind of ask it is in a quiet header (a shield
   for a permission, a question mark for a question), shows what is asked
   in full — a command with its folder before it, as a shell prompt does —
@@ -201,15 +225,19 @@ panel, repository tiles, rows, tabs, chips, cards).
   the parent's model talk to it: a bar says who runs it and offers Stop
   (⌘.), which stops the job running it.
 - **The composer** is one rounded card that grows with the draft from two
-  lines; Return sends, Shift- or Option-Return starts a line at the caret,
-  ⌘. stops the turn, and a long paste becomes an attachment. A "/" draft
+  lines to twelve and then scrolls, keeping the caret in view; Return
+  sends, Shift- or Option-Return starts a line at the caret, and ⌘. stops
+  the turn. Attachments are chips among the words, put where the caret is or
+  where they are dropped, so "make this one match that one" says which; each
+  has an ✕, and they are selected, cut, copied, pasted and undone as the
+  words are. A "/" draft
   lists the commands it matches over the field: the arrows move through
   them and Tab or Return picks one, so Return sends only with no list
   showing. A chat opened by arrowing through the sidebar leaves the keys
   in the list; any other gives them to the composer. Along its foot: the
   paperclip at the left (dropping files on the composer attaches them too,
-  and so does ⌘V with files or an image copied without words, such as a
-  screenshot, written out as a PNG; pasted words stay words); at the right the
+  and so does ⌘V with files, a long run of words, or an image copied without
+  words, such as a screenshot, taken as a PNG); at the right the
   model and effort, led by the provider's mark, opening the picker; the
   permission the agent works under (a shield in orange when it never
   asks); and the round send button — blue with a draft, and while the
@@ -255,7 +283,8 @@ panel, repository tiles, rows, tabs, chips, cards).
   one window: no New Window or tabs, and ⌘N reopens it when closed.
 - **A file the agent named** has a dotted underline in the chat and opens in
   the tool window (`FilePane`), on the line it named: code numbered and
-  coloured, markdown as prose with a switch to its source, pictures as
+  coloured, markdown as prose (even from a link to a line) with a switch to
+  its source, where the line is marked, pictures as
   pictures. The name in a step that read or changed a file opens it too. The
   file is read off the agent's host when it opens and when the person asks
   for it again; nothing is kept. When the agent runs on this Mac, a button
@@ -312,15 +341,24 @@ provider's mark takes its own colour where the provider is chosen or
 named, the sidebar's rows among them. The palette is `Palette` in `Chrome.swift`.
 
 **Sizes** come from `Tokens.swift`: every text size is a step of `TextSize`
-(`Font.ui` and `Font.mono`; the system face takes whole points only, and
-monospaced text takes the half steps too, since it reads larger at the same
-size), every corner radius a `Radius`, and every shadow one of two
+(`Font.ui` and `Font.mono`), every corner radius a `Radius`, and every shadow one of two
 `Elevation`s. The frame's geometry (the rail, the gap, the bar height,
 where the title row's buttons start), the columns' widths, the reading
 column and a round control's size are in `Metrics`. Change how a kind of
 text or surface reads there, not where it is drawn. The chat's composer
 and the New Agent page share one frame, `ComposerShell`, with `RoundButton`
-and `ChipLabel` along its foot.
+and `ChipLabel` along its foot. Its field is `DraftField`, an AppKit text
+view: SwiftUI's editor takes no chips among its words, does not say where a
+file was dropped, and does not follow its caret when a line break is put in
+for it. Both screens hand it their message as a `DraftSurface`.
+
+**The faces** are Geist for words and JetBrains Mono for code, paths and
+commands, both shipped with the app (`Faces.swift`, and `Resources/Fonts`
+with their licences). Conversations are set at 15 points and the rows and
+steps around them at 12 to 14, so the words being read are the largest on
+the screen. JetBrains Mono's ligatures are off: `!=` and `->` in an agent's
+code are the characters it wrote. Text takes a face only through `Font.ui`,
+`Font.mono` or `Faces`, which fall back to the system's if a file is missing.
 
 The icons are the system's SF Symbols, drawn in the text's weight so a
 glyph sits with the words beside it. Screens name an icon by the app's
@@ -342,7 +380,7 @@ to a client like this (the notice says why), and an agent a person added
 gets its name, never a mark made up for it.
 
 The window is one `Place`: the surface, the agent or host open, whether the
-sidebar shows the settled agents, whether the tool window is open, and the
+sidebar shows the settled agents, each chat's tool window, and the
 agents opened before and after the one in view. The storybook
 puts a story anywhere by handing one in.
 

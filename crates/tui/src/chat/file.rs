@@ -92,10 +92,6 @@ impl FilePane {
         self.laid = None;
         match read {
             Ok(page) => {
-                // A line in prose is a line of its source.
-                if self.to_line {
-                    self.source = page.line.is_some();
-                }
                 self.page = Some(page);
                 self.failed = None;
             }
@@ -417,16 +413,14 @@ mod tests {
     }
 
     #[test]
-    fn prose_is_a_page_until_asked_for_its_source_or_a_line_of_it() {
+    fn prose_is_a_page_until_asked_for_its_source() {
         let mut pane = shown("a.md", "# Title", None);
         let drawn = |pane: &mut FilePane| words(&pane.body(40, 10, Theme::default()).0).join("\n");
         assert!(!drawn(&mut pane).contains('#'));
         press(&mut pane, 'm');
         assert_eq!(drawn(&mut pane), "1  # Title");
-        assert_eq!(
-            drawn(&mut shown("a.md", "# Title", Some(1))).trim_end(),
-            "1  # Title"
-        );
+        // A link to one of its lines opens the page too.
+        assert!(!drawn(&mut shown("a.md", "# Title", Some(1))).contains('#'));
     }
 
     #[test]

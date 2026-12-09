@@ -1,0 +1,444 @@
+package sh.amux.features
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.OutputTransformation
+import androidx.compose.foundation.text.input.TextFieldBuffer
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.delete
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
+import sh.amux.appvalues.Draft
+import sh.amux.appvalues.DraftAttachment
+import sh.amux.appvalues.DraftPart
+import sh.amux.design.AmuxTheme
+import sh.amux.wire.ByteKey
+import sh.amux.words.ChatNotices
+import sh.amux.words.ChatWords
+import sh.amux.words.view
+
+/**
+ * The composer's message as its field holds it: the words as typed, and
+ * each attachment as one character of its own where it was put among them.
+ *
+ * Each attachment's character is drawn as a chip the width the character
+ * keeps clear, so the words around it flow on either side, and a deletion,
+ * a cut or an undo moves it, takes it, or brings it back exactly as it
+ * would a letter. The characters come from Unicode's private use area, which
+ * no keyboard types; one pasted in from elsewhere is dropped. A character
+ * is never given to another attachment, so an undo long after a removal
+ * brings the same attachment back.
+ *
+ * The field owns its text, so typing is drawn at once and never waits on the
+ * chat model. Each change the field makes (typing, pasting, undoing,
+ * removing a chip) goes to the model as a [Draft] and is counted. The model
+ * answers with its draft and how many changes it has taken; an answer that
+ * has not caught up with the field is ignored, the answer to its latest
+ * change being on its way. One that has caught up is the truth: when it
+ * differs, the model rewrote the draft (an attachment picked, a command
+ * inserted, a sent message cleared, a kept draft or dictation come back),
+ * and the field takes it, keeping the caret as far from the end as it was,
+ * so a file picked at the caret leaves the caret after it.
+ */
+@Stable
+internal class DraftField(
+    initial: Draft,
+    handedEdits: Int,
+    private val pastesAsAttachment: (String) -> Boolean,
+) {
+    private val held = mutableMapOf<Char, DraftAttachment>()
+    private var next = FIRST_MARK
+
+    /** The text last handed to the model or taken from it. */
+    private var settled: String
+
+    /** Changes handed to the model, counted from the model's own count. */
+    private var handed: Int = handedEdits
+
+    private var made: TextFieldState? = null
+
+    val state: TextFieldState
+        get() = made!!
+
+    init {
+        settled = encode(initial)
+        made = TextFieldState(initialText = settled, initialSelection = TextRange(settled.length))
+    }
+
+    /** What the field holds, read as a draft. */
+    fun draft(text: CharSequence = state.text): Draft {
+        val parts = mutableListOf<DraftPart>()
+        val words = StringBuilder()
+        for (c in text) {
+            val attachment = held[c]
+            if (attachment == null) {
+                words.append(c)
+                continue
+            }
+            if (words.isNotEmpty()) {
+                parts += DraftPart.Text(words.toString())
+                words.clear()
+            }
+            parts += DraftPart.Attachment(attachment)
+        }
+        if (words.isNotEmpty()) parts += DraftPart.Text(words.toString())
+        return Draft(parts = parts)
+    }
+
+    fun attachmentAt(c: Char): DraftAttachment? = held[c]
+
+    /** [draft] as the field's text, each attachment keeping the character it has where it can. */
+    fun encode(draft: Draft): String {
+        val present = settledMarks()
+        val used = mutableSetOf<Char>()
+        return buildString {
+            for (part in draft.parts) {
+                when (part) {
+                    is DraftPart.Text -> append(part.v1.filterNot(::isMark))
+                    is DraftPart.Attachment -> {
+                        val mark = present.firstOrNull { it !in used && held[it] == part.v1 }
+                            ?: held.entries.firstOrNull { it.key !in used && it.value == part.v1 }?.key
+                            ?: mark(part.v1)
+                        used += mark
+                        append(mark)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun settledMarks(): List<Char> = made?.text?.filter(::isMark)?.toList().orEmpty()
+
+    private fun mark(attachment: DraftAttachment): Char {
+        val mark = next
+        next = if (next == LAST_MARK) FIRST_MARK else next + 1
+        held[mark] = attachment
+        return mark
+    }
+
+    /**
+     * Each edit the person makes: a paste the shared layer takes as an
+     * attachment becomes one, where it was pasted, and a private-use
+     * character this field did not put there is dropped. Which characters
+     * an edit put in is read from its change list, an API still marked
+     * experimental and the only account of it.
+     */
+    @OptIn(ExperimentalFoundationApi::class)
+    val typing = InputTransformation {
+        if (changes.changeCount == 1) {
+            val range = changes.getRange(0)
+            val pasted = asCharSequence().substring(range.min, range.max)
+            if (pasted.length > 1 && pasted.none(::isMark) && pastesAsAttachment(pasted)) {
+                // Kept as the agent reads text, each line ending in a line feed.
+                val mark = mark(DraftAttachment.Text(name = ChatNotices.PASTED_TEXT, text = pasted.replace("\r\n", "\n")))
+                replace(range.min, range.max, mark.toString())
+                placeCursorAfterCharAt(range.min)
+            }
+        }
+        dropStrayMarks()
+    }
+
+    private fun TextFieldBuffer.dropStrayMarks() {
+        var index = length - 1
+        while (index >= 0) {
+            val c = charAt(index)
+            if (isMark(c) && c !in held) delete(index, index + 1)
+            index -= 1
+        }
+    }
+
+    /** Takes out the attachment whose character is at [index], as a deletion would. */
+    fun remove(index: Int) {
+        if (index !in 0 until state.text.length || !isMark(state.text[index])) return
+        state.edit { delete(index, index + 1) }
+    }
+
+    /** Hands each change the field made to [onDraftChange], counting it. */
+    suspend fun handChanges(onDraftChange: (Draft) -> Unit) {
+        snapshotFlow { state.text.toString() }.collect { text ->
+            if (text == settled) return@collect
+            settled = text
+            handed += 1
+            onDraftChange(draft(text))
+        }
+    }
+
+    /** Takes the model's [message] once it has caught up with every change handed to it. */
+    fun answer(message: Draft, edits: Int) {
+        if (edits < handed) return
+        handed = edits
+        val current = state.text.toString()
+        // A change the field made since is still to be handed; the answer
+        // to it settles the draft.
+        if (current != settled) return
+        val wanted = encode(message)
+        if (wanted == current) return
+        val fromEnd = current.length - state.selection.end
+        settled = wanted
+        state.edit {
+            replace(0, length, wanted)
+            selection = TextRange((wanted.length - fromEnd).coerceIn(0, wanted.length))
+        }
+    }
+
+    companion object {
+        const val FIRST_MARK: Char = ''
+        const val LAST_MARK: Char = ''
+
+        fun isMark(c: Char): Boolean = c in FIRST_MARK..LAST_MARK
+    }
+}
+
+/** The composer's field over [message], answering the model's [draftEdits]. */
+@Composable
+internal fun rememberDraftField(
+    message: Draft,
+    draftEdits: Int,
+    pastesAsAttachment: (String) -> Boolean,
+    onDraftChange: (Draft) -> Unit,
+): DraftField {
+    val pastes by rememberUpdatedState(pastesAsAttachment)
+    val changed by rememberUpdatedState(onDraftChange)
+    val field = remember { DraftField(message, draftEdits) { pastes(it) } }
+    LaunchedEffect(field) { field.handChanges { changed(it) } }
+    LaunchedEffect(message, draftEdits) { field.answer(message, draftEdits) }
+    return field
+}
+
+/**
+ * Where each chip of the field is drawn, in the field's text box, and the
+ * part of each that takes it out.
+ */
+private class ChipPlaces {
+    var crosses: List<Pair<Rect, Int>> = emptyList()
+    var box: LayoutCoordinates? = null
+    var outer: LayoutCoordinates? = null
+    var layout: (() -> TextLayoutResult?)? = null
+}
+
+/**
+ * The composer's text field: the draft's words with its attachments as chips
+ * among them, growing to [maxLines] lines and scrolling past them, the caret
+ * kept in view. A chip's cross takes it out, as does the field's TalkBack
+ * action named for it.
+ */
+@Composable
+internal fun DraftTextField(
+    field: DraftField,
+    images: Map<ByteKey, ByteArray>,
+    placeholder: String,
+    style: TextStyle,
+    outputTransformation: OutputTransformation?,
+    modifier: Modifier = Modifier,
+    maxLines: Int = 8,
+    minLines: Int = 1,
+    scrollState: ScrollState = rememberScrollState(),
+) {
+    val colors = AmuxTheme.colors
+    val metrics = rememberChipMetrics(style.lineHeight)
+    val density = LocalDensity.current
+    val places = remember { ChipPlaces() }
+    val removeLabel = stringResource(R.string.chat_row_attachment_remove_named)
+
+    // Each chip's character keeps the chip's width clear in its line, drawn
+    // in no ink; its own glyph is set tiny so the room is the chip's alone.
+    val marks = field.state.text.filter(DraftField::isMark)
+    val widths: Map<Char, TextUnit> = remember(marks.toString(), metrics) {
+        marks.associateWith { mark ->
+            val attachment = field.attachmentAt(mark) ?: return@associateWith 0.sp
+            with(density) { (metrics.width(attachment.view, removable = true) + ChipGap).toSp() }
+        }
+    }
+    val chipsKept = remember(widths, outputTransformation) {
+        OutputTransformation {
+            outputTransformation?.let { with(it) { transformOutput() } }
+            for (index in 0 until length) {
+                val width = widths[charAt(index)] ?: continue
+                addStyle(SpanStyle(color = Color.Transparent, fontSize = 1.sp, letterSpacing = width), index, index + 1)
+            }
+        }
+    }
+    BasicTextField(
+        state = field.state,
+        inputTransformation = field.typing,
+        outputTransformation = chipsKept,
+        textStyle = style,
+        cursorBrush = SolidColor(colors.accent),
+        lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = minLines, maxHeightInLines = maxLines),
+        scrollState = scrollState,
+        onTextLayout = { result -> places.layout = result },
+        modifier = modifier
+            .onPlaced { places.outer = it }
+            .pointerInput(field) {
+                // A tap on a chip's cross takes the chip out; the field never
+                // sees it, so the caret does not move there first.
+                awaitEachGesture {
+                    val down = awaitFirstDown(pass = PointerEventPass.Initial)
+                    val box = places.box ?: return@awaitEachGesture
+                    val outer = places.outer ?: return@awaitEachGesture
+                    val at = box.localPositionOf(outer, down.position)
+                    val hit = places.crosses.firstOrNull { (rect, _) -> rect.contains(at) } ?: return@awaitEachGesture
+                    down.consume()
+                    val up = waitForUpOrCancellation(pass = PointerEventPass.Initial) ?: return@awaitEachGesture
+                    up.consume()
+                    field.remove(hit.second)
+                }
+            }
+            .semantics {
+                customActions = marks.mapNotNull { mark ->
+                    val attachment = field.attachmentAt(mark) ?: return@mapNotNull null
+                    CustomAccessibilityAction(removeLabel.format(ChatWords.chipParts(attachment.view).name)) {
+                        val index = field.state.text.indexOf(mark)
+                        if (index < 0) return@CustomAccessibilityAction false
+                        field.remove(index)
+                        true
+                    }
+                }
+            },
+        decorator = { innerTextField ->
+            // The text keeps to the bottom of the field's touch area, which
+            // grows up from it.
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
+                if (field.state.text.isEmpty()) {
+                    Text(
+                        text = placeholder,
+                        style = style,
+                        color = colors.inkFaint,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Box(modifier = Modifier.onPlaced { places.box = it }) {
+                    innerTextField()
+                    DraftChips(
+                        field = field,
+                        marks = marks.toString(),
+                        images = images,
+                        metrics = metrics,
+                        places = places,
+                        scrollState = scrollState,
+                        modifier = Modifier.matchParentSize().clipToBounds(),
+                    )
+                }
+            }
+        },
+    )
+}
+
+/** Room left between a chip and the words on either side of it. */
+private val ChipGap = 4.dp
+
+/** The cross's target reaches this far around it, a fingertip's width. */
+private val CrossReach = 22.dp
+
+/**
+ * The chips, each over the room its character keeps in the laid-out text,
+ * moved with the field's scrolling. Placed, not composed, from the layout,
+ * so typing moves them without composing them again.
+ */
+@Composable
+private fun DraftChips(
+    field: DraftField,
+    marks: String,
+    images: Map<ByteKey, ByteArray>,
+    metrics: ChipMetrics,
+    places: ChipPlaces,
+    scrollState: ScrollState,
+    modifier: Modifier = Modifier,
+) {
+    val thumbPx = rememberPx(metrics.glyph)
+    Layout(
+        modifier = modifier,
+        content = {
+            for (mark in marks) {
+                val attachment = field.attachmentAt(mark) ?: continue
+                val blob = (attachment as? DraftAttachment.Image)?.v1
+                val thumbnail = rememberDecodedImage(
+                    bytes = blob?.let { images[it.hash] },
+                    maxPx = thumbPx,
+                    key = blob?.hash,
+                    crop = true,
+                ).bitmapOrNull
+                InlineChip(view = attachment.view, metrics = metrics, removable = true, thumbnail = thumbnail)
+            }
+        },
+    ) { measurables, constraints ->
+        val chips = measurables.map { it.measure(Constraints()) }
+        // Laid over the text, the chips add nothing to the field's size, even
+        // asked what it would be without bounds.
+        val width = if (constraints.hasBoundedWidth) constraints.maxWidth else 0
+        val height = if (constraints.hasBoundedHeight) constraints.maxHeight else 0
+        layout(width, height) {
+            val result = places.layout?.invoke()
+            val text = field.state.text
+            val scroll = scrollState.value
+            val crosses = mutableListOf<Pair<Rect, Int>>()
+            if (result != null) {
+                var chip = 0
+                for (index in text.indices) {
+                    if (!DraftField.isMark(text[index]) || field.attachmentAt(text[index]) == null) continue
+                    val placeable = chips.getOrNull(chip++) ?: break
+                    if (index >= result.layoutInput.text.length) continue
+                    val line = result.getLineForOffset(index)
+                    val left = result.getHorizontalPosition(index, usePrimaryDirection = true)
+                    val right = result.getHorizontalPosition(index + 1, usePrimaryDirection = true)
+                        .takeIf { result.getLineForOffset(index + 1) == line } ?: (left + placeable.width + ChipGap.toPx())
+                    val top = result.getLineTop(line)
+                    val bottom = result.getLineBottom(line)
+                    val x = (minOf(left, right) + (kotlin.math.abs(right - left) - placeable.width) / 2f).roundToInt()
+                    val y = (top + (bottom - top - placeable.height) / 2f - scroll).roundToInt()
+                    placeable.place(x, y)
+                    val reach = CrossReach.toPx()
+                    val crossCenter = Offset(
+                        x + placeable.width - ChipMetrics.Pad.toPx() - metrics.cross.toPx() / 2f,
+                        y + placeable.height / 2f,
+                    )
+                    crosses += Rect(center = crossCenter, radius = reach) to index
+                }
+            }
+            places.crosses = crosses
+        }
+    }
+}

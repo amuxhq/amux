@@ -1475,13 +1475,6 @@ extension SettleWarning {
 }
 
 extension ActivityKind {
-    /// A step of the agent's running, which its own row in the feed shows;
-    /// any other activity stands in a row of its own at the feed's end.
-    public var isRunningStep: Bool {
-        if case .running = self { return true }
-        return false
-    }
-
     public var isSubagents: Bool {
         if case .subagents = self { return true }
         return false

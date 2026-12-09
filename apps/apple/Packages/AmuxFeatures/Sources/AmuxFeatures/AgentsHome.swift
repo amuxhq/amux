@@ -1361,7 +1361,7 @@ struct AgentRowView: View {
     private func withCode(_ text: String) -> AttributedString {
         var words = AttributedString(text)
         if let code, !code.isEmpty, let range = words.range(of: code) {
-            words[range].font = design.font(.mono)
+            words[range].font = design.font(.mono, at: typeSize)
         }
         return words
     }
@@ -1473,9 +1473,11 @@ public struct StateMarkSample: View {
 /// An agent's state as a mark, in the column a chat list keeps for a face.
 ///
 /// Needs you is the only filled, coloured mark on the screen. Working moves,
-/// so a list of agents at work is visibly alive; it holds still in front of
-/// a camera and for a reader who asked for less motion. Idle is an empty
-/// ring, and a machine out of reach or a stopped agent is fainter still.
+/// so a list of agents at work is visibly alive; for a reader who asked for
+/// less motion it only fades in and out, since a still mark would say
+/// nothing is happening, and it holds still only in front of a camera. Idle
+/// is an empty ring, and a machine out of reach or a stopped agent is
+/// fainter still.
 struct StateMark: View {
     @Environment(\.design) private var design
     @Environment(\.photographed) private var photographed
@@ -1491,7 +1493,7 @@ struct StateMark: View {
             case .needsYou:
                 Circle().fill(design.accent.color)
             case .working, .starting:
-                Working(style: working, still: photographed || reducesMotion)
+                Working(style: working, still: photographed, reduced: reducesMotion)
             case .idle:
                 Circle().strokeBorder(design.inkFaint.color, lineWidth: 1.5)
             case .hostAway, .hostOffline:
@@ -1507,19 +1509,20 @@ struct StateMark: View {
 
     /// Moving, each style is a Core Animation leaf (``WorkingMotion``), so a working
     /// fleet costs the main thread nothing between frames; still, for a
-    /// camera or a reader who asked for less motion, it is drawn once, at a
-    /// fixed instant of the same curves.
+    /// camera, it is drawn once, at a fixed instant of the same curves.
     private struct Working: View {
         @Environment(\.design) private var design
         let style: WorkingMark
         let still: Bool
+        /// Fading only, for a reader who asked for less motion.
+        let reduced: Bool
 
         var body: some View {
             Group {
                 if still {
                     drawn(at: 0.25)
                 } else {
-                    WorkingMotion(kind: .mark(style), ink: design.ink, ring: design.hairline)
+                    WorkingMotion(kind: .mark(style), ink: design.ink, ring: design.hairline, reduced: reduced)
                 }
             }
             // The typing dots run a little wider than the mark's column.

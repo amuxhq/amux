@@ -31,12 +31,12 @@ hairline        0.5
 glassWash       0.78
 
 role             face                size  weight    scales with
-screenTitle     Instrument Sans     26    semibold  title  tracking -0.4
-sectionTitle    Instrument Sans     13    semibold  footnote
-identifier      Instrument Sans     17    semibold  subheadline
-body            Instrument Sans     16    regular   callout
-bodyEmphasis    Instrument Sans     16    semibold  callout
-detail          Instrument Sans     15    regular   subheadline
-caption         Instrument Sans     13    regular   footnote
-mono            Geist Mono          14    regular   footnote
-monoSmall       Geist Mono          12.5  regular   caption
+screenTitle     Geist               26    semibold  title  tracking -0.4
+sectionTitle    Geist               13    semibold  footnote
+identifier      Geist               17    semibold  subheadline
+body            Geist               16    regular   callout
+bodyEmphasis    Geist               16    semibold  callout
+detail          Geist               15    regular   subheadline
+caption         Geist               13    regular   footnote
+mono            JetBrains Mono      14    regular   footnote
+monoSmall       JetBrains Mono      12.5  regular   caption

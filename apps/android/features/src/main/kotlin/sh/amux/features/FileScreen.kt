@@ -133,9 +133,9 @@ fun FileScreen(
     modifier: Modifier = Modifier,
 ) {
     val page = state.page
-    // What the person chose; until they do, the page decides.
-    var sourceChosen by rememberSaveable { mutableStateOf<Boolean?>(null) }
-    val source = sourceChosen ?: (page?.line != null)
+    // Prose opens drawn, even from a link to a line: the line is marked in
+    // its source.
+    var source by rememberSaveable { mutableStateOf(false) }
 
     AmuxGround(
         modifier = modifier
@@ -150,7 +150,7 @@ fun FileScreen(
                 FileTopBar(
                     state = state,
                     source = source,
-                    onShowSource = { sourceChosen = it },
+                    onShowSource = { source = it },
                     onAction = onAction,
                 )
             },

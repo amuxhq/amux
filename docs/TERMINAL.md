@@ -9,8 +9,8 @@ client library described in [CLIENT.md](CLIENT.md): it reads the local runtime o
 drivers, composes the view values (fleet rows, chat rows, asks, composer tokens) in its own layout, and owns only
 the overview pane, the scroll anchor, opened rows and focus. A chat's unsent draft is the runtime's, kept in the
 profile's store, so it follows the chat to another terminal or the phone. Nothing the client holds outlives the
-process except its layout file, `<root>/tui/layout.json`: whether the overview pane is open, what changes are
-counted against, and each chat's folds, kept for the 200 chats changed most recently. It is one file for every terminal on the installation,
+process except its layout file, `<root>/tui/layout.json`: what changes are counted against, and each chat's
+overview pane (open or not, and its folds), kept for the 200 chats changed most recently. It is one file for every terminal on the installation,
 written whole through a temporary file and a rename, so two terminals never tear it, though the last to write wins.
 
 The same binary carries the command-line verbs, listed [at the end of this page](#command-line-verbs).
@@ -249,9 +249,11 @@ Enter on a row opens its chat. From top to bottom:
     last lines of output, an edit's patch, a call's result;
   - a failure the turn ended without fixing stays in view in red where it ran, above its folded run's line; one
     fixed later in the turn folds away with the rest;
-  - while the agent is at a run, its newest step shows, bright while it runs, with any other step still running
-    beside it, under a faint line of what the rest did so far; when the agent speaks again the run folds to its
-    line. The running turn ends in `Working · 33s`, and folds to its line when it ends;
+  - while the agent is at a run, its newest step shows, with any other step still running beside it, under a
+    faint line of what the rest did so far; when the agent speaks again the run folds to its line. The step
+    carrying the chat's live mark (`ui_view::live_row`) is the bright `●` one: the call in flight, with how long it
+    has run (`● Read src/a.rs · 4s`), or between steps the newest. Where no step carries it, the running turn ends
+    in its own line (`Working · 33s`, `Thinking`), which folds to the turn's line when it ends;
   - a call that started another agent (a subagent Claude or Codex runs, or an agent amux started for it) is a line
     of its own, never folded into a run, and says how that agent stands now, from the fleet rather than from the
     call: `● Running subagent Survey the redraw paths`, `· waiting on you` in the attention ink while the subagent
@@ -423,8 +425,8 @@ removed, each opening the review page at that file; its tool servers that need s
 usage limit, every usage window with its name (`5-hour limit`, `Weekly limit`, `Fable weekly limit`), how full it
 is (`—` when the provider has not said), its state and when it resets, and Codex's credits. A window whose use is
 unknown is never the one the composer names as nearest the limit or reached. The changed files are asked for (`GetChanges`) while the
-overview shows, again when the row's totals move or the comparison changes. It stays open across chats until
-closed, and remembers its folds per agent.
+overview shows, again when the row's totals move or the comparison changes. Each chat keeps its own: open or
+closed as it was left there, with its folds.
 
 ### A file the agent named
 
@@ -436,7 +438,7 @@ draws a plain one. In an edit's step the name opens the file and the rest of the
 The file is read off the agent's host when it opens (`FileService.ReadFile`), and only then: `r` reads it again. It
 takes half the terminal, or covers the feed when the chat would be left under 60 columns. Its name and whole path
 stay at the top; code is coloured and numbered, its long lines wrapped, and opens on the line the agent named.
-Markdown opens as a page, or as its source when a line was named, and `m` switches. A link in the page is from the
+Markdown opens as a page, even from a link to one of its lines, and `m` switches to its source. A link in the page is from the
 file's own folder, and a path in its inline code from the agent's, as in a reply; ui-view resolves both. A picture opens in its usual
 app with `o`. The file has the keys until you click in the message box; Esc closes it. A drag over it copies its
 words without the line numbers.

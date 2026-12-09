@@ -12,12 +12,9 @@ import sh.amux.features.ChatPagingUi
 import sh.amux.features.ChatRequestedOverlay
 import sh.amux.features.ChatScreenState
 import sh.amux.features.ChatSubject
-import sh.amux.features.ComposerAttachmentUi
 import sh.amux.uistate.AgentKey
 import sh.amux.uiview.AskDraft
-import sh.amux.uiview.AttachmentView
 import sh.amux.appvalues.ChatFrame
-import sh.amux.appvalues.DraftAttachment
 import sh.amux.uiview.FamilyHeader
 import sh.amux.wire.Filing
 import sh.amux.uiview.FleetRow
@@ -80,36 +77,6 @@ object ChatMappers {
         openedAttachment: ChatOpenedAttachmentUi? = null,
         dictationEnabled: Boolean = false,
     ): ChatScreenState {
-        val composerAttachments = chat.attachments.mapIndexed { index, attachment ->
-            when (attachment) {
-                is DraftAttachment.Image -> ComposerAttachmentUi(
-                    id = "img:$index:${attachment.v1.hash.hashCode()}",
-                    view = AttachmentView.Image(attachment.v1),
-                    thumbnailBytes = chat.draftImages[attachment.v1.hash],
-                )
-                is DraftAttachment.File -> ComposerAttachmentUi(
-                    id = "file:$index:${attachment.v1.hash.hashCode()}",
-                    view = AttachmentView.File(attachment.v1),
-                )
-                is DraftAttachment.Text -> ComposerAttachmentUi(
-                    id = "text:$index:${attachment.name}",
-                    view = AttachmentView.Text(
-                        name = attachment.name,
-                        lines = ChatModel.lines(attachment.text).toUInt(),
-                        text = attachment.text,
-                    ),
-                )
-                is DraftAttachment.Page -> ComposerAttachmentUi(
-                    id = "page:$index:${attachment.v1.title}",
-                    view = AttachmentView.Page(
-                        title = attachment.v1.title,
-                        comments = attachment.v1.comments.size.toUInt(),
-                        images = attachment.v1.comments.mapNotNull { it.image },
-                    ),
-                )
-            }
-        }
-
         val pagingUi = when (val paging = chat.paging) {
             ChatPaging.Idle -> ChatPagingUi.Idle
             ChatPaging.Fetching -> ChatPagingUi.Fetching
@@ -137,17 +104,18 @@ object ChatMappers {
             settings = chat.settings,
             openedAgents = chat.openedAgents,
             liveSubagents = chat.liveSubagents,
+            live = chat.live,
             groupStates = chat.groupStates,
             expanded = chat.expanded,
             paging = pagingUi,
             loadingHint = chat.loadingHint,
             following = chat.following,
             toNewest = chat.toNewest,
-            draft = chat.draft,
-            draftEdits = chat.typedEdits,
+            message = chat.message,
+            draftEdits = chat.draftEdits,
+            draftImages = chat.draftImages,
             replied = chat.replied,
             takesReplies = chat.takesReplies,
-            attachments = composerAttachments,
             uploadingCount = chat.uploading,
             sending = chat.sending,
             canSend = chat.canSend,

@@ -1,10 +1,10 @@
 shell |  | agents | 0,62,402,778
-home |  | signed-out | 0,256,402,535
+home |  | signed-out | 0,198,402,593
 settled |  | signed-out | 0,174,402,666
-settled.empty | Nothing settled |  | 0,174,366,101
+settled.empty | Nothing settled |  | 0,174,371,105
 hosts |  | 1 reachable | 0,174,402,617
- | Nothing settled |  | 16,198,185,32
- | Swipe an agent left to settle it once you are done with it. |  | 16,238,334,37
- | Settled |  | 16,127,119,42
+ | Nothing settled |  | 16,198,188,34
+ | Swipe an agent left to settle it once you are done with it. |  | 16,240,339,39
+ | Settled |  | 16,126,121,44
 BackButton | Agents |  | 16,62,44,44
  | Back |  | 16,73,44,23

@@ -38,7 +38,6 @@ import kotlinx.coroutines.withContext
 import sh.amux.core.runtime.Bridge
 import sh.amux.core.runtime.ChatLease
 import sh.amux.core.runtime.ChatModel
-import sh.amux.core.runtime.DraftEdit
 import sh.amux.core.runtime.DictationState
 import sh.amux.core.runtime.HostId
 import sh.amux.core.runtime.PickedAttachment
@@ -240,17 +239,24 @@ internal fun ChatRoute(
         }
     }
 
+    // Where the picked photo or file goes in the draft: the caret as the
+    // picker opened, counted as the draft's text counts.
+    var attachAt by remember { mutableStateOf<Int?>(null) }
+
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
         if (uri != null) {
             coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                ShellPlatform.attachPickedUri(
-                    context = context,
-                    uri = uri,
-                    isPhoto = true,
-                    model = model,
-                )
+                model.withAttachmentPreparation {
+                    ShellPlatform.readPicked(
+                        context = context,
+                        uri = uri,
+                        isPhoto = true,
+                        refuses = model::refuses,
+                        notRead = model::notRead,
+                    )?.let { picked -> model.attach(picked, at = attachAt) }
+                }
             }
         }
     }
@@ -260,12 +266,15 @@ internal fun ChatRoute(
     ) { uri ->
         if (uri != null) {
             coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                ShellPlatform.attachPickedUri(
-                    context = context,
-                    uri = uri,
-                    isPhoto = false,
-                    model = model,
-                )
+                model.withAttachmentPreparation {
+                    ShellPlatform.readPicked(
+                        context = context,
+                        uri = uri,
+                        isPhoto = false,
+                        refuses = model::refuses,
+                        notRead = model::notRead,
+                    )?.let { picked -> model.attach(picked, at = attachAt) }
+                }
             }
         }
     }
@@ -370,9 +379,8 @@ internal fun ChatRoute(
             onOpenFile = { link -> router.push(Route.File(agent, link)) },
             onCopyCode = { code -> ShellPlatform.copyToClipboard(context, code) },
             onCopyAddress = { address -> ShellPlatform.copyToClipboard(context, address) },
-            onDraftChange = { text, edit ->
-                model.type(text, edit?.let { DraftEdit(it.original, it.start, it.removedEnd, it.insertedEnd) })
-            },
+            onDraftChange = { written -> model.compose(written) },
+            pastesAsAttachment = { text -> model.pastesAsAttachment(text) },
             onReply = { words -> model.reply(words) },
             onSend = {
                 dictation?.cancel()
@@ -385,7 +393,8 @@ internal fun ChatRoute(
                 model.resume()
             },
             onInterrupt = { model.interrupt() },
-            onAttach = { choice ->
+            onAttach = { choice, at ->
+                attachAt = at
                 when (choice) {
                     AttachChoice.Photo -> {
                         photoPicker.launch(
@@ -397,7 +406,6 @@ internal fun ChatRoute(
                     }
                 }
             },
-            onRemoveAttachment = { index -> model.removeAttachment(index) },
             onPickCommand = { match -> model.pick(match) },
             onSendNow = { queued -> model.sendNow(queued) },
             onWithdraw = { queued -> model.withdraw(queued) },

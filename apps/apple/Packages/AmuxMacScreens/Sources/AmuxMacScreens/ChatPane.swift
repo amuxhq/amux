@@ -1,5 +1,6 @@
 import AmuxValues
 import AmuxWords
+import QuickLook
 import SwiftUI
 
 /// An open agent: its chat down the reading width, and under it the ask it
@@ -60,6 +61,7 @@ private struct Feed: View {
                     .allowsHitTesting(false)
             }
             .overlay(alignment: .bottom) { ToNewest(chat: chat) }
+            .quickLookPreview(Binding(get: { chat.previewed }, set: { chat.previewed = $0 }))
             .sheet(item: $openedSentReview) { review in
                 ReviewRoundSheet(
                     round: review.sent.round, text: review.text,

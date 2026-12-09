@@ -23,7 +23,10 @@
     <string name="chat_row_in_background">In background</string>
     <string name="chat_row_in_background_running">in background · running</string>
     <string name="chat_row_in_background_finished">in background · finished</string>
-    <string name="chat_row_attachment_remove">Remove Attachment</string>
+    <string name="chat_row_attachment_remove_named">Remove %1$s</string>
+    <string name="chat_row_paste_show_all">Show all %1$d lines</string>
+    <string name="chat_row_paste_show_all_short">Show all</string>
+    <string name="chat_row_paste_show_less">Show less</string>
     <string name="chat_row_attachment_open">Open Attachment</string>
     <string name="chat_row_attachment_open_named">Open Attachment, %1$s</string>
     <string name="chat_row_image_open">Open Image</string>

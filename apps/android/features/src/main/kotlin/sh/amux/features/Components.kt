@@ -17,11 +17,6 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SegmentedButton
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -51,7 +46,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.State
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.selection.selectable
@@ -89,6 +83,7 @@ import sh.amux.design.AmuxHairline
 import sh.amux.design.AmuxPanel
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Motion
+import sh.amux.design.rememberBreath
 import sh.amux.design.Space
 import sh.amux.design.thumbTarget
 import androidx.compose.animation.animateColorAsState
@@ -147,8 +142,9 @@ fun AmuxAttentionDot(
 /**
  * Leading state indicator for an agent row or checking notice.
  *
- * Needs you is the sole filled chromatic mark; working breathes gently unless
- * reduced motion or deterministic photography is active; idle is an open ring;
+ * Needs you is the sole filled chromatic mark; working breathes gently, fading
+ * without swelling under reduced motion and still only in front of a camera;
+ * idle is an open ring;
  * unreachable hosts draw a dashed ring; settled/exited draw a quiet dot.
  */
 @Composable
@@ -167,25 +163,14 @@ fun AmuxStateMark(
         }
         RowState.Working, RowState.Starting -> {
             // The breath is read in the draw block only, so a working row
-            // redraws its mark each frame without recomposing the row.
-            val phase: State<Float>? = if (still) {
-                null
-            } else {
-                val transition = rememberInfiniteTransition(label = "workingMark")
-                transition.animateFloat(
-                    initialValue = 0f,
-                    targetValue = 1f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(durationMillis = 1100),
-                        repeatMode = RepeatMode.Reverse,
-                    ),
-                    label = "breath",
-                )
-            }
+            // redraws its mark each frame without recomposing the row. For a
+            // reader who asked for less motion it fades without swelling: a
+            // still mark would say nothing is happening.
+            val breath = rememberBreath()
             Canvas(modifier = modifier.size(size)) {
-                val now = phase?.value
-                val scale = if (now == null) 0.78f else 0.55f + 0.45f * now
-                val alpha = if (now == null) 0.65f else 0.35f + 0.5f * now
+                val level = breath?.value
+                val scale = if (level == null || still) 0.78f else 0.55f + 0.45f * level
+                val alpha = if (level == null) 0.65f else 0.35f + 0.5f * level
                 drawCircle(
                     color = colors.ink.copy(alpha = alpha),
                     radius = (this.size.minDimension / 2f) * scale,

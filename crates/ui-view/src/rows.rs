@@ -65,6 +65,19 @@ pub struct Row {
     pub closing: Option<TurnClosing>,
 }
 
+impl Row {
+    /// Whether it draws an attachment, whose bytes come apart from the row.
+    pub fn holds_attachment(&self) -> bool {
+        match &self.kind {
+            RowKind::Image { .. } => true,
+            RowKind::Prompt { text, .. } | RowKind::Prose { text, .. } => text
+                .iter()
+                .any(|part| matches!(part, ProsePart::Attachment(_))),
+            _ => false,
+        }
+    }
+}
+
 /// The words a finished turn closes with, ready to draw under the row that
 /// carries them: why it failed, in the provider's or the daemon's words, or
 /// that the provider exited ("Claude exited: exit code 1"). A turn that

@@ -72,7 +72,7 @@ struct FleetSidebar: View {
                 } label: {
                     HStack(spacing: 6) {
                         Icon("chevron-left", size: 14).foregroundStyle(Palette.textSecondary)
-                        Text("Settled").font(.ui(.prose, weight: .medium)).foregroundStyle(Palette.textSecondary)
+                        Text("Settled").font(.ui(.row, weight: .medium)).foregroundStyle(Palette.textSecondary)
                     }
                     .padding(.horizontal, 6)
                     .frame(height: 26)
@@ -100,7 +100,7 @@ struct FleetSidebar: View {
                 Button(action: showSearch) {
                     HStack(spacing: 8) {
                         Icon("search", size: 16).foregroundStyle(Palette.textSecondary)
-                        Text("Search").font(.ui(.prose, weight: .medium)).foregroundStyle(Palette.textSecondary)
+                        Text("Search").font(.ui(.row, weight: .medium)).foregroundStyle(Palette.textSecondary)
                         Spacer(minLength: 0)
                     }
                     .padding(.horizontal, 6)
@@ -419,7 +419,7 @@ struct FleetRowView: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             RepositoryTile(repository: row.card.repository, size: 14, native: row.native, quiet: true)
             Text(row.name)
-                .font(.ui(.prose))
+                .font(.ui(.row))
                 .foregroundStyle(Palette.text.opacity(0.75))
                 .lineLimit(1)
             Spacer(minLength: 4)
@@ -460,7 +460,7 @@ struct FleetRowView: View {
             }
             .frame(height: 16)
             Text(face.name)
-                .font(.ui(.prose, weight: face.dimmed ? .regular : .medium))
+                .font(.ui(.row, weight: face.dimmed ? .regular : .medium))
                 .foregroundStyle(face.dimmed ? Palette.text.opacity(0.75) : Palette.text)
                 .lineLimit(1)
                 .frame(height: 20)

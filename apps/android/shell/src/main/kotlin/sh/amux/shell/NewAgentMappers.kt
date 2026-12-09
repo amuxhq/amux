@@ -42,6 +42,10 @@ object NewAgentMappers {
         nameProblem = state.nameProblem,
         starting = state.starting,
         failure = state.failure,
+        message = state.message,
+        messageEdits = state.messageEdits,
+        files = state.files,
+        refusal = state.refusal,
     )
 
 }

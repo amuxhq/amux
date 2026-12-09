@@ -146,7 +146,7 @@ final class ChatPerf: XCTestCase {
         try await turnEnded(builder, turn: 1)
         for turn in 2...turns {
             let chat = try XCTUnwrap(builder.chat)
-            chat.draft = "Turn \(turn)"
+            chat.message = Draft(words: "Turn \(turn)", attachments: [])
             try await until("turn \(turn) sent") { chat.model.send() != nil }
             try await turnEnded(builder, turn: turn)
         }
@@ -165,7 +165,7 @@ final class ChatPerf: XCTestCase {
         starting.choose(provider: provider)
         starting.choose(directory: folder.path)
         try await until("what \(provider) offers") { starting.offer == .offered }
-        starting.prompt = prompt
+        starting.message = Draft(words: prompt, attachments: [])
         let before = stores.newAgent.created
         XCTAssertTrue(stores.startAgent())
         try await until("\(provider) started") { stores.newAgent.created.map { $0 != before } ?? false }
@@ -180,7 +180,7 @@ final class ChatPerf: XCTestCase {
         defer {
             if let chat = model.chat, ProcessInfo.processInfo.environment["AMUX_MAC_PERF_TRACE"] != nil {
                 let last = chat.ids.suffix(4).map { id in chat.row(id).map { "\($0.kind)".prefix(60) } ?? "nil" }
-                print("turn \(turn): \(chat.ids.count) ids, caught up \(chat.frame?.caughtUp ?? false), activity \(String(describing: chat.frame?.composer.activity).prefix(80)), notice \(chat.notice ?? "-"), draft \(chat.draft), queue \(chat.frame?.queue.count ?? -1), underway \(chat.frame?.underway.count ?? -1), phase \(String(describing: chat.frame?.phase)), last \(last)")
+                print("turn \(turn): \(chat.ids.count) ids, caught up \(chat.frame?.caughtUp ?? false), activity \(String(describing: chat.frame?.composer.activity).prefix(80)), notice \(chat.notice ?? "-"), draft \(chat.message.words), queue \(chat.frame?.queue.count ?? -1), underway \(chat.frame?.underway.count ?? -1), phase \(String(describing: chat.frame?.phase)), last \(last)")
             }
         }
         let commits = Signposts.count(.transcriptCommit)

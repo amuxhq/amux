@@ -75,7 +75,8 @@ effort and permission. Turn on
 **New worktree** to give the agent a worktree of its own, made from the folder's
 repository, so it can work without touching your checkout. The device says
 which agents are signed in there, and the app tells you before you start one
-that isn't.
+that isn't. You can write the agent's first message at the top of the page and
+attach photos or files to it; it's sent as soon as the agent is running.
 
 ## Chats
 
@@ -89,8 +90,10 @@ Tap an agent to open its chat.
   button that interrupts the turn. The agent stays ready for your next
   message.
 - **Attachments:** tap **+** beside the message box to add a photo or a file
-  (up to 64 MB). Images in the chat show a preview, and tapping an image or
-  file opens or shares it.
+  (up to 64 MB). It goes in where the cursor is, as a chip you can remove with
+  its cross, and stays in that place when the message is sent. In the chat,
+  pictures show where they were put, and a long paste shows its first lines
+  with **Show all** to read the rest. Tapping an image or file opens or shares it.
 - **Agent settings:** the model chip under the message box changes the
   agent's model, effort, permission or mode, wherever that agent allows it.
   Planning is a mode, beside the permission: for Claude and Antigravity,
@@ -113,10 +116,11 @@ Tap an agent to open its chat.
   ran 3 commands**; tap it to see each step, and tap a step to see how it
   ended: the last lines of a command's output, or an edit's diff. When Claude
   says what a command is for, the step reads as Claude's words with the
-  command faint underneath. The step running now has a pulsing dot and its
-  time counting up. When the agent is doing something other than a step,
-  such as thinking or waiting on its subagents, a line with the same dot at
-  the end of the chat says so. Work left running in the background is
+  command faint underneath. What the agent is doing shows in one place: the
+  step running now has a pulsing dot and its time counting up, and between
+  steps the dot stays on the last one. Thinking says so on its own line, with
+  the dot. When the agent is doing something no step shows, such as
+  compacting, a line with the same dot at the end of the chat says so. Work left running in the background is
   counted there too, such as **1 background job running**, and when it
   finishes the agent usually starts a turn of its own to report on it.
 - **Files:** when the agent names a file, such as `src/main.rs:12`, it has a

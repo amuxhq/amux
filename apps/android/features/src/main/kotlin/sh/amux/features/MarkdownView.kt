@@ -54,7 +54,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import sh.amux.design.AmuxColors
@@ -227,11 +229,14 @@ private fun annotatedRuns(
                 run.code -> if (ink == colors.inkMuted) colors.ink else colors.inkMuted
                 else -> ink
             },
-            // Inline code is mono text in the size of the words around it, muted,
-            // or in the reading ink where those words are muted themselves. It has
-            // no box: a box butts against the letters beside it and
-            // breaks into slabs where a span wraps.
+            // Inline code is mono text a step smaller than the words around
+            // it, whose lowercase stands taller than theirs at one size,
+            // muted, or in the reading ink where those words are muted
+            // themselves. It has no box: a box butts against the letters
+            // beside it and breaks into slabs where a span wraps.
             fontFamily = if (run.code) AmuxFonts.Mono else null,
+            fontFeatureSettings = if (run.code) AmuxFonts.MonoFeatures else null,
+            fontSize = if (run.code) InlineCodeSize else TextUnit.Unspecified,
             fontWeight = if (run.strong) FontWeight.SemiBold else null,
             fontStyle = if (run.emphasis) FontStyle.Italic else null,
             textDecoration = if (decorations.isEmpty()) null else TextDecoration.combine(decorations),
@@ -270,6 +275,9 @@ private fun annotatedRuns(
         }
     }
 }
+
+/** Inline code's size beside the words around it: a step smaller. */
+internal val InlineCodeSize: TextUnit = 0.875.em
 
 /** Blocks in [ink], as a reply, a list item or a quote holds them. */
 @Composable

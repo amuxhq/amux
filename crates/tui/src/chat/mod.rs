@@ -435,6 +435,9 @@ pub struct ChatView {
     not_sent: Option<String>,
     /// The running turn's live end after the newest row, for the layout.
     feed_tail: Vec<Line<'static>>,
+    /// The step carrying the live mark, and how long it has been at work
+    /// when it is timed: the feed's tail then says nothing of the activity.
+    live: Option<(Key, Option<String>)>,
     /// Ctrl+S was pressed: the next letter names a setting to change.
     setting_prefix: bool,
     /// A setting being chosen, above the composer.
@@ -546,6 +549,7 @@ impl ChatView {
             draft_owed: false,
             not_sent: None,
             feed_tail: Vec::new(),
+            live: None,
             setting_prefix: false,
             picker: None,
             flyover: crate::setup::Flyover::default(),
@@ -592,6 +596,8 @@ impl ChatView {
             rows: &self.rows,
             asking: self.asking.as_ref(),
             tail: &self.feed_tail,
+            live: self.live.as_ref().map(|(key, _)| key),
+            live_time: self.live.as_ref().and_then(|(_, time)| time.as_deref()),
             thumbnails,
             agents: &self.agents,
             host: self.host.as_deref(),
@@ -831,6 +837,16 @@ impl ChatView {
                 Err(format!("{} can't take {what}", state.provider_name()))
             }
             Clip::File { name, mime, bytes } => {
+                // Its chip goes in at the cursor now, so the file keeps the
+                // place it was pasted at whatever is typed while it is
+                // stored; the stored blob takes the chip's place.
+                self.editor
+                    .attach(crate::clipboard::blob_attachment(wire::BlobRef {
+                        name: name.clone(),
+                        mime: mime.clone(),
+                        size: bytes.len() as u64,
+                        ..Default::default()
+                    }));
                 self.attaching.push(name.clone());
                 Ok(Some(ChatEffect::Attach { name, mime, bytes }))
             }
@@ -842,12 +858,15 @@ impl ChatView {
         }
     }
 
-    /// A stored blob, attached at the cursor as an image or a file.
-    /// A file stored for the draft: its chip goes in. When Enter waited
-    /// for it and it was the last on its way, the draft is sent now.
+    /// A file stored for the draft: it takes the place its chip held since
+    /// the paste, unless the person removed that chip meanwhile. When Enter
+    /// waited for it and it was the last on its way, the draft is sent now.
     pub fn attach_blob(&mut self, state: &SessionState, blob: wire::BlobRef) -> Vec<ChatEffect> {
         self.landed(&blob.name);
-        self.editor.attach(crate::clipboard::blob_attachment(blob));
+        if let Some(at) = self.pending_chip(&blob.name) {
+            self.editor
+                .replace_attachment(at, crate::clipboard::blob_attachment(blob));
+        }
         if self.attaching.is_empty() && std::mem::take(&mut self.send_when_attached) {
             return self.submit(state);
         }
@@ -859,8 +878,18 @@ impl ChatView {
     /// the draft changes.
     pub fn attach_failed(&mut self, name: &str, why: &str) {
         self.landed(name);
+        if let Some(at) = self.pending_chip(name) {
+            self.editor.remove_attachment(at);
+        }
         self.send_when_attached = false;
         self.not_sent = Some(format!("could not attach {name}: {why}"));
+    }
+
+    /// The chip held for a file named `name` still being stored.
+    fn pending_chip(&self, name: &str) -> Option<usize> {
+        self.editor.find_attachment(|attachment| {
+            pending(attachment) && blob_of(attachment).is_some_and(|blob| blob.name == name)
+        })
     }
 
     fn landed(&mut self, name: &str) {
@@ -943,6 +972,19 @@ impl ChatView {
     /// A page was asked for; another waits until the window grows.
     pub fn page_sent(&mut self, state: &SessionState) {
         self.page_asked = state.oldest_entry();
+    }
+}
+
+/// Whether `attachment` holds the place of a file still being stored: its
+/// blob has no hash yet.
+pub(crate) fn pending(attachment: &wire::Attachment) -> bool {
+    blob_of(attachment).is_some_and(|blob| blob.hash.is_empty())
+}
+
+fn blob_of(attachment: &wire::Attachment) -> Option<&wire::BlobRef> {
+    match &attachment.of {
+        Some(wire::attachment::Of::Image(blob) | wire::attachment::Of::File(blob)) => Some(blob),
+        _ => None,
     }
 }
 

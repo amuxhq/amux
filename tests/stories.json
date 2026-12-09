@@ -301,6 +301,12 @@
       "clients": ["phone", "terminal", "mac"]
     },
     {
+      "name": "new-agent.attachments",
+      "shows": "A first message with pictures and a long paste among its words, before the agent exists.",
+      "clients": ["mac"],
+      "why": "The phones and the terminal draw a draft's attachments as composer examples: one piece of a screen, not a screen."
+    },
+    {
       "name": "new-agent.picker",
       "shows": "The agent picker open: the providers, the chosen one's models with what each is for, and its efforts.",
       "clients": ["mac"],
@@ -349,6 +355,30 @@
       "shows": "A reply typed under a quote: the draft's markdown shown as it will read, the quote muted with its marks receding, bold, code and italic.",
       "clients": ["mac"],
       "why": "The phones draw a draft's markdown as a composer example, composer.reply, and the terminal in its composer examples: one piece of a screen, not a screen."
+    },
+    {
+      "name": "chat.attachments",
+      "shows": "Attachments where they were put among the words: pictures, a file and a long paste in the messages sent, and chips in the draft.",
+      "clients": ["mac"],
+      "why": "The phones draw a message's attachments as transcript examples, and the terminal in its own: one piece of a screen, not a screen."
+    },
+    {
+      "name": "chat.picture-answer",
+      "shows": "A message that is one picture and no words, and an agent's answer with a picture in it.",
+      "clients": ["mac"],
+      "why": "The phones draw a message's pictures as transcript examples, and a terminal draws none."
+    },
+    {
+      "name": "chat.thinking",
+      "shows": "The agent thinking after its steps: one line says so, and it has the dot.",
+      "clients": ["mac"],
+      "why": "The phone and the terminal say what the agent is doing on a line of its own."
+    },
+    {
+      "name": "chat.between-steps",
+      "shows": "The agent between two steps: the dot stays on the last one, with no line of its own.",
+      "clients": ["mac"],
+      "why": "The phone and the terminal say what the agent is doing on a line of its own."
     },
     {
       "name": "chat.formatted",

@@ -497,6 +497,8 @@ private struct ChatPage: View {
     let stores: StoreBundle
     @State private var model: ChatModel?
     @State private var failure: String?
+    /// The composer's field, where what is picked goes in at the caret.
+    @State private var field = DraftFieldHandle()
     @State private var picking: AttachChoice?
     @State private var photo: PhotosPickerItem?
     /// Photos attached from this page, so each takes its own name.
@@ -516,7 +518,7 @@ private struct ChatPage: View {
                 let now = standing ?? read()
                 ChatScreen(
                     model: model, subject: now.subject, family: now.family,
-                    deleteWarning: { [agent, stores] in await stores.deleteWarning(agent) }, actions: act)
+                    deleteWarning: { [agent, stores] in await stores.deleteWarning(agent) }, field: field, actions: act)
             } else {
                 PagePlaceholder(
                     failure.map { .failed(title: String(localized: "Couldn’t open this chat"), reason: $0) }
@@ -638,7 +640,8 @@ private struct ChatPage: View {
         guard let data = try? await item.loadTransferable(type: Data.self) else { return }
         photos += 1
         let picked = PickedAttachment.photo(data, types: item.supportedContentTypes, index: photos)
-        model?.attach(picked.data, name: picked.name, mime: picked.mime, image: picked.image)
+        guard let model else { return }
+        field.attach(picked.data, name: picked.name, mime: picked.mime, image: picked.image, to: model)
     }
 
     private func attach(file url: URL) {
@@ -653,7 +656,8 @@ private struct ChatPage: View {
         }
         guard let data = try? Data(contentsOf: url) else { return }
         let picked = PickedAttachment.file(data, name: url.lastPathComponent)
-        model?.attach(picked.data, name: picked.name, mime: picked.mime, image: picked.image)
+        guard let model else { return }
+        field.attach(picked.data, name: picked.name, mime: picked.mime, image: picked.image, to: model)
     }
 }
 
@@ -815,16 +819,23 @@ private struct NewAgentPage: View {
     @Environment(\.design) private var design
     let router: Router
     let stores: StoreBundle
+    /// The agent's first message, held here until the agent exists.
+    @State private var first = NewAgentMessage()
+    @State private var field = DraftFieldHandle()
+    @State private var picking: AttachChoice?
+    @State private var photo: PhotosPickerItem?
+    @State private var photos = 0
 
     var body: some View {
         NavigationStack {
-            NewAgent(model: stores.newAgent, hosts: stores.hosts) { action in
+            NewAgent(model: stores.newAgent, hosts: stores.hosts, first: first, field: field) { action in
                 switch action {
                 // A different machine means a different set of directories,
                 // so pointing at one asks it what it has.
                 case .point(let host): stores.point(at: host)
                 case .search: stores.searchDirectories()
                 case .pin(let directory, let on): stores.pin(directory, on)
+                case .attach(let choice): picking = choice
                 // Starting is the one thing on this screen that leaves the
                 // phone. Leaving is what the confirmation below does, when the
                 // machine says the agent exists — a screen that left on the
@@ -835,6 +846,30 @@ private struct NewAgentPage: View {
             }
         }
         .tint(design.accentColor)
+        .photosPicker(
+            isPresented: Binding(get: { picking == .photo }, set: { if !$0 { picking = nil } }),
+            selection: $photo, matching: .images)
+        .fileImporter(
+            isPresented: Binding(get: { picking == .file }, set: { if !$0 { picking = nil } }),
+            allowedContentTypes: [.item]
+        ) { result in
+            guard case .success(let url) = result else { return }
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return }
+            let picked = PickedAttachment.file(data, name: url.lastPathComponent)
+            field.attach(picked.data, name: picked.name, mime: picked.mime, image: picked.image, to: first)
+        }
+        .onChange(of: photo) { _, item in
+            guard let item else { return }
+            photo = nil
+            Task {
+                guard let data = try? await item.loadTransferable(type: Data.self) else { return }
+                photos += 1
+                let picked = PickedAttachment.photo(data, types: item.supportedContentTypes, index: photos)
+                field.attach(picked.data, name: picked.name, mime: picked.mime, image: picked.image, to: first)
+            }
+        }
         .onAppear { stores.startNewAgent(on: stores.hosts.online.first?.id) }
         // Opened before any machine answered, as a reopened app can be: the
         // first one to come back is chosen, as it would have been had it
@@ -844,10 +879,15 @@ private struct NewAgentPage: View {
         }
         // The sheet goes and the conversation opens over the list: going
         // back from an agent that was just started belongs at the list it
-        // joined, not at the form that made it.
+        // joined, not at the form that made it. The first message goes to
+        // its chat as soon as the chat can take it, whether or not the
+        // person stays to see it go.
         .onChange(of: stores.newAgent.created) { _, started in
             guard let started else { return }
             router.started(started)
+            guard !first.message.isBlank, let chat = try? stores.chat(started) else { return }
+            let message = first
+            Task { await message.deliver(to: chat) }
         }
     }
 }

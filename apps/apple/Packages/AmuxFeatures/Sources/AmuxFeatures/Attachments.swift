@@ -73,10 +73,68 @@ public enum Thumbnail {
         make(data, hash: hash) != nil
     }
 
-    /// The picture at once, decoding here if need be: for the composer's
-    /// small chip, whose image the person just chose.
-    static func image(_ blob: BlobRef, bytes: (BlobRef) -> Data?) -> Image? {
-        let made = made(blob.hash) ?? bytes(blob).flatMap { make($0, hash: blob.hash)?.value }
-        return made.map { Image(decorative: $0, scale: 1) }
+    /// Pictures being read now, with who waits for each.
+    @MainActor private static var waiting: [[UInt8]: [@MainActor () -> Void]] = [:]
+    /// Bytes no picture could be read from.
+    @MainActor private static var unreadable: Set<[UInt8]> = []
+    @MainActor private static var shapes: [[UInt8]: Shape] = [:]
+
+    /// The picture if it is read; else it is read off the main thread once
+    /// its bytes are here, and `ready` is called when it is.
+    @MainActor
+    static func picture(
+        _ blob: BlobRef, bytes: (BlobRef) -> Data?, ready: @escaping @MainActor () -> Void
+    ) -> CGImage? {
+        guard blob.size <= sizeLimit, !unreadable.contains(blob.hash) else { return nil }
+        if let made = made(blob.hash) { return made }
+        if waiting[blob.hash] != nil {
+            waiting[blob.hash]?.append(ready)
+            return nil
+        }
+        guard let data = bytes(blob) else { return nil }
+        let hash = blob.hash
+        waiting[hash] = [ready]
+        Task {
+            let made = await Task.detached(priority: .userInitiated) { make(data, hash: hash) != nil }.value
+            if !made { unreadable.insert(hash) }
+            waiting.removeValue(forKey: hash)?.forEach { $0() }
+        }
+        return nil
+    }
+
+    /// Whether a picture's bytes were read and held no picture.
+    @MainActor
+    static func failed(_ blob: BlobRef) -> Bool { unreadable.contains(blob.hash) }
+
+    enum Shape: Equatable {
+        /// Its bytes are not here yet.
+        case waiting
+        /// Its size in pixels, as it stands upright.
+        case sized(CGSize)
+        /// Too large to read down, or no picture this phone can read.
+        case unreadable
+    }
+
+    /// The picture's shape, read from the start of its bytes without
+    /// decoding it, so it takes its own room before it is drawn.
+    @MainActor
+    static func shape(_ blob: BlobRef, bytes: (BlobRef) -> Data?) -> Shape {
+        if blob.size > sizeLimit { return .unreadable }
+        if let shape = shapes[blob.hash] { return shape }
+        guard let data = bytes(blob) else { return .waiting }
+        let shape = shape(of: data)
+        shapes[blob.hash] = shape
+        return shape
+    }
+
+    private static func shape(of data: Data) -> Shape {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let found = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = found[kCGImagePropertyPixelWidth] as? CGFloat,
+              let height = found[kCGImagePropertyPixelHeight] as? CGFloat, width > 0, height > 0
+        else { return .unreadable }
+        // The four orientations past these lie on their side.
+        let turned = (found[kCGImagePropertyOrientation] as? UInt32 ?? 1) > 4
+        return .sized(turned ? CGSize(width: height, height: width) : CGSize(width: width, height: height))
     }
 }

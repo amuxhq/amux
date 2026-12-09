@@ -26,11 +26,18 @@ public enum RegisteredLeaves: String, CaseIterable, Sendable {
     /// the reader, and hosts the same SwiftUI rows. `docs/IOS.md` has the
     /// numbers.
     case transcriptList
-    /// Answered without a leaf: the composer keeps a draft's attachments as
-    /// chips beside the field rather than tokens inside its text, so the field
-    /// is SwiftUI's own and nothing needs a run of text to be atomic. Inline
-    /// tokens would reopen it.
+    /// Built on an argument rather than a measurement: a draft's attachments
+    /// stand among its words where they were put, and SwiftUI's editor takes
+    /// nothing but text, tells nobody where its caret is when a picture is
+    /// picked, and gives no way to make a chip one undo step. The leaf is a
+    /// text view whose chips are text attachments, which grows to eight lines
+    /// and keeps its caret in view as it does.
     case tokenTextField
+    /// Drawn inside the two leaves around it, the transcript's cells and the
+    /// composer's field: an attachment standing in a line of words is a text
+    /// attachment, which only UIKit's text system lays out. Not a view of its
+    /// own, so nothing to measure apart from where it is drawn.
+    case attachmentChips
     /// Built, and measured by driving the review page in the simulator:
     /// SwiftUI's hold handed over to a drag selected lines, but on the
     /// list's content it kept every swipe that began on a line from

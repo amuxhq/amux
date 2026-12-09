@@ -1,9 +1,8 @@
 package sh.amux.features
 
+import sh.amux.design.AmuxIcon
+import sh.amux.design.Icon
 import androidx.compose.foundation.layout.Box
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import sh.amux.appvalues.Draft
@@ -31,13 +30,6 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -1024,7 +1016,7 @@ fun NewAgentDirectoriesContent(
                 placeholder = stringResource(R.string.new_agent_browse_search_placeholder),
                 leadingIcon = {
                     Icon(
-                        imageVector = Icons.Outlined.Search,
+                        icon = AmuxIcon.Search,
                         contentDescription = null,
                         tint = colors.inkMuted,
                     )
@@ -1037,7 +1029,7 @@ fun NewAgentDirectoriesContent(
                             modifier = Modifier.testTag(NewAgentTags.BROWSE_SEARCH_CLEAR),
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.Close,
+                                icon = AmuxIcon.X,
                                 contentDescription = clearLabel,
                                 tint = colors.inkMuted,
                                 modifier = Modifier.size(IconSize.Control),
@@ -1245,7 +1237,7 @@ private fun DirectorySection(
                         horizontalArrangement = Arrangement.spacedBy(Space.m),
                     ) {
                         Icon(
-                            imageVector = if (isRecent) Icons.Outlined.Schedule else Icons.Outlined.Folder,
+                            icon = if (isRecent) AmuxIcon.Clock else AmuxIcon.Folder,
                             contentDescription = null,
                             tint = colors.inkFaint,
                             modifier = Modifier.size(IconSize.Control),
@@ -1278,7 +1270,7 @@ private fun DirectorySection(
                         modifier = Modifier.testTag(NewAgentTags.browsePin(dir.name)),
                     ) {
                         Icon(
-                            imageVector = if (pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                            icon = if (pinned) AmuxIcon.Pin else AmuxIcon.Pin,
                             contentDescription = pinDesc,
                             tint = if (pinned) colors.accent else colors.inkFaint,
                             modifier = Modifier.size(IconSize.Control),
@@ -1463,7 +1455,7 @@ private fun NewAgentMessage(
                             .testTag(NewAgentTags.MESSAGE_ATTACH),
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Add,
+                            icon = AmuxIcon.Plus,
                             contentDescription = null,
                             tint = colors.ink,
                             modifier = Modifier.size(IconSize.Control),
@@ -1472,7 +1464,7 @@ private fun NewAgentMessage(
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         DropdownMenuItem(
                             text = { Text(text = stringResource(R.string.chat_composer_attach_photo)) },
-                            leadingIcon = { Icon(imageVector = Icons.Outlined.Image, contentDescription = null, tint = colors.ink) },
+                            leadingIcon = { Icon(icon = AmuxIcon.Image, contentDescription = null, tint = colors.ink) },
                             onClick = {
                                 menuOpen = false
                                 onAction(NewAgentAction.Attach(AttachChoice.Photo, field.state.selection.max))
@@ -1481,7 +1473,7 @@ private fun NewAgentMessage(
                         )
                         DropdownMenuItem(
                             text = { Text(text = stringResource(R.string.chat_composer_attach_file)) },
-                            leadingIcon = { Icon(imageVector = Icons.Outlined.Description, contentDescription = null, tint = colors.ink) },
+                            leadingIcon = { Icon(icon = AmuxIcon.FileText, contentDescription = null, tint = colors.ink) },
                             onClick = {
                                 menuOpen = false
                                 onAction(NewAgentAction.Attach(AttachChoice.File, field.state.selection.max))

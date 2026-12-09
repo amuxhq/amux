@@ -443,10 +443,10 @@ final class IOSSelectableTextView: UITextView, UITextViewDelegate {
         if case .textAttachment = textItem.content { return nil }
         guard let file = Self.file(textItem) else { return .init(menu: defaultMenu) }
         return .init(menu: UIMenu(children: [
-            UIAction(title: String(localized: "Open File"), image: UIImage(systemName: "doc.text")) { [weak self] _ in
+            UIAction(title: String(localized: "Open File"), image: AmuxIcon.fileText.uiImage(size: 22)) { [weak self] _ in
                 self?.fileOpening?.open(file: file)
             },
-            UIAction(title: String(localized: "Copy Path"), image: UIImage(systemName: "doc.on.doc")) { _ in
+            UIAction(title: String(localized: "Copy Path"), image: AmuxIcon.copy.uiImage(size: 22)) { _ in
                 UIPasteboard.general.string = file.path
             },
         ]))
@@ -487,11 +487,11 @@ final class IOSSelectableTextView: UITextView, UITextViewDelegate {
         var own: [UIMenuElement] = []
         if let reply = actions.reply() {
             own.append(UIAction(
-                title: String(localized: "Reply"), image: UIImage(systemName: "arrowshape.turn.up.left")
+                title: String(localized: "Reply"), image: AmuxIcon.reply.uiImage(size: 22)
             ) { _ in reply(words) })
         }
         own.append(UIAction(
-            title: String(localized: "Copy Message"), image: UIImage(systemName: "doc.on.doc")
+            title: String(localized: "Copy Message"), image: AmuxIcon.copy.uiImage(size: 22)
         ) { _ in actions.copyMessage() })
         return UIMenu(children: [UIMenu(options: .displayInline, children: own)] + suggestedActions)
     }
@@ -543,9 +543,8 @@ private func makeUILabel(
 }
 
 @MainActor
-private func sfSymbol(_ name: String, pointSize: CGFloat, weight: UIImage.SymbolWeight) -> UIImage? {
-    let cfg = UIImage.SymbolConfiguration(pointSize: pointSize, weight: weight)
-    return UIImage(systemName: name, withConfiguration: cfg)
+private func glyphImage(_ icon: AmuxIcon, pointSize: CGFloat) -> UIImage {
+    icon.uiImage(size: (pointSize * 1.3).rounded())
 }
 
 // MARK: - Native Prose Subviews (RichText, CodeBlock, Quote, Table, Rule, Attachments)
@@ -1454,7 +1453,7 @@ final class IOSPictureView: UIControl {
         let picture = Thumbnail.picture(blob, bytes: links.bytes) { [weak self] in self?.setNeedsDisplay() }
         ChipDrawing.picture(
             picture, in: bounds, radius: radius, style: style,
-            glyph: picture == nil && links.failed(blob) ? "arrow.clockwise" : "photo")
+            glyph: picture == nil && links.failed(blob) ? .refreshCw : .image)
     }
 
     @objc private func tapped() { links.open(.image(blob)) }
@@ -1750,7 +1749,7 @@ final class IOSFoldLineCell: IOSFeedCell {
         stateLabel.numberOfLines = 1
         stateLabel.lineBreakMode = .byTruncatingTail
         chevronView.contentMode = .scaleAspectFit
-        chevronView.image = sfSymbol("chevron.right", pointSize: 10, weight: .semibold)
+        chevronView.image = glyphImage(.chevronRight, pointSize: 10)
         buttonArea.addSubview(wordsLabel)
         buttonArea.addSubview(chevronView)
         buttonArea.addSubview(stateLabel)
@@ -2366,9 +2365,7 @@ final class IOSActivityCell: IOSFeedCell {
             self.ended = ended
             if let ended {
                 markView.isHidden = false
-                markView.image = UIImage(
-                    systemName: "exclamationmark.circle",
-                    withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold))
+                markView.image = glyphImage(.circleAlert, pointSize: 11)
                 markView.tintColor = theme.removedColor
                 label.attributedText = NSAttributedString(string: ended, attributes: [
                     .font: theme.detailFont, .foregroundColor: theme.inkMutedColor,
@@ -2455,7 +2452,7 @@ private struct IOSGridLineSpec {
     enum DetailFace { case mono, text }
 
     var kind: String
-    var glyph: String
+    var glyph: AmuxIcon
     var accented = false
     var failed = false
     var unresolvedFailure = false
@@ -2592,7 +2589,7 @@ private final class IOSGridLineView: UIControl {
         } else {
             theme.inkFaintColor
         }
-        glyphView.image = sfSymbol(spec.unresolvedFailure ? "xmark" : spec.glyph, pointSize: 11, weight: .semibold)
+        glyphView.image = glyphImage(spec.unresolvedFailure ? .x : spec.glyph, pointSize: 11)
         glyphView.tintColor = glyphTint
         if spec.live != nil || spec.working {
             let dot = workingDot ?? {
@@ -2645,8 +2642,8 @@ private final class IOSGridLineView: UIControl {
 
         chevronView.isHidden = !spec.opens
         if spec.opens {
-            let name = spec.pushes ? "chevron.right" : (spec.open ? "chevron.up" : "chevron.down")
-            chevronView.image = sfSymbol(name, pointSize: 10, weight: .medium)
+            let name: AmuxIcon = spec.pushes ? .chevronRight : (spec.open ? .chevronUp : .chevronDown)
+            chevronView.image = glyphImage(name, pointSize: 10)
             chevronView.tintColor = theme.inkFaintColor
         }
 
@@ -3320,7 +3317,7 @@ final class IOSGridCell: IOSFeedCell {
             let standing = groupState.map(ChatWords.subagentGroupStanding)
             entries.append((IOSGridLineSpec(
                 kind: "subagent-group",
-                glyph: standing == .needsYou ? "hand.raised" : "arrow.triangle.branch",
+                glyph: standing == .needsYou ? .needsYou : .gitBranch,
                 accented: standing == .needsYou,
                 failed: standing == .failed,
                 rail: group.open ? RailJoin(continues: true) : rail,
@@ -3347,7 +3344,7 @@ final class IOSGridCell: IOSFeedCell {
             case .under(let counts, let clauses, let open):
                 let words = Self.runWords(row: row, counts: counts, clauses: clauses)
                 entries.append((IOSGridLineSpec(
-                    kind: "run", glyph: "square.stack.3d.up", rail: RailJoin(continues: true),
+                    kind: "run", glyph: .layers, rail: RailJoin(continues: true),
                     verb: words, quiet: true, opens: true, open: open,
                     toggle: { [weak model] in if let run = row.run { model?.toggleRun(run) } }), nil))
                 appendKind(
@@ -3356,7 +3353,7 @@ final class IOSGridCell: IOSFeedCell {
             case .folded(let counts, let clauses, let kept):
                 let words = Self.runWords(row: row, counts: counts, clauses: clauses)
                 entries.append((IOSGridLineSpec(
-                    kind: "run", glyph: "square.stack.3d.up", rail: kept ? RailJoin(continues: true) : rail,
+                    kind: "run", glyph: .layers, rail: kept ? RailJoin(continues: true) : rail,
                     verb: words, quiet: true, opens: true, open: false,
                     toggle: { [weak model] in if let run = row.run { model?.toggleRun(run) } }), nil))
                 if kept {
@@ -3437,10 +3434,10 @@ final class IOSGridCell: IOSFeedCell {
             guard let d = row.decision, d.outcome == .denied, let note = d.note, !note.isEmpty else { return nil }
             return ChatWords.firstLine(note)
         }()
-        func glyph(_ phase: CallPhase, _ done: String) -> String {
+        func glyph(_ phase: CallPhase, _ done: AmuxIcon) -> AmuxIcon {
             switch phase {
-            case .denied, .asking: "hand.raised"
-            case .cancelled: "nosign"
+            case .denied, .asking: .needsYou
+            case .cancelled: .ban
             case .pending, .running, .succeeded, .failed: done
             }
         }
@@ -3492,14 +3489,14 @@ final class IOSGridCell: IOSFeedCell {
 
         case .thinking(let text, let open, let durationMs):
             out.append((IOSGridLineSpec(
-                kind: "thinking", glyph: "ellipsis", unresolvedFailure: unresolvedFailure, rail: rail,
+                kind: "thinking", glyph: .ellipsis, unresolvedFailure: unresolvedFailure, rail: rail,
                 verb: ChatWords.thinking(open: open, durationMs: durationMs), quiet: true,
                 detail: expanded && !text.isEmpty ? text : nil, detailFace: .text,
                 opens: !text.isEmpty, open: expanded, toggle: toggle), nil))
 
         case .toolCall(let server, let tool, let fact, let state, let result):
             out.append((IOSGridLineSpec(
-                kind: "tool", glyph: glyph(state, "wrench.adjustable"), accented: accented(state),
+                kind: "tool", glyph: glyph(state, .wrench), accented: accented(state),
                 failed: state == .failed, unresolvedFailure: unresolvedFailure, rail: rail,
                 verb: ChatWords.verb(state, row, wants: String(localized: "Wants to use"), doing: String(localized: "Using"), done: String(localized: "Used")),
                 subject: server.isEmpty ? tool : "\(server) · \(tool)",
@@ -3519,7 +3516,7 @@ final class IOSGridCell: IOSFeedCell {
             if let opened {
                 let standing = opened.standing
                 out.append((IOSGridLineSpec(
-                    kind: "child", glyph: standing == .needsYou ? "hand.raised" : glyph(state, "person.badge.plus"),
+                    kind: "child", glyph: standing == .needsYou ? .needsYou : glyph(state, .userPlus),
                     accented: standing == .needsYou || accented(state), failed: state == .failed,
                     unresolvedFailure: unresolvedFailure, rail: rail, verb: verb, subject: subject,
                     meta: RowMeta(ChatWords.meta([kind], row, verbPhase: state, note: false)).then(standing.words),
@@ -3527,7 +3524,7 @@ final class IOSGridCell: IOSFeedCell {
                     toggle: { openAgent(opened.agent) }, working: standing.live), nil))
             } else {
                 out.append((IOSGridLineSpec(
-                    kind: "child", glyph: glyph(state, action == .start ? "person.badge.plus" : "person.badge.minus"),
+                    kind: "child", glyph: glyph(state, action == .start ? .userPlus : .userMinus),
                     accented: accented(state), failed: state == .failed, unresolvedFailure: unresolvedFailure,
                     rail: rail, verb: verb, subject: subject,
                     meta: RowMeta(ChatWords.meta([kind], row, verbPhase: state, note: false)),
@@ -3539,7 +3536,7 @@ final class IOSGridCell: IOSFeedCell {
             let tail = [ChatWords.state(state, decided: row.decision != nil) ?? ""]
             if files.isEmpty {
                 out.append((IOSGridLineSpec(
-                    kind: "file-change", glyph: glyph(state, "plusminus"), accented: accented(state),
+                    kind: "file-change", glyph: glyph(state, .diff), accented: accented(state),
                     failed: state == .failed, unresolvedFailure: unresolvedFailure, rail: rail,
                     verb: String(localized: "Editing"),
                     meta: RowMeta(ChatWords.meta(tail, row, note: false)), quote: denial), nil))
@@ -3568,7 +3565,7 @@ final class IOSGridCell: IOSFeedCell {
             let openedTail = expanded ? StepTail(lines: tail, total: Int(lineCount), trimmed: trimmed) : nil
             if let said = ChatWords.described(description) {
                 out.append((IOSGridLineSpec(
-                    kind: "command", glyph: glyph(state, "chevron.left.forwardslash.chevron.right"),
+                    kind: "command", glyph: glyph(state, .terminal),
                     accented: accented(state), failed: state == .failed, unresolvedFailure: unresolvedFailure,
                     rail: rail, verb: said,
                     meta: RowMeta(ChatWords.meta(meta + [ChatWords.describedState(state, decided: row.decision != nil) ?? ""], row, note: false)),
@@ -3576,7 +3573,7 @@ final class IOSGridCell: IOSFeedCell {
                     quote: denial, tail: openedTail, opens: !tail.isEmpty, open: expanded, toggle: toggle), nil))
             } else {
                 out.append((IOSGridLineSpec(
-                    kind: "command", glyph: glyph(state, "chevron.left.forwardslash.chevron.right"),
+                    kind: "command", glyph: glyph(state, .terminal),
                     accented: accented(state), failed: state == .failed, unresolvedFailure: unresolvedFailure,
                     rail: rail,
                     verb: ChatWords.verb(state, row, wants: String(localized: "Wants to run"), doing: String(localized: "Running"), done: String(localized: "Ran")),
@@ -3587,7 +3584,7 @@ final class IOSGridCell: IOSFeedCell {
 
         case .explore(let verb, let subject, let state, let result):
             out.append((IOSGridLineSpec(
-                kind: "explore", glyph: glyph(state, "magnifyingglass"), accented: accented(state),
+                kind: "explore", glyph: glyph(state, .search), accented: accented(state),
                 failed: state == .failed, unresolvedFailure: unresolvedFailure, rail: rail,
                 verb: ChatWords.explore(verb), subject: subject, file: row.reads,
                 meta: RowMeta(ChatWords.meta([ChatWords.state(state, decided: row.decision != nil) ?? ""], row, note: false)),
@@ -3600,7 +3597,7 @@ final class IOSGridCell: IOSFeedCell {
             if row.opens != nil {
                 let subject = description.isEmpty ? opened?.name ?? "" : ChatWords.firstLine(description)
                 out.append((IOSGridLineSpec(
-                    kind: "subagent", glyph: standing == .needsYou ? "hand.raised" : "arrow.triangle.branch",
+                    kind: "subagent", glyph: standing == .needsYou ? .needsYou : .gitBranch,
                     accented: standing == .needsYou, failed: standing == .failed,
                     unresolvedFailure: unresolvedFailure, rail: rail, verb: verb, subject: subject,
                     subjectFace: .text, meta: .standing(standing),
@@ -3609,7 +3606,7 @@ final class IOSGridCell: IOSFeedCell {
                     toggle: { if let opened { openAgent(opened.agent) } }, working: standing.live), nil))
             } else {
                 out.append((IOSGridLineSpec(
-                    kind: "subagent", glyph: "arrow.triangle.branch", unresolvedFailure: unresolvedFailure,
+                    kind: "subagent", glyph: .gitBranch, unresolvedFailure: unresolvedFailure,
                     rail: rail, verb: verb, subject: ChatWords.firstLine(description), subjectFace: .text,
                     meta: RowMeta.standing(standing).then(standing.live ? "" : durationMs.map(ChatWords.duration) ?? ""),
                     detail: standing.live || answer.isEmpty ? nil : answer, detailFace: .text,
@@ -3619,7 +3616,7 @@ final class IOSGridCell: IOSFeedCell {
 
         case .task(let description, let state, let result, let exitCode):
             out.append((IOSGridLineSpec(
-                kind: "task", glyph: glyph(state, "gearshape.2.fill"), failed: state == .failed,
+                kind: "task", glyph: glyph(state, .cog), failed: state == .failed,
                 unresolvedFailure: unresolvedFailure, rail: rail,
                 verb: ChatWords.backgroundTask(state, description),
                 meta: RowMeta(state == .failed ? exitCode.map { String(localized: "exit \($0)") } ?? "" : ""),
@@ -3629,7 +3626,7 @@ final class IOSGridCell: IOSFeedCell {
         case .background(let command, let description, let running, _):
             let said = ChatWords.described(description)
             out.append((IOSGridLineSpec(
-                kind: "background", glyph: "play", unresolvedFailure: unresolvedFailure, rail: rail,
+                kind: "background", glyph: .play, unresolvedFailure: unresolvedFailure, rail: rail,
                 verb: said ?? String(localized: "In background"),
                 subject: said == nil ? ChatWords.firstLine(command) : "",
                 meta: RowMeta(said == nil
@@ -3654,14 +3651,14 @@ final class IOSGridCell: IOSFeedCell {
                 }
             }
             out.append((IOSGridLineSpec(
-                kind: "image", glyph: "photo", unresolvedFailure: unresolvedFailure, rail: rail,
+                kind: "image", glyph: .image, unresolvedFailure: unresolvedFailure, rail: rail,
                 verb: generated ? String(localized: "Generated image") : String(localized: "Image"),
                 subject: path.isEmpty ? image?.name ?? "" : path,
                 meta: RowMeta(image.map { ChatWords.bytes($0.size) } ?? "")), below))
 
         case .slashOutput(let command, let args, let output):
             out.append((IOSGridLineSpec(
-                kind: "slash", glyph: "slash.circle", unresolvedFailure: unresolvedFailure, rail: rail,
+                kind: "slash", glyph: .slash, unresolvedFailure: unresolvedFailure, rail: rail,
                 verb: command, subject: args,
                 detail: output.isEmpty ? nil : output, detailLines: expanded ? nil : 6,
                 opens: !output.isEmpty, open: expanded, toggle: toggle), nil))
@@ -3673,7 +3670,7 @@ final class IOSGridCell: IOSFeedCell {
         case .error(let errorKind, let message, let attempts, let gaveUp):
             let detailed = !errorKind.isEmpty && !message.isEmpty
             out.append((IOSGridLineSpec(
-                kind: "error", glyph: "exclamationmark.triangle", failed: true,
+                kind: "error", glyph: .triangleAlert, failed: true,
                 unresolvedFailure: unresolvedFailure, rail: rail,
                 verb: errorKind.isEmpty ? ChatWords.firstLine(message) : errorKind,
                 meta: RowMeta(attempts <= 1 ? "" : gaveUp ? String(localized: "gave up after \(attempts) tries") : String(localized: "\(attempts) tries")),
@@ -3682,7 +3679,7 @@ final class IOSGridCell: IOSFeedCell {
 
         case .modelSwitch(let to, let reason):
             out.append((IOSGridLineSpec(
-                kind: "model-switch", glyph: "arrow.left.arrow.right", unresolvedFailure: unresolvedFailure,
+                kind: "model-switch", glyph: .arrowLeftRight, unresolvedFailure: unresolvedFailure,
                 rail: rail, verb: String(localized: "Switched to"), subject: to,
                 note: reason.isEmpty ? nil : reason), nil))
 
@@ -3695,7 +3692,7 @@ final class IOSGridCell: IOSFeedCell {
             default: ""
             }
             out.append((IOSGridLineSpec(
-                kind: "agent-message", glyph: to.isEmpty ? "arrow.turn.down.left" : "arrow.turn.up.right",
+                kind: "agent-message", glyph: to.isEmpty ? .cornerDownLeft : .cornerUpRight,
                 failed: sent == .rejected, unresolvedFailure: unresolvedFailure, rail: rail,
                 verb: to.isEmpty ? String(localized: "From") : String(localized: "To"),
                 subject: to.isEmpty ? from : to, meta: RowMeta(meta),
@@ -3704,7 +3701,7 @@ final class IOSGridCell: IOSFeedCell {
 
         case .autoReview(let status, let statusWord, let risk, let rationale, _):
             out.append((IOSGridLineSpec(
-                kind: "auto-review", glyph: "checkmark.shield", unresolvedFailure: unresolvedFailure,
+                kind: "auto-review", glyph: .shieldCheck, unresolvedFailure: unresolvedFailure,
                 rail: rail, verb: ChatWords.autoReview(status, statusWord),
                 meta: RowMeta(risk.isEmpty ? "" : String(localized: "\(risk) risk")),
                 detail: expanded && !rationale.isEmpty ? rationale : nil, detailFace: .text,
@@ -3712,10 +3709,10 @@ final class IOSGridCell: IOSFeedCell {
 
         case .notice(let reason, let severity, let title, let text):
             let said = ChatWords.notice(reason, title: title, text: text)
-            let g: String = switch severity {
-            case .error: "exclamationmark.triangle"
-            case .warning: "exclamationmark.circle"
-            case .info: "info.circle"
+            let g: AmuxIcon = switch severity {
+            case .error: .triangleAlert
+            case .warning: .circleAlert
+            case .info: .info
             }
             out.append((IOSGridLineSpec(
                 kind: "notice", glyph: g, failed: severity == .error, unresolvedFailure: unresolvedFailure,
@@ -3725,7 +3722,7 @@ final class IOSGridCell: IOSFeedCell {
 
         case .unrecognized(let what, let summary):
             out.append((IOSGridLineSpec(
-                kind: "unrecognized", glyph: "questionmark.square.dashed", unresolvedFailure: unresolvedFailure,
+                kind: "unrecognized", glyph: .fileQuestion, unresolvedFailure: unresolvedFailure,
                 rail: rail, verb: String(localized: "Unreadable"), subject: what,
                 note: summary.isEmpty ? nil : ChatWords.firstLine(summary)), nil))
 
@@ -3752,7 +3749,7 @@ final class IOSGridCell: IOSFeedCell {
                 return (card, { w in card.preferredHeight(forWidth: w) + 4 })
             }()
             out.append((IOSGridLineSpec(
-                kind: "question", glyph: "questionmark.circle", accented: resolution == .open,
+                kind: "question", glyph: .circleHelp, accented: resolution == .open,
                 unresolvedFailure: unresolvedFailure, rail: rail,
                 verb: some && given == 0 ? String(localized: "Skipped") : ChatWords.resolution(resolution, answered: String(localized: "Answered")),
                 subject: some && given > 0 ? String(localized: "\(given) of \(questions.count) questions")
@@ -3774,7 +3771,7 @@ final class IOSGridCell: IOSFeedCell {
                 return (well, { w in well.preferredHeight(forWidth: w) + 4 })
             }() : nil
             out.append((IOSGridLineSpec(
-                kind: "plan", glyph: "list.bullet.rectangle", accented: open, unresolvedFailure: unresolvedFailure,
+                kind: "plan", glyph: .listChecks, accented: open, unresolvedFailure: unresolvedFailure,
                 rail: rail, verb: verb, subject: sentBack ? "" : title ?? "", subjectFace: .text,
                 meta: RowMeta(verdict == .approvedSwitching ? String(localized: "switched to \(modeName.isEmpty ? mode : modeName)") : ""),
                 quote: sentBack ? ChatWords.firstLine(note ?? "") : nil,
@@ -3787,7 +3784,7 @@ final class IOSGridCell: IOSFeedCell {
             default: String(localized: "\(ChatWords.resolution(resolution, answered: "")) \(server)’s form")
             }
             out.append((IOSGridLineSpec(
-                kind: "form", glyph: "list.bullet.clipboard", accented: resolution == .open,
+                kind: "form", glyph: .clipboardList, accented: resolution == .open,
                 unresolvedFailure: unresolvedFailure, rail: rail, verb: verb,
                 subject: resolution == .answered ? server : "",
                 detail: expanded && !message.isEmpty ? message : nil, detailFace: .text,
@@ -3798,7 +3795,7 @@ final class IOSGridCell: IOSFeedCell {
                 : resolution == .open ? String(localized: "Link from")
                 : ChatWords.resolution(resolution, answered: "")
             out.append((IOSGridLineSpec(
-                kind: "link", glyph: "link", accented: resolution == .open, unresolvedFailure: unresolvedFailure,
+                kind: "link", glyph: .link, accented: resolution == .open, unresolvedFailure: unresolvedFailure,
                 rail: rail, verb: verb, subject: server,
                 detail: expanded ? "\(message)\n\(url)" : nil, opens: true, open: expanded, toggle: toggle), nil))
 
@@ -3810,7 +3807,7 @@ final class IOSGridCell: IOSFeedCell {
             let subject = granted.map { Self.access(read: $0.read, write: $0.write, network: $0.network, hosts: hosts) } ?? asked
             let meta = granted.map { $0.forSession ? String(localized: "this session") : String(localized: "this turn") } ?? ""
             out.append((IOSGridLineSpec(
-                kind: "grant", glyph: "lock", accented: resolution == .open, unresolvedFailure: unresolvedFailure,
+                kind: "grant", glyph: .lock, accented: resolution == .open, unresolvedFailure: unresolvedFailure,
                 rail: rail, verb: verb, subject: subject, meta: RowMeta(meta),
                 detail: expanded && !reason.isEmpty ? reason : nil, detailFace: .text,
                 opens: !reason.isEmpty, open: expanded, toggle: toggle), nil))
@@ -3832,13 +3829,13 @@ final class IOSGridCell: IOSFeedCell {
         return row.run.map { ChatWords.run($0, counts: counts) } ?? ""
     }
 
-    private static func fileWords(_ file: FileRow) -> (glyph: String, verb: String, subject: String, meta: RowMeta) {
+    private static func fileWords(_ file: FileRow) -> (glyph: AmuxIcon, verb: String, subject: String, meta: RowMeta) {
         switch file.change {
-        case .edited: ("plusminus", "", file.path, .change(added: file.added, removed: file.removed))
-        case .created(let lines): ("square.and.pencil", String(localized: "Created"), file.path, RowMeta(ChatWords.lines(lines)))
-        case .deleted: ("trash", String(localized: "Deleted"), file.path, RowMeta())
-        case .moved(let to): ("arrow.right", String(localized: "Moved"), "\(file.path) → \(to)", RowMeta())
-        case .writing(let lines): ("square.and.pencil", String(localized: "Writing"), file.path, RowMeta(ChatWords.lines(lines)))
+        case .edited: (.diff, "", file.path, .change(added: file.added, removed: file.removed))
+        case .created(let lines): (.filePlus, String(localized: "Created"), file.path, RowMeta(ChatWords.lines(lines)))
+        case .deleted: (.trash, String(localized: "Deleted"), file.path, RowMeta())
+        case .moved(let to): (.fileSymlink, String(localized: "Moved"), "\(file.path) → \(to)", RowMeta())
+        case .writing(let lines): (.filePlus, String(localized: "Writing"), file.path, RowMeta(ChatWords.lines(lines)))
         }
     }
 

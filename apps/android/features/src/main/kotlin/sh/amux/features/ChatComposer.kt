@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.design.AmuxIcon
+import sh.amux.design.Icon
 import androidx.compose.ui.focus.focusRequester
 
 import androidx.compose.ui.focus.FocusRequester
@@ -10,17 +12,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.automirrored.outlined.CallSplit
-import androidx.compose.material.icons.outlined.ArrowCircleUp
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.RadioButtonChecked
-import androidx.compose.material.icons.outlined.RadioButtonUnchecked
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
@@ -67,24 +61,6 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.text.TextRange
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Send
-import androidx.compose.material.icons.automirrored.outlined.ViewList
-import androidx.compose.material.icons.outlined.AccountTree
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.ArrowUpward
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Stop
-import androidx.compose.material.icons.outlined.StopCircle
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -126,7 +102,6 @@ import sh.amux.design.Space
 import sh.amux.design.thumbTarget
 import sh.amux.design.ThumbTarget
 import sh.amux.design.spillTarget
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.foundation.layout.heightIn
 import sh.amux.uistate.Activity
 import sh.amux.uiview.AttachmentView
@@ -158,7 +133,6 @@ import sh.amux.uiview.ReviewChip
 import sh.amux.appvalues.Draft
 import sh.amux.words.EMPTY_DRAFT
 import sh.amux.words.isBlank
-import androidx.compose.material.icons.outlined.RateReview
 import androidx.compose.foundation.border
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.AlertDialog
@@ -398,7 +372,7 @@ private fun SignInNoticeCard(
             verticalAlignment = Alignment.Top,
         ) {
             Icon(
-                imageVector = Icons.Outlined.ErrorOutline,
+                icon = AmuxIcon.CircleAlert,
                 contentDescription = null,
                 tint = colors.accent,
                 modifier = Modifier
@@ -462,12 +436,12 @@ private fun ChatDockCard(
                     text = preview,
                     state = stateWord,
                     warn = false,
-                    icon = Icons.Outlined.Schedule,
+                    icon = AmuxIcon.Clock,
                     modifier = Modifier.testTag(ChatComposerTags.queuedRow(index)),
                 ) {
                     if (row.canSendNow) {
                         AmuxEdgeIconButton(
-                            icon = Icons.Outlined.ArrowCircleUp,
+                            icon = AmuxIcon.CircleArrowUp,
                             contentDescription = stringResource(R.string.chat_composer_send_now),
                             onClick = { callbacks.onSendNow(row) },
                             modifier = Modifier.testTag(ChatComposerTags.queuedSendNow(index)),
@@ -475,7 +449,7 @@ private fun ChatDockCard(
                     }
                     if (row.canWithdraw) {
                         AmuxEdgeIconButton(
-                            icon = Icons.Outlined.Edit,
+                            icon = AmuxIcon.Pencil,
                             contentDescription = stringResource(R.string.chat_composer_withdraw),
                             onClick = { callbacks.onWithdraw(row) },
                             modifier = Modifier.testTag(ChatComposerTags.queuedWithdraw(index)),
@@ -495,18 +469,18 @@ private fun ChatDockCard(
                     text = preview,
                     state = statusWord,
                     warn = lost,
-                    icon = if (lost) Icons.Outlined.ErrorOutline else Icons.AutoMirrored.Outlined.Send,
+                    icon = if (lost) AmuxIcon.CircleAlert else AmuxIcon.Send,
                     modifier = Modifier.testTag(ChatComposerTags.underwayRow(index)),
                 ) {
                     if (lost) {
                         AmuxEdgeIconButton(
-                            icon = Icons.Outlined.Refresh,
+                            icon = AmuxIcon.RefreshCw,
                             contentDescription = stringResource(R.string.chat_composer_resend),
                             onClick = { callbacks.onResend(prompt.inputId) },
                             modifier = Modifier.testTag(ChatComposerTags.underwayResend(index)),
                         )
                         AmuxEdgeIconButton(
-                            icon = Icons.Outlined.Close,
+                            icon = AmuxIcon.X,
                             contentDescription = stringResource(R.string.chat_composer_discard),
                             onClick = { callbacks.onDiscard(prompt.inputId) },
                             modifier = Modifier.testTag(ChatComposerTags.underwayDiscard(index)),
@@ -528,7 +502,7 @@ private fun ChatDockCard(
                     horizontalArrangement = Arrangement.spacedBy(Space.m),
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.ErrorOutline,
+                        icon = AmuxIcon.CircleAlert,
                         contentDescription = null,
                         tint = AmuxTheme.colors.removed,
                         modifier = Modifier.size(DockGlyph),
@@ -540,7 +514,7 @@ private fun ChatDockCard(
                         modifier = Modifier.weight(1f),
                     )
                     AmuxEdgeIconButton(
-                        icon = Icons.Outlined.Close,
+                        icon = AmuxIcon.X,
                         contentDescription = stringResource(R.string.chat_composer_dismiss),
                         onClick = { callbacks.onDismissRefused(prompt.inputId) },
                         modifier = Modifier.testTag(ChatComposerTags.refusedDismiss(index)),
@@ -557,7 +531,7 @@ private fun DockTrayRow(
     text: String,
     state: String,
     warn: Boolean,
-    icon: ImageVector,
+    icon: AmuxIcon,
     modifier: Modifier = Modifier,
     actions: @Composable () -> Unit,
 ) {
@@ -578,7 +552,7 @@ private fun DockTrayRow(
         horizontalArrangement = Arrangement.spacedBy(Space.m),
     ) {
         Icon(
-            imageVector = icon,
+            icon = icon,
             contentDescription = null,
             tint = if (warn) colors.accent else colors.inkMuted,
             modifier = Modifier.size(DockGlyph),
@@ -884,7 +858,7 @@ private fun StandardComposerCard(
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.Add,
+                                icon = AmuxIcon.Plus,
                                 contentDescription = null,
                                 tint = colors.ink,
                                 modifier = Modifier.size(IconSize.Control),
@@ -900,7 +874,7 @@ private fun StandardComposerCard(
                             text = { Text(text = stringResource(R.string.chat_composer_attach_photo)) },
                             leadingIcon = {
                                 Icon(
-                                    imageVector = Icons.Outlined.Image,
+                                    icon = AmuxIcon.Image,
                                     contentDescription = null,
                                     tint = colors.ink,
                                 )
@@ -915,7 +889,7 @@ private fun StandardComposerCard(
                             text = { Text(text = stringResource(R.string.chat_composer_attach_file)) },
                             leadingIcon = {
                                 Icon(
-                                    imageVector = Icons.Outlined.Description,
+                                    icon = AmuxIcon.FileText,
                                     contentDescription = null,
                                     tint = colors.ink,
                                 )
@@ -965,7 +939,7 @@ private fun StandardComposerCard(
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                imageVector = if (state.dictationActive) Icons.Filled.Stop else Icons.Outlined.Mic,
+                                icon = if (state.dictationActive) AmuxIcon.Stop else AmuxIcon.Mic,
                                 contentDescription = null,
                                 tint = if (state.dictationActive) colors.accent else colors.ink,
                                 modifier = Modifier.size(IconSize.Control),
@@ -1060,7 +1034,7 @@ private fun ModelChip(
                 modifier = Modifier.weight(1f, fill = false),
             )
             Icon(
-                imageVector = Icons.Outlined.ExpandMore,
+                icon = AmuxIcon.ChevronDown,
                 contentDescription = null,
                 tint = colors.inkFaint,
                 modifier = Modifier.size(IconSize.Small),
@@ -1151,7 +1125,7 @@ private fun ComposerPrimaryControl(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Stop,
+                        icon = AmuxIcon.Stop,
                         contentDescription = null,
                         tint = colors.ground,
                         modifier = Modifier.size(IconSize.Control),
@@ -1187,7 +1161,7 @@ private fun ComposerPrimaryControl(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.ArrowUpward,
+                        icon = AmuxIcon.Send,
                         contentDescription = null,
                         tint = if (enabled) colors.ground else colors.inkFaint,
                         modifier = Modifier.size(IconSize.Control),
@@ -1230,7 +1204,7 @@ private fun NativeSubagentComposerCard(
                 horizontalArrangement = Arrangement.spacedBy(Space.m),
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.AccountTree,
+                    icon = AmuxIcon.GitBranch,
                     contentDescription = null,
                     tint = colors.inkMuted,
                     modifier = Modifier.size(IconSize.Control),
@@ -1334,7 +1308,7 @@ private fun ReviewChipView(
             horizontalArrangement = Arrangement.spacedBy(Space.xs + Space.xxs),
         ) {
             Icon(
-                imageVector = Icons.Outlined.RateReview,
+                icon = AmuxIcon.Review,
                 contentDescription = null,
                 tint = colors.accent,
                 modifier = Modifier.size(IconSize.Small),
@@ -1376,7 +1350,7 @@ private fun ReviewChipView(
             modifier = Modifier.testTag(ChatComposerTags.REVIEW_DISCARD),
         ) {
             Icon(
-                imageVector = Icons.Outlined.Close,
+                icon = AmuxIcon.X,
                 contentDescription = discardLabel,
                 tint = colors.inkFaint,
                 modifier = Modifier.size(IconSize.Inline),

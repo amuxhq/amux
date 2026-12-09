@@ -17,7 +17,7 @@ struct Rail: View {
             }
             Spacer()
             SettingsLink {
-                Icon("settings", size: 18)
+                Icon(.settings, size: 18)
                     .foregroundStyle(Palette.textSecondary)
                     .frame(width: Metrics.railButton, height: Metrics.railButton)
                     .contentShape(Rectangle())
@@ -53,7 +53,7 @@ private struct RailButton: View {
 
     var body: some View {
         Button(action: action) {
-            Icon(surface.symbol, size: 18).offset(y: surface == .agents ? 0.75 : 0)
+            Icon(surface.symbol, size: 18, solid: selected)
                 .foregroundStyle(selected ? AnyShapeStyle(.primary) : AnyShapeStyle(Palette.textTertiary))
                 .frame(width: Metrics.railButton, height: Metrics.railButton)
                 .background(

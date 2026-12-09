@@ -1,4 +1,5 @@
 import AmuxValues
+import AmuxWords
 import Foundation
 
 /// A part of the app the rail switches between. Each has its own sidebar
@@ -16,10 +17,10 @@ public enum Surface: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    var symbol: String {
+    var symbol: AmuxIcon {
         switch self {
-        case .agents: "agents"
-        case .hosts: "server"
+        case .agents: .home
+        case .hosts: .devices
         }
     }
 }

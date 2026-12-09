@@ -13,7 +13,7 @@ struct SignInNotice: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Icon("circle-alert", size: 15).foregroundStyle(Palette.caution)
+            Icon(.circleAlert, size: 15).foregroundStyle(Palette.caution)
                 .padding(.top, 1)
             VStack(alignment: .leading, spacing: 3) {
                 Text(ChatWords.needsSignIn(signIn.providerName)).font(.ui(.body, weight: .medium))

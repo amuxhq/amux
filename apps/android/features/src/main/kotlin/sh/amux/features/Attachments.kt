@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.design.AmuxIcon
+import sh.amux.design.Icon
 import sh.amux.design.IconSize
 import sh.amux.design.AmuxShapes
 import androidx.compose.foundation.BorderStroke
@@ -15,14 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Notes
-import androidx.compose.material.icons.outlined.AttachFile
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material.icons.outlined.RateReview
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
@@ -32,7 +26,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -95,7 +88,7 @@ fun AttachmentChip(
             horizontalArrangement = Arrangement.spacedBy(Space.xs + Space.xxs),
         ) {
             Icon(
-                imageVector = attachmentKindIcon(ChatWords.chipKind(view)),
+                icon = attachmentKindIcon(ChatWords.chipKind(view)),
                 contentDescription = null,
                 tint = colors.inkMuted,
                 modifier = Modifier.size(IconSize.Small),
@@ -112,13 +105,13 @@ fun AttachmentChip(
     }
 }
 
-internal fun attachmentKindIcon(kind: ChatWords.AttachmentKind): ImageVector = when (kind) {
-    ChatWords.AttachmentKind.Image -> Icons.Outlined.Image
-    ChatWords.AttachmentKind.File -> Icons.Outlined.Description
-    ChatWords.AttachmentKind.Text -> Icons.AutoMirrored.Outlined.Notes
-    ChatWords.AttachmentKind.Review -> Icons.Outlined.RateReview
-    ChatWords.AttachmentKind.Page -> Icons.Outlined.Language
-    ChatWords.AttachmentKind.Empty -> Icons.Outlined.AttachFile
+internal fun attachmentKindIcon(kind: ChatWords.AttachmentKind): AmuxIcon = when (kind) {
+    ChatWords.AttachmentKind.Image -> AmuxIcon.Image
+    ChatWords.AttachmentKind.File -> AmuxIcon.FileText
+    ChatWords.AttachmentKind.Text -> AmuxIcon.FileText
+    ChatWords.AttachmentKind.Review -> AmuxIcon.Review
+    ChatWords.AttachmentKind.Page -> AmuxIcon.Globe
+    ChatWords.AttachmentKind.Empty -> AmuxIcon.Paperclip
 }
 
 @Composable
@@ -172,7 +165,7 @@ internal fun ImageThumbnailCard(
                     modifier = Modifier.padding(Space.m),
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Image,
+                        icon = AmuxIcon.Image,
                         contentDescription = null,
                         tint = colors.inkFaint,
                         modifier = Modifier.size(28.dp),
@@ -229,7 +222,7 @@ internal fun ImagePlaceholderCard(
             horizontalArrangement = Arrangement.spacedBy(Space.s),
         ) {
             Icon(
-                imageVector = Icons.Outlined.Image,
+                icon = AmuxIcon.Image,
                 contentDescription = null,
                 tint = colors.inkMuted,
                 modifier = Modifier.size(IconSize.Control),

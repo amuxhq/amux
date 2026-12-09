@@ -107,8 +107,7 @@ struct ComposerBox: View {
             // between two discs is never shared.
             HStack(spacing: ComposerBox.gap) {
                 Button(action: togglePlus) {
-                    Image(systemName: "plus")
-                        .font(.system(size: 16, weight: .medium))
+                    Icon(.plus, size: 21)
                         .foregroundStyle(design.ink.color)
                         .rotationEffect(.degrees(plusOpen ? 45 : 0))
                         .frame(width: ComposerBox.round, height: ComposerBox.round)
@@ -124,8 +123,7 @@ struct ComposerBox: View {
                 }
                 Spacer(minLength: 0)
                 Button { dictate(.dictate) } label: {
-                    Image(systemName: model.dictation.active ? "stop.fill" : "mic")
-                        .font(.system(size: model.dictation.active ? 13 : 16, weight: .medium))
+                    Icon(model.dictation.active ? .stop : .mic, size: (model.dictation.active ? 13 : 16) * 1.3)
                         .foregroundStyle(model.dictation.active ? design.accent.color : design.ink.color)
                         .frame(width: ComposerBox.round, height: ComposerBox.round)
                         .background(Circle().fill(design.sunken.color))
@@ -226,7 +224,7 @@ struct ComposerBox: View {
         switch Self.primary(hasMessage: model.hasMessage, working: working) {
         case .interrupt:
             // It ends the turn, not the agent: Stop is the menu's, and ends it.
-            round("stop.fill", label: String(localized: "Interrupt"), id: "chat.stop", enabled: true) {
+            round(.stop, label: String(localized: "Interrupt"), id: "chat.stop", enabled: true) {
                 model.interrupt()
             }
         case .send:
@@ -234,7 +232,7 @@ struct ComposerBox: View {
             // other does: sending it starts the agent again with it.
             let resuming = model.frame?.composer.mode == .resume
             round(
-                "arrow.up",
+                .send,
                 label: working ? String(localized: "Queue") : String(localized: "Send"),
                 id: "chat.send", enabled: resuming ? model.canResume && model.hasDraft : model.canSend
             ) {
@@ -247,11 +245,10 @@ struct ComposerBox: View {
     }
 
     private func round(
-        _ glyph: String, label: String, id: String, enabled: Bool, action: @escaping () -> Void
+        _ glyph: AmuxIcon, label: String, id: String, enabled: Bool, action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            Image(systemName: glyph)
-                .font(.system(size: 14, weight: .bold))
+            Icon(glyph, size: 18)
                 .foregroundStyle(enabled ? design.ground.color : design.inkFaint.color)
                 .frame(width: ComposerBox.round, height: ComposerBox.round)
                 .background(Circle().fill(enabled ? design.ink.color : design.sunken.color))
@@ -286,8 +283,7 @@ struct ReviewChipView: View {
         HStack(spacing: 7) {
             Button(action: open) {
                 HStack(spacing: 7) {
-                    Image(systemName: "text.bubble.fill")
-                        .font(.system(size: 12, weight: .medium))
+                    Icon(.messageSquareText, size: 16)
                         .foregroundStyle(design.accent.color)
                     layout(words)
                 }
@@ -299,8 +295,7 @@ struct ReviewChipView: View {
             .accessibilityHint("Opens the review")
             .identified("chat.review.chip", label: spoken, value: chip.moved ? "moved" : nil)
             Button(action: discard) {
-                Image(systemName: "xmark")
-                    .font(.system(size: removeGlyph, weight: .semibold))
+                Icon(.x, size: (removeGlyph) * 1.3)
                     .foregroundStyle(design.inkFaint.color)
                     .frame(width: removeGlyph, height: removeGlyph)
                     .thumbTarget(x: reach, y: reach)
@@ -365,8 +360,7 @@ struct NativeComposer: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 12) {
-                Image(systemName: "arrow.triangle.branch")
-                    .font(.system(size: 14, weight: .medium))
+                Icon(.gitBranch, size: 18)
                     .foregroundStyle(design.inkMuted.color)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
@@ -509,15 +503,14 @@ struct ChatDock: View {
         return trayRow(
             text: ChatWords.text(of: row.text), state: ChatWords.queued(row), warn: false, id: id
         ) {
-            Image(systemName: "clock")
-                .font(.system(size: 14))
+            Icon(.clock, size: 18)
                 .foregroundStyle(design.inkMuted.color)
         } actions: {
             if row.canSendNow {
-                icon("arrow.up.circle", String(localized: "Send Now"), id: "\(id).sendNow") { model.sendNow(row) }
+                icon(.circleArrowUp, String(localized: "Send Now"), id: "\(id).sendNow") { model.sendNow(row) }
             }
             if row.canWithdraw {
-                icon("pencil", String(localized: "Withdraw"), id: "\(id).withdraw") { model.withdraw(row) }
+                icon(.pencil, String(localized: "Withdraw"), id: "\(id).withdraw") { model.withdraw(row) }
             }
         }
     }
@@ -532,18 +525,16 @@ struct ChatDock: View {
             warn: lost, id: id
         ) {
             if lost {
-                Image(systemName: "exclamationmark.circle")
-                    .font(.system(size: 14))
+                Icon(.circleAlert, size: 18)
                     .foregroundStyle(design.accent.color)
             } else {
-                Image(systemName: "paperplane")
-                    .font(.system(size: 13))
+                Icon(.send, size: 17)
                     .foregroundStyle(design.inkMuted.color)
             }
         } actions: {
             if lost {
-                icon("arrow.clockwise", String(localized: "Resend"), id: "\(id).resend") { model.resend(prompt.inputId) }
-                icon("xmark", String(localized: "Discard"), id: "\(id).discard") { model.discard(prompt.inputId) }
+                icon(.refreshCw, String(localized: "Resend"), id: "\(id).resend") { model.resend(prompt.inputId) }
+                icon(.x, String(localized: "Discard"), id: "\(id).discard") { model.discard(prompt.inputId) }
             }
         }
     }
@@ -579,10 +570,9 @@ struct ChatDock: View {
         .identified(id, label: text, value: state)
     }
 
-    private func icon(_ glyph: String, _ title: String, id: String, action: @escaping () -> Void) -> some View {
+    private func icon(_ glyph: AmuxIcon, _ title: String, id: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: glyph)
-                .font(.system(size: 16, weight: .regular))
+            Icon(glyph, size: 21)
                 .foregroundStyle(design.inkMuted.color)
                 .frame(width: 40, height: 44)
                 .contentShape(Rectangle())
@@ -608,9 +598,9 @@ struct PlusCard: View {
             // Every agent's prompts carry files; images only where it says.
             HStack(spacing: 10) {
                 if capabilities?.images ?? true {
-                    tile(String(localized: "Photo"), glyph: "photo", id: "chat.attach.photo") { attach(.photo) }
+                    tile(String(localized: "Photo"), glyph: .image, id: "chat.attach.photo") { attach(.photo) }
                 }
-                tile(String(localized: "File"), glyph: "doc", id: "chat.attach.file") { attach(.file) }
+                tile(String(localized: "File"), glyph: .file, id: "chat.attach.file") { attach(.file) }
             }
             if let settings, !settings.permissions.isEmpty {
                 permissions(settings)
@@ -625,8 +615,7 @@ struct PlusCard: View {
         let current = settings.permissions.first { $0.current }.map(ChatWords.permission)
         return Button(action: openSettings) {
             HStack(spacing: 12) {
-                Image(systemName: "lock")
-                    .font(.system(size: 16, weight: .regular))
+                Icon(.lock, size: 21)
                     .foregroundStyle(design.ink.color)
                     .frame(width: 20)
                 Text("Permissions")
@@ -642,8 +631,7 @@ struct PlusCard: View {
                         .lineLimit(1)
                         .layoutPriority(1)
                 }
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
+                Icon(.chevronRight, size: 16)
                     .foregroundStyle(design.inkFaint.color)
             }
             .padding(.horizontal, 16)
@@ -657,11 +645,10 @@ struct PlusCard: View {
         .identified("chat.permissions", label: ChatWords.permissionsItem(settings))
     }
 
-    private func tile(_ title: String, glyph: String, id: String, action: @escaping () -> Void) -> some View {
+    private func tile(_ title: String, glyph: AmuxIcon, id: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 8) {
-                Image(systemName: glyph)
-                    .font(.system(size: 22, weight: .regular))
+                Icon(glyph, size: 29)
                     .foregroundStyle(design.ink.color)
                 Text(title)
                     .designFont(.detail, design)
@@ -736,7 +723,7 @@ struct FootCard: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "exclamationmark.circle")
+            Icon(.circleAlert)
                 .foregroundStyle(design.accent.color)
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
@@ -815,8 +802,7 @@ private struct ComposerModelChip: View {
                     .designFont(.caption, design)
                     .lineLimit(1)
                 }
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 9, weight: .semibold))
+                Icon(.chevronDown, size: 12)
                     .foregroundStyle(design.inkFaint.color)
             }
             .padding(.horizontal, 12)

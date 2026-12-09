@@ -1,3 +1,4 @@
+import AmuxWords
 import AmuxCore
 import Foundation
 
@@ -16,11 +17,11 @@ public enum Tab: String, Hashable, Sendable, CaseIterable, Codable {
         }
     }
 
-    public var symbol: String {
+    public var symbol: AmuxIcon {
         switch self {
-        case .agents: "terminal"
-        case .hosts: "server.rack"
-        case .you: "gearshape"
+        case .agents: .home
+        case .hosts: .devices
+        case .you: .settings
         }
     }
 }

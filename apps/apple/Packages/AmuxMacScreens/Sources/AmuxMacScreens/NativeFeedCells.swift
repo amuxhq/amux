@@ -235,7 +235,10 @@ final class MacSelectableTextView: NSTextView {
         let closure = MenuClosure { reply(words) }
         item.target = closure
         item.representedObject = closure
-        item.image = NSImage(systemSymbolName: "arrowshape.turn.up.left", accessibilityDescription: nil)
+        // A copy, so the drawing kept for the feed's cells stays untinted.
+        let image = Icons.nsImage(.reply, size: 16).copy() as? NSImage
+        image?.isTemplate = true
+        item.image = image
         menu.insertItem(item, at: 0)
         menu.insertItem(.separator(), at: 1)
         return menu
@@ -416,7 +419,7 @@ extension NSTextField {
 /// `NSImageView`'s internal subview and gesture-recognizer overhead.
 @MainActor
 private final class MacIconView: NSView {
-    private var iconName: String = ""
+    private var iconName: AmuxIcon?
     private var iconSize: CGFloat = 14
     private var image: NSImage?
     private var tintColor: NSColor = Palette.nsTextSecondary
@@ -425,7 +428,7 @@ private final class MacIconView: NSView {
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { false }
 
-    func configure(name: String, size: CGFloat, tint: NSColor, rotated: Bool = false) {
+    func configure(name: AmuxIcon, size: CGFloat, tint: NSColor, rotated: Bool = false) {
         let changed = iconName != name || iconSize != size || tintColor !== tint || self.rotated != rotated
         guard changed else { return }
         iconName = name
@@ -787,7 +790,7 @@ private final class MacCodeBlockView: MacWellView {
     }
 
     private func setCopied(_ copied: Bool) {
-        copyButton.image = Icons.nsImage(copied ? "check" : "copy", size: 12)
+        copyButton.image = Icons.nsImage(copied ? .check : .copy, size: 12)
         copyButton.title = copied ? " Copied" : ""
         needsLayout = true
     }
@@ -1335,7 +1338,7 @@ final class MacFoldLineCell: MacFeedCell {
 
     init() {
         super.init(kind: .foldLine)
-        chevronView.configure(name: "chevron-right", size: 12, tint: Palette.nsTextTertiary)
+        chevronView.configure(name: .chevronRight, size: 12, tint: Palette.nsTextTertiary)
         addSubview(wordsLabel)
         addSubview(chevronView)
         addSubview(stateLabel)
@@ -1701,7 +1704,7 @@ final class MacNoticeCell: MacFeedCell {
                 return made
             }()
             mark.isHidden = false
-            mark.configure(name: "circle-alert", size: 14, tint: Palette.nsFailure)
+            mark.configure(name: .circleAlert, size: 14, tint: Palette.nsFailure)
             label.font = MacFeedTypography.stepFont
             label.textColor = Palette.nsTextSecondary
             label.alignment = .left
@@ -1799,7 +1802,7 @@ final class MacNoticeCell: MacFeedCell {
 
 /// Descriptor for one native grid line inside `MacGridCell`.
 private struct MacGridLineSpec {
-    var glyph: String
+    var glyph: AmuxIcon
     var accented = false
     var failed = false
     var you = false
@@ -1858,7 +1861,7 @@ private final class MacGridLineView: NSView {
         super.init(frame: frameRect)
         addSubview(glyphView)
         addSubview(headerLabel)
-        chevronView.configure(name: "chevron-right", size: 12, tint: Palette.nsTextTertiary)
+        chevronView.configure(name: .chevronRight, size: 12, tint: Palette.nsTextTertiary)
         addSubview(chevronView)
     }
 
@@ -2456,7 +2459,7 @@ final class MacGridCell: MacFeedCell {
         if let group = row.group, row.id == group.first {
             let standing = groupState.map(ChatWords.subagentGroupStanding)
             specs.append(MacGridLineSpec(
-                glyph: standing == .needsYou ? "shield" : "bot",
+                glyph: standing == .needsYou ? .needsYou : .agent,
                 failed: standing == .failed,
                 you: standing == .needsYou,
                 working: standing == .running,
@@ -2482,7 +2485,7 @@ final class MacGridCell: MacFeedCell {
             case .under(let counts, let clauses, let open):
                 let words = Self.runWords(row: row, counts: counts, clauses: clauses)
                 specs.append(MacGridLineSpec(
-                    glyph: "layers", rail: RailJoin(continues: true), verb: words,
+                    glyph: .layers, rail: RailJoin(continues: true), verb: words,
                     opens: true, open: open,
                     toggle: { if let run = row.run { chat.toggleRun(run) } }))
                 appendKind(
@@ -2492,7 +2495,7 @@ final class MacGridCell: MacFeedCell {
             case .folded(let counts, let clauses, let kept):
                 let words = Self.runWords(row: row, counts: counts, clauses: clauses)
                 specs.append(MacGridLineSpec(
-                    glyph: "layers", rail: kept ? RailJoin(continues: true) : rail, verb: words,
+                    glyph: .layers, rail: kept ? RailJoin(continues: true) : rail, verb: words,
                     opens: true, open: false,
                     toggle: { if let run = row.run { chat.toggleRun(run) } }))
                 if kept {
@@ -2558,10 +2561,10 @@ final class MacGridCell: MacFeedCell {
             guard let d = row.decision, d.outcome == .denied, let note = d.note, !note.isEmpty else { return nil }
             return ChatWords.firstLine(note)
         }()
-        func glyph(_ phase: CallPhase, _ done: String) -> String {
+        func glyph(_ phase: CallPhase, _ done: AmuxIcon) -> AmuxIcon {
             switch phase {
-            case .asking: "shield"
-            case .denied, .cancelled: "ban"
+            case .asking: .needsYou
+            case .denied, .cancelled: .ban
             case .pending, .running, .succeeded, .failed: done
             }
         }
@@ -2608,14 +2611,14 @@ final class MacGridCell: MacFeedCell {
 
         case .thinking(let text, let open, let durationMs):
             specs.append(MacGridLineSpec(
-                glyph: "brain", rail: rail,
+                glyph: .brain, rail: rail,
                 verb: ChatWords.thinking(open: open, durationMs: durationMs),
                 detail: expanded && !text.isEmpty ? text : nil, proseDetail: true,
                 live: live, opens: !text.isEmpty, open: expanded, toggle: toggle))
 
         case .toolCall(let server, let tool, let fact, let state, let result):
             specs.append(MacGridLineSpec(
-                glyph: glyph(state, "wrench"), accented: accented(state), failed: state == .failed,
+                glyph: glyph(state, .wrench), accented: accented(state), failed: state == .failed,
                 rail: rail,
                 verb: ChatWords.verb(state, row, wants: "Wants to use", doing: "Using", done: "Used"),
                 subject: server.isEmpty ? tool : "\(server) · \(tool)",
@@ -2636,7 +2639,7 @@ final class MacGridCell: MacFeedCell {
                 let text = [ChatWords.meta([kind], row, verbPhase: state, note: false), standing.words]
                     .filter { !$0.isEmpty }.joined(separator: " · ")
                 specs.append(MacGridLineSpec(
-                    glyph: standing == .needsYou ? "shield" : glyph(state, "user-plus"),
+                    glyph: standing == .needsYou ? .needsYou : glyph(state, .userPlus),
                     accented: accented(state), failed: state == .failed, you: standing == .needsYou,
                     rail: rail, verb: verb, subject: hostName.isEmpty ? who : "\(who) on \(hostName)",
                     metaAttributed: NSAttributedString(string: text, attributes: [
@@ -2646,7 +2649,7 @@ final class MacGridCell: MacFeedCell {
                     toggle: { openAgent(opened.agent) }))
             } else {
                 specs.append(MacGridLineSpec(
-                    glyph: glyph(state, action == .start ? "user-plus" : "user-minus"),
+                    glyph: glyph(state, action == .start ? .userPlus : .userMinus),
                     accented: accented(state), failed: state == .failed, rail: rail, verb: verb,
                     subject: hostName.isEmpty ? who : "\(who) on \(hostName)",
                     meta: ChatWords.meta([kind], row, verbPhase: state, note: false),
@@ -2658,7 +2661,7 @@ final class MacGridCell: MacFeedCell {
             let tail = ChatWords.meta([ChatWords.state(state, decided: row.decision != nil) ?? ""], row, note: false)
             if files.isEmpty {
                 specs.append(MacGridLineSpec(
-                    glyph: glyph(state, "file-pen"), accented: accented(state), failed: state == .failed,
+                    glyph: glyph(state, .filePen), accented: accented(state), failed: state == .failed,
                     rail: rail, verb: "Editing", meta: tail, quote: denial, live: live))
             } else {
                 for (index, file) in files.enumerated() {
@@ -2681,14 +2684,14 @@ final class MacGridCell: MacFeedCell {
             let openedTail = expanded ? StepTail(lines: tail, total: Int(lineCount), trimmed: trimmed) : nil
             if let said = ChatWords.described(description) {
                 specs.append(MacGridLineSpec(
-                    glyph: glyph(state, "terminal"), accented: accented(state), failed: state == .failed,
+                    glyph: glyph(state, .terminal), accented: accented(state), failed: state == .failed,
                     rail: rail, verb: said,
                     meta: ChatWords.meta(meta + [ChatWords.describedState(state, decided: row.decision != nil) ?? ""], row, note: false),
                     note: ChatWords.commandLine(command), codeNote: true,
                     quote: denial, tail: openedTail, live: live, opens: !tail.isEmpty, open: expanded, toggle: toggle))
             } else {
                 specs.append(MacGridLineSpec(
-                    glyph: glyph(state, "terminal"), accented: accented(state), failed: state == .failed,
+                    glyph: glyph(state, .terminal), accented: accented(state), failed: state == .failed,
                     rail: rail,
                     verb: ChatWords.verb(state, row, wants: "Wants to run", doing: "Running", done: "Ran"),
                     subject: ChatWords.firstLine(command),
@@ -2710,7 +2713,7 @@ final class MacGridCell: MacFeedCell {
             let verb = continued ? "Continued" : "Subagent"
             if row.opens != nil {
                 specs.append(MacGridLineSpec(
-                    glyph: standing == .needsYou ? "shield" : "bot",
+                    glyph: standing == .needsYou ? .needsYou : .agent,
                     failed: standing == .failed, you: standing == .needsYou, working: standing.live,
                     rail: rail, verb: verb,
                     subject: description.isEmpty ? opened?.name ?? "" : ChatWords.firstLine(description),
@@ -2723,7 +2726,7 @@ final class MacGridCell: MacFeedCell {
                     toggle: { if let opened { openAgent(opened.agent) } }))
             } else {
                 specs.append(MacGridLineSpec(
-                    glyph: "bot", failed: standing == .failed, rail: rail, verb: verb,
+                    glyph: .agent, failed: standing == .failed, rail: rail, verb: verb,
                     subject: ChatWords.firstLine(description), proseSubject: true,
                     meta: [standing.words, standing.live ? "" : durationMs.map(ChatWords.duration) ?? ""]
                         .filter { !$0.isEmpty }.joined(separator: " · "),
@@ -2733,7 +2736,7 @@ final class MacGridCell: MacFeedCell {
 
         case .task(let description, let state, let result, let exitCode):
             specs.append(MacGridLineSpec(
-                glyph: glyph(state, "cogs"), failed: state == .failed, rail: rail,
+                glyph: glyph(state, .cog), failed: state == .failed, rail: rail,
                 verb: ChatWords.backgroundTask(state, description),
                 meta: state == .failed ? exitCode.map { "exit \($0)" } ?? "" : "",
                 detail: expanded && !result.isEmpty ? result : nil,
@@ -2742,7 +2745,7 @@ final class MacGridCell: MacFeedCell {
         case .background(let command, let description, let running, _):
             let said = ChatWords.described(description)
             specs.append(MacGridLineSpec(
-                glyph: "play", rail: rail, verb: said ?? "In background",
+                glyph: .play, rail: rail, verb: said ?? "In background",
                 subject: said == nil ? ChatWords.firstLine(command) : "",
                 meta: said == nil
                     ? (running ? "running" : "finished")
@@ -2751,7 +2754,7 @@ final class MacGridCell: MacFeedCell {
 
         case .image(let image, let path, let generated):
             specs.append(MacGridLineSpec(
-                glyph: "image", rail: rail, verb: generated ? "Generated image" : "Image",
+                glyph: .image, rail: rail, verb: generated ? "Generated image" : "Image",
                 subject: path.isEmpty ? image?.name ?? "" : path,
                 meta: image.map { ChatWords.bytes($0.size) } ?? "", live: live))
             if let image, let data = chat.bytes(of: image), let picture = NSImage(data: data) {
@@ -2768,7 +2771,7 @@ final class MacGridCell: MacFeedCell {
 
         case .slashOutput(let command, let args, let output):
             specs.append(MacGridLineSpec(
-                glyph: "slash", rail: rail, verb: command, subject: args,
+                glyph: .slash, rail: rail, verb: command, subject: args,
                 detail: output.isEmpty ? nil : output, detailLines: expanded ? nil : 6,
                 live: live, opens: !output.isEmpty, open: expanded, toggle: toggle))
 
@@ -2778,7 +2781,7 @@ final class MacGridCell: MacFeedCell {
         case .error(let errorKind, let message, let attempts, let gaveUp):
             let detailed = !errorKind.isEmpty && !message.isEmpty
             specs.append(MacGridLineSpec(
-                glyph: "triangle-alert", failed: true, rail: rail,
+                glyph: .triangleAlert, failed: true, rail: rail,
                 verb: errorKind.isEmpty ? ChatWords.firstLine(message) : errorKind,
                 meta: attempts <= 1 ? "" : gaveUp ? "gave up after \(attempts) tries" : "\(attempts) tries",
                 detail: detailed ? message : nil, detailLines: expanded ? nil : 3,
@@ -2786,7 +2789,7 @@ final class MacGridCell: MacFeedCell {
 
         case .modelSwitch(let to, let reason):
             specs.append(MacGridLineSpec(
-                glyph: "arrow-left-right", rail: rail, verb: "Switched to", subject: to,
+                glyph: .arrowLeftRight, rail: rail, verb: "Switched to", subject: to,
                 note: reason.isEmpty ? nil : reason, live: live))
 
         case .agentMessage(let from, let kind, let text, let to, let sent, let rejection):
@@ -2798,7 +2801,7 @@ final class MacGridCell: MacFeedCell {
             default: ""
             }
             specs.append(MacGridLineSpec(
-                glyph: to.isEmpty ? "corner-down-left" : "corner-up-right", failed: sent == .rejected,
+                glyph: to.isEmpty ? .cornerDownLeft : .cornerUpRight, failed: sent == .rejected,
                 rail: rail, verb: to.isEmpty ? "From" : "To", subject: to.isEmpty ? from : to,
                 meta: meta,
                 detail: ChatWords.text(of: text).trimmingCharacters(in: .whitespacesAndNewlines),
@@ -2807,17 +2810,17 @@ final class MacGridCell: MacFeedCell {
 
         case .autoReview(let status, let statusWord, let risk, let rationale, _):
             specs.append(MacGridLineSpec(
-                glyph: "shield-check", rail: rail, verb: ChatWords.autoReview(status, statusWord),
+                glyph: .shieldCheck, rail: rail, verb: ChatWords.autoReview(status, statusWord),
                 meta: risk.isEmpty ? "" : "\(risk) risk",
                 detail: expanded && !rationale.isEmpty ? rationale : nil, proseDetail: true,
                 live: live, opens: !rationale.isEmpty, open: expanded, toggle: toggle))
 
         case .notice(let reason, let severity, let title, let text):
             let said = ChatWords.notice(reason, title: title, text: text)
-            let g: String = switch severity {
-            case .error: "triangle-alert"
-            case .warning: "circle-alert"
-            case .info: "info"
+            let g: AmuxIcon = switch severity {
+            case .error: .triangleAlert
+            case .warning: .circleAlert
+            case .info: .info
             }
             specs.append(MacGridLineSpec(
                 glyph: g, failed: severity == .error, rail: rail, verb: said.subject,
@@ -2827,7 +2830,7 @@ final class MacGridCell: MacFeedCell {
 
         case .unrecognized(let what, let summary):
             specs.append(MacGridLineSpec(
-                glyph: "file-question", rail: rail, verb: "Can’t show", subject: what,
+                glyph: .fileQuestion, rail: rail, verb: "Can’t show", subject: what,
                 note: summary.isEmpty ? nil : ChatWords.firstLine(summary), live: live))
 
         case .hidden:
@@ -2848,7 +2851,7 @@ final class MacGridCell: MacFeedCell {
             case .dismissed: "Plan dismissed"
             }
             specs.append(MacGridLineSpec(
-                glyph: "list-checks", accented: verdict == .open, rail: rail,
+                glyph: .listChecks, accented: verdict == .open, rail: rail,
                 verb: verb, subject: title ?? "", meta: writing ? "writing" : "", note: note, live: live))
             let well = MacWellView(fill: Palette.nsWell, border: nil, cornerRadius: Radius.card)
             let prose = MacProseBlockListView()
@@ -2861,28 +2864,28 @@ final class MacGridCell: MacFeedCell {
             for (index, q) in questions.enumerated() {
                 let answered = index < answers.count ? ChatWords.answer(answers[index]) : ""
                 specs.append(MacGridLineSpec(
-                    glyph: resolution == .open ? "shield" : "circle-help",
+                    glyph: resolution == .open ? .needsYou : .circleHelp,
                     accented: resolution == .open,
                     rail: index == questions.count - 1 && reply == nil ? rail : RailJoin(continues: true),
                     verb: q.header.isEmpty ? "Asked" : q.header, subject: q.question,
                     meta: ChatWords.resolution(resolution, answered: answered), proseDetail: true))
             }
             if let reply {
-                specs.append(MacGridLineSpec(glyph: "message-square-text", rail: rail, verb: "You replied", note: reply))
+                specs.append(MacGridLineSpec(glyph: .messageSquareText, rail: rail, verb: "You replied", note: reply))
             }
         case .form(let server, let message, let fields, let resolution):
             specs.append(MacGridLineSpec(
-                glyph: "list-checks", accented: resolution == .open, rail: rail,
+                glyph: .listChecks, accented: resolution == .open, rail: rail,
                 verb: server, subject: message,
                 meta: ChatWords.resolution(resolution, answered: "Sent \(fields.count) fields")))
         case .link(let server, let message, let url, let resolution):
             specs.append(MacGridLineSpec(
-                glyph: "link", accented: resolution == .open, rail: rail,
+                glyph: .link, accented: resolution == .open, rail: rail,
                 verb: server, subject: message,
                 meta: ChatWords.resolution(resolution, answered: "Opened"), note: url))
         case .grant(let reason, _, _, _, _, _, let resolution):
             specs.append(MacGridLineSpec(
-                glyph: "lock-open", accented: resolution == .open, rail: rail,
+                glyph: .lockOpen, accented: resolution == .open, rail: rail,
                 verb: "Asked for access", subject: reason,
                 meta: ChatWords.resolution(resolution, answered: "Granted")))
         }
@@ -2916,13 +2919,13 @@ final class MacGridCell: MacFeedCell {
         return out
     }
 
-    private static func fileWords(_ file: FileRow) -> (glyph: String, verb: String, change: (UInt32, UInt32)?) {
+    private static func fileWords(_ file: FileRow) -> (glyph: AmuxIcon, verb: String, change: (UInt32, UInt32)?) {
         switch file.change {
-        case .edited: ("file-pen", "", (file.added, file.removed))
-        case .created(let lines): ("file-plus", "Created", (lines, 0))
-        case .deleted: ("file-x", "Deleted", nil)
-        case .moved(let to): ("file-symlink", "Moved to \(to)", nil)
-        case .writing(let lines): ("file-plus", "Writing", (lines, 0))
+        case .edited: (.filePen, "", (file.added, file.removed))
+        case .created(let lines): (.filePlus, "Created", (lines, 0))
+        case .deleted: (.fileX, "Deleted", nil)
+        case .moved(let to): (.fileSymlink, "Moved to \(to)", nil)
+        case .writing(let lines): (.filePlus, "Writing", (lines, 0))
         }
     }
 

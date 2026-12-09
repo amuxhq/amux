@@ -1,9 +1,9 @@
 package sh.amux.features
 
+import sh.amux.design.AmuxIcon
+import sh.amux.design.Icon
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
@@ -48,7 +48,7 @@ class LiveMarksTest {
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
                 CompositionLocalProvider(LocalPulsingStep provides true) {
-                    GridRow(kindTag = "cmd", glyph = Icons.Outlined.Terminal, verb = "Running", subject = "cargo test")
+                    GridRow(kindTag = "cmd", glyph = AmuxIcon.Terminal, verb = "Running", subject = "cargo test")
                 }
             }
         }
@@ -68,7 +68,7 @@ class LiveMarksTest {
                             CompositionLocalProvider(LocalPulsingStep provides true) {
                                 GridRow(
                                     kindTag = "cmd",
-                                    glyph = Icons.Outlined.Terminal,
+                                    glyph = AmuxIcon.Terminal,
                                     verb = "Running",
                                     subject = "cargo test --workspace --all-features -- --nocapture --test-threads 1",
                                 )

@@ -81,7 +81,8 @@ the restriction temporary.
 ## What this does not cover
 
 Third-party material vendored into the repository keeps its own licence,
-recorded beside it. Fonts and three protobuf files are the only such material:
+recorded beside it. Fonts, the icons borrowed from Lucide and three protobuf
+files are the only such material:
 
 | Files | Licence |
 | --- | --- |
@@ -93,6 +94,7 @@ recorded beside it. Fonts and three protobuf files are the only such material:
 | `apps/apple/Packages/AmuxMacScreens/Sources/AmuxMacScreens/Resources/Fonts/JetBrainsMono*.ttf` | SIL Open Font License 1.1, [`OFL-JetBrainsMono.txt`](../apps/apple/Packages/AmuxMacScreens/Sources/AmuxMacScreens/Resources/Fonts/OFL-JetBrainsMono.txt) beside them |
 | `apps/android/design/src/main/res/font/geist*.ttf` | SIL Open Font License 1.1, [`OFL-Geist.txt`](../apps/android/design/src/main/assets/licenses/OFL-Geist.txt) |
 | `apps/android/design/src/main/res/font/jetbrains_mono*.ttf` | SIL Open Font License 1.1, [`OFL-JetBrainsMono.txt`](../apps/android/design/src/main/assets/licenses/OFL-JetBrainsMono.txt) |
+| `apps/icons/lucide/*.svg`, and the paths generated from them into `AmuxIconData.swift` and `AmuxIconData.kt` | ISC License, [`apps/icons/lucide/LICENSE`](../apps/icons/lucide/LICENSE), copied into each app beside the fonts' licences |
 | `proto/google/rpc/*.proto`, and the Rust generated from them in `crates/wire/src/generated/google.rpc.rs` | Apache License 2.0, in each file's header; where they come from is in [`proto/google/README.md`](../proto/google/README.md) |
 
 Dependencies fetched by Cargo, Swift Package Manager or other tools are not

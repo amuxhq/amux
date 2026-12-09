@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.design.AmuxIcon
+import sh.amux.design.Icon
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.derivedStateOf
@@ -17,15 +19,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.DesktopMac
-import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.material.icons.outlined.Dns
-import androidx.compose.material.icons.outlined.PersonOff
-import androidx.compose.material.icons.outlined.PhoneAndroid
-import androidx.compose.material.icons.outlined.PhoneIphone
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
@@ -34,7 +29,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -214,7 +208,7 @@ private fun HostsListContent(
                         AmuxEmptyCard(
                             title = stringResource(R.string.callout_away_title, state.awayHostName.orEmpty()),
                             detail = stringResource(R.string.callout_away_detail),
-                            icon = Icons.Outlined.PersonOff,
+                            icon = AmuxIcon.UserX,
                             buttonLabel = stringResource(R.string.callout_subscribe),
                             buttonTestTag = TestTags.HOSTS_SUBSCRIBE,
                             onButtonClick = { onAction(HostsAction.Subscribe) },
@@ -270,7 +264,7 @@ private fun HostRowItem(
         horizontalArrangement = Arrangement.spacedBy(Space.m),
     ) {
         Icon(
-            imageVector = hostGlyph(host.platform),
+            icon = hostGlyph(host.platform),
             contentDescription = null,
             tint = if (reachable) colors.inkMuted else colors.inkFaint,
             modifier = Modifier.size(IconSize.Row),
@@ -296,12 +290,12 @@ private fun HostRowItem(
     }
 }
 
-private fun hostGlyph(platform: Platform?): ImageVector = when (platform) {
-    Platform.LINUX -> Icons.Outlined.Dns
-    Platform.IOS -> Icons.Outlined.PhoneIphone
-    Platform.ANDROID -> Icons.Outlined.PhoneAndroid
-    Platform.WINDOWS -> Icons.Outlined.DesktopWindows
-    Platform.MACOS, Platform.UNSPECIFIED, null -> Icons.Outlined.DesktopMac
+private fun hostGlyph(platform: Platform?): AmuxIcon = when (platform) {
+    Platform.LINUX -> AmuxIcon.Server
+    Platform.IOS -> AmuxIcon.Phone
+    Platform.ANDROID -> AmuxIcon.Phone
+    Platform.WINDOWS -> AmuxIcon.Desktop
+    Platform.MACOS, Platform.UNSPECIFIED, null -> AmuxIcon.Desktop
 }
 
 /**

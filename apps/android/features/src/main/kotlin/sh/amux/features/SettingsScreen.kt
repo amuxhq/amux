@@ -1,8 +1,9 @@
 package sh.amux.features
 
+import sh.amux.design.AmuxIcon
+import sh.amux.design.Icon
 import sh.amux.design.spillTarget
 
-import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -34,13 +35,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.BugReport
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.Email
-import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
@@ -53,7 +47,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -316,13 +309,13 @@ private fun AccountsSection(
                 // pairs and runs agents on this network. So the way in is one
                 // quiet row, and the caption under it says what an account adds.
                 !state.hasAccounts -> AccentIconRow(
-                    icon = Icons.Outlined.AccountCircle,
+                    icon = AmuxIcon.CircleUser,
                     label = stringResource(R.string.settings_sign_in),
                     onClick = { onAction(SettingsAction.SignIn) },
                     modifier = Modifier.testTag(SettingsTags.SIGN_IN_BUTTON),
                 )
                 else -> AccentIconRow(
-                    icon = Icons.Outlined.Add,
+                    icon = AmuxIcon.Plus,
                     label = stringResource(R.string.settings_add_account),
                     onClick = { onAction(SettingsAction.AddAccount) },
                     modifier = Modifier.testTag(SettingsTags.ADD_ACCOUNT),
@@ -531,7 +524,7 @@ private fun AttentionCount(count: Int, modifier: Modifier = Modifier) {
 /** An accent row that starts something: a glyph on the monograms' column and its words. */
 @Composable
 private fun AccentIconRow(
-    icon: ImageVector,
+    icon: AmuxIcon,
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -550,7 +543,7 @@ private fun AccentIconRow(
         // monograms are, the words where their names start.
         Box(modifier = Modifier.size(AccountMonogramSize), contentAlignment = Alignment.Center) {
             Icon(
-                imageVector = icon,
+                icon = icon,
                 contentDescription = null,
                 tint = colors.accent,
                 modifier = Modifier.size(IconSize.Row),
@@ -840,7 +833,7 @@ private fun FingerprintRow(
                 horizontalArrangement = Arrangement.spacedBy(Space.xs),
             ) {
                 Icon(
-                    imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                    icon = if (copied) AmuxIcon.Check else AmuxIcon.Copy,
                     contentDescription = null,
                     tint = colors.inkMuted,
                     modifier = Modifier.size(IconSize.Inline),
@@ -874,7 +867,7 @@ private fun HelpSection(
             if (state.showContactSupport) {
                 SettingsIconRow(
                     label = stringResource(R.string.settings_contact_support),
-                    icon = Icons.Outlined.Email,
+                    icon = AmuxIcon.Mail,
                     onClick = { onAction(SettingsAction.ContactSupport) },
                     modifier = Modifier.testTag(SettingsTags.CONTACT_SUPPORT),
                 )
@@ -882,7 +875,7 @@ private fun HelpSection(
             }
             SettingsIconRow(
                 label = stringResource(R.string.settings_report_problem),
-                icon = Icons.Outlined.BugReport,
+                icon = AmuxIcon.Bug,
                 onClick = { onAction(SettingsAction.ReportProblem) },
                 modifier = Modifier.testTag(SettingsTags.REPORT_PROBLEM),
             )
@@ -958,7 +951,7 @@ private fun ExportDiagnosticsRow(
                 AmuxStateMark(state = RowState.Working, size = 12.dp)
             } else {
                 Icon(
-                    imageVector = Icons.Outlined.FileDownload,
+                    icon = AmuxIcon.Download,
                     contentDescription = null,
                     tint = colors.inkMuted,
                     modifier = Modifier.size(IconSize.Row),
@@ -1110,7 +1103,7 @@ private fun SettingsActionRow(
 @Composable
 private fun SettingsIconRow(
     label: String,
-    icon: ImageVector,
+    icon: AmuxIcon,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1125,7 +1118,7 @@ private fun SettingsIconRow(
         horizontalArrangement = Arrangement.spacedBy(Space.m),
     ) {
         Icon(
-            imageVector = icon,
+            icon = icon,
             contentDescription = null,
             tint = colors.inkMuted,
             modifier = Modifier.size(IconSize.Row),

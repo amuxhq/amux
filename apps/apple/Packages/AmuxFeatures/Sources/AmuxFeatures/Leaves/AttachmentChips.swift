@@ -161,7 +161,7 @@ final class IOSAttachmentChip: NSTextAttachment, @unchecked Sendable {
                         in: CGRect(x: words.maxX + 5, y: 0, width: detailWidth - 5, height: size.height), capsOf: style.name)
                 }
                 if drafted != nil {
-                    ChipDrawing.symbol("xmark", size: min(10, height * 0.42), in: cross(in: frame), tint: style.muted)
+                    ChipDrawing.symbol(.x, size: min(10, height * 0.42), in: cross(in: frame), tint: style.muted)
                 }
             }
         }
@@ -270,7 +270,7 @@ enum ChipDrawing {
 
     /// The picture filling `box`, or the box marked as a picture until it
     /// is read.
-    static func picture(_ image: CGImage?, in box: CGRect, radius: CGFloat, style: ChipStyle, glyph: String = "photo") {
+    static func picture(_ image: CGImage?, in box: CGRect, radius: CGFloat, style: ChipStyle, glyph: AmuxIcon = .image) {
         let shape = UIBezierPath(roundedRect: box, cornerRadius: radius)
         style.waiting.setFill()
         shape.fill()
@@ -285,11 +285,8 @@ enum ChipDrawing {
         edge.stroke()
     }
 
-    static func symbol(_ name: String, size: CGFloat, in box: CGRect, tint: UIColor) {
-        let config = UIImage.SymbolConfiguration(pointSize: size, weight: .medium)
-        guard let image = UIImage(systemName: name, withConfiguration: config)?
-            .withTintColor(tint, renderingMode: .alwaysOriginal)
-        else { return }
+    static func symbol(_ icon: AmuxIcon, size: CGFloat, in box: CGRect, tint: UIColor) {
+        let image = icon.uiImage(size: (size * 1.3).rounded()).withTintColor(tint, renderingMode: .alwaysOriginal)
         let s = image.size
         image.draw(in: CGRect(x: box.midX - s.width / 2, y: box.midY - s.height / 2, width: s.width, height: s.height))
     }

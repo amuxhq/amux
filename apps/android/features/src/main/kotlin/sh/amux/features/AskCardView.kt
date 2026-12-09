@@ -1,16 +1,10 @@
 package sh.amux.features
 
+import sh.amux.design.AmuxIcon
+import sh.amux.design.Icon
 import sh.amux.design.IconSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
-import androidx.compose.material.icons.automirrored.filled.ListAlt
-import androidx.compose.material.icons.filled.FrontHand
-import androidx.compose.material.icons.filled.Link
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material.icons.filled.PriorityHigh
-import androidx.compose.material.icons.filled.QuestionMark
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
@@ -31,17 +25,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
-import androidx.compose.material.icons.automirrored.outlined.HelpOutline
-import androidx.compose.material.icons.outlined.ArrowCircleUp
-import androidx.compose.material.icons.outlined.Ballot
-import androidx.compose.material.icons.outlined.FrontHand
-import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.MoreHoriz
-import androidx.compose.material.icons.outlined.PriorityHigh
-import androidx.compose.material.icons.outlined.StopCircle
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -58,7 +41,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -212,7 +194,7 @@ fun AskCardView(
                 horizontalArrangement = Arrangement.spacedBy(Space.s),
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.ArrowCircleUp,
+                    icon = AmuxIcon.CircleArrowUp,
                     contentDescription = null,
                     tint = colors.inkMuted,
                     modifier = Modifier.size(IconSize.Control),
@@ -284,7 +266,7 @@ private fun AskCardHeader(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = askBodyIcon(card.body),
+                icon = askBodyIcon(card.body),
                 contentDescription = null,
                 tint = colors.onAccent,
                 modifier = Modifier.size(IconSize.Small),
@@ -326,7 +308,7 @@ private fun AskCardHeader(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.MoreHoriz,
+                            icon = AmuxIcon.Ellipsis,
                             contentDescription = null,
                             tint = colors.inkMuted,
                             modifier = Modifier.size(IconSize.Inline),
@@ -348,7 +330,7 @@ private fun AskCardHeader(
                         },
                         leadingIcon = {
                             Icon(
-                                imageVector = Icons.Outlined.StopCircle,
+                                icon = AmuxIcon.CircleStop,
                                 contentDescription = null,
                                 tint = colors.removed,
                                 modifier = Modifier.size(IconSize.Control),
@@ -436,14 +418,14 @@ private fun AskStateBanner(
 /** Why it did not go, in the words every refusal in the chat uses. */
 private fun refusalMessage(refusal: Refusal): String = ChatNotices.refusal(refusal)
 
-private fun askBodyIcon(body: AskBody): ImageVector = when (body) {
-    is AskBody.Command, is AskBody.Edit, is AskBody.Tool -> Icons.Filled.FrontHand
-    is AskBody.Question -> Icons.Filled.QuestionMark
-    is AskBody.Plan -> Icons.AutoMirrored.Filled.FormatListBulleted
-    is AskBody.Form -> Icons.AutoMirrored.Filled.ListAlt
-    is AskBody.Link -> Icons.Filled.Link
-    is AskBody.Access -> Icons.Filled.Lock
-    AskBody.Unknown -> Icons.Filled.PriorityHigh
+private fun askBodyIcon(body: AskBody): AmuxIcon = when (body) {
+    is AskBody.Command, is AskBody.Edit, is AskBody.Tool -> AmuxIcon.Shield
+    is AskBody.Question -> AmuxIcon.CircleHelp
+    is AskBody.Plan -> AmuxIcon.List
+    is AskBody.Form -> AmuxIcon.ClipboardList
+    is AskBody.Link -> AmuxIcon.Link
+    is AskBody.Access -> AmuxIcon.Lock
+    AskBody.Unknown -> AmuxIcon.CircleAlert
 }
 
 @Composable

@@ -399,7 +399,7 @@ private struct RepositoryLine: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Icon("folder", size: 14, optical: false).foregroundStyle(Palette.textSecondary)
+            Icon(.folder, size: 14, optical: false).foregroundStyle(Palette.textSecondary)
             VStack(alignment: .leading, spacing: 2) {
                 Text((path as NSString).lastPathComponent).foregroundStyle(Palette.text).lineLimit(1)
                 Text(tilde((path as NSString).deletingLastPathComponent))
@@ -411,7 +411,7 @@ private struct RepositoryLine: View {
             .help(path)
             Spacer(minLength: 12)
             Button(action: remove) {
-                Icon("x", size: 12)
+                Icon(.x, size: 12)
                     .foregroundStyle(Palette.textSecondary)
                     .frame(width: 24, height: 24)
                     .contentShape(Rectangle())

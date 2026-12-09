@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.design.AmuxIcon
+import sh.amux.design.Icon
 import androidx.compose.runtime.rememberUpdatedState
 
 import androidx.compose.runtime.LaunchedEffect
@@ -31,10 +33,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Undo
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -47,21 +45,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import sh.amux.uiview.RowState
 import sh.amux.words.workingDirectory
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Archive
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.KeyboardArrowUp
-import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.outlined.NotificationsNone
-import androidx.compose.material.icons.outlined.PersonOff
-import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Unarchive
-import androidx.compose.material.icons.outlined.WifiOff
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
@@ -79,7 +62,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -98,7 +80,6 @@ import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
 import androidx.compose.ui.draw.clip
 import sh.amux.design.spillTarget
-import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.foundation.layout.heightIn
 import sh.amux.push.Said
 import sh.amux.push.Wants
@@ -114,11 +95,6 @@ import sh.amux.appvalues.RelayLink
 import sh.amux.uiview.SecondLine
 import sh.amux.uiview.SectionKind
 import androidx.compose.foundation.background
-import androidx.compose.material.icons.filled.Error
-import androidx.compose.material.icons.filled.PanTool
-import androidx.compose.material.icons.outlined.CloudOff
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
@@ -149,7 +125,7 @@ internal data class HomeCallout(
     val id: String,
     val title: String,
     val detail: String?,
-    val icon: ImageVector,
+    val icon: AmuxIcon,
     val working: Boolean = false,
     val buttonLabel: String? = null,
     val cardTestTag: String? = null,
@@ -308,7 +284,7 @@ fun AgentsHome(
                             modifier = Modifier.testTag(TestTags.HOME_SEARCH_TOGGLE),
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.Search,
+                                icon = AmuxIcon.Search,
                                 contentDescription = stringResource(R.string.home_search_button),
                                 tint = colors.inkMuted,
                             )
@@ -341,7 +317,7 @@ fun AgentsHome(
                         contentColor = colors.onAccent,
                         icon = {
                             Icon(
-                                imageVector = Icons.Outlined.Add,
+                                icon = AmuxIcon.Plus,
                                 contentDescription = null,
                             )
                         },
@@ -508,7 +484,7 @@ private fun FleetSearchBar(
                     modifier = Modifier.testTag(TestTags.HOME_SEARCH_CLOSE),
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                        icon = AmuxIcon.ArrowLeft,
                         contentDescription = stringResource(R.string.home_search_close),
                         tint = colors.inkMuted,
                     )
@@ -522,7 +498,7 @@ private fun FleetSearchBar(
                         modifier = Modifier.testTag(TestTags.HOME_SEARCH_CLEAR),
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Close,
+                            icon = AmuxIcon.X,
                             contentDescription = clearLabel,
                             tint = colors.inkMuted,
                             modifier = Modifier.size(IconSize.Control),
@@ -925,7 +901,7 @@ private fun AgentListRow(
                     )
                     if (face.pinned) {
                         Icon(
-                            imageVector = Icons.Filled.PushPin,
+                            icon = AmuxIcon.Pin,
                             contentDescription = null,
                             tint = colors.inkFaint,
                             modifier = Modifier.size(11.dp),
@@ -940,7 +916,7 @@ private fun AgentListRow(
                     ) {
                         status.mark?.let { mark ->
                             Icon(
-                                imageVector = statusIcon(mark),
+                                icon = statusIcon(mark),
                                 contentDescription = null,
                                 tint = toneColor(status.tone),
                                 modifier = Modifier.size(12.dp),
@@ -1020,10 +996,10 @@ private fun toneColor(tone: FleetCardFace.Tone): Color {
     }
 }
 
-private fun statusIcon(mark: FleetCardFace.Mark): ImageVector = when (mark) {
-    FleetCardFace.Mark.NeedsYou -> Icons.Filled.PanTool
-    FleetCardFace.Mark.Failed -> Icons.Filled.Error
-    FleetCardFace.Mark.Offline -> Icons.Outlined.CloudOff
+private fun statusIcon(mark: FleetCardFace.Mark): AmuxIcon = when (mark) {
+    FleetCardFace.Mark.NeedsYou -> AmuxIcon.NeedsYou
+    FleetCardFace.Mark.Failed -> AmuxIcon.Failed
+    FleetCardFace.Mark.Offline -> AmuxIcon.Offline
 }
 
 /**
@@ -1064,7 +1040,7 @@ private fun RepositoryTile(row: FleetRow, size: Dp = 16.dp) {
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = if (row.native) Icons.Outlined.SmartToy else Icons.Outlined.Folder,
+                icon = if (row.native) AmuxIcon.Agent else AmuxIcon.Folder,
                 contentDescription = null,
                 tint = AmuxTheme.colors.inkMuted,
                 modifier = Modifier.size(size * 0.6f),
@@ -1153,10 +1129,10 @@ private fun FamilyToggle(row: FleetRow, onToggle: () -> Unit) {
                 color = colors.inkMuted,
             )
             Icon(
-                imageVector = if (row.expanded) {
-                    Icons.Outlined.KeyboardArrowUp
+                icon = if (row.expanded) {
+                    AmuxIcon.ChevronUp
                 } else {
-                    Icons.Outlined.KeyboardArrowDown
+                    AmuxIcon.ChevronDown
                 },
                 contentDescription = null,
                 tint = colors.inkFaint,
@@ -1230,7 +1206,7 @@ private fun SettledHeadRow(
         ) {
             // In the column the cards' tiles stand in.
             Icon(
-                imageVector = Icons.Outlined.Inventory2,
+                icon = AmuxIcon.Archive,
                 contentDescription = null,
                 tint = colors.inkMuted,
                 modifier = Modifier
@@ -1282,7 +1258,7 @@ private fun rememberHomeCallouts(state: AgentsHomeState): List<HomeCallout> {
             dismiss = HomeAction.Dismiss(key),
             title = state.relayTrouble,
             detail = null,
-            icon = if (act == HomeAction.SignIn) Icons.Outlined.PersonOff else Icons.Outlined.WifiOff,
+            icon = if (act == HomeAction.SignIn) AmuxIcon.UserX else AmuxIcon.Offline,
             working = act == HomeAction.SignIn && state.signingIn,
             action = act,
         )
@@ -1293,7 +1269,7 @@ private fun rememberHomeCallouts(state: AgentsHomeState): List<HomeCallout> {
             dismiss = HomeAction.Dismiss(key),
             title = stringResource(R.string.callout_away_title, state.heldAwayHost),
             detail = stringResource(R.string.callout_away_detail),
-            icon = Icons.Outlined.PersonOff,
+            icon = AmuxIcon.UserX,
             buttonLabel = stringResource(R.string.callout_subscribe),
             cardTestTag = TestTags.HOME_CALLOUT_SUBSCRIBE_CARD,
             actionTestTag = TestTags.HOME_CALLOUT_SUBSCRIBE,
@@ -1306,7 +1282,7 @@ private fun rememberHomeCallouts(state: AgentsHomeState): List<HomeCallout> {
             dismiss = HomeAction.Dismiss(key),
             title = stringResource(R.string.callout_unreachable_title, state.unreachableHost),
             detail = stringResource(R.string.callout_unreachable_detail),
-            icon = Icons.Outlined.PersonOff,
+            icon = AmuxIcon.UserX,
             working = state.signingIn,
             buttonLabel = if (state.signingIn) null else stringResource(R.string.callout_sign_in),
             cardTestTag = TestTags.HOME_CALLOUT_SIGN_IN_CARD,
@@ -1319,7 +1295,7 @@ private fun rememberHomeCallouts(state: AgentsHomeState): List<HomeCallout> {
             id = CalloutKey.NOTIFICATIONS_OFFER,
             title = stringResource(R.string.callout_notifications_title),
             detail = stringResource(R.string.callout_notifications_detail),
-            icon = Icons.Outlined.NotificationsNone,
+            icon = AmuxIcon.Bell,
             buttonLabel = stringResource(R.string.callout_notifications_turn_on),
             cardTestTag = TestTags.HOME_CALLOUT_NOTIFICATIONS_CARD,
             actionTestTag = TestTags.HOME_CALLOUT_NOTIFICATIONS,
@@ -1398,12 +1374,12 @@ private fun AgentRowActionSheet(
             for (action in rowMenuActions(row)) {
                 AmuxActionRow(
                     icon = when (action) {
-                        RowMenuAction.Pin, RowMenuAction.Unpin -> Icons.Outlined.PushPin
-                        RowMenuAction.Rename -> Icons.Outlined.Edit
-                        RowMenuAction.Settle -> Icons.Outlined.CheckCircle
-                        RowMenuAction.Unsettle -> Icons.Outlined.Unarchive
-                        RowMenuAction.CancelSettle -> Icons.AutoMirrored.Outlined.Undo
-                        RowMenuAction.Delete -> Icons.Outlined.DeleteOutline
+                        RowMenuAction.Pin, RowMenuAction.Unpin -> AmuxIcon.Pin
+                        RowMenuAction.Rename -> AmuxIcon.Pencil
+                        RowMenuAction.Settle -> AmuxIcon.Settled
+                        RowMenuAction.Unsettle -> AmuxIcon.ArchiveRestore
+                        RowMenuAction.CancelSettle -> AmuxIcon.Undo2
+                        RowMenuAction.Delete -> AmuxIcon.Trash2
                     },
                     label = rowMenuLabel(action),
                     onClick = { onAction(action) },

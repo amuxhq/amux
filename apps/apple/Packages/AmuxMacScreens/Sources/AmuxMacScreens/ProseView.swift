@@ -230,7 +230,7 @@ private struct CodeBlock: View {
             }
         } label: {
             HStack(spacing: 4) {
-                Icon(copied ? "check" : "copy", size: 12)
+                Icon(copied ? .check : .copy, size: 12)
                 if copied { Text("Copied").font(.ui(.caption)) }
             }
             .foregroundStyle(Palette.textTertiary)

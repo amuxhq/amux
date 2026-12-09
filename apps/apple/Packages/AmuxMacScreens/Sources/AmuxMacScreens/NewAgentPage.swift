@@ -278,7 +278,7 @@ public struct NewAgentPage: View {
 
     private func hostLabel(_ fit: Compaction) -> some View {
         ChipLabel(
-            icon: chosenHost.map(HostWords.lucide) ?? "monitor",
+            icon: .icon(chosenHost.map(HostWords.symbol) ?? .desktop),
             text: fit.hostName ? chosenHost.map { $0.local ? "This Mac" : PlaceNames.host($0.name) } ?? "Choose a device" : nil)
     }
 
@@ -303,7 +303,7 @@ public struct NewAgentPage: View {
                 DirectoryMark(directory: chosen, size: 16).padding(.leading, 8)
                 ChipLabel(icon: nil, text: fit.folderName ? folder : nil).padding(.leading, -2)
             } else {
-                ChipLabel(icon: "folder", text: fit.folderName ? folder : nil)
+                ChipLabel(icon: .icon(.folder), text: fit.folderName ? folder : nil)
             }
         }
     }
@@ -404,7 +404,7 @@ public struct NewAgentPage: View {
     @ViewBuilder private func permissionLabel(_ fit: Compaction) -> some View {
         if let current = permission?.current {
             ChipLabel(
-                icon: current.neverAsks ? "shield-alert" : "lock", text: fit.words ? ChatWords.permission(current) : nil,
+                icon: .icon(current.neverAsks ? .shieldAlert : .lock), text: fit.words ? ChatWords.permission(current) : nil,
                 tint: current.neverAsks ? Palette.caution : Palette.textSecondary)
         }
     }
@@ -435,7 +435,7 @@ public struct NewAgentPage: View {
     @ViewBuilder private var notes: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let failure = surface.failure {
-                Label { Text(failure).textSelection(.enabled) } icon: { Icon("triangle-alert", size: 14) }
+                Label { Text(failure).textSelection(.enabled) } icon: { Icon(.triangleAlert, size: 14) }
                     .foregroundStyle(Palette.failure)
             }
             if let refusal = surface.refusal {
@@ -640,7 +640,7 @@ public struct DirectoryChooser: View {
             if onThisMac {
                 Button(action: addRepositories) {
                     HStack(spacing: 9) {
-                        Icon("plus", size: 14).foregroundStyle(Palette.textSecondary)
+                        Icon(.plus, size: 14).foregroundStyle(Palette.textSecondary)
                             .frame(width: 16)
                         Text("Add repository…").font(.ui(.body))
                         Spacer(minLength: 0)
@@ -730,14 +730,14 @@ private struct DirectoryRow: View {
                     }
                     Spacer(minLength: 6)
                     if chosen {
-                        Icon("check", size: 14).foregroundStyle(Palette.accent)
+                        Icon(.check, size: 14).foregroundStyle(Palette.accent)
                     }
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             BarButton(
-                symbol: pinned ? "pin-off" : "pin",
+                symbol: pinned ? .pinOff : .pin,
                 help: pinned ? "Remove from repositories" : "Keep in repositories", size: 14
             ) { pin(!pinned) }
             .opacity(hovering ? 1 : 0)
@@ -788,7 +788,7 @@ struct DirectoryMark: View {
         if let repository = directory.repository {
             RepositoryTile(repository: repository, size: size)
         } else {
-            Icon("folder", size: size * 0.8).foregroundStyle(Palette.textTertiary).frame(width: size, height: size)
+            Icon(.folder, size: size * 0.8).foregroundStyle(Palette.textTertiary).frame(width: size, height: size)
         }
     }
 }

@@ -325,7 +325,7 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
         return HStack(spacing: 0) {
             HStack(spacing: 6) {
                 BarButton(
-                    symbol: layout.showsSidebar ? "panel-left-close" : "panel-left-open",
+                    symbol: layout.showsSidebar ? .panelLeftClose : .panelLeftOpen,
                     help: layout.showsSidebar ? "Hide sidebar (⌃⌘S)" : "Show sidebar (⌃⌘S)"
                 ) {
                     place.toggleSidebar(shown: layout.showsSidebar)
@@ -382,11 +382,11 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
         if ownAgent != nil {
             let close: @MainActor () -> Void = { place.changes = false }
             tabs.append(ToolTabItem(
-                tool: .review, symbol: "file-diff", title: "Review", counts: nil, close: file == nil ? close : nil))
+                tool: .review, symbol: .review, title: "Review", counts: nil, close: file == nil ? close : nil))
         }
         if let file {
             tabs.append(ToolTabItem(
-                tool: .file, symbol: "file-text", title: file, counts: nil,
+                tool: .file, symbol: .fileText, title: file, counts: nil,
                 close: { content.opened?.actions.closeFile() }))
         }
         return tabs
@@ -406,7 +406,7 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
                     if !inspecting, let changes = content.opened?.changes, changes.files > 0 {
                         ChangeCounts(changes: changes).font(.ui(.meta)).offset(y: 1)
                     }
-                    Icon("panel-right", size: 16, optical: false)
+                    Icon(.panelRight, size: 16, optical: false)
                         .foregroundStyle(inspecting ? AnyShapeStyle(.primary) : AnyShapeStyle(Palette.textSecondary))
                 }
                 .padding(.horizontal, 6)
@@ -423,10 +423,10 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
     /// Back and forward through the agents opened.
     private var history: some View {
         HStack(spacing: 6) {
-            BarButton(symbol: "arrow-left", help: "Back (⌘[)", disabled: !place.canGoBack(where: exists)) {
+            BarButton(symbol: .arrowLeft, help: "Back (⌘[)", disabled: !place.canGoBack(where: exists)) {
                 place.goBack(where: exists)
             }
-            BarButton(symbol: "arrow-right", help: "Forward (⌘])", disabled: !place.canGoForward(where: exists)) {
+            BarButton(symbol: .arrowRight, help: "Forward (⌘])", disabled: !place.canGoForward(where: exists)) {
                 place.goForward(where: exists)
             }
         }
@@ -538,7 +538,7 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
             } label: {
                 HStack(spacing: 4) {
                     Text(row.name).fontWeight(.medium).lineLimit(1)
-                    Icon("chevron-down", size: 12).foregroundStyle(Palette.textTertiary)
+                    Icon(.chevronDown, size: 12).foregroundStyle(Palette.textTertiary)
                 }
                 .padding(.horizontal, 6)
                 .frame(height: 28)
@@ -552,7 +552,7 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
             .padding(.leading, -6)
             if branch, let name = content.opened?.branch ?? row.branch, !name.isEmpty {
                 HStack(spacing: 4) {
-                    Icon("git-branch", size: 12)
+                    Icon(.gitBranch, size: 12)
                     Text(name).font(.mono(.small)).lineLimit(1).fixedSize()
                 }
                 .foregroundStyle(Palette.textTertiary)
@@ -581,10 +581,10 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
 
     @ViewBuilder private var notices: some View {
         if let problem = content.problem {
-            Notice(text: problem, symbol: "triangle-alert", tint: Palette.failure, dismiss: actions.dismissProblem)
+            Notice(text: problem, symbol: .triangleAlert, tint: Palette.failure, dismiss: actions.dismissProblem)
         }
         if let note = content.note {
-            Notice(text: note, symbol: "circle-check", tint: Palette.textSecondary, dismiss: actions.dismissNote)
+            Notice(text: note, symbol: .circleCheck, tint: Palette.textSecondary, dismiss: actions.dismissNote)
         }
     }
 }
@@ -601,7 +601,7 @@ extension MainScreen where Inspector == EmptyView {
 /// One line across the top of the centre, about something that happened.
 private struct Notice: View {
     let text: String
-    let symbol: String
+    let symbol: AmuxIcon
     let tint: Color
     var dismiss: (@MainActor () -> Void)?
 
@@ -611,7 +611,7 @@ private struct Notice: View {
             Text(text).foregroundStyle(Palette.textSecondary).textSelection(.enabled)
             Spacer()
             if let dismiss {
-                BarButton(symbol: "x", help: "Dismiss", size: 12) { dismiss() }
+                BarButton(symbol: .x, help: "Dismiss", size: 12) { dismiss() }
             }
         }
         .font(.ui(.body))

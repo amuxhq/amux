@@ -5,7 +5,7 @@ package_library(
     name = "AmuxDesign",
     package = "AmuxDesign",
     srcs = glob(["Sources/AmuxDesign/**/*.swift"]),
-    resources = copied("Sources/AmuxDesign/Resources", "Fonts"),
+    resources = copied("Sources/AmuxDesign/Resources", "Fonts") | copied("Sources/AmuxDesign/Resources", "Licenses"),
 )
 
 package_tests(
@@ -21,4 +21,11 @@ package_tests(
 amux_files(
     name = "swift",
     srcs = glob(["**/*.swift"]),
+)
+
+# The licences of what the package carries, at their paths in the checkout,
+# for the root BUCK's icons-check.
+amux_files(
+    name = "licenses",
+    srcs = glob(["Sources/AmuxDesign/Resources/Licenses/*"]),
 )

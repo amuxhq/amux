@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.design.AmuxIcon
+import sh.amux.design.Icon
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -15,8 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -432,7 +432,7 @@ private fun PictureFace(bitmap: androidx.compose.ui.graphics.ImageBitmap?, crop:
             )
         } else {
             Icon(
-                imageVector = Icons.Outlined.Image,
+                icon = AmuxIcon.Image,
                 contentDescription = null,
                 tint = colors.inkFaint,
                 modifier = Modifier.size(20.dp),

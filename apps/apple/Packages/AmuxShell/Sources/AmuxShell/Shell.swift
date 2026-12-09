@@ -201,13 +201,22 @@ public struct Shell: View {
         }
     }
 
+    /// A tab's name and icon, the icon filled in on the tab you are on.
+    private func tabLabel(_ tab: Tab) -> some View {
+        Label {
+            Text(tab.title)
+        } icon: {
+            tab.symbol.image(size: 26, solid: router.beneath == tab)
+        }
+    }
+
     public var body: some View {
         @Bindable var router = router
         // The system's tab bar, for the system's behaviour: it builds a tab
         // when it is first reached and keeps it, and it hides under a pushed
         // page so a conversation ends with its composer.
         TabView(selection: Binding(get: { router.beneath }, set: { router.select($0) })) {
-            SwiftUI.Tab(Tab.agents.title, systemImage: Tab.agents.symbol, value: Tab.agents) {
+            SwiftUI.Tab(value: Tab.agents) {
                 NavigationStack(path: $router.agentsPath) {
                     AgentsTab(
                         router: self.router, accounts: accounts, stores: stores,
@@ -216,13 +225,17 @@ public struct Shell: View {
                         .barUnderSheet(coveredByASheet)
                         .navigationDestination(for: Route.self) { page($0).toolbar(.hidden, for: .tabBar) }
                 }
+            } label: {
+                tabLabel(.agents)
             }
-            SwiftUI.Tab(Tab.hosts.title, systemImage: Tab.hosts.symbol, value: Tab.hosts) {
+            SwiftUI.Tab(value: Tab.hosts) {
                 NavigationStack(path: $router.hostsPath) {
                     HostsTabRoot(router: self.router, stores: stores, actions: actions)
                         .barUnderSheet(coveredByASheet)
                         .navigationDestination(for: Route.self) { page($0).toolbar(.hidden, for: .tabBar) }
                 }
+            } label: {
+                tabLabel(.hosts)
             }
         }
         .surface()
@@ -1169,7 +1182,7 @@ private struct YouTabRoot: View {
             // The app's own circle in ink, as New Agent's and pairing's: the
             // system's role button takes the sheet's accent tint.
             ToolbarItem(placement: .topBarTrailing) {
-                BarButton("xmark", label: String(localized: "Close"), identifier: "you.close") {
+                BarButton(.x, label: String(localized: "Close"), identifier: "you.close") {
                     router.select(router.beneath)
                 }
             }

@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.design.AmuxIcon
+import sh.amux.design.Icon
 import sh.amux.wire.ByteKey
 
 import androidx.activity.compose.BackHandler
@@ -27,12 +29,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.List
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -456,7 +452,7 @@ private fun ReviewTopBar(
                     modifier = Modifier.testTag(ReviewTags.FILES),
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.List,
+                        icon = AmuxIcon.List,
                         contentDescription = stringResource(R.string.review_files),
                         tint = colors.ink,
                     )
@@ -507,7 +503,7 @@ private fun ReviewTopBar(
                     modifier = Modifier.testTag(ReviewTags.MORE),
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.MoreVert,
+                        icon = AmuxIcon.EllipsisVertical,
                         contentDescription = stringResource(R.string.action_more),
                         tint = colors.ink,
                     )
@@ -519,7 +515,7 @@ private fun ReviewTopBar(
                 ) {
                     ReviewMenuItem(
                         label = stringResource(R.string.review_refresh),
-                        icon = Icons.Outlined.Refresh,
+                        icon = AmuxIcon.RefreshCw,
                         tag = ReviewTags.REFRESH,
                     ) {
                         moreOpen = false
@@ -528,7 +524,7 @@ private fun ReviewTopBar(
                     if (header.discardDrafts) {
                         ReviewMenuItem(
                             label = stringResource(R.string.review_discard_drafts),
-                            icon = Icons.Outlined.DeleteOutline,
+                            icon = AmuxIcon.Trash2,
                             tag = ReviewTags.DISCARD,
                             destructive = true,
                         ) {
@@ -539,7 +535,7 @@ private fun ReviewTopBar(
                     if (header.startOver) {
                         ReviewMenuItem(
                             label = stringResource(R.string.review_start_over),
-                            icon = Icons.Outlined.RestartAlt,
+                            icon = AmuxIcon.RotateCcw,
                             tag = ReviewTags.START_OVER,
                             destructive = true,
                         ) {
@@ -556,7 +552,7 @@ private fun ReviewTopBar(
 @Composable
 private fun ReviewMenuItem(
     label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: AmuxIcon,
     tag: String,
     destructive: Boolean = false,
     onClick: () -> Unit,
@@ -565,7 +561,7 @@ private fun ReviewMenuItem(
     val tint = if (destructive) colors.removed else colors.ink
     DropdownMenuItem(
         text = { Text(text = label, color = tint) },
-        leadingIcon = { Icon(imageVector = icon, contentDescription = null, tint = if (destructive) tint else colors.inkMuted) },
+        leadingIcon = { Icon(icon = icon, contentDescription = null, tint = if (destructive) tint else colors.inkMuted) },
         onClick = onClick,
         modifier = Modifier.testTag(tag),
     )

@@ -1,10 +1,11 @@
 import AmuxValues
+import AmuxWords
 import SwiftUI
 
 /// A tab in the tool column's strip.
 struct ToolTabItem {
     let tool: Tool
-    let symbol: String
+    let symbol: AmuxIcon
     let title: String
     /// Counts the tab carries beside its name: a review's +n −n.
     let counts: ChangeTotals?
@@ -58,7 +59,7 @@ struct ToolTab: View {
             Spacer(minLength: 0)
             if let close = item.close {
                 Button(action: close) {
-                    Icon("x", size: 12, optical: false)
+                    Icon(.x, size: 12, optical: false)
                         .foregroundStyle(Palette.textSecondary)
                         .frame(width: 18, height: 18)
                         .contentShape(Rectangle())

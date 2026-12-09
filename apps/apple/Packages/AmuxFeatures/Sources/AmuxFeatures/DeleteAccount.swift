@@ -36,11 +36,11 @@ struct DeleteAccountCard: View {
                 .foregroundStyle(design.ink.color)
                 .fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 9) {
-                Consequence("checkmark", kept: true,
+                Consequence(.check, kept: true,
                             "Your agents and files stay on your devices.")
-                Consequence("xmark", kept: false, "This phone can no longer reach them.")
+                Consequence(.x, kept: false, "This phone can no longer reach them.")
                 if let billing {
-                    Consequence("xmark", kept: false, billing)
+                    Consequence(.x, kept: false, billing)
                 }
             }
             trouble

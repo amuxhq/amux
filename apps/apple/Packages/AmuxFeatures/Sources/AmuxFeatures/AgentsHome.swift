@@ -236,7 +236,7 @@ public struct AgentsHome: View {
             }
             if scope == .fleet && offersNewAgent {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { actions(.newAgent) } label: { Image(systemName: "plus").foregroundStyle(design.onAccent.color) }
+                    Button { actions(.newAgent) } label: { Icon(.plus).foregroundStyle(design.onAccent.color) }
                         .buttonStyle(.glassProminent)
                         .tint(design.accent.color)
                         .accessibilityLabel("New Agent")
@@ -362,7 +362,7 @@ public struct AgentsHome: View {
                 disc(entry).accessibilityLabel("Switch account")
             }
         } else {
-            accountMenu { Image(systemName: "person").accessibilityLabel("Switch account") }
+            accountMenu { Icon(.user).accessibilityLabel("Switch account") }
         }
     }
 
@@ -394,12 +394,12 @@ public struct AgentsHome: View {
             Section {
                 ForEach(accounts.accounts) { entry in accountRow(entry) }
             }
-            Button { switcher(.add) } label: { Label("Add Account", systemImage: "plus") }
+            Button { switcher(.add) } label: { Label("Add Account", icon: .plus) }
                 .identified("accounts.add", label: "Add Account")
             // Everything else about accounts and this phone, where there is
             // room to say what each thing does.
             Section {
-                Button { actions(.openSettings) } label: { Label("Settings", systemImage: "gearshape") }
+                Button { actions(.openSettings) } label: { Label("Settings", icon: .settings) }
                     .identified("accounts.settings", label: "Settings")
             }
         } label: {
@@ -580,22 +580,22 @@ public struct AgentsHome: View {
     private func trailing(_ row: FleetRow) -> some View {
         if row.closed {
             Button { actions(.unfile(row.id)) } label: {
-                Label(String(localized: "Un-settle"), systemImage: "tray.and.arrow.up")
+                Label(String(localized: "Un-settle"), icon: .archiveRestore)
             }
             .tint(design.accent.color)
             // A provider subagent goes with its parent, which deletes it.
             if row.deletable {
                 Button(role: .destructive) { delete(row) } label: {
-                    Label(String(localized: "Delete"), systemImage: "trash")
+                    Label(String(localized: "Delete"), icon: .trash)
                 }
             }
         } else if row.card.closeHeld {
             Button { actions(.cancelClose(row.id)) } label: {
-                Label(String(localized: "Cancel Settle"), systemImage: "arrow.uturn.backward")
+                Label(String(localized: "Cancel Settle"), icon: .undo2)
             }
         } else {
             Button { close(row) } label: {
-                Label(String(localized: "Settle"), systemImage: "checkmark.circle")
+                Label(String(localized: "Settle"), icon: .settled)
             }
             .tint(design.accent.color)
         }
@@ -606,12 +606,12 @@ public struct AgentsHome: View {
         if row.pinnable {
             if row.pinned {
                 Button { actions(.unfile(row.id)) } label: {
-                    Label(String(localized: "Unpin"), systemImage: "pin.slash")
+                    Label(String(localized: "Unpin"), icon: .pinOff)
                 }
                 .tint(.gray)
             } else {
                 Button { actions(.pin(row.id)) } label: {
-                    Label(String(localized: "Pin"), systemImage: "pin")
+                    Label(String(localized: "Pin"), icon: .pin)
                 }
                 .tint(.gray)
             }
@@ -622,28 +622,28 @@ public struct AgentsHome: View {
     private func menu(_ row: FleetRow) -> some View {
         if row.pinnable {
             if row.pinned {
-                Button { actions(.unfile(row.id)) } label: { Label("Unpin", systemImage: "pin.slash") }
+                Button { actions(.unfile(row.id)) } label: { Label("Unpin", icon: .pinOff) }
             } else {
-                Button { actions(.pin(row.id)) } label: { Label("Pin", systemImage: "pin") }
+                Button { actions(.pin(row.id)) } label: { Label("Pin", icon: .pin) }
             }
         }
         Button {
             newName = row.card.handle
             renaming = row
-        } label: { Label("Rename", systemImage: "pencil") }
+        } label: { Label("Rename", icon: .pencil) }
         if row.closed {
-            Button { actions(.unfile(row.id)) } label: { Label("Un-settle", systemImage: "tray.and.arrow.up") }
+            Button { actions(.unfile(row.id)) } label: { Label("Un-settle", icon: .archiveRestore) }
             if row.deletable {
                 Button(role: .destructive) { delete(row) } label: {
-                    Label("Delete Agent", systemImage: "trash")
+                    Label("Delete Agent", icon: .trash)
                 }
             }
         } else if row.card.closeHeld {
             Button { actions(.cancelClose(row.id)) } label: {
-                Label("Cancel Settle", systemImage: "arrow.uturn.backward")
+                Label("Cancel Settle", icon: .undo2)
             }
         } else {
-            Button { close(row) } label: { Label("Settle", systemImage: "checkmark.circle") }
+            Button { close(row) } label: { Label("Settle", icon: .settled) }
         }
     }
 
@@ -815,8 +815,7 @@ public struct AgentsHome: View {
                 Text("\(row.children)")
                     .designFont(.caption, design)
                     .foregroundStyle(design.inkMuted.color)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 10, weight: .semibold))
+                Icon(.chevronDown, size: 13)
                     .foregroundStyle(design.inkFaint.color)
                     .rotationEffect(.degrees(row.expanded ? 180 : 0))
             }
@@ -871,8 +870,7 @@ public struct AgentsHome: View {
         return VStack(spacing: 0) {
             Button { actions(.showClosed) } label: {
                 HStack(alignment: .center, spacing: Space.m) {
-                    Image(systemName: "archivebox")
-                        .font(.system(size: 15, weight: .medium))
+                    Icon(.archive, size: 20)
                         .foregroundStyle(design.inkMuted.color)
                         .frame(width: Space.m)
                     // A way to somewhere, not an agent: it reads quieter
@@ -981,7 +979,7 @@ public struct AgentsHome: View {
             let offer = PairOffer(host, pro: hosts.account?.pro)
             let key = CalloutKey.pairOffer("\(id)")
             return Callout(
-                id: key, glyph: offer.waiting ? "laptopcomputer" : "plus.circle",
+                id: key, glyph: offer.waiting ? .laptop : .circlePlus,
                 title: offer.title, detail: offer.detail, button: offer.button,
                 act: offer.subscribe ? .subscribe : .pair(id), identifier: "home.callout.pair.\(host.name)",
                 dismiss: .dismiss(key), inert: offer.waiting)
@@ -989,7 +987,7 @@ public struct AgentsHome: View {
         if let notice { callouts.append(notice) }
         if offerNotifications {
             callouts.append(Callout(
-                id: CalloutKey.notificationsOffer, glyph: "bell",
+                id: CalloutKey.notificationsOffer, glyph: .bell,
                 title: String(localized: "Get notified"),
                 detail: String(localized: "When an agent needs you"),
                 button: String(localized: "Turn On"), act: .turnOnNotifications,
@@ -1011,10 +1009,10 @@ public struct AgentsHome: View {
 
     /// What the line is about: a link that is down, or an account that would
     /// open one.
-    private func glyph(for act: HomeAction) -> String {
+    private func glyph(for act: HomeAction) -> AmuxIcon {
         switch act {
-        case .signIn, .subscribe: "person.slash"
-        default: "wifi.slash"
+        case .signIn, .subscribe: .userX
+        default: .offline
         }
     }
 
@@ -1090,7 +1088,7 @@ public struct AgentsHome: View {
             guard let id = host.id else { return nil }
             let offer = PairOffer(host, pro: hosts.account?.pro)
             return Callout(
-                id: "pair.\(host.name)", glyph: offer.waiting ? "laptopcomputer" : "plus.circle",
+                id: "pair.\(host.name)", glyph: offer.waiting ? .laptop : .circlePlus,
                 title: offer.title, detail: offer.detail, button: offer.button,
                 act: offer.subscribe ? .subscribe : .pair(id),
                 identifier: offer.identifier("home", "\(id)"), inert: offer.waiting)
@@ -1273,8 +1271,7 @@ struct AgentRowView: View {
                     .foregroundStyle(design.inkMuted.color)
                     .lineLimit(1)
                 if face.pinned {
-                    Image(systemName: "pin.fill")
-                        .font(.system(size: 9, weight: .semibold))
+                    Icon(.pin, size: 12)
                         .foregroundStyle(design.inkFaint.color)
                         .accessibilityLabel(String(localized: "Pinned"))
                 }
@@ -1305,8 +1302,7 @@ struct AgentRowView: View {
         if let status = face.status {
             HStack(spacing: 3) {
                 if let mark = status.mark {
-                    Image(systemName: Self.symbol(mark))
-                        .font(.system(size: 10, weight: .semibold))
+                    Icon(Self.symbol(mark), size: 13)
                 }
                 Text(verbatim: status.text(at: now))
                     .monospacedDigit()
@@ -1347,11 +1343,11 @@ struct AgentRowView: View {
         }
     }
 
-    static func symbol(_ mark: FleetCardFace.Mark) -> String {
+    static func symbol(_ mark: FleetCardFace.Mark) -> AmuxIcon {
         switch mark {
-        case .needsYou: "hand.raised.fill"
-        case .failed: "exclamationmark.circle.fill"
-        case .offline: "icloud.slash"
+        case .needsYou: .needsYou
+        case .failed: .failed
+        case .offline: .offline
         }
     }
 
@@ -1416,8 +1412,7 @@ struct RepositoryTileView: View {
                     .frame(width: size, height: size)
                     .background(shape.fill(ProviderMarkView.color(repository.colour)))
             } else {
-                Image(systemName: native ? "cpu" : "folder")
-                    .font(.system(size: size * 0.5, weight: .semibold))
+                Icon(native ? .agent : .folder, size: (size * 0.5) * 1.3)
                     .foregroundStyle(design.inkMuted.color)
                     .frame(width: size, height: size)
                     .background(shape.fill(design.sunken.color))
@@ -1656,7 +1651,7 @@ private struct OfferWait: Equatable {
 /// Something a list asks of the person, above its rows.
 struct Callout<Action: Equatable>: Identifiable, Equatable {
     let id: String
-    let glyph: String
+    let glyph: AmuxIcon
     let title: String
     let detail: String?
     /// The verb on its button, when it has one; otherwise the whole callout
@@ -1991,8 +1986,7 @@ private struct CalloutCard<Action: Equatable>: View {
     /// The close mark at the card's end, which puts it away.
     private func close(_ dismiss: Action) -> some View {
         Button { act(dismiss) } label: {
-            Image(systemName: "xmark")
-                .font(.system(size: 12, weight: .semibold))
+            Icon(.x, size: 16)
                 .foregroundStyle(design.inkFaint.color)
                 .frame(width: 44, height: 60)
                 .contentShape(Rectangle())
@@ -2008,8 +2002,7 @@ private struct CalloutCard<Action: Equatable>: View {
                 if callout.working {
                     StateMark(state: .working).accessibilityHidden(true)
                 } else {
-                    Image(systemName: callout.glyph)
-                        .font(.system(size: 18, weight: .medium))
+                    Icon(callout.glyph, size: 23)
                         .foregroundStyle(design.inkMuted.color)
                 }
             }
@@ -2036,8 +2029,7 @@ private struct CalloutCard<Action: Equatable>: View {
                     .frame(height: 30)
                     .background(Capsule().fill(design.accent.color))
             } else if !callout.inert {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
+                Icon(.chevronRight, size: 16)
                     .foregroundStyle(design.inkFaint.color)
             }
         }

@@ -98,7 +98,7 @@ struct Composer: View {
     @ViewBuilder private var permission: some View {
         if let settings = chat.settings, let current = settings.permissions.first(where: \.current) {
             let label = ChipLabel(
-                icon: current.neverAsks ? "shield-alert" : "lock", text: ChatWords.permission(current),
+                icon: .icon(current.neverAsks ? .shieldAlert : .lock), text: ChatWords.permission(current),
                 tint: current.neverAsks ? Palette.caution : Palette.textSecondary, menu: settings.changeable.permission)
             if settings.changeable.permission {
                 Menu {
@@ -273,7 +273,7 @@ struct AttachButton: View {
 
     var body: some View {
         Button(action: pick) {
-            Icon("paperclip", size: 16, optical: false)
+            Icon(.paperclip, size: 16, optical: false)
                 .foregroundStyle(Palette.textSecondary)
                 .frame(width: Metrics.control, height: Metrics.control)
                 .contentShape(Rectangle())
@@ -317,7 +317,7 @@ struct RoundButton: View {
                 case .starting:
                     ProgressView().controlSize(.small)
                 case .send:
-                    Icon("arrow-up", size: 13, optical: false)
+                    Icon(.send, size: 14, optical: false)
                 }
             }
             // Ready or stopping: the text's ink, the action expected, its
@@ -359,7 +359,7 @@ struct RoundButton: View {
 /// A control under the composer: what it is set to, perhaps an icon, and
 /// a chevron where it opens a menu.
 struct ChipLabel: View {
-    let icon: String?
+    let icon: Glyph?
     let text: String?
     /// Said after the text, quieter: the effort after the model.
     var detail: String?
@@ -371,7 +371,7 @@ struct ChipLabel: View {
             if let icon { Icon(icon, size: 13, brand: true) }
             if let text { Text(text).lineLimit(1) }
             if let detail { Text(detail).foregroundStyle(Palette.textSecondary).lineLimit(1) }
-            if menu { Icon("chevron-down", size: 11).foregroundStyle(Palette.textTertiary) }
+            if menu { Icon(.chevronDown, size: 11).foregroundStyle(Palette.textTertiary) }
         }
         .font(.ui(.body))
         .foregroundStyle(tint)
@@ -395,7 +395,7 @@ private struct ReviewChipView: View {
         HStack(spacing: 5) {
             Button(action: open) {
                 HStack(spacing: 5) {
-                    Icon("message-square-text", size: 12).foregroundStyle(Palette.textSecondary)
+                    Icon(.messageSquareText, size: 12).foregroundStyle(Palette.textSecondary)
                     Text(ChatWords.reviewChip(chip)).lineLimit(1)
                     if chip.moved {
                         Text(ChatWords.reviewChipMoved).foregroundStyle(Palette.textTertiary).lineLimit(1)
@@ -408,7 +408,7 @@ private struct ReviewChipView: View {
             Button {
                 confirming = true
             } label: {
-                Icon("x", size: 11).foregroundStyle(Palette.textSecondary)
+                Icon(.x, size: 11).foregroundStyle(Palette.textSecondary)
             }
             .buttonStyle(.plain)
             .help("Discard drafts")

@@ -1,4 +1,5 @@
 import AmuxValues
+import AmuxWords
 import Foundation
 
 /// Layout constants for the native AppKit feed grid (`NativeFeedCells.swift`).
@@ -34,12 +35,12 @@ enum SentReviewChip {
 extension ExploreVerb {
     /// What a step of this kind is drawn with: reading a file looks
     /// different from searching for one, and both from the web.
-    var symbol: String {
+    var symbol: AmuxIcon {
         switch self {
-        case .read: "file-text"
-        case .search: "search"
-        case .list: "folder"
-        case .fetch, .webSearch: "globe"
+        case .read: .fileText
+        case .search: .search
+        case .list: .folder
+        case .fetch, .webSearch: .globe
         }
     }
 }

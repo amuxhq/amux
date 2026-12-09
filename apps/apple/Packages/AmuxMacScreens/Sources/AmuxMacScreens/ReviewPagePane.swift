@@ -126,7 +126,7 @@ struct ReviewPagePane: View {
             Button("Discard Drafts…") { discarding = true }.disabled(!header.discardDrafts)
             Button("Start Over…") { startingOver = true }.disabled(!header.startOver)
         } label: {
-            Icon("ellipsis", size: 15, optical: false)
+            Icon(.ellipsis, size: 15, optical: false)
                 .foregroundStyle(Palette.textSecondary)
                 .frame(width: 28, height: 26)
                 .contentShape(Rectangle())
@@ -160,7 +160,7 @@ struct ReviewPagePane: View {
             }
         } else if page.rows.isEmpty, let empty = page.empty {
             CentreNote(
-                symbol: empty == .nothing ? "circle-check" : "diff", text: ChatWords.reviewEmpty(empty),
+                symbol: empty == .nothing ? .circleCheck : .diff, text: ChatWords.reviewEmpty(empty),
                 action: empty == .nothingSince ? ChatWords.reviewView(.all) : nil, act: { review.show(.all) })
                 .padding(24)
         } else {
@@ -536,7 +536,7 @@ private struct ViewSwitch: View {
                 .font(.ui(.body, weight: .medium))
                 .lineLimit(1)
             if header.views.count > 1 {
-                Icon("chevron-down", size: 11).foregroundStyle(Palette.textTertiary)
+                Icon(.chevronDown, size: 11).foregroundStyle(Palette.textTertiary)
             }
         }
         .padding(.horizontal, 6)
@@ -594,23 +594,23 @@ private struct BannerRow: View {
         return Palette.textSecondary
     }
 
-    static func symbol(_ banner: ReviewBanner) -> String {
+    static func symbol(_ banner: ReviewBanner) -> AmuxIcon {
         switch banner {
-        case .changedSinceYouStarted, .changedSince: "refresh-cw"
-        case .movedDrafts: "corner-down-right"
-        case .mergeUnderway: "git-branch"
-        case .roundGone: "triangle-alert"
-        case .snapshotFailed: "circle-alert"
-        case .unreachable: "cloud-off"
-        case .notOffered: "ban"
-        case .notARepository: "folder"
+        case .changedSinceYouStarted, .changedSince: .refreshCw
+        case .movedDrafts: .cornerDownRight
+        case .mergeUnderway: .gitBranch
+        case .roundGone: .triangleAlert
+        case .snapshotFailed: .circleAlert
+        case .unreachable: .offline
+        case .notOffered: .ban
+        case .notARepository: .folder
         }
     }
 }
 
 /// A page with nothing in it, said in its middle, with what to do next.
 private struct CentreNote: View {
-    let symbol: String
+    let symbol: AmuxIcon
     let text: String
     var action: String?
     var act: () -> Void = {}
@@ -661,7 +661,7 @@ private struct FileHeadRow: View {
     var body: some View {
         Button(action: toggle) {
             HStack(spacing: 6) {
-                Icon(file.folded ? "chevron-right" : "chevron-down", size: 12)
+                Icon(file.folded ? .chevronRight : .chevronDown, size: 12)
                     .foregroundStyle(Palette.textTertiary)
                     .frame(width: 12)
                 FileName(path: file.path, from: file.oldPath)
@@ -677,7 +677,7 @@ private struct FileHeadRow: View {
                 Spacer(minLength: 6)
                 if file.comments > 0 {
                     HStack(spacing: 3) {
-                        Icon("message-square-text", size: 12)
+                        Icon(.messageSquareText, size: 12)
                         Text("\(file.comments)").monospacedDigit()
                     }
                     .foregroundStyle(Palette.textSecondary)
@@ -752,7 +752,7 @@ private struct GapRow: View {
             more(ask)
         } label: {
             HStack(spacing: 4) {
-                Icon(up ? "arrow-up" : "arrow-down", size: 11)
+                Icon(up ? .arrowUp : .arrowDown, size: 11)
                 Text(ChatWords.reviewMore(ask, up: up)).lineLimit(1)
             }
             .foregroundStyle(Palette.textSecondary)
@@ -934,7 +934,7 @@ private struct CommentCard: View {
         HStack(spacing: 6) {
             if comment.at == .outdated {
                 Button(action: toggle) {
-                    Icon(comment.folded ? "chevron-right" : "chevron-down", size: 11)
+                    Icon(comment.folded ? .chevronRight : .chevronDown, size: 11)
                         .foregroundStyle(Palette.textTertiary)
                         .frame(width: 12)
                         .contentShape(Rectangle())
@@ -942,7 +942,7 @@ private struct CommentCard: View {
                 .buttonStyle(.plain)
                 .help(comment.folded ? "Show the comment" : "Fold the comment")
             }
-            Icon("message-square-text", size: 13)
+            Icon(.messageSquareText, size: 13)
                 .foregroundStyle(comment.state == .draft ? Palette.accent : Palette.textTertiary)
             Text(words)
                 .foregroundStyle(Palette.textSecondary)
@@ -953,13 +953,13 @@ private struct CommentCard: View {
             }
             Spacer(minLength: 4)
             if hovering, editing == nil, reword != nil {
-                Button { editing = comment.text } label: { Icon("pencil", size: 12) }
+                Button { editing = comment.text } label: { Icon(.pencil, size: 12) }
                     .buttonStyle(.plain)
                     .foregroundStyle(Palette.textSecondary)
                     .help("Edit")
             }
             if hovering, editing == nil, let delete {
-                Button(action: delete) { Icon("trash", size: 12) }
+                Button(action: delete) { Icon(.trash, size: 12) }
                     .buttonStyle(.plain)
                     .foregroundStyle(Palette.textSecondary)
                     .help("Delete")
@@ -1102,7 +1102,7 @@ public struct ReviewRoundSheet: View {
     public var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Icon("message-square-text", size: 16).foregroundStyle(Palette.textSecondary)
+                Icon(.messageSquareText, size: 16).foregroundStyle(Palette.textSecondary)
                 Text(ChatWords.reviewRound(number)).font(.ui(.title, weight: .semibold))
                 Spacer()
             }

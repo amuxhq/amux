@@ -117,7 +117,7 @@ struct HostTile: View {
     var size: CGFloat = 30
 
     var body: some View {
-        Icon(HostWords.symbol(host), size: size * 0.5)
+        Icon(HostWords.symbol(host), size: size * 0.6, optical: false)
             .foregroundStyle(Palette.textSecondary)
             .frame(width: size, height: size)
             .background(RoundedRectangle(cornerRadius: size * 0.3, style: .continuous).fill(Palette.well))
@@ -152,14 +152,13 @@ enum HostWords {
         }
     }
 
-    static func symbol(_ host: HostView) -> String { lucide(host) }
 
     /// The host's kind as one of the app's icons.
-    static func lucide(_ host: HostView) -> String {
+    static func symbol(_ host: HostView) -> AmuxIcon {
         switch host.platform {
-        case .ios, .android: "smartphone"
-        case .linux, .windows: "server"
-        case .macos, .unspecified, nil: "laptop"
+        case .ios, .android: .phone
+        case .linux, .windows: .server
+        case .macos, .unspecified, nil: .laptop
         }
     }
 }

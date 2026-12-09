@@ -146,8 +146,7 @@ public struct AskCardView: View {
         Group {
             if case .sending = card.state {
                 HStack(spacing: 10) {
-                    Image(systemName: "arrow.up.circle")
-                        .font(.system(size: 15))
+                    Icon(.circleArrowUp, size: 20)
                         .foregroundStyle(design.inkMuted.color)
                     Text(String(localized: "Sending your answer · \(ChatWords.headline(card))"))
                         .designFont(.detail, design)
@@ -207,12 +206,11 @@ public struct AskCardView: View {
             MenuButton(
                 name: String(localized: "More"), identifier: "ask.more",
                 items: [MenuItem(
-                    title: String(localized: "Interrupt"), systemImage: "stop.circle",
+                    title: String(localized: "Interrupt"), icon: .circleStop,
                     destructive: true
                 ) { act(.stop) }]
             ) {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 13, weight: .semibold))
+                Icon(.ellipsis, size: 17)
                     .foregroundStyle(design.inkMuted.color)
                     .frame(width: 28, height: 28)
                     .overlay(Circle().strokeBorder(design.hairline.color, lineWidth: 1))
@@ -261,26 +259,25 @@ public struct AskCardView: View {
 /// The accent circle an ask opens with, carrying its kind's glyph.
 struct AskMark: View {
     @Environment(\.design) private var design
-    let glyph: String
+    let glyph: AmuxIcon
 
     var body: some View {
-        Image(systemName: glyph)
-            .font(.system(size: 12, weight: .semibold))
+        Icon(glyph, size: 16)
             .foregroundStyle(design.onAccent.color)
             .frame(width: 24, height: 24)
             .background(Circle().fill(design.accent.color))
             .accessibilityHidden(true)
     }
 
-    static func glyph(_ body: AskBody) -> String {
+    static func glyph(_ body: AskBody) -> AmuxIcon {
         switch body {
-        case .command, .edit, .tool: "hand.raised.fill"
-        case .question: "questionmark"
-        case .plan: "list.bullet"
-        case .form: "list.bullet.rectangle"
-        case .link: "link"
-        case .access: "lock.fill"
-        case .unknown: "exclamationmark"
+        case .command, .edit, .tool: .shield
+        case .question: .circleHelp
+        case .plan: .list
+        case .form: .listChecks
+        case .link: .link
+        case .access: .lock
+        case .unknown: .circleAlert
         }
     }
 }
@@ -355,8 +352,7 @@ struct ChoiceRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                Image(systemName: "repeat")
-                    .font(.system(size: 13, weight: .semibold))
+                Icon(.repeat, size: 17)
                     .foregroundStyle(design.inkMuted.color)
                     .frame(width: 18)
                 VStack(alignment: .leading, spacing: 2) {
@@ -372,8 +368,7 @@ struct ChoiceRow: View {
                     }
                 }
                 Spacer(minLength: 4)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
+                Icon(.chevronRight, size: 16)
                     .foregroundStyle(design.inkFaint.color)
             }
             .padding(.horizontal, 14)
@@ -596,8 +591,7 @@ private struct AskBodyView: View {
                 Text(title)
                     .designFont(.bodyEmphasis, design)
                     .foregroundStyle(design.ink.color)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 11, weight: .semibold))
+                Icon(.chevronRight, size: 14)
                     .foregroundStyle(design.inkMuted.color)
             }
             .thumbTarget(x: 4, y: 12)
@@ -1324,8 +1318,7 @@ struct QuestionCard: View {
     private func stepChip(_ title: String, current: Bool, done: Bool) -> some View {
         HStack(spacing: 5) {
             if done && !current {
-                Image(systemName: "checkmark")
-                    .font(.system(size: 10, weight: .bold))
+                Icon(.check, size: 13)
             }
             Text(title)
                 .font(.custom(design.faces.body, size: 13, relativeTo: .footnote).weight(.medium))
@@ -1563,8 +1556,7 @@ struct QuestionCard: View {
                 Text(title)
                     .designFont(.bodyEmphasis, design)
                     .foregroundStyle(design.ink.color)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 11, weight: .semibold))
+                Icon(.chevronRight, size: 14)
                     .foregroundStyle(design.inkMuted.color)
             }
             .frame(minHeight: 44)
@@ -1644,8 +1636,7 @@ struct OptionRow: View {
         return ZStack {
             if selected {
                 shape.fill(design.ink.color)
-                Image(systemName: "checkmark")
-                    .font(.system(size: 10, weight: .bold))
+                Icon(.check, size: 13)
                     .foregroundStyle(design.raised.color)
             } else {
                 shape.strokeBorder(design.inkFaint.color, lineWidth: 1.5)

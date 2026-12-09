@@ -64,17 +64,17 @@ public struct FilePane: View {
         if file.reading { ProgressView().controlSize(.mini) }
         if file.hasSource {
             BarButton(
-                symbol: "code", help: file.source ? "Show preview" : "Show source", active: file.source, size: 15
+                symbol: .code, help: file.source ? "Show preview" : "Show source", active: file.source, size: 15
             ) { file.source.toggle() }
         }
-        BarButton(symbol: "refresh-cw", help: "Read again", size: 14, disabled: file.reading) {
+        BarButton(symbol: .refreshCw, help: "Read again", size: 14, disabled: file.reading) {
             Task { await file.read() }
         }
         if let here, let path = file.page?.path {
             if file.text != nil {
-                BarButton(symbol: "external-link", help: "Open in editor", size: 15) { here.edit(path) }
+                BarButton(symbol: .externalLink, help: "Open in editor", size: 15) { here.edit(path) }
             } else {
-                BarButton(symbol: "folder", help: "Show in Finder", size: 15) { here.reveal(path) }
+                BarButton(symbol: .folder, help: "Show in Finder", size: 15) { here.reveal(path) }
             }
         }
     }

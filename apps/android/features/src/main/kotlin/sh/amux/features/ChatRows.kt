@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.design.AmuxIcon
+import sh.amux.design.Icon
 import sh.amux.wire.ByteKey
 
 import androidx.compose.ui.unit.LayoutDirection
@@ -23,29 +25,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.CallMade
-import androidx.compose.material.icons.automirrored.outlined.CallReceived
-import androidx.compose.material.icons.automirrored.outlined.HelpOutline
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.Block
-import androidx.compose.material.icons.outlined.Build
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.ReportProblem
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.FrontHand
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.MoreHoriz
-import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Stop
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.SwapHoriz
-import androidx.compose.material.icons.outlined.Terminal
-import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -70,7 +49,6 @@ import kotlin.math.min
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.input.pointer.pointerInput
@@ -430,7 +408,7 @@ private fun ChatRowKindView(
         is RowKind.Thinking -> {
             GridRow(
                 kindTag = "thinking",
-                glyph = Icons.Outlined.MoreHoriz,
+                glyph = AmuxIcon.Ellipsis,
                 rail = rail,
                 verb = ChatWords.thinking(open = kind.open, durationMs = kind.durationMs),
                 quiet = true,
@@ -445,7 +423,7 @@ private fun ChatRowKindView(
             val stateWord = ChatWords.state(kind.state, decided = row.decision != null).orEmpty()
             GridRow(
                 kindTag = "explore",
-                glyph = callGlyph(kind.state, Icons.Outlined.Search),
+                glyph = callGlyph(kind.state, AmuxIcon.Search),
                 accented = isAccented(row, kind.state),
                 failed = kind.state == CallPhase.FAILED,
                 unresolvedFailure = unresolvedFailure,
@@ -494,7 +472,7 @@ private fun ChatRowKindView(
             val subject = if (kind.server.isEmpty()) kind.tool else "${kind.server} · ${kind.tool}"
             GridRow(
                 kindTag = "tool",
-                glyph = callGlyph(kind.state, Icons.Outlined.Build),
+                glyph = callGlyph(kind.state, AmuxIcon.Wrench),
                 accented = isAccented(row, kind.state),
                 failed = kind.state == CallPhase.FAILED,
                 unresolvedFailure = unresolvedFailure,
@@ -550,7 +528,7 @@ private fun ChatRowKindView(
             val verb = ChatWords.task(kind.state)
             GridRow(
                 kindTag = "task",
-                glyph = Icons.Outlined.Settings,
+                glyph = AmuxIcon.Settings,
                 failed = kind.state == CallPhase.FAILED,
                 rail = rail,
                 verb = if (subject.isEmpty()) verb else "$verb: $subject",
@@ -575,7 +553,7 @@ private fun ChatRowKindView(
             }
             GridRow(
                 kindTag = "background",
-                glyph = Icons.Outlined.PlayArrow,
+                glyph = AmuxIcon.Play,
                 rail = rail,
                 verb = said ?: stringResource(R.string.chat_row_in_background),
                 subject = if (said == null) ChatWords.firstLine(kind.command) else "",
@@ -591,7 +569,7 @@ private fun ChatRowKindView(
             val metaText = kind.image?.let { ChatWords.bytes(it.size.toLong()) }.orEmpty()
             GridRow(
                 kindTag = "image",
-                glyph = Icons.Outlined.Image,
+                glyph = AmuxIcon.Image,
                 rail = rail,
                 verb = verb,
                 subject = label,
@@ -628,7 +606,7 @@ private fun ChatRowKindView(
         is RowKind.SlashOutput -> {
             GridRow(
                 kindTag = "slash",
-                glyph = Icons.Outlined.Terminal,
+                glyph = AmuxIcon.Terminal,
                 rail = rail,
                 verb = kind.command,
                 subject = kind.args,
@@ -657,7 +635,7 @@ private fun ChatRowKindView(
             }
             GridRow(
                 kindTag = "agent-message",
-                glyph = if (received) Icons.AutoMirrored.Outlined.CallReceived else Icons.AutoMirrored.Outlined.CallMade,
+                glyph = if (received) AmuxIcon.CornerDownLeft else AmuxIcon.CornerUpRight,
                 failed = kind.sent == SendState.REJECTED,
                 rail = rail,
                 verb = stringResource(if (received) R.string.chat_row_agent_from else R.string.chat_row_agent_to),
@@ -709,7 +687,7 @@ private fun ChatRowKindView(
         is RowKind.ModelSwitch -> {
             GridRow(
                 kindTag = "model-switch",
-                glyph = Icons.Outlined.SwapHoriz,
+                glyph = AmuxIcon.ArrowLeftRight,
                 rail = rail,
                 verb = stringResource(R.string.chat_row_model_switched),
                 subject = kind.to,
@@ -726,7 +704,7 @@ private fun ChatRowKindView(
             val riskText = if (kind.risk.isEmpty()) "" else stringResource(R.string.chat_row_auto_review_risk, kind.risk)
             GridRow(
                 kindTag = "auto-review",
-                glyph = Icons.Outlined.VerifiedUser,
+                glyph = AmuxIcon.ShieldCheck,
                 rail = rail,
                 verb = ChatWords.autoReview(kind.status, kind.statusWord),
                 meta = RowMeta(riskText),
@@ -744,9 +722,9 @@ private fun ChatRowKindView(
             GridRow(
                 kindTag = "notice",
                 glyph = when (kind.severity) {
-                    NoticeSeverity.ERROR -> Icons.Outlined.ErrorOutline
-                    NoticeSeverity.WARNING -> Icons.Outlined.ReportProblem
-                    NoticeSeverity.INFO -> Icons.Outlined.Info
+                    NoticeSeverity.ERROR -> AmuxIcon.CircleAlert
+                    NoticeSeverity.WARNING -> AmuxIcon.TriangleAlert
+                    NoticeSeverity.INFO -> AmuxIcon.Info
                 },
                 failed = kind.severity == NoticeSeverity.ERROR,
                 rail = rail,
@@ -762,7 +740,7 @@ private fun ChatRowKindView(
         is RowKind.Unrecognized -> {
             GridRow(
                 kindTag = "unrecognized",
-                glyph = Icons.AutoMirrored.Outlined.HelpOutline,
+                glyph = AmuxIcon.CircleHelp,
                 rail = rail,
                 verb = stringResource(R.string.chat_row_unrecognized),
                 subject = kind.what,
@@ -979,7 +957,7 @@ private fun ErrorRowCard(
             verticalAlignment = Alignment.Top,
         ) {
             Icon(
-                imageVector = Icons.Outlined.ErrorOutline,
+                icon = AmuxIcon.CircleAlert,
                 contentDescription = null,
                 tint = tint,
                 modifier = Modifier
@@ -1010,7 +988,7 @@ private fun ErrorRowCard(
                     }
                     if (detailed) {
                         Icon(
-                            imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                            icon = if (expanded) AmuxIcon.ChevronUp else AmuxIcon.ChevronDown,
                             contentDescription = stringResource(
                                 if (expanded) R.string.chat_row_collapse else R.string.chat_row_expand,
                             ),
@@ -1128,9 +1106,9 @@ internal data class RowMeta(
     }
 }
 
-internal fun callGlyph(phase: CallPhase, defaultGlyph: ImageVector): ImageVector = when (phase) {
-    CallPhase.DENIED, CallPhase.ASKING -> Icons.Outlined.FrontHand
-    CallPhase.CANCELLED -> Icons.Outlined.Block
+internal fun callGlyph(phase: CallPhase, defaultGlyph: AmuxIcon): AmuxIcon = when (phase) {
+    CallPhase.DENIED, CallPhase.ASKING -> AmuxIcon.NeedsYou
+    CallPhase.CANCELLED -> AmuxIcon.Ban
     CallPhase.PENDING, CallPhase.RUNNING, CallPhase.SUCCEEDED, CallPhase.FAILED -> defaultGlyph
 }
 
@@ -1183,7 +1161,7 @@ internal object RunRail {
 @Composable
 internal fun GridRow(
     kindTag: String,
-    glyph: ImageVector,
+    glyph: AmuxIcon,
     modifier: Modifier = Modifier,
     accented: Boolean = false,
     failed: Boolean = false,
@@ -1328,7 +1306,7 @@ internal fun GridRow(
                     WorkingDot()
                 } else {
                     Icon(
-                        imageVector = if (unresolvedFailure) Icons.Outlined.Close else glyph,
+                        icon = if (unresolvedFailure) AmuxIcon.X else glyph,
                         contentDescription = null,
                         tint = glyphInk,
                         modifier = Modifier.size(IconSize.Small),
@@ -1391,10 +1369,10 @@ internal fun GridRow(
                     }
                     if (opens) {
                         Icon(
-                            imageVector = when {
-                                pushes -> Icons.AutoMirrored.Outlined.KeyboardArrowRight
-                                open -> Icons.Outlined.ExpandLess
-                                else -> Icons.Outlined.ExpandMore
+                            icon = when {
+                                pushes -> AmuxIcon.ChevronRight
+                                open -> AmuxIcon.ChevronUp
+                                else -> AmuxIcon.ChevronDown
                             },
                             contentDescription = null,
                             tint = colors.inkFaint,

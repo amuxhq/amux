@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.design.AmuxIcon
+import sh.amux.design.Icon
 import sh.amux.design.spillTarget
 
 import androidx.compose.ui.platform.LocalConfiguration
@@ -40,14 +42,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.BugReport
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
@@ -268,7 +262,7 @@ fun ReportOfferBanner(
             horizontalArrangement = Arrangement.spacedBy(Space.s),
         ) {
             Icon(
-                imageVector = Icons.Outlined.BugReport,
+                icon = AmuxIcon.Bug,
                 contentDescription = null,
                 tint = colors.inkMuted,
                 modifier = Modifier.size(IconSize.Row),
@@ -311,7 +305,7 @@ fun ReportOfferBanner(
                 modifier = Modifier.testTag(ReportTags.OFFER_DISMISS),
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.Close,
+                    icon = AmuxIcon.X,
                     contentDescription = dismissLabel,
                     tint = colors.inkMuted,
                     modifier = Modifier.size(IconSize.Control),
@@ -373,7 +367,7 @@ fun ReportOverlayContent(
             AmuxTopBar(
                 title = stringResource(R.string.report_title),
                 onNavigate = { onAction(ReportAction.Dismiss) },
-                navigationIcon = Icons.Outlined.Close,
+                navigationIcon = AmuxIcon.X,
                 navigationLabel = closeLabel,
                 navigationModifier = Modifier.testTag(ReportTags.CLOSE),
             )
@@ -596,7 +590,7 @@ private fun ReportFrameCanvas(
                 verticalArrangement = Arrangement.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.Image,
+                    icon = AmuxIcon.Image,
                     contentDescription = null,
                     tint = colors.inkFaint,
                     modifier = Modifier.size(28.dp),
@@ -888,7 +882,7 @@ private fun ReportMarksList(
                         modifier = Modifier.testTag(ReportTags.markRemove(index)),
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Close,
+                            icon = AmuxIcon.X,
                             contentDescription = removeLabel,
                             tint = colors.inkMuted,
                             modifier = Modifier.size(IconSize.Control),
@@ -1013,7 +1007,7 @@ private fun ReportComposerDock(
                     horizontalArrangement = Arrangement.spacedBy(Space.s),
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Description,
+                        icon = AmuxIcon.FileText,
                         contentDescription = null,
                         tint = colors.inkFaint,
                         modifier = Modifier.size(IconSize.Inline),
@@ -1137,7 +1131,7 @@ private fun ReportSentContent(
                 horizontalArrangement = Arrangement.spacedBy(Space.xs),
             ) {
                 Icon(
-                    imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                    icon = if (copied) AmuxIcon.Check else AmuxIcon.Copy,
                     contentDescription = null,
                     tint = colors.accent,
                     modifier = Modifier.size(IconSize.Inline),

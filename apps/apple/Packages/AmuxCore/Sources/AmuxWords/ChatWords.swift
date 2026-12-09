@@ -414,14 +414,14 @@ public enum ChatWords {
         }
     }
 
-    public static func chipGlyph(_ view: AttachmentView) -> String {
+    public static func chipGlyph(_ view: AttachmentView) -> AmuxIcon {
         switch view {
-        case .image: "photo"
-        case .file: "doc"
-        case .text: "doc.plaintext"
-        case .sentReview: "text.bubble"
-        case .page: "globe"
-        case .empty: "paperclip"
+        case .image: .image
+        case .file: .file
+        case .text: .fileText
+        case .sentReview: .messageSquareText
+        case .page: .globe
+        case .empty: .paperclip
         }
     }
 

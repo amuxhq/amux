@@ -1,5 +1,7 @@
 package sh.amux.shell
 
+import sh.amux.design.AmuxIcon
+import sh.amux.design.Icon
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,9 +10,6 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Computer
-import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -418,7 +417,8 @@ private fun ShellTabBar(selected: Tab, onSelect: (Tab) -> Unit) {
                 onClick = { onSelect(Tab.Agents) },
                 icon = {
                     Icon(
-                        imageVector = Icons.Outlined.Terminal,
+                        icon = AmuxIcon.Home,
+                        solid = selected == Tab.Agents,
                         contentDescription = null,
                     )
                 },
@@ -436,7 +436,8 @@ private fun ShellTabBar(selected: Tab, onSelect: (Tab) -> Unit) {
                 onClick = { onSelect(Tab.Hosts) },
                 icon = {
                     Icon(
-                        imageVector = Icons.Outlined.Computer,
+                        icon = AmuxIcon.Devices,
+                        solid = selected == Tab.Hosts,
                         contentDescription = null,
                     )
                 },

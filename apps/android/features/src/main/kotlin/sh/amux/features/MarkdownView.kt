@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.design.AmuxIcon
+import sh.amux.design.Icon
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -18,9 +20,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
@@ -565,7 +564,7 @@ private fun MarkdownCodeBlockView(
                     modifier = Modifier.testTag(MarkdownViewTags.CODE_COPY),
                 ) {
                     Icon(
-                        imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                        icon = if (copied) AmuxIcon.Check else AmuxIcon.Copy,
                         contentDescription = copyLabel,
                         tint = if (copied) colors.added else colors.inkMuted,
                         modifier = Modifier.size(IconSize.Inline),

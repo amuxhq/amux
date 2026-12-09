@@ -127,6 +127,8 @@ paths = [
     "!apps/apple/version.bzl",
     "!apps/apple/Mac/**",
     "!apps/apple/Packages/AmuxMacScreens/**",
+    # The icon set, which writes the Swift the app draws its icons from.
+    "apps/icons/**",
     "build/apple.bzl",
     "build/apple/**",
     # The macOS worker's configuration and what every macOS job runs its
@@ -161,6 +163,8 @@ paths = [
     "!apps/apple/AmuxAppTests/**",
     "!apps/apple/AmuxNotifications/**",
     "!apps/apple/AmuxUITests/**",
+    # The icon set, which writes the Swift the app draws its icons from.
+    "apps/icons/**",
     "build/apple.bzl",
     "build/apple/**",
     "build/nativelink/macos.json5",

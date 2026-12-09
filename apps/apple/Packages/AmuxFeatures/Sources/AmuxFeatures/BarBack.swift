@@ -1,3 +1,4 @@
+import AmuxWords
 import AmuxDesign
 import SwiftUI
 
@@ -5,13 +6,13 @@ import SwiftUI
 /// It stands on the bar's glass, as every other item in the app's bars does.
 public struct BarButton: View {
     @Environment(\.design) private var design
-    let symbol: String
+    let symbol: AmuxIcon
     let label: String
     let identifier: String
     let action: () -> Void
 
     public init(
-        _ symbol: String, label: String, identifier: String,
+        _ symbol: AmuxIcon, label: String, identifier: String,
         action: @escaping () -> Void
     ) {
         self.symbol = symbol
@@ -22,8 +23,7 @@ public struct BarButton: View {
 
     public var body: some View {
         Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 17, weight: .semibold))
+            Icon(symbol, size: 22)
                 .foregroundStyle(design.ink.color)
                 .frame(width: 36, height: 36)
         }

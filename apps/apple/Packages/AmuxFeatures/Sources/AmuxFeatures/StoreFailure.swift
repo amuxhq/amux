@@ -21,8 +21,7 @@ public struct StoreFailureScreen: View {
             Ground()
             VStack(alignment: .leading, spacing: 0) {
                 Spacer(minLength: 72)
-                Image(systemName: "externaldrive.badge.exclamationmark")
-                    .font(.system(size: 30, weight: .medium))
+                Icon(.hardDrive, size: 39)
                     .foregroundStyle(design.inkMuted.color)
                     .accessibilityHidden(true)
                 Text("Store unavailable")

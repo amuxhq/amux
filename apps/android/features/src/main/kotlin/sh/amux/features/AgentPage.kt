@@ -1,11 +1,12 @@
 package sh.amux.features
 
+import sh.amux.design.AmuxIcon
+import sh.amux.design.Icon
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material.icons.outlined.Check
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.stateDescription
 import sh.amux.uistate.AgentKey
@@ -35,11 +36,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.RadioButtonChecked
-import androidx.compose.material.icons.outlined.RadioButtonUnchecked
-import androidx.compose.material.icons.outlined.StopCircle
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -301,10 +297,10 @@ private fun OverviewTasksSection(tasks: TasksView) {
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            imageVector = when (entry.mark) {
-                                TaskMark.DONE -> Icons.Outlined.Check
-                                TaskMark.CURRENT -> Icons.Outlined.RadioButtonChecked
-                                TaskMark.TODO -> Icons.Outlined.RadioButtonUnchecked
+                            icon = when (entry.mark) {
+                                TaskMark.DONE -> AmuxIcon.Check
+                                TaskMark.CURRENT -> AmuxIcon.CircleDot
+                                TaskMark.TODO -> AmuxIcon.Circle
                             },
                             contentDescription = null,
                             tint = if (entry.mark == TaskMark.TODO) colors.inkMuted else colors.inkFaint,
@@ -523,7 +519,7 @@ private fun OverviewJobsSection(
                     }
                     if (stopKey != null) {
                         Icon(
-                            imageVector = Icons.Outlined.StopCircle,
+                            icon = AmuxIcon.CircleStop,
                             contentDescription = null,
                             tint = colors.inkMuted,
                             modifier = Modifier.size(IconSize.Row),

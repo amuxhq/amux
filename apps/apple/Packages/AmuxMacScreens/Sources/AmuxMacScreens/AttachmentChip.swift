@@ -67,13 +67,13 @@ final class AttachmentChip: NSTextAttachment {
 
 extension AttachmentView {
     /// The app's icon for the kind of attachment it is.
-    var icon: String {
+    var icon: AmuxIcon {
         switch self {
-        case .image: "image"
-        case .file, .empty: "paperclip"
-        case .text: "file-text"
-        case .sentReview: "message-square-text"
-        case .page: "globe"
+        case .image: .image
+        case .file, .empty: .paperclip
+        case .text: .fileText
+        case .sentReview: .messageSquareText
+        case .page: .globe
         }
     }
 }
@@ -178,7 +178,7 @@ private final class ChipCell: NSTextAttachmentCell {
                 in: NSRect(x: words.maxX + 6, y: frame.minY, width: detailWidth - 6, height: frame.height))
         }
         if removable {
-            Icons.draw(Icons.nsImage("x", size: 10), in: Self.cross(in: frame), tint: Palette.nsTextSecondary)
+            Icons.draw(Icons.nsImage(.x, size: 10), in: Self.cross(in: frame), tint: Palette.nsTextSecondary)
         }
     }
 
@@ -337,7 +337,7 @@ enum Thumbnails {
                 in: thumbnail.size.filling(box), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true,
                 hints: [.interpolation: NSImageInterpolation.high.rawValue])
         } else {
-            Icons.draw(Icons.nsImage("image", size: 18), in: box, tint: Palette.nsTextTertiary)
+            Icons.draw(Icons.nsImage(.image, size: 18), in: box, tint: Palette.nsTextTertiary)
         }
         NSGraphicsContext.restoreGraphicsState()
         Palette.nsLine.setStroke()

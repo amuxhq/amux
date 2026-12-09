@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.design.AmuxIcon
+import sh.amux.design.Icon
 import androidx.compose.material3.ModalBottomSheetProperties
 
 import androidx.compose.material3.SheetValue
@@ -35,9 +37,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -50,8 +49,6 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
@@ -69,7 +66,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -97,8 +93,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.SegmentedButtonColors
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -307,7 +301,7 @@ fun AmuxEmptyCard(
     title: String,
     detail: String?,
     modifier: Modifier = Modifier,
-    icon: ImageVector? = null,
+    icon: AmuxIcon? = null,
     working: Boolean = false,
     buttonLabel: String? = null,
     buttonTestTag: String? = null,
@@ -350,7 +344,7 @@ fun AmuxEmptyCard(
                 when {
                     working -> AmuxStateMark(state = RowState.Working, size = 12.dp)
                     icon != null -> Icon(
-                        imageVector = icon,
+                        icon = icon,
                         contentDescription = null,
                         tint = colors.inkMuted,
                         modifier = Modifier.size(24.dp),
@@ -394,7 +388,7 @@ fun AmuxEmptyCard(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.Close,
+                    icon = AmuxIcon.X,
                     contentDescription = null,
                     tint = colors.inkFaint,
                     modifier = Modifier.size(IconSize.Inline),
@@ -489,7 +483,7 @@ fun AmuxAccountAvatar(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.Person,
+                    icon = AmuxIcon.User,
                     contentDescription = null,
                     tint = colors.inkMuted,
                     modifier = Modifier.size(IconSize.Control),
@@ -715,7 +709,7 @@ fun AmuxSheet(
 /** One action in a sheet or menu list: a glyph and its label, red when it destroys. */
 @Composable
 fun AmuxActionRow(
-    icon: ImageVector,
+    icon: AmuxIcon,
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -734,7 +728,7 @@ fun AmuxActionRow(
         horizontalArrangement = Arrangement.spacedBy(Space.m),
     ) {
         Icon(
-            imageVector = icon,
+            icon = icon,
             contentDescription = null,
             tint = tint,
             modifier = Modifier.size(IconSize.Row),
@@ -882,10 +876,10 @@ internal fun ConsequenceRow(
         horizontalArrangement = Arrangement.spacedBy(Space.s),
     ) {
         Icon(
-            imageVector = when {
-                pending -> Icons.Outlined.MoreHoriz
-                kept -> Icons.Outlined.Check
-                else -> Icons.Outlined.Close
+            icon = when {
+                pending -> AmuxIcon.Ellipsis
+                kept -> AmuxIcon.Check
+                else -> AmuxIcon.X
             },
             contentDescription = null,
             tint = if (kept || pending) colors.inkMuted else colors.removed,
@@ -962,7 +956,7 @@ fun AmuxTopBar(
     large: Boolean = false,
     scrolled: Boolean = false,
     onNavigate: (() -> Unit)? = null,
-    navigationIcon: ImageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+    navigationIcon: AmuxIcon = AmuxIcon.ArrowLeft,
     navigationLabel: String? = null,
     navigationModifier: Modifier = Modifier,
     subtitleContent: (@Composable () -> Unit)? = null,
@@ -991,7 +985,7 @@ fun AmuxTopBar(
             if (onNavigate != null) {
                 IconButton(onClick = onNavigate, modifier = navigationModifier) {
                     Icon(
-                        imageVector = navigationIcon,
+                        icon = navigationIcon,
                         contentDescription = navigationLabel ?: stringResource(R.string.action_back),
                         tint = colors.ink,
                     )
@@ -1097,7 +1091,7 @@ fun AmuxSheetHeader(
         trailing()
         if (onClose != null) {
             AmuxEdgeIconButton(
-                icon = Icons.Outlined.Close,
+                icon = AmuxIcon.X,
                 contentDescription = closeLabel ?: stringResource(R.string.action_close),
                 onClick = onClose,
                 ink = GlyphInk.Close,
@@ -1142,7 +1136,7 @@ val AmuxEdgeSpill = (ThumbTarget.MinSize - EdgeLeastFootprint) / 2
  */
 @Composable
 fun AmuxEdgeIconButton(
-    icon: ImageVector,
+    icon: AmuxIcon,
     contentDescription: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -1160,7 +1154,7 @@ fun AmuxEdgeIconButton(
         enabled = enabled,
     ) {
         Icon(
-            imageVector = icon,
+            icon = icon,
             contentDescription = null,
             tint = tint,
             modifier = Modifier.size(size),
@@ -1205,7 +1199,7 @@ fun AmuxDisclosureChevron(
     modifier: Modifier = Modifier,
     tint: Color = AmuxTheme.colors.inkFaint,
 ) {
-    InkBox(icon = Icons.AutoMirrored.Outlined.KeyboardArrowRight, inkStart = 8.59f, inkEnd = 16f, tint = tint, modifier = modifier)
+    InkBox(icon = AmuxIcon.ChevronRight, inkStart = 8.59f, inkEnd = 16f, tint = tint, modifier = modifier)
 }
 
 /**
@@ -1219,7 +1213,7 @@ fun AmuxCheckMark(
     tint: Color = AmuxTheme.colors.accent,
 ) {
     InkBox(
-        icon = Icons.Outlined.Check,
+        icon = AmuxIcon.Check,
         inkStart = 3.41f,
         inkEnd = 21f,
         tint = tint,
@@ -1238,9 +1232,9 @@ fun AmuxCheckMark(
  * mirrored edge.
  */
 @Composable
-private fun InkBox(icon: ImageVector, inkStart: Float, inkEnd: Float, tint: Color, modifier: Modifier) {
+private fun InkBox(icon: AmuxIcon, inkStart: Float, inkEnd: Float, tint: Color, modifier: Modifier) {
     Icon(
-        imageVector = icon,
+        icon = icon,
         contentDescription = null,
         tint = tint,
         modifier = modifier

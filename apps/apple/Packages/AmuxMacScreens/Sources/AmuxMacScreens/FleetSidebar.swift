@@ -33,7 +33,7 @@ struct FleetSidebar: View {
             if !place.settled, let settled = fleet.settled {
                 VStack(spacing: 0) {
                     Rectangle().fill(Palette.line).frame(height: 1)
-                    FootRow(title: "Settled", count: Int(settled.families), symbol: "chevron-right") {
+                    FootRow(title: "Settled", count: Int(settled.families), symbol: .chevronRight) {
                         place.settled = true
                     }
                     .padding(.horizontal, 8)
@@ -71,7 +71,7 @@ struct FleetSidebar: View {
                     place.settled = false
                 } label: {
                     HStack(spacing: 6) {
-                        Icon("chevron-left", size: 14).foregroundStyle(Palette.textSecondary)
+                        Icon(.chevronLeft, size: 14).foregroundStyle(Palette.textSecondary)
                         Text("Settled").font(.ui(.row, weight: .medium)).foregroundStyle(Palette.textSecondary)
                     }
                     .padding(.horizontal, 6)
@@ -99,7 +99,7 @@ struct FleetSidebar: View {
             WindowBar(leading: 8, rule: false) {
                 Button(action: showSearch) {
                     HStack(spacing: 8) {
-                        Icon("search", size: 16).foregroundStyle(Palette.textSecondary)
+                        Icon(.search, size: 16).foregroundStyle(Palette.textSecondary)
                         Text("Search").font(.ui(.row, weight: .medium)).foregroundStyle(Palette.textSecondary)
                         Spacer(minLength: 0)
                     }
@@ -114,7 +114,7 @@ struct FleetSidebar: View {
                         withAnimation(.snappy(duration: 0.2)) { place.working.toggle() }
                     }
                 }
-                BarButton(symbol: "square-pen", help: "New agent (⌘N)") { actions.newAgent() }
+                BarButton(symbol: .newAgent, help: "New agent (⌘N)") { actions.newAgent() }
             }
         }
     }
@@ -260,14 +260,14 @@ struct FleetSidebar: View {
         let agent = row.card.agent
         var quick: [QuickAction] = []
         if row.pinned {
-            quick.append(QuickAction(symbol: "pin-off", help: "Unpin") { actions.act(.unfile, agent) })
+            quick.append(QuickAction(symbol: .pinOff, help: "Unpin") { actions.act(.unfile, agent) })
         } else if row.pinnable {
-            quick.append(QuickAction(symbol: "pin", help: "Pin") { actions.act(.pin, agent) })
+            quick.append(QuickAction(symbol: .pin, help: "Pin") { actions.act(.pin, agent) })
         }
         if row.closed {
-            quick.append(QuickAction(symbol: "archive-restore", help: "Unsettle") { actions.act(.unfile, agent) })
+            quick.append(QuickAction(symbol: .archiveRestore, help: "Unsettle") { actions.act(.unfile, agent) })
         } else if !row.card.closeHeld {
-            quick.append(QuickAction(symbol: "circle-check", help: "Settle") { actions.act(.close, agent) })
+            quick.append(QuickAction(symbol: .settled, help: "Settle") { actions.act(.close, agent) })
         }
         return quick
     }
@@ -385,7 +385,7 @@ extension EnvironmentValues {
 
 /// Something a row offers under the pointer.
 struct QuickAction {
-    let symbol: String
+    let symbol: AmuxIcon
     let help: String
     let action: () -> Void
 }
@@ -453,7 +453,7 @@ struct FleetRowView: View {
                     .foregroundStyle(Palette.textSecondary)
                     .lineLimit(1)
                 if face.pinned {
-                    Icon("pin", size: 11).foregroundStyle(Palette.textTertiary)
+                    Icon(.pin, size: 11).foregroundStyle(Palette.textTertiary)
                 }
                 Spacer(minLength: 4)
                 trailing(face)
@@ -534,9 +534,25 @@ struct FleetRowView: View {
             // Buttons with no words: centred on the row's words, not hung
             // from their baseline.
             .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4.5 }
+        } else if let status = face.status, let mark = status.mark {
+            // A state that needs something is drawn, not said: the icon
+            // names it, the colour says how urgent, and the third line says
+            // the rest.
+            Icon(Self.icon(mark), size: 14, optical: false)
+                .foregroundStyle(color(status.tone))
+                .frame(width: 22, height: 22)
+                .background {
+                    if mark == .needsYou { Circle().fill(color(status.tone).opacity(0.14)) }
+                }
+                .padding(.vertical, -3)
+                // Centred over the provider's 12-point mark below, the
+                // circle reaching into the row's margin.
+                .padding(.trailing, -5)
+                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4.5 }
+                .help(status.word)
+                .accessibilityLabel(status.word)
         } else if let status = face.status {
             HStack(spacing: 4) {
-                if let mark = status.mark { Icon(Self.icon(mark), size: 12) }
                 if status.since != nil {
                     TimelineView(.periodic(from: .now, by: 1)) { context in
                         Text(status.text(at: context.date))
@@ -546,9 +562,8 @@ struct FleetRowView: View {
                     Text(status.word)
                 }
             }
-            // The states that need something carry a glyph and weight;
-            // work going on is the normal state and reads as plain words.
-            .font(.ui(.meta, weight: status.mark == nil ? .regular : .medium))
+            // Work going on is the normal state and reads as plain words.
+            .font(.ui(.meta))
             .foregroundStyle(color(status.tone))
             .lineLimit(1)
         } else {
@@ -559,11 +574,11 @@ struct FleetRowView: View {
         }
     }
 
-    private static func icon(_ mark: FleetCardFace.Mark) -> String {
+    private static func icon(_ mark: FleetCardFace.Mark) -> AmuxIcon {
         switch mark {
-        case .needsYou: "shield"
-        case .failed: "circle-alert"
-        case .offline: "cloud-off"
+        case .needsYou: .needsYou
+        case .failed: .failed
+        case .offline: .offline
         }
     }
 
@@ -592,7 +607,7 @@ struct FleetRowView: View {
 private struct FootRow: View {
     let title: String
     let count: Int
-    let symbol: String
+    let symbol: AmuxIcon
     let open: () -> Void
 
     var body: some View {
@@ -668,7 +683,7 @@ struct SearchField: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Icon("search", size: 15)
+            Icon(.search, size: 15)
                 .foregroundStyle(Palette.textSecondary)
                 .frame(width: 18)
             field
@@ -694,7 +709,7 @@ struct SearchField: View {
                 Button {
                     text = ""
                 } label: {
-                    Icon("x", size: 12).foregroundStyle(Palette.textTertiary)
+                    Icon(.x, size: 12).foregroundStyle(Palette.textTertiary)
                 }
                 .buttonStyle(.plain)
                 .help("Clear search")
@@ -729,12 +744,12 @@ private struct FinishSettingUp: View {
     @State private var hovering = false
 
     var body: some View {
-        SidebarAction(symbol: "list-checks", title: "Finish setting up", count: hovering ? nil : Int(count)) {
+        SidebarAction(symbol: .listChecks, title: "Finish setting up", count: hovering ? nil : Int(count)) {
             actions.finishSettingUp()
         }
         .overlay(alignment: .trailing) {
             if hovering {
-                BarButton(symbol: "x", help: "Don’t show again", size: 12) { actions.dismissFinishing() }
+                BarButton(symbol: .x, help: "Don’t show again", size: 12) { actions.dismissFinishing() }
                     .padding(.trailing, 2)
             }
         }

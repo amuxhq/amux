@@ -108,7 +108,7 @@ public struct NewAgent: View {
         .toolbarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                BarButton("xmark", label: String(localized: "Cancel"), identifier: "new-agent.cancel") {
+                BarButton(.x, label: String(localized: "Cancel"), identifier: "new-agent.cancel") {
                     actions(.cancel)
                 }
             }
@@ -455,11 +455,10 @@ public struct NewAgent: View {
                             "new-agent.message", label: String(localized: "First message"),
                             value: first.message.words)
                     Menu {
-                        Button { actions(.attach(.photo)) } label: { Label("Photo", systemImage: "photo") }
-                        Button { actions(.attach(.file)) } label: { Label("File", systemImage: "doc") }
+                        Button { actions(.attach(.photo)) } label: { Label("Photo", icon: .image) }
+                        Button { actions(.attach(.file)) } label: { Label("File", icon: .file) }
                     } label: {
-                        Image(systemName: "paperclip")
-                            .font(.system(size: 16, weight: .medium))
+                        Icon(.paperclip, size: 21)
                             .foregroundStyle(design.inkMuted.color)
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
@@ -630,7 +629,7 @@ public struct NewAgentDirectories: View {
             .toolbarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    BarButton("checkmark", label: String(localized: "Done"), identifier: "new-agent.browse.done") {
+                    BarButton(.check, label: String(localized: "Done"), identifier: "new-agent.browse.done") {
                         model.browsing = false
                     }
                 }
@@ -647,8 +646,7 @@ public struct NewAgentDirectories: View {
     private var search: some View {
         if model.listing != .unavailable {
             HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 15, weight: .medium))
+                Icon(.search, size: 20)
                     .foregroundStyle(design.inkMuted.color)
                 TextField("Search folders", text: Binding(
                     get: { model.query },
@@ -737,8 +735,7 @@ public struct NewAgentDirectories: View {
             model.browsing = false
         } label: {
             HStack(spacing: 11) {
-                Image(systemName: recent ? "clock" : "folder")
-                    .font(.system(size: 14, weight: .medium))
+                Icon(recent ? .clock : .folder, size: 18)
                     .foregroundStyle(design.inkFaint.color)
                     .frame(width: 20)
                 VStack(alignment: .leading, spacing: 2) {
@@ -753,8 +750,7 @@ public struct NewAgentDirectories: View {
                 }
                 Spacer(minLength: 6)
                 if model.directory == repository.path {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 12, weight: .semibold))
+                    Icon(.check, size: 16)
                         .foregroundStyle(design.accent.color)
                 }
             }
@@ -777,8 +773,7 @@ public struct NewAgentDirectories: View {
         return Button {
             actions(.pin(repository, !pinned))
         } label: {
-            Image(systemName: pinned ? "pin.fill" : "pin")
-                .font(.system(size: 14, weight: .medium))
+            Icon(.pin, size: 18, solid: pinned)
                 .foregroundStyle(pinned ? design.accent.color : design.inkFaint.color)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())

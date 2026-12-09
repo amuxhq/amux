@@ -322,6 +322,25 @@ amux_check(
     deps = _CLIENT_KIND_SOURCES,
 )
 
+# The apps draw only their own icons (docs/ICONS.md): the code generated
+# from apps/icons is current, and no app reaches for an SF Symbol or a
+# Material icon.
+amux_check(
+    name = "icons-check",
+    command = ["python3", "apps/icons/icons.py", "check"],
+    deps = _CLIENT_KIND_SOURCES + [
+        "//apps/icons:files",
+        "//apps/android/app:kotlin",
+        "//apps/android/design:kotlin",
+        "//apps/android/features:kotlin",
+        "//apps/android/push:kotlin",
+        "//apps/android/shell:kotlin",
+        "//apps/android/design:licenses",
+        "//apps/apple/Packages/AmuxDesign:licenses",
+        "//apps/apple/Packages/AmuxMacScreens:licenses",
+    ],
+)
+
 # The committed protobuf bindings against what the schemas generate now.
 amux_check(
     name = "codegen-check",

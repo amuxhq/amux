@@ -94,7 +94,7 @@ struct PairingChrome: ViewModifier {
             .toolbarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    BarButton("xmark", label: String(localized: "Close"), identifier: "pair.close") { close() }
+                    BarButton(.x, label: String(localized: "Close"), identifier: "pair.close") { close() }
                 }
             }
     }

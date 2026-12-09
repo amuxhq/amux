@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.design.AmuxIcon
+import sh.amux.design.Icon
 import sh.amux.wire.ByteKey
 
 import sh.amux.design.IconSize
@@ -19,8 +21,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -440,7 +440,7 @@ internal fun NewActivityPill(
             horizontalArrangement = Arrangement.spacedBy(Space.xs + Space.xxs),
         ) {
             Icon(
-                imageVector = Icons.Outlined.ArrowDownward,
+                icon = AmuxIcon.ArrowDown,
                 contentDescription = null,
                 tint = colors.accent,
                 modifier = Modifier.size(IconSize.Inline),
@@ -477,7 +477,7 @@ internal fun JumpToNewestButton(
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
-                imageVector = Icons.Outlined.ArrowDownward,
+                icon = AmuxIcon.ArrowDown,
                 contentDescription = null,
                 tint = colors.ink,
                 modifier = Modifier.size(IconSize.Row),

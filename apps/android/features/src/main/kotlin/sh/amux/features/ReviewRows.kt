@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.design.AmuxIcon
+import sh.amux.design.Icon
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -18,18 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.ModeComment
-import androidx.compose.material.icons.outlined.MoveDown
-import androidx.compose.material.icons.outlined.Sync
-import androidx.compose.material.icons.outlined.VerticalAlignBottom
-import androidx.compose.material.icons.outlined.VerticalAlignTop
-import androidx.compose.material.icons.outlined.WarningAmber
-import androidx.compose.material.icons.outlined.WifiOff
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -46,7 +36,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -218,10 +207,10 @@ internal fun ReviewFileHeadRow(
         ) {
             if (onToggle != null) {
                 Icon(
-                    imageVector = if (head.folded) {
-                        Icons.AutoMirrored.Outlined.KeyboardArrowRight
+                    icon = if (head.folded) {
+                        AmuxIcon.ChevronRight
                     } else {
-                        Icons.Outlined.KeyboardArrowDown
+                        AmuxIcon.ChevronDown
                     },
                     contentDescription = null,
                     tint = colors.inkFaint,
@@ -255,7 +244,7 @@ internal fun ReviewFileHeadRow(
                     horizontalArrangement = Arrangement.spacedBy(Space.xxs),
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.ModeComment,
+                        icon = AmuxIcon.MessageSquareText,
                         contentDescription = null,
                         tint = colors.accent,
                         modifier = Modifier.size(IconSize.Small),
@@ -280,7 +269,7 @@ internal fun ReviewFileHeadRow(
             ) {
                 DropdownMenuItem(
                     text = { Text(text = commentLabel, color = colors.ink) },
-                    leadingIcon = { Icon(Icons.Outlined.ModeComment, contentDescription = null, tint = colors.inkMuted) },
+                    leadingIcon = { Icon(AmuxIcon.MessageSquareText, contentDescription = null, tint = colors.inkMuted) },
                     onClick = {
                         menuOpen = false
                         onCommentOnFile()
@@ -291,10 +280,10 @@ internal fun ReviewFileHeadRow(
                     text = { Text(text = foldLabel, color = colors.ink) },
                     leadingIcon = {
                         Icon(
-                            imageVector = if (head.folded) {
-                                Icons.Outlined.KeyboardArrowDown
+                            icon = if (head.folded) {
+                                AmuxIcon.ChevronDown
                             } else {
-                                Icons.AutoMirrored.Outlined.KeyboardArrowRight
+                                AmuxIcon.ChevronRight
                             },
                             contentDescription = null,
                             tint = colors.inkMuted,
@@ -550,7 +539,7 @@ private fun GapAsk(ask: ReviewContextAsk, up: Boolean, onLoad: (ReviewContextAsk
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = if (up) Icons.Outlined.VerticalAlignTop else Icons.Outlined.VerticalAlignBottom,
+                icon = if (up) AmuxIcon.ArrowUpToLine else AmuxIcon.ArrowDownToLine,
                 contentDescription = null,
                 tint = colors.ink,
                 modifier = Modifier.size(IconSize.Inline),
@@ -640,7 +629,7 @@ internal fun ReviewCommentCard(
                         horizontalArrangement = Arrangement.spacedBy(Space.xs),
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Info,
+                            icon = AmuxIcon.Info,
                             contentDescription = null,
                             tint = colors.accent,
                             modifier = Modifier.size(IconSize.Small),
@@ -656,7 +645,7 @@ internal fun ReviewCommentCard(
         }
         if (comment.folded) {
             Icon(
-                imageVector = Icons.Outlined.KeyboardArrowDown,
+                icon = AmuxIcon.ChevronDown,
                 contentDescription = folded,
                 tint = colors.inkFaint,
                 modifier = Modifier
@@ -719,7 +708,7 @@ internal fun ReviewBannerCard(
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Icon(
-                imageVector = bannerGlyph(banner),
+                icon = bannerGlyph(banner),
                 contentDescription = null,
                 tint = if (warns) colors.accent else colors.inkMuted,
                 modifier = Modifier
@@ -745,13 +734,13 @@ internal fun ReviewBannerCard(
     }
 }
 
-private fun bannerGlyph(banner: ReviewBanner): ImageVector = when (banner) {
-    ReviewBanner.ChangedSinceYouStarted, ReviewBanner.ChangedSince -> Icons.Outlined.Sync
-    is ReviewBanner.MovedDrafts -> Icons.Outlined.MoveDown
-    ReviewBanner.MergeUnderway -> Icons.Outlined.WarningAmber
-    is ReviewBanner.SnapshotFailed -> Icons.Outlined.ErrorOutline
-    ReviewBanner.Unreachable -> Icons.Outlined.WifiOff
-    ReviewBanner.NotOffered, ReviewBanner.NotARepository, ReviewBanner.RoundGone -> Icons.Outlined.Info
+private fun bannerGlyph(banner: ReviewBanner): AmuxIcon = when (banner) {
+    ReviewBanner.ChangedSinceYouStarted, ReviewBanner.ChangedSince -> AmuxIcon.RefreshCw
+    is ReviewBanner.MovedDrafts -> AmuxIcon.ArrowDownToLine
+    ReviewBanner.MergeUnderway -> AmuxIcon.TriangleAlert
+    is ReviewBanner.SnapshotFailed -> AmuxIcon.CircleAlert
+    ReviewBanner.Unreachable -> AmuxIcon.Offline
+    ReviewBanner.NotOffered, ReviewBanner.NotARepository, ReviewBanner.RoundGone -> AmuxIcon.Info
 }
 
 /** A line saying the file's body is on its way, or why it has no lines. */

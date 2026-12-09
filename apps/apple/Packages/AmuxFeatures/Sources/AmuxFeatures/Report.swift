@@ -1,3 +1,4 @@
+import AmuxWords
 import AmuxCore
 import AmuxDesign
 import SwiftUI
@@ -23,8 +24,7 @@ public struct ReportPrompt: View {
     public var body: some View {
         Button(action: take) {
             HStack(spacing: 9) {
-                Image(systemName: "ladybug")
-                    .font(.system(size: 14, weight: .medium))
+                Icon(.bug, size: 18)
                     .foregroundStyle(design.inkMuted.color)
                 Text("Report")
                     .designFont(.detail, design)
@@ -226,7 +226,7 @@ public struct ReportScreen: View {
     @ToolbarContentBuilder
     private var bar: some ToolbarContent {
         ToolbarItem(placement: .cancellationAction) {
-            BarButton("xmark", label: closeTitle, identifier: "report.cancel") { actions(.cancel) }
+            BarButton(.x, label: closeTitle, identifier: "report.cancel") { actions(.cancel) }
         }
         if sending {
             ToolbarItem(placement: .confirmationAction) {
@@ -237,7 +237,7 @@ public struct ReportScreen: View {
             .sharedBackgroundVisibility(.hidden)
         } else if !isSent {
             ToolbarItem(placement: .confirmationAction) {
-                Button { actions(.send) } label: { Image(systemName: sendSymbol).foregroundStyle(design.onAccent.color) }
+                Button { actions(.send) } label: { Icon(sendSymbol).foregroundStyle(design.onAccent.color) }
                     .buttonStyle(.glassProminent)
                     .tint(design.accent.color)
                     .disabled(!sendable)
@@ -255,9 +255,9 @@ public struct ReportScreen: View {
         return String(localized: "Send")
     }
 
-    private var sendSymbol: String {
-        if case .failed = model.sending { return "arrow.clockwise" }
-        return "arrow.up"
+    private var sendSymbol: AmuxIcon {
+        if case .failed = model.sending { return .refreshCw }
+        return .arrowUp
     }
 
     /// Once it has gone there is nothing left to cancel.
@@ -350,8 +350,7 @@ public struct ReportScreen: View {
                 .identified(
                     "report.mark.\(at).note", label: "What is wrong here?", value: mark.note)
             Button { model.unmark(at) } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 13, weight: .semibold))
+                Icon(.x, size: 17)
                     .foregroundStyle(design.inkFaint.color)
                     .frame(width: 22, height: 22)
                     .thumbTarget(x: 12, y: 12)

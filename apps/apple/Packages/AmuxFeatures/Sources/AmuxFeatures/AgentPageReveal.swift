@@ -59,8 +59,7 @@ struct PageGrip: View {
                     lineWidth: 0.75)
             )
             .overlay {
-                Image(systemName: "chevron.compact.left")
-                    .font(.system(size: 11, weight: .bold))
+                Icon(.chevronLeft, size: 14)
                     .foregroundStyle(.white)
                     .offset(x: 0.5)
             }

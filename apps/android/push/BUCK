@@ -20,3 +20,10 @@ amux_files(
     name = "mirrors",
     srcs = ["src/main/kotlin/sh/amux/push/Said.kt"],
 )
+
+# The Kotlin sources at their paths in the checkout, for the repository
+# checks that read them (the root BUCK's icons-check).
+amux_files(
+    name = "kotlin",
+    srcs = glob(["src/**/*.kt"]),
+)

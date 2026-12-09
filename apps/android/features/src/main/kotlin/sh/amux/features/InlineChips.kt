@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.design.AmuxIcon
+import sh.amux.design.Icon
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -7,8 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -141,7 +141,7 @@ internal fun InlineChip(
             )
         } else {
             Icon(
-                imageVector = attachmentKindIcon(ChatWords.chipKind(view)),
+                icon = attachmentKindIcon(ChatWords.chipKind(view)),
                 contentDescription = null,
                 tint = colors.inkMuted,
                 modifier = Modifier.size(metrics.glyph),
@@ -157,7 +157,7 @@ internal fun InlineChip(
         )
         if (removable) {
             Icon(
-                imageVector = Icons.Outlined.Close,
+                icon = AmuxIcon.X,
                 contentDescription = null,
                 tint = colors.inkFaint,
                 modifier = Modifier.size(metrics.cross),

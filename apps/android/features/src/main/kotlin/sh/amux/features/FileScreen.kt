@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.design.AmuxIcon
+import sh.amux.design.Icon
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -20,12 +22,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Article
-import androidx.compose.material.icons.outlined.Code
-import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -44,7 +40,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -209,7 +204,7 @@ private fun FileTopBar(
                 modifier = Modifier.testTag(FileTags.TOGGLE),
             ) {
                 Icon(
-                    imageVector = if (source) Icons.AutoMirrored.Outlined.Article else Icons.Outlined.Code,
+                    icon = if (source) AmuxIcon.FileText else AmuxIcon.Code,
                     contentDescription = stringResource(if (source) R.string.file_show_page else R.string.file_show_source),
                     tint = colors.ink,
                 )
@@ -221,7 +216,7 @@ private fun FileTopBar(
                 modifier = Modifier.testTag(FileTags.MORE),
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.MoreVert,
+                    icon = AmuxIcon.EllipsisVertical,
                     contentDescription = stringResource(R.string.action_more),
                     tint = colors.ink,
                 )
@@ -233,7 +228,7 @@ private fun FileTopBar(
             ) {
                 FileMenuItem(
                     label = stringResource(R.string.file_read_again),
-                    icon = Icons.Outlined.Refresh,
+                    icon = AmuxIcon.RefreshCw,
                     tag = FileTags.READ_AGAIN,
                 ) {
                     moreOpen = false
@@ -244,7 +239,7 @@ private fun FileTopBar(
                 if (page.body !is FileBody.Other) {
                     FileMenuItem(
                         label = stringResource(if (page.cut) R.string.file_share_start else R.string.file_share),
-                        icon = Icons.Outlined.Share,
+                        icon = AmuxIcon.Share,
                         tag = FileTags.SHARE,
                     ) {
                         moreOpen = false
@@ -257,11 +252,11 @@ private fun FileTopBar(
 }
 
 @Composable
-private fun FileMenuItem(label: String, icon: ImageVector, tag: String, onClick: () -> Unit) {
+private fun FileMenuItem(label: String, icon: AmuxIcon, tag: String, onClick: () -> Unit) {
     val colors = AmuxTheme.colors
     DropdownMenuItem(
         text = { Text(text = label, color = colors.ink) },
-        leadingIcon = { Icon(imageVector = icon, contentDescription = null, tint = colors.inkMuted) },
+        leadingIcon = { Icon(icon = icon, contentDescription = null, tint = colors.inkMuted) },
         onClick = onClick,
         modifier = Modifier.testTag(tag),
     )

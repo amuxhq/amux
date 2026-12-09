@@ -431,7 +431,7 @@ extension View {
 /// `size`. One that is on shows it in the glyph's colour, not with a fill
 /// that would read as the pointer resting on it.
 struct BarButton: View {
-    let symbol: String
+    let symbol: AmuxIcon
     let help: String
     var active = false
     var size: CGFloat = 16
@@ -506,7 +506,7 @@ struct ColumnEdge: View {
 /// as a Mac sidebar's commands are. Its icon centres on the
 /// rows' status column and its words start where their names do.
 struct SidebarAction: View {
-    let symbol: String
+    let symbol: AmuxIcon
     let title: String
     var shortcut: String?
     var count: Int?
@@ -607,14 +607,17 @@ extension View {
     }
 }
 
-/// One of the app's icons: Lucide's line drawings, which the system draws
-/// from their SVG and tints like text. Named as Lucide names them.
-///
-/// Every icon draws its lines 1.25 points wide whatever its size, so a
-/// chevron beside a rail icon is not a hairline beside a marker: the SVG's
-/// stroke is set for the size it is drawn at.
+/// What an icon shows: one of the app's own icons (`AmuxIcon`, drawn from
+/// `apps/icons`; see docs/ICONS.md), or the mark of an agent program.
+enum Glyph: Hashable {
+    case icon(AmuxIcon)
+    case provider(String)
+}
+
+/// One of the app's icons, drawn from its paths at whatever size it is
+/// shown and tinted like text.
 struct Icon: View {
-    let name: String
+    let glyph: Glyph
     var size: CGFloat = 14
     /// A provider's mark in its own colour, where the provider is being
     /// chosen or named; elsewhere it takes the text's.
@@ -624,19 +627,24 @@ struct Icon: View {
     /// words; it sits halfway down to the lowercase middle instead. An
     /// icon alone in a button is centred in it.
     var optical = true
+    /// Its filled form, where it has one: the place you are on.
+    var solid = false
 
-    init(_ name: String, size: CGFloat = 14, brand: Bool = false, optical: Bool = true) {
-        self.name = name
+    init(_ icon: AmuxIcon, size: CGFloat = 14, optical: Bool = true, solid: Bool = false) {
+        self.init(.icon(icon), size: size, optical: optical, solid: solid)
+    }
+
+    init(_ glyph: Glyph, size: CGFloat = 14, brand: Bool = false, optical: Bool = true, solid: Bool = false) {
+        self.glyph = glyph
         self.size = size
         self.brand = brand
         self.optical = optical
+        self.solid = solid
     }
 
     /// The colour a branded provider mark keeps, as 0xRRGGBB in sRGB.
     private var brandColour: Color? {
-        guard brand, name.hasPrefix("provider-"),
-            let rgb = ProviderMarks.brand(String(name.dropFirst("provider-".count)))
-        else { return nil }
+        guard brand, case .provider(let provider) = glyph, let rgb = ProviderMarks.brand(provider) else { return nil }
         return Color(
             .sRGB, red: Double((rgb >> 16) & 0xFF) / 255, green: Double((rgb >> 8) & 0xFF) / 255,
             blue: Double(rgb & 0xFF) / 255)
@@ -651,32 +659,29 @@ struct Icon: View {
     }
 
     var body: some View {
-        if let symbol = Icons.symbols[name] {
-            // The system's own symbols, drawn in the text's weight so a
-            // glyph sits with the words beside it; a size is the square it
-            // fills, as the line icons' was.
-            Image(systemName: symbol)
-                .font(.system(size: size * 0.86, weight: size <= 12 ? .medium : .regular))
-                .imageScale(.medium)
-                .frame(width: size, height: size)
-                .offset(y: drop)
-                .accessibilityHidden(true)
-        } else if brand, name.hasPrefix("provider-"),
-            ProviderMarks.spotted(String(name.dropFirst("provider-".count)))
-        {
-            // A mark painted in its own colours keeps them where it is
-            // branded (Antigravity's).
-            Image(nsImage: Icons.image(name, size: size, coloured: true))
+        switch glyph {
+        case .icon(let icon):
+            Image(nsImage: Icons.image(icon, solid: solid))
+                .renderingMode(.template)
                 .resizable()
                 .interpolation(.high)
                 .frame(width: size, height: size)
                 .offset(y: drop)
                 .accessibilityHidden(true)
-        } else {
+        case .provider(let provider) where brand && ProviderMarks.spotted(provider):
+            // A mark painted in its own colours keeps them where it is
+            // branded (Antigravity's).
+            Image(nsImage: Icons.mark(provider, coloured: true))
+                .resizable()
+                .interpolation(.high)
+                .frame(width: size, height: size)
+                .offset(y: drop)
+                .accessibilityHidden(true)
+        case .provider(let provider):
             // A mark keeps the colour people know it by where it is
             // branded, as the providers' pickers draw it (Claude's
             // terracotta); one without is drawn in ink.
-            Image(nsImage: Icons.image(name, size: size))
+            Image(nsImage: Icons.mark(provider))
                 .renderingMode(.template)
                 .resizable()
                 .interpolation(.high)
@@ -693,40 +698,67 @@ struct Icon: View {
 /// agent, a person's own among them, is named in its mark's place.
 @MainActor
 enum ProviderMark {
-    /// The icon name of `provider`'s mark; nil when the apps carry none.
-    static func glyph(_ provider: String) -> String? {
-        ProviderMarks.has(provider) ? "provider-\(provider)" : nil
+    /// `provider`'s mark; nil when the apps carry none.
+    static func glyph(_ provider: String) -> Glyph? {
+        ProviderMarks.has(provider) ? .provider(provider) : nil
     }
 }
 
-/// The icons, read once each per drawn size from the package's resources.
+/// The icons and marks as template images, drawn from their paths at
+/// whatever size and scale they are shown and kept once made, so a row asks
+/// after its icon for free.
 @MainActor
 enum Icons {
-    /// Cached AppKit symbol/template image for native feed cells.
-    private static var nsCache: [String: NSImage] = [:]
+    private static var images: [String: NSImage] = [:]
 
-    static func nsImage(_ name: String, size: CGFloat) -> NSImage {
-        let key = "\(name)@\(Int((size * 10).rounded()))"
-        if let cached = nsCache[key] { return cached }
-        let img: NSImage
-        if let symbol = symbols[name],
-            let base = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
-        {
-            let weight: NSFont.Weight = size <= 12 ? .medium : .regular
-            let config = NSImage.SymbolConfiguration(pointSize: size * 0.86, weight: weight)
-            img = base.withSymbolConfiguration(config) ?? base
-        } else {
-            img = image(name, size: size)
+    /// `icon` in a 24-point square, its filled form when `solid`.
+    static func image(_ icon: AmuxIcon, solid: Bool = false) -> NSImage {
+        kept("\(icon.rawValue)|\(solid)") {
+            NSImage(size: NSSize(width: AmuxIcon.side, height: AmuxIcon.side), flipped: true) { rect in
+                guard let context = NSGraphicsContext.current?.cgContext else { return false }
+                icon.draw(in: context, side: rect.width, ink: NSColor.black.cgColor, solid: solid)
+                return true
+            }
         }
-        img.isTemplate = true
-        nsCache[key] = img
-        return img
+    }
+
+    /// `icon` in a `size`-point square, for the AppKit cells that draw it
+    /// with `draw(_:in:tint:)`.
+    static func nsImage(_ icon: AmuxIcon, size: CGFloat) -> NSImage {
+        kept("\(icon.rawValue)@\(Int((size * 10).rounded()))") {
+            NSImage(size: NSSize(width: size, height: size), flipped: true) { rect in
+                guard let context = NSGraphicsContext.current?.cgContext else { return false }
+                icon.draw(in: context, side: rect.width, ink: NSColor.black.cgColor)
+                return true
+            }
+        }
+    }
+
+    /// A provider's mark, empty for a provider with none. `coloured` draws
+    /// a mark painted in its own colours in them, not as a template.
+    static func mark(_ provider: String, coloured: Bool = false) -> NSImage {
+        let image = kept("provider-\(provider)|\(coloured)") {
+            ProviderMarks.has(provider)
+                ? NSImage(size: NSSize(width: ProviderMarks.side, height: ProviderMarks.side), flipped: true) { _ in
+                    guard let context = NSGraphicsContext.current?.cgContext else { return false }
+                    return ProviderMarks.draw(
+                        provider, in: context, side: ProviderMarks.side, ink: NSColor.black.cgColor)
+                } : NSImage()
+        }
+        image.isTemplate = !coloured
+        return image
+    }
+
+    private static func kept(_ key: String, _ make: () -> NSImage) -> NSImage {
+        if let image = images[key] { return image }
+        let image = make()
+        image.isTemplate = true
+        images[key] = image
+        return image
     }
 
     /// Draws an icon in a flipped view in `tint`, centred in its box at the
-    /// size it was made for and shrunk evenly where it would not fit: a
-    /// symbol is rarely square, and stretched to the box a chevron comes out
-    /// squat and heavy.
+    /// size it was made for and shrunk evenly where it would not fit.
     static func draw(_ image: NSImage, in box: NSRect, tint: NSColor) {
         let size = image.size
         guard let context = NSGraphicsContext.current?.cgContext, size.width > 0, size.height > 0 else { return }
@@ -745,133 +777,6 @@ enum Icons {
         context.clip(to: rect, mask: mask)
         tint.setFill()
         context.fill(rect)
-    }
-
-    /// The SF Symbol drawn for each of the app's icon names. A name not
-    /// here is a provider's mark (`ProviderMark`).
-    static let symbols: [String: String] = [
-        "agents": "sparkles.rectangle.stack",
-        "archive-restore": "tray.and.arrow.up",
-        "arrow-down": "arrow.down",
-        "arrow-left": "arrow.left",
-        "arrow-left-right": "arrow.left.arrow.right",
-        "arrow-right": "arrow.right",
-        "arrow-up": "arrow.up",
-        "at-sign": "at",
-        "ban": "nosign",
-        "book-open": "book",
-        "bot": "cpu",
-        "brain": "brain",
-        "check": "checkmark",
-        "chevron-down": "chevron.down",
-        "chevron-left": "chevron.left",
-        "chevron-right": "chevron.right",
-        "chevron-up": "chevron.up",
-        "circle": "circle",
-        "circle-alert": "exclamationmark.circle",
-        "circle-check": "checkmark.circle",
-        "circle-dashed": "circle.dashed",
-        "circle-dot": "record.circle",
-        "circle-help": "questionmark.circle",
-        "circle-stop": "stop.circle",
-        "clock": "clock",
-        "cloud": "cloud",
-        "cloud-off": "icloud.slash",
-        "code": "chevron.left.forwardslash.chevron.right",
-        "cogs": "gearshape.2.fill",
-        "copy": "doc.on.doc",
-        "corner-down-left": "arrow.turn.down.left",
-        "corner-down-right": "arrow.turn.down.right",
-        "corner-left-up": "arrow.turn.left.up",
-        "corner-up-right": "arrow.turn.up.right",
-        "diff": "plus.forwardslash.minus",
-        "ellipsis": "ellipsis",
-        "ellipsis-vertical": "ellipsis",
-        "external-link": "arrow.up.forward.square",
-        "file-diff": "plus.forwardslash.minus",
-        "file-minus": "trash",
-        "file-pen": "doc.badge.ellipsis",
-        "file-plus": "doc.badge.plus",
-        "file-question": "doc.questionmark",
-        "file-symlink": "doc.badge.arrow.up",
-        "file-text": "doc.text",
-        "file-x": "xmark.square",
-        "folder": "folder",
-        "folder-git-2": "folder",
-        "folder-open": "folder",
-        "git-branch": "arrow.triangle.branch",
-        "globe": "globe",
-        "hand": "hand.raised",
-        "image": "photo",
-        "info": "info.circle",
-        "laptop": "laptopcomputer",
-        "layers": "square.stack.3d.up",
-        "lightbulb": "lightbulb",
-        "link": "link",
-        "list-checks": "checklist",
-        "lock": "lock",
-        "lock-open": "lock.open",
-        "message-circle-question": "questionmark.bubble",
-        "message-square-text": "text.bubble",
-        "messages-square": "bubble.left.and.bubble.right",
-        "monitor": "display",
-        "monitor-off": "display.trianglebadge.exclamationmark",
-        "panel-left": "sidebar.left",
-        "panel-left-close": "sidebar.left",
-        "panel-left-open": "sidebar.left",
-        "panel-right": "sidebar.right",
-        "panel-right-close": "sidebar.right",
-        "panel-right-open": "sidebar.right",
-        "paperclip": "paperclip",
-        "pencil": "pencil",
-        "pin": "pin",
-        "pin-off": "pin.slash",
-        "play": "play",
-        "plus": "plus",
-        "refresh-cw": "arrow.clockwise",
-        "search": "magnifyingglass",
-        "server": "server.rack",
-        "settings": "gearshape",
-        "shield": "hand.raised",
-        "shield-alert": "exclamationmark.shield",
-        "shield-check": "checkmark.shield",
-        "slash": "line.diagonal",
-        "smartphone": "iphone",
-        "sparkles": "sparkles",
-        "square": "square",
-        "square-check": "checkmark.square",
-        "square-pen": "square.and.pencil",
-        "square-terminal": "apple.terminal",
-        "terminal": "terminal",
-        "trash": "trash",
-        "trash-2": "trash",
-        "triangle-alert": "exclamationmark.triangle",
-        "user-minus": "person.badge.minus",
-        "user-plus": "person.badge.plus",
-        "wrench": "wrench.adjustable",
-        "x": "xmark"
-    ]
-
-    private static var loaded: [String: NSImage] = [:]
-
-    /// A provider's mark, `provider-<id>`, as a template image drawn from
-    /// its path at whatever size and scale it is shown; empty for a name
-    /// with none. Kept once made, so a row asks after its mark for free.
-    /// `coloured` draws a mark painted in its own colours in them, not as a
-    /// template.
-    static func image(_ name: String, size: CGFloat, coloured: Bool = false) -> NSImage {
-        let key = coloured ? name + "#coloured" : name
-        if let image = loaded[key] { return image }
-        let provider = name.hasPrefix("provider-") ? String(name.dropFirst("provider-".count)) : name
-        let image =
-            ProviderMarks.has(provider)
-            ? NSImage(size: NSSize(width: ProviderMarks.side, height: ProviderMarks.side), flipped: true) { _ in
-                guard let context = NSGraphicsContext.current?.cgContext else { return false }
-                return ProviderMarks.draw(provider, in: context, side: ProviderMarks.side, ink: NSColor.black.cgColor)
-            } : NSImage()
-        image.isTemplate = !coloured
-        loaded[key] = image
-        return image
     }
 }
 

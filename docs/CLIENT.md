@@ -268,8 +268,10 @@ Each input this client sends becomes a `SentInput` with an `InputState`:
 | `Rejected(refusal)` | The verdict was a rejection: a `Refusal` holding the typed reason and the provider's own words when it gave any. A rejection never touches the transcript. |
 | `Uncertain` | The connection dropped before a reply. |
 
-An uncertain input is resolved only at the next CaughtUp: found in the snapshot's queue it is queued; found among
-the items it is settled; found in neither it stays uncertain and the person decides to resend or discard it.
+An uncertain input is resolved from the next CaughtUp on: found in the snapshot's queue it is queued; found among
+the items it is settled; this holds at CaughtUp and for each snapshot or item that arrives live after it, since
+CaughtUp does not wait for the host to read all the agent wrote. Until one is found it stays uncertain and the
+person decides to resend or discard it.
 Nothing uncertain is resent automatically: it may have reached the agent (handed to the provider and not yet
 reflected looks the same as never arrived), and agents do not drop a person's input sent twice.
 

@@ -366,6 +366,7 @@ fn input(sent: &SentInput) -> ClientInput {
         rejected,
         seen_queued: sent.seen_queued,
         in_feed: sent.in_feed,
+        judged: sent.judged,
     }
 }
 
@@ -393,6 +394,7 @@ fn sent_input(held: ClientInput) -> Result<SentInput, String> {
         state,
         input,
         seen_queued: held.seen_queued,
+        judged: held.judged,
         in_feed: held.in_feed,
     })
 }

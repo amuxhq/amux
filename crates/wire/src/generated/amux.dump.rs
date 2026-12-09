@@ -173,6 +173,9 @@ pub struct ClientInput {
     pub seen_queued: bool,
     #[prost(bool, tag = "6")]
     pub in_feed: bool,
+    /// Uncertain, and judged at a CaughtUp since its reply was lost.
+    #[prost(bool, tag = "7")]
+    pub judged: bool,
 }
 impl ::prost::Name for ClientInput {
     const NAME: &'static str = "ClientInput";

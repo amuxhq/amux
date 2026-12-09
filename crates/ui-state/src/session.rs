@@ -625,7 +625,7 @@ impl SessionState {
 
     /// The shared queue as the composer draws it. An entry this client holds
     /// as uncertain is not shown as queued: it is drawn once, as not
-    /// confirmed, until CaughtUp resolves it.
+    /// confirmed, until it is resolved.
     pub fn queue(&self) -> Vec<QueueRow<'_>> {
         self.state
             .queue
@@ -1345,13 +1345,21 @@ impl SessionState {
 
     /// A new snapshot: inputs it lists were seen queued, even before the
     /// reply accepting them arrived; a queued one seen before and gone now
-    /// was submitted or withdrawn, and is settled either way.
+    /// was submitted or withdrawn, and is settled either way. An uncertain
+    /// one it lists once a CaughtUp has judged it is queued: CaughtUp says
+    /// the replay is complete, not that the host has read all the agent
+    /// wrote, so what the agent did with the input can arrive after it.
     fn queue_moved(&mut self) {
+        let caught_up = self.caught_up;
         let queue = &self.state.queue;
         for sent in self.inputs.iter_mut() {
             let listed = queue.iter().any(|entry| entry.input_id == sent.id);
             match sent.state {
                 InputState::Sent | InputState::Queued if listed => sent.seen_queued = true,
+                InputState::Uncertain if listed && caught_up && sent.judged => {
+                    sent.state = InputState::Queued;
+                    sent.seen_queued = true;
+                }
                 InputState::Queued if sent.seen_queued => sent.state = InputState::Settled,
                 _ => {}
             }
@@ -1359,7 +1367,8 @@ impl SessionState {
     }
 
     /// At CaughtUp: an uncertain input found in the queue is queued, one found
-    /// among the items is settled, and the rest stay for the person.
+    /// among the items is settled, and the rest stay for the person, judged:
+    /// what arrives live after this resolves them too.
     fn resolve_uncertain(&mut self) {
         let queue = &self.state.queue;
         let transcript = &self.transcript;
@@ -1375,6 +1384,8 @@ impl SessionState {
                 || arrivals.key_for_input(&sent.id)
             {
                 sent.state = InputState::Settled;
+            } else {
+                sent.judged = true;
             }
         }
     }

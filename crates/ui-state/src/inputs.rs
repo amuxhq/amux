@@ -125,6 +125,10 @@ pub struct SentInput {
     /// A snapshot has listed it in the queue; leaving the queue after that
     /// means it was submitted or withdrawn.
     pub(crate) seen_queued: bool,
+    /// Uncertain, and judged at a CaughtUp since its reply was lost. From
+    /// then on a listing in the queue that arrives live resolves it; one
+    /// that came before could be from a state a Reset replaced.
+    pub(crate) judged: bool,
     /// Sent to an idle agent with nothing queued: a prompt on
     /// its way draws at the feed's end rather than in the queue, and keeps
     /// that place as the agent starts on it.
@@ -169,6 +173,7 @@ impl Inputs {
             state: InputState::Sent,
             input,
             seen_queued: false,
+            judged: false,
             in_feed: false,
         });
         true

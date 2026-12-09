@@ -460,8 +460,10 @@ replay stands, and what follows is live.
 - For an agent this host runs, it ends the opening, always. It says nothing
   of how far the host has read what the agent wrote: after a daemon restart
   with a backlog, a chat opens on what the store holds and the rest flows in
-  live. Sending needs no more than that, because an input's fate is the
-  interpreter's verdict on the send call, not a reading of the transcript.
+  live. Sending needs no more than that: an input's fate is the
+  interpreter's verdict on the send call, and one whose verdict was lost is
+  judged from the queue and items at `CaughtUp` and again as they arrive
+  after it (see [States a client observes](#states-a-client-observes)).
 - For a replica, it comes once the replica's source has absorbed the origin's
   replay: with the opening if it already has, live if it is still taking it,
   and again after each reconnect to the origin and after each `Reset`. Its
@@ -916,9 +918,14 @@ answer is uncertain instead.
 | not sent | The input never left, because the agent's host could not be reached. The composer holds it. |
 | uncertain | The connection dropped before a reply, or the runtime answered `ABORTED`. Shown as "not confirmed". |
 
-An uncertain input is judged only at the next `CaughtUp`: found in the
-snapshot's queue it is queued, found as an item it is settled. Otherwise it
-stays uncertain and the client offers resend and discard. Nothing is resent
+An uncertain input is judged from the next `CaughtUp` on: found in the
+snapshot's queue it is queued, found as an item it is settled, whether at
+`CaughtUp` or in a snapshot or item that arrives live after it. What came
+before `CaughtUp` is not judged, since a `Reset` may replace it. `CaughtUp`
+does not wait for the agent's host to read everything the agent wrote, so
+after a daemon restart what the agent did with the input can arrive after
+it. Until then the input stays uncertain and the client offers resend and
+discard. Nothing is resent
 automatically, because absence is not proof: another client may have withdrawn
 the prompt, a completed prompt may sit outside the held tail, and an exited
 agent may have received it. A resend is a fresh input with a fresh id. The
@@ -1602,8 +1609,9 @@ A checklist for a client of the services:
    `exhausted`; open a finished turn with `ListItems` of that turn, from its
    top, until `done`.
 6. Give every input a fresh `input_id`, keep an optimistic row, and settle it
-   from the verdict, the snapshot's queue and the reflection item. Leave an
-   input whose reply was lost uncertain until `CaughtUp`, and let the person
+   from the verdict, the snapshot's queue and the reflection item. Judge an
+   input whose reply was lost only from `CaughtUp` on, by its listing or
+   reflection then or as either arrives, and otherwise let the person
    decide.
 7. Upload attachment bytes with `PutBlob` before sending the input that
    references them; fetch bytes lazily with `GetBlob`.

@@ -14233,22 +14233,22 @@ alias(
 )
 
 third_party_http_archive(
-    name = "serde-1.0.229.crate",
-    sha256 = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba",
-    size_bytes = 83669,
-    strip_prefix = "serde-1.0.229",
-    urls = ["https://static.crates.io/crates/serde/1.0.229/download"],
+    name = "serde-1.0.230.crate",
+    sha256 = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9",
+    size_bytes = 83171,
+    strip_prefix = "serde-1.0.230",
+    urls = ["https://static.crates.io/crates/serde/1.0.230/download"],
     visibility = [],
 )
 
 third_party_rust_library(
     name = "serde-1",
-    srcs = [":serde-1.0.229.crate"],
+    srcs = [":serde-1.0.230.crate"],
     crate = "serde",
-    crate_root = "serde-1.0.229.crate/src/lib.rs",
+    crate_root = "serde-1.0.230.crate/src/lib.rs",
     edition = "2021",
     env = {
-        "CARGO_PKG_VERSION_PATCH": "229",
+        "CARGO_PKG_VERSION_PATCH": "230",
         "OUT_DIR": "$(location :serde-1-build-script-run[out_dir])",
     },
     features = [
@@ -14269,12 +14269,12 @@ third_party_rust_library(
 
 cargo.rust_binary(
     name = "serde-1-build-script-build",
-    srcs = [":serde-1.0.229.crate"],
+    srcs = [":serde-1.0.230.crate"],
     crate = "build_script_build",
-    crate_root = "serde-1.0.229.crate/build.rs",
+    crate_root = "serde-1.0.230.crate/build.rs",
     edition = "2021",
     env = {
-        "CARGO_PKG_VERSION_PATCH": "229",
+        "CARGO_PKG_VERSION_PATCH": "230",
     },
     features = [
         "alloc",
@@ -14292,7 +14292,7 @@ third_party_buildscript_run(
     package_name = "serde",
     buildscript_rule = ":serde-1-build-script-build",
     env = {
-        "CARGO_PKG_VERSION_PATCH": "229",
+        "CARGO_PKG_VERSION_PATCH": "230",
     },
     features = [
         "alloc",
@@ -14304,26 +14304,26 @@ third_party_buildscript_run(
     ],
     rustc_link_lib = True,
     rustc_link_search = True,
-    version = "1.0.229",
+    version = "1.0.230",
 )
 
 third_party_http_archive(
-    name = "serde_core-1.0.229.crate",
-    sha256 = "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48",
-    size_bytes = 63100,
-    strip_prefix = "serde_core-1.0.229",
-    urls = ["https://static.crates.io/crates/serde_core/1.0.229/download"],
+    name = "serde_core-1.0.230.crate",
+    sha256 = "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28",
+    size_bytes = 62430,
+    strip_prefix = "serde_core-1.0.230",
+    urls = ["https://static.crates.io/crates/serde_core/1.0.230/download"],
     visibility = [],
 )
 
 third_party_rust_library(
     name = "serde_core-1",
-    srcs = [":serde_core-1.0.229.crate"],
+    srcs = [":serde_core-1.0.230.crate"],
     crate = "serde_core",
-    crate_root = "serde_core-1.0.229.crate/src/lib.rs",
+    crate_root = "serde_core-1.0.230.crate/src/lib.rs",
     edition = "2021",
     env = {
-        "CARGO_PKG_VERSION_PATCH": "229",
+        "CARGO_PKG_VERSION_PATCH": "230",
         "OUT_DIR": "$(location :serde_core-1-build-script-run[out_dir])",
     },
     features = [
@@ -14339,12 +14339,12 @@ third_party_rust_library(
 
 cargo.rust_binary(
     name = "serde_core-1-build-script-build",
-    srcs = [":serde_core-1.0.229.crate"],
+    srcs = [":serde_core-1.0.230.crate"],
     crate = "build_script_build",
-    crate_root = "serde_core-1.0.229.crate/build.rs",
+    crate_root = "serde_core-1.0.230.crate/build.rs",
     edition = "2021",
     env = {
-        "CARGO_PKG_VERSION_PATCH": "229",
+        "CARGO_PKG_VERSION_PATCH": "230",
     },
     features = [
         "alloc",
@@ -14361,7 +14361,7 @@ third_party_buildscript_run(
     package_name = "serde_core",
     buildscript_rule = ":serde_core-1-build-script-build",
     env = {
-        "CARGO_PKG_VERSION_PATCH": "229",
+        "CARGO_PKG_VERSION_PATCH": "230",
     },
     features = [
         "alloc",
@@ -14372,28 +14372,28 @@ third_party_buildscript_run(
     ],
     rustc_link_lib = True,
     rustc_link_search = True,
-    version = "1.0.229",
+    version = "1.0.230",
 )
 
 third_party_http_archive(
-    name = "serde_derive-1.0.229.crate",
-    sha256 = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348",
-    size_bytes = 59864,
-    strip_prefix = "serde_derive-1.0.229",
-    urls = ["https://static.crates.io/crates/serde_derive/1.0.229/download"],
+    name = "serde_derive-1.0.230.crate",
+    sha256 = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e",
+    size_bytes = 59724,
+    strip_prefix = "serde_derive-1.0.230",
+    urls = ["https://static.crates.io/crates/serde_derive/1.0.230/download"],
     visibility = [],
 )
 
 third_party_rust_library(
     name = "serde_derive-1",
-    srcs = [":serde_derive-1.0.229.crate"],
+    srcs = [":serde_derive-1.0.230.crate"],
     crate = "serde_derive",
-    crate_root = "serde_derive-1.0.229.crate/src/lib.rs",
+    crate_root = "serde_derive-1.0.230.crate/src/lib.rs",
     edition = "2021",
     env = {
         "CARGO_BIN_NAME": "serde_derive",
         "CARGO_CRATE_NAME": "serde_derive",
-        "CARGO_MANIFEST_DIR": "serde_derive-1.0.229.crate",
+        "CARGO_MANIFEST_DIR": "serde_derive-1.0.230.crate",
         "CARGO_PKG_AUTHORS": "Erick Tryzelaar <erick.tryzelaar@gmail.com>:David Tolnay <dtolnay@gmail.com>",
         "CARGO_PKG_DESCRIPTION": "Macros 1.1 implementation of #[derive(Serialize, Deserialize)]",
         "CARGO_PKG_HOMEPAGE": "https://serde.rs",
@@ -14401,10 +14401,10 @@ third_party_rust_library(
         "CARGO_PKG_README": "crates-io.md",
         "CARGO_PKG_REPOSITORY": "https://github.com/serde-rs/serde",
         "CARGO_PKG_RUST_VERSION": "1.71",
-        "CARGO_PKG_VERSION": "1.0.229",
+        "CARGO_PKG_VERSION": "1.0.230",
         "CARGO_PKG_VERSION_MAJOR": "1",
         "CARGO_PKG_VERSION_MINOR": "0",
-        "CARGO_PKG_VERSION_PATCH": "229",
+        "CARGO_PKG_VERSION_PATCH": "230",
         "CARGO_PKG_VERSION_PRE": "",
     },
     features = ["default"],

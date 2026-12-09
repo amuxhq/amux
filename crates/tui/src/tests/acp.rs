@@ -154,7 +154,7 @@ fn a_new_agent_can_be_any_agent_the_host_offers() {
             "Run `opencode auth login` in the terminal",
         ));
         entry.providers.push(wire::ProviderOnHost {
-            signed_in: false,
+            signed_in: Some(false),
             ..crate::sessions::hinted(
                 offered("antigravity", "Antigravity", Kind::Acp),
                 "Log in with your Google account",

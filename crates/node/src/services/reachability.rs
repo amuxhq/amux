@@ -457,10 +457,7 @@ fn early_call(request: &PeerRequest) -> Option<link_layer::link::EarlyCall> {
     use link_layer::link::EarlyCall;
     match request {
         PeerRequest::FollowAgents => Some(EarlyCall::FollowAgents),
-        PeerRequest::FollowSession(request) => Some(EarlyCall::FollowSession {
-            session: request.agent_id.clone(),
-            from: request.from?,
-        }),
+        PeerRequest::FollowSession(request) => Some(EarlyCall::FollowSession(request.clone())),
         _ => None,
     }
 }

@@ -409,6 +409,10 @@ pub struct Committed {
     /// rule says rather than refused, so nothing the provider said is lost;
     /// the daemon judges the interpreter that wrote it.
     pub turn_violations: Vec<TurnViolation>,
+    /// The committing agent and its subagents whose rows now list another
+    /// status or title than before the commit: the ones an inventory has
+    /// something new to hear of. Most snapshots change neither.
+    pub listed: Vec<AgentKey>,
 }
 
 /// A record that broke a rule a turn keeps: a finished turn never changes,
@@ -495,8 +499,7 @@ pub enum Absorb {
     },
     /// An origin page of outline entries wholly below `before_order`,
     /// newest first. Stored only when it joins the block, where
-    /// `before_order` meets it: anywhere from the first order of a finished
-    /// turn reaching across the item floor up to that floor. Otherwise it
+    /// `before_order` is its floor. Otherwise it
     /// is served to its requester and dropped, because only a source starts
     /// a block. Each turn ended there keeps the items it brought, as
     /// [`Absorb::Outline`] does.
@@ -519,9 +522,15 @@ pub struct Absorbed {
     pub stored: Vec<Record>,
     /// False for a page that did not join the block and was not stored.
     pub joined: bool,
+    /// Whether the row now lists another status or title than before: an
+    /// inventory has something new to hear of.
+    pub listed: bool,
 }
 
-/// The marker a subscriber reads once at join, after its held rows.
+/// How a replica stands with its origin, which a subscriber reads once at
+/// join, after the rows held: caught up with the origin's replay, or not
+/// following it. None while its source is taking the replay. An agent of
+/// this host has none: its opening is complete as it is read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Marker {
     CaughtUp,

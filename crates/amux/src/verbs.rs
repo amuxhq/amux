@@ -9,9 +9,8 @@ use anyhow::{Result, anyhow, bail};
 use futures_util::StreamExt as _;
 use uuid::Uuid;
 use wire::{
-    Agent, ClaudeInput, CodexInput, CreateAgentRequest, DumpRequest, Filing, HostEntry, Input,
-    Kind, Lifecycle, Phase, PromptInput, PromptSubmission, Refusal, claude_input, codex_input,
-    inventory_event, send_input_response,
+    Agent, CreateAgentRequest, DumpRequest, Filing, HostEntry, Input, Kind, Lifecycle, Phase,
+    PromptInput, PromptSubmission, Refusal, inventory_event, send_input_response,
 };
 
 type Client = client::Client;
@@ -275,23 +274,19 @@ fn submission(text: &str) -> PromptSubmission {
     }
 }
 
-pub fn prompt(kind: i32, text: &str) -> Input {
+/// A prompt in the arm of the agent's kind. A kind this build has no name
+/// for is refused here: sent in another kind's arm, the agent's host would
+/// refuse it with words about the wrong thing.
+pub fn prompt(kind: i32, text: &str) -> Result<Input> {
     let prompt = PromptInput {
         text: text.to_owned(),
         attachments: Vec::new(),
     };
-    let of = match Kind::try_from(kind).unwrap_or(Kind::Unspecified) {
-        Kind::Codex => wire::KindInput::Codex(CodexInput {
-            of: Some(codex_input::Of::Prompt(prompt)),
-        }),
-        Kind::Acp => wire::KindInput::Acp(wire::AcpInput {
-            of: Some(wire::acp_input::Of::Prompt(prompt)),
-        }),
-        Kind::Claude | Kind::Unspecified => wire::KindInput::Claude(ClaudeInput {
-            of: Some(claude_input::Of::Prompt(prompt)),
-        }),
-    };
-    Input::new(Uuid::new_v4().as_bytes().to_vec(), of)
+    let kind = Kind::try_from(kind).unwrap_or(Kind::Unspecified);
+    let of = ui_view::act_input(kind, ui_view::Act::Prompt(prompt)).ok_or_else(|| {
+        anyhow!("this amux is older than that agent's host and cannot send to it; update amux")
+    })?;
+    Ok(Input::new(Uuid::new_v4().as_bytes().to_vec(), of))
 }
 
 pub struct Create {
@@ -433,7 +428,7 @@ pub async fn send(client: &Client, reference: &str, text: &str) -> Result<()> {
     let agent = resolve(client, reference).await?;
     let response = client
         .agent(&agent)
-        .send_input(prompt(agent.kind, text))
+        .send_input(prompt(agent.kind, text)?)
         .await
         .map_err(crate::refused)?;
     match response.of {
@@ -561,6 +556,18 @@ pub async fn dump(admin: &client::Admin, reason: Option<String>, send: bool) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A prompt goes in the arm of the agent's kind, and an agent of a kind
+    /// this build has no name for is not sent one as if it were Claude.
+    #[test]
+    fn a_prompt_for_a_kind_this_build_does_not_know_is_refused() {
+        for kind in [Kind::Claude, Kind::Codex, Kind::Acp] {
+            let input = prompt(kind as i32, "go").unwrap();
+            assert_eq!(input.kind(), kind, "{input:?}");
+        }
+        let refused = prompt(99, "go").unwrap_err().to_string();
+        assert!(refused.contains("update amux"), "{refused}");
+    }
 
     /// `--permission` is the permission and `--mode` the mode, for every
     /// provider; plan, and a mode the host's catalogue offers that is no

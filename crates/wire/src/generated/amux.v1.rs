@@ -873,15 +873,6 @@ pub struct NativeStart {
     /// thread id.
     #[prost(string, tag = "1")]
     pub provider_child_id: ::prost::alloc::string::String,
-    /// The agent whose chat holds the call that started this run of the
-    /// subagent: the host, or a provider subagent that made the call.
-    #[prost(bytes = "vec", tag = "2")]
-    pub call_agent_id: ::prost::alloc::vec::Vec<u8>,
-    /// That call's item key. A continuation names the call that continued it
-    /// (a SendMessage, a Codex follow-up), not the one that first started it:
-    /// a host keeps nothing of a subagent past its end.
-    #[prost(string, tag = "3")]
-    pub call_key: ::prost::alloc::string::String,
     /// The provider's description of the subagent, which becomes the row's
     /// title; empty when the provider gave none.
     #[prost(string, tag = "4")]
@@ -1013,8 +1004,8 @@ pub struct Snapshot {
     #[prost(int64, tag = "5")]
     pub at_ms: i64,
     /// What the agent's inventory row repeats. The daemon copies it onto the
-    /// row whole, so a fleet list says how every agent stands without a
-    /// stream or a body.
+    /// row, so a fleet list says how every agent stands without a stream or a
+    /// body; what the row's own host writes over it is said on `Agent`.
     #[prost(message, optional, boxed, tag = "6")]
     pub status: ::core::option::Option<::prost::alloc::boxed::Box<AgentStatus>>,
     /// The SHA-256 of the Catalogue blob the agent offers now, in its
@@ -1052,6 +1043,9 @@ pub struct Snapshot {
     #[prost(message, optional, tag = "13")]
     pub jobs: ::core::option::Option<BackgroundJobs>,
     /// How full the conversation's context window is, as the provider says.
+    /// Exact while the agent is not working; while it works, as of the newest
+    /// snapshot something else called for, or the last time it moved five
+    /// hundredths of the window.
     #[prost(message, optional, tag = "14")]
     pub context: ::core::option::Option<ContextMeter>,
     /// The provider's tool servers and how each stands, where it reports
@@ -1106,7 +1100,8 @@ pub struct AgentStatus {
     /// What a person reads this agent as, in place of the name when present:
     /// the title its provider gave a conversation nobody named, or the one a
     /// person gave through the provider's own command for it. Not unique. Renaming
-    /// the agent clears it on the row.
+    /// the agent clears it on the row, and a provider subagent's row keeps the
+    /// description its parent's provider gave it, whatever a snapshot says.
     #[prost(string, optional, tag = "6")]
     pub title: ::core::option::Option<::prost::alloc::string::String>,
     /// The line a fleet row quotes from the newest reply the agent wrote to
@@ -1201,11 +1196,6 @@ pub struct AgentCapabilities {
     /// new one of its own.
     #[prost(bool, tag = "6")]
     pub forks: bool,
-    /// Choosing a permission ends planning, since the agent holds plan and
-    /// its permission in one setting (Claude, Antigravity): a client offering
-    /// plan beside the permissions shows a chosen permission leaving it.
-    #[prost(bool, tag = "7")]
-    pub permission_ends_plan: bool,
 }
 impl ::prost::Name for AgentCapabilities {
     const NAME: &'static str = "AgentCapabilities";
@@ -1671,8 +1661,8 @@ impl ::prost::Name for TurnReport {
 }
 /// One stretch of the provider's work, full state at its revision. The
 /// interpreter writes it when the turn opens, when an input joins it and
-/// when it ends; the owning daemon assigns revision, first_order and
-/// last_order at commit. A finished turn never changes. Like Item and
+/// when it ends; the owning daemon assigns revision and first_order at
+/// commit, and last_order with the end. A finished turn never changes. Like Item and
 /// Snapshot it is an envelope: the daemon reads its fields, and what only
 /// clients read is in `body`.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -1683,12 +1673,14 @@ pub struct Turn {
     /// Zero in the journal; the owning daemon's revision of its newest write.
     #[prost(uint64, tag = "2")]
     pub revision: u64,
-    /// The orders of its first and newest item as of this write of the
-    /// record; zero until it has one. A finished turn's items are exactly the
-    /// orders first_order through last_order; a running turn's go on past
-    /// last_order as its items arrive.
+    /// The order of its first item; zero while it has none. A record written
+    /// before the turn's first item is written again when that item comes.
     #[prost(uint64, tag = "3")]
     pub first_order: u64,
+    /// The order of its last item, said with its end; zero while the turn is
+    /// unfinished, and for one that ended with no item. A finished turn's
+    /// items are exactly the orders first_order through last_order; a running
+    /// turn's are those from first_order that are stamped with it.
     #[prost(uint64, tag = "4")]
     pub last_order: u64,
     #[prost(int64, tag = "5")]
@@ -1976,9 +1968,15 @@ impl ::prost::Name for PageElement {
         "type.googleapis.com/amux.v1.PageElement".into()
     }
 }
-/// "You hold what the origin holds as of now", on every stream. On a session
-/// stream, the origin's revision replay is complete through: a source stores
-/// it as its cursor and clients ignore it.
+/// The replay is complete: everything the stream opened with has been sent,
+/// and what follows is live. It ends every opening, and the fresh tail after
+/// a Reset. On a session stream `revision` is the origin's revision the
+/// replay is complete through: a source stores it as its cursor and clients
+/// ignore it. A host says it of its own agent as it reads the opening; a
+/// host serving its copy of another host's agent says it once the copy has
+/// the origin's replay, and Detached instead while it is not following the
+/// origin. It says nothing of how far the host has read what the agent
+/// wrote: that arrives live.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct CaughtUp {
     #[prost(uint64, tag = "1")]
@@ -2450,12 +2448,14 @@ pub struct ClaudeToolCall {
     /// A file edit or write that finished: the hunks Claude says it changed.
     #[prost(message, repeated, tag = "13")]
     pub patch: ::prost::alloc::vec::Vec<PatchHunk>,
-    /// The agent this call started or continues, whose chat the call's row
-    /// opens: a provider subagent on Claude's Agent call and on a later
-    /// SendMessage call to the same subagent, or the child amux's own spawn
-    /// made. Empty on any other call.
+    /// The provider subagent this call started or continues, whose chat the
+    /// call's row opens: on Claude's Agent call and on a later SendMessage
+    /// call to the same subagent. Empty on any other call.
     #[prost(bytes = "vec", tag = "14")]
     pub child_agent_id: ::prost::alloc::vec::Vec<u8>,
+    /// Set on a call to amux's own tool that starts or stops a subagent.
+    #[prost(message, optional, tag = "15")]
+    pub amux_subagent: ::core::option::Option<AmuxSubagentCall>,
 }
 impl ::prost::Name for ClaudeToolCall {
     const NAME: &'static str = "ClaudeToolCall";
@@ -2465,6 +2465,36 @@ impl ::prost::Name for ClaudeToolCall {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.ClaudeToolCall".into()
+    }
+}
+/// A call to amux's own tool that starts or stops a subagent, read by the
+/// interpreter from the call's arguments and answer, so that no client
+/// reads either. Every provider's call carries the same message.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct AmuxSubagentCall {
+    #[prost(enumeration = "AmuxSubagentAction", tag = "1")]
+    pub action: i32,
+    /// The subagent's name: as the call gave it, else the one amux chose,
+    /// which the start's answer names. Empty until then.
+    #[prost(string, tag = "2")]
+    pub name: ::prost::alloc::string::String,
+    /// The host the call named for it to run on; empty for the caller's own.
+    #[prost(string, tag = "3")]
+    pub host: ::prost::alloc::string::String,
+    /// The provider the call named for it, by id (`claude`, `codex`, or the
+    /// id of another agent the host offers). Empty on a stop, which names
+    /// none.
+    #[prost(string, tag = "4")]
+    pub provider: ::prost::alloc::string::String,
+}
+impl ::prost::Name for AmuxSubagentCall {
+    const NAME: &'static str = "AmuxSubagentCall";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.AmuxSubagentCall".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.AmuxSubagentCall".into()
     }
 }
 /// What a Claude call was asked to do, read once by the interpreter from the
@@ -3608,7 +3638,7 @@ impl ::prost::Name for SetPermission {
 }
 /// How the agent works (whether it plans first, or an ACP agent's other
 /// modes), by a value its catalogue offers. Where the agent holds plan and
-/// its permission in one setting (AgentCapabilities.permission_ends_plan),
+/// its permission in one setting (OfferedMode.holds_permission),
 /// leaving plan goes back to the permission it planned under.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SetMode {
@@ -3804,6 +3834,35 @@ impl PlanVerdict {
             "PLAN_VERDICT_APPROVED_SWITCHING" => Some(Self::ApprovedSwitching),
             "PLAN_VERDICT_SENT_BACK" => Some(Self::SentBack),
             "PLAN_VERDICT_DISMISSED" => Some(Self::Dismissed),
+            _ => None,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum AmuxSubagentAction {
+    Unspecified = 0,
+    Start = 1,
+    Stop = 2,
+}
+impl AmuxSubagentAction {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "AMUX_SUBAGENT_ACTION_UNSPECIFIED",
+            Self::Start => "AMUX_SUBAGENT_ACTION_START",
+            Self::Stop => "AMUX_SUBAGENT_ACTION_STOP",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "AMUX_SUBAGENT_ACTION_UNSPECIFIED" => Some(Self::Unspecified),
+            "AMUX_SUBAGENT_ACTION_START" => Some(Self::Start),
+            "AMUX_SUBAGENT_ACTION_STOP" => Some(Self::Stop),
             _ => None,
         }
     }
@@ -4450,10 +4509,6 @@ pub struct Folder {
     pub name: ::prost::alloc::string::String,
     #[prost(enumeration = "FolderKind", tag = "3")]
     pub kind: i32,
-    /// When an agent, or Claude Code or Codex outside amux, last started
-    /// there; absent for a pinned folder nothing started in yet.
-    #[prost(int64, optional, tag = "4")]
-    pub last_used_ms: ::core::option::Option<i64>,
     /// The working tree the folder is in; absent outside Git.
     #[prost(message, optional, tag = "5")]
     pub checkout: ::core::option::Option<Checkout>,
@@ -4639,10 +4694,10 @@ pub struct ProviderOnHost {
     /// host has asked it, which GetCatalogue does.
     #[prost(bytes = "vec", optional, tag = "2")]
     pub catalogue: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
-    /// Whether the provider was signed in when the host asked it; says
-    /// nothing while `catalogue` is absent.
-    #[prost(bool, tag = "3")]
-    pub signed_in: bool,
+    /// Whether the provider was signed in when the host asked it; absent
+    /// until the host has.
+    #[prost(bool, optional, tag = "3")]
+    pub signed_in: ::core::option::Option<bool>,
     /// How clients name and start it.
     #[prost(message, optional, tag = "4")]
     pub descriptor: ::core::option::Option<ProviderDescriptor>,
@@ -4705,7 +4760,10 @@ impl ::prost::Name for HostRemoved {
     }
 }
 /// The inventory row: lifecycle, filing and family from the daemon, and the
-/// status its newest snapshot reports, copied whole, never a snapshot.
+/// status its newest snapshot reports, never a snapshot. The agent's host
+/// writes two parts of that status itself: the phase of an agent whose
+/// process has gone, which reads idle, and the title (see
+/// `AgentStatus.title`).
 #[derive(Eq, Hash)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Agent {
@@ -5133,28 +5191,25 @@ impl ::prost::Name for SubmitReportResponse {
         "type.googleapis.com/amux.v1.SubmitReportResponse".into()
     }
 }
-/// The delta if it is at most cap outline records and the origin still runs
-/// the generation the cursor was taken under; else Reset and a tail of cap
-/// entries. A
-/// revision belongs to a generation: after an unclean reboot the origin
-/// mints the same numbers again for different content.
+/// Where a copy stands with its origin: the origin's revision the copy holds
+/// everything through, and the origin generation that revision was taken
+/// under. A revision belongs to a generation: after an unclean reboot the
+/// origin mints the same numbers again for different content.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct After {
+pub struct Cursor {
     #[prost(uint64, tag = "1")]
     pub revision: u64,
-    #[prost(uint32, tag = "2")]
-    pub cap: u32,
-    #[prost(uint64, tag = "3")]
+    #[prost(uint64, tag = "2")]
     pub generation: u64,
 }
-impl ::prost::Name for After {
-    const NAME: &'static str = "After";
+impl ::prost::Name for Cursor {
+    const NAME: &'static str = "Cursor";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.After".into()
+        "amux.v1.Cursor".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.After".into()
+        "type.googleapis.com/amux.v1.Cursor".into()
     }
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -5237,12 +5292,10 @@ pub struct Entry {
 pub mod entry {
     #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Of {
-        /// A loose item; on a copy, also an item of a turn whose end it never
-        /// heard.
+        /// A loose item.
         #[prost(message, tag = "1")]
         Item(super::Item),
-        /// A finished turn with its shown items; on a copy, also the record of a
-        /// turn whose end it never heard.
+        /// A finished turn with its shown items.
         #[prost(message, tag = "2")]
         Turn(super::TurnEntry),
     }
@@ -9823,24 +9876,21 @@ impl ::prost::Name for FollowAgentsResponse {
         "type.googleapis.com/amux.v1.FollowAgentsResponse".into()
     }
 }
+/// A copy says what it holds and what it would take afresh, and the origin
+/// decides which to send. With no cursor it sends a tail. With one, it sends
+/// the outline records revised since when the origin still runs the cursor's
+/// generation and those records weigh no more than a tail may; otherwise a
+/// Reset and a tail, and the copy starts its block over.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct FollowSessionRequest {
     #[prost(bytes = "vec", tag = "1")]
     pub agent_id: ::prost::alloc::vec::Vec<u8>,
-    #[prost(oneof = "follow_session_request::From", tags = "2, 3")]
-    pub from: ::core::option::Option<follow_session_request::From>,
-}
-/// Nested message and enum types in `FollowSessionRequest`.
-pub mod follow_session_request {
-    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Oneof)]
-    pub enum From {
-        /// The newest outline entries, for a copy that holds no cursor yet.
-        #[prost(uint32, tag = "2")]
-        Tail(u32),
-        /// From the cursor the copy holds.
-        #[prost(message, tag = "3")]
-        After(super::After),
-    }
+    /// How many of the newest outline entries a tail holds.
+    #[prost(uint32, tag = "2")]
+    pub tail: u32,
+    /// What the copy holds; absent for a copy that holds no block.
+    #[prost(message, optional, tag = "3")]
+    pub cursor: ::core::option::Option<Cursor>,
 }
 impl ::prost::Name for FollowSessionRequest {
     const NAME: &'static str = "FollowSessionRequest";
@@ -13985,17 +14035,62 @@ impl ::prost::Name for CancelPairingResponse {
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct PairingStatus {
-    #[prost(bool, tag = "1")]
-    pub active: bool,
-    /// Too many wrong secrets closed the last window; a new one is needed.
-    #[prost(bool, tag = "2")]
-    pub locked_out: bool,
+    #[prost(enumeration = "pairing_status::Window", tag = "1")]
+    pub window: i32,
     /// A joiner proved the window's secret and is confirming.
-    #[prost(bool, tag = "3")]
+    #[prost(bool, tag = "2")]
     pub joining: bool,
     /// The peer the last pairing of this window trusted.
-    #[prost(message, optional, tag = "4")]
+    #[prost(message, optional, tag = "3")]
     pub paired: ::core::option::Option<Peer>,
+}
+/// Nested message and enum types in `PairingStatus`.
+pub mod pairing_status {
+    #[derive(
+        Clone,
+        Copy,
+        Debug,
+        PartialEq,
+        Eq,
+        Hash,
+        PartialOrd,
+        Ord,
+        ::prost::Enumeration
+    )]
+    #[repr(i32)]
+    pub enum Window {
+        Unspecified = 0,
+        /// None is open: none was opened, or the last was cancelled, ran out,
+        /// or was used (`paired` then names who).
+        Closed = 1,
+        Open = 2,
+        /// Too many wrong secrets closed the last window; a new one is needed.
+        LockedOut = 3,
+    }
+    impl Window {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Unspecified => "WINDOW_UNSPECIFIED",
+                Self::Closed => "WINDOW_CLOSED",
+                Self::Open => "WINDOW_OPEN",
+                Self::LockedOut => "WINDOW_LOCKED_OUT",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "WINDOW_UNSPECIFIED" => Some(Self::Unspecified),
+                "WINDOW_CLOSED" => Some(Self::Closed),
+                "WINDOW_OPEN" => Some(Self::Open),
+                "WINDOW_LOCKED_OUT" => Some(Self::LockedOut),
+                _ => None,
+            }
+        }
+    }
 }
 impl ::prost::Name for PairingStatus {
     const NAME: &'static str = "PairingStatus";
@@ -15911,10 +16006,9 @@ pub struct AcpTool {
     /// call.
     #[prost(string, tag = "15")]
     pub amux_tool: ::prost::alloc::string::String,
-    /// The arguments that tool was given, as JSON: the call's input, or the
-    /// part of it a tool that runs another by name passes on.
-    #[prost(bytes = "vec", tag = "16")]
-    pub amux_arguments_json: ::prost::alloc::vec::Vec<u8>,
+    /// Set when that tool starts or stops a subagent.
+    #[prost(message, optional, tag = "16")]
+    pub amux_subagent: ::core::option::Option<AmuxSubagentCall>,
 }
 impl ::prost::Name for AcpTool {
     const NAME: &'static str = "AcpTool";
@@ -17046,12 +17140,6 @@ pub struct ClaudeTask {
     pub description: ::prost::alloc::string::String,
     #[prost(enumeration = "TaskState", tag = "3")]
     pub state: i32,
-    #[prost(uint32, tag = "4")]
-    pub tool_count: u32,
-    #[prost(string, tag = "5")]
-    pub last_tool: ::prost::alloc::string::String,
-    #[prost(uint64, tag = "6")]
-    pub tokens: u64,
 }
 impl ::prost::Name for ClaudeTask {
     const NAME: &'static str = "ClaudeTask";
@@ -17582,10 +17670,9 @@ pub struct McpToolCall {
     /// The call's first string argument, the one fact its row shows.
     #[prost(string, tag = "6")]
     pub subject: ::prost::alloc::string::String,
-    /// On amux's own spawn: the child it made, whose chat the call's row
-    /// opens. Empty on any other call, and before the spawn answered.
-    #[prost(bytes = "vec", tag = "7")]
-    pub child_agent_id: ::prost::alloc::vec::Vec<u8>,
+    /// Set on a call to amux's own tool that starts or stops a subagent.
+    #[prost(message, optional, tag = "7")]
+    pub amux_subagent: ::core::option::Option<AmuxSubagentCall>,
 }
 impl ::prost::Name for McpToolCall {
     const NAME: &'static str = "McpToolCall";

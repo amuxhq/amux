@@ -351,8 +351,6 @@ fn marked_history() -> ClientSessionHistory {
             task_id: "task".into(),
             description: marked(),
             state: wire::TaskState::Running as i32,
-            last_tool: marked(),
-            ..Default::default()
         }],
         ..Default::default()
     };

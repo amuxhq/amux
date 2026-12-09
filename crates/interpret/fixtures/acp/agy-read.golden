@@ -1,9 +1,9 @@
 ## 0 initial
-snapshot capabilities resumable sends_now passes_unknown_commands permission_ends_plan
+snapshot capabilities resumable sends_now passes_unknown_commands
 snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? plan=?
 ## 2 recorded 1: fact Rpc "{\"id\":\"agent-initialize\",\"jsonrpc\":\"2.0\",\"result\":{\"agentCapabilitie…
 effect write "{\"id\":\"agent-session\",\"jsonrpc\":\"2.0\",\"method\":\"session/new\",\"params\":{\"cwd\":\"\",\"mcpServers\":[]}}"
-snapshot capabilities resumable sends_now images passes_unknown_commands permission_ends_plan
+snapshot capabilities resumable sends_now images passes_unknown_commands
 snapshot STARTING queue=[] working_on=- at=68 conversation=? model_name=? sign_in=? background=? asks=[] context=? plan=?
 ## 4 recorded 3: fact Rpc "{\"id\":\"agent-session\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{\"antigrav…
 effect session "6652ff21-c5ee-4e17-a9ab-f4c33350173a"
@@ -38,16 +38,12 @@ snapshot catalogue 3d3ec28e
 snapshot WORKING queue=[] working_on=- at=1266 conversation=6652ff21-c5ee-4e17-a9ab-f4c33350173a model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=? plan=?
 ## 18 recorded 17: fact Rpc method=session/update
 snapshot WORKING queue=[] working_on=- at=1266 conversation=6652ff21-c5ee-4e17-a9ab-f4c33350173a model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=0/1048576 plan=?
-## 25 recorded 24: fact Rpc method=session/update
-snapshot WORKING queue=[] working_on=- at=3054 conversation=6652ff21-c5ee-4e17-a9ab-f4c33350173a model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9015/1048576 plan=?
 ## 27 recorded 26: fact Rpc method=session/update
 item tool:call_11099544057410268664 tool open at=3056 text="" READ RUNNING "File notes.txt" at=<MACHINE_PATH> input="{\"Path\":\"<MACHINE_PATH>\"}" turn=1
 ## 29 recorded 28: fact Rpc method=session/update
 item tool:call_11099544057410268664 tool final at=3056 text="" READ SUCCEEDED "File notes.txt" at=<MACHINE_PATH> input="{\"Path\":\"<MACHINE_PATH>\"}" turn=1
 ## 31 recorded 30: fact Rpc method=session/update
 item message:1 message open at=4542 text="lighthouse" turn=1
-## 32 recorded 31: fact Rpc method=session/update
-snapshot WORKING queue=[] working_on=- at=4542 conversation=6652ff21-c5ee-4e17-a9ab-f4c33350173a model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9107/1048576 plan=?
 ## 34 recorded 33: fact Rpc "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"result\":{\"stopReason\"…
 item message:1 message final at=4542 text="lighthouse" turn=1
 snapshot said "lighthouse"

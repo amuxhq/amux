@@ -116,9 +116,8 @@ message McpToolCall {
   string error = 5;
   // The call's first string argument, the one fact its row shows.
   string subject = 6;
-  // On amux's own spawn: the child it made, whose chat the call's row
-  // opens. Empty on any other call, and before the spawn answered.
-  bytes child_agent_id = 7;
+  // Set on a call to amux's own tool that starts or stops a subagent.
+  AmuxSubagentCall amux_subagent = 7;
 }
 
 message WebSearch {

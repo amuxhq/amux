@@ -307,9 +307,8 @@ checkpointed state:
 ```rust
 // The Agent call row names the chat it opens.
 let child_agent_id = state.shared.subagent_id(&provider_id);
-let host = state.shared.agent_id().to_vec();
 let mut sub = state.shared.subagent(&mut emit, &provider_id);
-sub.start(NativeStart { call_agent_id: host, call_key, title, ..Default::default() });
+sub.start(NativeStart { title, ..Default::default() });
 sub.item(ItemDraft { key, text, body, ..Default::default() });
 if !sub.append(&key, delta) { /* not open: emit the item whole */ }
 sub.open_ask(ask);
@@ -319,11 +318,9 @@ sub.end(IncarnationEnd { cause: ExitCause::Finished as i32, detail: None });
 
 - `start` is written where the subagent starts and again where its parent's
   model continues it, in the step that writes the call row naming it. Its
-  `provider_child_id` is the view's own. `call_key` is the call that started
-  this run: the first call, or for a continuation the call that continued
-  it (a SendMessage, a Codex follow-up). `call_agent_id` is the chat that
-  holds that call: the host's id (`Shared::agent_id`) for a call the host
-  made, and the parent subagent's id for a nested one's.
+  `provider_child_id` is the view's own. The call that started or continued
+  the run is tied to the subagent by that call's own row, which names the
+  chat it opens; the start says nothing of it.
 - `item`, `append`, `append_output`, `open_item` and `open_keys` follow the
   [step rule](#the-step-rule) within the subagent's own chat: its keys are
   its own, apart from the host's.
@@ -592,7 +589,7 @@ draw both from these facts alone.
   the ask offered, which is then the one remembered; a mode input of
   `default` does the same; and a permission chosen while planning leaves
   plan for that permission, as Claude Code's own permission key does
-  (`AgentCapabilities.permission_ends_plan`).
+  (`OfferedMode.holds_permission`).
 - **Codex** streams its plan item as a plan. Codex asks nothing about a
   plan, so when a turn in plan mode completes with one the interpreter opens
   a plan ask of its own (key `plan:<item id>`) and the agent needs you. The

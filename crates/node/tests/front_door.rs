@@ -73,7 +73,8 @@ async fn ttl_applies_to_each_method() {
                 .unwrap()
                 .status
                 .unwrap()
-                .active
+                .window()
+                == wire::pairing_status::Window::Open
         }
     };
     let cancel = || {

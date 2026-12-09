@@ -86,7 +86,9 @@ A provider subagent (Claude's Agent tool, a Codex child thread) is an agent with
 call that started it opens: Claude's call row names it (`ClaudeToolCall.child_agent_id`, see
 [INTERPRETERS.md](INTERPRETERS.md#claudes-subagents)) and a Codex collab row lists its children
 (`CollabWork.agent_ids`). An amux spawn makes an agent with a process of its own ([AGENT_TOOLS.md](AGENT_TOOLS.md)),
-and its `Child` row opens it the same way. Every row that opens an agent carries it in `Row.opens`, reads how that
+found in the fleet like any other: its `Child` row says which agent was started or stopped, from the call's
+`AmuxSubagentCall` (the name, host and provider the interpreter read from the call's arguments and answer), and
+opens nothing. Every row that opens an agent carries it in `Row.opens`, reads how that
 agent stands from the fleet (`ui_view::opened_agent`, `group_state`), and is not a step: it ends a run rather than
 folding into one. Codex's calls on children that start none (wait, close, interrupt, list) draw nothing.
 
@@ -269,7 +271,7 @@ agent says each one is:
   other edit names no line (a call's location says what it touches, not where the texts start). A `Command`'s exit
   code comes from the call's raw output where the agent puts one there, and a call Grok's own reviewer is deciding on
   waits, with no output, until it runs or is denied. amux's own tools, which agents name in several ways and the interpreter
-  names once (`AcpTool.amux_tool`), are amux's rows (`Child` and the rest), as for the other kinds.
+  names once (`AcpTool.amux_tool`, with `amux_subagent` for a start or stop), are amux's rows (`Child` and the rest), as for the other kinds.
 - **A notice** is `Notice { reason, severity, title, text }`: what the agent says about its session (`Agent`), or
   why a turn stopped short (`Refusal`, `MaxTokens`, `MaxTurnRequests`), as a note, a warning or an error. An error
   notice marks the row failed. A turn stopped short carries only its typed reason, which each client words,
@@ -347,7 +349,7 @@ the permissions (how much the agent may do without asking), the modes (how it wo
 Codex's, Claude's and Antigravity's plan beside a mode that does not plan, and an ACP agent's other modes), the
 commands the agent offers, and for each setting whether there is anything to pick (`changeable`). A client with room shows plan as a
 toggle beside the permissions; one that steps settings with a single key takes `cycle_step` (`next_setting` for a
-running agent), which, where choosing a permission ends planning (`AgentCapabilities.permission_ends_plan`: Claude
+running agent), which, where choosing a permission ends planning (`OfferedMode.holds_permission`: Claude
 and Antigravity), runs one cycle through the permissions that still ask with plan among them, where the
 catalogue's plan mode says (`OfferedMode.after_permission`), stepping off plan onto a permission as Claude Code's
 own Shift+Tab does. The catalogue marks the mode that plans (`plans`), whether it shares the permission's setting

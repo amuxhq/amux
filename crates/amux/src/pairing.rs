@@ -12,6 +12,7 @@ use client::{Admin, Installation, RpcError};
 use futures_util::StreamExt as _;
 use uuid::Uuid;
 use wire::pairing_error::Reason as PairingReason;
+use wire::pairing_status::Window;
 use wire::{
     BeginPairRequest, HostEntry, PairingIdentity, PairingWindow, PendingPair, RouteKind,
     StartPairingRequest, TrustSshPeerRequest, begin_pair_request, start_pairing_request,
@@ -115,7 +116,7 @@ pub async fn wait(admin: Admin, qr: bool, link: bool) -> Result<()> {
                 let Some(status) = status.transpose().map_err(crate::refused)? else {
                     bail!("the daemon stopped while pairing mode was open");
                 };
-                if status.locked_out {
+                if status.window() == Window::LockedOut {
                     bail!(
                         "Pairing mode closed after too many wrong PINs; \
                          run `amux pair` again for a new one."
@@ -125,7 +126,7 @@ pub async fn wait(admin: Admin, qr: bool, link: bool) -> Result<()> {
                     println!("A device proved the code and is confirming…");
                 }
                 joining = status.joining;
-                if !status.active {
+                if status.window() != Window::Open {
                     match &status.paired {
                         Some(peer) => println!("Paired with {}.", peer.name),
                         None => println!("Pairing mode ended."),

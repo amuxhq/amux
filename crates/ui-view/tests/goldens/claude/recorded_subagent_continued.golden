@@ -137,7 +137,7 @@
   command /list-agents source="" hint="" "List subagents, teammates, and other Claude sessions you can message"
   command /team-onboarding source="" hint="" "Help teammates ramp on Claude Code with a guide from your usage"
   controls: model=Some("Haiku 5.5") effort=Some("medium") permission=None mode=None
-== agent sub-8b600219 "Run echo ALPHA" started by host/toolu_01F8e5YXiBSZPM3CvjhngKPs
+== agent sub-8b600219 "Run echo ALPHA"
   composer Native { stop: Unavailable } phase=Exited { cause: Finished }
 == chat
      1 prompt:toolu_01F8e5YXiBSZPM3CvjhngKPs Prompt { text: [Text("Use the Bash tool to run exactly this command: echo ALPHA\nThen report back exactly what it printed.")], steered: false }

@@ -24,7 +24,7 @@ use wire::{
 use crate::ask_item::AnswerNote;
 use crate::describe::{
     clip, compact_json, describe_cause, describe_class, describe_compaction, describe_grant,
-    describe_tasks, or_dash,
+    describe_tasks,
 };
 use crate::{
     Emit, ItemDraft, ItemView, Shared, SnapshotView, agent_message_body, agent_message_key,
@@ -1763,6 +1763,9 @@ impl<T> Tool<T> {
                 started_at_ms: self.started_at_ms,
                 patch: step.patch,
                 child_agent_id: self.child_agent_id.clone(),
+                amux_subagent: (self.server == crate::AMUX_TOOL_SERVER)
+                    .then(|| crate::shared::amux_subagent(&self.name, &input, &self.outcome_text))
+                    .flatten(),
             }))
         };
         if body == self.emitted {
@@ -1791,13 +1794,10 @@ pub(crate) fn describe_item(body: &[u8]) -> ItemView {
             "task",
             true,
             format!(
-                "{} {} {} tools={} last={} tokens={}",
+                "{} {} {}",
                 task.task_id,
                 wire::TaskState::try_from(task.state).map_or("?", |state| state.as_str_name()),
                 Value::String(task.description),
-                task.tool_count,
-                or_dash(&task.last_tool),
-                task.tokens,
             ),
         ),
         Some(Kind::Status(status)) => (

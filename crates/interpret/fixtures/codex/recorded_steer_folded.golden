@@ -74,22 +74,16 @@ snapshot WORKING queue=[0xbf1ebb8fd0c242f287ed42637a5a42e7(steered)] working_on=
 item steer:bf1ebb8fd0c242f287ed42637a5a42e7 steer final input=0xbf1ebb8fd0c242f287ed42637a5a42e7 at=1793449008431 text="Also append the word BANANA." turn=1
 snapshot WORKING queue=[] working_on=- at=1793449008431 conversation=01a191e4-0834-7ac3-bf56-b30f7f2d8f1f model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15448/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 turn 1 open at=1793449003771 opened_by=[prompt:8a3ec88a8bbe4cab8c21d0678a4d08d6] steers=[steer:bf1ebb8fd0c242f287ed42637a5a42e7]
-## 65 recorded 64: fact Rpc method=thread/tokenUsage/updated
-snapshot WORKING queue=[] working_on=- at=1793449011605 conversation=01a191e4-0834-7ac3-bf56-b30f7f2d8f1f model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15518/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 68 recorded 67: fact Rpc method=item/commandExecution/outputDelta
 append exec-083d74f7-a5c1-472e-b298-7b45abe14624 "S1\n"
 ## 70 recorded 69: fact Rpc method=item/completed
 item exec-083d74f7-a5c1-472e-b298-7b45abe14624 work final at=1793449008349 text="S1\n" command "sleep 15; echo S1" cwd=<MACHINE_PATH> exit=0 TOOL_STATE_SUCCEEDED started=1793449008350 ended=1793449023268 turn=1
 ## 72 recorded 71: fact Rpc method=item/started
 item exec-dfdc7ad2-264d-4fa9-a172-957b82d3f8db work open at=1793449023432 text="" command "sleep 5; echo S2" cwd=<MACHINE_PATH> TOOL_STATE_RUNNING turn=1
-## 74 recorded 73: fact Rpc method=thread/tokenUsage/updated
-snapshot WORKING queue=[] working_on=- at=1793449024211 conversation=01a191e4-0834-7ac3-bf56-b30f7f2d8f1f model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15577/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 78 recorded 77: fact Rpc method=item/commandExecution/outputDelta
 append exec-dfdc7ad2-264d-4fa9-a172-957b82d3f8db "S2\n"
 ## 80 recorded 79: fact Rpc method=item/completed
 item exec-dfdc7ad2-264d-4fa9-a172-957b82d3f8db work final at=1793449023432 text="S2\n" command "sleep 5; echo S2" cwd=<MACHINE_PATH> exit=0 TOOL_STATE_SUCCEEDED started=1793449023432 ended=1793449028346 turn=1
-## 82 recorded 81: fact Rpc method=thread/tokenUsage/updated
-snapshot WORKING queue=[] working_on=- at=1793449028351 conversation=01a191e4-0834-7ac3-bf56-b30f7f2d8f1f model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15672/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 85 recorded 84: fact Rpc method=item/started
 item msg_0fe6f22fbb8eaa10016ae5dc464bc8819181f13012abdc926c message open at=1793449030323 text="" turn=1
 ## 86 recorded 85: fact Rpc method=item/agentMessage/delta
@@ -100,8 +94,6 @@ append msg_0fe6f22fbb8eaa10016ae5dc464bc8819181f13012abdc926c " BAN"
 append msg_0fe6f22fbb8eaa10016ae5dc464bc8819181f13012abdc926c "ANA"
 ## 91 recorded 90: fact Rpc method=item/completed
 item msg_0fe6f22fbb8eaa10016ae5dc464bc8819181f13012abdc926c message final at=1793449030323 text="DONE BANANA" turn=1
-## 93 recorded 92: fact Rpc method=thread/tokenUsage/updated
-snapshot WORKING queue=[] working_on=- at=1793449030419 conversation=01a191e4-0834-7ac3-bf56-b30f7f2d8f1f model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15741/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 98 recorded 97: fact Rpc method=turn/completed
 snapshot said "DONE BANANA"
 snapshot IDLE queue=[] working_on=- at=1793449030426 conversation=01a191e4-0834-7ac3-bf56-b30f7f2d8f1f model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15741/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
@@ -121,8 +113,6 @@ append msg_0fe6f22fbb8eaa10016ae5dc493fb4819191dc2647aefa46f0 "L"
 append msg_0fe6f22fbb8eaa10016ae5dc493fb4819191dc2647aefa46f0 "ATER"
 ## 118 recorded 117: fact Rpc method=item/completed
 item msg_0fe6f22fbb8eaa10016ae5dc493fb4819191dc2647aefa46f0 message final at=1793449033600 text="LATER" turn=2
-## 120 recorded 119: fact Rpc method=thread/tokenUsage/updated
-snapshot WORKING queue=[] working_on=- at=1793449033989 conversation=01a191e4-0834-7ac3-bf56-b30f7f2d8f1f model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=17940/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 124 recorded 123: fact Rpc method=turn/completed
 snapshot said "LATER"
 snapshot IDLE queue=[] working_on=- at=1793449033993 conversation=01a191e4-0834-7ac3-bf56-b30f7f2d8f1f model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=17940/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]

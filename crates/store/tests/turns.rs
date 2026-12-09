@@ -148,7 +148,12 @@ fn a_new_key_takes_its_turn_stamp_and_keeps_it_on_revision() {
         item("prompt", 1, 10),
         item("loose", 0, 11),
     ])]);
-    assert_eq!(shapes(&committed.records), ["prompt@1 t1", "loose@2 t0"]);
+    // The record said the turn had no item: it is written again now that
+    // it has its first.
+    assert_eq!(
+        shapes(&committed.records),
+        ["prompt@1 t1", "loose@2 t0", "turn 1 1..0"]
+    );
 
     // Revised under another stamp, as no interpreter should: the stamp the
     // key was first committed with stays, as its order does.
@@ -162,38 +167,51 @@ fn a_new_key_takes_its_turn_stamp_and_keeps_it_on_revision() {
     assert!(committed.turn_violations.is_empty());
 }
 
+/// A turn's record says where its items begin, and where they stop only
+/// with its end: while it runs, items filed under it change nothing its
+/// record says, so the record at one revision reads the same wherever it
+/// is held.
 #[test]
-fn a_turns_positions_follow_the_items_filed_under_it() {
+fn a_turn_says_its_first_order_once_it_has_an_item_and_its_last_with_its_end() {
     let mut fresh = fresh();
-    // A record before its items: it has no orders until they come, and
-    // then follows them with no new revision.
+    // A record before its items says no orders. The commit that files its
+    // first item writes it again, with a revision, saying where they begin.
     let committed = fresh.commit(vec![
         items(vec![item("loose", 0, 1)]),
         turns(vec![opened(1, 2)]),
     ]);
     assert_eq!(shapes(&committed.records), ["loose@1 t0", "turn 1 0..0"]);
     let revision = fresh.turn(1).revision;
-    fresh.commit(vec![items(vec![item("p1", 1, 2), item("a1", 1, 3)])]);
-    let held = fresh.turn(1);
-    assert_eq!((held.first_order, held.last_order), (2, 3));
+    let committed = fresh.commit(vec![items(vec![item("p1", 1, 2), item("a1", 1, 3)])]);
     assert_eq!(
-        held.revision, revision,
-        "items move a turn's orders, not its revision"
+        shapes(&committed.records),
+        ["p1@2 t1", "a1@3 t1", "turn 1 2..0"]
     );
+    let held = fresh.turn(1);
+    assert_eq!((held.first_order, held.last_order), (2, 0));
+    assert!(
+        held.revision > revision,
+        "the record that changed is a new revision"
+    );
+
+    // Later items of the running turn leave its record as it was written.
+    let committed = fresh.commit(vec![items(vec![item("b1", 1, 3)])]);
+    assert_eq!(shapes(&committed.records), ["b1@4 t1"]);
+    assert_eq!(fresh.turn(1), held);
 
     // Items before their record, in an earlier commit: the record takes
     // the orders they were filed at.
     fresh.commit(vec![items(vec![item("p2", 2, 4), item("a2", 2, 5)])]);
     let committed = fresh.commit(vec![turns(vec![
-        ended(1, 2, 3, &["p1"], &["a1"]),
+        ended(1, 2, 3, &["p1"], &["b1"]),
         opened(2, 4),
     ])]);
     assert_eq!(
         shapes(&committed.records),
-        ["turn 1 2..3 ended", "turn 2 4..5"]
+        ["turn 1 2..4 ended", "turn 2 5..0"]
     );
 
-    // Items and their record in one step: the record follows the items.
+    // Items and their end in one step: the end says the last of them.
     let committed = fresh.commit(vec![Step {
         items: vec![item("a2b", 2, 6)],
         turns: vec![ended(2, 4, 6, &["p2"], &["a2b"])],
@@ -201,9 +219,9 @@ fn a_turns_positions_follow_the_items_filed_under_it() {
     }]);
     assert_eq!(
         shapes(&committed.records),
-        ["a2b@6 t2", "turn 2 4..6 ended"]
+        ["a2b@7 t2", "turn 2 5..7 ended"]
     );
-    assert_eq!(fresh.turn(2).last_order, 6);
+    assert_eq!(fresh.turn(2).last_order, 7);
     assert!(committed.turn_violations.is_empty());
 }
 
@@ -282,7 +300,7 @@ fn a_newer_turn_ends_an_unfinished_older_one_and_reports_it() {
     }]);
     assert_eq!(
         shapes(&committed.records),
-        ["turn 1 1..2 ended", "turn 2 3..3", "p2@3 t2"]
+        ["turn 1 1..2 ended", "turn 2 3..0", "p2@3 t2"]
     );
     let older = fresh.turn(1);
     assert_eq!(older.outcome, TurnOutcome::Unspecified as i32);
@@ -325,7 +343,7 @@ fn a_step_that_ends_one_turn_and_opens_the_next_files_each_item_under_its_own() 
         [
             "a1@2 t1",
             "turn 1 1..2 ended",
-            "turn 2 3..3",
+            "turn 2 3..0",
             "p2@3 t2",
             "w2@4 t2"
         ]
@@ -628,7 +646,7 @@ fn a_copy_takes_turn_records_live_and_is_current_through_them() {
     }
     assert_eq!(
         shapes(&absorbed),
-        ["turn 1 1..1", "p1@1 t1", "a1@2 t1", "turn 1 1..2 ended"]
+        ["turn 1 1..0", "p1@1 t1", "a1@2 t1", "turn 1 1..2 ended"]
     );
     // The origin's newest revision is the end record's, and the copy's
     // cursor is past it.
@@ -669,6 +687,55 @@ fn a_copy_that_joined_mid_turn_holds_it_as_outline() {
     copy.absorb(&agent, live(records)).unwrap();
     assert_eq!(copy.turn_whole(&agent, 1).unwrap(), Some(false));
     assert_eq!(copy.cursor(&agent).unwrap(), newest(&origin));
+}
+
+/// A copy away while the turn it followed ended and another began is told
+/// only of the new one. The old turn's record would otherwise stay for
+/// good: it has no end to say it is finished, and no last item to say it
+/// lies below the block.
+#[test]
+fn a_tail_that_replaces_what_a_copy_holds_takes_the_record_of_a_turn_it_left_running() {
+    let mut origin = fresh();
+    let dir = tempfile::tempdir().unwrap();
+    let mut copy = copy(&dir);
+    let agent = origin.agent.clone();
+    let joined = |tail, turns| Absorb::Reset {
+        tail,
+        turns,
+        snapshot: wire::Snapshot::default(),
+        generation: 1,
+    };
+    copy.absorb(&agent, joined(Vec::new(), Vec::new())).unwrap();
+    let records = origin
+        .commit(vec![Step {
+            items: vec![item("p1", 1, 1), item("w1", 1, 2)],
+            turns: vec![opened(1, 1)],
+            ..Default::default()
+        }])
+        .records;
+    copy.absorb(&agent, live(records)).unwrap();
+    assert!(copy.turn(&agent, 1).unwrap().is_some());
+
+    // Away: the first turn ends and the second begins.
+    origin.commit(vec![Step {
+        items: vec![item("a1", 1, 3)],
+        turns: vec![ended(1, 1, 3, &["p1"], &["a1"])],
+        ..Default::default()
+    }]);
+    origin.commit(vec![Step {
+        items: vec![item("p2", 2, 4)],
+        turns: vec![opened(2, 4)],
+        ..Default::default()
+    }]);
+    let running = store::TurnEntry {
+        turn: origin.turn(2),
+        shown: Vec::new(),
+    };
+    copy.absorb(&agent, joined(vec![origin.item("p2")], vec![running]))
+        .unwrap();
+    assert_eq!(copy.turn(&agent, 1).unwrap(), None);
+    assert_eq!(copy.turn(&agent, 2).unwrap(), Some(origin.turn(2)));
+    assert_eq!(copy.get(&agent, "w1").unwrap(), None);
 }
 
 #[test]

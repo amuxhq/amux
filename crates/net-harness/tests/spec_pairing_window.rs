@@ -6,6 +6,7 @@
 
 use net_harness::{Net, PATIENCE, Topology};
 use support::*;
+use wire::pairing_status::Window;
 use wire::{Empty, StartPairingRequest, begin_pair_request, start_pairing_request};
 
 use crate::support;
@@ -74,7 +75,13 @@ async fn one_window_takes_the_qr_code_and_says_who_paired() {
         .await
         .unwrap()
         .into_inner();
-    assert_eq!(status(&mut statuses).await, wire::PairingStatus::default());
+    assert_eq!(
+        status(&mut statuses).await,
+        wire::PairingStatus {
+            window: Window::Closed as i32,
+            ..Default::default()
+        }
+    );
 
     let started = start_pairing(&net, "desk", either_window()).await.unwrap();
     assert_eq!(pin_of(&started).len(), 6);
@@ -94,7 +101,7 @@ async fn one_window_takes_the_qr_code_and_says_who_paired() {
             .into_iter()
             .collect::<Vec<_>>()
     );
-    assert!(status(&mut statuses).await.active);
+    assert_eq!(status(&mut statuses).await.window(), Window::Open);
     candidate_open(&net, "laptop", "desk", true).await;
 
     let pending = begin_pair(
@@ -111,12 +118,15 @@ async fn one_window_takes_the_qr_code_and_says_who_paired() {
     .await
     .expect("the QR secret pairs");
     let joining = status(&mut statuses).await;
-    assert!(joining.active && joining.joining, "{joining:?}");
+    assert!(
+        joining.window() == Window::Open && joining.joining,
+        "{joining:?}"
+    );
     let peer = confirm_pair(&net, "laptop", pending.token).await.unwrap();
     assert_eq!(peer.host_id, desk.as_bytes());
 
     let mut done = status(&mut statuses).await;
-    while done.active || done.joining {
+    while done.window() == Window::Open || done.joining {
         done = status(&mut statuses).await;
     }
     let paired = done.paired.expect("the window says whom it paired");

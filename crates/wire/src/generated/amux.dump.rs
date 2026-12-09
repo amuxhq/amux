@@ -79,6 +79,9 @@ pub struct ClientSession {
     /// Turn records held above the window while the reader is in history.
     #[prost(message, repeated, tag = "23")]
     pub arrival_turns: ::prost::alloc::vec::Vec<super::v1::TurnEntry>,
+    /// A re-tail under way has yet to bring the running turn's newest items.
+    #[prost(bool, tag = "24")]
+    pub retail_owes_work: bool,
 }
 impl ::prost::Name for ClientSession {
     const NAME: &'static str = "ClientSession";
@@ -170,6 +173,9 @@ pub struct ClientInput {
     pub seen_queued: bool,
     #[prost(bool, tag = "6")]
     pub in_feed: bool,
+    /// Uncertain, and judged at a CaughtUp since its reply was lost.
+    #[prost(bool, tag = "7")]
+    pub judged: bool,
 }
 impl ::prost::Name for ClientInput {
     const NAME: &'static str = "ClientInput";
@@ -260,7 +266,7 @@ impl ::prost::Name for ClientTraced {
 pub struct ClientSessionMsg {
     #[prost(
         oneof = "client_session_msg::Of",
-        tags = "1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18"
+        tags = "1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19"
     )]
     pub of: ::core::option::Option<client_session_msg::Of>,
 }
@@ -303,6 +309,8 @@ pub mod client_session_msg {
         TurnClosed(u64),
         #[prost(message, tag = "18")]
         TurnAsked(super::ClientTurnAsked),
+        #[prost(message, tag = "19")]
+        Left(super::ClientLeft),
     }
 }
 impl ::prost::Name for ClientSessionMsg {
@@ -405,6 +413,19 @@ impl ::prost::Name for ClientReloading {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.dump.ClientReloading".into()
+    }
+}
+/// The last reader left the chat.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ClientLeft {}
+impl ::prost::Name for ClientLeft {
+    const NAME: &'static str = "ClientLeft";
+    const PACKAGE: &'static str = "amux.dump";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.dump.ClientLeft".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.dump.ClientLeft".into()
     }
 }
 /// What became of a send.

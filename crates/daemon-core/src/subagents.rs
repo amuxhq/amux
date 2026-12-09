@@ -22,7 +22,7 @@
 //! process; resuming, deleting, killing and pinning it are refused, since
 //! it goes with its host.
 
-use store::{AgentKey, AgentRow, Marker, StoreError, SubagentChange};
+use store::{AgentKey, AgentRow, StoreError, SubagentChange};
 use wire::{ExitCause, Lifecycle, NativeStart, Step, ctl_frame};
 
 use crate::families::{Began, Caller, Doing, Op, Refusal};
@@ -62,16 +62,15 @@ impl Daemon {
     }
 
     /// Before a batch commits: makes a row for each provider subagent its
-    /// parts start that has none, under `host`, and returns them. The row
-    /// is published and counted as a spawned child's is, so a subscriber
-    /// hears of it before its first item.
+    /// parts start that has none, under `host`. The row is published and
+    /// counted as a spawned child's is, so a subscriber hears of it before
+    /// its first item.
     pub(crate) fn make_subagents(
         &mut self,
         host: &AgentKey,
         frames: &[(u64, Step)],
         out: &mut Vec<Output>,
-    ) -> Result<Vec<AgentKey>, StoreError> {
-        let mut made = Vec::new();
+    ) -> Result<(), StoreError> {
         let mut host_row = None;
         for (_, step) in frames {
             for part in &step.agents {
@@ -80,7 +79,6 @@ impl Daemon {
                 };
                 let key = AgentKey::new(host.host.clone(), part.agent_id.clone());
                 if AgentId::from_slice(&part.agent_id).is_none()
-                    || made.contains(&key)
                     || self.store.agent(&key)?.is_some()
                 {
                     continue;
@@ -91,14 +89,13 @@ impl Daemon {
                 // A subagent hosts none: a nested one is its host's too,
                 // and the host's parts name it.
                 let Some(host_row) = host_row.as_ref().filter(|row| row.native.is_none()) else {
-                    return Ok(made);
+                    return Ok(());
                 };
-                let row = self.new_subagent(host_row, key.clone(), start)?;
+                let row = self.new_subagent(host_row, key, start)?;
                 self.put_own_row(&row, out)?;
-                made.push(key);
             }
         }
-        Ok(made)
+        Ok(())
     }
 
     /// A provider subagent's new row: live and working, of its host's kind
@@ -138,8 +135,7 @@ impl Daemon {
     }
 
     /// After a batch committed: what its parts said of each subagent's
-    /// life, and the sessions of the subagents made for it brought as
-    /// current as their host's.
+    /// life.
     ///
     /// Only each subagent's last change in the batch is acted on, since the
     /// commit stored its row as the batch left it. An end that a later
@@ -149,13 +145,9 @@ impl Daemon {
     pub(crate) fn subagents_committed(
         &mut self,
         host: &AgentKey,
-        made: &[AgentKey],
         changes: Vec<SubagentChange>,
         out: &mut Vec<Output>,
     ) -> Result<(), StoreError> {
-        for key in made {
-            self.follow_hosts_marker(host, key, out)?;
-        }
         let of = |change: &SubagentChange| match change {
             SubagentChange::Continued(key) | SubagentChange::Ended(key, _) => key.clone(),
         };
@@ -187,8 +179,7 @@ impl Daemon {
         out: &mut Vec<Output>,
     ) -> Result<(), StoreError> {
         self.publish_row(key, out)?;
-        self.recount_from(Some(host.clone()), out)?;
-        self.follow_hosts_marker(host, key, out)
+        self.recount_from(Some(host.clone()), out)
     }
 
     /// It ended: the commit marked it exited, filing a finished one closed.
@@ -205,62 +196,6 @@ impl Daemon {
         };
         self.record_exit(row, end, out)?;
         self.subagent_settled(key, out)
-    }
-
-    /// A subagent is current exactly when its host's journal is: one read
-    /// into the store as it is written is read for the subagent too.
-    fn follow_hosts_marker(
-        &mut self,
-        host: &AgentKey,
-        key: &AgentKey,
-        out: &mut Vec<Output>,
-    ) -> Result<(), StoreError> {
-        if self.store.markers().get(host) == Some(&Marker::CaughtUp) {
-            self.announce_caught_up(key, out)
-        } else {
-            self.store.set_marker(key, None);
-            Ok(())
-        }
-    }
-
-    /// The host's journal was read to its end after its Hello: each of its
-    /// live subagents is as current as it is.
-    pub(crate) fn subagents_caught_up(
-        &mut self,
-        host: &AgentKey,
-        out: &mut Vec<Output>,
-    ) -> Result<(), StoreError> {
-        for row in self.store.agents_of_parent(host)? {
-            if row.native.is_some() && row.lifecycle == Lifecycle::Live as i32 {
-                self.announce_caught_up(&row.agent, out)?;
-            }
-        }
-        Ok(())
-    }
-
-    /// The start's sweep is done: a subagent that had ended before this
-    /// daemon started is as current as it will ever be. One still live is
-    /// its host's to settle: caught up with it after its Hello, or ended
-    /// with it.
-    pub(crate) fn subagents_swept(&mut self, out: &mut Vec<Output>) {
-        let own = self.store.own_host().to_vec();
-        let ended = self
-            .store
-            .agents()
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|row| {
-                row.agent.host == own
-                    && row.native.is_some()
-                    && row.lifecycle == Lifecycle::Exited as i32
-            });
-        for row in ended.collect::<Vec<_>>() {
-            if self.store.markers().get(&row.agent).is_none()
-                && let Err(error) = self.announce_caught_up(&row.agent, out)
-            {
-                tracing::warn!(%error, "marking a provider subagent caught up failed");
-            }
-        }
     }
 
     /// The live provider subagents of `host`, each as it reads once it has
@@ -346,10 +281,7 @@ impl Daemon {
             let outcome = self.row_outcome(agent);
             self.finish(agent, outcome, out);
         }
-        if self.store.markers().get(key) == Some(&Marker::CaughtUp) {
-            return Ok(());
-        }
-        self.announce_caught_up(key, out)
+        Ok(())
     }
 
     // --- operations ------------------------------------------------------
@@ -589,10 +521,6 @@ mod tests {
         fn key(&self, agent: AgentId) -> AgentKey {
             self.daemon.own_key(agent)
         }
-
-        fn marker(&self, agent: AgentId) -> Option<Marker> {
-            self.daemon.store.markers().get(&self.key(agent)).copied()
-        }
     }
 
     fn item(key: &str) -> Item {
@@ -607,8 +535,6 @@ mod tests {
     fn native_start(title: &str) -> NativeStart {
         NativeStart {
             provider_child_id: PROVIDER_ID.into(),
-            call_agent_id: HOST.0.to_vec(),
-            call_key: "agent-call".into(),
             title: title.into(),
         }
     }
@@ -896,11 +822,6 @@ mod tests {
             Vec::new(),
             "{out:?}"
         );
-        assert_eq!(
-            rig.marker(SUB),
-            Some(Marker::CaughtUp),
-            "its end makes it current"
-        );
     }
 
     #[test]
@@ -990,7 +911,6 @@ mod tests {
                 ExitCause::EndedUnexpectedly as i32
             )
         );
-        assert_eq!(rig.marker(SUB), Some(Marker::CaughtUp));
         assert_eq!(
             rig.row(SUB_TWO).unwrap().exit_cause,
             ExitCause::Finished as i32,
@@ -1078,42 +998,28 @@ mod tests {
         );
     }
 
-    /// Catch-up as a second client opening the subagent's chat meets it.
-    fn opened_caught_up(rig: &mut Rig, agent: AgentId) -> bool {
-        let (call, out) = rig.call(ClientRequest::SubscribeSession {
-            agent_id: agent.0.to_vec(),
-            tail: 10,
-        });
-        out.iter().any(|output| {
-            matches!(output, Output::Answer {
-                call: to,
-                response: Response::Session(event),
-            } if *to == call && matches!(event.of, Some(wire::session_event::Of::CaughtUp(_))))
-        })
-    }
-
+    /// A subagent has no process of its own to wait for: its chat's replay
+    /// ends with its cursor whenever it is opened, while it runs and once
+    /// it has ended.
     #[test]
-    fn a_subagent_reads_as_current_when_its_hosts_journal_does() {
+    fn a_subagents_chat_opens_with_its_replay_complete() {
         let mut rig = rig();
-        // The host's Hello made CaughtUp due: the first read to the end
-        // sets the host's and its live subagent's.
+        let opened = |rig: &mut Rig, agent: AgentId| {
+            let (call, out) = rig.call(ClientRequest::SubscribeSession {
+                agent_id: agent.0.to_vec(),
+                tail: 10,
+            });
+            out.iter().any(|output| {
+                matches!(output, Output::Answer {
+                    call: to,
+                    response: Response::Session(event),
+                } if *to == call && matches!(event.of, Some(wire::session_event::Of::CaughtUp(_))))
+            })
+        };
         rig.host_writes(&[starts(SUB, &["s1"])]);
-        assert_eq!(rig.marker(HOST), Some(Marker::CaughtUp));
-        assert_eq!(rig.marker(SUB), Some(Marker::CaughtUp));
-        assert!(
-            opened_caught_up(&mut rig, SUB),
-            "a second client's chat opens current"
-        );
-
-        // One started once the host is current is current from its start.
-        rig.host_writes(&[starts(SUB_TWO, &["t1"])]);
-        assert_eq!(rig.marker(SUB_TWO), Some(Marker::CaughtUp));
-
-        // A daemon that starts again: the sweep's end marks an ended one.
-        rig.host_writes(&[ends(SUB_TWO, ExitCause::Finished)]);
-        rig.daemon.store.set_marker(&rig.key(SUB_TWO), None);
-        rig.step(Input::Swept);
-        assert_eq!(rig.marker(SUB_TWO), Some(Marker::CaughtUp));
+        assert!(opened(&mut rig, SUB));
+        rig.host_writes(&[ends(SUB, ExitCause::Finished)]);
+        assert!(opened(&mut rig, SUB));
     }
 
     /// The snapshot of a subagent whose provider offers a stop for it.

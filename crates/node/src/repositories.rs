@@ -117,14 +117,14 @@ pub(crate) fn folders(
         .iter()
         .filter_map(|path| canonical(path).ok())
         .filter(|path| path.is_dir())
-        .filter_map(|path| folder(&path, wire::FolderKind::Pinned, None));
+        .filter_map(|path| folder(&path, wire::FolderKind::Pinned));
     let recent = recent
         .iter()
-        .map(|(path, at)| (PathBuf::from(path), *at))
+        .map(|(path, _)| PathBuf::from(path))
         // A directory since replaced by a symlink is not the one that was
         // used, and gone is gone.
-        .filter(|(path, _)| canonical(path).ok().as_ref() == Some(path) && path.is_dir())
-        .filter_map(|(path, at)| folder(&path, wire::FolderKind::Recent, Some(at)));
+        .filter(|path| canonical(path).ok().as_ref() == Some(path) && path.is_dir())
+        .filter_map(|path| folder(&path, wire::FolderKind::Recent));
     let mut seen = BTreeSet::new();
     pinned
         .chain(recent)
@@ -136,11 +136,7 @@ pub(crate) fn folders(
 
 /// A directory as a host's entry offers it; `None` for a path that is not
 /// UTF-8, which no client could send back.
-pub(crate) fn folder(
-    path: &Path,
-    kind: wire::FolderKind,
-    last_used_ms: Option<i64>,
-) -> Option<wire::Folder> {
+pub(crate) fn folder(path: &Path, kind: wire::FolderKind) -> Option<wire::Folder> {
     let text = path.to_str()?.to_owned();
     let name = path
         .file_name()
@@ -150,7 +146,6 @@ pub(crate) fn folder(
         path: text,
         name,
         kind: kind as i32,
-        last_used_ms,
     })
 }
 
@@ -197,9 +192,9 @@ mod tests {
         std::fs::create_dir(app.join(".git")).unwrap();
         let recent = recorded(&[(&scratch, 3_000), (&app, 2_000)]);
         let history = [
-            folder(&dotfiles, wire::FolderKind::History, Some(1_000)).unwrap(),
+            folder(&dotfiles, wire::FolderKind::History).unwrap(),
             // Already pinned: offered once, as pinned.
-            folder(&notes, wire::FolderKind::History, Some(900)).unwrap(),
+            folder(&notes, wire::FolderKind::History).unwrap(),
         ];
         let folders = folders(&[notes.clone(), app.clone()], &recent, &history);
         let listed: Vec<(&str, wire::FolderKind)> = folders
@@ -282,7 +277,6 @@ mod tests {
                 ("second", wire::FolderKind::Recent)
             ]
         );
-        assert_eq!(listed[0].last_used_ms, Some(2_000));
 
         std::fs::remove_dir(&first).unwrap();
         // A junction on Windows, which takes no privilege.
@@ -318,6 +312,5 @@ mod tests {
             ],
             "a pinned folder is not recent too"
         );
-        assert!(listed[..2].iter().all(|f| f.last_used_ms.is_none()));
     }
 }

@@ -576,7 +576,7 @@ impl From<&wire::ProviderOnHost> for HostProvider {
             name: offer.name().to_owned(),
             sign_in_hint: descriptor.sign_in_hint,
             version: descriptor.version,
-            signed_in: offer.signed_in(),
+            signed_in: offer.signed_in,
             capabilities: offer.capabilities.unwrap_or_default().into(),
         }
     }
@@ -1123,9 +1123,9 @@ pub struct PairedDevice {
 impl From<&wire::PairingStatus> for PairingStatusView {
     fn from(status: &wire::PairingStatus) -> Self {
         PairingStatusView {
-            active: status.active,
+            active: status.window() == wire::pairing_status::Window::Open,
             joining: status.joining,
-            locked_out: status.locked_out,
+            locked_out: status.window() == wire::pairing_status::Window::LockedOut,
             paired: status.paired.as_ref().map(|peer| PairedDevice {
                 host_id: wire::ByteKey(peer.host_id.clone()),
                 name: peer.name.clone(),

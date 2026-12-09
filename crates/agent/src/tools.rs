@@ -1137,7 +1137,7 @@ fn offered(provider: &wire::ProviderOnHost, catalogue: Option<&wire::Catalogue>)
     {
         row["name"] = json!(descriptor.name);
     }
-    if provider.catalogue.is_some() && !provider.signed_in {
+    if provider.signed_in == Some(false) {
         row["signed_in"] = json!(false);
     }
     let forks = provider

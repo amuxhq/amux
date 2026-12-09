@@ -59,8 +59,6 @@ snapshot WORKING queue=[] working_on=- at=3387 conversation=ses_e059d42ccffepEqy
 turn 2 open at=3387 opened_by=[prompt:70322d31]
 ## 30 recorded 9: fact Rpc method=session/update
 item message:2 message open at=4915 text="kiwi" turn=2
-## 32 recorded 11: fact Rpc method=session/update
-snapshot WORKING queue=[] working_on=- at=4922 conversation=ses_e059d42ccffepEqynZfNOqOGDI model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=[] asks=[] context=12924/200000 plan=?
 ## 34 recorded 13: fact Rpc "{\"id\":\"amux-prompt-70322d31\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{},\…
 item message:2 message final at=4915 text="kiwi" turn=2
 snapshot said "kiwi"

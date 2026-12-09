@@ -55,7 +55,7 @@ use daemon_core::{
     StartOptions, StepBudget, TimerId,
 };
 use prost::Message as _;
-use store::{AgentKey, AgentRow, CommitClock, Dump, Marker, Sqlite, TurnEntry};
+use store::{AgentKey, AgentRow, CommitClock, Dump, Sqlite, TurnEntry};
 use wire::{FollowSessionRequest, Item, Phase, SessionEvent, Snapshot, Step, Turn, session_event};
 
 use crate::held::{Held, Slot};
@@ -399,7 +399,6 @@ impl Machine for Replication {
         origin
             .commit(&agent(), &[(1, first)], CLOCK)
             .expect("the origin commits");
-        origin.set_marker(&agent(), Some(Marker::CaughtUp));
         daemon_core::trust::write_for_test(&TrustStore::of_hosts([REPLICA]), &mut origin);
         let mut replica = Sqlite::open_in_memory(REPLICA.0).expect("a replica opens");
         daemon_core::trust::write_for_test(&TrustStore::of_hosts([ORIGIN]), &mut replica);

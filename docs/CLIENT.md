@@ -215,7 +215,9 @@ order in `[oldest_held, head]`. Each item is decoded once per revision into a `H
   so a long turn streaming in never trims away the turns above it for steps a run under way does not draw (a
   client paging for rows above the screen would fetch them again for the next item to trim). When the turn ends it folds as any turn, unless the reader is in history (below, under Finished turns fold). No run spans
   a gap. A re-tail lets go of the running turn's work below its newest items, which may have been revised while
-  the stream was down.
+  the stream was down (a step that was running then and has ended since), whether or not those items meet the
+  window: it holds then what a chat opening now would. While the reader is in history the window stays as they
+  see it, and their return reloads it.
 
 **Runs.** A run is two or more consecutive held tool items whose class says they only looked (a read, search,
 listing, fetch or web search, each by its verb). [`RunIndex`](../crates/ui-state/src/transcript.rs) keeps run
@@ -266,8 +268,10 @@ Each input this client sends becomes a `SentInput` with an `InputState`:
 | `Rejected(refusal)` | The verdict was a rejection: a `Refusal` holding the typed reason and the provider's own words when it gave any. A rejection never touches the transcript. |
 | `Uncertain` | The connection dropped before a reply. |
 
-An uncertain input is resolved only at the next CaughtUp: found in the snapshot's queue it is queued; found among
-the items it is settled; found in neither it stays uncertain and the person decides to resend or discard it.
+An uncertain input is resolved from the next CaughtUp on: found in the snapshot's queue it is queued; found among
+the items it is settled; this holds at CaughtUp and for each snapshot or item that arrives live after it, since
+CaughtUp does not wait for the host to read all the agent wrote. Until one is found it stays uncertain and the
+person decides to resend or discard it.
 Nothing uncertain is resent automatically: it may have reached the agent (handed to the provider and not yet
 reflected looks the same as never arrived), and agents do not drop a person's input sent twice.
 
@@ -311,7 +315,8 @@ fleet.close(&agent);                  // the chat left the screen
 `Session::open(client, agent, tail, cap, clock)` subscribes with `tail` outline entries and resolves
 once the Snapshot and the rows the runtime already holds are applied, up to the first CaughtUp or Detached marker
 already in hand. The first render is therefore correct at once: from the runtime's own rows for an agent on this
-host, and from its replica for another host's agent even while that host is away. CaughtUp may follow later.
+host, and from its replica for another host's agent even while that host is away. For a replica whose source
+is still taking its origin's replay, CaughtUp follows once it has.
 A finished turn is one entry, its record and the items its fold draws; the running turn is one entry, its
 record, what opened and steered it, and its newest items; `tail` and `cap` count entries. A chat opens with
 `OPEN_TAIL_ENTRIES` (24).
@@ -542,8 +547,9 @@ splices `feed_changes` finds between two of them.
 (`OPEN_TAIL_ENTRIES` in `ui-runtime`), a finished turn being one entry. A live agent's session is
 already open with its few rows, and the rest of the tail pages in below them from the local runtime; an exited
 agent's opens with the whole tail. Either way the Snapshot and the newest rows come from the runtime's own rows,
-so the first render is correct at once. CaughtUp follows at once
-if the runtime's source for that agent is current, or after the delta if it is catching up; live events follow.
+so the first render is correct at once. CaughtUp ends the opening for an agent of the runtime's own host; for
+another host's agent it does so if the runtime's source for that agent is current, and follows the delta if it is
+catching up. Live events follow.
 
 - The header always paints from the inventory entry and host presence.
 - The composer takes a draft at any time. While the chat is not current (before CaughtUp, after Detached, or
@@ -669,7 +675,8 @@ row's second line, and a chat on the agent reads the same one, so one agent neve
 
 - **Off screen** a session holds `HELD_ENTRIES` (8) outline entries while its reader follows, enough for what the
   agent last said or the step it is running, and gathers no changes for a list. Opening a chat widens it and pages
-  older entries in from the local runtime; closing the chat narrows it again.
+  older entries in from the local runtime; closing the chat narrows it again and lets go of the work read for the
+  turns its reader opened (`Msg::Left`): which turns were open was the chat's to know, so that work is held for no one.
 - **An exited agent has no session** until a chat opens it, and loses it when that chat closes. An agent that
   exits while no chat shows it loses its session at once; one going live again gets a new one.
 - **Home is woken by what changes its line.** A session's rows streaming in redraw its chat, and wake home only

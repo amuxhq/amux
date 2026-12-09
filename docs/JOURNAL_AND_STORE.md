@@ -159,10 +159,7 @@ One ingest step:
    if a snapshot of it was committed: it carries the snapshot's status,
    copied whole. Then apply what the parts said of
    each subagent's life: continued, or ended.
-7. At the end of the journal, the first time after each Hello, set the
-   agent's CaughtUp marker, and each of its live subagents', and answer
-   `CaughtUp`.
-8. If the batch was full, arm a timer for the next one, so every other
+7. If the batch was full, arm a timer for the next one, so every other
    input is stepped between batches.
 
 Answering in the step that commits makes commit order the answer order, and a
@@ -179,9 +176,10 @@ lands is closed with `Lagged` only after four whole batches arrive without it
 reading any. The queue is sized from the batch; the batch is sized from the
 step's length alone.
 
-A torn frame in the newest segment means a write is still under way, so that
-pass is not at the end of the journal and does not announce `CaughtUp`; the
-next nudge brings the rest.
+A torn frame in the newest segment means a write is still under way; the
+next nudge brings the rest. Streams are not told how far the journal has been
+read: an opening ends with `CaughtUp` as it is answered, and what ingest
+commits afterwards reaches it live.
 
 ### Commit and revisions
 
@@ -233,11 +231,14 @@ contiguous: exactly the orders from its row's `first_position` to its
   which is what lets a copy that heard the end keep the turn for good. A
   step that ends a turn can still carry its last items: they are filed
   before the end.
-- Each item filed under a turn moves that turn's held orders, with no new
-  revision: a turn's orders follow its items, its revision its own records.
-  A record written just before the turn's first item names the order that
-  item takes; the orders a running turn's record carries are those of its
-  last write, and its newest item is whatever the reader holds.
+- A turn's record says where its items begin, and with its end where they
+  stop. While it runs it says no last order: that moves with every item,
+  and a record says nothing that changes without a revision of its own, so
+  the owner and every copy hold the same record at the same revision. A
+  running turn's newest item is whatever the reader holds. A record written
+  just before the turn's first item names the order that item takes; one
+  written earlier than that is written again, with a new revision, in the
+  commit that files the turn's first item.
 - A finished turn never changes. A new key stamped with a turn that has ended
   is filed loose; a revision or append to an ended turn's item is committed.
   An end record for a turn that has already ended is not applied: the first
@@ -296,12 +297,9 @@ journal. Its host's interpreter writes its parts into the host's journal
   it still live is marked exited in the same write as the host, with its own
   cause if a part already gave one and the host's otherwise; a journal cut
   short gives both the daemon's cause.
-- **Catch-up.** It has no Hello: when its host's journal is read to the end
-  after a Hello, the host's CaughtUp marker and every live subagent's are set
-  together. One made or continued while its host reads as caught up reads so
-  too; its end sets its own; and once the start's sweep is done, every
-  subagent that had ended gets one. The sweep looks for no directory or
-  process of a subagent.
+- **Its chat opens like any other** of this host's agents: the replay, then
+  `CaughtUp`. The start's sweep looks for no directory or process of a
+  subagent.
 - **Its host is never told of it** as a child to wait for: it sends no report.
   The host's own process follows its subagents from the parts it journals.
 - **Two checks** at the end of the step name an interpreter that breaks the
@@ -458,7 +456,7 @@ The runtime's interface is `store::Sqlite`, in
 | `entries(agent, before_order, limit, budget)` | Older outline entries, newest first, from the block only; says whether it ended at the limit, at the block's boundary, or at the end of history |
 | `turn_items(agent, turn, after_order, limit, budget)`, `turn_whole` | One turn's items, oldest first; whether a copy holds a finished turn whole |
 | `get(agent, key)` | One held item, in the block or not |
-| `after(agent, revision, cap)` | The outline records a peer holding everything through `revision` is missing, or `None` when that is more than `cap` of them |
+| `after(agent, revision, budget)` | The outline records a peer holding everything through `revision` is missing, or `None` when they weigh more than `budget` bytes |
 | `commit` | Journal frames into an own row |
 | `absorb` | Records from a peer into a replica row |
 | `item_by_input`, `last_n`, `cursor`, `live_descendants` | The item carrying an input (for an agent message, proof its recipient took it), the newest rows of the block, a row's cursor (ingest for an own row, source for a replica), and the live agents below a parent across hosts |
@@ -489,8 +487,9 @@ snapshot envelope and cursors from commit or absorb. The conformance suite in
 [`crates/store/tests/conformance.rs`](../crates/store/tests/conformance.rs)
 holds the store to its answers against a temporary database file.
 
-The CaughtUp and Detached markers are not persisted. They live in memory beside
-the connection and are rebuilt as ingest and sources run.
+A replica's CaughtUp and Detached markers are not persisted. They live in
+memory beside the connection and are rebuilt as sources run. An agent of this
+host has no marker: its opening always ends with `CaughtUp`.
 
 ### Schema
 
@@ -557,7 +556,7 @@ items by order).
 | Column | Meaning |
 | --- | --- |
 | `revision` | The revision of its newest record |
-| `first_position`, `last_position` | The orders of its first and newest item; NULL until it has one |
+| `first_position`, `last_position` | The orders of its first and last item: `first_position` NULL until it has one, `last_position` NULL until it ends |
 | `started_at_ms`, `ended_at_ms` | When it opened and ended; `ended_at_ms` NULL while unfinished |
 | `outcome` | How it ended, a `TurnOutcome` as its wire integer |
 | `opened_by`, `steers`, `answer` | Item keys, each list length-delimited, oldest first: the inputs that opened it, those delivered into it, and its last stretch of the agent's reply |
@@ -732,12 +731,14 @@ only by delete and by retention.
 Replica rows are a cache of a paired host's agent. Only `absorb` writes their
 records, copying the origin's revisions and orders as received. Each replica
 agent has one source in [`crates/daemon-core/src/sources.rs`](../crates/daemon-core/src/sources.rs):
-one `PeerService.FollowSession` to the origin. With no block it asks for a tail of K outline entries; with
-one it asks for what came after its `source_cursor`, capped at K outline records, under its
-`source_generation`, and the origin answers either that delta or `Reset` and a
-fresh tail. The source holds
-a catch-up until the origin's `CaughtUp` and then absorbs it in one go, so a
-stream that dies midway never leaves the block half-replaced.
+one `PeerService.FollowSession` to the origin, naming a tail of K outline entries and, when it holds a
+block, its cursor: its `source_cursor` and `source_generation`. With no cursor the origin sends the tail;
+with one it sends what was revised since when that weighs no more than a tail may, and otherwise
+`Reset` and the tail. The source holds
+the origin's replay until the `CaughtUp` that ends it and then absorbs it in
+one go, so a stream that dies midway never leaves the block half-replaced.
+The origin sends that `CaughtUp` as soon as the replay is out, so the copy
+waits on nothing but the bytes.
 
 **The block.** A replica's rows for an agent are either empty or one
 contiguous block ending at the origin's newest row, and only the agent's source
@@ -788,8 +789,13 @@ its items is whole. A turn's entry carries only the items it draws, so a turn
 the copy did not hear end, in a catch-up, a tail or a page, keeps
 those alone: any other item of it the copy heard while it ran may have changed
 since. A Reset under the same generation drops what the copy heard of turns
-still running, for the same reason. A fetch of a turn's items brings them in
-their final state, and makes it whole once every one is held. The owning host
+still running, their records with their items, for the same reason: its tail
+says again the one turn that runs now. A fetch of a turn's items is kept only
+when the copy held the turn finished as it asked: it then brings them in
+their final state, and makes the turn whole once every one is held. One
+asked for while the turn ran is answered to its reader and not kept, since
+text the stream added meanwhile to an item the copy does not hold is not
+kept either, and the page's copy of that item would stay short of it. The owning host
 holds every turn whole.
 
 **Absorb.** Every write into a replica goes through `Sqlite::absorb`:
@@ -879,8 +885,7 @@ since the journal below the cursor was already deleted.
    registry entry: it says whether a parent is live, which the family rule
    reads.
 2. If still over, sourced agents first lose any rows a Reset left below their
-   block, and the turns that held them. A finished turn reaching across the
-   block's floor is the outline's block, and keeps its items below it.
+   block, and the turns that held them.
 3. If still over, their old finished turns held whole are trimmed to their
    outline, the largest agent first and its oldest turn first, never the
    newest K entries: a turn nobody opened lately keeps what a folded turn

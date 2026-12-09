@@ -464,7 +464,7 @@ async fn a_hosts_acp_agent_is_offered_with_its_descriptor_and_capabilities_to_an
         },
         "named as the desk's config names it, with the agent's own sign-in words and version"
     );
-    assert_eq!(offered.signed_in(), Some(true));
+    assert_eq!(offered.signed_in, Some(true));
     assert_eq!(
         offered.capabilities.as_ref(),
         Some(&wire::AgentCapabilities::acp(true, true, false)),

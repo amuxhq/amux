@@ -69,9 +69,6 @@ message Folder {
   // Its last component, as a picker names it.
   string name = 2;
   FolderKind kind = 3;
-  // When an agent, or Claude Code or Codex outside amux, last started
-  // there; absent for a pinned folder nothing started in yet.
-  optional int64 last_used_ms = 4;
   // The working tree the folder is in; absent outside Git.
   optional Checkout checkout = 5;
 }
@@ -169,9 +166,9 @@ message ProviderOnHost {
   // The hash GetCatalogue answers with for this provider; absent until the
   // host has asked it, which GetCatalogue does.
   optional bytes catalogue = 2;
-  // Whether the provider was signed in when the host asked it; says
-  // nothing while `catalogue` is absent.
-  bool signed_in = 3;
+  // Whether the provider was signed in when the host asked it; absent
+  // until the host has.
+  optional bool signed_in = 3;
   // How clients name and start it.
   ProviderDescriptor descriptor = 4;
   // What an agent of the provider started on this host now can do: what a
@@ -212,7 +209,10 @@ message HostRemoved {
 }
 
 // The inventory row: lifecycle, filing and family from the daemon, and the
-// status its newest snapshot reports, copied whole, never a snapshot.
+// status its newest snapshot reports, never a snapshot. The agent's host
+// writes two parts of that status itself: the phase of an agent whose
+// process has gone, which reads idle, and the title (see
+// `AgentStatus.title`).
 message Agent {
   bytes agent_id = 1;
   bytes host_id = 2;

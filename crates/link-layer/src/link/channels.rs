@@ -93,10 +93,6 @@ impl ChannelError {
     }
 }
 
-/// Where a followed session starts: the origin's tail, or after a revision
-/// this host already holds.
-pub type Cursor = wire::follow_session_request::From;
-
 /// The only calls the channel pool writes before a link's handshake
 /// finishes, as early data the far end may see more than once: the peer
 /// service's two follows, which read and change nothing. A send, a stop or
@@ -106,10 +102,7 @@ pub enum EarlyCall {
     /// The host's entry and its own agents, which always opens with all of
     /// them: the call has no cursor.
     FollowAgents,
-    FollowSession {
-        session: Vec<u8>,
-        from: Cursor,
-    },
+    FollowSession(wire::FollowSessionRequest),
 }
 
 impl EarlyCall {
@@ -117,7 +110,7 @@ impl EarlyCall {
     fn class(&self) -> ChannelClass {
         match self {
             EarlyCall::FollowAgents => ChannelClass::Calls,
-            EarlyCall::FollowSession { .. } => ChannelClass::Session,
+            EarlyCall::FollowSession(_) => ChannelClass::Session,
         }
     }
 
@@ -125,12 +118,12 @@ impl EarlyCall {
     fn method(&self) -> &'static str {
         match self {
             EarlyCall::FollowAgents => "FollowAgents",
-            EarlyCall::FollowSession { .. } => "FollowSession",
+            EarlyCall::FollowSession(_) => "FollowSession",
         }
     }
 
     async fn make(self, mut client: PeerClient) -> Result<EarlyAnswer, tonic::Status> {
-        use wire::{FollowAgentsRequest, FollowSessionRequest};
+        use wire::FollowAgentsRequest;
         Ok(match self {
             EarlyCall::FollowAgents => EarlyAnswer::Agents(
                 client
@@ -139,16 +132,9 @@ impl EarlyCall {
                     .await?
                     .into_inner(),
             ),
-            EarlyCall::FollowSession { session, from } => EarlyAnswer::Session(
-                client
-                    .peer
-                    .follow_session(FollowSessionRequest {
-                        agent_id: session,
-                        from: Some(from),
-                    })
-                    .await?
-                    .into_inner(),
-            ),
+            EarlyCall::FollowSession(request) => {
+                EarlyAnswer::Session(client.peer.follow_session(request).await?.into_inner())
+            }
         })
     }
 }
@@ -1316,10 +1302,11 @@ mod tests {
         fn calls() -> Vec<EarlyCall> {
             vec![
                 EarlyCall::FollowAgents,
-                EarlyCall::FollowSession {
-                    session: b"agent".to_vec(),
-                    from: Cursor::Tail(10),
-                },
+                EarlyCall::FollowSession(wire::FollowSessionRequest {
+                    agent_id: b"agent".to_vec(),
+                    tail: 10,
+                    cursor: None,
+                }),
             ]
         }
 

@@ -104,8 +104,8 @@ pub use segments::{
 pub use settings::{
     Changeability, ClientCommand, CommandView, ControlsSummary, EffortChoice, ModeChoice,
     ModelChoice, NewAgentChoices, NewAgentPick, PermissionChoice, SettingChange, SettingsView,
-    Slash, controls, cycle_step, new_agent_pick, new_agent_settings, next_setting, setting_input,
-    settings, slash,
+    Slash, controls, cycle_step, new_agent_pick, new_agent_settings, next_setting, plan_after,
+    setting_input, settings, slash,
 };
 pub use status::{
     ActivityNotice, AgentExit, AwayReason, ChatProblem, CompactionKind, ComposerPrompt,

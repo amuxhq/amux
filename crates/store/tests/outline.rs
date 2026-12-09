@@ -434,7 +434,11 @@ fn catch_up_sends_turns_that_ended_since_and_the_running_turns_changes() {
         items: vec![item("w4", 4)],
         ..Step::default()
     });
-    let missing = origin.store.after(&agent(), held, 10).unwrap().unwrap();
+    let missing = origin
+        .store
+        .after(&agent(), held, store::PAGE_BYTES)
+        .unwrap()
+        .unwrap();
     assert_eq!(
         shapes(&missing),
         [
@@ -454,19 +458,47 @@ fn catch_up_sends_turns_that_ended_since_and_the_running_turns_changes() {
     );
     assert_eq!(missing.last().unwrap().revision(), origin.newest());
     assert_eq!(
-        origin.store.after(&agent(), origin.newest(), 10).unwrap(),
+        origin
+            .store
+            .after(&agent(), origin.newest(), store::PAGE_BYTES)
+            .unwrap(),
         Some(Vec::new())
     );
 }
 
+/// A catch-up is given by what it weighs, not by how many records it is:
+/// a long turn revises hundreds of small items, and a copy that takes them
+/// keeps its block where a tail would start it over. One that weighs more
+/// than the budget is none, and a tail is the answer.
 #[test]
-fn catch_up_past_the_cap_is_none() {
+fn catch_up_is_given_while_it_fits_the_budget_however_many_records_it_is() {
     let mut origin = origin();
-    for id in 1..=4 {
-        origin.turn(id, 2);
+    origin.open(1);
+    let held = origin.newest();
+    for n in 0..300 {
+        origin.commit(Step {
+            items: vec![item(&format!("w1.{n}"), 1)],
+            ..Step::default()
+        });
     }
-    assert!(origin.store.after(&agent(), 0, 4).unwrap().is_some());
-    assert_eq!(origin.store.after(&agent(), 0, 3).unwrap(), None);
+    let missing = origin
+        .store
+        .after(&agent(), held, store::PAGE_BYTES)
+        .unwrap()
+        .expect("three hundred small items fit a tail's budget");
+    assert_eq!(missing.len(), 300);
+    assert!(
+        missing
+            .windows(2)
+            .all(|pair| pair[0].revision() < pair[1].revision()),
+        "in revision order"
+    );
+    let bytes: usize = missing.iter().map(Entry::encoded_len).sum();
+    assert!(
+        origin.store.after(&agent(), held, bytes).unwrap().is_some(),
+        "exactly the budget fits"
+    );
+    assert_eq!(origin.store.after(&agent(), held, bytes - 1).unwrap(), None);
 }
 
 #[test]
@@ -580,7 +612,11 @@ fn an_outline_catch_up_keeps_only_what_it_brought_of_a_turn_that_ended() {
     });
     // Turn 2 is its prompt and answer alone.
     origin.turn(2, 0);
-    let missing = origin.store.after(&agent(), held, 10).unwrap().unwrap();
+    let missing = origin
+        .store
+        .after(&agent(), held, store::PAGE_BYTES)
+        .unwrap()
+        .unwrap();
     copy.absorb(&agent(), Absorb::Outline { entries: missing })
         .unwrap();
     assert_eq!(
@@ -881,152 +917,6 @@ fn whole_is_exact(origin: &Origin, copy: &Sqlite, turn: u64) -> bool {
                 .unwrap()
 }
 
-/// A copy that joined while a turn ran, at an order past its first, holds
-/// it once it ends as an outline holds it: its record and the items its end
-/// draws. Its first order is below the copy's block, and it is still the
-/// outline's oldest entry; a page from the origin below it joins there.
-#[test]
-fn a_finished_turn_reaching_across_a_copys_floor_is_in_its_outline() {
-    let mut origin = origin();
-    origin.turn(1, 0);
-    origin.open(2);
-    origin.commit(Step {
-        items: vec![item("w2", 2)],
-        ..Step::default()
-    });
-    let dir = tempfile::tempdir().unwrap();
-    let mut copy = copy(&dir);
-    let tail = origin.store.last_n(&agent(), 1).unwrap();
-    copy.absorb(
-        &agent(),
-        Absorb::Reset {
-            tail,
-            turns: Vec::new(),
-            snapshot: wire::Snapshot::default(),
-            generation: 1,
-        },
-    )
-    .unwrap();
-    let records = origin.commit(Step {
-        items: vec![item("a2", 2)],
-        turns: vec![end(2, &["p2"], &["a2"])],
-        ..Step::default()
-    });
-    let shown = vec![
-        origin.store.get(&agent(), "p2").unwrap().unwrap(),
-        origin.store.get(&agent(), "a2").unwrap().unwrap(),
-    ];
-    copy.absorb(
-        &agent(),
-        Absorb::Delta {
-            events: records,
-            shown,
-            live: true,
-        },
-    )
-    .unwrap();
-    assert_eq!(
-        copy.agent(&agent()).unwrap().unwrap().complete_from_order,
-        Some(4),
-        "items are contiguous from where it joined"
-    );
-    let page = copy.entries(&agent(), None, 10, ALL).unwrap();
-    assert_eq!(shapes(&page.entries), ["turn 2@3 [p2 a2]"]);
-    assert_eq!(page.end, PageEnd::Boundary);
-    let cut = copy.cut(&agent(), 10, ALL).unwrap();
-    assert_eq!(shapes(&cut.held), ["turn 2@3 [p2 a2]"]);
-
-    // A reader pages on from the turn's first order.
-    let older = origin.store.entries(&agent(), Some(3), 10, ALL).unwrap();
-    let absorbed = copy
-        .absorb(
-            &agent(),
-            Absorb::Entries {
-                before_order: 3,
-                entries: older.entries,
-                exhausted: true,
-            },
-        )
-        .unwrap();
-    assert!(absorbed.joined, "the outline's block starts at the turn");
-    let page = copy.entries(&agent(), None, 10, ALL).unwrap();
-    assert_eq!(
-        shapes(&page.entries),
-        ["turn 2@3 [p2 a2]", "turn 1@1 [p1 a1]"]
-    );
-    assert_eq!(page.end, PageEnd::Exhausted);
-}
-
-/// A turn a copy holds whole whose first items lie below its block (it
-/// joined while the turn ran and fetched the rest) is still whole after
-/// retention sweeps what lies below the block: those items are the turn's,
-/// not rows a reset left behind.
-#[test]
-fn sweeping_below_a_copys_floor_keeps_a_turn_that_reaches_across_it() {
-    let mut origin = origin();
-    origin.open(1);
-    origin.commit(Step {
-        items: vec![item("w1a", 1), item("w1b", 1)],
-        ..Step::default()
-    });
-    let dir = tempfile::tempdir().unwrap();
-    let mut copy = copy(&dir);
-    let tail = origin.store.last_n(&agent(), 1).unwrap();
-    copy.absorb(
-        &agent(),
-        Absorb::Reset {
-            tail,
-            turns: Vec::new(),
-            snapshot: wire::Snapshot::default(),
-            generation: 1,
-        },
-    )
-    .unwrap();
-    let records = origin.commit(Step {
-        items: vec![item("a1", 1)],
-        turns: vec![end(1, &["p1"], &["a1"])],
-        ..Step::default()
-    });
-    let shown = vec![
-        origin.store.get(&agent(), "p1").unwrap().unwrap(),
-        origin.store.get(&agent(), "a1").unwrap().unwrap(),
-    ];
-    copy.absorb(
-        &agent(),
-        Absorb::Delta {
-            events: records,
-            shown,
-            live: true,
-        },
-    )
-    .unwrap();
-    assert_eq!(copy.turn_whole(&agent(), 1).unwrap(), Some(false));
-    let fetched = origin
-        .store
-        .turn_items(&agent(), 1, 0, 10, ALL)
-        .unwrap()
-        .unwrap();
-    copy.absorb(
-        &agent(),
-        Absorb::TurnItems {
-            items: fetched.items,
-        },
-    )
-    .unwrap();
-    assert_eq!(copy.turn_whole(&agent(), 1).unwrap(), Some(true));
-
-    let sourced = HashSet::from([agent()]);
-    let pool = copy.pool_bytes(false).unwrap();
-    copy.sweep_replicas(pool - 1, 2, &sourced, &HashMap::new())
-        .unwrap();
-    assert!(whole_is_exact(&origin, &copy, 1));
-    assert_eq!(copy.turn_whole(&agent(), 1).unwrap(), Some(true));
-    assert_eq!(
-        shapes(&copy.entries(&agent(), None, 10, ALL).unwrap().entries),
-        ["turn 1@1 [p1 a1]"]
-    );
-}
-
 /// What a copy holds of a finished turn is final. An outline catch-up of a
 /// turn that ended while the copy was away brings only the items it draws,
 /// so the copy drops the others it held of it, which may have changed
@@ -1057,7 +947,11 @@ fn a_turn_is_whole_only_over_items_in_their_final_state() {
         turns: vec![end(1, &["p1"], &["a1"])],
         ..Step::default()
     });
-    let missing = origin.store.after(&agent(), held, 10).unwrap().unwrap();
+    let missing = origin
+        .store
+        .after(&agent(), held, store::PAGE_BYTES)
+        .unwrap()
+        .unwrap();
     copy.absorb(&agent(), Absorb::Outline { entries: missing })
         .unwrap();
     let w1 = origin.store.get(&agent(), "w1").unwrap().unwrap().order;

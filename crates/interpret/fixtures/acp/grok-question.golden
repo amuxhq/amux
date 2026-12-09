@@ -42,7 +42,6 @@ snapshot WORKING queue=[] working_on=- at=435 conversation=01a1fe50-2d8e-7a91-80
 snapshot WORKING queue=[] working_on=- at=811 conversation=01a1fe50-2d8e-7a91-80da-6cdc6c0fbb07 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1325/256000 plan=? servers=[posthog:NEEDS_AUTH,linear-server:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 72 recorded 71: fact Rpc method=session/update
 item message:1 message open at=2652 text="I'll" turn=1
-snapshot WORKING queue=[] working_on=- at=2652 conversation=01a1fe50-2d8e-7a91-80da-6cdc6c0fbb07 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1457/256000 plan=? servers=[posthog:NEEDS_AUTH,linear-server:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 73 recorded 72: fact Rpc method=session/update
 append message:1 " ask"
 ## 74 recorded 73: fact Rpc method=session/update
@@ -93,9 +92,6 @@ snapshot WORKING queue=[] working_on=- at=2771 conversation=01a1fe50-2d8e-7a91-8
 item tool:call-058ee3c5-f85e-4103-91ca-fe31bfb26630-0 tool final at=2767 text="User has answered your questions: \"Do you prefer tea or coffee?\"=\"Tea\". You can now continue with the user's answers in mind." OTHER SUCCEEDED "Ask: Do you prefer tea or coffee?" asks=ask:ask-1 input="{\"questions\":[{\"multiSelect\":null,\"options\":[{\"description\":\"You prefer tea.\",\"l…" turn=1
 ## 109 recorded 108: fact Rpc method=session/update
 item message:2 message open at=4197 text="Tea" turn=1
-snapshot WORKING queue=[] working_on=- at=4197 conversation=01a1fe50-2d8e-7a91-80da-6cdc6c0fbb07 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=21140/256000 plan=? servers=[posthog:NEEDS_AUTH,linear-server:NEEDS_AUTH,stripe:NEEDS_AUTH]
-## 111 recorded 110: fact Rpc method=session/update
-snapshot WORKING queue=[] working_on=- at=4245 conversation=01a1fe50-2d8e-7a91-80da-6cdc6c0fbb07 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=21165/256000 plan=? servers=[posthog:NEEDS_AUTH,linear-server:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 122 recorded 121: fact Rpc "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{\"c…
 item message:2 message final at=4197 text="Tea" turn=1
 snapshot said "Tea"

@@ -204,8 +204,6 @@ struct Sub {
     committer: TurnCommitter,
     state: SessionState,
     row: wire::Agent,
-    /// The chat and call that started it.
-    call: (Vec<u8>, String),
     last_card: Option<ui_view::AskCard>,
     last_composer: String,
 }
@@ -266,7 +264,6 @@ fn commit_agent(
                 committer: TurnCommitter::default(),
                 state,
                 row,
-                call: (start.call_agent_id.clone(), start.call_key.clone()),
                 last_card: None,
                 last_composer: String::new(),
             },
@@ -453,17 +450,11 @@ fn render(kind: Kind, provider: &str, frames: &[Replayed]) -> (String, String) {
     describe_settings(&mut out, &state);
     for agent in &started {
         let sub = &subs[agent];
-        let (call_agent, call_key) = &sub.call;
         let _ = writeln!(
             out,
-            "== agent {} {:?} started by {}/{call_key}",
+            "== agent {} {:?}",
             sub.row.name,
             sub.row.title().unwrap_or_default(),
-            if *call_agent == host.agent_id || !subs.contains_key(call_agent) {
-                "host".to_owned()
-            } else {
-                sub_name(call_agent)
-            },
         );
         let _ = writeln!(
             out,

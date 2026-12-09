@@ -450,8 +450,7 @@ impl State {
     /// Starts the subagent `child`, or starts it again, under its first
     /// call `call` in `parent`'s chat (the agent's own for None), and
     /// rewrites the call `linking` that started or continued it to open its
-    /// chat, in the same step. Its start names `linking`, in the chat that
-    /// holds it: the call that started this run.
+    /// chat, in the same step.
     fn start_subagent(
         &mut self,
         emit: &mut Emit,
@@ -462,7 +461,6 @@ impl State {
         linking: &str,
     ) {
         let now = self.shared.now_ms();
-        let linked_in = self.holder(linking);
         let sub = self
             .subagents
             .entry(child.to_owned())
@@ -486,17 +484,7 @@ impl State {
             sub.started_at_ms = now;
             sub.stopping = false;
             sub.stop_error.clear();
-            let (call_key, in_chat) = match linked_in {
-                Some(holder) if !linking.is_empty() => (linking.to_owned(), holder),
-                _ => (sub.call.clone(), sub.parent.clone()),
-            };
-            let call_agent_id = match &in_chat {
-                Some(parent) => self.shared.subagent_id(parent),
-                None => self.shared.agent_id().to_vec(),
-            };
             let start = NativeStart {
-                call_agent_id,
-                call_key,
                 title: sub.title.clone(),
                 ..Default::default()
             };
@@ -602,9 +590,6 @@ impl State {
                 task_id: task.task_id.clone(),
                 description: title,
                 state: super::items::notified_state(&task.status) as i32,
-                tool_count: task.usage.as_ref().map_or(0, |usage| usage.tool_uses),
-                tokens: task.usage.as_ref().map_or(0, |usage| usage.total_tokens),
-                ..Default::default()
             };
             super::items::write_notification(
                 &mut self.shared,

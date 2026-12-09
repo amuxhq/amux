@@ -213,9 +213,9 @@ pub enum InputState {
     /// Accepted and, for a prompt, reflected by an item.
     Settled,
     Rejected(Refusal),
-    /// The connection dropped before a reply. Resolved only at CaughtUp from
-    /// the snapshot's queue and the items; one found in neither stays here
-    /// and the person decides. Nothing is resent on its own: it may have
+    /// The connection dropped before a reply. Resolved from CaughtUp on, by
+    /// the snapshot's queue and the items, at CaughtUp and as they arrive
+    /// after it; one found in neither stays here and the person decides. Nothing is resent on its own: it may have
     /// reached the agent, and agents do not drop a person's input sent twice.
     Uncertain,
 }

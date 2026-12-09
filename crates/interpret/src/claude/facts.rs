@@ -8,7 +8,7 @@ use claude_protocol::stream::{
     self, AssistantMessage, CompactTrigger, ContentBlock, ControlRequest, ControlRequestBody,
     ControlResponse, InitializationResult, Message, ModelUsage, Output, RateLimitInfo,
     ResultCommon, ResultError, ResultMessage, SessionTitleResult, SettingsResult, StreamDelta,
-    StreamEvent, SystemInitMessage, TaskUsage, Usage, UserMessageOutput,
+    StreamEvent, SystemInitMessage, Usage, UserMessageOutput,
 };
 use prost::Message as _;
 use serde::{Deserialize, Serialize};
@@ -104,8 +104,6 @@ struct TaskReport<'a> {
     task_id: &'a str,
     description: Option<&'a str>,
     tool_use_id: Option<&'a str>,
-    last_tool_name: Option<&'a str>,
-    usage: Option<&'a TaskUsage>,
     status: Option<&'a str>,
     summary: Option<&'a str>,
     task_type: Option<&'a str>,
@@ -440,8 +438,6 @@ impl State {
                     task_id: &task.task_id,
                     description: Some(&task.description),
                     tool_use_id: task.tool_use_id.as_deref(),
-                    last_tool_name: task.last_tool_name.as_deref(),
-                    usage: Some(&task.usage),
                     summary: task.summary.as_deref(),
                     ..Default::default()
                 },
@@ -453,7 +449,6 @@ impl State {
                 TaskReport {
                     task_id: &task.task_id,
                     tool_use_id: task.tool_use_id.as_deref(),
-                    usage: task.usage.as_ref(),
                     status: Some(&task.status),
                     summary: Some(&task.summary),
                     notification: Some(&task.uuid),
@@ -782,10 +777,7 @@ impl State {
             at_ms: now,
             description: String::new(),
             state: WireTaskState::Running as i32,
-            tool_count: 0,
-            last_tool: String::new(),
             tool_key: String::new(),
-            tokens: 0,
             shell: false,
             background: false,
         });
@@ -797,13 +789,6 @@ impl State {
         }
         if let Some(tool) = written_opt(report.tool_use_id) {
             task.tool_key = tool;
-        }
-        if let Some(last) = written_opt(report.last_tool_name) {
-            task.last_tool = last;
-        }
-        if let Some(usage) = report.usage {
-            task.tool_count = usage.tool_uses;
-            task.tokens = usage.total_tokens;
         }
         if let Some(status) = report.status {
             task.state = match status {

@@ -162,10 +162,7 @@ impl Daemon {
             self.publish_row(&key, out)?;
         }
         self.drop_journal_agent(agent, out);
-        if self.store.markers().get(&key) == Some(&Marker::CaughtUp) {
-            return Ok(());
-        }
-        self.announce_caught_up(&key, out)
+        Ok(())
     }
 
     /// Marks the gone process's row exited as stopped, whatever cause its
@@ -183,10 +180,7 @@ impl Daemon {
         row.set_exit(&stopped);
         self.record_exit(row, stopped, out)?;
         self.drop_journal_agent(agent, out);
-        if self.store.markers().get(&key) == Some(&Marker::CaughtUp) {
-            return Ok(());
-        }
-        self.announce_caught_up(&key, out)
+        Ok(())
     }
 
     /// Whether the agent's row is live with no process: suspended, or left

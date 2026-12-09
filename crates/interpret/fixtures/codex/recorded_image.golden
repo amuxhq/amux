@@ -95,8 +95,6 @@ append msg_02da1a5d807eaf4f016ae5d72796808191ba0c2bf450eacba1 " image"
 append msg_02da1a5d807eaf4f016ae5d72796808191ba0c2bf450eacba1 "."
 ## 80 recorded 79: fact Rpc method=item/completed
 item msg_02da1a5d807eaf4f016ae5d72796808191ba0c2bf450eacba1 message final at=1793447719590 text="Red. Yes, square.png is the same image." turn=1
-## 82 recorded 81: fact Rpc method=thread/tokenUsage/updated
-snapshot WORKING queue=[] working_on=- at=1793447719675 conversation=01a191d0-5d13-75a3-a4a2-286fc94cfd1b model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15694/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 86 recorded 85: fact Rpc method=turn/completed
 snapshot said "Red. Yes, square.png is the same image."
 snapshot IDLE queue=[] working_on=- at=1793447719679 conversation=01a191d0-5d13-75a3-a4a2-286fc94cfd1b model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15694/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]

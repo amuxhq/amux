@@ -86,7 +86,8 @@ fn peer_key() -> PublicKey {
 fn early_read() -> PeerRead {
     PeerRead::FollowSession(wire::FollowSessionRequest {
         agent_id: AGENT.0.to_vec(),
-        from: Some(wire::follow_session_request::From::Tail(TAIL)),
+        tail: TAIL,
+        cursor: None,
     })
 }
 

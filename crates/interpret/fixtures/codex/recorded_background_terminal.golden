@@ -91,16 +91,12 @@ append exec-03a9d162-b411-4cce-a779-a8a64d6a503d "hello\r\n"
 append exec-03a9d162-b411-4cce-a779-a8a64d6a503d "GOT hello\r\n"
 ## 75 recorded 74: fact Rpc method=item/completed
 item exec-03a9d162-b411-4cce-a779-a8a64d6a503d work final at=1793447552134 text="hello\r\nGOT hello\r\n" command "read LINE; echo GOT $LINE" cwd=<MACHINE_PATH> exit=0 TOOL_STATE_SUCCEEDED started=1793447552135 ended=1793447555126 turn=1
-## 77 recorded 76: fact Rpc method=thread/tokenUsage/updated
-snapshot WORKING queue=[] working_on=- at=1793447555130 conversation=01a191cd-ce07-7af1-af8e-ef356dbe04bf model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15501/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 80 recorded 79: fact Rpc method=item/started
 item msg_07d8571370403e2a016ae5d6851a5881919d3b585cf0dac286 message open at=1793447557597 text="" turn=1
 ## 82 recorded 81: fact Rpc method=item/agentMessage/delta
 append msg_07d8571370403e2a016ae5d6851a5881919d3b585cf0dac286 "DONE"
 ## 84 recorded 83: fact Rpc method=item/completed
 item msg_07d8571370403e2a016ae5d6851a5881919d3b585cf0dac286 message final at=1793447557597 text="DONE" turn=1
-## 86 recorded 85: fact Rpc method=thread/tokenUsage/updated
-snapshot WORKING queue=[] working_on=- at=1793447557716 conversation=01a191cd-ce07-7af1-af8e-ef356dbe04bf model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15569/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 90 recorded 89: fact Rpc method=turn/completed
 snapshot said "DONE"
 snapshot IDLE queue=[] working_on=- at=1793447557722 conversation=01a191cd-ce07-7af1-af8e-ef356dbe04bf model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15569/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]

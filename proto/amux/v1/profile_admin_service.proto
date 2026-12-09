@@ -120,13 +120,21 @@ message CancelPairingRequest {}
 message CancelPairingResponse {}
 
 message PairingStatus {
-  bool active = 1;
-  // Too many wrong secrets closed the last window; a new one is needed.
-  bool locked_out = 2;
+  enum Window {
+    WINDOW_UNSPECIFIED = 0;
+    // None is open: none was opened, or the last was cancelled, ran out,
+    // or was used (`paired` then names who).
+    WINDOW_CLOSED = 1;
+    WINDOW_OPEN = 2;
+    // Too many wrong secrets closed the last window; a new one is needed.
+    WINDOW_LOCKED_OUT = 3;
+  }
+
+  Window window = 1;
   // A joiner proved the window's secret and is confirming.
-  bool joining = 3;
+  bool joining = 2;
   // The peer the last pairing of this window trusted.
-  optional Peer paired = 4;
+  optional Peer paired = 3;
 }
 
 message BeginPairRequest {

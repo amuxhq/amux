@@ -41,7 +41,7 @@ pub fn offered(id: &str, name: &str, kind: Kind) -> wire::ProviderOnHost {
     wire::ProviderOnHost {
         provider: id.into(),
         catalogue: Some(vec![0; 32]),
-        signed_in: true,
+        signed_in: Some(true),
         descriptor: Some(wire::ProviderDescriptor {
             name: name.into(),
             ..Default::default()

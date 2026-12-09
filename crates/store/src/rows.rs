@@ -5,7 +5,7 @@
 //! `UPDATE`: the daemon's crash-injection tests fail a commit with a
 //! `BEFORE INSERT` trigger on `items` or `agents`, which a bare `UPDATE`
 //! would slip past. Non-commit single-column mutations (`set_descendants`,
-//! `set_experimental`, `set_phase`, `set_git`, `end_open_turn`,
+//! `set_experimental`, `set_phase`, `end_open_turn`,
 //! `rewind_cursor`, power-loss recovery, and `experiments::settle`) use
 //! targeted `UPDATE` statements directly so they neither decode nor
 //! re-encode unrelated protobuf columns.
@@ -47,12 +47,13 @@ macro_rules! turn_columns {
 
 /// Whether a row of `turns` is held with every item: as many items stamped
 /// with it as its orders span, or it has none. Items of a turn are
-/// contiguous by order, so the count says it.
+/// contiguous by order, so the count says it. An unfinished turn with
+/// items, whose row says no last order, is not: more may come.
 macro_rules! whole_expr {
     () => {
-        "(first_position IS NULL OR (SELECT COUNT(*) FROM items i \
+        "(first_position IS NULL OR (last_position IS NOT NULL AND (SELECT COUNT(*) FROM items i \
           WHERE i.origin_host = turns.origin_host AND i.agent_id = turns.agent_id \
-          AND i.turn = turns.turn) = last_position - first_position + 1)"
+          AND i.turn = turns.turn) = last_position - first_position + 1))"
     };
 }
 
@@ -1158,30 +1159,6 @@ impl Rows<'_> {
             .optional()?)
     }
 
-    /// The finished turn the copy holds whose orders reach across `floor`
-    /// from below it, if any: turns never overlap, so it can only be the
-    /// one that starts last below it.
-    pub(crate) fn turn_across(
-        &self,
-        agent: &AgentKey,
-        floor: u64,
-    ) -> Result<Option<Turn>, StoreError> {
-        const SQL: &str = concat!(
-            "SELECT ",
-            turn_columns!(),
-            " FROM turns WHERE origin_host = ?1 AND agent_id = ?2 \
-             AND first_position < ?3 ORDER BY first_position DESC LIMIT 1"
-        );
-        Ok(self
-            .conn
-            .prepare_cached(SQL)?
-            .query_row(params![agent.host, agent.agent, signed(floor)], turn_row)
-            .optional()?
-            .map(finish_turn)
-            .transpose()?
-            .filter(|turn| turn.ended_at_ms.is_some() && turn.last_order >= floor))
-    }
-
     /// Items stamped with `turn` (0: loose items), with
     /// `floor <= position < below`, newest first: a walk down
     /// `items_by_turn`, already in position order, which reads no item's
@@ -1277,18 +1254,6 @@ impl Rows<'_> {
             SQL,
             params![agent.host, agent.agent, signed(floor), signed(below), limit],
         )
-    }
-
-    /// The agent's turns that have not ended: its newest at most, unless a
-    /// copy holds what its origin broke.
-    pub(crate) fn unfinished_turns(&self, agent: &AgentKey) -> Result<Vec<Turn>, StoreError> {
-        const SQL: &str = concat!(
-            "SELECT ",
-            turn_columns!(),
-            " FROM turns WHERE origin_host = ?1 AND agent_id = ?2 \
-             AND ended_at_ms IS NULL ORDER BY turn"
-        );
-        self.query_turns(SQL, params![agent.host, agent.agent])
     }
 
     /// Items whose revision is above `revision` and that no finished turn
@@ -1893,6 +1858,17 @@ impl Rows<'_> {
                  AND NOT EXISTS (SELECT 1 FROM turns t WHERE t.origin_host = items.origin_host \
                  AND t.agent_id = items.agent_id AND t.turn = items.turn \
                  AND t.ended_at_ms IS NOT NULL)",
+            )?
+            .execute(params![agent.host, agent.agent])?;
+        Ok(())
+    }
+
+    /// Removes the records of the turns that have not ended.
+    pub(crate) fn remove_unfinished_turns(&self, agent: &AgentKey) -> Result<(), StoreError> {
+        self.conn
+            .prepare_cached(
+                "DELETE FROM turns WHERE origin_host = ?1 AND agent_id = ?2 \
+                 AND ended_at_ms IS NULL",
             )?
             .execute(params![agent.host, agent.agent])?;
         Ok(())

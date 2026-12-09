@@ -1430,11 +1430,24 @@ impl<A: OpenAsk> Shared<A> {
             tool_servers: self.reported.tool_servers.clone(),
             experimental: Default::default(),
         };
+        // The context meter moves with nearly every reply the provider
+        // writes. It rides on a snapshot something else calls for; a
+        // working agent's is otherwise written only once it has moved far
+        // enough to read differently. An agent that is not working writes
+        // every change, so a turn's end leaves the meter exact.
         let changed = self.last_snapshot.as_ref().is_none_or(|last| {
-            Snapshot {
+            let apart_from_meter = Snapshot {
                 at_ms: snapshot.at_ms,
+                context: snapshot.context,
                 ..last.clone()
-            } != snapshot
+            } != snapshot;
+            apart_from_meter
+                || match (last.context, snapshot.context) {
+                    (Some(last), Some(now)) if phase == Phase::Working as i32 => {
+                        meter_moved(&last, &now)
+                    }
+                    (last, now) => last != now,
+                }
         });
         if force || changed {
             self.last_snapshot = Some(snapshot.clone());
@@ -2562,6 +2575,50 @@ pub(crate) fn first_string(arguments: &serde_json::Value) -> String {
         .to_owned()
 }
 
+/// What a call to amux's own tool that starts or stops a subagent says of
+/// it, from the arguments the tool was given and what it has answered so
+/// far. None for any other tool.
+pub(crate) fn amux_subagent(
+    tool: &str,
+    arguments: &serde_json::Value,
+    answer: &str,
+) -> Option<wire::AmuxSubagentCall> {
+    let action = match tool {
+        wire::START_TOOL => wire::AmuxSubagentAction::Start,
+        wire::STOP_TOOL => wire::AmuxSubagentAction::Stop,
+        _ => return None,
+    };
+    let given = |field: &str| {
+        arguments
+            .get(field)
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    // A start may leave the name to amux; its answer then names the child,
+    // as `{"name", "id"}` or, where the provider hands on the tool result
+    // whole, inside that result's text.
+    let answered = || {
+        let answer: serde_json::Value = serde_json::from_str(answer).ok()?;
+        let answer = match answer["content"][0]["text"].as_str() {
+            Some(text) => serde_json::from_str(text).ok()?,
+            None => answer,
+        };
+        answer["name"].as_str().map(str::to_owned)
+    };
+    let name = given("name");
+    Some(wire::AmuxSubagentCall {
+        action: action as i32,
+        name: if name.is_empty() {
+            answered().unwrap_or_default()
+        } else {
+            name
+        },
+        host: given("host"),
+        provider: given("agent"),
+    })
+}
+
 pub fn is_status_tool(server: &str, tool: &str) -> bool {
     server == AMUX_TOOL_SERVER && tool == WORKING_ON_TOOL
 }
@@ -3053,11 +3110,62 @@ pub(crate) fn subagent_capabilities(stops_job: bool) -> wire::AgentCapabilities 
     }
 }
 
+/// How far a working agent's context meter moves before it is worth a
+/// snapshot of its own: this many hundredths of its window, or, where the
+/// provider gives no window, this many tokens.
+const METER_STEP_PERCENT: u64 = 5;
+const METER_STEP_TOKENS: u64 = 10_000;
+
+/// Whether the meter reads differently enough from the last one written to
+/// be written again while the agent works: it became known or unknown, its
+/// window changed, or it moved a step up or down.
+fn meter_moved(last: &wire::ContextMeter, now: &wire::ContextMeter) -> bool {
+    if last.known != now.known || last.window_tokens != now.window_tokens {
+        return true;
+    }
+    let moved = last.used_tokens.abs_diff(now.used_tokens);
+    match now.window_tokens {
+        Some(window) if window > 0 => moved.saturating_mul(100) >= window * METER_STEP_PERCENT,
+        _ => moved >= METER_STEP_TOKENS,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use wire::ClaudeAsk;
 
     use super::*;
+
+    /// A start that left the name to amux takes it from the answer, given
+    /// bare or inside a tool result's text; a name the call gave stands,
+    /// and no other tool of amux's is one of these calls.
+    #[test]
+    fn a_subagent_call_is_read_from_its_arguments_and_its_answer() {
+        use serde_json::json;
+        let asked = json!({"agent": "codex", "host": "nova", "task": "t"});
+        let started = |answer: &str| amux_subagent(wire::START_TOOL, &asked, answer).unwrap();
+        let unanswered = started("");
+        assert_eq!(unanswered.action(), wire::AmuxSubagentAction::Start);
+        assert_eq!(
+            (&*unanswered.name, &*unanswered.host, &*unanswered.provider),
+            ("", "nova", "codex")
+        );
+        assert_eq!(
+            started(r#"{"name":"swift-fox","id":"ab"}"#).name,
+            "swift-fox"
+        );
+        let wrapped = json!({"content": [{"type": "text", "text": r#"{"name":"swift-fox"}"#}]});
+        assert_eq!(started(&wrapped.to_string()).name, "swift-fox");
+        assert_eq!(started("could not start").name, "");
+
+        let named = json!({"name": "mine", "agent": "claude"});
+        let call = amux_subagent(wire::START_TOOL, &named, r#"{"name":"other"}"#).unwrap();
+        assert_eq!(call.name, "mine");
+        let stop = amux_subagent(wire::STOP_TOOL, &json!({"name": "mine"}), "").unwrap();
+        assert_eq!(stop.action(), wire::AmuxSubagentAction::Stop);
+        assert_eq!((&*stop.name, &*stop.provider), ("mine", ""));
+        assert_eq!(amux_subagent(wire::AGENTS_TOOL, &json!({}), ""), None);
+    }
 
     #[test]
     fn output_is_cut_to_its_last_caps_worth_at_a_line_boundary() {
@@ -3080,6 +3188,62 @@ mod tests {
             ..Default::default()
         };
         Shared::new(&spec, wire::Kind::Unspecified)
+    }
+
+    /// A working agent's context meter moves with nearly every reply. It is
+    /// written when something else calls for a snapshot, and for itself
+    /// only once it has moved a step; an agent that is not working writes
+    /// every change, so the end of a turn leaves it exact.
+    #[test]
+    fn a_working_agents_meter_is_written_only_once_it_has_moved_a_step() {
+        let mut shared = shared();
+        let meter = |shared: &mut Shared<ClaudeAsk>, used_tokens: u64| {
+            shared.report(Report {
+                context: Some(wire::ContextMeter {
+                    known: true,
+                    used_tokens,
+                    window_tokens: Some(200_000),
+                }),
+                ..Report::default()
+            });
+            shared
+                .finish(Emit::default(), Vec::new(), None)
+                .step
+                .snapshot
+                .map(|snapshot| snapshot.context.unwrap_or_default().used_tokens)
+        };
+        shared.started = true;
+        shared.busy = true;
+        assert_eq!(meter(&mut shared, 50_000), Some(50_000), "the first");
+        assert_eq!(meter(&mut shared, 52_000), None, "a point of the window");
+        assert_eq!(meter(&mut shared, 59_000), None, "under five since written");
+        assert_eq!(meter(&mut shared, 60_000), Some(60_000), "five points");
+        assert_eq!(meter(&mut shared, 61_000), None);
+        // Something else changes: the snapshot it calls for carries the
+        // meter as it stands.
+        shared.set_working_on(Some("Fix the parser".into()));
+        assert_eq!(meter(&mut shared, 61_500), Some(61_500));
+        assert_eq!(meter(&mut shared, 20_000), Some(20_000), "a compaction");
+        shared.busy = false;
+        assert_eq!(meter(&mut shared, 20_100), Some(20_100), "the turn's end");
+        assert_eq!(
+            meter(&mut shared, 20_200),
+            Some(20_200),
+            "idle: each change"
+        );
+    }
+
+    /// Where the provider gives no window the step is counted in tokens.
+    #[test]
+    fn a_meter_with_no_window_moves_a_step_in_tokens() {
+        let at = |used_tokens| wire::ContextMeter {
+            known: true,
+            used_tokens,
+            window_tokens: None,
+        };
+        assert!(!meter_moved(&at(1_000), &at(10_999)));
+        assert!(meter_moved(&at(1_000), &at(11_000)));
+        assert!(meter_moved(&at(1_000), &crate::unknown::context_meter()));
     }
 
     /// What an agent says it works on is printed by `amux ls` as it is, so

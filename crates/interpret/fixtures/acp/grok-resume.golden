@@ -42,7 +42,6 @@ snapshot WORKING queue=[] working_on=- at=449 conversation=01a1fa63-3aa8-7e91-80
 snapshot WORKING queue=[] working_on=- at=803 conversation=01a1fa63-3aa8-7e91-8049-b0478e86003d model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1325/256000 plan=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 76 recorded 75: fact Rpc method=session/update
 item thought:1 thought open at=2656 text="I will remember the " turn=1
-snapshot WORKING queue=[] working_on=- at=2656 conversation=01a1fa63-3aa8-7e91-8049-b0478e86003d model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1426/256000 plan=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 77 recorded 76: fact Rpc method=session/update
 append thought:1 "word \"kiwi\" and reply"
 ## 79 recorded 78: fact Rpc method=session/update
@@ -85,7 +84,6 @@ snapshot WORKING queue=[] working_on=- at=4164 conversation=01a1fa63-3aa8-7e91-8
 turn 2 open at=4164 opened_by=[prompt:70322d31]
 ## 140 recorded 42: fact Rpc method=session/update
 item message:3 message open at=5685 text="kiwi" turn=2
-snapshot WORKING queue=[] working_on=- at=5685 conversation=01a1fa63-3aa8-7e91-8049-b0478e86003d model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=[] asks=[] context=1581/256000 plan=? servers=[posthog:NEEDS_AUTH,linear-server:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 142 recorded 44: fact Rpc method=session/update
 snapshot WORKING queue=[] working_on=- at=5701 conversation=01a1fa63-3aa8-7e91-8049-b0478e86003d model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=[] asks=[] context=21227/256000 plan=? servers=[posthog:NEEDS_AUTH,linear-server:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 153 recorded 55: fact Rpc "{\"id\":\"amux-prompt-70322d31\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{\"c…

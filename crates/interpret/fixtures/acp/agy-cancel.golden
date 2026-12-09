@@ -1,9 +1,9 @@
 ## 0 initial
-snapshot capabilities resumable sends_now passes_unknown_commands permission_ends_plan
+snapshot capabilities resumable sends_now passes_unknown_commands
 snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? plan=?
 ## 2 recorded 1: fact Rpc "{\"id\":\"agent-initialize\",\"jsonrpc\":\"2.0\",\"result\":{\"agentCapabilitie…
 effect write "{\"id\":\"agent-session\",\"jsonrpc\":\"2.0\",\"method\":\"session/new\",\"params\":{\"cwd\":\"\",\"mcpServers\":[]}}"
-snapshot capabilities resumable sends_now images passes_unknown_commands permission_ends_plan
+snapshot capabilities resumable sends_now images passes_unknown_commands
 snapshot STARTING queue=[] working_on=- at=62 conversation=? model_name=? sign_in=? background=? asks=[] context=? plan=?
 ## 4 recorded 3: fact Rpc "{\"id\":\"agent-session\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{\"antigrav…
 effect session "f4bea624-bd4c-4c75-bc9f-bf7806c006b1"
@@ -49,8 +49,6 @@ effect reply p1-4 accepted
 append message:1 " dusk, it had risen to a keening shriek that shook the iron-framed glass of the lantern room. Thomas"
 ## 29 recorded 28: fact Rpc method=session/update
 append message:1 " climbed the spiral cast-iron staircase, one deliberate boot at a time, his sixty-year-old knees marking the ascent"
-## 31 recorded 30: fact Rpc method=session/update
-snapshot WORKING queue=[] working_on=- at=3884 conversation=f4bea624-bd4c-4c75-bc9f-bf7806c006b1 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9011/1048576 plan=?
 ## 33 recorded 32: fact Rpc "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"result\":{\"stopReason\"…
 item message:1 message final at=3882 text="The wind on Oakhaven Shoal never truly stopped; it only changed octaves. By dusk, it had risen to a keening shriek that shook the iron-framed glass of the lantern room. Thomas climbed the spiral cast-iron staircase, one deliberate boot at a time, his sixty-year-old knees marking the ascent" turn=1
 snapshot said "The wind on Oakhaven Shoal never truly stopped; it only changed octaves. By dusk, it had risen to a keening shriek that shook the iron-framed glass of the lantern room. Thomas climbed the spiral cast-iron staircase, one deliberate boot at a time, his sixty-year-old knees marking the ascent"
@@ -65,8 +63,6 @@ snapshot WORKING queue=[] working_on=- at=5889 conversation=f4bea624-bd4c-4c75-b
 turn 2 open at=5889 opened_by=[prompt:70312d35]
 ## 37 recorded 36: fact Rpc method=session/update
 item message:2 message open at=7788 text="after" turn=2
-## 39 recorded 38: fact Rpc method=session/update
-snapshot WORKING queue=[] working_on=- at=7813 conversation=f4bea624-bd4c-4c75-bc9f-bf7806c006b1 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9102/1048576 plan=?
 ## 41 recorded 40: fact Rpc "{\"id\":\"amux-prompt-70312d35\",\"jsonrpc\":\"2.0\",\"result\":{\"stopReason\"…
 item message:2 message final at=7788 text="after" turn=2
 snapshot said "after"

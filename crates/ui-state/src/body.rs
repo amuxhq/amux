@@ -271,14 +271,11 @@ fn work_structure(work: wire::Work) -> wire::Work {
                 ..Default::default()
             }),
             Of::FileChange(_) => Of::FileChange(Default::default()),
-            // Agent ids are made by amux, and a collab tool's name is
-            // Codex's own vocabulary: neither is anybody's writing.
-            Of::Mcp(call) => Of::Mcp(wire::McpToolCall {
-                child_agent_id: call.child_agent_id,
-                ..Default::default()
-            }),
+            Of::Mcp(_) => Of::Mcp(Default::default()),
             Of::WebSearch(_) => Of::WebSearch(Default::default()),
             Of::Image(_) => Of::Image(Default::default()),
+            // Agent ids are made by amux, and a collab tool's name is
+            // Codex's own vocabulary: neither is anybody's writing.
             Of::Collab(collab) => Of::Collab(wire::CollabWork {
                 tool: collab.tool,
                 agent_ids: collab.agent_ids,
@@ -427,11 +424,10 @@ fn codex_work(work: &wire::Work) -> ItemClass {
     })
 }
 
-/// The agent a call opens: the provider subagent or amux child it started
-/// or continues, once the interpreter knows it. Claude
-/// names it on the Agent call, on a SendMessage continuing it and on
-/// amux's spawn; Codex on a collab call that starts or continues a child
-/// thread, and on amux's spawn. A call from before amux knew it names none,
+/// The provider subagent a call opens: the one it started or continues,
+/// once the interpreter knows it. Claude names it on the Agent call and on
+/// a SendMessage continuing it; Codex on a collab call that starts or
+/// continues a child thread. A call from before amux knew it names none,
 /// and draws as it always did.
 pub fn opens(body: &ItemBody) -> Option<&[u8]> {
     match body {
@@ -460,7 +456,6 @@ fn codex_opened(work: &wire::Work) -> Option<&[u8]> {
         Some(Of::Collab(collab)) if OPENING_COLLAB_TOOLS.contains(&collab.tool.as_str()) => {
             collab.agent_ids.first()?
         }
-        Some(Of::Mcp(call)) => &call.child_agent_id,
         _ => return None,
     };
     Some(id.as_slice()).filter(|id| !id.is_empty())

@@ -579,7 +579,7 @@ pub(super) fn turn_hint(state: &SessionState, editor: &Editor, reach: Reach, lea
     let working = state.phase() == PhaseView::Working;
     // Where plan shares the permission's cycle, the key steps the
     // permission, plan among its steps.
-    let plan_with_permission = state.capabilities().permission_ends_plan;
+    let plan_with_permission = ui_view::plan_after(state).is_some();
     let shift_tab = ui_view::next_setting(state).map(|change| match change {
         ui_view::SettingChange::Mode(_) if !plan_with_permission => ("shift+tab", "mode"),
         _ => ("shift+tab", "permission"),

@@ -42,7 +42,6 @@ snapshot WORKING queue=[] working_on=- at=485 conversation=01a1fa62-7550-7093-9d
 snapshot WORKING queue=[] working_on=- at=855 conversation=01a1fa62-7550-7093-9d32-6aa80fa08d46 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1325/256000 plan=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 73 recorded 72: fact Rpc method=session/update
 item message:1 message open at=2253 text="one" turn=1
-snapshot WORKING queue=[] working_on=- at=2253 conversation=01a1fa62-7550-7093-9d32-6aa80fa08d46 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1420/256000 plan=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 75 recorded 74: fact Rpc method=session/update
 snapshot WORKING queue=[] working_on=- at=2275 conversation=01a1fa62-7550-7093-9d32-6aa80fa08d46 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=20858/256000 plan=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 84 recorded 83: fact Rpc "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{\"c…
@@ -59,9 +58,6 @@ snapshot WORKING queue=[] working_on=- at=2353 conversation=01a1fa62-7550-7093-9
 turn 2 open at=2353 opened_by=[prompt:70312d34]
 ## 97 recorded 96: fact Rpc method=session/update
 item message:2 message open at=4188 text="two" turn=2
-snapshot WORKING queue=[] working_on=- at=4188 conversation=01a1fa62-7550-7093-9d32-6aa80fa08d46 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=21005/256000 plan=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
-## 99 recorded 98: fact Rpc method=session/update
-snapshot WORKING queue=[] working_on=- at=4195 conversation=01a1fa62-7550-7093-9d32-6aa80fa08d46 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=21043/256000 plan=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 108 recorded 107: fact Rpc "{\"id\":\"amux-prompt-70312d34\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{\"c…
 item message:2 message final at=4188 text="two" turn=2
 snapshot said "two"

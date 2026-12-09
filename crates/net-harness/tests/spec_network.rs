@@ -470,7 +470,7 @@ async fn a_pairing_rerun_after_the_daemon_restarts_opens_a_fresh_window() {
     // The daemon crashes mid-pairing, before the PIN reaches anyone.
     net.kill_daemon("desk").await.unwrap();
     net.restart_daemon("desk").await.unwrap();
-    let open = pairing_status(&net, "desk").await.active;
+    let open = pairing_status(&net, "desk").await.window() == wire::pairing_status::Window::Open;
     assert!(!open, "no window outlives the daemon that opened it");
 
     // The person runs it again: a window opens, not a refusal, and its PIN
@@ -1747,7 +1747,8 @@ async fn malformed_peer_requests_and_handshake_floods_are_refused_and_the_link_c
         peer.peer
             .follow_session(wire::FollowSessionRequest {
                 agent_id: short.clone(),
-                from: Some(wire::follow_session_request::From::Tail(5)),
+                tail: 5,
+                cursor: None,
             })
             .await
             .map(|_| ()),
@@ -1757,7 +1758,8 @@ async fn malformed_peer_requests_and_handshake_floods_are_refused_and_the_link_c
         peer.peer
             .follow_session(wire::FollowSessionRequest {
                 agent_id: unknown.clone(),
-                from: Some(wire::follow_session_request::From::Tail(5)),
+                tail: 5,
+                cursor: None,
             })
             .await
             .map(|_| ()),

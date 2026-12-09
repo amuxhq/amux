@@ -196,7 +196,7 @@ fn a_replica_block_reads_through_the_views() {
     assert!(!replica.current_with(&agent, &origin).unwrap());
     // Loose rows: each entry is a row.
     let mut events: Vec<Record> = origin
-        .after(&agent, 5, 10)
+        .after(&agent, 5, store::PAGE_BYTES)
         .unwrap()
         .unwrap()
         .into_iter()

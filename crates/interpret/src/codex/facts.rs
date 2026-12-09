@@ -3116,18 +3116,21 @@ fn window_state(used_percent: f64) -> UsageState {
 
 /// A tool-server call's work.
 fn mcp_work(call: &McpToolCallItem) -> wire::McpToolCall {
+    let result = compact_json(&as_written(&call.result));
     wire::McpToolCall {
         server: call.server.clone(),
         tool: call.tool.clone(),
         arguments_json: compact_json(&call.arguments).into_bytes(),
-        result_json: compact_json(&as_written(&call.result)).into_bytes(),
+        result_json: result.clone().into_bytes(),
         error: call
             .error
             .as_ref()
             .map(|error| error.message.clone())
             .unwrap_or_default(),
         subject: crate::shared::first_string(&call.arguments),
-        child_agent_id: Vec::new(),
+        amux_subagent: (call.server == crate::AMUX_TOOL_SERVER)
+            .then(|| crate::shared::amux_subagent(&call.tool, &call.arguments, &result))
+            .flatten(),
     }
 }
 

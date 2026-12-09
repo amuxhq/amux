@@ -733,6 +733,14 @@ impl Session {
         if !on_screen {
             self.inner.apply(Msg::Following(true));
         }
+        if was_on_screen && !on_screen {
+            // Under the lock a turn's read lands under, so a page in
+            // flight for a turn the reader had open lands nowhere.
+            let mut reading = self.inner.reading();
+            reading.clear();
+            self.inner.apply(Msg::Left);
+            drop(reading);
+        }
         self.inner.apply(Msg::Window(cap.max(tail) as usize));
         if on_screen && !was_on_screen {
             // A chat opening anew asks again after a failed fetch.

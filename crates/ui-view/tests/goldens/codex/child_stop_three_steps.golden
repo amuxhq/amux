@@ -36,7 +36,7 @@
   changes: none
   command /rename source="" hint="<name>" "Rename the agent"
   controls: model=Some("GPT-6.1 Sol") effort=None permission=None mode=None
-== agent sub-4453d686 "Lovelace" started by host/call-spawn
+== agent sub-4453d686 "Lovelace"
   composer Native { stop: Unavailable } phase=Exited { cause: Ended }
 == chat
      1 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(0), outcome: Stopped, work: true, open: true, loading: false, unreachable: false, failed: false })

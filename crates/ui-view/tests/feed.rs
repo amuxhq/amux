@@ -260,7 +260,6 @@ fn notification(description: &str, state: wire::TaskState, result: &str) -> Item
             task_id: "t1".into(),
             description: description.into(),
             state: state as i32,
-            ..Default::default()
         })),
     }
     .encode_to_vec();

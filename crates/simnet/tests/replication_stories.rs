@@ -75,6 +75,21 @@ mod stories {
         steps
     }
 
+    /// `turns` followed by `more` turns that each work at length before a
+    /// short answer: two of them weigh more than a copy is sent as changes,
+    /// so a copy away for two starts over, while the turns themselves stay
+    /// light enough that any number fits a page.
+    fn turns_then_long(turns: usize, more: usize) -> Vec<Step> {
+        let long = "x".repeat(store::PAGE_BYTES * 3 / 5);
+        let mut steps = self::turns(turns, 2);
+        for turn in turns..turns + more {
+            steps.push(text(&format!("t{turn}-0 {long}")));
+            steps.push(text(&format!("t{turn}-1")));
+            steps.push(Step::TurnEnd);
+        }
+        steps
+    }
+
     /// A desk and a laptop linked, each keeping a tail of `k` entries.
     fn desk_and_laptop(k: u32) -> Topology {
         Topology::new()
@@ -274,14 +289,14 @@ mod stories {
     pub fn tail_topology() -> Topology {
         desk_and_laptop(TAIL_K).agent(
             AgentDecl::new("worker", "desk")
-                .steps(turns(8, 2))
+                .steps(turns_then_long(3, 5))
                 .prompt("go"),
         )
     }
 
     /// A replica starts from a tail of K, follows live records, takes a delta
-    /// after a break that fits the cap and a Reset with a fresh tail after one
-    /// that does not; its markers arrive in sequence with the rows they cover,
+    /// after a break whose changes weigh less than a tail may and a Reset
+    /// with a fresh tail after one whose changes weigh more; its markers arrive in sequence with the rows they cover,
     /// again after every reconnect, and never while the host is away. A client
     /// asking for more than K entries gets K.
     pub async fn a_replica_takes_a_tail_live_records_a_delta_and_a_reset_with_markers_in_sequence(
@@ -336,7 +351,7 @@ mod stories {
             );
         }
 
-        // A break that fits the cap: Detached, then the delta and CaughtUp,
+        // A break with one short turn: Detached, then the delta and CaughtUp,
         // with no Reset and nothing marked current while the host is away.
         sever(&mut net).await;
         chat.observe_until(
@@ -376,8 +391,8 @@ mod stories {
         );
         net.current("laptop", "worker").await.unwrap();
 
-        // A break beyond the cap: Reset, the Snapshot, a fresh tail of K, then
-        // CaughtUp.
+        // A break with four long turns: Reset, the Snapshot, a fresh tail of
+        // K, then CaughtUp.
         sever(&mut net).await;
         chat.observe_until(
             |events| marks(events).last() == Some(&Mark::Detached),
@@ -413,12 +428,12 @@ mod stories {
         desk_and_laptop(FETCH_K)
             .agent(
                 AgentDecl::new("worker", "desk")
-                    .steps(turns(4, 2))
+                    .steps(turns_then_long(1, 3))
                     .prompt("go"),
             )
             .agent(
                 AgentDecl::new("other", "desk")
-                    .steps(turns(4, 2))
+                    .steps(turns_then_long(1, 3))
                     .prompt("go"),
             )
     }
@@ -434,7 +449,8 @@ mod stories {
             wait_origin_says(&net, agent, "t0-1").await;
             net.current("laptop", agent).await.unwrap();
         }
-        // A break past the cap leaves each replica a block of the newest K.
+        // A break with two long turns leaves each replica a block of the
+        // newest K.
         sever(&mut net).await;
         for agent in ["worker", "other"] {
             for turn in 1..3 {

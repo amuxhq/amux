@@ -14,4 +14,4 @@ of its builds; `just mac release` writes it.
 MARKETING_VERSION = "1.0.42"
 BUILD_NUMBER = "52"
 
-MAC_VERSION = "0.0.4"
+MAC_VERSION = "0.0.5"

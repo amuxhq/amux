@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use app_runtime::values::{
     ActOutcome, AgentAct, ChatDelta, Draft, DraftAttachment, DraftPart, HeldFile, KeysMoved,
-    NewAgent, ReviewChange, ReviewOutcome,
+    NewAgent, ReviewChange, ReviewOutcome, StartOutcome,
 };
 use app_runtime::{AppRuntime, Chat, Wake};
 use client::SystemClock;
@@ -172,6 +172,16 @@ async fn opened(runtime: &AppRuntime, agent: &AgentKey) -> Arc<Chat> {
     let chat = runtime.open_chat(agent).await.unwrap();
     chat.opening();
     chat
+}
+
+/// Starts an agent as a client does and waits for its host's answer: the
+/// key its chat opened on, which the agent was made under.
+async fn started(runtime: &AppRuntime, agent: NewAgent) -> AgentKey {
+    let key = runtime.start_agent(agent);
+    match runtime.start_answer(&key).await {
+        Some(StartOutcome::Started { agent }) if agent == key => key,
+        other => panic!("the agent did not start: {other:?}"),
+    }
 }
 
 fn worker(net: &Net) -> AgentKey {
@@ -1001,8 +1011,9 @@ async fn a_new_agent_starts_from_the_hosts_catalogue_in_a_worktree_of_its_own() 
         .status()
         .unwrap();
     assert!(committed.success());
-    let created = runtime
-        .create_agent(&app_runtime::starting(NewAgent {
+    let created = started(
+        &runtime,
+        NewAgent {
             host_id: desk.into(),
             provider: "claude".into(),
             folder: folder.display().to_string(),
@@ -1014,10 +1025,9 @@ async fn a_new_agent_starts_from_the_hosts_catalogue_in_a_worktree_of_its_own() 
             new_worktree: true,
             first: None,
             files: Vec::new(),
-        }))
-        .await
-        .unwrap()
-        .agent;
+        },
+    )
+    .await;
     let card = tokio::time::timeout(PATIENCE, async {
         loop {
             if let Some(card) = runtime.fleet_card(&created) {
@@ -1069,25 +1079,33 @@ async fn a_new_agents_first_message_goes_with_it_and_its_picture_is_stored_first
         files,
     };
 
-    // Started as a client starts one: its key and its message's id chosen
-    // first, so its chat can draw the message as sent before the create.
-    let starting = app_runtime::starting(start(Draft::words("Say hello"), Vec::new()));
-    let prompt = starting.prompt.clone().expect("a message to draw");
-    assert_eq!(prompt.input_id, starting.input_id);
+    // Started as a client starts one: its chat opens at the press, before
+    // the host has made the agent, with the message drawn as sent.
+    let agent = runtime.start_agent(start(Draft::words("Say hello"), Vec::new()));
+    let chat = opened(&runtime, &agent).await;
+    let underway = chat.frame().underway;
+    let [prompt] = underway.as_slice() else {
+        panic!("the message draws as sent: {underway:?}");
+    };
     assert_eq!(prompt.lands, ui_view::Lands::Feed);
+    assert_eq!(
+        prompt.underway,
+        ui_view::Underway::Sending { waiting: false }
+    );
     assert!(
         format!("{:?}", prompt.text).contains("Say hello"),
         "{prompt:?}"
     );
-    let started = runtime
-        .create_agent(&starting)
-        .await
-        .expect("the agent starts");
-    assert_eq!(started.trouble, None);
-    assert_eq!(started.agent, starting.key, "the agent is the one chosen");
-    let chat = opened(&runtime, &started.agent).await;
+    assert_eq!(
+        runtime.start_answer(&agent).await,
+        Some(StartOutcome::Started {
+            agent: agent.clone()
+        }),
+        "the agent is the one its chat opened on"
+    );
+    // The agent's own row of the message takes the drawn one's place.
     until(&mut host, &chat, "the first message", |chat| {
-        says(chat, "Say hello")
+        says(chat, "Say hello") && chat.frame().underway.is_empty()
     })
     .await;
     draft_read(&chat).await;
@@ -1111,20 +1129,22 @@ async fn a_new_agents_first_message_goes_with_it_and_its_picture_is_stored_first
         hash: shot.hash.clone().into(),
         bytes: bytes.clone(),
     };
-    let starting = app_runtime::starting(start(first, vec![held]));
-    assert!(
-        starting.prompt.is_some(),
-        "a picture alone is a message to draw"
+    let agent = runtime.start_agent(start(first, vec![held]));
+    let chat = opened(&runtime, &agent).await;
+    assert_eq!(chat.frame().underway.len(), 1, "the message draws as sent");
+    assert_eq!(
+        chat.blob(&shot.hash).as_deref(),
+        Some(bytes.as_slice()),
+        "its picture draws from this device's bytes"
     );
-    let started = runtime
-        .create_agent(&starting)
-        .await
-        .expect("the agent starts");
-    assert_eq!(started.trouble, None);
-    assert_eq!(started.agent, starting.key, "the agent is the one chosen");
-    let chat = opened(&runtime, &started.agent).await;
+    assert_eq!(
+        runtime.start_answer(&agent).await,
+        Some(StartOutcome::Started {
+            agent: agent.clone()
+        })
+    );
     until(&mut host, &chat, "the first message", |chat| {
-        says(chat, "What is this?")
+        says(chat, "What is this?") && chat.frame().underway.is_empty()
     })
     .await;
     until(
@@ -1193,8 +1213,9 @@ async fn an_agent_the_host_offers_by_id_starts_and_is_named_as_the_host_names_it
         .collect();
     assert_eq!(ids, ["claude", "codex", net_harness::FAKE_ACP_AGENT]);
 
-    let created = runtime
-        .create_agent(&app_runtime::starting(NewAgent {
+    let created = started(
+        &runtime,
+        NewAgent {
             host_id: desk.clone().into(),
             provider: net_harness::FAKE_ACP_AGENT.into(),
             folder: net.host("desk").unwrap().work.display().to_string(),
@@ -1206,10 +1227,9 @@ async fn an_agent_the_host_offers_by_id_starts_and_is_named_as_the_host_names_it
             new_worktree: false,
             first: None,
             files: Vec::new(),
-        }))
-        .await
-        .expect("the desk starts the fake agent")
-        .agent;
+        },
+    )
+    .await;
     let card = tokio::time::timeout(PATIENCE, async {
         loop {
             if let Some(card) = runtime.fleet_card(&created) {
@@ -1282,24 +1302,77 @@ async fn an_agent_the_host_offers_by_id_starts_and_is_named_as_the_host_names_it
     );
     chat.discard(&sent.input_id);
 
-    // A program the host does not offer is refused before anything is
-    // asked of the host.
-    let refused = runtime
-        .create_agent(&app_runtime::starting(NewAgent {
-            host_id: desk.into(),
-            provider: "nobody".into(),
-            folder: "/".into(),
-            name: String::new(),
-            model: None,
-            effort: None,
-            permission: None,
-            mode: None,
-            new_worktree: false,
-            first: None,
-            files: Vec::new(),
-        }))
-        .await;
-    assert!(refused.is_err(), "{refused:?}");
+    net.shutdown().await.unwrap();
+}
+
+/// Two agents started before the host has answered either: each chat
+/// opens at its press with its own message, and each start is answered
+/// for itself. The one the host refuses (a program it does not offer)
+/// ends its chat and hands back what was asked for, message and choices,
+/// with why; the other starts, its message landing in its own chat.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_starts_under_way_are_answered_each_for_itself() {
+    let topology = Topology::new().host("desk").agent(
+        AgentDecl::new("worker", "desk")
+            .kind(FakeKind::Claude)
+            .steps(vec![text("turn one"), Step::TurnEnd])
+            .prompt("go"),
+    );
+    let net = Net::start(topology).await.unwrap();
+    let (runtime, mut host) = open(&net).await;
+    let desk = net.host("desk").unwrap().host_id.as_bytes().to_vec();
+    let start = |provider: &str, words: &str| NewAgent {
+        host_id: desk.clone().into(),
+        provider: provider.into(),
+        folder: net.host("desk").unwrap().work.display().to_string(),
+        name: String::new(),
+        model: Some("a model".into()),
+        effort: None,
+        permission: None,
+        mode: None,
+        new_worktree: false,
+        first: Some(Draft::words(words)),
+        files: Vec::new(),
+    };
+    let refused_ask = start("nobody", "First, refused");
+    let refused = runtime.start_agent(refused_ask.clone());
+    let made = runtime.start_agent(start("claude", "Second, made"));
+    assert_ne!(refused, made);
+    let refused_chat = opened(&runtime, &refused).await;
+    let made_chat = opened(&runtime, &made).await;
+    let drawn = |chat: &Chat| format!("{:?}", chat.frame().underway);
+    assert!(drawn(&refused_chat).contains("First, refused"));
+    assert!(drawn(&made_chat).contains("Second, made"));
+
+    // Asked for in the other order, each answers for its own agent.
+    let StartOutcome::Started { agent } = runtime.start_answer(&made).await.unwrap() else {
+        panic!("the second agent starts");
+    };
+    assert_eq!(agent, made);
+    let Some(StartOutcome::Refused {
+        agent,
+        reason,
+        asked,
+    }) = runtime.start_answer(&refused).await
+    else {
+        panic!("the first agent is refused");
+    };
+    assert_eq!(agent, refused);
+    assert!(!reason.is_empty());
+    assert_eq!(asked, refused_ask, "what was asked for comes back whole");
+    assert!(
+        refused_chat.frame().ended.is_some(),
+        "the refused agent's chat ends"
+    );
+    assert_eq!(runtime.start_answer(&refused).await, None, "answered once");
+    until(
+        &mut host,
+        &made_chat,
+        "the second message, landed",
+        |chat| says(chat, "Second, made") && chat.frame().underway.is_empty(),
+    )
+    .await;
+    assert!(!says(&made_chat, "First, refused"));
     net.shutdown().await.unwrap();
 }
 

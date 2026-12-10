@@ -834,6 +834,8 @@ fn queued(id: &[u8], steer: bool, from_agent: Option<&str>) -> wire::QueuedInput
 fn authored(kind: Kind) -> String {
     let mut out = String::new();
     let mut state = SessionState::new(agent(kind, Phase::Working), CAP);
+    // A chat's session is subscribed before anything streams to it.
+    state.update(Msg::Connection(ui_state::Connection::Live));
     // An ask whose body this build cannot read: one a newer protocol added.
     let unknown = wire::ClaudeAsk {
         key: "menu-1".into(),

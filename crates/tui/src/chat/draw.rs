@@ -240,7 +240,11 @@ impl ChatView {
             full
         };
         self.read_feed(state);
-        let name = ui_state::shown_name(state.agent()).to_owned();
+        // An agent is named once its host makes it; until then it is new.
+        let name = Some(ui_state::shown_name(state.agent()))
+            .filter(|name| !name.is_empty())
+            .unwrap_or("new agent")
+            .to_owned();
         self.host = state.host().map(|host| host.name().to_owned());
         let host = self.host.clone().unwrap_or_else(|| "its device".into());
 

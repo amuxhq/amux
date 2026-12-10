@@ -535,13 +535,6 @@ pub fn highlight_file(path: String, text: String) -> ui_view::HighlightedCode {
     ui_code::highlight_file(ui_code::Highlighter::shared(), &path, &text)
 }
 
-/// A new agent with its id and its first message's chosen, for a chat to
-/// open on at once with the message drawn as sent; create `agent` after.
-#[uniffi::export]
-pub fn starting_agent(agent: NewAgent) -> app_runtime::values::StartingAgent {
-    app_runtime::starting(agent)
-}
-
 #[uniffi::export]
 pub fn pastes_as_attachment(pasted: String) -> bool {
     ui_view::pastes_as_attachment(&pasted)
@@ -1784,14 +1777,30 @@ impl AmuxProfile {
         self.start_act(async move { map_result(embedded.roster(id), ActResult::Roster) })
     }
 
-    /// Creates the agent `starting_agent` chose the ids of.
-    pub fn create_agent(&self, starting: app_runtime::values::StartingAgent) -> u64 {
+    /// Starts an agent and answers the key it is made under: its chat opens
+    /// on it at once with `open_chat`, its first message drawn as sent
+    /// while the host makes it. `start_answer` answers what the host did.
+    pub fn start_agent(&self, agent: NewAgent) -> Result<AgentKey, BridgeError> {
+        let Some((app, shared)) =
+            self.with_inner(|inner| (inner.app.clone(), inner.shared.clone()))
+        else {
+            return Err(BridgeError::from(PROFILE_CLOSED));
+        };
+        let _entered = shared.handle().enter();
+        Ok(app.start_agent(agent))
+    }
+
+    /// What the host answered the start of `agent`, once it has.
+    pub fn start_answer(&self, agent: AgentKey) -> u64 {
         let Some(app) = self.with_inner(|inner| inner.app.clone()) else {
             return 0;
         };
-        self.start_act(
-            async move { map_result(app.create_agent(&starting).await, ActResult::Started) },
-        )
+        self.start_act(async move {
+            match app.start_answer(&agent).await {
+                Some(outcome) => ActResult::Started(outcome),
+                None => ActResult::Err("no start of this agent is under way".to_owned()),
+            }
+        })
     }
 
     pub fn directories(&self, host_id: ByteKey, query: String, limit: u32) -> u64 {

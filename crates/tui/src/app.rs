@@ -15,7 +15,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use tokio::sync::mpsc;
 use ui_runtime::review::{Comparison, Followed, Review, ReviewError, RowMark, Unavailable};
-use ui_runtime::{FirstMessage, FirstTrouble, Fleet, InputError, Session, Window, inputs};
+use ui_runtime::{FirstMessage, Fleet, InputError, Session, Window, inputs};
 use ui_state::{AgentKey, Composer, PhaseView};
 use ui_view::family_header;
 use wire::{Agent, AgentRef, Attachment};
@@ -314,14 +314,18 @@ pub enum AppEvent {
         name: String,
         why: String,
     },
-    /// An agent created with its first prompt: its chat opens, or home
-    /// stays and says it started.
+    /// An agent created with its first prompt; home says so when its chat
+    /// did not open at the press.
     Started {
         agent: Box<Agent>,
         open: bool,
     },
-    /// Creating an agent from home's draft failed; the draft is kept.
-    StartFailed(String),
+    /// The host did not make the agent home's draft started: its chat
+    /// closes, and the draft, kept, says why.
+    StartFailed {
+        agent: AgentKey,
+        error: String,
+    },
     /// The agent's review answered an open: the first, which decides
     /// which page shows, or one made from the page.
     ReviewOpened {
@@ -501,27 +505,6 @@ fn agent_ref(key: &AgentKey) -> AgentRef {
     AgentRef {
         host_id: key.host.clone(),
         agent_id: key.agent.clone(),
-    }
-}
-
-/// What to say of a first message that did not plainly reach its agent,
-/// for the words waiting in its composer. A reply lost on the way may mean
-/// it arrived, so that says to look before sending it again.
-fn first_message_trouble(trouble: &FirstTrouble) -> String {
-    match trouble {
-        FirstTrouble::NotStored { name, why } => {
-            format!("could not attach {name}: {why}; your message is in its composer")
-        }
-        FirstTrouble::NotConfirmed => "your first message may have reached the agent: check \
-                                       before sending it again. It is in the composer"
-            .to_owned(),
-        FirstTrouble::Rejected(refusal) => format!(
-            "your first message was not sent: {}; it is in the composer",
-            crate::chat::refusal_words(refusal)
-        ),
-        FirstTrouble::Failed(why) => {
-            format!("your first message was not sent: {why}; it is in the composer")
-        }
     }
 }
 
@@ -1001,18 +984,20 @@ impl App {
             }
             AppEvent::Started { agent, open } => {
                 self.home.started();
-                let key = ui_state::agent_key(&agent);
-                self.home.select(key.clone());
-                if open {
-                    // The inventory may not list it yet; the chat opens
-                    // once it does.
-                    self.config.initial_chat = Some(agent.agent_id.clone());
-                    self.fleet_changed();
-                } else {
+                if !open {
+                    self.home.select(ui_state::agent_key(&agent));
                     self.notice(format!("started {}", agent.name), Tone::Info);
                 }
             }
-            AppEvent::StartFailed(error) => {
+            AppEvent::StartFailed { agent, error } => {
+                if self.opening.as_ref() == Some(&agent) {
+                    self.opening = None;
+                }
+                // Back to the draft it was started from, which says why.
+                if self.chat.as_ref().is_some_and(|chat| chat.agent == agent) {
+                    self.chat = None;
+                    self.fleet.close(&agent);
+                }
                 if !self.home.start_failed(error.clone()) {
                     self.notice(format!("could not start the agent: {error}"), Tone::Warn);
                 }
@@ -1022,7 +1007,8 @@ impl App {
     }
 
     fn open(&mut self, agent: AgentKey) {
-        if self.fleet.state().agent(&agent).is_none() {
+        // A new agent's chat opens before the fleet lists it.
+        if self.fleet.state().agent(&agent).is_none() && self.fleet.session(&agent).is_none() {
             return;
         }
         if self.chat.as_ref().is_some_and(|chat| chat.agent == agent) {
@@ -1083,7 +1069,14 @@ impl App {
                 .open(&agent, window)
                 .await
                 .map_err(|error| error.to_string());
-            let kept = fleet.kept_draft(&agent).await;
+            // An agent still being made has no draft kept: what of its
+            // first message does not go comes back as a refused prompt.
+            let starting = result.as_ref().is_ok_and(|session| session.starting());
+            let kept = if starting {
+                None
+            } else {
+                fleet.kept_draft(&agent).await
+            };
             Some(AppEvent::Opened {
                 agent,
                 result,
@@ -1711,29 +1704,30 @@ impl App {
                 files,
                 open,
             } => {
-                let fleet = self.fleet.clone();
-                let events = self.events.clone();
+                let first = FirstMessage {
+                    input_id: inputs::input_id(),
+                    text,
+                    attachments,
+                    files,
+                };
+                let request = setup.request(inputs::input_id(), None);
+                let start = self.fleet.start(&setup.host, request, first);
+                let agent = start.key.clone();
+                // The chat opens at the press, the first message drawn as
+                // sent while the host makes the agent.
+                if open {
+                    self.open(agent.clone());
+                }
                 self.spawn(async move {
-                    let first = FirstMessage {
-                        input_id: inputs::input_id(),
-                        text,
-                        attachments,
-                        files,
-                    };
-                    let request = setup.request(inputs::input_id(), None);
-                    let started = match fleet.start(&setup.host, request, first).await {
-                        Ok(started) => started,
-                        Err(error) => return Some(AppEvent::StartFailed(error.to_string())),
-                    };
-                    // The agent runs either way: what could not be sent
-                    // waits in its composer, and says why.
-                    if let Some(trouble) = &started.trouble {
-                        let why = first_message_trouble(trouble);
-                        let _ = events.send(AppEvent::Notice(why, Tone::Warn));
-                    }
-                    Some(AppEvent::Started {
-                        agent: Box::new(started.agent),
-                        open,
+                    Some(match start.answered().await {
+                        Ok(made) => AppEvent::Started {
+                            agent: Box::new(made),
+                            open,
+                        },
+                        Err(error) => AppEvent::StartFailed {
+                            agent,
+                            error: error.to_string(),
+                        },
                     })
                 });
             }
@@ -2110,6 +2104,11 @@ impl App {
     fn chat_gone(&self) -> Option<ChatGone> {
         let chat = self.chat.as_ref()?;
         let fleet = self.fleet.state();
+        // A new agent's chat waits for its start's answer, which closes it
+        // if the host refused.
+        if chat.session.starting() || chat.session.start_refused() {
+            return None;
+        }
         let ended = chat.session.ended();
         let listed = fleet.agent(&chat.agent).is_some();
         // An agent the fleet stopped listing, once the fleet is current.

@@ -209,19 +209,6 @@ pub struct RefusedPrompt {
     pub reason: Refusal,
 }
 
-/// A new agent's first message as its chat draws it from the press, before
-/// the agent's host has made the agent and so before any session of it
-/// exists: on its way to the feed's end, where the agent's own row of it
-/// takes its place, read the same.
-pub fn first_prompt(text: &str, attachments: &[wire::Attachment], input_id: &[u8]) -> SentPrompt {
-    SentPrompt {
-        input_id: wire::ByteKey(input_id.to_vec()),
-        text: prose_parts(segments(text, attachments, input_id), false),
-        lands: Lands::Feed,
-        underway: Underway::Sending { waiting: false },
-    }
-}
-
 /// This client's prompts on their way, in the order they will land: those
 /// sending first, then those that may not have arrived, which wait last in
 /// the queue for the person. A prompt the agent's queue lists is its queue
@@ -248,8 +235,10 @@ pub fn prompts_underway(state: &SessionState) -> Vec<SentPrompt> {
             lands,
             underway,
         };
+        // Sent before the chat ever streamed, a new agent's first message
+        // is going with the create, not waiting for the agent's host.
         let waiting = Underway::Sending {
-            waiting: !caught_up,
+            waiting: !caught_up && state.connection() != ui_state::Connection::Connecting,
         };
         let place = if sent.in_feed {
             Lands::Feed

@@ -12,7 +12,7 @@ use wire::{Kind, SessionEvent};
 
 use crate::support;
 
-fn named(id: &[u8]) -> wire::Agent {
+pub(crate) fn named(id: &[u8]) -> wire::Agent {
     wire::Agent {
         agent_id: id.to_vec(),
         ..agent(Kind::Codex)
@@ -234,7 +234,7 @@ async fn the_fleet_dump_part_writes_no_names_paths_or_status_text() {
     assert!(trace.contains("CaughtUp rev=0"), "{trace}");
 }
 
-fn key(id: &[u8]) -> AgentKey {
+pub(crate) fn key(id: &[u8]) -> AgentKey {
     AgentKey {
         host: HOST_A.to_vec(),
         agent: id.to_vec(),
@@ -244,14 +244,14 @@ fn key(id: &[u8]) -> AgentKey {
 /// Every session stream the driver opened, by agent, so a test can count
 /// the ones still open.
 #[derive(Default)]
-struct Streams {
+pub(crate) struct Streams {
     feeds: HashMap<Vec<u8>, Vec<Feed<SessionEvent>>>,
 }
 
 impl Streams {
     /// Answers the next call, a Subscribe, and checks the agent had no
     /// other stream open. Returns the agent and the tail it asked for.
-    async fn answer(&mut self, calls: &mut Calls) -> (Vec<u8>, u32) {
+    pub(crate) async fn answer(&mut self, calls: &mut Calls) -> (Vec<u8>, u32) {
         let (request, feed) = calls.subscribe_session().await;
         let tail = request.tail;
         let agent = request.agent_id;
@@ -271,7 +271,7 @@ impl Streams {
     }
 
     /// The agent's one open stream.
-    fn feed(&self, agent: &[u8]) -> &Feed<SessionEvent> {
+    pub(crate) fn feed(&self, agent: &[u8]) -> &Feed<SessionEvent> {
         assert_eq!(self.open(agent), 1, "{agent:?} has one stream open");
         self.feeds[agent]
             .iter()
@@ -300,7 +300,9 @@ fn serve(feed: &Feed<SessionEvent>, rows: u64, tail: u32) {
     feed.send(caught_up(1));
 }
 
-async fn fleet_of(agents: Vec<wire::Agent>) -> (Fleet, Calls, Feed<wire::InventoryEvent>) {
+pub(crate) async fn fleet_of(
+    agents: Vec<wire::Agent>,
+) -> (Fleet, Calls, Feed<wire::InventoryEvent>) {
     let (client, mut calls) = runtime();
     let open = tokio::spawn(Fleet::connect(client, ManualClock::new(0)));
     let feed = calls.inventory().await;
@@ -327,7 +329,7 @@ async fn session_of(fleet: &Fleet, agent: &AgentKey) -> Arc<ui_runtime::Session>
     .expect("the agent's session opened")
 }
 
-const CHAT: Window = Window { tail: 40, cap: 200 };
+pub(crate) const CHAT: Window = Window { tail: 40, cap: 200 };
 
 #[tokio::test]
 async fn home_and_the_chat_share_one_session_per_live_agent_and_never_subscribe_twice() {

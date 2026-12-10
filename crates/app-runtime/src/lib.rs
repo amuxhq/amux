@@ -19,7 +19,7 @@ mod delta;
 mod review;
 #[cfg(test)]
 mod schedules;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
@@ -35,10 +35,7 @@ pub use ui_runtime::{CHAT_CAP, OpenError};
 use ui_runtime::{Fleet, Window};
 use ui_state::AgentKey;
 use ui_view::{FamilyHeader, FleetCard, FleetView, Repository, SettleWarning};
-use values::{
-    AgentAct, Directories, Directory, FirstTrouble, HostProvider, NewAgent, StartedAgent,
-    StartingAgent,
-};
+use values::{AgentAct, Directories, Directory, HostProvider, NewAgent, StartOutcome};
 pub use values::{FleetDelta, HostView};
 use wire::{DumpRequest, Filing};
 
@@ -71,6 +68,9 @@ pub struct AppRuntime {
     /// The view and hosts the host was last handed; None until it opens on
     /// the fleet, and no delta is computed before.
     fleet_sent: Mutex<Option<(FleetView, Vec<HostView>)>>,
+    /// The starts under way, by the key each agent's chat opens on, with
+    /// what each asked for: the answer to a refused one carries it back.
+    starts: Mutex<HashMap<AgentKey, (ui_runtime::Start, NewAgent)>>,
 }
 
 impl AppRuntime {
@@ -99,6 +99,7 @@ impl AppRuntime {
             filter: Mutex::new(ui_view::FleetFilter::default()),
             dialling: Mutex::new(HashSet::new()),
             fleet_sent: Mutex::new(None),
+            starts: Mutex::default(),
         })
     }
 
@@ -264,16 +265,17 @@ impl AppRuntime {
         (delta.view.is_some() || delta.hosts.is_some()).then_some(delta)
     }
 
-    /// Starts an agent on a host and returns it as the fleet names it: an
-    /// agent of the program the person picked, which the host starts as it
-    /// starts that program. What is not picked is the host's remembered
-    /// pick, else the program's own default. Its first message goes with it
-    /// (see [`ui_runtime::Fleet::start`]); what of the message could not go
-    /// is the agent's draft by the time this returns, and the result says
-    /// why. The agent and its first message go under the ids [`starting`]
-    /// chose for them.
-    pub async fn create_agent(&self, starting: &StartingAgent) -> Result<StartedAgent, RpcError> {
-        let agent = &starting.agent;
+    /// Starts an agent on a host: an agent of the program the person
+    /// picked, which the host starts as it starts that program. What is not
+    /// picked is the host's remembered pick, else the program's own
+    /// default. Its first message goes with it (see
+    /// [`ui_runtime::Fleet::start`]).
+    ///
+    /// Answers at once with the key the agent is made under: its chat opens
+    /// on it with [`AppRuntime::open_chat`] like any other, the first
+    /// message drawn as sent, before the host has made the agent. What the
+    /// host answered comes from [`AppRuntime::start_answer`].
+    pub fn start_agent(&self, agent: NewAgent) -> AgentKey {
         let chosen = ui_view::NewAgentChoices {
             model: agent.model.clone(),
             effort: agent.effort.clone(),
@@ -281,7 +283,7 @@ impl AppRuntime {
             mode: agent.mode.clone(),
         };
         let request = wire::CreateAgentRequest {
-            agent_id: starting.key.agent.clone(),
+            agent_id: ui_runtime::inputs::input_id(),
             name: Some(agent.name.clone()).filter(|name| !name.is_empty()),
             folder: agent.folder.clone(),
             new_workspace: agent.new_worktree,
@@ -290,20 +292,31 @@ impl AppRuntime {
             remember_effort: agent.effort.is_some(),
             ..ui_view::create_request(&agent.provider, &chosen)
         };
-        let started = self
+        let start = self
             .fleet
-            .start(&agent.host_id, request, first_message(starting))
-            .await?;
-        Ok(StartedAgent {
-            agent: ui_state::agent_key(&started.agent),
-            trouble: started.trouble.map(|trouble| match trouble {
-                ui_runtime::FirstTrouble::NotStored { name, why } => {
-                    FirstTrouble::NotStored { name, why }
-                }
-                ui_runtime::FirstTrouble::Rejected(refusal) => FirstTrouble::Rejected(refusal),
-                ui_runtime::FirstTrouble::NotConfirmed => FirstTrouble::NotConfirmed,
-                ui_runtime::FirstTrouble::Failed(why) => FirstTrouble::Failed(why),
-            }),
+            .start(&agent.host_id, request, first_message(&agent));
+        let key = start.key.clone();
+        self.starts
+            .lock()
+            .unwrap()
+            .insert(key.clone(), (start, agent));
+        key
+    }
+
+    /// What the host answered the start of `agent`, once it has: made, or
+    /// refused with what was asked for, for the new-agent screen to bring
+    /// back. None for a key no start answers.
+    pub async fn start_answer(&self, agent: &AgentKey) -> Option<StartOutcome> {
+        let (start, asked) = self.starts.lock().unwrap().remove(agent)?;
+        Some(match start.answered().await {
+            Ok(_) => StartOutcome::Started {
+                agent: agent.clone(),
+            },
+            Err(error) => StartOutcome::Refused {
+                agent: agent.clone(),
+                reason: error.to_string(),
+                asked,
+            },
         })
     }
 
@@ -533,11 +546,11 @@ async fn watch_fleet(fleet: Weak<Fleet>, changes: Arc<Coalescer<AgentKey>>) {
 /// A new agent's first message as the shared start takes it: its words with
 /// each attachment marked among them, and the bytes of each file it names.
 /// A file the message no longer names is left behind.
-fn first_message(starting: &StartingAgent) -> ui_runtime::FirstMessage {
-    let agent = &starting.agent;
+fn first_message(agent: &NewAgent) -> ui_runtime::FirstMessage {
+    let input_id = ui_runtime::inputs::input_id();
     let Some(first) = &agent.first else {
         return ui_runtime::FirstMessage {
-            input_id: starting.input_id.0.clone(),
+            input_id,
             ..ui_runtime::FirstMessage::default()
         };
     };
@@ -556,32 +569,9 @@ fn first_message(starting: &StartingAgent) -> ui_runtime::FirstMessage {
         })
         .collect();
     ui_runtime::FirstMessage {
-        input_id: starting.input_id.0.clone(),
+        input_id,
         text,
         attachments,
         files,
-    }
-}
-
-/// `agent` with its id and its first message's chosen, the key its chat
-/// opens on, and the message as that chat draws it until the agent's own
-/// row of it lands: what a client opens at the press, before asking the
-/// host ([`AppRuntime::create_agent`]) to make the agent.
-pub fn starting(agent: NewAgent) -> StartingAgent {
-    let input_id = ui_runtime::inputs::input_id();
-    let prompt = agent
-        .first
-        .as_ref()
-        .map(values::Draft::to_prompt)
-        .filter(|(text, attachments)| !text.trim().is_empty() || !attachments.is_empty())
-        .map(|(text, attachments)| ui_view::first_prompt(&text, &attachments, &input_id));
-    StartingAgent {
-        key: AgentKey {
-            host: agent.host_id.0.clone(),
-            agent: ui_runtime::inputs::input_id(),
-        },
-        input_id: wire::ByteKey(input_id),
-        prompt,
-        agent,
     }
 }

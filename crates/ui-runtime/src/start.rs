@@ -1,20 +1,34 @@
 //! Starting an agent with its first message, as every client does it.
 //!
+//! The agent's session exists from the press, on the key the client chose,
+//! so its chat opens at once with the first message drawn as sent: tracked
+//! as any input this client sends, so the agent's own row of it takes its
+//! place when it lands. The session subscribes once the create has answered
+//! and the fleet lists the agent, whichever comes first.
+//!
 //! A first message of words alone goes with the create, so the agent and
 //! its first prompt arrive together and nothing can come between them. One
 //! that carries files cannot: an agent's files are stored in its own
 //! directory, which exists only once the create has answered. So the agent
-//! is made first, then its files are stored, then the message is sent.
+//! is made first, then its files are stored, then the message is sent;
+//! anything the person sends meanwhile waits for it.
 //!
-//! Whatever of the message did not plainly reach the agent is kept as the
-//! agent's draft with this machine's daemon before the start returns, so a
-//! chat opened on it afterwards finds the message in its composer, whether
-//! or not the screen that started it is still there.
+//! What of the message did not reach the agent is the chat's to give back,
+//! as any prompt the agent refused is. With no chat showing it, it is kept
+//! as the agent's draft with this machine's daemon, so a chat opened on it
+//! later finds it in its composer.
+
+use std::sync::{Arc, Weak};
 
 use client::RpcError;
-use ui_state::Refusal;
-use wire::{Agent, Attachment, BlobRef, CreateAgentRequest, ErrorCode, SendInputResponse};
+use tokio::task::JoinHandle;
+use ui_state::{AgentKey, InputOutcome, Msg};
+use wire::{
+    Agent, Attachment, BlobRef, CreateAgentRequest, Input, SendInputResponse, send_input_response,
+};
 
+use crate::fleet::{HELD, Inner};
+use crate::session::{KEPT_PICTURE_BYTES, Session};
 use crate::{Fleet, inputs};
 
 /// A file put into a first message, held by the client until the agent
@@ -43,63 +57,168 @@ impl FirstMessage {
     }
 }
 
-/// Why a first message did not plainly reach its agent, which runs anyway.
-/// What was not sent waits in the agent's composer.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum FirstTrouble {
-    /// A file could not be stored, so the message waits without it.
-    NotStored { name: String, why: String },
-    /// The agent or its host refused the message.
-    Rejected(Refusal),
-    /// The reply was lost: the message may have reached the agent.
-    NotConfirmed,
-    /// The message did not reach the agent.
-    Failed(String),
+/// An agent on its way: its chat opens on `key` from now, and the host's
+/// answer comes from [`Start::answered`].
+#[derive(Debug)]
+pub struct Start {
+    pub key: AgentKey,
+    answer: JoinHandle<Result<Agent, RpcError>>,
 }
 
-/// An agent started, and what kept its first message from going, if
-/// anything did.
-#[derive(Clone, Debug)]
-pub struct Started {
-    pub agent: Agent,
-    pub trouble: Option<FirstTrouble>,
+impl Start {
+    /// The agent as its host made it, or why it was not made: then its
+    /// session is gone, and a chat still showing it reads as ended.
+    pub async fn answered(self) -> Result<Agent, RpcError> {
+        self.answer
+            .await
+            .unwrap_or_else(|error| Err(RpcError::Transport(format!("the start stopped: {error}"))))
+    }
 }
 
 impl Fleet {
-    /// Creates an agent on `host` from `request` with `first` as its first
-    /// message. Fails only when the agent was not made; once it is, what
-    /// goes wrong with the message is in [`Started::trouble`], and the
-    /// message, less any file that was not stored, is kept as the agent's
-    /// draft.
-    pub async fn start(
-        &self,
-        host: &[u8],
+    /// Starts an agent on `host` from `request`, which names its id, with
+    /// `first` as its first message. Its session is held from now on its
+    /// key with the message drawn as sent, so [`Fleet::open`] opens its
+    /// chat at once, before its host has made it or the fleet lists it.
+    /// The create runs whatever becomes of that chat.
+    pub fn start(&self, host: &[u8], request: CreateAgentRequest, first: FirstMessage) -> Start {
+        let inner = self.inner.clone();
+        let key = AgentKey {
+            host: host.to_vec(),
+            agent: request.agent_id.clone(),
+        };
+        let agent = asked(host, &request);
+        let drawn = (!first.is_blank())
+            .then(|| inputs::prompt(agent.kind(), &first.text, first.attachments.clone()))
+            .flatten()
+            .map(|input| Input {
+                input_id: first.input_id.clone(),
+                ..input
+            });
+        let held = first
+            .files
+            .iter()
+            .filter(|file| {
+                file.blob.mime.starts_with("image/") && file.bytes.len() <= KEPT_PICTURE_BYTES
+            })
+            .map(|file| {
+                (
+                    file.blob.hash.clone(),
+                    Arc::<[u8]>::from(file.bytes.as_slice()),
+                )
+            })
+            .collect();
+        let session = Arc::new(Session::new_agent(
+            inner.client().clone(),
+            agent,
+            (HELD.tail, HELD.cap),
+            inner.clock(),
+            inner.catalogues(),
+            drawn.clone(),
+            held,
+        ));
+        inner.hold_starting(key.clone(), session.clone());
+        let started = Starting {
+            fleet: inner,
+            key: key.clone(),
+            host: host.to_vec(),
+            session: Arc::downgrade(&session),
+            drawn,
+        };
+        Start {
+            key,
+            answer: tokio::spawn(started.run(request, first)),
+        }
+    }
+}
+
+/// The agent as the create asks for it, standing in for its row until the
+/// fleet lists it: what a chat draws of it meanwhile.
+fn asked(host: &[u8], request: &CreateAgentRequest) -> Agent {
+    // The kind a host starts a provider as: its own two by theirs, any
+    // other as an ACP agent.
+    let kind = wire::agents::own_provider(&request.provider)
+        .map_or(wire::Kind::Acp, |provider| provider.kind);
+    let mut agent = Agent {
+        agent_id: request.agent_id.clone(),
+        host_id: host.to_vec(),
+        kind: kind as i32,
+        provider: request.provider.clone(),
+        name: request.name.clone().unwrap_or_default(),
+        folder: request.folder.clone(),
+        lifecycle: wire::Lifecycle::Live as i32,
+        incarnation: 1,
+        status: wire::AgentStatus::in_phase(wire::Phase::Starting),
+        ..Agent::default()
+    };
+    agent.status_mut().settings = request.settings.clone();
+    agent
+}
+
+/// One start under way.
+struct Starting {
+    fleet: Arc<Inner>,
+    key: AgentKey,
+    host: Vec<u8>,
+    session: Weak<Session>,
+    /// The first message as its session draws it.
+    drawn: Option<Input>,
+}
+
+impl Starting {
+    async fn run(
+        self,
         mut request: CreateAgentRequest,
         first: FirstMessage,
-    ) -> Result<Started, RpcError> {
-        let client = self.client();
-        if first.files.is_empty() {
-            if !first.is_blank() {
-                request.initial_prompt = Some(wire::PromptSubmission {
-                    input_id: first.input_id.clone(),
-                    ..inputs::submission(&first.text, first.attachments)
-                });
-            }
-            let agent = client.host(host).agents().create(request).await?;
-            return Ok(Started {
-                agent,
-                trouble: None,
+    ) -> Result<Agent, RpcError> {
+        let with_files = !first.files.is_empty();
+        if !with_files && !first.is_blank() {
+            request.initial_prompt = Some(wire::PromptSubmission {
+                input_id: first.input_id.clone(),
+                ..inputs::submission(&first.text, first.attachments.clone())
             });
         }
-        let agent = client.host(host).agents().create(request).await?;
-        let trouble = self.first_message(&agent, first).await;
-        Ok(Started { agent, trouble })
+        let made = self
+            .fleet
+            .client()
+            .host(&self.host)
+            .agents()
+            .create(request)
+            .await;
+        let agent = match made {
+            Ok(agent) => agent,
+            Err(error) => {
+                if let Some(session) = self.session.upgrade() {
+                    session.refuse(error.clone());
+                    self.fleet.forget_start(&self.key, &session);
+                }
+                return Err(error);
+            }
+        };
+        if let Some(session) = self.session.upgrade() {
+            // Words alone went with the create, which took them.
+            if !with_files && let Some(drawn) = &self.drawn {
+                session.apply(Msg::Sent(
+                    drawn.input_id.clone(),
+                    InputOutcome::Reply(accepted()),
+                ));
+            }
+            if session.made() {
+                self.fleet.begin(&self.key, &session);
+            }
+        }
+        if with_files {
+            self.first_message(&agent, first).await;
+        }
+        if let Some(session) = self.session.upgrade() {
+            session.first_gone();
+        }
+        Ok(agent)
     }
 
-    /// Stores the first message's files with the agent and sends it; what
-    /// did not go is kept as its draft.
-    async fn first_message(&self, agent: &Agent, first: FirstMessage) -> Option<FirstTrouble> {
-        let client = self.client();
+    /// Stores the first message's files with the agent and sends it.
+    async fn first_message(&self, agent: &Agent, first: FirstMessage) {
+        let client = self.fleet.client();
         let mut failed: Vec<(Vec<u8>, String, String)> = Vec::new();
         for file in first.files {
             let (hash, name) = (file.blob.hash.clone(), file.blob.name.clone());
@@ -111,50 +230,89 @@ impl Fleet {
                 failed.push((hash, name, error.to_string()));
             }
         }
-        let key = ui_state::agent_key(agent);
+        let id = first.input_id.clone();
         if let Some((_, name, why)) = failed.first() {
             let hashes: Vec<&[u8]> = failed.iter().map(|(hash, ..)| hash.as_slice()).collect();
             let kept = without_files(&first.text, first.attachments, &hashes);
-            self.keep_draft(&key, kept);
-            return Some(FirstTrouble::NotStored {
-                name: name.clone(),
-                why: why.clone(),
-            });
+            let why = format!("{name} could not be attached: {why}");
+            self.not_gone(agent, &id, kept, Some(why));
+            return;
         }
         let kept = wire::Draft {
             text: first.text.clone(),
             attachments: first.attachments.clone(),
         };
-        let trouble = match inputs::prompt(agent.kind(), &first.text, first.attachments) {
-            Some(mut input) => {
-                input.input_id = first.input_id;
-                trouble(client.agent(agent).send_input(input).await)
+        let Some(mut input) = inputs::prompt(agent.kind(), &first.text, first.attachments) else {
+            if let Some(session) = self.session.upgrade() {
+                let refused = rejected(wire::Refusal::Unsupported, None);
+                session.apply(Msg::Sent(id.clone(), InputOutcome::Reply(refused)));
             }
-            None => Some(FirstTrouble::Rejected(Refusal::of(
-                wire::Refusal::Unsupported,
-            ))),
+            self.not_gone(agent, &id, kept, None);
+            return;
         };
-        if trouble.is_some() {
-            self.keep_draft(&key, kept);
+        input.input_id = id.clone();
+        let outcome = match self.session.upgrade() {
+            Some(session) => session.send_first(input).await.outcome,
+            None => match client.agent(agent).send_input(input).await {
+                Ok(reply) => InputOutcome::Reply(reply),
+                Err(_) => InputOutcome::Lost,
+            },
+        };
+        let went = matches!(
+            &outcome,
+            InputOutcome::Reply(SendInputResponse {
+                of: Some(send_input_response::Of::Accepted(_))
+            })
+        );
+        if !went {
+            self.not_gone(agent, &id, kept, None);
         }
-        trouble
+    }
+
+    /// A first message that did not plainly reach the agent. A chat showing
+    /// it gives it back as it does any prompt the agent refused, or asks
+    /// whether one that may not have arrived should go again; `refused`
+    /// says why when the session does not know it already, as for a file
+    /// that could not be stored, whose message comes back without it. With
+    /// no chat showing it, the message waits as the agent's draft.
+    fn not_gone(&self, agent: &Agent, id: &[u8], kept: wire::Draft, refused: Option<String>) {
+        let session = self.session.upgrade();
+        if let Some(session) = &session
+            && self.fleet.shown(&self.key, session)
+        {
+            let Some(why) = refused else {
+                return;
+            };
+            session.apply(Msg::Discard(id.to_vec()));
+            if let Some(mut input) = inputs::prompt(agent.kind(), &kept.text, kept.attachments) {
+                input.input_id = id.to_vec();
+                session.apply(Msg::Send(input));
+                let refused = rejected(wire::Refusal::Unspecified, Some(why));
+                session.apply(Msg::Sent(id.to_vec(), InputOutcome::Reply(refused)));
+            }
+            return;
+        }
+        if let Some(session) = &session {
+            session.apply(Msg::Discard(id.to_vec()));
+        }
+        self.fleet.keep_draft(&self.key, kept);
     }
 }
 
-/// What kept a sent first message from plainly landing, if anything. A
-/// reply lost on the way may mean it arrived.
-fn trouble(outcome: Result<SendInputResponse, RpcError>) -> Option<FirstTrouble> {
-    match outcome {
-        Ok(reply) => match reply.of {
-            Some(wire::send_input_response::Of::Accepted(_)) => None,
-            Some(wire::send_input_response::Of::Rejected(rejected)) => {
-                Some(FirstTrouble::Rejected(ui_state::refusal(&rejected)))
-            }
-            None => Some(FirstTrouble::NotConfirmed),
-        },
-        Err(RpcError::Transport(_)) => Some(FirstTrouble::NotConfirmed),
-        Err(error) if error.code() == Some(ErrorCode::Aborted) => Some(FirstTrouble::NotConfirmed),
-        Err(error) => Some(FirstTrouble::Failed(error.to_string())),
+fn accepted() -> SendInputResponse {
+    SendInputResponse {
+        of: Some(send_input_response::Of::Accepted(wire::Accepted {
+            queued: false,
+        })),
+    }
+}
+
+fn rejected(refusal: wire::Refusal, detail: Option<String>) -> SendInputResponse {
+    SendInputResponse {
+        of: Some(send_input_response::Of::Rejected(wire::Rejected {
+            refusal: refusal as i32,
+            detail,
+        })),
     }
 }
 
@@ -189,31 +347,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_first_message_is_kept_unless_the_agent_accepted_it() {
-        use wire::send_input_response::Of;
-
-        let reply = |of| Ok(SendInputResponse { of: Some(of) });
-        assert_eq!(trouble(reply(Of::Accepted(Default::default()))), None);
-        let refused = trouble(reply(Of::Rejected(wire::Rejected {
-            detail: Some("the agent has exited".into()),
-            ..Default::default()
-        })));
-        assert!(
-            matches!(&refused, Some(FirstTrouble::Rejected(refusal))
-                if refusal.detail.as_deref() == Some("the agent has exited")),
-            "{refused:?}"
-        );
-        assert_eq!(
-            trouble(Err(RpcError::Transport("reset".into()))),
-            Some(FirstTrouble::NotConfirmed)
-        );
-        assert_eq!(
-            trouble(Ok(SendInputResponse { of: None })),
-            Some(FirstTrouble::NotConfirmed)
-        );
-    }
-
-    #[test]
     fn a_file_that_was_not_stored_leaves_the_draft_with_its_mark() {
         let blob = |hash: u8, name: &str| BlobRef {
             hash: vec![hash],
@@ -233,5 +366,25 @@ mod tests {
         );
         assert_eq!(draft.text, format!("a{p}bc"));
         assert_eq!(draft.attachments, vec![image(1, "kept.png")]);
+    }
+
+    /// A new agent's row, until the fleet lists it, is the one asked for:
+    /// starting, under the kind its host starts the provider as.
+    #[test]
+    fn a_new_agent_stands_as_asked_until_it_is_listed() {
+        let request = |provider: &str| CreateAgentRequest {
+            agent_id: b"new".to_vec(),
+            provider: provider.into(),
+            name: Some("fresh".into()),
+            folder: "/src".into(),
+            ..CreateAgentRequest::default()
+        };
+        let claude = asked(b"host", &request("claude"));
+        assert_eq!(claude.kind(), wire::Kind::Claude);
+        assert_eq!(claude.phase(), wire::Phase::Starting);
+        assert_eq!(claude.lifecycle(), wire::Lifecycle::Live);
+        assert_eq!(claude.name, "fresh");
+        assert_eq!(asked(b"host", &request("codex")).kind(), wire::Kind::Codex);
+        assert_eq!(asked(b"host", &request("opencode")).kind(), wire::Kind::Acp);
     }
 }

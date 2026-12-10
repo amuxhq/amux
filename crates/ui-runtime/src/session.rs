@@ -57,7 +57,9 @@ pub const TURN_PAGE_ITEMS: u32 = 200;
 /// The largest picture a session keeps the bytes of when it is attached:
 /// the largest the Mac reads down to a thumbnail (its `Thumbnails.limit`).
 /// A larger one is drawn as a chip, which needs no bytes.
-const KEPT_PICTURE_BYTES: usize = 16 * 1024 * 1024;
+pub(crate) const KEPT_PICTURE_BYTES: usize = 16 * 1024 * 1024;
+/// Why an input sent while a new agent was being made did not go.
+const NOT_MADE: &str = "the agent was not started";
 
 /// What became of a send.
 #[derive(Clone, Debug, PartialEq)]
@@ -190,6 +192,29 @@ pub(crate) struct Inner {
     dumped: AtomicBool,
     catalogues: Arc<Catalogues>,
     asked: Mutex<Asked>,
+    /// Whether the agent exists to be subscribed to.
+    making: watch::Sender<Making>,
+    /// None while a new agent's first message is on its way; then whether
+    /// the agent was made. What this client sends meanwhile waits for it.
+    first: watch::Sender<Option<bool>>,
+}
+
+/// Where a session's agent stands as a thing to stream and send to. A
+/// session opened at a new agent's start exists before the agent does, so
+/// the person's first message draws at once; it subscribes only once the
+/// create has answered and the fleet lists the agent, since until the
+/// local runtime lists it there is nothing there to subscribe to, and the
+/// two answers may arrive in either order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Making {
+    /// The create has not answered; `listed` once the fleet lists the agent.
+    Asked { listed: bool },
+    /// The agent was made, and the fleet does not list it yet.
+    Made,
+    /// The agent exists and is listed: the session streams it.
+    Open,
+    /// The host did not make the agent.
+    Refused,
 }
 
 /// The fetch of the catalogue a snapshot names. One that failed is not
@@ -209,6 +234,63 @@ struct Asked {
 }
 
 impl Inner {
+    fn new(
+        client: Client,
+        agent: Agent,
+        (tail, cap): (u32, u32),
+        clock: Arc<dyn Clock>,
+        on_screen: bool,
+        catalogues: Arc<Catalogues>,
+        making: Making,
+    ) -> Arc<Inner> {
+        let state = SessionState::new(agent.clone(), cap.max(tail) as usize);
+        let (changed, _) = watch::channel(());
+        Arc::new(Inner {
+            agent: client.agent(&agent),
+            client,
+            agent_id: agent.agent_id,
+            tail: AtomicU32::new(tail),
+            reading: Mutex::default(),
+            next_read: AtomicU64::new(1),
+            clock,
+            model: Mutex::new(Model {
+                trace: Ring::new(state.clone()),
+                cut: None,
+                state,
+                changes: Changes::default(),
+                changed_keys: BTreeSet::new(),
+                blobs: HashMap::new(),
+                ended: None,
+                home_line: None,
+            }),
+            changed,
+            home: OnceLock::new(),
+            gathering: AtomicBool::new(on_screen),
+            reload: Notify::new(),
+            closed: AtomicBool::new(false),
+            dumped: AtomicBool::new(false),
+            catalogues,
+            asked: Mutex::default(),
+            making: watch::Sender::new(making),
+            first: watch::Sender::new(Some(true)),
+        })
+    }
+
+    /// Moves a starting session along; true when this step is the one that
+    /// lets it stream.
+    fn step(&self, next: impl FnOnce(Making) -> Option<Making>) -> bool {
+        let mut opened = false;
+        self.making.send_if_modified(|making| {
+            let Some(next) = next(*making) else {
+                return false;
+            };
+            opened = next == Making::Open;
+            *making = next;
+            true
+        });
+        opened
+    }
+
     fn reading(&self) -> MutexGuard<'_, HashMap<u64, u64>> {
         self.reading
             .lock()
@@ -481,12 +563,44 @@ impl Inner {
         }
     }
 
+    /// Waits while the create of the agent is out: whether it was made.
+    async fn made(&self) -> bool {
+        let mut making = self.making.subscribe();
+        let made = making
+            .wait_for(|making| !matches!(making, Making::Asked { .. }))
+            .await
+            .map(|making| *making != Making::Refused);
+        made.unwrap_or(false)
+    }
+
+    /// Waits while a new agent's first message is on its way, so nothing
+    /// sent meanwhile overtakes it: whether the agent was made.
+    async fn first_gone(&self) -> bool {
+        let mut first = self.first.subscribe();
+        let gone = first.wait_for(Option::is_some).await.map(|made| *made);
+        gone.ok().flatten().unwrap_or(false)
+    }
+
     async fn send(self: &Arc<Self>, mut input: Input) -> Sent {
         if input.input_id.is_empty() {
             input.input_id = inputs::input_id();
         }
         let id = input.input_id.clone();
         self.apply(Msg::Send(input.clone()));
+        if !self.first_gone().await {
+            let outcome = InputOutcome::Reply(rejected(wire::Rejected {
+                refusal: wire::Refusal::Unspecified as i32,
+                detail: Some(NOT_MADE.to_owned()),
+            }));
+            self.apply(Msg::Sent(id.clone(), outcome.clone()));
+            return Sent { id, outcome };
+        }
+        self.deliver(id, input).await
+    }
+
+    /// Sends an input whose optimistic row is drawn, and applies what
+    /// became of it.
+    async fn deliver(&self, id: InputId, input: Input) -> Sent {
         let outcome = match self.agent.send_input(input).await {
             Ok(reply) => InputOutcome::Reply(reply),
             // The connection failed, or the node carried the input to the
@@ -622,35 +736,15 @@ impl Session {
         on_screen: bool,
         catalogues: Arc<Catalogues>,
     ) -> Result<Session, RpcError> {
-        let state = SessionState::new(agent.clone(), cap.max(tail) as usize);
-        let (changed, _) = watch::channel(());
-        let inner = Arc::new(Inner {
-            agent: client.agent(&agent),
+        let inner = Inner::new(
             client,
-            agent_id: agent.agent_id,
-            tail: AtomicU32::new(tail),
-            reading: Mutex::default(),
-            next_read: AtomicU64::new(1),
-            clock: Arc::new(clock),
-            model: Mutex::new(Model {
-                trace: Ring::new(state.clone()),
-                cut: None,
-                state,
-                changes: Changes::default(),
-                changed_keys: BTreeSet::new(),
-                blobs: HashMap::new(),
-                ended: None,
-                home_line: None,
-            }),
-            changed,
-            home: OnceLock::new(),
-            gathering: AtomicBool::new(on_screen),
-            reload: Notify::new(),
-            closed: AtomicBool::new(false),
-            dumped: AtomicBool::new(false),
+            agent,
+            (tail, cap),
+            Arc::new(clock),
+            on_screen,
             catalogues,
-            asked: Mutex::default(),
-        });
+            Making::Open,
+        );
         let mut stream = inner.subscribe().await?;
         inner.note(inner.subscribed());
         inner.apply(Msg::Connection(Connection::Live));
@@ -710,6 +804,104 @@ impl Session {
             inner,
             pump: Mutex::new(Some(pump)),
         })
+    }
+
+    /// A session on an agent its host has not made yet, from `agent` as the
+    /// create asks for it: `first`, the new agent's first message, is drawn
+    /// as sent from now and tracked as any input this client sends, and
+    /// `held` are the bytes of the pictures in it, drawn from here. Nothing
+    /// streams until [`Session::made`] and [`Session::listed`] have both
+    /// been said, in either order.
+    pub(crate) fn new_agent(
+        client: Client,
+        agent: Agent,
+        window: (u32, u32),
+        clock: Arc<dyn Clock>,
+        catalogues: Arc<Catalogues>,
+        first: Option<Input>,
+        held: Vec<(Vec<u8>, Arc<[u8]>)>,
+    ) -> Session {
+        let inner = Inner::new(
+            client,
+            agent,
+            window,
+            clock,
+            false,
+            catalogues,
+            Making::Asked { listed: false },
+        );
+        inner.first.send_replace(None);
+        inner.model().blobs.extend(held);
+        if let Some(first) = first {
+            inner.apply(Msg::Send(first));
+        }
+        Session {
+            inner,
+            pump: Mutex::new(None),
+        }
+    }
+
+    /// The create of a starting session's agent answered that it was made:
+    /// true when the session may stream now, the fleet listing it already.
+    pub(crate) fn made(&self) -> bool {
+        self.inner.step(|making| match making {
+            Making::Asked { listed: true } => Some(Making::Open),
+            Making::Asked { listed: false } => Some(Making::Made),
+            _ => None,
+        })
+    }
+
+    /// The fleet lists a starting session's agent: true when the session
+    /// may stream now, the create having answered already.
+    pub(crate) fn listed(&self) -> bool {
+        self.inner.step(|making| match making {
+            Making::Asked { listed: false } => Some(Making::Asked { listed: true }),
+            Making::Made => Some(Making::Open),
+            _ => None,
+        })
+    }
+
+    /// The new agent's first message went, or did not: what the person
+    /// sent meanwhile goes now.
+    pub(crate) fn first_gone(&self) {
+        self.inner.first.send_replace(Some(true));
+    }
+
+    /// The host did not make the agent: the session ends with why, and
+    /// nothing sent to it goes.
+    pub(crate) fn refuse(&self, error: RpcError) {
+        self.inner.making.send_replace(Making::Refused);
+        self.inner.first.send_replace(Some(false));
+        self.inner.note(DriverEvent::Ended {
+            error: DriverError::from(&error),
+        });
+        self.inner.model().ended = Some(error);
+        self.inner.changed.send_replace(());
+    }
+
+    /// Whether the session's agent is still being made, or made and not
+    /// listed yet: it draws what this client sent it and nothing streams.
+    pub fn starting(&self) -> bool {
+        matches!(
+            *self.inner.making.borrow(),
+            Making::Asked { .. } | Making::Made
+        )
+    }
+
+    /// Whether the session was opened at a start the host refused.
+    pub fn start_refused(&self) -> bool {
+        *self.inner.making.borrow() == Making::Refused
+    }
+
+    /// Sends a new agent's first message, already drawn, ahead of anything
+    /// sent since.
+    pub(crate) async fn send_first(&self, input: Input) -> Sent {
+        self.inner.deliver(input.input_id.clone(), input).await
+    }
+
+    /// Applies what the start learned of its first message.
+    pub(crate) fn apply(&self, msg: Msg) {
+        self.inner.apply(msg);
     }
 
     /// Wakes the fleet's home when something outside the rows arrives, or
@@ -774,7 +966,8 @@ impl Session {
 
     fn reopen(&self) {
         let mut pump = self.pump();
-        if pump.is_some() || self.inner.model().ended.is_some() {
+        let open = *self.inner.making.borrow() == Making::Open;
+        if pump.is_some() || !open || self.inner.model().ended.is_some() {
             return;
         }
         self.inner.note(DriverEvent::Resumed);
@@ -1278,6 +1471,13 @@ impl Session {
     ) -> Result<BlobRef, RpcError> {
         let kept = (mime.starts_with("image/") && bytes.len() <= KEPT_PICTURE_BYTES)
             .then(|| Arc::<[u8]>::from(bytes.as_slice()));
+        // An agent's files are stored with it, so not before it exists.
+        if !self.inner.made().await {
+            return Err(RpcError::Refused(wire::Error::new(
+                wire::ErrorCode::FailedPrecondition,
+                NOT_MADE,
+            )));
+        }
         let stored = self.inner.agent.put_blob(name, mime, bytes).await?;
         if let Some(kept) = kept {
             self.inner.model().blobs.insert(stored.hash.clone(), kept);

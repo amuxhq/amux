@@ -1549,13 +1549,6 @@ impl AmuxProfile {
             .flatten()
     }
 
-    pub fn toggle_family(&self, head: AgentKey) {
-        self.with_inner(|inner| {
-            inner.app.toggle_family(&head.agent);
-            inner.shared.outbox.redraw(inner.fleet, 0);
-        });
-    }
-
     pub fn filter(&self, filter: ui_view::FleetFilter) {
         self.with_inner(|inner| {
             inner.app.set_filter(filter);

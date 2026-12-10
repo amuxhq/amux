@@ -204,11 +204,6 @@ public final class StoreBundle {
         profile?.filter(filter)
     }
 
-    /// Lists or folds a family's members.
-    public func toggleFamily(_ head: AgentKey) {
-        profile?.toggleFamily(head)
-    }
-
     // MARK: - Chats
 
     /// A viewed chat stays open this long after its page leaves: long

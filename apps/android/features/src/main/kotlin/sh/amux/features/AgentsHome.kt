@@ -79,7 +79,6 @@ import sh.amux.design.AmuxHairline
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
 import androidx.compose.ui.draw.clip
-import sh.amux.design.spillTarget
 import androidx.compose.foundation.layout.heightIn
 import sh.amux.push.Said
 import sh.amux.push.Wants
@@ -104,7 +103,6 @@ import sh.amux.words.ChatWords
 import sh.amux.words.FleetWords
 import sh.amux.words.PlaceNames
 import sh.amux.words.age
-import sh.amux.words.children
 import sh.amux.words.closed
 import sh.amux.words.deletable
 import sh.amux.words.elaboration
@@ -116,7 +114,6 @@ import sh.amux.words.needsYou
 import sh.amux.words.pinnable
 import sh.amux.words.pinned
 import sh.amux.words.readable
-import sh.amux.words.speaksForAMember
 import sh.amux.words.spoken
 import sh.amux.words.word
 
@@ -355,7 +352,6 @@ fun AgentsHome(
                         onOpenRow = { onAction(HomeAction.Open(it.id)) },
                         onOpenRowMenu = { actionRow = it },
                         onRowMenuAction = ::runRowAction,
-                        onToggleFamily = { onAction(HomeAction.ToggleFamily(it.id)) },
                         onAction = onAction,
                     )
                 }
@@ -368,7 +364,6 @@ fun AgentsHome(
                         onOpenRow = { onAction(HomeAction.Open(it.id)) },
                         onOpenRowMenu = { actionRow = it },
                         onRowMenuAction = ::runRowAction,
-                        onToggleFamily = { onAction(HomeAction.ToggleFamily(it.id)) },
                         onAction = onAction,
                     )
                 }
@@ -610,13 +605,9 @@ private fun FleetListContent(
     onOpenRow: (FleetRow) -> Unit,
     onOpenRowMenu: (FleetRow) -> Unit,
     onRowMenuAction: (FleetRow, RowMenuAction) -> Unit,
-    onToggleFamily: (FleetRow) -> Unit,
     onAction: (HomeAction) -> Unit,
 ) {
     val colors = AmuxTheme.colors
-    val namesHosts = remember(state.rows) {
-        state.rows.map { it.hostName }.toSet().size > 1
-    }
     val nowInstant = remember(state.orderedAtMs) {
         Instant.ofEpochMilli(state.orderedAtMs)
     }
@@ -707,13 +698,12 @@ private fun FleetListContent(
                 ) { index, row ->
                     AgentListRow(
                         row = row,
-                        namesHosts = namesHosts,
+                        namesDevice = state.namesDevices,
                         now = nowInstant,
                         showDivider = index < closedRows.lastIndex,
                                                 onOpen = { onOpenRow(row) },
                         onOpenMenu = { onOpenRowMenu(row) },
                         onMenuAction = { action -> onRowMenuAction(row, action) },
-                        onToggleFamily = { onToggleFamily(row) },
                     )
                 }
             }
@@ -741,13 +731,12 @@ private fun FleetListContent(
             ) { index, row ->
                 AgentListRow(
                     row = row,
-                    namesHosts = namesHosts,
+                    namesDevice = state.namesDevices,
                     now = nowInstant,
                     showDivider = index < liveRows.lastIndex,
                     onOpen = { onOpenRow(row) },
                     onOpenMenu = { onOpenRowMenu(row) },
                     onMenuAction = { action -> onRowMenuAction(row, action) },
-                    onToggleFamily = { onToggleFamily(row) },
                 )
             }
 
@@ -774,13 +763,12 @@ private fun FleetListContent(
                 ) { index, row ->
                     AgentListRow(
                         row = row,
-                        namesHosts = namesHosts,
+                        namesDevice = state.namesDevices,
                         now = nowInstant,
                         showDivider = index < closedSection.rows.lastIndex,
                         onOpen = { onOpenRow(row) },
                         onOpenMenu = { onOpenRowMenu(row) },
                         onMenuAction = { action -> onRowMenuAction(row, action) },
-                        onToggleFamily = { onToggleFamily(row) },
                     )
                 }
             }
@@ -792,13 +780,12 @@ private fun FleetListContent(
 @Composable
 private fun AgentListRow(
     row: FleetRow,
-    namesHosts: Boolean,
+    namesDevice: Boolean,
     now: Instant,
     showDivider: Boolean,
     onOpen: () -> Unit,
     onOpenMenu: () -> Unit,
     onMenuAction: (RowMenuAction) -> Unit,
-    onToggleFamily: () -> Unit,
 ) {
     val rowTag = TestTags.homeRow(row.id.agent)
     val colors = AmuxTheme.colors
@@ -806,15 +793,13 @@ private fun AgentListRow(
     val density = LocalDensity.current
     val rowState = row.card.state
     val isLargeText = density.fontScale >= 1.3f
-    val indent = MemberIndent * row.depth.toInt()
-    val hasFamilyToggle = row.depth == 0u && row.children > 0
 
     // The card's three lines, as every client words them.
-    val face = remember(row, now, namesHosts) { FleetCardFace.of(row, now, hostShown = !namesHosts) }
+    val face = remember(row, now, namesDevice) { FleetCardFace.of(row, now, namesDevice = namesDevice) }
     val age = row.age(at = now)
-    val doing = face.doing
-    val doingAnnotated = remember(row, doing, typography) {
-        doing?.let { styledSecondLine(row = row, text = it.text, monoSpan = typography.mono.toSpanStyle()) }
+    val words = face.words
+    val wordsAnnotated = remember(row, words, typography) {
+        words?.let { styledSecondLine(row = row, text = it.text, monoSpan = typography.mono.toSpanStyle()) }
     }
 
     // What the row says to somebody who cannot see it, in the order it says
@@ -827,9 +812,9 @@ private fun AgentListRow(
             add(row.name)
             if (row.pinned) add(spokenPinned)
             rowState.spoken(PlaceNames.host(row.hostName))?.let(::add)
-            face.said.takeIf { it.isNotEmpty() }?.let(::add)
-            if (row.speaksForAMember) add(spokenMember)
-            add(listOf(PlaceNames.host(row.hostName), row.workingDirectory).filter { it.isNotEmpty() }.joinToString(", "))
+            if (row.memberAsks) add(spokenMember)
+            words?.text?.takeIf { it.isNotEmpty() }?.let(::add)
+            add(FleetCardFace.of(row, now, namesDevice = true).place)
             add(spokenAgo)
         }.joinToString(", ")
     }
@@ -866,15 +851,7 @@ private fun AgentListRow(
                     this.customActions = customActions
                 }
                 .heightIn(min = AgentRowMinHeight)
-                .padding(
-                    start = Space.margin + indent,
-                    end = Space.margin,
-                    top = Space.m,
-                    // The family toggle's 48 dp target spills past its line;
-                    // the row keeps room for it, so a press there never
-                    // lands on the row below.
-                    bottom = if (hasFamilyToggle) Space.m + FamilyToggleSpill else Space.m,
-                ),
+                .padding(horizontal = Space.margin, vertical = Space.m),
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             // Where it works, with its status or else its age.
@@ -892,7 +869,7 @@ private fun AgentListRow(
                 ) {
                     RepositoryTile(row)
                     Text(
-                        text = face.repository,
+                        text = face.place,
                         style = typography.caption,
                         color = colors.inkMuted,
                         maxLines = 1,
@@ -950,34 +927,26 @@ private fun AgentListRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Space.s),
             ) {
-                if (doing != null && doingAnnotated != null) {
+                // The agent's own words; nothing while it has said nothing,
+                // and the provider's mark stands alone at the end.
+                if (words != null && wordsAnnotated != null) {
                     Text(
-                        text = doingAnnotated,
+                        text = wordsAnnotated,
                         style = typography.detail,
-                        color = toneColor(doing.tone),
-                        maxLines = if (rowState.needsYou || row.speaksForAMember || isLargeText) 2 else 1,
+                        color = toneColor(words.tone),
+                        maxLines = if (rowState.needsYou || row.memberAsks || isLargeText) 2 else 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
                 } else {
-                    Text(
-                        text = face.place,
-                        style = typography.detail,
-                        color = colors.inkMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.MiddleEllipsis,
-                        modifier = Modifier.weight(1f),
-                    )
+                    Spacer(Modifier.weight(1f))
                 }
                 face.provider?.let { (id, name) -> ProviderMark(id, name, size = 13.dp) }
-                if (hasFamilyToggle) {
-                    FamilyToggle(row = row, onToggle = onToggleFamily)
-                }
             }
         }
 
         if (showDivider) {
-            AmuxInsetHairline(leadingInset = Space.margin + indent)
+            AmuxInsetHairline(leadingInset = Space.margin)
         }
     }
 }
@@ -1087,63 +1056,6 @@ private fun WorkingToggle(count: Int, shown: Boolean, onToggle: () -> Unit) {
         )
     }
 }
-
-/**
- * How many agents a head started, and the control that lists them, under the
- * row's age. Its target grows to 48 dp around the count and chevron without
- * pushing the row's lines apart.
- */
-private val FamilyToggleSpill = 4.dp
-
-@Composable
-private fun FamilyToggle(row: FleetRow, onToggle: () -> Unit) {
-    val colors = AmuxTheme.colors
-    val toggleDesc = if (row.expanded) {
-        stringResource(R.string.home_family_hide, row.children, row.name)
-    } else {
-        stringResource(R.string.home_family_show, row.children, row.name)
-    }
-    val foldState = stringResource(if (row.expanded) R.string.fold_state_open else R.string.fold_state_folded)
-    Box(
-        modifier = Modifier
-            .spillTarget()
-            .clip(RoundedCornerShape(AmuxTheme.metrics.controlRadius))
-            .clickable(role = Role.Button, onClick = onToggle)
-            .semantics {
-                contentDescription = toggleDesc
-                stateDescription = foldState
-            }
-            .testTag(TestTags.homeFamily(row.name)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Space.xs),
-        ) {
-            if (row.speaksForAMember) {
-                AmuxAttentionDot(size = 7.dp)
-            }
-            Text(
-                text = row.children.toString(),
-                style = AmuxTheme.typography.caption,
-                color = colors.inkMuted,
-            )
-            Icon(
-                icon = if (row.expanded) {
-                    AmuxIcon.ChevronUp
-                } else {
-                    AmuxIcon.ChevronDown
-                },
-                contentDescription = null,
-                tint = colors.inkFaint,
-                modifier = Modifier.size(IconSize.Inline),
-            )
-        }
-    }
-}
-
-/** The step a subagent is indented by under its head. */
-private val MemberIndent = 20.dp
 
 /** iOS's agent row minimum: a one-line row is no shorter than a two-line one. */
 private val AgentRowMinHeight = 64.dp

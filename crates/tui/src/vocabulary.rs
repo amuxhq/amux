@@ -998,10 +998,8 @@ pub fn authored_home() -> HomeScene {
                 turn_since_ms: NOW,
             },
             step: Some(step.to_owned()),
-            subagents: None,
         }),
         last_said: said.map(str::to_owned),
-        opens: Vec::new(),
     };
     #[allow(clippy::type_complexity)]
     let agents: [(

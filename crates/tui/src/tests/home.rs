@@ -118,7 +118,8 @@ fn home_leads_with_what_needs_you_and_folds_the_settled() {
     let heading = row_of(&screen, "Needs you 1");
     let planner = row_of(&screen, "planner");
     assert!(heading < planner, "{screen}");
-    assert!(screen.contains("↳ worker"), "{screen}");
+    // The child that needs you is the planner's business, not a row.
+    assert!(!screen.contains("worker"), "{screen}");
     assert!(
         row_of(&screen, "alpha") < row_of(&screen, "beta"),
         "{screen}"
@@ -150,7 +151,6 @@ fn home_keeps_its_order_while_agents_stream_and_moves_one_whose_turn_ended() {
                 turn_since_ms: 0,
             },
             step: Some(subject.to_owned()),
-            subagents: None,
         }),
         ..Default::default()
     };

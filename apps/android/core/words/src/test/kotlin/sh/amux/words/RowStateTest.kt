@@ -60,10 +60,7 @@ class RowStateTest {
             exitCause = exitCause,
             repository = null,
         ),
-        depth = 0u,
-        expanded = false,
         secondLine = SecondLine.Blank,
-        loud = null,
     )
 
     @Test

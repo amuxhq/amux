@@ -226,8 +226,6 @@ class NewAgentStoreTest {
             topLevel = true,
             native = false,
         ),
-        depth = 0u,
-        expanded = false,
         secondLine = SecondLine.Blank,
     )
 

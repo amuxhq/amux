@@ -84,10 +84,6 @@ class Profile internal constructor(
     fun settleWarning(agent: AgentKey): SettleWarning? =
         withOpen(null) { it.settleWarning(agent = agent) }
 
-    fun toggleFamily(head: AgentKey) {
-        withOpen(Unit) { it.toggleFamily(head = head) }
-    }
-
     fun filter(filter: FleetFilter) {
         withOpen(Unit) { it.filter(filter = filter) }
     }

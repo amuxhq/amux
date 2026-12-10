@@ -130,8 +130,6 @@ enum Hit {
     Row(Target),
     /// The highlighted row's `×`: stop, or delete once exited.
     Close(AgentKey),
-    /// A family's fold marker.
-    Fold(AgentKey),
     /// A hint: the key it names.
     Key(KeyEvent),
     /// One of the draft's settings on the composer's edge.
@@ -228,7 +226,6 @@ pub struct Home {
     /// Where the highlight last stood in the list, so a row that leaves
     /// hands it to the row that takes its place, or the new last row.
     selected_at: Option<usize>,
-    expanded: HashSet<Vec<u8>>,
     /// Sections the person folded or unfolded against their default.
     toggled: HashSet<SectionKind>,
     /// The filter's text while one is typed or kept.
@@ -535,7 +532,7 @@ impl Home {
         lines: &HashMap<AgentKey, SessionLine>,
     ) -> FleetView {
         let needle = self.needle();
-        ui_view::fleet_view(fleet, local_host, lines, &self.expanded, &|agent| {
+        ui_view::fleet_view(fleet, local_host, lines, &|agent| {
             needle
                 .as_ref()
                 .is_none_or(|needle| ui_view::matches(fleet, agent, needle))
@@ -759,12 +756,6 @@ impl Home {
         }
     }
 
-    fn toggle(&mut self, agent: &AgentKey) {
-        if !self.expanded.remove(&agent.agent) {
-            self.expanded.insert(agent.agent.clone());
-        }
-    }
-
     pub fn key(&mut self, fleet: &FleetState, key: KeyEvent) -> Vec<FleetEffect> {
         // The new agent's setup names a provider its host offers before a
         // key acts on it and as soon as a key opens it, so what the host
@@ -812,31 +803,6 @@ impl Home {
             }
             KeyCode::Esc => self.filter = None,
             KeyCode::Char('n') => self.open_draft(),
-            KeyCode::Right => {
-                if let Some(agent) = agent.filter(|agent| {
-                    fleet.listed_children(agent).next().is_some()
-                        && !self.expanded.contains(&agent.agent)
-                }) {
-                    self.toggle(&agent);
-                }
-            }
-            KeyCode::Left => {
-                if let Some(agent) = agent
-                    && !self.expanded.remove(&agent.agent)
-                    && let Some(parent) = fleet.parent(&agent)
-                {
-                    let parent = ui_state::agent_key(parent);
-                    self.expanded.remove(&parent.agent);
-                    self.select(parent);
-                }
-            }
-            KeyCode::Char(' ') | KeyCode::Char('z') => {
-                if let Some(agent) =
-                    agent.filter(|agent| fleet.listed_children(agent).next().is_some())
-                {
-                    self.toggle(&agent);
-                }
-            }
             KeyCode::Char('h') => self.overlay = Some(Overlay::Hosts),
             KeyCode::Char(SETTINGS_KEY) => return vec![FleetEffect::Settings],
             KeyCode::Char('r') => {
@@ -1200,10 +1166,6 @@ impl Home {
                     vec![FleetEffect::CancelClose(agent)]
                 }
                 Some(Hit::Close(agent)) if listing => self.close(fleet, agent),
-                Some(Hit::Fold(agent)) if listing => {
-                    self.toggle(&agent);
-                    vec![]
-                }
                 Some(Hit::Row(target)) if listing => {
                     self.selected = Some(target.clone());
                     self.activate(target)
@@ -1685,10 +1647,7 @@ impl Home {
                         _ => None,
                     };
                     if let Some(editor) = renaming {
-                        rename_line = Some((
-                            laid.len(),
-                            NAME_COL + 2 * row.depth as usize + editor.cursor_chars(),
-                        ));
+                        rename_line = Some((laid.len(), NAME_COL + editor.cursor_chars()));
                     }
                     laid.extend(agent_lines(
                         row,
@@ -2358,15 +2317,15 @@ fn tint(line: Line<'static>, chosen: bool, width: usize, theme: Theme) -> Line<'
 }
 
 /// An agent's mark: empty when nothing is happening, full while it works,
-/// and full in the attention ink when it or the member its folded family
-/// speaks for needs you. A live agent on a host out of reach is only as it
+/// and full in the attention ink when it or one of its subagents needs
+/// you. A live agent on a host out of reach is only as it
 /// last said, so its mark is as faint as an ended one's. Every other state
 /// is said in words on the second line, so there are only three marks to
 /// learn.
 fn mark(row: &FleetRow, theme: Theme) -> (&'static str, Style) {
     match row.card.state {
         RowState::HostAway | RowState::HostOffline => ("○", theme.faint()),
-        _ if row.loud.is_some() => ("●", theme.attention()),
+        _ if row.member_asks => ("●", theme.attention()),
         RowState::NeedsYou => ("●", theme.attention()),
         RowState::Working => ("●", theme.text()),
         RowState::Starting | RowState::Idle => ("○", theme.muted()),
@@ -2442,21 +2401,10 @@ fn said_words(said: &Said, provider: &str, now_ms: i64) -> String {
 }
 
 /// The step a working agent is on, as the chat's activity line names it:
-/// the step's own subject when it is running one, and while it waits on
-/// its subagents and one of them waits on the person, how they stand, in
-/// their group row's words.
-fn step_words(line: &ActivityLine, theme: Theme) -> String {
+/// the step's own subject when it is running one.
+fn step_words(line: &ActivityLine) -> String {
     match (&line.activity.kind, &line.step) {
         (ActivityKind::Running { .. }, Some(step)) => text::first_line(step).to_owned(),
-        (ActivityKind::Subagents { .. }, _)
-            if let Some(live) = line.subagents.as_ref().filter(|live| live.needs_you > 0) =>
-        {
-            crate::chat::feed::group_words(live, theme)
-                .into_iter()
-                .map(|(words, _)| words)
-                .collect::<Vec<_>>()
-                .join(" · ")
-        }
         (kind, _) => crate::chat::activity_words(kind),
     }
 }
@@ -2481,25 +2429,6 @@ fn second_words(
             theme.warning(),
         ));
     }
-    // Work it runs in the background, which leaves it idle, is counted
-    // first, so a long line cannot cut the count off.
-    let jobs = row.card.background_jobs;
-    if jobs > 0
-        && matches!(
-            line,
-            SecondLine::LastSaid(_) | SecondLine::Step(_) | SecondLine::Blank
-        )
-    {
-        let count = format!("{jobs} background job{}", if jobs == 1 { "" } else { "s" });
-        return Some(match line {
-            SecondLine::LastSaid(said) => (format!("{count} · {said}"), theme.muted()),
-            SecondLine::Step(step) => (
-                format!("{count} · {}", step_words(step, theme)),
-                theme.muted(),
-            ),
-            _ => (format!("{count} running"), theme.muted()),
-        });
-    }
     Some(match line {
         // What it asks is the most important line on home.
         SecondLine::Said(said @ Said::Ask { .. }) => (
@@ -2510,7 +2439,7 @@ fn second_words(
             said_words(said, &row.card.provider_name, now_ms),
             theme.warning(),
         ),
-        SecondLine::Step(step) => (step_words(step, theme), theme.muted()),
+        SecondLine::Step(step) => (step_words(step), theme.muted()),
         SecondLine::LastSaid(said) => (said.clone(), theme.muted()),
         // The Settled heading already says what a settled agent is.
         SecondLine::Exited(_) if row.card.state == RowState::Settled => return None,
@@ -2528,13 +2457,14 @@ fn second_words(
     })
 }
 
-/// An agent's lines. The first: its mark, its name, its branch, and faint
-/// what runs it and where (see `where_it_runs`), with how long it has been
-/// in its state at the right or, on the highlighted row, `[x]`. The second
-/// says what its state calls for (see `ui_view::SecondLine`), or for a
-/// folded family, what its member that needs you asks; never its state
-/// again in words. Ink follows importance: the name and an ask read
-/// brightest, the branch and second line grey, where and when faint.
+/// An agent's lines. The first: its mark, its name, and faint what runs it
+/// and where (see `where_it_runs`), with how long it has been in its state
+/// at the right or, on the highlighted row, `[x]`. The second says what its
+/// state calls for in the agent's own words (see `ui_view::SecondLine`),
+/// a subagent's question standing in for its own when one waits on the
+/// person; never its state again in words. Ink follows importance: the
+/// name and an ask read brightest, the second line grey, where and when
+/// faint.
 fn agent_lines(
     row: &FleetRow,
     chosen: bool,
@@ -2546,16 +2476,15 @@ fn agent_lines(
 ) -> Vec<Laid> {
     let card = &row.card;
     let target = Target::Agent(card.agent.clone());
-    let indent = 2 * row.depth as usize;
     // Text sits a margin inside the card's edge, on the right as on the left.
     let end = width - 2 * MARGIN;
 
     let mut first = lead(chosen, theme);
     let mut spots = vec![(None, Hit::Row(target.clone()))];
-    pad_to(&mut first, MARK_COL + indent);
+    pad_to(&mut first, MARK_COL);
     let (glyph, glyph_style) = mark(row, theme);
     first.spans.push(Span::styled(glyph, glyph_style));
-    pad_to(&mut first, NAME_COL + indent);
+    pad_to(&mut first, NAME_COL);
     // The right edge: the age, or on the highlighted row its `[x]`.
     // A settled provider subagent is not deleted on its own, so it offers
     // no `[x]`.
@@ -2566,17 +2495,9 @@ fn agent_lines(
         text::age(now_ms, card.phase_since_ms)
     };
     let right_at = end.saturating_sub(text::str_width(&right));
-    let fold = (card.children > 0).then(|| {
-        format!(
-            " {} {}",
-            if row.expanded { "▾" } else { "▸" },
-            card.children
-        )
-    });
     let elsewhere = (card.agent.host != place.local_host && !card.host.is_empty())
         .then_some(card.host.as_str());
-    let room = right_at.saturating_sub(NAME_COL + indent + 2);
-    let fold_width = fold.as_deref().map_or(0, text::str_width);
+    let room = right_at.saturating_sub(NAME_COL + 2);
     // Renaming, the name is a field in its own place, underlined.
     match renaming {
         Some(editor) => first.spans.push(Span::styled(
@@ -2584,36 +2505,11 @@ fn agent_lines(
             theme.bright().add_modifier(Modifier::UNDERLINED),
         )),
         None => {
-            let name = text::ellipsize(&card.name, room.saturating_sub(fold_width).max(1));
+            let name = text::ellipsize(&card.name, room.max(1));
             first.spans.push(Span::styled(
                 name,
                 name_style(chosen, quiet(&card.state), theme),
             ));
-        }
-    }
-    if let Some(fold) = fold {
-        let from = text::line_width(&first);
-        let style = if row.loud.is_some() {
-            theme.attention()
-        } else {
-            theme.faint()
-        };
-        first.spans.push(Span::styled(fold, style));
-        spots.push((
-            Some((from, text::line_width(&first))),
-            Hit::Fold(card.agent.clone()),
-        ));
-    }
-    // The branch keeps up to half of what is left; where it runs gives way
-    // before it.
-    if let Some(branch) = &card.branch {
-        let used = text::line_width(&first) + 2;
-        let room = right_at.saturating_sub(used + 1) / 2;
-        if room > 0 {
-            pad_to(&mut first, used);
-            first
-                .spans
-                .push(Span::styled(text::ellipsize(branch, room), theme.muted()));
         }
     }
     let used = text::line_width(&first) + 2;
@@ -2646,22 +2542,13 @@ fn agent_lines(
         spots,
     };
     let mut second = Line::default();
-    pad_to(&mut second, NAME_COL + indent);
-    let room = end.saturating_sub(NAME_COL + indent);
-    if let Some(loud) = &row.loud {
-        let name = text::ellipsize(&loud.name, room / 2);
-        push(&mut second, "↳ ", theme.faint(), end);
-        push(&mut second, name, theme.text(), end);
-        let waiting = second_words(&loud.second_line, row, now_ms, theme)
-            .map_or_else(|| "needs you".to_owned(), |(words, _)| words);
-        push(&mut second, format!(" · {waiting}"), theme.text(), end);
-    } else {
-        let Some((words, style)) = second_words(&row.second_line, row, now_ms, theme) else {
-            return vec![first];
-        };
-        let words = text::first_line(&words).to_owned();
-        push(&mut second, text::ellipsize(&words, room), style, end);
-    }
+    pad_to(&mut second, NAME_COL);
+    let room = end.saturating_sub(NAME_COL);
+    let Some((words, style)) = second_words(&row.second_line, row, now_ms, theme) else {
+        return vec![first];
+    };
+    let words = text::first_line(&words).to_owned();
+    push(&mut second, text::ellipsize(&words, room), style, end);
     vec![first, Laid::row(tint(second, chosen, width, theme), target)]
 }
 

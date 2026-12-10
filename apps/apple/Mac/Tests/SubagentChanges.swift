@@ -63,6 +63,6 @@ final class SubagentChanges: XCTestCase {
                 filing: .open,
                 topLevel: !native,
                 native: native),
-            depth: native ? 1 : 0, expanded: true, secondLine: .blank, loud: nil)
+            secondLine: .blank, memberAsks: false)
     }
 }

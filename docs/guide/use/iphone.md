@@ -30,8 +30,8 @@ when the line says why. Pull down for search, by name, title, folder or device.
 Agents that are working are left out of the list until they finish, since
 there's nothing to do for them yet. **Working 3** at the top right says how
 many there are; tap it to list them too, and tap it again to hide them. The
-app remembers your choice. Pinned agents, the one you have open, ones that
-speak for a subagent that needs you, and search results always show.
+app remembers your choice. Pinned agents, the one you have open, ones with
+a subagent that needs you, and search results always show.
 
 Cards above the list offer things to do, such as pairing a device it found
 or turning on notifications, or say something is wrong, such as a device
@@ -137,9 +137,8 @@ Tap an agent to open its chat.
   chat folds them into one line, such as **4 subagents** with how many are
   running, waiting on you or done. Tap it to list them, and tap one to open
   its chat. A helper's chat has no message box, since only the agent that
-  started it can talk to it, but it has **Stop** while it runs. In the
-  Agents list the helpers sit under the agent that started them, by their
-  titles. See
+  started it can talk to it, but it has **Stop** while it runs. The
+  Agents list shows only the agent that started them. See
   [Agents working together](agents-working-together.md#claudes-and-codexs-own-subagents).
 
 If you lose the connection, the chat says so (for example

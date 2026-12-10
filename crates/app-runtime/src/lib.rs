@@ -62,8 +62,6 @@ pub struct AppRuntime {
     fleet_changes: Arc<Coalescer<AgentKey>>,
     fleet_watcher: JoinHandle<()>,
     next_chat: AtomicU64,
-    /// The family roots whose members home lists under them, by agent id.
-    expanded: Mutex<HashSet<Vec<u8>>>,
     /// What home's list is narrowed to.
     filter: Mutex<ui_view::FleetFilter>,
     /// The hosts the app is still dialling since it last came to the
@@ -98,7 +96,6 @@ impl AppRuntime {
             fleet_changes,
             fleet_watcher,
             next_chat: AtomicU64::new(1),
-            expanded: Mutex::new(HashSet::new()),
             filter: Mutex::new(ui_view::FleetFilter::default()),
             dialling: Mutex::new(HashSet::new()),
             fleet_sent: Mutex::new(None),
@@ -146,15 +143,6 @@ impl AppRuntime {
         Ok(chat)
     }
 
-    /// Lists a family's members under its root, by the root's agent id,
-    /// or folds them away again.
-    pub fn toggle_family(&self, root: &[u8]) {
-        let mut expanded = self.expanded.lock().unwrap();
-        if !expanded.remove(root) {
-            expanded.insert(root.to_vec());
-        }
-    }
-
     /// Narrows home's list to what `filter` keeps.
     pub fn set_filter(&self, filter: ui_view::FleetFilter) {
         *self.filter.lock().unwrap() = filter;
@@ -166,11 +154,9 @@ impl AppRuntime {
         *self.dialling.lock().unwrap() = hosts.into_iter().collect();
     }
 
-    /// Home's sections: families under their roots, expanded where the
-    /// person listed their members, each row with its second line, listing
-    /// the agents the filter keeps.
+    /// Home's sections: each family by its head, with its second line,
+    /// listing the agents the filter keeps.
     pub fn fleet_view(&self) -> FleetView {
-        let expand = self.expanded.lock().unwrap().clone();
         let filter = self.filter.lock().unwrap().clone();
         // Each session is read on its own, before the fleet is.
         let lines = self
@@ -186,7 +172,7 @@ impl AppRuntime {
             })
             .collect();
         let fleet = self.fleet.state();
-        ui_view::fleet_view(&fleet, &self.local_host, &lines, &expand, &|agent| {
+        ui_view::fleet_view(&fleet, &self.local_host, &lines, &|agent| {
             filter.keeps(&fleet, &self.local_host, agent)
         })
     }

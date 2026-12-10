@@ -26,8 +26,8 @@ enum Cards {
 
     static func row(
         _ index: Int, _ name: String, attention: Attention = .idle, minutesAgo: Double = 1,
-        depth: UInt32 = 0, children: UInt32 = 0, family: Attention? = nil,
-        members: UInt32 = 1, expanded: Bool = false, loud: LoudMember? = nil,
+        children: UInt32 = 0, family: Attention? = nil,
+        members: UInt32 = 1, memberAsks: Bool = false,
         kind: Kind = .claude, provider: String? = nil, reach: Reach = .online(.direct), host: HostId = desk,
         filing: Filing = .open, state: RowState? = nil
     ) -> FleetRow {
@@ -58,27 +58,25 @@ enum Cards {
                 filing: filing,
                 topLevel: true,
                 native: false),
-            depth: depth, expanded: expanded, secondLine: .blank, loud: loud)
+            secondLine: .blank, memberAsks: memberAsks)
     }
 
-    /// The runtime's sections for rows listed heads first, each family's
-    /// members after its head: a family the person pinned or closed sits
-    /// in that section, any other in the section of its loudest member, in
-    /// the order given. The fleet's counts are the rows' unless
-    /// given, as they are where a folded family hides somebody.
-    static func view(_ rows: [FleetRow], needYou: Int? = nil, working: Int? = nil) -> FleetView {
+    /// The runtime's sections for family heads: a family the person pinned
+    /// or closed sits in that section, any other in the section of its
+    /// loudest member, in the order given. The fleet's counts are the rows'
+    /// unless given, as they are where a family's head speaks for somebody.
+    static func view(
+        _ rows: [FleetRow], needYou: Int? = nil, working: Int? = nil, namesDevices: Bool = false
+    ) -> FleetView {
         var sections: [SectionKind: FleetSection] = [:]
-        var kind = SectionKind.live
         for row in rows {
-            if row.depth == 0 {
-                kind = switch (row.card.filing, row.card.familyAttention) {
-                case (.pinned, _): .pinned
-                case (.closed, _): .closed
-                case (_, .needsYou): .needsYou
-                default: .live
-                }
-                sections[kind, default: section(kind)].families += 1
+            let kind: SectionKind = switch (row.card.filing, row.card.familyAttention) {
+            case (.pinned, _): .pinned
+            case (.closed, _): .closed
+            case (_, .needsYou): .needsYou
+            default: .live
             }
+            sections[kind, default: section(kind)].families += 1
             sections[kind, default: section(kind)].rows.append(row)
         }
         let counted = { (wanted: Set<Attention>) in
@@ -87,7 +85,8 @@ enum Cards {
         return FleetView(
             sections: [SectionKind.pinned, .needsYou, .live, .closed].compactMap { sections[$0] },
             needYou: needYou.map(UInt32.init) ?? counted([.needsYou]),
-            working: working.map(UInt32.init) ?? counted([.working, .starting]))
+            working: working.map(UInt32.init) ?? counted([.working, .starting]),
+            namesDevices: namesDevices)
     }
 
     private static func section(_ kind: SectionKind) -> FleetSection {
@@ -180,35 +179,21 @@ final class FleetStoreTests: XCTestCase {
         XCTAssertTrue(fleet.rows[0].pinned)
     }
 
-    func testARowCarriesItsBranchAndSecondLine() {
+    func testARowCarriesItsSecondLine() {
         var row = Cards.row(1, "fixer")
-        row.card.branch = "fix-auth"
         row.secondLine = .lastSaid("Done: the tests pass.")
         let fleet = FleetStore(now: Cards.now)
         fleet.show(Cards.view([row]), hosts: [])
-        XCTAssertEqual(fleet.rows[0].branch, "fix-auth")
         XCTAssertEqual(fleet.rows[0].secondLine, .lastSaid("Done: the tests pass."))
     }
 
-    func testAFamilysMembersFollowTheirHead() {
+    func testTheStoreKeepsWhetherRowsNameTheirDevice() {
         let fleet = FleetStore(now: Cards.now)
-        fleet.show(Cards.view([
-            Cards.row(1, "parent", children: 2, family: .needsYou, expanded: true),
-            Cards.row(2, "child", attention: .needsYou, depth: 1),
-            Cards.row(3, "other"),
-        ]), hosts: [])
-        XCTAssertEqual(fleet.rows.map(\.name), ["parent", "child", "other"])
-        XCTAssertEqual(fleet.rows.map(\.depth), [0, 1, 0])
-        // Unfolded, the child speaks for itself.
-        XCTAssertFalse(fleet.rows[0].speaksForAMember)
-
-        // Folded, the head speaks for the member that needs the person.
-        let loud = LoudMember(agent: Cards.key(2), name: "child", secondLine: .blank)
-        fleet.show(Cards.view([
-            Cards.row(1, "parent", children: 2, family: .needsYou, loud: loud),
-            Cards.row(3, "other"),
-        ], needYou: 1), hosts: [])
-        XCTAssertTrue(fleet.rows[0].speaksForAMember)
+        fleet.show(Cards.view([Cards.row(1, "a")]), hosts: [])
+        XCTAssertFalse(fleet.namesDevices)
+        fleet.show(Cards.view([Cards.row(1, "a")], namesDevices: true), hosts: [])
+        XCTAssertTrue(fleet.namesDevices)
+        XCTAssertTrue(fleet.still().namesDevices)
     }
 
     func testTheSubtitleCountsWhoNeedsYou() {
@@ -223,20 +208,13 @@ final class FleetStoreTests: XCTestCase {
         XCTAssertEqual(fleet.subtitle, "1 need you · 2 agents")
     }
 
-    func testAFoldedFamilyCountsTheMembersItHides() {
+    func testAFamilyCountsTheMembersItStandsFor() {
         let fleet = FleetStore(now: Cards.now)
-        // Folded: the lead stands for itself and the helper that needs you.
-        let folded = Cards.row(1, "lead", children: 1, family: .needsYou, members: 2)
-        fleet.show(Cards.view([folded, Cards.row(3, "other")], needYou: 1), hosts: [])
+        // The lead stands for itself and the helper that needs you.
+        let lead = Cards.row(1, "lead", children: 1, family: .needsYou, members: 2, memberAsks: true)
+        fleet.show(Cards.view([lead, Cards.row(3, "other")], needYou: 1), hosts: [])
         XCTAssertEqual(fleet.subtitle, "1 need you · 3 agents")
         XCTAssertEqual(fleet.needYou, 1)
-
-        // Unfolded, the helper is its own row and nothing is counted twice.
-        let open = Cards.row(1, "lead", children: 1, family: .needsYou, members: 2, expanded: true)
-        fleet.show(
-            Cards.view([open, Cards.row(2, "helper", attention: .needsYou, depth: 1), Cards.row(3, "other")]),
-            hosts: [])
-        XCTAssertEqual(fleet.subtitle, "1 need you · 3 agents")
     }
 
     func testOnlyARelayLinkThePersonMustMendIsTrouble() {

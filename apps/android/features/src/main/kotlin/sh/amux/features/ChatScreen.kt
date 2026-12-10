@@ -2,6 +2,7 @@ package sh.amux.features
 
 import sh.amux.appvalues.Draft
 import sh.amux.words.EMPTY_DRAFT
+import sh.amux.words.PlaceNames
 import sh.amux.words.attachments
 import sh.amux.words.draftOf
 import sh.amux.words.isBlank
@@ -166,6 +167,10 @@ data class ChatSubject(
     val name: String,
     val host: String = "",
     val directory: String = "",
+    /** The repository it works in, as its fleet card names it: the repository's name, else its folder's. */
+    val repository: String = "",
+    /** The fleet lists agents on more than one device, so the header names this one's, as its card does. */
+    val namesDevice: Boolean = false,
     val branch: String? = null,
     val reach: Reach = Reach.Online(RouteKind.DIRECT),
     val connecting: Boolean = false,
@@ -179,6 +184,20 @@ data class ChatSubject(
 ) {
     val reachable: Boolean
         get() = reach is Reach.Online
+
+    /**
+     * "amux", or "amux · studio" when the fleet spans devices; the device
+     * alone for an agent with no folder of its own.
+     */
+    val located: String
+        get() {
+            val device = PlaceNames.host(host)
+            return when {
+                repository.isEmpty() -> device
+                !namesDevice || device.isEmpty() -> repository
+                else -> "$repository · $device"
+            }
+        }
 
     val address: String
         get() = listOfNotNull(

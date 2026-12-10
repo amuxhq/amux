@@ -147,7 +147,7 @@ struct AppWindow: View {
             profiles: model.profiles, profile: model.selected,
             fleet: FleetContent(
                 sections: stores?.fleet.sections ?? [], loaded: stores?.fleet.loaded ?? false,
-                now: stores?.fleet.orderedAt ?? Date()),
+                now: stores?.fleet.orderedAt ?? Date(), namesDevices: stores?.fleet.namesDevices ?? false),
             hosts: stores?.hosts.hosts ?? [], thisMac: stores?.hosts.local,
             toFinish: model.setup?.toFinish ?? 0, problem: model.problem, note: model.note,
             signingIn: model.signingIn, signInCode: model.signInCode?.userCode,
@@ -156,12 +156,12 @@ struct AppWindow: View {
             opened: opened)
     }
 
-    /// The open agent's branch, changes, relatives and actions, for the
-    /// bars around its chat.
+    /// The open agent's changes, relatives and actions, for the bars
+    /// around its chat.
     private var opened: OpenAgentBar? {
         guard model.place.surface == .agents, let agent = model.place.agent else { return nil }
         return OpenAgentBar(
-            branch: model.chat?.frame?.git?.branch, changes: model.chat?.changes, family: model.family(agent),
+            changes: model.chat?.changes, family: model.family(agent),
             file: model.chat?.file?.name, actions: agentActions(agent))
     }
 

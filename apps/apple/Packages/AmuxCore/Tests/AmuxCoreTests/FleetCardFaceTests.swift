@@ -18,12 +18,9 @@ final class FleetCardFaceTests: XCTestCase {
 
     func testOnlyAnUnpinnedHeadAtWorkSpeakingForNobodyIsAtWork() {
         XCTAssertFalse(Cards.row(1, "pinned", attention: .working, filing: .pinned).atWork)
-        XCTAssertFalse(Cards.row(2, "member", attention: .working, depth: 1).atWork)
         XCTAssertFalse(Cards.row(3, "waiting", attention: .needsYou).atWork)
         XCTAssertFalse(Cards.row(4, "idle", attention: .idle).atWork)
-        let loud = LoudMember(
-            agent: Cards.key(6), name: "child", secondLine: .blank)
-        XCTAssertFalse(Cards.row(5, "head", attention: .working, loud: loud).atWork)
+        XCTAssertFalse(Cards.row(5, "head", attention: .working, memberAsks: true).atWork)
     }
 
     func testAWorkingCardCountsUpFromWhenItStarted() {
@@ -37,9 +34,34 @@ final class FleetCardFaceTests: XCTestCase {
         let waiting = FleetCardFace(row: Cards.row(1, "a", attention: .needsYou), now: Cards.now)
         XCTAssertEqual(waiting.status?.mark, .needsYou)
         XCTAssertEqual(waiting.status?.tone, .you)
-        XCTAssertEqual(waiting.doing?.tone, .quiet)
         let idle = FleetCardFace(row: Cards.row(2, "b", attention: .idle), now: Cards.now)
         XCTAssertNil(idle.status)
         XCTAssertTrue(idle.dimmed)
+    }
+
+    /// The first line is the repository, with the device after it only
+    /// when the list names devices; never the branch.
+    func testTheFirstLineNamesTheDeviceOnlyWhenTheListDoes() {
+        var row = Cards.row(1, "amux")
+        row.card.branch = "fix-auth"
+        XCTAssertEqual(FleetCardFace(row: row, now: Cards.now).place, "amux")
+        XCTAssertEqual(FleetCardFace(row: row, now: Cards.now, namesDevice: true).place, "amux · desk")
+    }
+
+    /// The third line is the agent's own words, whatever its state, and is
+    /// left out while it has said nothing; a subagent's ask stands in for
+    /// its head's, unnamed, and makes the head read Needs you.
+    func testTheThirdLineIsTheAgentsOwnWords() {
+        var idle = Cards.row(1, "a")
+        XCTAssertNil(FleetCardFace(row: idle, now: Cards.now).words)
+        idle.secondLine = .lastSaid("Merged the fix.")
+        XCTAssertEqual(FleetCardFace(row: idle, now: Cards.now).words?.text, "Merged the fix.")
+
+        var head = Cards.row(2, "lead", attention: .working, memberAsks: true)
+        head.secondLine = .said(.ask(key: "k", wants: .question(text: "Which base?"), why: "", more: 0))
+        let face = FleetCardFace(row: head, now: Cards.now)
+        XCTAssertEqual(face.words?.text, "Which base?")
+        XCTAssertEqual(face.status?.mark, .needsYou)
+        XCTAssertFalse(face.dimmed)
     }
 }

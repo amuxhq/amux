@@ -34,7 +34,7 @@
 //! A browser's own arguments (the extension's origin, and on Windows a window
 //! handle) are accepted and ignored.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -407,9 +407,7 @@ async fn subscribe_fleet(
 }
 
 fn fleet_rows(state: &FleetState, local_host: &[u8], profile: &str) -> (Vec<Value>, Vec<Value>) {
-    let view = ui_view::fleet_view(state, local_host, &HashMap::new(), &HashSet::new(), &|_| {
-        true
-    });
+    let view = ui_view::fleet_view(state, local_host, &HashMap::new(), &|_| true);
     let mut agents = Vec::new();
     for section in view.sections {
         for row in section.rows {

@@ -11,7 +11,6 @@ import sh.amux.uistate.ActivityKind
 import sh.amux.uiview.ActivityLine
 import sh.amux.uiview.Comparison
 import sh.amux.uistate.ExitCause
-import sh.amux.uiview.GroupState
 import sh.amux.wire.Kind
 import sh.amux.uiview.SecondLine
 import sh.amux.uiview.UsageLabel
@@ -55,56 +54,11 @@ class FleetWordsTest {
     }
 
     @Test
-    fun backgroundJobsLeadTheLine() {
-        fun withJobs(line: SecondLine, jobs: Int): String? =
-            FleetWords.secondLine(line, provider = "Codex", now = now, backgroundJobs = jobs)?.text
-
-        assertEquals("1 background job · Started the server.", withJobs(SecondLine.LastSaid("Started the server."), 1))
-        assertEquals("3 background jobs running", withJobs(SecondLine.Blank, 3))
-        val thinking = Activity(ActivityKind.Thinking, sinceMs = 0L, turnSinceMs = 0L)
-        val step = SecondLine.Step(ActivityLine(thinking, step = null, subagents = null))
-        assertEquals("2 background jobs · Thinking", withJobs(step, 2))
-        assertEquals("Has a plan for you to decide", withJobs(asks(Wants.Plan("")), 2))
-        assertEquals("Done.", withJobs(SecondLine.LastSaid("Done."), 0))
-    }
-
-    @Test
     fun aWorkingAgentNamesItsStep() {
         val running = Activity(ActivityKind.Running("s1"), sinceMs = 0L, turnSinceMs = 0L)
-        assertEquals("npm test", said(SecondLine.Step(ActivityLine(running, step = "npm test\nmore", subagents = null))))
+        assertEquals("npm test", said(SecondLine.Step(ActivityLine(running, step = "npm test\nmore"))))
         val thinking = Activity(ActivityKind.Thinking, sinceMs = 0L, turnSinceMs = 0L)
-        assertEquals("Thinking", said(SecondLine.Step(ActivityLine(thinking, step = null, subagents = null))))
-    }
-
-    @Test
-    fun aParentSaysASubagentWaitsOnYouAsItsChatDoes() {
-        val waits = Activity(ActivityKind.Subagents(3u), sinceMs = 0L, turnSinceMs = 0L)
-        fun live(running: Int, needsYou: Int) = GroupState(
-            agents = (running + needsYou).toUInt(),
-            running = running.toUInt(),
-            needsYou = needsYou.toUInt(),
-            idle = 0u,
-            finished = 0u,
-            ended = 0u,
-            failed = 0u,
-            unknown = 0u,
-            summary = sh.amux.uiview.SubagentGroupSummary(
-                total = (running + needsYou).toUInt(),
-                parts = listOfNotNull(
-                    if (running > 0) sh.amux.uiview.StandingCount(sh.amux.uiview.AgentStanding.RUNNING, running.toUInt()) else null,
-                    if (needsYou > 0) sh.amux.uiview.StandingCount(sh.amux.uiview.AgentStanding.NEEDS_YOU, needsYou.toUInt()) else null,
-                ),
-                standing = if (needsYou > 0) sh.amux.uiview.AgentStanding.NEEDS_YOU else sh.amux.uiview.AgentStanding.RUNNING,
-            ),
-        )
-        assertEquals(
-            "3 subagents · 2 running · 1 waiting on you",
-            said(SecondLine.Step(ActivityLine(waits, step = null, subagents = live(2, 1)))),
-        )
-        assertEquals(
-            "3 subagents working",
-            said(SecondLine.Step(ActivityLine(waits, step = null, subagents = live(3, 0)))),
-        )
+        assertEquals("Thinking", said(SecondLine.Step(ActivityLine(thinking, step = null))))
     }
 
     @Test

@@ -131,10 +131,6 @@ class StoreBundle(
                 profile?.filter(filter)
             }
 
-            override fun toggleFamily(head: AgentKey) {
-                this@StoreBundle.toggleFamily(head)
-            }
-
             override suspend fun pin(agent: AgentKey): Result<Unit> =
                 this@StoreBundle.pin(agent)
 
@@ -271,10 +267,6 @@ class StoreBundle(
 
     fun filterFleet(filter: FleetFilter) {
         fleet.setFilter(filter)
-    }
-
-    fun toggleFamily(head: AgentKey) {
-        profile?.toggleFamily(head)
     }
 
     // --- Chats -------------------------------------------------------------

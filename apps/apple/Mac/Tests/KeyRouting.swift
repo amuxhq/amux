@@ -314,7 +314,7 @@ final class KeyRouting: XCTestCase {
             place.showReview()
             let fleet = FleetContent(sections: [Self.section([Self.row(1, .idle)])])
             var content = MainContent(profiles: [], fleet: fleet)
-            content.opened = OpenAgentBar(branch: "main", changes: nil, family: nil, file: nil, actions: AgentActions())
+            content.opened = OpenAgentBar(changes: nil, family: nil, file: nil, actions: AgentActions())
             let screen = MainScreen(content: content, place: .constant(place)) {
                 Color.clear
             } inspector: {
@@ -478,7 +478,7 @@ final class KeyRouting: XCTestCase {
             filing: filing,
             topLevel: true,
             native: false)
-        return FleetRow(card: card, depth: 0, expanded: false, secondLine: .blank, loud: nil)
+        return FleetRow(card: card, secondLine: .blank, memberAsks: false)
     }
 
     /// The state the runtime gives a row on a reachable host.

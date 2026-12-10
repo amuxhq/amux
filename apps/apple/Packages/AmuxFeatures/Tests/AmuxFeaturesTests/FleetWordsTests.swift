@@ -36,53 +36,11 @@ final class FleetWordsTests: XCTestCase {
             FleetWords.secondLine(asks(.plan(title: "")), provider: "Codex", now: now)?.ink, .ask)
     }
 
-    /// Background jobs lead an idle or working line, as the terminal's row
-    /// counts them, and never displace an ask.
-    func testBackgroundJobsLeadTheLine() {
-        func with(_ line: SecondLine, _ jobs: UInt32) -> String? {
-            FleetWords.secondLine(line, provider: "Codex", now: now, backgroundJobs: jobs)?.text
-        }
-        XCTAssertEqual(with(.lastSaid("Started the server."), 1), "1 background job · Started the server.")
-        XCTAssertEqual(with(.blank, 3), "3 background jobs running")
-        let thinking = Activity(kind: .thinking, sinceMs: 0, turnSinceMs: 0)
-        XCTAssertEqual(
-            with(.step(AmuxValues.ActivityLine(activity: thinking, step: nil, subagents: nil)), 2),
-            "2 background jobs · \(said(.step(AmuxValues.ActivityLine(activity: thinking, step: nil, subagents: nil)))!)")
-        XCTAssertEqual(with(asks(.plan(title: "")), 2), "Has a plan for you to decide")
-        XCTAssertEqual(with(.lastSaid("Done."), 0), "Done.")
-    }
-
     func testAWorkingAgentNamesItsStep() {
         let running = Activity(kind: .running(key: "s1"), sinceMs: 0, turnSinceMs: 0)
-        XCTAssertEqual(said(.step(AmuxValues.ActivityLine(activity: running, step: "npm test\nmore", subagents: nil))), "npm test")
+        XCTAssertEqual(said(.step(AmuxValues.ActivityLine(activity: running, step: "npm test\nmore"))), "npm test")
         let thinking = Activity(kind: .thinking, sinceMs: 0, turnSinceMs: 0)
-        XCTAssertEqual(said(.step(AmuxValues.ActivityLine(activity: thinking, step: nil, subagents: nil))), "Thinking")
-    }
-
-    /// A parent waiting on its subagents says how they stand once one of
-    /// them waits on the person, as its chat's activity line does, and
-    /// that they work otherwise.
-    func testAParentSaysASubagentWaitsOnYouAsItsChatDoes() {
-        let waits = Activity(kind: .subagents(count: 3), sinceMs: 0, turnSinceMs: 0)
-        func live(running: UInt32, needsYou: UInt32) -> GroupState {
-            var parts: [StandingCount] = []
-            if running > 0 { parts.append(StandingCount(standing: .running, count: running)) }
-            if needsYou > 0 { parts.append(StandingCount(standing: .needsYou, count: needsYou)) }
-            let total = running + needsYou
-            return GroupState(
-                agents: total, running: running, needsYou: needsYou, idle: 0, finished: 0,
-                ended: 0, failed: 0, unknown: 0,
-                summary: SubagentGroupSummary(
-                    total: total, parts: parts, standing: needsYou > 0 ? .needsYou : .running))
-        }
-        XCTAssertEqual(
-            said(.step(AmuxValues.ActivityLine(
-                activity: waits, step: nil, subagents: live(running: 2, needsYou: 1)))),
-            "3 subagents · 2 running · 1 waiting on you")
-        XCTAssertEqual(
-            said(.step(AmuxValues.ActivityLine(
-                activity: waits, step: nil, subagents: live(running: 3, needsYou: 0)))),
-            "3 subagents working")
+        XCTAssertEqual(said(.step(AmuxValues.ActivityLine(activity: thinking, step: nil))), "Thinking")
     }
 
     func testAStuckAgentWarnsAndSaysWhenItCanGoOn() {

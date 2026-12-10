@@ -22,7 +22,7 @@ public struct HostPage: View {
         revoke: @escaping @MainActor ([UInt8]) -> Void = { _ in }
     ) {
         self.host = host
-        self.agents = agents.filter { $0.depth == 0 }
+        self.agents = agents
         self.now = now
         self.openAgent = openAgent
         self.revoke = revoke
@@ -75,7 +75,7 @@ public struct HostPage: View {
                             .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
                     } else {
                         ForEach(agents) { row in
-                            FleetRowView(row: row, now: now, selected: false, hostShown: true, ground: Palette.card)
+                            FleetRowView(row: row, now: now, selected: false, ground: Palette.card)
                             .padding(.horizontal, 4)
                             .onTapGesture { openAgent(row.card.agent) }
                         }

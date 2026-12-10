@@ -291,7 +291,7 @@ final class AppModel {
         guard let card = profile?.card(agent) else {
             return nil
         }
-        return FleetRow(card: card, depth: 1, expanded: false, secondLine: .blank, loud: nil)
+        return FleetRow(card: card, secondLine: .blank, memberAsks: false)
     }
 
     /// The head of the family an agent is in: its eldest ancestor this Mac

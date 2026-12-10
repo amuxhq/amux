@@ -566,9 +566,8 @@ async fn four_parallel_subagents(kind: FakeKind) {
 
     // Bravo asks, and the lead's row reads waiting on you on both clients,
     // from the fleet: the family sits among those that need the person,
-    // its head speaking for bravo.
+    // its head speaking for its member.
     for client in [&mut desk, &mut laptop] {
-        let bravo_id = bravo.agent_id.clone();
         client
             .until("the lead's row waiting on you for bravo", |runtime| {
                 let card = runtime.fleet_card(&lead).ok_or("no card for the lead")?;
@@ -579,10 +578,14 @@ async fn four_parallel_subagents(kind: FakeKind) {
                     .find(|section| section.kind == SectionKind::NeedsYou)
                     .and_then(|section| section.rows.iter().find(|row| row.card.agent == lead))
                     .ok_or_else(|| format!("the lead is not in need-you: {:?}", card.attention))?;
-                let loud = row.loud.as_ref().ok_or("the row speaks for no member")?;
-                (card.family_attention == Attention::NeedsYou && loud.agent.agent == bravo_id)
+                (card.family_attention == Attention::NeedsYou && row.member_asks)
                     .then_some(())
-                    .ok_or_else(|| format!("{:?}, loud {}", card.family_attention, loud.name))
+                    .ok_or_else(|| {
+                        format!(
+                            "{:?}, member asks {}",
+                            card.family_attention, row.member_asks
+                        )
+                    })
             })
             .await;
         let bravo_card = client.runtime.fleet_card(&key_of(&bravo)).unwrap();

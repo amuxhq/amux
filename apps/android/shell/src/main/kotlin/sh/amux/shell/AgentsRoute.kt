@@ -109,7 +109,6 @@ private fun homeActions(
     when (action) {
         is HomeAction.Open -> router.push(Route.Conversation(action.agent))
         is HomeAction.Filter -> stores.filterFleet(action.filter)
-        is HomeAction.ToggleFamily -> stores.toggleFamily(action.head)
         is HomeAction.Pin -> {
             coroutineScope.launch { stores.pin(action.agent) }
         }

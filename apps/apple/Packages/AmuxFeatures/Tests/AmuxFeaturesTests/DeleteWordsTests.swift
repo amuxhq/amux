@@ -45,7 +45,7 @@ final class DeleteWordsTests: XCTestCase {
                 filing: .closed,
                 topLevel: true,
                 native: false),
-            depth: 0, expanded: false, secondLine: .blank, loud: nil)
+            secondLine: .blank, memberAsks: false)
     }
 
     private let dirty = WorkspaceGoes(

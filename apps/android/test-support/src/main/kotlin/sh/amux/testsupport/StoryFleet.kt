@@ -56,8 +56,8 @@ internal object StoryFleet {
      *
      * @param nearby whether a machine this phone has not paired is on its
      *   network, offering itself above the list.
-     * @param subagents lists the migration's subagents under it, as a person
-     *   who opened its family sees them.
+     * @param subagents one of the migration's subagents waits on the
+     *   person, and the migration's card speaks for it.
      */
     fun busy(
         away: Boolean = false,
@@ -70,7 +70,18 @@ internal object StoryFleet {
         val pinned = listOf(
             row(10, "nightly-triage", desk, Attention.IDLE, minutes = 95, filing = Filing.PINNED, second = SecondLine.LastSaid("Nothing new failed overnight.")),
         )
-        val needs = listOf(
+        // Waiting on its two subagents, it says what it last said; once one of
+        // them asks, its card says what that one asks, among those that need
+        // the person.
+        val migration = row(
+            4, "migration", desk, Attention.WORKING, minutes = 3, children = 2, memberAsks = subagents,
+            second = if (subagents) {
+                SecondLine.Said(Said.Ask(key = "", wants = Wants.Run("sqlite3 fleet.db .schema"), why = "", more = 0))
+            } else {
+                SecondLine.LastSaid("Splitting the port between two subagents.")
+            },
+        )
+        val needs = (if (subagents) listOf(migration) else emptyList()) + listOf(
             row(
                 1, "release-notes", desk, Attention.NEEDS_YOU, minutes = 2,
                 second = SecondLine.Said(Said.Ask(key = "", wants = Wants.Question("Which changes should the release notes keep?"), why = "", more = 0)),
@@ -81,32 +92,12 @@ internal object StoryFleet {
                 second = SecondLine.Said(Said.Ask(key = "", wants = Wants.Run("cargo test -p amux-auth"), why = "", more = 0)),
             ),
         )
-        val family = if (subagents) {
-            // Claude's subagents, by the titles Claude gave them; each its own
-            // agent with no folder, listed under the parent that runs it.
-            listOf(
-                row(
-                    12, "Port the schema to the new store", desk, Attention.WORKING, minutes = 3, handle = "sub-3f9a01c2", native = true,
-                    second = SecondLine.Step(ActivityLine(activity(ActivityKind.Running("t2")), step = "cargo test -p store")),
-                ),
-                row(
-                    13, "Check the old migrations still apply", desk, Attention.NEEDS_YOU, minutes = 1, handle = "sub-81c4d2e7", native = true,
-                    second = SecondLine.Said(Said.Ask(key = "", wants = Wants.Run("sqlite3 fleet.db .schema"), why = "", more = 0)),
-                ),
-            )
-        } else {
-            emptyList()
-        }
         val live = listOf(
             row(
                 3, "flaky-e2e", desk, Attention.WORKING, minutes = 1,
                 second = SecondLine.Step(ActivityLine(activity(ActivityKind.Running("t1")), step = "cargo test -p e2e reconnect")),
             ),
-            row(
-                4, "migration", desk, Attention.WORKING, minutes = 3, children = 2, expanded = subagents,
-                second = SecondLine.Step(ActivityLine(activity(ActivityKind.Subagents(2u)), step = null)),
-            ),
-        ) + family + listOf(
+        ) + (if (subagents) emptyList() else listOf(migration)) + listOf(
             row(
                 5, "docs-pass", studioHost, Attention.WORKING, minutes = 4, kind = Kind.CODEX, reach = studioReach,
                 state = if (away) RowState.HostAway else RowState.Working,
@@ -117,8 +108,8 @@ internal object StoryFleet {
         )
         val sections = listOf(
             FleetSection(SectionKind.PINNED, families = 1u, foldedByDefault = false, rows = pinned),
-            FleetSection(SectionKind.NEEDS_YOU, families = 2u, foldedByDefault = false, rows = needs),
-            FleetSection(SectionKind.LIVE, families = 5u, foldedByDefault = false, rows = live),
+            FleetSection(SectionKind.NEEDS_YOU, families = needs.size.toUInt(), foldedByDefault = false, rows = needs),
+            FleetSection(SectionKind.LIVE, families = live.size.toUInt(), foldedByDefault = false, rows = live),
             FleetSection(SectionKind.CLOSED, families = 3u, foldedByDefault = true, rows = settled(studioReach)),
         )
         val signedIn = listOf(ada, lovelace).take(accounts)
@@ -128,6 +119,7 @@ internal object StoryFleet {
             sections = sections,
             needYou = 2,
             working = 3,
+            namesDevices = true,
             machines = listOf(desk, studioHost, pi),
             discoveredHosts = if (nearby) listOf(laptop) else emptyList(),
             orderedAtMs = NOW_MS,
@@ -228,7 +220,7 @@ internal object StoryFleet {
         branch: String? = null,
         exit: ExitCause? = null,
         filing: Filing = Filing.OPEN,
-        expanded: Boolean = false,
+        memberAsks: Boolean = false,
         handle: String? = null,
         native: Boolean = false,
         second: SecondLine,
@@ -259,9 +251,8 @@ internal object StoryFleet {
             exitCause = exit,
             repository = null,
         ),
-        depth = if (native) 1u else 0u,
-        expanded = expanded,
         secondLine = second,
+        memberAsks = memberAsks,
     )
 }
 

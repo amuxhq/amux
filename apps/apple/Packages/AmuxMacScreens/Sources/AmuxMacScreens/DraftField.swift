@@ -131,7 +131,7 @@ final class DraftScrollView: NSScrollView {
 
 /// The text view a ``DraftField`` is made of.
 @MainActor
-final class DraftTextView: NSTextView {
+final class DraftTextView: PreviewlessTextView {
     var submit: () -> Void = {}
     var key: (DraftKey) -> Bool = { _ in false }
     var dropFolder: (URL) -> Bool = { _ in false }

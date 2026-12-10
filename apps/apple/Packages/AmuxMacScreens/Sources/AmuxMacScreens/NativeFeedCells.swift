@@ -156,7 +156,7 @@ extension NSView {
 /// Lightweight TextKit 1 `NSTextView` sized directly via `NSLayoutManager.usedRect`
 /// with zero SwiftUI hosting and link clicking via `NSWorkspace`.
 @MainActor
-final class MacSelectableTextView: NSTextView {
+final class MacSelectableTextView: PreviewlessTextView {
     private let tkStorage: NSTextStorage
     private let tkLayout: NSLayoutManager
     private let tkContainer: NSTextContainer

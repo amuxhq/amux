@@ -189,7 +189,7 @@ final class FileTextView: NSScrollView {
         container.lineFragmentPadding = 0
         numbered.addTextContainer(container)
         held.addLayoutManager(numbered)
-        words = NSTextView(frame: .zero, textContainer: container)
+        words = PreviewlessTextView(frame: .zero, textContainer: container)
         super.init(frame: .zero)
         words.isEditable = false
         words.isRichText = true

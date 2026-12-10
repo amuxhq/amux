@@ -2003,8 +2003,9 @@ extension ComponentCatalog {
         newAgent("signed-out", provider: "claude", signedIn: false),
         newAgent("large-text", provider: "claude", signedIn: true, size: .accessibility3, height: 2400),
         newAgent("refused", provider: "claude", signedIn: true) { store in
-            store.starts(AgentKey(host: [1], agent: [2]))
-            store.started(.failure(RuntimeFailure("desk refused: ~/src/amux is not a git repository")))
+            let agent = AgentKey(host: [1], agent: [2])
+            store.starts(agent)
+            store.started(agent, .failure(RuntimeFailure("desk refused: ~/src/amux is not a git repository")))
         },
         newAgent("no-repositories", provider: "claude", signedIn: true, browsing: true) { store in
             store.listed(.success(Directories(recent: [], repositories: [], history: [])), asked: store.asking())

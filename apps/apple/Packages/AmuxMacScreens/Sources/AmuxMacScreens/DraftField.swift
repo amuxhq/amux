@@ -190,14 +190,16 @@ final class DraftTextView: NSTextView {
         isVerticallyResizable = true
         isHorizontallyResizable = false
         maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        // Code and commands are typed here: curly quotes and long dashes
-        // would break them. Spelling follows what the person set for the Mac.
+        // Code, commands, paths and identifiers are typed here: curly quotes,
+        // long dashes, replacements and spelling corrections all rewrite them
+        // behind the person's back, whatever the Mac's own setting. Misspelt
+        // words are still underlined, so the person corrects them on purpose.
         isAutomaticQuoteSubstitutionEnabled = false
         isAutomaticDashSubstitutionEnabled = false
         isAutomaticLinkDetectionEnabled = false
         isAutomaticDataDetectionEnabled = false
-        isAutomaticSpellingCorrectionEnabled = NSSpellChecker.isAutomaticSpellingCorrectionEnabled
-        isAutomaticTextReplacementEnabled = NSSpellChecker.isAutomaticTextReplacementEnabled
+        isAutomaticSpellingCorrectionEnabled = false
+        isAutomaticTextReplacementEnabled = false
         isContinuousSpellCheckingEnabled = true
         smartInsertDeleteEnabled = false
         typingAttributes = Self.plain

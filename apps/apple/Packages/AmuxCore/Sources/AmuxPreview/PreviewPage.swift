@@ -26,7 +26,9 @@ import WebKit
     public private(set) var canGoBack = false
     public private(set) var canGoForward = false
     /// Why no page shows, instead of WebKit's own error page.
-    public private(set) var failure: PreviewFailure?
+    public private(set) var failure: PreviewFailure? {
+        didSet { if failure?.kind == .unreachable { retryWhenBack() } }
+    }
     /// The first literal loopback address the page has called since it
     /// loaded, which reached this device rather than the workspace's.
     public private(set) var notice: String?
@@ -52,6 +54,15 @@ import WebKit
     private var closed = false
     /// The last address asked for, to try again.
     private var requested: String?
+    /// The next quiet try of a page the device could not be reached for.
+    private var retry: Task<Void, Never>?
+    /// How long the next try waits: it doubles while the device stays out
+    /// of reach, since a link can read as up a moment before it is.
+    private var retryPause = PreviewPage.firstRetry
+    /// A try is under way, and the failure stays on screen until it loads.
+    private var retrying = false
+    private static let firstRetry = Duration.milliseconds(500)
+    private static let longestRetry = Duration.seconds(8)
 
     public init(source: Source, rules: PreviewRules, device: String, label: String) {
         self.source = source
@@ -74,6 +85,7 @@ import WebKit
     /// re-pointed for a workspace (`PreviewRules.link`); for a file, its
     /// page address is made here.
     public func open(_ url: String) {
+        stopRetrying()
         Task { await start(url) }
     }
 
@@ -130,6 +142,7 @@ import WebKit
     public func close() {
         guard !closed else { return }
         closed = true
+        stopRetrying()
         watching = []
         webView?.stopLoading()
         if case .workspace(let workspace) = source { workspace.closed() }
@@ -140,7 +153,7 @@ import WebKit
     private func start(_ raw: String) async {
         guard let url = URL(string: raw) else { return }
         requested = raw
-        failure = nil
+        if !retrying { failure = nil }
         reloaded = nil
         if webView == nil {
             guard let made = await makeWebView() else { return }
@@ -236,8 +249,43 @@ import WebKit
     }
 
     fileprivate func started() {
-        failure = nil
+        if !retrying { failure = nil }
         notice = nil
+    }
+
+    fileprivate func finished() {
+        retrying = false
+        retryPause = Self.firstRetry
+        failure = nil
+    }
+
+    /// The device could not be reached, and the failure says the page loads
+    /// again once it is back: it is tried again quietly, the failure staying
+    /// on screen until a try loads. Coming back from the background is the
+    /// usual case, when the page reloads before the link has returned.
+    private func retryWhenBack() {
+        guard !closed, retry == nil else { return }
+        let pause = retryPause
+        retryPause = min(retryPause * 2, Self.longestRetry)
+        retry = Task { [weak self] in
+            try? await Task.sleep(for: pause)
+            guard let self, !Task.isCancelled else { return }
+            retry = nil
+            guard !closed, failure?.kind == .unreachable else { return }
+            retrying = true
+            if let webView, webView.url != nil {
+                webView.reload()
+            } else if let requested {
+                await start(requested)
+            }
+        }
+    }
+
+    private func stopRetrying() {
+        retry?.cancel()
+        retry = nil
+        retrying = false
+        retryPause = Self.firstRetry
     }
 
     fileprivate func failed(_ error: any Error) {
@@ -245,6 +293,7 @@ import WebKit
         // A load another replaced, or the person stopped, is no failure.
         if error.domain == NSURLErrorDomain, error.code == NSURLErrorCancelled { return }
         if error.domain == "WebKitErrorDomain", error.code == 102 { return }
+        retrying = false
         if case .workspace(let workspace) = source, let problem = workspace.problem() {
             failure = PreviewFailure(problem)
         } else {
@@ -283,6 +332,10 @@ import WebKit
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) {
             page?.failed(error)
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            page?.finished()
         }
 
         /// A link that opens a new window opens in this tab.

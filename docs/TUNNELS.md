@@ -446,7 +446,7 @@ holds them to loose bounds):
 | The measurements above | `crates/app-bridge/tests/bridge.rs` |
 | The device's name rules and the names, links and addresses | Unit tests in `crates/node/src/api/host/tunnels.rs` and `crates/ui-view/src/preview.rs` |
 | A phone opening an agent's `localhost` link and an `.html` report from a desk | The `phone-preview` journey (`journeys/topologies/phone-preview.json`) |
-| Real frameworks' dev servers through `amux forward --socks`, in Chromium and in WebKit | `just preview-matrix`, on demand and never in premerge (it needs every toolchain and the network). Test hosts share the machine's loopback, so it aborts and records every request to a literal loopback host and requires every other request in the proxy's log: a starter cannot pass without the tunnel. Chromium (Playwright, `js/preview-matrix/check.mjs`) stands in for Android; the WebKit runner (`apps/apple/Mac/PreviewMatrix`) drives the apps' own `PreviewPage` offscreen, with the same checks and verdict. A starter whose toolchain is missing is reported as not run |
+| A real Vite app on both phones: signing in through its proxied API, cookies, a hot update, the page after time in the background, and the notice for a literal loopback call | The `preview-vite` journey (`journeys/topologies/phone-preview-vite.json`), run by hand |
 
 ## Rejected alternatives
 
@@ -474,8 +474,11 @@ holds them to loose bounds):
   read any file there.
 - **A tab container on the phones.** One live browser is the phone's
   limit, and a route beside Review and File is enough.
-- **Nix-pinned toolchains for the framework matrix.** Pinned starter
-  versions in the recipe are enough.
+- **A rig here that runs real frameworks' dev servers through a preview.**
+  One proved the starters in the [user guide](guide/use/previews.md) in
+  December 2026, in Chrome and in WebKit. It needs every framework's
+  toolchain and the network, so no check could run it, and its pinned
+  versions would only go stale. The Vite journey on the phones stays.
 - **Listeners on the viewing device's own ports** for each of the device's.
   It works, but needs the ports known in advance, serves one device at a
   time, and collides with the developer's own servers on a Mac. It is what

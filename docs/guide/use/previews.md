@@ -81,10 +81,10 @@ These pages don't need a server or the `tunnels` experiment. Two limits:
 
 ## What works
 
-These starters were tried as they come, each at the version shown, in
+These starters were tried in December 2026, each at the version shown, in
 Chrome and in WebKit: the page loads, its live reload shows an edit, and
 its sign-in or cookies work. "Config" is anything you need to change from
-how the starter comes.
+how the starter comes. Later versions may need something different.
 
 | Starter | Version | Works | Config |
 | --- | --- | --- | --- |

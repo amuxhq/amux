@@ -268,7 +268,7 @@ mod tests {
     #[test]
     fn a_preview_is_named_for_its_folder_and_id() {
         assert_eq!(
-            preview_name("/Users/jlw/.wt/trees/amux/eager-beaver", ID),
+            preview_name("/Users/ada/trees/site/eager-beaver", ID),
             "eager-beaver-7c2e.localhost"
         );
         assert_eq!(preview_name("/src/amux/", ID), "amux-7c2e.localhost");

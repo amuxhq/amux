@@ -650,7 +650,7 @@ final class PhoneDecisionsTests: XCTestCase {
         hosts.show([view(.offline(.plain))])
         let form = NewAgentStore()
         form.open(on: desk)
-        form.starts()
+        form.starts(AgentKey(host: [1], agent: [2]))
         form.started(.failure(RuntimeFailure("desk cannot be reached")))
         try host(NewAgent(model: form, hosts: hosts) { _ in })
         await spin()

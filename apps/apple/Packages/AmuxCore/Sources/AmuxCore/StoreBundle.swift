@@ -44,6 +44,9 @@ public final class StoreBundle {
     @ObservationIgnored private var shown: Set<AgentKey> = []
     /// The agents whose chat a push is bringing current.
     @ObservationIgnored private var warming: Set<AgentKey> = []
+    /// Agents being started, whose chat a page is about to show: kept
+    /// until the host answers.
+    @ObservationIgnored private var launching: Set<AgentKey> = []
     /// When a page last stopped showing each chat.
     @ObservationIgnored private var viewed: [AgentKey: Date] = [:]
     /// How long a chat nobody shows stays open after it was last viewed.
@@ -252,9 +255,27 @@ public final class StoreBundle {
             hold(chat, model, for: agent)
             return model
         }
-        guard let profile else { throw RuntimeFailure("nothing is running for this account") }
+        guard profile != nil else { throw RuntimeFailure("nothing is running for this account") }
         let model = ChatModel()
         models[agent] = (nil, model)
+        connect(model, to: agent)
+        return model
+    }
+
+    /// Opens `agent`'s chat away from the main actor and hands it to
+    /// `model`, which a page may already draw.
+    private func connect(_ model: ChatModel, to agent: AgentKey) {
+        if opener != nil {
+            do throws(RuntimeFailure) {
+                let chat = try openChat(agent) { [weak self] in self?.models[agent]?.model.apply($0) }
+                hold(chat, model, for: agent)
+                model.connect(chat)
+            } catch {
+                model.failedToOpen(error)
+            }
+            return
+        }
+        guard let profile else { return }
         Task { [weak self] in
             let opened = await Task.detached { () -> Result<Chat, RuntimeFailure> in
                 do throws(RuntimeFailure) {
@@ -277,7 +298,6 @@ public final class StoreBundle {
                 model.failedToOpen(failure)
             }
         }
-        return model
     }
 
     private func hold(_ chat: OpenChat, _ model: ChatModel, for agent: AgentKey) {
@@ -311,7 +331,7 @@ public final class StoreBundle {
         let retention = Double(sessionRetention.components.seconds)
             + Double(sessionRetention.components.attoseconds) / 1e18
         for (agent, open) in models
-        where !shown.contains(agent) && !warming.contains(agent) {
+        where !shown.contains(agent) && !warming.contains(agent) && !launching.contains(agent) {
             if let last = viewed[agent], at.timeIntervalSince(last) < retention { continue }
             models.removeValue(forKey: agent)
             viewed.removeValue(forKey: agent)
@@ -515,9 +535,14 @@ public final class StoreBundle {
     /// hash. The message goes with the agent from here, whatever becomes of
     /// the screen that wrote it: what of it cannot go is the agent's draft
     /// once it has started.
+    ///
+    /// The agent's chat is ready to draw at once, on the key answered: its
+    /// first message drawn as sent while the host makes the agent, then
+    /// the agent's own rows. One the host does not make goes, and the
+    /// New Agent store says why.
     @discardableResult
-    public func startAgent(first: Draft? = nil, files: [[UInt8]: Data] = [:]) -> Bool {
-        guard var request = newAgent.request, let profile else { return false }
+    public func startAgent(first: Draft? = nil, files: [[UInt8]: Data] = [:]) -> AgentKey? {
+        guard var request = newAgent.request, let profile else { return nil }
         if let first = first?.trimmed, !first.isBlank {
             request.first = first
             request.files = (first.attachments ?? []).compactMap { attachment in
@@ -525,9 +550,31 @@ public final class StoreBundle {
                 return HeldFile(hash: blob.hash, bytes: bytes)
             }
         }
-        newAgent.starts()
-        Task { newAgent.started(await profile.createAgent(request)) }
-        return true
+        let starting = Bridge.starting(request)
+        let agent = starting.key
+        let model = ChatModel()
+        model.starts(with: starting.prompt)
+        // The message's pictures draw from these bytes until the agent's
+        // own copies are here.
+        model.holdStarting(files)
+        models[agent] = (nil, model)
+        launching.insert(agent)
+        newAgent.starts(agent)
+        Task {
+            let result = await profile.createAgent(starting.agent)
+            launching.remove(agent)
+            switch result {
+            case .success(let started):
+                // A message that did not go waits in the composer instead.
+                if started.trouble != nil { model.startEnded() }
+                if models[agent]?.model === model { connect(model, to: agent) }
+            case .failure:
+                model.startEnded()
+                if models[agent]?.model === model { models.removeValue(forKey: agent) }
+            }
+            newAgent.started(result)
+        }
+        return agent
     }
 
     // MARK: - Agents

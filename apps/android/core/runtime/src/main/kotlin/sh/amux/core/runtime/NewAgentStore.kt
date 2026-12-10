@@ -34,6 +34,7 @@ import sh.amux.uiview.SettingsView
 import sh.amux.appvalues.FirstTrouble
 import sh.amux.appvalues.HeldFile
 import sh.amux.appvalues.StartedAgent
+import sh.amux.appvalues.StartingAgent
 
 /**
  * Runtime seam consumed by [NewAgentStore] so the store can be tested without
@@ -73,6 +74,9 @@ interface NewAgentBridge {
     fun newAgentSettings(catalogue: Catalogue, chosen: NewAgentChoices): SettingsView?
     fun newAgentPick(catalogue: Catalogue, chosen: NewAgentChoices, pick: NewAgentPick): NewAgentChoices?
     fun agentNameProblem(name: String): AgentNameProblem?
+
+    /** Picks the new agent's id and its first message's, and draws that message as sent. */
+    fun startingAgent(agent: NewAgent): StartingAgent = Bridge.startingAgent(agent)
 }
 
 object NativeNewAgentBridge : NewAgentBridge {
@@ -104,6 +108,12 @@ enum class ListingState {
     Ready,
     Unavailable,
 }
+
+/**
+ * A new agent on its way: what it is made from, with the chat it opens to,
+ * and the bytes of its first message's photos and files by hash.
+ */
+data class Launch(val starting: StartingAgent, val files: Map<ByteKey, ByteArray>)
 
 /** Immutable UI snapshot held by [NewAgentStore]. */
 data class NewAgentState(
@@ -240,6 +250,9 @@ data class NewAgentState(
                 permission = permission,
                 mode = mode,
                 newWorktree = newWorktree,
+                // Chosen as it starts (startingAgent).
+                agentId = ByteKey.EMPTY,
+                inputId = ByteKey.EMPTY,
             )
         }
 }
@@ -663,25 +676,50 @@ class NewAgentStore(
         if (current.starting) {
             return Result.failure(RuntimeFailure("already starting"))
         }
-        val req = current.request
-            ?: return Result.failure(RuntimeFailure("agent is not ready to start"))
-        val runtimeSource = source
-            ?: return Result.failure(RuntimeFailure("no host connection available"))
+        if (current.request == null) return Result.failure(RuntimeFailure("agent is not ready to start"))
+        val launch = begin() ?: return Result.failure(RuntimeFailure("no host connection available"))
+        return create(launch)
+    }
 
-        _state.update { it.copy(starting = true, failure = null) }
+    /**
+     * Begins starting the agent: picks its id and its first message's, so
+     * its chat can open on that message, drawn as sent, before the host has
+     * made it. Null when it cannot start; [create] makes it.
+     */
+    fun begin(): Launch? {
+        val current = _state.value
+        if (current.starting || source == null) return null
+        val req = current.request ?: return null
         val first = current.message.trimmed().takeUnless { it.isBlank }
         val files = first?.attachments.orEmpty().mapNotNull { attachment ->
             val hash = attachment.blob?.hash ?: return@mapNotNull null
             current.files[hash]?.let { bytes -> HeldFile(hash = hash, bytes = bytes) }
         }
+        val starting = bridge.startingAgent(req.copy(first = first, files = files))
+        _state.update { it.copy(starting = true, failure = null) }
+        return Launch(starting = starting, files = files.associate { it.hash to it.bytes })
+    }
+
+    /**
+     * Makes the agent [launch] describes on its host. A failure is kept in
+     * [NewAgentState.failure], with everything chosen and written, for the
+     * person to try again.
+     */
+    suspend fun create(launch: Launch): Result<StartedAgent> {
         val result = try {
-            runtimeSource.createAgent(req.copy(first = first, files = files))
+            // [begin] gives no launch without a source.
+            checkNotNull(source).createAgent(launch.starting.agent)
         } catch (e: CancellationException) {
             _state.update { it.copy(starting = false) }
             throw e
         } catch (t: Throwable) {
             Result.failure(RuntimeFailure(t.failureDescription))
         }
+        finished(result)
+        return result
+    }
+
+    private fun finished(result: Result<StartedAgent>) {
         result.fold(
             onSuccess = { started ->
                 _state.update {
@@ -692,13 +730,6 @@ class NewAgentStore(
                 _state.update { it.copy(starting = false, failure = error.failureDescription) }
             },
         )
-        return result
-    }
-
-    /** Launches [submit] on [scope] for fire-and-observe UI callers. */
-    fun start() {
-        if (!_state.value.ready) return
-        scope.launch { submit() }
     }
 
     /** Cancels all in-flight asynchronous requests owned by this store. */

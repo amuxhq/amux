@@ -46,6 +46,7 @@ import sh.amux.core.runtime.SentRound
 import sh.amux.core.runtime.StoreBundle
 import sh.amux.core.runtime.failureDescription
 import sh.amux.design.AmuxGround
+import androidx.compose.ui.res.stringResource
 import sh.amux.features.AskAction
 import sh.amux.features.AttachChoice
 import sh.amux.features.ChatOpenedAttachmentUi
@@ -333,13 +334,16 @@ internal fun ChatRoute(
     val familyAtOpen = remember(stores, agent) { stores.familyNow(agent) }
     val family by remember(stores, agent) { stores.family(agent) }.collectAsState(initial = familyAtOpen)
 
-    val subject = remember(agent, fleetRow, chatState.frame, host, connecting) {
+    // An agent still being made has no name of its own yet.
+    val newAgent = if (chatState.starting != null) stringResource(R.string.shell_chat_new_agent) else null
+    val subject = remember(agent, fleetRow, chatState.frame, host, connecting, newAgent) {
         ChatMappers.toChatSubject(
             agent = agent,
             fleetRow = fleetRow,
             frame = chatState.frame,
             host = host,
             connecting = connecting,
+            starting = newAgent,
         )
     }
     val rowSource = remember(model) { ModelChatRowSource(model) }

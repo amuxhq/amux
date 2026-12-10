@@ -535,6 +535,13 @@ pub fn highlight_file(path: String, text: String) -> ui_view::HighlightedCode {
     ui_code::highlight_file(ui_code::Highlighter::shared(), &path, &text)
 }
 
+/// A new agent with its id and its first message's chosen, for a chat to
+/// open on at once with the message drawn as sent; create `agent` after.
+#[uniffi::export]
+pub fn starting_agent(agent: NewAgent) -> app_runtime::values::StartingAgent {
+    app_runtime::starting(agent)
+}
+
 #[uniffi::export]
 pub fn pastes_as_attachment(pasted: String) -> bool {
     ui_view::pastes_as_attachment(&pasted)

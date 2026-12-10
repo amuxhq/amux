@@ -70,7 +70,7 @@ final class NewAgentTests: XCTestCase {
                      effort: nil,
                      permission: nil,
                      mode: nil,
-                     newWorktree: false))
+                     newWorktree: false, agentId: [], inputId: []))
     }
 
     func testAFolderPinnedMovesToTheRepositoriesAtOnceAndHistoryIsListedOnce() {
@@ -222,10 +222,12 @@ final class NewAgentTests: XCTestCase {
         XCTAssertTrue(store.ready, "nobody has to name an agent")
         XCTAssertEqual(store.request?.name, "", "the host names it")
         store.choose(name: "x")
-        store.starts()
+        store.starts(Cards.key(9))
         XCTAssertFalse(store.ready)
+        XCTAssertEqual(store.launching, Cards.key(9), "its chat opens as it is asked for")
         store.started(.failure(RuntimeFailure("the host is busy")))
         XCTAssertEqual(store.failure, "the host is busy")
+        XCTAssertNil(store.launching)
         store.started(.success(StartedAgent(agent: Cards.key(9), trouble: .notConfirmed)))
         XCTAssertEqual(store.created, Cards.key(9))
         XCTAssertEqual(store.trouble, .notConfirmed, "what kept its first message from going")
@@ -292,7 +294,7 @@ final class NewAgentTests: XCTestCase {
                      effort: "high",
                      permission: "auto",
                      mode: "plan",
-                     newWorktree: true))
+                     newWorktree: true, agentId: [], inputId: []))
 
         // Another model starts at its own default effort and gives up a
         // permission it does not take for the normal one.

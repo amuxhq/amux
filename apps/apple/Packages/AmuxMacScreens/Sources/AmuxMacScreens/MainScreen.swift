@@ -499,7 +499,9 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
             }
             .font(.ui(.row))
             .help("\(PlaceNames.host(row.hostName)) · \(PlaceNames.path(row.workingDirectory))")
-        } else if place.surface == .agents, place.agent == nil {
+        } else if place.surface == .agents {
+            // Also an agent still being made, which the fleet does not
+            // list yet: its chat opened as it was sent for.
             Text("New Agent").font(.ui(.row, weight: .medium))
         } else if place.surface == .hosts, let id = place.host,
             let host = ([content.thisMac].compactMap { $0 } + content.hosts).first(where: { $0.hostId == id })

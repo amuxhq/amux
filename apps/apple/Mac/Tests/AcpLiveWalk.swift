@@ -77,7 +77,7 @@ final class AcpLiveWalk: XCTestCase {
         starting.choose(directory: daemon.home.appending(path: "src/amux").path)
         try await until("what \(agent) offers", within: 60) { starting.offer == .offered }
         starting.message = Draft(words: "Run the shell command `ls` in the current folder with your shell tool, then reply with just the word done.", attachments: [])
-        XCTAssertTrue(stores.startAgent(first: starting.message, files: starting.files))
+        XCTAssertNotNil(stores.startAgent(first: starting.message, files: starting.files))
         try await until("\(agent) started", within: 60) { stores.newAgent.created != nil }
         let key = try XCTUnwrap(stores.newAgent.created)
         model.started(key)

@@ -156,6 +156,12 @@ public struct Shell: View {
     /// the capture; the shell only knows where the row that asks for it is.
     private let report: @MainActor () -> Void
     private let actions: @MainActor (ShellAction) -> Void
+    /// The new agent's first message, held here rather than in its sheet:
+    /// the sheet goes as the person sends, and a refusal from the host
+    /// brings them back to what they wrote.
+    @State private var firstMessage = NewAgentMessage()
+    /// The sheet is coming back over a refused start, its choices kept.
+    @State private var returningToStart = false
     @Environment(\.scenePhase) private var scenePhase
 
     public init(
@@ -253,8 +259,26 @@ public struct Shell: View {
         // Starting an agent is raised over whatever tab asked for it, the way
         // a new message is: the list stays beneath, and Cancel puts it away.
         .sheet(isPresented: $router.composing) {
-            NewAgentPage(router: self.router, stores: stores)
+            NewAgentPage(
+                router: self.router, stores: stores, first: firstMessage, returning: $returningToStart)
                 .surface()
+        }
+        // The agent started: what was written for it went with it. A first
+        // message that did not go waits in its composer, which says why.
+        .onChange(of: stores.newAgent.created) { _, started in
+            guard let started else { return }
+            firstMessage = NewAgentMessage()
+            if let trouble = stores.newAgent.trouble, let chat = try? stores.chat(started) {
+                chat.firstMessage(trouble)
+            }
+        }
+        // The host did not make it: its chat goes, and the sheet comes back
+        // with what was written and why.
+        .onChange(of: stores.newAgent.launching) { launched, launching in
+            guard launching == nil, let launched, stores.newAgent.failure != nil else { return }
+            router.close(.conversation(launched))
+            returningToStart = true
+            router.composing = true
         }
         // Pairing is a short task with an end, so it is raised the same way.
         // Putting it away by hand ends it; stepping aside for a subscription
@@ -596,7 +620,9 @@ private struct ChatPage: View {
     private func read() -> Standing {
         let row = stores.fleet.row(agent)
         let host = stores.fleet.host(agent.hostId)
-        let name = row?.name ?? model?.frame?.name ?? agent.description
+        // An agent still being made has no name yet anywhere.
+        let starting = row == nil && model?.starting != nil ? String(localized: "New agent") : nil
+        let name = row?.name ?? model?.frame?.name ?? starting ?? agent.description
         // The card counts what a close cuts on hosts this phone cannot see; a
         // folded family's member has one though home lists no row for it.
         let card = row?.card ?? stores.profile?.card(agent)
@@ -832,8 +858,10 @@ private struct NewAgentPage: View {
     @Environment(\.design) private var design
     let router: Router
     let stores: StoreBundle
-    /// The agent's first message, held here until the agent exists.
-    @State private var first = NewAgentMessage()
+    /// The agent's first message, held by the shell until the agent exists.
+    let first: NewAgentMessage
+    /// Back over a refused start: the choices and the reason stay.
+    @Binding var returning: Bool
     @State private var field = DraftFieldHandle()
     @State private var picking: AttachChoice?
     @State private var photo: PhotosPickerItem?
@@ -849,13 +877,14 @@ private struct NewAgentPage: View {
                 case .search: stores.searchDirectories()
                 case .pin(let directory, let on): stores.pin(directory, on)
                 case .attach(let choice): picking = choice
-                // Starting is the one thing on this screen that leaves the
-                // phone. Leaving is what the confirmation below does, when the
-                // machine says the agent exists — a screen that left on the
-                // press would be claiming something it has not been told.
-                // The first message goes with the agent from here, so
-                // closing the sheet while it starts loses nothing.
-                case .start: stores.startAgent(first: first.message, files: first.files)
+                // The conversation opens on the press, the first message
+                // drawn as sent while the machine makes the agent: sending
+                // reads as sent at once, as it does in a chat. A refusal
+                // brings the sheet back (the shell's onChange).
+                case .start:
+                    if let agent = stores.startAgent(first: first.message, files: first.files) {
+                        router.started(agent)
+                    }
                 case .cancel: router.composing = false
                 }
             }
@@ -885,23 +914,18 @@ private struct NewAgentPage: View {
                 field.attach(picked.data, name: picked.name, mime: picked.mime, image: picked.image, to: first)
             }
         }
-        .onAppear { stores.startNewAgent(on: stores.hosts.online.first?.id) }
+        .onAppear {
+            if returning {
+                returning = false
+            } else {
+                stores.startNewAgent(on: stores.hosts.online.first?.id)
+            }
+        }
         // Opened before any machine answered, as a reopened app can be: the
         // first one to come back is chosen, as it would have been had it
         // answered sooner.
         .onChange(of: stores.hosts.online.first?.id) { _, first in
             if stores.newAgent.machine == nil, let first { stores.point(at: first) }
-        }
-        // The sheet goes and the conversation opens over the list: going
-        // back from an agent that was just started belongs at the list it
-        // joined, not at the form that made it. A first message that did
-        // not go waits in its composer, which says why.
-        .onChange(of: stores.newAgent.created) { _, started in
-            guard let started else { return }
-            router.started(started)
-            if let trouble = stores.newAgent.trouble, let chat = try? stores.chat(started) {
-                chat.firstMessage(trouble)
-            }
         }
     }
 }

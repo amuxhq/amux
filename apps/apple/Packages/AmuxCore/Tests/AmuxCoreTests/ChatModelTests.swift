@@ -1105,6 +1105,30 @@ final class ChatModelTests: XCTestCase {
         XCTAssertEqual(model.landingInQueue.map(\.inputId), [[2]])
     }
 
+    /// A new agent's first message is drawn as sent from the press, with
+    /// no loading notice, until the agent's own row of it is here; one that
+    /// did not go leaves for the composer.
+    func testANewAgentsFirstMessageIsDrawnAsSentUntilItsOwnRowLands() {
+        let first = SentPrompt(
+            inputId: [7], text: [.text(Markdown(words: "Fix the flaky test"))], lands: .feed,
+            underway: .sending(waiting: false))
+        let waiting = ChatModel(loadingHintAfter: .zero)
+        waiting.starts(with: first)
+        XCTAssertEqual(waiting.landingInFeed, [first], "drawn before the agent exists")
+        XCTAssertFalse(waiting.loadingHint, "nothing is said to be loading over it")
+        waiting.startEnded()
+        XCTAssertEqual(waiting.landingInFeed, [], "a message that did not go waits in the composer")
+
+        let source = FakeChat(rows: [], frame: frame())
+        let model = ChatModel(source: source)
+        model.starts(with: first)
+        XCTAssertEqual(model.landingInFeed, [first], "the chat opened with no rows yet")
+        source.ordered = [row("a", 1, "Fix the flaky test")]
+        source.pending = ChatChanges(keys: ["a"], reloaded: false, session: false)
+        source.deliver(to: model)
+        XCTAssertEqual(model.landingInFeed, [], "the agent's own row draws it now")
+    }
+
     func testAPickIsSentAndTheCurrentValueMovesOnlyWhenTheAgentReportsIt() async {
         func offer(current: String) -> SettingsView {
             let models = ["opus", "sonnet"].map { value in

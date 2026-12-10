@@ -172,6 +172,7 @@ import sh.amux.uiview.ProsePart
 import sh.amux.testsupport.plainMarkdown
 import sh.amux.testsupport.FixtureProviders
 import sh.amux.appvalues.StartedAgent
+import sh.amux.appvalues.StartingAgent
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -1005,6 +1006,8 @@ class ShellTest {
             override fun newAgentSettings(catalogue: Catalogue, chosen: NewAgentChoices): SettingsView? = null
             override fun newAgentPick(catalogue: Catalogue, chosen: NewAgentChoices, pick: NewAgentPick): NewAgentChoices? = chosen
             override fun agentNameProblem(name: String): AgentNameProblem? = null
+            override fun startingAgent(agent: NewAgent): StartingAgent =
+                StartingAgent(agent = agent, key = createdKey, prompt = null)
         }
 
         composeRule.setContent {

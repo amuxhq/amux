@@ -90,9 +90,6 @@ struct AppWindow: View {
     private func hostPage(_ host: HostView, id: [UInt8]) -> some View {
         HostPage(
             host: host,
-            agents: model.stores?.fleet.rows.filter { $0.card.agent.host == id } ?? [],
-            now: model.stores?.fleet.orderedAt ?? Date(),
-            openAgent: { model.openChat($0) },
             revoke: { model.revoke($0) }
         )
         .id(id)

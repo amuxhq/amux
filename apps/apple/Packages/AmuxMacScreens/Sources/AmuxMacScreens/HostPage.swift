@@ -4,27 +4,18 @@ import AppKit
 import SwiftUI
 
 /// One machine, opened from the hosts sidebar: how this Mac reaches it,
-/// what it is, the agents it runs, and for a paired machine, stopping
-/// trusting it.
+/// what it is, and for a paired machine, stopping trusting it. Its agents
+/// are the fleet's, in the sidebar; a list of them here only repeated it.
 public struct HostPage: View {
     let host: HostView
-    /// Its threads of work, as the sidebar lists them: a family's head
-    /// stands for its members.
-    let agents: [FleetRow]
-    let now: Date
-    let openAgent: @MainActor (AgentKey) -> Void
     let revoke: @MainActor ([UInt8]) -> Void
     @State private var confirming = false
 
     public init(
-        host: HostView, agents: [FleetRow], now: Date = Date(),
-        openAgent: @escaping @MainActor (AgentKey) -> Void = { _ in },
+        host: HostView,
         revoke: @escaping @MainActor ([UInt8]) -> Void = { _ in }
     ) {
         self.host = host
-        self.agents = agents
-        self.now = now
-        self.openAgent = openAgent
         self.revoke = revoke
     }
 
@@ -66,20 +57,6 @@ public struct HostPage: View {
                         ForEach(host.addrs, id: \.self) { address in
                             AddressLine(address: address)
                         }
-                    }
-                }
-                group(agents.isEmpty ? "Agents" : "Agents · \(agents.count)") {
-                    if agents.isEmpty {
-                        Text("No agents yet").foregroundStyle(Palette.textSecondary)
-                            .padding(.horizontal, 14)
-                            .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
-                    } else {
-                        ForEach(agents) { row in
-                            FleetRowView(row: row, now: now, selected: false, ground: Palette.card)
-                            .padding(.horizontal, 4)
-                            .onTapGesture { openAgent(row.card.agent) }
-                        }
-                        .padding(.vertical, 2)
                     }
                 }
                 if !host.local {

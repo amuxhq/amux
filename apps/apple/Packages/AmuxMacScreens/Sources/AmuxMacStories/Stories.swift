@@ -1802,10 +1802,7 @@ private struct MainStory: View {
             } else if place.surface == .hosts, let id = place.host,
                 let host = ([content.thisMac].compactMap { $0 } + content.hosts).first(where: { $0.hostId == id })
             {
-                HostPage(
-                    host: host,
-                    agents: content.fleet.sections.flatMap(\.rows).filter { $0.card.agent.host == id },
-                    now: content.fleet.now)
+                HostPage(host: host)
             } else {
                 EmptyCentre(surface: place.surface)
             }

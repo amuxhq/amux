@@ -267,6 +267,11 @@ pub struct State {
     /// makes it: Claude reports its init only after it reads the
     /// first message. That init fills it in.
     early_boundary: Option<String>,
+    /// A chat continued from outside amux: its first prompt waits to be
+    /// drawn until the chat's earlier turns are, which the agent process
+    /// tells before Claude says anything.
+    #[serde(default)]
+    hold_opening: bool,
     /// The cleared boundary drawn at a reset, until the next init names the
     /// session it began: Claude's reset frame names an id it made up
     /// before it made the session.
@@ -379,6 +384,11 @@ const TERMINAL_ONLY_COMMANDS: &[&str] = &[
 /// and its permission in one mode: an agent to start planning is launched
 /// in plan, and the permission it planned under stays in the settings for
 /// the interpreter to go back to.
+/// Whether the agent's first process copies a chat from outside amux.
+fn continues_outside(spec: &AgentSpec) -> bool {
+    spec.fork.as_ref().is_some_and(|fork| fork.outside)
+}
+
 pub fn launch_args(spec: &AgentSpec) -> Vec<String> {
     let settings = spec
         .config
@@ -465,6 +475,7 @@ impl State {
             commands: Vec::new(),
             inits: 0,
             exited: false,
+            hold_opening: continues_outside(spec),
             clients: BTreeMap::new(),
             unanswered: BTreeSet::new(),
             stream: None,
@@ -951,9 +962,27 @@ impl State {
 
     /// Draws the first prompt while Claude is still starting.
     fn draw_opening(&mut self, emit: &mut Emit) {
+        if self.hold_opening {
+            return;
+        }
         if let Some(entry) = self.shared.opening_to_draw() {
             self.boundary_above_prompt(emit);
             self.prompt_row(emit, entry);
+        }
+    }
+
+    /// The chat continued from outside amux opens with where it came from
+    /// and its earlier turns, before anything of this process.
+    pub(super) fn continued(&mut self, emit: &mut Emit, continued: &crate::Continued) {
+        let drafts = crate::continued::drafts(
+            &continued.from,
+            &continued.turns,
+            |boundary| item_body(claude_item::Kind::Boundary(boundary)),
+            || item_body(claude_item::Kind::Prompt(wire::Prompt::default())),
+            || item_body(claude_item::Kind::Message(wire::Text { complete: true })),
+        );
+        for draft in drafts {
+            self.shared.item(emit, draft);
         }
     }
 
@@ -1323,6 +1352,7 @@ impl Interpreter for Claude {
         state.inits = 0;
         state.exited = false;
         state.early_boundary = None;
+        state.hold_opening = continues_outside(spec);
         // The agent says again at each launch whether policy withholds
         // amux's tools.
         state.tools_withheld = false;

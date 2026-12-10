@@ -27,6 +27,8 @@ highlight = { workspace = true }
 async-trait = { workspace = true }
 base64 = { workspace = true }
 bytes = { workspace = true }
+claude-protocol = { workspace = true }
+codex-protocol = { workspace = true }
 jiff = { workspace = true }
 core-ring = { workspace = true }
 daemon-core = { workspace = true }

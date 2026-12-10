@@ -1226,6 +1226,18 @@ impl State {
             return;
         }
         self.keep_thread(emit, id);
+        if let Some(continued) = self.take_continued(&thread.turns) {
+            let drafts = crate::continued::drafts(
+                &continued.from,
+                &continued.turns,
+                |boundary| item_body(codex_item::Kind::Boundary(boundary)),
+                || item_body(codex_item::Kind::Prompt(wire::Prompt::default())),
+                || item_body(codex_item::Kind::Message(wire::Text { complete: true })),
+            );
+            for draft in drafts {
+                self.emit_item(emit, draft);
+            }
+        }
         self.opened();
         self.shared.provider_started();
         let kind = if some_of(thread.forked_from_id.as_deref()).is_some() {

@@ -4175,3 +4175,59 @@ fn notifications<'a>(
         )
         .collect()
 }
+
+/// A chat continued from outside amux opens with where it came from and
+/// each earlier turn as its prompt and answer, told by the agent process
+/// before Claude speaks; the person's new prompt waits below them.
+#[test]
+fn a_continued_chat_opens_with_its_earlier_turns_above_the_new_prompt() {
+    let spec = wire::AgentSpec {
+        agent_id: b"agent".to_vec(),
+        incarnation: 1,
+        fork: Some(wire::ForkFrom {
+            session: "outside".into(),
+            folder: "/work".into(),
+            outside: true,
+        }),
+        bootstrap: Some(wire::Bootstrap {
+            of: Some(wire::bootstrap::Of::Prompt(wire::PromptSubmission {
+                input_id: b"p1".to_vec(),
+                prompt: Some(wire::PromptInput {
+                    text: "What was the word?".into(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            })),
+        }),
+        ..Default::default()
+    };
+    let (mut state, first) = Claude::initial(&spec);
+    assert!(
+        first.items.iter().all(|item| item.input_id != b"p1"),
+        "the new prompt waits for the earlier turns"
+    );
+    let launch = interpret::Launch {
+        continued: Some(interpret::Continued {
+            from: "Claude".into(),
+            turns: vec![interpret::PastTurn {
+                prompt: "Remember lantern".into(),
+                reply: "OK".into(),
+                at_ms: Some(5),
+            }],
+        }),
+        ..Default::default()
+    };
+    let stepped = Claude::step(&mut state, Event::Fact(launch.fact()));
+    let keys: Vec<&str> = stepped.step.items.iter().map(|item| item.key.as_str()).collect();
+    assert_eq!(&keys[..3], ["continued", "continued:0:prompt", "continued:0:reply"]);
+    assert_eq!(stepped.step.items[1].text, "Remember lantern");
+    assert_eq!(stepped.step.items[1].at_ms, 5);
+    assert_eq!(stepped.step.items[2].text, "OK");
+    let prompt = stepped
+        .step
+        .items
+        .iter()
+        .position(|item| item.input_id == b"p1")
+        .expect("the new prompt is drawn once the earlier turns are");
+    assert!(prompt > 2);
+}

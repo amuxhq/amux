@@ -4735,3 +4735,55 @@ fn a_subagents_reply_answers_its_own_run() {
     let [own] = ended_turns(&[parent]).try_into().unwrap();
     assert!(own.answer.is_empty(), "{:?}", own.answer);
 }
+
+/// A chat continued from outside amux forks with its turns and opens with
+/// where it came from, then each earlier turn as its prompt and answer, and
+/// only then the person's new prompt.
+#[test]
+fn a_continued_chat_opens_with_its_earlier_turns() {
+    let mut spec = codex_spec(1);
+    spec.fork = Some(wire::ForkFrom {
+        session: "outside-thread".into(),
+        folder: "/work".into(),
+        outside: true,
+    });
+    let (mut state, _) = Codex::initial(&spec);
+    Codex::step(&mut state, tick(1_000));
+    let launch = interpret::Launch {
+        continued: Some(interpret::Continued {
+            from: "Codex".into(),
+            turns: Vec::new(),
+        }),
+        ..Default::default()
+    };
+    Codex::step(&mut state, Event::Fact(launch.fact()));
+    let sent = writes(&Codex::step(&mut state, initialize_answer()).effects);
+    assert_eq!(sent[1]["method"], "thread/fork");
+    assert_eq!(sent[1]["params"]["excludeTurns"], false);
+    let opened = Codex::step(
+        &mut state,
+        rpc(json!({"id": interpret::codex::THREAD_REQUEST, "result": {"thread": {
+            "id": "copy", "forkedFromId": "outside-thread",
+            "turns": [{"id": "turn-1", "status": "completed", "items": [
+                {"type": "userMessage", "id": "u1", "content": [{"type": "text", "text": "Remember harbor"}]},
+                {"type": "agentMessage", "id": "a0", "text": "Noting it", "phase": "commentary"},
+                {"type": "agentMessage", "id": "a1", "text": "OK", "phase": "final_answer"}
+            ]}]
+        }}})),
+    );
+    let items: Vec<(String, String)> = opened
+        .step
+        .items
+        .iter()
+        .map(|item| (item.key.clone(), item.text.clone()))
+        .collect();
+    assert_eq!(
+        items,
+        vec![
+            ("continued".to_owned(), String::new()),
+            ("continued:0:prompt".to_owned(), "Remember harbor".to_owned()),
+            ("continued:0:reply".to_owned(), "OK".to_owned()),
+            ("boundary:1".to_owned(), String::new()),
+        ]
+    );
+}

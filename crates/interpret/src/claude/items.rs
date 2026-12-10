@@ -1500,6 +1500,7 @@ pub(crate) fn boundary_item(key: String, kind: BoundaryKind, exit: IncarnationEn
         body: item_body(claude_item::Kind::Boundary(Boundary {
             kind: kind as i32,
             exit: (kind == BoundaryKind::Exited).then_some(exit),
+                continued_from: String::new(),
         })),
         complete: true,
         ..Default::default()

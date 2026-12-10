@@ -73,14 +73,17 @@ message AgentSpec {
   map<string, bytes> experimental = 1000;
 }
 
-// The parent's conversation a forked agent starts from.
+// The conversation a forked agent starts from: its parent's, or a chat a
+// person had outside amux and continues here.
 message ForkFrom {
   // The provider's id for it: Claude's session, Codex's thread, an ACP
   // agent's session.
   string session = 1;
-  // The folder the parent's conversation runs in, where its provider keeps
-  // it.
+  // The folder the conversation ran in, where its provider keeps it.
   string folder = 2;
+  // A chat from outside amux: the agent's chat opens with a "Continued
+  // from" row and the chat's earlier turns under it.
+  bool outside = 3;
 }
 
 message Bootstrap {

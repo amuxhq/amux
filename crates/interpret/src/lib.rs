@@ -17,6 +17,7 @@ mod ask_item;
 pub mod checks;
 pub mod claude;
 pub mod codex;
+mod continued;
 mod describe;
 #[cfg(any(test, feature = "golden"))]
 mod golden;
@@ -41,6 +42,7 @@ pub use golden::{
     UPDATE_GOLDENS_ENV, acp_input, check_invariants, claude_input, codex_input, fixture_script,
     render_item, render_steps, replay, run_golden, run_until, turn_coverage,
 };
+pub use continued::{Continued, PastTurn};
 pub use launch::Launch;
 use serde::Serialize;
 use serde::de::DeserializeOwned;

@@ -219,3 +219,85 @@ mod tests {
         }
     }
 }
+
+/// An argument after `--` that amux sets itself, and what to write instead.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReservedArg {
+    /// The argument as given, without any value.
+    pub given: String,
+    /// The `amux new` flag that does what the argument meant.
+    pub use_instead: &'static str,
+}
+
+impl ReservedArg {
+    /// The refusal every client shows.
+    pub fn words(&self) -> String {
+        format!(
+            "amux sets {} itself, since it owns the agent's conversation: {}",
+            self.given, self.use_instead
+        )
+    }
+}
+
+/// The first of `args`, given for `provider`'s program, that amux sets
+/// itself: Claude's session flags, in either `--flag value` or
+/// `--flag=value` form. Codex's and ACP agents' arguments carry no session.
+pub fn reserved_provider_arg(provider: &str, args: &[String]) -> Option<ReservedArg> {
+    if provider != CLAUDE {
+        return None;
+    }
+    args.iter().find_map(|arg| {
+        let flag = arg.split_once('=').map_or(arg.as_str(), |(flag, _)| flag);
+        let use_instead = match flag {
+            "--resume" | "-r" => "continue a chat with `amux new claude --resume SESSION_ID`",
+            "--continue" | "-c" => "continue the folder's newest chat with `amux new claude --continue`",
+            "--session-id" | "--fork-session" => {
+                "amux names each agent's session; continue a chat with `amux new claude --resume SESSION_ID`"
+            }
+            _ => return None,
+        };
+        Some(ReservedArg {
+            given: flag.to_owned(),
+            use_instead,
+        })
+    })
+}
+
+#[cfg(test)]
+mod reserved_tests {
+    use super::*;
+
+    fn args(args: &[&str]) -> Vec<String> {
+        args.iter().map(|arg| (*arg).to_owned()).collect()
+    }
+
+    /// Every session flag of Claude's, in both spellings, is refused with
+    /// the `amux new` flag that does what it meant; anything else passes.
+    #[test]
+    fn claudes_session_flags_are_amuxs_own() {
+        for (given, flag, instead) in [
+            (&["--resume", "abc"][..], "--resume", "--resume SESSION_ID"),
+            (&["-r", "abc"], "-r", "--resume SESSION_ID"),
+            (&["--resume=abc"], "--resume", "--resume SESSION_ID"),
+            (&["--model", "x", "--continue"], "--continue", "--continue"),
+            (&["-c"], "-c", "--continue"),
+            (&["--session-id=1"], "--session-id", "--resume SESSION_ID"),
+            (&["--fork-session"], "--fork-session", "--resume SESSION_ID"),
+        ] {
+            let reserved = reserved_provider_arg(CLAUDE, &args(given)).unwrap();
+            assert_eq!(reserved.given, flag);
+            assert!(reserved.words().contains(instead), "{}", reserved.words());
+        }
+        assert_eq!(
+            reserved_provider_arg(CLAUDE, &args(&["--model", "opus", "--verbose"])),
+            None
+        );
+    }
+
+    /// Codex's `-c` sets a config key, and ACP agents take no arguments
+    /// here: neither is a session flag.
+    #[test]
+    fn other_providers_have_no_reserved_args() {
+        assert_eq!(reserved_provider_arg(CODEX, &args(&["-c", "model=x"])), None);
+    }
+}

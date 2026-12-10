@@ -131,8 +131,14 @@ impl State {
             if super::is_tools_withheld(&fact.payload) {
                 self.tools_withheld = true;
             }
+            if let Some(continued) = crate::Launch::of(&fact).and_then(|launch| launch.continued) {
+                self.continued(emit, &continued);
+                self.hold_opening = false;
+            }
             return;
         }
+        // Claude speaks: whatever was to come before its first prompt has.
+        self.hold_opening = false;
         if fact.channel != Channel::Stream {
             return;
         }

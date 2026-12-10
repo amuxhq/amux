@@ -253,6 +253,15 @@ impl Provider {
                 }))
                 .await;
         }
+        // A chat continued from outside amux opens with its earlier turns,
+        // read from Claude's own log before Claude says anything.
+        if let Some(continued) = continued(spec, resume) {
+            let launch = interpret::Launch {
+                continued: Some(continued),
+                ..Default::default()
+            };
+            let _ = events.send(ProviderEvent::Fact(launch.fact())).await;
+        }
         let mut command = tokio::process::Command::new(&program);
         command
             .args(&args)
@@ -375,6 +384,7 @@ impl Provider {
 
         // Told before anything the server says, as the queue keeps order.
         let launch = interpret::Launch {
+            continued: continued(spec, thread.is_some()),
             conversation: thread,
             ..Default::default()
         };
@@ -451,6 +461,7 @@ impl Provider {
         }
         let blobs = dir.join(dir::BLOBS);
         std::fs::create_dir_all(&blobs)?;
+        let resumes = saved.is_some();
         let launch = interpret::Launch {
             conversation: saved,
             // The files amux attaches live outside the working folder, in
@@ -459,6 +470,7 @@ impl Provider {
             // Claude is allowed to.
             folders: vec![blobs.display().to_string()],
             tool_server: tool_server(spec, dir),
+            continued: continued(spec, resumes),
         };
         let program = crate::program::find(&spec.provider_command, &spec.provider_env);
         let mut command = tokio::process::Command::new(program);
@@ -1205,6 +1217,63 @@ fn provider_session(spec: &AgentSpec, dir: &Path) -> io::Result<(String, bool)> 
         Err(error) if error.kind() == io::ErrorKind::NotFound => new_session(&path),
         Err(error) => Err(error),
     }
+}
+
+/// What the chat of an agent continuing a chat from outside amux opens
+/// with, in the incarnation that makes the copy: None once the agent has a
+/// conversation of its own to reopen (`resume`), and for any other agent.
+/// Claude's earlier turns are read here from its own log; Codex's and an
+/// ACP agent's come from the provider as it makes the copy.
+fn continued(spec: &AgentSpec, resume: bool) -> Option<interpret::Continued> {
+    let fork = spec.fork.as_ref().filter(|fork| fork.outside)?;
+    if resume {
+        return None;
+    }
+    let turns = match spec.kind() {
+        wire::Kind::Claude => claude_history(&fork.session, &spec.provider_env),
+        _ => Vec::new(),
+    };
+    Some(interpret::Continued {
+        from: wire::agents::name_or_id(&spec.provider).to_owned(),
+        turns,
+    })
+}
+
+/// The prompts and replies of Claude's session `session`, from its log
+/// under Claude's config folder; none when the log is not found or read.
+fn claude_history(
+    session: &str,
+    env: &std::collections::BTreeMap<String, String>,
+) -> Vec<interpret::PastTurn> {
+    let config = env
+        .get("CLAUDE_CONFIG_DIR")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from))
+        .or_else(|| std::env::home_dir().map(|home| home.join(".claude")));
+    let Some(projects) = config.map(|config| config.join("projects")) else {
+        return Vec::new();
+    };
+    let name = format!("{session}.jsonl");
+    let Some(log) = std::fs::read_dir(&projects)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|folder| folder.path().join(&name))
+        .find(|log| log.is_file())
+    else {
+        return Vec::new();
+    };
+    let Ok(file) = std::fs::File::open(log) else {
+        return Vec::new();
+    };
+    claude_protocol::session_log::turns(std::io::BufReader::new(file))
+        .into_iter()
+        .map(|turn| interpret::PastTurn {
+            prompt: turn.prompt,
+            reply: turn.reply,
+            at_ms: (turn.at_ms > 0).then(|| i64::try_from(turn.at_ms).unwrap_or(i64::MAX)),
+        })
+        .collect()
 }
 
 /// How Claude opens this agent's session: a later incarnation resumes it;

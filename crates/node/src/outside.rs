@@ -146,7 +146,8 @@ mod read {
         if folders.is_empty() {
             return true;
         }
-        let folder = std::fs::canonicalize(folder).unwrap_or_else(|_| PathBuf::from(folder));
+        let folder = crate::plain_paths::canonical(Path::new(folder))
+            .unwrap_or_else(|_| PathBuf::from(folder));
         folders.iter().any(|root| folder.starts_with(root))
     }
 

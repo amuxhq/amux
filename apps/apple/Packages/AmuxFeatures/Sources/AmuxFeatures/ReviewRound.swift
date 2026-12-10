@@ -105,6 +105,8 @@ public struct ReviewRoundSheet: View {
                 }
                 .padding(.bottom, 96)
             }
+            // Files' names stay pinned under the bar, as on the review page.
+            .scrollEdgeEffectStyle(.hard, for: .top)
         } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.m) {

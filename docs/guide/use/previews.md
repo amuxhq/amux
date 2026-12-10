@@ -95,7 +95,7 @@ how the starter comes.
 | Next.js | create-next-app 16.5 | Yes | None |
 | Angular | Angular CLI 22.3 | Yes | None |
 | Storybook | 11.0 | Yes | None |
-| Vite with Mock Service Worker | msw 3.0 | Yes | None |
+| Vite with Mock Service Worker | msw 3.0 | Yes, except on iPhone | None. Apple's web views run service workers only for sites built into an app, so on an iPhone the page loads but its mocks don't start |
 | Django | 6.1 | Yes | None |
 | FastAPI with a Vite front end | FastAPI 0.166 | Yes | None |
 | Rails (`bin/dev`) | 8.1 | Yes | None |

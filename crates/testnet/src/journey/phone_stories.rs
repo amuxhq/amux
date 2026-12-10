@@ -3743,6 +3743,9 @@ const NOTES_READING: &str = "({title: document.title, \
     me: (document.getElementById('me') || {}).textContent || '', \
     note: (document.getElementById('note') || {}).value || '', \
     loadedAt: window.loadedAt || 0, \
+    secure: window.secureCookie === true, \
+    worker: window.swText || '', \
+    iphone: /iPhone|iPad/.test(navigator.userAgent), \
     ready: document.readyState})";
 
 /// The builder runs a Vite app on the desk with an API it proxies. On the
@@ -3793,6 +3796,25 @@ fn preview_vite<D: Driver>(journey: &mut D) -> Proved {
         page["me"] == "Signed in as ada" && page["loadedAt"] != first["loadedAt"]
     })?;
     journey.screen("signed-in", &[])?;
+    // The sign-in's Secure cookie came back over plain HTTP, the name under
+    // .localhost being a secure context. A service worker controls the page
+    // and answers for it, as Mock Service Worker does, except on an iPhone:
+    // WebKit offers service workers there only to App-Bound Domains, a list
+    // fixed in the app that would stop scripts on every other page,
+    // including the agent's own files, so the page finds none.
+    let page = page_reading(journey, NOTES_READING, |page| {
+        let expected = if page["iphone"] == true {
+            "no service worker"
+        } else {
+            "from the service worker"
+        };
+        page["secure"] == true && page["worker"] == expected
+    })?;
+    let worker = if page["iphone"] == true {
+        "the iPhone's web view offered no service worker, as WebKit keeps them to App-Bound Domains"
+    } else {
+        "a service worker answered for the page"
+    };
 
     // An edit on the desk is a hot update: the words change in the page
     // that is loaded.
@@ -3841,6 +3863,8 @@ fn preview_vite<D: Driver>(journey: &mut D) -> Proved {
         format!("tapping {VITE_LINK} opened the Vite app through the tunnel"),
         "signing in through the dev server's proxied API set a cookie that a reload kept"
             .to_owned(),
+        "a Secure cookie set over plain HTTP came back".to_owned(),
+        worker.to_owned(),
         "an edit on the desk arrived as a hot update, without reloading the page".to_owned(),
         "a note half typed survived five seconds in another app".to_owned(),
         format!("after 40 s away the page loaded again, still signed in, saying {reloaded:?}"),

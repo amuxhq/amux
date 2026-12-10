@@ -49,6 +49,13 @@ fn stamp(ago: Duration) -> String {
 const HOUR: Duration = Duration::from_secs(3600);
 const DAY: Duration = Duration::from_secs(24 * 3600);
 
+/// Directory name Claude Code uses under `.claude/projects/` for `folder`
+/// (replaces path separators and drive colons so Windows paths stay a single
+/// relative directory component).
+fn claude_project_dir(folder: &str) -> String {
+    folder.replace(['/', '\\', ':'], "-")
+}
+
 /// Writes a Claude Code session log under `home` with `prompts` prompts,
 /// each answered, the last `ago` before now.
 fn claude_log(
@@ -62,23 +69,24 @@ fn claude_log(
     let dir = home
         .join(".claude")
         .join("projects")
-        .join(folder.replace('/', "-"));
+        .join(claude_project_dir(folder));
     std::fs::create_dir_all(&dir).unwrap();
+    let cwd = serde_json::to_string(folder).unwrap();
     let mut log = String::new();
     for n in 0..prompts {
         let at = stamp(ago + HOUR * (prompts - n));
         log += &format!(
-            r#"{{"type":"user","sessionId":"{session}","cwd":"{folder}","entrypoint":"{entrypoint}","timestamp":"{at}","isSidechain":false,"message":{{"role":"user","content":"prompt {n} of {session}"}}}}"#
+            r#"{{"type":"user","sessionId":"{session}","cwd":{cwd},"entrypoint":"{entrypoint}","timestamp":"{at}","isSidechain":false,"message":{{"role":"user","content":"prompt {n} of {session}"}}}}"#
         );
         log += "\n";
         log += &format!(
-            r#"{{"type":"assistant","sessionId":"{session}","cwd":"{folder}","timestamp":"{at}","isSidechain":false,"message":{{"id":"m{n}","content":[{{"type":"text","text":"reply {n}"}}]}}}}"#
+            r#"{{"type":"assistant","sessionId":"{session}","cwd":{cwd},"timestamp":"{at}","isSidechain":false,"message":{{"id":"m{n}","content":[{{"type":"text","text":"reply {n}"}}]}}}}"#
         );
         log += "\n";
     }
     let last = stamp(ago);
     log += &format!(
-        r#"{{"type":"assistant","sessionId":"{session}","cwd":"{folder}","timestamp":"{last}","isSidechain":false,"message":{{"id":"end","content":[{{"type":"text","text":"done"}}]}}}}"#
+        r#"{{"type":"assistant","sessionId":"{session}","cwd":{cwd},"timestamp":"{last}","isSidechain":false,"message":{{"id":"end","content":[{{"type":"text","text":"done"}}]}}}}"#
     );
     log += "\n";
     let path = dir.join(format!("{session}.jsonl"));
@@ -104,8 +112,9 @@ fn codex_rollout(
         .join("01");
     std::fs::create_dir_all(&dir).unwrap();
     let start = stamp(ago + HOUR);
+    let cwd = serde_json::to_string(folder).unwrap();
     let mut log = format!(
-        r#"{{"timestamp":"{start}","type":"session_meta","payload":{{"id":"{session}","cwd":"{folder}","originator":"{originator}","source":{source},"thread_source":"user"}}}}"#
+        r#"{{"timestamp":"{start}","type":"session_meta","payload":{{"id":"{session}","cwd":{cwd},"originator":"{originator}","source":{source},"thread_source":"user"}}}}"#
     );
     log += "\n";
     for n in 0..prompts {
@@ -154,13 +163,14 @@ fn seed(install: &Install, work: &str) {
     // A subagent's log lives under its session and is never a chat.
     let sub = home
         .join(".claude/projects")
-        .join(work.replace('/', "-"))
+        .join(claude_project_dir(work))
         .join("c-terminal/subagents");
     std::fs::create_dir_all(&sub).unwrap();
+    let cwd = serde_json::to_string(work).unwrap();
     std::fs::write(
         sub.join("agent-1.jsonl"),
         format!(
-            r#"{{"type":"user","sessionId":"c-terminal","cwd":"{work}","entrypoint":"cli","timestamp":"{}","isSidechain":true,"message":{{"role":"user","content":"look around"}}}}"#,
+            r#"{{"type":"user","sessionId":"c-terminal","cwd":{cwd},"entrypoint":"cli","timestamp":"{}","isSidechain":true,"message":{{"role":"user","content":"look around"}}}}"#,
             stamp(HOUR)
         ),
     )

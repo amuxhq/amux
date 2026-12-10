@@ -492,14 +492,23 @@ public final class StoreBundle {
     public func pin(_ directory: Directory, _ on: Bool) {
         guard let host = newAgent.machine, let profile else { return }
         newAgent.pinned(directory, on)
-        Task {
-            if case .failure(let failure) = await profile.pinFolder(
-                hostId: host.bytes, path: directory.path, pinned: on)
-            {
-                newAgent.pinRefused(failure.description)
-                listDirectories(on: host, matching: "")
-            }
-        }
+        Task { took(await profile.pinFolder(hostId: host.bytes, path: directory.path, pinned: on), on: host) }
+    }
+
+    /// Takes a folder off the chosen host's recent ones, until an agent
+    /// starts there again.
+    public func remove(_ directory: Directory) {
+        guard let host = newAgent.machine, let profile else { return }
+        newAgent.removed(directory)
+        Task { took(await profile.removeFolder(hostId: host.bytes, path: directory.path), on: host) }
+    }
+
+    /// A change to the host's folders, drawn before the host made it: one it
+    /// refused says why, and the host's own list comes back.
+    private func took(_ change: Result<Nothing, RuntimeFailure>, on host: HostId) {
+        guard case .failure(let failure) = change else { return }
+        newAgent.foldersRefused(failure.description)
+        listDirectories(on: host, matching: "")
     }
 
     public func searchDirectories() {

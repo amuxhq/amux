@@ -27,6 +27,7 @@ use crate::chat::layout::CAP;
 use crate::chat::{ChatEffect, ChatView};
 use crate::clipboard::read_clipboard;
 use crate::home::{FleetEffect, Home, Place};
+use crate::setup::OfferedFolder;
 use crate::text::{self, push};
 use crate::theme::Theme;
 use crate::{open, tool_servers};
@@ -1757,6 +1758,21 @@ impl App {
                     }
                 })
             }
+            FleetEffect::RemoveFolder {
+                host,
+                folder,
+                pinned,
+            } => self.spawn(async move {
+                let host = client.host(&host);
+                let changed = if pinned {
+                    host.pin_folder(&folder, false).await
+                } else {
+                    host.remove_folder(&folder).await
+                };
+                changed.err().map(|error| {
+                    AppEvent::Notice(format!("could not remove the folder: {error}"), Tone::Warn)
+                })
+            }),
             FleetEffect::Pin(agent) => self.file(agent, wire::Filing::Pinned, "pin"),
             FleetEffect::Unpin(agent) => self.file(agent, wire::Filing::Open, "unpin"),
             FleetEffect::PreviewDelete(agent) => self.spawn(async move {
@@ -2201,7 +2217,7 @@ impl App {
             return;
         };
         let host = setup.host.clone();
-        let folders: Vec<String> = self
+        let folders: Vec<OfferedFolder> = self
             .fleet
             .state()
             .host(&host)
@@ -2209,7 +2225,10 @@ impl App {
                 entry
                     .folders
                     .iter()
-                    .map(|folder| folder.path.clone())
+                    .map(|folder| OfferedFolder {
+                        path: folder.path.clone(),
+                        pinned: folder.kind() == wire::FolderKind::Pinned,
+                    })
                     .collect()
             })
             .unwrap_or_default();

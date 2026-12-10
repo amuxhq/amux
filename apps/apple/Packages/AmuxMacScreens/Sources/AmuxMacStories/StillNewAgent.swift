@@ -55,6 +55,7 @@ final class StillNewAgent: NewAgentSurface {
 
     func isPinned(_ path: String) -> Bool { repositories.contains { $0.path == path } }
     func pin(_ directory: Directory, _ on: Bool) {}
+    func remove(_ directory: Directory) {}
     var searching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
     var found: [Directory] {
         let wanted = query.trimmingCharacters(in: .whitespaces).lowercased()

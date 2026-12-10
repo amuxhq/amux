@@ -391,6 +391,12 @@ impl AppRuntime {
         self.client.host(host_id).pin_folder(path, pinned).await
     }
 
+    /// Takes a folder off the recent ones a host offers, until an agent
+    /// starts there again. The host's entry says the change.
+    pub async fn remove_folder(&self, host_id: &[u8], path: &str) -> Result<(), RpcError> {
+        self.client.host(host_id).remove_folder(path).await
+    }
+
     /// What a delete's confirmation says of the workspace that goes with
     /// the agent, as the agent's host previews it: none when the workspace
     /// stays, `Unknown` when the host could not be asked. The confirmation

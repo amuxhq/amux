@@ -49,7 +49,9 @@ messages (see [Other agents](other-agents.md)).
 Tap **+** to start an agent. Pick the device and the folder (your repositories
 come first, then folders your agents used lately, then ones you used with Claude
 Code or Codex, or type a path). Tap the pin beside a folder to keep it among that
-device's repositories, or tap it again to take it out. Then pick the
+device's repositories, or tap it again to take it out. To clear a folder you no
+longer want to see, touch and hold it and choose **Remove from Recent**; it comes
+back the next time an agent starts there. Then pick the
 agent, its model, effort and permission. Turn on **New worktree** to give the
 agent a worktree of its own, made from the folder's repository, so it can work
 without touching your checkout. The device says which agents are signed in there,

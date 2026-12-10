@@ -8652,6 +8652,34 @@ impl ::prost::Name for PinFolderResponse {
         "type.googleapis.com/amux.v1.PinFolderResponse".into()
     }
 }
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RemoveFolderRequest {
+    /// The folder's path, as the host's entry offers it.
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+}
+impl ::prost::Name for RemoveFolderRequest {
+    const NAME: &'static str = "RemoveFolderRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.RemoveFolderRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.RemoveFolderRequest".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RemoveFolderResponse {}
+impl ::prost::Name for RemoveFolderResponse {
+    const NAME: &'static str = "RemoveFolderResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.RemoveFolderResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.RemoveFolderResponse".into()
+    }
+}
 /// Generated client implementations.
 #[cfg(feature = "grpc")]
 pub mod host_service_client {
@@ -8789,6 +8817,34 @@ pub mod host_service_client {
                 .insert(GrpcMethod::new("amux.v1.HostService", "PinFolder"));
             self.inner.unary(req, path, codec).await
         }
+        /// Takes a folder off the recent ones this host offers, and off those
+        /// Claude Code and Codex ran in, until an agent starts there again. A
+        /// pinned folder stays pinned. A person's act, refused to an agent. The
+        /// host's own entry says the change.
+        pub async fn remove_folder(
+            &mut self,
+            request: impl tonic::IntoRequest<super::RemoveFolderRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::RemoveFolderResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.HostService/RemoveFolder",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.HostService", "RemoveFolder"));
+            self.inner.unary(req, path, codec).await
+        }
     }
 }
 /// Generated server implementations.
@@ -8825,6 +8881,17 @@ pub mod host_service_server {
             request: tonic::Request<super::PinFolderRequest>,
         ) -> std::result::Result<
             tonic::Response<super::PinFolderResponse>,
+            tonic::Status,
+        >;
+        /// Takes a folder off the recent ones this host offers, and off those
+        /// Claude Code and Codex ran in, until an agent starts there again. A
+        /// pinned folder stays pinned. A person's act, refused to an agent. The
+        /// host's own entry says the change.
+        async fn remove_folder(
+            &self,
+            request: tonic::Request<super::RemoveFolderRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::RemoveFolderResponse>,
             tonic::Status,
         >;
     }
@@ -8979,6 +9046,51 @@ pub mod host_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = PinFolderSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.HostService/RemoveFolder" => {
+                    #[allow(non_camel_case_types)]
+                    struct RemoveFolderSvc<T: HostService>(pub Arc<T>);
+                    impl<
+                        T: HostService,
+                    > tonic::server::UnaryService<super::RemoveFolderRequest>
+                    for RemoveFolderSvc<T> {
+                        type Response = super::RemoveFolderResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::RemoveFolderRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as HostService>::remove_folder(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = RemoveFolderSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

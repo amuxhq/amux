@@ -76,7 +76,7 @@ letter to change one:
 | `a` | The agent: Claude, Codex, or another agent set up on that device, such as OpenCode |
 | `m`, `e` | The model and the reasoning effort |
 | `p` | The permission and the mode, such as plan, in one list with a section for each the agent has |
-| `d` | The folder. Your repositories come first, then folders your agents used lately, or type a path. |
+| `d` | The folder. Your repositories come first, then folders your agents used lately, or type a path. `ctrl+x` takes a folder off the list until an agent next starts there. |
 | `h` | The device, to start the agent on another of your devices |
 | `w` | A new worktree of the folder's repository, so the agent works without touching your checkout |
 | `n` | The name, which is optional. Leave it and the agent goes by the title the agent gives the conversation. |

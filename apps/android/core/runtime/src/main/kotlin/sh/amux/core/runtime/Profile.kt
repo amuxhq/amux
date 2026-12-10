@@ -155,6 +155,9 @@ class Profile internal constructor(
     suspend fun pinFolder(hostId: ByteKey, path: String, pinned: Boolean): Result<Unit> =
         Bridge.expectUnit(ticketed { it.pinFolder(hostId = hostId, path = path, pinned = pinned) })
 
+    suspend fun removeFolder(hostId: ByteKey, path: String): Result<Unit> =
+        Bridge.expectUnit(ticketed { it.removeFolder(hostId = hostId, path = path) })
+
     suspend fun agentAct(agent: AgentKey, act: AgentAct): Result<Unit> =
         Bridge.expectUnit(ticketed { it.agentAct(agent = agent, act = act) })
 

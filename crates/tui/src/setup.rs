@@ -68,6 +68,14 @@ pub enum Item {
     Host,
 }
 
+/// A folder a host offers to start an agent in, and whether it is one of its
+/// repositories.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OfferedFolder {
+    pub path: String,
+    pub pinned: bool,
+}
+
 /// What a new agent will be.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Setup {
@@ -98,7 +106,7 @@ pub struct Setup {
     pub copied: (Option<String>, Option<String>),
     /// The folders the chosen host offers, once it has said: its repositories,
     /// then the folders its agents ran in lately.
-    pub folders: Option<(Vec<u8>, Vec<String>)>,
+    pub folders: Option<(Vec<u8>, Vec<OfferedFolder>)>,
 }
 
 impl Setup {
@@ -297,6 +305,7 @@ impl Setup {
             disabled: false,
             typed: false,
             caution: false,
+            removable: None,
         };
         match item {
             Item::Kind => offered(fleet, &self.host)
@@ -318,9 +327,12 @@ impl Setup {
             Item::Folder => self
                 .folder_choices()
                 .into_iter()
-                .map(|folder| {
+                .map(|(folder, removable)| {
                     let current = folder == self.folder;
-                    choice(self.shown(&folder), folder, current)
+                    Choice {
+                        removable,
+                        ..choice(self.shown(&folder), folder, current)
+                    }
                 })
                 .collect(),
             Item::Host => hosts(fleet, self, true),
@@ -478,7 +490,7 @@ impl Setup {
     /// has said.
     pub fn fill_folder(&mut self) {
         if self.folder.is_empty()
-            && let Some(folder) = self.folder_choices().into_iter().next()
+            && let Some((folder, _)) = self.folder_choices().into_iter().next()
         {
             self.folder = folder;
         }
@@ -486,24 +498,28 @@ impl Setup {
 
     /// What the chosen host offers as folders: its repositories, then where its
     /// agents ran lately, with the folder chosen now first when it is
-    /// neither.
-    pub fn folder_choices(&self) -> Vec<String> {
-        let offered: &[String] = match &self.folders {
+    /// neither; each the host offers with whether it is a repository.
+    pub fn folder_choices(&self) -> Vec<(String, Option<bool>)> {
+        let offered: &[OfferedFolder] = match &self.folders {
             Some((host, offered)) if *host == self.host => offered,
             _ => &[],
         };
         let mut folders = Vec::new();
-        if !self.folder.is_empty() && !offered.contains(&self.folder) {
-            folders.push(self.folder.clone());
+        if !self.folder.is_empty() && !offered.iter().any(|offer| offer.path == self.folder) {
+            folders.push((self.folder.clone(), None));
         }
-        folders.extend(offered.iter().cloned());
+        folders.extend(
+            offered
+                .iter()
+                .map(|offer| (offer.path.clone(), Some(offer.pinned))),
+        );
         folders
     }
 
     /// The host's folders, when they are for the chosen host, in its
     /// order: its repositories, its recent folders, then where Claude Code
     /// and Codex ran.
-    pub fn take_folders(&mut self, host: &[u8], folders: &[String]) {
+    pub fn take_folders(&mut self, host: &[u8], folders: &[OfferedFolder]) {
         self.folders = Some((host.to_vec(), folders.to_vec()));
         if host == self.host {
             self.fill_folder();
@@ -511,7 +527,7 @@ impl Setup {
     }
 
     /// Whether the setup holds `folders` as `host`'s already.
-    pub fn holds_folders(&self, host: &[u8], folders: &[String]) -> bool {
+    pub fn holds_folders(&self, host: &[u8], folders: &[OfferedFolder]) -> bool {
         self.folders
             .as_ref()
             .is_some_and(|(held, offered)| held == host && offered == folders)
@@ -598,6 +614,7 @@ fn hosts(fleet: &FleetState, setup: &Setup, chosen_first: bool) -> Vec<Choice> {
                 disabled: away && host.host_id() != chosen,
                 typed: false,
                 caution: false,
+                removable: None,
             }
         })
         .collect()
@@ -634,6 +651,9 @@ pub struct Choice {
     pub typed: bool,
     /// The detail is a warning, not a description.
     pub caution: bool,
+    /// A folder the host offers, which can be taken off its list, by whether
+    /// it keeps it among its repositories.
+    pub removable: Option<bool>,
 }
 
 /// A running or new agent's models as a flyover lists them, each with the
@@ -659,6 +679,7 @@ pub(crate) fn model_choices(view: &SettingsView) -> Vec<Choice> {
         disabled: false,
         typed: false,
         caution: false,
+        removable: None,
     };
     let (older, newest): (Vec<_>, Vec<_>) = view.models.iter().partition(|model| model.older);
     newest.into_iter().chain(older).map(choice).collect()
@@ -676,6 +697,7 @@ pub(crate) fn effort_choices(view: &SettingsView) -> Vec<Choice> {
             disabled: false,
             typed: false,
             caution: false,
+            removable: None,
         })
         .collect()
 }
@@ -699,6 +721,7 @@ pub(crate) fn permission_choices(view: &SettingsView) -> Vec<Choice> {
             disabled: !permission.settable,
             typed: false,
             caution: permission.never_asks,
+            removable: None,
         })
         .collect()
 }
@@ -717,6 +740,7 @@ pub(crate) fn mode_choices(view: &SettingsView) -> Vec<Choice> {
             disabled: mode.unlisted,
             typed: false,
             caution: false,
+            removable: None,
         })
         .collect()
 }
@@ -763,6 +787,12 @@ pub enum Pick {
     Close,
     /// The value picked, or typed text (a name, a folder's path).
     Value(String),
+    /// The folder to take off the host's recent ones, or let go of where it
+    /// keeps it among its repositories.
+    Remove {
+        folder: String,
+        pinned: bool,
+    },
 }
 
 /// What a flyover holds: a list to pick from, which long lists filter as
@@ -930,6 +960,7 @@ impl Picker {
                 disabled: false,
                 typed: true,
                 caution: false,
+                removable: None,
             });
         }
         shown
@@ -1013,6 +1044,16 @@ impl Picker {
                 }
             }
             KeyCode::Enter => return self.reach(&shown, selected),
+            KeyCode::Char('x') if ctrl => {
+                if let Some(choice) = shown.get(selected)
+                    && let Some(pinned) = choice.removable
+                {
+                    return Pick::Remove {
+                        folder: choice.value.clone(),
+                        pinned,
+                    };
+                }
+            }
             _ if self.filtering() && !ctrl => {
                 self.field.key(key);
                 self.selected = 0;
@@ -1184,12 +1225,16 @@ impl Picker {
         match self.shape {
             Shape::Text if self.name_problem().is_some() => vec![("esc", "back")],
             Shape::Text => vec![("enter", "save"), ("esc", "back")],
-            Shape::Typed => vec![
-                ("enter", "pick"),
-                ("tab", "fill"),
-                ("↑↓", "move"),
-                ("esc", "back"),
-            ],
+            Shape::Typed => {
+                let shown = self.shown();
+                let selected = self.selected.min(shown.len().saturating_sub(1));
+                let removable = shown.get(selected).and_then(|choice| choice.removable);
+                [("enter", "pick"), ("tab", "fill"), ("↑↓", "move")]
+                    .into_iter()
+                    .chain(removable.map(|_| ("ctrl+x", "remove")))
+                    .chain([("esc", "back")])
+                    .collect()
+            }
             Shape::List => vec![("enter", "pick"), ("↑↓", "move"), ("esc", "back")],
         }
     }

@@ -995,6 +995,8 @@ class ShellTest {
             override suspend fun pinFolder(host: HostId, path: String, pinned: Boolean): Result<Unit> =
                 Result.success(Unit)
 
+            override suspend fun removeFolder(host: HostId, path: String): Result<Unit> = Result.success(Unit)
+
             override fun startAgent(agent: NewAgent): Result<AgentKey> {
                 createdRequests += agent
                 return Result.success(createdKey)

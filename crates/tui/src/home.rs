@@ -68,6 +68,13 @@ pub enum FleetEffect {
     /// Asks the agent's host what deleting it takes with it, for a
     /// delete's confirmation ([`Home::delete_previewed`]).
     PreviewDelete(AgentKey),
+    /// Takes a folder off the recent ones a host offers, or out of its
+    /// repositories where it is `pinned` there.
+    RemoveFolder {
+        host: Vec<u8>,
+        folder: String,
+        pinned: bool,
+    },
     /// Leave amux.
     Quit,
     /// Show the key help.
@@ -400,7 +407,7 @@ impl Home {
     }
 
     /// The folders `host` offers, for the new agent being set up there.
-    pub fn take_folders(&mut self, host: &[u8], folders: &[String]) {
+    pub fn take_folders(&mut self, host: &[u8], folders: &[crate::setup::OfferedFolder]) {
         if !self.draft.open {
             return;
         }
@@ -964,6 +971,17 @@ impl Home {
                         setup.fill_folder();
                     }
                     self.draft.picker = None;
+                }
+                // The list stays open: the host's entry, once it says the
+                // change, takes the folder out of it.
+                Pick::Remove { folder, pinned } => {
+                    if let Some(setup) = &self.draft.setup {
+                        return vec![FleetEffect::RemoveFolder {
+                            host: setup.host.clone(),
+                            folder,
+                            pinned,
+                        }];
+                    }
                 }
             }
             return vec![];
@@ -1936,6 +1954,11 @@ impl Home {
                             "enter" => KeyCode::Enter,
                             "esc" => KeyCode::Esc,
                             "tab" => KeyCode::Tab,
+                            "ctrl+x" => {
+                                let remove =
+                                    KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL);
+                                return (keys, action, Hit::Key(remove));
+                            }
                             _ => KeyCode::Down,
                         };
                         (keys, action, key(code))

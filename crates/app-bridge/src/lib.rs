@@ -1822,6 +1822,13 @@ impl AmuxProfile {
         self.start_act(async move { unit_result(app.pin_folder(&host_id, &path, pinned).await) })
     }
 
+    pub fn remove_folder(&self, host_id: ByteKey, path: String) -> u64 {
+        let Some(app) = self.with_inner(|inner| inner.app.clone()) else {
+            return 0;
+        };
+        self.start_act(async move { unit_result(app.remove_folder(&host_id, &path).await) })
+    }
+
     pub fn agent_act(&self, agent: AgentKey, act: AgentAct) -> u64 {
         let Some(app) = self.with_inner(|inner| inner.app.clone()) else {
             return 0;

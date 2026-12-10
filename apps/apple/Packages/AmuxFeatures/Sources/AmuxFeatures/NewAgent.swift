@@ -19,6 +19,9 @@ public enum NewAgentAction: Equatable, Sendable {
     case search
     /// Keep a folder among the machine's repositories, or let it go.
     case pin(Directory, Bool)
+    /// Take a folder off the machine's recent ones, until an agent starts
+    /// there again.
+    case remove(Directory)
     /// Pick a photo or file for the first message.
     case attach(AttachChoice)
     /// Start it.
@@ -252,6 +255,9 @@ public struct NewAgent: View {
                             .thumbTarget(y: 8)
                     }
                     .buttonStyle(.amuxControl)
+                    .contextMenu {
+                        FolderMenu(folder: repository, pinned: model.isPinned(repository.path), actions: actions)
+                    }
                     .accessibilityLabel("Start in \(repository.name)")
                     .identified(
                         "new-agent.recent.\(repository.name)", label: "Start in \(repository.name)",
@@ -597,6 +603,24 @@ public final class NewAgentMessage: DraftSurface {
     public func bytes(of blob: BlobRef) -> Data? { files[blob.hash] }
 }
 
+/// A held folder's one act: off the machine's recent folders, or out of its
+/// repositories where it is kept there.
+private struct FolderMenu: View {
+    let folder: Directory
+    let pinned: Bool
+    let actions: @MainActor (NewAgentAction) -> Void
+
+    var body: some View {
+        if pinned {
+            Button { actions(.pin(folder, false)) } label: { Label("Remove from Repositories", icon: .pinOff) }
+                .identified("new-agent.unpin", label: "Remove from Repositories")
+        } else {
+            Button { actions(.remove(folder)) } label: { Label("Remove from Recent", icon: .x) }
+                .identified("new-agent.remove", label: "Remove from Recent")
+        }
+    }
+}
+
 /// The directories a machine has to offer, and a field for one it does not.
 ///
 /// The typed path is under the list rather than instead of it. A machine that
@@ -763,6 +787,9 @@ public struct NewAgentDirectories: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.amuxRow)
+        .contextMenu {
+            FolderMenu(folder: repository, pinned: model.isPinned(repository.path), actions: actions)
+        }
         .accessibilityLabel(repository.path)
         .identified(
             "new-agent.repository.\(repository.name)", label: repository.path,

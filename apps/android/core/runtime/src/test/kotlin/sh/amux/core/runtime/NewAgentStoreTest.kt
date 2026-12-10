@@ -260,6 +260,10 @@ class NewAgentStoreTest {
             return pinHandler(host, path, pinned)
         }
 
+        var removeHandler: suspend (HostId, String) -> Result<Unit> = { _, _ -> Result.success(Unit) }
+
+        override suspend fun removeFolder(host: HostId, path: String): Result<Unit> = removeHandler(host, path)
+
         override fun startAgent(agent: NewAgent): Result<AgentKey> {
             startRequests.add(agent)
             return startHandler(agent)
@@ -510,6 +514,54 @@ class NewAgentStoreTest {
         advanceUntilIdle()
         assertTrue(store.snapshot.isPinned(notes.path))
         assertEquals("disk read-only", store.snapshot.failure)
+        store.close()
+    }
+
+    @Test
+    fun aFolderTakenOffTheListGoesAtOnceAndComesBackIfTheHostRefuses() = runTest {
+        var recent = listOf("app", "notes").map { Directory(path = "/src/$it", name = it) }
+        var refuses = false
+        val source = FakeNewAgentSource().apply {
+            directoriesHandler = { _, _, _ ->
+                Result.success(Directories(recent = recent, repositories = emptyList()))
+            }
+            catalogueHandler = { _, _ -> Result.success(claudeCatalogue) }
+            removeHandler = { _, path ->
+                if (refuses) {
+                    Result.failure(RuntimeFailure("disk read-only"))
+                } else {
+                    recent = recent.filterNot { it.path == path }
+                    Result.success(Unit)
+                }
+            }
+        }
+        val store = NewAgentStore(source = source, scope = this)
+        // An agent in the fleet works there: the host's word is still what is listed.
+        store.open(
+            hosts = listOf(hostView(deskId, "desk")),
+            rows = listOf(fleetRow(deskId, "agent-1", "/src/notes", kind = Kind.CODEX, phaseSinceMs = 5000L)),
+        )
+        advanceUntilIdle()
+        val (app, notes) = recent
+
+        refuses = true
+        store.removeFolder(notes)
+        assertEquals(listOf(app), store.snapshot.recent)
+        advanceUntilIdle()
+        assertEquals(listOf(app, notes), store.snapshot.recent)
+        assertEquals("disk read-only", store.snapshot.failure)
+
+        refuses = false
+        store.removeFolder(notes)
+        store.removeFolder(app)
+        advanceUntilIdle()
+        assertEquals(emptyList<Directory>(), recent)
+        store.open(
+            hosts = listOf(hostView(deskId, "desk")),
+            rows = listOf(fleetRow(deskId, "agent-1", "/src/notes", kind = Kind.CODEX, phaseSinceMs = 5000L)),
+        )
+        advanceUntilIdle()
+        assertEquals("a host that lists none has none", emptyList<Directory>(), store.snapshot.recent)
         store.close()
     }
 

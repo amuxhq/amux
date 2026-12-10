@@ -23,6 +23,7 @@
     <string name="new_agent_directory_choose">Choose</string>
     <string name="new_agent_directory_unavailable">%1$s could not list its repositories. Choose where its agents work, or type a path.</string>
     <string name="new_agent_recent_spoken">Start in %1$s</string>
+    <string name="new_agent_recent_remove">Remove from Recent</string>
     <string name="new_agent_provider_label">Agent</string>
     <string name="new_agent_provider_not_signed_in">Not signed in on %1$s</string>
     <string name="new_agent_provider_choose">Choose</string>

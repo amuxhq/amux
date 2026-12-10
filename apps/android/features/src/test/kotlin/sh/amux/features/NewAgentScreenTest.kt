@@ -11,6 +11,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
@@ -253,6 +255,14 @@ class NewAgentScreenTest {
 
         // Unpin repository.
         composeRule.onNodeWithTag(NewAgentTags.browsePin("amux")).performClick()
+        assertEquals(NewAgentAction.PinFolder(amuxRepo, pinned = false), actions.last())
+
+        // Held, a recent folder leaves the list and a repository is let go.
+        composeRule.onNodeWithTag(NewAgentTags.browseDirectory("scratch")).performTouchInput { longClick() }
+        composeRule.onNodeWithTag(NewAgentTags.FOLDER_REMOVE).performClick()
+        assertEquals(NewAgentAction.RemoveFolder(scratchDir), actions.last())
+        composeRule.onNodeWithTag(NewAgentTags.browseDirectory("amux")).performTouchInput { longClick() }
+        composeRule.onNodeWithTag(NewAgentTags.FOLDER_REMOVE).performClick()
         assertEquals(NewAgentAction.PinFolder(amuxRepo, pinned = false), actions.last())
 
         // Search input updates query.

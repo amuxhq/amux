@@ -144,6 +144,7 @@ internal fun NewAgentRoute(
                 is NewAgentAction.UpdateQuery -> store.updateQuery(action.query)
                 is NewAgentAction.UpdateTypedPath -> store.updateTypedPath(action.path)
                 is NewAgentAction.PinFolder -> store.pinFolder(action.directory, action.pinned)
+                is NewAgentAction.RemoveFolder -> store.removeFolder(action.directory)
                 is NewAgentAction.PickSetting -> store.pick(action.pick)
                 is NewAgentAction.SetNewWorktree -> store.setNewWorktree(action.enabled)
                 is NewAgentAction.UpdateName -> store.updateName(action.name)

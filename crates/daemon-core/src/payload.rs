@@ -152,6 +152,11 @@ pub enum ClientRequest {
     GetDraft {
         agent_id: Vec<u8>,
     },
+    /// Take a folder off the recent ones this host offers, until an agent
+    /// starts there again.
+    RemoveFolder {
+        path: String,
+    },
     /// A message for one of this host's agents, answered once the
     /// recipient accepted it. Its envelope id is set, and its sender is the
     /// caller as the host that took the call built it: a person, one of

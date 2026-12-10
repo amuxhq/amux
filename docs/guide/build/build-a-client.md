@@ -511,7 +511,9 @@ order, then the ones its agents started in, newest first, then the ones
 Claude Code and Codex ran in lately outside amux. Search that list in the
 client. `HostService.PinFolder`, addressed to the machine, is the only way
 to pin or unpin one, for a person on that machine or a paired one (an agent
-is refused), and the machine's entry then says the change. The pins are
+is refused), and the machine's entry then says the change.
+`HostService.RemoveFolder` takes one of the others off the list, until an
+agent starts there again. The pins are
 kept in the `repositories` key of the machine's config, and `GetSettings`
 lists them as `Settings.repositories`, as written there: a folder that is
 gone stays listed, so a settings screen can unpin it, while the entry

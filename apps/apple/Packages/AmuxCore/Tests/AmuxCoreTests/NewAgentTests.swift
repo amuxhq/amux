@@ -96,6 +96,22 @@ final class NewAgentTests: XCTestCase {
         XCTAssertEqual(store.found.count, 0, "nothing is searched")
         store.query = "NOT"
         XCTAssertEqual(store.found.map(\.path), ["/src/notes"])
+
+        store.removed(notes)
+        XCTAssertFalse(store.recent.contains(notes))
+        XCTAssertEqual(store.found, [], "a search does not find it either")
+    }
+
+    /// A host whose person took every recent folder off says so with none:
+    /// the folders the fleet's agents work in do not come back in their place.
+    func testAHostThatListsNoRecentFoldersHasNone() {
+        let store = NewAgentStore()
+        store.open(on: Cards.desk)
+        store.remember([Cards.row(1, "web")])
+        store.listed(
+            .success(Directories(recent: [], repositories: [], history: [])), asked: store.asking())
+        XCTAssertEqual(store.recent, [])
+        XCTAssertEqual(store.directory, "")
     }
 
     func testAHostThatCannotListOffersWhereItsAgentsWork() {

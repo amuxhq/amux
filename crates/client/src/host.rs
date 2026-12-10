@@ -64,6 +64,16 @@ impl Host {
         self.stub()?.pin_folder(request).await?;
         Ok(())
     }
+
+    /// Takes `path` off the recent folders this host offers, until an agent
+    /// starts there again. The host's entry says the change.
+    pub async fn remove_folder(&self, path: &str) -> Result<(), RpcError> {
+        let request = wire::RemoveFolderRequest {
+            path: path.to_owned(),
+        };
+        self.stub()?.remove_folder(request).await?;
+        Ok(())
+    }
 }
 
 /// Making agents on one host.

@@ -373,6 +373,10 @@ public final class Profile: @unchecked Sendable {
         Bridge.expectUnit(await ticketed { $0.pinFolder(hostId: hostId, path: path, pinned: pinned) })
     }
 
+    public func removeFolder(hostId: [UInt8], path: String) async -> Result<Nothing, RuntimeFailure> {
+        Bridge.expectUnit(await ticketed { $0.removeFolder(hostId: hostId, path: path) })
+    }
+
     public func agentAct(agent: AgentKey, act: AgentAct) async -> Result<Nothing, RuntimeFailure> {
         Bridge.expectUnit(await ticketed { $0.agentAct(agent: agent, act: act) })
     }

@@ -13,8 +13,8 @@ use crate::rows::{AgentUpdate, Rows};
 use crate::schema::MIGRATIONS;
 use crate::{
     Absorb, Absorbed, AgentKey, AgentRow, Append, CommitClock, Committed, Cut, Delivery, Entry,
-    EntryPage, Item, Marker, Notification, PageEnd, Record, Snapshot, Step, StoreError,
-    SubagentChange, TrustedHost, Turn, TurnBreak, TurnEntry, TurnItems, TurnViolation,
+    EntryPage, Item, Marker, Notification, PageEnd, RecentDirectories, Record, Snapshot, Step,
+    StoreError, SubagentChange, TrustedHost, Turn, TurnBreak, TurnEntry, TurnItems, TurnViolation,
 };
 
 /// Marks a file as an amux profile store ("amux").
@@ -1087,8 +1087,14 @@ impl Sqlite {
         self.write(|rows| rows.record_recent_directory(path, at_ms))
     }
 
-    /// The directories agents were started in, most recently used first.
-    pub fn recent_directories(&self) -> Result<Vec<(String, i64)>, StoreError> {
+    /// Takes `path` off the recent directories at `at_ms`, until it is
+    /// recorded as used again.
+    pub fn remove_recent_directory(&mut self, path: &str, at_ms: i64) -> Result<(), StoreError> {
+        self.write(|rows| rows.remove_recent_directory(path, at_ms))
+    }
+
+    /// The directories agents were started in, and those taken off the list.
+    pub fn recent_directories(&self) -> Result<RecentDirectories, StoreError> {
         self.read(|rows| rows.recent_directories())
     }
 

@@ -875,6 +875,7 @@ private struct NewAgentPage: View {
                 case .point(let host): stores.point(at: host)
                 case .search: stores.searchDirectories()
                 case .pin(let directory, let on): stores.pin(directory, on)
+                case .remove(let directory): stores.remove(directory)
                 case .attach(let choice): picking = choice
                 // The conversation opens on the press, the first message
                 // drawn as sent while the machine makes the agent: sending

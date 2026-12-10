@@ -209,13 +209,14 @@ public final class NewAgentStore {
 
     public func listed(_ result: Result<Directories, RuntimeFailure>, asked number: Int) {
         guard number == asked else { return }
-        let fallback = machine.flatMap { worked[$0] } ?? []
         // Where an agent worked last, repository or not, is what is prefilled.
-        var last = fallback.first
+        let last: Directory?
         switch result {
         case .success(let directories):
             repositories = directories.repositories
-            let lately = directories.recent.isEmpty ? fallback : directories.recent
+            // As the host says it, though it be none: its person can have
+            // taken every folder off, where the fleet's agents still are.
+            let lately = directories.recent
             last = lately.first
             // A folder that is a repository is listed once, among the repositories.
             let chosen = Set(repositories.map(\.path))
@@ -227,7 +228,8 @@ public final class NewAgentStore {
                     + directories.history.count) >= Self.limit
             listing = .ready
         case .failure:
-            recent = fallback
+            recent = machine.flatMap { worked[$0] } ?? []
+            last = recent.first
             repositories = []
             history = []
             capped = false
@@ -257,8 +259,16 @@ public final class NewAgentStore {
         }
     }
 
-    /// The host refused a pin: says why, until the next change.
-    public func pinRefused(_ why: String) {
+    /// Takes a folder off the recent ones at once, ahead of the host's entry
+    /// saying so.
+    public func removed(_ directory: Directory) {
+        recent.removeAll { $0.path == directory.path }
+        history.removeAll { $0.path == directory.path }
+    }
+
+    /// The host refused a change to its folders: says why, until the next
+    /// change.
+    public func foldersRefused(_ why: String) {
         failure = why
     }
 

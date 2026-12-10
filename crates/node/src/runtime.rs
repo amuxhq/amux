@@ -1415,7 +1415,7 @@ impl ProfileRuntime {
                 let history = home
                     .map(|home| crate::suggestions::suggest(&home, std::time::SystemTime::now()))
                     .unwrap_or_default();
-                crate::repositories::folders(&pinned, &recent, &history, |path| {
+                crate::repositories::folders(&pinned, &recent, history, |path| {
                     workspaces.made_by_amux(path)
                 })
             })
@@ -1465,6 +1465,14 @@ impl ProfileRuntime {
         tokio::task::spawn_blocking(move || pins.pin(&path, pinned))
             .await
             .map_err(|error| crate::host_settings::SettingsError::Invalid(error.to_string()))?
+    }
+
+    /// Takes a folder off the recent ones this host offers, until an agent
+    /// starts there again; the host's entry then says so.
+    pub async fn remove_folder(&self, path: String) {
+        let request = ClientRequest::RemoveFolder { path };
+        let mut answers = self.driver().call(Ask::Ready(request), 1).await;
+        let _ = answers.next().await;
     }
 
     /// An agent's unsent draft, as this machine's clients last saved it.

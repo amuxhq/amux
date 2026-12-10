@@ -105,7 +105,8 @@ impl Offered {
 /// The folders a host's own entry offers: its pinned repositories that
 /// still exist, in their order, then the recent directories that still
 /// exist, newest first, then where Claude Code and Codex ran lately
-/// (`history`, newest first). Each path once, the first reason it is
+/// (`history`, newest first), less those its person took off the list. Each
+/// path once, the first reason it is
 /// offered winning, and at most [`MOST_FOLDERS`]. Reads the file system and
 /// asks git about each folder: call it off the async workers.
 ///
@@ -116,8 +117,8 @@ impl Offered {
 /// place to start another, and listing them buries the repositories.
 pub(crate) fn folders(
     pinned: &[PathBuf],
-    recent: &[(String, i64)],
-    history: &[wire::Folder],
+    recent: &store::RecentDirectories,
+    history: Vec<wire::Folder>,
     made_by_amux: impl Fn(&Path) -> bool,
 ) -> Vec<wire::Folder> {
     let pinned = pinned
@@ -125,7 +126,11 @@ pub(crate) fn folders(
         .filter_map(|path| canonical(path).ok())
         .filter(|path| path.is_dir())
         .filter_map(|path| folder(&path, wire::FolderKind::Pinned));
+    let history = history
+        .into_iter()
+        .filter(|folder| !recent.removed.contains(&folder.path));
     let recent = recent
+        .used
         .iter()
         .map(|(path, _)| PathBuf::from(path))
         // A directory since replaced by a symlink is not the one that was
@@ -136,7 +141,7 @@ pub(crate) fn folders(
     let mut seen = BTreeSet::new();
     pinned
         .chain(recent)
-        .chain(history.iter().cloned())
+        .chain(history)
         .filter(|folder| seen.insert(folder.path.clone()))
         .take(MOST_FOLDERS)
         .collect()
@@ -171,7 +176,7 @@ pub(crate) fn to_wire(checkout: git_facts::Checkout) -> wire::Checkout {
 mod tests {
     use super::*;
 
-    fn recorded(paths: &[(&std::path::Path, i64)]) -> Vec<(String, i64)> {
+    fn recorded(paths: &[(&std::path::Path, i64)]) -> store::RecentDirectories {
         let mut store = store::Sqlite::open_in_memory([0; 16]).unwrap();
         for (path, at) in paths {
             // As an agent's creation records it: canonical, plain.
@@ -199,12 +204,12 @@ mod tests {
         );
         std::fs::create_dir(app.join(".git")).unwrap();
         let recent = recorded(&[(&scratch, 3_000), (&app, 2_000)]);
-        let history = [
+        let history = vec![
             folder(&dotfiles, wire::FolderKind::History).unwrap(),
             // Already pinned: offered once, as pinned.
             folder(&notes, wire::FolderKind::History).unwrap(),
         ];
-        let folders = folders(&[notes.clone(), app.clone()], &recent, &history, |_| false);
+        let folders = folders(&[notes.clone(), app.clone()], &recent, history, |_| false);
         let listed: Vec<(&str, wire::FolderKind)> = folders
             .iter()
             .map(|folder| (folder.name.as_str(), folder.kind()))
@@ -227,6 +232,39 @@ mod tests {
             "a folder in Git says its working tree"
         );
         assert_eq!(folders[0].checkout, None, "a plain folder has none");
+    }
+
+    /// A folder its person took off the list is offered neither as recent
+    /// nor from Claude's and Codex's own sessions, and stays where it is
+    /// pinned.
+    #[test]
+    fn a_removed_folder_is_offered_only_where_it_is_pinned() {
+        let temp = tempfile::tempdir().unwrap();
+        let make = |name: &str| {
+            let path = temp.path().join(name);
+            std::fs::create_dir(&path).unwrap();
+            canonical(&path).unwrap()
+        };
+        let (app, scratch, dotfiles, notes) = (
+            make("app"),
+            make("scratch"),
+            make("dotfiles"),
+            make("notes"),
+        );
+        let mut recent = recorded(&[(&notes, 1_000)]);
+        for path in [&app, &scratch, &dotfiles] {
+            recent.removed.insert(path.to_str().unwrap().to_owned());
+        }
+        let history = [&scratch, &dotfiles]
+            .map(|path| folder(path, wire::FolderKind::History).unwrap())
+            .to_vec();
+        assert_eq!(
+            named(&folders(&[app], &recent, history, |_| false)),
+            [
+                ("app", wire::FolderKind::Pinned),
+                ("notes", wire::FolderKind::Recent)
+            ]
+        );
     }
 
     fn named(folders: &[wire::Folder]) -> Vec<(&str, wire::FolderKind)> {
@@ -277,7 +315,7 @@ mod tests {
         std::fs::create_dir(&second).unwrap();
         // An older use of the same directory cannot move it back.
         let recent = recorded(&[(&first, 2_000), (&second, 1_000), (&first, 500)]);
-        let listed = folders(&[], &recent, &[], |_| false);
+        let listed = folders(&[], &recent, Vec::new(), |_| false);
         assert_eq!(
             named(&listed),
             [
@@ -289,7 +327,7 @@ mod tests {
         std::fs::remove_dir(&first).unwrap();
         // A junction on Windows, which takes no privilege.
         provider_fakes::faults::link_dir(&second, &first).unwrap();
-        let listed = folders(&[], &recent, &[], |_| false);
+        let listed = folders(&[], &recent, Vec::new(), |_| false);
         assert_eq!(named(&listed), [("second", wire::FolderKind::Recent)]);
     }
 
@@ -310,7 +348,7 @@ mod tests {
             (&temp.path().join("notes"), 2),
             (&temp.path().join("app"), 1),
         ]);
-        let listed = folders(&pinned, &recent, &[], |_| false);
+        let listed = folders(&pinned, &recent, Vec::new(), |_| false);
         assert_eq!(
             named(&listed),
             [

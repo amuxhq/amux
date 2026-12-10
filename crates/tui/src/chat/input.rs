@@ -643,7 +643,8 @@ impl ChatView {
             return vec![];
         };
         match pick {
-            Pick::None => vec![],
+            // No running agent's setting lists folders.
+            Pick::None | Pick::Remove { .. } => vec![],
             Pick::Close => {
                 self.picker = None;
                 vec![]

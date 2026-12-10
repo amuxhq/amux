@@ -137,10 +137,13 @@ CREATE TABLE drafts (
 ) STRICT;
 
 -- The directories agents were started in, newest first, outliving the
--- agents that used them.
+-- agents that used them. One its person took off the list is kept, marked,
+-- until an agent starts there again: the Claude Code and Codex sessions the
+-- host also offers folders from would otherwise bring it back.
 CREATE TABLE recent_directories (
   path                TEXT    PRIMARY KEY,
-  last_used_ms        INTEGER NOT NULL
+  last_used_ms        INTEGER NOT NULL,  -- or when it was taken off
+  removed             INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 CREATE INDEX recent_directories_by_use ON recent_directories (last_used_ms);
 

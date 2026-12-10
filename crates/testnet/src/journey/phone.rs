@@ -713,9 +713,12 @@ impl PhoneJourney {
         if let Target::Phone(phone) = target {
             // What the phone dials (the machines' gates, the relay's, the
             // account service) listens on the Mac's side of its USB link.
+            // Each host is advertised at a gate on that address too: the
+            // hosts listen on loopback, which the phone cannot reach.
             command
                 .arg("--client-ip")
-                .arg(phone.mac_address.to_string());
+                .arg(phone.mac_address.to_string())
+                .arg("--gated-lan");
         }
         let mut process = command
             .spawn()
@@ -1060,7 +1063,9 @@ impl PhoneJourney {
             .collect();
         let actual = self.output.join("actual");
         std::fs::create_dir_all(&actual).map_err(|error| error.to_string())?;
-        self.steady_display(&actual.join(format!("{label}.png")))?;
+        if self.phone.is_none() {
+            self.steady_display(&actual.join(format!("{label}.png")))?;
+        }
         let named: Vec<&str> = volatile.iter().copied().chain(OWN_IDENTITY).collect();
         let mut ids: BTreeMap<String, String> = self
             .ready
@@ -1078,6 +1083,11 @@ impl PhoneJourney {
         std::fs::write(actual.join(format!("{label}.elements.txt")), &drawn)
             .map_err(|error| error.to_string())?;
         self.record.actions.push(format!("captured {label}"));
+        // The goldens are the simulator's screen; a phone's is another size,
+        // and the simulator's tools cannot photograph it.
+        if self.phone.is_some() {
+            return Ok(());
+        }
         if self.update && std::env::var_os("CI").is_some() {
             return Err("rewriting goldens is refused in CI".to_owned());
         }

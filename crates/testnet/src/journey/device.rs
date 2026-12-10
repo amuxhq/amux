@@ -5,14 +5,14 @@
 //! network of their own that CoreDevice brings up for a paired phone. The app's
 //! door listens on the phone's address there and the served net's gates on
 //! the Mac's, so a run on a phone listens on no other network. `devicectl`
-//! installs, launches and stops the app; each call costs a second or two of
-//! tunnel setup, which no measurement sees, since every number is the app's
-//! own, timed from its process start.
+//! installs, launches and stops the app, and a run holds the link up for as
+//! long as it holds the phone (`LinkHold`).
 
 use std::net::{IpAddr, Ipv6Addr, SocketAddr, UdpSocket};
 use std::path::Path;
-use std::process::Command;
-use std::time::Duration;
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
@@ -37,6 +37,46 @@ pub(crate) struct Phone {
     pub address: Ipv6Addr,
     /// The Mac's address on the same link: what the phone dials.
     pub mac_address: Ipv6Addr,
+    /// Keeps the link up while anything holds the phone.
+    _link: Arc<LinkHold>,
+}
+
+/// CoreDevice brings a phone's link up for a devicectl request and takes
+/// it down about 15 s after the last one ends, whatever else is crossing
+/// it; brought up again, it has new addresses. The app's door and the
+/// phone's dials to the served net cross it for minutes between requests,
+/// so a run holds one request open for as long as it drives the phone: it
+/// waits for a Darwin notification nothing posts.
+#[derive(Debug)]
+struct LinkHold(Mutex<Child>);
+
+impl LinkHold {
+    fn start(identifier: &str) -> Result<LinkHold, String> {
+        Command::new("xcrun")
+            .args(["devicectl", "device", "notification", "observe", "--quiet"])
+            .args([
+                "--device",
+                identifier,
+                "--name",
+                "sh.amux.journey.hold-link",
+            ])
+            .args(["--timeout", "86400"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map(|child| LinkHold(Mutex::new(child)))
+            .map_err(|error| format!("devicectl: {error}"))
+    }
+}
+
+impl Drop for LinkHold {
+    fn drop(&mut self) {
+        if let Ok(child) = self.0.get_mut() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
 }
 
 fn devicectl(args: &[&str], timeout: Duration) -> Result<Value, String> {
@@ -58,12 +98,52 @@ fn devicectl(args: &[&str], timeout: Duration) -> Result<Value, String> {
     Ok(reply["result"].clone())
 }
 
-/// The one phone plugged in over USB, or why none can be driven.
+/// The one phone plugged in over USB, with its link held up, or why none
+/// can be driven.
 pub(crate) fn connected() -> Result<Phone, String> {
-    connected_once(false)
+    let mut link: Option<Arc<LinkHold>> = None;
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let found = listed()?;
+        let link = match &link {
+            Some(link) => link.clone(),
+            None => link
+                .insert(Arc::new(LinkHold::start(&found.identifier)?))
+                .clone(),
+        };
+        if let Some(address) = found.address {
+            return Ok(Phone {
+                mac_address: mac_side(address)?,
+                name: found.name,
+                identifier: found.identifier,
+                udid: found.udid,
+                model: found.model,
+                os_version: found.os_version,
+                address,
+                _link: link,
+            });
+        }
+        if Instant::now() > deadline {
+            return Err(format!(
+                "{} has no USB link up yet: unlock it and try again",
+                found.name
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
 }
 
-fn connected_once(retried: bool) -> Result<Phone, String> {
+/// A phone as devicectl lists it, its link's address once the link is up.
+struct Listed {
+    name: String,
+    identifier: String,
+    udid: String,
+    model: String,
+    os_version: String,
+    address: Option<Ipv6Addr>,
+}
+
+fn listed() -> Result<Listed, String> {
     let listed = devicectl(&["list", "devices"], Duration::from_secs(60))?;
     let phones: Vec<&Value> = listed["devices"]
         .as_array()
@@ -95,27 +175,11 @@ fn connected_once(retried: bool) -> Result<Phone, String> {
             "{name} does not have Developer Mode on: Settings > Privacy & Security > Developer Mode, then restart it"
         ));
     }
-    let address: Option<Ipv6Addr> = connection["tunnelIPAddress"]
+    let address = connection["tunnelIPAddress"]
         .as_str()
         .and_then(|address| address.parse().ok())
         .filter(|_| connection["tunnelState"] == "connected");
-    let Some(address) = address else {
-        // devicectl brings the link up on the first request that needs it,
-        // not when the phone is plugged in; a listing alone never does.
-        if !retried {
-            let identifier = text(&phone["identifier"]);
-            devicectl(
-                &["device", "info", "details", "--device", &identifier],
-                Duration::from_secs(90),
-            )?;
-            return connected_once(true);
-        }
-        return Err(format!(
-            "{name} has no USB link up yet: unlock it and try again"
-        ));
-    };
-    Ok(Phone {
-        mac_address: mac_side(address)?,
+    Ok(Listed {
         name,
         identifier: text(&phone["identifier"]),
         udid: text(&phone["hardwareProperties"]["udid"]),

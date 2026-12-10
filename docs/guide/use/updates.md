@@ -31,16 +31,16 @@ it to start. If you're already up to date, it says so.
 A terminal app you opened before an update keeps working. It shows
 `restart to update` at the top of home until you quit and run `amux` again.
 
-## Updating to 0.11.0
+## Updating before 0.11.0
 
-amux 0.11.0 changes how your devices and your phone talk to each other, so
-update all of them to it together: every device you've paired, and the
-iPhone app from the App Store. Until they match, a device or phone on 0.11.0
-and one on an earlier version can still show each other as online, but
-neither keeps up with the other's agents, and neither can start, message or
-stop agents on the other. Updating
-the one left behind fixes it: run `amux update` on that device, or update
-the app. From 0.11.0 on, newer and older versions work together again.
+Until 0.11.0, a release can change how your devices and your phone talk to
+each other, as 0.10.6 does. Update all of them to it together: every device
+you've paired, and the amux app on your phone. Until they match, a device or
+phone on the new version and one on an earlier version can still show each
+other as online, but neither keeps up with the other's agents, and neither
+can start, message or stop agents on the other. Updating the one left behind
+fixes it: run `amux update` on that device, or update the app. From 0.11.0
+on, newer and older versions work together.
 
 An agent that was running when its device updated carries on with its
 conversation and its work, but its amux tools stop working: it can't list

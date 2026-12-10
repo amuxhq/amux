@@ -114,6 +114,7 @@ try {
   report.status = response?.status() ?? null;
   await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
   report.loaded = true;
+  // biome-ignore lint/performance/useDomNodeTextContent: the rendered text is what a person reads; textContent would lead with inline scripts' source, as Next.js pages carry.
   report.text = (await page.locator("body").innerText()).slice(0, 400);
 
   if (job.fetch) {
@@ -132,9 +133,11 @@ try {
     // iframe), so every frame is marked and searched, and the frame that
     // shows the text says whether its document survived.
     for (const frame of page.frames()) {
-      await frame.evaluate(() => {
-        window.__sameDocument = true;
-      }).catch(() => {});
+      await frame
+        .evaluate(() => {
+          window.__sameDocument = true;
+        })
+        .catch(() => {});
     }
     const before = fs.readFileSync(job.edit.file, "utf8");
     if (!before.includes(job.edit.from)) throw new Error(`${job.edit.file} lacks ${job.edit.from}`);
@@ -145,7 +148,12 @@ try {
       const deadline = Date.now() + 30_000;
       while (!shown && Date.now() < deadline) {
         for (const frame of page.frames()) {
-          if (await frame.getByText(job.edit.expect).count().catch(() => 0)) {
+          if (
+            await frame
+              .getByText(job.edit.expect)
+              .count()
+              .catch(() => 0)
+          ) {
             shown = frame;
             break;
           }
@@ -154,9 +162,14 @@ try {
       }
       if (!shown) {
         report.hmr = "none";
-        report.textAfterEdit = (await page.locator("body").innerText().catch(() => "")).slice(0, 400);
-      }
-      else {
+        // biome-ignore lint/performance/useDomNodeTextContent: the rendered text, as above.
+        report.textAfterEdit = (
+          await page
+            .locator("body")
+            .innerText()
+            .catch(() => "")
+        ).slice(0, 400);
+      } else {
         const same = await shown.evaluate(() => window.__sameDocument === true).catch(() => false);
         report.hmr = same ? "hot" : "reloaded";
       }

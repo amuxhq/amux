@@ -99,14 +99,14 @@ public struct BrowserScreen: View {
         }
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
-                Button { page.goBack() } label: { Label("Back", systemImage: "chevron.backward") }
+                Button { page.goBack() } label: { Label("Back", icon: .arrowLeft) }
                     .disabled(!page.canGoBack)
-                Button { page.goForward() } label: { Label("Forward", systemImage: "chevron.forward") }
+                Button { page.goForward() } label: { Label("Forward", icon: .arrowRight) }
                     .disabled(!page.canGoForward)
                 Button {
                     UIPasteboard.general.string = page.realAddress
                 } label: {
-                    Label("Copy Address", systemImage: "doc.on.doc")
+                    Label("Copy Address", icon: .copy)
                 }
                 .disabled(page.realAddress == nil)
             } label: {

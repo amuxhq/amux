@@ -32,6 +32,7 @@ Two callers use it in different ways:
 | Language | Grammar crate | Notes |
 | --- | --- | --- |
 | Rust, Swift, Go, Python, Java, C, C++ | `tree-sitter-<language>` | C++ runs C's query, then its own |
+| Kotlin | `tree-sitter-kotlin-sg` | The other maintained grammar reads less code ([below](#decisions-and-rejected-alternatives)) |
 | TypeScript, TSX, JavaScript | `tree-sitter-typescript`, `tree-sitter-javascript` | TypeScript and TSX run JavaScript's query, then their own |
 | Shell | `tree-sitter-bash` | Also every shell and console transcript a fence names |
 | JSON, YAML, TOML | `tree-sitter-json`, `-yaml`, `-toml-ng` | YAML and TOML keys take `Keyword`; JSON's are strings, `String` |
@@ -39,7 +40,7 @@ Two callers use it in different ways:
 | Markdown | `tree-sitter-md` | Its block and inline grammars; headings `Keyword`, code spans and fences `String` |
 | Diff | none | Coloured by each line's `+` or `-`; a `---` line followed by `+++` is a file header |
 
-Seventeen languages have a grammar, Markdown's two counting as one. Anything
+Eighteen languages have a grammar, Markdown's two counting as one. Anything
 else is drawn plain.
 
 **Picking a language** is a table lookup, never a guess
@@ -66,7 +67,9 @@ language wrong, a short query of the crate's own under
 [`queries/<language>/highlights.scm`](../crates/highlight/queries/) runs
 after it and says why in a comment: Rust's all-caps constant pattern never
 matches, Go's field pattern hides method names, Python's calls a one-letter
-class a constant, and neither C query colours `true` and `false`. Capture
+class a constant, neither C query colours `true` and `false`, and Kotlin's
+captures a whole `return` as a keyword and names other keywords in words only
+some editors know. Capture
 names map to kinds through one table in
 [`grammar.rs`](../crates/highlight/src/grammar.rs); Swift's `@spell`
 captures are dropped, since they would leave its comments plain.
@@ -120,7 +123,8 @@ build or pass is fixed whatever the machine's speed.
 
 [`definitions.rs`](../crates/highlight/src/definitions.rs) finds a file's
 definitions with a query of the crate's own for each of Rust, TypeScript,
-TSX (sharing TypeScript's), JavaScript, Python, Go, Swift, C, C++ and Java,
+TSX (sharing TypeScript's), JavaScript, Python, Go, Swift, C, C++, Java and
+Kotlin,
 under [`queries/<language>/definitions.scm`](../crates/highlight/queries/),
 each tested against a sample file under
 [`testdata/definitions/`](../crates/highlight/testdata/definitions/). Other
@@ -138,11 +142,14 @@ languages have none, so no chain and no outline.
   Parameters and return types are long and change with the code, and a
   chain is read at a glance on a phone. The name carries what tells two
   definitions apart where the bare name would not: a Rust trait impl names
-  its trait, a Go method its receiver.
+  its trait, a Go method its receiver, a Kotlin extension the type it is on
+  (`fun String.trimmed`).
 - **A definition's lines reach over** the doc comments, attributes and
   decorators directly above it, and out to a node that only wraps it
   (`export`, a C++ template, a Go `type` declaring one type), so a change to
-  a `#[derive]` sits in what it describes.
+  a `#[derive]` sits in what it describes. They reach down over a Kotlin
+  property's `get()` and `set()` on lines of their own, which the grammar
+  puts beside the property.
 - **What counts:** named types and functions, nested named functions, and
   item-level constants and statics where the language marks them. Closures,
   lambdas, locals and the members of anonymous classes do not. A name that
@@ -215,7 +222,8 @@ kept:
 | --- | --- | --- |
 | tree-sitter alone | 0.32 MB | 0.15 MB |
 | Sixteen grammars | 17.07 MB | 2.30 MB |
-| Sixteen and Markdown (what ships) | 17.85 MB | 2.43 MB |
+| Sixteen and Markdown | 17.85 MB | 2.43 MB |
+| Sixteen, Markdown and Kotlin (what ships) | 23.7 MB | 2.89 MB |
 | Sixteen and Ruby | 19.18 MB | 2.48 MB |
 
 The phone's bridge, linked for the device as a dylib under the release
@@ -239,6 +247,12 @@ the grammar list.
   draws plain. Markdown adds 0.78 MB and 0.13 MB, less than Rust's grammar,
   and is the commonest fence in agent output after code, so it is in.
   Adding a language is one dependency and one table entry.
+- **`tree-sitter-kotlin-ng`** for Kotlin, whose grammar is 2.3 MB smaller
+  installed and 0.1 MB compressed. Over the 270 Kotlin files of amux's
+  Android app it loses a whole class or file to ordinary code such as
+  `open = false`, and 110 of 3,244 functions with them. `-sg` misreads only
+  the arrow of some annotated function types (`@Composable () -> Unit`) and
+  carries on after it.
 - **The grammars' own `tags.scm`** for definitions. Several grammars ship
   none, and Rust's does not count an `impl` as a definition.
 - **Colouring a hunk alone** on the host. A hunk that starts inside a block

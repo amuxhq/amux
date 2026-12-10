@@ -345,12 +345,15 @@ WINDOWS_ENVIRONMENT = [
     "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "ProgramData", "ProgramFiles",
     "ProgramFiles(x86)", "ProgramW6432", "CommonProgramFiles", "APPDATA", "LOCALAPPDATA",
     "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "USERNAME", "COMPUTERNAME", "TEMP", "TMP",
+    # Runner-side test concurrency cap (build/test-runner.py), kept outside
+    # Buck2 action keys so CI and local caches stay shared.
+    "AMUX_TEST_THREADS",
 ]
 
-# The slots the Windows worker offers, more than the runner's four cores,
-# since a test spends about two fifths of its time fetching its binary
+# The slots the Windows worker offers, matching the runner's four cores so
+# concurrent sharded integration suites do not oversubscribe the VM
 # (build/toolchains/BUCK).
-WINDOWS_WHOLE_WORKER = 6
+WINDOWS_WHOLE_WORKER = 4
 
 
 def windows_environment(exclude: frozenset[str] = frozenset()) -> str:
@@ -572,9 +575,10 @@ Unregister-ScheduledTask -TaskName '{TASK}' -Confirm:$false -ErrorAction Silentl
 # What the macOS job hands every test from its own environment, when it is
 # set there: facts about the runner a test needs, which belong in no action's
 # key. AMUX_SIMULATOR_UDID names the simulator the iPhone job made and booted
-# before starting NativeLink (build/apple/xctest.py): in a test's command it
-# would differ on every runner and make every kept result a miss.
-FORWARDED = ["AMUX_SIMULATOR_UDID"]
+# before starting NativeLink (build/apple/xctest.py); AMUX_TEST_THREADS caps
+# test-runner.py's per-binary threads on the 3-core runner without changing
+# cache keys.
+FORWARDED = ["AMUX_SIMULATOR_UDID", "AMUX_TEST_THREADS"]
 
 
 def forwarded() -> str:

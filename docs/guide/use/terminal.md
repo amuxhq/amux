@@ -155,9 +155,9 @@ renders as markdown, like the agent's replies.
 
 Code blocks in the agent's replies, and the diff it asks permission to make,
 are coloured as an editor colours them when they're in a common language:
-Rust, Swift, TypeScript, JavaScript, Python, Go, C, C++, Java, shell, HTML,
-CSS, JSON, YAML, TOML and Markdown. Code in any other language shows in one
-colour. In a terminal limited to 16 colours, a diff's added and removed lines
+Rust, Swift, TypeScript, JavaScript, Python, Go, C, C++, Java, Kotlin, shell,
+HTML, CSS, JSON, YAML, TOML and Markdown. Code in any other language shows in
+one colour. In a terminal limited to 16 colours, a diff's added and removed lines
 stay in the diff's own green and red, so they still read as changes.
 
 When the agent names a file, such as `src/main.rs:12`, it has a dotted

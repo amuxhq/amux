@@ -347,6 +347,47 @@ fn java() {
 }
 
 #[test]
+fn kotlin() {
+    let code = "package a.b\nimport a.c.Thing\n@Composable\ndata class Box(val size: Int = 2) : Base() {\n  // c\n  fun open(name: String): Int? {\n    if (size is Int) return lookup(name)\n    val s = \"n $name ${size + 1.5}\"\n    return null\n  }\n  companion object { const val MARK = 'x' }\n}\nfun fill(init: Int, fields: List<Int>) { for (field in fields) init.plus(field) }\n";
+    assert_kinds(
+        Language::Kotlin,
+        code,
+        &[
+            ("package", Keyword),
+            ("import", Keyword),
+            ("@Composable", Type),
+            ("data", Keyword),
+            ("class", Keyword),
+            ("Box", Type),
+            ("val", Keyword),
+            ("Int", Type),
+            ("2", Number),
+            ("// c", Comment),
+            ("fun", Keyword),
+            ("open", Function),
+            ("is", Keyword),
+            ("return", Keyword),
+            ("lookup", Function),
+            ("\"n $", String),
+            ("1.5", Number),
+            ("null", Number),
+            ("companion", Keyword),
+            ("'x'", String),
+            ("plus", Function),
+        ],
+    );
+    // Names stay plain: in a package, a constructor's parameters and a
+    // return's value, and where the name is a word Kotlin also uses itself.
+    let runs = coloured(Language::Kotlin, code);
+    for name in ["a.b", "size", "name", "init", "field"] {
+        assert!(
+            !runs.iter().any(|(text, _)| text == name),
+            "{name}: {runs:?}"
+        );
+    }
+}
+
+#[test]
 fn html() {
     let code = "<!DOCTYPE html>\n<html lang=\"en\">\n<!-- c -->\n<script>const x = 1;</script>\n<style>body { color: red; }</style>\n</html>\n";
     assert_kinds(

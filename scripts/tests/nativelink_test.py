@@ -4,12 +4,14 @@ of its own, a stand-in for the NativeLink binary that records the
 configuration it was given, and a listener standing in for the remote."""
 
 import importlib.util
+import os
 import socket
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS = Path(__file__).resolve().parent.parent
 
@@ -138,6 +140,11 @@ class ConfigTest(unittest.TestCase):
         self.assertIn('worker_api: { scheduler: "SCHEDULER" }', workers)
         self.assertIn('cas: [{ instance_name: "main", cas_store: "LOCAL_ONLY_CAS" }]', workers)
         self.assertIn('bytestream: [{ instance_name: "main", cas_store: "LOCAL_ONLY_CAS" }]', workers)
+
+    def test_amux_test_threads_is_forwarded_to_ci_workers(self):
+        with mock.patch.dict(os.environ, {"AMUX_TEST_THREADS": "1"}, clear=False):
+            self.assertIn('"AMUX_TEST_THREADS": { value: "1" },', nativelink.forwarded())
+            self.assertIn('"AMUX_TEST_THREADS": { value: "1" },', nativelink.windows_environment())
 
 
 @unittest.skipUnless(sys.platform == "darwin", "taskpolicy is macOS's")

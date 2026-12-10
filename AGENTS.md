@@ -21,8 +21,9 @@ Nothing else is promised. Crate APIs, internals and test formats change
 freely, and nothing gets a shim for a shape no release shipped.
 
 - Build, test and lint through `just` (`just --list`); `wt` is for worktrees
-  and this tree's daemon. Recipes carry timeouts; a firing timeout is a hang
-  to diagnose.
+  and this tree's daemon. Do not use Claude's built-in `isolation: "worktree"`
+  (amux/`wt` owns worktrees). Recipes carry timeouts; a firing timeout is a
+  hang to diagnose.
 - Before landing, run `just premerge`: every check and every
   test, through Buck2's cache, so only what the change affects runs. A
   failing golden is re-recorded in the same change (`just goldens`), after
@@ -69,11 +70,3 @@ freely, and nothing gets a shim for a shape no release shipped.
   boundary (`DrivenClock`, `simnet` simulated mode, or `crates/models`), or
   delete the test with explicit justification of what covers its promise (or
   why it does not earn its keep).
-
-## Handoff
-
-Large or consequential work ends with a handoff; use the `handoff` skill
-from the start. Small self-contained fixes end with a passing test and a
-clear commit message — no handoff.
-
-Machinery: `~/source/skills` (authoritative rules in its `docs/SPEC.md`).

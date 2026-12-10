@@ -248,9 +248,9 @@ The build host's action cache can't be written from CI, so the tests'
 results go into the runner's own, which the job keeps in GitHub's cache
 between runs (`windows-test-results-*`); what each test printed goes to the
 build host's cache too, so a kept result still finds it. Each test binary
-takes one of the worker's six slots, on the runner's four cores, and runs
-two of its tests at a time, so six binaries run at once and their
-downloads from the build host overlap the others' running. The job keeps Buck2's and NativeLink's logs
+takes one of the worker's four slots on the runner's four cores, and CI
+forwards `AMUX_TEST_THREADS=1` (outside Buck2's action keys) so at most
+four test cases run concurrently on the VM instead of oversubscribing it. The job keeps Buck2's and NativeLink's logs
 as its `buck2-logs-windows` artifact. Left out: the protocol models, which
 the nightly runs, the terminal client and what is built on it alone (`tui`,
 `shot`, `chat-bench` and the terminal journeys), which Windows is not
@@ -449,7 +449,10 @@ leave their outputs in the store (`--materializations none`), where the
 worker reads the tests' inputs: copied out into `buck-out`, the test
 binaries had been 3.5 GiB and 292 s of a warm build's 296. The binaries
 are built before any test runs because beside the compiles of a protocol change,
-on three cores, the system suites crawled and failed on timing. On macOS that is the
+on three cores, the system suites crawled and failed on timing; during the test
+step the job also forwards `AMUX_TEST_THREADS=1` (outside Buck2's action keys)
+so the three-core runner runs at most three test cases at once across its three
+worker slots instead of twelve. On macOS that is the
 system lane as well, since the built `amux` binary's suites (`process`,
 `supervise_cli`, `overlap`, `attach` and the rest), node's `supervisor`
 suite and the `survive-daemon` system journey are ordinary Buck2 tests. The `linux-only` tests are the Linux gate's and are

@@ -6,9 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import sh.amux.push.Said
 import sh.amux.push.Wants
-import sh.amux.uistate.Activity
-import sh.amux.uistate.ActivityKind
-import sh.amux.uiview.ActivityLine
+import sh.amux.uiview.LastStep
 import sh.amux.uiview.Comparison
 import sh.amux.uistate.ExitCause
 import sh.amux.wire.Kind
@@ -55,10 +53,7 @@ class FleetWordsTest {
 
     @Test
     fun aWorkingAgentNamesItsStep() {
-        val running = Activity(ActivityKind.Running("s1"), sinceMs = 0L, turnSinceMs = 0L)
-        assertEquals("npm test", said(SecondLine.Step(ActivityLine(running, step = "npm test\nmore"))))
-        val thinking = Activity(ActivityKind.Thinking, sinceMs = 0L, turnSinceMs = 0L)
-        assertEquals("Thinking", said(SecondLine.Step(ActivityLine(thinking, step = null))))
+        assertEquals("npm test", said(SecondLine.Step(LastStep(words = "npm test\nmore", code = true))))
     }
 
     @Test

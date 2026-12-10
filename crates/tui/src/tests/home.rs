@@ -144,13 +144,9 @@ fn home_keeps_its_order_while_agents_stream_and_moves_one_whose_turn_ended() {
         agent: b"w2".to_vec(),
     };
     let step = |subject: &str| ui_view::SessionLine {
-        step: Some(ui_view::ActivityLine {
-            activity: ui_state::Activity {
-                kind: ui_state::ActivityKind::Running { key: "call".into() },
-                since_ms: 0,
-                turn_since_ms: 0,
-            },
-            step: Some(subject.to_owned()),
+        step: Some(ui_view::LastStep {
+            words: subject.to_owned(),
+            code: true,
         }),
         ..Default::default()
     };

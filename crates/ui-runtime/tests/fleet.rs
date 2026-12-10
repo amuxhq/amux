@@ -491,7 +491,7 @@ async fn home_woken_with(fleet: &Fleet, held: &ui_runtime::Session, step: &str) 
     until(fleet.changed(), || {
         let drawn = ui_view::session_line(&held.state())
             .step
-            .and_then(|line| line.step);
+            .map(|line| line.words);
         (drawn.as_deref() == Some(step) && fleet.take_changed() == [key(b"a")]).then_some(())
     })
     .await;

@@ -232,10 +232,7 @@ public enum Stories {
     }
 
     private static func step(_ text: String) -> SecondLine {
-        .step(
-            ActivityLine(
-                activity: Activity(kind: .running(key: "s"), sinceMs: 0, turnSinceMs: 0),
-                step: text))
+        .step(LastStep(words: text, code: true))
     }
 
     private static let pinned = FleetSection(

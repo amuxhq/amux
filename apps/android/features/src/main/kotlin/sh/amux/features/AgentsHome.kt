@@ -1074,14 +1074,7 @@ private fun styledSecondLine(
                 else -> null
             }
         }
-        is SecondLine.Step -> {
-            val step = second.v1.step
-            if (second.v1.activity.kind is ActivityKind.Running && !step.isNullOrEmpty()) {
-                ChatWords.firstLine(step)
-            } else {
-                null
-            }
-        }
+        is SecondLine.Step -> if (second.v1.code) ChatWords.firstLine(second.v1.words) else null
         else -> null
     }
     if (codeFragment.isNullOrEmpty()) return AnnotatedString(text)

@@ -2626,11 +2626,7 @@ fn each_row_says_what_its_state_calls_for() {
     let SecondLine::Step(step) = &said["worker"] else {
         panic!("a working agent shows its step: {:?}", said["worker"]);
     };
-    assert_eq!(step.step.as_deref(), Some("cargo test"));
-    assert_eq!(
-        step.activity.kind,
-        ui_state::ActivityKind::Running { key: "k2".into() }
-    );
+    assert_eq!(step.words, "cargo test");
     // Waiting on its subagents, an agent's row says what it last said, not
     // how its subagents stand: they are the chat's business.
     assert_eq!(
@@ -4093,7 +4089,7 @@ fn a_working_codex_row_names_its_command_past_a_reasoning_item() {
     let step = session_line(&state).step;
     assert!(
         step.as_ref()
-            .and_then(|line| line.step.as_deref())
+            .map(|line| line.words.as_str())
             .is_some_and(|said| said.contains("cargo watch")),
         "the row does not name the running command: {step:?}"
     );

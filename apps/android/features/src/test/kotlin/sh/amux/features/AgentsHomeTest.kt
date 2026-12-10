@@ -27,9 +27,7 @@ import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
 import sh.amux.push.Said
 import sh.amux.push.Wants
-import sh.amux.uistate.Activity
-import sh.amux.uistate.ActivityKind
-import sh.amux.uiview.ActivityLine
+import sh.amux.uiview.LastStep
 import sh.amux.uistate.AgentKey
 import sh.amux.uistate.Attention
 import sh.amux.uistate.ExitCause
@@ -140,16 +138,7 @@ class AgentsHomeTest {
             host = studio,
             attention = Attention.WORKING,
             children = 2,
-            secondLine = SecondLine.Step(
-                ActivityLine(
-                    activity = Activity(
-                        kind = ActivityKind.Running("t1"),
-                        sinceMs = nowMs - 10_000L,
-                        turnSinceMs = nowMs - 10_000L,
-                    ),
-                    step = "cargo test -p store",
-                ),
-            ),
+            secondLine = SecondLine.Step(LastStep(words = "cargo test -p store", code = true)),
         )
         val settledRow = row(
             index = 3,

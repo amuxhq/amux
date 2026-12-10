@@ -3,7 +3,7 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::text::{Line, Span};
-use ui_state::{ActivityKind, Composer, JobStop, PhaseView, Refusal, SessionState, Waiting};
+use ui_state::{Composer, JobStop, PhaseView, Refusal, SessionState, Waiting};
 use ui_view::{ExitCause, Offline, Reach, RowKind};
 
 use super::{ChatEffect, ROUNDED, feed, framed};
@@ -439,34 +439,6 @@ pub(crate) fn refusal_words(refusal: &Refusal) -> String {
 /// `?` while the screen shows nothing to clear.
 pub(super) fn has_draft(state: &SessionState) -> bool {
     !matches!(state.composer(), Composer::Native { .. })
-}
-
-/// What an agent is doing, as the activity line names it.
-pub(crate) fn activity_words(kind: &ActivityKind) -> String {
-    match kind {
-        ActivityKind::Thinking => "Thinking".to_owned(),
-        ActivityKind::Subagents { count } => format!(
-            "{count} subagent{} working",
-            if *count == 1 { "" } else { "s" }
-        ),
-        ActivityKind::Background { jobs } => format!(
-            "{jobs} background job{} running",
-            if *jobs == 1 { "" } else { "s" }
-        ),
-        ActivityKind::Compacting => "Compacting".to_owned(),
-        ActivityKind::SafetyCheck => "Running safety checks".to_owned(),
-        ActivityKind::Retrying {
-            attempt,
-            max_attempts: 0,
-            ..
-        } => format!("Retrying · attempt {attempt}"),
-        ActivityKind::Retrying {
-            attempt,
-            max_attempts,
-            ..
-        } => format!("Retrying · attempt {attempt} of {max_attempts}"),
-        ActivityKind::Working | ActivityKind::Running { .. } => "Working".to_owned(),
-    }
 }
 
 /// While the agent works, one quiet line that it is, and for how long at

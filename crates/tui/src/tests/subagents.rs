@@ -135,14 +135,7 @@ fn home_says_a_parents_last_words_while_its_subagents_work() {
     working.status_mut().phase = Phase::Working as i32;
     inventory(&mut family.fleet, wire::inventory_event::Of::Agent(working));
     let mut line = ui_view::session_line(&family.state);
-    assert!(
-        line.step.as_ref().is_some_and(|step| matches!(
-            step.activity.kind,
-            ui_state::ActivityKind::Subagents { .. }
-        )),
-        "the parent waits on its subagents: {:?}",
-        line.step
-    );
+    assert_eq!(line.step, None, "its subagents are not its steps");
     // In the recording the parent said nothing before it started them;
     // give it words, as most turns have.
     line.last_said = Some("Splitting the colours three ways.".into());

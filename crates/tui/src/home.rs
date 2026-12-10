@@ -20,10 +20,10 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use sha2::{Digest, Sha256};
 pub use ui_runtime::HeldFile;
-use ui_state::{ActivityKind, AgentKey, Connection, DeleteWarning, FleetState};
+use ui_state::{AgentKey, Connection, DeleteWarning, FleetState};
 use ui_view::{
-    ActivityLine, ExitCause, FleetRow, FleetSection, FleetView, Offline, Reach, RowState,
-    SecondLine, SectionKind, SessionLine,
+    ExitCause, FleetRow, FleetSection, FleetView, Offline, Reach, RowState, SecondLine,
+    SectionKind, SessionLine,
 };
 use wire::{Attachment, Said, Wants, attachment};
 
@@ -2400,15 +2400,6 @@ fn said_words(said: &Said, provider: &str, now_ms: i64) -> String {
     }
 }
 
-/// The step a working agent is on, as the chat's activity line names it:
-/// the step's own subject when it is running one.
-fn step_words(line: &ActivityLine) -> String {
-    match (&line.activity.kind, &line.step) {
-        (ActivityKind::Running { .. }, Some(step)) => text::first_line(step).to_owned(),
-        (kind, _) => crate::chat::activity_words(kind),
-    }
-}
-
 /// A row's second line in words and ink, or None when there is nothing to
 /// say (starting, or nothing known yet).
 fn second_words(
@@ -2439,7 +2430,7 @@ fn second_words(
             said_words(said, &row.card.provider_name, now_ms),
             theme.warning(),
         ),
-        SecondLine::Step(step) => (step_words(step), theme.muted()),
+        SecondLine::Step(step) => (step.words.clone(), theme.muted()),
         SecondLine::LastSaid(said) => (said.clone(), theme.muted()),
         // The Settled heading already says what a settled agent is.
         SecondLine::Exited(_) if row.card.state == RowState::Settled => return None,

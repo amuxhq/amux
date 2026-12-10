@@ -37,10 +37,7 @@ final class FleetWordsTests: XCTestCase {
     }
 
     func testAWorkingAgentNamesItsStep() {
-        let running = Activity(kind: .running(key: "s1"), sinceMs: 0, turnSinceMs: 0)
-        XCTAssertEqual(said(.step(AmuxValues.ActivityLine(activity: running, step: "npm test\nmore"))), "npm test")
-        let thinking = Activity(kind: .thinking, sinceMs: 0, turnSinceMs: 0)
-        XCTAssertEqual(said(.step(AmuxValues.ActivityLine(activity: thinking, step: nil))), "Thinking")
+        XCTAssertEqual(said(.step(LastStep(words: "npm test\nmore", code: true))), "npm test")
     }
 
     func testAStuckAgentWarnsAndSaysWhenItCanGoOn() {

@@ -24,22 +24,13 @@ public enum FleetWords {
         case .said(let said):
             let ink: Ink = if case .ask = said { .ask } else { .warning }
             return (PushWords.body(said, provider: provider, now: now), ink)
-        case .step(let step): return (self.step(step), .quiet)
+        case .step(let step): return (ChatWords.firstLine(step.words), .quiet)
         case .lastSaid(let said): return said.isEmpty ? nil : (said, .quiet)
         case .exited(.failed(let cause)): return (ChatWords.exited(.failed(cause)), .error)
         case .hostRevoked:
             return (String(localized: "Unpaired by its device · pair again to reach it"), .warning)
         case .exited(.finished), .exited(.ended), .blank: return nil
         }
-    }
-
-    /// The step a working agent is on, as the chat's activity line names
-    /// it: the step's own subject when it is running one.
-    public static func step(_ line: AmuxValues.ActivityLine) -> String {
-        if case .running = line.activity.kind, let step = line.step, !step.isEmpty {
-            return ChatWords.firstLine(step)
-        }
-        return ChatWords.activityParts(line.activity.kind, elapsedMs: 0, subject: nil).words
     }
 
 }

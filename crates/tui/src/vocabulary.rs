@@ -933,8 +933,8 @@ impl HomeScene {
 pub fn authored_home() -> HomeScene {
     use std::collections::HashMap;
 
-    use ui_state::{Activity, ActivityKind, Connection, FleetMsg, FleetState};
-    use ui_view::{ActivityLine, SessionLine};
+    use ui_state::{Connection, FleetMsg, FleetState};
+    use ui_view::{LastStep, SessionLine};
     use wire::inventory_event::Of;
     use wire::trusted::Reach;
     use wire::{Kind, Lifecycle, Phase, Said, Wants};
@@ -991,13 +991,9 @@ pub fn authored_home() -> HomeScene {
     };
     let line = |ask: Option<Said>, step: Option<&str>, said: Option<&str>| SessionLine {
         said: ask,
-        step: step.map(|step| ActivityLine {
-            activity: Activity {
-                kind: ActivityKind::Running { key: "call".into() },
-                since_ms: NOW,
-                turn_since_ms: NOW,
-            },
-            step: Some(step.to_owned()),
+        step: step.map(|step| LastStep {
+            words: step.to_owned(),
+            code: true,
         }),
         last_said: said.map(str::to_owned),
     };

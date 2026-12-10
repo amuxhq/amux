@@ -41,7 +41,7 @@ use words::{
     native_hint, problem_words, quiet_activity, refused_command_words, settled, sign_in_notice,
     turn_hint, unchangeable_words, withdraw_effect,
 };
-pub(crate) use words::{Keys, activity_words, keys, refusal_words};
+pub(crate) use words::{Keys, keys, refusal_words};
 #[cfg(feature = "fixtures")]
 pub(crate) use words::{composer_lines, native_composer_lines, sign_in_composer_lines};
 

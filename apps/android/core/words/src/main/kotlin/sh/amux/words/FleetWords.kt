@@ -2,8 +2,6 @@ package sh.amux.words
 
 import sh.amux.push.PushWords
 import sh.amux.push.Said
-import sh.amux.uistate.ActivityKind
-import sh.amux.uiview.ActivityLine
 import sh.amux.uistate.ExitCause
 import sh.amux.appvalues.RelayLink
 import sh.amux.uiview.SecondLine
@@ -58,7 +56,7 @@ object FleetWords {
                     ink,
                 )
             }
-            is SecondLine.Step -> Line(step(line.v1), Ink.Quiet)
+            is SecondLine.Step -> Line(ChatWords.firstLine(line.v1.words), Ink.Quiet)
             is SecondLine.LastSaid -> if (line.v1.isEmpty()) null else Line(line.v1, Ink.Quiet)
             is SecondLine.Exited -> when (val cause = line.v1) {
                 is ExitCause.Failed -> Line(ChatWords.exited(cause), Ink.Error)
@@ -67,22 +65,6 @@ object FleetWords {
             SecondLine.HostRevoked -> Line("Unpaired by its device · pair again to reach it", Ink.Warning)
             SecondLine.Blank -> null
         }
-    }
-
-    /**
-     * The step a working agent is on, as the chat's activity line names it:
-     * the step's own subject when it is running one.
-     */
-    fun step(line: ActivityLine): String {
-        val step = line.step
-        if (line.activity.kind is ActivityKind.Running && !step.isNullOrEmpty()) {
-            return ChatWords.firstLine(step)
-        }
-        return ChatWords.activityParts(
-            kind = line.activity.kind,
-            elapsedMs = 0L,
-            subject = null,
-        ).words
     }
 
     /** What home says under its title: who needs you, else how many work. */

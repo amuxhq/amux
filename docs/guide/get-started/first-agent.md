@@ -61,8 +61,8 @@ Each row shows the agent's repository, with its device when your agents
 are on more than one, and either what it's doing (**Needs you**, **Working
 3m**, **Failed**) or how long ago it last changed. Under that is what the
 agent is called (the title of its conversation, or the name if you gave
-one), and then the agent's own words: the question it's asking, the step
-it's running, why it failed, or the last thing it said. A mark at the end
+one), and then the agent's own words: the question it's asking, the last
+step it took, why it failed, or the last thing it said. A mark at the end
 says which agent it is.
 
 Press **Enter** on a row to open its chat. The phone shows the same list on

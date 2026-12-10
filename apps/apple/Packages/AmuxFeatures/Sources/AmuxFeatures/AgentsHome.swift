@@ -1303,8 +1303,8 @@ struct AgentRowView: View {
             case .change(let path, let files, _) where files <= 1: path
             default: nil
             }
-        case .step(let line):
-            if case .running = line.activity.kind, let step = line.step { ChatWords.firstLine(step) } else { nil }
+        case .step(let step) where step.code:
+            ChatWords.firstLine(step.words)
         default:
             nil
         }

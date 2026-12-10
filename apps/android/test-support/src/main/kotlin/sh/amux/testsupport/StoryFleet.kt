@@ -6,9 +6,7 @@ import sh.amux.features.AccountUi
 import sh.amux.features.AgentsHomeState
 import sh.amux.push.Said
 import sh.amux.push.Wants
-import sh.amux.uistate.Activity
-import sh.amux.uistate.ActivityKind
-import sh.amux.uiview.ActivityLine
+import sh.amux.uiview.LastStep
 import sh.amux.uistate.AgentKey
 import sh.amux.uistate.Attention
 import sh.amux.uistate.ExitCause
@@ -95,13 +93,13 @@ internal object StoryFleet {
         val live = listOf(
             row(
                 3, "flaky-e2e", desk, Attention.WORKING, minutes = 1,
-                second = SecondLine.Step(ActivityLine(activity(ActivityKind.Running("t1")), step = "cargo test -p e2e reconnect")),
+                second = SecondLine.Step(LastStep(words = "cargo test -p e2e reconnect", code = true)),
             ),
         ) + (if (subagents) emptyList() else listOf(migration)) + listOf(
             row(
                 5, "docs-pass", studioHost, Attention.WORKING, minutes = 4, kind = Kind.CODEX, reach = studioReach,
                 state = if (away) RowState.HostAway else RowState.Working,
-                second = SecondLine.Step(ActivityLine(activity(ActivityKind.Thinking), step = null)),
+                second = SecondLine.Step(LastStep(words = "Update the guide's install page", code = false)),
             ),
             row(6, "licensing", desk, Attention.IDLE, minutes = 18, second = SecondLine.LastSaid("Drafted the licensing page; it's ready for you to read.")),
             row(7, "sensor-logger", pi, Attention.IDLE, minutes = 52, kind = Kind.CODEX, second = SecondLine.LastSaid("Running under systemd now.")),
@@ -203,9 +201,6 @@ internal object StoryFleet {
         ),
         platform = platform,
     )
-
-    private fun activity(kind: ActivityKind): Activity =
-        Activity(kind = kind, sinceMs = NOW_MS - MINUTE_MS, turnSinceMs = NOW_MS - MINUTE_MS)
 
     fun row(
         index: Int,

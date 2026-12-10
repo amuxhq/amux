@@ -36,8 +36,8 @@ in four sections:
 
 Each row shows the agent's name, which agent it is (Claude or Codex), its
 repository and, when it isn't this device, its device. The line under the
-name is the agent's own words: the question it's asking, the step it's
-running (a command by what Claude says it's for, when it says), why it
+name is the agent's own words: the question it's asking, the last step
+it took (a command by what Claude says it's for, when it says), why it
 failed, or otherwise the last thing it said. A filled `●` means it's
 working, and a blue `●` means it needs you. Agents are ordered by when they
 last changed state, so a row doesn't jump around while its agent works.

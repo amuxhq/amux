@@ -199,10 +199,13 @@ pub enum SecondLine {
     /// What it wants of the person: what it asks, or what stops it. The
     /// same words a push says.
     Said(Said),
-    /// Working: the step it is running, as the chat's activity line has it.
-    Step(ActivityLine),
-    /// Idle, or waiting on its subagents, which are its own business: the
-    /// first line of what it last said.
+    /// Working, and the newest thing it did is newer than the last thing
+    /// it said: that step, named as its row in the chat names it.
+    Step(LastStep),
+    /// The first line of what it last said: idle, or working with nothing
+    /// done since it spoke. What it is thinking, and how it is getting on
+    /// (compacting, retrying, waiting on its subagents), is its chat's to
+    /// show, not the list's.
     LastSaid(String),
     Exited(ExitCause),
     /// The agent's host no longer trusts this machine: it will not come
@@ -213,13 +216,13 @@ pub enum SecondLine {
     Blank,
 }
 
-/// The activity line, with the subject of the step it names when the step
-/// is a held row: the command, the file, the query.
+/// A step the agent took, as its row in the chat names it: what the agent
+/// said a command is for, else the command, the file or the query, which
+/// are drawn as code.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
-pub struct ActivityLine {
-    pub activity: Activity,
-    #[uniffi(default = None)]
-    pub step: Option<String>,
+pub struct LastStep {
+    pub words: String,
+    pub code: bool,
 }
 
 /// What one agent's session knows for its row. Read from the session alone,
@@ -228,17 +231,14 @@ pub struct ActivityLine {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SessionLine {
     pub said: Option<Said>,
-    pub step: Option<ActivityLine>,
+    pub step: Option<LastStep>,
     pub last_said: Option<String>,
 }
 
 pub fn session_line(state: &SessionState) -> SessionLine {
     SessionLine {
         said: said(state),
-        step: activity(state).map(|activity| ActivityLine {
-            step: step_subject(state, &activity),
-            activity,
-        }),
+        step: last_step(state),
         last_said: last_said(state),
     }
 }
@@ -256,7 +256,7 @@ fn said(state: &SessionState) -> Option<Said> {
     Some(said)
 }
 
-/// The activity line, for the chat and the agent's row alike. While
+/// The chat's activity line. While
 /// nothing more specific is under way, a step still running in this turn
 /// is what the agent is doing: Codex writes reasoning and notes while a
 /// command runs, and the newest item alone would say only "Working".
@@ -297,30 +297,43 @@ pub(crate) fn activity(state: &SessionState) -> Option<Activity> {
     })
 }
 
-/// The subject of the step a running activity names: its row's. A command the
-/// agent described is named by what it said it is for, as its row reads;
-/// a path in the agent's folder is named from it, as on the step's row.
-fn step_subject(state: &SessionState, activity: &Activity) -> Option<String> {
-    let ActivityKind::Running { key } = &activity.kind else {
-        return None;
-    };
-    let subject = match state.transcript().get(key) {
-        Some(held) => match crate::rows::kind_of(state, held).0 {
-            RowKind::Command { description, .. } | RowKind::Background { description, .. }
-                if !description.trim().is_empty() =>
-            {
-                description
-                    .trim()
-                    .lines()
-                    .next()
-                    .unwrap_or_default()
-                    .to_owned()
-            }
-            _ => within(&state.agent().folder, &crate::rows::subject_of(held)),
-        },
-        None => String::new(),
-    };
-    (!subject.is_empty()).then_some(subject)
+/// The newest step the agent took since it last said anything in this
+/// turn, if it took one. A step stays named after it ends, so the line
+/// holds still while the agent thinks between steps. Hidden steps are not
+/// shown anywhere.
+fn last_step(state: &SessionState) -> Option<LastStep> {
+    state
+        .transcript()
+        .iter()
+        .rev()
+        .take_while(|held| {
+            !matches!(
+                held.class,
+                ItemClass::Prompt
+                    | ItemClass::Steer
+                    | ItemClass::Prose { .. }
+                    | ItemClass::AgentMessage
+                    | ItemClass::Boundary
+            )
+        })
+        .filter(|held| matches!(&held.class, ItemClass::Tool(tool) if !tool.hidden))
+        .find_map(|held| {
+            let (words, code) = match crate::rows::kind_of(state, held).0 {
+                RowKind::Command { description, .. } | RowKind::Background { description, .. }
+                    if !description.trim().is_empty() =>
+                {
+                    (description, false)
+                }
+                // Its subagents, running or done, are its own business.
+                RowKind::Subagent { .. } | RowKind::Child { .. } => return None,
+                _ => (
+                    within(&state.agent().folder, &crate::rows::subject_of(held)),
+                    true,
+                ),
+            };
+            let words = words.trim().lines().next().unwrap_or_default().to_owned();
+            (!words.is_empty()).then_some(LastStep { words, code })
+        })
 }
 
 /// The first line of the newest message the agent wrote to the person, as
@@ -390,14 +403,12 @@ fn second_line(
         Attention::NeedsYou => line.said.clone().map(SecondLine::Said),
         // Waiting on its subagents, it is as it last said: what they do is
         // its chat's to show, not the list's.
-        Attention::Working => match &line.step {
-            Some(step) if matches!(step.activity.kind, ActivityKind::Subagents { .. }) => line
-                .last_said
+        Attention::Working => line.step.clone().map(SecondLine::Step).or_else(|| {
+            line.last_said
                 .clone()
                 .or_else(recorded)
-                .map(SecondLine::LastSaid),
-            step => step.clone().map(SecondLine::Step),
-        },
+                .map(SecondLine::LastSaid)
+        }),
         Attention::Idle => line.said.clone().map(SecondLine::Said).or_else(|| {
             line.last_said
                 .clone()

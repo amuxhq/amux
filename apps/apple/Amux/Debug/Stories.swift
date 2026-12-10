@@ -153,11 +153,11 @@ enum StoryFleet {
         ]
         let live: [FleetRow] = [
             row(3, "flaky-e2e", on: desk, .working, minutes: 1,
-                .step(ActivityLine(activity: activity(.running(key: "t1")), step: "cargo test -p e2e reconnect"))),
+                .step(LastStep(words: "cargo test -p e2e reconnect", code: true))),
         ] + (subagents ? [] : [migration]) + [
             row(5, "docs-pass", on: studio, .working, minutes: 4, kind: .codex, reach: studioReach,
                 state: away ? .hostAway : .working,
-                .step(ActivityLine(activity: activity(.thinking), step: nil))),
+                .step(LastStep(words: "Update the guide's install page", code: false))),
             row(6, "licensing", on: desk, .idle, minutes: 18,
                 .lastSaid("Drafted the licensing page; it's ready for you to read.")),
             row(7, "sensor-logger", on: pi, .idle, minutes: 52, kind: .codex,
@@ -275,10 +275,6 @@ enum StoryFleet {
         case .idle: .idle
         case .exited: .exited(.ended)
         }
-    }
-
-    private static func activity(_ kind: ActivityKind) -> Activity {
-        Activity(kind: kind, sinceMs: ms(minutesAgo: 1), turnSinceMs: ms(minutesAgo: 1))
     }
 
     private static func ms(minutesAgo: Double) -> Int64 {

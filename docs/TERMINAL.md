@@ -137,7 +137,7 @@ attention ink when it needs you), its name, its branch when it works in a reposi
 by the name its host gives it (`Claude`, `Codex`, `OpenCode`), its folder from `~` and its host when that is not this machine, and at
 the right how long it has been in its state. Short of room, the folder is cut from the left down to its last name,
 then the host goes, then the agent. The second line says what the agent's state calls for: what it asks (`wants to
-run cargo test -p auth`), the step it is running, what it last said, or why it cannot go on (`signed out of
+run cargo test -p auth`), the newest step it took since it last spoke, what it last said, or why it cannot go on (`signed out of
 Codex`, `usage limit reached`); why it exited (`finished`, a crash in red). An agent on a host that is away keeps
 the line it last had, its faint mark saying the host is out of reach. A starting
 agent has no second line. A folded family whose member needs you says that member's name and what it asks. The

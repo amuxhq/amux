@@ -1,7 +1,6 @@
 import AmuxCore
 import AmuxDesign
 import AmuxWords
-import QuickLook
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -44,7 +43,7 @@ public struct FileScreen: View {
         .navigationTitle(file.name)
         .backBar()
         .toolbar { bar }
-        .quickLookPreview($preview)
+        .attachmentPreview($preview)
         .task { if file.page == nil, file.failure == nil { await file.read() } }
         .accessibilityElement(children: .contain)
         .reported("file", value: file.page?.path ?? file.failure ?? "reading")

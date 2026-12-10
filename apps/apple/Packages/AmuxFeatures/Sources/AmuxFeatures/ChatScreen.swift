@@ -1,7 +1,6 @@
 import AmuxCore
 import AmuxDesign
 import AmuxWords
-import QuickLook
 import SwiftUI
 
 /// Who a chat is with and where it runs, from the fleet: the header paints
@@ -308,7 +307,7 @@ public struct ChatScreen: View {
         .environment(\.attachmentAccess, AttachmentAccess(
             bytes: model.bytes(of:), failed: model.fetchFailed(of:), open: model.open(attachment:),
             openRound: model.open(round:)))
-        .quickLookPreview(Binding(get: { model.opened }, set: { model.opened = $0 }))
+        .attachmentPreview(Binding(get: { model.opened }, set: { model.opened = $0 }))
         // The system's own way back, chevron alone: its edge swipe moves the
         // page with the finger and can be changed mid-way, as every pushed
         // page's does.
@@ -427,16 +426,13 @@ public struct ChatScreen: View {
     @ToolbarContentBuilder
     private var bar: some ToolbarContent {
         if page.open {
-            // Stands in for the system's way back, so it wears the system's
-            // chevron, the one every pushed page shows there, and sits on
-            // its own glass: without the spacer the bar set it and the title
-            // on one pill, and they read as one control.
+            // Stands in for the system's way back, so it sits on glass of its
+            // own as that does: without the spacer the bar set it and the
+            // title on one pill, and they read as one control.
             ToolbarItem(placement: .topBarLeading) {
-                Button { closePage() } label: {
-                    Image(systemName: "chevron.backward")
-                }
-                .accessibilityLabel(String(localized: "Back to the chat"))
-                .identified("chat.page.back", label: String(localized: "Back to the chat"))
+                BarButton(
+                    .chevronLeft, label: String(localized: "Back to the chat"),
+                    identifier: "chat.page.back", action: closePage)
             }
             ToolbarSpacer(.fixed, placement: .topBarLeading)
         }

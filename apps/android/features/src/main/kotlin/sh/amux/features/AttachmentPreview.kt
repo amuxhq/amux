@@ -1,6 +1,16 @@
 package sh.amux.features
 
 import sh.amux.design.AmuxIcon
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import kotlin.math.max
+import kotlinx.coroutines.launch
 import sh.amux.design.Icon
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -72,6 +82,15 @@ internal fun AttachmentPreviewDialog(
     val closeLabel = stringResource(R.string.action_close)
     val bitmap = rememberDecodedImage(bytes = attachment.bytes, maxPx = rememberScreenMaxPx()).bitmapOrNull
     val localFile = attachment.file
+    // A swipe down puts the preview away, as a photo viewer's does: the page
+    // follows the finger, and goes once it has travelled far enough or was
+    // flung; otherwise it springs back.
+    val scope = rememberCoroutineScope()
+    val pulled = remember { Animatable(0f) }
+    val farEnough = with(LocalDensity.current) { DISMISS_DISTANCE.toPx() }
+    val drag = rememberDraggableState { delta ->
+        scope.launch { pulled.snapTo(max(0f, pulled.value + delta)) }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -80,6 +99,21 @@ internal fun AttachmentPreviewDialog(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .graphicsLayer {
+                    translationY = pulled.value
+                    alpha = 1f - (pulled.value / (farEnough * 4)).coerceAtMost(0.5f)
+                }
+                .draggable(
+                    state = drag,
+                    orientation = Orientation.Vertical,
+                    onDragStopped = { velocity ->
+                        if (pulled.value > farEnough || velocity > DISMISS_VELOCITY) {
+                            onDismiss()
+                        } else {
+                            pulled.animateTo(0f)
+                        }
+                    },
+                )
                 .background(colors.ground)
                 .navigationBarsPadding()
                 .testTag(ChatScreenTags.PREVIEW_DIALOG),
@@ -172,3 +206,9 @@ internal fun AttachmentPreviewDialog(
         }
     }
 }
+
+/** How far a swipe down carries the preview before letting go puts it away. */
+private val DISMISS_DISTANCE = 120.dp
+
+/** How fast, in pixels a second, a downward fling puts the preview away. */
+private const val DISMISS_VELOCITY = 1_500f

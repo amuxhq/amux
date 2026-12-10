@@ -308,6 +308,11 @@ async fn trimming_after_a_reset_keeps_the_block_whole_and_runs_on_the_retention_
         net.send("worker", &format!("turn {turn}")).await.unwrap();
         wait_origin_says(&net, "worker", &format!("t{turn}-1")).await;
     }
+    // Turn 8 (ids count from 1) is the last. Caught up means the desk's
+    // store was replayed, not that its journal was read to the turn's end:
+    // ended at the desk before the reconnect, it reaches the laptop ended,
+    // and every entry the sweep keeps is a finished one the listing shows.
+    wait_desk_ended(&net, 8).await;
     restore(&mut net).await;
     net.current("laptop", "worker").await.unwrap();
     let (floor, stored) = {

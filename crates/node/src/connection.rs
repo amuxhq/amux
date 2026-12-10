@@ -95,7 +95,7 @@ impl ConnectionManager {
         self.channel_to_class(peer, ChannelClass::Session).await
     }
 
-    async fn channel_to_class(
+    pub(crate) async fn channel_to_class(
         &self,
         peer: HostId,
         class: ChannelClass,

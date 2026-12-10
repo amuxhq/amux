@@ -44,8 +44,19 @@ impl ProfileRuntime {
                     suite: wire::PushSuite::HpkeX25519Chacha20 as i32,
                     public_key,
                 }),
-            experimental: Default::default(),
+            experimental: self.experiments_said(),
         }
+    }
+
+    /// What this host's experiments say on its own entry: `tunnels/1`
+    /// while it answers Tunnels1. Fixed while the daemon runs, since the
+    /// switch is read as it starts.
+    fn experiments_said(&self) -> wire::experimental::Map {
+        let mut map = wire::experimental::Map::new();
+        if self.answers_tunnels() {
+            wire::experimental::TUNNELS.put(&mut map, &wire::experimental::TunnelHostEntry {});
+        }
+        map
     }
 
     /// Says on this host's own entry whether it wants notifications, and the

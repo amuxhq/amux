@@ -90,7 +90,7 @@ mod tests {
     fn a_key_reads_and_writes_only_its_own_entry() {
         let later: Entry<AgentWorkspace> = Entry::new("workspaces/2");
         let workspace = AgentWorkspace {
-            id: "/src/app".into(),
+            root: "/src/app".into(),
             made_by_amux: true,
             ..Default::default()
         };

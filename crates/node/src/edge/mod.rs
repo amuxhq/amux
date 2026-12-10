@@ -798,6 +798,16 @@ impl Edge {
         self.connections.channel_to(host).await
     }
 
+    /// The channel of `class` to a trusted host, for the calls a carrier
+    /// sends on it.
+    pub(crate) async fn channel_of(
+        &self,
+        host: HostId,
+        class: link_layer::link::ChannelClass,
+    ) -> Result<tonic::transport::Channel, link_layer::link::ChannelError> {
+        self.connections.channel_to_class(host, class).await
+    }
+
     /// Clients of a trusted host's services for its sessions, on a channel of their
     /// own so that their subscriptions neither wait behind nor hold up the
     /// host's other calls.

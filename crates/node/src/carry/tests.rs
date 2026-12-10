@@ -11,6 +11,7 @@ use std::time::Duration;
 use bytes::{Buf as _, BufMut as _};
 use futures_util::StreamExt as _;
 use hyper_util::rt::TokioIo;
+use link_layer::link::ChannelClass;
 use link_layer::link::link_log::CarriedOutcome;
 use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
@@ -293,7 +294,11 @@ impl Far {
 struct Hosts(HashMap<HostId, Result<Channel, Unreached>>);
 
 impl Reach for Hosts {
-    fn channel(&self, host: HostId) -> BoxFuture<'_, Result<Channel, Unreached>> {
+    fn channel(
+        &self,
+        host: HostId,
+        _: ChannelClass,
+    ) -> BoxFuture<'_, Result<Channel, Unreached>> {
         let reached = self
             .0
             .get(&host)
@@ -311,7 +316,7 @@ impl Reach for Hosts {
 struct Stuck;
 
 impl Reach for Stuck {
-    fn channel(&self, _: HostId) -> BoxFuture<'_, Result<Channel, Unreached>> {
+    fn channel(&self, _: HostId, _: ChannelClass) -> BoxFuture<'_, Result<Channel, Unreached>> {
         Box::pin(std::future::pending())
     }
 
@@ -688,6 +693,7 @@ async fn a_call_arriving_on_a_link_for_a_third_host_is_answered_here() {
             auth: link_layer::transport::BoxedGrpcAuth::Trusted {
                 peer: HostId::from_u128(9),
             },
+            lower: None,
         });
     let answer = grpc
         .unary(request, PathAndQuery::from_static("/probe.Probe/Who"), Raw)

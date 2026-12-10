@@ -18,9 +18,9 @@ import "amux/v1/records.proto";
 // carries it.
 message AgentWorkspace {
   WorkspaceKind kind = 1;
-  // Which workspace it is within its kind: for every local kind, the
-  // workspace's root, a canonical path on the agent's host.
-  string id = 2;
+  // The workspace's root: for every local kind, a canonical path on the
+  // agent's host.
+  string root = 2;
   // The agent's host made this workspace, so it may start, stop and remove
   // it. Any other is hand-made to that host, and gets only its environment.
   bool made_by_amux = 3;
@@ -29,6 +29,13 @@ message AgentWorkspace {
   // What went wrong with it, shown on the agent: a hook that failed or an
   // environment that did not load. Absent when nothing did.
   optional string problem = 5;
+  // Which workspace it is, among every device's: a UUID in its hyphenated
+  // lowercase form, the same for every agent working in the workspace and
+  // for as long as it lasts. Only the agent's host says it, and everyone
+  // else reads it from here and never derives it: how a host comes by it
+  // may change without notice. A preview of a page served in the workspace
+  // is keyed by it.
+  string id = 6;
 }
 
 enum WorkspaceKind {

@@ -20,6 +20,7 @@ mod server;
 mod setup;
 mod status;
 mod supervise;
+mod tunnels;
 // out of scope on Windows: tui, the terminal client; `amux` and `amux
 // attach` say so there (`no_terminal_client`).
 #[cfg(unix)]
@@ -192,6 +193,32 @@ enum Command {
     },
     /// List the paired devices and the devices found nearby.
     Devices,
+    /// Join stdin and stdout to a TCP port on a paired device's loopback,
+    /// for `ssh -o ProxyCommand='amux tunnel desk 22' desk`. Needs the
+    /// tunnels experiment on that device.
+    Tunnel {
+        /// The device, by name or id.
+        device: String,
+        port: u16,
+    },
+    /// Forward a port on this machine to a port on a paired device's
+    /// loopback, or with --socks, run a SOCKS5 proxy that reaches every
+    /// port there. Needs the tunnels experiment on that device.
+    Forward {
+        /// The device, by name or id.
+        device: String,
+        /// The port on the device; not with --socks.
+        #[arg(required_unless_present = "socks", conflicts_with = "socks")]
+        port: Option<u16>,
+        /// The port on this machine: the device's port when it is free,
+        /// else one the system picks, when not given.
+        #[arg(long)]
+        local_port: Option<u16>,
+        /// Run a SOCKS5 proxy instead, for a browser told to proxy names
+        /// under .localhost through it.
+        #[arg(long)]
+        socks: bool,
+    },
     /// Unpair a paired device, by name or id.
     Unpair {
         host: String,
@@ -524,6 +551,26 @@ fn run(command: Command, config_path: Option<PathBuf>, profile: Option<String>) 
                 let selected = connect::profile(&config, profile).await?;
                 let client = connect::client_of(&selected).await?;
                 pairing::hosts(&client, pairing::on_free(&selected)).await
+            }
+            Command::Tunnel { device, port } => {
+                let selected = connect::profile(&config, profile).await?;
+                let client = connect::client_of(&selected).await?;
+                tunnels::tunnel(&client, &device, port).await
+            }
+            Command::Forward {
+                device,
+                port,
+                local_port,
+                socks,
+            } => {
+                let selected = connect::profile(&config, profile).await?;
+                let client = connect::client_of(&selected).await?;
+                match port {
+                    Some(port) if !socks => {
+                        tunnels::forward(&client, &device, port, local_port).await
+                    }
+                    _ => tunnels::socks(&client, &device, local_port).await,
+                }
             }
             Command::Unpair { host, force } => {
                 let selected = connect::profile(&config, profile).await?;

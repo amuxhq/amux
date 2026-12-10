@@ -7,9 +7,12 @@
 //! here, and the carrier passes the request as it arrived to the channel
 //! this node keeps to that host, and the response back as it arrives:
 //! unary calls and streams alike, each message as it is sent, a caller's
-//! drop cancelling the call at the owner. It reads no body and knows no
-//! service, so a service this build has never heard of is carried too, and
-//! the far host answers "unimplemented" if it does not have it.
+//! drop cancelling the call at the owner. It reads no body and knows one
+//! service by its path, Tunnels1, whose calls ride a channel of their own
+//! (`ChannelClass::Tunnels`) so a tunnel's bytes never share a link stream
+//! with calls or chat; every other call rides the calls channel, so a
+//! service this build has never heard of is carried too, and the far host
+//! answers "unimplemented" if it does not have it.
 //!
 //! What it adds is who the call is for, in the caller header, from the
 //! caller the entry settled (a client cannot say who it is), and the
@@ -40,6 +43,7 @@ use std::time::Instant;
 
 use futures_util::future::BoxFuture;
 use http_body::{Frame, SizeHint};
+use link_layer::link::ChannelClass;
 use link_layer::link::link_log::{CarriedCall, CarriedOutcome};
 use tonic::Status;
 use tonic::body::Body;
@@ -57,19 +61,24 @@ use crate::runtime::ProfileRuntime;
 /// the name a person knows it by. A profile's runtime is the one there is;
 /// the carrier's tests reach a fake.
 pub(crate) trait Reach: Send + Sync + 'static {
-    /// The channel calls to `host` ride, or why none could be had within
+    /// The channel of `class` to `host`, or why none could be had within
     /// the reach limit.
-    fn channel(&self, host: HostId) -> BoxFuture<'_, Result<Channel, Unreached>>;
+    fn channel(&self, host: HostId, class: ChannelClass)
+    -> BoxFuture<'_, Result<Channel, Unreached>>;
 
     /// `host` as a person knows it.
     fn name(&self, host: HostId) -> String;
 }
 
 impl Reach for Weak<ProfileRuntime> {
-    fn channel(&self, host: HostId) -> BoxFuture<'_, Result<Channel, Unreached>> {
+    fn channel(
+        &self,
+        host: HostId,
+        class: ChannelClass,
+    ) -> BoxFuture<'_, Result<Channel, Unreached>> {
         Box::pin(async move {
             match self.upgrade() {
-                Some(runtime) => runtime.reach(host).await,
+                Some(runtime) => runtime.reach_on(host, class).await,
                 None => Err(Unreached::Unreachable),
             }
         })
@@ -132,7 +141,8 @@ impl Carrier {
             written: false,
         };
         let name = || self.reach.name(host);
-        let channel = match self.reach.channel(host).await {
+        let class = class_of(&line.method);
+        let channel = match self.reach.channel(host, class).await {
             Ok(channel) => channel,
             Err(unreached) => {
                 let outcome = match unreached {
@@ -170,6 +180,15 @@ impl Carrier {
                 aborted.into_http()
             }
         }
+    }
+}
+
+/// The channel a call to `method` rides.
+fn class_of(method: &str) -> ChannelClass {
+    if method.starts_with(wire::experimental::TUNNELS1_PATH) {
+        ChannelClass::Tunnels
+    } else {
+        ChannelClass::Calls
     }
 }
 

@@ -158,10 +158,9 @@ public struct AgentPage: View {
                 if let branch = subject.branch, !branch.isEmpty {
                     fact(String(localized: "Branch"), branch, identifier: "chat.overview.branch")
                 }
-                fact(String(localized: "Address"), subject.address)
             }
         }
-        .identified("chat.place", label: subject.address)
+        .identified("chat.place", label: subject.name)
     }
 
     private func fact(_ label: String, _ value: String, identifier: String? = nil) -> some View {

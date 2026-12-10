@@ -110,7 +110,6 @@ internal fun ChatTopBar(
     onPin: () -> Unit,
     onUnpin: () -> Unit,
     onOpenRename: () -> Unit,
-    onCopyAddress: () -> Unit,
     onSettle: () -> Unit,
     onUnsettle: () -> Unit,
     onCancelSettle: () -> Unit,
@@ -377,23 +376,6 @@ internal fun ChatTopBar(
                             },
                             modifier = Modifier.testTag(ChatScreenTags.MENU_RENAME),
                         )
-                        if (!subject.native) {
-                            DropdownMenuItem(
-                                text = { Text(text = stringResource(R.string.chat_menu_copy_address), color = colors.ink) },
-                                leadingIcon = {
-                                    Icon(
-                                        icon = AmuxIcon.Copy,
-                                        contentDescription = null,
-                                        tint = colors.inkMuted,
-                                    )
-                                },
-                                onClick = {
-                                    menuExpanded = false
-                                    onCopyAddress()
-                                },
-                                modifier = Modifier.testTag(ChatScreenTags.MENU_COPY_ADDRESS),
-                            )
-                        }
                         when {
                             subject.closeHeld -> {
                                 DropdownMenuItem(

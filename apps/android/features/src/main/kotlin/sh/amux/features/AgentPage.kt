@@ -88,7 +88,6 @@ data class ChatSubjectUi(
     val host: String = "",
     val directory: String = "",
     val branch: String? = null,
-    val address: String = "",
 )
 
 /** Pure UI state rendered by [AgentPageContent]. */
@@ -247,7 +246,6 @@ private fun OverviewPlace(subject: ChatSubjectUi) {
         if (!subject.branch.isNullOrEmpty()) {
             add(PlaceFact(stringResource(R.string.overview_label_branch), subject.branch, AskReviewTags.OVERVIEW_BRANCH))
         }
-        if (subject.address.isNotEmpty()) add(PlaceFact(stringResource(R.string.overview_label_address), subject.address))
     }
     PlaceFacts(
         facts = facts,

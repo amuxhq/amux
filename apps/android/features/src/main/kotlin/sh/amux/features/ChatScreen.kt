@@ -123,7 +123,6 @@ object ChatScreenTags {
     const val MENU_PIN: String = "chat.menu.pin"
     const val MENU_UNPIN: String = "chat.menu.unpin"
     const val MENU_RENAME: String = "chat.menu.rename"
-    const val MENU_COPY_ADDRESS: String = "chat.menu.copyAddress"
     const val MENU_SETTLE: String = "chat.menu.settle"
     const val MENU_UNSETTLE: String = "chat.menu.unsettle"
     const val MENU_CANCEL_STOP: String = "chat.menu.cancelStop"
@@ -199,18 +198,12 @@ data class ChatSubject(
             }
         }
 
-    val address: String
-        get() = listOfNotNull(
-            name.takeIf { it.isNotEmpty() },
-            host.takeIf { it.isNotEmpty() }?.lowercase(),
-        ).joinToString("/")
 
     fun toOverviewUi(): ChatSubjectUi = ChatSubjectUi(
         name = name,
         host = host,
         directory = directory,
         branch = branch,
-        address = if (native) "" else address,
     )
 }
 
@@ -358,7 +351,6 @@ data class ChatScreenCallbacks(
     /** Opens the page of a file the agent named, or one a step read or changed. */
     val onOpenFile: (FileLink) -> Unit = {},
     val onCopyCode: (String) -> Unit = {},
-    val onCopyAddress: (String) -> Unit = {},
     val onDraftChange: (Draft) -> Unit = {},
     val pastesAsAttachment: (String) -> Boolean = { false },
     val onSend: () -> Unit = {},
@@ -452,7 +444,7 @@ fun ChatScreen(
 ) {
     val chatIdentity: Any = state.subject.key
         ?: state.frame?.agent
-        ?: state.subject.address.ifEmpty { state.subject.name }
+        ?: state.subject.name
 
     key(chatIdentity) {
         // The feed's running step and its last line count time on the
@@ -813,7 +805,6 @@ private fun ChatScreenContent(
                     onPin = callbacks.onPin,
                     onUnpin = callbacks.onUnpin,
                     onOpenRename = { renameOpen = true },
-                    onCopyAddress = { callbacks.onCopyAddress(state.subject.address) },
                     onSettle = requestSettle,
                     onUnsettle = callbacks.onUnsettle,
                     onCancelSettle = callbacks.onCancelSettle,

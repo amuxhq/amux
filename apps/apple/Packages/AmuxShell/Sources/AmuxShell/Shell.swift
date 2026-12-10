@@ -8,16 +8,6 @@ import SwiftUI
 import UniformTypeIdentifiers
 import UIKit
 
-/// Puts text on the system clipboard.
-///
-/// The clipboard is the system's and not this app's, so it is reached from
-/// here rather than from a screen: a screen that touched UIKit would be a
-/// screen that could not be photographed or replayed away from a device.
-@MainActor
-private func copy(_ text: String) {
-    UIPasteboard.general.string = text
-}
-
 /// What the shell cannot do for itself and hands back to whoever assembled the
 /// app: anything that reaches the cloud, the store or another account.
 public enum ShellAction: Equatable, Sendable {
@@ -669,7 +659,6 @@ private struct ChatPage: View {
                     router.close(.conversation(agent))
                 }
             }
-        case .copyAddress: copy(subject.address)
         case .open(let other): router.open(.conversation(other))
         case .openFile(let link): router.open(.file(agent, link))
         case .review: router.open(.changes(agent))

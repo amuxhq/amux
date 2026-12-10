@@ -52,7 +52,6 @@ class AgentPageTest {
             host = "studio",
             directory = "/Users/ada/source/amux",
             branch = "android",
-            address = "studio/refactor-auth",
         ),
         overview = Overview(
             tasks = TasksView(

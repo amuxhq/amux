@@ -61,7 +61,6 @@
     <string name="overview_label_host">Device</string>
     <string name="overview_label_directory">Directory</string>
     <string name="overview_label_branch">Branch</string>
-    <string name="overview_label_address">Address</string>
     <string name="overview_section_tasks">Tasks</string>
     <string name="overview_section_agents">Agents</string>
     <string name="overview_started_this">Started this agent</string>

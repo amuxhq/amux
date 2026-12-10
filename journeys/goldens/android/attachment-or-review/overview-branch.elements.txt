@@ -2,7 +2,7 @@ shell |  |  | 0,0,411,923
 chat |  |  | 0,0,411,923
 chat.overview | Back to the chat, reviewer, CHANGES, 1 file, Uncommitted, vs main, deploy.sh, +2 −1, Review changes |  | 0,0,411,923
 chat.overview.close | Back to the chat |  | 8,66,40,40
-chat.place | Device, desk, Directory, /private/tmp/amux-android-journey/net/desk/work, Branch, main, Address, reviewer/desk |  | 16,126,379,117
+chat.place | Device, desk, Directory, /private/tmp/amux-android-journey/net/desk/work, Branch, main |  | 16,126,379,117
 chat.overview.branch | Branch | main | 16,199,379,18
 chat.overview.comparison.uncommitted | Uncommitted | selected | 18,308,188,48
 chat.overview.comparison.onbranch | vs main |  | 206,308,188,48

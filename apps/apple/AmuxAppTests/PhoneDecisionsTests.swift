@@ -527,7 +527,6 @@ final class PhoneDecisionsTests: XCTestCase {
         XCTAssertNotNil(opened, "a settled subagent's menu offers Un-settle")
         XCTAssertNotNil(try menuItem("Rename"), "a subagent's menu offers Rename")
         XCTAssertNil(try menuItem("Delete Agent"), "a subagent's menu offers Delete Agent")
-        XCTAssertNil(try menuItem("Copy Address"), "a subagent's menu offers its address")
         XCTAssertNil(try menuItem("Pin"), "a subagent's menu offers Pin")
     }
 

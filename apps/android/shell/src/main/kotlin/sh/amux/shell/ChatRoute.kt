@@ -384,7 +384,6 @@ internal fun ChatRoute(
             onOpenLink = { link -> ShellPlatform.openExternalLink(context, link) },
             onOpenFile = { link -> router.push(Route.File(agent, link)) },
             onCopyCode = { code -> ShellPlatform.copyToClipboard(context, code) },
-            onCopyAddress = { address -> ShellPlatform.copyToClipboard(context, address) },
             onDraftChange = { written -> model.compose(written) },
             pastesAsAttachment = { text -> model.pastesAsAttachment(text) },
             onReply = { words -> model.reply(words) },

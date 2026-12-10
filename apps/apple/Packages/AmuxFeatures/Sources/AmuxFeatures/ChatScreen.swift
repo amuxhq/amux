@@ -94,12 +94,6 @@ public struct ChatSubject: Equatable, Sendable {
         case .offline(.plain): return String(localized: "\(host) · away")
         }
     }
-
-    /// "refactor-auth/studio": what another agent, a script or a terminal
-    /// writes to reach this one.
-    public var address: String {
-        [name, host.isEmpty ? nil : host.lowercased()].compactMap { $0 }.joined(separator: "/")
-    }
 }
 
 /// What a chat asks of whoever presented it: anything that leaves the
@@ -123,7 +117,6 @@ public enum ChatAction: Equatable, Sendable {
     /// Deletes it, agreeing to lose the uncommitted changes its confirmation
     /// named.
     case deleteDiscardingChanges
-    case copyAddress
     /// A parent or child in this chat's family.
     case open(AgentKey)
     /// A file the agent named, or one a step read or changed.
@@ -559,11 +552,6 @@ public struct ChatScreen: View {
                 Label("Agent Info", icon: .info)
             }
             Button { choose { showing = .rename } } label: { Label("Rename", icon: .pencil) }
-            if !subject.native {
-                Button { choose { actions(.copyAddress) } } label: {
-                    Label("Copy Address", icon: .copy)
-                }
-            }
             if subject.topLevel && !closed {
                 if subject.filing == .pinned {
                     Button { choose { actions(.unpin) } } label: { Label("Unpin", icon: .pinOff) }

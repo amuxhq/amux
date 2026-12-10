@@ -5521,6 +5521,18 @@
         }
       }
     },
+    "New agent" : {
+      "comment" : "English app copy. Used in ios/Packages/AmuxShell/Sources/AmuxShell/Shell.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New agent"
+          }
+        }
+      }
+    },
     "New worktree" : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/NewAgent.swift.",
       "extractionState" : "manual",

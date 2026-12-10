@@ -221,14 +221,14 @@ struct FleetSidebar: View {
         if place.settled { return rows.map(Entry.row) }
         return fleet.live.flatMap { section in
             (title(section).map { [Entry.title(section.kind, $0)] } ?? [])
-                + section.rows.filter { $0.depth == 0 && !order.hidden($0) }.map(Entry.row)
+                + section.rows.filter { !order.hidden($0) }.map(Entry.row)
         }
     }
 
     private func item(_ row: FleetRow) -> some View {
         FleetRowView(
             row: row, now: fleet.now, selected: selected == row.card.agent,
-            hostShown: row.card.agent.host == content.thisMac?.hostId, quick: quick(row), slim: place.settled
+            namesDevice: fleet.namesDevices, quick: quick(row), slim: place.settled
         )
         .onTapGesture {
             place.open(row.card.agent, browsing: false)
@@ -315,14 +315,13 @@ public struct SidebarOrder {
         self.selected = selected
     }
 
-    /// The heads, in order. The runtime lists a family's members only
-    /// under a head unfolded for them, which this sidebar never asks for.
+    /// The heads, in order: the runtime lists a family by its head alone.
     var rows: [FleetRow] {
-        if place.settled { return (fleet.settled?.rows ?? []).filter { $0.depth == 0 } }
+        if place.settled { return fleet.settled?.rows ?? [] }
         return heads.filter { !hidden($0) }
     }
 
-    private var heads: [FleetRow] { fleet.live.flatMap(\.rows).filter { $0.depth == 0 } }
+    private var heads: [FleetRow] { fleet.live.flatMap(\.rows) }
 
     /// The heads at work, which are not news until they stop: left out of
     /// the list unless the person shows them, with the toggle in the bar.
@@ -391,17 +390,18 @@ struct QuickAction {
 }
 
 /// A thread of work as a card of three lines: where it works (its
-/// repository's monogram and name, a pin when pinned) with its status, or
-/// else its age, at the right; its name; then what it is doing or asking
-/// while it is live, else its branch and host, with the provider's glyph at
-/// the right. Every row is the same height, so the list reads evenly.
+/// repository's monogram and name, its device too when the list spans
+/// more than one, a pin when pinned) with its status, or else its age, at
+/// the right; its name; then the agent's own words for where it stands,
+/// with the provider's glyph at the right. Every row is the same height,
+/// so the list reads evenly.
 struct FleetRowView: View {
     let row: FleetRow
     let now: Date
     let selected: Bool
-    /// The host goes without saying: it is this Mac, or the page the row
-    /// sits on is the host's own, so its place leaves the host out.
-    var hostShown = false
+    /// The first line names the device: the list spans more than one.
+    /// Never on a device's own page, where it goes without saying.
+    var namesDevice = false
     /// The surface the row sits on. Kept for callers; the row draws on
     /// whatever is under it.
     var ground: Color = Palette.content
@@ -441,14 +441,14 @@ struct FleetRowView: View {
             .overlay(shape.strokeBorder(selected ? Palette.selectionRing : .clear))
     }
 
-    private var face: FleetCardFace { FleetCardFace(row: row, now: now, hostShown: hostShown) }
+    private var face: FleetCardFace { FleetCardFace(row: row, now: now, namesDevice: namesDevice) }
 
     private var fullBody: some View {
         let face = self.face
         return VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
                 RepositoryTile(repository: row.card.repository, size: 14, native: row.native)
-                Text(face.repository)
+                Text(face.place)
                     .font(.ui(.meta))
                     .foregroundStyle(Palette.textSecondary)
                     .lineLimit(1)
@@ -495,20 +495,14 @@ struct FleetRowView: View {
         .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
     }
 
-    /// What the agent is doing or asking; at rest, where it works.
+    /// The agent's own words; nothing when it has said nothing yet.
     @ViewBuilder private func thirdLine(_ face: FleetCardFace) -> some View {
-        if let doing = face.doing {
-            Text(doing.text)
+        if let words = face.words {
+            Text(words.text)
                 .font(.ui(.meta))
-                .foregroundStyle(color(doing.tone))
+                .foregroundStyle(color(words.tone))
                 .lineLimit(1)
                 .truncationMode(.tail)
-        } else {
-            Text(face.place)
-                .font(.ui(.meta))
-                .foregroundStyle(Palette.textSecondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
         }
     }
 
@@ -585,7 +579,7 @@ struct FleetRowView: View {
     /// The row in full, for the tooltip, its name first: the one line the
     /// row cuts short.
     private var described: String {
-        [row.name, face.said, "\(PlaceNames.host(row.hostName)) · \(PlaceNames.path(row.workingDirectory))"]
+        [row.name, face.words?.text ?? "", "\(PlaceNames.host(row.hostName)) · \(PlaceNames.path(row.workingDirectory))"]
             .filter { !$0.isEmpty }.joined(separator: "\n")
     }
 

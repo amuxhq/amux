@@ -114,8 +114,6 @@ class AgentsHomeTest {
             topLevel = true,
             native = false,
         ),
-        depth = 0u,
-        expanded = false,
         secondLine = secondLine,
     )
 
@@ -258,9 +256,6 @@ class AgentsHomeTest {
                 )
             }
         }
-
-        composeRule.onNodeWithTag(TestTags.homeFamily("migration")).performClick()
-        assertEquals(HomeAction.ToggleFamily(workingRow.card.agent), actions.last())
 
         composeRule.onNodeWithTag(TestTags.homeRow(workingRow.card.agent.agent)).performTouchInput { longClick() }
         composeRule.onNodeWithTag(TestTags.HOME_ACTION_SETTLE).performClick()

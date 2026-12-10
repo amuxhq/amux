@@ -279,10 +279,6 @@ public final class Profile: @unchecked Sendable {
         call(nil) { $0.settleWarning(agent: agent) }
     }
 
-    public func toggleFamily(_ head: AgentKey) {
-        call(()) { $0.toggleFamily(head: head) }
-    }
-
     public func filter(_ filter: FleetFilter) {
         call(()) { $0.filter(filter: filter) }
     }

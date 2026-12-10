@@ -128,7 +128,6 @@ object TestTags {
 
     /** An agent's row, on the Agents list and on the Settled page alike. */
     fun homeRow(agent: ByteKey): String = "home.row.${uuidText(agent)}"
-    fun homeFamily(name: String): String = "home.family.$name"
     fun homeFilter(kind: String): String = "home.filter.$kind"
     fun homeFound(host: ByteKey): String = "home.found.${uuidText(host)}"
     fun homePair(host: ByteKey): String = "home.pair.${uuidText(host)}"

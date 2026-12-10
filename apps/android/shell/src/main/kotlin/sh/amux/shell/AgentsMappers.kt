@@ -40,6 +40,7 @@ object AgentsMappers {
             sections = fleet.sections,
             needYou = fleet.needYou,
             working = fleet.working,
+            namesDevices = fleet.namesDevices,
             machines = fleet.machines,
             discoveredHosts = hosts.discovered,
             filter = fleet.filter,

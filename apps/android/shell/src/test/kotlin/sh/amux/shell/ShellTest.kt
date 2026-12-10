@@ -432,8 +432,6 @@ class ShellTest {
                 topLevel = true,
                 native = false,
             ),
-            depth = 0u,
-            expanded = false,
             secondLine = SecondLine.LastSaid("Ready for the next step."),
         )
 
@@ -588,8 +586,6 @@ class ShellTest {
             topLevel = true,
             native = false,
         ),
-        depth = 0u,
-        expanded = false,
         secondLine = SecondLine.LastSaid("Ready for the next step."),
     )
 

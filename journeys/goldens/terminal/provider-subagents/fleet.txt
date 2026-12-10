@@ -6,14 +6,14 @@
 
   ▾ Needs you 1 ────────────────────────────────────────────────────────────────────────────────────────────
 
-  › ● lead ▾ 2  Claude · /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                 [x]
-      2 subagents · 1 running · 1 waiting on you
+  › ● lead  Claude · /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                     [x]
+      wants to run du -sh ~/.local/share/amux/journal
 
-      ● Check the journal's retention  Claude subagent                                                 now
-        wants to run du -sh ~/.local/share/amux/journal
 
-      ● Read the store's migrations  Claude subagent                                                   now
-        Working
+
+
+
+
 
 
 

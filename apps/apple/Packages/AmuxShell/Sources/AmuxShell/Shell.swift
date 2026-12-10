@@ -624,13 +624,18 @@ private struct ChatPage: View {
         let starting = row == nil && model?.starting != nil ? String(localized: "New agent") : nil
         let name = row?.name ?? model?.frame?.name ?? starting ?? agent.description
         // The card counts what a close cuts on hosts this phone cannot see; a
-        // folded family's member has one though home lists no row for it.
+        // subagent has one though home lists no row for it.
         let card = row?.card ?? stores.profile?.card(agent)
         let subject = ChatSubject(
             name: name.isEmpty ? agent.description : name,
             host: host?.name ?? row?.hostName ?? "",
-            directory: row?.workingDirectory ?? "",
-            branch: row?.branch,
+            directory: row?.workingDirectory ?? card?.folder ?? "",
+            repository: card.map { card in
+                card.repository.map(\.name).flatMap { $0.isEmpty ? nil : $0 }
+                    ?? (card.folder as NSString).lastPathComponent
+            } ?? "",
+            namesDevice: stores.fleet.namesDevices,
+            branch: card?.branch,
             reach: host?.reach ?? row?.hostReach ?? .offline(.plain),
             connecting: host?.group == .connecting,
             descendants: Int(card?.descendants ?? 0),
@@ -744,7 +749,6 @@ private struct AgentsTab: View {
             // The one place the list is allowed to regroup. Data arriving
             // never reorders what a thumb is already travelling towards.
             case .refresh: stores.fleet.refreshOrder(now: stores.now())
-            case .toggleFamily(let head): stores.toggleFamily(head)
             case .filter(let filter): stores.filterFleet(filter)
             case .lookOnNetwork: actions(.lookOnNetwork)
             }

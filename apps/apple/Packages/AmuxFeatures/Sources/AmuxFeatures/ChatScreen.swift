@@ -10,6 +10,12 @@ public struct ChatSubject: Equatable, Sendable {
     public let name: String
     public let host: String
     public let directory: String
+    /// The repository it works in, as its fleet card names it: the
+    /// repository's name, else its folder's.
+    public let repository: String
+    /// The fleet lists agents on more than one device, so the header names
+    /// this one's, as the agent's card does.
+    public let namesDevice: Bool
     /// The branch its directory has checked out, when it is in a repository.
     public let branch: String?
     /// How this phone reaches the agent's host.
@@ -42,7 +48,8 @@ public struct ChatSubject: Equatable, Sendable {
     public let provider: String
 
     public init(
-        name: String, host: String, directory: String, branch: String? = nil, reach: Reach,
+        name: String, host: String, directory: String, repository: String = "",
+        namesDevice: Bool = false, branch: String? = nil, reach: Reach,
         connecting: Bool = false, descendants: Int = 0, backgroundJobs: Int = 0, closeHeld: Bool = false,
         filing: Filing = .open, topLevel: Bool = true,
         native: Bool = false, settle: SettleWarning? = nil, provider: String = ""
@@ -50,6 +57,8 @@ public struct ChatSubject: Equatable, Sendable {
         self.name = name
         self.host = host
         self.directory = directory
+        self.repository = repository
+        self.namesDevice = namesDevice
         self.branch = branch
         self.reach = reach
         self.connecting = connecting
@@ -65,12 +74,21 @@ public struct ChatSubject: Equatable, Sendable {
 
     public var reachable: Bool { reach.online }
 
-    /// "~/s/amux · Studio", or why the host cannot be reached.
+    /// The repository, and the device when the fleet names devices; the
+    /// device alone for an agent with no folder of its own.
+    private var located: String {
+        let device = PlaceNames.host(host)
+        if repository.isEmpty { return device }
+        if !namesDevice || device.isEmpty { return repository }
+        return "\(repository) · \(device)"
+    }
+
+    /// "amux", "amux · Studio" when the fleet spans devices, or why the
+    /// host cannot be reached.
     public var place: String {
-        if connecting { return PlaceNames.place(host: host.isEmpty ? nil : host, directory: directory) }
+        if connecting { return located }
         switch reach {
-        case .online:
-            return PlaceNames.place(host: host.isEmpty ? nil : host, directory: directory)
+        case .online: return located
         case .offline(.revoked): return String(localized: "\(host) · unpaired this phone")
         case .offline(.signedOut): return String(localized: "\(host) · this phone is signed out")
         case .away: return String(localized: "\(host) · away on the free plan")
@@ -402,14 +420,6 @@ public struct ChatScreen: View {
         return subject.place
     }
 
-    /// The place line is a path unless it states why the chat cannot be reached; a path keeps
-    /// its ends and a sentence keeps its opening words.
-    private var placeIsPath: Bool {
-        if detached, subject.reachable { return false }
-        if !subject.reachable && !subject.connecting { return false }
-        return true
-    }
-
     /// The system's bar, as Slack and Messages use it: the system's way
     /// back in a circle, who the chat is with in a pill beside it, and the
     /// chat's own actions — its changes when it has any, and the menu —
@@ -465,7 +475,7 @@ public struct ChatScreen: View {
                         .designFont(.caption, design)
                         .foregroundStyle(design.inkMuted.color)
                         .lineLimit(1)
-                        .truncationMode(placeIsPath ? .middle : .tail)
+                        .truncationMode(.tail)
                 }
             }
             // The bar does not grow with the text: past the largest ordinary

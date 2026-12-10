@@ -2516,22 +2516,20 @@ fn provider_subagents(journey: &mut TerminalJourney) -> Proved {
     )?;
     journey.frame(&pane, "subagent-chat")?;
 
-    // Home lists the two still live under the lead, by what each was
-    // asked; the finished ones are settled, as any finished child is.
+    // Home lists the lead alone, needing the person for the subagent that
+    // asks, whose question its line carries; the subagents are reached
+    // from the lead's chat, never listed.
     journey.home(&pane)?;
-    journey.select_agent(&pane, "lead")?;
-    journey.keys(&pane, &["Right"])?;
     let fleet = journey.wait_terms(
         &pane,
-        &[
-            RETENTION,
-            "wants to run du -sh ~/.local/share/amux/journal",
-            MIGRATIONS,
-        ],
+        &["lead", "wants to run du -sh ~/.local/share/amux/journal"],
     )?;
-    // A subagent's own job is the subagent: its row counts none.
-    if fleet.contains("background job") {
-        return Err(format!("home counts a subagent's own job:\n{fleet}"));
+    if [SURVEY, RETENTION, MIGRATIONS, FIXTURES]
+        .iter()
+        .any(|title| fleet.contains(title))
+        || fleet.contains("background job")
+    {
+        return Err(format!("home lists the lead's subagents:\n{fleet}"));
     }
     journey.frame(&pane, "fleet")?;
 
@@ -2615,7 +2613,7 @@ fn provider_subagents(journey: &mut TerminalJourney) -> Proved {
         "the lead's earlier turn stayed in view while four subagents worked",
         "the four calls folded into one row reading 1 running, 1 waiting on you and 2 done, and opened to each call's own state",
         "a click on a call opened its subagent's chat, with its own prompt, steps and answer and a composer taking no messages",
-        "home listed the live subagents under the lead by their titles, counting no job of their own",
+        "home listed the lead alone, its line carrying the asking subagent's command and naming no subagent",
         "the asking subagent's call read waiting on you, and its permission answered in its own chat reached Claude once, allowing its command",
         "Stop in another subagent's chat asked first, then reached Claude as a stop of that subagent's task alone, and its group row ended reading 1 stopped",
     ]);

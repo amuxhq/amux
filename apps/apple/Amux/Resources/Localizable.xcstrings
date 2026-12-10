@@ -205,18 +205,6 @@
         }
       }
     },
-    "%@ background jobs" : {
-      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ChatWords.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ background jobs"
-          }
-        }
-      }
-    },
     "%@ background jobs running" : {
       "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
       "extractionState" : "manual",
@@ -1725,18 +1713,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : ", "
-          }
-        }
-      }
-    },
-    "1 background job" : {
-      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ChatWords.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1 background job"
           }
         }
       }
@@ -5517,6 +5493,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "New activity"
+          }
+        }
+      }
+    },
+    "New agent" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxShell/Sources/AmuxShell/Shell.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New agent"
           }
         }
       }

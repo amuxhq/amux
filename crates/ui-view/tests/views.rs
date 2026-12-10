@@ -464,15 +464,15 @@ fn fleet_row(host: &str, id: &str, phase: Phase, parent: Option<&str>, since: i6
     listed(fleet_entry(host, id, phase, parent, since))
 }
 
-/// Home as names, depths and sections, in order.
-fn home(view: &FleetView) -> Vec<(SectionKind, String, u32)> {
+/// Home as names and sections, in order.
+fn home(view: &FleetView) -> Vec<(SectionKind, String)> {
     view.sections
         .iter()
         .flat_map(|section| {
             section
                 .rows
                 .iter()
-                .map(|row| (section.kind, row.card.name.clone(), row.depth))
+                .map(|row| (section.kind, row.card.name.clone()))
         })
         .collect()
 }
@@ -482,7 +482,7 @@ fn no_sessions() -> HashMap<AgentKey, SessionLine> {
 }
 
 #[test]
-fn a_settled_child_is_not_listed_under_its_family_nor_counted_there() {
+fn a_settled_child_is_not_counted_in_its_family() {
     let mut fleet = FleetState::new();
     for msg in [
         fleet_row("a", "parent", Phase::Working, None, 100),
@@ -497,20 +497,14 @@ fn a_settled_child_is_not_listed_under_its_family_nor_counted_there() {
     stopped.filing = wire::Filing::Closed as i32;
     fleet.update(listed(stopped));
     let all = |_: &wire::Agent| true;
-    let expand: HashSet<Vec<u8>> = [b"parent".to_vec()].into();
-    let view = fleet_view(&fleet, b"a", &no_sessions(), &expand, &all);
-    assert_eq!(
-        home(&view),
-        vec![
-            (SectionKind::Live, "parent".into(), 0),
-            (SectionKind::Live, "working".into(), 1),
-        ]
-    );
+    let view = fleet_view(&fleet, b"a", &no_sessions(), &all);
+    // Only the head is listed: its subagents are its own business.
+    assert_eq!(home(&view), vec![(SectionKind::Live, "parent".into())]);
     let parent = &view.sections[0].rows[0].card;
     assert_eq!((parent.children, parent.members), (1, 2));
     // A search does not find it through its family either.
     let only_stopped = |agent: &wire::Agent| agent.name == "stopped";
-    let view = fleet_view(&fleet, b"a", &no_sessions(), &expand, &only_stopped);
+    let view = fleet_view(&fleet, b"a", &no_sessions(), &only_stopped);
     assert!(view.sections.is_empty());
     // Nor does the chat's family header name it.
     let header = family_header(&fleet, b"a", b"parent").unwrap();
@@ -550,19 +544,19 @@ fn the_fleet_places_families_by_filing_then_by_their_loudest_member_newest_first
     fleet.update(listed(kept));
     use SectionKind::*;
     let all = |_: &wire::Agent| true;
-    let view = fleet_view(&fleet, b"a", &no_sessions(), &HashSet::new(), &all);
+    let view = fleet_view(&fleet, b"a", &no_sessions(), &all);
     // The parent's family needs you through its child, and is ordered by
     // when the child began to: after the asker, which began later.
     assert_eq!(
         home(&view),
         vec![
-            (Pinned, "kept".into(), 0),
-            (NeedsYou, "parent".into(), 0),
-            (NeedsYou, "asker".into(), 0),
-            (Live, "gone".into(), 0),
-            (Live, "quiet".into(), 0),
-            (Live, "busy".into(), 0),
-            (Closed, "done".into(), 0),
+            (Pinned, "kept".into()),
+            (NeedsYou, "parent".into()),
+            (NeedsYou, "asker".into()),
+            (Live, "gone".into()),
+            (Live, "quiet".into()),
+            (Live, "busy".into()),
+            (Closed, "done".into()),
         ]
     );
     assert_eq!(
@@ -583,29 +577,15 @@ fn the_fleet_places_families_by_filing_then_by_their_loudest_member_newest_first
     // The counts are of agents, folded or not: the child and the asker
     // need the person, and one agent works.
     assert_eq!((view.need_you, view.working), (2, 1));
-    // Folded, the parent speaks for the child that needs you.
+    // The parent speaks for the child that needs you, which is not listed.
     let parent = &view.sections[1].rows[0];
-    let loud = parent.loud.as_ref().unwrap();
-    assert_eq!(loud.name, "child");
-    assert_eq!(
-        (&parent.second_line, &loud.second_line),
-        (&SecondLine::Blank, &SecondLine::Blank)
-    );
-    let expand: HashSet<Vec<u8>> = [b"parent".to_vec()].into();
-    let view = fleet_view(&fleet, b"a", &no_sessions(), &expand, &all);
-    assert_eq!(
-        home(&view)[1..4],
-        [
-            (NeedsYou, "parent".into(), 0),
-            (NeedsYou, "child".into(), 1),
-            (NeedsYou, "asker".into(), 0),
-        ]
-    );
-    assert!(view.sections[1].rows[0].loud.is_none());
-    // A filter keeps a family when any member matches, folded or not.
+    assert!(parent.member_asks);
+    assert_eq!(parent.second_line, SecondLine::Blank);
+    assert!(!view.sections[1].rows[1].member_asks);
+    // A filter keeps a family when any member matches.
     let only_child = |agent: &wire::Agent| agent.name == "child";
-    let view = fleet_view(&fleet, b"a", &no_sessions(), &HashSet::new(), &only_child);
-    assert_eq!(home(&view), vec![(NeedsYou, "parent".into(), 0)]);
+    let view = fleet_view(&fleet, b"a", &no_sessions(), &only_child);
+    assert_eq!(home(&view), vec![(NeedsYou, "parent".into())]);
     // A filter leaves the counts whole.
     assert_eq!((view.need_you, view.working), (2, 1));
     let card = fleet_card(&fleet, b"a", b"parent").unwrap();
@@ -613,7 +593,7 @@ fn the_fleet_places_families_by_filing_then_by_their_loudest_member_newest_first
         (card.attention, card.family_attention, card.children),
         (Attention::Idle, Attention::NeedsYou, 1)
     );
-    // Folded, the family still counts its two members.
+    // The family still counts its two members.
     assert_eq!(card.members, 2);
     let alone = fleet_card(&fleet, b"a", b"busy").unwrap();
     assert_eq!(alone.members, 1);
@@ -653,12 +633,12 @@ fn a_fleet_filter_keeps_what_a_row_says_narrowed_to_a_state_or_a_host() {
     fleet.update(fleet_row("a", "flaky-e2e", Phase::Working, None, 20));
     fleet.update(fleet_row("b", "sensor-logger", Phase::Idle, None, 10));
     let names = |filter: FleetFilter| {
-        let view = fleet_view(&fleet, b"a", &no_sessions(), &HashSet::new(), &|agent| {
+        let view = fleet_view(&fleet, b"a", &no_sessions(), &|agent| {
             filter.keeps(&fleet, b"a", agent)
         });
         home(&view)
             .into_iter()
-            .map(|(_, name, _)| name)
+            .map(|(_, name)| name)
             .collect::<Vec<_>>()
     };
     let words = |words: &str| FleetFilter {
@@ -2293,6 +2273,27 @@ fn said(order: u64, revision: u64, text: &str, complete: bool) -> Item {
     )
 }
 
+/// A subagent its provider runs for the agent, still at work.
+fn delegating(order: u64, revision: u64, description: &str) -> Item {
+    claude_item(
+        order,
+        revision,
+        wire::claude_item::Kind::Tool(wire::ClaudeToolCall {
+            name: "Agent".into(),
+            state: ToolState::Running as i32,
+            class: ToolClass::Consequential as i32,
+            input: Some(interpret::tool_input(
+                "Agent",
+                "",
+                &serde_json::json!({ "description": description, "prompt": "go" }),
+                "",
+            )),
+            ..Default::default()
+        }),
+        "",
+    )
+}
+
 fn running(order: u64, revision: u64, command: &str) -> Item {
     claude_item(
         order,
@@ -2503,6 +2504,15 @@ fn each_row_says_what_its_state_calls_for() {
             ],
         ),
         (
+            entry("delegator", Phase::Working),
+            None,
+            vec![
+                said(1, 1, "Splitting the review in two.", true),
+                delegating(2, 2, "Review the store"),
+                delegating(3, 3, "Review the wire"),
+            ],
+        ),
+        (
             branched,
             None,
             vec![said(
@@ -2599,7 +2609,7 @@ fn each_row_says_what_its_state_calls_for() {
         ..fleet_entry("b", "far-done", Phase::Idle, None, 1)
     }));
 
-    let view = fleet_view(&fleet, b"a", &lines, &HashSet::new(), &|_| true);
+    let view = fleet_view(&fleet, b"a", &lines, &|_| true);
     let said = second_lines(&view);
     assert_eq!(
         said["asker"],
@@ -2619,6 +2629,12 @@ fn each_row_says_what_its_state_calls_for() {
     assert_eq!(
         step.activity.kind,
         ui_state::ActivityKind::Running { key: "k2".into() }
+    );
+    // Waiting on its subagents, an agent's row says what it last said, not
+    // how its subagents stand: they are the chat's business.
+    assert_eq!(
+        said["delegator"],
+        SecondLine::LastSaid("Splitting the review in two.".into())
     );
     assert_eq!(
         said["idle"],
@@ -2697,7 +2713,7 @@ fn rows_hold_their_order_while_an_agent_streams() {
     let mut state = session_on(&streamer, wire::ClaudeSnapshot::default(), vec![]);
     let view = |fleet: &FleetState, state: &SessionState| {
         let lines = HashMap::from([(key.clone(), session_line(state))]);
-        fleet_view(fleet, b"a", &lines, &HashSet::new(), &|_| true)
+        fleet_view(fleet, b"a", &lines, &|_| true)
     };
     let before = home(&view(&fleet, &state));
     let mut steps = HashSet::new();
@@ -3673,7 +3689,7 @@ fn header_counts_leave_out_agents_whose_host_is_out_of_reach() {
     fleet.update(fleet_row("desk", "here", Phase::Working, None, 1));
     fleet.update(fleet_row("laptop", "far-working", Phase::Working, None, 2));
     fleet.update(fleet_row("laptop", "far-asking", Phase::NeedsYou, None, 3));
-    let view = fleet_view(&fleet, b"desk", &no_sessions(), &HashSet::new(), &|_| true);
+    let view = fleet_view(&fleet, b"desk", &no_sessions(), &|_| true);
     assert_eq!(
         (view.working, view.need_you),
         (1, 0),
@@ -3694,9 +3710,27 @@ fn header_counts_leave_out_agents_whose_host_is_out_of_reach() {
     );
 }
 
-/// A folded family whose head's host is out of reach still speaks for a
-/// reachable member that needs the person: the head's last word, an ask
-/// of its own, is only as it last said, and must not hide the child's.
+/// A list of agents on one device leaves the device unsaid; once it holds
+/// agents from two, each row names its own.
+#[test]
+fn rows_name_their_device_only_when_the_list_spans_two() {
+    let mut fleet = FleetState::new();
+    fleet.update(fleet_row("desk", "here", Phase::Idle, None, 1));
+    let view = fleet_view(&fleet, b"desk", &no_sessions(), &|_| true);
+    assert!(!view.names_devices);
+    fleet.update(fleet_row("laptop", "there", Phase::Idle, None, 2));
+    let view = fleet_view(&fleet, b"desk", &no_sessions(), &|_| true);
+    assert!(view.names_devices);
+    // A filter that leaves one device's agents leaves the device unsaid.
+    let view = fleet_view(&fleet, b"desk", &no_sessions(), &|agent| {
+        agent.name == "here"
+    });
+    assert!(!view.names_devices);
+}
+
+/// A family whose head's host is out of reach still speaks for a reachable
+/// member that needs the person: the head's last word, an ask of its own,
+/// is only as it last said, and must not hide the child's.
 #[test]
 fn a_reachable_childs_ask_shows_on_a_head_whose_host_is_out_of_reach() {
     let mut fleet = FleetState::new();
@@ -3712,17 +3746,16 @@ fn a_reachable_childs_ask_shows_on_a_head_whose_host_is_out_of_reach() {
         agent_id: b"head".to_vec(),
     });
     fleet.update(listed(child));
-    let view = fleet_view(&fleet, b"desk", &no_sessions(), &HashSet::new(), &|_| true);
+    let view = fleet_view(&fleet, b"desk", &no_sessions(), &|_| true);
     let head = view
         .sections
         .iter()
         .flat_map(|section| &section.rows)
         .find(|row| row.card.name == "head")
         .expect("the head's row");
-    assert_eq!(
-        head.loud.as_ref().map(|loud| loud.name.as_str()),
-        Some("child"),
-        "the folded head speaks for its reachable child's ask"
+    assert!(
+        head.member_asks,
+        "the head speaks for its reachable child's ask"
     );
     assert_eq!(view.need_you, 1, "the child is counted, the head is not");
 }
@@ -3742,7 +3775,7 @@ fn header_counts_leave_out_an_agent_settled_while_it_exits() {
     let mut asking = fleet_entry("a", "asking", Phase::NeedsYou, None, 3);
     asking.filing = wire::Filing::Closed as i32;
     fleet.update(listed(asking));
-    let view = fleet_view(&fleet, b"a", &no_sessions(), &HashSet::new(), &|_| true);
+    let view = fleet_view(&fleet, b"a", &no_sessions(), &|_| true);
     assert_eq!(
         (view.working, view.need_you),
         (1, 0),
@@ -4018,7 +4051,7 @@ fn direction_controls_in_names_are_not_drawn_as_direction_changes() {
         name: "build\u{202E}gol".into(),
         ..fleet_entry("a", "named", Phase::Idle, None, 1)
     }));
-    let view = fleet_view(&fleet, b"a", &no_sessions(), &HashSet::new(), &|_| true);
+    let view = fleet_view(&fleet, b"a", &no_sessions(), &|_| true);
     let names: Vec<String> = view
         .sections
         .iter()
@@ -4083,7 +4116,7 @@ fn agents_on_a_host_that_no_longer_trusts_this_machine_do_not_read_away() {
         );
     });
     fleet.update(fleet_row("laptop", "far", Phase::Working, None, 1));
-    let view = fleet_view(&fleet, b"desk", &no_sessions(), &HashSet::new(), &|_| true);
+    let view = fleet_view(&fleet, b"desk", &no_sessions(), &|_| true);
     let said = second_lines(&view);
     assert_eq!(
         said["far"],

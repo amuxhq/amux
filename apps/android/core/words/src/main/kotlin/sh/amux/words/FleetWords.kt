@@ -36,37 +36,14 @@ object FleetWords {
      * Null when there is nothing to say (starting, or nothing known yet),
      * and for what the row's state word already says: that its host is away,
      * or that it exited with no cause.
-     *
-     * Jobs the agent runs in the background leave it idle, so an idle or
-     * working line leads with how many there are, ahead of anything a long
-     * line could cut off.
      */
     fun secondLine(
         line: SecondLine,
         provider: String,
         now: Instant = Instant.now(),
-        backgroundJobs: Int = 0,
         zone: ZoneId = ZoneId.systemDefault(),
         locale: Locale = Locale.getDefault(),
     ): Line? {
-        if (backgroundJobs > 0) {
-            val count = if (backgroundJobs == 1) {
-                "1 background job"
-            } else {
-                "$backgroundJobs background jobs"
-            }
-            when (line) {
-                is SecondLine.LastSaid ->
-                    return if (line.v1.isNotEmpty()) {
-                        Line("$count · ${line.v1}", Ink.Quiet)
-                    } else {
-                        Line("$count running", Ink.Quiet)
-                    }
-                is SecondLine.Step -> return Line("$count · ${step(line.v1)}", Ink.Quiet)
-                SecondLine.Blank -> return Line("$count running", Ink.Quiet)
-                else -> Unit
-            }
-        }
         return when (line) {
             is SecondLine.Said -> {
                 val ink = if (line.v1 is Said.Ask) Ink.Ask else Ink.Warning
@@ -94,8 +71,7 @@ object FleetWords {
 
     /**
      * The step a working agent is on, as the chat's activity line names it:
-     * the step's own subject when it is running one, and while it waits on
-     * its subagents and one of them waits on the person, how they stand.
+     * the step's own subject when it is running one.
      */
     fun step(line: ActivityLine): String {
         val step = line.step
@@ -106,7 +82,6 @@ object FleetWords {
             kind = line.activity.kind,
             elapsedMs = 0L,
             subject = null,
-            subagents = line.subagents,
         ).words
     }
 

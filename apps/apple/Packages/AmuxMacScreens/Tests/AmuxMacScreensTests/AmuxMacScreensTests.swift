@@ -285,10 +285,7 @@ final class AmuxMacScreensTests: XCTestCase {
             native: false)
         return FleetRow(
             card: card,
-            depth: 0,
-            expanded: false,
-            secondLine: .blank,
-            loud: nil)
+            secondLine: .blank, memberAsks: false)
     }
 
     private func makeHost(local: Bool, reach: Reach, group: HostGroup, platform: Platform) -> HostView {

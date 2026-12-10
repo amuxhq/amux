@@ -227,17 +227,15 @@ public enum Stories {
             mark: letters.count == 1 ? String(first) : "\(first)\(last)", tint: tint, colour: colours[Int(tint)])
     }
 
-    private static func row(
-        _ card: FleetCard, _ line: SecondLine, depth: UInt32 = 0, expanded: Bool = false
-    ) -> FleetRow {
-        FleetRow(card: card, depth: depth, expanded: expanded, secondLine: line, loud: nil)
+    private static func row(_ card: FleetCard, _ line: SecondLine, memberAsks: Bool = false) -> FleetRow {
+        FleetRow(card: card, secondLine: line, memberAsks: memberAsks)
     }
 
     private static func step(_ text: String) -> SecondLine {
         .step(
             ActivityLine(
                 activity: Activity(kind: .running(key: "s"), sinceMs: 0, turnSinceMs: 0),
-                step: text, subagents: nil))
+                step: text))
     }
 
     private static let pinned = FleetSection(
@@ -280,7 +278,7 @@ public enum Stories {
                 .lastSaid("Cold start is 410 ms on the M1.")),
         ])
 
-    private static let busy = FleetContent(sections: [pinned, needsYou, live, settled])
+    private static let busy = FleetContent(sections: [pinned, needsYou, live, settled], namesDevices: true)
 
     /// Deleting an agent whose worktree goes, once its host answers with
     /// `answer`; a host that never answers when nil.
@@ -689,11 +687,14 @@ public enum Stories {
     // MARK: - Subagents
 
     /// An agent that handed its audit to four of Claude's subagents.
-    /// One of them waits on the person, which the head's row says.
+    /// One of them waits on the person, which the head's row says, in that
+    /// subagent's words and without naming it.
     private static var auditor: FleetRow {
         var head = card(12, "Audit the pairing code", on: machine, .working, children: 4, ago: 50, branch: "pairing-audit")
         head.familyAttention = .needsYou
-        return row(head, .said(.ask(key: "a", wants: .run(command: "cargo check --target x86_64-pc-windows-msvc"), why: "", more: 0)))
+        return row(
+            head, .said(.ask(key: "a", wants: .run(command: "cargo check --target x86_64-pc-windows-msvc"), why: "", more: 0)),
+            memberAsks: true)
     }
 
     /// Its subagents, by the titles Claude gave them: each its own agent,
@@ -717,14 +718,14 @@ public enum Stories {
             case .exited: .lastSaid("Three readers, all on the same string.")
             default: step("Reading crates/relay-core/src/dial.rs")
             }
-            return row(member, line, depth: 1)
+            return row(member, line)
         }
     }
 
     private static var delegatingFleet: FleetContent {
         FleetContent(sections: [
-            needsYou,
-            FleetSection(kind: .live, families: 2, foldedByDefault: false, rows: [auditor, live.rows[0]]),
+            FleetSection(kind: .needsYou, families: 2, foldedByDefault: false, rows: [auditor] + needsYou.rows),
+            FleetSection(kind: .live, families: 1, foldedByDefault: false, rows: [live.rows[0]]),
         ])
     }
 
@@ -1716,13 +1717,13 @@ private struct SetupStory: View {
 /// The main window with its first profile open, somewhere the storybook
 /// can move around, and a still chat for the agent it opens.
 private struct MainStory: View {
-    /// The content, with the open agent's branch, changes and relatives
-    /// for the bars, as the app reads them off its chat.
+    /// The content, with the open agent's changes and relatives for the
+    /// bars, as the app reads them off its chat.
     private var opened: MainContent {
         var opened = content
         if place.surface == .agents, place.agent != nil {
             opened.opened = OpenAgentBar(
-                branch: chat?.frame?.git?.branch, changes: chat?.changes, family: family, file: chat?.file?.name,
+                changes: chat?.changes, family: family, file: chat?.file?.name,
                 actions: actions)
         }
         return opened

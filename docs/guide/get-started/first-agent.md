@@ -57,10 +57,13 @@ The home screen lists your agents in sections:
 - **Live:** agents starting, working, or idle and ready for more.
 - **Settled:** agents you're done with. It's folded until you open it.
 
-Each row shows what the agent is called (the title of its conversation, or the name if you gave one) and its branch, which agent it is, its folder,
-the device it's on when that isn't this one, and how long it's been that
-way. A filled **●** means it's working, and in blue it means it needs you.
-The line underneath says what it's doing now or what it's asking.
+Each row shows the agent's repository, with its device when your agents
+are on more than one, and either what it's doing (**Needs you**, **Working
+3m**, **Failed**) or how long ago it last changed. Under that is what the
+agent is called (the title of its conversation, or the name if you gave
+one), and then the agent's own words: the question it's asking, the step
+it's running, why it failed, or the last thing it said. A mark at the end
+says which agent it is.
 
 Press **Enter** on a row to open its chat. The phone shows the same list on
 its **Agents** tab.

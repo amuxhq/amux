@@ -12,7 +12,7 @@ extension FleetRow {
 @MainActor
 @Observable
 public final class FleetStore {
-    /// Every row on screen, families expanded where asked.
+    /// Every row on screen: each family by its head.
     public private(set) var rows: [FleetRow] = []
     /// Home's sections as the runtime groups them: a family sits where its
     /// head is filed, pinned or closed, else in the section of its loudest
@@ -22,6 +22,8 @@ public final class FleetStore {
     /// or starting, whatever is folded.
     public private(set) var needYou = 0
     public private(set) var working = 0
+    /// The rows are on more than one device, so each names its own.
+    public private(set) var namesDevices = false
     /// Trusted hosts by id, this phone included.
     public private(set) var hosts: [HostId: HostView] = [:]
     /// Trusted hosts other than this phone, in the runtime's order.
@@ -67,6 +69,7 @@ public final class FleetStore {
         rows = sections.flatMap(\.rows)
         needYou = Int(view.needYou)
         working = Int(view.working)
+        namesDevices = view.namesDevices
         if let newest = rows.map(\.lastActivity).max(), newest > orderedAt { orderedAt = newest }
         holdAway()
         if !markedFirstFrame && !self.rows.isEmpty {
@@ -89,6 +92,7 @@ public final class FleetStore {
         still.sections = sections
         still.needYou = needYou
         still.working = working
+        still.namesDevices = namesDevices
         still.hosts = hosts
         still.machines = machines
         still.flipped = flipped
@@ -142,10 +146,9 @@ public final class FleetStore {
 
     public var subtitle: String {
         guard needYou > 0 else { return "Nothing needs you · \(working) working" }
-        // A folded family stands for every member under it. Closed agents
-        // are put away on their own page and are not counted here.
-        let agents = rows.filter { !$0.closed }
-            .reduce(0) { $0 + ($1.expanded ? 1 : Int($1.card.members)) }
+        // A family stands for every member under it. Closed agents are
+        // put away on their own page and are not counted here.
+        let agents = rows.filter { !$0.closed }.reduce(0) { $0 + Int($1.card.members) }
         return "\(needYou) need you · \(agents) agent\(agents == 1 ? "" : "s")"
     }
 

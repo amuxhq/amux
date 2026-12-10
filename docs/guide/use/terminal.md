@@ -34,19 +34,17 @@ in four sections:
   and agents that have stopped but you haven't settled yet.
 - **Settled**: agents you're done with. This section starts folded.
 
-Each row shows the agent's name, its branch, which agent it is (Claude or
-Codex), its folder and, when it isn't this device, its device. The line under
-the name says what's going on: the question it's asking, the step it's
-running (a command by what Claude says it's for, when it says), what it last
-said, or why it can't carry on. A stopped or settled
-agent keeps the last thing it said there, unless it failed, when the line
-says why. A filled `●` means it's
+Each row shows the agent's name, which agent it is (Claude or Codex), its
+repository and, when it isn't this device, its device. The line under the
+name is the agent's own words: the question it's asking, the step it's
+running (a command by what Claude says it's for, when it says), why it
+failed, or otherwise the last thing it said. A filled `●` means it's
 working, and a blue `●` means it needs you. Agents are ordered by when they
 last changed state, so a row doesn't jump around while its agent works.
 
-An agent that started subagents of its own is shown with them indented beneath
-it ([Agents working together](agents-working-together.md)). Press `→`, `←` or
-Space to show or hide them.
+Subagents aren't listed on home; open the agent that started them to see
+them ([Agents working together](agents-working-together.md)). When one of
+them needs you, its agent's row says so, with the question underneath.
 
 On home:
 
@@ -217,15 +215,16 @@ Subagents started together share one line, such as
 to list each one.
 
 Click a subagent's line to open its chat. There you can read everything it did and
-answer its questions, which show up there and under **Needs you** on home.
+answer its questions, which show up there and, on home, on the row of the
+agent that started it, under **Needs you**.
 You can't message a subagent: Claude or Codex talks to it for you, and the
 box where you'd type says so. To stop it, press **Ctrl+X**, then Enter to
 confirm. The agent that started it carries on without it. Claude's own
 terminal app doesn't let amux stop a single subagent, so there it isn't
 offered.
 
-On home, subagents are listed under the agent that started them, by what they
-were asked to do. They go with that agent: settling it settles them.
+Home lists only the agent that started them, and they go with that agent:
+settling it settles them.
 
 Your unsent message belongs to the chat, not to the terminal. Close the
 terminal, or pick the chat up on your phone, and it's still there.

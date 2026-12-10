@@ -2,7 +2,7 @@
 //! its head, else by its loudest member, and ordered by since-when, every
 //! row with its second line; cards; and the family header a chat shows.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 pub use ui_state::ExitCause;
@@ -14,7 +14,6 @@ use wire::{Agent, Filing, HostEntry, Kind, Lifecycle, RouteKind, Said, Wants, tr
 use crate::repository::Repository;
 use crate::rows::RowKind;
 use crate::status::{SettleCuts, settle_cuts};
-use crate::subagents::GroupState;
 use crate::text::{within, without_direction_controls};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
@@ -143,6 +142,10 @@ pub struct FleetView {
     /// settled one, which is put away, and while it exits reads as starting.
     pub need_you: u32,
     pub working: u32,
+    /// The rows listed are on more than one device, so each names its
+    /// device after its repository; with one device it goes without saying.
+    #[uniffi(default = false)]
+    pub names_devices: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, uniffi::Record)]
@@ -153,7 +156,9 @@ pub struct FleetSection {
     /// Whether the section starts folded: closed agents are done with,
     /// rarely opened.
     pub folded_by_default: bool,
-    /// Each family's head, with the members of expanded families under it.
+    /// Each family's head. Its members are not listed: a list is of the
+    /// agents the person started, and a member is its parent's business,
+    /// which the parent's chat shows.
     pub rows: Vec<FleetRow>,
 }
 
@@ -175,25 +180,20 @@ pub enum SectionKind {
 #[derive(Clone, Debug, PartialEq, Serialize, uniffi::Record)]
 pub struct FleetRow {
     pub card: FleetCard,
-    /// Zero for a family's head.
-    pub depth: u32,
-    pub expanded: bool,
+    /// The agent's own words under its name, by its state; for a head
+    /// speaking for a member, the member's question.
     pub second_line: SecondLine,
-    /// On a folded family's head that does not itself need the person: the
-    /// member that does, which the row speaks for.
-    #[uniffi(default = None)]
-    pub loud: Option<LoudMember>,
+    /// A member of the family, not the head, waits on the person: the row
+    /// reads as needing them and says what the member asks, without naming
+    /// the member, which the list does not show.
+    #[uniffi(default = false)]
+    pub member_asks: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, uniffi::Record)]
-pub struct LoudMember {
-    pub agent: AgentKey,
-    pub name: String,
-    pub second_line: SecondLine,
-}
-
-/// What a row says under its name, by the agent's state. What the agent is
-/// working on is a fact for agents finding each other, not for this line.
+/// What a row says under its name, by the agent's state: always the
+/// agent's own words, never where it works or what runs beside it. What
+/// the agent is working on is a fact for agents finding each other, not
+/// for this line.
 #[derive(Clone, Debug, PartialEq, Serialize, uniffi::Enum)]
 pub enum SecondLine {
     /// What it wants of the person: what it asks, or what stops it. The
@@ -201,14 +201,15 @@ pub enum SecondLine {
     Said(Said),
     /// Working: the step it is running, as the chat's activity line has it.
     Step(ActivityLine),
-    /// Idle: the first line of what it last said.
+    /// Idle, or waiting on its subagents, which are its own business: the
+    /// first line of what it last said.
     LastSaid(String),
     Exited(ExitCause),
     /// The agent's host no longer trusts this machine: it will not come
     /// back on its own, only by pairing again. The agent is only as it last
     /// said.
     HostRevoked,
-    /// Starting, or nothing known yet.
+    /// Starting, or nothing said yet: the line is left out.
     Blank,
 }
 
@@ -219,15 +220,6 @@ pub struct ActivityLine {
     pub activity: Activity,
     #[uniffi(default = None)]
     pub step: Option<String>,
-    /// While the agent waits on its subagents: how those its chat opened
-    /// that are still at work or waiting on the person stand, by their
-    /// fleet rows, as the chat's activity line reads them
-    /// (`ChatAgents::live`). Only the fleet knows of a subagent's ask, so
-    /// the fleet's view fills it, not the session; while one of them waits
-    /// on the person each client says this, in the group row's words,
-    /// rather than that they all work.
-    #[uniffi(default = None)]
-    pub subagents: Option<GroupState>,
 }
 
 /// What one agent's session knows for its row. Read from the session alone,
@@ -238,28 +230,15 @@ pub struct SessionLine {
     pub said: Option<Said>,
     pub step: Option<ActivityLine>,
     pub last_said: Option<String>,
-    /// While it waits on its subagents, the agents its held rows open, once
-    /// each: what [`fleet_view`] reads the step's `subagents` from.
-    pub opens: Vec<Vec<u8>>,
 }
 
 pub fn session_line(state: &SessionState) -> SessionLine {
-    let step = activity(state).map(|activity| ActivityLine {
-        step: step_subject(state, &activity),
-        activity,
-        subagents: None,
-    });
-    let waits_on_subagents = step
-        .as_ref()
-        .is_some_and(|line| matches!(line.activity.kind, ActivityKind::Subagents { .. }));
     SessionLine {
         said: said(state),
-        opens: if waits_on_subagents {
-            crate::subagents::opened_agents(state)
-        } else {
-            Vec::new()
-        },
-        step,
+        step: activity(state).map(|activity| ActivityLine {
+            step: step_subject(state, &activity),
+            activity,
+        }),
         last_said: last_said(state),
     }
 }
@@ -409,15 +388,16 @@ fn second_line(
     };
     let said = match attention {
         Attention::NeedsYou => line.said.clone().map(SecondLine::Said),
-        Attention::Working => line.step.clone().map(|mut step| {
-            if matches!(step.activity.kind, ActivityKind::Subagents { .. }) {
-                step.subagents = Some(crate::subagents::live_state(
-                    fleet,
-                    line.opens.iter().map(Vec::as_slice),
-                ));
-            }
-            SecondLine::Step(step)
-        }),
+        // Waiting on its subagents, it is as it last said: what they do is
+        // its chat's to show, not the list's.
+        Attention::Working => match &line.step {
+            Some(step) if matches!(step.activity.kind, ActivityKind::Subagents { .. }) => line
+                .last_said
+                .clone()
+                .or_else(recorded)
+                .map(SecondLine::LastSaid),
+            step => step.clone().map(SecondLine::Step),
+        },
         Attention::Idle => line.said.clone().map(SecondLine::Said).or_else(|| {
             line.last_said
                 .clone()
@@ -561,10 +541,9 @@ pub fn matches(fleet: &FleetState, agent: &Agent, needle: &str) -> bool {
 
 /// Home: every family whose head the person pinned or closed in that
 /// section, newest filing first; every other in the section of its loudest
-/// member not closed, newest since-when first; with the members of
-/// expanded families (by root agent id in `expand`) under their parents,
-/// newest first. A family stays when
-/// `keep` holds for any member, so a filter finds folded members too.
+/// member not closed, newest since-when first. Only heads are listed. A
+/// family stays when `keep` holds for any member, so a filter finds a
+/// member's words too.
 /// `lines` holds what each session knows; an agent without one says only
 /// what its inventory row does.
 ///
@@ -574,7 +553,6 @@ pub fn fleet_view(
     fleet: &FleetState,
     local_host: &[u8],
     lines: &HashMap<AgentKey, SessionLine>,
-    expand: &HashSet<Vec<u8>>,
     keep: &dyn Fn(&Agent) -> bool,
 ) -> FleetView {
     let mut families: Vec<(SectionKind, i64, &Agent)> = fleet
@@ -610,7 +588,7 @@ pub fn fleet_view(
         b.1.cmp(&a.1)
             .then_with(|| ui_state::agent_key(a.2).cmp(&ui_state::agent_key(b.2)))
     });
-    let sections = [
+    let sections: Vec<FleetSection> = [
         SectionKind::Pinned,
         SectionKind::NeedsYou,
         SectionKind::Live,
@@ -626,10 +604,10 @@ pub fn fleet_view(
         if heads.is_empty() {
             return None;
         }
-        let mut rows = Vec::new();
-        for head in &heads {
-            push(fleet, local_host, lines, head, 0, expand, &mut rows);
-        }
+        let rows = heads
+            .iter()
+            .map(|head| row(fleet, local_host, lines, head))
+            .collect();
         Some(FleetSection {
             kind,
             families: heads.len() as u32,
@@ -650,43 +628,40 @@ pub fn fleet_view(
             .filter(|agent| wanted.contains(&placed(fleet, local_host, agent)))
             .count() as u32
     };
+    let devices: BTreeSet<&[u8]> = sections
+        .iter()
+        .flat_map(|section| &section.rows)
+        .map(|row| row.card.agent.host.as_slice())
+        .collect();
+    let names_devices = devices.len() > 1;
     FleetView {
-        sections,
         need_you: counted(&[Attention::NeedsYou]),
         working: counted(&[Attention::Working, Attention::Starting]),
+        names_devices,
+        sections,
     }
 }
 
-fn push(
+/// A family's head as home lists it. A head that does not itself need the
+/// person speaks for the newest member that does, so the person is never
+/// kept waiting by an agent the list does not show.
+fn row(
     fleet: &FleetState,
     local_host: &[u8],
     lines: &HashMap<AgentKey, SessionLine>,
     agent: &Agent,
-    depth: u32,
-    expand: &HashSet<Vec<u8>>,
-    rows: &mut Vec<FleetRow>,
-) {
+) -> FleetRow {
     let card_ = card(fleet, local_host, agent);
-    let mut children: Vec<&Agent> = fleet
-        .listed_children(&card_.agent)
-        .filter_map(|child| fleet.agent(child))
-        .collect();
-    children.sort_by(|a, b| {
-        b.status()
-            .phase_since_ms
-            .cmp(&a.status().phase_since_ms)
-            .then_with(|| ui_state::agent_key(a).cmp(&ui_state::agent_key(b)))
-    });
-    let expanded = !children.is_empty() && expand.contains(&card_.agent.agent);
     // Whether the head needs the person is judged as its row shows it: a
     // head whose host is out of reach is only as it last said, so its old
     // ask must not keep the row from speaking for a member that asks now.
     let head_asks = placed(fleet, local_host, agent) == Attention::NeedsYou;
-    let loud = (!children.is_empty() && !expanded && !head_asks)
+    let member = (!head_asks)
         .then(|| {
             fleet
                 .listed_family(&card_.agent)
                 .into_iter()
+                .filter(|member| ui_state::agent_key(member) != card_.agent)
                 .filter(|member| placed(fleet, local_host, member) == Attention::NeedsYou)
                 .max_by(|a, b| {
                     a.status()
@@ -694,27 +669,21 @@ fn push(
                         .cmp(&b.status().phase_since_ms)
                         .then_with(|| ui_state::agent_key(b).cmp(&ui_state::agent_key(a)))
                 })
-                .map(|member| {
-                    let key = ui_state::agent_key(member);
-                    LoudMember {
-                        name: without_direction_controls(ui_state::shown_name(member)),
-                        second_line: second_line(fleet, local_host, member, lines.get(&key)),
-                        agent: key,
-                    }
-                })
         })
         .flatten();
-    rows.push(FleetRow {
-        second_line: second_line(fleet, local_host, agent, lines.get(&card_.agent)),
+    let second_line = match member {
+        Some(member) => second_line(
+            fleet,
+            local_host,
+            member,
+            lines.get(&ui_state::agent_key(member)),
+        ),
+        None => second_line(fleet, local_host, agent, lines.get(&card_.agent)),
+    };
+    FleetRow {
         card: card_,
-        depth,
-        expanded,
-        loud,
-    });
-    if expanded {
-        for child in children {
-            push(fleet, local_host, lines, child, depth + 1, expand, rows);
-        }
+        second_line,
+        member_asks: member.is_some(),
     }
 }
 

@@ -16,7 +16,7 @@ This page lists everything that's sent, field by field.
 ## Turning it off
 
 Usage counts are on by default, with nothing to accept first. Setting up a
-device says so in one line, on its **Help improve amux** step. To turn them
+device says so in one line, on its first screen. To turn them
 off:
 
 - **On a Mac or Linux machine:** turn off **Send usage counts** in the terminal
@@ -117,7 +117,7 @@ a field for free text.
 | `relay_refused` | The relay refused to carry traffic because the account is on the free tier; at most once an hour. | — |
 | `paywall_viewed` | The iPhone app's subscription page opens. | `from`: the tab it was opened from, `agents`, `hosts` or `you`. |
 | `purchase_started` | The iPhone app starts a purchase with the App Store. | `interval`: `monthly` or `yearly`. |
-| `onboarding_step` | A step of the first-run setup is shown, confirmed or skipped. | `step`: `pair_phone`, `keep_reachable`, `sign_in`, `repositories`, `improve` or `first_agent`. `outcome`: `shown`, `done` or `skipped`. `surface`: the app the step was on, one of the words `client_opened` lists. |
+| `onboarding_step` | A step of the first-run setup is shown, confirmed or skipped. | `step`: `welcome`, `pair_phone`, `keep_reachable`, `sign_in`, `repositories` or `first_agent`. `outcome`: `shown`, `done` or `skipped`. `surface`: the app the step was on, one of the words `client_opened` lists. |
 | `repositories_chosen` | The repositories step is confirmed. | `kept`: how many folders were kept; `suggested`: how many were suggested. Numbers only, never the folders. |
 | `page_review_sent` | Comments on a web page, made in the browser extension, are sent to an agent. | `comments`: how many comments; `quotes`: how many were on selected text; `regions`: how many were on a dragged box. Numbers only, never the page, its address or the comments. |
 | `check_failed` | amux caught one of its own bugs: something it checks as it works came out wrong in the background service (`daemon`), an agent, the relay, its choice of how to reach a device (`path`), or a chat's history in an app (`transcript`), or a piece of work took longer than it may. At most once per check every ten minutes. | `core`: `daemon`, `agent`, `relay`, `path` or `transcript`. `check`: which check, by its name in amux's source, such as `daemon.generation_fell`. `cause`: `invariant` (something came out wrong) or `over_budget` (it took too long). `held_back`: how many more times the same check broke since the last one was sent. |

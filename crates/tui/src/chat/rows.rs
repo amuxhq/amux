@@ -596,10 +596,13 @@ fn body(row: &Row, expanded: bool, width: usize, theme: Theme) -> Vec<Line<'stat
                 BoundaryKind::Restarted => "restarted",
                 BoundaryKind::Exited => "exited",
                 BoundaryKind::DaemonLost => "amux stopped",
+                BoundaryKind::Continued => "continued from",
                 BoundaryKind::Unspecified => "session",
             };
             let words = if cause.is_empty() {
                 word.to_owned()
+            } else if *kind == BoundaryKind::Continued {
+                format!("{word} {cause}")
             } else {
                 format!("{word} · {cause}")
             };

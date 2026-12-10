@@ -1841,7 +1841,7 @@ fn an_attached_mac_app_sets_up_through_the_bridge() {
     // The steps as the daemon keeps them, with where onboarding opens.
     profile.watch_onboarding();
     let first = kept.until(&queue, fleet, "the steps", |kept| kept.onboarding.pop());
-    assert_eq!(first.view.opens_at, Some(SetupStep::PairPhone), "{first:?}");
+    assert_eq!(first.view.opens_at, Some(SetupStep::Welcome), "{first:?}");
     assert!(first.open.contains(&SetupStep::PairPhone));
     // The shared rules say what follows a step.
     // Keeping the desk reachable is not needed without a supervisor.
@@ -1857,7 +1857,7 @@ fn an_attached_mac_app_sets_up_through_the_bridge() {
     // None starts from the beginning.
     assert_eq!(
         onboarding_next(first, None, SetupRun::default()),
-        Some(SetupStep::PairPhone)
+        Some(SetupStep::Welcome)
     );
 
     // Answers are counted as the Mac app's, and the steps after each come

@@ -70,6 +70,12 @@ public final class NewAgentStore {
     /// What kept the started agent's first message from going, if anything
     /// did; the message waits in its chat's composer.
     public private(set) var trouble: FirstTrouble?
+    /// The chats the chosen host has from outside amux, newest first, for
+    /// "Continue a Chat…".
+    public private(set) var outside: [OutsideChat] = []
+    /// The outside chat the new agent continues a copy of.
+    public private(set) var continuing: OutsideChat?
+    @ObservationIgnored private var outsideAsks = 0
 
     /// Where the fleet's agents on each host work, newest first: what the
     /// chooser offers when the host lists nothing of its own.
@@ -122,12 +128,16 @@ public final class NewAgentStore {
         starting = false
         failure = nil
         created = nil
+        outside = []
+        continuing = nil
         asked += 1
     }
 
     /// Chooses a host. Everything learned about the last one goes.
     public func point(at host: HostId) {
         guard machine != host else { return }
+        outside = []
+        continuing = nil
         machine = host
         machineOnline = nil
         listing = .none
@@ -266,6 +276,7 @@ public final class NewAgentStore {
     public func choose(provider chosen: String) {
         providerPicked = true
         guard provider != chosen else { return }
+        if continuing?.provider != chosen { continuing = nil }
         provider = chosen
         startAfresh()
         failure = nil
@@ -278,6 +289,32 @@ public final class NewAgentStore {
 
     private func startAfresh() {
         chosen = NewAgentChoices(model: nil, effort: nil, permission: nil, mode: nil)
+    }
+
+    // MARK: - Chats from outside amux
+
+    /// Marks the chosen host's outside chats as asked for and answers the
+    /// ask's number.
+    public func askingOutside() -> Int {
+        outsideAsks += 1
+        return outsideAsks
+    }
+
+    /// The host's outside chats; one that could not be listed offers none.
+    public func outsideListed(_ result: Result<[OutsideChat], RuntimeFailure>, asked number: Int) {
+        guard number == outsideAsks else { return }
+        outside = (try? result.get()) ?? []
+    }
+
+    /// Continues a copy of `chat`, in its own agent and folder; nil starts
+    /// a new chat again.
+    public func continueChat(_ chat: OutsideChat?) {
+        continuing = chat
+        failure = nil
+        guard let chat else { return }
+        choose(provider: chat.provider)
+        continuing = chat
+        directory = chat.folder
     }
 
     // MARK: - What the host offers
@@ -386,7 +423,7 @@ public final class NewAgentStore {
             hostId: machine.bytes, provider: provider, folder: directory,
             name: chosenName,
             model: model, effort: effort, permission: permission, mode: mode,
-            newWorktree: newWorktree)
+            newWorktree: newWorktree, continues: continuing)
     }
 
     public func starts() {

@@ -332,6 +332,11 @@ pub(crate) fn only_picks(request: &CreateAgentRequest) -> Result<(), RegistryErr
             "an agent's picks for a subagent are never kept as the person's",
         ));
     }
+    if request.continue_from.is_some() {
+        return Err(not_yours(
+            "continuing a chat from outside amux is a person's act",
+        ));
+    }
     if !request.args.is_empty() || request.settings().mode.is_some() {
         return Err(not_yours(
             "a subagent's provider arguments and mode are the person's to choose; its \
@@ -702,6 +707,7 @@ impl ProfileRuntime {
         Ok(wire::ForkFrom {
             session,
             folder: parent.folder.clone(),
+            outside: false,
         })
     }
 }

@@ -39,6 +39,18 @@ struct HostsSidebar: View {
                 if !content.hosts.isEmpty {
                     SectionTitle(text: "Paired", first: content.thisMac == nil)
                     ForEach(content.hosts, id: \.hostId) { host in item(host) }
+                } else if content.thisMac != nil {
+                    // Nothing paired yet: setup's picture of this Mac with
+                    // a phone's place beside it, still.
+                    VStack(alignment: .leading, spacing: 10) {
+                        SetupDrawing(scene: .welcome, still: true).frame(maxWidth: 220)
+                        Text("Devices you pair show up here.")
+                            .font(.ui(.meta))
+                            .foregroundStyle(Palette.textTertiary)
+                    }
+                    .padding(.leading, 10)
+                    .padding(.trailing, 8)
+                    .padding(.top, 22)
                 }
             }
             .padding(.horizontal, 8)

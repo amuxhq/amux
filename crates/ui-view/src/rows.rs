@@ -1457,7 +1457,8 @@ fn error(e: &wire::ApiError) -> (RowKind, Option<Decision>, bool) {
 }
 
 /// A boundary is drawn only where the chat above it no longer holds: a clear,
-/// after which the agent remembers none of it, and a lost daemon. A start, a
+/// after which the agent remembers none of it, and a lost daemon; and at the
+/// top of a chat continued from outside amux, naming where it came from. A start, a
 /// resume, a restart, a fork or an exit carries on the same conversation, and
 /// a rule across it for each said nothing the person acts on; how an exited
 /// agent ended is the composer's to say. A compaction is drawn from its own
@@ -1469,6 +1470,10 @@ fn boundary(state: &SessionState, b: &wire::Boundary) -> RowKind {
             cause: b.exit.as_ref().map_or_else(String::new, |exit| {
                 ui_state::exit_words(&state.provider_name(), exit)
             }),
+        },
+        BoundaryKind::Continued => RowKind::Boundary {
+            kind: b.kind(),
+            cause: b.continued_from.clone(),
         },
         BoundaryKind::Unspecified
         | BoundaryKind::Started

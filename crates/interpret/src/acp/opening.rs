@@ -49,6 +49,9 @@ pub(super) struct OpenWith {
     /// incarnation saved, the folders the session may also read, and
     /// amux's tool server.
     launch: crate::Launch,
+    /// The fork copies a chat from outside amux.
+    #[serde(default)]
+    pub(super) outside: bool,
 }
 
 impl OpenWith {
@@ -57,7 +60,13 @@ impl OpenWith {
             folder: spec.folder.clone(),
             fork: spec.fork.as_ref().map(|fork| fork.session.clone()),
             launch: crate::Launch::default(),
+            outside: spec.fork.as_ref().is_some_and(|fork| fork.outside),
         }
+    }
+
+    /// What a chat continued from outside amux opens with, once.
+    pub(super) fn take_continued(&mut self) -> Option<crate::Continued> {
+        self.launch.continued.take()
     }
 
     fn servers(&self) -> Vec<McpServer> {
@@ -137,7 +146,7 @@ impl OpenWith {
                     extra: Extra::new(),
                 }),
             ),
-            Opening::Unresumable => return None,
+            Opening::Unresumable | Opening::Unforkable => return None,
         };
         Some(acp_protocol::encode(&ClientMessage::request(
             RequestId::String(id.to_owned()),
@@ -201,7 +210,7 @@ impl State {
             Opening::Resume(_) => "session/resume",
             Opening::Load(_) => "session/load",
             Opening::Fork(_) => "session/fork",
-            Opening::New | Opening::Unresumable => "session/new",
+            Opening::New | Opening::Unresumable | Opening::Unforkable => "session/new",
         };
         self.start = Start::Asked {
             method: method.to_owned(),

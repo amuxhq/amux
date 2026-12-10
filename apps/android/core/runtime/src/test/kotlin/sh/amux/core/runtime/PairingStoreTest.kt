@@ -19,20 +19,24 @@ class PairingStoreTest {
 
     private fun buildInvitationLink(
         base: String = "https://amux.sh/p",
-        version: Byte = 1,
+        version: Byte = 2,
         host: HostId = hostId,
         port: Int = 41999,
+        name: String = "Ada's Mac",
         ipv4s: List<ByteArray> = listOf(byteArrayOf(192.toByte(), 168.toByte(), 1, 42)),
     ): String {
         val secret = ByteArray(32) { i -> (i + 1).toByte() }
-        val total = 1 + 16 + 32 + 2 + ipv4s.size * 4
+        val named = name.toByteArray(Charsets.UTF_8)
+        val total = 1 + 16 + 32 + 2 + 1 + named.size + ipv4s.size * 4
         val bytes = ByteArray(total)
         bytes[0] = version
         host.byteArray.copyInto(bytes, destinationOffset = 1)
         secret.copyInto(bytes, destinationOffset = 17)
         bytes[49] = ((port ushr 8) and 0xFF).toByte()
         bytes[50] = (port and 0xFF).toByte()
-        var offset = 51
+        bytes[51] = named.size.toByte()
+        named.copyInto(bytes, destinationOffset = 52)
+        var offset = 52 + named.size
         for (ip in ipv4s) {
             ip.copyInto(bytes, destinationOffset = offset)
             offset += 4
@@ -48,6 +52,7 @@ class PairingStoreTest {
         assertNotNull(parsed)
         assertEquals(hostId, parsed!!.host)
         assertEquals(listOf("192.168.1.42:41999"), parsed.addrs)
+        assertEquals("Ada's Mac", parsed.name)
         assertFalse(parsed.needsAnAccount)
         assertEquals("invitation from $hostId", parsed.toString())
 
@@ -66,7 +71,7 @@ class PairingStoreTest {
         assertNull(PairingInvitation.parse("https://amux.sh/p/extra#abc"))
         assertNull(PairingInvitation.parse("ftp://amux.sh/p#abc"))
         assertNull(PairingInvitation.parse("https://amux.sh/p#not-base64!!"))
-        assertNull(PairingInvitation.parse(buildInvitationLink(version = 2)))
+        assertNull(PairingInvitation.parse(buildInvitationLink(version = 1)))
         assertNull(PairingInvitation.parse(buildInvitationLink(port = 0))) // port 0 with addrs
     }
 
@@ -150,5 +155,28 @@ class PairingStoreTest {
         // Mixed localized/fullwidth digits with separators and extra chars normalize and truncate to 6.
         store.enter("４１-٨ २ 0 ٧ 9")
         assertEquals("418207", store.snapshot.digits)
+    }
+
+    @Test
+    fun aDeviceNoAddressReachesIsUnreachableAndCanBePairedThroughTheAccount() {
+        val store = PairingStore()
+        store.open()
+        val attempt = store.checking()
+        store.reached(
+            Result.failure(
+                RuntimeFailure(
+                    "Pairing couldn't reach that device. Check that both devices are online and on the same " +
+                        "network, signed in to the same account, or paired with the same device.",
+                ),
+            ),
+            attempt = attempt,
+        )
+        assertEquals(PairingStore.Phase.Unreachable, store.snapshot.phase)
+        assertFalse(store.snapshot.throughAccount)
+        store.pairThroughAccount()
+        assertTrue(store.snapshot.throughAccount)
+        // A fresh pairing starts over.
+        store.open()
+        assertFalse(store.snapshot.throughAccount)
     }
 }

@@ -67,6 +67,7 @@ fn a_first_run_opens_the_pairing_window() {
         scenes::settings(),
         "Mac",
         b"desk",
+        false,
         &fleet,
     );
     assert_eq!(
@@ -75,11 +76,12 @@ fn a_first_run_opens_the_pairing_window() {
     );
     let mut scene = scenes::pair();
     let drawn = screen(&mut scene, 110, 34);
-    assert!(drawn.contains("This device is called desk."), "{drawn}");
+    assert!(!drawn.contains("iPhone"), "phone, never iPhone: {drawn}");
     assert!(
-        drawn.contains("Scan with your iPhone's camera to pair."),
+        drawn.contains("Scan with your phone's camera to pair."),
         "{drawn}"
     );
+    assert!(drawn.contains("App Store or Google Play"), "{drawn}");
     assert!(
         drawn.contains("Or enter 418 207 in the amux app."),
         "{drawn}"
@@ -90,14 +92,14 @@ fn a_first_run_opens_the_pairing_window() {
 /// that scans it, beside the PIN; a usual 80 by 24 one, the code of the
 /// page alone, which still sends the phone to the App Store; a small one
 /// says how much room the code needs. The whole code of a realistic
-/// invitation is QR version 5: 37 modules, 41 columns by 21 rows with its
-/// margin.
+/// invitation, with the device's name, is QR version 6: 41 modules, 45
+/// columns by 23 rows with its margin.
 #[test]
 fn the_qr_code_fits_the_window_or_it_says_how_to_make_room() {
     let window = scenes::window();
-    assert_eq!(window.qr_link.len(), 97, "{}", window.qr_link);
+    assert_eq!(window.qr_link.len(), 121, "{}", window.qr_link);
     let whole = crate::qr::Code::encode(&window.qr_link).unwrap().cells();
-    assert_eq!(whole, (41, 21));
+    assert_eq!(whole, (45, 23));
     let page = crate::qr::Code::encode("https://amux.sh/p")
         .unwrap()
         .cells();
@@ -106,7 +108,7 @@ fn the_qr_code_fits_the_window_or_it_says_how_to_make_room() {
         let roomy = screen(&mut scene, size.0, size.1);
         assert_eq!(code_rows(&roomy), whole.1, "{roomy}");
         assert!(
-            roomy.contains("Scan with your iPhone's camera to pair."),
+            roomy.contains("Scan with your phone's camera to pair."),
             "{roomy}"
         );
         assert!(!roomy.contains("Scan to get amux"), "{roomy}");
@@ -114,7 +116,8 @@ fn the_qr_code_fits_the_window_or_it_says_how_to_make_room() {
     let usual = screen(&mut scene, 80, 24);
     assert_eq!(code_rows(&usual), page.1, "{usual}");
     assert!(
-        usual.contains("1. Scan to get amux on your iPhone"),
+        usual.contains("1. Scan to get amux from the App Store or")
+            && usual.contains("Google Play"),
         "{usual}"
     );
     assert!(usual.contains("2. Enter 418 207 in the app"), "{usual}");
@@ -156,7 +159,7 @@ fn the_window_is_renewed_before_it_ends_and_not_while_a_phone_joins() {
         None,
         "a joiner is confirming"
     );
-    assert!(screen(&mut joining, 110, 34).contains("Your iPhone is pairing…"));
+    assert!(screen(&mut joining, 110, 34).contains("Your phone is pairing…"));
 }
 
 #[test]
@@ -190,8 +193,8 @@ fn a_pairing_made_before_the_window_opened_is_not_this_one() {
 }
 
 #[test]
-fn the_machine_is_renamed_from_the_pairing_screen() {
-    let mut scene = scenes::pair_rename();
+fn the_machine_is_renamed_from_welcome() {
+    let mut scene = scenes::welcome_rename();
     let drawn = screen(&mut scene, 110, 34);
     assert!(drawn.contains("This device is called ▎ studio"), "{drawn}");
     assert!(drawn.contains("enter save"), "{drawn}");
@@ -200,6 +203,107 @@ fn the_machine_is_renamed_from_the_pairing_screen() {
         [SetupEffect::Rename("studio".into())]
     );
     assert!(screen(&mut scene, 110, 34).contains("This device is called studio."));
+}
+
+/// Welcome says which agents can start here and asks about reports; usage
+/// counts are said once, under it, and left to Settings.
+#[test]
+fn welcome_shows_readiness_and_asks_about_reports() {
+    let mut scene = scenes::welcome();
+    let drawn = screen(&mut scene, 110, 34);
+    assert!(drawn.contains("Welcome to amux"), "{drawn}");
+    assert!(
+        drawn.contains("● ○ ○ ○"),
+        "the first of four parts: {drawn}"
+    );
+    assert!(drawn.contains("Claude · ✓ Signed in"), "{drawn}");
+    assert!(
+        drawn.contains("Codex · Not installed · https://developers.openai.com/codex/cli"),
+        "{drawn}"
+    );
+    assert!(
+        drawn.contains("Never your chats, code, or file names."),
+        "{drawn}"
+    );
+    assert!(
+        drawn.contains("amux sends usage counts to help improve it, never your code or chats."),
+        "{drawn}"
+    );
+    press(&mut scene, KeyCode::Char(' '));
+    assert_eq!(
+        press(&mut scene, KeyCode::Enter),
+        [SetupEffect::Confirm {
+            settings: Box::new(wire::UpdateSettingsRequest {
+                auto_reports: Some(true),
+                ..Default::default()
+            }),
+            step: Some(SetupStep::Welcome),
+        }]
+    );
+    let fleet = scene.fleet.clone();
+    assert_eq!(
+        scene.onboarding.confirmed(SetupStep::Welcome, &fleet),
+        [shown(SetupStep::PairPhone), SetupEffect::OpenPairing],
+        "nearby, the phone comes next"
+    );
+}
+
+/// Half a minute with no phone: the causes and the account route, while
+/// the code keeps working; taking the route signs in next.
+#[test]
+fn a_phone_that_cannot_find_the_machine_is_offered_the_way_round() {
+    let mut scene = scenes::pair();
+    assert!(!screen(&mut scene, 110, 40).contains("can't find"));
+    let due = scene.onboarding.due_at().expect("the way round is due");
+    assert!(due <= NOW + 30_000, "{due}");
+    let mut scene = scenes::pair_cant_find();
+    let drawn = screen(&mut scene, 110, 40);
+    assert!(drawn.contains("Phone can't find this Mac?"), "{drawn}");
+    assert!(drawn.contains("VPN"), "{drawn}");
+    assert!(drawn.contains("a pair through my account"), "{drawn}");
+    assert!(code_rows(&drawn) > 0, "the code stays: {drawn}");
+    let effects = press(&mut scene, KeyCode::Char('a'));
+    assert_eq!(
+        effects,
+        [SetupEffect::ClosePairing, shown(SetupStep::SignIn)]
+    );
+}
+
+/// Over SSH the account comes first; signed in, the phone pairs through it
+/// with the PIN, and no code that could not work is drawn.
+#[test]
+fn over_ssh_the_phone_pairs_through_the_account() {
+    let fleet = scenes::fleet(false);
+    let mut now = scenes::steps([StepState::Needed; 6]);
+    now.steps[0].state = StepState::Done as i32;
+    let (onboarding, effects) = Onboarding::open(
+        SetupStep::SignIn,
+        false,
+        now,
+        scenes::settings(),
+        "Mac",
+        b"desk",
+        true,
+        &fleet,
+    );
+    assert_eq!(effects, [shown(SetupStep::SignIn)]);
+    let mut scene = SetupScene { onboarding, fleet };
+    let drawn = screen(&mut scene, 110, 34);
+    assert!(drawn.contains("Reach it from anywhere"), "{drawn}");
+    assert!(
+        drawn.contains("● ○ ○") && drawn.contains("○ ● ○ ○"),
+        "second part: {drawn}"
+    );
+    let mut scene = scenes::pair_through_account();
+    let drawn = screen(&mut scene, 110, 34);
+    assert!(drawn.contains("sign in with the same account"), "{drawn}");
+    assert!(drawn.contains("418 207"), "{drawn}");
+    assert_eq!(code_rows(&drawn), 0, "{drawn}");
+    // Signing in over SSH shows the link as a code for the phone's camera.
+    let mut scene = scenes::sign_in_over_ssh();
+    let drawn = screen(&mut scene, 110, 50);
+    assert!(drawn.contains("No browser opens over SSH"), "{drawn}");
+    assert!(code_rows(&drawn) > 0, "{drawn}");
 }
 
 #[test]
@@ -268,10 +372,11 @@ fn later_skips_each_step_in_turn_and_the_last_goes_home() {
         effects,
         [skip(SetupStep::KeepReachable), shown(SetupStep::SignIn)]
     );
-    let mut last = scenes::first_agent();
+    let mut last = scenes::repositories();
     assert_eq!(
         press(&mut last, KeyCode::Esc),
-        [skip(SetupStep::FirstAgent), SetupEffect::Home(None)]
+        [skip(SetupStep::Repositories), SetupEffect::Home],
+        "the first agent is home's card, not a screen"
     );
 }
 
@@ -323,7 +428,7 @@ fn a_phone_paired_later_is_offered_the_account_and_nothing_done_is_asked_again()
     let mut scene = scenes::paired_later();
     assert_eq!(scene.onboarding.step, SetupStep::PairPhone);
     assert!(
-        screen(&mut scene, 110, 34).contains("Your iPhone is pairing…"),
+        screen(&mut scene, 110, 34).contains("Your phone is pairing…"),
         "until the phone says whether it is signed in"
     );
     let offered = SetupEffect::Answer(Answer::SignInOfferShown(wire::OfferRole::Offerer as i32));
@@ -348,13 +453,13 @@ fn a_phone_paired_later_is_offered_the_account_and_nothing_done_is_asked_again()
         scene.onboarding.key(key(KeyCode::Enter), &signed_out),
         [
             SetupEffect::OfferSignIn(b"phone".to_vec()),
-            SetupEffect::Home(None),
+            SetupEffect::Home,
         ]
     );
 
     // Later offers nothing, and skips nothing that was done.
     let mut scene = scenes::sign_in_phone();
-    assert_eq!(press(&mut scene, KeyCode::Esc), [SetupEffect::Home(None)]);
+    assert_eq!(press(&mut scene, KeyCode::Esc), [SetupEffect::Home]);
 
     // A phone already signed in: home, saying it paired.
     let mut scene = scenes::paired_later();
@@ -368,7 +473,7 @@ fn a_phone_paired_later_is_offered_the_account_and_nothing_done_is_asked_again()
         scene.onboarding.fleet_changed(&signed_in),
         [
             SetupEffect::ClosePairing,
-            SetupEffect::Home(None),
+            SetupEffect::Home,
             SetupEffect::Paired(PHONE.into()),
         ]
     );
@@ -385,13 +490,12 @@ fn a_phone_paired_later_is_offered_the_account_and_nothing_done_is_asked_again()
 }
 
 #[test]
-fn a_phone_signed_in_first_offers_its_account_and_the_offer_page_opens() {
+fn a_phone_signed_in_first_offers_its_account_and_no_offer_page_opens() {
     let mut scene = scenes::sign_in_offer();
     let drawn = screen(&mut scene, 110, 34);
-    assert!(
-        drawn.contains(&format!("Sign in as jordan@example.com (from {PHONE})?")),
-        "{drawn}"
-    );
+    assert!(drawn.contains("Continue as jordan@example.com"), "{drawn}");
+    assert!(drawn.contains("n use another account"), "{drawn}");
+    assert!(!drawn.contains("Pro"), "{drawn}");
     // Counted once as shown, however often the offers move.
     let offers = vec![wire::SignInOffer {
         host_id: b"phone".to_vec(),
@@ -409,8 +513,7 @@ fn a_phone_signed_in_first_offers_its_account_and_the_offer_page_opens() {
     );
     let fleet = scene.fleet.clone();
     let effects = scene.onboarding.offer_answered(true, &fleet);
-    assert_eq!(effects[0], SetupEffect::OfferPage);
-    assert_eq!(scene.onboarding.step, SetupStep::Repositories);
+    assert_eq!(effects, [shown(SetupStep::Repositories)]);
     // Not now: the browser sign-in is offered in its place.
     let mut scene = scenes::sign_in_offer();
     assert_eq!(
@@ -429,7 +532,7 @@ fn the_shown_offer_is_counted_for_the_side_it_is_on() {
     let steps = scenes::steps([
         StepState::Done,
         StepState::Done,
-        StepState::Needed,
+        StepState::Done,
         StepState::Needed,
         StepState::Needed,
         StepState::Needed,
@@ -441,6 +544,7 @@ fn the_shown_offer_is_counted_for_the_side_it_is_on() {
         scenes::settings(),
         "Mac",
         b"desk",
+        false,
         &fleet,
     );
     assert_eq!(effects, [shown(SetupStep::SignIn)], "nothing to offer yet");
@@ -462,7 +566,7 @@ fn repositories_pin_the_ticked_folders_and_the_ones_typed() {
     let drawn = screen(&mut scene, 110, 34);
     assert!(drawn.contains("[ ] "), "one is unticked: {drawn}");
     assert!(drawn.contains("+ Add a repository…"), "{drawn}");
-    for _ in 0..4 {
+    for _ in 0..2 {
         press(&mut scene, KeyCode::Down);
     }
     press(&mut scene, KeyCode::Enter);
@@ -481,6 +585,7 @@ fn repositories_pin_the_ticked_folders_and_the_ones_typed() {
                 "/srv/typed".into(),
             ],
             step: SetupStep::Repositories,
+            bring_in_recent_chats: true,
         }]
     );
     // A folder the daemon refuses keeps the screen, saying why.
@@ -490,7 +595,39 @@ fn repositories_pin_the_ticked_folders_and_the_ones_typed() {
     assert!(screen(&mut scene, 110, 34).contains("/srv/typed does not exist"));
     let fleet = scene.fleet.clone();
     let effects = scene.onboarding.confirmed(SetupStep::Repositories, &fleet);
-    assert_eq!(effects, [shown(SetupStep::Improve)]);
+    assert_eq!(effects, [SetupEffect::Home]);
+}
+
+/// The daemon found recent chats: a ticked box names where, and unticked
+/// they stay where they are.
+#[test]
+fn repositories_offer_to_bring_in_recent_chats() {
+    let mut scene =
+        scenes::repositories_offered(vec![folder("/srv/ran", wire::FolderKind::History)]);
+    let drawn = screen(&mut scene, 110, 34);
+    assert!(drawn.contains("[x] Bring in your recent chats"), "{drawn}");
+    assert!(drawn.contains("from Claude Code and Codex"), "{drawn}");
+    press(&mut scene, KeyCode::Down);
+    press(&mut scene, KeyCode::Down);
+    press(&mut scene, KeyCode::Char(' '));
+    press(&mut scene, KeyCode::Up);
+    press(&mut scene, KeyCode::Up);
+    assert_eq!(
+        press(&mut scene, KeyCode::Enter),
+        [SetupEffect::Pin {
+            paths: vec!["/srv/ran".into()],
+            step: SetupStep::Repositories,
+            bring_in_recent_chats: false,
+        }]
+    );
+    // Nothing found: no box, nothing brought in.
+    let mut scene =
+        scenes::repositories_offered(vec![folder("/srv/ran", wire::FolderKind::History)]);
+    let mut none = scenes::steps([StepState::Done; 6]);
+    none.steps[4].state = StepState::Needed as i32;
+    let fleet = scene.fleet.clone();
+    scene.onboarding.steps_changed(none, &fleet);
+    assert!(!screen(&mut scene, 110, 34).contains("Bring in"));
 }
 
 fn folder(path: &str, kind: wire::FolderKind) -> wire::Folder {
@@ -522,6 +659,7 @@ fn a_pinned_folder_is_not_asked_about_again() {
         [SetupEffect::Pin {
             paths: vec!["/srv/ran".into()],
             step: SetupStep::Repositories,
+            bring_in_recent_chats: true,
         }]
     );
 }
@@ -548,71 +686,12 @@ fn folders_found_after_the_step_opened_join_it() {
     assert!(drawn.contains("[x] /srv/later"), "{drawn}");
 }
 
-/// The step asks only about reports; usage counts are said once, under it,
-/// and left to Settings.
-#[test]
-fn improve_asks_about_reports_and_says_usage_counts_are_sent() {
-    let mut scene = scenes::improve();
-    let drawn = screen(&mut scene, 110, 34);
-    assert!(
-        drawn.contains("Never your chats, code, or file names."),
-        "{drawn}"
-    );
-    assert!(
-        drawn.contains("amux sends usage counts to help improve it, never your code or chats."),
-        "{drawn}"
-    );
-    assert!(!drawn.contains("Send usage counts"), "{drawn}");
-    press(&mut scene, KeyCode::Char(' '));
-    assert_eq!(
-        press(&mut scene, KeyCode::Enter),
-        [SetupEffect::Confirm {
-            settings: Box::new(wire::UpdateSettingsRequest {
-                auto_reports: Some(true),
-                ..Default::default()
-            }),
-            step: Some(SetupStep::Improve),
-        }]
-    );
-}
-
-#[test]
-fn the_agent_the_phone_starts_lands_on_home() {
-    use wire::inventory_event::Of;
-    let mut scene = scenes::first_agent();
-    let drawn = screen(&mut scene, 110, 34);
-    assert!(
-        drawn.contains("On your phone, tap + and pick a repository."),
-        "{drawn}"
-    );
-    let fleet = scene.fleet.clone();
-    assert_eq!(scene.onboarding.fleet_changed(&fleet), []);
-    let agent = wire::Agent {
-        agent_id: b"from-phone".to_vec(),
-        host_id: b"desk".to_vec(),
-        kind: Kind::Claude as i32,
-        name: "tidy-otter".into(),
-        lifecycle: wire::Lifecycle::Live as i32,
-        ..Default::default()
-    };
-    scene
-        .fleet
-        .update(FleetMsg::Event(Box::new(wire::InventoryEvent {
-            of: Some(Of::Agent(agent.clone())),
-        })));
-    let fleet = scene.fleet.clone();
-    assert_eq!(
-        scene.onboarding.fleet_changed(&fleet),
-        [SetupEffect::Home(Some(ui_state::agent_key(&agent)))]
-    );
-}
-
 #[test]
 fn a_step_done_elsewhere_moves_the_screen_on() {
     let mut scene = scenes::sign_in();
     let fleet = scene.fleet.clone();
     let mut steps = scenes::steps([StepState::Needed; 6]);
-    steps.steps[2].state = StepState::Done as i32;
+    steps.steps[3].state = StepState::Done as i32;
     let effects = scene.onboarding.steps_changed(steps, &fleet);
     assert_eq!(effects, [shown(SetupStep::Repositories)]);
 }
@@ -622,9 +701,9 @@ fn finishing_walks_the_skipped_steps_too() {
     let fleet = scenes::fleet(true);
     let steps = scenes::steps([
         StepState::Done,
+        StepState::Done,
         StepState::NotNeeded,
         StepState::Skipped,
-        StepState::Done,
         StepState::Skipped,
         StepState::Done,
     ]);
@@ -635,17 +714,18 @@ fn finishing_walks_the_skipped_steps_too() {
         scenes::settings(),
         "Mac",
         b"desk",
+        false,
         &fleet,
     );
     let effects = onboarding.key(key(KeyCode::Esc), &fleet);
     assert_eq!(
         effects,
-        [skip(SetupStep::SignIn), shown(SetupStep::Improve)],
+        [skip(SetupStep::SignIn), shown(SetupStep::Repositories)],
         "a skipped step is walked when finishing"
     );
     assert_eq!(
         onboarding.key(key(KeyCode::Esc), &fleet),
-        [skip(SetupStep::Improve), SetupEffect::Home(None)]
+        [skip(SetupStep::Repositories), SetupEffect::Home]
     );
 }
 
@@ -906,14 +986,64 @@ fn the_picker_offers_the_hosts_folders_in_its_order() {
 #[test]
 fn every_step_has_a_title() {
     for id in [
+        Id::Welcome,
         Id::PairPhone,
         Id::KeepReachable,
         Id::SignIn,
         Id::Repositories,
-        Id::Improve,
         Id::FirstAgent,
     ] {
         let step = SetupStep::of(id).unwrap();
         assert!(!crate::onboarding::title(step).is_empty());
     }
+}
+
+#[test]
+fn home_cards_try_it_from_the_phone_and_offer_the_trial() {
+    let mut home = new_home();
+    let fleet = scenes::fleet(false);
+    home.cards = vec![
+        ui_view::HomeCard::TryFromPhone {
+            phone: "Ada's iPhone".into(),
+        },
+        ui_view::HomeCard::Trial,
+    ];
+    let mut terminal = Terminal::new(TestBackend::new(90, 24)).unwrap();
+    let mut drawn = |home: &mut crate::home::Home| {
+        terminal
+            .draw(|frame| {
+                home.draw(
+                    frame,
+                    frame.area(),
+                    &fleet,
+                    &HashMap::new(),
+                    None,
+                    0,
+                    theme(),
+                )
+            })
+            .unwrap();
+        text(terminal.backend().buffer())
+    };
+    let text = drawn(&mut home);
+    assert!(
+        text.contains("Try it from Ada's iPhone: tap + and pick a repository"),
+        "{text}"
+    );
+    assert!(text.contains("Try Pro free"), "{text}");
+    // The phone card has nothing to open; it only goes away.
+    home.key(&fleet, key(KeyCode::Down));
+    assert_eq!(home.key(&fleet, key(KeyCode::Enter)), []);
+    home.key(&fleet, key(KeyCode::Down));
+    assert_eq!(
+        home.key(&fleet, key(KeyCode::Enter)),
+        [FleetEffect::OpenTrial]
+    );
+    assert_eq!(
+        home.key(&fleet, key(KeyCode::Char('x'))),
+        [FleetEffect::DismissCard(ui_view::HomeCard::Trial)]
+    );
+    let text = drawn(&mut home);
+    assert!(!text.contains("Try Pro free"), "{text}");
+    assert!(text.contains("Try it from Ada's iPhone"), "{text}");
 }

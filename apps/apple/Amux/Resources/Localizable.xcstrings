@@ -1945,6 +1945,18 @@
         }
       }
     },
+    "A new chat" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/NewAgent.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A new chat"
+          }
+        }
+      }
+    },
     "A note on this answer" : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/AskCardView.swift.",
       "extractionState" : "manual",
@@ -3373,6 +3385,18 @@
         }
       }
     },
+    "Continue a chat, %@" : {
+      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/NewAgent.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continue a chat, %@"
+          }
+        }
+      }
+    },
     "Continue as %@" : {
       "comment" : "Button keeping the account a sign-in came back as when another was asked for; %@ is its address. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/SigningIn.swift.",
       "extractionState" : "manual",
@@ -3393,6 +3417,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Continued"
+          }
+        }
+      }
+    },
+    "Continued from" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continued from"
           }
         }
       }
@@ -4785,6 +4821,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Interrupt"
+          }
+        }
+      }
+    },
+    "Is this phone on the same Wi-Fi? Guest and office networks often keep devices apart, and a VPN on either device can hide it. Or pair through your amux account: sign in on both, and this phone finds %@ wherever it is." : {
+      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Is this phone on the same Wi-Fi? Guest and office networks often keep devices apart, and a VPN on either device can hide it. Or pair through your amux account: sign in on both, and this phone finds %@ wherever it is."
           }
         }
       }
@@ -12729,6 +12777,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "system"
+          }
+        }
+      }
+    },
+    "that device" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "that device"
           }
         }
       }

@@ -355,6 +355,12 @@ public final class Profile: @unchecked Sendable {
         Bridge.expectDirectories(await ticketed { $0.directories(hostId: hostId, query: query, limit: limit) })
     }
 
+    /// The chats a person had outside amux on a host, newest first: what
+    /// "Continue a Chat…" lists.
+    public func outsideChats(hostId: [UInt8]) async -> Result<[OutsideChat], RuntimeFailure> {
+        Bridge.expectOutsideChats(await ticketed { $0.outsideChats(hostId: hostId) })
+    }
+
     public func pinFolder(
         hostId: [UInt8], path: String, pinned: Bool
     ) async -> Result<Nothing, RuntimeFailure> {
@@ -669,6 +675,14 @@ public enum Bridge {
     static func expectDirectories(_ result: ActResult) -> Result<Directories, RuntimeFailure> {
         switch result {
         case .directories(let value): .success(value)
+        case .err(let reason): .failure(RuntimeFailure(reason))
+        default: .failure(RuntimeFailure(unexpectedReason))
+        }
+    }
+
+    static func expectOutsideChats(_ result: ActResult) -> Result<[OutsideChat], RuntimeFailure> {
+        switch result {
+        case .outsideChats(let value): .success(value)
         case .err(let reason): .failure(RuntimeFailure(reason))
         default: .failure(RuntimeFailure(unexpectedReason))
         }

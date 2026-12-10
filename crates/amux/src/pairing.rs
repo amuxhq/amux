@@ -848,6 +848,7 @@ mod tests {
             secret: [9; 32],
             port: 7420,
             addrs: vec![[10, 0, 0, 2].into()],
+            name: "desk".to_owned(),
         };
         let started = PairingWindow {
             identity: Some(PairingIdentity {

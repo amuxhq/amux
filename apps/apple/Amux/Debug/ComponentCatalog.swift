@@ -1471,6 +1471,20 @@ enum CatalogFixtures {
     /// The catalogue's clock, where a view reads ages and resets against it.
     static let now = Date(timeIntervalSince1970: 1_790_000_000)
 
+    /// Chats started on desk outside amux, newest first. Dated from the wall
+    /// clock, as the picker ages them.
+    static var outsideChats: [OutsideChat] {
+        let now = UInt64(Date().timeIntervalSince1970 * 1000)
+        return [
+            OutsideChat(
+                provider: "claude", session: "c-1", folder: "/Users/ada/src/amux",
+                title: "Retry the relay handshake on timeout", lastActiveMs: now - 2 * 3_600_000, prompts: 6),
+            OutsideChat(
+                provider: "codex", session: "x-1", folder: "/Users/ada/src/website",
+                title: "Tidy the pricing page copy", lastActiveMs: now - 26 * 3_600_000, prompts: 3),
+        ]
+    }
+
     /// An activity `ms` into what it names, by the catalogue's clock.
     static func activity(_ kind: ActivityKind, for ms: Int64) -> Activity {
         let since = Int64(now.timeIntervalSince1970 * 1_000) - ms
@@ -2006,6 +2020,13 @@ extension ComponentCatalog {
             store.starts()
             store.started(.failure(RuntimeFailure("desk refused: ~/src/amux is not a git repository")))
         },
+        newAgent("continue-offered", provider: "claude", signedIn: true) { store in
+            store.outsideListed(.success(CatalogFixtures.outsideChats), asked: store.askingOutside())
+        },
+        newAgent("continuing", provider: "claude", signedIn: true) { store in
+            store.outsideListed(.success(CatalogFixtures.outsideChats), asked: store.askingOutside())
+            store.continueChat(CatalogFixtures.outsideChats[0])
+        },
         newAgent("no-repositories", provider: "claude", signedIn: true, browsing: true) { store in
             store.listed(.success(Directories(recent: [], repositories: [], history: [])), asked: store.asking())
         },
@@ -2338,6 +2359,14 @@ extension ComponentCatalog {
         confirm("link-refused", machine: nil) { store in
             store.reached(.failure(RuntimeFailure("expired")), attempt: store.checking())
         },
+        confirm("link-unreachable", machine: nil, invited: "studio") { store in
+            store.reached(
+                .failure(
+                    RuntimeFailure(
+                        "Pairing couldn't reach that device. Check that both devices are online and on the same network, signed in to the same account, or paired with the same device."
+                    )),
+                attempt: store.checking())
+        },
         ComponentExample(
             id: "pair.needs-account", family: .pairing, canvas: CGSize(width: 390, height: 844)
         ) {
@@ -2381,7 +2410,7 @@ extension ComponentCatalog {
 
     /// The machine's answer, after a code or from a link.
     private static func confirm(
-        _ id: String, machine: HostView? = CatalogFixtures.nearbyLaptop,
+        _ id: String, machine: HostView? = CatalogFixtures.nearbyLaptop, invited: String? = nil,
         setUp: @escaping @MainActor (PairingStore) -> Void
     ) -> ComponentExample {
         ComponentExample(
@@ -2390,7 +2419,7 @@ extension ComponentCatalog {
             let store = PairingStore(clock: { CatalogFixtures.now })
             store.open(machine: machine)
             setUp(store)
-            return NavigationStack { PairConfirmation(model: store) { _ in } }
+            return NavigationStack { PairConfirmation(model: store, invited: invited) { _ in } }
         }
     }
 }

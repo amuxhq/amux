@@ -18,6 +18,7 @@ import sh.amux.uiview.FleetFilter
 import sh.amux.appvalues.NewAgent
 import sh.amux.appvalues.OnboardingAnswer
 import sh.amux.appvalues.OnboardingState
+import sh.amux.appvalues.OutsideChat
 import sh.amux.appvalues.PairRequest
 import sh.amux.appvalues.PairingWindowView
 import sh.amux.appvalues.PendingPair
@@ -144,6 +145,10 @@ class Profile internal constructor(
 
     suspend fun directories(hostId: ByteKey, query: String, limit: UInt): Result<Directories> =
         Bridge.expectDirectories(ticketed { it.directories(hostId = hostId, query = query, limit = limit) })
+
+    /** The chats a person had outside amux on a host, newest first. */
+    suspend fun outsideChats(hostId: ByteKey): Result<List<OutsideChat>> =
+        Bridge.expectOutsideChats(ticketed { it.outsideChats(hostId = hostId) })
 
     suspend fun pinFolder(hostId: ByteKey, path: String, pinned: Boolean): Result<Unit> =
         Bridge.expectUnit(ticketed { it.pinFolder(hostId = hostId, path = path, pinned = pinned) })

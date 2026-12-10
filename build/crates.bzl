@@ -772,6 +772,8 @@ CRATES = {
                 "//third-party/rust:wt"
             ],
             "cfg(not(any(target_os = \"ios\", target_os = \"android\")))": [
+                "//crates/claude-protocol:claude-protocol",
+                "//crates/codex-protocol:codex-protocol",
                 "//crates/installer:installer",
                 "//crates/supervisor-core:supervisor-core"
             ],

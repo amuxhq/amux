@@ -2664,6 +2664,8 @@ dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
  "bytes",
+ "claude-protocol",
+ "codex-protocol",
  "core-ring",
  "daemon-core",
  "futures-util",

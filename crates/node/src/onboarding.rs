@@ -3,8 +3,9 @@
 //! already knows wherever it can be, so no client's copy can drift.
 //!
 //! Only what cannot be derived is kept: the steps a person confirmed or
-//! skipped and whether an agent here was ever created from a paired
-//! device. They live in `<root>/onboarding.json`, the installation's state
+//! skipped, the first agent a paired device started here, whether an agent
+//! here has finished a turn, the trial card dismissed and whether recent
+//! outside chats were brought in. They live in `<root>/onboarding.json`, the installation's state
 //! rather than its config file, since neither is a preference. Confirmations are the
 //! installation's, as the settings they confirm are; a skip of a step whose
 //! state depends on the profile (pairing, signing in, the first agent) is
@@ -33,39 +34,49 @@ const ONBOARDING: &str = "onboarding.json";
 
 /// Every step, in the order clients show them.
 pub(crate) const STEPS: [Id; 6] = [
+    Id::Welcome,
     Id::PairPhone,
     Id::KeepReachable,
     Id::SignIn,
     Id::Repositories,
-    Id::Improve,
     Id::FirstAgent,
 ];
 
-/// Whether a step is done when the person says so, rather than when the
-/// daemon sees it happen.
+/// Whether a person may say a step is done, rather than only the daemon
+/// seeing it happen. The first agent is both: a paired device starting one
+/// does it, and so does dismissing home's card.
 pub(crate) fn confirmed_by_person(step: Id) -> bool {
-    matches!(step, Id::KeepReachable | Id::Repositories | Id::Improve)
+    matches!(
+        step,
+        Id::Welcome | Id::KeepReachable | Id::Repositories | Id::FirstAgent
+    )
+}
+
+/// Whether a step's answers are the installation's rather than one
+/// profile's: those confirming the installation's own settings.
+fn installation_wide(step: Id) -> bool {
+    matches!(step, Id::Welcome | Id::KeepReachable | Id::Repositories)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Step {
+    Welcome,
     PairPhone,
     KeepReachable,
     SignIn,
     Repositories,
-    Improve,
     FirstAgent,
 }
 
 impl Step {
     fn of(id: Id) -> Option<Step> {
         Some(match id {
+            Id::Welcome => Step::Welcome,
             Id::PairPhone => Step::PairPhone,
             Id::KeepReachable => Step::KeepReachable,
             Id::SignIn => Step::SignIn,
             Id::Repositories => Step::Repositories,
-            Id::Improve => Step::Improve,
             Id::FirstAgent => Step::FirstAgent,
             Id::Unspecified => return None,
         })
@@ -88,25 +99,43 @@ struct OfProfile {
     /// setting up": while every skipped step is among them, clients stop
     /// offering to finish.
     dismissed: BTreeSet<Step>,
-    /// An agent on this host was created on a paired device's request.
-    agent_from_device: bool,
+    /// The profile's own steps the person said are done: home's first-agent
+    /// card dismissed.
+    confirmed: BTreeSet<Step>,
+    /// The first agent on this host a paired device started.
+    first_agent: Option<FirstAgent>,
+    /// An agent here has finished a turn, which is when home offers the
+    /// trial.
+    turn_finished: bool,
+    trial_dismissed: bool,
+    /// Recent outside chats were brought in, which setup does once.
+    brought_in: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct FirstAgent {
+    agent: Uuid,
+    device: String,
 }
 
 /// What the daemon knows that a step's state is derived from.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Facts {
     /// The install runs a supervisor, which a login item could start.
     pub(crate) supervised: bool,
     pub(crate) signed_in: bool,
-    /// The profile trusts a phone.
-    pub(crate) paired_phone: bool,
+    /// The name of a phone the profile trusts.
+    pub(crate) paired_phone: Option<String>,
 }
 
 /// The installation's onboarding state.
 pub(crate) struct Onboarding {
     path: PathBuf,
     stored: Mutex<Stored>,
-    /// Rings whenever what is kept changes.
+    /// Per profile, the agents recent outside chats were found in: looked
+    /// for in the background, never kept.
+    found: Mutex<BTreeMap<Uuid, Vec<String>>>,
+    /// Rings whenever what is kept, or found, changes.
     changed: watch::Sender<()>,
 }
 
@@ -118,6 +147,7 @@ impl Onboarding {
         Onboarding {
             stored: Mutex::new(read(&path)),
             path,
+            found: Mutex::new(BTreeMap::new()),
             changed: watch::Sender::new(()),
         }
     }
@@ -134,15 +164,17 @@ impl Onboarding {
             .iter()
             .map(|&id| {
                 let step = Step::of(id).expect("a named step");
-                let skipped = if confirmed_by_person(id) {
+                let skipped = if installation_wide(id) {
                     stored.skipped.contains(&step)
                 } else {
                     of_profile.skipped.contains(&step)
                 };
                 let done = match id {
-                    Id::PairPhone => facts.paired_phone,
+                    Id::PairPhone => facts.paired_phone.is_some(),
                     Id::SignIn => facts.signed_in,
-                    Id::FirstAgent => of_profile.agent_from_device,
+                    Id::FirstAgent => {
+                        of_profile.first_agent.is_some() || of_profile.confirmed.contains(&step)
+                    }
                     _ => stored.confirmed.contains(&step),
                 };
                 let state = if id == Id::KeepReachable && !facts.supervised {
@@ -188,13 +220,18 @@ impl Onboarding {
     }
 
     /// The person confirmed a step that is done when they say so.
-    pub(crate) fn confirm(&self, step: Id) -> io::Result<()> {
-        let Some(step) = Step::of(step) else {
+    pub(crate) fn confirm(&self, profile: ProfileId, id: Id) -> io::Result<()> {
+        let Some(step) = Step::of(id) else {
             return Ok(());
         };
         self.change(|stored| {
-            stored.skipped.remove(&step);
-            stored.confirmed.insert(step)
+            if installation_wide(id) {
+                stored.skipped.remove(&step);
+                return stored.confirmed.insert(step);
+            }
+            let of = stored.profiles.entry(profile).or_default();
+            of.skipped.remove(&step);
+            of.confirmed.insert(step)
         })
     }
 
@@ -203,7 +240,7 @@ impl Onboarding {
         let Some(named) = Step::of(step) else {
             return Ok(());
         };
-        self.change(|stored| match confirmed_by_person(step) {
+        self.change(|stored| match installation_wide(step) {
             true => stored.skipped.insert(named),
             false => stored
                 .profiles
@@ -214,12 +251,96 @@ impl Onboarding {
         })
     }
 
-    /// An agent on this host was created on a paired device's request.
-    pub(crate) fn agent_from_device(&self, profile: ProfileId) -> io::Result<()> {
+    /// An agent on this host was created on a paired device's request:
+    /// the first is kept, for home to say where it came from.
+    pub(crate) fn agent_from_device(
+        &self,
+        profile: ProfileId,
+        agent: Uuid,
+        device: &str,
+    ) -> io::Result<()> {
         self.change(|stored| {
             let of = stored.profiles.entry(profile).or_default();
-            !std::mem::replace(&mut of.agent_from_device, true)
+            if of.first_agent.is_some() {
+                return false;
+            }
+            of.first_agent = Some(FirstAgent {
+                agent,
+                device: device.to_owned(),
+            });
+            true
         })
+    }
+
+    /// An agent of `profile` finished a turn.
+    pub(crate) fn turn_finished(&self, profile: ProfileId) -> io::Result<()> {
+        if self
+            .stored
+            .lock()
+            .unwrap()
+            .profiles
+            .get(&profile)
+            .is_some_and(|of| of.turn_finished)
+        {
+            return Ok(());
+        }
+        self.change(|stored| {
+            let of = stored.profiles.entry(profile).or_default();
+            !std::mem::replace(&mut of.turn_finished, true)
+        })
+    }
+
+    /// Home's trial card dismissed, for good.
+    pub(crate) fn dismiss_trial(&self, profile: ProfileId) -> io::Result<()> {
+        self.change(|stored| {
+            let of = stored.profiles.entry(profile).or_default();
+            !std::mem::replace(&mut of.trial_dismissed, true)
+        })
+    }
+
+    /// Marks `profile`'s recent chats as brought in: true the first time
+    /// only, so setup brings them in once.
+    pub(crate) fn bring_in(&self, profile: ProfileId) -> io::Result<bool> {
+        let mut first = false;
+        self.change(|stored| {
+            let of = stored.profiles.entry(profile).or_default();
+            first = !std::mem::replace(&mut of.brought_in, true);
+            first
+        })?;
+        Ok(first)
+    }
+
+    /// Where `profile` stands on what is kept for home: the first agent a
+    /// device started, whether to offer the trial on the free plan, and
+    /// the agents recent outside chats were found in.
+    fn home_facts(&self, profile: ProfileId) -> (Option<wire::FirstAgent>, bool, Vec<String>) {
+        let stored = self.stored.lock().unwrap();
+        let of = stored.profiles.get(&profile).cloned().unwrap_or_default();
+        drop(stored);
+        let first = of.first_agent.map(|first| wire::FirstAgent {
+            agent_id: first.agent.as_bytes().to_vec(),
+            device_name: first.device,
+        });
+        let found = match of.brought_in {
+            true => Vec::new(),
+            false => self
+                .found
+                .lock()
+                .unwrap()
+                .get(&profile)
+                .cloned()
+                .unwrap_or_default(),
+        };
+        (first, of.turn_finished && !of.trial_dismissed, found)
+    }
+
+    /// The agents recent outside chats were found in for `profile`, as just
+    /// looked for.
+    pub(crate) fn found(&self, profile: ProfileId, agents: Vec<String>) {
+        let moved = self.found.lock().unwrap().insert(profile, agents.clone()) != Some(agents);
+        if moved {
+            self.changed.send_replace(());
+        }
     }
 
     /// Changes what is kept, writing it and ringing only when `change` says
@@ -260,6 +381,24 @@ fn write(path: &Path, stored: &Stored) -> io::Result<()> {
     crate::install::write_durably(path, &bytes)
 }
 
+/// Where a phone could reach this machine, from the addresses a pairing
+/// code would name. A listener on loopback alone (a test network's) counts
+/// as nearby: whatever dials it is on this machine.
+fn reach(runtime: &ProfileRuntime) -> wire::Reach {
+    let addrs = runtime
+        .edge()
+        .map(|edge| edge.invitation_reach().1)
+        .unwrap_or_default();
+    wire::Reach {
+        private_address: addrs.iter().any(|ip| ip.is_private() || ip.is_loopback()),
+        tailscale_address: addrs
+            .iter()
+            .find(|ip| link_layer::pairing::qr::is_tailscale(ip))
+            .map(ToString::to_string)
+            .unwrap_or_default(),
+    }
+}
+
 /// What a client answers that the daemon cannot take.
 fn bad_answer(why: &str) -> ProfileRefusal {
     ProfileRefusal::BadAnswer(why.to_owned())
@@ -267,11 +406,11 @@ fn bad_answer(why: &str) -> ProfileRefusal {
 
 fn usage_step(step: Id) -> Option<analytics::Step> {
     Some(match step {
+        Id::Welcome => analytics::Step::Welcome,
         Id::PairPhone => analytics::Step::PairPhone,
         Id::KeepReachable => analytics::Step::KeepReachable,
         Id::SignIn => analytics::Step::SignIn,
         Id::Repositories => analytics::Step::Repositories,
-        Id::Improve => analytics::Step::Improve,
         Id::FirstAgent => analytics::Step::FirstAgent,
         Id::Unspecified => return None,
     })
@@ -306,19 +445,32 @@ impl Registry {
     }
 
     fn onboarding_of(installation: &Installation, runtime: &ProfileRuntime) -> wire::Onboarding {
+        let cloud = runtime.edge().map(|edge| edge.cloud());
+        let paired_phone = runtime.trusted_phone_name();
         let facts = Facts {
             supervised: installation.settings.supervised(),
-            signed_in: runtime
-                .edge()
-                .is_some_and(|edge| edge.cloud().signed_in() == Some(true)),
-            paired_phone: runtime.trusts_a_phone(),
+            signed_in: cloud
+                .as_ref()
+                .is_some_and(|cloud| cloud.signed_in() == Some(true)),
+            paired_phone: paired_phone.clone(),
         };
+        let free_plan = cloud
+            .as_ref()
+            .and_then(|cloud| cloud.connected())
+            .is_some_and(|(tier, _)| tier == crate::Tier::Free);
         let onboarding = &installation.onboarding;
-        let steps = onboarding.steps(runtime.profile(), facts);
+        let profile = runtime.profile();
+        let steps = onboarding.steps(profile, facts.clone());
+        let (first_agent, turn_finished, found) = onboarding.home_facts(profile);
         wire::Onboarding {
-            profile_id: runtime.profile().as_bytes().to_vec(),
-            dismissed: onboarding.dismissed(runtime.profile(), &steps),
+            profile_id: profile.as_bytes().to_vec(),
+            dismissed: onboarding.dismissed(profile, &steps),
             steps,
+            reach: Some(reach(runtime)),
+            paired_phone: paired_phone.unwrap_or_default(),
+            first_agent,
+            trial_offer: facts.signed_in && free_plan && turn_finished,
+            outside_chat_agents: found,
         }
     }
 
@@ -348,6 +500,7 @@ impl Registry {
         let mut answered = installation.onboarding.subscribe();
         let mut moved = installation.moved.subscribe();
         let mut hosts = runtime.subscribe_hosts();
+        runtime.look_for_outside_chats();
         let installation = Arc::downgrade(&installation);
         let runtime = Arc::downgrade(&runtime);
         let (sent, received) = mpsc::channel(4);
@@ -416,7 +569,9 @@ impl Registry {
             Ok(Id::Unspecified) | Err(_) => Err(bad_answer("the answer names no step")),
             Ok(step) => Ok(step),
         };
-        let kept = |result: io::Result<()>| result.map_err(ProfileRefusal::failed);
+        fn kept<T>(result: io::Result<T>) -> Result<T, ProfileRefusal> {
+            result.map_err(ProfileRefusal::failed)
+        }
         match request.answer {
             Some(Answer::Done(raw)) => {
                 let done = step(raw)?;
@@ -425,8 +580,15 @@ impl Registry {
                         "that step is done when it happens, not when a client says so",
                     ));
                 }
-                kept(onboarding.confirm(done))?;
+                kept(onboarding.confirm(profile, done))?;
                 record(done, analytics::StepOutcome::Done);
+                if done == Id::Repositories
+                    && request.bring_in_recent_chats
+                    && kept(onboarding.bring_in(profile))?
+                {
+                    let runtime = runtime.clone();
+                    tokio::spawn(async move { runtime.bring_in_recent_chats().await });
+                }
                 if done == Id::Repositories {
                     let kept =
                         u32::try_from(runtime.launch().repositories.len()).unwrap_or(u32::MAX);
@@ -463,6 +625,7 @@ impl Registry {
                 // offered too. The entry tells the client when it moves.
                 if shown == Id::Repositories {
                     runtime.refresh_folders();
+                    runtime.look_for_outside_chats();
                 }
             }
             Some(Answer::SignInOfferShown(raw)) => {
@@ -476,6 +639,7 @@ impl Registry {
                     outcome: analytics::OfferOutcome::Shown,
                 });
             }
+            Some(Answer::DismissTrialOffer(_)) => kept(onboarding.dismiss_trial(profile))?,
             Some(Answer::Dismiss(_)) => {
                 let now = Self::onboarding_of(&installation, &runtime);
                 let mut skipped = Vec::new();
@@ -502,9 +666,9 @@ impl Registry {
 mod tests {
     use super::*;
 
-    fn states(onboarding: &Onboarding, profile: ProfileId, facts: Facts) -> Vec<StepState> {
+    fn states(onboarding: &Onboarding, profile: ProfileId, facts: &Facts) -> Vec<StepState> {
         onboarding
-            .steps(profile, facts)
+            .steps(profile, facts.clone())
             .iter()
             .map(|step| step.state())
             .collect()
@@ -520,56 +684,103 @@ mod tests {
             supervised: true,
             ..Facts::default()
         };
-        assert_eq!(states(&onboarding, desk, supervised), [Needed; 6]);
+        assert_eq!(states(&onboarding, desk, &supervised), [Needed; 6]);
         assert_eq!(
-            states(&onboarding, desk, Facts::default())[1],
+            states(&onboarding, desk, &Facts::default())[2],
             NotNeeded,
             "nothing to start at login without a supervisor"
         );
 
         onboarding.skip(desk, Id::PairPhone).unwrap();
         onboarding.skip(desk, Id::Repositories).unwrap();
-        onboarding.confirm(Id::Improve).unwrap();
-        onboarding.agent_from_device(desk).unwrap();
+        onboarding.confirm(desk, Id::Welcome).unwrap();
+        onboarding
+            .agent_from_device(desk, Uuid::from_u128(9), "Ada's iPhone")
+            .unwrap();
         let facts = Facts {
             signed_in: true,
-            ..supervised
+            ..supervised.clone()
         };
         assert_eq!(
-            states(&onboarding, desk, facts),
-            [Skipped, Needed, Done, Skipped, Done, Done]
+            states(&onboarding, desk, &facts),
+            [Done, Skipped, Needed, Done, Skipped, Done]
         );
-        // A confirmation is the installation's; a skip of a profile's own
-        // step is that profile's.
+        // A confirmation of the installation's settings is the
+        // installation's; a skip of a profile's own step is that profile's.
         assert_eq!(
-            states(&onboarding, work, supervised),
-            [Needed, Needed, Needed, Skipped, Done, Needed]
+            states(&onboarding, work, &supervised),
+            [Done, Needed, Needed, Needed, Skipped, Needed]
         );
+        // Dismissing home's card is that profile's.
+        onboarding.confirm(work, Id::FirstAgent).unwrap();
+        assert_eq!(states(&onboarding, work, &supervised)[5], Done);
         // Pairing a phone after skipping it is done.
         let paired = Facts {
-            paired_phone: true,
-            ..facts
+            paired_phone: Some("Ada's iPhone".into()),
+            ..facts.clone()
         };
-        assert_eq!(states(&onboarding, desk, paired)[0], Done);
+        assert_eq!(states(&onboarding, desk, &paired)[1], Done);
 
         // All of it survives a restart.
         let again = Onboarding::open(dir.path());
         assert_eq!(
-            states(&again, desk, facts),
-            [Skipped, Needed, Done, Skipped, Done, Done]
+            states(&again, desk, &facts),
+            [Done, Skipped, Needed, Done, Skipped, Done]
         );
         // Confirming a skipped step makes it done.
-        again.confirm(Id::Repositories).unwrap();
-        assert_eq!(states(&again, desk, facts)[3], Done);
+        again.confirm(desk, Id::Repositories).unwrap();
+        assert_eq!(states(&again, desk, &facts)[4], Done);
 
         // Dismissing covers the steps skipped then; one skipped after
         // brings finishing back.
-        let steps = again.steps(desk, facts);
+        let steps = again.steps(desk, facts.clone());
         assert!(!again.dismissed(desk, &steps));
         again.dismiss(desk, &[Id::PairPhone]).unwrap();
         assert!(again.dismissed(desk, &steps));
         again.skip(desk, Id::KeepReachable).unwrap();
         assert!(!again.dismissed(desk, &again.steps(desk, facts)));
         assert!(!again.dismissed(work, &again.steps(work, supervised)));
+    }
+
+    /// The first agent a device started is kept, not a later one; the
+    /// trial is offered once a turn has finished, until dismissed; recent
+    /// chats are brought in once.
+    #[test]
+    fn home_facts_are_kept_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let onboarding = Onboarding::open(dir.path());
+        let desk = Uuid::from_u128(1);
+        let (first, later) = (Uuid::from_u128(7), Uuid::from_u128(8));
+        onboarding
+            .agent_from_device(desk, first, "Ada's iPhone")
+            .unwrap();
+        onboarding
+            .agent_from_device(desk, later, "Ada's iPad")
+            .unwrap();
+        let (agent, trial, found) = onboarding.home_facts(desk);
+        assert_eq!(
+            agent,
+            Some(wire::FirstAgent {
+                agent_id: first.as_bytes().to_vec(),
+                device_name: "Ada's iPhone".into(),
+            })
+        );
+        assert!(!trial && found.is_empty());
+
+        onboarding.turn_finished(desk).unwrap();
+        assert!(onboarding.home_facts(desk).1, "a turn finished");
+        onboarding.dismiss_trial(desk).unwrap();
+        assert!(!onboarding.home_facts(desk).1, "dismissed for good");
+
+        onboarding.found(desk, vec!["Claude Code".into(), "Codex".into()]);
+        assert_eq!(onboarding.home_facts(desk).2, ["Claude Code", "Codex"]);
+        assert!(onboarding.bring_in(desk).unwrap(), "the first time");
+        assert!(!onboarding.bring_in(desk).unwrap(), "only once");
+        assert!(
+            onboarding.home_facts(desk).2.is_empty(),
+            "no box once they are in"
+        );
+        let again = Onboarding::open(dir.path());
+        assert!(!again.bring_in(desk).unwrap(), "across a restart too");
     }
 }

@@ -20,16 +20,46 @@
       "why": "Only the Mac app installs amux and attaches to it: the terminal is amux, and the phone carries its own."
     },
     {
-      "name": "onboarding.pair",
-      "shows": "The first screen of a first run: this machine's name and the QR code that pairs the phone scanning it beside the PIN to enter instead. On a usual 80 by 24 terminal the code is the page that gets amux on the phone, and the terminal adds the analytics notice.",
+      "name": "onboarding.welcome",
+      "shows": "The first screen of a first run: this machine's name, which agents can start here (an agent missing says where to get it), and whether to send reports when something breaks. The terminal adds the analytics notice.",
       "clients": ["terminal", "mac"],
       "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
     },
     {
-      "name": "onboarding.pair-rename",
-      "shows": "This machine's name being changed on the pairing screen.",
+      "name": "onboarding.welcome-rename",
+      "shows": "This machine's name being changed on Welcome.",
       "clients": ["terminal", "mac"],
       "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
+    },
+    {
+      "name": "onboarding.pair",
+      "shows": "Pairing the phone: the QR code that pairs the phone scanning it beside the PIN to enter instead, with an agent at work on this machine reaching for the phone. On a usual 80 by 24 terminal the code is the page that gets amux on the phone.",
+      "clients": ["terminal", "mac"],
+      "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
+    },
+    {
+      "name": "onboarding.pair-cant-find",
+      "shows": "Half a minute with no phone: the way round, pairing through the account instead.",
+      "clients": ["terminal", "mac"],
+      "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
+    },
+    {
+      "name": "onboarding.pair-help",
+      "shows": "The way round's help open: why the phone may not find this machine.",
+      "clients": ["mac"],
+      "why": "Only the Mac folds the causes behind Help; the terminal lists them where the way round is offered."
+    },
+    {
+      "name": "onboarding.pair-through-account",
+      "shows": "Pairing through the account: the PIN the phone enters once both are signed in to the same account.",
+      "clients": ["terminal", "mac"],
+      "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
+    },
+    {
+      "name": "onboarding.pair-account-first-tailscale",
+      "shows": "Signed in first with Tailscale reaching the phone: the PIN beside a QR code that dials this machine directly.",
+      "clients": ["mac"],
+      "why": "The terminal reaches the account-first pairing over SSH, where it gives the PIN alone."
     },
     {
       "name": "onboarding.pairing",
@@ -39,7 +69,7 @@
     },
     {
       "name": "onboarding.paired",
-      "shows": "Paired: keeping the machine connected, starting at login and staying awake on power, both on.",
+      "shows": "Paired: keeping the machine reachable, starting at login and staying awake on power, both on.",
       "clients": ["terminal", "mac"],
       "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
     },
@@ -50,10 +80,22 @@
       "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
     },
     {
+      "name": "onboarding.sign-in-account-first",
+      "shows": "Signing in before any phone is paired, so the phone can pair through the account.",
+      "clients": ["mac"],
+      "why": "The terminal signs in first only over SSH, which onboarding.sign-in-over-ssh shows."
+    },
+    {
       "name": "onboarding.sign-in-waiting",
       "shows": "Waiting on the browser's approval page. The terminal also gives the code to check and the link, since the browser did not open.",
       "clients": ["terminal", "mac"],
       "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
+    },
+    {
+      "name": "onboarding.sign-in-over-ssh",
+      "shows": "Signing in over SSH, where no browser opens: the code to check and a QR code of the link.",
+      "clients": ["terminal"],
+      "why": "Only the terminal runs where no browser can open; the Mac app always has one."
     },
     {
       "name": "onboarding.sign-in-offer",
@@ -69,7 +111,7 @@
     },
     {
       "name": "onboarding.repositories",
-      "shows": "The folders Claude Code and Codex ran in lately, offered as repositories, one unticked.",
+      "shows": "The folders Claude Code and Codex ran in lately, offered as repositories, one unticked, and whether to bring in the recent chats started in them outside amux.",
       "clients": ["terminal", "mac"],
       "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
     },
@@ -77,17 +119,11 @@
       "name": "onboarding.repositories-add",
       "shows": "A folder of the person's own being typed into the repositories.",
       "clients": ["terminal"],
-      "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
+      "why": "The Mac adds a folder by dropping it or choosing it in the open panel, which the storybook cannot draw."
     },
     {
-      "name": "onboarding.improve",
-      "shows": "Usage counts and automatic reports, with what usage counts never carry.",
-      "clients": ["terminal", "mac"],
-      "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
-    },
-    {
-      "name": "onboarding.first-agent",
-      "shows": "Waiting for an agent started from the phone.",
+      "name": "onboarding.home-cards",
+      "shows": "Home after setup: try starting an agent from the phone just paired, and the Pro trial once an agent has run.",
       "clients": ["terminal", "mac"],
       "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
     },
@@ -305,6 +341,16 @@
       "shows": "A first message with pictures and a long paste among its words, before the agent exists.",
       "clients": ["mac"],
       "why": "The phones and the terminal draw a draft's attachments as composer examples: one piece of a screen, not a screen."
+    },
+    {
+      "name": "new-agent.continue-offered",
+      "shows": "Starting an agent where chats started outside amux can be continued: the chats offered, newest first.",
+      "clients": ["phone", "terminal", "mac"]
+    },
+    {
+      "name": "new-agent.continuing",
+      "shows": "A new agent that continues a chat started outside amux: the chat named, its agent and folder chosen.",
+      "clients": ["phone", "terminal", "mac"]
     },
     {
       "name": "new-agent.picker",

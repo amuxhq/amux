@@ -1113,6 +1113,15 @@ is the only call that changes the pinned part, and the host's entry says it.
 The host works the list out again when its pins change, when an agent starts
 somewhere, and every ten minutes.
 
+`HostService.ListOutsideChats` lists the Claude Code and Codex chats a
+person had outside amux on that host, newest first, from the providers' own
+session files, which amux reads and never writes. It leaves out chats amux's
+own agents have, subagent logs and a program's one-prompt runs. A
+`CreateAgentRequest` with `continue_from` naming one of them starts the agent
+on a copy (Claude's `--fork-session`, Codex's `thread/fork`, an ACP agent's
+`session/fork`); with `when_written_to` the agent waits, stopped, showing
+the chat's history, and the copy is made when a message is written to it.
+
 A reader that falls more than the inventory ring's capacity behind is sent
 `Lagged`, and the stream closes. The reader subscribes again at once, with no
 backoff, since nothing is wrong with the connection, and reconciles against

@@ -448,6 +448,7 @@ public final class StoreBundle {
         newAgent.machineOffers(hosts.host(host)?.providers ?? [])
         listDirectories(on: host, matching: "")
         askOffers(on: host)
+        listOutsideChats(on: host)
     }
 
     public func point(at host: HostId) {
@@ -456,6 +457,7 @@ public final class StoreBundle {
         newAgent.machineOffers(hosts.host(host)?.providers ?? [])
         listDirectories(on: host, matching: "")
         askOffers(on: host)
+        listOutsideChats(on: host)
     }
 
     /// Asks the host what each agent it lists offers there, for the
@@ -493,6 +495,15 @@ public final class StoreBundle {
     public func searchDirectories() {
         guard newAgent.searchesTheMachine, let host = newAgent.machine else { return }
         listDirectories(on: host, matching: newAgent.query)
+    }
+
+    /// Lists the host's chats from outside amux, for "Continue a Chat…".
+    private func listOutsideChats(on host: HostId) {
+        let asked = newAgent.askingOutside()
+        guard let profile else { return }
+        Task {
+            newAgent.outsideListed(await profile.outsideChats(hostId: host.bytes), asked: asked)
+        }
     }
 
     /// Lists the host's folders. Quietly keeps what is shown until the

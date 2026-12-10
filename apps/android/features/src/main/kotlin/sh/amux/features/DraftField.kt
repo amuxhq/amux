@@ -67,9 +67,12 @@ import sh.amux.words.view
  * keeps clear, so the words around it flow on either side, and a deletion,
  * a cut or an undo moves it, takes it, or brings it back exactly as it
  * would a letter. The characters come from Unicode's private use area, which
- * no keyboard types; one pasted in from elsewhere is dropped. A character
- * is never given to another attachment, so an undo long after a removal
- * brings the same attachment back.
+ * no keyboard types. Icon fonts draw from that area too (the symbols a
+ * terminal's prompt shows, pasted from it), so only a character this field
+ * gave an attachment is a chip: any other is a character like the rest, and
+ * a new chip is given one the text does not hold. A character is never
+ * given to another attachment, so an undo long after a removal brings the
+ * same attachment back.
  *
  * The field owns its text, so typing is drawn at once and never waits on the
  * chat model. Each change the field makes (typing, pasting, undoing,
@@ -90,6 +93,9 @@ internal class DraftField(
 ) {
     private val held = mutableMapOf<Char, DraftAttachment>()
     private var next = FIRST_MARK
+
+    /** Whether [c] stands for an attachment here, rather than for itself. */
+    fun isMark(c: Char): Boolean = c in held
 
     /** The text last handed to the model or taken from it. */
     private var settled: String
@@ -131,16 +137,23 @@ internal class DraftField(
 
     /** [draft] as the field's text, each attachment keeping the character it has where it can. */
     fun encode(draft: Draft): String {
+        // Words that hold a character given to an attachment, as a draft
+        // kept from elsewhere can, have it as itself: it stops standing for
+        // the attachment, which takes another.
+        for (part in draft.parts) {
+            if (part is DraftPart.Text) part.v1.forEach { held.remove(it) }
+        }
+        val words = draft.parts.joinToString("") { (it as? DraftPart.Text)?.v1.orEmpty() }
         val present = settledMarks()
         val used = mutableSetOf<Char>()
         return buildString {
             for (part in draft.parts) {
                 when (part) {
-                    is DraftPart.Text -> append(part.v1.filterNot(::isMark))
+                    is DraftPart.Text -> append(part.v1)
                     is DraftPart.Attachment -> {
                         val mark = present.firstOrNull { it !in used && held[it] == part.v1 }
                             ?: held.entries.firstOrNull { it.key !in used && it.value == part.v1 }?.key
-                            ?: mark(part.v1)
+                            ?: mark(part.v1, words)
                         used += mark
                         append(mark)
                     }
@@ -151,19 +164,25 @@ internal class DraftField(
 
     private fun settledMarks(): List<Char> = made?.text?.filter(::isMark)?.toList().orEmpty()
 
-    private fun mark(attachment: DraftAttachment): Char {
-        val mark = next
-        next = if (next == LAST_MARK) FIRST_MARK else next + 1
+    private fun mark(attachment: DraftAttachment, words: CharSequence = ""): Char {
+        val text = made?.text ?: ""
+        var mark = next
+        while (mark in held || text.contains(mark) || words.contains(mark)) {
+            mark = after(mark)
+            check(mark != next) { "no private-use character is left for a chip" }
+        }
+        next = after(mark)
         held[mark] = attachment
         return mark
     }
 
+    private fun after(mark: Char): Char = if (mark == LAST_MARK) FIRST_MARK else mark + 1
+
     /**
      * Each edit the person makes: a paste the shared layer takes as an
-     * attachment becomes one, where it was pasted, and a private-use
-     * character this field did not put there is dropped. Which characters
-     * an edit put in is read from its change list, an API still marked
-     * experimental and the only account of it.
+     * attachment becomes one, where it was pasted. Which characters an edit
+     * put in is read from its change list, an API still marked experimental
+     * and the only account of it.
      */
     @OptIn(ExperimentalFoundationApi::class)
     val typing = InputTransformation {
@@ -172,20 +191,11 @@ internal class DraftField(
             val pasted = asCharSequence().substring(range.min, range.max)
             if (pasted.length > 1 && pasted.none(::isMark) && pastesAsAttachment(pasted)) {
                 // Kept as the agent reads text, each line ending in a line feed.
-                val mark = mark(DraftAttachment.Text(name = ChatNotices.PASTED_TEXT, text = pasted.replace("\r\n", "\n")))
+                val paste = DraftAttachment.Text(name = ChatNotices.PASTED_TEXT, text = pasted.replace("\r\n", "\n"))
+                val mark = mark(paste, words = asCharSequence())
                 replace(range.min, range.max, mark.toString())
                 placeCursorAfterCharAt(range.min)
             }
-        }
-        dropStrayMarks()
-    }
-
-    private fun TextFieldBuffer.dropStrayMarks() {
-        var index = length - 1
-        while (index >= 0) {
-            val c = charAt(index)
-            if (isMark(c) && c !in held) delete(index, index + 1)
-            index -= 1
         }
     }
 
@@ -224,10 +234,13 @@ internal class DraftField(
     }
 
     companion object {
-        const val FIRST_MARK: Char = ''
-        const val LAST_MARK: Char = ''
-
-        fun isMark(c: Char): Boolean = c in FIRST_MARK..LAST_MARK
+        /**
+         * The characters chips are given, in Unicode's private use area: from
+         * past its first page, which icon fonts fill first, to short of its
+         * last character, which Apple's logo takes.
+         */
+        const val FIRST_MARK: Char = '\ue100'
+        const val LAST_MARK: Char = '\uf8fe'
     }
 }
 
@@ -284,7 +297,7 @@ internal fun DraftTextField(
 
     // Each chip's character keeps the chip's width clear in its line, drawn
     // in no ink; its own glyph is set tiny so the room is the chip's alone.
-    val marks = field.state.text.filter(DraftField::isMark)
+    val marks = field.state.text.filter(field::isMark)
     val widths: Map<Char, TextUnit> = remember(marks.toString(), metrics) {
         marks.associateWith { mark ->
             val attachment = field.attachmentAt(mark) ?: return@associateWith 0.sp
@@ -424,7 +437,7 @@ private fun DraftChips(
             if (result != null) {
                 var chip = 0
                 for (index in text.indices) {
-                    if (!DraftField.isMark(text[index]) || field.attachmentAt(text[index]) == null) continue
+                    if (!field.isMark(text[index])) continue
                     val placeable = chips.getOrNull(chip++) ?: break
                     if (index >= result.layoutInput.text.length) continue
                     val line = result.getLineForOffset(index)

@@ -3,24 +3,32 @@ import CoreGraphics
 import SwiftUI
 
 /// One of the app's icons (`AmuxIcon`, drawn from `apps/icons`; see
-/// docs/ICONS.md) at `size` points square, tinted like text. It is an image
-/// of that size, so it keeps it in a menu, a tab bar or a button alike.
-/// The icons keep two units of air on their 24-unit grid, so one beside
-/// text is about 1.3 times the text's size: 22 points beside body text.
+/// docs/ICONS.md) at `size` points square at the default text size, tinted
+/// like text. The icons keep two units of air on their 24-unit grid, so one
+/// beside text is about 1.3 times the text's size: 22 points beside body
+/// text. It grows and shrinks with the person's text size, as the words
+/// beside it do, except where `fixed`: in a bar, which keeps its size at
+/// every text size, as the system's bars do.
 struct Icon: View {
     let icon: AmuxIcon
     var size: CGFloat = 22
     /// Its filled form, where it has one: the place you are on.
     var solid = false
+    var fixed = false
+    /// How much larger than at the default size the person's text is.
+    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
 
-    init(_ icon: AmuxIcon, size: CGFloat = 22, solid: Bool = false) {
+    init(_ icon: AmuxIcon, size: CGFloat = 22, solid: Bool = false, fixed: Bool = false) {
         self.icon = icon
         self.size = size
         self.solid = solid
+        self.fixed = fixed
     }
 
     var body: some View {
-        icon.image(size: size, solid: solid)
+        // To the half point, so each size of text draws an icon once.
+        let drawn = fixed ? size : (size * scale * 2).rounded() / 2
+        icon.image(size: drawn, solid: solid)
             .accessibilityHidden(true)
     }
 }

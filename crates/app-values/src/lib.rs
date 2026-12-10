@@ -677,6 +677,48 @@ pub struct NewAgent {
     #[serde(default)]
     #[uniffi(default = false)]
     pub new_worktree: bool,
+    /// Its first message, if it has one. It goes with the agent, so
+    /// nothing the person sends can come before it.
+    #[serde(default)]
+    #[uniffi(default = None)]
+    pub first: Option<Draft>,
+    /// The bytes of the photos and files in `first`, which wait on the
+    /// device until the agent exists to store them.
+    #[serde(default)]
+    #[uniffi(default = [])]
+    pub files: Vec<HeldFile>,
+}
+
+/// A photo or file in a new agent's first message, by the hash its
+/// attachment names it by, with its bytes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct HeldFile {
+    pub hash: wire::ByteKey,
+    pub bytes: Vec<u8>,
+}
+
+/// An agent started, and what kept its first message from going, if
+/// anything did. The agent runs either way; what was not sent is its
+/// draft, which its chat opens with.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct StartedAgent {
+    pub agent: AgentKey,
+    #[uniffi(default = None)]
+    pub trouble: Option<FirstTrouble>,
+}
+
+/// Why a new agent's first message did not plainly reach it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
+pub enum FirstTrouble {
+    /// A photo or file could not be stored with the agent, so the message
+    /// waits without it.
+    NotStored { name: String, why: String },
+    /// The agent or its host refused the message.
+    Rejected(Refusal),
+    /// The reply was lost: the message may have reached the agent.
+    NotConfirmed,
+    /// The message did not reach the agent.
+    Failed(String),
 }
 
 /// A directory a host offers to start an agent in.

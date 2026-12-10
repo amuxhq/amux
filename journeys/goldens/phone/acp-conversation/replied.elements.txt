@@ -1,27 +1,27 @@
 shell |  | agents | 0,62,402,778
 chat |  | tester | 0,116,402,724
-chat.row.prompt | Say hello. |  | 16,124,370,40
-chat.prose.render |  | rendered | 303,134,69,20
-chat.row.turn-line:1 | Worked for <t> | folded | 16,176,370,44
+chat.row.prompt | Say hello. |  | 287,124,99,41
 chat.row.turn-line | <volatile>
-chat.row.prose | Hello from the fake agent. | final | 16,234,370,20
-chat.prose.render |  | rendered | 16,234,370,20
-chat.field | Reply |  | 28,750,346,24
+chat.row.turn-line:1 | Worked for <t> |  | 16,177,370,44
+chat.row.prose | Hello from the fake agent. | final | 16,236,370,33
+chat.prose.render |  | rendered | 16,236,370,21
+chat.field | Reply |  | 28,744,346,30
 chat.attach | Attach | closed | 23,779,44,44
-chat.model | fake-model · medium |  | 71,779,163,44
-chat.dictate | Dictate | idle | 287,779,44,44
+chat.model | fake-model · medium |  | 72,779,166,44
+chat.dictate | Dictate | idle | 291,779,44,44
 chat.send | Send |  | 335,779,44,44 (disabled)
-chat.more | More |  | 350,66,28,36
-chat.header | /p/t/a/n/d/r/work · desk | live | 76,66,175,36
-chat.title | tester | tester | 76,66,175,36
+chat.more | More |  | 351,66,26,36
+chat.header | /p/t/a/n/d/r/work · desk | live | 76,66,184,36
+chat.title | tester | tester | 76,66,184,36
+ | Reply |  | 28,744,346,30
  | Attach |  | 23,779,44,44
- | fake-model · medium |  | 71,779,163,44
- | Dictate |  | 287,779,44,44
+ | fake-model |  | 72,779,166,44
+ | Dictate |  | 291,779,44,44
  | Send |  | 335,779,44,44 (disabled)
- | Say hello. |  | 16,124,370,40
- | Worked for <t> |  | 16,176,370,45
- | Hello from the fake agent. |  | 16,234,370,20
+ | Say hello. |  | 16,124,370,53
+ | Worked for <t> |  | 16,177,370,44
+ | Worked for <t> |  | 16,189,93,20
 BackButton | Agents |  | 16,62,44,44
- | tester, /p/t/a/n/d/r/work · desk |  | 76,66,175,36
- | More |  | 350,66,28,36
+ | tester, /p/t/a/n/d/r/work · desk |  | 76,66,184,36
+ | More |  | 351,66,26,36
  | Back |  | 16,73,44,23

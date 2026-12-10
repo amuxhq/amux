@@ -42,8 +42,8 @@ final class AppModel {
             // A note says why an agent opened; another agent makes it old.
             note = nil
             showChat(place.agent, leaving: oldValue.agent)
-            // Leaving the new-agent page leaves what was typed there.
-            // But an agent on its way still gets its first message.
+            // Leaving the new-agent page leaves what was typed there; an
+            // agent on its way took its first message with it.
             if place.agent != nil, starting?.starting != true { starting = nil }
         }
     }
@@ -59,7 +59,6 @@ final class AppModel {
     static let keptFeeds = 6
     /// The new-agent page's store, while the page is open.
     var starting: MacNewAgent?
-    @ObservationIgnored private var firstMessage: Task<Void, Never>?
     /// The installation's settings, as the daemon last answered them.
     private(set) var settings: MachineSettings?
     /// Setting up the open profile.
@@ -338,23 +337,15 @@ final class AppModel {
     }
 
     /// The new-agent page's agent started: its chat opens, unless the person
-    /// has gone to another meanwhile, and the first message goes to it as
-    /// soon as the chat can take it, whether or not they stay to see it go.
+    /// has gone to another meanwhile. Its first message went with it; one
+    /// that did not go waits in its composer, which says why when it opens
+    /// here.
     func started(_ agent: AgentKey) {
-        let page = starting
         starting = nil
-        let elsewhere = place.agent != nil
-        if !elsewhere { openChat(agent) }
-        guard let page, !page.message.isBlank, let stores else { return }
-        guard let model = try? stores.chat(agent) else { return }
-        if elsewhere { stores.leave(agent) }
-        firstMessage = Task {
-            for _ in 0..<300 {
-                if model.frame?.caughtUp == true, model.frame?.composer.mode == .send { break }
-                try? await Task.sleep(for: .milliseconds(100))
-                if Task.isCancelled { return }
-            }
-            await model.deliver(page.message.trimmed, files: page.files)
+        guard place.agent == nil else { return }
+        openChat(agent)
+        if let trouble = stores?.newAgent.trouble, let chat = try? stores?.chat(agent) {
+            chat.firstMessage(trouble)
         }
     }
 

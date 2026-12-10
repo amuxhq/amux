@@ -853,7 +853,9 @@ private struct NewAgentPage: View {
                 // phone. Leaving is what the confirmation below does, when the
                 // machine says the agent exists — a screen that left on the
                 // press would be claiming something it has not been told.
-                case .start: stores.startAgent()
+                // The first message goes with the agent from here, so
+                // closing the sheet while it starts loses nothing.
+                case .start: stores.startAgent(first: first.message, files: first.files)
                 case .cancel: router.composing = false
                 }
             }
@@ -892,15 +894,14 @@ private struct NewAgentPage: View {
         }
         // The sheet goes and the conversation opens over the list: going
         // back from an agent that was just started belongs at the list it
-        // joined, not at the form that made it. The first message goes to
-        // its chat as soon as the chat can take it, whether or not the
-        // person stays to see it go.
+        // joined, not at the form that made it. A first message that did
+        // not go waits in its composer, which says why.
         .onChange(of: stores.newAgent.created) { _, started in
             guard let started else { return }
             router.started(started)
-            guard !first.message.isBlank, let chat = try? stores.chat(started) else { return }
-            let message = first
-            Task { await message.deliver(to: chat) }
+            if let trouble = stores.newAgent.trouble, let chat = try? stores.chat(started) {
+                chat.firstMessage(trouble)
+            }
         }
     }
 }

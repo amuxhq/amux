@@ -547,7 +547,8 @@ public struct NewAgent: View {
 }
 
 /// The first message of an agent being started, and its files: an agent's
-/// files are kept with it on its host, so they wait here until it is there.
+/// files are kept with it on its host, so they wait here until it is there,
+/// and go with the agent when it starts (`StoreBundle.startAgent`).
 @MainActor
 @Observable
 public final class NewAgentMessage: DraftSurface {
@@ -578,20 +579,6 @@ public final class NewAgentMessage: DraftSurface {
 
     public func pastesAsAttachment(_ words: String) -> Bool { Bridge.pastesAsAttachment(words) }
     public func bytes(of blob: BlobRef) -> Data? { files[blob.hash] }
-
-    /// Sends the message to the agent's chat as soon as the chat can take
-    /// it: current, and the agent ready for a message. Its files are stored
-    /// on the agent's host first. Nothing goes when it is blank.
-    public func deliver(to chat: ChatModel) async {
-        let message = message.trimmed
-        guard !message.isBlank else { return }
-        for _ in 0..<300 {
-            if chat.frame?.caughtUp == true, chat.frame?.composer.mode == .send { break }
-            try? await Task.sleep(for: .milliseconds(100))
-            if Task.isCancelled { return }
-        }
-        await chat.deliver(message, files: files)
-    }
 }
 
 /// The directories a machine has to offer, and a field for one it does not.

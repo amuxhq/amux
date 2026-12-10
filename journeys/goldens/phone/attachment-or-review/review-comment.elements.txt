@@ -8,10 +8,10 @@ chat.field | Reply | Please check  against | 28,744,346,30
 chat.attachment | Pasted text · 12 lines |  | 130,752,158,21
 chat.attachment.remove | Remove |  | 255,740,45,45
 chat.attach | Attach | closed | 23,779,44,44
-chat.model | claude-fake-1 · medium |  | 72,779,177,44
+chat.model | claude-fake-1 · medium |  | 72,779,179,44
 chat.dictate | Dictate | idle | 291,779,44,44
 chat.send | Send |  | 335,779,44,44
-chat.more | More |  | 0,4,38,36
+chat.more | More |  | 0,4,36,36
 chat.header | <volatile>
 chat.title | <volatile>
 chat.changes | +2 −1 | Uncommitted | 4,4,50,36
@@ -26,8 +26,8 @@ review.line.l/deploy.sh/0/4 | echo done |  | 0,341,402,19
 review.file | deploy.sh | open | 0,132,402,44
 review.done | Done · 1 draft |  | 16,782,370,50
 review.summary | Since main, 1 file · +2 −1 · 1 draft |  | 76,66,140,36
-review.files | Files |  | 292,66,36,36
-review.more | More |  | 344,66,38,36
+review.files | Files |  | 294,66,36,36
+review.more | More |  | 346,66,36,36
  | Done · 1 draft |  | 16,782,370,50
  | deploy.sh | Open | 0,132,402,44
  | Line 1 |  | 0,176,402,27
@@ -39,6 +39,6 @@ review.more | More |  | 344,66,38,36
  | Line 4, added: echo done |  | 0,341,402,19
 BackButton | Back |  | 16,62,44,44
  | Since main, 1 file · +2 −1 · 1 draft |  | 76,66,140,36
- | Files |  | 292,66,36,36
- | More |  | 344,66,38,36
+ | Files |  | 294,66,36,36
+ | More |  | 346,66,36,36
  | Back |  | 16,73,44,23

@@ -15,7 +15,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use tokio::sync::mpsc;
 use ui_runtime::review::{Comparison, Followed, Review, ReviewError, RowMark, Unavailable};
-use ui_runtime::{Fleet, InputError, Session, Window, inputs};
+use ui_runtime::{FirstMessage, FirstTrouble, Fleet, InputError, Session, Window, inputs};
 use ui_state::{AgentKey, Composer, PhaseView};
 use ui_view::family_header;
 use wire::{Agent, AgentRef, Attachment};
@@ -504,115 +504,25 @@ fn agent_ref(key: &AgentKey) -> AgentRef {
     }
 }
 
-/// Stores a file with its new agent. The call goes to the host that made
-/// the agent, which holds it from the moment its create answered.
-async fn store_file(
-    client: &Client,
-    agent: &Agent,
-    file: crate::home::HeldFile,
-) -> Result<(), String> {
-    client
-        .agent(agent)
-        .put_blob(&file.blob.name, &file.blob.mime, file.bytes)
-        .await
-        .map(drop)
-        .map_err(|error| error.to_string())
-}
-
-/// A new agent whose first prompt carries files: created without the
-/// prompt, since files are stored in an agent's directory, then the files,
-/// then the prompt. A failure after the create leaves the agent running:
-/// the second value says why and holds the draft for its composer, less any
-/// file that was not stored.
-async fn start_with_files(
-    client: &Client,
-    setup: &crate::setup::Setup,
-    text: &str,
-    attachments: Vec<wire::Attachment>,
-    files: Vec<crate::home::HeldFile>,
-) -> Result<(wire::Agent, Option<(String, wire::Draft)>), String> {
-    let agent = client
-        .host(&setup.host)
-        .agents()
-        .create(setup.request(inputs::input_id(), None))
-        .await
-        .map_err(|error| error.to_string())?;
-    let mut failed: Vec<(Vec<u8>, String, String)> = Vec::new();
-    for file in files {
-        let (hash, name) = (file.blob.hash.clone(), file.blob.name.clone());
-        if let Err(why) = store_file(client, &agent, file).await {
-            failed.push((hash, name, why));
+/// What to say of a first message that did not plainly reach its agent,
+/// for the words waiting in its composer. A reply lost on the way may mean
+/// it arrived, so that says to look before sending it again.
+fn first_message_trouble(trouble: &FirstTrouble) -> String {
+    match trouble {
+        FirstTrouble::NotStored { name, why } => {
+            format!("could not attach {name}: {why}; your message is in its composer")
+        }
+        FirstTrouble::NotConfirmed => "your first message may have reached the agent: check \
+                                       before sending it again. It is in the composer"
+            .to_owned(),
+        FirstTrouble::Rejected(refusal) => format!(
+            "your first message was not sent: {}; it is in the composer",
+            crate::chat::refusal_words(refusal)
+        ),
+        FirstTrouble::Failed(why) => {
+            format!("your first message was not sent: {why}; it is in the composer")
         }
     }
-    if let Some((_, name, why)) = failed.first() {
-        let hashes: Vec<&[u8]> = failed.iter().map(|(hash, ..)| hash.as_slice()).collect();
-        let why = format!("could not attach {name}: {why}; your message is in its composer");
-        return Ok((
-            agent,
-            Some((why, without_files(text, attachments, &hashes))),
-        ));
-    }
-    let kept = wire::Draft {
-        text: text.to_owned(),
-        attachments: attachments.clone(),
-    };
-    let Some(input) = inputs::prompt(agent.kind(), text, attachments) else {
-        let why = "your first message could not be sent; it is in the composer".to_owned();
-        return Ok((agent, Some((why, kept))));
-    };
-    let sent = client.agent(&agent).send_input(input).await;
-    let trouble = first_message_trouble(sent).map(|why| (why, kept));
-    Ok((agent, trouble))
-}
-
-/// What to say of a first message that was not plainly accepted, for the
-/// words waiting in the composer. A reply lost on the way may mean it
-/// arrived, so that says to look before sending it again.
-fn first_message_trouble(
-    outcome: Result<wire::SendInputResponse, client::RpcError>,
-) -> Option<String> {
-    const MAY_HAVE: &str = "your first message may have reached the agent: check before sending \
-                            it again. It is in the composer";
-    let not_sent =
-        |why: String| format!("your first message was not sent: {why}; it is in the composer");
-    match outcome {
-        Ok(reply) => match reply.of {
-            Some(wire::send_input_response::Of::Accepted(_)) => None,
-            Some(wire::send_input_response::Of::Rejected(rejected)) => Some(not_sent(
-                crate::chat::refusal_words(&ui_state::refusal(&rejected)),
-            )),
-            None => Some(MAY_HAVE.to_owned()),
-        },
-        Err(client::RpcError::Transport(_)) => Some(MAY_HAVE.to_owned()),
-        Err(error) if error.code() == Some(wire::ErrorCode::Aborted) => Some(MAY_HAVE.to_owned()),
-        Err(error) => Some(not_sent(error.to_string())),
-    }
-}
-
-/// A draft less the attachments holding one of `hashes`, each with its
-/// place in the text.
-fn without_files(text: &str, attachments: Vec<wire::Attachment>, hashes: &[&[u8]]) -> wire::Draft {
-    let mut remaining = attachments.into_iter();
-    let mut draft = wire::Draft::default();
-    for c in text.chars() {
-        if c != attachments::PLACEHOLDER {
-            draft.text.push(c);
-            continue;
-        }
-        let Some(attachment) = remaining.next() else {
-            continue;
-        };
-        let lost = matches!(
-            &attachment.of,
-            Some(wire::attachment::Of::Image(blob) | wire::attachment::Of::File(blob))
-                if hashes.contains(&blob.hash.as_slice())
-        );
-        if !lost {
-            draft.text.push(c);
-            draft.attachments.push(attachment);
-        }
-    }
-    draft
 }
 
 /// The draft as kept for the agent: without the chips of files still being
@@ -1800,48 +1710,29 @@ impl App {
                 attachments,
                 files,
                 open,
-            } if !files.is_empty() => {
+            } => {
                 let fleet = self.fleet.clone();
                 let events = self.events.clone();
                 self.spawn(async move {
-                    let (agent, trouble) =
-                        match start_with_files(&client, &setup, &text, attachments, files).await {
-                            Ok(started) => started,
-                            Err(error) => return Some(AppEvent::StartFailed(error)),
-                        };
+                    let first = FirstMessage {
+                        text,
+                        attachments,
+                        files,
+                    };
+                    let request = setup.request(inputs::input_id(), None);
+                    let started = match fleet.start(&setup.host, request, first).await {
+                        Ok(started) => started,
+                        Err(error) => return Some(AppEvent::StartFailed(error.to_string())),
+                    };
                     // The agent runs either way: what could not be sent
                     // waits in its composer, and says why.
-                    if let Some((why, draft)) = trouble {
-                        fleet.keep_draft(&ui_state::agent_key(&agent), draft);
+                    if let Some(trouble) = &started.trouble {
+                        let why = first_message_trouble(trouble);
                         let _ = events.send(AppEvent::Notice(why, Tone::Warn));
                     }
                     Some(AppEvent::Started {
-                        agent: Box::new(agent),
+                        agent: Box::new(started.agent),
                         open,
-                    })
-                });
-            }
-            FleetEffect::Start {
-                setup,
-                text,
-                attachments,
-                open,
-                ..
-            } => {
-                self.spawn(async move {
-                    let prompt = if text.trim().is_empty() && attachments.is_empty() {
-                        None
-                    } else {
-                        Some(inputs::submission(&text, attachments))
-                    };
-                    let request = setup.request(inputs::input_id(), prompt);
-                    let created = client.host(&setup.host).agents().create(request).await;
-                    Some(match created {
-                        Ok(agent) => AppEvent::Started {
-                            agent: Box::new(agent),
-                            open,
-                        },
-                        Err(error) => AppEvent::StartFailed(error.to_string()),
                     })
                 });
             }
@@ -2860,26 +2751,6 @@ fn ctrl_held(key: &KeyEvent) -> bool {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn a_first_message_is_kept_unless_the_agent_accepted_it() {
-        use wire::send_input_response::Of;
-
-        use super::first_message_trouble as trouble;
-        let reply = |of| Ok(wire::SendInputResponse { of: Some(of) });
-        assert_eq!(trouble(reply(Of::Accepted(Default::default()))), None);
-        let refused = trouble(reply(Of::Rejected(wire::Rejected {
-            detail: Some("the agent has exited".into()),
-            ..Default::default()
-        })))
-        .expect("a refusal keeps the draft");
-        assert!(refused.contains("not sent"), "{refused}");
-        assert!(refused.contains("the agent has exited"), "{refused}");
-        let lost = trouble(Err(client::RpcError::Transport("reset".into())))
-            .expect("a lost reply keeps the draft");
-        assert!(lost.contains("may have reached"), "{lost}");
-        assert!(trouble(Ok(wire::SendInputResponse { of: None })).is_some());
-    }
-
     use super::open_url;
 
     #[test]

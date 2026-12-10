@@ -86,7 +86,7 @@ final class MacNewAgent: NewAgentSurface {
         set { model.choose(name: newValue) }
     }
 
-    /// The first message, sent to the agent once its chat opens.
+    /// The first message, which goes with the agent when it starts.
     var message = Draft(parts: []) {
         // Said until the person writes on, not until the files taken along
         // with the refused one are in.
@@ -116,5 +116,5 @@ final class MacNewAgent: NewAgentSurface {
     var starting: Bool { model.starting }
     var failure: String? { model.failure }
     var ready: Bool { model.ready }
-    func start() { stores.startAgent() }
+    func start() { stores.startAgent(first: message, files: files) }
 }

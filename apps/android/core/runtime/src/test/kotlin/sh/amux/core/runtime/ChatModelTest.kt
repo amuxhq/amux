@@ -124,6 +124,8 @@ import sh.amux.appvalues.ReviewOutcome
 import sh.amux.appvalues.ReviewChange
 import sh.amux.uiview.ReviewPage
 import sh.amux.uiview.ReviewChip
+import sh.amux.appvalues.FirstTrouble
+import sh.amux.words.ChatNotices
 
 @OptIn(ExperimentalCoroutinesApi::class)
 /** The rows the fake hands over for each page older. */
@@ -875,16 +877,26 @@ class ChatModelTest {
         // A file that cannot be stored shows at once, then leaves the draft,
         // the notice naming it and why.
         source.blobFailure = RuntimeFailure("desk stopped answering")
-        assertNotNull(
-            model.attach(PickedAttachment(data = ByteArray(16), name = "mid.bin", mime = "application/octet-stream", image = false)),
+        val unstored = model.attach(
+            PickedAttachment(data = ByteArray(16), name = "mid.bin", mime = "application/octet-stream", image = false),
         )
+        assertNotNull(unstored)
         assertEquals(1, model.attachments.size)
         assertEquals("sending waits for the store", 1, model.snapshot.uploading)
+        val withChip = model.snapshot.message
         model.stored()
         assertTrue(model.attachments.isEmpty())
         assertEquals(0, model.snapshot.uploading)
         assertTrue("mid.bin" in model.snapshot.notice.orEmpty())
         assertTrue("desk stopped answering" in model.snapshot.notice.orEmpty())
+        // The field hands the chip back, from a keystroke it read before it
+        // heard, or an undo: it stays out, and nothing can send it.
+        val typed = model.draft
+        model.compose(Draft(withChip.parts + DraftPart.Text("x")))
+        assertTrue(model.attachments.isEmpty())
+        assertEquals(typed + "x", model.draft)
+        model.compose(withChip)
+        assertTrue(model.attachments.isEmpty())
 
         // Successful upload adds chip and send puts U+FFFC placeholders in text.
         source.blobFailure = null
@@ -1458,40 +1470,14 @@ class ChatModelTest {
     }
 
     @Test
-    fun aFirstMessageGoesWithItsFilesStoredFirst() = runTest {
-        val source = FakeChat(emptyList(), chatFrame())
-        val model = ChatModel(source = source, scope = this, loadingHintAfterMs = -1L)
-        val bytes = "first".encodeToByteArray()
-        val picked = blobNaming(bytes, "plan.md", "text/markdown")
-        model.compose(draftOf("typed meanwhile"))
-
-        model.deliver(
-            Draft(listOf(DraftPart.Text("Read "), DraftPart.Attachment(DraftAttachment.File(picked)), DraftPart.Text(" first."))),
-            files = mapOf(picked.hash to bytes),
-        )
-
-        assertEquals(listOf("plan.md"), source.stored)
-        assertEquals("Read \uFFFC first.", source.sent.single().text)
-        assertEquals("what was typed meanwhile stays", "typed meanwhile", model.draft)
-    }
-
-    @Test
-    fun aFirstMessageWhoseFileCannotBeStoredWaitsInTheComposer() = runTest {
-        val source = FakeChat(emptyList(), chatFrame())
-        val model = ChatModel(source = source, scope = this, loadingHintAfterMs = -1L)
-        source.blobFailure = RuntimeFailure("desk stopped answering")
-        val bytes = "first".encodeToByteArray()
-        val picked = blobNaming(bytes, "plan.md", "text/markdown")
-        model.compose(draftOf("typed meanwhile"))
-
-        model.deliver(
-            Draft(listOf(DraftPart.Text("Read "), DraftPart.Attachment(DraftAttachment.File(picked)), DraftPart.Text(" first."))),
-            files = mapOf(picked.hash to bytes),
-        )
-
-        assertTrue(source.sent.isEmpty())
-        assertEquals("Read  first.\ntyped meanwhile", model.draft)
-        assertTrue("plan.md" in model.snapshot.notice.orEmpty())
+    fun aNewAgentsFirstMessageThatDidNotGoSaysWhy() = runTest {
+        val model = ChatModel(source = FakeChat(emptyList(), chatFrame()), scope = this, loadingHintAfterMs = -1L)
+        model.firstMessage(FirstTrouble.NotStored(name = "plan.md", why = "desk stopped answering"))
+        assertEquals("plan.md is not attached: desk stopped answering", model.snapshot.notice)
+        model.firstMessage(FirstTrouble.Rejected(Refusal(reason = RefusalReason.EXITED, detail = null)))
+        assertTrue(model.snapshot.notice.orEmpty().startsWith("Not sent: "))
+        model.firstMessage(FirstTrouble.NotConfirmed)
+        assertEquals(ChatNotices.MAY_HAVE_REACHED, model.snapshot.notice)
     }
 
     @Test

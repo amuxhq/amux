@@ -1,34 +1,34 @@
 shell |  | you | 0,62,402,778
 home |  | signed-out | 0,174,402,617
 you |  | none | 0,132,402,708
-you.signIn | Signing in… | signing in | 16,156,370,46 (disabled)
-you.signIn.caption |  |  | 16,210,363,48
-you.appearance |  | system | 16,299,370,50
-you.appearance.light | Light | not chosen | 205,301,51,46
-you.appearance.dark | Dark | not chosen | 256,301,49,46
-you.appearance.system | System | chosen | 305,301,65,46
-you.shareUsage |  | on | 16,350,370,55
-you.autoReports |  | off | 16,405,370,71
-you.notifications | Notifications | Off | 16,476,370,46
+you.signIn | Signing in… | signing in | 16,157,370,47 (disabled)
+you.signIn.caption |  |  | 16,212,363,51
+you.appearance |  | system | 16,306,370,51
+you.appearance.light | Light | not chosen | 207,308,50,47
+you.appearance.dark | Dark | not chosen | 257,308,49,47
+you.appearance.system | System | chosen | 305,308,65,47
+you.shareUsage |  | on | 16,358,370,57
+you.autoReports |  | off | 16,415,370,74
+you.notifications | Notifications | Off | 16,490,370,47
 you.name | <volatile>
 you.fingerprint | <volatile>
-you.support | Contact Support |  | 16,692,370,46
-you.report | Report a Problem |  | 16,738,370,46
-you.dump | Export Diagnostics |  | 16,784,370,46
-you.help.caption |  |  | 16,838,310,32
+you.support | Contact Support |  | 16,711,370,47
+you.report | Report a Problem |  | 16,758,370,47
+you.dump | Export Diagnostics |  | 16,806,370,47
+you.help.caption |  |  | 16,861,313,34
 you.close | Close |  | 342,82,40,36
- | Pair your first device |  | 16,204,239,32
- | amux runs agents on your devices. Pair one and its agents appear here. |  | 16,244,346,37
- | Looking on this network… |  | 36,305,174,18
- | 1 |  | 25,351,5,16
- | Get amux on the device your agents will run on. |  | 52,348,293,39
- | Send Link |  | 52,400,106,44
- | 2 |  | 24,464,7,16
- | Open amux there, and this phone offers to pair. |  | 52,461,292,39
- | Have an amux account? |  | 16,537,164,18
- | Signing in… |  | 184,537,96,18
- | Agents |  | 16,127,116,42
- | Switch account |  | 24,66,29,36
+ | Pair your first device |  | 16,204,249,34
+ | amux runs agents on your devices. Pair one and its agents appear here. |  | 16,246,351,39
+ | Looking on this network… |  | 36,309,173,20
+ | 1 |  | 25,356,6,17
+ | Get amux on the device your agents will run on. |  | 52,354,297,42
+ | Send Link |  | 52,407,108,44
+ | 2 |  | 24,471,9,17
+ | Open amux there, and this phone offers to pair. |  | 52,468,292,42
+ | Have an amux account? |  | 16,546,165,20
+ | Signing in… |  | 185,546,95,20
+ | Agents |  | 16,126,118,44
+ | Switch account |  | 25,66,26,36
  | Agents |  | 111,795,94,54
  | Agents |  | 140,830,35,12
  | Devices |  | 197,795,94,54
@@ -37,25 +37,25 @@ you.close | Close |  | 342,82,40,36
  | Agents |  | 141,830,35,12
  | Devices |  | 197,795,94,54
  | Devices |  | 225,830,39,12
- | ACCOUNTS |  | 18,132,74,16
- | Signing in… |  | 40,169,115,20
- | With an account, this phone can reach your devices through the relay, and a subscription bought on amux.sh carries over. |  | 30,210,335,48
- | THIS PHONE |  | 18,275,78,16
- | Appearance |  | 30,314,90,20
- | Light |  | 205,301,51,46
- | Dark |  | 256,301,49,46
- | System |  | 305,301,65,46
- | Share Usage, Counts and choices, never what you type | 1 | 30,359,342,37
- | Send Automatic Reports, When amux catches its own bug. Never your chats, code, or file names. | 0 | 30,414,342,53
- | Notifications, Off |  | 16,476,370,46
- | Name, <device> |  | 16,522,370,46
- | Fingerprint, <key> |  | 30,580,312,58
- | HELP |  | 18,668,34,16
- | Contact Support |  | 16,692,370,46
- | Report a Problem |  | 16,738,370,46
- | Export Diagnostics |  | 16,784,370,46
- | A report includes a screenshot and this phone’s diagnostic dump. |  | 30,838,282,32
- | Settings |  | 167,89,68,21
+ | ACCOUNTS |  | 18,132,72,17
+ | Signing in… |  | 40,170,114,21
+ | With an account, this phone can reach your devices through the relay, and a subscription bought on amux.sh carries over. |  | 30,212,335,51
+ | THIS PHONE |  | 18,281,77,17
+ | Appearance |  | 30,321,88,21
+ | Light |  | 207,308,50,47
+ | Dark |  | 257,308,49,47
+ | System |  | 305,308,65,47
+ | Share Usage, Counts and choices, never what you type | 1 | 30,366,342,39
+ | Send Automatic Reports, When amux catches its own bug. Never your chats, code, or file names. | 0 | 30,424,342,56
+ | Notifications, Off |  | 16,490,370,47
+ | Name, <device> |  | 16,537,370,47
+ | Fingerprint, <key> |  | 14,596,344,76
+ | HELP |  | 18,686,33,17
+ | Contact Support |  | 16,711,370,47
+ | Report a Problem |  | 16,758,370,47
+ | Export Diagnostics |  | 16,806,370,47
+ | A report includes a screenshot and this phone’s diagnostic dump. |  | 30,861,285,34
+ | Settings |  | 167,89,69,23
  | Close |  | 342,82,40,36
  | Agents | selected | 111,795,94,54
  | Devices |  | 197,795,94,54

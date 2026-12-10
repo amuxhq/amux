@@ -312,6 +312,7 @@ dependencies = [
  "prost",
  "provider-fakes",
  "serde_json",
+ "sha2",
  "tokio",
  "tonic",
  "ui-runtime",

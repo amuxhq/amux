@@ -4,7 +4,6 @@ import sh.amux.appvalues.AccountReply
 import sh.amux.appvalues.AccountRequest
 import sh.amux.appvalues.ActOutcome
 import sh.amux.appvalues.ActResult
-import sh.amux.uistate.AgentKey
 import sh.amux.wire.AgentNameProblem
 import sh.amux.uiview.AskDraft
 import sh.amux.uiview.AskEvent
@@ -42,6 +41,7 @@ import sh.amux.appvalues.Roster
 import sh.amux.appvalues.SendOutcome
 import sh.amux.uiview.SettingsView
 import sh.amux.appvalues.SignInOfferOutcome
+import sh.amux.appvalues.StartedAgent
 
 /** Why the embedded Rust library did not do what it was asked, in its own words. */
 class RuntimeFailure(val description: String) : Exception(description) {
@@ -215,8 +215,8 @@ object Bridge {
         else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
     }
 
-    internal fun expectAgentKey(result: ActResult): Result<AgentKey> = when (result) {
-        is ActResult.AgentKey -> Result.success(result.v1)
+    internal fun expectStarted(result: ActResult): Result<StartedAgent> = when (result) {
+        is ActResult.Started -> Result.success(result.v1)
         is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
         else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
     }

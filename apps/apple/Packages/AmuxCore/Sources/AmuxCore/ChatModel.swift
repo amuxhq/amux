@@ -1323,51 +1323,21 @@ public final class ChatModel {
         return image ? .image(blob) : .file(blob)
     }
 
-    /// Sends a message written before the chat was there, as an agent's
-    /// first is: its files, given by hash, are stored and then it goes, with
-    /// what the person typed here meanwhile left in the field. One that
-    /// cannot go as it was written waits in the field ahead of that, the
-    /// notice saying why.
-    public func deliver(_ message: Draft, files: [[UInt8]: Data]) async {
-        var message = message
-        var whole = true
-        var said: String?
-        for (index, part) in message.parts.enumerated().reversed() {
-            guard case .attachment(let attachment) = part, let blob = attachment.blob else { continue }
-            guard let data = files[blob.hash] else { continue }
-            if refuses(name: blob.name, mime: blob.mime, size: data.count) {
-                said = notice
-            } else if case .failure(let failure) = await source.putBlob(data, name: blob.name, mime: blob.mime) {
-                said = Self.notAttached(blob.name, failure)
-            } else {
-                continue
-            }
-            whole = false
-            message.parts.remove(at: index)
-        }
-        let typed = composed
-        guard whole else {
-            restore(message)
-            notice = said
-            return
-        }
-        compose(message)
-        guard let going = send() else {
-            compose(typed)
-            restore(message)
-            return
-        }
-        // A prompt leaves the field at once; a command when it has run.
-        let left = composed.isBlank
-        if left { compose(typed) }
-        await going.value
-        if !left, composed.isBlank { compose(typed) }
-    }
-
     /// Returns once everything `store` took has been stored or has left the
     /// draft.
     public func stored() async {
         await lastStore?.value
+    }
+
+    /// Says why a new agent's first message did not plainly reach it: the
+    /// message waits in the composer, kept there as the agent started.
+    public func firstMessage(_ trouble: FirstTrouble) {
+        notice = switch trouble {
+        case .notStored(let name, let why): Self.notAttached(name, RuntimeFailure(why))
+        case .rejected(let refusal): Self.notSent(refusal)
+        case .notConfirmed: Self.mayHaveReached
+        case .failed(let why): String(localized: "Not sent: \(why)")
+        }
     }
 
     // MARK: - The agent's review
@@ -1589,6 +1559,8 @@ public final class ChatModel {
 
     static let notConfirmed = String(
         localized: "The connection dropped before the agent answered.")
+    static let mayHaveReached = String(
+        localized: "The connection dropped before the agent answered. Check whether your message reached it before sending it again.")
     static let closed = String(localized: "This chat is closed.")
 }
 

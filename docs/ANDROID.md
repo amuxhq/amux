@@ -143,8 +143,8 @@ held stops, subagent status stamping from
 the agent's host names what it stores, so it goes into the draft at the caret
 at once while `put_blob` runs behind; sending waits for it, and one that
 cannot be stored leaves the draft with a notice saying why. A new agent's
-first message is delivered by `ChatModel.deliver` once its chat is caught up
-and taking messages (`StoreBundle.deliverFirstMessage`). Active chats are retained
+first message goes with the request that starts it (`NewAgent.first`,
+`NewAgent.files`; see [the shared start](ATTACHMENTS.md)). Active chats are retained
 through refcounted viewer leases plus a five-minute cache so moving between a
 chat and its Changes view never evicts a live chat. A route takes its lease in a `RememberObserver`, so a composition
 that is abandoned before it commits releases it; a chat already open is leased
@@ -170,10 +170,15 @@ paste stands where it was pasted, cut to its first eight lines with "Show all
 N lines" to open it. Selected words copy each chip as its name in brackets.
 
 The New Agent page opens on the first message, written as in a chat, its
-files held in memory until the agent runs; the message then goes to the
-agent's chat, even if the person has moved on. A file that cannot be stored
-there keeps the message from going without it: it waits in the chat's
-composer with the reason.
+files held in memory until the agent runs. The message goes with the agent
+when it starts, so the person leaving the page loses nothing and nothing
+they send can come before it. A file that cannot be stored keeps the message
+from going without it: it waits in the agent's composer, which says why. A
+chip taken out keeps its file's bytes until the page closes, so an undo puts
+it back whole; only the files the message still names go. The field gives
+each chip a private-use character the text does not hold, and any other
+private-use character, such as an icon font's symbol pasted from a terminal,
+stays a character like the rest.
 
 The working step's dot breathes on its own clock, at fifteen steps a second,
 so it keeps moving when the system's animator duration scale is off (a still

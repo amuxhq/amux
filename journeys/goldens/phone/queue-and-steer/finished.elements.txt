@@ -1,30 +1,29 @@
 shell |  | agents | 0,62,402,778
 chat |  | worker | 0,116,402,724
-chat.row.prompt | Run the soak. |  | 16,124,370,40
-chat.prose.render |  | rendered | 274,134,98,20
-chat.row.prompt | Also log the peak. |  | 16,176,370,40
-chat.prose.render |  | rendered | 243,186,129,20
-chat.row.turn-line:1 | Worked for <t> | folded | 16,227,370,44
+chat.row.prompt | Run the soak. |  | 258,124,128,41
+chat.row.prompt | Also log the peak. |  | 227,177,159,41
 chat.row.turn-line | <volatile>
-chat.row.prose | The run finished. | final | 16,286,370,20
-chat.prose.render |  | rendered | 16,286,370,20
-chat.field | Reply |  | 28,750,346,24
+chat.row.turn-line:1 | Worked for <t> | folded | 16,230,370,44
+chat.row.prose | The run finished. | final | 16,289,370,33
+chat.prose.render |  | rendered | 16,289,370,21
+chat.field | Reply |  | 28,744,346,30
 chat.attach | Attach | closed | 23,779,44,44
-chat.model | claude-fake-1 · medium |  | 71,779,174,44
-chat.dictate | Dictate | idle | 287,779,44,44
+chat.model | claude-fake-1 · medium |  | 72,779,179,44
+chat.dictate | Dictate | idle | 291,779,44,44
 chat.send | Send |  | 335,779,44,44 (disabled)
-chat.more | More |  | 350,66,28,36
-chat.header | /p/t/a/n/d/work · desk | live | 76,66,165,36
-chat.title | worker | worker | 76,66,165,36
+chat.more | More |  | 351,66,26,36
+chat.header | /p/t/a/n/d/work · desk | live | 76,66,174,36
+chat.title | worker | worker | 76,66,174,36
+ | Reply |  | 28,744,346,30
  | Attach |  | 23,779,44,44
- | claude-fake-1 · medium |  | 71,779,174,44
- | Dictate |  | 287,779,44,44
+ | claude-fake-1 · medium |  | 72,779,179,44
+ | Dictate |  | 291,779,44,44
  | Send |  | 335,779,44,44 (disabled)
- | Run the soak. |  | 16,124,370,40
- | Also log the peak. |  | 16,176,370,40
- | Worked for <t> |  | 16,227,370,45
- | The run finished. |  | 16,286,370,20
+ | Run the soak. |  | 16,124,370,53
+ | Also log the peak. |  | 16,177,370,53
+ | Worked for <t> | folded | 16,230,370,44
+ | Worked for <t> |  | 16,242,93,20
 BackButton | Agents |  | 16,62,44,44
- | worker, /p/t/a/n/d/work · desk |  | 76,66,165,36
- | More |  | 350,66,28,36
+ | worker, /p/t/a/n/d/work · desk |  | 76,66,174,36
+ | More |  | 351,66,26,36
  | Back |  | 16,73,44,23

@@ -23,7 +23,7 @@ public struct BarButton: View {
 
     public var body: some View {
         Button(action: action) {
-            Icon(symbol, size: 22)
+            Icon(symbol, size: 22, fixed: true)
                 .foregroundStyle(design.ink.color)
                 .frame(width: 36, height: 36)
         }

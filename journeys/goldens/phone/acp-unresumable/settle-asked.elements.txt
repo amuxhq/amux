@@ -1,27 +1,26 @@
 shell |  | agents | 0,62,402,778
 chat |  | oneshot | 0,116,402,724
-chat.row.prompt | Do one thing. |  | 16,124,370,40
-chat.prose.render |  | rendered | 273,134,99,20
-chat.row.turn-line:1 | Worked for <t> | folded | 16,176,370,44
-chat.row.turn-line |  |  | 16,176,370,44
-chat.row.prose | Done here. | final | 16,234,370,20
-chat.prose.render |  | rendered | 16,234,370,20
-chat.settle.card | Fake ACP Agent can’t reopen this conversation, so settling ends it for good. |  | 12,601,378,229
+chat.row.prompt | Do one thing. |  | 261,124,125,41
+chat.row.turn-line |  |  | 16,177,370,44
+chat.row.turn-line:1 | Worked for <t> |  | 16,177,370,44
+chat.row.prose | Done here. | final | 16,236,370,33
+chat.prose.render |  | rendered | 16,236,370,21
+chat.settle.card | Fake ACP Agent can’t reopen this conversation, so settling ends it for good. |  | 12,594,378,236
 chat.settle.cancel | Cancel |  | 28,770,169,44
 chat.settle.confirm | Settle |  | 205,770,169,44
-chat.more | More |  | 350,66,28,36
-chat.header | /p/t/a/n/s/r/work · shed | live | 76,66,174,36
-chat.title | oneshot | oneshot | 76,66,174,36
- | Settle oneshot? |  | 28,617,189,32
- | Settling stops it now. |  | 30,661,163,18
- | Fake ACP Agent can’t reopen this conversation, so settling ends it for good. |  | 30,691,302,37
- | Its chat and edits stay. |  | 30,740,171,18
+chat.more | More |  | 351,66,26,36
+chat.header | /p/t/a/n/s/r/work · shed | live | 76,66,183,36
+chat.title | oneshot | oneshot | 76,66,183,36
+ | Settle oneshot? |  | 28,610,193,34
+ | Settling stops it now. |  | 28,656,166,20
+ | Fake ACP Agent can’t reopen this conversation, so settling ends it for good. |  | 28,687,303,39
+ | Its chat and edits stay. |  | 28,738,175,20
  | Cancel |  | 28,770,169,44
  | Settle |  | 205,770,169,44
- | Do one thing. |  | 16,124,370,40
- | Worked for <t> |  | 16,176,370,45
- | Done here. |  | 16,234,370,20
+ | Do one thing. |  | 16,124,370,53
+ | Worked for <t> |  | 16,177,370,44
+ | Worked for <t> |  | 16,189,93,20
 BackButton | Agents |  | 16,62,44,44
- | oneshot, /p/t/a/n/s/r/work · shed |  | 76,66,174,36
- | More |  | 350,66,28,36
+ | oneshot, /p/t/a/n/s/r/work · shed |  | 76,66,183,36
+ | More |  | 351,66,26,36
  | Back |  | 16,73,44,23

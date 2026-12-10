@@ -345,8 +345,8 @@ public final class Profile: @unchecked Sendable {
         Bridge.expectRoster(await ticketed { $0.roster() })
     }
 
-    public func createAgent(_ agent: NewAgent) async -> Result<AgentKey, RuntimeFailure> {
-        Bridge.expectAgentKey(await ticketed { $0.createAgent(agent: agent) })
+    public func createAgent(_ agent: NewAgent) async -> Result<StartedAgent, RuntimeFailure> {
+        Bridge.expectStarted(await ticketed { $0.createAgent(agent: agent) })
     }
 
     public func directories(
@@ -658,9 +658,9 @@ public enum Bridge {
         }
     }
 
-    static func expectAgentKey(_ result: ActResult) -> Result<AgentKey, RuntimeFailure> {
+    static func expectStarted(_ result: ActResult) -> Result<StartedAgent, RuntimeFailure> {
         switch result {
-        case .agentKey(let value): .success(value)
+        case .started(let value): .success(value)
         case .err(let reason): .failure(RuntimeFailure(reason))
         default: .failure(RuntimeFailure(unexpectedReason))
         }

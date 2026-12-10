@@ -70,10 +70,9 @@ internal fun NewAgentRoute(
 
     LaunchedEffect(state.created) {
         val createdKey = state.created ?: return@LaunchedEffect
-        // The first message goes once the agent's chat can take it, from
-        // the account's own scope, so it goes even if the person leaves the
-        // chat before then.
-        stores.deliverFirstMessage(createdKey, state.message, state.files)
+        // The first message went with the agent; one that did not go waits
+        // in its composer, which says why.
+        state.trouble?.let { trouble -> stores.firstMessageTrouble(createdKey, trouble) }
         router.pop()
         router.push(Route.Conversation(createdKey))
     }

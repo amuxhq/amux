@@ -414,11 +414,11 @@ so the phone starts what amux on that host would.
 
 A first message can be written on the page, with photos and files among its
 words as in a chat's composer. The files are held on the phone until the
-agent exists; once its chat is current and ready to send (waiting up to 30
-seconds), the message goes through that chat as any other, its files
-stored and sent with it. If the agent refuses a file, or one fails to
-store, nothing is sent: the message waits in the chat's draft without that
-file, and the chat's notice says why.
+agent exists, and the message goes with the agent as it starts, its files
+stored first, so closing the sheet while it starts loses nothing and
+nothing the person sends can come before it. If a file fails to store, or
+the agent refuses the message, it waits in the chat's draft (without a
+file that was not stored), and the chat's notice says why.
 
 Words and controls never follow an agent's kind. A chat names its program
 from `ChatFrame.provider` (the host's name for it), its sign-in notice says

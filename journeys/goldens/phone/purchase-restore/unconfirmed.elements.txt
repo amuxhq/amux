@@ -1,16 +1,16 @@
 shell |  | agents | 0,62,402,778
 home |  | unsubscribed | 0,174,402,617
 paywall |  | unconfirmed unreachable | 0,116,402,724
-paywall.title |  | Reach your agents anywhere | 16,124,218,64
-paywall.explanation |  | Pro relays connections when your phone and device aren’t on the same network. Devices on the same network connect without it. | 16,194,368,59
-paywall.unconfirmed | Your purchase is saved, and the app retries confirmation with amux.sh when it next opens. | unreachable | 26,674,350,60
-paywall.buy | Retry | unconfirmed unreachable | 26,744,350,44
-paywall.restore | Restore Purchases |  | 133,784,136,48
+paywall.title |  | Reach your agents anywhere | 16,124,225,68
+paywall.explanation |  | Pro relays connections when your phone and device aren’t on the same network. Devices on the same network connect without it. | 16,198,370,63
+paywall.unconfirmed | Your purchase is saved, and the app retries confirmation with amux.sh when it next opens. | unreachable | 26,669,350,64
+paywall.buy | Retry | unconfirmed unreachable | 26,743,350,44
+paywall.restore | Restore Purchases |  | 132,783,137,49
  | Reach your agents
-anywhere |  | 16,124,218,64
- | Pro relays connections when your phone and device aren’t on the same network. Devices on the same network connect without it. |  | 16,194,368,59
- | Your purchase is not confirmed yet, Your purchase is saved, and the app retries confirmation with amux.sh when it next opens. |  | 26,674,318,60
- | Retry |  | 26,744,350,44
- | Restore Purchases |  | 133,784,136,48
+anywhere |  | 16,124,225,68
+ | Pro relays connections when your phone and device aren’t on the same network. Devices on the same network connect without it. |  | 16,198,370,63
+ | Your purchase is not confirmed yet, Your purchase is saved, and the app retries confirmation with amux.sh when it next opens. |  | 26,669,317,64
+ | Retry |  | 26,743,350,44
+ | Restore Purchases |  | 133,783,137,49
 BackButton | Agents |  | 16,62,44,44
  | Back |  | 16,73,44,23

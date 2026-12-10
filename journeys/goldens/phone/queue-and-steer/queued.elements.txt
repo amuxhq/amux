@@ -1,46 +1,45 @@
 shell |  | agents | 0,62,402,778
 chat |  | worker | 0,116,402,724
-chat.row.prompt | Run the soak. |  | 16,124,370,40
-chat.prose.render |  | rendered | 274,134,98,20
-chat.row.prose | Starting the long run. | final | 16,176,370,20
-chat.prose.render |  | rendered | 16,176,370,20
-chat.row.command | Soak, scripts/soak --for <t>, running |  | 16,207,370,40
+chat.row.prompt | Run the soak. |  | 258,124,128,41
+chat.row.prose | Starting the long run. | final | 16,177,370,33
+chat.prose.render |  | rendered | 16,177,370,21
+chat.row.command | Soak, scripts/soak --for <t>, <t> |  | 16,210,370,55
 chat.row.meta.volatile | <volatile>
-chat.dock |  | folded | 12,571,378,120
-chat.queued.0 | Also log the peak. | queued | 12,571,378,60
-chat.queued.0.sendNow | Send Now |  | 304,579,40,44
-chat.queued.0.withdraw | Withdraw |  | 344,579,40,44
-chat.queued.1 | And email me. | queued | 12,631,378,60
-chat.queued.1.sendNow | Send Now |  | 304,639,40,44
-chat.queued.1.withdraw | Withdraw |  | 344,639,40,44
-chat.activity | <volatile>
-chat.field | Queue a message |  | 28,750,346,24
+chat.live | <volatile>
+chat.dock |  |  | 12,602,378,120
+chat.queued.0 | Also log the peak. | queued | 12,602,378,60
+chat.queued.0.sendNow | Send Now |  | 304,610,40,44
+chat.queued.0.withdraw | Withdraw |  | 344,610,40,44
+chat.queued.1 | And email me. | queued | 12,662,378,60
+chat.queued.1.sendNow | Send Now |  | 304,670,40,44
+chat.queued.1.withdraw | Withdraw |  | 344,670,40,44
+chat.field | Queue a message |  | 28,744,346,30
 chat.attach | Attach | closed | 23,779,44,44
-chat.model | claude-fake-1 · medium |  | 71,779,174,44
-chat.dictate | Dictate | idle | 287,779,44,44
+chat.model | claude-fake-1 · medium |  | 72,779,179,44
+chat.dictate | Dictate | idle | 291,779,44,44
 chat.stop | Interrupt |  | 335,779,44,44
-chat.more | More |  | 350,66,28,36
-chat.header | /p/t/a/n/d/work · desk | live | 76,66,165,36
-chat.title | worker | worker | 76,66,165,36
- | Clock |  | 30,594,14,14
- | Also log the peak. |  | 58,582,129,20
- | queued |  | 58,604,46,16
- | Send Now |  | 304,579,40,44
- | Withdraw |  | 344,579,40,44
- | Clock |  | 30,654,14,14
- | And email me. |  | 58,642,105,20
- | queued |  | 58,664,46,16
- | Send Now |  | 304,639,40,44
- | Withdraw |  | 344,639,40,44
- | Running Soak · <t> |  | 28,713,346,27
+chat.more | More |  | 351,66,26,36
+chat.header | /p/t/a/n/d/work · desk | live | 76,66,174,36
+chat.title | worker | worker | 76,66,174,36
+ | Also log the peak. |  | 58,612,130,21
+ | queued |  | 58,634,45,17
+ | Send Now |  | 304,610,40,44
+ | Withdraw |  | 344,610,40,44
+ | And email me. |  | 58,672,103,21
+ | queued |  | 58,695,45,17
+ | Send Now |  | 304,670,40,44
+ | Withdraw |  | 344,670,40,44
+ | Queue a message |  | 28,744,346,30
  | Attach |  | 23,779,44,44
- | claude-fake-1 · medium |  | 71,779,174,44
- | Dictate |  | 287,779,44,44
+ | claude-fake-1 · medium |  | 72,779,179,44
+ | Dictate |  | 291,779,44,44
  | Interrupt |  | 335,779,44,44
- | Run the soak. |  | 16,124,370,40
- | Starting the long run. |  | 16,176,370,20
- | Soak, running, $ scripts/soak --for <t> |  | 16,207,370,40
+ | Run the soak. |  | 16,124,370,53
+ | Soak, scripts/soak --for <t>, <t> |  | 16,210,370,55
+ | Soak |  | 46,210,36,20
+ | <t> |  | 370,212,16,17
+ | $ scripts/soak --for <t> |  | 46,233,340,18
 BackButton | Agents |  | 16,62,44,44
- | worker, /p/t/a/n/d/work · desk |  | 76,66,165,36
- | More |  | 350,66,28,36
+ | worker, /p/t/a/n/d/work · desk |  | 76,66,174,36
+ | More |  | 351,66,26,36
  | Back |  | 16,73,44,23

@@ -10,7 +10,7 @@ chat.row.prose | I read the review. | final | 16,478,370,33
 chat.prose.render |  | rendered | 16,478,370,21
 chat.field | Reply |  | 28,744,346,30
 chat.attach | Attach | closed | 23,779,44,44
-chat.model | claude-fake-1 · medium |  | 72,779,177,44
+chat.model | claude-fake-1 · medium |  | 72,779,179,44
 chat.dictate | Dictate | idle | 291,779,44,44
 chat.send | Send |  | 335,779,44,44 (disabled)
 chat.overview |  |  | 0,116,402,724
@@ -19,10 +19,10 @@ chat.overview.branch | Branch | main | 91,254,31,17
 chat.overview.comparison |  | Uncommitted | 24,345,354,31
 chat.overview.file.deploy.sh | deploy.sh | +2 −1 | 24,386,354,19
 chat.overview.review | Review changes |  | 24,415,125,44
-chat.changes | +2 −1 | Uncommitted | 278,66,50,36
-chat.more | More |  | 344,66,38,36
-chat.header | /p/t/a/n/d/work · desk | live | 86,66,167,36
-chat.title | reviewer | reviewer | 86,66,167,36
+chat.changes | +2 −1 | Uncommitted | 280,66,50,36
+chat.more | More |  | 346,66,36,36
+chat.header | /p/t/a/n/d/work · desk | live | 86,66,170,36
+chat.title | reviewer | reviewer | 86,66,170,36
 chat.page.back | Back to the chat |  | 20,66,50,36
  | reviewer |  | 24,140,104,34
  | Device |  | 24,186,40,17
@@ -46,6 +46,6 @@ chat.page.back | Back to the chat |  | 20,66,50,36
  | Worked for <t> |  | 16,431,93,20
  | Reply |  | 28,744,346,30
  | Back to the chat |  | 20,66,50,36
- | reviewer, /p/t/a/n/d/work · desk |  | 86,66,167,36
- | 1 file, 2 added, 1 removed |  | 290,76,34,17
- | More |  | 344,66,38,36
+ | reviewer, /p/t/a/n/d/work · desk |  | 86,66,170,36
+ | 1 file, 2 added, 1 removed |  | 292,76,34,17
+ | More |  | 346,66,36,36

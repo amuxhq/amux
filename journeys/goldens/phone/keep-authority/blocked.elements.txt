@@ -1,36 +1,35 @@
 shell |  | agents | 0,62,402,778
 chat |  | guarded | 0,116,402,724
-chat.row.prompt | hello |  | 16,124,370,40
-chat.prose.render |  | rendered | 336,134,36,20
-chat.row.turn-line:1 | Worked for <t> | folded | 16,176,370,44
-chat.row.turn-line |  |  | 16,176,370,44
-chat.row.prose | Ready. | final | 16,234,370,20
-chat.prose.render |  | rendered | 16,234,370,20
-chat.row.prompt | Are you there? |  | 16,266,370,40
-chat.prose.render |  | rendered | 265,276,107,20
-chat.row.turn-line:2 | Worked for <t> | folded | 16,318,370,44
-chat.row.turn-line |  |  | 16,318,370,44
-chat.row.prose | Only this account reaches me. | final | 16,376,370,20
-chat.prose.render |  | rendered | 16,376,370,20
-chat.field | This phone is signed out · your draft is kept | Still there? | 28,750,346,24
+chat.row.prompt | hello |  | 322,124,64,41
+chat.row.turn-line |  |  | 16,177,370,44
+chat.row.turn-line:1 | Worked for <t> |  | 16,177,370,44
+chat.row.prose | Ready. | final | 16,236,370,33
+chat.prose.render |  | rendered | 16,236,370,21
+chat.row.prompt | Are you there? |  | 252,269,134,41
+chat.row.turn-line |  |  | 16,322,370,44
+chat.row.turn-line:2 | Worked for <t> |  | 16,322,370,44
+chat.row.prose | Only this account reaches me. | final | 16,381,370,33
+chat.prose.render |  | rendered | 16,381,370,21
+chat.field | This phone is signed out · your draft is kept | Still there? | 28,744,346,30
 chat.attach | Attach | closed | 23,779,44,44
-chat.model | claude-fake-1 · medium |  | 71,779,174,44
-chat.dictate | Dictate | idle | 287,779,44,44
+chat.model | claude-fake-1 · medium |  | 72,779,179,44
+chat.dictate | Dictate | idle | 291,779,44,44
 chat.send | Send |  | 335,779,44,44 (disabled)
-chat.more | More |  | 350,66,28,36
-chat.header | desk · this phone is signed out | detached | 76,66,225,36
-chat.title | guarded | guarded | 76,66,225,36
+chat.more | More |  | 351,66,26,36
+chat.header | desk · this phone is signed out | detached | 76,66,227,36
+chat.title | guarded | guarded | 76,66,227,36
+ | This phone is signed out · your draft is kept | Still there? | 28,744,346,30
  | Attach |  | 23,779,44,44
- | claude-fake-1 · medium |  | 71,779,174,44
- | Dictate |  | 287,779,44,44
+ | claude-fake-1 · medium |  | 72,779,179,44
+ | Dictate |  | 291,779,44,44
  | Send |  | 335,779,44,44 (disabled)
- | hello |  | 16,124,370,40
- | Worked for <t> |  | 16,176,370,45
- | Ready. |  | 16,234,370,20
- | Are you there? |  | 16,266,370,40
- | Worked for <t> |  | 16,318,370,45
- | Only this account reaches me. |  | 16,376,370,20
+ | hello |  | 16,124,370,53
+ | Worked for <t> |  | 16,177,370,44
+ | Worked for <t> |  | 16,189,93,20
+ | Are you there? |  | 16,269,370,53
+ | Worked for <t> |  | 16,322,370,44
+ | Worked for <t> |  | 16,334,93,20
 BackButton | Agents |  | 16,62,44,44
- | guarded, desk · this phone is signed out |  | 76,66,225,36
- | More |  | 350,66,28,36
+ | guarded, desk · this phone is signed out |  | 76,66,227,36
+ | More |  | 351,66,26,36
  | Back |  | 16,73,44,23

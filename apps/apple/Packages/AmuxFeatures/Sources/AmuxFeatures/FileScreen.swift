@@ -55,7 +55,7 @@ public struct FileScreen: View {
         if let shared = SharedFile(file) {
             ToolbarItem(placement: .topBarTrailing) {
                 ShareLink(item: shared, preview: SharePreview(file.name)) {
-                    Icon(.share).foregroundStyle(design.ink.color)
+                    Icon(.share, fixed: true).foregroundStyle(design.ink.color)
                 }
                 .accessibilityLabel("Share")
                 .identified("file.share", label: String(localized: "Share"))
@@ -63,7 +63,7 @@ public struct FileScreen: View {
         }
         ToolbarItem(placement: .topBarTrailing) {
             Button { Task { await file.read() } } label: {
-                Icon(.refreshCw).foregroundStyle(design.ink.color)
+                Icon(.refreshCw, fixed: true).foregroundStyle(design.ink.color)
             }
             .disabled(file.reading)
             .accessibilityLabel("Read Again")

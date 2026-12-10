@@ -1,14 +1,14 @@
 shell |  | hosts | 0,62,402,778
 home |  | signed-out | 0,174,402,617
 hosts |  |  | 0,174,402,617
-hosts.localNetwork.refused |  | amux can’t see this network | 17,204,368,151
-hosts.localNetwork.settings | Open Settings |  | 17,311,141,44
-hosts.empty.howToPair |  |  | 17,373,352,37
- | amux can’t see this network |  | 17,204,329,32
- | Nobody let amux look at the network this phone is on, so no device on it can be found. Turn on Local Network for amux in Settings. |  | 17,246,368,55
- | Open Settings |  | 17,311,141,44
- | Open amux on a device on this network to pair it, or scan the code it shows with the Camera app. |  | 17,373,352,37
- | Devices |  | 16,127,127,42
+hosts.localNetwork.refused |  | amux can’t see this network | 16,204,370,157
+hosts.localNetwork.settings | Open Settings |  | 16,317,141,44
+hosts.empty.howToPair |  |  | 16,379,357,39
+ | amux can’t see this network |  | 16,204,341,34
+ | Nobody let amux look at the network this phone is on, so no device on it can be found. Turn on Local Network for amux in Settings. |  | 16,248,370,59
+ | Open Settings |  | 16,317,141,44
+ | Open amux on a device on this network to pair it, or scan the code it shows with the Camera app. |  | 16,379,357,39
+ | Devices |  | 16,126,132,44
  | Agents |  | 111,795,94,54
  | Agents |  | 140,830,35,12
  | Devices |  | 197,795,94,54

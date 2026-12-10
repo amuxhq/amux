@@ -148,15 +148,15 @@ panel, repository tiles, rows, tabs, chips, cards).
   permission. Folders that are repositories carry their tile. As the
   window narrows the chips give way to their icons, the folder last. The
   recent folders sit under the strip as one line of chips. Return starts
-  the agent on the host the placeholder names, opens its chat, and sends
-  the message as its first prompt once the chat is ready for it; with no
+  the agent on the host the placeholder names with the message as its
+  first prompt, and opens its chat; with no
   folder chosen yet it opens the folder popover instead. A folder dragged
   from Finder onto the page is the folder, when the agent runs on this
   Mac. A refusal is said under the composer in the host's words. Files
   attach here as they do in a chat. There is no agent yet for them to
   belong to, so the page holds their bytes in memory and the app stores
-  them with the agent once it has started, then sends the message
-  (`ChatModel.deliver`), even if the person has moved to another chat. If
+  them with the agent as it starts, then sends the message, even if the
+  person has moved to another chat. If
   one cannot be stored the message is not sent without it: it waits in the
   new chat's composer, with the reason.
 - **The chat** fills the centre down a 736-point reading column. The

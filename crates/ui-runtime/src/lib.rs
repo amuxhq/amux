@@ -13,6 +13,7 @@ mod fleet;
 pub mod inputs;
 pub mod review;
 mod session;
+mod start;
 pub mod trace;
 
 use std::io;
@@ -23,6 +24,7 @@ pub use session::{
     CHAT_CAP, Changes, InputError, OPEN_TAIL_ENTRIES, PAGE_ENTRIES, PageError, Sent, Session,
     StateGuard, TRANSCRIPT_CHECK, TRANSCRIPT_DUMP, TURN_PAGE_ITEMS,
 };
+pub use start::{FirstMessage, FirstTrouble, HeldFile, Started};
 pub use trace::{
     DriverError, DriverEvent, DriverTrace, Structure, TRACE_EVENTS, TraceEvent, Traced,
 };

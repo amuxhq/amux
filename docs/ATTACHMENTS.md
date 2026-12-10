@@ -169,9 +169,14 @@ copied file path with Ctrl+V, and both clients turn a paste of eight lines or
 the phone stores bytes with `AmuxChat::put_blob`. The Mac, iPhone and Android
 apps draw the draft's attachments among its words, at the caret, so they name a
 file by its own hash and show it at once while `PutBlob` runs behind; sending
-waits for it. A first message written on an app's New Agent page holds its
-files on the client until the agent exists, then stores and sends them through
-the new agent's chat. `PutBlob` for another host's agent is addressed to
+waits for it. A first message written on an app's or the terminal's New
+Agent page holds its files on the client until the agent exists, and goes
+with the start (`ui_runtime::Fleet::start`): words alone ride in the
+`CreateAgent` as its first prompt, so nothing can come between the agent and
+them; with files, the agent is created, the files stored and then the message
+sent. Whatever of it did not plainly arrive is kept as the agent's draft
+before the start returns, so the agent's chat opens with it in the composer,
+and the start says why for the client to show. `PutBlob` for another host's agent is addressed to
 that host and carried there, since only the agent's own host writes its directory; that host holds the
 attachment limit.
 

@@ -1,27 +1,27 @@
 shell |  | agents | 0,62,402,778
 chat |  | keeper | 0,116,402,724
-chat.row.prompt | Remember this recovery turn. |  | 16,124,370,40
-chat.prose.render |  | rendered | 155,134,217,20
-chat.row.turn-line:1 | Worked for <t> | folded | 16,176,370,44
+chat.row.prompt | Remember this recovery turn. |  | 142,124,244,41
 chat.row.turn-line | <volatile>
-chat.row.prose | The recovery state is safely stored. | final | 16,234,370,20
-chat.prose.render |  | rendered | 16,234,370,20
-chat.field | desk is out of reach · your draft is kept | Pick up where we left off. | 28,750,346,24
+chat.row.turn-line:1 | Worked for <t> |  | 16,177,370,44
+chat.row.prose | The recovery state is safely stored. | final | 16,236,370,33
+chat.prose.render |  | rendered | 16,236,370,21
+chat.field | desk is out of reach · your draft is kept | Pick up where we left off. | 28,744,346,30
 chat.attach | Attach | closed | 23,779,44,44
-chat.model | claude-fake-1 · medium |  | 71,779,174,44
-chat.dictate | Dictate | idle | 287,779,44,44
+chat.model | claude-fake-1 · medium |  | 72,779,179,44
+chat.dictate | Dictate | idle | 291,779,44,44
 chat.send | Send |  | 335,779,44,44 (disabled)
-chat.more | More |  | 350,66,28,36
-chat.header | desk · away | detached | 76,66,119,36
-chat.title | keeper | keeper | 76,66,119,36
+chat.more | More |  | 351,66,26,36
+chat.header | desk · away | detached | 76,66,121,36
+chat.title | keeper | keeper | 76,66,121,36
+ | desk is out of reach · your draft is kept | Pick up where we left off. | 28,744,346,30
  | Attach |  | 23,779,44,44
- | claude-fake-1 · medium |  | 71,779,174,44
- | Dictate |  | 287,779,44,44
+ | claude-fake-1 · medium |  | 72,779,179,44
+ | Dictate |  | 291,779,44,44
  | Send |  | 335,779,44,44 (disabled)
- | Remember this recovery turn. |  | 16,124,370,40
- | Worked for <t> |  | 16,176,370,45
- | The recovery state is safely stored. |  | 16,234,370,20
+ | Remember this recovery turn. |  | 16,124,370,53
+ | Worked for <t> |  | 16,177,370,44
+ | Worked for <t> |  | 16,189,93,20
 BackButton | Agents |  | 16,62,44,44
- | keeper, desk · away |  | 76,66,119,36
- | More |  | 350,66,28,36
+ | keeper, desk · away |  | 76,66,121,36
+ | More |  | 351,66,26,36
  | Back |  | 16,73,44,23

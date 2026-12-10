@@ -220,7 +220,7 @@ public struct ReviewScreen: View {
                 }
             }
         } label: {
-            Icon(.ellipsis)
+            Icon(.ellipsis, fixed: true)
                 .foregroundStyle(design.ink.color)
                 .accessibilityLabel("More")
         }

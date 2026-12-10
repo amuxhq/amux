@@ -1,11 +1,11 @@
 shell |  | hosts | 0,62,402,778
-home |  | signed-out | 0,196,402,595
-hosts |  | 1 offline | 0,196,402,595
-hosts.row.<desk> | desk, macOS, offline while this phone is signed out, its agents’ state is unknown | offline | 16,202,370,65
-hosts.subtitle |  | 1 offline | 16,166,370,22
- | desk, macOS, offline while this phone is signed out, its agents’ state is unknown |  | 16,202,370,65
- | Devices |  | 16,127,127,42
- | 1 offline |  | 16,170,53,18
+home |  | signed-out | 0,198,402,593
+hosts |  | 1 offline | 0,198,402,593
+hosts.row.<desk> | desk, macOS, offline while this phone is signed out, its agents’ state is unknown | offline | 16,204,370,87
+hosts.subtitle |  | 1 offline | 16,166,370,24
+ | desk, macOS, offline while this phone is signed out, its agents’ state is unknown |  | 16,204,370,87
+ | Devices |  | 16,126,132,44
+ | 1 offline |  | 16,170,52,20
  | Agents |  | 111,795,94,54
  | Agents |  | 140,830,35,12
  | Devices |  | 197,795,94,54

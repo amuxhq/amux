@@ -1,26 +1,27 @@
 shell |  | agents | 0,62,402,778
 chat |  | decision-claude | 0,116,402,724
-chat.row.prompt | Check the deployment once. |  | 16,124,370,40
-chat.prose.render |  | rendered | 161,134,211,20
-chat.row.command | Wants to run, deploy --check |  | 16,176,370,20
-ask | Wants to run a command | open | 12,591,378,239
-ask.more | More |  | 338,599,44,44
-ask.subject | deploy --check |  | 28,647,346,40
-ask.choice.1 | Always allow Bash In this project, from now on |  | 28,699,346,59
+chat.row.prompt | Check the deployment once. |  | 149,124,237,41
+chat.row.command | Wants to run, deploy --check |  | 16,177,370,34
+ask | Wants to run a command | open | 12,589,378,241
+ask.more | More |  | 338,597,44,44
+ask.subject | deploy --check |  | 28,645,346,41
+ask.choice.1 | Always allow Bash In this project, from now on |  | 28,698,346,60
 ask.choice.0 | Allow |  | 28,770,169,44
 ask.deny | Deny… |  | 205,770,169,44
-chat.more | More |  | 350,66,28,36
-chat.header | /p/t/a/n/d/work · desk | live | 76,66,165,36
-chat.title | decision-claude | decision-claude | 76,66,165,36
- | Wants to run a command |  | 62,611,189,20
- | More |  | 338,599,44,44
- | deploy --check |  | 28,647,346,40
- | Always allow Bash, In this project, from now on |  | 28,699,346,59
+chat.more | More |  | 351,66,26,36
+chat.header | /p/t/a/n/d/work · desk | live | 76,66,174,36
+chat.title | decision-claude | decision-claude | 76,66,174,36
+ | Wants to run a command |  | 62,608,190,21
+ | More |  | 338,597,44,44
+ | deploy --check |  | 26,640,348,51
+ | Always allow Bash, In this project, from now on |  | 28,698,346,60
  | Allow |  | 28,770,169,44
  | Deny… |  | 205,770,169,44
- | Check the deployment once. |  | 16,124,370,40
- | Wants to run, deploy --check |  | 16,176,370,20
+ | Check the deployment once. |  | 16,124,370,53
+ | Wants to run, deploy --check |  | 16,177,370,34
+ | Wants to run |  | 46,177,88,20
+ | deploy --check |  | 141,178,110,18
 BackButton | Agents |  | 16,62,44,44
- | decision-claude, /p/t/a/n/d/work · desk |  | 76,66,165,36
- | More |  | 350,66,28,36
+ | decision-claude, /p/t/a/n/d/work · desk |  | 76,66,174,36
+ | More |  | 351,66,26,36
  | Back |  | 16,73,44,23

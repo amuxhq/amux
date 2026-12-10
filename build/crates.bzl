@@ -272,6 +272,7 @@ CRATES = {
             "//crates/net-harness:net-harness",
             "//crates/provider-fakes:provider-fakes",
             "//third-party/rust:serde_json",
+            "//third-party/rust:sha2",
             "//third-party/rust:tonic"
         ]
     },

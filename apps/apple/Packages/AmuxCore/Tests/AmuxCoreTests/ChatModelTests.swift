@@ -1344,30 +1344,16 @@ final class ChatModelTests: XCTestCase {
         XCTAssertEqual(model.notice, "a.png is not attached: desk stopped answering")
     }
 
-    /// An agent's first message, written before there was a chat to store
-    /// its files in.
-    func testAMessageWrittenBeforeTheChatGoesWithItsFilesAndLeavesWhatWasTypedSince() async throws {
-        let source = FakeChat(rows: [], frame: frame())
-        let model = ChatModel(source: source)
-        let shot = BlobRef(hash: [1], name: "a.png", mime: "image/png", size: 1)
-        let first = Draft(parts: [.text("Match "), .attachment(.image(shot)), .text(" exactly")])
-        model.draft = "And then"
-        await model.deliver(first, files: [[1]: Data("a".utf8)])
-        XCTAssertEqual(source.stored, ["a.png"])
-        XCTAssertEqual(source.sent.map(\.text), ["Match \u{FFFC} exactly"])
-        XCTAssertEqual(model.composed, Draft(parts: [.text("And then")]))
-    }
-
-    func testAMessageWrittenBeforeTheChatWaitsInTheFieldWhenAFileIsNotStored() async throws {
-        let source = FakeChat(rows: [], frame: frame())
-        source.blobFailure = RuntimeFailure("desk stopped answering")
-        let model = ChatModel(source: source)
-        let shot = BlobRef(hash: [1], name: "a.png", mime: "image/png", size: 1)
-        await model.deliver(
-            Draft(parts: [.text("Match this: "), .attachment(.image(shot))]), files: [[1]: Data("a".utf8)])
-        XCTAssertTrue(source.sent.isEmpty, "not sent without what it speaks of")
-        XCTAssertEqual(model.composed.words, "Match this: ")
+    /// A new agent's first message that did not plainly go waits in its
+    /// composer, kept there as the agent started; the chat says why.
+    func testANewAgentsFirstMessageThatDidNotGoSaysWhy() {
+        let model = ChatModel(source: FakeChat(rows: [], frame: frame()))
+        model.firstMessage(.notStored(name: "a.png", why: "desk stopped answering"))
         XCTAssertEqual(model.notice, "a.png is not attached: desk stopped answering")
+        model.firstMessage(.rejected(Refusal(reason: .exited, detail: nil)))
+        XCTAssertTrue(model.notice?.hasPrefix("Not sent: ") == true, model.notice ?? "")
+        model.firstMessage(.notConfirmed)
+        XCTAssertEqual(model.notice, ChatModel.mayHaveReached)
     }
 
     func testADraftIsTrimmedAtItsEndsAndBlankOnlyWithNothingInIt() {

@@ -237,7 +237,7 @@ public struct ReportScreen: View {
             .sharedBackgroundVisibility(.hidden)
         } else if !isSent {
             ToolbarItem(placement: .confirmationAction) {
-                Button { actions(.send) } label: { Icon(sendSymbol).foregroundStyle(design.onAccent.color) }
+                Button { actions(.send) } label: { Icon(sendSymbol, fixed: true).foregroundStyle(design.onAccent.color) }
                     .buttonStyle(.glassProminent)
                     .tint(design.accent.color)
                     .disabled(!sendable)

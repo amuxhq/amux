@@ -18,6 +18,8 @@ import sh.amux.words.EMPTY_DRAFT
 import sh.amux.words.attachments
 import sh.amux.words.blob
 import sh.amux.words.inserting
+import sh.amux.words.isBlank
+import sh.amux.words.trimmed
 import sh.amux.wire.AgentNameProblem
 import sh.amux.wire.Catalogue
 import sh.amux.appvalues.Directories
@@ -29,6 +31,9 @@ import sh.amux.appvalues.NewAgent
 import sh.amux.uiview.NewAgentChoices
 import sh.amux.uiview.NewAgentPick
 import sh.amux.uiview.SettingsView
+import sh.amux.appvalues.FirstTrouble
+import sh.amux.appvalues.HeldFile
+import sh.amux.appvalues.StartedAgent
 
 /**
  * Runtime seam consumed by [NewAgentStore] so the store can be tested without
@@ -39,7 +44,7 @@ interface NewAgentSource {
     suspend fun hostCatalogue(host: HostId, provider: String): Result<Catalogue>
     suspend fun directories(host: HostId, query: String, limit: Int): Result<Directories>
     suspend fun pinFolder(host: HostId, path: String, pinned: Boolean): Result<Unit>
-    suspend fun createAgent(agent: NewAgent): Result<AgentKey>
+    suspend fun createAgent(agent: NewAgent): Result<StartedAgent>
 }
 
 /** Wraps a live [Profile] as a [NewAgentSource]. */
@@ -55,7 +60,7 @@ fun Profile.asNewAgentSource(): NewAgentSource = object : NewAgentSource {
 
     // Qualified: unqualified, the call is this override itself, and
     // starting an agent recurses until the stack overflows.
-    override suspend fun createAgent(agent: NewAgent): Result<AgentKey> =
+    override suspend fun createAgent(agent: NewAgent): Result<StartedAgent> =
         this@asNewAgentSource.createAgent(agent)
 }
 
@@ -126,16 +131,21 @@ data class NewAgentState(
     val failure: String? = null,
     val created: AgentKey? = null,
     /**
+     * What kept the started agent's first message from going, if anything
+     * did; the message waits in its chat's composer.
+     */
+    val trouble: FirstTrouble? = null,
+    /**
      * The agent's first message, its attachments where they were put among
-     * its words. It goes to the agent's chat once the agent runs, never in
-     * the request that starts it.
+     * its words. It goes with the agent when it starts.
      */
     val message: Draft = EMPTY_DRAFT,
     /** How many of the field's edits [message] answers. */
     val messageEdits: Int = 0,
     /**
-     * The bytes of the message's files, by hash: an agent's files are kept
-     * with it on its host, so they wait here until it is there.
+     * The bytes of every file put into the message, by hash, those taken
+     * out again too: an agent's files are kept with it on its host, so they
+     * wait here until it is there.
      */
     val files: Map<ByteKey, ByteArray> = emptyMap(),
     /** Why the last file picked for the message was not attached. */
@@ -574,13 +584,14 @@ class NewAgentStore(
     /**
      * The first message as its field has it after one of the person's
      * edits. A refusal is said until they write on, not until the files
-     * taken along with the refused one are in.
+     * taken along with the refused one are in. The bytes of a file taken
+     * out stay, since an undo can put its chip back; only those the message
+     * still names go with the agent.
      */
     fun compose(written: Draft) {
         _state.update { current ->
             val refusal = if (written.attachments == current.message.attachments) null else current.refusal
-            val kept = current.files.filterKeys { hash -> written.attachments.any { it.blob?.hash == hash } }
-            current.copy(message = written, messageEdits = current.messageEdits + 1, refusal = refusal, files = kept)
+            current.copy(message = written, messageEdits = current.messageEdits + 1, refusal = refusal)
         }
     }
 
@@ -647,7 +658,7 @@ class NewAgentStore(
      * Submits the new agent request to [source], guarding against double
      * submission and surfacing any refusal in [NewAgentState.failure].
      */
-    suspend fun submit(): Result<AgentKey> {
+    suspend fun submit(): Result<StartedAgent> {
         val current = _state.value
         if (current.starting) {
             return Result.failure(RuntimeFailure("already starting"))
@@ -658,8 +669,13 @@ class NewAgentStore(
             ?: return Result.failure(RuntimeFailure("no host connection available"))
 
         _state.update { it.copy(starting = true, failure = null) }
+        val first = current.message.trimmed().takeUnless { it.isBlank }
+        val files = first?.attachments.orEmpty().mapNotNull { attachment ->
+            val hash = attachment.blob?.hash ?: return@mapNotNull null
+            current.files[hash]?.let { bytes -> HeldFile(hash = hash, bytes = bytes) }
+        }
         val result = try {
-            runtimeSource.createAgent(req)
+            runtimeSource.createAgent(req.copy(first = first, files = files))
         } catch (e: CancellationException) {
             _state.update { it.copy(starting = false) }
             throw e
@@ -667,8 +683,10 @@ class NewAgentStore(
             Result.failure(RuntimeFailure(t.failureDescription))
         }
         result.fold(
-            onSuccess = { key ->
-                _state.update { it.copy(starting = false, created = key, failure = null) }
+            onSuccess = { started ->
+                _state.update {
+                    it.copy(starting = false, created = started.agent, trouble = started.trouble, failure = null)
+                }
             },
             onFailure = { error ->
                 _state.update { it.copy(starting = false, failure = error.failureDescription) }

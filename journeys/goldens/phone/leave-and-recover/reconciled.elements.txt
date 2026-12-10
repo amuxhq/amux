@@ -1,45 +1,43 @@
 shell |  | agents | 0,62,402,778
 chat |  | keeper | 0,116,402,724
-chat.row.prompt | Remember this recovery turn. |  | 16,124,370,40
-chat.prose.render |  | rendered | 155,134,217,20
-chat.row.turn-line:1 | Worked for <t> | folded | 16,176,370,44
+chat.row.prompt | Remember this recovery turn. |  | 142,124,244,41
 chat.row.turn-line | <volatile>
-chat.row.prose | The recovery state is safely stored. | final | 16,234,370,20
-chat.prose.render |  | rendered | 16,234,370,20
-chat.row.prompt | Carry on. |  | 16,266,370,40
-chat.prose.render |  | rendered | 306,276,66,20
-chat.row.turn-line:2 | Worked for <t> | folded | 16,318,370,44
+chat.row.turn-line:1 | Worked for <t> |  | 16,177,370,44
+chat.row.prose | The recovery state is safely stored. | final | 16,236,370,33
+chat.prose.render |  | rendered | 16,236,370,21
+chat.row.prompt | Carry on. |  | 292,269,94,41
 chat.row.turn-line | <volatile>
-chat.row.prose | A second turn arrived while you were away. | final | 16,376,370,20
-chat.prose.render |  | rendered | 16,376,370,20
-chat.row.prompt | Pick up where we left off. |  | 16,408,370,40
-chat.prose.render |  | rendered | 190,418,182,20
-chat.row.turn-line:3 | Worked for <t> | folded | 16,460,370,44
+chat.row.turn-line:2 | Worked for <t> |  | 16,322,370,44
+chat.row.prose | A second turn arrived while you were away. | final | 16,381,370,33
+chat.prose.render |  | rendered | 16,381,370,21
+chat.row.prompt | Pick up where we left off. |  | 174,414,212,41
 chat.row.turn-line | <volatile>
-chat.row.prose | Back after the restart. | final | 16,518,370,20
-chat.prose.render |  | rendered | 16,518,370,20
-chat.field | Reply |  | 28,750,346,24
+chat.row.turn-line:3 | Worked for <t> |  | 16,467,370,44
+chat.row.prose | Back after the restart. | final | 16,526,370,33
+chat.prose.render |  | rendered | 16,526,370,21
+chat.field | Reply |  | 28,744,346,30
 chat.attach | Attach | closed | 23,779,44,44
-chat.model | claude-fake-1 · medium |  | 71,779,174,44
-chat.dictate | Dictate | idle | 287,779,44,44
+chat.model | claude-fake-1 · medium |  | 72,779,179,44
+chat.dictate | Dictate | idle | 291,779,44,44
 chat.send | Send |  | 335,779,44,44 (disabled)
-chat.more | More |  | 350,66,28,36
-chat.header | /p/t/a/n/d/work · desk | live | 76,66,165,36
-chat.title | keeper | keeper | 76,66,165,36
+chat.more | More |  | 351,66,26,36
+chat.header | /p/t/a/n/d/work · desk | live | 76,66,174,36
+chat.title | keeper | keeper | 76,66,174,36
+ | Reply |  | 28,744,346,30
  | Attach |  | 23,779,44,44
- | claude-fake-1 · medium |  | 71,779,174,44
- | Dictate |  | 287,779,44,44
+ | claude-fake-1 · medium |  | 72,779,179,44
+ | Dictate |  | 291,779,44,44
  | Send |  | 335,779,44,44 (disabled)
- | Remember this recovery turn. |  | 16,124,370,40
- | Worked for <t> |  | 16,176,370,45
- | The recovery state is safely stored. |  | 16,234,370,20
- | Carry on. |  | 16,266,370,40
- | Worked for <t> |  | 16,318,370,45
- | A second turn arrived while you were away. |  | 16,376,370,20
- | Pick up where we left off. |  | 16,408,370,40
- | Worked for <t> |  | 16,460,370,45
- | Back after the restart. |  | 16,518,370,20
+ | Remember this recovery turn. |  | 16,124,370,53
+ | Worked for <t> |  | 16,177,370,44
+ | Worked for <t> |  | 16,189,93,20
+ | Carry on. |  | 16,269,370,53
+ | Worked for <t> |  | 16,322,370,44
+ | Worked for <t> |  | 16,334,93,20
+ | Pick up where we left off. |  | 16,414,370,53
+ | Worked for <t> |  | 16,467,370,44
+ | Worked for <t> |  | 16,479,93,20
 BackButton | Agents |  | 16,62,44,44
- | keeper, /p/t/a/n/d/work · desk |  | 76,66,165,36
- | More |  | 350,66,28,36
+ | keeper, /p/t/a/n/d/work · desk |  | 76,66,174,36
+ | More |  | 351,66,26,36
  | Back |  | 16,73,44,23

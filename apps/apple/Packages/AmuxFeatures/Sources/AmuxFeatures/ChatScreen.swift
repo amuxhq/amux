@@ -419,7 +419,7 @@ public struct ChatScreen: View {
         if page.open {
             ToolbarItem(placement: .topBarLeading) {
                 Button { closePage() } label: {
-                    Icon(.chevronLeft, size: 22)
+                    Icon(.chevronLeft, size: 22, fixed: true)
                         .frame(width: 36, height: 36)
                 }
                 .accessibilityLabel(String(localized: "Back to the chat"))
@@ -588,7 +588,7 @@ public struct ChatScreen: View {
             // the bar makes a menu with an image label its own button, sized
             // and named from the image. Framed or restyled, the label stays
             // a view of ours, and the button the bar puts over it has no name.
-            Icon(.ellipsis)
+            Icon(.ellipsis, fixed: true)
                 .foregroundStyle(design.ink.color)
                 .accessibilityLabel("More")
         }

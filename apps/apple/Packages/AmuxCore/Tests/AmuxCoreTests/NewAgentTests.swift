@@ -226,8 +226,9 @@ final class NewAgentTests: XCTestCase {
         XCTAssertFalse(store.ready)
         store.started(.failure(RuntimeFailure("the host is busy")))
         XCTAssertEqual(store.failure, "the host is busy")
-        store.started(.success(Cards.key(9)))
+        store.started(.success(StartedAgent(agent: Cards.key(9), trouble: .notConfirmed)))
         XCTAssertEqual(store.created, Cards.key(9))
+        XCTAssertEqual(store.trouble, .notConfirmed, "what kept its first message from going")
     }
 
     func testSearchingFiltersHereAndAsksTheHostOnlyWhenItsListWasCut() {

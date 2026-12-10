@@ -491,7 +491,7 @@ class ChatComposerTest {
     private fun fieldShows(words: String) {
         composeRule.onNodeWithTag(ChatComposerTags.INPUT_FIELD).assert(
             SemanticsMatcher("shows \"$words\"") { node ->
-                node.config.getOrNull(SemanticsProperties.EditableText)?.text?.filterNot(DraftField::isMark) == words
+                node.config.getOrNull(SemanticsProperties.EditableText)?.text?.filterNot { it in DraftField.FIRST_MARK..DraftField.LAST_MARK } == words
             },
         )
     }
@@ -509,6 +509,31 @@ class ChatComposerTest {
 
         assertEquals(Draft(listOf(DraftPart.Attachment(pasted))), model.message)
         fieldShows("")
+    }
+
+    /**
+     * The symbols a terminal prompt draws from an icon font (a branch, a
+     * Powerline arrow) are private-use characters, as chips' characters
+     * are: pasted, they stay words, and a long paste holding them is a chip
+     * like any other.
+     */
+    @Test
+    fun iconFontSymbolsPastedInStayAsWords() {
+        val model = ComposingModel(EMPTY_DRAFT)
+        composerOver(model)
+        val prompt = "\ue0a0 main \ue0b0 \uf113 ok"
+
+        val input = composeRule.onNodeWithTag(ChatComposerTags.INPUT_FIELD)
+        input.performTextInput(prompt)
+        composeRule.waitForIdle()
+        assertEquals(draftOf(prompt), model.message)
+
+        input.performTextReplacement("")
+        composeRule.waitForIdle()
+        val log = "\ue0a0 main \ue0b0 cargo test finished with every suite passing"
+        input.performTextInput(log)
+        composeRule.waitForIdle()
+        assertEquals(Draft(listOf(DraftPart.Attachment(DraftAttachment.Text(name = "Pasted text", text = log)))), model.message)
     }
 
     @Test

@@ -84,6 +84,7 @@ import sh.amux.words.isBlank
 import sh.amux.words.joined
 import sh.amux.words.without
 import sh.amux.words.words
+import sh.amux.appvalues.FirstTrouble
 
 /**
  * Stateless view-helper bridge used by [ChatModel].
@@ -477,6 +478,15 @@ class ChatModel(
      * hash: what shows them until the agent's host can.
      */
     private val storing = mutableMapOf<ByteKey, ByteArray>()
+
+    /**
+     * The hashes of files that could not be stored, so left the draft. The
+     * field can hand one back after that, from a keystroke it read before it
+     * heard or from an undo; it never goes back in, so nothing is sent
+     * naming a file the host does not hold. Attaching the file again
+     * clears it.
+     */
+    private val unstored = mutableSetOf<ByteKey>()
     /** The newest store on its way, which ends after those before it. */
     private var lastStore: Job? = null
     private var sending: Boolean = false
@@ -1223,6 +1233,11 @@ class ChatModel(
      */
     fun compose(written: Draft) {
         draftEdits += 1
+        val written = if (unstored.isEmpty()) {
+            written
+        } else {
+            written.without { attachment -> attachment.blob?.hash in unstored }
+        }
         if (written != message) {
             message = written
             keepDraft()
@@ -1375,6 +1390,7 @@ class ChatModel(
         val drafted = if (picked.image) DraftAttachment.Image(blob) else DraftAttachment.File(blob)
         uploading += 1
         storing[blob.hash] = data
+        unstored.remove(blob.hash)
         notice = null
         message = message.inserting(drafted, at)
         keepDraft()
@@ -1397,6 +1413,7 @@ class ChatModel(
                     }
                 },
                 onFailure = { failure ->
+                    unstored.add(blob.hash)
                     message = message.without { it == drafted }
                     notice = ChatNotices.notAttached(picked.name, failure.failureDescription)
                 },
@@ -1414,61 +1431,16 @@ class ChatModel(
     }
 
     /**
-     * Sends a message written before the chat was there, as an agent's first
-     * is: its files, given by hash, are stored first, and then it goes, with
-     * whatever the person typed here meanwhile left in the field. One that
-     * cannot go as it was written waits in the field ahead of that, the
-     * notice saying why.
+     * Says why a new agent's first message did not plainly reach it: the
+     * message waits in the composer, kept there as the agent started.
      */
-    suspend fun deliver(written: Draft, files: Map<ByteKey, ByteArray>) {
-        val parts = written.parts.toMutableList()
-        var whole = true
-        var said: String? = null
-        for (index in parts.indices.reversed()) {
-            val blob = (parts[index] as? DraftPart.Attachment)?.v1?.blob ?: continue
-            val data = files[blob.hash] ?: continue
-            if (refuses(blob.name, blob.mime, data.size.toLong())) {
-                said = notice
-            } else {
-                val stored = source.putBlob(data, blob.name, blob.mime)
-                val failure = stored.exceptionOrNull()
-                if (failure == null) {
-                    blobCache.put(blob.hash, data)
-                    continue
-                }
-                said = ChatNotices.notAttached(blob.name, failure.failureDescription)
-            }
-            whole = false
-            parts.removeAt(index)
+    fun firstMessage(trouble: FirstTrouble) {
+        notice = when (trouble) {
+            is FirstTrouble.NotStored -> ChatNotices.notAttached(trouble.name, trouble.why)
+            is FirstTrouble.Rejected -> ChatNotices.notSent(trouble.v1)
+            FirstTrouble.NotConfirmed -> ChatNotices.MAY_HAVE_REACHED
+            is FirstTrouble.Failed -> ChatNotices.notSentBecause(trouble.v1)
         }
-        val going = Draft(parts = parts).joined()
-        val typed = message
-        if (!whole) {
-            restore(going)
-            notice = said
-            publish()
-            return
-        }
-        message = going
-        val sent = send()
-        if (sent == null) {
-            message = typed
-            restore(going)
-            publish()
-            return
-        }
-        // A prompt leaves the field at once; a command once it has run.
-        val left = message.isBlank
-        if (left) putBack(typed)
-        sent.join()
-        if (!left && message.isBlank) putBack(typed)
-    }
-
-    /** Puts [typed] back as the draft, as the person left it. */
-    private fun putBack(typed: Draft) {
-        message = typed
-        keepDraft()
-        recomputeSlashMatches()
         publish()
     }
 

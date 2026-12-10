@@ -1789,7 +1789,7 @@ impl AmuxProfile {
             return 0;
         };
         self.start_act(
-            async move { map_result(app.create_agent(&agent).await, ActResult::AgentKey) },
+            async move { map_result(app.create_agent(&agent).await, ActResult::Started) },
         )
     }
 

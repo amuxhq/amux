@@ -236,7 +236,7 @@ public struct AgentsHome: View {
             }
             if scope == .fleet && offersNewAgent {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { actions(.newAgent) } label: { Icon(.plus).foregroundStyle(design.onAccent.color) }
+                    Button { actions(.newAgent) } label: { Icon(.plus, fixed: true).foregroundStyle(design.onAccent.color) }
                         .buttonStyle(.glassProminent)
                         .tint(design.accent.color)
                         .accessibilityLabel("New Agent")

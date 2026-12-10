@@ -18992,6 +18992,98 @@ third_party_buildscript_run(
 )
 
 alias(
+    name = "tree-sitter-kotlin-sg",
+    actual = ":tree-sitter-kotlin-sg-0.4",
+    visibility = ["PUBLIC"],
+)
+
+third_party_http_archive(
+    name = "tree-sitter-kotlin-sg-0.4.1.crate",
+    sha256 = "c06ec43ae3c12165d4ac08afe4e1f5fc6757ffe274fa7bd5af9007ef11ba4319",
+    size_bytes = 1869359,
+    strip_prefix = "tree-sitter-kotlin-sg-0.4.1",
+    urls = ["https://static.crates.io/crates/tree-sitter-kotlin-sg/0.4.1/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "tree-sitter-kotlin-sg-0.4",
+    srcs = [":tree-sitter-kotlin-sg-0.4.1.crate"],
+    crate = "tree_sitter_kotlin_sg",
+    crate_root = "tree-sitter-kotlin-sg-0.4.1.crate/bindings/rust/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "tree_sitter_kotlin_sg",
+        "CARGO_CRATE_NAME": "tree_sitter_kotlin_sg",
+        "CARGO_MANIFEST_DIR": "tree-sitter-kotlin-sg-0.4.1.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Kotlin grammar for the tree-sitter parsing library",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "tree-sitter-kotlin-sg",
+        "CARGO_PKG_README": "bindings/rust/README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/ast-grep/tree-sitter-kotlin",
+        "CARGO_PKG_RUST_VERSION": "",
+        "CARGO_PKG_VERSION": "0.4.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "4",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+        "OUT_DIR": "$(location :tree-sitter-kotlin-sg-0.4-build-script-run[out_dir])",
+    },
+    rustc_flags = ["@$(location :tree-sitter-kotlin-sg-0.4-build-script-run[rustc_flags])"],
+    visibility = [],
+    deps = [":tree-sitter-language-0.1"],
+)
+
+cargo.rust_binary(
+    name = "tree-sitter-kotlin-sg-0.4-build-script-build",
+    srcs = [":tree-sitter-kotlin-sg-0.4.1.crate"],
+    crate = "build_script_build",
+    crate_root = "tree-sitter-kotlin-sg-0.4.1.crate/bindings/rust/build.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "build-script-build",
+        "CARGO_CRATE_NAME": "build_script_build",
+        "CARGO_MANIFEST_DIR": "tree-sitter-kotlin-sg-0.4.1.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Kotlin grammar for the tree-sitter parsing library",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "tree-sitter-kotlin-sg",
+        "CARGO_PKG_README": "bindings/rust/README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/ast-grep/tree-sitter-kotlin",
+        "CARGO_PKG_RUST_VERSION": "",
+        "CARGO_PKG_VERSION": "0.4.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "4",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [":cc-1"],
+)
+
+third_party_buildscript_run(
+    name = "tree-sitter-kotlin-sg-0.4-build-script-run",
+    package_name = "tree-sitter-kotlin-sg",
+    buildscript_rule = ":tree-sitter-kotlin-sg-0.4-build-script-build",
+    env = {
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Kotlin grammar for the tree-sitter parsing library",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_README": "bindings/rust/README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/ast-grep/tree-sitter-kotlin",
+        "CARGO_PKG_RUST_VERSION": "",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "4",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    rustc_link_lib = True,
+    rustc_link_search = True,
+    version = "0.4.1",
+)
+
+alias(
     name = "tree-sitter-language",
     actual = ":tree-sitter-language-0.1",
     visibility = ["PUBLIC"],

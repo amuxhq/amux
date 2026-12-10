@@ -164,7 +164,12 @@ impl Connection {
                 match answers.message().await {
                     Ok(Some(TunnelConnectResponse {
                         of: Some(Answered::Data(data)),
-                    })) => writing.write_all(&data).await.map_err(PumpError::Local)?,
+                    })) => {
+                        // A buffered writer such as stdout holds bytes until
+                        // flushed, and the other side waits on them.
+                        writing.write_all(&data).await.map_err(PumpError::Local)?;
+                        writing.flush().await.map_err(PumpError::Local)?;
+                    }
                     Ok(Some(TunnelConnectResponse {
                         of: Some(Answered::Finished(_)),
                     })) => {

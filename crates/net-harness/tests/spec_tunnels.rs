@@ -728,6 +728,137 @@ fn port_in(line: &str) -> u16 {
         .unwrap_or_else(|| panic!("no port in {line:?}"))
 }
 
+/// The first of `names` found among the usual install places.
+fn installed(names: &[&str]) -> Option<std::path::PathBuf> {
+    let places = [
+        "/usr/sbin",
+        "/usr/bin",
+        "/opt/homebrew/sbin",
+        "/opt/homebrew/bin",
+        "/usr/local/sbin",
+        "/usr/local/bin",
+    ];
+    names.iter().find_map(|name| {
+        places
+            .iter()
+            .map(|place| std::path::Path::new(place).join(name))
+            .find(|path| path.exists())
+    })
+}
+
+/// The promise `amux tunnel` is for: a real `ssh` reaches an SSH server
+/// that listens only on the desk's loopback, with `amux tunnel` as its
+/// `ProxyCommand`. The server runs as this user on a port of its own, so
+/// a machine without OpenSSH's server installed skips it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_real_ssh_reaches_the_desks_loopback_through_amux_tunnel() {
+    let (Some(sshd), Some(ssh), Some(keygen)) = (
+        installed(&["sshd"]),
+        installed(&["ssh"]),
+        installed(&["ssh-keygen"]),
+    ) else {
+        eprintln!("SKIPPED: OpenSSH's server and client are not installed here");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let path = |name: &str| dir.path().join(name);
+    for key in ["host", "id"] {
+        let made = std::process::Command::new(&keygen)
+            .args(["-q", "-t", "ed25519", "-N", "", "-f"])
+            .arg(path(key))
+            .status()
+            .unwrap();
+        assert!(made.success());
+    }
+    std::fs::copy(path("id.pub"), path("authorized_keys")).unwrap();
+    let port = closed_port();
+    std::fs::write(
+        path("sshd_config"),
+        format!(
+            "Port {port}\nListenAddress 127.0.0.1\nHostKey {}\nAuthorizedKeysFile {}\n\
+             PasswordAuthentication no\nKbdInteractiveAuthentication no\nUsePAM no\n\
+             StrictModes no\nPidFile {}\n",
+            path("host").display(),
+            path("authorized_keys").display(),
+            path("sshd.pid").display()
+        ),
+    )
+    .unwrap();
+    let mut server = tokio::process::Command::new(&sshd)
+        .args(["-D", "-e", "-f"])
+        .arg(path("sshd_config"))
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    until("sshd to listen", || async {
+        tokio::net::TcpStream::connect(("127.0.0.1", port))
+            .await
+            .map(drop)
+    })
+    .await
+    .unwrap();
+
+    let net = start().await;
+    let laptop = net.host("laptop").unwrap();
+    let proxy = format!(
+        "{} --config {} tunnel desk {port}",
+        net.binaries().amux().display(),
+        laptop.config.display()
+    );
+    let said = tokio::process::Command::new(&ssh)
+        .args([
+            "-F",
+            "/dev/null",
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "StrictHostKeyChecking=no",
+        ])
+        .args([
+            "-o",
+            "UserKnownHostsFile=/dev/null",
+            "-o",
+            "LogLevel=ERROR",
+            "-i",
+        ])
+        .arg(path("id"))
+        .arg("-o")
+        .arg(format!("ProxyCommand={proxy}"))
+        .args(["desk", "echo", "on the desk, through amux tunnel"])
+        .env_remove("AMUX_CONFIG")
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let pid = said.id().unwrap();
+    let killer = tokio::spawn(async move {
+        tokio::time::sleep(net_harness::PATIENCE).await;
+        let _ = std::process::Command::new("kill")
+            .arg(pid.to_string())
+            .status();
+    });
+    let said = said.wait_with_output().await.unwrap();
+    killer.abort();
+    assert!(
+        said.status.success(),
+        "{}",
+        String::from_utf8_lossy(&said.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&said.stdout),
+        "on the desk, through amux tunnel\n"
+    );
+    server.start_kill().unwrap();
+    let log = server.wait_with_output().await.unwrap();
+    assert!(
+        String::from_utf8_lossy(&log.stderr).contains("Accepted publickey"),
+        "{}",
+        String::from_utf8_lossy(&log.stderr)
+    );
+    net.shutdown().await.unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn amux_tunnel_joins_stdin_and_stdout_to_a_port_on_the_device() {
     let net = start().await;
@@ -737,15 +868,26 @@ async fn amux_tunnel_joins_stdin_and_stdout_to_a_port_on_the_device() {
         .stdin(std::process::Stdio::piped())
         .spawn()
         .unwrap();
+    // Each answer arrives while stdin is still open, as a protocol that
+    // takes turns (SSH's key exchange) needs. The turns end without a
+    // newline, which a line-buffered stdout would hold back.
     let mut stdin = child.stdin.take().unwrap();
-    stdin.write_all(b"over stdio\n").await.unwrap();
+    let mut stdout = child.stdout.take().unwrap();
+    for line in [&b"first turn"[..], b"\x00\x01 second turn"] {
+        stdin.write_all(line).await.unwrap();
+        let mut answer = vec![0u8; line.len()];
+        tokio::time::timeout(net_harness::PATIENCE, stdout.read_exact(&mut answer))
+            .await
+            .expect("answered while stdin is open")
+            .unwrap();
+        assert_eq!(answer, line);
+    }
     drop(stdin);
-    let output = tokio::time::timeout(net_harness::PATIENCE, child.wait_with_output())
+    let status = tokio::time::timeout(net_harness::PATIENCE, child.wait())
         .await
         .expect("it ends once both sides have")
         .unwrap();
-    assert!(output.status.success(), "{output:?}");
-    assert_eq!(output.stdout, b"over stdio\n");
+    assert!(status.success(), "{status:?}");
     net.shutdown().await.unwrap();
 }
 

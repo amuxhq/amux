@@ -476,7 +476,13 @@ fn leave_and_recover(journey: &mut TerminalJourney) -> Proved {
         "the chat live again after the restart",
     )?;
     journey.keys(&pane, &["Enter"])?;
-    journey.wait_terms(&pane, &[third])?;
+    // The turn ends a moment after its reply shows: the frame waits for
+    // both, or it can catch the turn still working.
+    journey.wait(
+        &pane,
+        |frame| at_rest(frame, &[third]),
+        "the turn after the restart",
+    )?;
     let after = journey.wait_chat(
         "desk",
         "keeper",

@@ -67,7 +67,7 @@ final class StageWindow: NSWindow {
         host.view.layoutSubtreeIfNeeded()
         let content: CGSize =
             switch story.window {
-            case .main: size.points
+            case .main: CGSize(width: size.points.width, height: story.height ?? size.points.height)
             case .settings: Self.settingsSize
             case .sheet: Self.sheetSize
             }

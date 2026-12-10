@@ -4,10 +4,18 @@
 //! same reading and none of them parses on its own thread at draw time.
 //!
 //! The reading is CommonMark with GitHub's tables, task lists,
-//! strikethrough and bare web addresses as links, with one change: a
-//! single newline stays a line break. Agents write lists, logs and "one
-//! per line" answers as lines, and Claude's and Codex's own interfaces
-//! draw them so; a blank line still parts paragraphs.
+//! strikethrough and bare web addresses as links, with one change for
+//! what an agent or a person writes: a single newline stays a line break.
+//! Agents write lists, logs and "one per line" answers as lines, and
+//! Claude's and Codex's own interfaces draw them so; a blank line still
+//! parts paragraphs. A markdown file is read as CommonMark reads it, a
+//! single newline being a space: files are wrapped at a column for their
+//! source, and kept as lines they would break a page's paragraphs into a
+//! staircase.
+//!
+//! A line break, either way, stays inside its paragraph: it is a `\n` in a
+//! run's text, never the end of a block. A client draws it as a new line
+//! with the paragraph's own line spacing, not the space between blocks.
 //!
 //! Rows are built again whenever their item changes, and the terminal
 //! builds the rows it draws on every frame, so a parse is kept by its
@@ -66,11 +74,14 @@ pub enum ProseBlock {
     /// Numbered from `start` when `ordered`, else bulleted. `depth` is how
     /// many lists hold this one: 0 for a list of its own. A client sizes
     /// the marker column for the list's widest marker, so every item's
-    /// text starts at one edge.
+    /// text starts at one edge. A `tight` list was written without blank
+    /// lines between its items, and its items sit close; a loose one's are
+    /// parted as paragraphs are.
     List {
         ordered: bool,
         start: u64,
         depth: u32,
+        tight: bool,
         items: Vec<ProseItem>,
     },
     Quote {
@@ -207,7 +218,7 @@ impl Markdown {
     /// from the file's own folder, as it is wherever the file is read; a
     /// path named in inline code is from the agent's, as one in a reply is.
     /// Not kept, as a reply's parse is: the page holds it while it is open.
-    pub(crate) fn of_file(source: &str, path: &str) -> Markdown {
+    pub fn of_file(source: &str, path: &str) -> Markdown {
         let folder = path.rfind(['/', '\\']).map_or("", |at| &path[..=at]);
         Markdown {
             source: source.to_owned(),
@@ -660,6 +671,7 @@ enum Open {
         ordered: bool,
         start: u64,
         depth: u32,
+        tight: bool,
         items: Vec<ProseItem>,
     },
     Item {
@@ -678,7 +690,8 @@ struct Table {
 
 #[derive(Default)]
 struct Builder {
-    /// What a link to a relative path is from.
+    /// What a link to a relative path is from: set for a file, whose
+    /// single newlines are spaces.
     folder: Option<String>,
     out: Vec<ProseBlock>,
     open: Vec<Open>,
@@ -784,6 +797,8 @@ impl Builder {
                 Some(link) => self.run(&code, true, Some(link)),
                 None => self.styled(&code, true, None, FileLink::code(&code)),
             },
+            // A file's single newline wraps its source; a reply's is a line.
+            Event::SoftBreak if self.folder.is_some() => self.runs.push(InlineRun::plain(" ")),
             Event::SoftBreak | Event::HardBreak => self.runs.push(InlineRun::plain("\n")),
             // Markup amux does not draw is kept as its words.
             Event::Html(html) | Event::InlineHtml(html) => self.html(&html),
@@ -803,7 +818,16 @@ impl Builder {
 
     fn start(&mut self, tag: Tag<'_>) {
         match tag {
-            Tag::Paragraph | Tag::HtmlBlock => self.flush(),
+            Tag::Paragraph => {
+                self.flush();
+                // A tight list's items hold their words bare; a paragraph
+                // in an item says the list was written loose.
+                if let [.., Open::List { tight, .. }, Open::Item { .. }] = self.open.as_mut_slice()
+                {
+                    *tight = false;
+                }
+            }
+            Tag::HtmlBlock => self.flush(),
             Tag::Heading { level, .. } => {
                 self.flush();
                 self.heading = Some(level as u32);
@@ -833,6 +857,7 @@ impl Builder {
                     ordered: first.is_some(),
                     start: first.unwrap_or(1),
                     depth,
+                    tight: true,
                     items: Vec::new(),
                 });
             }
@@ -920,6 +945,7 @@ impl Builder {
                     ordered,
                     start,
                     depth,
+                    tight,
                     items,
                 }) = self.open.pop()
                 {
@@ -927,6 +953,7 @@ impl Builder {
                         ordered,
                         start,
                         depth,
+                        tight,
                         items,
                     });
                 }
@@ -1029,6 +1056,9 @@ fn url_end(text: &str) -> usize {
         }
     }
 }
+
+mod gallery;
+pub use gallery::{GALLERY, gallery};
 
 #[cfg(test)]
 mod tests;

@@ -30,10 +30,6 @@ final class NativeTextTests: XCTestCase {
             tertiaryInk: .tertiaryLabelColor,
             codeInk: .purple,
             linkColor: nil,
-            lineSpacing: 6,
-            blockSpacing: 10,
-            listItemSpacing: 4,
-            headingTopSpacing: 6,
             underlineLinks: true)
     }
 
@@ -56,6 +52,59 @@ final class NativeTextTests: XCTestCase {
             XCTAssertEqual(attributes[.foregroundColor] as? NativeColor, theme.codeInk)
             XCTAssertNil(attributes[.backgroundColor])
         }
+    }
+
+    func testCodeHoldsTogetherButForSlashesAndCopiesAsWritten() {
+        let theme = theme()
+        func drawn(_ code: String) -> String {
+            NativeText.inline(
+                [run(code, code: true)], font: theme.bodyFont, ink: theme.ink, theme: theme,
+                paragraphStyle: NSParagraphStyle()).string
+        }
+        let joiner = "\u{2060}"
+        XCTAssertEqual(drawn("${a}"), ["$", "{", "a", "}"].joined(separator: joiner))
+        // A path may break after each slash, not inside `//`.
+        XCTAssertEqual(drawn("a/b"), "a" + joiner + "/b")
+        XCTAssertEqual(drawn("x://y"), "x" + joiner + ":" + joiner + "/" + joiner + "/y")
+        // Past 24 characters a span breaks at its spaces too.
+        let long = "just mac storybook capture --out"
+        XCTAssertFalse(drawn(long).contains(" " + joiner))
+        XCTAssertTrue(drawn("inline code").contains(joiner + " " + joiner))
+        for written in ["${location.hostname}:3000", "a/b", long] {
+            XCTAssertEqual(NativeText.asWritten(drawn(written)), written)
+        }
+        let lines = NativeText.inline(
+            [run("one\ntwo")], font: theme.bodyFont, ink: theme.ink, theme: theme,
+            paragraphStyle: NSParagraphStyle()).string
+        XCTAssertEqual(lines, "one\u{2028}two")
+        XCTAssertEqual(NativeText.asWritten(lines), "one\ntwo")
+    }
+
+    func testANarrowCellsCodeBreaksAfterDotsAndColonsAndCopiesAsWritten() {
+        let theme = theme()
+        let written = "<a>.localhost:3000"
+        let held = NativeText.inline(
+            [run(written, code: true)], font: theme.bodyFont, ink: theme.ink, theme: theme,
+            paragraphStyle: NSParagraphStyle())
+        let loose = NativeText.unjoined(held).string
+        XCTAssertEqual(loose, "<\u{2060}a>.\u{200B}localhost:\u{200B}3000")
+        XCTAssertEqual(NativeText.asWritten(loose), written)
+        let dollar = NativeText.unjoined(NativeText.inline(
+            [run("${x}", code: true)], font: theme.bodyFont, ink: theme.ink, theme: theme,
+            paragraphStyle: NSParagraphStyle())).string
+        XCTAssertEqual(dollar, "$\u{2060}{\u{2060}x}")
+    }
+
+    func testTableColumnsTakeWhatTheyNeedUpToAnEvenShare() {
+        // Everything fits on one line: each column as wide as its words.
+        XCTAssertEqual(TableLayout.columns(least: [10, 20], most: [40, 60], room: 200, gap: 10), [40, 60])
+        // A narrow column keeps its words on one line; the wide ones share the rest evenly.
+        XCTAssertEqual(
+            TableLayout.columns(least: [40, 30, 30], most: [60, 400, 500], room: 320, gap: 10), [60, 120, 120])
+        // A long word is never cut below its length while there is room for it.
+        XCTAssertEqual(TableLayout.columns(least: [90, 20], most: [90, 900], room: 300, gap: 0), [90, 210])
+        // Too narrow for even the longest words: each at its longest word.
+        XCTAssertEqual(TableLayout.columns(least: [60, 60], most: [100, 100], room: 100, gap: 0), [50, 50])
     }
 
     func testPartitionMergesConsecutiveTextAndSplitsCodeQuotesTablesAndRules() {

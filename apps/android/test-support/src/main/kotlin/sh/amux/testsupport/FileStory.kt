@@ -78,6 +78,7 @@ internal object FileStory {
                         ordered = false,
                         start = 1uL,
                         depth = 0u,
+                        tight = true,
                         items = listOf(
                             item("A link with no lease is closed."),
                             item("A lapsed lease keeps carrying a direct path."),

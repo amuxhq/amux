@@ -357,6 +357,12 @@
       "why": "The phones draw a draft's markdown as a composer example, composer.reply, and the terminal in its composer examples: one piece of a screen, not a screen."
     },
     {
+      "name": "chat.markdown",
+      "shows": "Replies holding every form of markdown the shared gallery lists: inline styles, lines, headings, lists, quotes, tables, code and a hard-wrapped file.",
+      "clients": ["terminal", "mac"],
+      "why": "The phones draw the gallery as component examples."
+    },
+    {
       "name": "chat.attachments",
       "shows": "Attachments where they were put among the words: pictures, a file and a long paste in the messages sent, and chips in the draft.",
       "clients": ["mac"],

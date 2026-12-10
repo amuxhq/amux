@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.io.ByteArrayOutputStream
 import sh.amux.design.AmuxScrim
@@ -110,7 +111,9 @@ import sh.amux.uiview.OpenedAgent
 import sh.amux.uistate.PhaseView
 import sh.amux.uiview.Reach
 import sh.amux.wire.RouteKind
+import sh.amux.uiview.ProsePart
 import sh.amux.uiview.Row
+import sh.amux.uiview.RowKind
 import sh.amux.uiview.Scope
 import sh.amux.uiview.SettingsView
 import sh.amux.uistate.Waiting
@@ -135,6 +138,10 @@ import sh.amux.words.EMPTY_GROUP_STATE
  * [taps] are test tags tapped in order once the story is drawn and before it
  * is pictured, for a state only a person's taps reach, such as a denial's
  * note being written; the interactive storybook leaves them to the person.
+ *
+ * A story with a [height] is a screen whose whole content is the point, such
+ * as a feed of everything prose can hold: it is drawn that tall, past the
+ * phone's own screen, so its picture shows all of it.
  */
 data class Story(
     val id: String,
@@ -143,6 +150,7 @@ data class Story(
     val description: String,
     val fontScale: Float = 1.0f,
     val taps: List<String> = emptyList(),
+    val height: Dp? = null,
     val content: @Composable () -> Unit,
 )
 
@@ -167,6 +175,9 @@ object Stories {
      * draw at an accessibility size.
      */
     const val LARGEST_FONT_SCALE: Float = 2.0f
+
+    /** How tall the markdown gallery's chat is drawn: the whole feed, prompt to last reply. */
+    private val MARKDOWN_HEIGHT: Dp = 4600.dp
 
     /**
      * Stories listed under `"clients": [..., "phone", ...]` in `tests/stories.json`
@@ -412,6 +423,17 @@ object Stories {
             description = "A finished turn: prompt, one run of steps (a failed check fixed, a lint left failing, a refused command) and the answer.",
         ) {
             StoryChatScreen(conversationChat())
+        },
+        Story(
+            id = "chat.markdown",
+            area = "Chat",
+            title = "Every form of markdown",
+            description = "Replies holding every form of markdown the shared gallery lists: inline styles, lines, headings, lists, quotes, tables, code and a hard-wrapped file.",
+            height = MARKDOWN_HEIGHT,
+        ) {
+            StoryChatScreen(
+                chat(rows = markdownRows(), frame = ScriptedChat.frame(phase = PhaseView.Idle), strip = opus),
+            )
         },
         Story(
             id = "chat.turn-endings",
@@ -1662,6 +1684,17 @@ object Stories {
     }
 
     private val opus = ScriptedChat.strip(model = "opus 4.6")
+
+    /** A prompt asking for markdown, then each form the gallery holds as one reply, in its order. */
+    private fun markdownRows(): List<Row> =
+        listOf(ScriptedChat.row("m0", 0, RowKind.Prompt(text = listOf(ProsePart.Text(plainMarkdown("Show me every form of markdown."))), steered = false))) +
+            MarkdownFixtures.gallery.mapIndexed { index, (_, markdown) ->
+                ScriptedChat.row(
+                    "m${index + 1}",
+                    (index + 1).toLong(),
+                    RowKind.Prose(text = listOf(ProsePart.Text(markdown)), streaming = false, workingNote = false),
+                )
+            }
 
     private fun conversationChat(): StoryChat =
         chat(rows = F.conversation, frame = ScriptedChat.frame(phase = PhaseView.Idle), strip = opus)

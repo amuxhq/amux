@@ -69,6 +69,9 @@ pub struct Story {
     pub id: &'static str,
     /// What the story shows, in a sentence, as the list says.
     pub shows: &'static str,
+    /// Longer than any screen: a capture also draws it whole, as tall as
+    /// it runs, so every line of it can be read.
+    pub whole: bool,
     build: fn() -> Scene,
 }
 
@@ -123,7 +126,16 @@ fn story(id: &'static str, build: fn() -> Scene) -> Story {
     Story {
         id,
         shows: &shows.shows,
+        whole: false,
         build,
+    }
+}
+
+/// A [`story`] longer than any screen, captured whole as well.
+fn whole(id: &'static str, build: fn() -> Scene) -> Story {
+    Story {
+        whole: true,
+        ..story(id, build)
     }
 }
 
@@ -231,6 +243,9 @@ pub fn all() -> Vec<Story> {
         }),
         story("chat.conversation", || {
             chat(Kind::Claude, "recorded_multi_turn", Pick::Last)
+        }),
+        whole("chat.markdown", || {
+            Scene::Chat(Box::new(tui::vocabulary::chat_markdown()))
         }),
         story("chat.formatted", || {
             Scene::Chat(Box::new(tui::vocabulary::chat_formatted()))

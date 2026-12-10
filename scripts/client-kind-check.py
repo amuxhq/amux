@@ -146,7 +146,7 @@ ALLOWED: list[Allowed] = [
         Allowed("crates/tui/src/vocabulary.rs", function, f"{KIND}|{ID}",
                 "storybook fixtures: each kind's vocabulary drawn from an authored agent of that kind")
         for function in (
-            "around_a_chat", "authored_agent", "authored_home", "card", "cards",
+            "around_a_chat", "authored_agent", "authored_home", "card", "cards", "chat_markdown",
             "components", "control_chats", "group", "native_composers", "provider_of",
             "story_snapshot",
         )

@@ -2,6 +2,8 @@ package sh.amux.android
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -9,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -20,6 +23,7 @@ import com.github.takahirom.roborazzi.RoborazziTaskType
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.io.File
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -42,7 +46,8 @@ import sh.amux.testsupport.StoryGeometry
  *
  * Gated behind `-Damux.storybook.capture=true` so ordinary `just android unit`
  * stays fast, while `just android storybook [filter]` renders Light and Dark
- * PNGs at Pixel 9 portrait viewport (412x915dp) into `target/android/storybook/png/`,
+ * PNGs at Pixel 9 portrait viewport (412x915dp) into `target/android/storybook/png/`
+ * (a story with a height of its own at that height, in a window tall enough),
  * and beside each the story's geometry report in `geometry/`: where its pieces
  * sit and the alignment near-misses among them ([StoryGeometry]). The report
  * is for reading; nothing in it fails the run.
@@ -51,6 +56,13 @@ import sh.amux.testsupport.StoryGeometry
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w412dp-h915dp-xxhdpi")
 class StorybookCaptureTest {
+    private companion object {
+        /** The window a tall story is drawn in: room for the tallest. */
+        const val TALL_WINDOW_DP = 6000
+
+        const val TALL_STORY = "storybook.tall"
+    }
+
     @get:Rule
     val composeRule = createComposeRule()
 
@@ -77,17 +89,41 @@ class StorybookCaptureTest {
         val appearance: Appearance,
     )
 
-    @OptIn(ExperimentalRoborazziApi::class)
+    /** Every matching story a phone's screen holds, drawn on one. */
     @Test
     fun renderRegisteredStories() {
+        render(tall = false)
+    }
+
+    /**
+     * Every matching story drawn past the phone's screen ([Story.height]),
+     * in a window tall enough for any of them, pictured at its own height.
+     */
+    @Test
+    @Config(sdk = [34], qualifiers = "w412dp-h${TALL_WINDOW_DP}dp-xxhdpi")
+    fun renderTallStories() {
+        render(tall = true)
+    }
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun render(tall: Boolean) {
         assumeTrue(
             "Pass -Damux.storybook.capture=true (via `just android storybook`) to render PNGs",
             System.getProperty("amux.storybook.capture") == "true",
         )
 
         val filter = System.getProperty("amux.storybook.filter")
-        val selected = Stories.matching(filter)
-        assertTrue("No stories matched filter '$filter'", selected.isNotEmpty())
+        val matching = Stories.matching(filter)
+        assertTrue("No stories matched filter '$filter'", matching.isNotEmpty())
+        val selected = matching.filter { (it.height != null) == tall }
+        assumeTrue("No ${if (tall) "tall" else "screen-sized"} stories matched filter '$filter'", selected.isNotEmpty())
+        for (story in selected) {
+            val height = story.height ?: continue
+            assertTrue(
+                "${story.id} is drawn ${height.value} dp tall, past the ${TALL_WINDOW_DP} dp window",
+                height.value <= TALL_WINDOW_DP,
+            )
+        }
 
         val outRoot = System.getProperty("amux.storybook.out")
             ?.takeIf { it.isNotBlank() }
@@ -113,7 +149,14 @@ class StorybookCaptureTest {
                             appearance = slot.appearance,
                             photographed = true,
                         ) {
-                            Box(modifier = Modifier.fillMaxSize()) {
+                            val height = slot.story.height
+                            Box(
+                                modifier = if (height == null) {
+                                    Modifier.fillMaxSize()
+                                } else {
+                                    Modifier.fillMaxWidth().height(height).testTag(TALL_STORY)
+                                },
+                            ) {
                                 slot.story.content()
                             }
                         }
@@ -136,7 +179,8 @@ class StorybookCaptureTest {
                 }
                 val fileName = "${story.id}.${appearance.wireName}.png"
                 val targetFile = File(pngDir, fileName)
-                composeRule.onRoot().captureRoboImage(
+                val pictured = if (story.height == null) composeRule.onRoot() else composeRule.onNodeWithTag(TALL_STORY)
+                pictured.captureRoboImage(
                     filePath = targetFile.absolutePath,
                     roborazziOptions = options,
                 )
@@ -160,8 +204,15 @@ class StorybookCaptureTest {
             )
         }
 
-        File(outRoot, "manifest.json").writeText(
-            json.encodeToString(StorybookManifest(stories = manifestEntries)),
+        // The two tests share one manifest, each adding the stories it drew
+        // to what the other already wrote.
+        val manifest = File(outRoot, "manifest.json")
+        val earlier = manifest.takeIf { it.isFile }
+            ?.let { json.decodeFromString<StorybookManifest>(it.readText(Charsets.UTF_8)).stories }
+            .orEmpty()
+        val drawn = manifestEntries.map { it.id }.toSet()
+        manifest.writeText(
+            json.encodeToString(StorybookManifest(stories = earlier.filterNot { it.id in drawn } + manifestEntries)),
             Charsets.UTF_8,
         )
     }

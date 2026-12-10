@@ -12,7 +12,7 @@ struct FileProse: UIViewRepresentable {
     let open: (FileLink) -> Void
 
     final class Host: UIView, IOSFileOpening {
-        let prose = IOSProseBlockListView(blockSpacing: 12)
+        let prose = IOSProseBlockListView()
         var openFile: (FileLink) -> Void = { _ in }
         func open(file: FileLink) { openFile(file) }
 

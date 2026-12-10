@@ -18,6 +18,9 @@ public struct Story: Identifiable, Sendable {
 
     public let name: String
     public let window: Window
+    /// A main window's height at every size, for a screen whose whole
+    /// content is the point: a feed of everything prose can hold.
+    public let height: CGFloat?
     private let build: @MainActor @Sendable () -> AnyView
 
     public var id: String { name }
@@ -27,9 +30,13 @@ public struct Story: Identifiable, Sendable {
 
     @MainActor public func view() -> AnyView { build() }
 
-    init(_ name: String, window: Window = .main, _ build: @escaping @MainActor @Sendable () -> some View) {
+    init(
+        _ name: String, window: Window = .main, height: CGFloat? = nil,
+        _ build: @escaping @MainActor @Sendable () -> some View
+    ) {
         self.name = name
         self.window = window
+        self.height = height
         self.build = {
             switch window {
             case .main: AnyView(build().frame(
@@ -626,6 +633,13 @@ public enum Stories {
         r("r4", command("git log --oneline v0.8.7..HEAD", .succeeded)),
     ]
 
+    /// Every form of markdown the gallery holds, one reply to each.
+    private static let markdownRows: [Row] =
+        [r("m0", .prompt(text: [.text(Markdown(words: "Show me every form of markdown."))], steered: false))]
+        + MarkdownFixtures.gallery.enumerated().map { index, shown in
+            r("m\(index + 1)", .prose(text: [.text(shown.markdown)], streaming: false, workingNote: false))
+        }
+
     /// Messages with each kind of attachment among their words.
     private static let attachedRows: [Row] = [
         r("r1", .prompt(
@@ -818,10 +832,10 @@ public enum Stories {
         r("u7", .explore(verb: .read, subject: "crates/relay-core/src/link.rs", state: .running, result: "")),
     ]
 
-    private static func chatStory(_ name: String, _ row: FleetRow, _ chat: @escaping @MainActor () -> StillChat)
-        -> Story
-    {
-        Story(name) {
+    private static func chatStory(
+        _ name: String, _ row: FleetRow, height: CGFloat? = nil, _ chat: @escaping @MainActor () -> StillChat
+    ) -> Story {
+        Story(name, height: height) {
             MainStory(
                 MainContent(profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac),
                 place: Place(agent: row.card.agent), chat: chat())
@@ -847,6 +861,9 @@ public enum Stories {
                     + "Yes, but keep **each code** distinct, and rename `PairError` to *match*.",
                 attachments: [])
             return chat
+        },
+        chatStory("chat.markdown", flaky, height: 7600) {
+            StillChat(rows: markdownRows, frame: frame(flaky.card, .idle), settings: claude)
         },
         chatStory("chat.attachments", flaky) {
             let chat = StillChat(

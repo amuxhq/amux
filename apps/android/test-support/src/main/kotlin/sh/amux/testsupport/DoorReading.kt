@@ -5,6 +5,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import sh.amux.features.ReportedLabel
 import sh.amux.features.ReportedValue
+import sh.amux.features.asWritten
 
 /**
  * How the debug app's driving door reads a tagged element's label and value
@@ -43,7 +44,7 @@ object DoorReading {
     /** Every word the element holds, its description and its text alike. */
     fun words(node: SemanticsNode): List<String> =
         node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() +
-            node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
+            node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { asWritten(it.text) }
 
     /**
      * What TalkBack says for the element: its description where it has one,
@@ -56,7 +57,7 @@ object DoorReading {
             .orEmpty()
         if (described.isNotEmpty()) return described.distinct()
         return node.config.getOrNull(SemanticsProperties.Text)
-            ?.map { it.text }
+            ?.map { asWritten(it.text) }
             ?.filter { it.isNotBlank() }
             .orEmpty()
             .distinct()

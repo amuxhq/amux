@@ -159,7 +159,9 @@ struct ModelPicker: View {
                         chooseEffort(choice.value)
                     } content: {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text(choice.value.capitalized)
+                            // As the provider spells it, as every client
+                            // names an effort: "xhigh", not "Xhigh".
+                            Text(choice.value)
                             if choice.default {
                                 Text("Default").font(.ui(.caption)).foregroundStyle(Palette.textTertiary)
                             }

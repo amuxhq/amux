@@ -780,6 +780,11 @@ private struct ComposerModelChip: View {
             .joined(separator: " · ")
         return Button(action: openSettings) {
             HStack(spacing: 5) {
+                // The provider's mark leads, as on the Mac: what the agent
+                // is, before what it runs.
+                if let provider = model.frame?.provider, ProviderMarks.has(provider.provider) {
+                    ProviderMarkView(provider: provider.provider, name: provider.name, size: 13)
+                }
                 if typeSize.isAccessibilitySize {
                     chipWords(
                         chip.model, detail: chip.detail, unusual: chip.unusual, warns: warns,
@@ -792,7 +797,7 @@ private struct ComposerModelChip: View {
                         chipWords(chip.model, detail: "", unusual: chip.unusual, warns: warns)
                         HStack(spacing: 0) {
                             Text(verbatim: chip.model)
-                                .foregroundStyle(design.inkMuted.color)
+                                .foregroundStyle(design.ink.color)
                                 .truncationMode(.tail)
                                 .frame(minWidth: 52, alignment: .leading)
                             chipWords("", detail: "", unusual: chip.unusual, warns: warns, after: true)
@@ -827,14 +832,17 @@ private struct ComposerModelChip: View {
         .layoutPriority(1)
     }
 
+    /// The model in ink and its effort quieter after a space, as the Mac
+    /// says them ("Opus 5.5 high"); a permission or mode out of the usual
+    /// after a dot.
     private func chipWords(
         _ name: String, detail: String, unusual: [String], warns: Bool, after: Bool = false,
         joint: String = " · "
     ) -> some View {
         var led = after || !name.isEmpty
-        var words = Text(verbatim: name).foregroundStyle(design.inkMuted.color)
+        var words = Text(verbatim: name).foregroundStyle(design.ink.color)
         if !detail.isEmpty {
-            words = words + Text(verbatim: (led ? joint : "") + detail).foregroundStyle(design.inkMuted.color)
+            words = words + Text(verbatim: (led ? " " : "") + detail).foregroundStyle(design.inkMuted.color)
             led = true
         }
         for (index, word) in unusual.enumerated() {

@@ -373,7 +373,7 @@ public struct NewAgentPage: View {
     }
 
     /// The provider's glyph, then the model and the effort as the chat's
-    /// composer shows them: "✳ Opus 5.5 High". The glyph always stays: the
+    /// composer shows them: "✳ Opus 5.5 high". The glyph always stays: the
     /// provider is what the agent is; the model, else the provider's name.
     /// An agent the app carries no mark for is named in the glyph's place.
     private func agentLabel(_ fit: Compaction) -> some View {
@@ -382,7 +382,7 @@ public struct NewAgentPage: View {
         if let settings = surface.settings, surface.offer == .offered {
             model = fit.model ? settings.models.first(where: \.current)?.displayName : nil
             effort = fit.effort && settings.changeable.effort
-                ? settings.efforts.first(where: \.current)?.value.capitalized : nil
+                ? settings.efforts.first(where: \.current)?.value : nil
         }
         let name = agent?.name ?? "Agent"
         let glyph = surface.provider.flatMap(ProviderMark.glyph)

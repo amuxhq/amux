@@ -245,6 +245,14 @@ async fn a_new_worktree_is_answered_first_marked_as_this_hosts_and_goes_with_its
     assert_eq!(answered.kind(), WorkspaceKind::Git);
     assert!(answered.made_by_amux);
     assert_eq!(Path::new(&agent.folder), Path::new(&answered.id));
+    // The answer already names the repository the workspace was made from,
+    // before the agent reads its own git facts: no client guesses it from
+    // the folder's name, which is the branch's.
+    let checkout = agent
+        .git()
+        .and_then(|git| git.checkout.as_deref())
+        .expect("the row names its checkout");
+    assert_eq!(checkout.main.as_deref().map(canonical), Some(repo.clone()));
     running(&runtime, &agent).await;
     let made = row_until(&runtime, &agent, "the worktree to be made", |row| {
         entry(row).is_some_and(|entry| !entry.creating)
@@ -713,6 +721,14 @@ async fn without_the_experiment_a_new_workspace_is_a_plain_worktree() {
         !repo.join(".git/worktrees/fix-scroll/amux-owner").exists(),
         "nor is the worktree marked"
     );
+    // The answer already names the repository the workspace was made from,
+    // before the agent reads its own git facts: no client guesses it from
+    // the folder's name, which is the branch's.
+    let checkout = agent
+        .git()
+        .and_then(|git| git.checkout.as_deref())
+        .expect("the row names its checkout");
+    assert_eq!(checkout.main.as_deref().map(canonical), Some(repo.clone()));
     running(&runtime, &agent).await;
     assert!(
         !spec(&install, &agent)

@@ -594,13 +594,30 @@ fn first_spec(
     folder: String,
     base_branch: Option<String>,
 ) -> AgentSpec {
+    let checkout = checkout_of(&create, &folder);
     let mut spec = create.spec;
     spec.name_given = create.given.is_some();
     spec.name = name;
     spec.folder = folder;
     spec.incarnation = 1;
     spec.base_branch = base_branch;
+    spec.checkout = checkout;
     spec
+}
+
+/// The working tree a new agent's `folder` is in, as its host read it for
+/// the create: the folder's own, or for a new workspace made at `folder`
+/// the repository's it was made from, which names the same repository.
+fn checkout_of(create: &Create, folder: &str) -> Option<wire::Checkout> {
+    let checkout = create.spec.checkout.clone()?;
+    if !create.new_workspace {
+        return Some(checkout);
+    }
+    Some(wire::Checkout {
+        root: folder.to_owned(),
+        main: Some(checkout.main.unwrap_or(checkout.root)),
+        remote: checkout.remote,
+    })
 }
 
 /// Whether a new process of the agent's program can carry its conversation

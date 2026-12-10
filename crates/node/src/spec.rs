@@ -300,6 +300,8 @@ pub fn build(launch: &Launch, at: Incarnation<'_>) -> Result<AgentSpec, Registry
         bootstrap: at.bootstrap,
         base_branch: at.base_branch,
         fork: at.fork,
+        // The create reads it, off the async workers.
+        checkout: None,
         experimental: experimental(launch, parentless),
     })
 }

@@ -1324,6 +1324,15 @@ impl ProfileRuntime {
         let recent = crate::plain_paths::canonical(Path::new(&folder))
             .ok()
             .and_then(|path| path.to_str().map(str::to_owned));
+        let mut spec = spec;
+        spec.checkout = {
+            let folder = PathBuf::from(&folder);
+            tokio::task::spawn_blocking(move || git_facts::checkout(&folder))
+                .await
+                .ok()
+                .flatten()
+                .map(crate::repositories::to_wire)
+        };
         let create = daemon_core::Create {
             agent: core_agent(id),
             folder,

@@ -16558,6 +16558,14 @@ pub struct AgentSpec {
     /// the agent's own conversation.
     #[prost(message, optional, tag = "17")]
     pub fork: ::core::option::Option<ForkFrom>,
+    /// The working tree `folder` is in, as the host read it when it made the
+    /// agent; for a new workspace, the repository's it was made from, rooted
+    /// at `folder`. The agent's git facts say it until the agent reads its
+    /// own, so every client names its repository from the first frame rather
+    /// than guessing from the folder's name. Absent outside a repository and
+    /// after the first incarnation, whose facts the agent carries on.
+    #[prost(message, optional, tag = "18")]
+    pub checkout: ::core::option::Option<Checkout>,
     /// What experiments tell the agent process, each entry keyed by an
     /// experiment's version (e.g. "suspension/1") and holding an encoded
     /// amux.experimental message. A process reads only the entries of the

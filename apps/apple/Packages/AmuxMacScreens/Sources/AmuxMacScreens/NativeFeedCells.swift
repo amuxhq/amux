@@ -1801,7 +1801,7 @@ final class MacNoticeCell: MacFeedCell {
 // MARK: - 6. MacGridCell (All GridLine / Step / Tool / Command / File / Subagent / Ask / Image rows)
 
 /// Descriptor for one native grid line inside `MacGridCell`.
-private struct MacGridLineSpec {
+struct MacGridLineSpec {
     var glyph: AmuxIcon
     var accented = false
     var failed = false
@@ -1834,7 +1834,7 @@ private struct MacGridLineSpec {
 
 /// One native AppKit grid line (glyph + header line + optional note/quote/tail/detail).
 @MainActor
-private final class MacGridLineView: NSView {
+final class MacGridLineView: NSView {
     private let glyphView = MacIconView()
     private var workingDot: MacWorkingDotView?
     private let headerLabel = makeLabel(font: MacFeedTypography.stepFont, color: Palette.nsTextSecondary)
@@ -2049,7 +2049,9 @@ private final class MacGridLineView: NSView {
                 }()
                 lbl.font = font
                 lbl.maximumNumberOfLines = limit
-                lbl.stringValue = detail
+                // A field on a single line draws only the first, yet
+                // measures as tall as every line break in its words.
+                lbl.stringValue = limit == 1 ? ChatWords.firstLine(detail) : detail
             } else {
                 let tv = detailTextView ?? {
                     let v = MacSelectableTextView()

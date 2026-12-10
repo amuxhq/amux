@@ -63,6 +63,19 @@ final class ChatRowTests: XCTestCase {
         XCTAssertFalse(MessagePiece.cut(String(repeating: "x", count: MessagePiece.pasteCharacters + 1)).whole)
     }
 
+    // MARK: - A step
+
+    func testAClosedMessageStandsOneLineTallHoweverManyItHas() {
+        func height(_ detail: String) -> CGFloat {
+            let line = MacGridLineView(frame: .zero)
+            line.configure(MacGridLineSpec(
+                glyph: .cornerDownLeft, rail: RailJoin(), verb: "From", subject: "docs",
+                detail: detail, proseDetail: true, detailLines: 1, opens: true))
+            return line.preferredHeight(forWidth: 700)
+        }
+        XCTAssertEqual(height("Done.\n\nAll pass:\n- one\n- two"), height("Done."))
+    }
+
     // MARK: - The faces
 
     func testTheAppsOwnFacesLoad() {

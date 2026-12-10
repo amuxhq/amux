@@ -384,6 +384,28 @@ apple_bundle(
     visibility = ["PUBLIC"],
 )
 
+# The preview matrix's WebKit runner (scripts/preview-matrix.py): opens a
+# dev server's page through the apps' own preview component, with no
+# window, and prints its verdict. Built by `just preview-matrix` only.
+swift_library(
+    name = "PreviewMatrix-module",
+    module_name = "PreviewMatrix",
+    srcs = glob(["Mac/PreviewMatrix/*.swift"]),
+    deps = [_PACKAGES + "AmuxCore:AmuxPreview"],
+    default_target_platform = MAC,
+)
+
+apple_binary(
+    name = "PreviewMatrix",
+    product_name = "PreviewMatrix",
+    deps = [
+        ":PreviewMatrix-module",
+        _PACKAGES + "AmuxCore:AmuxValuesArchive",
+    ],
+    default_target_platform = MAC,
+    visibility = ["PUBLIC"],
+)
+
 # The Mac's chat benchmarks (docs/PERFORMANCE.md, "The chat benchmarks"):
 # the app's sources and the benchmark compiled optimised, as the app ships,
 # into a test bundle `testnet journey bench-mac` runs once per run against a

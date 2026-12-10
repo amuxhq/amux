@@ -376,6 +376,13 @@ journey CLIENT NAME *ARGS:
         ;;
     esac
 
+# Open real frameworks' dev servers through a preview's tunnel and print
+# which work, with the config each needed (scripts/preview-matrix.py).
+# On demand only: it needs each starter's toolchain and the network.
+# `just preview-matrix vite next` runs the starters whose names match.
+preview-matrix *STARTERS:
+    {{bounded}} 7200 scripts/py scripts/preview-matrix.py {{STARTERS}}
+
 # The world comes up in ~/.local/state/amux-env/<tree>/NAME with the
 # clients its file declares and is held, with the simulator when it has a
 # phone, until Ctrl-C; drive it from that folder with `testnet ctl`.

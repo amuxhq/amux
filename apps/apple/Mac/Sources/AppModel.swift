@@ -131,12 +131,13 @@ final class AppModel {
         }
     }
 
-    /// Moves the fleet's clock on every half minute, so a row's age counts
-    /// while the window shows it.
+    /// Moves the fleet's clock on every second, so a row's age counts while
+    /// the window shows it: an age under a minute is spelled in seconds, and
+    /// a slower tick left it standing still.
     private func tickAges() {
         Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(30))
+                try? await Task.sleep(for: .seconds(1))
                 guard let self else { return }
                 self.stores?.fleet.refreshOrder(now: Date())
             }

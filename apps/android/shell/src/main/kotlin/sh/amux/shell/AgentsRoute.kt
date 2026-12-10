@@ -3,6 +3,7 @@ package sh.amux.shell
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -12,6 +13,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import sh.amux.core.runtime.AccountId
 import sh.amux.core.runtime.AccountRegistry
@@ -49,6 +51,15 @@ internal fun AgentsRoute(
 ) {
     val coroutineScope = rememberCoroutineScope()
     val fleet by stores.fleet.state.collectAsState()
+    // Ages and working times count while the list is on screen, a second at
+    // a time as on the iPhone and the Mac; otherwise they stood still until
+    // some row changed.
+    LaunchedEffect(stores.fleet) {
+        while (true) {
+            delay(1_000L)
+            stores.fleet.refreshOrder()
+        }
+    }
     val hosts by stores.hosts.state.collectAsState()
     val registry by accounts.state.collectAsState()
     // Whether the agents at work are listed, kept across launches: they are

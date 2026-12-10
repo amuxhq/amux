@@ -1260,14 +1260,19 @@ impl Session {
         Ok(ui_view::file_page(link, read))
     }
 
-    /// Stores bytes to attach to a prompt.
+    /// Stores bytes to attach to a prompt, and keeps them here: the message
+    /// that carries them draws them from this device's own copy rather than
+    /// fetching back from the host what it was just sent.
     pub async fn put_blob(
         &self,
         name: &str,
         mime: &str,
         bytes: Vec<u8>,
     ) -> Result<BlobRef, RpcError> {
-        self.inner.agent.put_blob(name, mime, bytes).await
+        let kept = Arc::<[u8]>::from(bytes.as_slice());
+        let stored = self.inner.agent.put_blob(name, mime, bytes).await?;
+        self.inner.model().blobs.insert(stored.hash.clone(), kept);
+        Ok(stored)
     }
 
     /// This session's whole history: the state its trace began from and

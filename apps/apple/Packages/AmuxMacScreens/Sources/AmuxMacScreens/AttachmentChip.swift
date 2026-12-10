@@ -197,7 +197,7 @@ private final class ChipCell: NSTextAttachmentCell {
 
     private func thumbnail(in controlView: NSView?) -> NSImage? {
         guard case .image(let blob) = view else { return nil }
-        return Thumbnails.image(blob, within: 64, bytes: bytes) { [weak controlView] in
+        return Thumbnails.image(blob, bytes: bytes) { [weak controlView] in
             controlView?.needsDisplay = true
         }
     }
@@ -239,7 +239,7 @@ private final class PictureCell: NSTextAttachmentCell {
 
     override func draw(withFrame frame: NSRect, in controlView: NSView?) {
         Thumbnails.draw(
-            blob, in: frame.insetBy(dx: Self.margin, dy: 0), radius: Radius.tag, within: 300, bytes: bytes
+            blob, in: frame.insetBy(dx: Self.margin, dy: 0), radius: Radius.tag, bytes: bytes
         ) { [weak controlView] in controlView?.needsDisplay = true }
     }
 }
@@ -277,31 +277,45 @@ extension NSSize {
     }
 }
 
-/// Attached pictures read down to the size they are drawn at, off the main
-/// thread, and kept while there is room.
+/// Attached pictures, each read down once, off the main thread, to the
+/// largest size the Mac draws one at, and kept while there is room: the
+/// composer's chip, the message on its way and the message sent draw the
+/// one picture, so a message that moves from one to the next, or is laid
+/// out again, never shows the placeholder over a picture already read.
 @MainActor
 enum Thumbnails {
     /// A larger picture stays a chip: reading it down costs more than
     /// glancing at it is worth.
     static let limit: UInt64 = 16 * 1024 * 1024
+    /// The longest side read down to: a message's own picture at its
+    /// largest, 420 points, on a Retina display.
+    nonisolated static let pixels = 840
+    /// How many bytes of read pictures are kept.
+    private static let room = 96 * 1024 * 1024
 
-    private static let made: NSCache<NSString, NSImage> = {
-        let cache = NSCache<NSString, NSImage>()
-        cache.totalCostLimit = 64 * 1024 * 1024
-        return cache
-    }()
-    private static var waiting: [String: [() -> Void]] = [:]
+    /// Read pictures by hash, the least lately drawn first out. Not an
+    /// `NSCache`, which may let a picture go between two draws of it.
+    private static var made: [[UInt8]: (image: NSImage, cost: Int)] = [:]
+    private static var order: [[UInt8]] = []
+    private static var held = 0
+    private static var waiting: [[UInt8]: [() -> Void]] = [:]
     /// Not pictures this Mac can read.
-    private static var unreadable: Set<String> = []
+    private static var unreadable: Set<[UInt8]> = []
 
-    /// The picture, at most `pixels` on its longer side, if it is ready;
-    /// else it is made once its bytes are here and `ready` is called.
+    /// The picture, if it is read; else it is read once its bytes are here
+    /// and `ready` is called.
     static func image(
-        _ blob: BlobRef, within pixels: Int, bytes: (BlobRef) -> Data?, ready: @escaping @MainActor () -> Void
+        _ blob: BlobRef, bytes: (BlobRef) -> Data?, ready: @escaping @MainActor () -> Void
     ) -> NSImage? {
         guard blob.size <= limit else { return nil }
-        let key = "\(pixels):" + blob.hash.map { String(format: "%02x", $0) }.joined()
-        if let image = made.object(forKey: key as NSString) { return image }
+        let key = blob.hash
+        if let image = made[key]?.image {
+            if order.last != key, let at = order.firstIndex(of: key) {
+                order.remove(at: at)
+                order.append(key)
+            }
+            return image
+        }
         if unreadable.contains(key) { return nil }
         if waiting[key] != nil {
             waiting[key]?.append(ready)
@@ -313,7 +327,7 @@ enum Thumbnails {
             let read = await Task.detached(priority: .userInitiated) { Self.read(data, within: pixels) }.value
             if let read {
                 let image = NSImage(cgImage: read, size: NSSize(width: read.width, height: read.height))
-                made.setObject(image, forKey: key as NSString, cost: read.bytesPerRow * read.height)
+                keep(image, cost: read.bytesPerRow * read.height, as: key)
             } else {
                 unreadable.insert(key)
             }
@@ -322,17 +336,27 @@ enum Thumbnails {
         return nil
     }
 
+    private static func keep(_ image: NSImage, cost: Int, as key: [UInt8]) {
+        made[key] = (image, cost)
+        order.append(key)
+        held += cost
+        while held > room, order.count > 1 {
+            let oldest = order.removeFirst()
+            held -= made.removeValue(forKey: oldest)?.cost ?? 0
+        }
+    }
+
     /// Draws the picture to fill `box`, or the box marked as a picture until
     /// its bytes are read, when `ready` is told.
     static func draw(
-        _ blob: BlobRef, in box: NSRect, radius: CGFloat, within pixels: Int, bytes: (BlobRef) -> Data?,
+        _ blob: BlobRef, in box: NSRect, radius: CGFloat, bytes: (BlobRef) -> Data?,
         ready: @escaping @MainActor @Sendable () -> Void
     ) {
         NSGraphicsContext.saveGraphicsState()
         NSBezierPath(roundedRect: box, xRadius: radius, yRadius: radius).addClip()
         Palette.nsChip.setFill()
         box.fill()
-        if let thumbnail = image(blob, within: pixels, bytes: bytes, ready: ready) {
+        if let thumbnail = image(blob, bytes: bytes, ready: ready) {
             thumbnail.draw(
                 in: thumbnail.size.filling(box), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true,
                 hints: [.interpolation: NSImageInterpolation.high.rawValue])

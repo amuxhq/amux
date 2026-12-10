@@ -6,6 +6,7 @@ import Foundation
 import Observation
 import SwiftUI
 import UIKit
+import UserNotifications
 
 /// What a driver reaches through the door: the running app itself.
 ///
@@ -166,6 +167,11 @@ final class DoorHost {
             DraftFieldHandle().attach(data, name: name, mime: mime, image: kind == "image", to: model)
             return .ack
         case .holdBackground: return holdBackground()
+        case .quietNotifications:
+            let granted = (try? await UNUserNotificationCenter.current()
+                .requestAuthorization(options: [.provisional, .alert, .sound, .badge])) ?? false
+            composition?.readNotifications()
+            return granted ? .ack : .error("iOS gave no provisional notification authorization")
         case .awaitBackground(let seconds):
             return await until(seconds, "the app in the background") {
                 UIApplication.shared.applicationState == .background

@@ -54,6 +54,7 @@ final class DoorTests: XCTestCase {
             .awaitAgent(agent: "6f1c1f8e-0000-4000-8000-000000000001", seconds: 120),
             .screenshot,
             .holdBackground,
+            .quietNotifications,
             .awaitBackground(seconds: 10),
             .push(path: "/tmp/needs-you.apns"),
             .shutdown,

@@ -1,35 +1,35 @@
 shell |  | agents | 0,62,402,778
 chat |  | asker | 0,116,402,724
-chat.row.prompt | Get ready. |  | 16,124,370,40
-chat.prose.render |  | rendered | 297,134,75,20
-chat.row.turn-line:1 | Worked for <t> | folded | 16,176,370,44
+chat.row.prompt | Get ready. |  | 284,124,102,41
 chat.row.turn-line | <volatile>
-chat.row.prose | Ready to deploy. | final | 16,234,370,20
-chat.prose.render |  | rendered | 16,234,370,20
-chat.row.prompt | Deploy it. |  | 16,266,370,40
-chat.prose.render |  | rendered | 303,276,69,20
-chat.row.command | Wants to run, deploy --prod |  | 16,318,370,20
-ask | Wants to run a command | open | 12,591,378,239
-ask.more | More |  | 338,599,44,44
-ask.subject | deploy --prod |  | 28,647,346,40
-ask.choice.1 | Always allow Bash In this project, from now on |  | 28,699,346,59
+chat.row.turn-line:1 | Worked for <t> |  | 16,177,370,44
+chat.row.prose | Ready to deploy. | final | 16,236,370,33
+chat.prose.render |  | rendered | 16,236,370,21
+chat.row.prompt | Deploy it. |  | 289,269,97,41
+chat.row.command | Wants to run, deploy --prod |  | 16,322,370,34
+ask | Wants to run a command | open | 12,589,378,241
+ask.more | More |  | 338,597,44,44
+ask.subject | deploy --prod |  | 28,645,346,41
+ask.choice.1 | Always allow Bash In this project, from now on |  | 28,698,346,60
 ask.choice.0 | Allow |  | 28,770,169,44
 ask.deny | Deny… |  | 205,770,169,44
-chat.more | More |  | 350,66,28,36
-chat.header | desk · away | detached | 76,66,119,36
-chat.title | asker | asker | 76,66,119,36
- | Wants to run a command |  | 62,611,189,20
- | More |  | 338,599,44,44
- | deploy --prod |  | 28,647,346,40
- | Always allow Bash, In this project, from now on |  | 28,699,346,59
+chat.more | More |  | 351,66,26,36
+chat.header | desk · away | detached | 76,66,121,36
+chat.title | asker | asker | 76,66,121,36
+ | Wants to run a command |  | 62,608,190,21
+ | More |  | 338,597,44,44
+ | deploy --prod |  | 26,640,348,51
+ | Always allow Bash, In this project, from now on |  | 28,698,346,60
  | Allow |  | 28,770,169,44
  | Deny… |  | 205,770,169,44
- | Get ready. |  | 16,124,370,40
- | Worked for <t> |  | 16,176,370,45
- | Ready to deploy. |  | 16,234,370,20
- | Deploy it. |  | 16,266,370,40
- | Wants to run, deploy --prod |  | 16,318,370,20
+ | Get ready. |  | 16,124,370,53
+ | Worked for <t> |  | 16,177,370,44
+ | Worked for <t> |  | 16,189,93,20
+ | Deploy it. |  | 16,269,370,53
+ | Wants to run, deploy --prod |  | 16,322,370,34
+ | Wants to run |  | 46,322,88,20
+ | deploy --prod |  | 141,323,102,18
 BackButton | Agents |  | 16,62,44,44
- | asker, desk · away |  | 76,66,119,36
- | More |  | 350,66,28,36
+ | asker, desk · away |  | 76,66,121,36
+ | More |  | 351,66,26,36
  | Back |  | 16,73,44,23

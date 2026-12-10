@@ -308,7 +308,7 @@
     },
     {
       "name": "new-agent.picker",
-      "shows": "The agent picker open: the providers, the chosen one's models with what each is for, and its efforts.",
+      "shows": "The agent picker open: the providers, the chosen one's newest models with what each is for and its default marked, its older models folded under one row, and its efforts.",
       "clients": ["mac"],
       "why": "Only the Mac picks the agent, model and effort in one panel; the phone and the terminal use their own menus."
     },

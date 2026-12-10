@@ -62,6 +62,14 @@ pub struct ModelChoice {
     /// or a new agent was given it elsewhere (the installation's settings,
     /// a chat, typed).
     pub unlisted: bool,
+    /// A newer model of its line is listed ([`older_models`]), so a client
+    /// tucks it away under "Older models". Never set on the current model,
+    /// which is always shown.
+    #[uniffi(default = false)]
+    pub older: bool,
+    /// The provider's own default model, which a client labels "Default".
+    #[uniffi(default = false)]
+    pub default: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
@@ -870,6 +878,13 @@ fn model_choices(
                     .position(|model| model.resolved_model == current)
             })
     });
+    let older = older_models(offered.iter().map(|model| {
+        if model.display_name.is_empty() {
+            model.value.as_str()
+        } else {
+            model.display_name.as_str()
+        }
+    }));
     let mut models: Vec<ModelChoice> = offered
         .iter()
         .enumerate()
@@ -881,6 +896,8 @@ fn model_choices(
             default_effort: model.default_effort.clone(),
             current: at == Some(index),
             unlisted: false,
+            older: older[index] && at != Some(index),
+            default: model.default,
         })
         .collect();
     if let Some(value) = current
@@ -894,9 +911,81 @@ fn model_choices(
             default_effort: None,
             current: true,
             unlisted: true,
+            older: false,
+            default: false,
         });
     }
     models
+}
+
+/// Which of the models named `names`, in the provider's order, are older
+/// than another of their line. A model's line is its name with its version
+/// numbers taken out ("GPT-6.2-Sol" is "gpt sol", "Opus 5.5" is "opus",
+/// "grok-4.7-build-fast" is "grok build fast"); the highest version of a
+/// line is its latest, the first listed of equals, and every other is
+/// older. Providers list every version they still serve, and a person
+/// mostly wants the newest of each.
+fn older_models<'a>(names: impl Iterator<Item = &'a str>) -> Vec<bool> {
+    let read: Vec<(String, Vec<u64>)> = names.map(line_and_version).collect();
+    read.iter()
+        .enumerate()
+        .map(|(index, (line, version))| {
+            read.iter()
+                .enumerate()
+                .any(|(other, (other_line, other_version))| {
+                    other != index
+                        && other_line == line
+                        && match compare_versions(other_version, version) {
+                            std::cmp::Ordering::Greater => true,
+                            std::cmp::Ordering::Equal => other < index,
+                            std::cmp::Ordering::Less => false,
+                        }
+                })
+        })
+        .collect()
+}
+
+/// A model name's line (its words, lowercased, without version numbers)
+/// and its version (every number in it, in order). A word is a version
+/// when it is digits and dots, optionally after a "v" ("v4.1").
+fn line_and_version(name: &str) -> (String, Vec<u64>) {
+    let mut line: Vec<String> = Vec::new();
+    let mut version: Vec<u64> = Vec::new();
+    for word in name
+        .split(|c: char| c.is_whitespace() || matches!(c, '-' | '_' | '/' | '(' | ')' | ':'))
+        .filter(|word| !word.is_empty())
+    {
+        let digits = word
+            .strip_prefix(['v', 'V'])
+            .filter(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
+            .unwrap_or(word);
+        let is_version = digits.starts_with(|c: char| c.is_ascii_digit())
+            && digits.chars().all(|c| c.is_ascii_digit() || c == '.');
+        if is_version {
+            version.extend(
+                digits
+                    .split('.')
+                    .filter_map(|part| part.parse::<u64>().ok()),
+            );
+        } else {
+            line.push(word.to_lowercase());
+        }
+    }
+    (line.join(" "), version)
+}
+
+/// Versions compared number by number, a missing number counting as 0
+/// ("6" is "6.0").
+fn compare_versions(a: &[u64], b: &[u64]) -> std::cmp::Ordering {
+    (0..a.len().max(b.len()))
+        .map(|at| {
+            a.get(at)
+                .copied()
+                .unwrap_or(0)
+                .cmp(&b.get(at).copied().unwrap_or(0))
+        })
+        .find(|order| order.is_ne())
+        .unwrap_or(std::cmp::Ordering::Equal)
 }
 
 /// `model`'s efforts with `current` marked, one it does not take added

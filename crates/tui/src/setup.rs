@@ -638,20 +638,32 @@ pub struct Choice {
 
 /// A running or new agent's models as a flyover lists them, each with the
 /// provider's own line on it, which also says what an alias such as
-/// Default stands for.
+/// Default stands for. The newest of each line come first, the provider's
+/// default said; the older ones follow, said as older, below the fold of a
+/// long list and found by typing.
 pub(crate) fn model_choices(view: &SettingsView) -> Vec<Choice> {
-    view.models
-        .iter()
-        .map(|model| Choice {
+    let choice = |model: &ui_view::ModelChoice| {
+        let mark = match (model.default, model.older) {
+            (true, _) => "default",
+            (false, true) => "older",
+            (false, false) => "",
+        };
+        Choice {
             label: model.display_name.clone(),
-            detail: model.description.clone(),
+            detail: [mark, model.description.as_str()]
+                .into_iter()
+                .filter(|part| !part.is_empty())
+                .collect::<Vec<_>>()
+                .join(" · "),
             value: model.value.clone(),
             current: model.current,
             disabled: false,
             typed: false,
             caution: false,
-        })
-        .collect()
+        }
+    };
+    let (older, newest): (Vec<_>, Vec<_>) = view.models.iter().partition(|model| model.older);
+    newest.into_iter().chain(older).map(choice).collect()
 }
 
 /// The current model's efforts.

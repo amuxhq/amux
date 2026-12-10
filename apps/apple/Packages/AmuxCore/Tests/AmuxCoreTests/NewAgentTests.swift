@@ -244,8 +244,8 @@ final class NewAgentTests: XCTestCase {
 
     private let codex = Catalogue(
         models: [
-            OfferedModel(value: "gpt-6-astra", displayName: "GPT-6-Astra", description: "", efforts: ["low", "high"], defaultEffort: "low", resolvedModel: ""),
-            OfferedModel(value: "gpt-6-sol", displayName: "GPT-6-Sol", description: "", efforts: ["low"], defaultEffort: "low", resolvedModel: ""),
+            OfferedModel(value: "gpt-6-astra", displayName: "GPT-6-Astra", description: "", efforts: ["low", "high"], defaultEffort: "low", resolvedModel: "", default: false),
+            OfferedModel(value: "gpt-6-sol", displayName: "GPT-6-Sol", description: "", efforts: ["low"], defaultEffort: "low", resolvedModel: "", default: false),
         ],
         commands: [],
         permissions: [

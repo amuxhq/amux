@@ -2183,8 +2183,8 @@ extension CatalogFixtures {
 
     static let acpCatalogue = Catalogue(
         models: [
-            OfferedModel(value: "anthropic/claude-sonnet-5", displayName: "Anthropic/Claude Sonnet 5", description: "", efforts: [], defaultEffort: nil, resolvedModel: ""),
-            OfferedModel(value: "openai/gpt-6", displayName: "OpenAI/GPT-6", description: "", efforts: [], defaultEffort: nil, resolvedModel: ""),
+            OfferedModel(value: "anthropic/claude-sonnet-5", displayName: "Anthropic/Claude Sonnet 5", description: "", efforts: [], defaultEffort: nil, resolvedModel: "", default: false),
+            OfferedModel(value: "openai/gpt-6", displayName: "OpenAI/GPT-6", description: "", efforts: [], defaultEffort: nil, resolvedModel: "", default: false),
         ],
         commands: [], permissions: [],
         modes: [
@@ -2195,8 +2195,8 @@ extension CatalogFixtures {
 
     static let codexCatalogue = Catalogue(
         models: [
-            OfferedModel(value: "gpt-6-astra", displayName: "GPT-6-Astra", description: "Frontier agentic coding model.", efforts: ["low", "medium", "high"], defaultEffort: "medium", resolvedModel: ""),
-            OfferedModel(value: "gpt-6-sol", displayName: "GPT-6-Sol", description: "Smaller, faster and cheaper.", efforts: ["low", "medium"], defaultEffort: "low", resolvedModel: ""),
+            OfferedModel(value: "gpt-6-astra", displayName: "GPT-6-Astra", description: "Frontier agentic coding model.", efforts: ["low", "medium", "high"], defaultEffort: "medium", resolvedModel: "", default: false),
+            OfferedModel(value: "gpt-6-sol", displayName: "GPT-6-Sol", description: "Smaller, faster and cheaper.", efforts: ["low", "medium"], defaultEffort: "low", resolvedModel: "", default: false),
         ],
         commands: [],
         permissions: [
@@ -2212,8 +2212,8 @@ extension CatalogFixtures {
 
     static let claudeCatalogue = Catalogue(
         models: [
-            OfferedModel(value: "default", displayName: "Default (recommended)", description: "Opus 5.5 · Most capable for complex work", efforts: ["low", "medium", "high"], defaultEffort: "high", resolvedModel: ""),
-            OfferedModel(value: "sonnet", displayName: "Sonnet", description: "Sonnet 5 · Best for everyday tasks", efforts: ["low", "medium", "high"], defaultEffort: "high", resolvedModel: ""),
+            OfferedModel(value: "default", displayName: "Default (recommended)", description: "Opus 5.5 · Most capable for complex work", efforts: ["low", "medium", "high"], defaultEffort: "high", resolvedModel: "", default: false),
+            OfferedModel(value: "sonnet", displayName: "Sonnet", description: "Sonnet 5 · Best for everyday tasks", efforts: ["low", "medium", "high"], defaultEffort: "high", resolvedModel: "", default: false),
         ],
         commands: [],
         permissions: [

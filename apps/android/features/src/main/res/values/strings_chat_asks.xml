@@ -96,4 +96,8 @@
     <string name="chat_settings_section_commands">Commands</string>
     <string name="chat_settings_default_effort">Default %1$s</string>
     <string name="chat_settings_reported_by_agent">Reported by the agent</string>
+    <!-- Beside the model the provider runs when none is chosen. -->
+    <string name="chat_settings_default_model">Default</string>
+    <!-- The row that opens the older versions a provider still serves. -->
+    <string name="chat_settings_older_models">Older models</string>
 </resources>

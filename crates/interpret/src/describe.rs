@@ -137,7 +137,8 @@ pub(crate) fn describe_tasks(tasks: &TaskList) -> String {
     )
 }
 
-/// Offered models as `value{effort/effort*}`, the default effort starred.
+/// Offered models as `value{effort/effort*}`, the default effort starred,
+/// and the provider's default model starred before its value.
 #[cfg(any(test, feature = "golden"))]
 pub(crate) fn describe_models(models: &[OfferedModel]) -> String {
     models
@@ -154,10 +155,11 @@ pub(crate) fn describe_models(models: &[OfferedModel]) -> String {
                     }
                 })
                 .collect::<Vec<_>>();
+            let star = if model.default { "*" } else { "" };
             if efforts.is_empty() {
-                model.value.clone()
+                format!("{star}{}", model.value)
             } else {
-                format!("{}{{{}}}", model.value, efforts.join("/"))
+                format!("{star}{}{{{}}}", model.value, efforts.join("/"))
             }
         })
         .collect::<Vec<_>>()

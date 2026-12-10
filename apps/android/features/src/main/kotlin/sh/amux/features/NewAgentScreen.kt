@@ -44,6 +44,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
@@ -81,6 +82,7 @@ object NewAgentTags {
     const val BACK: String = "new-agent.back"
     const val NO_HOSTS: String = "new-agent.no-hosts"
     const val HOST_ROW: String = "new-agent.host"
+    const val OLDER_MODELS: String = "new-agent.older-models"
     const val HOST_SHEET: String = "new-agent.host.sheet"
     const val PROVIDER_ROW: String = "new-agent.provider"
     const val DIRECTORY_ROW: String = "new-agent.directory"
@@ -676,6 +678,7 @@ fun NewAgentScreen(
                 }
                 ActiveNewAgentPicker.Model -> {
                     val models = state.settings?.models.orEmpty()
+                    val defaultModel = stringResource(R.string.chat_settings_default_model)
                     ChoicePickerSheetContent(
                         title = stringResource(R.string.new_agent_model_label),
                         options = models.map { model ->
@@ -686,6 +689,8 @@ fun NewAgentScreen(
                                 current = model.current,
                                 warn = false,
                                 enabled = true,
+                                badge = if (model.default) defaultModel else null,
+                                older = model.older,
                             )
                         },
                         onSelect = { value ->
@@ -1336,6 +1341,10 @@ private data class PickerOptionUi(
     val current: Boolean,
     val warn: Boolean,
     val enabled: Boolean,
+    /// A quiet word beside the title: "Default".
+    val badge: String? = null,
+    /// Listed under "Older models", opened in place.
+    val older: Boolean = false,
 )
 
 @Composable
@@ -1362,18 +1371,38 @@ private fun ChoicePickerSheetContent(
                 .fillMaxWidth()
                 .padding(horizontal = Space.margin),
         ) {
+            val row: @Composable (PickerOptionUi) -> Unit = { option ->
+                AmuxRadioRow(
+                    title = option.title,
+                    detail = option.detail,
+                    badge = option.badge,
+                    selected = option.current,
+                    warn = option.warn,
+                    enabled = option.enabled,
+                    onClick = { if (option.enabled) onSelect(option.value) },
+                    modifier = Modifier.testTag(tagOf(option.value)),
+                )
+            }
+            val older = options.filter { it.older }
+            var showOlder by rememberSaveable { mutableStateOf(false) }
             Column(modifier = Modifier.fillMaxWidth().selectableGroup()) {
-                options.forEachIndexed { index, option ->
+                options.filterNot { it.older }.forEachIndexed { index, option ->
                     if (index > 0) AmuxHairline()
-                    AmuxRadioRow(
-                        title = option.title,
-                        detail = option.detail,
-                        selected = option.current,
-                        warn = option.warn,
-                        enabled = option.enabled,
-                        onClick = { if (option.enabled) onSelect(option.value) },
-                        modifier = Modifier.testTag(tagOf(option.value)),
+                    row(option)
+                }
+                if (older.isNotEmpty()) {
+                    AmuxHairline()
+                    OlderModelsRow(
+                        shown = showOlder,
+                        onClick = { showOlder = !showOlder },
+                        tag = NewAgentTags.OLDER_MODELS,
                     )
+                    if (showOlder) {
+                        older.forEach { option ->
+                            AmuxHairline()
+                            row(option)
+                        }
+                    }
                 }
             }
         }

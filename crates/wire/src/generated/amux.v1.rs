@@ -3107,6 +3107,11 @@ pub struct OfferedModel {
     /// empty when the provider does not say.
     #[prost(string, tag = "6")]
     pub resolved_model: ::prost::alloc::string::String,
+    /// The provider's own default model: what it runs when none is chosen,
+    /// as it marks one (Codex's list, Claude's "default" entry, an ACP
+    /// agent's starting model). At most one per list.
+    #[prost(bool, tag = "7")]
+    pub default: bool,
 }
 impl ::prost::Name for OfferedModel {
     const NAME: &'static str = "OfferedModel";

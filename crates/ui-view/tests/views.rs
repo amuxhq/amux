@@ -1352,6 +1352,7 @@ fn offered(value: &str, efforts: &[&str], default: Option<&str>) -> wire::Offere
         efforts: efforts.iter().map(|effort| (*effort).into()).collect(),
         default_effort: default.map(Into::into),
         resolved_model: format!("id-{value}"),
+        default: false,
     }
 }
 
@@ -4824,4 +4825,176 @@ fn a_job_offers_its_own_stop_by_its_key() {
     ];
     assert_eq!(stops(Kind::Claude), offered);
     assert_eq!(stops(Kind::Codex), offered);
+}
+
+/// A catalogue of models by (value, display name), with `default` marked
+/// as the provider's own.
+fn models_listed(models: &[(&str, &str)], default: &str) -> wire::Catalogue {
+    wire::Catalogue {
+        models: models
+            .iter()
+            .map(|(value, name)| wire::OfferedModel {
+                value: (*value).into(),
+                display_name: (*name).into(),
+                default: *value == default,
+                ..Default::default()
+            })
+            .collect(),
+        ..Default::default()
+    }
+}
+
+/// The models a new agent offers up front: neither older nor current-only.
+fn up_front(view: &SettingsView) -> Vec<&str> {
+    view.models
+        .iter()
+        .filter(|model| !model.older)
+        .map(|model| model.display_name.as_str())
+        .collect()
+}
+
+/// Each provider lists every version it still serves; only the newest of
+/// each line is offered up front, the others marked older, read from the
+/// lists the providers really give.
+#[test]
+fn only_the_newest_model_of_each_line_is_offered_up_front() {
+    let claude = models_listed(
+        &[
+            ("opus", "Opus 5.5"),
+            ("fable", "Fable 5.2"),
+            ("sonnet", "Sonnet 5.5"),
+            ("haiku", "Haiku 5.5"),
+            ("claude-fable-5-1", "Fable 5.1"),
+            ("claude-haiku-4-5-20251001", "Haiku 4.5"),
+            ("claude-sonnet-5", "Sonnet 5"),
+            ("claude-opus-5", "Opus 5"),
+            ("claude-fable-5", "Fable 5"),
+            ("claude-opus-4-8", "Opus 4.8"),
+            ("claude-opus-4-7", "Opus 4.7"),
+            ("claude-opus-4-6", "Opus 4.6"),
+            ("claude-sonnet-4-6", "Sonnet 4.6"),
+        ],
+        "fable",
+    );
+    let view = new_agent_settings(&claude, &NewAgentChoices::default());
+    assert_eq!(
+        up_front(&view),
+        ["Opus 5.5", "Fable 5.2", "Sonnet 5.5", "Haiku 5.5"]
+    );
+    let defaults: Vec<&str> = view
+        .models
+        .iter()
+        .filter(|model| model.default)
+        .map(|model| model.value.as_str())
+        .collect();
+    assert_eq!(defaults, ["fable"]);
+
+    let codex = models_listed(
+        &[
+            ("gpt-6.2-sol", "GPT-6.2-Sol"),
+            ("gpt-6.2-astra", "GPT-6.2-Astra"),
+            ("gpt-6.1-terra", "GPT-6.1 Terra"),
+            ("gpt-6.1-sol", "GPT-6.1-Sol"),
+            ("gpt-6-astra", "GPT-6-Astra"),
+            ("gpt-6-sol", "GPT-6-Sol"),
+            ("gpt-6-luna", "GPT-6-Luna"),
+            ("gpt-5.6-luna", "GPT-5.6-Luna"),
+        ],
+        "gpt-6.2-sol",
+    );
+    assert_eq!(
+        up_front(&new_agent_settings(&codex, &NewAgentChoices::default())),
+        [
+            "GPT-6.2-Sol",
+            "GPT-6.2-Astra",
+            "GPT-6.1 Terra",
+            "GPT-6-Luna"
+        ]
+    );
+
+    let grok = models_listed(
+        &[
+            ("grok-4.7", "grok-4.7"),
+            ("grok-4.7-build-fast", "grok-4.7-build-fast"),
+            ("grok-4.6", "grok-4.6"),
+            ("grok-4.5", "grok-4.5"),
+        ],
+        "grok-4.7",
+    );
+    assert_eq!(
+        up_front(&new_agent_settings(&grok, &NewAgentChoices::default())),
+        ["grok-4.7", "grok-4.7-build-fast"]
+    );
+
+    // Antigravity's listing, its effort variants already one model each:
+    // models of different names, and the orchestrators' bracketed names
+    // are models, not versions, so nothing is older.
+    let antigravity = models_listed(
+        &[
+            ("gemini-4-neon", "Gemini 4 Neon"),
+            ("gemini-4-carbon", "Gemini 4 Carbon"),
+            ("gemini-4-hydrogen", "Gemini 4 Hydrogen"),
+            ("gemini-pro-orchestrator-neon", "Orchestrator (Neon)"),
+            ("gemini-pro-orchestrator-argon", "Orchestrator (Argon)"),
+            ("gemini-3.8-flash", "Gemini 3.8 Flash"),
+            ("claude-opus-5-5", "Claude Opus 5.5"),
+            ("claude-sonnet-5-5", "Claude Sonnet 5.5"),
+        ],
+        "gemini-4-neon",
+    );
+    let view = new_agent_settings(&antigravity, &NewAgentChoices::default());
+    assert!(view.models.iter().all(|model| !model.older));
+
+    // OpenCode names nothing; its ids are read as names.
+    let opencode = models_listed(
+        &[
+            ("opencode/big-pickle", ""),
+            ("opencode/deepseek-v4.1-flash-free", ""),
+            ("opencode/deepseek-v4-flash-free", ""),
+            ("opencode/nemotron-3.5-lightning-free", ""),
+        ],
+        "",
+    );
+    assert_eq!(
+        up_front(&new_agent_settings(&opencode, &NewAgentChoices::default())),
+        [
+            "opencode/big-pickle",
+            "opencode/deepseek-v4.1-flash-free",
+            "opencode/nemotron-3.5-lightning-free"
+        ]
+    );
+}
+
+/// An older model in use is never tucked away: the current one is always
+/// shown, and the newer one of its line stays offered beside it.
+#[test]
+fn the_current_model_is_never_older() {
+    let claude = models_listed(
+        &[
+            ("opus", "Opus 5.5"),
+            ("claude-opus-4-8", "Opus 4.8"),
+            ("claude-opus-4-7", "Opus 4.7"),
+        ],
+        "opus",
+    );
+    let view = new_agent_settings(
+        &claude,
+        &NewAgentChoices {
+            model: Some("claude-opus-4-8".into()),
+            ..Default::default()
+        },
+    );
+    let marks: Vec<(&str, bool, bool)> = view
+        .models
+        .iter()
+        .map(|model| (model.value.as_str(), model.current, model.older))
+        .collect();
+    assert_eq!(
+        marks,
+        [
+            ("opus", false, false),
+            ("claude-opus-4-8", true, false),
+            ("claude-opus-4-7", false, true),
+        ]
+    );
 }

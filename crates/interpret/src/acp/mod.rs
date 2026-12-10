@@ -587,8 +587,9 @@ fn choices(
 }
 
 /// The models a session's choices offer, each with the values of its
-/// thought-level option as its efforts.
-fn offered_models(choices: &[Choice]) -> Vec<OfferedModel> {
+/// thought-level option as its efforts; `default`, the model the agent's
+/// first session started on, is its own default.
+fn offered_models(choices: &[Choice], default: Option<&str>) -> Vec<OfferedModel> {
     let choice = |category| choices.iter().find(|choice| choice.category == category);
     let efforts: Vec<String> = choice(Category::Effort)
         .map(|choice| {
@@ -609,6 +610,7 @@ fn offered_models(choices: &[Choice]) -> Vec<OfferedModel> {
                     display_name: value.name.clone(),
                     description: value.description.clone(),
                     efforts: efforts.clone(),
+                    default: default == Some(value.value.as_str()),
                     ..Default::default()
                 })
                 .collect()
@@ -623,7 +625,13 @@ fn offered_models(choices: &[Choice]) -> Vec<OfferedModel> {
 /// permissions; every other is a mode. An agent that holds plan in the same
 /// mode as its permission (Antigravity) lists a mode that does not plan
 /// beside plan, which goes back to the permission it planned under.
-fn session_catalogue(agent: &str, choices: &[Choice], normal: Option<&str>) -> Catalogue {
+/// `default_model` is the model its sessions start on.
+fn session_catalogue(
+    agent: &str,
+    choices: &[Choice],
+    normal: Option<&str>,
+    default_model: Option<&str>,
+) -> Catalogue {
     let values = choices
         .iter()
         .find(|choice| choice.category == Category::Mode)
@@ -632,7 +640,7 @@ fn session_catalogue(agent: &str, choices: &[Choice], normal: Option<&str>) -> C
         .iter()
         .partition(|value| is_permission(agent, &value.value));
     Catalogue {
-        models: offered_models(choices),
+        models: offered_models(choices, default_model),
         permissions: permissions
             .into_iter()
             .map(|value| {
@@ -1104,7 +1112,10 @@ impl State {
     }
 
     fn offered_models(&self) -> Vec<OfferedModel> {
-        offered_models(&self.choices)
+        offered_models(
+            &self.choices,
+            self.starting.get(&Category::Model).map(String::as_str),
+        )
     }
 
     fn catalogue(&self) -> Catalogue {
@@ -1117,6 +1128,7 @@ impl State {
                 &self.agent,
                 &self.choices,
                 self.starting.get(&Category::Mode).map(String::as_str),
+                self.starting.get(&Category::Model).map(String::as_str),
             )
         }
     }

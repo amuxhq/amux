@@ -18,6 +18,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,6 +32,9 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import sh.amux.design.AmuxHairline
+import sh.amux.design.AmuxIcon
+import sh.amux.design.Icon
+import sh.amux.design.IconSize
 import sh.amux.design.AmuxPanel
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
@@ -200,25 +207,26 @@ private fun ModelsSection(
                     .fillMaxWidth()
                     .padding(horizontal = Space.margin),
             ) {
+                // The newest model of each line up front; the older
+                // versions a provider still serves under a row that opens
+                // them in place.
+                val newest = models.filterNot { it.older }
+                val older = models.filter { it.older }
+                var showOlder by rememberSaveable { mutableStateOf(false) }
                 Column(modifier = Modifier.fillMaxWidth().selectableGroup()) {
-                    models.forEachIndexed { index, choice ->
+                    newest.forEachIndexed { index, choice ->
                         if (index > 0) AmuxHairline()
-                        val detail = if (choice.unlisted) {
-                            stringResource(R.string.chat_settings_reported_by_agent)
-                        } else {
-                            choice.description
+                        ModelRow(choice, onPick)
+                    }
+                    if (older.isNotEmpty()) {
+                        AmuxHairline()
+                        OlderModelsRow(shown = showOlder, onClick = { showOlder = !showOlder })
+                        if (showOlder) {
+                            older.forEach { choice ->
+                                AmuxHairline()
+                                ModelRow(choice, onPick)
+                            }
                         }
-                        AmuxRadioRow(
-                            title = choice.displayName,
-                            detail = detail,
-                            selected = choice.current,
-                            warn = false,
-                            enabled = true,
-                            onClick = { if (!choice.current) onPick(choice.value) },
-                            modifier = Modifier
-                                .testTag(AskReviewTags.chatSettingsModel(choice.value))
-                                .reportedCurrent(choice.current),
-                        )
                     }
                 }
             }
@@ -235,6 +243,60 @@ private fun ModelsSection(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun ModelRow(choice: ModelChoice, onPick: (String) -> Unit) {
+    val detail = if (choice.unlisted) {
+        stringResource(R.string.chat_settings_reported_by_agent)
+    } else {
+        choice.description
+    }
+    AmuxRadioRow(
+        title = choice.displayName,
+        detail = detail,
+        badge = if (choice.default) stringResource(R.string.chat_settings_default_model) else null,
+        selected = choice.current,
+        warn = false,
+        enabled = true,
+        onClick = { if (!choice.current) onPick(choice.value) },
+        modifier = Modifier
+            .testTag(AskReviewTags.chatSettingsModel(choice.value))
+            .reportedCurrent(choice.current),
+    )
+}
+
+/// The row that opens and closes the older models in place, here and in a
+/// new agent's model picker.
+@Composable
+internal fun OlderModelsRow(
+    shown: Boolean,
+    onClick: () -> Unit,
+    tag: String = AskReviewTags.CHAT_SETTINGS_OLDER_MODELS,
+) {
+    val colors = AmuxTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = ThumbTarget.MinSize)
+            .padding(horizontal = Space.s, vertical = Space.s)
+            .testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.xs),
+    ) {
+        Icon(
+            icon = if (shown) AmuxIcon.ChevronDown else AmuxIcon.ChevronRight,
+            contentDescription = null,
+            tint = colors.inkMuted,
+            modifier = Modifier.size(IconSize.Control),
+        )
+        Text(
+            text = stringResource(R.string.chat_settings_older_models),
+            style = AmuxTheme.typography.body,
+            color = colors.inkMuted,
+        )
     }
 }
 

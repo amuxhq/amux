@@ -60,6 +60,9 @@ public protocol NewAgentSurface: DraftSurface {
     /// was asked.
     var offer: OfferState? { get }
     var settings: SettingsView? { get }
+    /// What `provider` would offer a new agent here if chosen now, for a
+    /// picker showing it before it is chosen; nil until the host has said.
+    func preview(provider: String) -> SettingsView?
     func choose(_ pick: NewAgentPick)
     var newWorktree: Bool { get set }
     var name: String { get set }
@@ -522,6 +525,7 @@ public struct AgentPicker: View {
             },
             provider: surface.provider,
             settings: surface.offer == .offered ? surface.settings : nil,
+            preview: { surface.preview(provider: $0) },
             chooseProvider: { surface.choose(provider: $0) },
             chooseModel: { surface.choose(.model($0)) },
             chooseEffort: { surface.choose(.effort($0)) },

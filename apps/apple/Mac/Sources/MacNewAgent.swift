@@ -74,6 +74,7 @@ final class MacNewAgent: NewAgentSurface {
     }
 
     var settings: SettingsView? { model.settings }
+    func preview(provider: String) -> SettingsView? { model.preview(provider: provider) }
     func choose(_ pick: NewAgentPick) { model.choose(pick) }
 
     var newWorktree: Bool {

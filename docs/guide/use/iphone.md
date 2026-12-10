@@ -84,7 +84,9 @@ Tap an agent to open its chat.
   in the chat.
 - **Agent settings:** the model chip under the message box changes the
   agent's model, effort, permission or mode, wherever that agent allows it.
-  Planning is a mode, beside the permission: for Claude and Antigravity,
+  The newest version of each model is listed first, with the agent's own
+  default marked **Default**; older versions the agent still offers are under
+  **Older models**. Planning is a mode, beside the permission: for Claude and Antigravity,
   picking a permission while the agent plans stops planning, and switching
   planning off goes back to the permission it planned under.
 - **Code:** code blocks in the agent's replies are coloured as an editor

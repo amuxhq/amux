@@ -351,10 +351,20 @@ public struct NewAgent: View {
 
     private func modelPicker(_ view: SettingsView) -> some View {
         let current = view.models.first(where: \.current)?.displayName ?? unnamed
-        let items = view.models.map { offered in
-            MenuItem(title: offered.displayName, chosen: offered.current) {
+        // The newest of each line, the provider's default said under it;
+        // the older versions it still serves in a submenu of their own.
+        let item = { (offered: ModelChoice) in
+            MenuItem(
+                title: offered.displayName, subtitle: offered.default ? String(localized: "Default") : nil,
+                chosen: offered.current
+            ) {
                 model.choose(.model(offered.value))
             }
+        }
+        var items = view.models.filter { !$0.older }.map(item)
+        let older = view.models.filter(\.older)
+        if !older.isEmpty {
+            items.append(MenuItem(title: String(localized: "Older models"), children: older.map(item)) {})
         }
         return picker(String(localized: "Model"), id: "new-agent.model", current: current, items: items)
     }

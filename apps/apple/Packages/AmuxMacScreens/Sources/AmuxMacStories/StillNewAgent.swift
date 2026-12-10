@@ -72,33 +72,48 @@ final class StillNewAgent: NewAgentSurface {
 
     var offer: OfferState? { .offered }
 
-    var settings: SettingsView? {
+    var settings: SettingsView? { provider.map { settings(of: $0, choices: choices) } }
+
+    func preview(provider other: String) -> SettingsView? {
+        settings(of: other, choices: other == provider ? choices : [:])
+    }
+
+    /// Claude's models as its own list names them: the newest of each
+    /// line, then the older versions it still serves, with the one it runs
+    /// when none is chosen marked as its default.
+    private static let claudeModels: [(value: String, name: String, about: String, older: Bool)] = [
+        ("opus", "Opus 5.5", "For complex work and everyday tasks", false),
+        ("fable", "Fable 5.2", "For your toughest challenges", false),
+        ("sonnet", "Sonnet 5.5", "Most efficient for simpler tasks", false),
+        ("haiku", "Haiku 5.5", "Fastest for quick answers", false),
+        ("claude-fable-5-1", "Fable 5.1", "For your toughest challenges", true),
+        ("claude-haiku-4-5-20251001", "Haiku 4.5", "Fastest for quick answers", true),
+        ("claude-sonnet-5", "Sonnet 5", "Efficient for routine tasks", true),
+        ("claude-opus-5", "Opus 5", "Best for everyday, complex tasks", true),
+        ("claude-opus-4-8", "Opus 4.8", "Best for everyday, complex tasks", true),
+    ]
+
+    private func settings(of agent: String, choices: [String: String]) -> SettingsView {
         // Claude's settings, and for any other agent the models it listed in
         // its last conversation there, as an ACP agent offers them: no
         // efforts, no permissions, and modes with none of them normal.
-        if provider != agents.first?.provider { return otherAgent }
+        if agent != agents.first?.provider { return otherAgent(choices) }
         let model = choices["model"] ?? "opus"
         let effort = choices["effort"] ?? "high"
         let permission = choices["permission"] ?? "default"
         return SettingsView(
-            models: [
+            models: Self.claudeModels.map { listed in
                 ModelChoice(
-                    value: "opus",
-                    displayName: "Opus 5.5",
-                    description: "",
+                    value: listed.value,
+                    displayName: listed.name,
+                    description: listed.about,
                     efforts: ["low", "medium", "high"],
                     defaultEffort: "high",
-                    current: model == "opus",
-                    unlisted: false),
-                ModelChoice(
-                    value: "sonnet",
-                    displayName: "Sonnet 5.5",
-                    description: "",
-                    efforts: ["low", "medium", "high"],
-                    defaultEffort: "medium",
-                    current: model == "sonnet",
-                    unlisted: false),
-            ],
+                    current: model == listed.value,
+                    unlisted: false,
+                    older: listed.older && model != listed.value,
+                    default: listed.value == "opus")
+            },
             efforts: ["low", "medium", "high"].map {
                 EffortChoice(value: $0, current: $0 == effort, default: $0 == "high", unlisted: false)
             },
@@ -120,7 +135,7 @@ final class StillNewAgent: NewAgentSurface {
             commands: [])
     }
 
-    private var otherAgent: SettingsView {
+    private func otherAgent(_ choices: [String: String]) -> SettingsView {
         let model = choices["model"] ?? "anthropic/claude-sonnet-5"
         let mode = choices["mode"]
         return SettingsView(

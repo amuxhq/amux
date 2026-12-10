@@ -82,7 +82,9 @@ letter to change one:
 | `n` | The name, which is optional. Leave it and the agent goes by the title the agent gives the conversation. |
 
 The models and permissions on offer are whatever that agent offers on the device
-you picked. If an agent isn't signed in there, the picker says so, with what to
+you picked. The newest version of each model comes first, with the agent's own
+default marked "default"; the older versions it still offers follow, marked
+"older", and typing finds any of them. If an agent isn't signed in there, the picker says so, with what to
 do about it. Another agent starts in its own mode unless you pick one with
 Shift+Tab. See [other agents](other-agents.md) to add one.
 

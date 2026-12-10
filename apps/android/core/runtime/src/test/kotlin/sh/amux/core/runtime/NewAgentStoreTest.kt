@@ -66,6 +66,7 @@ class NewAgentStoreTest {
                 efforts = listOf("low", "high"),
                 resolvedModel = "gpt-6-astra",
                 defaultEffort = "low",
+                default = false,
             ),
             OfferedModel(
                 value = "gpt-6-sol",
@@ -74,6 +75,7 @@ class NewAgentStoreTest {
                 efforts = listOf("low"),
                 resolvedModel = "gpt-6-sol",
                 defaultEffort = "low",
+                default = false,
             ),
         ),
         commands = emptyList(),
@@ -126,6 +128,7 @@ class NewAgentStoreTest {
                 efforts = listOf("medium", "high"),
                 resolvedModel = "claude-sonnet-4",
                 defaultEffort = "medium",
+                default = false,
             ),
         ),
         commands = emptyList(),

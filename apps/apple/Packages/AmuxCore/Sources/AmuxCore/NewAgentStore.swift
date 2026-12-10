@@ -329,6 +329,16 @@ public final class NewAgentStore {
         return Bridge.newAgentSettings(catalogue: catalogue, chosen: chosen)
     }
 
+    /// What `provider` would offer if it were chosen now, starting afresh
+    /// as a newly chosen agent does; the chosen one's own settings for it.
+    /// Nil until the host has said what it offers.
+    public func preview(provider candidate: String) -> SettingsView? {
+        if candidate == provider { return settings }
+        guard case .offered(let catalogue)? = offers[candidate] else { return nil }
+        return Bridge.newAgentSettings(
+            catalogue: catalogue, chosen: NewAgentChoices(model: nil, effort: nil, permission: nil, mode: nil))
+    }
+
     public func choose(_ pick: NewAgentPick) {
         let offered = catalogue ?? Catalogue(models: [], commands: [], permissions: [], modes: [], skills: [], newAgent: nil)
         chosen = Bridge.newAgentPick(catalogue: offered, chosen: chosen, pick: pick)

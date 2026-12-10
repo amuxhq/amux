@@ -2,5 +2,5 @@
 # commits them; a build can stand another in with
 # `-c amux.android_version_code=N -c amux.android_version_name=X`
 # (`just android release --rehearse`).
-VERSION_NAME = "1.0.2"
-VERSION_CODE = 5
+VERSION_NAME = "1.0.3"
+VERSION_CODE = 6

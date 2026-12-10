@@ -67,6 +67,7 @@ impl Screen {
             local_host,
             layout: None,
             system_clipboard: false,
+            self_update: None,
         };
         let app = tui::App::new(client, fleet, config);
         let fleet_changed = Some(app.fleet.changed());

@@ -128,7 +128,7 @@ struct AppWindow: View {
     private func launch(_ state: LaunchState) -> some View {
         LaunchScreen(
             state: state, updateReady: model.update != nil,
-            retry: { Task { await model.start() } }, restartToUpdate: model.restartToUpdate)
+            retry: { Task { await model.start() } }, restartToUpdate: { model.restartToUpdate() })
     }
 
     private var main: MainContent {
@@ -163,7 +163,7 @@ struct AppWindow: View {
             signOut: { Task { await model.signOut() } },
             finishSettingUp: { model.setup?.finishSettingUp() },
             dismissFinishing: { model.setup?.dismissFinishing() },
-            restartToUpdate: model.restartToUpdate,
+            restartToUpdate: { model.restartToUpdate() },
             newAgent: { model.newAgent() },
             search: { model.stores?.filterFleet(FleetFilter(words: $0, only: nil)) },
             act: { act, agent in Task { await model.request(act, on: agent) } },

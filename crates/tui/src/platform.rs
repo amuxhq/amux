@@ -33,6 +33,14 @@ pub(crate) fn reveal(path: &Path) -> std::io::Result<()> {
     system_open(&folder.to_string_lossy())
 }
 
+/// The device and inode of the file at `path`, which tell one file from
+/// another put in its place; none when it cannot be read.
+pub(crate) fn file_identity(path: &Path) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt as _;
+    let metadata = std::fs::metadata(path).ok()?;
+    Some((metadata.dev(), metadata.ino()))
+}
+
 /// Starts `command` with nothing on its standard streams, not waited for.
 fn detached(command: &mut Command) -> std::io::Result<()> {
     command

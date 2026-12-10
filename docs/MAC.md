@@ -590,7 +590,23 @@ another feed is fetched again rather than swapped in, and the window shows a
 quiet "Restart to Complete Update". Quitting the app
 any way puts the staged app in place of the running one
 (`FileManager.replaceItemAt`); the button quits and opens the new one once
-this one has exited. An app that cannot replace its own bundle (run from its
+this one has exited, on the profile and chat this one had open
+(`AMUX_RESUME_PROFILE`, and `AMUX_RESUME_CHAT` with the agent's device and id
+in hex, both taken out of the environment at launch so nothing the app
+starts inherits them). The chat opens once the profile knows its agent, a
+family's member as well as a head; the first key, click or scroll before
+then drops it, so a chat arriving late never pulls someone off what they
+started.
+
+The app also restarts by itself once it has spent ten minutes behind other
+apps or a locked screen without a key, click or scroll (`IdleRestart`):
+never under someone with it in front of them. The ten minutes count from
+the later of the last touch and the app going behind or the screen locking,
+so someone who read a chat untouched for a long while and then switched
+away still gets the full wait. Opened from
+the background, the new app opens with `open -g` and stays behind. The
+composer's draft is amux's and survives; what else was half typed, such as
+the new-agent page's message, is let go. An app that cannot replace its own bundle (run from its
 disk image, or moved by Gatekeeper's App Translocation) does not look.
 
 A build trusts the keys compiled into its bridge. A release build trusts the

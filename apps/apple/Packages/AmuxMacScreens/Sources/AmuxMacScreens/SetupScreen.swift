@@ -772,12 +772,12 @@ private struct Improve: View {
                 Toggle(isOn: $choices.autoReports) {
                     Choice(
                         title: "Send a report automatically when something goes wrong",
-                        detail: "Reports never include your chats, code or file names.")
+                        detail: "Never your chats, code, or file names.")
                 }
             }
             // Usage counts are on unless turned off in Settings; this only
             // says so, and nothing waits for it.
-            Note("amux also sends usage counts, never your code or chats. Turn them off anytime in Settings.")
+            Note("amux also sends usage counts, never your chats, code, or file names. Turn them off anytime in Settings.")
                 .frame(maxWidth: 360)
         }
     }

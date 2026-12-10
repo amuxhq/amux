@@ -107,7 +107,7 @@ right; Esc on every step is `later`, which skips it, and the last one goes home.
   which the daemon checks as it saves. Enter adds the ticked ones to the repositories already chosen.
 - **Help improve amux.** `Send a report automatically when something goes wrong`, unticked, with `Never your
   chats, code, or file names.` under it, then one line: `amux sends usage counts to help improve it, never your
-  code or chats. You can turn this off in Settings.`
+  chats, code, or file names. You can turn this off in Settings.`
 - **Try starting an agent from your phone.** `On your phone, tap + and pick a repository.` When an agent starts on
   this machine, the client goes home with it selected and says `There it is`.
 

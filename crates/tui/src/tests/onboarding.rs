@@ -559,7 +559,9 @@ fn improve_asks_about_reports_and_says_usage_counts_are_sent() {
         "{drawn}"
     );
     assert!(
-        drawn.contains("amux sends usage counts to help improve it, never your code or chats."),
+        drawn.contains(
+            "amux sends usage counts to help improve it, never your chats, code, or file names."
+        ),
         "{drawn}"
     );
     assert!(!drawn.contains("Send usage counts"), "{drawn}");

@@ -431,7 +431,7 @@ at the foot.
 | Keep it connected | "Paired with <phone> ✓" once a phone paired, then start at login and keep awake, both ticked, applied on Continue. |
 | Reach your Mac through the relay | Sign In runs `WebSignIn`. "Sign in on <phone> too" is ticked when the phone just paired is signed out; after the sign-in the Mac offers it the account and opens the account service's offer page. When a paired machine offers its account instead, the screen asks "Use <email>?" ("<machine> is signed in with this account…"), with Use Another Account to turn it down for the browser sign-in. On a Mac already signed in, the step shows only after pairing a phone that is signed out, as "Sign in your phone too": it names the account and the phone, offers the phone the account, and the phone asks to confirm. |
 | Where should agents work? | The repositories Claude Code and Codex ran in lately, ticked, and Add a Folder. |
-| Help improve amux | "Send a report automatically when something goes wrong", unticked, with "Never your chats, code, or file names." under it, then one line: "Usage counts are sent to help improve amux, never your code or chats. You can turn them off in Settings." |
+| Help improve amux | "Send a report automatically when something goes wrong", unticked, with "Never your chats, code, or file names." under it, then one line: "amux also sends usage counts, never your chats, code, or file names. Turn them off anytime in Settings." |
 | Try starting an agent from your phone | Waits for an agent a phone starts here, then lands on the agent list with it selected. |
 
 Steps left skipped show as "Finish Setting Up (n)" above the agent list,

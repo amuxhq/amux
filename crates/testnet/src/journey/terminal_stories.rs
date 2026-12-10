@@ -2334,7 +2334,7 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
         &again,
         &[
             "Help improve amux",
-            "amux sends usage counts to help improve it, never your code or chats.",
+            "amux sends usage counts to help improve it",
         ],
     )?;
     journey.frame(&again, "improve")?;

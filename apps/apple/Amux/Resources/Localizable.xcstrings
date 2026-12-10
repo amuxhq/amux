@@ -3517,14 +3517,14 @@
         }
       }
     },
-    "Counts and choices, never what you type" : {
+    "Counts and choices. Never your chats, code, or file names." : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Accounts.swift.",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Counts and choices, never what you type"
+            "value" : "Counts and choices. Never your chats, code, or file names."
           }
         }
       }
@@ -7897,14 +7897,14 @@
         }
       }
     },
-    "Share Usage, Counts and choices, never what you type" : {
+    "Share Usage, Counts and choices. Never your chats, code, or file names." : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Accounts.swift.",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Share Usage, Counts and choices, never what you type"
+            "value" : "Share Usage, Counts and choices. Never your chats, code, or file names."
           }
         }
       }

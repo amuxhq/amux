@@ -834,7 +834,8 @@ async fn a_file_pasted_into_a_new_agents_first_message_reaches_it() {
 
 /// Enter opens a new agent's chat at once, its first message drawn as sent.
 /// A host that refuses the agent, here for a folder it does not have,
-/// closes the chat back to the draft as it was written, with why.
+/// closes the chat back to the draft as it was written, with why, what was
+/// being written in the chat after it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_refused_new_agent_comes_back_to_its_draft_with_why() {
     use crossterm::event::KeyCode;
@@ -866,6 +867,9 @@ async fn a_refused_new_agent_comes_back_to_its_draft_with_why() {
     let chat = screen(&mut app);
     assert!(chat.contains("look around"), "{chat}");
     assert!(!chat.contains("catching up"), "{chat}");
+    for c in "then fix it".chars() {
+        press(&mut app, KeyCode::Char(c));
+    }
 
     tokio::time::timeout(PATIENCE, async {
         while app.chat.is_some() {
@@ -877,6 +881,7 @@ async fn a_refused_new_agent_comes_back_to_its_draft_with_why() {
     .expect("the refused agent's chat closes");
     let home = screen(&mut app);
     assert!(home.contains("look around"), "the draft is kept: {home}");
+    assert!(home.contains("then fix it"), "and what followed: {home}");
     assert!(home.contains("/no/such/folder"), "and why: {home}");
 
     drop(app);

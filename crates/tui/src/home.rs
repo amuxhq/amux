@@ -417,10 +417,22 @@ impl Home {
     }
 
     /// The create call failed: the draft takes the person's settings back
-    /// and says why. False when the draft was left meanwhile, so the error
-    /// has nowhere to show.
-    pub fn start_failed(&mut self, error: String) -> bool {
+    /// and says why, with `later`, what was written in the agent's chat
+    /// meanwhile, after its own words. False when the draft was left
+    /// meanwhile, so the error has nowhere to show.
+    pub fn start_failed(
+        &mut self,
+        error: String,
+        later: impl IntoIterator<Item = wire::Draft>,
+    ) -> bool {
         self.draft.starting = false;
+        if self.draft.open {
+            for draft in later {
+                if !draft.text.is_empty() || !draft.attachments.is_empty() {
+                    self.draft.editor.restore(&draft.text, draft.attachments);
+                }
+            }
+        }
         self.draft.error = self.draft.open.then_some(error);
         self.draft.open
     }

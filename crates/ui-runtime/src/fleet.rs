@@ -355,6 +355,7 @@ impl Inner {
     /// fleet lists the agent.
     pub(crate) fn hold_starting(&self, key: AgentKey, session: Arc<Session>) {
         self.adopt(key.clone(), &session);
+        self.drafts.hold(&key);
         let slot = Slot::new();
         let _ = slot.session.set(session);
         self.sessions().insert(key, slot);
@@ -389,9 +390,10 @@ impl Inner {
         self.sessions().remove(key);
     }
 
-    /// Keeps a draft for the agent with this machine's daemon.
-    pub(crate) fn keep_draft(&self, key: &AgentKey, draft: wire::Draft) {
-        self.drafts.keep(self.client.clone(), key, draft);
+    /// Each agent's composer draft, a new agent's held until its start is
+    /// over.
+    pub(crate) fn drafts(&self) -> &Drafts {
+        &self.drafts
     }
 
     /// Every session's entry and host, where the inventory moved them.

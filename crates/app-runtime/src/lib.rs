@@ -305,17 +305,18 @@ impl AppRuntime {
 
     /// What the host answered the start of `agent`, once it has: made, or
     /// refused with what was asked for, for the new-agent screen to bring
-    /// back. None for a key no start answers.
+    /// back, its message followed by everything written in the agent's chat
+    /// meanwhile, sent or not. None for a key no start answers.
     pub async fn start_answer(&self, agent: &AgentKey) -> Option<StartOutcome> {
         let (start, asked) = self.starts.lock().unwrap().remove(agent)?;
         Some(match start.answered().await {
             Ok(_) => StartOutcome::Started {
                 agent: agent.clone(),
             },
-            Err(error) => StartOutcome::Refused {
+            Err(why) => StartOutcome::Refused {
                 agent: agent.clone(),
-                reason: error.to_string(),
-                asked,
+                reason: why.error.to_string(),
+                asked: followed_by(asked, why.sent.into_iter().chain(why.unsent)),
             },
         })
     }
@@ -543,6 +544,21 @@ async fn watch_fleet(fleet: Weak<Fleet>, changes: Arc<Coalescer<AgentKey>>) {
     }
 }
 
+/// What was asked for, its first message followed by what the person wrote
+/// after it.
+fn followed_by(mut asked: NewAgent, later: impl Iterator<Item = wire::Draft>) -> NewAgent {
+    let mut later = later.peekable();
+    if later.peek().is_some() {
+        let first = asked.first.take().map(|first| {
+            let (text, attachments) = first.to_prompt();
+            wire::Draft { text, attachments }
+        });
+        let written = ui_runtime::joined(first.into_iter().chain(later));
+        asked.first = Some(values::Draft::kept(&written));
+    }
+    asked
+}
+
 /// A new agent's first message as the shared start takes it: its words with
 /// each attachment marked among them, and the bytes of each file it names.
 /// A file the message no longer names is left behind.
@@ -573,5 +589,65 @@ fn first_message(agent: &NewAgent) -> ui_runtime::FirstMessage {
         text,
         attachments,
         files,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use values::{Draft, DraftAttachment, DraftPart};
+
+    use super::*;
+
+    /// What a refused start hands back holds everything the person wrote:
+    /// the first message with its picture, then what they sent and left
+    /// unsent after it, each on its own line.
+    #[test]
+    fn a_refused_start_hands_back_everything_written_in_order() {
+        let shot = DraftAttachment::Image(wire::BlobRef {
+            hash: vec![1],
+            name: "shot.png".into(),
+            mime: "image/png".into(),
+            size: 3,
+        });
+        let first = Draft {
+            parts: vec![
+                DraftPart::Text("look ".into()),
+                DraftPart::Attachment(shot.clone()),
+            ],
+        };
+        let asked = NewAgent {
+            host_id: vec![1].into(),
+            provider: "claude".into(),
+            folder: "/src".into(),
+            name: String::new(),
+            model: None,
+            effort: None,
+            permission: None,
+            mode: None,
+            new_worktree: false,
+            first: Some(first.clone()),
+            files: Vec::new(),
+        };
+        let later = ["and then", "and last"].map(|text| wire::Draft {
+            text: text.into(),
+            ..Default::default()
+        });
+        let back = followed_by(asked.clone(), later.clone().into_iter());
+        assert_eq!(
+            back.first.unwrap().parts,
+            [
+                DraftPart::Text("look ".into()),
+                DraftPart::Attachment(shot),
+                DraftPart::Text("\nand then\nand last".into()),
+            ]
+        );
+        let back = followed_by(asked.clone(), std::iter::empty());
+        assert_eq!(back.first, Some(first), "as it was with nothing after it");
+        let wordless = NewAgent {
+            first: None,
+            ..asked
+        };
+        let back = followed_by(wordless, later.into_iter());
+        assert_eq!(back.first, Some(Draft::words("and then\nand last")));
     }
 }

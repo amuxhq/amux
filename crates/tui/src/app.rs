@@ -15,7 +15,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use tokio::sync::mpsc;
 use ui_runtime::review::{Comparison, Followed, Review, ReviewError, RowMark, Unavailable};
-use ui_runtime::{FirstMessage, Fleet, InputError, Session, Window, inputs};
+use ui_runtime::{FirstMessage, Fleet, InputError, NotMade, Session, Window, inputs};
 use ui_state::{AgentKey, Composer, PhaseView};
 use ui_view::family_header;
 use wire::{Agent, AgentRef, Attachment};
@@ -324,7 +324,7 @@ pub enum AppEvent {
     /// closes, and the draft, kept, says why.
     StartFailed {
         agent: AgentKey,
-        error: String,
+        why: NotMade,
     },
     /// The agent's review answered an open: the first, which decides
     /// which page shows, or one made from the page.
@@ -989,16 +989,26 @@ impl App {
                     self.notice(format!("started {}", agent.name), Tone::Info);
                 }
             }
-            AppEvent::StartFailed { agent, error } => {
+            AppEvent::StartFailed { agent, why } => {
                 if self.opening.as_ref() == Some(&agent) {
                     self.opening = None;
                 }
-                // Back to the draft it was started from, which says why.
-                if self.chat.as_ref().is_some_and(|chat| chat.agent == agent) {
-                    self.chat = None;
+                let error = why.error.to_string();
+                // Back to the draft it was started from, which says why and
+                // takes what was written in the chat since. Its composer as
+                // it stands is newer than what was last kept of it.
+                let mut unsent = why.unsent;
+                if self.chat.as_ref().is_some_and(|chat| chat.agent == agent)
+                    && let Some(chat) = self.chat.take()
+                {
+                    unsent = Some(composer_draft(&chat.view.editor));
                     self.fleet.close(&agent);
+                } else if let Some(at) = self.warm.iter().position(|chat| chat.agent == agent) {
+                    self.warm.remove(at);
+                    self.fleet.unpark(&agent);
                 }
-                if !self.home.start_failed(error.clone()) {
+                let later = why.sent.into_iter().chain(unsent);
+                if !self.home.start_failed(error.clone(), later) {
                     self.notice(format!("could not start the agent: {error}"), Tone::Warn);
                 }
             }
@@ -1722,10 +1732,7 @@ impl App {
                             agent: Box::new(made),
                             open,
                         },
-                        Err(error) => AppEvent::StartFailed {
-                            agent,
-                            error: error.to_string(),
-                        },
+                        Err(why) => AppEvent::StartFailed { agent, why },
                     })
                 });
             }

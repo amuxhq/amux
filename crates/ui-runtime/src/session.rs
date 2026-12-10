@@ -17,7 +17,8 @@ use prost::Message as _;
 use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 use ui_state::{
-    BlobStatus, Connection, InputId, InputOutcome, Key, Msg, Outcome, Refusal, SessionState,
+    BlobStatus, Connection, InputId, InputOutcome, InputState, InputWhat, Key, Msg, Outcome,
+    Refusal, SessionState,
 };
 use ui_view::SessionLine;
 use wire::dump::{ClientSessionEvents, ClientSessionHistory, ClientTraced, client_traced};
@@ -868,8 +869,29 @@ impl Session {
     }
 
     /// The host did not make the agent: the session ends with why, and
-    /// nothing sent to it goes.
-    pub(crate) fn refuse(&self, error: RpcError) {
+    /// nothing sent to it goes. Answers the prompts waiting behind `first`,
+    /// the first message, in the order they were sent: they leave the
+    /// session, so no chat gives them back beside whoever takes them.
+    pub(crate) fn refuse(&self, error: RpcError, first: &[u8]) -> Vec<wire::Draft> {
+        let waiting: Vec<(InputId, wire::Draft)> = self
+            .state()
+            .inputs()
+            .iter()
+            .filter(|sent| sent.state == InputState::Sent && sent.id != first)
+            .filter_map(|sent| match &sent.what {
+                InputWhat::Prompt { text, attachments } => Some((
+                    sent.id.clone(),
+                    wire::Draft {
+                        text: text.clone(),
+                        attachments: attachments.clone(),
+                    },
+                )),
+                _ => None,
+            })
+            .collect();
+        for (id, _) in &waiting {
+            self.inner.apply(Msg::Discard(id.clone()));
+        }
         self.inner.making.send_replace(Making::Refused);
         self.inner.first.send_replace(Some(false));
         self.inner.note(DriverEvent::Ended {
@@ -877,6 +899,7 @@ impl Session {
         });
         self.inner.model().ended = Some(error);
         self.inner.changed.send_replace(());
+        waiting.into_iter().map(|(_, draft)| draft).collect()
     }
 
     /// Whether the session's agent is still being made, or made and not

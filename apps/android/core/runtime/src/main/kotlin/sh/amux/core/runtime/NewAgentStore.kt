@@ -677,15 +677,20 @@ class NewAgentStore(
     /**
      * Waits for the host's answer to the start of [agent]: whether it was
      * made. If not, [NewAgentState.failure] says why, with everything
-     * chosen and written kept, for the person to try again.
+     * chosen and written kept, what was written in its chat meanwhile
+     * after the first message, for the person to try again.
      */
     suspend fun started(agent: AgentKey): Boolean {
         val answer = checkNotNull(source) { "nothing starts without a source" }.startAnswer(agent)
-        val failure = answer.fold(
-            onSuccess = { (it as? StartOutcome.Refused)?.reason },
-            onFailure = { it.failureDescription },
-        )
-        _state.update { it.copy(starting = false, failure = failure) }
+        val refused = answer.getOrNull() as? StartOutcome.Refused
+        val failure = refused?.reason ?: answer.exceptionOrNull()?.failureDescription
+        _state.update {
+            it.copy(
+                starting = false,
+                failure = failure,
+                message = refused?.asked?.first ?: it.message,
+            )
+        }
         return failure == null
     }
 

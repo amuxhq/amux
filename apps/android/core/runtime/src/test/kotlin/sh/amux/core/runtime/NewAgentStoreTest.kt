@@ -653,7 +653,9 @@ class NewAgentStoreTest {
             startHandler = { Result.success(key) }
         }
         source.answerHandler = { agent ->
-            Result.success(StartOutcome.Refused(agent, "host is away", source.startRequests.last()))
+            // With it comes what was written in its chat meanwhile.
+            val asked = source.startRequests.last().copy(first = draftOf("Say hello\nand goodbye"))
+            Result.success(StartOutcome.Refused(agent, "host is away", asked))
         }
         val store = NewAgentStore(source = source, scope = this)
         store.open(hosts = listOf(hostView(deskId, "desk")))
@@ -671,7 +673,7 @@ class NewAgentStoreTest {
         assertFalse(store.started(key))
         assertFalse(store.snapshot.starting)
         assertEquals("host is away", store.snapshot.failure)
-        assertEquals(draftOf("Say hello"), store.snapshot.message)
+        assertEquals(draftOf("Say hello\nand goodbye"), store.snapshot.message)
 
         // Host goes offline then back online -> stale offline failure clears.
         store.syncHosts(listOf(hostView(deskId, "desk", reach = Reach.Offline(Offline.PLAIN))))

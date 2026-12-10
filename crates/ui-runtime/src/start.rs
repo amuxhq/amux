@@ -17,6 +17,10 @@
 //! as any prompt the agent refused is. With no chat showing it, it is kept
 //! as the agent's draft with this machine's daemon, so a chat opened on it
 //! later finds it in its composer.
+//!
+//! An agent its host refuses to make has no chat to give anything back, so
+//! [`NotMade`] carries what was written in it after the first message, sent
+//! or not, for the client to put after the message it started from.
 
 use std::sync::{Arc, Weak};
 
@@ -62,7 +66,33 @@ impl FirstMessage {
 pub struct Start {
     pub key: AgentKey,
     fleet: Arc<Inner>,
-    answer: JoinHandle<Result<Agent, RpcError>>,
+    answer: JoinHandle<Result<Agent, NotMade>>,
+}
+
+/// An agent its host did not make: why, and what the person wrote in its
+/// chat after the first message.
+#[derive(Debug)]
+pub struct NotMade {
+    pub error: RpcError,
+    /// The messages sent behind the first, in order. None of them went.
+    pub sent: Vec<wire::Draft>,
+    /// What was in the composer, as the client last kept it.
+    pub unsent: Option<wire::Draft>,
+}
+
+/// Drafts as one, in order, each on a line of its own.
+pub fn joined(drafts: impl IntoIterator<Item = wire::Draft>) -> wire::Draft {
+    drafts
+        .into_iter()
+        .reduce(|mut all, next| {
+            if !all.text.is_empty() && !next.text.is_empty() {
+                all.text.push('\n');
+            }
+            all.text.push_str(&next.text);
+            all.attachments.extend(next.attachments);
+            all
+        })
+        .unwrap_or_default()
 }
 
 impl Start {
@@ -70,9 +100,13 @@ impl Start {
     /// holds a refused agent's session until this says so, however soon the
     /// host answered, so its chat always opens first; a chat still showing
     /// it reads as ended.
-    pub async fn answered(self) -> Result<Agent, RpcError> {
+    pub async fn answered(self) -> Result<Agent, NotMade> {
         let answer = self.answer.await.unwrap_or_else(|error| {
-            Err(RpcError::Transport(format!("the start stopped: {error}")))
+            Err(NotMade {
+                error: RpcError::Transport(format!("the start stopped: {error}")),
+                sent: Vec::new(),
+                unsent: None,
+            })
         });
         if answer.is_err() {
             self.fleet.forget_start(&self.key);
@@ -173,7 +207,7 @@ impl Starting {
         self,
         mut request: CreateAgentRequest,
         first: FirstMessage,
-    ) -> Result<Agent, RpcError> {
+    ) -> Result<Agent, NotMade> {
         let with_files = !first.files.is_empty();
         if !with_files && !first.is_blank() {
             request.initial_prompt = Some(wire::PromptSubmission {
@@ -191,10 +225,15 @@ impl Starting {
         let agent = match made {
             Ok(agent) => agent,
             Err(error) => {
-                if let Some(session) = self.session.upgrade() {
-                    session.refuse(error.clone());
-                }
-                return Err(error);
+                let unsent = self.fleet.drafts().refused(&self.key);
+                let sent = self.session.upgrade().map_or_else(Vec::new, |session| {
+                    session.refuse(error.clone(), &first.input_id)
+                });
+                return Err(NotMade {
+                    error,
+                    sent,
+                    unsent,
+                });
             }
         };
         if let Some(session) = self.session.upgrade() {
@@ -212,6 +251,8 @@ impl Starting {
         if with_files {
             self.first_message(&agent, first).await;
         }
+        let client = self.fleet.client().clone();
+        self.fleet.drafts().made(client, &self.key);
         if let Some(session) = self.session.upgrade() {
             session.first_gone();
         }
@@ -276,7 +317,8 @@ impl Starting {
     /// whether one that may not have arrived should go again; `refused`
     /// says why when the session does not know it already, as for a file
     /// that could not be stored, whose message comes back without it. With
-    /// no chat showing it, the message waits as the agent's draft.
+    /// no chat showing it, the message waits as the agent's draft, ahead of
+    /// what its composer was left with.
     fn not_gone(&self, agent: &Agent, id: &[u8], kept: wire::Draft, refused: Option<String>) {
         let session = self.session.upgrade();
         if let Some(session) = &session
@@ -297,7 +339,9 @@ impl Starting {
         if let Some(session) = &session {
             session.apply(Msg::Discard(id.to_vec()));
         }
-        self.fleet.keep_draft(&self.key, kept);
+        let drafts = self.fleet.drafts();
+        let draft = joined([kept].into_iter().chain(drafts.held(&self.key)));
+        drafts.keep(self.fleet.client().clone(), &self.key, draft);
     }
 }
 

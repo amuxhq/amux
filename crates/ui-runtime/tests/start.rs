@@ -30,6 +30,13 @@ fn words(input: &[u8], text: &str) -> FirstMessage {
     }
 }
 
+fn draft(text: &str) -> wire::Draft {
+    wire::Draft {
+        text: text.into(),
+        ..Default::default()
+    }
+}
+
 fn shot() -> BlobRef {
     BlobRef {
         hash: b"pic".to_vec(),
@@ -154,33 +161,51 @@ async fn a_new_agent_listed_before_its_create_answers_streams_once_it_does() {
     calls.none().await;
 }
 
-/// The person sends again while the host has not answered: it waits behind
-/// the first message. The host refuses the agent: the chat ends with why,
-/// what was sent meanwhile is refused without going anywhere, and the fleet
-/// holds no session for it.
+/// The person sends twice more while the host has not answered, and leaves
+/// words in the composer: all of it waits behind the first message. The
+/// host refuses the agent: the chat ends with why, nothing goes anywhere,
+/// the fleet holds no session for it, and the start hands back everything
+/// written since the first message, in order, for the client to restore.
 #[tokio::test]
-async fn a_start_its_host_refuses_ends_its_chat_and_sends_nothing_after_it() {
+async fn a_start_its_host_refuses_ends_its_chat_and_hands_back_what_followed() {
     let (fleet, mut calls, _inventory) = fleet_of(vec![]).await;
     let start = fleet.start(HOST_A, asked(b"new"), words(b"in-1", "hello"));
     let chat = fleet.open(&key(b"new"), CHAT).await.unwrap();
     let (_, reply) = calls.create().await;
-    let second = tokio::spawn({
-        let chat = chat.clone();
-        let mut input = ui_runtime::inputs::prompt(Kind::Codex, "and then", Vec::new()).unwrap();
-        input.input_id = b"in-2".to_vec();
-        async move { chat.send(input).await }
-    });
-    until(chat.changed(), || first_state(&chat, b"in-2").map(|_| ())).await;
+    let mut sends = Vec::new();
+    for (id, text) in [(b"in-2", "and then"), (b"in-3", "and last")] {
+        let mut input = ui_runtime::inputs::prompt(Kind::Codex, text, Vec::new()).unwrap();
+        input.input_id = id.to_vec();
+        let sending = chat.clone();
+        sends.push(tokio::spawn(async move { sending.send(input).await }));
+        until(chat.changed(), || first_state(&chat, id).map(|_| ())).await;
+    }
+    fleet.keep_draft(&key(b"new"), draft("half a"));
+    fleet.keep_draft(&key(b"new"), draft("half a thought"));
     calls.none().await;
 
     reply.send(Err(refused())).ok();
-    let error = start.answered().await.expect_err("the host refuses it");
-    assert!(error.to_string().contains("does not offer"), "{error}");
-    second.await.unwrap();
-    assert!(matches!(
+    let why = start.answered().await.expect_err("the host refuses it");
+    assert!(
+        why.error.to_string().contains("does not offer"),
+        "{:?}",
+        why.error
+    );
+    assert_eq!(why.sent, [draft("and then"), draft("and last")]);
+    assert_eq!(why.unsent, Some(draft("half a thought")));
+    for send in sends {
+        assert!(matches!(
+            send.await.unwrap().outcome,
+            ui_state::InputOutcome::Reply(_)
+        ));
+    }
+    assert_eq!(
         first_state(&chat, b"in-2"),
-        Some(InputState::Rejected(_))
-    ));
+        None,
+        "the chat gives none of it back a second time"
+    );
+    // The chat saves its composer once more as it closes: for nobody.
+    fleet.keep_draft(&key(b"new"), draft("half a thought"));
     assert!(!chat.agent_exists());
     assert!(!chat.starting());
     assert!(chat.ended().is_some(), "the chat reads as ended");
@@ -253,13 +278,35 @@ async fn a_picture_that_could_not_be_stored_gives_the_first_message_back_without
     calls.none().await;
 }
 
+/// What the person leaves in the composer of an agent being made waits for
+/// it: a chat that opens again finds it, and the daemon is handed it once
+/// the agent is made.
+#[tokio::test]
+async fn a_new_agents_draft_goes_to_the_daemon_once_it_is_made() {
+    let (fleet, mut calls, _inventory) = fleet_of(vec![]).await;
+    let start = fleet.start(HOST_A, asked(b"new"), words(b"in-1", "hello"));
+    let (_, reply) = calls.create().await;
+    fleet.keep_draft(&key(b"new"), draft("next"));
+    assert_eq!(fleet.kept_draft(&key(b"new")).await, Some(draft("next")));
+    calls.none().await;
+    reply.send(Ok(named(b"new"))).ok();
+    let (kept, reply) = calls.update_draft().await;
+    assert_eq!(kept.agent_id, b"new");
+    assert_eq!(kept.draft, Some(draft("next")));
+    reply.send(Ok(draft("next"))).ok();
+    start.answered().await.expect("the agent is made");
+    calls.none().await;
+}
+
 /// With no chat showing the new agent, a first message its agent refused
-/// waits as the agent's draft, so a chat opened on it later finds it.
+/// waits as the agent's draft, so a chat opened on it later finds it, ahead
+/// of what the person had begun to write after it.
 #[tokio::test]
 async fn a_first_message_refused_with_no_chat_on_it_waits_as_the_agents_draft() {
     let (fleet, mut calls, _inventory) = fleet_of(vec![]).await;
     let start = fleet.start(HOST_A, asked(b"new"), with_picture(b"in-1"));
     let (_, reply) = calls.create().await;
+    fleet.keep_draft(&key(b"new"), draft("and then"));
     reply.send(Ok(named(b"new"))).ok();
     let (_, reply) = calls.put_blob().await;
     reply.send(Ok(shot())).ok();
@@ -270,7 +317,10 @@ async fn a_first_message_refused_with_no_chat_on_it_waits_as_the_agents_draft() 
     let (kept, reply) = calls.update_draft().await;
     let draft = kept.draft.clone().unwrap();
     assert_eq!(kept.agent_id, b"new");
-    assert_eq!(draft.text, format!("look {}", ui_view::PLACEHOLDER));
+    assert_eq!(
+        draft.text,
+        format!("look {}\nand then", ui_view::PLACEHOLDER)
+    );
     assert_eq!(draft.attachments.len(), 1);
     reply.send(Ok(draft)).ok();
     start.answered().await.expect("the agent is made");

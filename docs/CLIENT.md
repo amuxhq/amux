@@ -587,8 +587,11 @@ other, so the person is in it at the press.
 - The composer sends from the press (`composer()` is `Send`), since there is nothing yet to catch up on. Anything the
   person sends before the first message has gone waits behind it.
 - A host that refuses the agent ends the session. `start_answer` gives the reason with what was asked for, message,
-  files and choices; the client closes the chat and brings its New Agent screen back as it was sent. Each start is
-  answered by its own key, so two under way do not mix.
+  files and choices; the client closes the chat and brings its New Agent screen back as it was sent. The message it
+  gives back goes on with what the person wrote in the chat meanwhile, the prompts that waited and then the draft in
+  the composer, so nothing typed is lost with the chat. Each start is answered by its own key, so two under way do
+  not mix.
+- The composer's draft is held by the client until the start is over, and only then kept with the daemon.
 - A first message that did not go, because the agent refused it or a file in it could not be stored, is a refused
   prompt in the chat that shows it, so its words go back to the composer with the reason. With no chat showing it,
   it is kept as the agent's draft. [ATTACHMENTS.md](ATTACHMENTS.md) covers the order files are stored in.

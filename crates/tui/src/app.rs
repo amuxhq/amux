@@ -1071,11 +1071,9 @@ impl App {
                 .map_err(|error| error.to_string());
             // An agent still being made has no draft kept: what of its
             // first message does not go comes back as a refused prompt.
-            let starting = result.as_ref().is_ok_and(|session| session.starting());
-            let kept = if starting {
-                None
-            } else {
-                fleet.kept_draft(&agent).await
+            let kept = match &result {
+                Ok(session) if !session.agent_exists() => None,
+                _ => fleet.kept_draft(&agent).await,
             };
             Some(AppEvent::Opened {
                 agent,
@@ -2106,7 +2104,7 @@ impl App {
         let fleet = self.fleet.state();
         // A new agent's chat waits for its start's answer, which closes it
         // if the host refused.
-        if chat.session.starting() || chat.session.start_refused() {
+        if !chat.session.agent_exists() {
             return None;
         }
         let ended = chat.session.ended();

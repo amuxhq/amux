@@ -59,19 +59,25 @@ impl FirstMessage {
 
 /// An agent on its way: its chat opens on `key` from now, and the host's
 /// answer comes from [`Start::answered`].
-#[derive(Debug)]
 pub struct Start {
     pub key: AgentKey,
+    fleet: Arc<Inner>,
     answer: JoinHandle<Result<Agent, RpcError>>,
 }
 
 impl Start {
-    /// The agent as its host made it, or why it was not made: then its
-    /// session is gone, and a chat still showing it reads as ended.
+    /// The agent as its host made it, or why it was not made. The fleet
+    /// holds a refused agent's session until this says so, however soon the
+    /// host answered, so its chat always opens first; a chat still showing
+    /// it reads as ended.
     pub async fn answered(self) -> Result<Agent, RpcError> {
-        self.answer
-            .await
-            .unwrap_or_else(|error| Err(RpcError::Transport(format!("the start stopped: {error}"))))
+        let answer = self.answer.await.unwrap_or_else(|error| {
+            Err(RpcError::Transport(format!("the start stopped: {error}")))
+        });
+        if answer.is_err() {
+            self.fleet.forget_start(&self.key);
+        }
+        answer
     }
 }
 
@@ -119,7 +125,7 @@ impl Fleet {
         ));
         inner.hold_starting(key.clone(), session.clone());
         let started = Starting {
-            fleet: inner,
+            fleet: inner.clone(),
             key: key.clone(),
             host: host.to_vec(),
             session: Arc::downgrade(&session),
@@ -127,6 +133,7 @@ impl Fleet {
         };
         Start {
             key,
+            fleet: inner,
             answer: tokio::spawn(started.run(request, first)),
         }
     }
@@ -135,14 +142,10 @@ impl Fleet {
 /// The agent as the create asks for it, standing in for its row until the
 /// fleet lists it: what a chat draws of it meanwhile.
 fn asked(host: &[u8], request: &CreateAgentRequest) -> Agent {
-    // The kind a host starts a provider as: its own two by theirs, any
-    // other as an ACP agent.
-    let kind = wire::agents::own_provider(&request.provider)
-        .map_or(wire::Kind::Acp, |provider| provider.kind);
     let mut agent = Agent {
         agent_id: request.agent_id.clone(),
         host_id: host.to_vec(),
-        kind: kind as i32,
+        kind: wire::agents::kind_of(&request.provider) as i32,
         provider: request.provider.clone(),
         name: request.name.clone().unwrap_or_default(),
         folder: request.folder.clone(),
@@ -190,7 +193,6 @@ impl Starting {
             Err(error) => {
                 if let Some(session) = self.session.upgrade() {
                     session.refuse(error.clone());
-                    self.fleet.forget_start(&self.key, &session);
                 }
                 return Err(error);
             }

@@ -888,9 +888,10 @@ impl Session {
         )
     }
 
-    /// Whether the session was opened at a start the host refused.
-    pub fn start_refused(&self) -> bool {
-        *self.inner.making.borrow() == Making::Refused
+    /// Whether there is an agent behind the session: false while a new one
+    /// is being made, and after its host refused to make it.
+    pub fn agent_exists(&self) -> bool {
+        *self.inner.making.borrow() == Making::Open
     }
 
     /// Sends a new agent's first message, already drawn, ahead of anything

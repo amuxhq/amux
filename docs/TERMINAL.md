@@ -161,7 +161,8 @@ right of the top line.
 ### A new agent
 
 `n`, `+ New Agent`, or the leader then `n` from a chat start a new agent, with the composer first. Type what the new
-agent should work on and Enter starts it and opens its chat (Ctrl+Enter starts it and stays home). The composer's bottom edge is the settings:
+agent should work on and Enter starts it and opens its chat at once, the message drawn as sent while the host makes
+the agent; a host that refuses brings back the draft with why (Ctrl+Enter starts it and stays home). The composer's bottom edge is the settings:
 `+ Name │ Claude · Opus (high) · ask │ ~/source/amux │ laptop`, that is the name (named automatically
 unless given one), the agent with its model, effort and permission (and Codex's mode when it is not the default),
 the folder and the host. `ctrl+s` then a letter opens one in a small panel rising from its place on the edge: `n`
@@ -331,7 +332,7 @@ more, or of 1000 characters or more, becomes a pasted-text chip (`[pasted-1 · 2
 after itself; one Backspace removes a chip with its attachment. [ATTACHMENTS.md](ATTACHMENTS.md) covers what happens
 to attachments after that. In a new agent's first message the bytes wait with the draft, since a file is stored in
 its agent's directory: Enter creates the agent, stores the files and then sends the message, and a file that cannot be
-stored leaves the agent running with the message in its composer and says why.
+stored leaves the agent running with the message, less that file, back in its composer and says why.
 
 The composer draws what it can of a draft's markdown without hiding a character, so the cursor and wrapping never
 depend on it: a `>` line becomes a rail, on its wrapped rows too; `**bold**`, `*italic*` and `` `code` `` take their

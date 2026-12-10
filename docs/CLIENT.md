@@ -368,6 +368,7 @@ host did. It also holds the sessions:
 | `session(agent)` | The live agent's session, held off screen with `HELD_ENTRIES` (8) entries; `None` for an exited agent no chat shows, or while the session is still opening. |
 | `open(agent, window)` | The same session widened to a chat's `Window { tail, cap }`: older history pages in from the local runtime up to the tail. An exited agent's session opens here. |
 | `close(agent)` | The chat left the screen. The last close narrows a live agent's session back to its few rows and drops an exited agent's. Every `open` is paired with a `close`. |
+| `start(host, request, first)` | Starts an agent with its first message and holds its session from then, so `open` opens its chat before its host has made it ([Starting an agent](#starting-an-agent)). |
 | `set_foreground(foreground)` | The phone leaving or returning to the foreground: every session's stream is dropped, or reopened with a tail. |
 | `sessions()` | Every session held. |
 | `on_screen_records()` | The record of every chat on screen, which a report carries. |
@@ -570,6 +571,27 @@ catching up. Live events follow.
   and no command, `lists_changes` is false (its files are its parent's), the runtime fetches no catalogue and keeps no
   draft for it, and its fleet card says `native`, so no client offers it a resume, a
   delete or a pin. Its overview leaves out its own job, which the composer stops.
+
+### Starting an agent
+
+Every client starts an agent through `Fleet::start` (`AppRuntime::start_agent` for the apps), which chooses the
+agent's id, asks its host to make it and answers its key at once. The client opens the chat on that key like any
+other, so the person is in it at the press.
+
+- The session exists from the press. It draws the first message as a prompt already sent, at the feed's end, and
+  tracks it as it tracks every input, so the agent's own row takes its place without a jump. Pictures in it draw
+  from the bytes this client holds. Until the fleet lists the agent, the session's entry is the one the request
+  describes: starting, and with no name, so a client titles the chat "New agent".
+- It subscribes once the create has answered and the fleet lists the agent. Either can come first, and until both
+  have there is nothing to subscribe to.
+- The composer sends from the press (`composer()` is `Send`), since there is nothing yet to catch up on. Anything the
+  person sends before the first message has gone waits behind it.
+- A host that refuses the agent ends the session. `start_answer` gives the reason with what was asked for, message,
+  files and choices; the client closes the chat and brings its New Agent screen back as it was sent. Each start is
+  answered by its own key, so two under way do not mix.
+- A first message that did not go, because the agent refused it or a file in it could not be stored, is a refused
+  prompt in the chat that shows it, so its words go back to the composer with the reason. With no chat showing it,
+  it is kept as the agent's draft. [ATTACHMENTS.md](ATTACHMENTS.md) covers the order files are stored in.
 
 ### Sending
 

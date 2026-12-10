@@ -350,11 +350,6 @@ impl Inner {
         self.catalogues.clone()
     }
 
-    /// The host an agent would run on, as the inventory lists it.
-    pub(crate) fn host_entry(&self, host: &[u8]) -> Option<wire::HostEntry> {
-        self.model().state.host(host).cloned()
-    }
-
     /// Holds a session opened at an agent's start, on its key, until its
     /// start is answered: a chat opens on it like any other, before the
     /// fleet lists the agent.
@@ -390,16 +385,8 @@ impl Inner {
 
     /// The host did not make the agent: its session goes from the fleet,
     /// and a chat still showing it reads it as ended.
-    pub(crate) fn forget_start(&self, key: &AgentKey, session: &Arc<Session>) {
-        let mut sessions = self.sessions();
-        let same = sessions.get(key).is_some_and(|slot| {
-            slot.session
-                .get()
-                .is_some_and(|held| Arc::ptr_eq(held, session))
-        });
-        if same {
-            sessions.remove(key);
-        }
+    pub(crate) fn forget_start(&self, key: &AgentKey) {
+        self.sessions().remove(key);
     }
 
     /// Keeps a draft for the agent with this machine's daemon.
@@ -683,7 +670,7 @@ impl Fleet {
         session.set_window(window.tail, window.cap, true);
         // A session on an agent still being made opens on the tail once it
         // streams; there is nothing older to page in.
-        let wanted = if session.starting() {
+        let wanted = if !session.agent_exists() {
             0
         } else {
             session

@@ -92,6 +92,9 @@ async fn a_new_agents_chat_opens_at_once_and_streams_once_it_is_made_and_then_li
     assert!(chat.starting());
     assert_eq!(first_state(&chat, b"in-1"), Some(InputState::Sent));
     assert_eq!(chat.state().agent().phase(), wire::Phase::Starting);
+    // What the person writes next goes after the first message, so nothing
+    // says the chat is catching up.
+    assert_eq!(chat.state().composer(), ui_state::Composer::Send);
 
     // Words alone go with the create, under the id the chat draws them by.
     let (request, reply) = calls.create().await;
@@ -178,11 +181,33 @@ async fn a_start_its_host_refuses_ends_its_chat_and_sends_nothing_after_it() {
         first_state(&chat, b"in-2"),
         Some(InputState::Rejected(_))
     ));
-    assert!(chat.start_refused());
+    assert!(!chat.agent_exists());
     assert!(!chat.starting());
     assert!(chat.ended().is_some(), "the chat reads as ended");
     assert!(fleet.session(&key(b"new")).is_none());
     fleet.close(&key(b"new"));
+    calls.none().await;
+}
+
+/// A host can refuse before the client has opened the chat: it opens all
+/// the same, ended with why, until the start's answer is taken.
+#[tokio::test]
+async fn a_chat_opens_after_its_host_already_refused_it() {
+    let (fleet, mut calls, _inventory) = fleet_of(vec![]).await;
+    let start = fleet.start(HOST_A, asked(b"new"), words(b"in-1", "hello"));
+    let held = fleet.session(&key(b"new")).unwrap();
+    let (_, reply) = calls.create().await;
+    reply.send(Err(refused())).ok();
+    until(held.changed(), || held.ended().map(drop)).await;
+
+    let chat = fleet
+        .open(&key(b"new"), CHAT)
+        .await
+        .expect("its chat opens");
+    assert!(chat.ended().is_some());
+    start.answered().await.expect_err("the host refused it");
+    assert!(fleet.session(&key(b"new")).is_none());
+    assert!(fleet.open(&key(b"new"), CHAT).await.is_err());
     calls.none().await;
 }
 
@@ -282,8 +307,7 @@ async fn two_starts_under_way_are_answered_each_for_itself() {
     made_one.send(Err(refused())).ok();
     first.answered().await.expect_err("the first is refused");
 
-    assert!(one.start_refused());
-    assert!(!two.start_refused());
+    assert!(one.ended().is_some());
     assert!(two.ended().is_none());
     inventory.send(inventory_agent(named(b"two")));
     let (agent, _) = streams.answer(&mut calls).await;

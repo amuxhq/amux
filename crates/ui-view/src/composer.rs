@@ -238,7 +238,7 @@ pub fn prompts_underway(state: &SessionState) -> Vec<SentPrompt> {
         // Sent before the chat ever streamed, a new agent's first message
         // is going with the create, not waiting for the agent's host.
         let waiting = Underway::Sending {
-            waiting: !caught_up && state.connection() != ui_state::Connection::Connecting,
+            waiting: !caught_up && !state.never_streamed(),
         };
         let place = if sent.in_feed {
             Lands::Feed

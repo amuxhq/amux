@@ -121,6 +121,12 @@ pub fn own_provider(id: &str) -> Option<&'static Provider> {
     provider(id).filter(|provider| provider.kind != Kind::Acp)
 }
 
+/// The kind a host runs the provider with this id as: Claude and Codex by
+/// their own, any other as an ACP agent.
+pub fn kind_of(id: &str) -> Kind {
+    own_provider(id).map_or(Kind::Acp, |own| own.kind)
+}
+
 /// The ACP agents amux ships.
 pub fn built_ins() -> impl Iterator<Item = &'static Provider> {
     PROVIDERS

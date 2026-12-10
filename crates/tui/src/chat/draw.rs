@@ -709,7 +709,9 @@ impl ChatView {
         self.pin_spot = None;
         self.jump_spot = None;
         self.panel_spots.clear();
-        if state.transcript().is_empty() {
+        // A prompt on its way is the feed's first row before the transcript
+        // holds any, as a new agent's first message is.
+        if state.transcript().is_empty() && !landing {
             lines.extend(empty_feed(
                 state,
                 self.reach,

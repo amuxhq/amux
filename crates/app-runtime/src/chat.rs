@@ -186,7 +186,7 @@ impl Chat {
     pub(crate) fn read_kept_draft(&self) {
         // An agent still being made has no draft kept; what of its first
         // message does not go comes back as a refused prompt.
-        if self.session.starting() {
+        if !self.session.agent_exists() {
             *self.kept.lock().unwrap() = Kept::Read(None);
             return;
         }

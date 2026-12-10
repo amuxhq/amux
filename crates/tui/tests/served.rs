@@ -747,10 +747,6 @@ async fn start_with_a_file(app: &mut tui::App, host: Option<&[u8]>) -> (Vec<u8>,
     use tui::setup::Item;
 
     let mut terminal = Terminal::new(TestBackend::new(120, 30)).unwrap();
-    // The new agent's chat opens once the fleet lists it, which can be
-    // after the start returns: its row comes over the inventory, and from
-    // another host it is replicated over the link. So the loop below tells
-    // the client of every fleet change, as its run loop does.
     let mut fleet_changed = app.fleet.changed();
     press(app, KeyCode::Char('n'));
     // The draft takes its settings from the defaults as it first shows.
@@ -828,6 +824,60 @@ async fn a_file_pasted_into_a_new_agents_first_message_reaches_it() {
         .await
         .expect("the file is stored with the agent");
     assert_eq!(stored, bytes);
+
+    drop(app);
+    tokio::time::timeout(Duration::from_secs(60), net.shutdown())
+        .await
+        .expect("the net shuts down")
+        .unwrap();
+}
+
+/// Enter opens a new agent's chat at once, its first message drawn as sent.
+/// A host that refuses the agent, here for a folder it does not have,
+/// closes the chat back to the draft as it was written, with why.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_new_agent_comes_back_to_its_draft_with_why() {
+    use crossterm::event::KeyCode;
+    use tui::setup::Item;
+    let (net, node, config) = desk_of(&[]).await;
+    let host = config.local_host.clone();
+    let mut app = app_seeing(node.clone(), config, &host).await;
+    let mut terminal = Terminal::new(TestBackend::new(120, 30)).unwrap();
+    let mut screen = |app: &mut tui::App| {
+        terminal.draw(|frame| app.draw(frame)).unwrap();
+        screen_text(terminal.backend().buffer())
+    };
+    press(&mut app, KeyCode::Char('n'));
+    screen(&mut app);
+    app.home
+        .open_setup()
+        .expect("a new agent is being set up")
+        .pick(Item::Folder, "/no/such/folder");
+    for c in "look around".chars() {
+        press(&mut app, KeyCode::Char(c));
+    }
+    press(&mut app, KeyCode::Enter);
+
+    // The chat's opening is the first thing the press queues; the host's
+    // answer takes a round trip after it.
+    let opened = app.receiver.recv().await.unwrap();
+    app.event(opened);
+    assert!(app.chat.is_some(), "the chat opens at the press");
+    let chat = screen(&mut app);
+    assert!(chat.contains("look around"), "{chat}");
+    assert!(!chat.contains("catching up"), "{chat}");
+
+    tokio::time::timeout(PATIENCE, async {
+        while app.chat.is_some() {
+            let event = app.receiver.recv().await.unwrap();
+            app.event(event);
+        }
+    })
+    .await
+    .expect("the refused agent's chat closes");
+    let home = screen(&mut app);
+    assert!(home.contains("look around"), "the draft is kept: {home}");
+    assert!(home.contains("/no/such/folder"), "and why: {home}");
 
     drop(app);
     tokio::time::timeout(Duration::from_secs(60), net.shutdown())

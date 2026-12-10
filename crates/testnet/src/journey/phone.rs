@@ -654,7 +654,7 @@ pub(crate) struct PhoneJourney {
 }
 
 impl PhoneJourney {
-    pub(crate) fn start(story: &Story, udid: &str) -> Result<PhoneJourney, String> {
+    pub(crate) fn start(story: &Story, target: &Target) -> Result<PhoneJourney, String> {
         let root = root();
         let declared = story
             .phone_topology
@@ -666,9 +666,12 @@ impl PhoneJourney {
                 topology: root.join(declared),
                 output: root.join("target/journeys/phone").join(&story.id),
                 goldens: root.join("journeys/goldens/phone").join(&story.id),
-                app: debug_app(),
+                app: match target {
+                    Target::Simulator(_) => debug_app(),
+                    Target::Phone(_) => root.join("target/ios/Debug-iphoneos/Amux.app"),
+                },
             },
-            &Target::Simulator(udid.to_owned()),
+            target,
         )
     }
 
@@ -1220,6 +1223,27 @@ impl Driver for PhoneJourney {
     }
     fn scratch(&self) -> &Path {
         Path::new(SCRATCH_DIR)
+    }
+    /// Settings comes to the front over the app, and the app comes back:
+    /// what a person switching to another app and back does.
+    fn away(&mut self, pause: Duration) -> Result<(), String> {
+        const SETTINGS: &str = "com.apple.Preferences";
+        match &self.phone {
+            Some(phone) => {
+                phone.bring(SETTINGS)?;
+                std::thread::sleep(pause);
+                phone.bring(BUNDLE_ID)?;
+            }
+            None => {
+                simctl(&["launch", &self.udid, SETTINGS], Duration::from_secs(60))?;
+                std::thread::sleep(pause);
+                simctl(&["launch", &self.udid, BUNDLE_ID], Duration::from_secs(60))?;
+            }
+        }
+        self.record
+            .actions
+            .push(format!("away for {} s", pause.as_secs()));
+        Ok(())
     }
     fn launch(&mut self, launch: Launch) -> Result<(), String> {
         PhoneJourney::launch(self, launch)

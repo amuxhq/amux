@@ -192,6 +192,23 @@ impl Phone {
             .ok_or_else(|| format!("devicectl launched the app but named no process: {launched}"))
     }
 
+    /// Brings the app `bundle` to the front, launching it if it does not
+    /// run; a running app keeps its process.
+    pub(crate) fn bring(&self, bundle: &str) -> Result<(), String> {
+        devicectl(
+            &[
+                "device",
+                "process",
+                "launch",
+                "--device",
+                &self.identifier,
+                bundle,
+            ],
+            Duration::from_secs(120),
+        )
+        .map(|_| ())
+    }
+
     /// The app's process on the phone, if it runs.
     pub(crate) fn running(&self) -> Result<Option<u32>, String> {
         let listed = devicectl(

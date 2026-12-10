@@ -1,0 +1,29 @@
+shell |  | agents | 0,62,402,778
+chat |  | builder | 0,116,402,724
+chat.row.prompt | Start the app |  | 262,124,124,41
+chat.row.turn-line |  |  | 16,177,370,44
+chat.row.turn-line:1 | Worked for <t> |  | 16,177,370,44
+chat.row.prose | The app is running at http://localhost:41874/ with its API behind it. | final | 16,236,370,58
+chat.prose.render |  | rendered | 16,236,370,46
+chat.field | Reply |  | 28,744,346,30
+chat.attach | Attach | closed | 23,779,44,44
+chat.model | claude-fake-1 · medium |  | 72,779,179,44
+chat.dictate | Dictate | idle | 291,779,44,44
+chat.send | Send |  | 335,779,44,44 (disabled)
+chat.more | More |  | 5,0,26,36
+chat.header | /p/t/a/n/d/r/notes · desk | live | 0,0,188,36
+chat.title | builder | builder | 0,0,188,36
+browser |  | Notes | 0,116,402,724
+browser.address |  | localhost:41874 | 51,133,282,23
+browser.reloaded |  | The connection to desk closed while amux was in the background, so the page loaded again. | 0,174,402,61
+browser.reloaded.dismiss | Dismiss |  | 362,178,32,32
+browser.reload | Reload |  | 294,66,36,36
+browser.more | More |  | 346,66,36,36
+ | Pages of notes on desk |  | 341,136,33,17
+ | Dismiss |  | 362,178,32,32
+ | The connection to desk closed while amux was in the background, so the page loaded again. |  | 39,197,297,34
+BackButton | Back |  | 16,62,44,44
+ | Notes |  | 72,73,49,23
+ | Reload |  | 294,66,36,36
+ | More |  | 346,66,36,36
+ | Back |  | 16,73,44,23

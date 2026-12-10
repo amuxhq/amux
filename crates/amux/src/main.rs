@@ -199,6 +199,7 @@ enum Command {
     Tunnel {
         /// The device, by name or id.
         device: String,
+        /// The port on the device.
         port: u16,
     },
     /// Forward a port on this machine to a port on a paired device's

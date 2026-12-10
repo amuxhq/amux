@@ -19,6 +19,7 @@ people will notice updates the page that describes it.
   [iPhone app](guide/use/iphone.md),
   [Android app](guide/use/android.md),
   [Reviewing changes](guide/use/reviews.md),
+  [Previewing your app](guide/use/previews.md),
   [Agents working together](guide/use/agents-working-together.md),
   [Other agents](guide/use/other-agents.md),
   [Running amux on a server](guide/use/server.md),
@@ -61,6 +62,9 @@ paths to the `.md` files, so they work both here and on the site.
 - [Reviews](REVIEWS.md) — reviewing an agent's changes round by round: the experimental service, snapshots kept
   out of the repository, pinned git, comparisons, comments and where they sit, rounds closing as the agent takes
   them, what the agent reads, and the page every client draws.
+- [Tunnels and previews](TUNNELS.md) — TCP connections to a paired device's loopback through the link: the call,
+  what the device checks, the `Tunnels` channel class, the listener behind `amux tunnel` and `amux forward`, the
+  apps' preview proxy and web views, `.html` pages, the measured costs and the rejected alternatives.
 - [Supervisor](SUPERVISOR.md) — `amux supervise`, login items, stopping, updates and channels, overlap and
   rollback, keep-awake.
 

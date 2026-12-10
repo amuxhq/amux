@@ -54,6 +54,10 @@ pub const PAGE_ENTRIES: u32 = 24;
 /// How many of a turn's items one page of opening it reads: a p90 turn
 /// (41 items, 74 KB measured) in one call, a p99 one in two or three.
 pub const TURN_PAGE_ITEMS: u32 = 200;
+/// The largest picture a session keeps the bytes of when it is attached:
+/// the largest the Mac reads down to a thumbnail (its `Thumbnails.limit`).
+/// A larger one is drawn as a chip, which needs no bytes.
+const KEPT_PICTURE_BYTES: usize = 16 * 1024 * 1024;
 
 /// What became of a send.
 #[derive(Clone, Debug, PartialEq)]
@@ -127,7 +131,8 @@ struct Model {
     cut: Option<DriverTrace<SessionState, Msg>>,
     changes: Changes,
     changed_keys: BTreeSet<Key>,
-    /// Attachment bytes fetched during this open. Dropped with the session.
+    /// Attachment bytes fetched during this open, and pictures attached
+    /// from here ([`Session::put_blob`]). Dropped with the session.
     blobs: HashMap<Vec<u8>, Arc<[u8]>>,
     /// The runtime refused to serve the stream again: the agent is gone.
     ended: Option<RpcError>,
@@ -1260,18 +1265,23 @@ impl Session {
         Ok(ui_view::file_page(link, read))
     }
 
-    /// Stores bytes to attach to a prompt, and keeps them here: the message
-    /// that carries them draws them from this device's own copy rather than
-    /// fetching back from the host what it was just sent.
+    /// Stores bytes to attach to a prompt. A picture is kept here too: the
+    /// message that carries it draws it from this device's own copy rather
+    /// than fetching back from the host what it was just sent. Any other
+    /// file is drawn as a chip from its reference, so its bytes are not
+    /// kept, nor is a picture too large to draw as more than a chip.
     pub async fn put_blob(
         &self,
         name: &str,
         mime: &str,
         bytes: Vec<u8>,
     ) -> Result<BlobRef, RpcError> {
-        let kept = Arc::<[u8]>::from(bytes.as_slice());
+        let kept = (mime.starts_with("image/") && bytes.len() <= KEPT_PICTURE_BYTES)
+            .then(|| Arc::<[u8]>::from(bytes.as_slice()));
         let stored = self.inner.agent.put_blob(name, mime, bytes).await?;
-        self.inner.model().blobs.insert(stored.hash.clone(), kept);
+        if let Some(kept) = kept {
+            self.inner.model().blobs.insert(stored.hash.clone(), kept);
+        }
         Ok(stored)
     }
 

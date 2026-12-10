@@ -149,10 +149,8 @@ public struct Shell: View {
     /// The new agent's first message, held here rather than in its sheet:
     /// the sheet goes as the person sends.
     @State private var firstMessage = NewAgentMessage()
-    /// What was written for each agent on its way, taken from
-    /// `firstMessage` at the press so the next agent starts from an empty
-    /// message: a refusal from the host brings the person back to it.
-    @State private var sentMessages: [AgentKey: NewAgentMessage] = [:]
+    /// `firstMessage` went with an agent: the next starts from an empty one.
+    @State private var firstSent = false
     /// The sheet is coming back over a refused start, its choices kept.
     @State private var returningToStart = false
     @Environment(\.scenePhase) private var scenePhase
@@ -254,33 +252,31 @@ public struct Shell: View {
         .sheet(isPresented: $router.composing, onDismiss: {
             // Cleared once the sheet is down, so it does not go empty on its
             // way out.
-            if sentMessages.values.contains(where: { $0 === firstMessage }) { firstMessage = NewAgentMessage() }
+            if firstSent { firstMessage = NewAgentMessage() }
+            firstSent = false
         }) {
             NewAgentPage(
                 router: self.router, stores: stores, first: firstMessage, returning: $returningToStart
-            ) { agent in
-                sentMessages[agent] = firstMessage
+            ) {
+                firstSent = true
             }
             .surface()
         }
-        // The agent started: what was written for it went with it. A first
-        // message that did not go waits in its composer, which says why.
-        .onChange(of: stores.newAgent.created) { _, started in
-            guard let started else { return }
-            sentMessages[started] = nil
-            if let trouble = stores.newAgent.trouble, let chat = try? stores.chat(started) {
-                chat.firstMessage(trouble)
-            }
-        }
-        // The host did not make it: its chat goes, and the sheet comes back
-        // with what was written for it and why, unless the person is
-        // already writing to the next one.
+        // The host did not make the agent: its chat goes, and the sheet
+        // comes back as it was sent, with why, unless the person is already
+        // writing to the next one.
         .onChange(of: stores.newAgent.refused) { _, refused in
-            guard let refused, let sent = sentMessages.removeValue(forKey: refused) else { return }
-            router.close(.conversation(refused))
-            if firstMessage.message.parts.isEmpty { firstMessage = sent }
-            returningToStart = true
-            router.composing = true
+            guard let refused else { return }
+            router.close(.conversation(refused.agent))
+            if firstSent || firstMessage.message.parts.isEmpty {
+                firstMessage = NewAgentMessage(of: refused.asked)
+                firstSent = false
+                stores.bringBack(refused)
+            }
+            if !router.composing {
+                returningToStart = true
+                router.composing = true
+            }
         }
         // Pairing is a short task with an end, so it is raised the same way.
         // Putting it away by hand ends it; stepping aside for a subscription
@@ -623,8 +619,8 @@ private struct ChatPage: View {
         let row = stores.fleet.row(agent)
         let host = stores.fleet.host(agent.hostId)
         // An agent still being made has no name yet anywhere.
-        let starting = row == nil && model?.starting != nil ? String(localized: "New agent") : nil
-        let name = row?.name ?? model?.frame?.name ?? starting ?? agent.description
+        let unlisted = model?.frame.map { $0.name.isEmpty ? String(localized: "New agent") : $0.name }
+        let name = row?.name ?? unlisted ?? agent.description
         // The card counts what a close cuts on hosts this phone cannot see; a
         // subagent has one though home lists no row for it.
         let card = row?.card ?? stores.profile?.card(agent)
@@ -863,8 +859,8 @@ private struct NewAgentPage: View {
     let first: NewAgentMessage
     /// Back over a refused start: the choices and the reason stay.
     @Binding var returning: Bool
-    /// `first` went with the agent started on this key.
-    let sent: (AgentKey) -> Void
+    /// `first` went with an agent.
+    let sent: () -> Void
     @State private var field = DraftFieldHandle()
     @State private var picking: AttachChoice?
     @State private var photo: PhotosPickerItem?
@@ -886,7 +882,7 @@ private struct NewAgentPage: View {
                 // brings the sheet back (the shell's onChange).
                 case .start:
                     if let agent = stores.startAgent(first: first.message, files: first.files) {
-                        sent(agent)
+                        sent()
                         router.started(agent)
                     }
                 case .cancel: router.composing = false

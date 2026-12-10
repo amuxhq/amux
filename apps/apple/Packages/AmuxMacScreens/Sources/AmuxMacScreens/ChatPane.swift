@@ -147,6 +147,12 @@ private struct Footer: View {
     let host: String
     let openReview: @MainActor () -> Void
 
+    /// An agent its host is still making has no name yet.
+    private var name: String {
+        let named = row?.name ?? chat.frame?.name ?? ""
+        return named.isEmpty ? "agent" : named
+    }
+
     var body: some View {
         VStack(spacing: 8) {
             if let notice = chat.notice {
@@ -183,7 +189,7 @@ private struct Footer: View {
                         QueueList(chat: chat, queue: frame.queue)
                     }
                     Composer(
-                        chat: chat, name: row?.name ?? chat.frame?.name ?? "agent", host: host, reach: row?.hostReach,
+                        chat: chat, name: name, host: host, reach: row?.hostReach,
                         openReview: openReview)
                 }
             }

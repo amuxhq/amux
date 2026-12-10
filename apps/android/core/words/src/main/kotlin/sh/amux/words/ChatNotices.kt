@@ -7,8 +7,6 @@ import sh.amux.uistate.RefusalReason
 /** What a chat says when something it was asked to do did not happen, in the iPhone app's words. */
 object ChatNotices {
     const val NOT_CONFIRMED: String = "The connection dropped before the agent answered."
-    const val MAY_HAVE_REACHED: String =
-        "The connection dropped before the agent answered. Check whether your message reached it before sending it again."
     const val CLOSED: String = "This chat is closed."
 
     /** Why older rows did not arrive once the chat closed under the request. */
@@ -24,8 +22,6 @@ object ChatNotices {
         "$name is not attached because it is over the ${limit / (1024 * 1024)} MB limit for attachments."
 
     fun notSent(refused: Refusal): String = "Not sent: ${refusal(refused)}"
-
-    fun notSentBecause(why: String): String = "Not sent: $why"
 
     /** Why something was refused: the agent's own words when it gave some, else the reason's. */
     fun refusal(refused: Refusal): String {

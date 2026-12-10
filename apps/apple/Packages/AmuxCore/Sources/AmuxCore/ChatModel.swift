@@ -304,10 +304,6 @@ public final class ChatModel {
     public private(set) var paging: ChatPaging = .idle
     /// The chat is still empty a moment after opening.
     public private(set) var loadingHint = false
-    /// A new agent's first message, drawn as sent from the press, while the
-    /// agent is being made and until its own row of the message is here:
-    /// the first row a new agent draws.
-    public private(set) var starting: SentPrompt?
     /// The reader is at the newest row, so new rows are followed.
     public private(set) var following = true
     /// The line of the turn the reader last opened or closed, by row id:
@@ -353,10 +349,6 @@ public final class ChatModel {
     /// The bytes of the attachments put in the draft and not stored yet, by
     /// hash: what shows them until the agent's host can.
     @ObservationIgnored private var storing: [[UInt8]: Data] = [:]
-    /// The bytes of a new agent's first message's photos and files, which
-    /// this device had before the agent did: drawn from here rather than
-    /// fetched back from its host.
-    @ObservationIgnored private var started: [[UInt8]: Data] = [:]
     /// The newest `store` on its way, which ends after those before it.
     @ObservationIgnored private var lastStore: Task<Void, Never>?
     /// A send or resume on its way.
@@ -423,24 +415,6 @@ public final class ChatModel {
     public func connect(_ source: ChatSource) {
         self.source = source
         readOpening(of: source)
-    }
-
-    /// Opens the chat of an agent still being made on its first message,
-    /// drawn as sent; nothing else is drawn until `connect`.
-    public func starts(with prompt: SentPrompt?) {
-        starting = prompt
-        loadingHint = false
-    }
-
-    /// Keeps the bytes of the first message's photos and files.
-    public func holdStarting(_ files: [[UInt8]: Data]) {
-        started = files
-    }
-
-    /// The agent was made, its first message having not plainly reached
-    /// it: the message waits in the composer instead; or it was not made.
-    public func startEnded() {
-        starting = nil
     }
 
     /// The chat could not be opened; the screen says why.
@@ -587,7 +561,7 @@ public final class ChatModel {
     /// An attachment's bytes where this phone holds them; asking starts the
     /// fetch, and the row changes when they land.
     public func bytes(of blob: BlobRef) -> Data? {
-        storing[blob.hash] ?? started[blob.hash] ?? source.blob(blob.hash)
+        storing[blob.hash] ?? source.blob(blob.hash)
     }
 
     /// Fetching an attachment's bytes failed.
@@ -598,7 +572,7 @@ public final class ChatModel {
     /// Opens an attachment in the system's preview, as soon as its bytes are
     /// here: after a failure this fetches it again.
     public func open(attachment blob: BlobRef) {
-        if let data = storing[blob.hash] ?? started[blob.hash] {
+        if let data = storing[blob.hash] {
             opened = Self.saved(data, as: blob)
             return
         }
@@ -907,7 +881,9 @@ public final class ChatModel {
         Task { [weak self] in
             try? await Task.sleep(for: delay)
             guard let self else { return }
-            self.loadingHint = self.ids.isEmpty && self.starting == nil
+            // A new agent's first message, drawn as sent, is something to
+            // read already.
+            self.loadingHint = self.ids.isEmpty && self.landingInFeed.isEmpty
         }
     }
 
@@ -1355,17 +1331,6 @@ public final class ChatModel {
         await lastStore?.value
     }
 
-    /// Says why a new agent's first message did not plainly reach it: the
-    /// message waits in the composer, kept there as the agent started.
-    public func firstMessage(_ trouble: FirstTrouble) {
-        notice = switch trouble {
-        case .notStored(let name, let why): Self.notAttached(name, RuntimeFailure(why))
-        case .rejected(let refusal): Self.notSent(refusal)
-        case .notConfirmed: Self.mayHaveReached
-        case .failed(let why): String(localized: "Not sent: \(why)")
-        }
-    }
-
     // MARK: - The agent's review
 
     /// Opens the agent's review page for a look, on the page already open
@@ -1487,9 +1452,7 @@ public final class ChatModel {
     /// This client's prompts on their way that are drawn at the feed's
     /// end, as they will stand once the agent has them.
     public var landingInFeed: [SentPrompt] {
-        let underway = (frame?.underway ?? []).filter { $0.lands == .feed }
-        guard let starting, ids.isEmpty else { return underway }
-        return [starting] + underway
+        (frame?.underway ?? []).filter { $0.lands == .feed }
     }
 
     /// Those waiting in the queue, behind the agent's own queue.
@@ -1587,8 +1550,6 @@ public final class ChatModel {
 
     static let notConfirmed = String(
         localized: "The connection dropped before the agent answered.")
-    static let mayHaveReached = String(
-        localized: "The connection dropped before the agent answered. Check whether your message reached it before sending it again.")
     static let closed = String(localized: "This chat is closed.")
 }
 

@@ -44,9 +44,6 @@ public final class StoreBundle {
     @ObservationIgnored private var shown: Set<AgentKey> = []
     /// The agents whose chat a push is bringing current.
     @ObservationIgnored private var warming: Set<AgentKey> = []
-    /// Agents being started, whose chat a page is about to show: kept
-    /// until the host answers.
-    @ObservationIgnored private var launching: Set<AgentKey> = []
     /// When a page last stopped showing each chat.
     @ObservationIgnored private var viewed: [AgentKey: Date] = [:]
     /// How long a chat nobody shows stays open after it was last viewed.
@@ -326,7 +323,7 @@ public final class StoreBundle {
         let retention = Double(sessionRetention.components.seconds)
             + Double(sessionRetention.components.attoseconds) / 1e18
         for (agent, open) in models
-        where !shown.contains(agent) && !warming.contains(agent) && !launching.contains(agent) {
+        where !shown.contains(agent) && !warming.contains(agent) {
             if let last = viewed[agent], at.timeIntervalSince(last) < retention { continue }
             models.removeValue(forKey: agent)
             viewed.removeValue(forKey: agent)
@@ -528,13 +525,13 @@ public final class StoreBundle {
     /// Starts the agent New Agent describes, with `first` as its first
     /// message and `files` the bytes of the photos and files in it, by
     /// hash. The message goes with the agent from here, whatever becomes of
-    /// the screen that wrote it: what of it cannot go is the agent's draft
-    /// once it has started.
+    /// the screen that wrote it: what of it cannot go comes back in the
+    /// agent's chat, as any message the agent refused does.
     ///
-    /// The agent's chat is ready to draw at once, on the key answered: its
-    /// first message drawn as sent while the host makes the agent, then
-    /// the agent's own rows. One the host does not make goes, and the
-    /// New Agent store says why.
+    /// The agent's chat is open on the key answered, its first message
+    /// drawn as sent while the host makes the agent. An agent the host
+    /// refuses loses its chat, and the New Agent store says why
+    /// (`NewAgentStore.refused`).
     @discardableResult
     public func startAgent(first: Draft? = nil, files: [[UInt8]: Data] = [:]) -> AgentKey? {
         guard var request = newAgent.request, let profile else { return nil }
@@ -545,31 +542,47 @@ public final class StoreBundle {
                 return HeldFile(hash: blob.hash, bytes: bytes)
             }
         }
-        let starting = Bridge.starting(request)
-        let agent = starting.key
-        let model = ChatModel()
-        model.starts(with: starting.prompt)
-        // The message's pictures draw from these bytes until the agent's
-        // own copies are here.
-        model.holdStarting(files)
-        models[agent] = (nil, model)
-        launching.insert(agent)
-        newAgent.starts(agent)
-        Task {
-            let result = await profile.createAgent(starting)
-            launching.remove(agent)
-            switch result {
-            case .success(let started):
-                // A message that did not go waits in the composer instead.
-                if started.trouble != nil { model.startEnded() }
-                if models[agent]?.model === model { connect(model, to: agent) }
-            case .failure:
-                model.startEnded()
-                if models[agent]?.model === model { models.removeValue(forKey: agent) }
-            }
-            newAgent.started(agent, result)
+        let agent: AgentKey
+        do throws(RuntimeFailure) {
+            agent = try profile.startAgent(request)
+        } catch {
+            newAgent.notStarted(error.description)
+            return nil
         }
+        newAgent.starts(agent)
+        // Opened in place, unlike another chat: it holds the first message
+        // and nothing else, and draws it from its first frame. Kept as one
+        // just viewed is until its page shows it.
+        if let chat = try? openChat(agent, moved: { [weak self] in self?.models[agent]?.model.apply($0) }) {
+            hold(chat, ChatModel(source: chat), for: agent)
+            viewed[agent] = now()
+        }
+        Task { await hear(startOf: agent, asked: request, from: profile) }
         return agent
+    }
+
+    /// Waits for the host's answer to the start of `agent`. One it refused
+    /// has no chat, and the New Agent store holds what was asked for.
+    private func hear(startOf agent: AgentKey, asked: NewAgent, from profile: Profile) async {
+        let refused: RefusedStart
+        switch await profile.startAnswer(agent) {
+        case .success(.started): return
+        case .success(.refused(_, let reason, let asked)):
+            refused = RefusedStart(agent: agent, reason: reason, asked: asked)
+        // The runtime stopped before the host answered.
+        case .failure(let failure):
+            refused = RefusedStart(agent: agent, reason: failure.description, asked: asked)
+        }
+        if let chat = models.removeValue(forKey: agent)?.chat { closeChat(chat) }
+        newAgent.refuse(refused)
+    }
+
+    /// New Agent as a start its host refused described it, for the person
+    /// to change and start again: its host, folder, agent and choices, and
+    /// why it was refused.
+    public func bringBack(_ refused: RefusedStart) {
+        if let host = HostId(bytes: refused.asked.hostId) { point(at: host) }
+        newAgent.bringBack(refused)
     }
 
     // MARK: - Agents

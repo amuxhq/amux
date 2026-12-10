@@ -29,7 +29,7 @@ object ChatMappers {
     /**
      * Who the chat is with, from its own fleet row and, before the fleet has
      * one, from the computer it runs on: [host] and whether it is
-     * [connecting], and what to call an agent [starting], still being made.
+     * [connecting], and what to call one still [unnamed], being made.
      */
     fun toChatSubject(
         agent: AgentKey,
@@ -37,7 +37,7 @@ object ChatMappers {
         frame: ChatFrame?,
         host: HostView?,
         connecting: Boolean,
-        starting: String? = null,
+        unnamed: String,
     ): ChatSubject {
         if (fleetRow != null) {
             val card = fleetRow.card
@@ -60,7 +60,7 @@ object ChatMappers {
         }
         val hostView = host
         return ChatSubject(
-            name = frame?.name?.takeIf { it.isNotEmpty() } ?: starting ?: agent.toString(),
+            name = frame?.name?.ifEmpty { unnamed } ?: agent.toString(),
             host = hostView?.name.orEmpty(),
             directory = "",
             branch = null,

@@ -5,8 +5,6 @@ import sh.amux.wire.ByteKey
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.async
-import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
@@ -46,8 +44,7 @@ import sh.amux.uiview.Reach
 import sh.amux.wire.RouteKind
 import sh.amux.uiview.RowState
 import sh.amux.uiview.SecondLine
-import sh.amux.appvalues.StartedAgent
-import sh.amux.appvalues.StartingAgent
+import sh.amux.appvalues.StartOutcome
 import sh.amux.appvalues.HeldFile
 import sh.amux.words.blob
 
@@ -241,12 +238,14 @@ class NewAgentStoreTest {
             { _, _, _ -> Result.failure(RuntimeFailure("no directories")) }
         var pinHandler: suspend (HostId, String, Boolean) -> Result<Unit> =
             { _, _, _ -> Result.success(Unit) }
-        var createHandler: suspend (NewAgent) -> Result<StartedAgent> =
+        var startHandler: (NewAgent) -> Result<AgentKey> =
             { Result.failure(RuntimeFailure("not configured")) }
+        var answerHandler: suspend (AgentKey) -> Result<StartOutcome> =
+            { agent -> Result.success(StartOutcome.Started(agent)) }
 
         val directoryQueries = mutableListOf<Triple<HostId, String, Int>>()
         val pinCalls = mutableListOf<Triple<HostId, String, Boolean>>()
-        val createdRequests = mutableListOf<NewAgent>()
+        val startRequests = mutableListOf<NewAgent>()
 
         override suspend fun hostCatalogue(host: HostId, provider: String): Result<Catalogue> =
             catalogueHandler(host, provider)
@@ -261,10 +260,12 @@ class NewAgentStoreTest {
             return pinHandler(host, path, pinned)
         }
 
-        override suspend fun createAgent(starting: StartingAgent): Result<StartedAgent> {
-            createdRequests.add(starting.agent)
-            return createHandler(starting.agent)
+        override fun startAgent(agent: NewAgent): Result<AgentKey> {
+            startRequests.add(agent)
+            return startHandler(agent)
         }
+
+        override suspend fun startAnswer(agent: AgentKey): Result<StartOutcome> = answerHandler(agent)
     }
 
     @Test
@@ -644,34 +645,33 @@ class NewAgentStoreTest {
     }
 
     @Test
-    fun submissionPreventsDoubleSubmitSurfacesErrorsAndClearsFailureOnHostRecovery() = runTest(StandardTestDispatcher()) {
-        val gate = CompletableDeferred<Result<StartedAgent>>()
-        val createdKey = AgentKey(host = deskId.bytes, agent = HostId(agentUuid).bytes)
+    fun aStartIsNotMadeTwiceAndARefusalKeepsTheMessageAndSaysWhyUntilTheHostIsBack() = runTest {
+        val key = AgentKey(host = deskId.bytes, agent = HostId(agentUuid).bytes)
         val source = FakeNewAgentSource().apply {
             directoriesHandler = { _, _, _ -> Result.success(sampleDirectories) }
             catalogueHandler = { _, _ -> Result.success(claudeCatalogue) }
-            createHandler = { gate.await() }
+            startHandler = { Result.success(key) }
+        }
+        source.answerHandler = { agent ->
+            Result.success(StartOutcome.Refused(agent, "host is away", source.startRequests.last()))
         }
         val store = NewAgentStore(source = source, scope = this)
         store.open(hosts = listOf(hostView(deskId, "desk")))
         advanceUntilIdle()
+        store.compose(draftOf("Say hello"))
 
-        val first = async { store.submit() }
-        runCurrent()
+        assertEquals(key, store.start())
         assertTrue(store.snapshot.starting)
         assertFalse(store.snapshot.ready)
 
-        // Second submit while busy is rejected immediately without hitting source twice.
-        val second = store.submit()
-        assertTrue(second.isFailure)
-        assertEquals(1, source.createdRequests.size)
+        // A second press while the first is under way starts nothing.
+        assertNull(store.start())
+        assertEquals(1, source.startRequests.size)
 
-        // First fails -> error surfaced, starting cleared.
-        gate.complete(Result.failure(RuntimeFailure("host is away")))
-        val firstResult = first.await()
-        assertTrue(firstResult.isFailure)
+        assertFalse(store.started(key))
         assertFalse(store.snapshot.starting)
         assertEquals("host is away", store.snapshot.failure)
+        assertEquals(draftOf("Say hello"), store.snapshot.message)
 
         // Host goes offline then back online -> stale offline failure clears.
         store.syncHosts(listOf(hostView(deskId, "desk", reach = Reach.Offline(Offline.PLAIN))))
@@ -680,12 +680,17 @@ class NewAgentStoreTest {
         assertNull(store.snapshot.failure)
         assertTrue(store.snapshot.ready)
 
-        // Succeeding submit records created AgentKey.
-        source.createHandler = { Result.success(StartedAgent(agent = createdKey, trouble = null)) }
-        val ok = store.submit()
-        assertEquals(createdKey, ok.getOrNull()?.agent)
-        assertEquals(createdKey, store.snapshot.created)
-        assertNotNull(store.snapshot.created)
+        // Tried again, the host makes it.
+        source.answerHandler = { agent -> Result.success(StartOutcome.Started(agent)) }
+        assertEquals(key, store.start())
+        assertTrue(store.started(key))
+        assertNull(store.snapshot.failure)
+
+        // One that cannot even be asked for opens no chat, and says why.
+        source.startHandler = { Result.failure(RuntimeFailure("nothing is running")) }
+        assertNull(store.start())
+        assertFalse(store.snapshot.starting)
+        assertEquals("nothing is running", store.snapshot.failure)
         store.close()
     }
 
@@ -902,11 +907,11 @@ class NewAgentStoreTest {
 
     @Test
     fun theAgentIsStartedWithItsFirstMessageAndOnlyTheFilesItStillNames() = runTest {
-        val createdKey = AgentKey(host = deskId.bytes, agent = HostId(agentUuid).bytes)
+        val key = AgentKey(host = deskId.bytes, agent = HostId(agentUuid).bytes)
         val source = FakeNewAgentSource().apply {
             directoriesHandler = { _, _, _ -> Result.success(sampleDirectories) }
             catalogueHandler = { _, _ -> Result.success(claudeCatalogue) }
-            createHandler = { Result.success(StartedAgent(agent = createdKey, trouble = null)) }
+            startHandler = { Result.success(key) }
         }
         val store = NewAgentStore(source = source, scope = this)
         store.open(hosts = listOf(hostView(deskId, "desk")))
@@ -919,44 +924,15 @@ class NewAgentStoreTest {
         // The second chip is deleted again.
         store.compose(Draft(listOf(DraftPart.Text("Compare "), DraftPart.Attachment(keptChip), DraftPart.Text(" and "))))
 
-        assertTrue(store.submit().isSuccess)
+        assertEquals(key, store.start())
 
-        val request = source.createdRequests.single()
+        val request = source.startRequests.single()
         assertEquals(
             Draft(listOf(DraftPart.Text("Compare "), DraftPart.Attachment(keptChip), DraftPart.Text(" and"))),
             request.first,
         )
         assertEquals(listOf(keptChip.blob?.hash), request.files.map { it.hash })
         assertArrayEquals(kept.data, request.files.single().bytes)
-        store.close()
-    }
-
-    @Test
-    fun startingPicksTheAgentsIdsAndANewAgentNotMadeKeepsItsMessage() = runTest {
-        val source = FakeNewAgentSource().apply {
-            directoriesHandler = { _, _, _ -> Result.success(sampleDirectories) }
-            catalogueHandler = { _, _ -> Result.success(claudeCatalogue) }
-            createHandler = { Result.failure(RuntimeFailure("host is away")) }
-        }
-        val store = NewAgentStore(source = source, scope = this)
-        store.open(hosts = listOf(hostView(deskId, "desk")))
-        advanceUntilIdle()
-        store.compose(draftOf("Say hello"))
-
-        val launch = store.begin()!!
-        val starting = launch.starting
-        assertTrue(store.snapshot.starting)
-        assertNull(store.begin())
-        assertTrue(starting.key.agent.isNotEmpty())
-        assertEquals(deskId.bytes, starting.key.host)
-        assertTrue(starting.inputId.isNotEmpty())
-        assertEquals(starting.inputId, starting.prompt?.inputId)
-
-        assertTrue(store.create(launch).isFailure)
-        assertEquals(starting.agent, source.createdRequests.single())
-        assertFalse(store.snapshot.starting)
-        assertEquals("host is away", store.snapshot.failure)
-        assertEquals(draftOf("Say hello"), store.snapshot.message)
         store.close()
     }
 }

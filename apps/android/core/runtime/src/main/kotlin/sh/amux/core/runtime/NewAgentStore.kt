@@ -31,10 +31,8 @@ import sh.amux.appvalues.NewAgent
 import sh.amux.uiview.NewAgentChoices
 import sh.amux.uiview.NewAgentPick
 import sh.amux.uiview.SettingsView
-import sh.amux.appvalues.FirstTrouble
 import sh.amux.appvalues.HeldFile
-import sh.amux.appvalues.StartedAgent
-import sh.amux.appvalues.StartingAgent
+import sh.amux.appvalues.StartOutcome
 
 /**
  * Runtime seam consumed by [NewAgentStore] so the store can be tested without
@@ -45,8 +43,10 @@ interface NewAgentSource {
     suspend fun hostCatalogue(host: HostId, provider: String): Result<Catalogue>
     suspend fun directories(host: HostId, query: String, limit: Int): Result<Directories>
     suspend fun pinFolder(host: HostId, path: String, pinned: Boolean): Result<Unit>
-    /** Creates the agent [Bridge.startingAgent] chose the ids of. */
-    suspend fun createAgent(starting: StartingAgent): Result<StartedAgent>
+    /** Starts an agent; its chat opens at once on the key this returns. */
+    fun startAgent(agent: NewAgent): Result<AgentKey>
+    /** What the host answered the start of [agent], once it has. */
+    suspend fun startAnswer(agent: AgentKey): Result<StartOutcome>
 }
 
 /** Wraps a live [Profile] as a [NewAgentSource]. */
@@ -60,10 +60,13 @@ fun Profile.asNewAgentSource(): NewAgentSource = object : NewAgentSource {
     override suspend fun pinFolder(host: HostId, path: String, pinned: Boolean): Result<Unit> =
         pinFolder(hostId = host.bytes, path = path, pinned = pinned)
 
-    // Qualified: unqualified, the call is this override itself, and
+    // Qualified: unqualified, each call is this override itself, and
     // starting an agent recurses until the stack overflows.
-    override suspend fun createAgent(starting: StartingAgent): Result<StartedAgent> =
-        this@asNewAgentSource.createAgent(starting)
+    override fun startAgent(agent: NewAgent): Result<AgentKey> =
+        this@asNewAgentSource.startAgent(agent)
+
+    override suspend fun startAnswer(agent: AgentKey): Result<StartOutcome> =
+        this@asNewAgentSource.startAnswer(agent)
 }
 
 /**
@@ -75,9 +78,6 @@ interface NewAgentBridge {
     fun newAgentSettings(catalogue: Catalogue, chosen: NewAgentChoices): SettingsView?
     fun newAgentPick(catalogue: Catalogue, chosen: NewAgentChoices, pick: NewAgentPick): NewAgentChoices?
     fun agentNameProblem(name: String): AgentNameProblem?
-
-    /** Picks the new agent's id and its first message's, and draws that message as sent. */
-    fun startingAgent(agent: NewAgent): StartingAgent = Bridge.startingAgent(agent)
 }
 
 object NativeNewAgentBridge : NewAgentBridge {
@@ -110,12 +110,6 @@ enum class ListingState {
     Unavailable,
 }
 
-/**
- * A new agent on its way: what it is made from, with the chat it opens to,
- * and the bytes of its first message's photos and files by hash.
- */
-data class Launch(val starting: StartingAgent, val files: Map<ByteKey, ByteArray>)
-
 /** Immutable UI snapshot held by [NewAgentStore]. */
 data class NewAgentState(
     val hosts: List<HostView> = emptyList(),
@@ -140,12 +134,6 @@ data class NewAgentState(
     val nameProblem: AgentNameProblem? = null,
     val starting: Boolean = false,
     val failure: String? = null,
-    val created: AgentKey? = null,
-    /**
-     * What kept the started agent's first message from going, if anything
-     * did; the message waits in its chat's composer.
-     */
-    val trouble: FirstTrouble? = null,
     /**
      * The agent's first message, its attachments where they were put among
      * its words. It goes with the agent when it starts.
@@ -666,68 +654,39 @@ class NewAgentStore(
     }
 
     /**
-     * Submits the new agent request to [source], guarding against double
-     * submission and surfacing any refusal in [NewAgentState.failure].
+     * Starts the agent: the key its chat opens on at once, while its host
+     * makes it; [started] hears how that went. Null when it cannot start,
+     * or one is starting already.
      */
-    suspend fun submit(): Result<StartedAgent> {
+    fun start(): AgentKey? {
         val current = _state.value
-        if (current.starting) {
-            return Result.failure(RuntimeFailure("already starting"))
-        }
-        if (current.request == null) return Result.failure(RuntimeFailure("agent is not ready to start"))
-        val launch = begin() ?: return Result.failure(RuntimeFailure("no host connection available"))
-        return create(launch)
-    }
-
-    /**
-     * Begins starting the agent: picks its id and its first message's, so
-     * its chat can open on that message, drawn as sent, before the host has
-     * made it. Null when it cannot start; [create] makes it.
-     */
-    fun begin(): Launch? {
-        val current = _state.value
-        if (current.starting || source == null) return null
+        if (source == null) return null
         val req = current.request ?: return null
         val first = current.message.trimmed().takeUnless { it.isBlank }
         val files = first?.attachments.orEmpty().mapNotNull { attachment ->
             val hash = attachment.blob?.hash ?: return@mapNotNull null
             current.files[hash]?.let { bytes -> HeldFile(hash = hash, bytes = bytes) }
         }
-        val starting = bridge.startingAgent(req.copy(first = first, files = files))
-        _state.update { it.copy(starting = true, failure = null) }
-        return Launch(starting = starting, files = files.associate { it.hash to it.bytes })
+        val started = source.startAgent(req.copy(first = first, files = files))
+        _state.update {
+            it.copy(starting = started.isSuccess, failure = started.exceptionOrNull()?.failureDescription)
+        }
+        return started.getOrNull()
     }
 
     /**
-     * Makes the agent [launch] describes on its host. A failure is kept in
-     * [NewAgentState.failure], with everything chosen and written, for the
-     * person to try again.
+     * Waits for the host's answer to the start of [agent]: whether it was
+     * made. If not, [NewAgentState.failure] says why, with everything
+     * chosen and written kept, for the person to try again.
      */
-    suspend fun create(launch: Launch): Result<StartedAgent> {
-        val result = try {
-            // [begin] gives no launch without a source.
-            checkNotNull(source).createAgent(launch.starting)
-        } catch (e: CancellationException) {
-            _state.update { it.copy(starting = false) }
-            throw e
-        } catch (t: Throwable) {
-            Result.failure(RuntimeFailure(t.failureDescription))
-        }
-        finished(result)
-        return result
-    }
-
-    private fun finished(result: Result<StartedAgent>) {
-        result.fold(
-            onSuccess = { started ->
-                _state.update {
-                    it.copy(starting = false, created = started.agent, trouble = started.trouble, failure = null)
-                }
-            },
-            onFailure = { error ->
-                _state.update { it.copy(starting = false, failure = error.failureDescription) }
-            },
+    suspend fun started(agent: AgentKey): Boolean {
+        val answer = checkNotNull(source) { "nothing starts without a source" }.startAnswer(agent)
+        val failure = answer.fold(
+            onSuccess = { (it as? StartOutcome.Refused)?.reason },
+            onFailure = { it.failureDescription },
         )
+        _state.update { it.copy(starting = false, failure = failure) }
+        return failure == null
     }
 
     /** Cancels all in-flight asynchronous requests owned by this store. */

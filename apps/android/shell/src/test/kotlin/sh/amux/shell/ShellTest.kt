@@ -171,8 +171,7 @@ import sh.amux.words.EMPTY_GROUP_STATE
 import sh.amux.uiview.ProsePart
 import sh.amux.testsupport.plainMarkdown
 import sh.amux.testsupport.FixtureProviders
-import sh.amux.appvalues.StartedAgent
-import sh.amux.appvalues.StartingAgent
+import sh.amux.appvalues.StartOutcome
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -950,7 +949,8 @@ class ShellTest {
     }
 
     @Test
-    fun newAgentRouteCreatesAgentPopsAndOpensConversation() {
+    fun newAgentRouteOpensTheChatAtThePressAndComesBackWithWhyIfTheHostRefuses() {
+        val answer = CompletableDeferred<Result<StartOutcome>>()
         val (hostId, desk) = sampleDeskHost("cccccccc-cccc-cccc-cccc-cccccccccccc")
         val createdKey = AgentKey(host = hostId.bytes, agent = ByteKey(ByteArray(16) { 21 }))
         val router = Router()
@@ -995,17 +995,17 @@ class ShellTest {
             override suspend fun pinFolder(host: HostId, path: String, pinned: Boolean): Result<Unit> =
                 Result.success(Unit)
 
-            override suspend fun createAgent(starting: StartingAgent): Result<StartedAgent> {
-                createdRequests += starting.agent
-                return Result.success(StartedAgent(agent = createdKey, trouble = null))
+            override fun startAgent(agent: NewAgent): Result<AgentKey> {
+                createdRequests += agent
+                return Result.success(createdKey)
             }
+
+            override suspend fun startAnswer(agent: AgentKey): Result<StartOutcome> = answer.await()
         }
         val fakeNewAgentBridge = object : NewAgentBridge {
             override fun newAgentSettings(catalogue: Catalogue, chosen: NewAgentChoices): SettingsView? = null
             override fun newAgentPick(catalogue: Catalogue, chosen: NewAgentChoices, pick: NewAgentPick): NewAgentChoices? = chosen
             override fun agentNameProblem(name: String): AgentNameProblem? = null
-            override fun startingAgent(agent: NewAgent): StartingAgent =
-                StartingAgent(agent = agent, key = createdKey, inputId = ByteKey.of(1), prompt = null)
         }
 
         composeRule.setContent {
@@ -1033,6 +1033,15 @@ class ShellTest {
         assertEquals(Route.Conversation(createdKey), router.snapshot.topRoute)
         assertFalse(Route.NewAgent in router.snapshot.currentStack)
         composeRule.onNodeWithTag(TestTags.SCREEN_CHAT).assertIsDisplayed()
+
+        composeRule.runOnIdle {
+            answer.complete(Result.success(StartOutcome.Refused(createdKey, "desk is full", createdRequests.single())))
+        }
+        composeRule.waitForIdle()
+        assertEquals(listOf<Route>(Route.NewAgent), router.snapshot.currentStack)
+        assertNull("the refused agent's chat is gone", stores.leaseCached(createdKey))
+        composeRule.onNodeWithTag(NewAgentTags.SCREEN).assertIsDisplayed()
+        composeRule.onNodeWithText("desk is full", substring = true).assertExists()
     }
 
     @Test

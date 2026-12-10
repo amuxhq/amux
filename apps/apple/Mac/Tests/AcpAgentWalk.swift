@@ -108,13 +108,32 @@ final class AcpAgentWalk: XCTestCase {
         let frame = try XCTUnwrap(model.chat?.frame)
         XCTAssertEqual(frame.provider.name, "Helper")
         try await keep(stage, "mac-acp-chat")
+
+        // A host that refuses the agent brings New Agent back as it was
+        // sent, with why.
+        model.newAgent()
+        let page = try XCTUnwrap(model.starting)
+        try await until("New Agent lists Helper") { page.agents.contains { $0.provider == "helper" } }
+        let nowhere = daemon.home.appending(path: "src/nowhere").path
+        page.choose(provider: "helper")
+        page.choose(directory: nowhere)
+        page.message = Draft(words: "Look around", attachments: [])
+        page.start()
+        XCTAssertNotNil(model.place.agent, "its chat opens at the press")
+        try await until("the page back") { model.place.agent == nil }
+        let back = try XCTUnwrap(model.starting)
+        XCTAssertEqual(back.message.words, "Look around")
+        XCTAssertEqual(back.directory, nowhere)
+        XCTAssertEqual(back.provider, "helper")
+        XCTAssertNotNil(back.failure)
+        XCTAssertTrue(back.ready, "the same start can be tried again")
+        try await keep(stage, "mac-new-agent-refused")
     }
 
     /// Starts an agent of `provider` from New Agent with a first message,
     /// as a person does, and answers it once its chat is open.
     private func start(_ provider: String, saying prompt: String, in model: AppModel) async throws -> AgentKey {
         let folder = try XCTUnwrap(daemon).home.appending(path: "src/amux")
-        let stores = try XCTUnwrap(model.stores)
         model.newAgent()
         let starting = try XCTUnwrap(model.starting)
         try await until("New Agent lists \(provider)") { starting.agents.contains { $0.provider == provider } }
@@ -125,11 +144,12 @@ final class AcpAgentWalk: XCTestCase {
             XCTAssertEqual(starting.settings?.models, [], "nothing listed before its first conversation")
         }
         starting.message = Draft(words: prompt, attachments: [])
-        XCTAssertNotNil(stores.startAgent(first: starting.message, files: starting.files))
-        try await until("\(provider) started") { stores.newAgent.created != nil }
-        let agent = try XCTUnwrap(stores.newAgent.created)
-        model.started(agent)
-        try await until("its chat") { model.chat?.frame?.agent == agent }
+        starting.start()
+        let agent = try XCTUnwrap(model.place.agent, "its chat opens at the press")
+        XCTAssertEqual(
+            model.chat?.landing.count, 1, "the message is drawn as sent from the chat's first frame")
+        try await until("\(provider) started") { model.row(agent) != nil }
+        XCTAssertEqual(model.chat?.frame?.agent, agent)
         return agent
     }
 

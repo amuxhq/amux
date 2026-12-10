@@ -97,10 +97,9 @@ internal fun NewAgentRoute(
     // the agent is made behind it. If it is not, the person comes back here
     // with everything as they left it, and why.
     fun start() {
-        val launch = store.begin() ?: return
-        val chat = Route.Conversation(launch.starting.key)
-        stores.startAgent(launch, create = store::create) { result ->
-            if (result.isSuccess) return@startAgent
+        val agent = store.start() ?: return
+        val chat = Route.Conversation(agent)
+        stores.awaitStart(agent, made = store::started) {
             hold.keep(source, store)
             val shown = router.close(chat)
             if (shown || router.snapshot.topRoute == null) router.push(Route.NewAgent)

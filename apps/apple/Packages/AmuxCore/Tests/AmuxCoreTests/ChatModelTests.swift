@@ -1105,28 +1105,19 @@ final class ChatModelTests: XCTestCase {
         XCTAssertEqual(model.landingInQueue.map(\.inputId), [[2]])
     }
 
-    /// A new agent's first message is drawn as sent from the press, with
-    /// no loading notice, until the agent's own row of it is here; one that
-    /// did not go leaves for the composer.
-    func testANewAgentsFirstMessageIsDrawnAsSentUntilItsOwnRowLands() {
-        let first = SentPrompt(
-            inputId: [7], text: [.text(Markdown(words: "Fix the flaky test"))], lands: .feed,
-            underway: .sending(waiting: false))
-        let waiting = ChatModel(loadingHintAfter: .zero)
-        waiting.starts(with: first)
-        XCTAssertEqual(waiting.landingInFeed, [first], "drawn before the agent exists")
-        XCTAssertFalse(waiting.loadingHint, "nothing is said to be loading over it")
-        waiting.startEnded()
-        XCTAssertEqual(waiting.landingInFeed, [], "a message that did not go waits in the composer")
-
-        let source = FakeChat(rows: [], frame: frame())
-        let model = ChatModel(source: source)
-        model.starts(with: first)
-        XCTAssertEqual(model.landingInFeed, [first], "the chat opened with no rows yet")
-        source.ordered = [row("a", 1, "Fix the flaky test")]
-        source.pending = ChatChanges(keys: ["a"], reloaded: false, session: false)
-        source.deliver(to: model)
-        XCTAssertEqual(model.landingInFeed, [], "the agent's own row draws it now")
+    /// A new agent's chat holds no rows while its host makes the agent, only
+    /// its first message on its way: nothing is said to be loading over it.
+    func testAChatWithOnlyAMessageOnItsWayIsNotSaidToBeLoading() async throws {
+        var starting = frame()
+        starting.underway = [
+            SentPrompt(
+                inputId: [7], text: [.text(Markdown(words: "Fix the flaky test"))], lands: .feed,
+                underway: .sending(waiting: false))
+        ]
+        let model = ChatModel(source: FakeChat(rows: [], frame: starting), loadingHintAfter: .milliseconds(1))
+        let empty = ChatModel(source: FakeChat(rows: [], frame: frame()), loadingHintAfter: .milliseconds(1))
+        while !empty.loadingHint { try await Task.sleep(for: .milliseconds(1)) }
+        XCTAssertFalse(model.loadingHint)
     }
 
     func testAPickIsSentAndTheCurrentValueMovesOnlyWhenTheAgentReportsIt() async {
@@ -1366,18 +1357,6 @@ final class ChatModelTests: XCTestCase {
         XCTAssertEqual(model.composed.words, "Look:  now")
         XCTAssertNil(model.composed.attachments)
         XCTAssertEqual(model.notice, "a.png is not attached: desk stopped answering")
-    }
-
-    /// A new agent's first message that did not plainly go waits in its
-    /// composer, kept there as the agent started; the chat says why.
-    func testANewAgentsFirstMessageThatDidNotGoSaysWhy() {
-        let model = ChatModel(source: FakeChat(rows: [], frame: frame()))
-        model.firstMessage(.notStored(name: "a.png", why: "desk stopped answering"))
-        XCTAssertEqual(model.notice, "a.png is not attached: desk stopped answering")
-        model.firstMessage(.rejected(Refusal(reason: .exited, detail: nil)))
-        XCTAssertTrue(model.notice?.hasPrefix("Not sent: ") == true, model.notice ?? "")
-        model.firstMessage(.notConfirmed)
-        XCTAssertEqual(model.notice, ChatModel.mayHaveReached)
     }
 
     func testADraftIsTrimmedAtItsEndsAndBlankOnlyWithNothingInIt() {

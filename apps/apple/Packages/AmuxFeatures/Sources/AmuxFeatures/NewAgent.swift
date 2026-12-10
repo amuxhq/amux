@@ -574,6 +574,12 @@ public final class NewAgentMessage: DraftSurface {
 
     public init() {}
 
+    /// The first message a refused start was sent with.
+    public init(of asked: AmuxValues.NewAgent) {
+        if let first = asked.first { message = first }
+        files = Dictionary(asked.files.map { ($0.hash, $0.bytes) }, uniquingKeysWith: { $1 })
+    }
+
     /// Whether the agent takes the file at all is known only once it runs;
     /// its chat says so then.
     public func take(_ data: Data, name: String, mime: String, image: Bool) -> DraftAttachment? {

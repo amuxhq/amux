@@ -215,45 +215,63 @@ final class NewAgentTests: XCTestCase {
         XCTAssertEqual(store.provider, "claude", "with no agents, the host's first")
     }
 
-    func testANameIsOptionalAndARefusalIsSaid() {
+    func testANameIsOptionalAndARefusalIsSaid() throws {
         let store = opened()
         store.choose(directory: "/src/x")
         store.choose(name: "  ")
         XCTAssertTrue(store.ready, "nobody has to name an agent")
         XCTAssertEqual(store.request?.name, "", "the host names it")
         store.choose(name: "x")
+        let asked = try XCTUnwrap(store.request)
         store.starts(Cards.key(9))
-        XCTAssertFalse(store.ready)
-        XCTAssertEqual(store.launching, [Cards.key(9)], "its chat opens as it is asked for")
-        store.started(Cards.key(9), .failure(RuntimeFailure("the host is busy")))
+        XCTAssertFalse(store.ready, "a second press starts nothing")
+        store.refuse(RefusedStart(agent: Cards.key(9), reason: "the host is busy", asked: asked))
         XCTAssertEqual(store.failure, "the host is busy")
-        XCTAssertEqual(store.refused, Cards.key(9))
-        XCTAssertTrue(store.launching.isEmpty)
-        store.starts(Cards.key(10))
-        store.started(Cards.key(10), .success(StartedAgent(agent: Cards.key(10), trouble: .notConfirmed)))
-        XCTAssertEqual(store.created, Cards.key(10))
-        XCTAssertEqual(store.trouble, .notConfirmed, "what kept its first message from going")
+        XCTAssertEqual(store.refused?.agent, Cards.key(9))
+        XCTAssertTrue(store.ready, "the same start can be tried again")
+        store.open(on: Cards.desk)
+        XCTAssertNil(store.failure)
+        XCTAssertNil(store.refused, "a page opened afresh has nothing to bring back")
+        store.notStarted("nothing is running")
+        XCTAssertEqual(store.failure, "nothing is running")
     }
 
-    /// A second agent started before the host answers the first: each
-    /// answer settles its own start, and a refusal names the agent it
-    /// refused, so the other's chat stays.
-    func testTwoStartsUnderWayAreAnsweredEachForItself() {
+    /// The page has moved on since a start it sent was refused: it comes
+    /// back as that start asked for it, with why.
+    func testARefusedStartBringsThePageBackAsItWasSent() throws {
+        let store = opened()
+        let asked = NewAgent(
+            hostId: Cards.desk.bytes, provider: "codex", folder: "/src/x", name: "fixer",
+            model: "gpt-6-astra", effort: "high", permission: nil, mode: "plan", newWorktree: true)
+        store.open(on: Cards.desk)
+        store.choose(directory: "/src/other")
+        store.choose(provider: "claude")
+        store.bringBack(RefusedStart(agent: Cards.key(9), reason: "the host is busy", asked: asked))
+        XCTAssertEqual(store.request, asked)
+        XCTAssertEqual(store.failure, "the host is busy")
+    }
+
+    /// A second agent started before the host answers the first: a refusal
+    /// names the agent it refused, so the other's start and chat stay.
+    func testTwoStartsUnderWayAreAnsweredEachForItself() throws {
         let store = opened()
         store.choose(directory: "/src/x")
+        let first = try XCTUnwrap(store.request)
         store.starts(Cards.key(1))
         store.open(on: Cards.desk)
-        store.choose(directory: "/src/x")
+        store.machineOffers(offered)
+        store.choose(directory: "/src/y")
         XCTAssertFalse(store.starting, "a fresh page starts nothing until its press")
+        let second = try XCTUnwrap(store.request)
         store.starts(Cards.key(2))
-        store.started(Cards.key(1), .failure(RuntimeFailure("the host is busy")))
-        XCTAssertEqual(store.refused, Cards.key(1))
-        XCTAssertEqual(store.launching, [Cards.key(2)], "the second is still on its way")
-        XCTAssertTrue(store.starting)
-        store.started(Cards.key(2), .success(StartedAgent(agent: Cards.key(2), trouble: nil)))
-        XCTAssertTrue(store.launching.isEmpty)
+        store.refuse(RefusedStart(agent: Cards.key(1), reason: "the host is busy", asked: first))
+        XCTAssertEqual(store.refused?.agent, Cards.key(1))
+        XCTAssertEqual(store.refused?.asked.folder, "/src/x", "what the first asked for")
+        XCTAssertTrue(store.starting, "the second is still on its way")
+        store.refuse(RefusedStart(agent: Cards.key(2), reason: "no such folder", asked: second))
+        XCTAssertEqual(store.refused?.agent, Cards.key(2))
+        XCTAssertEqual(store.refused?.asked.folder, "/src/y")
         XCTAssertFalse(store.starting)
-        XCTAssertEqual(store.created, Cards.key(2))
     }
 
     func testSearchingFiltersHereAndAsksTheHostOnlyWhenItsListWasCut() {

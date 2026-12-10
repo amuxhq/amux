@@ -26,8 +26,6 @@ import sh.amux.uiview.HighlightedCode
 import sh.amux.appvalues.MachineSettings
 import sh.amux.uiview.NewAgentChoices
 import sh.amux.uiview.NewAgentPick
-import sh.amux.appvalues.NewAgent
-import sh.amux.appvalues.StartingAgent
 import sh.amux.appvalues.OnboardingState
 import sh.amux.uiview.Overview
 import sh.amux.appvalues.PageOutcome
@@ -43,7 +41,7 @@ import sh.amux.appvalues.Roster
 import sh.amux.appvalues.SendOutcome
 import sh.amux.uiview.SettingsView
 import sh.amux.appvalues.SignInOfferOutcome
-import sh.amux.appvalues.StartedAgent
+import sh.amux.appvalues.StartOutcome
 
 /** Why the embedded Rust library did not do what it was asked, in its own words. */
 class RuntimeFailure(val description: String) : Exception(description) {
@@ -86,8 +84,6 @@ object Bridge {
 
     fun newAgentSettings(catalogue: Catalogue, chosen: NewAgentChoices): SettingsView =
         sh.amux.bridge.newAgentSettings(catalogue = catalogue, chosen = chosen)
-
-    fun startingAgent(agent: NewAgent): StartingAgent = sh.amux.bridge.startingAgent(agent = agent)
 
     fun newAgentPick(
         catalogue: Catalogue,
@@ -219,7 +215,7 @@ object Bridge {
         else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
     }
 
-    internal fun expectStarted(result: ActResult): Result<StartedAgent> = when (result) {
+    internal fun expectStarted(result: ActResult): Result<StartOutcome> = when (result) {
         is ActResult.Started -> Result.success(result.v1)
         is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
         else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))

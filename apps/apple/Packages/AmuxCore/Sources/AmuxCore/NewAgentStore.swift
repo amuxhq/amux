@@ -63,19 +63,15 @@ public final class NewAgentStore {
     /// Start it in a worktree of its own, made from the folder's repository.
     public var newWorktree = false
     public private(set) var typedName: String?
-    public private(set) var starting = false
+    /// The agent this page's press started. Its chat opens as it is sent
+    /// and the page goes; a second press while it is going starts nothing.
+    private var sent: AgentKey?
+    public var starting: Bool { sent != nil }
     public private(set) var failure: String?
-    /// The agents being started, from each press until the host answers.
-    /// More than one can be: a phone's sheet goes as the person sends, and
-    /// they may start another before the host has made the first.
-    public private(set) var launching: Set<AgentKey> = []
-    /// The agent the host last refused to make; `failure` says why.
-    public private(set) var refused: AgentKey?
-    /// The agent the host started, once it confirms.
-    public private(set) var created: AgentKey?
-    /// What kept the started agent's first message from going, if anything
-    /// did; the message waits in its chat's composer.
-    public private(set) var trouble: FirstTrouble?
+    /// The start its host last refused, for the app to bring back. Another
+    /// may be on its way: a phone's sheet goes as the person sends, and
+    /// they may start a second agent before the host answers the first.
+    public private(set) var refused: RefusedStart?
 
     /// Where the fleet's agents on each host work, newest first: what the
     /// chooser offers when the host lists nothing of its own.
@@ -129,9 +125,9 @@ public final class NewAgentStore {
         offerAsked = [:]
         startAfresh()
         newWorktree = false
-        starting = false
+        sent = nil
         failure = nil
-        created = nil
+        refused = nil
         asked += 1
     }
 
@@ -413,25 +409,50 @@ public final class NewAgentStore {
     }
 
     public func starts(_ agent: AgentKey) {
-        starting = true
+        sent = agent
         failure = nil
-        launching.insert(agent)
     }
 
-    /// The host answered the start of `agent`, one of those `launching`.
-    public func started(_ agent: AgentKey, _ result: Result<StartedAgent, RuntimeFailure>) {
-        launching.remove(agent)
-        // A page opened since this one started is not starting anything
-        // until its own press.
-        if launching.isEmpty { starting = false }
-        switch result {
-        case .success(let started):
-            trouble = started.trouble
-            created = started.agent
-        case .failure(let refusal):
-            failure = refusal.description
-            refused = agent
-        }
+    /// Nothing was started: says why, until the next change.
+    public func notStarted(_ why: String) {
+        failure = why
+    }
+
+    /// The host refused a start, this page's or one sent before it.
+    public func refuse(_ start: RefusedStart) {
+        if sent == start.agent { sent = nil }
+        failure = start.reason
+        refused = start
+    }
+
+    /// The page as a refused start described it, on the host it named, with
+    /// why it was refused. The host's remembered picks stand where it made
+    /// none of its own.
+    public func bringBack(_ start: RefusedStart) {
+        let asked = start.asked
+        sent = nil
+        provider = asked.provider
+        providerPicked = true
+        directory = asked.folder
+        typedName = asked.name.isEmpty ? nil : asked.name
+        chosen = NewAgentChoices(
+            model: asked.model, effort: asked.effort, permission: asked.permission, mode: asked.mode)
+        newWorktree = asked.newWorktree
+        failure = start.reason
+    }
+}
+
+/// An agent its host did not make: why, and what was asked for, with the
+/// first message and its files, for New Agent to bring back.
+public struct RefusedStart: Equatable, Sendable {
+    public let agent: AgentKey
+    public let reason: String
+    public let asked: NewAgent
+
+    public init(agent: AgentKey, reason: String, asked: NewAgent) {
+        self.agent = agent
+        self.reason = reason
+        self.asked = asked
     }
 }
 

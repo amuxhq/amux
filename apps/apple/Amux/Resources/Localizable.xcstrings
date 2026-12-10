@@ -9049,18 +9049,6 @@
         }
       }
     },
-    "The connection dropped before the agent answered. Check whether your message reached it before sending it again." : {
-      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxCore/ChatModel.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The connection dropped before the agent answered. Check whether your message reached it before sending it again."
-          }
-        }
-      }
-    },
     "The connection dropped before the agent’s device answered. The page shows what it says next." : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
       "extractionState" : "manual",

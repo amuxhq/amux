@@ -124,8 +124,6 @@ import sh.amux.appvalues.ReviewOutcome
 import sh.amux.appvalues.ReviewChange
 import sh.amux.uiview.ReviewPage
 import sh.amux.uiview.ReviewChip
-import sh.amux.appvalues.FirstTrouble
-import sh.amux.words.ChatNotices
 
 @OptIn(ExperimentalCoroutinesApi::class)
 /** The rows the fake hands over for each page older. */
@@ -1346,6 +1344,25 @@ class ChatModelTest {
         model.close()
     }
 
+    /** A new agent's chat opens on its first message, which is something to read. */
+    @Test
+    fun aMessageDrawnAsSentKeepsTheLoadingHintAway() = runTest(StandardTestDispatcher()) {
+        val first = SentPrompt(
+            inputId = ByteKey.of(1),
+            text = emptyList(),
+            lands = Lands.FEED,
+            underway = Underway.Sending(waiting = false),
+        )
+        val source = FakeChat(emptyList(), chatFrame(caughtUp = false).copy(underway = listOf(first)))
+        val model = ChatModel(source = source, scope = this)
+
+        advanceTimeBy(ChatModel.LOADING_HINT_DELAY_MS * 10)
+        runCurrent()
+        assertEquals(listOf(first), model.snapshot.landingInFeed)
+        assertFalse(model.snapshot.loadingHint)
+        model.close()
+    }
+
     @Test
     fun askAnswersRejectStaleExpectedKeyAndDispatchMatchingKey() = runTest {
         val source = FakeChat(listOf(proseRow("a", 1)), chatFrame())
@@ -1467,17 +1484,6 @@ class ChatModelTest {
         model.compose(draftOf("typed since"))
         model.reopen(draftOf("put back"))
         assertEquals("put back\ntyped since", model.draft)
-    }
-
-    @Test
-    fun aNewAgentsFirstMessageThatDidNotGoSaysWhy() = runTest {
-        val model = ChatModel(source = FakeChat(emptyList(), chatFrame()), scope = this, loadingHintAfterMs = -1L)
-        model.firstMessage(FirstTrouble.NotStored(name = "plan.md", why = "desk stopped answering"))
-        assertEquals("plan.md is not attached: desk stopped answering", model.snapshot.notice)
-        model.firstMessage(FirstTrouble.Rejected(Refusal(reason = RefusalReason.EXITED, detail = null)))
-        assertTrue(model.snapshot.notice.orEmpty().startsWith("Not sent: "))
-        model.firstMessage(FirstTrouble.NotConfirmed)
-        assertEquals(ChatNotices.MAY_HAVE_REACHED, model.snapshot.notice)
     }
 
     @Test

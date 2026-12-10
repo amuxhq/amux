@@ -100,6 +100,12 @@ final class MacNewAgent: NewAgentSurface {
     @ObservationIgnored private(set) var files: [[UInt8]: Data] = [:]
     private(set) var refusal: String?
 
+    /// Takes back the first message a refused start was sent with.
+    func bringBack(_ asked: NewAgent) {
+        if let first = asked.first { message = first }
+        files = Dictionary(asked.files.map { ($0.hash, $0.bytes) }, uniquingKeysWith: { $1 })
+    }
+
     /// Whether the agent takes the file at all is known only once it runs;
     /// its chat says so then.
     func take(_ data: Data, name: String, mime: String, image: Bool) -> DraftAttachment? {

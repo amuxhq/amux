@@ -335,15 +335,15 @@ internal fun ChatRoute(
     val family by remember(stores, agent) { stores.family(agent) }.collectAsState(initial = familyAtOpen)
 
     // An agent still being made has no name of its own yet.
-    val newAgent = if (chatState.starting != null) stringResource(R.string.shell_chat_new_agent) else null
-    val subject = remember(agent, fleetRow, chatState.frame, host, connecting, newAgent) {
+    val unnamed = stringResource(R.string.shell_chat_new_agent)
+    val subject = remember(agent, fleetRow, chatState.frame, host, connecting, unnamed) {
         ChatMappers.toChatSubject(
             agent = agent,
             fleetRow = fleetRow,
             frame = chatState.frame,
             host = host,
             connecting = connecting,
-            starting = newAgent,
+            unnamed = unnamed,
         )
     }
     val rowSource = remember(model) { ModelChatRowSource(model) }

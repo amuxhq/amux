@@ -352,6 +352,17 @@ final class DraftTextView: PreviewlessTextView {
 
     // MARK: - Focus
 
+    /// The caret stands as tall as a line of the words, not their line and
+    /// the spacing under it: on a line nothing is written on yet, the one a
+    /// new line opens, the text system counted the spacing in and drew a
+    /// caret a third taller than the line beside it.
+    override func drawInsertionPoint(in rect: NSRect, color: NSColor, turnedOn flag: Bool) {
+        var caret = rect
+        let font = (typingAttributes[.font] as? NSFont) ?? Faces.ui(.prose)
+        caret.size.height = min(rect.height, ceil(manager.defaultLineHeight(for: font)))
+        super.drawInsertionPoint(in: caret, color: color, turnedOn: flag)
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         handle?.take()

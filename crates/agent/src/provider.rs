@@ -1245,12 +1245,9 @@ fn claude_history(
     session: &str,
     env: &std::collections::BTreeMap<String, String>,
 ) -> Vec<interpret::PastTurn> {
-    let config = env
-        .get("CLAUDE_CONFIG_DIR")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from))
-        .or_else(|| std::env::home_dir().map(|home| home.join(".claude")));
-    let Some(projects) = config.map(|config| config.join("projects")) else {
+    let Some(projects) =
+        crate::claude::history::config_root(env).map(|config| config.join("projects"))
+    else {
         return Vec::new();
     };
     let name = format!("{session}.jsonl");

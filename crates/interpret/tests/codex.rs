@@ -4762,14 +4762,16 @@ fn a_continued_chat_opens_with_its_earlier_turns() {
     assert_eq!(sent[1]["params"]["excludeTurns"], false);
     let opened = Codex::step(
         &mut state,
-        rpc(json!({"id": interpret::codex::THREAD_REQUEST, "result": {"thread": {
-            "id": "copy", "forkedFromId": "outside-thread",
-            "turns": [{"id": "turn-1", "status": "completed", "items": [
-                {"type": "userMessage", "id": "u1", "content": [{"type": "text", "text": "Remember harbor"}]},
-                {"type": "agentMessage", "id": "a0", "text": "Noting it", "phase": "commentary"},
-                {"type": "agentMessage", "id": "a1", "text": "OK", "phase": "final_answer"}
-            ]}]
-        }}})),
+        rpc(
+            json!({"id": interpret::codex::THREAD_REQUEST, "result": {"thread": {
+                "id": "copy", "forkedFromId": "outside-thread",
+                "turns": [{"id": "turn-1", "status": "completed", "items": [
+                    {"type": "userMessage", "id": "u1", "content": [{"type": "text", "text": "Remember harbor"}]},
+                    {"type": "agentMessage", "id": "a0", "text": "Noting it", "phase": "commentary"},
+                    {"type": "agentMessage", "id": "a1", "text": "OK", "phase": "final_answer"}
+                ]}]
+            }}}),
+        ),
     );
     let items: Vec<(String, String)> = opened
         .step
@@ -4781,7 +4783,10 @@ fn a_continued_chat_opens_with_its_earlier_turns() {
         items,
         vec![
             ("continued".to_owned(), String::new()),
-            ("continued:0:prompt".to_owned(), "Remember harbor".to_owned()),
+            (
+                "continued:0:prompt".to_owned(),
+                "Remember harbor".to_owned()
+            ),
             ("continued:0:reply".to_owned(), "OK".to_owned()),
             ("boundary:1".to_owned(), String::new()),
         ]

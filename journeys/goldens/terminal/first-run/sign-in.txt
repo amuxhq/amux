@@ -1,7 +1,7 @@
 
-  Reach it through the relay                                                                 setting up amux
+  Reach it from anywhere                                                                             ○ ○ ● ○
 
-  Sign in to reach desk from your phone when you are away from this network.
+  Sign in to reach desk from your phone on any network, not just this one.
 
   › [x] Also sign in laptop
 

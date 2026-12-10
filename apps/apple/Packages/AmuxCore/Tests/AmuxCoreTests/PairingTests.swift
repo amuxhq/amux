@@ -122,4 +122,25 @@ final class PairingTests: XCTestCase {
         XCTAssertEqual(pairing.phase, .entering)
         XCTAssertEqual(pairing.digits, "")
     }
+
+    /// A machine the phone cannot reach at all offers the way round through
+    /// the account; a code it turned down does not, and starting again
+    /// forgets it.
+    func testAnUnreachableMachineIsToldApartFromARefusedCode() {
+        let pairing = PairingStore()
+        pairing.open()
+        var attempt = pairing.checking()
+        pairing.reached(
+            .failure(
+                RuntimeFailure(
+                    "Pairing couldn't reach that device. Check that both devices are online and on the same network.")),
+            attempt: attempt)
+        XCTAssertEqual(pairing.phase, .refused)
+        XCTAssertTrue(pairing.unreachable)
+        pairing.abandoned()
+        XCTAssertFalse(pairing.unreachable)
+        attempt = pairing.checking()
+        pairing.reached(.failure(RuntimeFailure("wrong secret")), attempt: attempt)
+        XCTAssertFalse(pairing.unreachable)
+    }
 }

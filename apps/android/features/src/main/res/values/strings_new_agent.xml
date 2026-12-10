@@ -65,5 +65,10 @@
     <string name="new_agent_browse_typed_placeholder">~/somewhere/else</string>
     <string name="new_agent_browse_typed_use">Use</string>
     <string name="new_agent_browse_typed_use_spoken">Use This Path</string>
+    <string name="new_agent_continue_label">Chat</string>
+    <string name="new_agent_continue_none">Continue a chat…</string>
+    <string name="new_agent_continue_sheet_title">Continue a Chat</string>
+    <string name="new_agent_continue_new">A new chat</string>
+    <string name="new_agent_continue_note">Continues a copy of the chat here, with its history. The original is left as it is.</string>
 
 </resources>

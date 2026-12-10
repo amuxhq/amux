@@ -74,11 +74,11 @@ tokens! {
 tokens! {
     /// One step of first-run onboarding.
     Step {
+        Welcome => "welcome",
         PairPhone => "pair_phone",
         KeepReachable => "keep_reachable",
         SignIn => "sign_in",
         Repositories => "repositories",
-        Improve => "improve",
         FirstAgent => "first_agent",
     }
 }

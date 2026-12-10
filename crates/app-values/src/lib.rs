@@ -566,6 +566,12 @@ pub struct HostProvider {
     pub signed_in: Option<bool>,
     /// What an agent of it started there now can do.
     pub capabilities: Capabilities,
+    /// Whether its program is on the host; an ACP agent always is.
+    #[uniffi(default = true)]
+    pub installed: bool,
+    /// Where its makers say how to install it; empty when amux knows none.
+    #[uniffi(default = "")]
+    pub install_url: String,
 }
 
 impl From<&wire::ProviderOnHost> for HostProvider {
@@ -578,6 +584,8 @@ impl From<&wire::ProviderOnHost> for HostProvider {
             version: descriptor.version,
             signed_in: offer.signed_in,
             capabilities: offer.capabilities.unwrap_or_default().into(),
+            installed: offer.installed,
+            install_url: offer.install_url.clone(),
         }
     }
 }
@@ -687,6 +695,39 @@ pub struct NewAgent {
     #[serde(default)]
     #[uniffi(default = [])]
     pub files: Vec<HeldFile>,
+    /// A chat started outside amux that the agent continues a copy of;
+    /// its provider and folder are the chat's own.
+    #[serde(default)]
+    #[uniffi(default = None)]
+    pub continues: Option<OutsideChat>,
+}
+
+/// A chat a person had outside amux on a host, in Claude Code, Codex or
+/// an ACP agent that can fork: what "Continue a chat…" lists.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct OutsideChat {
+    /// The provider's id, as the host's entry lists it.
+    pub provider: String,
+    /// The provider's own id for the chat.
+    pub session: String,
+    pub folder: String,
+    pub title: String,
+    pub last_active_ms: u64,
+    /// How many prompts the person wrote in it.
+    pub prompts: u32,
+}
+
+impl From<wire::OutsideChat> for OutsideChat {
+    fn from(chat: wire::OutsideChat) -> Self {
+        OutsideChat {
+            provider: chat.provider,
+            session: chat.session,
+            folder: chat.folder,
+            title: chat.title,
+            last_active_ms: chat.last_active_ms,
+            prompts: chat.prompts,
+        }
+    }
 }
 
 /// A photo or file in a new agent's first message, by the hash its
@@ -1028,6 +1069,32 @@ pub struct OnboardingState {
     pub view: OnboardingView,
     /// The steps still to do: needed, or skipped.
     pub open: Vec<SetupStep>,
+    /// The machine has an address in a private range: a phone on the same
+    /// network could reach it.
+    pub private_address: bool,
+    /// The machine's Tailscale address, or empty.
+    pub tailscale_address: String,
+    /// The paired phone's name, or empty.
+    pub paired_phone: String,
+    /// The first agent a paired device started here, and which device.
+    #[uniffi(default = None)]
+    pub first_agent: Option<FirstAgentStarted>,
+    /// Home's cards, in order.
+    pub cards: Vec<ui_view::HomeCard>,
+    /// The agents recent chats outside amux were found in, for setup's
+    /// "Bring in your recent chats" line; empty hides it.
+    pub outside_chat_agents: Vec<String>,
+    /// Which comes first for an app on the machine, the phone or the
+    /// account: an app is never over SSH, so only the machine's addresses
+    /// decide.
+    pub order: ui_view::SetupOrder,
+}
+
+/// The first agent a paired device started on this machine.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct FirstAgentStarted {
+    pub agent_id: Vec<u8>,
+    pub device_name: String,
 }
 
 impl From<&wire::Onboarding> for OnboardingState {
@@ -1058,6 +1125,26 @@ impl From<&wire::Onboarding> for OnboardingState {
             steps,
             dismissed: onboarding.dismissed,
             view: ui_view::onboarding_view(onboarding),
+            private_address: onboarding
+                .reach
+                .as_ref()
+                .is_some_and(|reach| reach.private_address),
+            tailscale_address: onboarding
+                .reach
+                .as_ref()
+                .map(|reach| reach.tailscale_address.clone())
+                .unwrap_or_default(),
+            paired_phone: onboarding.paired_phone.clone(),
+            first_agent: onboarding
+                .first_agent
+                .as_ref()
+                .map(|first| FirstAgentStarted {
+                    agent_id: first.agent_id.clone(),
+                    device_name: first.device_name.clone(),
+                }),
+            cards: ui_view::home_cards(onboarding),
+            outside_chat_agents: onboarding.outside_chat_agents.clone(),
+            order: ui_view::setup_order(onboarding.reach.as_ref(), false),
         }
     }
 }
@@ -1082,6 +1169,17 @@ impl From<&OnboardingState> for wire::Onboarding {
                 })
                 .collect(),
             dismissed: state.dismissed,
+            reach: Some(wire::Reach {
+                private_address: state.private_address,
+                tailscale_address: state.tailscale_address.clone(),
+            }),
+            paired_phone: state.paired_phone.clone(),
+            first_agent: state.first_agent.as_ref().map(|first| wire::FirstAgent {
+                agent_id: first.agent_id.clone(),
+                device_name: first.device_name.clone(),
+            }),
+            trial_offer: state.cards.contains(&ui_view::HomeCard::Trial),
+            outside_chat_agents: state.outside_chat_agents.clone(),
         }
     }
 }
@@ -1091,15 +1189,37 @@ impl From<&OnboardingState> for wire::Onboarding {
 pub enum OnboardingAnswer {
     /// The step is on screen: counted, nothing kept.
     Shown(SetupStep),
-    /// The person confirmed a step only they can confirm: keeping it
-    /// reachable, the repositories, helping improve amux.
+    /// The person confirmed a step only they can confirm: welcome,
+    /// keeping it reachable, the repositories, home's first-agent card.
     Done(SetupStep),
+    /// Repositories confirmed, bringing in the recent chats started
+    /// outside amux when `bring_in_recent_chats`.
+    RepositoriesKept { bring_in_recent_chats: bool },
     /// "Later".
     Skip(SetupStep),
     /// "Finish setting up" dismissed: every step still needed is skipped.
     Dismiss,
     /// A one-tap sign-in was put in front of the person, on this side.
     SignInOfferShown(OfferRole),
+    /// Home's trial card dismissed, for good.
+    DismissTrialOffer,
+}
+
+impl OnboardingAnswer {
+    /// The request that carries the answer for `profile_id`.
+    pub fn request(self, profile_id: Vec<u8>) -> wire::AnswerOnboardingRequest {
+        let bring_in_recent_chats = matches!(
+            self,
+            OnboardingAnswer::RepositoriesKept {
+                bring_in_recent_chats: true
+            }
+        );
+        wire::AnswerOnboardingRequest {
+            profile_id,
+            answer: Some(self.into()),
+            bring_in_recent_chats,
+        }
+    }
 }
 
 impl From<OnboardingAnswer> for wire::answer_onboarding_request::Answer {
@@ -1108,6 +1228,10 @@ impl From<OnboardingAnswer> for wire::answer_onboarding_request::Answer {
         match answer {
             OnboardingAnswer::Shown(step) => Answer::Shown(step.id() as i32),
             OnboardingAnswer::Done(step) => Answer::Done(step.id() as i32),
+            OnboardingAnswer::RepositoriesKept { .. } => {
+                Answer::Done(SetupStep::Repositories.id() as i32)
+            }
+            OnboardingAnswer::DismissTrialOffer => Answer::DismissTrialOffer(wire::Empty {}),
             OnboardingAnswer::Skip(step) => Answer::Skip(step.id() as i32),
             OnboardingAnswer::Dismiss => Answer::Dismiss(wire::Empty {}),
             OnboardingAnswer::SignInOfferShown(role) => Answer::SignInOfferShown(match role {

@@ -205,6 +205,11 @@ fn on_host(provider: &str, asked: &Asked, signed_in: bool) -> ProviderOnHost {
             version: String::new(),
         }),
         capabilities: Some(capabilities),
+        // The fakes stand where the host looks for each program.
+        installed: true,
+        install_url: wire::agents::provider(provider)
+            .map(|known| known.install_url.to_owned())
+            .unwrap_or_default(),
     }
 }
 

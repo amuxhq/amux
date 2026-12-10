@@ -1696,10 +1696,7 @@ impl AmuxProfile {
         self.start_act(async move {
             map_result(
                 installation
-                    .answer_onboarding(wire::AnswerOnboardingRequest {
-                        profile_id: id.as_bytes().to_vec(),
-                        answer: Some(answer.into()),
-                    })
+                    .answer_onboarding(answer.request(id.as_bytes().to_vec()))
                     .await
                     .map(|now| OnboardingState::from(&now)),
                 ActResult::Onboarding,
@@ -1802,6 +1799,15 @@ impl AmuxProfile {
                 app.directories(&host_id, &query, limit).await,
                 ActResult::Directories,
             )
+        })
+    }
+
+    pub fn outside_chats(&self, host_id: ByteKey) -> u64 {
+        let Some(app) = self.with_inner(|inner| inner.app.clone()) else {
+            return 0;
+        };
+        self.start_act(async move {
+            map_result(app.outside_chats(&host_id).await, ActResult::OutsideChats)
         })
     }
 

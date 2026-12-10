@@ -127,6 +127,9 @@ internal fun NewAgentRoute(
                     }
                 }
                 NewAgentAction.Start -> store.start()
+                is NewAgentAction.ContinueChat -> store.continueChat(
+                    action.session?.let { session -> state.outsideChats.firstOrNull { it.session == session } },
+                )
             }
         },
     )

@@ -39,6 +39,10 @@ pub struct Provider {
     /// agent's own sign-in methods do not say: each checked against the
     /// program's own help.
     pub sign_in_hint: &'static str,
+    /// Where a person installs it, the provider's own page; setup opens it
+    /// when the program is not found. amux installs nothing itself. Empty
+    /// for an ACP agent, which a host lists only once its program is found.
+    pub install_url: &'static str,
 }
 
 /// Claude Code's provider id.
@@ -56,6 +60,7 @@ pub static PROVIDERS: [Provider; 5] = [
         command: "claude",
         args: &[],
         sign_in_hint: "Run claude and sign in with /login.",
+        install_url: "https://code.claude.com/docs/en/setup",
     },
     Provider {
         id: CODEX,
@@ -64,6 +69,7 @@ pub static PROVIDERS: [Provider; 5] = [
         command: "codex",
         args: &[],
         sign_in_hint: "Run codex login.",
+        install_url: "https://developers.openai.com/codex/cli",
     },
     Provider {
         id: "antigravity",
@@ -74,6 +80,7 @@ pub static PROVIDERS: [Provider; 5] = [
         // `agy --help` lists no sign-in command: the program asks for one
         // when it starts signed out.
         sign_in_hint: "Run agy and sign in when it asks.",
+        install_url: "",
     },
     Provider {
         id: "opencode",
@@ -82,6 +89,7 @@ pub static PROVIDERS: [Provider; 5] = [
         command: "opencode",
         args: &["acp"],
         sign_in_hint: "Run `opencode auth login`.",
+        install_url: "",
     },
     Provider {
         id: "grok",
@@ -90,6 +98,7 @@ pub static PROVIDERS: [Provider; 5] = [
         command: "grok",
         args: &["agent", "stdio"],
         sign_in_hint: "Run `grok login`.",
+        install_url: "",
     },
 ];
 
@@ -298,6 +307,9 @@ mod reserved_tests {
     /// here: neither is a session flag.
     #[test]
     fn other_providers_have_no_reserved_args() {
-        assert_eq!(reserved_provider_arg(CODEX, &args(&["-c", "model=x"])), None);
+        assert_eq!(
+            reserved_provider_arg(CODEX, &args(&["-c", "model=x"])),
+            None
+        );
     }
 }

@@ -1,25 +1,26 @@
-//! First-run onboarding: the daemon's steps drawn full-screen before home,
-//! one screen a step, each with "Later". Which step opens and which comes
-//! next is the shared view's to say ([`ui_view::next_step`]); this module
+//! First-run setup: the daemon's steps drawn full-screen before home, one
+//! screen a step, each with "Later", in four parts. Which step opens and
+//! which comes next is the shared view's to say ([`ui_view::next_step`]),
+//! including whether the phone or the account comes first; this module
 //! words each step, takes its keys and says what the app should do about
-//! them as [`SetupEffect`]s, and is told what came back.
+//! them as [`SetupEffect`]s, and is told what came back. The first agent is
+//! home's card, not a screen.
 //!
 //! The pairing step holds one window that takes the PIN or the QR's secret
 //! while it shows, renewed before it expires and closed when the step is
-//! left. Pairing ends on the next step still to do, or home when there is
+//! left. After [`ui_view::CANT_FIND_AFTER`] with no phone it offers the way
+//! round: the likely causes, and pairing through the account. Pairing ends on the next step still to do, or home when there is
 //! none; a phone that is signed out is first offered this machine's account
 //! when it has one. A step the daemon sees happen elsewhere (a phone
 //! paired from another client, a sign-in from the phone) moves the screen
 //! on by itself.
-
-use std::collections::HashSet;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::Frame as Paint;
 use ratatui::layout::{Position, Rect};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
-use ui_state::{AgentKey, FleetState};
+use ui_state::FleetState;
 use ui_view::SetupStep;
 use wire::answer_onboarding_request::Answer;
 use wire::pairing_status::Window;
@@ -63,8 +64,12 @@ pub enum SetupEffect {
         step: Option<SetupStep>,
     },
     /// Pin these folders among this machine's repositories, then confirm
-    /// the step.
-    Pin { paths: Vec<String>, step: SetupStep },
+    /// the step, bringing in the recent outside chats when asked.
+    Pin {
+        paths: Vec<String>,
+        step: SetupStep,
+        bring_in_recent_chats: bool,
+    },
     /// Rename this machine.
     Rename(String),
     /// Open the pairing window (a fresh one, closing any first) and watch it.
@@ -81,12 +86,10 @@ pub enum SetupEffect {
     OfferSignIn(Vec<u8>),
     /// Accept or dismiss a paired host's offer of its account.
     AnswerOffer { host_id: Vec<u8>, accept: bool },
-    /// Open the account service's offer page, signed in.
-    OfferPage,
     /// Open a link in the browser.
     OpenUrl(String),
-    /// Onboarding is over: home, with this agent selected when one is named.
-    Home(Option<AgentKey>),
+    /// Onboarding is over: home.
+    Home,
 }
 
 /// The pairing window as this screen holds it.
@@ -132,18 +135,31 @@ struct SignIn {
     offer_counted: Option<Vec<u8>>,
     /// An offer is being accepted.
     accepting: bool,
-    /// An offer was accepted: the offer page opens before the screen moves
-    /// on.
+    /// An offer was accepted.
     accepted: bool,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Repositories {
     /// Each folder: its path, as shown, and whether it is ticked.
     rows: Vec<(String, String, bool)>,
     adding: Option<Editor>,
     /// The folders already pinned, which are not asked about again.
     pinned: Vec<String>,
+    /// "Bring in your recent chats", ticked until unticked; shown while the
+    /// daemon names agents it found recent chats in.
+    bring_in: bool,
+}
+
+impl Default for Repositories {
+    fn default() -> Self {
+        Repositories {
+            rows: Vec::new(),
+            adding: None,
+            pinned: Vec::new(),
+            bring_in: true,
+        }
+    }
 }
 
 /// The onboarding screen.
@@ -171,9 +187,21 @@ pub struct Onboarding {
     sign_in: SignIn,
     repositories: Repositories,
     auto_reports: bool,
-    /// The agents on this machine when the last step opened: one that is
-    /// not among them came from the phone.
-    agents_before: HashSet<Vec<u8>>,
+    /// Claude Code's and Codex's readiness on this machine, for Welcome:
+    /// name, state in words, and whether an agent can start with it.
+    readiness: Vec<Readiness>,
+    /// Which comes first, the phone or the account.
+    order: ui_view::SetupOrder,
+    /// The person turned to their account from the pairing screen.
+    through_account: bool,
+    /// The client runs over SSH: no browser opens here, so sign-in shows
+    /// its link as a code the phone's camera can open.
+    over_ssh: bool,
+    /// When the pairing screen first showed, for the way round after
+    /// [`ui_view::CANT_FIND_AFTER`], in Unix milliseconds.
+    pair_since_ms: Option<i64>,
+    /// The pairing screen says why a phone may not find this machine.
+    way_round_shown: bool,
     /// The focused row on a screen of choices.
     focus: usize,
     /// Why the last confirmation did not go through.
@@ -197,13 +225,72 @@ fn plain(code: KeyCode) -> KeyEvent {
 /// What a step is called on its screen.
 pub fn title(step: SetupStep) -> &'static str {
     match step {
-        SetupStep::PairPhone => "Connect your iPhone",
-        SetupStep::KeepReachable => "Keep it connected",
-        SetupStep::SignIn => "Reach it through the relay",
+        SetupStep::Welcome => "Welcome to amux",
+        SetupStep::PairPhone => "Connect your phone",
+        SetupStep::KeepReachable => "Keep it ready",
+        SetupStep::SignIn => "Reach it from anywhere",
         SetupStep::Repositories => "Repositories",
-        SetupStep::Improve => "Help improve amux",
-        SetupStep::FirstAgent => "Try starting an agent from your phone",
+        SetupStep::FirstAgent => "Try it from your phone",
     }
+}
+
+/// One agent's line on Welcome.
+#[derive(Clone, Debug)]
+struct Readiness {
+    name: String,
+    /// What the line says of it: signed in, or what to do.
+    state: String,
+    /// Installed and signed in: it can start agents here.
+    ready: bool,
+    /// The machine has not yet said whether it is signed in.
+    checking: bool,
+}
+
+/// Claude Code's and Codex's readiness on the machine `host`, as its entry
+/// says: installed, signed in, or what to do.
+fn readiness(fleet: &FleetState, host: &[u8]) -> Vec<Readiness> {
+    let Some(entry) = fleet.host(host) else {
+        return Vec::new();
+    };
+    entry
+        .providers
+        .iter()
+        .filter(|provider| wire::agents::own_provider(&provider.provider).is_some())
+        .map(|provider| {
+            let name = provider.name().to_owned();
+            let checking = provider.installed && provider.signed_in.is_none();
+            let (state, ready) = if !provider.installed {
+                (format!("Not installed · {}", provider.install_url), false)
+            } else {
+                match provider.signed_in {
+                    Some(true) => ("✓ Signed in".to_owned(), true),
+                    Some(false) => {
+                        let hint = provider
+                            .descriptor
+                            .as_ref()
+                            .map(|descriptor| descriptor.sign_in_hint.as_str())
+                            .unwrap_or_default();
+                        (format!("Not signed in · {hint}"), false)
+                    }
+                    None => ("Checking…".to_owned(), false),
+                }
+            };
+            Readiness {
+                name,
+                state,
+                ready,
+                checking,
+            }
+        })
+        .collect()
+}
+
+/// The footer's dots: one a part, the current one filled.
+fn dots(part: u8) -> String {
+    (1..=4u8)
+        .map(|at| if at == part { "●" } else { "○" })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// A PIN as people read it aloud: two groups of three.
@@ -230,9 +317,17 @@ impl Onboarding {
         settings: wire::Settings,
         machine: &str,
         local_host: &[u8],
+        over_ssh: bool,
         fleet: &FleetState,
     ) -> (Onboarding, Vec<SetupEffect>) {
+        let order = ui_view::setup_order(steps.reach.as_ref(), over_ssh);
         let mut onboarding = Onboarding {
+            readiness: readiness(fleet, local_host),
+            order,
+            through_account: false,
+            over_ssh,
+            pair_since_ms: None,
+            way_round_shown: false,
             step,
             finishing,
             steps,
@@ -249,7 +344,6 @@ impl Onboarding {
             keep_awake: true,
             sign_in: SignIn::default(),
             repositories: Repositories::default(),
-            agents_before: HashSet::new(),
             focus: 0,
             error: None,
             busy: false,
@@ -268,6 +362,7 @@ impl Onboarding {
         self.rename = None;
         let mut effects = vec![SetupEffect::Answer(Answer::Shown(step.id() as i32))];
         match step {
+            SetupStep::Welcome => self.auto_reports = self.settings.auto_reports,
             SetupStep::PairPhone => effects.push(SetupEffect::OpenPairing),
             SetupStep::KeepReachable => {
                 // Both on until the person has answered; after that, what
@@ -294,16 +389,20 @@ impl Onboarding {
                     .unwrap_or_default();
                 self.suggestions(folders);
             }
-            SetupStep::Improve => self.auto_reports = self.settings.auto_reports,
-            SetupStep::FirstAgent => {
-                self.agents_before = fleet
-                    .agents()
-                    .filter(|agent| agent.host_id == self.local_host)
-                    .map(|agent| agent.agent_id.clone())
-                    .collect();
-            }
+            SetupStep::FirstAgent => {}
         }
         effects
+    }
+
+    /// Where the run stands, for the shared rules.
+    fn run(&self, fleet: &FleetState) -> ui_view::SetupRun {
+        ui_view::SetupRun {
+            finishing: self.finishing,
+            paired: self.paired.is_some(),
+            phone_signed_out: self.paired.is_some() && self.phone_signed_in(fleet) != Some(true),
+            order: self.order,
+            through_account: self.through_account,
+        }
     }
 
     /// What leaving the step on screen undoes.
@@ -330,15 +429,11 @@ impl Onboarding {
     /// On to the step after the one on screen, or home after the last.
     fn advance(&mut self, fleet: &FleetState) -> Vec<SetupEffect> {
         let mut effects = self.leave();
-        let run = ui_view::SetupRun {
-            finishing: self.finishing,
-            paired: self.paired.is_some(),
-            phone_signed_out: self.paired.is_some() && self.phone_signed_in(fleet) != Some(true),
-        };
+        let run = self.run(fleet);
         match ui_view::next_step(&self.steps, Some(self.step), run) {
             Some(step) => effects.extend(self.enter(step, fleet)),
             None => {
-                effects.push(SetupEffect::Home(None));
+                effects.push(SetupEffect::Home);
                 if self.step == SetupStep::PairPhone
                     && let Some(phone) = &self.paired
                 {
@@ -429,7 +524,6 @@ impl Onboarding {
             {
                 self.advance(fleet)
             }
-            SetupStep::FirstAgent if done => self.fleet_changed(fleet),
             _ => Vec::new(),
         }
     }
@@ -442,9 +536,7 @@ impl Onboarding {
     }
 
     /// Folders this machine's entry offers after the repositories step
-    /// opened join it, as the daemon finds them; and an agent new on this
-    /// machine while the last step shows is the one the phone started:
-    /// home, with it selected.
+    /// opened join it, as the daemon finds them.
     pub fn fleet_changed(&mut self, fleet: &FleetState) -> Vec<SetupEffect> {
         // The phone just paired said whether it is signed in; or, offered
         // the account, it signed in by itself meanwhile.
@@ -454,25 +546,13 @@ impl Onboarding {
         {
             return self.advance(fleet);
         }
-        if self.step == SetupStep::Repositories {
-            if let Some(entry) = fleet.host(&self.local_host) {
-                self.suggestions(entry.folders.clone());
-            }
-            return Vec::new();
+        self.readiness = readiness(fleet, &self.local_host);
+        if self.step == SetupStep::Repositories
+            && let Some(entry) = fleet.host(&self.local_host)
+        {
+            self.suggestions(entry.folders.clone());
         }
-        if self.step != SetupStep::FirstAgent {
-            return Vec::new();
-        }
-        let newest = fleet
-            .agents()
-            .filter(|agent| {
-                agent.host_id == self.local_host && !self.agents_before.contains(&agent.agent_id)
-            })
-            .max_by_key(|agent| agent.created_at_ms);
-        match newest {
-            Some(agent) => vec![SetupEffect::Home(Some(ui_state::agent_key(agent)))],
-            None => Vec::new(),
-        }
+        Vec::new()
     }
 
     /// A window opened for the pairing screen; one that answers after the
@@ -482,6 +562,7 @@ impl Onboarding {
         if self.step != SetupStep::PairPhone {
             return;
         }
+        self.pair_since_ms.get_or_insert(now_ms);
         let codes = Code::encode(&window.qr_link).map(|whole| {
             let page = page_of(&window.qr_link).and_then(Code::encode);
             (whole, page)
@@ -555,12 +636,29 @@ impl Onboarding {
     /// When [`tick`](Self::tick) next has something to do, in Unix
     /// milliseconds.
     pub fn due_at(&self) -> Option<i64> {
-        self.phone_wait.or_else(|| self.renew_at())
+        let way_round = self.way_round_at().filter(|_| !self.way_round_shown);
+        [self.phone_wait, self.renew_at(), way_round]
+            .into_iter()
+            .flatten()
+            .min()
+    }
+
+    /// When the pairing screen offers the way round: once no phone has
+    /// answered for [`ui_view::CANT_FIND_AFTER`].
+    fn way_round_at(&self) -> Option<i64> {
+        if self.step != SetupStep::PairPhone || self.joining() || self.through_account {
+            return None;
+        }
+        let after = i64::try_from(ui_view::CANT_FIND_AFTER.as_millis()).unwrap_or(i64::MAX);
+        self.pair_since_ms.map(|since| since + after)
     }
 
     /// Renews the window when it is due, and stops waiting for a phone that
     /// never said whether it is signed in.
     pub fn tick(&mut self, now_ms: i64, fleet: &FleetState) -> Vec<SetupEffect> {
+        if self.way_round_at().is_some_and(|at| now_ms >= at) {
+            self.way_round_shown = true;
+        }
         if let Some(until) = self.phone_wait {
             return if now_ms >= until {
                 self.advance(fleet)
@@ -597,7 +695,7 @@ impl Onboarding {
     }
 
     /// Signed in: the phone ticked is offered the account, and the screen
-    /// moves on. The browser sign-in lands on the offer page by itself.
+    /// moves on.
     pub fn signed_in(&mut self, fleet: &FleetState) -> Vec<SetupEffect> {
         self.sign_in.waiting = false;
         self.sign_in.code = None;
@@ -646,18 +744,18 @@ impl Onboarding {
     }
 
     /// An offer was answered: accepted, this profile is signed in and the
-    /// offer page opens; dismissed, the browser sign-in is offered.
+    /// screen moves on; dismissed, the browser sign-in is offered.
     pub fn offer_answered(&mut self, accepted: bool, fleet: &FleetState) -> Vec<SetupEffect> {
         self.sign_in.accepting = false;
         if !accepted {
             return Vec::new();
         }
         self.sign_in.accepted = true;
-        let mut effects = vec![SetupEffect::OfferPage];
         if self.step == SetupStep::SignIn {
-            effects.extend(self.advance(fleet));
+            self.advance(fleet)
+        } else {
+            Vec::new()
         }
-        effects
     }
 
     /// The folders this machine's entry offers: those Claude Code and Codex
@@ -708,13 +806,39 @@ impl Onboarding {
     /// The choices on the screen, for the focus to move over.
     fn rows(&self) -> usize {
         match self.step {
+            SetupStep::Welcome => 1,
             SetupStep::KeepReachable => 1 + usize::from(self.settings.start_at_login.is_some()),
             SetupStep::SignIn if self.sign_in.offers.is_empty() && !self.sign_in.offering => {
                 usize::from(self.sign_in.also.is_some())
             }
-            SetupStep::Repositories => self.repositories.rows.len() + 1,
-            SetupStep::Improve => 1,
+            SetupStep::Repositories => {
+                self.repositories.rows.len() + 1 + usize::from(self.offers_recent_chats())
+            }
             _ => 0,
+        }
+    }
+
+    /// Repositories offers to bring in recent chats: the daemon found some.
+    fn offers_recent_chats(&self) -> bool {
+        !self.steps.outside_chat_agents.is_empty()
+    }
+
+    /// The row of "Bring in your recent chats", below "Add a repository".
+    fn bring_in_row(&self) -> usize {
+        self.repositories.rows.len() + 1
+    }
+
+    /// The pairing screen pairs through the account: the order put the
+    /// account first, or the person turned to it.
+    fn through_account(&self) -> bool {
+        self.through_account || matches!(self.order, ui_view::SetupOrder::AccountFirst { .. })
+    }
+
+    /// The pairing screen shows the code: nearby, or on Tailscale.
+    fn shows_code(&self) -> bool {
+        match self.order {
+            ui_view::SetupOrder::PhoneFirst => !self.through_account,
+            ui_view::SetupOrder::AccountFirst { direct_qr } => direct_qr,
         }
     }
 
@@ -768,10 +892,22 @@ impl Onboarding {
             }
             KeyCode::Char(' ') => self.toggle(self.focus),
             KeyCode::Enter => return self.primary(fleet),
-            KeyCode::Char('r') if self.step == SetupStep::PairPhone => {
+            KeyCode::Char('r') if self.step == SetupStep::Welcome => {
                 let mut editor = Editor::default();
                 editor.set(&self.settings.host_name, Vec::new());
                 self.rename = Some(editor);
+            }
+            KeyCode::Char('a')
+                if self.step == SetupStep::PairPhone
+                    && self.way_round_shown
+                    && !self.through_account() =>
+            {
+                self.through_account = true;
+                // Signed in already, the same screen pairs through the
+                // account; otherwise signing in comes first.
+                if ui_view::step_open(&self.steps, SetupStep::SignIn) {
+                    return self.advance(fleet);
+                }
             }
             KeyCode::Char('n') if self.step == SetupStep::PairPhone && self.locked_out() => {
                 self.pairing.renewing = true;
@@ -794,6 +930,7 @@ impl Onboarding {
 
     fn toggle(&mut self, row: usize) {
         match self.step {
+            SetupStep::Welcome => self.auto_reports = !self.auto_reports,
             SetupStep::KeepReachable => {
                 if self.settings.start_at_login.is_some() && row == 0 {
                     self.start_at_login = !self.start_at_login;
@@ -804,11 +941,13 @@ impl Onboarding {
             SetupStep::SignIn if !self.sign_in.offering => {
                 self.sign_in.also_ticked = !self.sign_in.also_ticked;
             }
+            SetupStep::Repositories if row == self.bring_in_row() => {
+                self.repositories.bring_in = !self.repositories.bring_in;
+            }
             SetupStep::Repositories => match self.repositories.rows.get_mut(row) {
                 Some((.., ticked)) => *ticked = !*ticked,
                 None => self.repositories.adding = Some(Editor::default()),
             },
-            SetupStep::Improve => self.auto_reports = !self.auto_reports,
             _ => {}
         }
     }
@@ -816,6 +955,10 @@ impl Onboarding {
     /// Enter: the step's own action.
     fn primary(&mut self, fleet: &FleetState) -> Vec<SetupEffect> {
         match self.step {
+            SetupStep::Welcome => self.confirm(wire::UpdateSettingsRequest {
+                auto_reports: Some(self.auto_reports),
+                ..Default::default()
+            }),
             SetupStep::PairPhone => Vec::new(),
             SetupStep::KeepReachable => {
                 let settings = wire::UpdateSettingsRequest {
@@ -857,6 +1000,10 @@ impl Onboarding {
                     self.repositories.adding = Some(Editor::default());
                     return Vec::new();
                 }
+                if self.focus == self.bring_in_row() && self.offers_recent_chats() {
+                    self.toggle(self.focus);
+                    return Vec::new();
+                }
                 let mut paths: Vec<String> = Vec::new();
                 for (path, _, ticked) in &self.repositories.rows {
                     if *ticked && !self.repositories.pinned.contains(path) && !paths.contains(path)
@@ -869,12 +1016,9 @@ impl Onboarding {
                 vec![SetupEffect::Pin {
                     paths,
                     step: self.step,
+                    bring_in_recent_chats: self.offers_recent_chats() && self.repositories.bring_in,
                 }]
             }
-            SetupStep::Improve => self.confirm(wire::UpdateSettingsRequest {
-                auto_reports: Some(self.auto_reports),
-                ..Default::default()
-            }),
             SetupStep::FirstAgent => self.advance(fleet),
         }
     }
@@ -926,19 +1070,27 @@ impl Onboarding {
         let change = ("space", "change", key(KeyCode::Char(' ')));
         let next = ("enter", "continue", key(KeyCode::Enter));
         match self.step {
-            SetupStep::PairPhone if self.locked_out() => vec![
-                ("n", "new code", key(KeyCode::Char('n'))),
+            SetupStep::Welcome => vec![
+                next,
+                change,
                 ("r", "rename", key(KeyCode::Char('r'))),
                 later,
             ],
-            SetupStep::PairPhone => vec![("r", "rename", key(KeyCode::Char('r'))), later],
-            SetupStep::KeepReachable | SetupStep::Improve => vec![next, change, later],
+            SetupStep::PairPhone if self.locked_out() => {
+                vec![("n", "new code", key(KeyCode::Char('n'))), later]
+            }
+            SetupStep::PairPhone if self.way_round_shown && !self.through_account() => vec![
+                ("a", "pair through my account", key(KeyCode::Char('a'))),
+                later,
+            ],
+            SetupStep::PairPhone => vec![later],
+            SetupStep::KeepReachable => vec![next, change, later],
             SetupStep::SignIn if self.sign_in.offering => {
                 vec![("enter", "sign it in", key(KeyCode::Enter)), later]
             }
             SetupStep::SignIn if !self.sign_in.offers.is_empty() => vec![
-                ("enter", "sign in", key(KeyCode::Enter)),
-                ("n", "not now", key(KeyCode::Char('n'))),
+                ("enter", "continue", key(KeyCode::Enter)),
+                ("n", "use another account", key(KeyCode::Char('n'))),
                 later,
             ],
             SetupStep::SignIn if self.sign_in.waiting || self.sign_in.accepting => vec![later],
@@ -946,6 +1098,11 @@ impl Onboarding {
                 vec![("enter", "sign in", key(KeyCode::Enter)), change, later]
             }
             SetupStep::SignIn => vec![("enter", "sign in", key(KeyCode::Enter)), later],
+            SetupStep::Repositories
+                if self.focus == self.bring_in_row() && self.offers_recent_chats() =>
+            {
+                vec![("enter", "change", key(KeyCode::Enter)), later]
+            }
             SetupStep::Repositories if self.focus == self.repositories.rows.len() => vec![
                 ("enter", "add a repository", key(KeyCode::Enter)),
                 ("↑↓", "move", key(KeyCode::Up)),
@@ -976,15 +1133,20 @@ impl Onboarding {
         // A blank, the title, a blank.
         screen.blank();
         let mut top = Line::from(Span::raw(" ".repeat(MARGIN)));
+        let paired = self.step == SetupStep::KeepReachable && self.paired.is_some();
         let title = if self.step == SetupStep::SignIn && self.sign_in.offering {
             "Sign in your phone too"
+        } else if paired {
+            "Paired"
         } else {
             title(self.step)
         };
         push(&mut top, title, theme.emphasis(), width);
-        let right = "setting up amux";
-        if text::line_width(&top) + 4 + right.len() + MARGIN <= width {
-            text::push_right(&mut top, right, theme.faint(), width - MARGIN);
+        if let Some(part) = ui_view::setup_part(self.step, self.order) {
+            let right = dots(part);
+            if text::line_width(&top) + 4 + text::str_width(&right) + MARGIN <= width {
+                text::push_right(&mut top, &right, theme.faint(), width - MARGIN);
+            }
         }
         screen.line(top);
         screen.blank();
@@ -993,26 +1155,18 @@ impl Onboarding {
         let below = 2;
         let body_rows = height.saturating_sub(screen.lines.len() + below);
         let cursor = match self.step {
+            SetupStep::Welcome => self.welcome_body(&mut screen),
             SetupStep::PairPhone => self.pair_body(&mut screen, body_rows),
             SetupStep::KeepReachable => {
                 self.keep_body(&mut screen);
                 None
             }
             SetupStep::SignIn => {
-                self.sign_in_body(&mut screen);
+                self.sign_in_body(&mut screen, body_rows);
                 None
             }
             SetupStep::Repositories => self.repositories_body(&mut screen),
-            SetupStep::Improve => {
-                self.improve_body(&mut screen);
-                None
-            }
-            SetupStep::FirstAgent => {
-                screen.words("On your phone, tap + and pick a repository.", theme.text());
-                screen.blank();
-                screen.words("Waiting for an agent from your phone…", theme.faint());
-                None
-            }
+            SetupStep::FirstAgent => None,
         };
         if let Some(error) = &self.error {
             screen.blank();
@@ -1075,59 +1229,69 @@ impl Onboarding {
     fn pair_body(&self, screen: &mut Screen, rows: usize) -> Option<(usize, usize)> {
         let theme = screen.theme;
         let width = screen.width;
-        let mut cursor = None;
-        match &self.rename {
-            Some(editor) => {
-                let (line, at) = Self::field(editor, "This device is called ", width, theme);
-                cursor = Some((at, screen.lines.len()));
-                screen.line(line);
-            }
-            None => {
-                let mut line = Line::from(Span::raw(" ".repeat(MARGIN)));
-                push(&mut line, "This device is called ", theme.text(), width);
-                push(&mut line, &self.settings.host_name, theme.bright(), width);
-                push(&mut line, ".", theme.text(), width);
-                screen.line(line);
-            }
-        }
-        screen.blank();
-        let rows = rows.saturating_sub(2);
-
-        // The steps, then what the window is doing. Beside the whole code,
-        // scanning pairs and the PIN is the other way; beside the page's
-        // code or none, scanning only gets the app and the PIN pairs.
+        let cursor = None;
         let pin = self
             .pairing
             .window
             .as_ref()
             .and_then(|window| window.pin.clone());
-        let (status, style) = if let Some(why) = &self.pairing.failed {
-            (format!("Pairing could not open: {why}"), theme.warning())
-        } else if self.locked_out() {
-            (
-                "Closed after too many wrong codes.".to_owned(),
-                theme.warning(),
-            )
-        } else if self.joining() {
-            ("Your iPhone is pairing…".to_owned(), theme.attention())
-        } else if self.pairing.window.is_some() {
-            ("Waiting for your iPhone…".to_owned(), theme.faint())
-        } else {
-            ("Opening pairing…".to_owned(), theme.faint())
-        };
+        if self.through_account() {
+            // The phone finds this machine through the account: sign in to
+            // the same one there, pick it, and enter the PIN.
+            screen.words(
+                &format!(
+                    "On your phone, open amux and sign in with the same account. {} appears \
+                     under Devices: tap it and enter:",
+                    self.settings.host_name
+                ),
+                theme.text(),
+            );
+            screen.blank();
+            let mut line = Line::from(Span::raw(" ".repeat(MARGIN + 2)));
+            match &pin {
+                Some(pin) => push(&mut line, spaced(pin), theme.emphasis(), width),
+                None => push(&mut line, "…", theme.faint(), width),
+            }
+            screen.line(line);
+            screen.blank();
+            screen.words(
+                "No amux on your phone yet? Get it from the App Store or Google Play.",
+                theme.muted(),
+            );
+            if !self.shows_code() {
+                screen.blank();
+                let (status, style) = self.pair_status(theme);
+                screen.words(&status, style);
+                return cursor;
+            }
+            screen.blank();
+            screen.words(
+                "On the same Tailscale network, scanning the code pairs directly:",
+                theme.muted(),
+            );
+            screen.blank();
+        }
+        let rows = rows.saturating_sub(screen.lines.len().saturating_sub(3));
+
+        // The steps, then what the window is doing. Beside the whole code,
+        // scanning pairs and the PIN is the other way; beside the page's
+        // code or none, scanning only gets the app and the PIN pairs.
+        let (status, style) = self.pair_status(theme);
+        let way_round = self.way_round_shown && !self.through_account();
         let steps = |scan_pairs: bool| {
             let words = |text: &str, style| Line::from(Span::styled(text.to_owned(), style));
             let (scan, enter, then, warning) = if scan_pairs {
                 (
-                    "Scan with your iPhone's camera to pair.",
+                    "Scan with your phone's camera to pair. No amux yet? It opens the App Store \
+                     or Google Play.",
                     "Or enter ",
                     " in the amux app.",
-                    "Whoever scans this code or enters the PIN can run agents on this machine \
+                    "Whoever scans this code or enters the PIN can run agents on this device \
                      as you.",
                 )
             } else {
                 (
-                    "1. Scan to get amux on your iPhone",
+                    "1. Scan to get amux from the App Store or Google Play",
                     "2. Enter ",
                     " in the app",
                     "Whoever enters this code can run agents on this device as you.",
@@ -1144,6 +1308,19 @@ impl Onboarding {
             ]));
             steps.push(Line::default());
             steps.push(words(&status, style));
+            if way_round {
+                steps.push(Line::default());
+                steps.push(words(
+                    &format!("Phone can't find this {}?", self.machine),
+                    theme.bright(),
+                ));
+                steps.push(words(
+                    "It may be on a different Wi-Fi, a guest or office network that keeps \
+                     devices apart, or a VPN. The code keeps working; or pair through your \
+                     account instead.",
+                    theme.muted(),
+                ));
+            }
             steps.push(Line::default());
             steps.push(words(warning, theme.faint()));
             steps
@@ -1205,6 +1382,97 @@ impl Onboarding {
                 theme.muted(),
             );
         }
+        cursor
+    }
+
+    /// What the pairing window is doing, in words.
+    fn pair_status(&self, theme: Theme) -> (String, ratatui::style::Style) {
+        if let Some(why) = &self.pairing.failed {
+            (format!("Pairing could not open: {why}"), theme.warning())
+        } else if self.locked_out() {
+            (
+                "Closed after too many wrong codes.".to_owned(),
+                theme.warning(),
+            )
+        } else if self.joining() {
+            ("Your phone is pairing…".to_owned(), theme.attention())
+        } else if self.pairing.window.is_some() {
+            ("Waiting for your phone…".to_owned(), theme.faint())
+        } else {
+            ("Opening pairing…".to_owned(), theme.faint())
+        }
+    }
+
+    fn welcome_body(&self, screen: &mut Screen) -> Option<(usize, usize)> {
+        let theme = screen.theme;
+        let width = screen.width;
+        let mut cursor = None;
+        match &self.rename {
+            Some(editor) => {
+                let (line, at) = Self::field(editor, "This device is called ", width, theme);
+                cursor = Some((at, screen.lines.len()));
+                screen.line(line);
+            }
+            None => {
+                let mut line = Line::from(Span::raw(" ".repeat(MARGIN)));
+                push(&mut line, "This device is called ", theme.text(), width);
+                push(&mut line, &self.settings.host_name, theme.bright(), width);
+                push(
+                    &mut line,
+                    ". Your phone will show this name.",
+                    theme.text(),
+                    width,
+                );
+                screen.line(line);
+            }
+        }
+        screen.blank();
+        screen.words("Agents on this device:", theme.text());
+        for agent in &self.readiness {
+            let mut line = Line::from(Span::raw(" ".repeat(MARGIN + 2)));
+            push(&mut line, &agent.name, theme.bright(), width);
+            push(&mut line, " · ", theme.faint(), width);
+            push(
+                &mut line,
+                &agent.state,
+                if agent.ready {
+                    theme.ok()
+                } else {
+                    theme.muted()
+                },
+                width,
+            );
+            screen.line(line);
+        }
+        // Only once every check is in: an agent still being checked may be
+        // ready.
+        if !self
+            .readiness
+            .iter()
+            .any(|agent| agent.ready || agent.checking)
+        {
+            screen.blank();
+            screen.words(
+                "Install and sign in to one of them, then come back; this list updates by itself.",
+                theme.muted(),
+            );
+        }
+        screen.blank();
+        self.check_row(
+            screen,
+            0,
+            self.auto_reports,
+            "Send a report automatically when something goes wrong",
+        );
+        // Under the switch's words, past its focus mark and box.
+        let indent = MARGIN + 6;
+        for part in text::wrap(REPORTS_LINE, width.saturating_sub(indent + MARGIN)) {
+            let mut line = Line::from(Span::raw(" ".repeat(indent)));
+            push(&mut line, part, theme.muted(), width);
+            screen.line(line);
+        }
+        screen.blank();
+        screen.words(USAGE_NOTICE, theme.faint());
         cursor
     }
 
@@ -1282,7 +1550,7 @@ impl Onboarding {
         );
     }
 
-    fn sign_in_body(&self, screen: &mut Screen) {
+    fn sign_in_body(&self, screen: &mut Screen, rows: usize) {
         let theme = screen.theme;
         if self.sign_in.offering
             && let Some((_, phone)) = &self.sign_in.also
@@ -1309,14 +1577,11 @@ impl Onboarding {
             } else {
                 &offer.email
             };
-            screen.words(
-                &format!("Sign in as {who} (from {})?", offer.host_name),
-                theme.bright(),
-            );
+            screen.words(&format!("Continue as {who}"), theme.bright());
             screen.blank();
             screen.words(
                 &format!(
-                    "{} is signed in to this account. Signing in here too lets your phone reach {} through the relay.",
+                    "{} is signed in to this account. Signing in here too lets your phone reach {} from any network.",
                     offer.host_name, self.settings.host_name
                 ),
                 theme.muted(),
@@ -1329,7 +1594,7 @@ impl Onboarding {
         }
         screen.words(
             &format!(
-                "Sign in to reach {} from your phone when you are away from this network.",
+                "Sign in to reach {} from your phone on any network, not just this one.",
                 self.settings.host_name
             ),
             theme.text(),
@@ -1357,10 +1622,25 @@ impl Onboarding {
                     push(&mut line, &code.user_code, theme.emphasis(), screen.width);
                     push(&mut line, ".", theme.text(), screen.width);
                     screen.line(line);
-                    if self.sign_in.unopened {
+                    if self.over_ssh || self.sign_in.unopened {
                         screen.blank();
-                        screen.words("The browser did not open; open this link:", theme.muted());
+                        let lead = if self.over_ssh {
+                            "No browser opens over SSH: scan this with your phone, or open the link:"
+                        } else {
+                            "The browser did not open: scan this with your phone, or open the link:"
+                        };
+                        screen.words(lead, theme.muted());
                         screen.words(&code.verification_uri_complete, theme.code());
+                        if let Some(qr) = Code::encode(&code.verification_uri_complete) {
+                            let (columns, height) = qr.cells();
+                            let room = screen.width.saturating_sub(2 * MARGIN);
+                            if columns <= room && rows > screen.lines.len() + height + 2 {
+                                screen.blank();
+                                let dark_ground =
+                                    crate::theme::luminance(theme.tokens.background.rgb) < 0.18;
+                                screen.indented(qr.lines(dark_ground, theme.text()));
+                            }
+                        }
                     }
                     screen.blank();
                     screen.words("Waiting for you to sign in…", theme.faint());
@@ -1422,26 +1702,36 @@ impl Onboarding {
                 screen.row(line, add);
             }
         }
+        if self.offers_recent_chats() {
+            screen.blank();
+            self.check_row(
+                screen,
+                self.bring_in_row(),
+                self.repositories.bring_in,
+                "Bring in your recent chats",
+            );
+            let indent = MARGIN + 6;
+            let found = format!(
+                "The ten most recent from {}, from these repositories. They stay as they \
+                 are; writing to one continues a copy.",
+                and_list(&self.steps.outside_chat_agents)
+            );
+            for part in text::wrap(&found, screen.width.saturating_sub(indent + MARGIN)) {
+                let mut line = Line::from(Span::raw(" ".repeat(indent)));
+                push(&mut line, part, theme.muted(), screen.width);
+                screen.line(line);
+            }
+        }
         cursor
     }
+}
 
-    fn improve_body(&self, screen: &mut Screen) {
-        let theme = screen.theme;
-        self.check_row(
-            screen,
-            0,
-            self.auto_reports,
-            "Send a report automatically when something goes wrong",
-        );
-        // Under the switch's words, past its focus mark and box.
-        let indent = MARGIN + 6;
-        for part in text::wrap(REPORTS_LINE, screen.width.saturating_sub(indent + MARGIN)) {
-            let mut line = Line::from(Span::raw(" ".repeat(indent)));
-            push(&mut line, part, theme.muted(), screen.width);
-            screen.line(line);
-        }
-        screen.blank();
-        screen.words(USAGE_NOTICE, theme.faint());
+/// Names joined as people list them: "A", "A and B", "A, B and C".
+fn and_list(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
     }
 }
 

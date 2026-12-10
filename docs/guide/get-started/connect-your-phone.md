@@ -16,12 +16,12 @@ Pairing is a one-time step that makes your phone and a device trust each
 other. A paired phone can start agents on that device, which run as you, so
 pair only your own devices.
 
-**While setting up.** The **Connect your iPhone** screen shows a QR code and a
+**While setting up.** The **Connect your phone** screen shows a QR code and a
 six-digit code. Either:
 
-- **Scan the QR code** with your iPhone's camera. With the app installed, it
-  opens the app ready to pair. Without it, it opens the App Store; install
-  the app and scan again.
+- **Scan the QR code** with your phone's camera. With the app installed, it
+  opens the app ready to pair, already showing the device's name. Without it,
+  it opens the App Store or Google Play; install the app and scan again.
 - **Enter the code in the app.** Open amux on your phone while it's on the
   same Wi-Fi as the device. The app finds the device and asks
   **Pair with laptop?** with the number pad already up. Type the six digits.
@@ -49,6 +49,16 @@ the iPhone's Settings.
 
 A code works once, for a few minutes. After five wrong tries it stops
 working; open pairing again for a new one.
+
+**If your phone can't find the device.** The phone and the device have to be
+on the same network to pair with a code, and some networks keep devices apart:
+a guest or office Wi-Fi, or a VPN on either one. After half a minute the setup
+screen says so, and offers **Pair through my account** instead: sign in to the
+same amux account on both, and the device appears on the phone's **Devices**
+tab. Tap it and enter the code the device shows. The phone says so too, with
+**Pair Through My Account**, when a code it scanned can't reach the device.
+Pairing this way connects through amux's relay, which is part of
+[Pro](https://amux.sh/docs/account/plans-and-billing/).
 
 ## At home and away
 

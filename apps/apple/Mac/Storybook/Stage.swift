@@ -51,7 +51,7 @@ final class StageWindow: NSWindow {
         let left = frame.minX
         styleMask =
             switch story.window {
-            case .main: Self.mainStyle
+            case .main, .setup: Self.mainStyle
             case .settings: [.titled, .closable, .fullSizeContentView]
             // A sheet has no title bar of its own; it hangs from its window's.
             case .sheet: [.borderless]
@@ -70,6 +70,7 @@ final class StageWindow: NSWindow {
             case .main: size.points
             case .settings: Self.settingsSize
             case .sheet: Self.sheetSize
+            case .setup: SetupWindowSize.size
             }
         setContentSize(
             CGSize(width: max(content.width, contentMinSize.width), height: max(content.height, contentMinSize.height)))

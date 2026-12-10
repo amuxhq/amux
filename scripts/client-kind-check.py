@@ -141,6 +141,9 @@ ALLOWED: list[Allowed] = [
                 "can do, as a daemon describes them")
         for function in ("agent", "offered", "offered_providers")
     ),
+    Allowed("crates/tui/src/setup_scenes.rs", "desk_entry", f"{KIND}|{ID}",
+            "storybook fixtures: the machine being set up offers Claude, signed in, and Codex, "
+            "not installed, as a daemon describes them"),
     # The storybook, which draws each kind's vocabulary from fixtures of it.
     *(
         Allowed("crates/tui/src/vocabulary.rs", function, f"{KIND}|{ID}",

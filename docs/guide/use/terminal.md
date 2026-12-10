@@ -82,6 +82,7 @@ letter to change one:
 | `h` | The device, to start the agent on another of your devices |
 | `w` | A new worktree of the folder's repository, so the agent works without touching your checkout |
 | `n` | The name, which is optional. Leave it and the agent goes by the title the agent gives the conversation. |
+| `c` | A Claude Code or Codex chat you had outside amux, to carry on with a copy of it; see [continue a chat](continue-a-chat.md) |
 
 The models and permissions on offer are whatever that agent offers on the device
 you picked. If an agent isn't signed in there, the picker says so, with what to

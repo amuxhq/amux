@@ -36,13 +36,13 @@ pub mod unknown;
 pub mod testkind;
 
 pub use claude::items::{FileStep, NOTEBOOK_OLD_SOURCE, file_step, tool_input};
+pub use continued::{Continued, PastTurn};
 #[cfg(any(test, feature = "golden"))]
 pub use golden::{
     Committer, EndRules, FixtureInput, FixtureScript, GoldenReport, Replayed, TurnCoverage,
     UPDATE_GOLDENS_ENV, acp_input, check_invariants, claude_input, codex_input, fixture_script,
     render_item, render_steps, replay, run_golden, run_until, turn_coverage,
 };
-pub use continued::{Continued, PastTurn};
 pub use launch::Launch;
 use serde::Serialize;
 use serde::de::DeserializeOwned;

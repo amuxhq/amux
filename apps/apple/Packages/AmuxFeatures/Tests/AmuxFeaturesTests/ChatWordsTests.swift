@@ -741,4 +741,11 @@ final class ChatWordsTests: XCTestCase {
         XCTAssertEqual(
             ChatWords.placeholder(.native(stop: .unavailable), host: "desk", reach: .online(.direct), working: true), "")
     }
+
+    /// A chat copied from outside amux opens on where it came from, with no
+    /// separator between the word and the agent.
+    func testAContinuedChatSaysWhereItCameFrom() {
+        XCTAssertEqual(ChatWords.boundary(.continued, cause: "Claude Code"), "Continued from Claude Code")
+        XCTAssertEqual(ChatWords.boundary(.resumed, cause: "Claude Code"), "Resumed · Claude Code")
+    }
 }

@@ -4714,6 +4714,13 @@ pub struct ProviderOnHost {
     /// client reads for an agent until its first snapshot says what it can.
     #[prost(message, optional, tag = "5")]
     pub capabilities: ::core::option::Option<AgentCapabilities>,
+    /// Whether the provider's program is found on this host. Claude Code and
+    /// Codex are listed when it is not, so setup can say so.
+    #[prost(bool, tag = "6")]
+    pub installed: bool,
+    /// Where a person installs it; amux opens it and installs nothing itself.
+    #[prost(string, tag = "7")]
+    pub install_url: ::prost::alloc::string::String,
 }
 impl ::prost::Name for ProviderOnHost {
     const NAME: &'static str = "ProviderOnHost";
@@ -11246,6 +11253,26 @@ pub struct Onboarding {
     /// step skipped later offers it again.
     #[prost(bool, tag = "3")]
     pub dismissed: bool,
+    /// What this machine's own addresses say about where a phone could reach
+    /// it, for which comes first, the phone or the account.
+    #[prost(message, optional, tag = "4")]
+    pub reach: ::core::option::Option<Reach>,
+    /// The name of a phone the profile trusts, once there is one: what setup
+    /// and home call it.
+    #[prost(string, tag = "5")]
+    pub paired_phone: ::prost::alloc::string::String,
+    /// The first agent a paired device started here, once one has.
+    #[prost(message, optional, tag = "6")]
+    pub first_agent: ::core::option::Option<FirstAgent>,
+    /// Home offers the trial: signed in on the free plan, an agent here has
+    /// finished a turn, and the person has not dismissed the offer.
+    #[prost(bool, tag = "7")]
+    pub trial_offer: bool,
+    /// The agents (by display name, "Claude Code", "Codex") recent chats
+    /// started outside amux were found in, for Repositories' "Bring in your
+    /// recent chats" line. Empty hides it, and once they have been brought in.
+    #[prost(string, repeated, tag = "8")]
+    pub outside_chat_agents: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
 impl ::prost::Name for Onboarding {
     const NAME: &'static str = "Onboarding";
@@ -11255,6 +11282,46 @@ impl ::prost::Name for Onboarding {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.Onboarding".into()
+    }
+}
+/// From the same addresses a pairing code carries; nothing is probed.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Reach {
+    /// An address in a private range (RFC 1918) on Wi-Fi or Ethernet: a phone
+    /// on the same network could reach it.
+    #[prost(bool, tag = "1")]
+    pub private_address: bool,
+    /// An address in Tailscale's range (100.64.0.0/10), or empty: a phone on
+    /// the same tailnet reaches it from anywhere.
+    #[prost(string, tag = "2")]
+    pub tailscale_address: ::prost::alloc::string::String,
+}
+impl ::prost::Name for Reach {
+    const NAME: &'static str = "Reach";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.Reach".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.Reach".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FirstAgent {
+    #[prost(bytes = "vec", tag = "1")]
+    pub agent_id: ::prost::alloc::vec::Vec<u8>,
+    /// The device that started it, as its own entry names it.
+    #[prost(string, tag = "2")]
+    pub device_name: ::prost::alloc::string::String,
+}
+impl ::prost::Name for FirstAgent {
+    const NAME: &'static str = "FirstAgent";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.FirstAgent".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.FirstAgent".into()
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -11278,7 +11345,12 @@ impl ::prost::Name for OnboardingStep {
 pub struct AnswerOnboardingRequest {
     #[prost(bytes = "vec", tag = "1")]
     pub profile_id: ::prost::alloc::vec::Vec<u8>,
-    #[prost(oneof = "answer_onboarding_request::Answer", tags = "2, 3, 4, 5, 6")]
+    /// With done(REPOSITORIES): bring in the ten most recent chats started
+    /// outside amux in the repositories kept, none older than fourteen days,
+    /// as stopped agents. Done once per profile.
+    #[prost(bool, tag = "8")]
+    pub bring_in_recent_chats: bool,
+    #[prost(oneof = "answer_onboarding_request::Answer", tags = "2, 3, 4, 5, 6, 7")]
     pub answer: ::core::option::Option<answer_onboarding_request::Answer>,
 }
 /// Nested message and enum types in `AnswerOnboardingRequest`.
@@ -11300,6 +11372,9 @@ pub mod answer_onboarding_request {
         /// named: counted for usage, nothing kept.
         #[prost(enumeration = "super::OfferRole", tag = "6")]
         SignInOfferShown(i32),
+        /// Home's trial card dismissed, for good.
+        #[prost(message, tag = "7")]
+        DismissTrialOffer(super::Empty),
     }
 }
 impl ::prost::Name for AnswerOnboardingRequest {
@@ -11869,11 +11944,16 @@ impl ::prost::Name for AnswerSignInResponse {
 #[repr(i32)]
 pub enum OnboardingStepId {
     Unspecified = 0,
-    PairPhone = 1,
-    KeepReachable = 2,
-    SignIn = 3,
-    Repositories = 4,
-    Improve = 5,
+    /// The machine's name, whether an agent can start here, and the usage
+    /// and reports choices. Done when the person goes on.
+    Welcome = 1,
+    PairPhone = 2,
+    KeepReachable = 3,
+    SignIn = 4,
+    Repositories = 5,
+    /// Start an agent from the phone. Drawn as a card on home, not a screen:
+    /// done when a paired device starts one here, or when the person
+    /// dismisses the card.
     FirstAgent = 6,
 }
 impl OnboardingStepId {
@@ -11884,11 +11964,11 @@ impl OnboardingStepId {
     pub fn as_str_name(&self) -> &'static str {
         match self {
             Self::Unspecified => "ONBOARDING_STEP_ID_UNSPECIFIED",
+            Self::Welcome => "ONBOARDING_STEP_ID_WELCOME",
             Self::PairPhone => "ONBOARDING_STEP_ID_PAIR_PHONE",
             Self::KeepReachable => "ONBOARDING_STEP_ID_KEEP_REACHABLE",
             Self::SignIn => "ONBOARDING_STEP_ID_SIGN_IN",
             Self::Repositories => "ONBOARDING_STEP_ID_REPOSITORIES",
-            Self::Improve => "ONBOARDING_STEP_ID_IMPROVE",
             Self::FirstAgent => "ONBOARDING_STEP_ID_FIRST_AGENT",
         }
     }
@@ -11896,11 +11976,11 @@ impl OnboardingStepId {
     pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
         match value {
             "ONBOARDING_STEP_ID_UNSPECIFIED" => Some(Self::Unspecified),
+            "ONBOARDING_STEP_ID_WELCOME" => Some(Self::Welcome),
             "ONBOARDING_STEP_ID_PAIR_PHONE" => Some(Self::PairPhone),
             "ONBOARDING_STEP_ID_KEEP_REACHABLE" => Some(Self::KeepReachable),
             "ONBOARDING_STEP_ID_SIGN_IN" => Some(Self::SignIn),
             "ONBOARDING_STEP_ID_REPOSITORIES" => Some(Self::Repositories),
-            "ONBOARDING_STEP_ID_IMPROVE" => Some(Self::Improve),
             "ONBOARDING_STEP_ID_FIRST_AGENT" => Some(Self::FirstAgent),
             _ => None,
         }

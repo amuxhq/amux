@@ -51,7 +51,14 @@ const DAY: Duration = Duration::from_secs(24 * 3600);
 
 /// Writes a Claude Code session log under `home` with `prompts` prompts,
 /// each answered, the last `ago` before now.
-fn claude_log(home: &Path, session: &str, folder: &str, entrypoint: &str, prompts: u32, ago: Duration) -> PathBuf {
+fn claude_log(
+    home: &Path,
+    session: &str,
+    folder: &str,
+    entrypoint: &str,
+    prompts: u32,
+    ago: Duration,
+) -> PathBuf {
     let dir = home
         .join(".claude")
         .join("projects")
@@ -89,7 +96,12 @@ fn codex_rollout(
     prompts: u32,
     ago: Duration,
 ) -> PathBuf {
-    let dir = home.join(".codex").join("sessions").join("2026").join("12").join("01");
+    let dir = home
+        .join(".codex")
+        .join("sessions")
+        .join("2026")
+        .join("12")
+        .join("01");
     std::fs::create_dir_all(&dir).unwrap();
     let start = stamp(ago + HOUR);
     let mut log = format!(
@@ -128,7 +140,14 @@ fn home(install: &Install) -> PathBuf {
 fn seed(install: &Install, work: &str) {
     let home = home(install);
     claude_log(&home, "c-terminal", work, "cli", 3, 2 * HOUR);
-    claude_log(&home, "c-desktop", "/elsewhere/site", "claude-desktop", 1, 3 * HOUR);
+    claude_log(
+        &home,
+        "c-desktop",
+        "/elsewhere/site",
+        "claude-desktop",
+        1,
+        3 * HOUR,
+    );
     // A program's one-prompt run through the SDK, and an empty log.
     claude_log(&home, "c-script", work, "sdk-cli", 1, HOUR);
     claude_log(&home, "c-empty", work, "cli", 0, HOUR);
@@ -146,12 +165,36 @@ fn seed(install: &Install, work: &str) {
         ),
     )
     .unwrap();
-    codex_rollout(&home, "x-cli", work, "codex_cli_rs", r#""cli""#, 2, 4 * HOUR);
+    codex_rollout(
+        &home,
+        "x-cli",
+        work,
+        "codex_cli_rs",
+        r#""cli""#,
+        2,
+        4 * HOUR,
+    );
     codex_rollout(&home, "x-exec", work, "codex_exec", r#""exec""#, 1, HOUR);
-    codex_rollout(&home, "x-sub", work, "codex_cli_rs", r#"{"subagent":"review"}"#, 1, HOUR);
+    codex_rollout(
+        &home,
+        "x-sub",
+        work,
+        "codex_cli_rs",
+        r#"{"subagent":"review"}"#,
+        1,
+        HOUR,
+    );
     codex_rollout(&home, "x-amux", work, "amux", r#""vscode""#, 3, HOUR);
     // Older than setup brings in, but still listed.
-    codex_rollout(&home, "x-old", work, "Codex Desktop", r#""vscode""#, 2, 20 * DAY);
+    codex_rollout(
+        &home,
+        "x-old",
+        work,
+        "Codex Desktop",
+        r#""vscode""#,
+        2,
+        20 * DAY,
+    );
 }
 
 /// The chats a person drove are listed newest first; scripted one-prompt
@@ -161,12 +204,18 @@ async fn the_chats_a_person_had_are_listed_newest_first() {
     let install = Install::new();
     let work = install.work.to_string_lossy().into_owned();
     seed(&install, &work);
-    let daemon = install.start("boot-1", install.launch("idle", vec![])).await;
+    let daemon = install
+        .start("boot-1", install.launch("idle", vec![]))
+        .await;
     let runtime = runtime(&daemon, &install);
 
     let listed = runtime.outside_chats("", 0).await.unwrap();
     let sessions: Vec<&str> = listed.iter().map(|chat| chat.session.as_str()).collect();
-    assert_eq!(sessions, ["c-terminal", "c-desktop", "x-cli", "x-old"], "{listed:#?}");
+    assert_eq!(
+        sessions,
+        ["c-terminal", "c-desktop", "x-cli", "x-old"],
+        "{listed:#?}"
+    );
     assert_eq!(listed[0].provider, "claude");
     assert_eq!(listed[0].prompts, 3);
     assert_eq!(listed[0].title, "prompt 0 of c-terminal");
@@ -201,7 +250,9 @@ async fn a_waiting_copy_is_stopped_until_written_to_and_leaves_the_original_alon
     let work = install.work.to_string_lossy().into_owned();
     let original = claude_log(&home(&install), "c-terminal", &work, "cli", 2, 2 * HOUR);
     let before = std::fs::read(&original).unwrap();
-    let daemon = install.start("boot-1", install.launch("idle", vec![])).await;
+    let daemon = install
+        .start("boot-1", install.launch("idle", vec![]))
+        .await;
     let runtime = runtime(&daemon, &install);
     let chat = runtime.outside_chats("", 0).await.unwrap().remove(0);
 
@@ -281,7 +332,11 @@ async fn a_waiting_copy_is_stopped_until_written_to_and_leaves_the_original_alon
         Some(("c-terminal".to_owned(), true)),
         "the first resume forks the outside chat"
     );
-    assert_eq!(std::fs::read(&original).unwrap(), before, "the original is untouched");
+    assert_eq!(
+        std::fs::read(&original).unwrap(),
+        before,
+        "the original is untouched"
+    );
 
     kill_all(&runtime).await;
     drop(runtime);
@@ -292,7 +347,9 @@ async fn a_waiting_copy_is_stopped_until_written_to_and_leaves_the_original_alon
 #[tokio::test(flavor = "multi_thread")]
 async fn a_provider_argument_amux_owns_is_refused_with_its_replacement() {
     let install = Install::new();
-    let daemon = install.start("boot-1", install.launch("idle", vec![])).await;
+    let daemon = install
+        .start("boot-1", install.launch("idle", vec![]))
+        .await;
     let runtime = runtime(&daemon, &install);
     for args in [
         vec!["--resume".to_owned(), "abc".to_owned()],
@@ -316,6 +373,132 @@ async fn a_provider_argument_amux_owns_is_refused_with_its_replacement() {
             refused.message()
         );
     }
+    drop(runtime);
+    daemon.shutdown().await.unwrap();
+}
+
+/// Setup's Repositories step, done with its box ticked, brings in the ten
+/// newest chats from the last fourteen days in the repositories kept, each
+/// stopped until written to, and only the first time it is answered.
+#[tokio::test(flavor = "multi_thread")]
+async fn setup_brings_in_the_ten_newest_recent_chats_in_the_kept_repositories_once() {
+    use wire::installation_service_server::InstallationService as _;
+    let install = Install::new();
+    let work = install.work.to_string_lossy().into_owned();
+    let home = home(&install);
+    for n in 1..=11u32 {
+        claude_log(&home, &format!("c-{n:02}"), &work, "cli", 2, HOUR * n);
+    }
+    codex_rollout(
+        &home,
+        "x-cli",
+        &work,
+        "codex_cli_rs",
+        r#""cli""#,
+        2,
+        HOUR * 5 + HOUR / 2,
+    );
+    codex_rollout(
+        &home,
+        "x-old",
+        &work,
+        "codex_cli_rs",
+        r#""cli""#,
+        2,
+        20 * DAY,
+    );
+    claude_log(&home, "c-elsewhere", "/elsewhere/site", "cli", 2, HOUR / 2);
+    let daemon = install
+        .start("boot-1", install.launch("idle", vec![]))
+        .await;
+    let runtime = runtime(&daemon, &install);
+    let door = daemon.front_door();
+
+    // Setup names the agents it found chats from.
+    let mut steps = door
+        .subscribe_onboarding(tonic::Request::new(
+            wire::SubscribeOnboardingRequest::default(),
+        ))
+        .await
+        .unwrap()
+        .into_inner();
+    let found = loop {
+        let onboarding = futures_util::StreamExt::next(&mut steps)
+            .await
+            .expect("the steps")
+            .unwrap()
+            .onboarding
+            .unwrap();
+        if !onboarding.outside_chat_agents.is_empty() {
+            break onboarding.outside_chat_agents;
+        }
+    };
+    assert_eq!(found, ["Claude Code", "Codex"]);
+
+    wire::host_service_client(served_to(&runtime, None).await)
+        .pin_folder(wire::PinFolderRequest {
+            path: work.clone(),
+            pinned: true,
+        })
+        .await
+        .unwrap();
+    let done = || {
+        tonic::Request::new(wire::AnswerOnboardingRequest {
+            answer: Some(wire::answer_onboarding_request::Answer::Done(
+                wire::OnboardingStepId::Repositories as i32,
+            )),
+            bring_in_recent_chats: true,
+            ..Default::default()
+        })
+    };
+    door.answer_onboarding(done()).await.unwrap();
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    let rows = loop {
+        let rows = runtime
+            .read_store(|store| store.agents().unwrap())
+            .await
+            .unwrap();
+        if rows.len() >= 10 || tokio::time::Instant::now() > deadline {
+            break rows;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    assert_eq!(rows.len(), 10, "the ten newest");
+    assert!(
+        rows.iter()
+            .all(|row| row.lifecycle == wire::Lifecycle::Exited as i32
+                && row.exit_cause == wire::ExitCause::Stopped as i32),
+        "each waits, stopped"
+    );
+    assert!(runtime.live().is_empty(), "no process starts");
+    // What is left to continue: the two past the ten newest, the one too
+    // old, and the one outside the repositories kept. An agent's row is
+    // stored a moment before the spec naming its chat, so the list settles
+    // once the last of the ten has both.
+    let left = loop {
+        let left: Vec<String> = runtime
+            .outside_chats("", 0)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|chat| chat.session)
+            .collect();
+        if left.len() <= 4 || tokio::time::Instant::now() > deadline {
+            break left;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    assert_eq!(left, ["c-elsewhere", "c-10", "c-11", "x-old"]);
+
+    // Answered again, nothing more comes in.
+    door.answer_onboarding(done()).await.unwrap();
+    let again = runtime
+        .read_store(|store| store.agents().unwrap().len())
+        .await
+        .unwrap();
+    assert_eq!(again, 10);
+
     drop(runtime);
     daemon.shutdown().await.unwrap();
 }

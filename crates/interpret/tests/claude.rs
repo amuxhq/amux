@@ -4218,8 +4218,16 @@ fn a_continued_chat_opens_with_its_earlier_turns_above_the_new_prompt() {
         ..Default::default()
     };
     let stepped = Claude::step(&mut state, Event::Fact(launch.fact()));
-    let keys: Vec<&str> = stepped.step.items.iter().map(|item| item.key.as_str()).collect();
-    assert_eq!(&keys[..3], ["continued", "continued:0:prompt", "continued:0:reply"]);
+    let keys: Vec<&str> = stepped
+        .step
+        .items
+        .iter()
+        .map(|item| item.key.as_str())
+        .collect();
+    assert_eq!(
+        &keys[..3],
+        ["continued", "continued:0:prompt", "continued:0:reply"]
+    );
     assert_eq!(stepped.step.items[1].text, "Remember lantern");
     assert_eq!(stepped.step.items[1].at_ms, 5);
     assert_eq!(stepped.step.items[2].text, "OK");

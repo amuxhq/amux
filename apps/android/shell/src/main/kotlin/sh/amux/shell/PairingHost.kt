@@ -134,6 +134,14 @@ internal fun PairingHost(
                 }
                 PairingAction.Cancel -> dismiss()
                 PairingAction.SignIn -> onAction(ShellAction.SignIn)
+                PairingAction.PairThroughAccount -> {
+                    stores.pairing.pairThroughAccount()
+                    if (!signedIn && !signingIn) onAction(ShellAction.SignIn)
+                }
+                PairingAction.ShowDevices -> {
+                    dismiss()
+                    router.selectTab(Tab.Hosts)
+                }
                 PairingAction.Subscribe -> {
                     router.push(Route.Paywall(routerState.tab))
                     onAction(ShellAction.Subscribe)

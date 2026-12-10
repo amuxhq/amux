@@ -77,6 +77,8 @@ repository, so it can work without touching your checkout. The device says
 which agents are signed in there, and the app tells you before you start one
 that isn't. You can write the agent's first message at the top of the page and
 attach photos or files to it; it's sent as soon as the agent is running.
+To carry on with a Claude Code or Codex chat you had outside amux, tap
+**Continue a chat…** and pick it; see [continue a chat](continue-a-chat.md).
 
 ## Chats
 

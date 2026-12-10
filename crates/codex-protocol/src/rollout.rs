@@ -83,7 +83,9 @@ pub fn facts(log: impl BufRead) -> Option<RolloutFacts> {
         else {
             continue;
         };
-        let Some(item) = event.item.filter(|_| event.kind.as_deref() == Some("item_completed"))
+        let Some(item) = event
+            .item
+            .filter(|_| event.kind.as_deref() == Some("item_completed"))
         else {
             continue;
         };
@@ -153,7 +155,11 @@ fn parse_ms(at: &str) -> Option<u64> {
     let (year, month, day) = (date.next()?.ok()?, date.next()?.ok()?, date.next()?.ok()?);
     let (clock, fraction) = time.split_once('.').unwrap_or((time, "0"));
     let mut clock = clock.splitn(3, ':').map(str::parse::<i64>);
-    let (hour, minute, second) = (clock.next()?.ok()?, clock.next()?.ok()?, clock.next()?.ok()?);
+    let (hour, minute, second) = (
+        clock.next()?.ok()?,
+        clock.next()?.ok()?,
+        clock.next()?.ok()?,
+    );
     let millis: i64 = format!("{fraction:0<3}").get(..3)?.parse().ok()?;
     let year = if month <= 2 { year - 1 } else { year };
     let era = year.div_euclid(400);

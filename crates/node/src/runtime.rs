@@ -966,7 +966,7 @@ impl ProfileRuntime {
     /// How many journal frames ingest has committed since this runtime
     /// started.
     pub fn ingested_frames(&self) -> u64 {
-        self.ingested_frames.load(Ordering::Relaxed)
+        self.ingested_frames.load(Ordering::Acquire)
     }
 
     /// How many provider subagent parts ingest skipped since this runtime
@@ -1231,7 +1231,8 @@ impl ProfileRuntime {
                 None
             }
         };
-        if let Some(reserved) = wire::agents::reserved_provider_arg(&request.provider, &request.args)
+        if let Some(reserved) =
+            wire::agents::reserved_provider_arg(&request.provider, &request.args)
         {
             return Err(RegistryError::Continue(reserved.words()));
         }
@@ -1502,7 +1503,10 @@ impl ProfileRuntime {
         let rows = self.read_rows(|store| store.agents()).await?;
         let mut owned = HashSet::new();
         let mut dirs = Vec::new();
-        for row in rows.into_iter().filter(|row| row.agent.host == host.as_bytes()) {
+        for row in rows
+            .into_iter()
+            .filter(|row| row.agent.host == host.as_bytes())
+        {
             if let Some(session) = row.snapshot.and_then(|snapshot| snapshot.conversation) {
                 owned.insert(session);
             }
@@ -1559,6 +1563,102 @@ impl ProfileRuntime {
         })
         .await
         .map_err(|error| RegistryError::Core(error.to_string()))
+    }
+
+    /// Looks for recent chats started outside amux in the background, for
+    /// setup's "Bring in your recent chats" line: names the agents found,
+    /// at most [`crate::outside::IMPORT_LIMIT`] of the chats within
+    /// [`crate::outside::IMPORT_WITHIN`], in any folder.
+    pub(crate) fn look_for_outside_chats(self: &Arc<Self>) {
+        let me = Arc::downgrade(self);
+        tokio::spawn(async move {
+            let Some(runtime) = me.upgrade() else { return };
+            let Ok(chats) = runtime.recent_outside_chats(Vec::new()).await else {
+                return;
+            };
+            let mut agents: Vec<String> = Vec::new();
+            for chat in chats {
+                let name = match chat.provider.as_str() {
+                    wire::agents::CLAUDE => "Claude Code",
+                    provider => wire::agents::name_or_id(provider),
+                };
+                if !agents.iter().any(|known| known == name) {
+                    agents.push(name.to_owned());
+                }
+            }
+            runtime.onboarding.found(runtime.profile, agents);
+        });
+    }
+
+    /// The chats setup brings in: the newest few within two weeks, in
+    /// `folders` or under them (any when none).
+    async fn recent_outside_chats(
+        &self,
+        folders: Vec<PathBuf>,
+    ) -> Result<Vec<crate::outside::OutsideChat>, RegistryError> {
+        let Some(home) = self.home().map(Path::to_owned) else {
+            return Ok(Vec::new());
+        };
+        let owned = self.owned_sessions().await?;
+        let since = std::time::SystemTime::now()
+            .checked_sub(crate::outside::IMPORT_WITHIN)
+            .and_then(|since| since.duration_since(std::time::UNIX_EPOCH).ok())
+            .and_then(|since| u64::try_from(since.as_millis()).ok());
+        tokio::task::spawn_blocking(move || {
+            crate::outside::outside_chats(
+                &home,
+                &owned,
+                crate::outside::Query {
+                    folders: &folders,
+                    since_ms: since,
+                    limit: crate::outside::IMPORT_LIMIT,
+                    ..Default::default()
+                },
+            )
+        })
+        .await
+        .map_err(|error| RegistryError::Core(error.to_string()))
+    }
+
+    /// Brings in the most recent chats started outside amux in the
+    /// repositories the person kept, each as a stopped agent that continues
+    /// a copy once written to. Run once, when setup's Repositories step is
+    /// done with the box ticked; one that fails is logged and skipped.
+    pub(crate) async fn bring_in_recent_chats(self: Arc<Self>) {
+        let folders: Vec<PathBuf> = self
+            .launch()
+            .repositories
+            .iter()
+            .filter_map(|folder| crate::plain_paths::canonical(folder).ok())
+            .collect();
+        if folders.is_empty() {
+            return;
+        }
+        let chats = match self.recent_outside_chats(folders).await {
+            Ok(chats) => chats,
+            Err(error) => {
+                tracing::warn!(%error, "looking for recent chats to bring in");
+                return;
+            }
+        };
+        let person = crate::api::Caller::person_here(analytics::Client::Other);
+        for chat in chats {
+            let request = wire::CreateAgentRequest {
+                provider: chat.provider.clone(),
+                folder: chat.folder.clone(),
+                continue_from: Some(wire::ContinueFrom {
+                    session: chat.session.clone(),
+                    folder: chat.folder.clone(),
+                    when_written_to: true,
+                    last_active_ms: chat.last_active_ms,
+                    title: chat.title.clone(),
+                }),
+                ..Default::default()
+            };
+            if let Err(error) = self.create(request, &person).await {
+                tracing::warn!(%error, session = chat.session, "bringing in a recent chat");
+            }
+        }
     }
 
     /// The conversation a person's continued agent copies, and how its row
@@ -2323,8 +2423,6 @@ impl ProfileRuntime {
             handle.spawn_blocking(move || remember.keep(picked));
         }
         self.wrote();
-        self.ingested_frames
-            .fetch_add(u64::from(report.frames), Ordering::Relaxed);
         self.skipped_subagent_parts
             .fetch_add(u64::from(report.skipped), Ordering::Relaxed);
         if report.turn_ends > 0
@@ -2332,6 +2430,14 @@ impl ProfileRuntime {
             && let Some(kind) = crate::telemetry::kind_coded(report.kind, &report.provider)
         {
             self.turns.add(kind, report.turn_ends);
+        }
+        // Counted last: a frame counted has had all of the above done.
+        self.ingested_frames
+            .fetch_add(u64::from(report.frames), Ordering::Release);
+        if report.turn_ends > 0
+            && let Err(error) = self.onboarding.turn_finished(self.profile)
+        {
+            tracing::warn!(%error, "recording that an agent finished a turn");
         }
     }
 

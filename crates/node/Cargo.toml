@@ -27,8 +27,6 @@ highlight = { workspace = true }
 async-trait = { workspace = true }
 base64 = { workspace = true }
 bytes = { workspace = true }
-claude-protocol = { workspace = true }
-codex-protocol = { workspace = true }
 jiff = { workspace = true }
 core-ring = { workspace = true }
 daemon-core = { workspace = true }
@@ -74,6 +72,10 @@ wt = { workspace = true }
 # The supervisor, its updater and login items are desktop-only; phones run
 # the embedded runtime directly.
 [target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
+# Chats a person had outside amux are read from the providers' session
+# files, which only a desktop has.
+claude-protocol = { workspace = true }
+codex-protocol = { workspace = true }
 installer = { workspace = true }
 supervisor-core = { workspace = true }
 

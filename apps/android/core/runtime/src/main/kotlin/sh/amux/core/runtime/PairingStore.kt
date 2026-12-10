@@ -21,6 +21,8 @@ data class PairingInvitation(
     val host: HostId,
     val addrs: List<String>,
     val link: String,
+    /** The machine's own name, so a phone that cannot reach it can say which. */
+    val name: String = "",
 ) {
     val needsAnAccount: Boolean
         get() = addrs.isEmpty()
@@ -30,8 +32,10 @@ data class PairingInvitation(
 
     companion object {
         const val PAGE_PATH: String = "/p"
-        const val VERSION: Byte = 1
-        private const val HEADER_BYTES: Int = 1 + 16 + 32 + 2
+        const val VERSION: Byte = 2
+
+        /** Version, host id, secret, port and the name's length byte. */
+        private const val HEADER_BYTES: Int = 1 + 16 + 32 + 2 + 1
 
         fun parse(link: String): PairingInvitation? {
             val uri = try {
@@ -51,12 +55,20 @@ data class PairingInvitation(
         internal fun parseBytes(bytes: ByteArray, link: String): PairingInvitation? {
             if (bytes.size < HEADER_BYTES) return null
             if (bytes[0] != VERSION) return null
-            if ((bytes.size - HEADER_BYTES) % 4 != 0) return null
             val host = HostId.fromByteArray(bytes.copyOfRange(1, 17)) ?: return null
-            val port = ((bytes[HEADER_BYTES - 2].toInt() and 0xFF) shl 8) or
-                (bytes[HEADER_BYTES - 1].toInt() and 0xFF)
+            val port = ((bytes[HEADER_BYTES - 3].toInt() and 0xFF) shl 8) or
+                (bytes[HEADER_BYTES - 2].toInt() and 0xFF)
+            val nameEnd = HEADER_BYTES + (bytes[HEADER_BYTES - 1].toInt() and 0xFF)
+            if (bytes.size < nameEnd || (bytes.size - nameEnd) % 4 != 0) return null
+            val name = try {
+                Charsets.UTF_8.newDecoder()
+                    .decode(java.nio.ByteBuffer.wrap(bytes, HEADER_BYTES, nameEnd - HEADER_BYTES))
+                    .toString()
+            } catch (_: java.nio.charset.CharacterCodingException) {
+                return null
+            }
             val addrs = buildList {
-                var offset = HEADER_BYTES
+                var offset = nameEnd
                 while (offset < bytes.size) {
                     val a = bytes[offset].toInt() and 0xFF
                     val b = bytes[offset + 1].toInt() and 0xFF
@@ -67,7 +79,7 @@ data class PairingInvitation(
                 }
             }
             if (port == 0 && addrs.isNotEmpty()) return null
-            return PairingInvitation(host = host, addrs = addrs, link = link)
+            return PairingInvitation(host = host, addrs = addrs, link = link, name = name)
         }
 
         private fun decodeBase64Url(text: String): ByteArray? {
@@ -90,6 +102,12 @@ data class PairingState(
     val machine: HostView? = null,
     val refusal: String? = null,
     val told: String? = null,
+    /**
+     * The person chose to pair through their account after the device's
+     * addresses did not answer: the phone signs in, and the device shows
+     * under Devices to pair with its code.
+     */
+    val throughAccount: Boolean = false,
 ) {
     val taking: Boolean
         get() = phase == PairingStore.Phase.Entering || phase == PairingStore.Phase.Refused
@@ -121,6 +139,9 @@ class PairingStore(
         data class Trusted(val name: String) : Phase
         data object Refused : Phase
         data object NeedsSubscription : Phase
+
+        /** None of the device's addresses answered: likely another network, or a VPN. */
+        data object Unreachable : Phase
     }
 
     private val _state = MutableStateFlow(PairingState())
@@ -183,7 +204,11 @@ class PairingStore(
                         refusal = reason,
                         told = told(reason),
                         digits = "",
-                        phase = if (relayOnly) Phase.NeedsSubscription else Phase.Refused,
+                        phase = when {
+                            relayOnly -> Phase.NeedsSubscription
+                            unreachable(reason) -> Phase.Unreachable
+                            else -> Phase.Refused
+                        },
                     )
                 }
             },
@@ -209,6 +234,11 @@ class PairingStore(
                 }
             },
         )
+    }
+
+    /** "Pair Through My Account", after the device could not be reached. */
+    fun pairThroughAccount() {
+        _state.update { it.copy(throughAccount = true) }
     }
 
     fun abandoned() {
@@ -252,6 +282,16 @@ class PairingStore(
          * `INVALID_PIN` or lowercase fragments return `null` so the UI shows
          * uniform copy that leaks nothing to a guesser.
          */
+        /**
+         * The sentence the core says when no address or route reached the
+         * device (`ChannelError::NoPairingRoute`); the bridge carries refusals
+         * as their words.
+         */
+        const val UNREACHABLE_SAID: String = "Pairing couldn't reach that device."
+
+        /** Whether [reason] says no address or route reached the device. */
+        fun unreachable(reason: String): Boolean = reason.trim().startsWith(UNREACHABLE_SAID)
+
         fun told(reason: String): String? {
             val text = reason.trim()
             if (text.length < 3) return null

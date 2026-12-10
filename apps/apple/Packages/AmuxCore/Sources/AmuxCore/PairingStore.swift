@@ -39,6 +39,9 @@ public final class PairingStore {
     /// person, such as a machine that is already paired and has to be
     /// unpaired first; nil for every refusal the screen says its own way.
     public private(set) var told: String?
+    /// The last attempt reached no address or route to the machine, as when
+    /// the phone is on another network: the way round is the account.
+    public private(set) var unreachable = false
     /// Counts attempts, so an answer to one the person has since left is
     /// dropped.
     @ObservationIgnored private var attempt = 0
@@ -93,9 +96,16 @@ public final class PairingStore {
         case .failure(let why):
             refusal = why.description
             told = Self.told(why.description)
+            unreachable = Self.unreached(why.description)
             digits = ""
             phase = relayOnly ? .needsSubscription : .refused
         }
+    }
+
+    /// Whether a refusal says the machine could not be reached at all, in
+    /// the core's words for it, rather than that it turned the code down.
+    nonisolated static func unreached(_ reason: String) -> Bool {
+        reason.contains("couldn't reach that device")
     }
 
     /// What confirming came to: the name of the machine now trusted, or
@@ -132,6 +142,7 @@ public final class PairingStore {
     public func abandoned() {
         attempt += 1
         told = nil
+        unreachable = false
         digits = ""
         phase = .entering
     }
